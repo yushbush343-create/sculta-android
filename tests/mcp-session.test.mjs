@@ -57,8 +57,7 @@ test('relay tool session connects to an active Sculta device and disconnects', a
     params: { protocolVersion: '2025-03-26' }
   }), initRes);
   assert.equal(initRes.statusCode, 200);
-  assert.equal(initRes.headers['mcp-session-id'], undefined); // Headers are authored lowercase below.
-  const actualSession = initRes.headers['Mcp-Session-Id'] || initRes.headers['mcp-session-id'];
+  const actualSession = initRes.headers['mcp-session-id'];
   assert.ok(actualSession);
 
   const listRes = makeResponse();
