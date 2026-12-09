@@ -3,14 +3,13 @@ name: Unpack Android project archive
 on:
   push:
     branches: [main]
-    paths:
-      - "sculta-mobile-android-project.zip"
 
 permissions:
   contents: write
 
 jobs:
   unpack:
+    if: hashFiles('sculta-mobile-android-project.zip') != ''
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
