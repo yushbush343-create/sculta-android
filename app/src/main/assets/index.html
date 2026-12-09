@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101417">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
+  <title>Sculta Mobile</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div>
+          <div class="brand-name">SCULTA <span>MOBILE</span></div>
+          <div class="brand-subtitle">Parametric modeling studio</div>
+        </div>
+      </div>
+      <div class="connection-state"><i id="status-dot" class="status-dot"></i><span id="engine-status">Starting local engine…</span></div>
+    </header>
+
+    <nav class="actionbar" aria-label="Model actions">
+      <div class="action-group">
+        <button id="run-button" class="button button-primary" disabled><span class="button-icon">▶</span> Build</button>
+        <button id="undo-button" class="button button-quiet" disabled>Undo</button>
+        <button id="reset-button" class="button button-quiet" disabled>Reset</button>
+      </div>
+      <div class="action-group action-group-secondary">
+        <button id="import-button" class="button button-quiet" disabled>Import file</button>
+        <label class="select-wrap">
+          <span class="sr-only">Export format</span>
+          <select id="export-format" aria-label="Export format">
+            <option value="glb">GLB</option>
+            <option value="step">STEP</option>
+            <option value="3mf">3MF</option>
+            <option value="stl">STL</option>
+            <option value="obj">OBJ</option>
+            <option value="svg">SVG blueprint</option>
+            <option value="png">PNG preview</option>
+            <option value="sculta">Sculta script (.sculta)</option>
+          </select>
+        </label>
+        <button id="export-button" class="button button-outline" disabled>Export</button>
+      </div>
+    </nav>
+
+    <main class="workspace">
+      <section class="panel editor-panel" aria-labelledby="editor-heading">
+        <div class="panel-heading">
+          <div>
+            <div class="eyebrow">01 / DESIGN</div>
+            <h1 id="editor-heading">Model script</h1>
+          </div>
+          <span class="file-chip">.sculta</span>
+        </div>
+        <div class="editor-wrap">
+          <div class="editor-gutter"><span>CODE</span><span id="line-count">1 LINE</span></div>
+          <textarea id="code-editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Sculta Pipe model code"></textarea>
+        </div>
+        <div class="editor-footer">
+          <span>Sculta-Pipe · millimeters</span>
+          <button id="spec-button" class="text-button" disabled>Language reference</button>
+        </div>
+        <div class="examples-row">
+          <span class="eyebrow">QUICK START</span>
+          <button id="example-flange" class="example-chip">Flange</button>
+          <button id="example-enclosure" class="example-chip">Enclosure</button>
+          <button id="example-gear" class="example-chip">Gear pair</button>
+        </div>
+      </section>
+
+      <section class="panel preview-panel" aria-labelledby="preview-heading">
+        <div class="panel-heading preview-heading">
+          <div>
+            <div class="eyebrow">02 / STUDIO</div>
+            <h2 id="preview-heading">Preview</h2>
+          </div>
+          <span id="preview-state" class="preview-state">AWAITING BUILD</span>
+        </div>
+        <div class="viewport" id="viewport">
+          <div class="viewport-grid" aria-hidden="true"></div>
+          <div class="preview-placeholder" id="preview-placeholder">
+            <div class="placeholder-cube"><span></span><span></span><span></span></div>
+            <strong>Your model appears here</strong>
+            <p>Write a script and tap Build to generate a four-view studio render.</p>
+          </div>
+          <img id="preview-image" alt="Four-view render of the current 3D model" hidden>
+          <div class="viewport-caption"><span>SCULTA RENDERER</span><span>QUAD VIEW · 720 PX</span></div>
+        </div>
+        <div class="preview-actions">
+          <button id="inspect-button" class="button button-quiet" disabled>Inspect geometry</button>
+          <span id="build-time" class="build-time">No build yet</span>
+        </div>
+        <div class="inspector" id="inspector" hidden>
+          <div class="inspector-title"><span>GEOMETRY REPORT</span><button id="close-inspector" class="close-button" aria-label="Close report">×</button></div>
+          <pre id="inspector-output"></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <div><span class="status-led"></span><span id="message-text">The geometry engine runs on this device. No account or server required.</span></div>
+      <span class="version-tag">ANDROID · OFFLINE</span>
+    </footer>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./js/app.mjs"></script>
+</body>
+</html>

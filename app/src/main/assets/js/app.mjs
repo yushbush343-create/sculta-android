@@ -1,0 +1,355 @@
+import { loadSculta } from '../engine/sculta-edge.mjs';
+import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
+
+const DEFAULT_FLANGE = `units("mm")
+flange = box(80, 40, 8)
+  | mat("brushed_steel", color=(0.55, 0.68, 0.85), metallic=0.9, roughness=0.25)
+  | cut(cyl(10, 20))
+  | cut(cyl(3, 20), at=[(-28,-12,0), (-28,12,0), (28,-12,0), (28,12,0)])
+`;
+const EXAMPLES = {
+  flange: DEFAULT_FLANGE,
+  enclosure: `units("mm")
+enclosure = box(70, 48, 32, z0=0)
+  | bevel(vertical, 3, segs=3)
+  | shell(2.5, open_top=true)
+  | mat("anodized_teal", color=(0.18, 0.56, 0.60), metallic=0.7, roughness=0.35)
+`,
+  gear: `units("mm")
+m = 2.0
+z1 = 12
+z2 = 24
+center_distance = m * (z1 + z2) / 2
+pinion = gear(z1, module=m, h=8, bore=3)
+  | mat("steel", color=(0.62, 0.68, 0.76), metallic=0.9, roughness=0.25)
+wheel = gear(z2, module=m, h=8, bore=4)
+  | rot(0, 0, 7.5)
+  | move(center_distance, 0, 0)
+  | mat("brass", color=(0.82, 0.66, 0.28), metallic=0.88, roughness=0.28)
+`
+};
+
+const el = (id) => document.getElementById(id);
+const editor = el('code-editor');
+const statusText = el('engine-status');
+const statusDot = el('status-dot');
+const previewState = el('preview-state');
+const previewImage = el('preview-image');
+const previewPlaceholder = el('preview-placeholder');
+const messageText = el('message-text');
+const inspector = el('inspector');
+const inspectorOutput = el('inspector-output');
+const buildTime = el('build-time');
+const toast = el('toast');
+
+let engine = null;
+let session = null;
+let previewUrl = null;
+let toastTimer = null;
+let currentRevision = 0;
+let assetDbPromise = null;
+
+function openAssetStore() {
+  if (assetDbPromise) return assetDbPromise;
+  assetDbPromise = new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) return reject(new Error('Local mesh storage is unavailable in this WebView.'));
+    const request = indexedDB.open('sculta-mobile-assets', 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('meshes')) request.result.createObjectStore('meshes');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open local mesh storage.'));
+  });
+  return assetDbPromise;
+}
+
+function idbRequest(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Local mesh storage request failed.'));
+  });
+}
+
+async function persistMesh(name, bytes) {
+  const db = await openAssetStore();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction('meshes', 'readwrite');
+    transaction.objectStore('meshes').put(bytes.slice().buffer, name);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error || new Error('Could not save imported mesh.'));
+    transaction.onabort = () => reject(transaction.error || new Error('Mesh save was interrupted.'));
+  });
+}
+
+async function restoreMeshes() {
+  try {
+    const db = await openAssetStore();
+    const transaction = db.transaction('meshes', 'readonly');
+    const store = transaction.objectStore('meshes');
+    const [names, values] = await Promise.all([idbRequest(store.getAllKeys()), idbRequest(store.getAll())]);
+    let restored = 0;
+    for (let index = 0; index < names.length; index += 1) {
+      try {
+        session.insertAsset(String(names[index]), new Uint8Array(values[index]));
+        restored += 1;
+      } catch (error) {
+        console.warn('Skipping a stored mesh that could not be restored:', error);
+      }
+    }
+    return restored;
+  } catch (error) {
+    console.warn('Persistent mesh storage is unavailable:', error);
+    return 0;
+  }
+}
+
+const DRAFT_KEY = 'sculta.mobile.draft.v1';
+try { editor.value = localStorage.getItem(DRAFT_KEY) ?? DEFAULT_FLANGE; } catch { editor.value = DEFAULT_FLANGE; }
+updateLineCount();
+
+function setStatus(state, label) {
+  statusText.textContent = label;
+  statusDot.className = `status-dot ${state}`;
+}
+
+function setBusy(busy) {
+  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button']) {
+    el(id).disabled = busy || !session;
+  }
+  el('run-button').textContent = busy ? 'Building…' : '▶  Build';
+}
+
+function notify(message, isError = false) {
+  messageText.textContent = message;
+  toast.textContent = message;
+  toast.className = `toast visible${isError ? ' error' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.className = 'toast'; }, 3200);
+}
+
+function updateLineCount() {
+  const count = Math.max(1, editor.value.split('\n').length);
+  el('line-count').textContent = `${count} ${count === 1 ? 'LINE' : 'LINES'}`;
+}
+
+function persistDraft() {
+  try { localStorage.setItem(DRAFT_KEY, editor.value); } catch { /* Keep editing usable if storage is full. */ }
+}
+
+function setPreview(bytes) {
+  const blob = new Blob([bytes], { type: 'image/png' });
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  previewImage.src = previewUrl;
+  previewImage.hidden = false;
+  previewPlaceholder.hidden = true;
+  previewState.textContent = 'RENDER CURRENT';
+}
+
+function clearPreview() {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  previewImage.removeAttribute('src');
+  previewImage.hidden = true;
+  previewPlaceholder.hidden = false;
+  previewState.textContent = 'AWAITING BUILD';
+  buildTime.textContent = 'No build yet';
+}
+
+async function renderCurrent() {
+  const png = session.exportScenePngBytes(720, 'quad');
+  setPreview(png);
+  if (session.canMarkRendered()) session.markRendered();
+}
+
+async function buildModel() {
+  if (!session) return;
+  const code = editor.value.trim();
+  if (!code) return notify('Add a Sculta-Pipe script before building.', true);
+  setBusy(true);
+  const start = performance.now();
+  previewState.textContent = 'BUILDING…';
+  try {
+    const result = session.eval(code, { strict: true });
+    currentRevision += 1;
+    await renderCurrent();
+    buildTime.textContent = `${(performance.now() - start).toFixed(1)} ms · REV ${currentRevision}`;
+    previewState.textContent = 'BUILD SUCCESS';
+    messageText.textContent = 'Geometry generated locally. Strict manifold validation is enabled.';
+    notify('Model built and rendered on this device.');
+    inspectorOutput.textContent = result.text || JSON.stringify(result, null, 2);
+  } catch (error) {
+    previewState.textContent = 'BUILD FAILED';
+    notify(error instanceof Error ? error.message : String(error), true);
+    inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function undoModel() {
+  if (!session) return;
+  try {
+    session.tx('undo');
+    await renderCurrent();
+    currentRevision += 1;
+    buildTime.textContent = `UNDO · REV ${currentRevision}`;
+    notify('Last modeling transaction undone.');
+  } catch (error) {
+    notify(error.message || String(error), true);
+  }
+}
+
+function resetModel() {
+  if (!session) return;
+  try {
+    session.tx('reset');
+    editor.value = '';
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* Reset still succeeds without storage. */ }
+    updateLineCount();
+    clearPreview();
+    currentRevision += 1;
+    inspector.hidden = true;
+    notify('Scene reset. Your script editor is clear.');
+  } catch (error) {
+    notify(error.message || String(error), true);
+  }
+}
+
+function showInspector() {
+  if (!session) return;
+  try {
+    const observation = session.inspect();
+    const lint = session.lint();
+    inspectorOutput.textContent = [
+      'SCENE OBSERVATION',
+      observation.text || JSON.stringify(observation, null, 2),
+      '',
+      'CRAFTSMANSHIP LINT',
+      lint.text || JSON.stringify(lint, null, 2)
+    ].join('\n');
+    inspector.hidden = false;
+  } catch (error) {
+    inspectorOutput.textContent = error.message || String(error);
+    inspector.hidden = false;
+  }
+}
+
+function exportModel() {
+  if (!session) return;
+  const format = extensionForFormat(el('export-format').value);
+  try {
+    let bytes;
+    if (format === 'sculta' || format === 'txt') {
+      bytes = new TextEncoder().encode(editor.value);
+    } else if (format === 'svg') {
+      bytes = new TextEncoder().encode(session.exportSceneSvg());
+    } else if (format === 'png') {
+      bytes = session.exportScenePngBytes(1024, 'quad');
+    } else {
+      bytes = session.exportSceneBytes(format);
+    }
+    if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('This mobile build limits individual exports to 25 MB.');
+    const filename = safeFilename(format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
+    NativeBridge.saveExport(filename, mimeForFormat(format), bytesToBase64(bytes));
+    notify(`Preparing ${format.toUpperCase()} export…`);
+  } catch (error) {
+    notify(error.message || String(error), true);
+  }
+}
+
+function importMesh() {
+  if (!session) return;
+  NativeBridge.chooseImport();
+}
+
+function applyExample(name) {
+  editor.value = EXAMPLES[name] || DEFAULT_FLANGE;
+  updateLineCount();
+  persistDraft();
+  notify(`${name[0].toUpperCase()}${name.slice(1)} example loaded into the editor.`);
+}
+
+window.onNativeImport = async (name, mime, encoded) => {
+  try {
+    const safeName = safeFilename(name, 'imported-mesh.stl');
+    const ext = safeName.split('.').pop().toLowerCase();
+    if (ext === 'sculta' || ext === 'txt') {
+      editor.value = new TextDecoder().decode(base64ToBytes(encoded));
+      updateLineCount();
+      persistDraft();
+      notify(`Opened script ${safeName}. Tap Build to run it.`);
+      return;
+    }
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .sculta, .txt, .glb, .obj, and .stl.');
+    const assetBytes = base64ToBytes(encoded);
+    session.insertAsset(safeName, assetBytes);
+    await persistMesh(safeName, assetBytes);
+    const variable = safeName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';
+    const safeVariable = /^[A-Za-z_]/.test(variable) ? variable : `mesh_${variable}`;
+    editor.value = `${editor.value.trim()}\n\n${safeVariable} = load(${JSON.stringify(safeName)})\n`;
+    updateLineCount();
+    persistDraft();
+    notify(`Imported ${safeName}. Build the script to add it to the scene.`);
+  } catch (error) {
+    notify(error.message || String(error), true);
+  }
+};
+
+window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
+window.onNativeSaveComplete = (success, message) => notify(message, !success);
+
+el('run-button').addEventListener('click', buildModel);
+el('undo-button').addEventListener('click', undoModel);
+el('reset-button').addEventListener('click', resetModel);
+el('import-button').addEventListener('click', importMesh);
+el('export-button').addEventListener('click', exportModel);
+el('inspect-button').addEventListener('click', showInspector);
+el('close-inspector').addEventListener('click', () => { inspector.hidden = true; });
+el('example-flange').addEventListener('click', () => applyExample('flange'));
+el('example-enclosure').addEventListener('click', () => applyExample('enclosure'));
+el('example-gear').addEventListener('click', () => applyExample('gear'));
+el('spec-button').addEventListener('click', () => {
+  if (!session) return;
+  try {
+    inspectorOutput.textContent = engine.spec({ dialect: 'pipe' });
+    inspector.hidden = false;
+    notify('Use the Sculta-Pipe reference in the report panel.');
+  } catch (error) { notify(error.message || String(error), true); }
+});
+el('code-editor').addEventListener('input', () => {
+  updateLineCount();
+  persistDraft();
+});
+el('code-editor').addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    editor.setRangeText('  ', start, end, 'end');
+    updateLineCount();
+    persistDraft();
+  }
+});
+
+async function startEngine() {
+  try {
+    const response = await fetch('./engine/sculta.wasm');
+    if (!response.ok) throw new Error(`WASM asset unavailable (${response.status}). Run scripts/prepare-engine.sh before building.`);
+    engine = await loadSculta(response);
+    session = engine.createSession();
+    const restoredMeshes = await restoreMeshes();
+    setStatus('ready', 'Local engine ready');
+    setBusy(false);
+    messageText.textContent = restoredMeshes
+      ? `Sculta is ready. Restored ${restoredMeshes} imported mesh asset${restoredMeshes === 1 ? '' : 's'} from this device.`
+      : 'Sculta WASM is loaded locally. Models and exports stay on this device.';
+    await buildModel();
+  } catch (error) {
+    setStatus('error', 'Engine failed to load');
+    notify(error.message || String(error), true);
+    messageText.textContent = 'The app shell loaded, but the Sculta engine asset could not start.';
+  }
+}
+
+startEngine();
