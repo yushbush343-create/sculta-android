@@ -116,3 +116,26 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
   .select-wrap select { padding-left: 7px; padding-right: 20px; }
   .brand-subtitle { font-size: 9px; }
 }
+
+
+/* Sculta MCP connection panel */
+.mcp-connect { margin: 0 0 16px; }
+.mcp-heading { padding-bottom: 10px; }
+.mcp-body { padding: 0 18px 16px; }
+.mcp-label, .mcp-endpoint-label { display: block; margin-bottom: 7px; color: #8fa09a; font: 9px var(--mono); letter-spacing: .1em; }
+.mcp-controls { display: flex; align-items: center; gap: 8px; }
+#mcp-relay-url { flex: 1; min-width: 0; min-height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; outline: none; background: #11181b; color: var(--text); font: 11px var(--mono); }
+#mcp-relay-url:focus { border-color: #3f9578; }
+.mcp-endpoint-label { margin: 15px 0 7px; }
+.mcp-endpoint-row { display: flex; align-items: center; gap: 9px; }
+#mcp-endpoint { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 9px 10px; border: 1px solid #29383b; border-radius: 6px; background: #11181b; color: #9dcab9; font: 10px/1.5 var(--mono); }
+.mcp-detail { margin-top: 10px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.mcp-note { margin: 8px 0 0; color: #697b75; font-size: 9px; line-height: 1.5; }
+#mcp-state-pill[data-state="connected"] { border-color: #327b65; color: var(--accent); }
+#mcp-state-pill[data-state="error"] { border-color: #764b46; color: var(--danger); }
+@media (max-width: 760px) {
+  .mcp-body { padding: 0 13px 14px; }
+  .mcp-controls { flex-wrap: wrap; }
+  #mcp-relay-url { flex-basis: 100%; }
+  .mcp-endpoint-row { align-items: stretch; }
+}
