@@ -22,7 +22,11 @@ test('default flange evaluates strictly and produces a fresh preview', async () 
   assert.ok(png instanceof Uint8Array, 'renderer should return PNG bytes');
   assert.ok(png.byteLength > 1000, 'rendered preview should contain image data');
 
-
   const inspection = session.inspect();
   assert.ok(inspection, 'geometry inspection should return a report');
+  const lint = session.lint();
+  assert.equal(typeof lint.clean, 'boolean', 'craftsmanship lint should expose clean status');
+
+  session.markRendered();
+  assert.equal(session.syncStatus().stale_render, false, 'markRendered should clear render staleness');
 });
