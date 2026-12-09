@@ -58,7 +58,7 @@ export default async function handler(req, res) {
       const base = getBaseUrl(req);
       return res.status(200).json({
         ok: true,
-        permanentMcpUrl: `${base}/api/mcp/${key.key}`,
+        permanentMcpUrl: `${base}/api/mcp`,
         storage: getStorageBackend(),
         ttlSeconds: 86_400
       });
