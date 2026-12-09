@@ -29,6 +29,8 @@ public final class McpTunnel {
     private static final int LOCAL_PORT = 44755;
     private static final String[] BROKERS = {"localtunnel.me", "loca.lt"};
     private static final long REREGISTER_MS = 30L * 60L * 1000L;
+    private static final long HEALTH_PROBE_INTERVAL_MS = 45_000L;
+    private static final int MAX_HEALTH_PROBE_FAILURES = 2;
 
     private final String relayBase;
     private final String connectCode;
@@ -95,11 +97,25 @@ public final class McpTunnel {
                 }
 
                 long lastRegistration = System.currentTimeMillis();
+                long lastHealthProbe = lastRegistration;
+                int healthProbeFailures = 0;
                 while (running.get() && !generationFailed.get()) {
                     Thread.sleep(500);
-                    if (System.currentTimeMillis() - lastRegistration >= REREGISTER_MS) {
+                    long now = System.currentTimeMillis();
+
+                    if (now - lastHealthProbe >= HEALTH_PROBE_INTERVAL_MS) {
+                        lastHealthProbe = now;
+                        if (probeTunnelHealth()) {
+                            healthProbeFailures = 0;
+                        } else if (++healthProbeFailures >= MAX_HEALTH_PROBE_FAILURES) {
+                            generationFailed.set(true);
+                            break;
+                        }
+                    }
+
+                    if (now - lastRegistration >= REREGISTER_MS) {
                         registerWithRelay(registeredTunnelUrl);
-                        lastRegistration = System.currentTimeMillis();
+                        lastRegistration = now;
                         notifyState("connected", permanentUrl, "Tunnel registration refreshed.");
                     }
                 }
@@ -125,6 +141,23 @@ public final class McpTunnel {
         closeSockets();
         ExecutorService pool = workers;
         if (pool != null) pool.shutdownNow();
+    }
+
+    private boolean probeTunnelHealth() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(registeredTunnelUrl).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(8_000);
+            connection.setReadTimeout(8_000);
+            connection.setRequestProperty("bypass-tunnel-reminder", "true");
+            int status = connection.getResponseCode();
+            return status != 502 && status != 503 && status != 504;
+        } catch (Exception error) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private void runWorker(TunnelInfo info, AtomicBoolean generationFailed, AtomicInteger failedConnections, int workerId) {
