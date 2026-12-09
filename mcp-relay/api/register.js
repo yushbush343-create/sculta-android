@@ -1,5 +1,5 @@
-import { validateKey, validateTunnelUrl } from '../lib/core.mjs';
-import { deleteTunnel, getBaseUrl, getStorageBackend, saveTunnel, setCorsHeaders } from '../lib/store.js';
+import { registrationTokenMatches, validateKey, validateRegistrationToken, validateTunnelUrl } from '../lib/core.mjs';
+import { deactivateTunnel, getTunnel, getBaseUrl, getStorageBackend, saveTunnel, setCorsHeaders } from '../lib/store.js';
 
 function parseBody(req) {
   if (!req.body) return {};
@@ -18,7 +18,7 @@ export default async function handler(req, res) {
     const key = validateKey(body.key);
     if (!key.ok) return res.status(400).json({ ok: false, error: key.error });
 
-    const tunnel = validateTunnelUrl(body.tunnelUrl);
+    const registration = validateRegistrationToken(body.registrationToken);\n    if (!registration.ok) return res.status(400).json({ ok: false, error: registration.error });\n\n    const tunnel = validateTunnelUrl(body.tunnelUrl);
     if (!tunnel.ok) return res.status(400).json({ ok: false, error: tunnel.error });
 
     if (typeof body.token !== 'string' || body.token.length < 16 || body.token.length > 512) {
