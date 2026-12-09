@@ -46,7 +46,35 @@
       </div>
     </nav>
 
-    <main class="workspace">
+
+    <section class="mcp-connect panel" aria-labelledby="mcp-heading">
+      <div class="panel-heading mcp-heading">
+        <div>
+          <div class="eyebrow">03 / AI INTEGRATION</div>
+          <h2 id="mcp-heading">Sculta MCP connection</h2>
+        </div>
+        <span id="mcp-state-pill" class="preview-state">OFFLINE</span>
+      </div>
+      <div class="mcp-body">
+        <label class="mcp-label" for="mcp-relay-url">Vercel relay URL</label>
+        <div class="mcp-controls">
+          <input id="mcp-relay-url" type="url" inputmode="url" autocomplete="url"
+            placeholder="https://your-sculta-relay.vercel.app" aria-label="Vercel MCP relay URL">
+          <button id="mcp-start" class="button button-primary">Start tunnel</button>
+          <button id="mcp-stop" class="button button-quiet" disabled>Stop</button>
+        </div>
+        <div class="mcp-endpoint-label">PERMANENT MCP ENDPOINT</div>
+        <div class="mcp-endpoint-row">
+          <code id="mcp-endpoint">Deploy the relay and enter its Vercel URL.</code>
+          <button id="mcp-copy" class="button button-outline" disabled>Copy</button>
+        </div>
+        <div id="mcp-detail" class="mcp-detail" role="status" aria-live="polite">
+          The app exposes Sculta tools locally. Starting the tunnel registers this phone with your Vercel relay.
+        </div>
+        <p class="mcp-note">Keep Sculta open while connected. A persistent endpoint still requires the phone tunnel to be online.</p>
+      </div>
+    </section>
+\n    <main class="workspace">
       <section class="panel editor-panel" aria-labelledby="editor-heading">
         <div class="panel-heading">
           <div>
@@ -106,6 +134,6 @@
     </footer>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./js/app.mjs"></script>
+  <script type="module" src="./js/app.mjs"></script>\n  <script type="module" src="./js/mcp-ui.mjs"></script>
 </body>
 </html>
