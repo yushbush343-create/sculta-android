@@ -179,10 +179,11 @@ public final class MainActivity extends Activity {
             SharedPreferences preferences = mcpPreferences();
             String relay = preferences.getString("relay_url", "");
             String endpoint = "";
-            if (!relay.isEmpty()) endpoint = relay.replaceAll("/+$", "") + "/api/mcp/" + getOrCreateMcpCode();
+            if (!relay.isEmpty()) endpoint = relay.replaceAll("/+$", "") + "/api/mcp";
             return new JSONObject()
                     .put("relayUrl", relay)
                     .put("endpoint", endpoint)
+                    .put("connectCode", getOrCreateMcpCode())
                     .put("running", mcpTunnel != null && mcpTunnel.isRunning())
                     .put("serverRunning", mcpServer != null && mcpServer.isRunning());
         } catch (Exception error) {
