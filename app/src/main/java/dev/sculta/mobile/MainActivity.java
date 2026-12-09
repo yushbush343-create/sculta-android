@@ -292,7 +292,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void copyMcpUrl(String url) {
-            runOnUiThread(() -> copyMcpUrl(url));
+            runOnUiThread(() -> MainActivity.this.copyMcpUrl(url));
         }
 
         @JavascriptInterface
