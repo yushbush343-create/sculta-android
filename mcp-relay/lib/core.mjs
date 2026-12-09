@@ -30,14 +30,14 @@ export function validateTunnelUrl(value) {
     !allowedHost ||
     url.username ||
     url.password ||
-    (url.pathname !== '/' && url.pathname !== '') ||
+    (url.pathname !== '/' && url.pathname !== '' && url.pathname !== '/mcp') ||
     url.search ||
     url.hash
   ) {
     return { ok: false, error: 'Only public HTTPS Localtunnel hostnames are accepted.' };
   }
 
-  return { ok: true, tunnelUrl: url.origin };
+  return { ok: true, tunnelUrl: url.origin + (url.pathname === '/mcp' ? '/mcp' : '') };
 }
 
 export function permanentMcpUrl(relayBaseUrl, key) {
