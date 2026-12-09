@@ -2,6 +2,9 @@ package dev.sculta.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -25,6 +28,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
+import java.net.URL;
+import java.util.UUID;
+import java.security.SecureRandom;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 public final class MainActivity extends Activity {
     private static final String TAG = "ScultaMobile";
@@ -37,6 +46,11 @@ public final class MainActivity extends Activity {
     private WebView webView;
     private byte[] pendingExport;
     private String pendingExportName;
+    private LocalMcpServer mcpServer;
+    private McpTunnel mcpTunnel;
+    private final ConcurrentHashMap<String, CompletableFuture<String>> pendingMcpRequests = new ConcurrentHashMap<>();
+    private static final int MCP_PORT = 44755;
+    private static final String MCP_PREFS = "sculta_mcp";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -119,7 +133,168 @@ public final class MainActivity extends Activity {
         );
     }
 
+
+    private SharedPreferences mcpPreferences() {
+        return getSharedPreferences(MCP_PREFS, MODE_PRIVATE);
+    }
+
+    private static String generateSecret(String prefix, int bytes) {
+        byte[] random = new byte[bytes];
+        new SecureRandom().nextBytes(random);
+        return prefix + Base64.encodeToString(random, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private String getOrCreateMcpCode() {
+        SharedPreferences preferences = mcpPreferences();
+        String code = preferences.getString("connect_code", "");
+        if (code.length() < 32) {
+            code = generateSecret("sc_", 72);
+            preferences.edit().putString("connect_code", code).apply();
+        }
+        return code;
+    }
+
+    private String getOrCreateMcpToken() {
+        SharedPreferences preferences = mcpPreferences();
+        String token = preferences.getString("bearer_token", "");
+        if (token.length() < 32) {
+            token = generateSecret("", 48);
+            preferences.edit().putString("bearer_token", token).apply();
+        }
+        return token;
+    }
+
+    private JSONObject mcpSettingsJson() {
+        try {
+            SharedPreferences preferences = mcpPreferences();
+            String relay = preferences.getString("relay_url", "");
+            String endpoint = "";
+            if (!relay.isEmpty()) endpoint = relay.replaceAll("/+$", "") + "/api/mcp/" + getOrCreateMcpCode();
+            return new JSONObject()
+                    .put("relayUrl", relay)
+                    .put("endpoint", endpoint)
+                    .put("running", mcpTunnel != null && mcpTunnel.isRunning())
+                    .put("serverRunning", mcpServer != null && mcpServer.isRunning());
+        } catch (Exception error) {
+            return new JSONObject();
+        }
+    }
+
+    private void startMcpTunnelInternal(String requestedRelayUrl) {
+        String relay = requestedRelayUrl == null ? "" : requestedRelayUrl.trim().replaceAll("/+$", "");
+        try {
+            URL parsed = new URL(relay);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol()) ||
+                    parsed.getHost().isEmpty() ||
+                    (!parsed.getPath().isEmpty() && !"/".equals(parsed.getPath())) ||
+                    parsed.getUserInfo() != null || parsed.getQuery() != null || parsed.getRef() != null) {
+                throw new IllegalArgumentException("Enter a Vercel relay base URL using HTTPS, without a path.");
+            }
+            if (mcpTunnel != null) mcpTunnel.stop();
+            if (mcpServer != null) mcpServer.stop();
+
+            String connectCode = getOrCreateMcpCode();
+            String token = getOrCreateMcpToken();
+            mcpPreferences().edit().putString("relay_url", relay).apply();
+
+            mcpServer = new LocalMcpServer(MCP_PORT, token, (name, arguments) -> dispatchMcpTool(name, arguments));
+            mcpServer.start();
+            mcpTunnel = new McpTunnel(relay, connectCode, token, (state, url, detail) ->
+                    notifyMcpState(state, url, detail));
+            notifyMcpState("starting", relay + "/api/mcp/" + connectCode, "Starting local MCP server and public tunnel…");
+            mcpTunnel.start();
+        } catch (Exception error) {
+            if (mcpServer != null) mcpServer.stop();
+            mcpServer = null;
+            mcpTunnel = null;
+            notifyMcpState("error", "", error.getMessage() == null ? "Could not start MCP." : error.getMessage());
+        }
+    }
+
+    private void stopMcpTunnelInternal() {
+        if (mcpTunnel != null) {
+            mcpTunnel.stop();
+            mcpTunnel = null;
+        }
+        if (mcpServer != null) {
+            mcpServer.stop();
+            mcpServer = null;
+        }
+        notifyMcpState("stopped", "", "Sculta MCP tunnel stopped.");
+    }
+
+    private void notifyMcpState(String state, String url, String detail) {
+        if (webView == null) return;
+        try {
+            JSONObject value = new JSONObject()
+                    .put("state", state)
+                    .put("url", url == null ? "" : url)
+                    .put("detail", detail == null ? "" : detail);
+            String javascript = "window.onMcpStatus && window.onMcpStatus(" + value.toString() + ");";
+            webView.post(() -> {
+                if (webView != null) webView.evaluateJavascript(javascript, null);
+            });
+        } catch (Exception ignored) { }
+    }
+
+    private JSONObject dispatchMcpTool(String name, JSONObject arguments) throws Exception {
+        if (webView == null) throw new IllegalStateException("Sculta WebView is not available.");
+        String requestId = UUID.randomUUID().toString();
+        CompletableFuture<String> future = new CompletableFuture<>();
+        pendingMcpRequests.put(requestId, future);
+        String javascript = "window.__scultaMcpDispatch && window.__scultaMcpDispatch(" +
+                JSONObject.quote(name) + "," + arguments.toString() + "," + JSONObject.quote(requestId) + ");";
+        webView.post(() -> {
+            if (webView != null) webView.evaluateJavascript(javascript, null);
+            else {
+                CompletableFuture<String> pending = pendingMcpRequests.remove(requestId);
+                if (pending != null) pending.completeExceptionally(new IllegalStateException("Sculta WebView closed."));
+            }
+        });
+        try {
+            String raw = future.get(55, TimeUnit.SECONDS);
+            JSONObject envelope = new JSONObject(raw);
+            if (!envelope.optBoolean("ok")) throw new IllegalStateException(envelope.optString("error", "Sculta tool failed."));
+            JSONObject result = envelope.optJSONObject("result");
+            return result == null ? new JSONObject().put("result", envelope.opt("result")) : result;
+        } finally {
+            pendingMcpRequests.remove(requestId);
+        }
+    }
+
+    private void copyMcpUrl(String value) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Sculta MCP URL", value));
+    }
+
     private final class AndroidBridge {
+
+        @JavascriptInterface
+        public String getMcpSettings() {
+            return mcpSettingsJson().toString();
+        }
+
+        @JavascriptInterface
+        public void startMcpTunnel(String relayUrl) {
+            runOnUiThread(() -> startMcpTunnelInternal(relayUrl));
+        }
+
+        @JavascriptInterface
+        public void stopMcpTunnel() {
+            runOnUiThread(() -> stopMcpTunnelInternal());
+        }
+
+        @JavascriptInterface
+        public void completeMcpRequest(String requestId, String payload) {
+            CompletableFuture<String> future = pendingMcpRequests.remove(requestId);
+            if (future != null) future.complete(payload);
+        }
+
+        @JavascriptInterface
+        public void copyMcpUrl(String url) {
+            runOnUiThread(() -> copyMcpUrl(url));
+        }
+
         @JavascriptInterface
         public void chooseImport() {
             runOnUiThread(() -> {
@@ -258,6 +433,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopMcpTunnelInternal();
+        for (CompletableFuture<String> future : pendingMcpRequests.values()) future.completeExceptionally(new IllegalStateException("Sculta activity closed."));
+        pendingMcpRequests.clear();
         if (webView != null) {
             webView.removeJavascriptInterface("NativeBridge");
             webView.destroy();
