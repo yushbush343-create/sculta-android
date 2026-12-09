@@ -1,0 +1,13 @@
+{
+  "name": "sculta-mcp-relay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Permanent Vercel MCP relay for Sculta Mobile",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test ../tests/mcp-relay.test.mjs"
+  }
+}
