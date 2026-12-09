@@ -1,5 +1,6 @@
 import { loadSculta } from '../engine/sculta-edge.mjs';
-import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';\nimport { executeScultaTool } from './mcp-tools.mjs';
+import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
+import { executeScultaTool } from './mcp-tools.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
