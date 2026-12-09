@@ -101,6 +101,7 @@ export function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID');
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version');
+  res.setHeader('MCP-Protocol-Version', '2025-03-26');
   res.setHeader('Access-Control-Max-Age', '86400');
 }
 
