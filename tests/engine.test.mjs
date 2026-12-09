@@ -22,7 +22,6 @@ test('default flange evaluates strictly and produces a fresh preview', async () 
   assert.ok(png instanceof Uint8Array, 'renderer should return PNG bytes');
   assert.ok(png.byteLength > 1000, 'rendered preview should contain image data');
 
-  if (session.canMarkRendered()) session.markRendered();
 
   const inspection = session.inspect();
   assert.ok(inspection, 'geometry inspection should return a report');
