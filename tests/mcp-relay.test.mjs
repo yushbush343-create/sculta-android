@@ -20,7 +20,14 @@ test('accepts a public HTTPS Localtunnel address and normalizes its trailing sla
   });
 });
 
-test('preserves the MCP route on the registered tunnel URL', () => {\n  assert.deepEqual(validateTunnelUrl('https://sculta-demo.loca.lt/mcp'), {\n    ok: true,\n    tunnelUrl: 'https://sculta-demo.loca.lt/mcp'\n  });\n});\n\ntest('rejects insecure, private, credentialed, or non-Localtunnel targets', () => {
+test('preserves the MCP route on the registered tunnel URL', () => {
+  assert.deepEqual(validateTunnelUrl('https://sculta-demo.loca.lt/mcp'), {
+    ok: true,
+    tunnelUrl: 'https://sculta-demo.loca.lt/mcp'
+  });
+});
+
+test('rejects insecure, private, credentialed, or non-Localtunnel targets', () => {
   for (const url of [
     'http://sculta-demo.loca.lt',
     'https://localhost',
