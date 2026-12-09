@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { SCULTA_TOOLS } from '../../app/src/main/assets/js/mcp-tools.mjs';
+import { SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
 import { getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders } from '../lib/store.js';
 
