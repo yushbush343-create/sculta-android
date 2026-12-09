@@ -61,10 +61,10 @@ test('rejects malformed registration tokens', async () => {
   }
 });
 
-test('allows the first registration but prevents another party replacing an existing tunnel', async () => {
+test('allows first registration by absence, then requires the exact device owner token', async () => {
   const { registrationTokenMatches } = await import('../mcp-relay/lib/core.mjs');
-  assert.equal(registrationTokenMatches(null, 'first-secret'), true);
   assert.equal(registrationTokenMatches('first-secret', 'first-secret'), true);
   assert.equal(registrationTokenMatches('first-secret', 'attacker-secret'), false);
   assert.equal(registrationTokenMatches('first-secret', undefined), false);
+  assert.equal(registrationTokenMatches(undefined, 'new-secret'), false);
 });
