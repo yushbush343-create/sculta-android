@@ -64,6 +64,7 @@ export function validateRegistrationToken(value) {
 }
 
 export function registrationTokenMatches(existing, presented) {
-  if (!existing) return true;
-  return typeof presented === 'string' && existing === presented;
+  return typeof existing === 'string' &&
+    typeof presented === 'string' &&
+    existing === presented;
 }
