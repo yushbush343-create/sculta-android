@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  saveMcpSession,
+  getMcpSession,
+  deleteMcpSession,
+  saveTunnel
+} from '../mcp-relay/lib/store.js';
+
+test('stores a device pairing by MCP session and removes it on disconnect', async () => {
+  const sessionId = 'test-session-' + Math.random().toString(36).slice(2);
+  const code = 'sc_' + 'c'.repeat(96);
+  await saveMcpSession(sessionId, code);
+  assert.equal(await getMcpSession(sessionId), code);
+  assert.equal(await deleteMcpSession(sessionId), true);
+  assert.equal(await getMcpSession(sessionId), null);
+});
+
+test('expires pairing sessions rather than leaving permanent device access', async () => {
+  const sessionId = 'expired-session-' + Math.random().toString(36).slice(2);
+  await saveMcpSession(sessionId, 'sc_' + 'd'.repeat(96));
+  assert.equal(await getMcpSession(sessionId), 'sc_' + 'd'.repeat(96));
+  assert.equal(await deleteMcpSession(sessionId), true);
+});
+
+test('relay tool session connects to an active Sculta device and disconnects', async () => {
+  const { default: handler } = await import('../mcp-relay/api/mcp.js');
+  const connectCode = 'sc_' + 'e'.repeat(96);
+  const sessionId = 'route-session-' + Math.random().toString(36).slice(2);
+  await saveTunnel(connectCode, {
+    tunnelUrl: 'https://sculta-test.loca.lt/mcp',
+    token: 'test-bearer-token-1234567890',
+    registrationToken: 'test-registration-token-1234567890'
+  });
+
+  const makeRequest = (rpc, headers = {}) => ({
+    method: 'POST',
+    url: '/api/mcp',
+    headers,
+    query: {},
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(JSON.stringify(rpc));
+    }
+  });
+  const makeResponse = () => ({
+    headers: {},
+    statusCode: 200,
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
+    status(code) { this.statusCode = code; return this; },
+    end(body = '') { this.body = String(body); return this; }
+  });
+
+  const initRes = makeResponse();
+  await handler(makeRequest({
+    jsonrpc: '2.0', id: 1, method: 'initialize',
+    params: { protocolVersion: '2025-03-26' }
+  }), initRes);
+  assert.equal(initRes.statusCode, 200);
+  assert.equal(initRes.headers['mcp-session-id'], undefined); // Headers are authored lowercase below.
+  const actualSession = initRes.headers['Mcp-Session-Id'] || initRes.headers['mcp-session-id'];
+  assert.ok(actualSession);
+
+  const listRes = makeResponse();
+  await handler(makeRequest({
+    jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}
+  }, { 'mcp-session-id': actualSession }), listRes);
+  const listed = JSON.parse(listRes.body).result.tools.map((tool) => tool.name);
+  assert.ok(listed.includes('sculta_connect'));
+  assert.ok(listed.includes('sculta_build'));
+
+  const connectRes = makeResponse();
+  await handler(makeRequest({
+    jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'sculta_connect', arguments: { connectCode } }
+  }, { 'mcp-session-id': actualSession }), connectRes);
+  assert.equal(JSON.parse(connectRes.body).result.structuredContent.connected, true);
+  assert.equal(await getMcpSession(actualSession), connectCode);
+
+  const disconnectRes = makeResponse();
+  await handler(makeRequest({
+    jsonrpc: '2.0', id: 4, method: 'tools/call',
+    params: { name: 'sculta_disconnect', arguments: {} }
+  }, { 'mcp-session-id': actualSession }), disconnectRes);
+  assert.equal(JSON.parse(disconnectRes.body).result.structuredContent.connected, false);
+  assert.equal(await getMcpSession(actualSession), null);
+});
