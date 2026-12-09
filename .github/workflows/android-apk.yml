@@ -47,11 +47,11 @@ jobs:
           unzip -q /tmp/gradle-8.9-bin.zip -d /opt
           echo "/opt/gradle-8.9/bin" >> "$GITHUB_PATH"
 
-      - name: Check JavaScript source and tests
-        run: npm run check
-
       - name: Prepare official Sculta WebAssembly engine
         run: ./scripts/prepare-engine.sh
+
+      - name: Check JavaScript and real WASM engine tests
+        run: npm run check
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
