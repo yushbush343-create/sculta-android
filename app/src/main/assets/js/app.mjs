@@ -159,7 +159,7 @@ function clearPreview() {
 
 async function renderCurrent() {
   const png = session.exportScenePngBytes(720, 'quad');
-  session.markRendered();
+  if (typeof session.markRendered === 'function') session.markRendered();
   setPreview(png);
 }
 
@@ -332,7 +332,7 @@ const mcpContext = {
   render() {
     if (!session) throw new Error('Sculta engine is not ready.');
     const png = session.exportScenePngBytes(720, 'quad');
-    session.markRendered();
+    if (typeof session.markRendered === 'function') session.markRendered();
     return png;
   },
   export(format) {
@@ -341,7 +341,7 @@ const mcpContext = {
     if (format === 'svg') return new TextEncoder().encode(session.exportSceneSvg());
     if (format === 'png') {
       const png = session.exportScenePngBytes(1024, 'quad');
-      session.markRendered();
+      if (typeof session.markRendered === 'function') session.markRendered();
       return png;
     }
     return session.exportSceneBytes(format);
