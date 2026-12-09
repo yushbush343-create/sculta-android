@@ -3,6 +3,8 @@ import { SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
 import { getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders } from '../lib/store.js';
 
+export const config = { api: { bodyParser: false } };
+
 const PROTOCOL_VERSION = '2025-03-26';
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const CONNECT_TOOL = {
