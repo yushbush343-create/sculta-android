@@ -159,6 +159,7 @@ function clearPreview() {
 
 async function renderCurrent() {
   const png = session.exportScenePngBytes(720, 'quad');
+  session.markRendered();
   setPreview(png);
 }
 
@@ -179,6 +180,7 @@ async function buildModel() {
     notify('Model built and rendered on this device.');
     inspectorOutput.textContent = result.text || JSON.stringify(result, null, 2);
   } catch (error) {
+    clearPreview();
     previewState.textContent = 'BUILD FAILED';
     notify(error instanceof Error ? error.message : String(error), true);
     inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
@@ -329,13 +331,19 @@ const mcpContext = {
   },
   render() {
     if (!session) throw new Error('Sculta engine is not ready.');
-    return session.exportScenePngBytes(720, 'quad');
+    const png = session.exportScenePngBytes(720, 'quad');
+    session.markRendered();
+    return png;
   },
   export(format) {
     if (!session) throw new Error('Sculta engine is not ready.');
     if (format === 'sculta' || format === 'txt') return new TextEncoder().encode(editor.value);
     if (format === 'svg') return new TextEncoder().encode(session.exportSceneSvg());
-    if (format === 'png') return session.exportScenePngBytes(1024, 'quad');
+    if (format === 'png') {
+      const png = session.exportScenePngBytes(1024, 'quad');
+      session.markRendered();
+      return png;
+    }
     return session.exportSceneBytes(format);
   },
   async undo() {
