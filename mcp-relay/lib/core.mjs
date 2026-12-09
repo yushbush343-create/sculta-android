@@ -1,0 +1,56 @@
+const KEY_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const ALLOWED_TUNNEL_SUFFIXES = ['.loca.lt', '.localtunnel.me'];
+
+export function validateKey(value) {
+  if (typeof value !== 'string' || !KEY_PATTERN.test(value)) {
+    return { ok: false, error: 'Connect code must be 32–128 URL-safe characters.' };
+  }
+  return { ok: true, key: value };
+}
+
+export function validateTunnelUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) {
+    return { ok: false, error: 'Tunnel URL must be a valid HTTPS Localtunnel address.' };
+  }
+
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return { ok: false, error: 'Tunnel URL is not a valid URL.' };
+  }
+
+  const hostname = url.hostname.toLowerCase();
+  const allowedHost = ALLOWED_TUNNEL_SUFFIXES.some((suffix) =>
+    hostname.endsWith(suffix) && hostname.length > suffix.length
+  );
+
+  if (
+    url.protocol !== 'https:' ||
+    !allowedHost ||
+    url.username ||
+    url.password ||
+    (url.pathname !== '/' && url.pathname !== '') ||
+    url.search ||
+    url.hash
+  ) {
+    return { ok: false, error: 'Only public HTTPS Localtunnel hostnames are accepted.' };
+  }
+
+  return { ok: true, tunnelUrl: url.origin };
+}
+
+export function permanentMcpUrl(relayBaseUrl, key) {
+  const base = String(relayBaseUrl).trim().replace(/\/+$/, '');
+  return `${base}/api/mcp/${key}`;
+}
+
+export function isValidRelayBaseUrl(value) {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      !url.search && !url.hash && (url.pathname === '/' || url.pathname === '');
+  } catch {
+    return false;
+  }
+}
