@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SCULTA_TOOLS, executeScultaTool } from '../app/src/main/assets/js/mcp-tools.mjs';
+
+function context(overrides = {}) {
+  return {
+    getStatus: () => ({ ready: true, revision: 4 }),
+    getScript: () => 'units("mm")\nbox(10, 10, 10)',
+    setScript: (script) => ({ saved: true, length: script.length }),
+    build: async (script) => ({ success: true, script, revision: 5 }),
+    inspect: () => ({ observation: 'one solid', lint: 'no warnings' }),
+    render: () => new Uint8Array([137, 80, 78, 71]),
+    export: (format) => new Uint8Array([1, 2, 3, format.length]),
+    undo: () => ({ undone: true }),
+    ...overrides
+  };
+}
+
+test('publishes the supported Sculta MCP tool catalogue', () => {
+  const names = SCULTA_TOOLS.map((tool) => tool.name);
+  assert.deepEqual(names, [
+    'sculta_status',
+    'sculta_get_script',
+    'sculta_set_script',
+    'sculta_build',
+    'sculta_inspect',
+    'sculta_render',
+    'sculta_export',
+    'sculta_undo'
+  ]);
+  assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
+});
+
+test('returns runtime status and current editor script', async () => {
+  assert.deepEqual(await executeScultaTool('sculta_status', {}, context()), {
+    ready: true, revision: 4
+  });
+  assert.equal((await executeScultaTool('sculta_get_script', {}, context())).script,
+    'units("mm")\nbox(10, 10, 10)');
+});
+
+test('sets a non-empty script through the app context', async () => {
+  const result = await executeScultaTool('sculta_set_script', { script: 'box(2,2,2)' }, context());
+  assert.deepEqual(result, { saved: true, length: 10 });
+});
+
+test('rejects empty and oversized scripts before dispatch', async () => {
+  await assert.rejects(
+    executeScultaTool('sculta_set_script', { script: '   ' }, context()),
+    /non-empty/
+  );
+  await assert.rejects(
+    executeScultaTool('sculta_set_script', { script: 'x'.repeat(1_000_001) }, context()),
+    /1 MB/
+  );
+});
+
+test('builds using the submitted script and returns the build result', async () => {
+  const result = await executeScultaTool('sculta_build', { script: 'box(4,4,4)' }, context());
+  assert.equal(result.success, true);
+  assert.equal(result.revision, 5);
+  assert.equal(result.script, 'box(4,4,4)');
+});
+
+test('returns geometry inspection details', async () => {
+  assert.deepEqual(await executeScultaTool('sculta_inspect', {}, context()), {
+    observation: 'one solid', lint: 'no warnings'
+  });
+});
+
+test('encodes preview and export bytes as base64', async () => {
+  const rendered = await executeScultaTool('sculta_render', {}, context());
+  assert.equal(rendered.mimeType, 'image/png');
+  assert.equal(rendered.data, 'iVBORw==');
+  const exported = await executeScultaTool('sculta_export', { format: 'stl' }, context());
+  assert.equal(exported.filename, 'sculta-model.stl');
+  assert.equal(exported.data, 'AQIDAw==');
+});
+
+test('rejects unsupported export formats and unknown tools', async () => {
+  await assert.rejects(executeScultaTool('sculta_export', { format: 'exe' }, context()), /Unsupported/);
+  await assert.rejects(executeScultaTool('not_a_tool', {}, context()), /Unknown Sculta tool/);
+});
