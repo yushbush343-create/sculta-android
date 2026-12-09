@@ -42,13 +42,14 @@ export async function saveTunnel(key, record, ttlSeconds = 86_400) {
   const value = {
     tunnelUrl: record.tunnelUrl,
     token: record.token || '',
+    registrationToken: record.registrationToken || '',
     updatedAt: Date.now()
   };
   if (redisConfig()) {
     await redisCommand(['SET', redisKey(key), JSON.stringify(value), 'EX', String(ttlSeconds)]);
   } else {
     if (process.env.VERCEL) throw new Error('Persistent storage is not configured. Add the Upstash environment variables before connecting Sculta.');
-    localRecords.set(key, { ...value, expiresAt: Date.now() + LOCAL_TTL_MS });
+    localRecords.set(key, { ...value, expiresAt: Date.now() + (ttlSeconds * 1000) });
   }
   cache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
 }
@@ -76,17 +77,18 @@ export async function getTunnel(key, options = {}) {
   return value;
 }
 
-export async function deleteTunnel(key) {
-  let deleted = false;
-  if (redisConfig()) {
-    const result = await redisCommand(['DEL', redisKey(key)]);
-    deleted = Number(result) > 0;
-  } else {
-    if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
-    deleted = localRecords.delete(key);
+export async function deactivateTunnel(key, registrationToken) {
+  const existing = await getTunnel(key, { bypassCache: true });
+  if (!existing) return false;
+  if (!existing.registrationToken || existing.registrationToken !== registrationToken) {
+    throw new Error('Registration token does not own this Sculta connect code.');
   }
-  cache.delete(key);
-  return deleted;
+  await saveTunnel(key, {
+    tunnelUrl: null,
+    token: '',
+    registrationToken
+  }, 30 * 24 * 60 * 60);
+  return true;
 }
 
 export function invalidateCachedTunnel(key) {
