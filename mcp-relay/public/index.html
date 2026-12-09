@@ -15,10 +15,12 @@
 <body>
   <main>
     <h1>Sculta MCP Relay</h1>
-    <p>Permanent HTTPS relay for Sculta Mobile. Deploy this directory on Vercel, configure the Upstash REST environment variables, then paste the deployment URL into the Android app's MCP panel.</p>
-    <p>Permanent endpoint format:</p>
-    <code>/api/mcp/&lt;connect-code&gt;</code>
-    <p>Registration: <code>/api/register</code></p>
+    <p>Permanent Streamable HTTP MCP endpoint for Sculta Mobile. Deploy this directory on Vercel, configure Upstash REST storage, then paste the deployment URL into the Android app's MCP panel.</p>
+    <p>Stable MCP endpoint:</p>
+    <code>/api/mcp</code>
+    <p>Device registration:</p>
+    <code>/api/register</code>
+    <p>Pairing: start the tunnel in Sculta Mobile, copy the private Connect Code, then call <code>sculta_connect</code> from the connected MCP client.</p>
     <p><a href="https://github.com/yushbush343-create/sculta-android">Sculta Mobile source repository</a></p>
   </main>
 </body>
