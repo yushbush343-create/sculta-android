@@ -76,6 +76,30 @@ test('relay tool session connects to an active Sculta device and disconnects', a
   assert.equal(JSON.parse(connectRes.body).result.structuredContent.connected, true);
   assert.equal(await getMcpSession(actualSession), connectCode);
 
+  const originalFetch = globalThis.fetch;
+  let forwardedRequest;
+  globalThis.fetch = async (url, options) => {
+    forwardedRequest = { url, options };
+    return new Response(JSON.stringify({
+      jsonrpc: '2.0',
+      id: 5,
+      result: { content: [{ type: 'text', text: '{"ready":true}' }], structuredContent: { ready: true } }
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const toolRes = makeResponse();
+    await handler(makeRequest({
+      jsonrpc: '2.0', id: 5, method: 'tools/call',
+      params: { name: 'sculta_status', arguments: {} }
+    }, { 'mcp-session-id': actualSession }), toolRes);
+    assert.equal(toolRes.statusCode, 200);
+    assert.equal(JSON.parse(toolRes.body).result.structuredContent.ready, true);
+    assert.equal(forwardedRequest.url, 'https://sculta-test.loca.lt/mcp');
+    assert.equal(forwardedRequest.options.headers.get('authorization'), 'Bearer test-bearer-token-1234567890');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   const disconnectRes = makeResponse();
   await handler(makeRequest({
     jsonrpc: '2.0', id: 4, method: 'tools/call',
@@ -83,4 +107,12 @@ test('relay tool session connects to an active Sculta device and disconnects', a
   }, { 'mcp-session-id': actualSession }), disconnectRes);
   assert.equal(JSON.parse(disconnectRes.body).result.structuredContent.connected, false);
   assert.equal(await getMcpSession(actualSession), null);
+});
+
+test('relay catalogue stays in sync with the Android tool list', async () => {
+  const [{ SCULTA_TOOLS: relayTools }, { SCULTA_TOOLS: appTools }] = await Promise.all([
+    import('../mcp-relay/lib/tools.mjs'),
+    import('../app/src/main/assets/js/mcp-tools.mjs')
+  ]);
+  assert.deepEqual(relayTools.map((tool) => tool.name), appTools.map((tool) => tool.name));
 });
