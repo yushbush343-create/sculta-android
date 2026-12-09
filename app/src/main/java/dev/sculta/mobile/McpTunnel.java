@@ -33,6 +33,7 @@ public final class McpTunnel {
     private final String relayBase;
     private final String connectCode;
     private final String bearerToken;
+    private final String registrationToken;
     private final Listener listener;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final Set<Socket> openSockets = ConcurrentHashMap.newKeySet();
@@ -41,10 +42,11 @@ public final class McpTunnel {
     private volatile String registeredTunnelUrl;
     private volatile ExecutorService workers;
 
-    public McpTunnel(String relayBase, String connectCode, String bearerToken, Listener listener) {
+    public McpTunnel(String relayBase, String connectCode, String bearerToken, String registrationToken, Listener listener) {
         this.relayBase = relayBase.replaceAll("/+$", "");
         this.connectCode = connectCode;
         this.bearerToken = bearerToken;
+        this.registrationToken = registrationToken;
         this.listener = listener;
     }
 
@@ -260,7 +262,8 @@ public final class McpTunnel {
             JSONObject body = new JSONObject()
                     .put("key", connectCode)
                     .put("tunnelUrl", tunnelUrl)
-                    .put("token", bearerToken);
+                    .put("token", bearerToken)
+                    .put("registrationToken", registrationToken);
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(bytes);
@@ -291,7 +294,10 @@ public final class McpTunnel {
                 connection.setReadTimeout(4_000);
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
-                byte[] body = new JSONObject().put("key", connectCode).toString().getBytes(StandardCharsets.UTF_8);
+                byte[] body = new JSONObject()
+                        .put("key", connectCode)
+                        .put("registrationToken", registrationToken)
+                        .toString().getBytes(StandardCharsets.UTF_8);
                 try (OutputStream output = connection.getOutputStream()) { output.write(body); }
                 connection.getResponseCode();
             } catch (Exception error) {
