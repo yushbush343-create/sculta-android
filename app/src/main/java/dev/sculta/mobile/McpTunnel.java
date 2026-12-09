@@ -278,7 +278,7 @@ public final class McpTunnel {
             if (!response.optBoolean("ok")) throw new IllegalStateException("Relay refused the tunnel registration.");
             String url = response.optString("permanentMcpUrl");
             if (url.isEmpty()) throw new IllegalStateException("Relay did not return a permanent MCP URL.");
-            return url;
+            return relayBase + "/api/mcp";
         } finally {
             connection.disconnect();
         }
