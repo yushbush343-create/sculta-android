@@ -160,7 +160,6 @@ function clearPreview() {
 async function renderCurrent() {
   const png = session.exportScenePngBytes(720, 'quad');
   setPreview(png);
-  if (session.canMarkRendered()) session.markRendered();
 }
 
 async function buildModel() {
