@@ -1,8 +1,13 @@
 {
   "version": 2,
   "functions": {
+    "api/mcp.js": {
+      "memory": 1024,
+      "maxDuration": 60
+    },
     "api/mcp/[key].js": {
-      "memory": 1024
+      "memory": 1024,
+      "maxDuration": 60
     }
   }
 }
