@@ -172,7 +172,7 @@ public final class LocalMcpServer {
         throw new JSONException("Unsupported MCP method: " + method);
     }
 
-    private static JSONObject toolCatalogue() throws JSONException {
+    private static JSONArray toolCatalogue() throws JSONException {
         JSONArray tools = new JSONArray();
         tools.put(tool("sculta_status", "Check whether the local Sculta engine is ready and get the current build revision.", new JSONObject(), new JSONArray()));
         tools.put(tool("sculta_get_script", "Read the script currently open in the Sculta editor.", new JSONObject(), new JSONArray()));
