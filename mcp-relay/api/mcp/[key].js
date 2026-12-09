@@ -77,7 +77,7 @@ export default async function handler(req, res) {
   } catch (error) {
     return res.status(503).json({ error: error.message || 'Relay storage is unavailable.' });
   }
-  if (!record) {
+  if (!record || !record.tunnelUrl || !record.token) {
     return res.status(503).json({
       error: 'Sculta is offline. Open Sculta Mobile and start its MCP tunnel.'
     });
