@@ -3,10 +3,13 @@ const startButton = document.getElementById('mcp-start');
 const stopButton = document.getElementById('mcp-stop');
 const copyButton = document.getElementById('mcp-copy');
 const endpointText = document.getElementById('mcp-endpoint');
+const connectCodeText = document.getElementById('mcp-connect-code');
+const copyCodeButton = document.getElementById('mcp-copy-code');
 const detailText = document.getElementById('mcp-detail');
 const statePill = document.getElementById('mcp-state-pill');
 
 let endpoint = '';
+let connectCode = '';
 
 function readNativeSettings() {
   try {
@@ -14,7 +17,10 @@ function readNativeSettings() {
     const settings = JSON.parse(NativeBridge.getMcpSettings());
     relayInput.value = settings.relayUrl || relayInput.value || '';
     endpoint = settings.endpoint || '';
+    connectCode = settings.connectCode || '';
     endpointText.textContent = endpoint || 'Start the tunnel to register this phone.';
+    connectCodeText.textContent = connectCode || 'Generated on this device.';
+    copyCodeButton.disabled = !connectCode;
     copyButton.disabled = !endpoint;
     if (settings.running) {
       statePill.textContent = 'CONNECTING';
@@ -79,6 +85,16 @@ stopButton.addEventListener('click', () => {
     endpoint = '';
     endpointText.textContent = 'Start the tunnel to register this phone.';
     copyButton.disabled = true;
+  } catch (error) {
+    detailText.textContent = error.message || String(error);
+  }
+});
+
+copyCodeButton.addEventListener('click', () => {
+  if (!connectCode) return;
+  try {
+    NativeBridge.copyMcpUrl(connectCode);
+    detailText.textContent = 'Private Connect Code copied. Use it with sculta_connect in your ChatGPT session.';
   } catch (error) {
     detailText.textContent = error.message || String(error);
   }
