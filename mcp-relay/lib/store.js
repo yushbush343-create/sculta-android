@@ -1,6 +1,7 @@
 const CACHE_TTL_MS = 45_000;
 const LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
 const localRecords = new Map();
+const localSessions = new Map();
 const cache = new Map();
 
 function redisConfig() {
@@ -108,4 +109,41 @@ export function getBaseUrl(req) {
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   const protocol = req.headers['x-forwarded-proto'] || 'https';
   return `${protocol}://${host}`;
+}
+
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+function sessionRedisKey(sessionId) {
+  return `sculta:mcp-session:${sessionId}`;
+}
+
+export async function saveMcpSession(sessionId, connectCode) {
+  if (redisConfig()) {
+    await redisCommand(['SET', sessionRedisKey(sessionId), connectCode, 'EX', String(SESSION_TTL_SECONDS)]);
+  } else {
+    if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+    localSessions.set(sessionId, { connectCode, expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 });
+  }
+}
+
+export async function getMcpSession(sessionId) {
+  if (!sessionId) return null;
+  if (redisConfig()) {
+    const value = await redisCommand(['GET', sessionRedisKey(sessionId)]);
+    return typeof value === 'string' && value ? value : null;
+  }
+  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+  const record = localSessions.get(sessionId);
+  if (!record || record.expiresAt <= Date.now()) {
+    localSessions.delete(sessionId);
+    return null;
+  }
+  return record.connectCode;
+}
+
+export async function deleteMcpSession(sessionId) {
+  if (!sessionId) return false;
+  if (redisConfig()) return Number(await redisCommand(['DEL', sessionRedisKey(sessionId)])) > 0;
+  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+  return localSessions.delete(sessionId);
 }
