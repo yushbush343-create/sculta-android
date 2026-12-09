@@ -9,7 +9,6 @@ permissions:
 
 jobs:
   unpack:
-    if: hashFiles('sculta-mobile-android-project.zip') != ''
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -18,12 +17,14 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract project files
+        if: hashFiles('sculta-mobile-android-project.zip') != ''
         run: |
           unzip -q sculta-mobile-android-project.zip -d /tmp/sculta-project
           cp -a /tmp/sculta-project/sculta-android/. .
           rm sculta-mobile-android-project.zip
 
       - name: Commit extracted files
+        if: hashFiles('sculta-mobile-android-project.zip') != ''
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
