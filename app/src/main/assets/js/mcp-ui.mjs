@@ -1,0 +1,97 @@
+const relayInput = document.getElementById('mcp-relay-url');
+const startButton = document.getElementById('mcp-start');
+const stopButton = document.getElementById('mcp-stop');
+const copyButton = document.getElementById('mcp-copy');
+const endpointText = document.getElementById('mcp-endpoint');
+const detailText = document.getElementById('mcp-detail');
+const statePill = document.getElementById('mcp-state-pill');
+
+let endpoint = '';
+
+function readNativeSettings() {
+  try {
+    if (!window.NativeBridge?.getMcpSettings) return;
+    const settings = JSON.parse(NativeBridge.getMcpSettings());
+    relayInput.value = settings.relayUrl || relayInput.value || '';
+    endpoint = settings.endpoint || '';
+    endpointText.textContent = endpoint || 'Start the tunnel to register this phone.';
+    copyButton.disabled = !endpoint;
+    if (settings.running) {
+      statePill.textContent = 'CONNECTING';
+      startButton.disabled = true;
+      stopButton.disabled = false;
+    }
+  } catch (error) {
+    detailText.textContent = 'Could not read Android MCP settings: ' + error.message;
+  }
+}
+
+function showState(state) {
+  const labels = {
+    stopped: 'OFFLINE',
+    starting: 'STARTING',
+    connecting: 'CONNECTING',
+    connected: 'CONNECTED',
+    reconnecting: 'RECONNECTING',
+    error: 'ERROR'
+  };
+  statePill.textContent = labels[state.state] || String(state.state || 'UNKNOWN').toUpperCase();
+  statePill.dataset.state = state.state || 'unknown';
+  detailText.textContent = state.detail || '';
+  if (state.url) {
+    endpoint = state.url;
+    endpointText.textContent = endpoint;
+    copyButton.disabled = false;
+  }
+  const active = ['starting', 'connecting', 'connected', 'reconnecting'].includes(state.state);
+  startButton.disabled = active;
+  stopButton.disabled = !active && state.state !== 'error';
+  if (state.state === 'error') startButton.disabled = false;
+  if (state.state === 'stopped') {
+    startButton.disabled = false;
+    stopButton.disabled = true;
+  }
+}
+
+window.onMcpStatus = showState;
+
+startButton.addEventListener('click', () => {
+  const relay = relayInput.value.trim().replace(/\/+$/, '');
+  if (!/^https:\/\/[^/]+$/i.test(relay)) {
+    detailText.textContent = 'Enter your deployed Vercel relay URL, for example https://sculta-mcp.vercel.app.';
+    relayInput.focus();
+    return;
+  }
+  startButton.disabled = true;
+  statePill.textContent = 'STARTING';
+  detailText.textContent = 'Starting the local MCP server and requesting a public tunnel…';
+  try {
+    NativeBridge.startMcpTunnel(relay);
+    readNativeSettings();
+  } catch (error) {
+    showState({ state: 'error', detail: error.message || String(error) });
+  }
+});
+
+stopButton.addEventListener('click', () => {
+  try {
+    NativeBridge.stopMcpTunnel();
+    endpoint = '';
+    endpointText.textContent = 'Start the tunnel to register this phone.';
+    copyButton.disabled = true;
+  } catch (error) {
+    detailText.textContent = error.message || String(error);
+  }
+});
+
+copyButton.addEventListener('click', () => {
+  if (!endpoint) return;
+  try {
+    NativeBridge.copyMcpUrl(endpoint);
+    detailText.textContent = 'Permanent MCP URL copied to clipboard.';
+  } catch (error) {
+    detailText.textContent = error.message || String(error);
+  }
+});
+
+readNativeSettings();
