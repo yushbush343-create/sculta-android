@@ -1,5 +1,17 @@
-import { registrationTokenMatches, validateKey, validateRegistrationToken, validateTunnelUrl } from '../lib/core.mjs';
-import { deactivateTunnel, getTunnel, getBaseUrl, getStorageBackend, saveTunnel, setCorsHeaders } from '../lib/store.js';
+import {
+  registrationTokenMatches,
+  validateKey,
+  validateRegistrationToken,
+  validateTunnelUrl
+} from '../lib/core.mjs';
+import {
+  deactivateTunnel,
+  getTunnel,
+  getBaseUrl,
+  getStorageBackend,
+  saveTunnel,
+  setCorsHeaders
+} from '../lib/store.js';
 
 function parseBody(req) {
   if (!req.body) return {};
@@ -18,7 +30,10 @@ export default async function handler(req, res) {
     const key = validateKey(body.key);
     if (!key.ok) return res.status(400).json({ ok: false, error: key.error });
 
-    const registration = validateRegistrationToken(body.registrationToken);\n    if (!registration.ok) return res.status(400).json({ ok: false, error: registration.error });\n\n    const tunnel = validateTunnelUrl(body.tunnelUrl);
+    const registration = validateRegistrationToken(body.registrationToken);
+    if (!registration.ok) return res.status(400).json({ ok: false, error: registration.error });
+
+    const tunnel = validateTunnelUrl(body.tunnelUrl);
     if (!tunnel.ok) return res.status(400).json({ ok: false, error: tunnel.error });
 
     if (typeof body.token !== 'string' || body.token.length < 16 || body.token.length > 512) {
@@ -26,9 +41,26 @@ export default async function handler(req, res) {
     }
 
     try {
+      const existing = await getTunnel(key.key, { bypassCache: true });
+      if (existing && !registrationTokenMatches(existing.registrationToken, registration.token)) {
+        return res.status(403).json({
+          ok: false,
+          error: 'This connect code is already registered to another device owner.'
+        });
+      }
+
       await saveTunnel(key.key, {
         tunnelUrl: tunnel.tunnelUrl,
-        token: body.token
+        token: body.token,
+        registrationToken: registration.token
+      });
+
+      const base = getBaseUrl(req);
+      return res.status(200).json({
+        ok: true,
+        permanentMcpUrl: `${base}/api/mcp/${key.key}`,
+        storage: getStorageBackend(),
+        ttlSeconds: 86_400
       });
     } catch (error) {
       return res.status(503).json({
@@ -36,14 +68,6 @@ export default async function handler(req, res) {
         error: error instanceof Error ? error.message : 'Could not save the tunnel registration.'
       });
     }
-
-    const base = getBaseUrl(req);
-    return res.status(200).json({
-      ok: true,
-      permanentMcpUrl: `${base}/api/mcp/${key.key}`,
-      storage: getStorageBackend(),
-      ttlSeconds: 86_400
-    });
   }
 
   if (req.method === 'DELETE') {
@@ -51,11 +75,16 @@ export default async function handler(req, res) {
     const queryKey = Array.isArray(req.query?.key) ? req.query.key[0] : req.query?.key;
     const key = validateKey(body.key ?? queryKey);
     if (!key.ok) return res.status(400).json({ ok: false, error: key.error });
+
+    const registration = validateRegistrationToken(body.registrationToken);
+    if (!registration.ok) return res.status(400).json({ ok: false, error: registration.error });
+
     try {
-      const deleted = await deleteTunnel(key.key);
+      const deleted = await deactivateTunnel(key.key, registration.token);
       return res.status(200).json({ ok: true, deleted });
     } catch (error) {
-      return res.status(503).json({
+      const status = error instanceof Error && error.message.includes('does not own') ? 403 : 503;
+      return res.status(status).json({
         ok: false,
         error: error instanceof Error ? error.message : 'Could not unregister the tunnel.'
       });
