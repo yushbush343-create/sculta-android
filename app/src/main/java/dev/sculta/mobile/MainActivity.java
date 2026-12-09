@@ -164,6 +164,16 @@ public final class MainActivity extends Activity {
         return token;
     }
 
+    private String getOrCreateMcpRegistrationToken() {
+        SharedPreferences preferences = mcpPreferences();
+        String token = preferences.getString("registration_token", "");
+        if (token.length() < 32) {
+            token = generateSecret("reg_", 48);
+            preferences.edit().putString("registration_token", token).apply();
+        }
+        return token;
+    }
+
     private JSONObject mcpSettingsJson() {
         try {
             SharedPreferences preferences = mcpPreferences();
@@ -199,7 +209,8 @@ public final class MainActivity extends Activity {
 
             mcpServer = new LocalMcpServer(MCP_PORT, token, (name, arguments) -> dispatchMcpTool(name, arguments));
             mcpServer.start();
-            mcpTunnel = new McpTunnel(relay, connectCode, token, (state, url, detail) ->
+            String registrationToken = getOrCreateMcpRegistrationToken();
+            mcpTunnel = new McpTunnel(relay, connectCode, token, registrationToken, (state, url, detail) ->
                     notifyMcpState(state, url, detail));
             notifyMcpState("starting", relay + "/api/mcp/" + connectCode, "Starting local MCP server and public tunnel…");
             mcpTunnel.start();
