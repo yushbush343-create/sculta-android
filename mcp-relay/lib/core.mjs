@@ -54,3 +54,16 @@ export function isValidRelayBaseUrl(value) {
     return false;
   }
 }
+
+export function validateRegistrationToken(value) {
+  if (typeof value !== 'string' || value.length < 32 || value.length > 512 ||
+      !/^[A-Za-z0-9_-]+$/.test(value)) {
+    return { ok: false, error: 'Registration token must be 32–512 URL-safe characters.' };
+  }
+  return { ok: true, token: value };
+}
+
+export function registrationTokenMatches(existing, presented) {
+  if (!existing) return true;
+  return typeof presented === 'string' && existing === presented;
+}
