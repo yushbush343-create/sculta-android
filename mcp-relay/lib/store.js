@@ -105,7 +105,6 @@ export function setCorsHeaders(res) {
 }
 
 export function getBaseUrl(req) {
-  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   const protocol = req.headers['x-forwarded-proto'] || 'https';
   return `${protocol}://${host}`;
