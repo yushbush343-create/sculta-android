@@ -47,3 +47,24 @@ test('builds a stable MCP URL from a relay base and persistent key', () => {
     'https://sculta-mcp.vercel.app/api/mcp/sc_' + 'b'.repeat(96)
   );
 });
+
+test('accepts a separate URL-safe registration token', async () => {
+  const { validateRegistrationToken } = await import('../mcp-relay/lib/core.mjs');
+  const token = 'r_'.concat('x'.repeat(64));
+  assert.deepEqual(validateRegistrationToken(token), { ok: true, token });
+});
+
+test('rejects malformed registration tokens', async () => {
+  const { validateRegistrationToken } = await import('../mcp-relay/lib/core.mjs');
+  for (const token of ['', 'short', 'x'.repeat(513), 'x'.repeat(40) + '/']) {
+    assert.equal(validateRegistrationToken(token).ok, false);
+  }
+});
+
+test('allows the first registration but prevents another party replacing an existing tunnel', async () => {
+  const { registrationTokenMatches } = await import('../mcp-relay/lib/core.mjs');
+  assert.equal(registrationTokenMatches(null, 'first-secret'), true);
+  assert.equal(registrationTokenMatches('first-secret', 'first-secret'), true);
+  assert.equal(registrationTokenMatches('first-secret', 'attacker-secret'), false);
+  assert.equal(registrationTokenMatches('first-secret', undefined), false);
+});
