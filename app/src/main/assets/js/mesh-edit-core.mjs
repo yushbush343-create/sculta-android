@@ -321,3 +321,124 @@ export function insetSelectedFaces(positionInput, indexInput, faceSelection, dis
     innerFaceIndices
   };
 }
+
+
+/**
+ * Chamfers selected manifold edges on indexed triangle meshes. The selected
+ * edge's two adjacent triangles are trimmed along face-local offset lines;
+ * a new two-triangle bevel strip bridges those lines. To keep topology valid,
+ * selected edges must be non-coplanar and must not share a source triangle.
+ */
+export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, width) {
+  const topology = buildMeshTopology(positionInput, indexInput);
+  const edgeIds = [...new Set(Array.from(edgeSelection ?? []))]
+    .map((id) => readIndex(id, topology.edges.length, 'Edge index'));
+  if (!edgeIds.length) throw new RangeError('Select at least one edge before beveling.');
+
+  const amount = Number(width);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new RangeError('Bevel width must be a positive finite number.');
+  }
+
+  const edgePlans = [];
+  const occupiedFaces = new Set();
+  for (const edgeId of edgeIds) {
+    const edge = topology.edges[edgeId];
+    if (edge.faces.length !== 2) {
+      throw new RangeError('Only manifold edges with exactly two adjacent faces can be beveled.');
+    }
+    for (const faceId of edge.faces) {
+      if (occupiedFaces.has(faceId)) {
+        throw new RangeError('Selected bevel edges must not share a triangle in this version.');
+      }
+      occupiedFaces.add(faceId);
+    }
+
+    const [faceA, faceB] = edge.faces;
+    const edgeVector = [
+      Number(positionInput[edge.b * 3]) - Number(positionInput[edge.a * 3]),
+      Number(positionInput[edge.b * 3 + 1]) - Number(positionInput[edge.a * 3 + 1]),
+      Number(positionInput[edge.b * 3 + 2]) - Number(positionInput[edge.a * 3 + 2])
+    ];
+    const edgeLength = Math.hypot(...edgeVector);
+    if (edgeLength < 1e-10) throw new RangeError('A zero-length edge cannot be beveled.');
+    const edgeDirection = edgeVector.map((value) => value / edgeLength);
+    const normalA = faceNormal(positionInput, topology.faces[faceA]);
+    const normalB = faceNormal(positionInput, topology.faces[faceB]);
+    const crease = Math.hypot(
+      normalA[0] - normalB[0],
+      normalA[1] - normalB[1],
+      normalA[2] - normalB[2]
+    );
+    if (crease < 1e-4) {
+      throw new RangeError('Coplanar triangulation edges are not bevelable; select a real corner edge.');
+    }
+
+    const sidePlans = [];
+    for (const faceId of [faceA, faceB]) {
+      const face = topology.faces[faceId];
+      const opposite = face.find((vertex) => vertex !== edge.a && vertex !== edge.b);
+      const offset = opposite * 3;
+      const start = edge.a * 3;
+      const relative = [
+        Number(positionInput[offset]) - Number(positionInput[start]),
+        Number(positionInput[offset + 1]) - Number(positionInput[start + 1]),
+        Number(positionInput[offset + 2]) - Number(positionInput[start + 2])
+      ];
+      const projection = relative.reduce((sum, value, axis) => sum + value * edgeDirection[axis], 0);
+      const inward = relative.map((value, axis) => value - projection * edgeDirection[axis]);
+      const altitude = Math.hypot(...inward);
+      if (altitude < 1e-10) throw new RangeError('Selected edge has an invalid adjacent triangle.');
+      if (amount >= altitude * 0.45) {
+        throw new RangeError('Bevel width is too large for the adjacent face triangles.');
+      }
+      sidePlans.push({
+        faceId,
+        inward: inward.map((value) => value / altitude),
+        opposite
+      });
+    }
+    edgePlans.push({ edge, sidePlans });
+  }
+
+  const positionValues = Array.from(positionInput, Number);
+  const replacements = new Map();
+  const bevelTriangles = [];
+  for (const plan of edgePlans) {
+    const sideIds = [];
+    for (const side of plan.sidePlans) {
+      const mapping = new Map();
+      for (const vertex of [plan.edge.a, plan.edge.b]) {
+        const base = vertex * 3;
+        const createdId = positionValues.length / 3;
+        positionValues.push(
+          Number(positionInput[base]) + side.inward[0] * amount,
+          Number(positionInput[base + 1]) + side.inward[1] * amount,
+          Number(positionInput[base + 2]) + side.inward[2] * amount
+        );
+        mapping.set(vertex, createdId);
+      }
+      replacements.set(side.faceId, mapping);
+      sideIds.push(mapping);
+    }
+    const first = sideIds[0], second = sideIds[1];
+    const a1 = first.get(plan.edge.a), b1 = first.get(plan.edge.b);
+    const a2 = second.get(plan.edge.a), b2 = second.get(plan.edge.b);
+    bevelTriangles.push([a1, b1, b2], [a1, b2, a2]);
+  }
+
+  const indexValues = [];
+  for (let faceId = 0; faceId < topology.faceCount; faceId += 1) {
+    const face = topology.faces[faceId];
+    const mapping = replacements.get(faceId);
+    const replacement = mapping ? face.map((vertex) => mapping.get(vertex) ?? vertex) : face;
+    indexValues.push(...replacement);
+  }
+  for (const triangle of bevelTriangles) indexValues.push(...triangle);
+
+  return {
+    positions: new Float32Array(positionValues),
+    indices: new Uint32Array(indexValues),
+    bevelFaceIndices: edgePlans.map((_, index) => topology.faceCount + index * 2)
+  };
+}
