@@ -8,6 +8,6 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test ../tests/mcp-relay.test.mjs"
+    "test": "node --test ../tests/mcp-relay.test.mjs ../tests/mcp-session.test.mjs"
   }
 }
