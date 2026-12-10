@@ -4,6 +4,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
+import { createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
@@ -41,6 +42,9 @@ export class ScultaViewport {
     this.componentMode = 'object';
     this.componentSelections = { vertex: new Set(), edge: new Set(), face: new Set() };
     this.topologyByObject = new Map();
+    this.baseMeshesByObject = new Map();
+    this.modifierStacks = new Map();
+    this.modifierSequence = 0;
     this.componentOverlay = null;
     this.editHistory = [];
     this.hasEdits = false;
@@ -213,6 +217,8 @@ export class ScultaViewport {
     }
     this.clearComponentSelection();
     this.topologyByObject.clear();
+    this.baseMeshesByObject.clear();
+    this.modifierStacks.clear();
     this.editHistory = [];
     this.hasEdits = false;
     this.selectedObject = null;
@@ -287,6 +293,8 @@ export class ScultaViewport {
         const positions = geometry.getAttribute('position').array;
         const indices = geometry.index.array;
         this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
+        this.baseMeshesByObject.set(object.uuid, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
+        this.modifierStacks.set(object.uuid, []);
         geometry.computeVertexNormals();
         geometry.computeBoundingBox();
         geometry.computeBoundingSphere();
@@ -579,10 +587,87 @@ export class ScultaViewport {
     return { bevelFaces: this.componentSelections.face.size };
   }
 
+  selectedModifierStack() {
+    return this.selectedObject ? (this.modifierStacks.get(this.selectedObject.uuid) || []).map((item) => ({ ...item })) : [];
+  }
+
+  recordModifierHistory(mesh) {
+    this.editHistory.push({
+      mesh, kind: 'modifier',
+      positions: new Float32Array(mesh.geometry.getAttribute('position').array),
+      indices: new Uint32Array(mesh.geometry.index.array),
+      base: this.baseMeshesByObject.get(mesh.uuid),
+      stack: this.selectedModifierStack()
+    });
+    if (this.editHistory.length > 20) this.editHistory.shift();
+  }
+
+  refreshModifierGeometry(mesh, stack) {
+    const base = this.baseMeshesByObject.get(mesh.uuid);
+    if (!base) throw new Error('The selected mesh has no editable base geometry.');
+    const evaluated = evaluateModifierStack(base, stack);
+    mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(evaluated.positions, 3));
+    mesh.geometry.setIndex(new THREE.BufferAttribute(evaluated.indices, 1));
+    mesh.geometry.computeVertexNormals();
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+    this.topologyByObject.set(mesh.uuid, buildMeshTopology(evaluated.positions, evaluated.indices));
+    this.modifierStacks.set(mesh.uuid, stack.map((item) => ({ ...item })));
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+  }
+
+  addModifier(type) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to add modifiers.');
+    const stack = this.selectedModifierStack();
+    const modifier = createModifier(type, `modifier-${++this.modifierSequence}`);
+    this.recordModifierHistory(mesh);
+    this.refreshModifierGeometry(mesh, [...stack, modifier]);
+    return modifier;
+  }
+
+  changeModifier(id, changes) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh first.');
+    const stack = this.selectedModifierStack();
+    const next = updateModifier(stack, id, changes);
+    this.recordModifierHistory(mesh);
+    this.refreshModifierGeometry(mesh, next);
+    return next;
+  }
+
+  reorderModifier(id, offset) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh first.');
+    this.recordModifierHistory(mesh);
+    const stack = moveModifier(this.selectedModifierStack(), id, offset);
+    this.refreshModifierGeometry(mesh, stack);
+    return stack;
+  }
+
+  deleteModifier(id) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh first.');
+    this.recordModifierHistory(mesh);
+    const stack = removeModifier(this.selectedModifierStack(), id);
+    this.refreshModifierGeometry(mesh, stack);
+    return stack;
+  }
+
   undoEdit() {
     const entry = this.editHistory.pop();
     if (!entry) return false;
-    if (entry.kind === 'object') {
+    if (entry.kind === 'modifier') {
+      const geometry = entry.mesh.geometry;
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(entry.indices), 1));
+      this.baseMeshesByObject.set(entry.mesh.uuid, entry.base);
+      this.modifierStacks.set(entry.mesh.uuid, entry.stack.map((item) => ({ ...item })));
+      this.topologyByObject.set(entry.mesh.uuid, buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array));
+      geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+      this.refreshComponentOverlay(); this.selectionBox?.update();
+    } else if (entry.kind === 'object') {
       entry.mesh.position.copy(entry.position);
       entry.mesh.quaternion.copy(entry.quaternion);
       entry.mesh.scale.copy(entry.scale);
