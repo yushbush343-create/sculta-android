@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildMeshTopology,
+  selectedVerticesForComponents,
+  transformMeshVertices
+} from '../app/src/main/assets/js/mesh-edit-core.mjs';
+
+const square = {
+  positions: new Float32Array([
+    0, 0, 0,
+    1, 0, 0,
+    1, 1, 0,
+    0, 1, 0
+  ]),
+  indices: new Uint16Array([0, 1, 2, 0, 2, 3])
+};
+
+test('builds unique undirected edges and face adjacency from indexed triangles', () => {
+  const topology = buildMeshTopology(square.positions, square.indices);
+
+  assert.equal(topology.vertexCount, 4);
+  assert.equal(topology.faceCount, 2);
+  assert.equal(topology.edges.length, 5);
+  const sharedDiagonal = topology.edges.find((edge) => edge.a === 0 && edge.b === 2);
+  assert.deepEqual(sharedDiagonal.faces, [0, 1]);
+});
+
+test('rejects malformed or out-of-range triangle indices', () => {
+  assert.throws(() => buildMeshTopology([0, 0, 0, 1, 0], [0, 1, 2]), /positions/);
+  assert.throws(() => buildMeshTopology(square.positions, [0, 1, 9]), /index 9/);
+  assert.throws(() => buildMeshTopology(square.positions, [0, 1]), /triangles/);
+});
+
+test('expands a face selection to unique vertices without changing mesh data', () => {
+  const topology = buildMeshTopology(square.positions, square.indices);
+
+  assert.deepEqual(
+    selectedVerticesForComponents(topology, 'face', [0, 1]),
+    [0, 1, 2, 3]
+  );
+  assert.deepEqual(
+    selectedVerticesForComponents(topology, 'edge', [0]),
+    [0, 1]
+  );
+  assert.deepEqual(
+    selectedVerticesForComponents(topology, 'vertex', [3, 1, 3]),
+    [1, 3]
+  );
+});
+
+test('translates only selected vertices', () => {
+  const moved = transformMeshVertices(square.positions, [1, 2], {
+    translate: [2, -1, 0]
+  });
+
+  assert.deepEqual([...moved.slice(0, 3)], [0, 0, 0]);
+  assert.deepEqual([...moved.slice(3, 6)], [3, -1, 0]);
+  assert.deepEqual([...moved.slice(6, 9)], [3, 0, 0]);
+  assert.deepEqual([...moved.slice(9, 12)], [0, 1, 0]);
+});
+
+test('rotates and scales around the selected vertices centroid', () => {
+  const moved = transformMeshVertices(square.positions, [0, 1], {
+    scale: [2, 1, 1],
+    rotate: [0, 0, 90]
+  });
+
+  // The selected endpoints are stretched around their midpoint, then rotated.
+  assert.ok(Math.abs(moved[0] - 0.5) < 1e-6);
+  assert.ok(Math.abs(moved[1] + 0.5) < 1e-6);
+  assert.ok(Math.abs(moved[3] - 0.5) < 1e-6);
+  assert.ok(Math.abs(moved[4] - 1.5) < 1e-6);
+  assert.deepEqual([...moved.slice(6)], [...square.positions.slice(6)]);
+});
+
+test('rejects transforms with non-finite values and missing component selections', () => {
+  assert.throws(() => transformMeshVertices(square.positions, [], {}), /select at least one/);
+  assert.throws(() => transformMeshVertices(square.positions, [1], {
+    translate: [0, Number.NaN, 0]
+  }), /finite/);
+  assert.throws(() => transformMeshVertices(square.positions, [8], {}), /vertex index 8/);
+});
