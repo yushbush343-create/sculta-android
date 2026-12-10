@@ -123,7 +123,7 @@ function setStatus(state, label) {
 
 function setBusy(busy) {
   appBusy = busy;
-  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button']) {
+  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button', 'bevel-edge-button']) {
     el(id).disabled = busy || !session;
   }
   el('run-button').textContent = busy ? 'Building…' : '▶  Build';
@@ -208,6 +208,7 @@ function updateEditState(state) {
   const canEditFaces = Boolean(!appBusy && session && mode === 'face' && count > 0);
   el('extrude-face-button').disabled = !canEditFaces;
   el('inset-face-button').disabled = !canEditFaces;
+  el('bevel-edge-button').disabled = appBusy || !session || mode !== 'edge' || count === 0;
   meshEditHint.textContent = state?.hasEdits
     ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
     : mode === 'object'
@@ -583,6 +584,15 @@ for (const button of document.querySelectorAll('[data-view]')) {
     else viewport.setView(view);
   });
 }
+el('bevel-edge-button').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    const width = Number(el('edge-bevel-width').value);
+    const result = viewport.applyEdgeBevel(width);
+    currentRevision += 1;
+    notify(`Bevel created ${result.bevelFaces} face segments.`);
+  } catch (error) { notify(error.message || String(error), true); }
+});
 el('spec-button').addEventListener('click', () => {
   if (!session) return;
   try {
