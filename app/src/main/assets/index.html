@@ -115,14 +115,59 @@
         </div>
         <div class="viewport" id="viewport">
           <div class="viewport-grid" aria-hidden="true"></div>
+          <canvas id="viewport-canvas" aria-label="Interactive three-dimensional model viewport"></canvas>
           <div class="preview-placeholder" id="preview-placeholder">
             <div class="placeholder-cube"><span></span><span></span><span></span></div>
             <strong>Your model appears here</strong>
-            <p>Write a script and tap Build to generate a four-view studio render.</p>
+            <p>Build a model, then drag to orbit, pinch to zoom, and use two fingers to pan.</p>
           </div>
-          <img id="preview-image" alt="Four-view render of the current 3D model" hidden>
-          <div class="viewport-caption"><span>SCULTA RENDERER</span><span>QUAD VIEW · 720 PX</span></div>
+          <img id="preview-image" alt="Static fallback render of the current 3D model" hidden>
+          <div class="viewport-toolbar" aria-label="Camera views">
+            <button type="button" data-view="fit">Fit</button>
+            <button type="button" data-view="front">Front</button>
+            <button type="button" data-view="right">Right</button>
+            <button type="button" data-view="top">Top</button>
+            <button type="button" data-view="iso">Iso</button>
+          </div>
+          <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <section class="mesh-edit-panel" aria-label="Mesh component editing">
+          <div class="mesh-edit-heading"><span>EDIT MODE</span><span id="mesh-edit-status">No component selected</span></div>
+          <div class="mesh-mode-row" role="group" aria-label="Component selection mode">
+            <button type="button" data-component-mode="object" class="active">Object</button>
+            <button type="button" data-component-mode="vertex">Vertex</button>
+            <button type="button" data-component-mode="edge">Edge</button>
+            <button type="button" data-component-mode="face">Face</button>
+          </div>
+          <div class="mesh-transform-row">
+            <select id="transform-operation" aria-label="Transform operation">
+              <option value="move">Move</option>
+              <option value="rotate">Rotate °</option>
+              <option value="scale">Scale</option>
+            </select>
+            <label>X<input id="transform-x" type="number" step="0.1" value="0" inputmode="decimal"></label>
+            <label>Y<input id="transform-y" type="number" step="0.1" value="0" inputmode="decimal"></label>
+            <label>Z<input id="transform-z" type="number" step="0.1" value="0" inputmode="decimal"></label>
+          </div>
+          <div class="mesh-geometry-row">
+            <label>Face distance<input id="face-operation-distance" type="number" step="0.1" value="1" inputmode="decimal"></label>
+            <button id="extrude-face-button" type="button" disabled>Extrude</button>
+            <button id="inset-face-button" type="button" disabled>Inset</button>
+          </div>
+          <div class="mesh-bevel-row">
+            <label>Edge bevel width<input id="edge-bevel-width" type="number" step="0.1" min="0.01" value="0.2" inputmode="decimal"></label>
+            <button id="bevel-edge-button" type="button" disabled>Bevel selected edges</button>
+          </div>
+          <div class="mesh-action-row">
+            <button id="apply-transform" type="button" disabled>Apply transform</button>
+            <button id="undo-edit-button" type="button" disabled>Undo edit</button>
+          </div>
+          <p id="mesh-edit-hint">Choose Object, Vertex, Edge, or Face, then tap the model to select.</p>
+        </section>
+        <section class="scene-outliner" aria-label="Scene hierarchy">
+          <div class="scene-outliner-heading"><span>SCENE HIERARCHY</span><span id="scene-count">0 OBJECTS</span></div>
+          <div id="scene-list" class="scene-list"><p class="scene-empty">Build a model to populate the scene.</p></div>
+        </section>
         <div class="preview-actions">
           <button id="inspect-button" class="button button-quiet" disabled>Inspect geometry</button>
           <span id="build-time" class="build-time">No build yet</span>

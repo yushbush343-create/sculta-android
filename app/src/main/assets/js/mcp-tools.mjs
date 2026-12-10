@@ -25,7 +25,7 @@ export const SCULTA_TOOLS = [
   },
   {
     name: 'sculta_build',
-    description: 'Strictly evaluate a Sculta-Pipe script and refresh the four-view model preview.',
+    description: 'Strictly evaluate a Sculta-Pipe script and refresh the live 3D viewport.',
     inputSchema: {
       type: 'object',
       properties: { script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS } },
