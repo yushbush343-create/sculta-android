@@ -121,7 +121,7 @@ function setStatus(state, label) {
 }
 
 function setBusy(busy) {
-  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button']) {
+  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button']) {
     el(id).disabled = busy || !session;
   }
   el('run-button').textContent = busy ? 'Building…' : '▶  Build';
@@ -202,11 +202,16 @@ function updateEditState(state) {
   }
   el('apply-transform').disabled = !session || count === 0;
   el('undo-edit-button').disabled = !session || !state?.canUndo;
+  const canEditFaces = Boolean(session && mode === 'face' && count > 0);
+  el('extrude-face-button').disabled = !canEditFaces;
+  el('inset-face-button').disabled = !canEditFaces;
   meshEditHint.textContent = state?.hasEdits
     ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
     : mode === 'object'
       ? 'Tap a part or choose it in the hierarchy. Move, rotate, or scale the whole object.'
-      : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
+      : mode === 'face'
+        ? 'Tap a triangle to select it. Use Extrude or Inset for real mesh geometry changes; hold Shift to multi-select.'
+        : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
 }
 
 async function ensureViewport() {
@@ -551,6 +556,17 @@ el('undo-edit-button').addEventListener('click', () => {
   if (viewport.undoEdit()) notify('Last viewport mesh edit undone.');
   else notify('There is no viewport mesh edit to undo.', true);
 });
+for (const [id, operation] of [['extrude-face-button', 'extrude'], ['inset-face-button', 'inset']]) {
+  el(id).addEventListener('click', () => {
+    if (!viewport) return;
+    try {
+      const distance = Number(el('face-operation-distance').value);
+      const result = viewport.applyFaceOperation(operation, distance);
+      currentRevision += 1;
+      notify(`${operation[0].toUpperCase() + operation.slice(1)} completed on ${result.selectedFaces} face${result.selectedFaces === 1 ? '' : 's'}.`);
+    } catch (error) { notify(error.message || String(error), true); }
+  });
+}
 el('inspect-button').addEventListener('click', showInspector);
 el('close-inspector').addEventListener('click', () => { inspector.hidden = true; });
 el('example-flange').addEventListener('click', () => applyExample('flange'));
