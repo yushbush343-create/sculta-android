@@ -8,7 +8,6 @@ import {
   insetSelectedFaces,
   bevelSelectedEdges,
   shouldShowObjectBounds,
-  vertexMarkerRadius,
   screenSpaceMarkerRadius
 } from '../app/src/main/assets/js/mesh-edit-core.mjs';
 
