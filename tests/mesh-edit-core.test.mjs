@@ -7,7 +7,8 @@ import {
   extrudeSelectedFaces,
   insetSelectedFaces,
   bevelSelectedEdges,
-  shouldShowObjectBounds
+  shouldShowObjectBounds,
+  vertexMarkerRadius
 } from '../app/src/main/assets/js/mesh-edit-core.mjs';
 
 const square = {
@@ -168,4 +169,13 @@ test('shows object bounds only in object selection mode', () => {
   assert.equal(shouldShowObjectBounds('edge', true), false);
   assert.equal(shouldShowObjectBounds('face', true), false);
   assert.equal(shouldShowObjectBounds('object', false), false);
+});
+
+
+test('keeps vertex markers small and proportional to mesh size', () => {
+  assert.equal(vertexMarkerRadius(0), 0.025);
+  assert.equal(vertexMarkerRadius(1), 0.025);
+  assert.equal(vertexMarkerRadius(10), 0.12);
+  assert.equal(vertexMarkerRadius(1000), 0.12);
+  assert.throws(() => vertexMarkerRadius(Number.NaN), /finite/);
 });
