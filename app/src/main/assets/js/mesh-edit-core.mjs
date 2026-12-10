@@ -448,3 +448,13 @@ export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, wid
 export function shouldShowObjectBounds(mode, hasSelection) {
   return mode === 'object' && Boolean(hasSelection);
 }
+
+
+/** Return a bounded world-space radius for a selected-vertex marker. */
+export function vertexMarkerRadius(boundsRadius) {
+  const radius = Number(boundsRadius);
+  if (!Number.isFinite(radius) || radius < 0) {
+    throw new TypeError('Mesh bounds radius must be a finite non-negative number.');
+  }
+  return Math.max(0.025, Math.min(0.12, radius * 0.012));
+}
