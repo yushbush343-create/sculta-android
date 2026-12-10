@@ -23,6 +23,7 @@ import android.provider.OpenableColumns;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -211,8 +212,15 @@ public final class MainActivity extends Activity {
             mcpServer = new LocalMcpServer(MCP_PORT, token, (name, arguments) -> dispatchMcpTool(name, arguments));
             mcpServer.start();
             String registrationToken = getOrCreateMcpRegistrationToken();
-            mcpTunnel = new McpTunnel(relay, connectCode, token, registrationToken, (state, url, detail) ->
-                    notifyMcpState(state, url, detail));
+            mcpTunnel = new McpTunnel(
+                    relay,
+                    connectCode,
+                    token,
+                    registrationToken,
+                    new File(getApplicationInfo().nativeLibraryDir, "libcloudflared.so"),
+                    getFilesDir(),
+                    (state, url, detail) -> notifyMcpState(state, url, detail)
+            );
             notifyMcpState("starting", relay + "/api/mcp/" + connectCode, "Starting local MCP server and public tunnel…");
             mcpTunnel.start();
         } catch (Exception error) {

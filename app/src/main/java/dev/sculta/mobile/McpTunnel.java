@@ -1,33 +1,28 @@
 package dev.sculta.mobile;
 
 import android.util.Log;
-
 import org.json.JSONObject;
-
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class McpTunnel {
-    public interface Listener {
-        void onState(String state, String permanentUrl, String detail);
-    }
+    public interface Listener { void onState(String state, String permanentUrl, String detail); }
 
     private static final String TAG = "ScultaTunnel";
     private static final int LOCAL_PORT = 44755;
-    private static final String[] BROKERS = {"localtunnel.me", "loca.lt"};
+    private static final long URL_START_TIMEOUT_MS = 60_000L;
     private static final long REREGISTER_MS = 30L * 60L * 1000L;
     private static final long HEALTH_PROBE_INTERVAL_MS = 45_000L;
     private static final int MAX_HEALTH_PROBE_FAILURES = 2;
@@ -36,111 +31,170 @@ public final class McpTunnel {
     private final String connectCode;
     private final String bearerToken;
     private final String registrationToken;
+    private final File cloudflaredBinary;
+    private final File appFilesDir;
     private final Listener listener;
     private final AtomicBoolean running = new AtomicBoolean(false);
-    private final Set<Socket> openSockets = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean relayRegistered = new AtomicBoolean(false);
 
+    private volatile Process cloudflaredProcess;
     private volatile String permanentUrl;
     private volatile String registeredTunnelUrl;
-    private volatile ExecutorService workers;
+    private volatile String lastLogLine = "";
 
-    public McpTunnel(String relayBase, String connectCode, String bearerToken, String registrationToken, Listener listener) {
+    public McpTunnel(String relayBase, String connectCode, String bearerToken, String registrationToken,
+                     File cloudflaredBinary, File appFilesDir, Listener listener) {
         this.relayBase = relayBase.replaceAll("/+$", "");
         this.connectCode = connectCode;
         this.bearerToken = bearerToken;
         this.registrationToken = registrationToken;
+        this.cloudflaredBinary = cloudflaredBinary;
+        this.appFilesDir = appFilesDir;
         this.listener = listener;
     }
 
     public void start() {
         if (!running.compareAndSet(false, true)) return;
-        Thread supervisor = new Thread(this::supervise, "sculta-mcp-tunnel");
+        Thread supervisor = new Thread(this::supervise, "sculta-cloudflare-tunnel");
         supervisor.setDaemon(true);
         supervisor.start();
     }
 
     public void stop() {
-        if (!running.compareAndSet(true, false)) return;
-        closeSockets();
-        ExecutorService pool = workers;
-        if (pool != null) pool.shutdownNow();
+        running.set(false);
+        terminateCloudflared();
         unregister();
         notifyState("stopped", permanentUrl, "MCP tunnel stopped.");
     }
 
-    public boolean isRunning() {
-        return running.get();
-    }
-
-    public String getPermanentUrl() {
-        return permanentUrl;
-    }
+    public boolean isRunning() { return running.get(); }
+    public String getPermanentUrl() { return permanentUrl; }
 
     private void supervise() {
-        int retry = 0;
-        while (running.get()) {
-            try {
-                notifyState("connecting", permanentUrl, "Requesting a public Localtunnel address…");
-                TunnelInfo info = requestTunnel();
-                registeredTunnelUrl = info.publicUrl + "/mcp";
-                permanentUrl = registerWithRelay(registeredTunnelUrl);
-                notifyState("connected", permanentUrl, "Tunnel connected and registered with the relay.");
-
-                AtomicBoolean generationFailed = new AtomicBoolean(false);
-                AtomicInteger failedConnections = new AtomicInteger(0);
-                ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(info.maxConnections, 4)));
-                workers = pool;
-                int count = Math.max(1, Math.min(info.maxConnections, 4));
-                for (int index = 0; index < count; index++) {
-                    final int workerId = index;
-                    pool.execute(() -> runWorker(info, generationFailed, failedConnections, workerId));
-                }
-
-                long lastRegistration = System.currentTimeMillis();
-                long lastHealthProbe = lastRegistration;
-                int healthProbeFailures = 0;
-                while (running.get() && !generationFailed.get()) {
-                    Thread.sleep(500);
-                    long now = System.currentTimeMillis();
-
-                    if (now - lastHealthProbe >= HEALTH_PROBE_INTERVAL_MS) {
-                        lastHealthProbe = now;
-                        if (probeTunnelHealth()) {
-                            healthProbeFailures = 0;
-                        } else if (++healthProbeFailures >= MAX_HEALTH_PROBE_FAILURES) {
-                            generationFailed.set(true);
-                            break;
-                        }
-                    }
-
-                    if (now - lastRegistration >= REREGISTER_MS) {
-                        registerWithRelay(registeredTunnelUrl);
-                        lastRegistration = now;
-                        notifyState("connected", permanentUrl, "Tunnel registration refreshed.");
-                    }
-                }
-
-                generationFailed.set(true);
-                closeSockets();
-                pool.shutdownNow();
-                pool.awaitTermination(3, TimeUnit.SECONDS);
-                workers = null;
-                if (running.get()) {
-                    notifyState("reconnecting", permanentUrl, "Tunnel connection dropped; requesting a fresh address…");
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (Exception error) {
-                retry = Math.min(retry + 1, 4);
-                String detail = error.getMessage() == null ? "Tunnel connection failed." : error.getMessage();
-                notifyState("error", permanentUrl, detail);
-                sleepQuietly(new long[]{5, 10, 30, 60}[retry - 1] * 1000L);
+        try {
+            if (!cloudflaredBinary.isFile()) {
+                throw new IllegalStateException(
+                        "Cloudflare Tunnel binary is missing for this device. Install the ARM64 Sculta APK build."
+                );
             }
+            cloudflaredBinary.setExecutable(true, false);
+
+            File resolverFile = new File(appFilesDir, "sculta-resolv.conf");
+            try (FileOutputStream output = new FileOutputStream(resolverFile)) {
+                output.write("nameserver 1.1.1.1\nnameserver 8.8.8.8\n".getBytes(StandardCharsets.US_ASCII));
+            }
+
+            notifyState("connecting", "", "Starting Cloudflare Quick Tunnel…");
+            ProcessBuilder builder = new ProcessBuilder(
+                    cloudflaredBinary.getAbsolutePath(),
+                    "tunnel", "--no-autoupdate", "--edge-ip-version", "4",
+                    "--protocol", "http2", "--loglevel", "info",
+                    "--url", "http://127.0.0.1:" + LOCAL_PORT
+            );
+            builder.redirectInput(resolverFile);
+            builder.redirectErrorStream(true);
+            builder.environment().put("GODEBUG", "netdns=go");
+
+            Process process = builder.start();
+            cloudflaredProcess = process;
+            CountDownLatch urlReady = new CountDownLatch(1);
+            AtomicReference<String> publicUrl = new AtomicReference<>();
+            Thread outputReader = new Thread(
+                    () -> readCloudflaredOutput(process, publicUrl, urlReady),
+                    "sculta-cloudflare-output"
+            );
+            outputReader.setDaemon(true);
+            outputReader.start();
+
+            long deadline = System.currentTimeMillis() + URL_START_TIMEOUT_MS;
+            while (running.get() && process.isAlive()
+                    && System.currentTimeMillis() < deadline
+                    && !urlReady.await(400, TimeUnit.MILLISECONDS)) {
+                // Wait for cloudflared to print the assigned trycloudflare.com hostname.
+            }
+            if (!running.get()) return;
+
+            String tunnelHost = publicUrl.get();
+            if (tunnelHost == null) {
+                String exit = process.isAlive() ? "still running" : "exit code " + process.exitValue();
+                throw new IllegalStateException(
+                        "Cloudflare did not provide a Quick Tunnel URL (" + exit + "). " + usefulLastLog()
+                );
+            }
+
+            registeredTunnelUrl = tunnelHost + "/mcp";
+            notifyState("connecting", "", "Cloudflare tunnel created. Registering this phone with Vercel…");
+            permanentUrl = registerWithRelay(registeredTunnelUrl);
+            relayRegistered.set(true);
+            notifyState("connected", permanentUrl,
+                    "Cloudflare tunnel connected and registered with your Vercel relay.");
+
+            long lastRegistration = System.currentTimeMillis();
+            long lastHealthProbe = lastRegistration;
+            int healthProbeFailures = 0;
+            while (running.get()) {
+                if (process.waitFor(1, TimeUnit.SECONDS)) break;
+                long now = System.currentTimeMillis();
+
+                if (now - lastHealthProbe >= HEALTH_PROBE_INTERVAL_MS) {
+                    lastHealthProbe = now;
+                    if (probeTunnelHealth()) {
+                        healthProbeFailures = 0;
+                    } else if (++healthProbeFailures >= MAX_HEALTH_PROBE_FAILURES) {
+                        throw new IllegalStateException(
+                                "Cloudflare tunnel health checks failed twice. " + usefulLastLog()
+                        );
+                    }
+                }
+
+                if (now - lastRegistration >= REREGISTER_MS) {
+                    permanentUrl = registerWithRelay(registeredTunnelUrl);
+                    lastRegistration = now;
+                    notifyState("connected", permanentUrl, "Cloudflare tunnel registration refreshed.");
+                }
+            }
+
+            if (running.get()) {
+                throw new IllegalStateException(
+                        "Cloudflare Tunnel stopped unexpectedly (exit code " + process.exitValue() + "). "
+                                + usefulLastLog()
+                );
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            if (running.get()) notifyState("error", permanentUrl, "Cloudflare tunnel startup was interrupted.");
+        } catch (Exception error) {
+            if (running.get()) {
+                String detail = error.getMessage() == null ? "Cloudflare tunnel failed." : error.getMessage();
+                notifyState("error", permanentUrl, detail);
+            }
+        } finally {
+            running.set(false);
+            terminateCloudflared();
+            unregister();
         }
-        closeSockets();
-        ExecutorService pool = workers;
-        if (pool != null) pool.shutdownNow();
+    }
+
+    private void readCloudflaredOutput(Process process, AtomicReference<String> publicUrl, CountDownLatch urlReady) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lastLogLine = line.trim();
+                Log.d(TAG, line);
+                String found = CloudflareTunnelUrlParser.extract(lastLogLine);
+                if (found != null && publicUrl.compareAndSet(null, found)) urlReady.countDown();
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Could not read cloudflared output.", error);
+        }
+    }
+
+    private String usefulLastLog() {
+        String line = lastLogLine;
+        return line == null || line.isEmpty()
+                ? "No diagnostic output was returned by cloudflared."
+                : "Last cloudflared message: " + line;
     }
 
     private boolean probeTunnelHealth() {
@@ -160,130 +214,6 @@ public final class McpTunnel {
         }
     }
 
-    private void runWorker(TunnelInfo info, AtomicBoolean generationFailed, AtomicInteger failedConnections, int workerId) {
-        while (running.get() && !generationFailed.get()) {
-            Socket remote = new Socket();
-            try {
-                remote.connect(new InetSocketAddress(info.brokerHost, info.remotePort), 10_000);
-                remote.setSoTimeout(750);
-                remote.setTcpNoDelay(true);
-                openSockets.add(remote);
-                failedConnections.set(0);
-                bridgeOne(remote, generationFailed);
-            } catch (Exception error) {
-                failedConnections.incrementAndGet();
-                if (failedConnections.get() >= 8) generationFailed.set(true);
-                sleepQuietly(400);
-            } finally {
-                openSockets.remove(remote);
-                closeQuietly(remote);
-            }
-        }
-    }
-
-    private void bridgeOne(Socket remote, AtomicBoolean generationFailed) throws Exception {
-        ByteArrayOutputStream firstBytes = new ByteArrayOutputStream();
-        InputStream remoteInput = remote.getInputStream();
-        byte[] buffer = new byte[8192];
-        while (running.get() && !generationFailed.get()) {
-            try {
-                int count = remoteInput.read(buffer);
-                if (count < 0) return;
-                if (count > 0) {
-                    firstBytes.write(buffer, 0, count);
-                    break;
-                }
-            } catch (java.net.SocketTimeoutException timeout) {
-                // Wait until the relay has a request for this tunnel connection.
-            }
-        }
-        if (!running.get() || generationFailed.get() || firstBytes.size() == 0) return;
-
-        Socket local = new Socket();
-        try {
-            local.connect(new InetSocketAddress("127.0.0.1", LOCAL_PORT), 5_000);
-            local.setSoTimeout(1_000);
-            local.setTcpNoDelay(true);
-            openSockets.add(local);
-            OutputStream localOutput = local.getOutputStream();
-            localOutput.write(firstBytes.toByteArray());
-            localOutput.flush();
-
-            AtomicBoolean done = new AtomicBoolean(false);
-            Thread upstream = new Thread(() -> copy(local, remote, done), "sculta-tunnel-up-" + Thread.currentThread().getId());
-            upstream.setDaemon(true);
-            upstream.start();
-            copy(remote, local, done);
-            done.set(true);
-            closeQuietly(local);
-            closeQuietly(remote);
-            try { upstream.join(1_500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-        } finally {
-            openSockets.remove(local);
-            closeQuietly(local);
-        }
-    }
-
-    private void copy(Socket source, Socket destination, AtomicBoolean done) {
-        byte[] buffer = new byte[16 * 1024];
-        try {
-            InputStream input = source.getInputStream();
-            OutputStream output = destination.getOutputStream();
-            while (running.get() && !done.get()) {
-                try {
-                    int count = input.read(buffer);
-                    if (count < 0) break;
-                    if (count > 0) {
-                        output.write(buffer, 0, count);
-                        output.flush();
-                    }
-                } catch (java.net.SocketTimeoutException timeout) {
-                    // Poll stop state.
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            done.set(true);
-        }
-    }
-
-    private TunnelInfo requestTunnel() throws Exception {
-        String lastError = "No Localtunnel broker responded.";
-        for (String broker : BROKERS) {
-            HttpURLConnection connection = null;
-            try {
-                connection = (HttpURLConnection) new URL("https://" + broker + "/?new").openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(12_000);
-                connection.setReadTimeout(12_000);
-                connection.setRequestProperty("Accept", "application/json");
-                int status = connection.getResponseCode();
-                if (status < 200 || status >= 300) {
-                    lastError = "Localtunnel broker returned HTTP " + status + ".";
-                    continue;
-                }
-                String body = readText(connection.getInputStream(), 32 * 1024);
-                JSONObject json = new JSONObject(body);
-                String publicUrl = json.getString("url");
-                int remotePort = json.getInt("port");
-                int maxConnections = json.optInt("max_conn_count", 4);
-                URL parsed = new URL(publicUrl);
-                if (!"https".equalsIgnoreCase(parsed.getProtocol())) throw new IllegalStateException("Tunnel broker returned a non-HTTPS URL.");
-                String host = parsed.getHost().toLowerCase();
-                if (!(host.endsWith(".loca.lt") || host.endsWith(".localtunnel.me"))) {
-                    throw new IllegalStateException("Tunnel broker returned an unexpected hostname.");
-                }
-                if (remotePort < 1 || remotePort > 65535) throw new IllegalStateException("Tunnel broker returned an invalid TCP port.");
-                return new TunnelInfo(broker, remotePort, publicUrl.replaceAll("/+$", ""), maxConnections);
-            } catch (Exception error) {
-                lastError = error.getMessage() == null ? error.toString() : error.getMessage();
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
-        }
-        throw new IllegalStateException("Could not open public Localtunnel: " + lastError);
-    }
-
     private String registerWithRelay(String tunnelUrl) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(relayBase + "/api/register").openConnection();
         try {
@@ -298,19 +228,26 @@ public final class McpTunnel {
                     .put("token", bearerToken)
                     .put("registrationToken", registrationToken);
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-            try (OutputStream output = connection.getOutputStream()) {
-                output.write(bytes);
-            }
+            try (OutputStream output = connection.getOutputStream()) { output.write(bytes); }
+
             int status = connection.getResponseCode();
-            String responseBody = readText(status >= 400 ? connection.getErrorStream() : connection.getInputStream(), 32 * 1024);
+            String responseBody = readText(
+                    status >= 400 ? connection.getErrorStream() : connection.getInputStream(), 32 * 1024
+            );
             if (status < 200 || status >= 300) {
                 JSONObject error = new JSONObject(responseBody);
-                throw new IllegalStateException(error.optString("error", "Relay registration failed with HTTP " + status + "."));
+                throw new IllegalStateException(
+                        error.optString("error", "Relay registration failed with HTTP " + status + ".")
+                );
             }
             JSONObject response = new JSONObject(responseBody);
-            if (!response.optBoolean("ok")) throw new IllegalStateException("Relay refused the tunnel registration.");
-            String url = response.optString("permanentMcpUrl");
-            if (url.isEmpty()) throw new IllegalStateException("Relay did not return a permanent MCP URL.");
+            if (!response.optBoolean("ok")) {
+                throw new IllegalStateException("Relay refused the tunnel registration.");
+            }
+            String returnedUrl = response.optString("permanentMcpUrl");
+            if (returnedUrl.isEmpty()) {
+                throw new IllegalStateException("Relay did not return a permanent MCP URL.");
+            }
             return relayBase + "/api/mcp";
         } finally {
             connection.disconnect();
@@ -318,6 +255,7 @@ public final class McpTunnel {
     }
 
     private void unregister() {
+        if (!relayRegistered.getAndSet(false)) return;
         new Thread(() -> {
             HttpURLConnection connection = null;
             try {
@@ -341,13 +279,24 @@ public final class McpTunnel {
         }, "sculta-mcp-unregister").start();
     }
 
-    private void notifyState(String state, String url, String detail) {
-        if (listener != null) listener.onState(state, url, detail);
+    private void terminateCloudflared() {
+        Process process = cloudflaredProcess;
+        cloudflaredProcess = null;
+        if (process == null) return;
+        try {
+            process.destroy();
+            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+        } catch (Exception error) {
+            Log.w(TAG, "Could not stop cloudflared cleanly.", error);
+            process.destroyForcibly();
+        }
     }
 
-    private void closeSockets() {
-        for (Socket socket : openSockets) closeQuietly(socket);
-        openSockets.clear();
+    private void notifyState(String state, String url, String detail) {
+        if (listener != null) listener.onState(state, url, detail);
     }
 
     private static String readText(InputStream input, int maxBytes) throws Exception {
@@ -356,31 +305,12 @@ public final class McpTunnel {
             byte[] buffer = new byte[4096];
             int count;
             while ((count = source.read(buffer)) != -1) {
-                if (output.size() + count > maxBytes) throw new IllegalStateException("Response exceeded the size limit.");
+                if (output.size() + count > maxBytes) {
+                    throw new IllegalStateException("Response exceeded the size limit.");
+                }
                 output.write(buffer, 0, count);
             }
             return output.toString("UTF-8");
-        }
-    }
-
-    private static void sleepQuietly(long millis) {
-        try { Thread.sleep(millis); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-    }
-
-    private static void closeQuietly(Socket socket) {
-        try { socket.close(); } catch (Exception ignored) { }
-    }
-
-    private static final class TunnelInfo {
-        final String brokerHost;
-        final int remotePort;
-        final String publicUrl;
-        final int maxConnections;
-        TunnelInfo(String brokerHost, int remotePort, String publicUrl, int maxConnections) {
-            this.brokerHost = brokerHost;
-            this.remotePort = remotePort;
-            this.publicUrl = publicUrl;
-            this.maxConnections = maxConnections;
         }
     }
 }

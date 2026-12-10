@@ -30,6 +30,12 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Set up Go for the Android tunnel binary
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+
       # GitHub's Ubuntu hosted image already includes Android command-line tools.
       # Avoid setup-android@v3 here: it invokes the removed legacy "tools" SDK package.
       - name: Install Android SDK packages
@@ -50,8 +56,14 @@ jobs:
       - name: Prepare official Sculta WebAssembly engine
         run: ./scripts/prepare-engine.sh
 
+      - name: Build Cloudflare Tunnel binary for Android ARM64
+        run: bash scripts/prepare-cloudflared.sh
+
       - name: Check JavaScript and real WASM engine tests
         run: npm run check
+
+      - name: Run Android unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug

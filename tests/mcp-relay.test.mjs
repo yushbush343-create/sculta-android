@@ -20,6 +20,20 @@ test('accepts a public HTTPS Localtunnel address and normalizes its trailing sla
   });
 });
 
+test('accepts a public HTTPS Cloudflare Quick Tunnel address', () => {
+  assert.deepEqual(validateTunnelUrl('https://quiet-blue-otter.trycloudflare.com/'), {
+    ok: true,
+    tunnelUrl: 'https://quiet-blue-otter.trycloudflare.com'
+  });
+});
+
+test('preserves the MCP route on a Cloudflare Quick Tunnel URL', () => {
+  assert.deepEqual(validateTunnelUrl('https://quiet-blue-otter.trycloudflare.com/mcp'), {
+    ok: true,
+    tunnelUrl: 'https://quiet-blue-otter.trycloudflare.com/mcp'
+  });
+});
+
 test('preserves the MCP route on the registered tunnel URL', () => {
   assert.deepEqual(validateTunnelUrl('https://sculta-demo.loca.lt/mcp'), {
     ok: true,
@@ -35,7 +49,8 @@ test('rejects insecure, private, credentialed, or non-Localtunnel targets', () =
     'https://example.com',
     'https://user:pass@sculta-demo.loca.lt',
     'https://sculta-demo.loca.lt/path',
-    'https://sculta-demo.loca.lt/?x=1'
+    'https://sculta-demo.loca.lt/?x=1',
+    'https://quiet-blue-otter.trycloudflare.com.attacker.test'
   ]) {
     assert.equal(validateTunnelUrl(url).ok, false, url);
   }

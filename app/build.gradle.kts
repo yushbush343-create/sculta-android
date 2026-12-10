@@ -10,8 +10,8 @@ android {
         applicationId = "dev.sculta.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     compileOptions {
@@ -19,9 +19,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    packaging {
+        jniLibs {
+            // The bundled cloudflared executable is launched through ProcessBuilder.
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
         }
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
 }

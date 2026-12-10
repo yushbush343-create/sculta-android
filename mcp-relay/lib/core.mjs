@@ -1,5 +1,5 @@
 const KEY_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
-const ALLOWED_TUNNEL_SUFFIXES = ['.loca.lt', '.localtunnel.me'];
+const ALLOWED_TUNNEL_SUFFIXES = ['.loca.lt', '.localtunnel.me', '.trycloudflare.com'];
 
 export function validateKey(value) {
   if (typeof value !== 'string' || !KEY_PATTERN.test(value)) {
@@ -10,7 +10,7 @@ export function validateKey(value) {
 
 export function validateTunnelUrl(value) {
   if (typeof value !== 'string' || value.length > 2048) {
-    return { ok: false, error: 'Tunnel URL must be a valid HTTPS Localtunnel address.' };
+    return { ok: false, error: 'Tunnel URL must be a valid HTTPS address from a supported public tunnel provider.' };
   }
 
   let url;
@@ -34,7 +34,7 @@ export function validateTunnelUrl(value) {
     url.search ||
     url.hash
   ) {
-    return { ok: false, error: 'Only public HTTPS Localtunnel hostnames are accepted.' };
+    return { ok: false, error: 'Only supported public HTTPS tunnel hostnames are accepted.' };
   }
 
   return { ok: true, tunnelUrl: url.origin + (url.pathname === '/mcp' ? '/mcp' : '') };
