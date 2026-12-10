@@ -442,3 +442,9 @@ export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, wid
     bevelFaceIndices: edgePlans.map((_, index) => topology.faceCount + index * 2)
   };
 }
+
+
+/** Returns whether the object-level bounding outline belongs in the current selection mode. */
+export function shouldShowObjectBounds(mode, hasSelection) {
+  return mode === 'object' && Boolean(hasSelection);
+}
