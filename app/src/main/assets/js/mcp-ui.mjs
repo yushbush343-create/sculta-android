@@ -70,7 +70,7 @@ startButton.addEventListener('click', () => {
   }
   startButton.disabled = true;
   statePill.textContent = 'STARTING';
-  detailText.textContent = 'Starting Sculta's local MCP server and creating a Cloudflare Quick Tunnel…';
+  detailText.textContent = "Starting Sculta’s local MCP server and creating a Cloudflare Quick Tunnel…";
   try {
     NativeBridge.startMcpTunnel(relay);
     readNativeSettings();
