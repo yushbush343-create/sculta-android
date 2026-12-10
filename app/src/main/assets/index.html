@@ -115,14 +115,26 @@
         </div>
         <div class="viewport" id="viewport">
           <div class="viewport-grid" aria-hidden="true"></div>
+          <canvas id="viewport-canvas" aria-label="Interactive three-dimensional model viewport"></canvas>
           <div class="preview-placeholder" id="preview-placeholder">
             <div class="placeholder-cube"><span></span><span></span><span></span></div>
             <strong>Your model appears here</strong>
-            <p>Write a script and tap Build to generate a four-view studio render.</p>
+            <p>Build a model, then drag to orbit, pinch to zoom, and use two fingers to pan.</p>
           </div>
-          <img id="preview-image" alt="Four-view render of the current 3D model" hidden>
-          <div class="viewport-caption"><span>SCULTA RENDERER</span><span>QUAD VIEW · 720 PX</span></div>
+          <img id="preview-image" alt="Static fallback render of the current 3D model" hidden>
+          <div class="viewport-toolbar" aria-label="Camera views">
+            <button type="button" data-view="fit">Fit</button>
+            <button type="button" data-view="front">Front</button>
+            <button type="button" data-view="right">Right</button>
+            <button type="button" data-view="top">Top</button>
+            <button type="button" data-view="iso">Iso</button>
+          </div>
+          <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <section class="scene-outliner" aria-label="Scene hierarchy">
+          <div class="scene-outliner-heading"><span>SCENE HIERARCHY</span><span id="scene-count">0 OBJECTS</span></div>
+          <div id="scene-list" class="scene-list"><p class="scene-empty">Build a model to populate the scene.</p></div>
+        </section>
         <div class="preview-actions">
           <button id="inspect-button" class="button button-quiet" disabled>Inspect geometry</button>
           <span id="build-time" class="build-time">No build yet</span>
