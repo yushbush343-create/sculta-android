@@ -169,3 +169,155 @@ export function transformMeshVertices(positionInput, vertexSelection, options = 
 
   return output;
 }
+
+
+function faceNormal(positions, face) {
+  const [a, b, c] = face.map((id) => {
+    const offset = id * 3;
+    return [positions[offset], positions[offset + 1], positions[offset + 2]];
+  });
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const normal = [
+    ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2],
+    ab[0] * ac[1] - ab[1] * ac[0]
+  ];
+  const length = Math.hypot(...normal);
+  if (length < 1e-10) throw new RangeError('Selected face has zero area and cannot be edited.');
+  return normal.map((component) => component / length);
+}
+
+function selectedFaceIds(topology, selection) {
+  const ids = [...new Set(Array.from(selection ?? []))]
+    .map((id) => readIndex(id, topology.faceCount, 'Face index'));
+  if (!ids.length) throw new RangeError('Select at least one face before using this operation.');
+  return ids;
+}
+
+/**
+ * Extrudes a connected or disconnected face selection. The old selected faces
+ * become the extrusion bottom, duplicated vertices form the new cap, and side
+ * walls are created only along the boundary of the selected face region.
+ */
+export function extrudeSelectedFaces(positionInput, indexInput, faceSelection, distance) {
+  const topology = buildMeshTopology(positionInput, indexInput);
+  const faceIds = selectedFaceIds(topology, faceSelection);
+  const amount = Number(distance);
+  if (!Number.isFinite(amount) || Math.abs(amount) < 1e-10) {
+    throw new RangeError('Extrusion distance must be a non-zero finite number.');
+  }
+
+  const normalsByVertex = new Map();
+  const boundary = new Map();
+  for (const faceId of faceIds) {
+    const face = topology.faces[faceId];
+    const normal = faceNormal(positionInput, face);
+    for (const vertex of face) {
+      const sum = normalsByVertex.get(vertex) || [0, 0, 0];
+      sum[0] += normal[0]; sum[1] += normal[1]; sum[2] += normal[2];
+      normalsByVertex.set(vertex, sum);
+    }
+    for (let side = 0; side < 3; side += 1) {
+      const edgeId = topology.faceEdges[faceId][side];
+      const entry = boundary.get(edgeId) || { count: 0, a: face[side], b: face[(side + 1) % 3] };
+      entry.count += 1;
+      boundary.set(edgeId, entry);
+    }
+  }
+
+  const cloneIds = new Map();
+  const positionValues = Array.from(positionInput, Number);
+  for (const [vertex, sum] of normalsByVertex) {
+    const length = Math.hypot(...sum) || 1;
+    const offset = vertex * 3;
+    const clone = positionValues.length / 3;
+    cloneIds.set(vertex, clone);
+    positionValues.push(
+      Number(positionInput[offset]) + (sum[0] / length) * amount,
+      Number(positionInput[offset + 1]) + (sum[1] / length) * amount,
+      Number(positionInput[offset + 2]) + (sum[2] / length) * amount
+    );
+  }
+
+  const indexValues = Array.from(indexInput, Number);
+  const topFaceIndices = [];
+  for (const faceId of faceIds) {
+    const face = topology.faces[faceId];
+    topFaceIndices.push(indexValues.length / 3);
+    indexValues.push(...face.map((vertex) => cloneIds.get(vertex)));
+  }
+  for (const entry of boundary.values()) {
+    if (entry.count !== 1) continue;
+    const a = entry.a, b = entry.b;
+    const movedA = cloneIds.get(a), movedB = cloneIds.get(b);
+    indexValues.push(a, b, movedB, a, movedB, movedA);
+  }
+
+  return {
+    positions: new Float32Array(positionValues),
+    indices: new Uint32Array(indexValues),
+    topFaceIndices
+  };
+}
+
+/**
+ * Insets selected triangles by a physical distance measured toward each
+ * triangle centroid. The operation replaces each selected triangle with a
+ * ring (six triangles) and a smaller inner triangle.
+ */
+export function insetSelectedFaces(positionInput, indexInput, faceSelection, distance) {
+  const topology = buildMeshTopology(positionInput, indexInput);
+  const faceIds = selectedFaceIds(topology, faceSelection);
+  const amount = Number(distance);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new RangeError('Inset distance must be a positive finite number.');
+  }
+
+  const selected = new Set(faceIds);
+  const positionValues = Array.from(positionInput, Number);
+  const indexValues = [];
+  for (let faceId = 0; faceId < topology.faceCount; faceId += 1) {
+    if (!selected.has(faceId)) indexValues.push(...topology.faces[faceId]);
+  }
+
+  const innerFaceIndices = [];
+  for (const faceId of faceIds) {
+    const face = topology.faces[faceId];
+    const points = face.map((vertex) => {
+      const offset = vertex * 3;
+      return [Number(positionInput[offset]), Number(positionInput[offset + 1]), Number(positionInput[offset + 2])];
+    });
+    const lengths = [
+      Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1], points[1][2] - points[0][2]),
+      Math.hypot(points[2][0] - points[1][0], points[2][1] - points[1][1], points[2][2] - points[1][2]),
+      Math.hypot(points[0][0] - points[2][0], points[0][1] - points[2][1], points[0][2] - points[2][2])
+    ];
+    const averageEdge = (lengths[0] + lengths[1] + lengths[2]) / 3;
+    if (averageEdge < 1e-10) throw new RangeError('Selected face has zero area and cannot be inset.');
+    const ratio = amount / averageEdge;
+    if (ratio >= 0.45) throw new RangeError('Inset distance is too large for the selected triangle.');
+    const centroid = [0, 1, 2].map((axis) => (points[0][axis] + points[1][axis] + points[2][axis]) / 3);
+    const inner = points.map((point) => {
+      const next = point.map((value, axis) => value + (centroid[axis] - value) * ratio);
+      const id = positionValues.length / 3;
+      positionValues.push(...next);
+      return id;
+    });
+
+    for (let side = 0; side < 3; side += 1) {
+      const next = (side + 1) % 3;
+      const outerA = face[side], outerB = face[next];
+      const innerA = inner[side], innerB = inner[next];
+      indexValues.push(outerA, outerB, innerB, outerA, innerB, innerA);
+    }
+    innerFaceIndices.push(indexValues.length / 3);
+    indexValues.push(...inner);
+  }
+
+  return {
+    positions: new Float32Array(positionValues),
+    indices: new Uint32Array(indexValues),
+    innerFaceIndices
+  };
+}
