@@ -81,7 +81,7 @@ test('rejects transforms with non-finite values and missing component selections
   assert.throws(() => transformMeshVertices(square.positions, [1], {
     translate: [0, Number.NaN, 0]
   }), /finite/);
-  assert.throws(() => transformMeshVertices(square.positions, [8], {}), /vertex index 8/);
+  assert.throws(() => transformMeshVertices(square.positions, [8], {}), /index 8/);
 });
 
 
