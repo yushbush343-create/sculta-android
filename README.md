@@ -51,7 +51,7 @@ The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`
 
 ## Mesh editing
 
-Mesh editing currently operates on indexed triangle meshes in the live GLB viewport. Non-indexed meshes are welded into indexed geometry for component selection. Object and component transforms are available from the mobile edit panel; hold Shift while tapping to add/remove vertices, edges, or triangular faces. Live mesh changes can be exported as GLB or PNG. Rebuilding the Sculta-Pipe script returns the viewport to the parametric engine scene.
+Mesh editing currently operates on indexed triangle meshes in the live GLB viewport. Non-indexed meshes are welded into indexed geometry for component selection. Object and component transforms are available from the mobile edit panel; hold Shift while tapping to add/remove vertices, edges, or triangular faces. Live mesh changes can be exported as GLB or PNG. Bevel currently accepts manifold edges between non-coplanar triangles; it rejects boundary edges, coplanar triangulation diagonals, overly wide bevels, and selected edges that share a triangle. Rebuilding the Sculta-Pipe script returns the viewport to the parametric engine scene.
 
 ## First mobile build scope
 
