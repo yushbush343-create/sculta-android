@@ -1,13 +1,20 @@
 const ROBLOX_ASSETS_URL = 'https://apis.roblox.com/assets/v1';
 
 export function decodeGlbBase64(value) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 27_962_048 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  const maxBytes = 20 * 1024 * 1024;
+  const maxBase64Chars = Math.ceil(maxBytes / 3) * 4;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error('GLB data must be valid standard base64.');
+  }
+  if (value.length > maxBase64Chars) {
+    throw new Error('Roblox Open Cloud accepts model uploads up to 20 MB.');
+  }
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     throw new Error('GLB data must be valid standard base64.');
   }
 
   const bytes = Buffer.from(value, 'base64');
-  if (bytes.length > 20 * 1024 * 1024) {
+  if (bytes.length > maxBytes) {
     throw new Error('Roblox Open Cloud accepts model uploads up to 20 MB.');
   }
   if (bytes.length < 12 || bytes.toString('ascii', 0, 4) !== 'glTF') {
