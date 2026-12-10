@@ -4,7 +4,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces } from './mesh-edit-core.mjs';
+import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -503,6 +503,42 @@ export class ScultaViewport {
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
     return { selectedFaces: nextFaces.length };
+  }
+
+  applyEdgeBevel(width) {
+    if (this.componentMode !== 'edge') throw new Error('Switch to Edge mode and select one or more edges first.');
+    const mesh = this.selectedObject;
+    const topology = mesh && this.topologyByObject.get(mesh.uuid);
+    const selectedEdges = this.componentSelections.edge;
+    if (!mesh?.isMesh || !topology || !selectedEdges.size) throw new Error('Select one or more edges first.');
+
+    const geometry = mesh.geometry;
+    const position = geometry.getAttribute('position');
+    const index = geometry.index;
+    if (!index) throw new Error('This mesh is not indexed and cannot be beveled safely.');
+    const result = bevelSelectedEdges(position.array, index.array, selectedEdges, width);
+
+    this.recordEditHistory(mesh, 'components');
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
+    geometry.setIndex(new THREE.BufferAttribute(result.indices, 1));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    this.topologyByObject.set(mesh.uuid, buildMeshTopology(
+      geometry.getAttribute('position').array,
+      geometry.index.array
+    ));
+
+    this.componentSelections.edge.clear();
+    this.componentMode = 'face';
+    this.componentSelections.face = new Set(
+      result.bevelFaceIndices.flatMap((faceId) => [faceId, faceId + 1])
+    );
+    this.refreshComponentOverlay();
+    this.selectionBox?.update();
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return { bevelFaces: this.componentSelections.face.size };
   }
 
   undoEdit() {
