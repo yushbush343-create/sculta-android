@@ -116,3 +116,76 @@ test('relay catalogue stays in sync with the Android tool list', async () => {
   ]);
   assert.deepEqual(relayTools.map((tool) => tool.name), appTools.map((tool) => tool.name));
 });
+
+
+test('keyed MCP endpoint supports stateless polling without MCP session affinity', async () => {
+  const { default: handler } = await import('../mcp-relay/api/mcp/[key].js');
+  const {
+    claimDeviceJob, resolveDeviceJob
+  } = await import('../mcp-relay/lib/store.js');
+  const connectCode = 'sc_' + 'f'.repeat(96);
+  await saveTunnel(connectCode, {
+    mode: 'poll',
+    tunnelUrl: null,
+    token: 'test-poll-token-1234567890',
+    registrationToken: 'test-poll-registration-token-1234567890'
+  });
+
+  const makeRequest = (rpc) => ({
+    method: 'POST',
+    url: `/api/mcp/${connectCode}`,
+    headers: {},
+    query: { key: connectCode },
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(JSON.stringify(rpc));
+    }
+  });
+  const makeResponse = () => ({
+    headers: {},
+    statusCode: 200,
+    body: '',
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
+    status(code) { this.statusCode = code; return this; },
+    end(body = '') { this.body = String(body); return this; },
+    json(value) { this.body = JSON.stringify(value); return this; }
+  });
+
+  const initRes = makeResponse();
+  await handler(makeRequest({
+    jsonrpc: '2.0', id: 1, method: 'initialize',
+    params: { protocolVersion: '2025-03-26' }
+  }), initRes);
+  assert.equal(initRes.statusCode, 200);
+  assert.equal(initRes.headers['mcp-session-id'], undefined);
+
+  const listRes = makeResponse();
+  await handler(makeRequest({
+    jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}
+  }), listRes);
+  const listed = JSON.parse(listRes.body).result.tools.map((tool) => tool.name);
+  assert.ok(listed.includes('sculta_status'));
+  assert.ok(listed.includes('sculta_build'));
+  assert.ok(!listed.includes('sculta_connect'));
+
+  const callPromise = handler(makeRequest({
+    jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'sculta_status', arguments: {} }
+  }), makeResponse()).then((response) => response);
+  let job = null;
+  for (let attempt = 0; attempt < 40 && !job; attempt += 1) {
+    job = await claimDeviceJob(connectCode);
+    if (!job) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(job, 'the status call should be queued for the phone');
+  assert.equal(job.name, 'sculta_status');
+  assert.equal(await resolveDeviceJob(connectCode, job.id, {
+    ok: true, result: { ready: true, revision: 'test-revision' }
+  }), true);
+
+  const callRes = await callPromise;
+  assert.equal(callRes.statusCode, 200);
+  assert.deepEqual(
+    JSON.parse(callRes.body).result.structuredContent,
+    { ready: true, revision: 'test-revision' }
+  );
+});
