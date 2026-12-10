@@ -43,14 +43,14 @@ test('creates a Roblox model asset using the Open Cloud multipart contract', asy
     displayName: 'Sculta Task Lamp',
     description: 'Parametric industrial task lamp.',
     creatorUserId: '123456789',
-    apiKey: 'test-api-key',
+    apiKey: 'test-api-key-123456',
     fetchImpl
   });
   assert.equal(result.operationPath, 'operations/op-123');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://apis.roblox.com/assets/v1/assets');
   assert.equal(calls[0].init.method, 'POST');
-  assert.equal(calls[0].init.headers['x-api-key'], 'test-api-key');
+  assert.equal(calls[0].init.headers['x-api-key'], 'test-api-key-123456');
   const form = calls[0].init.body;
   assert.equal(form.get('request').type, 'application/json');
   assert.equal(form.get('fileContent').type, 'model/gltf-binary');
@@ -72,13 +72,13 @@ test('checks a Roblox model upload operation and returns its asset ID', async ()
   };
   const result = await getRobloxModelUpload({
     operationPath: 'operations/op-123',
-    apiKey: 'test-api-key',
+    apiKey: 'test-api-key-123456',
     fetchImpl
   });
   assert.equal(result.done, true);
   assert.equal(result.assetId, '987654321');
   assert.equal(calls[0].url, 'https://apis.roblox.com/assets/v1/operations/op-123');
-  assert.equal(calls[0].init.headers['x-api-key'], 'test-api-key');
+  assert.equal(calls[0].init.headers['x-api-key'], 'test-api-key-123456');
 });
 
 test('rejects unsafe operation paths before making a request', async () => {
