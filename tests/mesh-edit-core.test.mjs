@@ -172,10 +172,11 @@ test('shows object bounds only in object selection mode', () => {
 });
 
 
-test('keeps vertex markers small and proportional to mesh size', () => {
-  assert.equal(vertexMarkerRadius(0), 0.025);
-  assert.equal(vertexMarkerRadius(1), 0.025);
-  assert.equal(vertexMarkerRadius(10), 0.12);
-  assert.equal(vertexMarkerRadius(1000), 0.12);
+test('keeps vertex markers tiny and proportional at every model scale', () => {
+  assert.equal(vertexMarkerRadius(0), 0.001);
+  assert.ok(Math.abs(vertexMarkerRadius(0.15) - 0.0009) < 1e-10);
+  assert.ok(Math.abs(vertexMarkerRadius(1) - 0.006) < 1e-10);
+  assert.ok(Math.abs(vertexMarkerRadius(10) - 0.06) < 1e-10);
+  assert.ok(Math.abs(vertexMarkerRadius(1000) - 6) < 1e-10);
   assert.throws(() => vertexMarkerRadius(Number.NaN), /finite/);
 });
