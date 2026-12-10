@@ -158,7 +158,7 @@ export class ScultaViewport {
         Math.max(distance, 0.0001),
         this.camera.fov,
         viewportHeight,
-        7
+        2
       );
       const parentScale = Math.max(worldScale.x, worldScale.y, worldScale.z, 0.0001);
       marker.scale.setScalar(worldRadius / parentScale);
