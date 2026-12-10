@@ -40,6 +40,8 @@ const previewPlaceholder = el('preview-placeholder');
 const viewportCanvas = el('viewport-canvas');
 const sceneList = el('scene-list');
 const sceneCount = el('scene-count');
+const meshEditStatus = el('mesh-edit-status');
+const meshEditHint = el('mesh-edit-hint');
 const messageText = el('message-text');
 const inspector = el('inspector');
 const inspectorOutput = el('inspector-output');
@@ -119,10 +121,11 @@ function setStatus(state, label) {
 }
 
 function setBusy(busy) {
-  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button']) {
+  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button']) {
     el(id).disabled = busy || !session;
   }
   el('run-button').textContent = busy ? 'Building…' : '▶  Build';
+  updateEditState(viewport?.describeEditState() || { mode: 'object', selectionCount: 0, canUndo: false });
 }
 
 function notify(message, isError = false) {
@@ -187,6 +190,25 @@ function updateSelectedObject(selection) {
   }
 }
 
+function updateEditState(state) {
+  if (!meshEditStatus || !meshEditHint) return;
+  const mode = state?.mode || 'object';
+  const count = Number(state?.selectionCount || 0);
+  meshEditStatus.textContent = count
+    ? `${mode[0].toUpperCase() + mode.slice(1)} · ${count} selected`
+    : `${mode[0].toUpperCase() + mode.slice(1)} mode`;
+  for (const button of document.querySelectorAll('[data-component-mode]')) {
+    button.classList.toggle('active', button.dataset.componentMode === mode);
+  }
+  el('apply-transform').disabled = !session || count === 0;
+  el('undo-edit-button').disabled = !session || !state?.canUndo;
+  meshEditHint.textContent = state?.hasEdits
+    ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
+    : mode === 'object'
+      ? 'Tap a part or choose it in the hierarchy. Move, rotate, or scale the whole object.'
+      : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
+}
+
 async function ensureViewport() {
   if (viewport) return viewport;
   if (viewportLoadError) return null;
@@ -196,7 +218,8 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: updateSelectedObject
+      onSelectionChange: updateSelectedObject,
+      onEditChange: updateEditState
     });
     return viewport;
   } catch (error) {
@@ -319,12 +342,16 @@ function showInspector() {
   }
 }
 
-function exportModel() {
+async function exportModel() {
   if (!session) return;
   const format = extensionForFormat(el('export-format').value);
   try {
     let bytes;
-    if (format === 'sculta' || format === 'txt') {
+    if (viewport?.hasEdits) {
+      if (format === 'glb') bytes = await viewport.exportEditedGlb();
+      else if (format === 'png') bytes = await viewport.exportPngBytes();
+      else throw new Error('This scene has live mesh edits. Export as GLB or PNG to preserve the current viewport; script and other CAD exports still reflect the last Sculta build.');
+    } else if (format === 'sculta' || format === 'txt') {
       bytes = new TextEncoder().encode(editor.value);
     } else if (format === 'svg') {
       bytes = new TextEncoder().encode(session.exportSceneSvg());
@@ -411,14 +438,20 @@ const mcpContext = {
       craftsmanshipLint: lint.text || lint
     };
   },
-  render() {
+  async render() {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.hasEdits) return viewport.exportPngBytes();
     const png = session.exportScenePngBytes(720, 'quad');
     if (typeof session.markRendered === 'function') session.markRendered();
     return png;
   },
-  export(format) {
+  async export(format) {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.hasEdits) {
+      if (format === 'glb') return viewport.exportEditedGlb();
+      if (format === 'png') return viewport.exportPngBytes();
+      throw new Error('Live mesh edits can currently be exported as GLB or PNG. Rebuild the Sculta script before exporting CAD formats.');
+    }
     if (format === 'sculta' || format === 'txt') return new TextEncoder().encode(editor.value);
     if (format === 'svg') return new TextEncoder().encode(session.exportSceneSvg());
     if (format === 'png') {
@@ -492,6 +525,32 @@ el('undo-button').addEventListener('click', undoModel);
 el('reset-button').addEventListener('click', resetModel);
 el('import-button').addEventListener('click', importMesh);
 el('export-button').addEventListener('click', exportModel);
+for (const button of document.querySelectorAll('[data-component-mode]')) {
+  button.addEventListener('click', () => {
+    if (!viewport) return;
+    try { viewport.setComponentMode(button.dataset.componentMode); }
+    catch (error) { notify(error.message || String(error), true); }
+  });
+}
+el('transform-operation').addEventListener('change', () => {
+  const isScale = el('transform-operation').value === 'scale';
+  for (const axis of ['x', 'y', 'z']) el(`transform-${axis}`).value = isScale ? '1' : '0';
+});
+el('apply-transform').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    const operation = el('transform-operation').value;
+    const values = ['x', 'y', 'z'].map((axis) => Number(el(`transform-${axis}`).value));
+    viewport.applyTransform({ operation, values });
+    currentRevision += 1;
+    notify(`${operation[0].toUpperCase() + operation.slice(1)} applied to the selected ${viewport.componentMode}.`);
+  } catch (error) { notify(error.message || String(error), true); }
+});
+el('undo-edit-button').addEventListener('click', () => {
+  if (!viewport) return;
+  if (viewport.undoEdit()) notify('Last viewport mesh edit undone.');
+  else notify('There is no viewport mesh edit to undo.', true);
+});
 el('inspect-button').addEventListener('click', showInspector);
 el('close-inspector').addEventListener('click', () => { inspector.hidden = true; });
 el('example-flange').addEventListener('click', () => applyExample('flange'));
