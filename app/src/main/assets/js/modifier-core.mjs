@@ -71,10 +71,11 @@ function mirrorMesh(mesh, modifier) {
   const positions = Array.from(mesh.positions, Number);
   const indices = Array.from(mesh.indices, Number);
   const mirroredIds = new Map();
+  const originalVertexCount = positions.length / 3;
   const keyFor = (x, y, z) => `${x.toFixed(7)}:${y.toFixed(7)}:${z.toFixed(7)}`;
   const seam = new Map();
   if (modifier.merge) {
-    for (let vertex = 0; vertex < positions.length / 3; vertex += 1) {
+    for (let vertex = 0; vertex < originalVertexCount; vertex += 1) {
       const offset = vertex * 3;
       if (Math.abs(positions[offset + axisOffset]) <= threshold) {
         seam.set(keyFor(positions[offset], positions[offset + 1], positions[offset + 2]), vertex);
