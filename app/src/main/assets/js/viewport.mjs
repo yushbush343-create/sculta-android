@@ -4,7 +4,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds } from './mesh-edit-core.mjs';
+import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, vertexMarkerRadius } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -387,13 +387,20 @@ export class ScultaViewport {
     const readVertex = (id) => [positions[id * 3], positions[id * 3 + 1], positions[id * 3 + 2]];
 
     if (this.componentMode === 'vertex') {
-      const points = [...selection].flatMap(readVertex);
-      const pointsGeometry = new THREE.BufferGeometry();
-      pointsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-      const dots = new THREE.Points(pointsGeometry, new THREE.PointsMaterial({ color: 0xffca65, size: 0.12, sizeAttenuation: true, depthTest: false }));
-      dots.userData.componentOverlay = true;
-      dots.renderOrder = 20;
-      overlay.add(dots);
+      // Use real low-poly spheres instead of GL point sprites. Point sprites are
+      // square and can be rasterized at unexpectedly large sizes on some mobile
+      // WebGL implementations.
+      const boundsRadius = geometry.boundingSphere?.radius ?? 1;
+      const markerRadius = vertexMarkerRadius(boundsRadius);
+      const markerGeometry = new THREE.SphereGeometry(markerRadius, 10, 8);
+      const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xffca65, depthTest: false });
+      for (const vertexId of selection) {
+        const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+        marker.position.fromArray(readVertex(vertexId));
+        marker.userData.componentOverlay = true;
+        marker.renderOrder = 20;
+        overlay.add(marker);
+      }
     } else if (this.componentMode === 'edge') {
       const points = [...selection].flatMap((id) => {
         const edge = topology.edges[id];
