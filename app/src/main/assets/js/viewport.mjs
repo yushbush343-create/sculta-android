@@ -4,7 +4,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, vertexMarkerRadius } from './mesh-edit-core.mjs';
+import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -139,8 +139,31 @@ export class ScultaViewport {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
     this.controls.update();
+    this.updateVertexMarkerSizes();
     this.renderer.render(this.scene, this.camera);
   };
+
+  updateVertexMarkerSizes() {
+    if (!this.componentOverlay) return;
+    const viewportHeight = Math.max(1, this.container.clientHeight);
+    const cameraPosition = this.camera.getWorldPosition(new THREE.Vector3());
+    const worldPosition = new THREE.Vector3();
+    const worldScale = new THREE.Vector3();
+    this.componentOverlay.traverse((marker) => {
+      if (!marker.userData.vertexMarker) return;
+      marker.getWorldPosition(worldPosition);
+      marker.getWorldScale(worldScale);
+      const distance = cameraPosition.distanceTo(worldPosition);
+      const worldRadius = screenSpaceMarkerRadius(
+        Math.max(distance, 0.0001),
+        this.camera.fov,
+        viewportHeight,
+        7
+      );
+      const parentScale = Math.max(worldScale.x, worldScale.y, worldScale.z, 0.0001);
+      marker.scale.setScalar(worldRadius / parentScale);
+    });
+  }
 
   resize() {
     if (this.disposed) return;
@@ -387,17 +410,15 @@ export class ScultaViewport {
     const readVertex = (id) => [positions[id * 3], positions[id * 3 + 1], positions[id * 3 + 2]];
 
     if (this.componentMode === 'vertex') {
-      // Use real low-poly spheres instead of GL point sprites. Point sprites are
-      // square and can be rasterized at unexpectedly large sizes on some mobile
-      // WebGL implementations.
-      const boundsRadius = geometry.boundingSphere?.radius ?? 1;
-      const markerRadius = vertexMarkerRadius(boundsRadius);
-      const markerGeometry = new THREE.SphereGeometry(markerRadius, 10, 8);
+      // Unit spheres are resized every frame from camera distance and viewport
+      // height, keeping the marker about 7 CSS pixels across zoom levels.
+      const markerGeometry = new THREE.SphereGeometry(1, 10, 8);
       const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xffca65, depthTest: false });
       for (const vertexId of selection) {
         const marker = new THREE.Mesh(markerGeometry, markerMaterial);
         marker.position.fromArray(readVertex(vertexId));
         marker.userData.componentOverlay = true;
+        marker.userData.vertexMarker = true;
         marker.renderOrder = 20;
         overlay.add(marker);
       }
