@@ -6,7 +6,8 @@ import {
   transformMeshVertices,
   extrudeSelectedFaces,
   insetSelectedFaces,
-  bevelSelectedEdges
+  bevelSelectedEdges,
+  shouldShowObjectBounds
 } from '../app/src/main/assets/js/mesh-edit-core.mjs';
 
 const square = {
@@ -158,4 +159,13 @@ test('rejects boundary, coplanar, over-wide, and adjacent selected-edge bevels',
   assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [diagonal], 0), /positive/);
   assert.throws(() => bevelSelectedEdges(tetraPositions, tetraIndices, [edge01], 0.6), /too large/);
   assert.throws(() => bevelSelectedEdges(tetraPositions, tetraIndices, [edge01, edge02], 0.1), /share a triangle/);
+});
+
+
+test('shows object bounds only in object selection mode', () => {
+  assert.equal(shouldShowObjectBounds('object', true), true);
+  assert.equal(shouldShowObjectBounds('vertex', true), false);
+  assert.equal(shouldShowObjectBounds('edge', true), false);
+  assert.equal(shouldShowObjectBounds('face', true), false);
+  assert.equal(shouldShowObjectBounds('object', false), false);
 });
