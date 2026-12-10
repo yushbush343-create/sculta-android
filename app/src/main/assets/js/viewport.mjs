@@ -4,7 +4,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges } from './mesh-edit-core.mjs';
+import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -221,11 +221,7 @@ export class ScultaViewport {
       this.selectionBox.material.dispose();
       this.selectionBox = null;
     }
-    if (object) {
-      this.selectionBox = new THREE.BoxHelper(object, 0x44d7a8);
-      this.scene.add(this.selectionBox);
-      this.selectionBox.update();
-    }
+    this.refreshSelectionBox();
     this.onSelectionChange(object ? {
       id: object.uuid,
       name: object.name || (object.isMesh ? 'Mesh' : 'Group'),
@@ -234,6 +230,19 @@ export class ScultaViewport {
       componentCount: this.selectedComponentCount()
     } : null);
     this.onEditChange(this.describeEditState());
+  }
+
+  refreshSelectionBox() {
+    if (this.selectionBox) {
+      this.scene.remove(this.selectionBox);
+      this.selectionBox.geometry.dispose();
+      this.selectionBox.material.dispose();
+      this.selectionBox = null;
+    }
+    if (!shouldShowObjectBounds(this.componentMode, this.selectedObject)) return;
+    this.selectionBox = new THREE.BoxHelper(this.selectedObject, 0x44d7a8);
+    this.scene.add(this.selectionBox);
+    this.selectionBox.update();
   }
 
   prepareEditableMeshes() {
@@ -280,6 +289,7 @@ export class ScultaViewport {
     }
     this.componentMode = mode;
     this.clearComponentSelection();
+    this.refreshSelectionBox();
     this.updateSelectionMetadata();
     this.onEditChange(this.describeEditState());
   }
