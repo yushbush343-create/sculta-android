@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
+import { runRobloxAssetTool } from '../lib/roblox-assets.mjs';
 import {
   getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders,
   enqueueDeviceJob, takeDeviceJobResult, cancelDeviceJob
@@ -73,6 +74,20 @@ async function handleToolCall(req, res, rpc, sessionId) {
   const toolName = typeof params.name === 'string' ? params.name : '';
   const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
     ? params.arguments : {};
+
+  if (toolName === 'roblox_upload_glb' || toolName === 'roblox_check_model_upload') {
+    try {
+      const result = await runRobloxAssetTool(toolName, args);
+      return sendJson(res, 200, toolResult(rpc.id, JSON.stringify(result), result));
+    } catch (error) {
+      return sendJson(res, 200, toolResult(
+        rpc.id,
+        error instanceof Error ? error.message : 'Roblox asset operation failed.',
+        {},
+        true
+      ));
+    }
+  }
 
   if (toolName === 'sculta_connect') {
     const key = validateKey(args.connectCode);
