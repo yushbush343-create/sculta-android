@@ -33,7 +33,8 @@ export default async function handler(req, res) {
     const registration = validateRegistrationToken(body.registrationToken);
     if (!registration.ok) return res.status(400).json({ ok: false, error: registration.error });
 
-    const tunnel = validateTunnelUrl(body.tunnelUrl);
+    const mode = body.mode === 'poll' ? 'poll' : 'tunnel';
+    const tunnel = mode === 'poll' ? { ok: true, tunnelUrl: null } : validateTunnelUrl(body.tunnelUrl);
     if (!tunnel.ok) return res.status(400).json({ ok: false, error: tunnel.error });
 
     if (typeof body.token !== 'string' || body.token.length < 16 || body.token.length > 512) {
@@ -50,6 +51,7 @@ export default async function handler(req, res) {
       }
 
       await saveTunnel(key.key, {
+        mode,
         tunnelUrl: tunnel.tunnelUrl,
         token: body.token,
         registrationToken: registration.token
@@ -60,6 +62,7 @@ export default async function handler(req, res) {
         ok: true,
         permanentMcpUrl: `${base}/api/mcp`,
         storage: getStorageBackend(),
+        mode,
         ttlSeconds: 86_400
       });
     } catch (error) {

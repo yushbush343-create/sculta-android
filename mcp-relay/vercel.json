@@ -8,6 +8,10 @@
     "api/mcp/[key].js": {
       "memory": 1024,
       "maxDuration": 60
+    },
+    "api/device.js": {
+      "memory": 1024,
+      "maxDuration": 10
     }
   }
 }

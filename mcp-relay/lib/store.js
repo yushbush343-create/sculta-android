@@ -2,6 +2,9 @@ const CACHE_TTL_MS = 45_000;
 const LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
 const localRecords = new Map();
 const localSessions = new Map();
+const localDeviceQueues = new Map();
+const localDevicePending = new Map();
+const localDeviceResults = new Map();
 const cache = new Map();
 
 function redisConfig() {
@@ -41,7 +44,8 @@ function redisKey(key) {
 
 export async function saveTunnel(key, record, ttlSeconds = 86_400) {
   const value = {
-    tunnelUrl: record.tunnelUrl,
+    mode: record.mode || 'tunnel',
+    tunnelUrl: record.tunnelUrl || null,
     token: record.token || '',
     registrationToken: record.registrationToken || '',
     updatedAt: Date.now()
@@ -95,6 +99,84 @@ export async function deactivateTunnel(key, registrationToken) {
 export function invalidateCachedTunnel(key) {
   cache.delete(key);
 }
+
+function deviceQueueKey(key) { return `sculta:mcp-device-queue:${key}`; }
+function devicePendingKey(key, id) { return `sculta:mcp-device-pending:${key}:${id}`; }
+function deviceResultKey(key, id) { return `sculta:mcp-device-result:${key}:${id}`; }
+
+export async function enqueueDeviceJob(key, job) {
+  if (redisConfig()) {
+    await redisCommand(['SET', devicePendingKey(key, job.id), '1', 'EX', '75']);
+    try {
+      await redisCommand(['LPUSH', deviceQueueKey(key), JSON.stringify(job)]);
+      await redisCommand(['LTRIM', deviceQueueKey(key), '0', '49']);
+      await redisCommand(['EXPIRE', deviceQueueKey(key), '86400']);
+    } catch (error) {
+      await redisCommand(['DEL', devicePendingKey(key, job.id)]).catch(() => undefined);
+      throw error;
+    }
+    return;
+  }
+  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+  const queue = localDeviceQueues.get(key) || [];
+  if (queue.length >= 50) throw new Error('Sculta device queue is full.');
+  queue.push(job);
+  localDeviceQueues.set(key, queue);
+  localDevicePending.set(devicePendingKey(key, job.id), true);
+}
+
+export async function claimDeviceJob(key) {
+  if (redisConfig()) {
+    const raw = await redisCommand(['RPOP', deviceQueueKey(key)]);
+    if (typeof raw !== 'string' || !raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+  const queue = localDeviceQueues.get(key) || [];
+  const job = queue.shift() || null;
+  if (queue.length) localDeviceQueues.set(key, queue);
+  else localDeviceQueues.delete(key);
+  return job;
+}
+
+export async function resolveDeviceJob(key, id, result) {
+  const pendingKey = devicePendingKey(key, id);
+  if (redisConfig()) {
+    if (!await redisCommand(['GET', pendingKey])) return false;
+    await redisCommand(['SET', deviceResultKey(key, id), JSON.stringify(result), 'EX', '90']);
+    await redisCommand(['DEL', pendingKey]);
+    return true;
+  }
+  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+  if (!localDevicePending.has(pendingKey)) return false;
+  localDevicePending.delete(pendingKey);
+  localDeviceResults.set(deviceResultKey(key, id), result);
+  return true;
+}
+
+export async function takeDeviceJobResult(key, id) {
+  const resultKey = deviceResultKey(key, id);
+  if (redisConfig()) {
+    const raw = await redisCommand(['GET', resultKey]);
+    if (typeof raw !== 'string' || !raw) return null;
+    await redisCommand(['DEL', resultKey]);
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+  const result = localDeviceResults.get(resultKey) || null;
+  localDeviceResults.delete(resultKey);
+  return result;
+}
+
+export async function cancelDeviceJob(key, id) {
+  if (redisConfig()) {
+    await redisCommand(['DEL', devicePendingKey(key, id), deviceResultKey(key, id)]);
+    return;
+  }
+  localDevicePending.delete(devicePendingKey(key, id));
+  localDeviceResults.delete(deviceResultKey(key, id));
+}
+
 
 export function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
-import { getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders } from '../lib/store.js';
+import {
+  getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders,
+  enqueueDeviceJob, takeDeviceJobResult, cancelDeviceJob
+} from '../lib/store.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -75,7 +78,7 @@ async function handleToolCall(req, res, rpc, sessionId) {
     const key = validateKey(args.connectCode);
     if (!key.ok) return sendJson(res, 200, toolResult(rpc.id, key.error, { connected: false }, true));
     const record = await getTunnel(key.key, { bypassCache: true });
-    if (!record || !record.tunnelUrl || !record.token) {
+    if (!record || (!record.tunnelUrl && record.mode !== 'poll') || !record.token) {
       return sendJson(res, 200, toolResult(
         rpc.id,
         'Sculta Mobile is offline. Open the app and tap Start tunnel, then try pairing again.',
@@ -111,13 +114,46 @@ async function handleToolCall(req, res, rpc, sessionId) {
   }
 
   const record = await getTunnel(connectCode);
-  if (!record || !record.tunnelUrl || !record.token) {
+  if (!record || (!record.tunnelUrl && record.mode !== 'poll') || !record.token) {
     return sendJson(res, 200, toolResult(
       rpc.id,
-      'Sculta Mobile is currently offline. Open Sculta Mobile and restart its tunnel.',
+      'Sculta Mobile is currently offline. Open Sculta Mobile and start its relay connection.',
       { connected: true, online: false },
       true
     ));
+  }
+
+  if (record.mode === 'poll') {
+    const jobId = randomUUID();
+    try {
+      await enqueueDeviceJob(connectCode, { id: jobId, name: toolName, arguments: args, createdAt: Date.now() });
+      const deadline = Date.now() + 50_000;
+      while (Date.now() < deadline) {
+        const result = await takeDeviceJobResult(connectCode, jobId);
+        if (result) {
+          if (!result.ok) return sendJson(res, 200, toolResult(
+            rpc.id, result.error || 'Sculta tool execution failed.', {}, true
+          ));
+          const structured = result.result && typeof result.result === 'object' && !Array.isArray(result.result)
+            ? result.result : { value: result.result };
+          return sendJson(res, 200, toolResult(rpc.id, JSON.stringify(structured), structured));
+        }
+        await new Promise(resolve => setTimeout(resolve, 350));
+      }
+      await cancelDeviceJob(connectCode, jobId);
+      return sendJson(res, 200, toolResult(
+        rpc.id,
+        'Sculta Mobile did not answer within 50 seconds. Keep the app open and its relay connection active, then retry.',
+        { connected: true, online: false, timeout: true },
+        true
+      ));
+    } catch (error) {
+      await cancelDeviceJob(connectCode, jobId).catch(() => undefined);
+      return sendJson(res, 200, toolResult(
+        rpc.id, error instanceof Error ? error.message : 'Could not deliver the tool call to Sculta Mobile.',
+        { connected: true, online: false }, true
+      ));
+    }
   }
 
   const controller = new AbortController();

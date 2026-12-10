@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateKey, validateTunnelUrl, permanentMcpUrl } from '../mcp-relay/lib/core.mjs';
+import { enqueueDeviceJob, claimDeviceJob, resolveDeviceJob, takeDeviceJobResult } from '../mcp-relay/lib/store.js';
 
 test('accepts a URL-safe persistent connect key', () => {
   const key = `sc_${'a'.repeat(96)}`;
@@ -82,4 +83,22 @@ test('allows first registration by absence, then requires the exact device owner
   assert.equal(registrationTokenMatches('first-secret', 'attacker-secret'), false);
   assert.equal(registrationTokenMatches('first-secret', undefined), false);
   assert.equal(registrationTokenMatches(undefined, 'new-secret'), false);
+});
+
+
+test('device polling queue delivers a job once and accepts its matching result', async () => {
+  const key = 'sc_' + 'pollqueue'.padEnd(40, 'x');
+  const job = { id: 'job-1234567890123456', name: 'sculta_status', arguments: {} };
+  await enqueueDeviceJob(key, job);
+  assert.deepEqual(await claimDeviceJob(key), job);
+  assert.equal(await claimDeviceJob(key), null);
+  const result = { ok: true, result: { ready: true } };
+  assert.equal(await resolveDeviceJob(key, job.id, result), true);
+  assert.deepEqual(await takeDeviceJobResult(key, job.id), result);
+  assert.equal(await takeDeviceJobResult(key, job.id), null);
+});
+
+test('device polling queue rejects a result for an unknown job', async () => {
+  const key = 'sc_' + 'pollqueue'.padEnd(40, 'y');
+  assert.equal(await resolveDeviceJob(key, 'job-1234567890123456', { ok: true, result: {} }), false);
 });

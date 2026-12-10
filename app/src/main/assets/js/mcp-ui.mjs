@@ -70,7 +70,7 @@ startButton.addEventListener('click', () => {
   }
   startButton.disabled = true;
   statePill.textContent = 'STARTING';
-  detailText.textContent = "Starting Sculta’s local MCP server and creating a Cloudflare Quick Tunnel…";
+  detailText.textContent = "Connecting Sculta to the permanent Vercel relay over secure HTTPS…";
   try {
     NativeBridge.startMcpTunnel(relay);
     readNativeSettings();
@@ -83,7 +83,7 @@ stopButton.addEventListener('click', () => {
   try {
     NativeBridge.stopMcpTunnel();
     endpoint = '';
-    endpointText.textContent = 'Start the tunnel to register this phone.';
+    endpointText.textContent = 'Start the relay connection to register this phone.';
     copyButton.disabled = true;
   } catch (error) {
     detailText.textContent = error.message || String(error);

@@ -209,19 +209,16 @@ public final class MainActivity extends Activity {
             String token = getOrCreateMcpToken();
             mcpPreferences().edit().putString("relay_url", relay).apply();
 
-            mcpServer = new LocalMcpServer(MCP_PORT, token, (name, arguments) -> dispatchMcpTool(name, arguments));
-            mcpServer.start();
             String registrationToken = getOrCreateMcpRegistrationToken();
             mcpTunnel = new McpTunnel(
                     relay,
                     connectCode,
                     token,
                     registrationToken,
-                    new File(getApplicationInfo().nativeLibraryDir, "libcloudflared.so"),
-                    getFilesDir(),
+                    (name, arguments) -> dispatchMcpTool(name, arguments),
                     (state, url, detail) -> notifyMcpState(state, url, detail)
             );
-            notifyMcpState("starting", relay + "/api/mcp/" + connectCode, "Starting local MCP server and public tunnel…");
+            notifyMcpState("starting", relay + "/api/mcp", "Connecting this phone to the permanent Vercel MCP relay…");
             mcpTunnel.start();
         } catch (Exception error) {
             if (mcpServer != null) mcpServer.stop();
