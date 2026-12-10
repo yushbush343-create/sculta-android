@@ -164,6 +164,15 @@
           </div>
           <p id="mesh-edit-hint">Choose Object, Vertex, Edge, or Face, then tap the model to select.</p>
         </section>
+        <section class="modifier-panel" aria-label="Modifier stack">
+          <div class="modifier-heading"><span>MODIFIER STACK</span><span id="modifier-count">0 MODIFIERS</span></div>
+          <div class="modifier-add-row">
+            <button id="add-bevel-modifier" type="button" disabled>+ Bevel</button>
+            <button id="add-mirror-modifier" type="button" disabled>+ Mirror</button>
+          </div>
+          <div id="modifier-stack-list" class="modifier-stack-list"><p class="scene-empty">Select a mesh in Object mode to add modifiers.</p></div>
+          <p class="modifier-hint">Modifiers stay adjustable until applied to the mesh. Stack order is evaluated from top to bottom.</p>
+        </section>
         <section class="scene-outliner" aria-label="Scene hierarchy">
           <div class="scene-outliner-heading"><span>SCENE HIERARCHY</span><span id="scene-count">0 OBJECTS</span></div>
           <div id="scene-list" class="scene-list"><p class="scene-empty">Build a model to populate the scene.</p></div>
