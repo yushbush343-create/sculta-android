@@ -9,7 +9,9 @@ export function decodeGlbBase64(value) {
   if (value.length > maxBase64Chars) {
     throw new Error('Roblox Open Cloud accepts model uploads up to 20 MB.');
   }
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  if (value.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(value) ||
+      value.slice(0, value.length - padding).includes('=')) {
     throw new Error('GLB data must be valid standard base64.');
   }
 
