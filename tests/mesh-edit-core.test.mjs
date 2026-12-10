@@ -181,5 +181,5 @@ test('sizes vertex markers in screen space across camera zoom and viewport sizes
   assert.ok(close < screenSpaceMarkerRadius(2, 42, 600, 7));
   assert.throws(() => screenSpaceMarkerRadius(0, 42, 600), /positive/);
   assert.throws(() => screenSpaceMarkerRadius(2, 180, 600), /field of view/);
-  assert.throws(() => screenSpaceMarkerRadius(2, 42, 0), /viewport height/);
+  assert.throws(() => screenSpaceMarkerRadius(2, 42, 0), /viewport height/i);
 });
