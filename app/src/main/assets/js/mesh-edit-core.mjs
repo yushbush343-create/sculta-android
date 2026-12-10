@@ -450,13 +450,18 @@ export function shouldShowObjectBounds(mode, hasSelection) {
 }
 
 
-/** Return a bounded world-space radius for a selected-vertex marker. */
-export function vertexMarkerRadius(boundsRadius) {
-  const radius = Number(boundsRadius);
-  if (!Number.isFinite(radius) || radius < 0) {
-    throw new TypeError('Mesh bounds radius must be a finite non-negative number.');
-  }
-  // Marker size must stay relative to the mesh. Absolute world-unit minimums
-  // make markers overwhelm small CAD parts (for example, millimeter geometry).
-  return radius === 0 ? 0.001 : radius * 0.006;
+/**
+ * Convert a desired on-screen marker radius into world units for a perspective camera.
+ * Recalculated as the camera moves so markers remain a consistent pixel size.
+ */
+export function screenSpaceMarkerRadius(cameraDistance, fovDegrees, viewportHeight, pixelRadius = 7) {
+  const distance = Number(cameraDistance);
+  const fov = Number(fovDegrees);
+  const height = Number(viewportHeight);
+  const pixels = Number(pixelRadius);
+  if (!Number.isFinite(distance) || distance <= 0) throw new RangeError('Camera distance must be positive.');
+  if (!Number.isFinite(fov) || fov <= 0 || fov >= 180) throw new RangeError('Camera field of view must be between 0 and 180 degrees.');
+  if (!Number.isFinite(height) || height <= 0) throw new RangeError('Viewport height must be positive.');
+  if (!Number.isFinite(pixels) || pixels <= 0) throw new RangeError('Pixel radius must be positive.');
+  return (2 * distance * Math.tan((fov * Math.PI / 180) / 2) * pixels) / height;
 }
