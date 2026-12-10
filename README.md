@@ -7,7 +7,7 @@ A native Android application shell for the Sculta 3D modeling engine. The app bu
 - Android APK: installable on ARM64 Android phones, including Android 13.
 - Minimum Android version: Android 8.0 (API 26).
 - Runtime: Android System WebView + the official Sculta WASM engine.
-- Network: internet access is used only for the optional Cloudflare Quick Tunnel and Vercel MCP relay.
+- Network: the optional MCP connection uses outbound HTTPS to the Vercel relay; no public tunnel provider is required.
 - Imports: `.sculta`, `.txt`, `.glb`, `.obj`, `.stl` (25 MB per-file limit); imported meshes are retained in app-private IndexedDB storage.
 - Exports: `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png`.
 
@@ -21,21 +21,12 @@ Fetch the pinned official Sculta npm release:
 ./scripts/prepare-engine.sh
 ```
 
-Build the pinned Cloudflare `cloudflared` source release for Android ARM64:
-
-```bash
-bash scripts/prepare-cloudflared.sh
-```
-
-The tunnel build script verifies the upstream source archive SHA-256, builds for Android ARM64, and applies the Android resolver-path adjustment required by the Go DNS resolver. The APK packages the executable under `lib/arm64-v8a` and runs it from the native library directory.
-
 ## Build the APK
 
 Required locally: Go 1.27.4, JDK 17, Android SDK Platform 35, Build Tools 35.0.0, and Gradle 8.9.
 
 ```bash
 ./scripts/prepare-engine.sh
-bash scripts/prepare-cloudflared.sh
 npm run check
 gradle --no-daemon :app:testDebugUnitTest
 gradle --no-daemon :app:assembleDebug
@@ -49,13 +40,13 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## GitHub Actions build
 
-The workflow at `.github/workflows/android-apk.yml` downloads the pinned Sculta runtime, builds the pinned Cloudflare tunnel executable for Android ARM64, runs the Node and Android unit tests, builds the APK, and uploads `sculta-mobile-debug-apk` as a downloadable workflow artifact.
+The workflow at `.github/workflows/android-apk.yml` downloads the pinned Sculta runtime, runs the Node and Android unit tests, builds the APK, and uploads `sculta-mobile-debug-apk` as a downloadable workflow artifact.
 
 ## MCP tunnel
 
-The optional MCP connection starts Cloudflare Quick Tunnel on the phone and registers its generated `trycloudflare.com` origin with the Vercel relay. The app's permanent MCP endpoint remains the Vercel URL; the Cloudflare hostname is temporary and changes whenever a new Quick Tunnel is started.
+The optional MCP connection registers the phone with the Vercel relay, then the phone polls for pending tool calls over outbound HTTPS and posts results back. This removes the need for a public tunnel, tunnel hostname, Cloudflare account, or custom domain.
 
-Cloudflare Quick Tunnels do not require a Cloudflare account or custom domain. Keep Sculta open while the tunnel is active. Quick Tunnels are intended for development and have no uptime guarantee. The local Sculta MCP server uses JSON POST requests and does not use Server-Sent Events.
+The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`. Keep Sculta Mobile open while connected. Upstash Redis queues tool calls and matches results to their waiting MCP requests; the geometry engine and tool execution stay on the phone.
 
 ## First mobile build scope
 

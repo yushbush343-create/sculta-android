@@ -58,21 +58,34 @@ public final class McpTunnel {
 
     private void supervise() {
         try {
-            registerWithRelay();
             permanentUrl = relayBase + "/api/mcp";
-            notifyState("connected", permanentUrl,
-                    "Connected to the permanent Vercel relay over outbound HTTPS. No public tunnel is needed.");
-
-            long lastRegistration = System.currentTimeMillis();
+            long lastRegistration = 0L;
+            int consecutiveFailures = 0;
+            boolean registered = false;
             while (running.get()) {
-                JSONObject job = pollNextJob();
-                if (job != null) executeJob(job);
-                else sleep(IDLE_POLL_INTERVAL_MS);
-
-                long now = System.currentTimeMillis();
-                if (now - lastRegistration >= REGISTRATION_REFRESH_MS) {
-                    registerWithRelay();
-                    lastRegistration = now;
+                try {
+                    long now = System.currentTimeMillis();
+                    if (!registered || now - lastRegistration >= REGISTRATION_REFRESH_MS) {
+                        registerWithRelay();
+                        registered = true;
+                        lastRegistration = now;
+                        notifyState("connected", permanentUrl,
+                                "Connected to the permanent Vercel relay over outbound HTTPS. No public tunnel is needed.");
+                    }
+                    JSONObject job = pollNextJob();
+                    if (job != null) executeJob(job);
+                    else sleep(IDLE_POLL_INTERVAL_MS);
+                    consecutiveFailures = 0;
+                } catch (Exception networkError) {
+                    if (!running.get()) break;
+                    registered = false;
+                    consecutiveFailures++;
+                    String reason = networkError.getMessage() == null ? "Network connection interrupted." : networkError.getMessage();
+                    notifyState("reconnecting", permanentUrl,
+                            "Relay connection interrupted. Reconnecting (" + consecutiveFailures + "/12): " + reason);
+                    if (consecutiveFailures >= 12) throw networkError;
+                    long backoff = Math.min(30_000L, 1_000L << Math.min(consecutiveFailures, 5));
+                    sleep(backoff);
                 }
             }
         } catch (InterruptedException interrupted) {

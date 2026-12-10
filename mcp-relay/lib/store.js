@@ -129,13 +129,19 @@ export async function claimDeviceJob(key) {
   if (redisConfig()) {
     const raw = await redisCommand(['RPOP', deviceQueueKey(key)]);
     if (typeof raw !== 'string' || !raw) return null;
-    try { return JSON.parse(raw); } catch { return null; }
+    try {
+      const job = JSON.parse(raw);
+      if (!job || typeof job.id !== 'string') return null;
+      const pending = await redisCommand(['GET', devicePendingKey(key, job.id)]);
+      return pending ? job : null;
+    } catch { return null; }
   }
   if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
   const queue = localDeviceQueues.get(key) || [];
   const job = queue.shift() || null;
   if (queue.length) localDeviceQueues.set(key, queue);
   else localDeviceQueues.delete(key);
+  if (!job || !localDevicePending.has(devicePendingKey(key, job.id))) return null;
   return job;
 }
 

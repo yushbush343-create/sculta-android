@@ -81,7 +81,7 @@ async function handleToolCall(req, res, rpc, sessionId) {
     if (!record || (!record.tunnelUrl && record.mode !== 'poll') || !record.token) {
       return sendJson(res, 200, toolResult(
         rpc.id,
-        'Sculta Mobile is offline. Open the app and tap Start tunnel, then try pairing again.',
+        'Sculta Mobile is offline. Open the app and start its relay connection, then try pairing again.',
         { connected: false, online: false },
         true
       ));

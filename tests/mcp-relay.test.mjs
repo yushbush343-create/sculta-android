@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateKey, validateTunnelUrl, permanentMcpUrl } from '../mcp-relay/lib/core.mjs';
-import { enqueueDeviceJob, claimDeviceJob, resolveDeviceJob, takeDeviceJobResult } from '../mcp-relay/lib/store.js';
+import { enqueueDeviceJob, claimDeviceJob, resolveDeviceJob, takeDeviceJobResult, cancelDeviceJob } from '../mcp-relay/lib/store.js';
 
 test('accepts a URL-safe persistent connect key', () => {
   const key = `sc_${'a'.repeat(96)}`;
@@ -101,4 +101,13 @@ test('device polling queue delivers a job once and accepts its matching result',
 test('device polling queue rejects a result for an unknown job', async () => {
   const key = 'sc_' + 'pollqueue'.padEnd(40, 'y');
   assert.equal(await resolveDeviceJob(key, 'job-1234567890123456', { ok: true, result: {} }), false);
+});
+
+
+test('device polling queue discards a job after its waiting MCP request expires', async () => {
+  const key = 'sc_' + 'pollqueue'.padEnd(40, 'z');
+  const job = { id: 'job-1234567890123457', name: 'sculta_build', arguments: { script: 'cube' } };
+  await enqueueDeviceJob(key, job);
+  await cancelDeviceJob(key, job.id);
+  assert.equal(await claimDeviceJob(key), null);
 });
