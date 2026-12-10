@@ -646,6 +646,22 @@ export class ScultaViewport {
     return stack;
   }
 
+  applyModifiers() {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh first.');
+    const stack = this.selectedModifierStack();
+    if (!stack.length) throw new Error('There are no modifiers to apply.');
+    this.recordModifierHistory(mesh);
+    this.baseMeshesByObject.set(mesh.uuid, {
+      positions: new Float32Array(mesh.geometry.getAttribute('position').array),
+      indices: new Uint32Array(mesh.geometry.index.array)
+    });
+    this.modifierStacks.set(mesh.uuid, []);
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
   deleteModifier(id) {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
