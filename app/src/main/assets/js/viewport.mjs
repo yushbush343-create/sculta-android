@@ -417,7 +417,9 @@ export class ScultaViewport {
           mesh,
           kind,
           positions: new Float32Array(mesh.geometry.getAttribute('position').array),
-          indices: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null
+          indices: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null,
+          componentMode: this.componentMode,
+          selection: Object.fromEntries(Object.entries(this.componentSelections).map(([mode, ids]) => [mode, [...ids]]))
         });
     if (this.editHistory.length > 20) this.editHistory.shift();
   }
@@ -519,6 +521,14 @@ export class ScultaViewport {
         ? buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array)
         : null;
       if (topology) this.topologyByObject.set(entry.mesh.uuid, topology);
+      if (this.selectedObject === entry.mesh && entry.selection) {
+        this.componentMode = entry.componentMode || this.componentMode;
+        this.componentSelections = {
+          vertex: new Set(entry.selection.vertex || []),
+          edge: new Set(entry.selection.edge || []),
+          face: new Set(entry.selection.face || [])
+        };
+      }
       entry.mesh.geometry.computeVertexNormals();
       entry.mesh.geometry.computeBoundingBox();
       entry.mesh.geometry.computeBoundingSphere();
