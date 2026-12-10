@@ -192,6 +192,66 @@ function updateSelectedObject(selection) {
   }
 }
 
+function renderModifierStack() {
+  const list = el('modifier-stack-list');
+  if (!list || !viewport) return;
+  const stack = viewport.selectedModifierStack();
+  el('modifier-count').textContent = `${stack.length} MODIFIER${stack.length === 1 ? '' : 'S'}`;
+  el('add-bevel-modifier').disabled = appBusy || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
+  el('add-mirror-modifier').disabled = appBusy || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
+  el('apply-modifiers').disabled = appBusy || !stack.length;
+  list.replaceChildren();
+  if (!stack.length) {
+    const empty = document.createElement('p');
+    empty.className = 'scene-empty';
+    empty.textContent = viewport.selectedObject?.isMesh ? 'No modifiers. Add Bevel or Mirror.' : 'Select a mesh in Object mode to add modifiers.';
+    list.append(empty);
+    return;
+  }
+  for (const modifier of stack) {
+    const card = document.createElement('div');
+    card.className = 'modifier-card';
+    card.dataset.modifierId = modifier.id;
+    const head = document.createElement('div');
+    head.className = 'modifier-card-head';
+    const name = document.createElement('strong');
+    name.textContent = modifier.type === 'bevel' ? 'BEVEL' : 'MIRROR';
+    const actions = document.createElement('div');
+    actions.className = 'modifier-card-actions';
+    for (const [action, label] of [['toggle', modifier.enabled ? 'On' : 'Off'], ['up', '↑'], ['down', '↓'], ['remove', '×']]) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.dataset.modifierAction = action; button.textContent = label;
+      actions.append(button);
+    }
+    head.append(name, actions); card.append(head);
+    const addField = (labelText, prop, value, type = 'number', options = null) => {
+      const label = document.createElement('label');
+      label.append(document.createTextNode(labelText));
+      const input = document.createElement(type === 'select' ? 'select' : 'input');
+      if (type === 'select') {
+        for (const optionValue of options) {
+          const option = document.createElement('option'); option.value = optionValue; option.textContent = optionValue.toUpperCase(); input.append(option);
+        }
+      } else if (type === 'checkbox') input.type = 'checkbox';
+      else { input.type = 'number'; input.step = '0.01'; input.min = '0'; }
+      input.dataset.modifierProp = prop;
+      if (type === 'checkbox') input.checked = Boolean(value); else input.value = String(value);
+      label.append(input); card.append(label);
+    };
+    if (modifier.type === 'bevel') {
+      addField('Width', 'width', modifier.width);
+      addField('Angle °', 'angle', modifier.angle);
+      addField('Segments', 'segments', modifier.segments);
+    } else {
+      addField('Axis', 'axis', modifier.axis, 'select', ['x','y','z']);
+      addField('Merge seam', 'merge', modifier.merge, 'checkbox');
+      addField('Merge tolerance', 'mergeThreshold', modifier.mergeThreshold);
+    }
+    list.append(card);
+  }
+}
+
+
 function updateEditState(state) {
   if (!meshEditStatus || !meshEditHint) return;
   const mode = state?.mode || 'object';
@@ -209,6 +269,7 @@ function updateEditState(state) {
   el('extrude-face-button').disabled = !canEditFaces;
   el('inset-face-button').disabled = !canEditFaces;
   el('bevel-edge-button').disabled = appBusy || !session || mode !== 'edge' || count === 0;
+  renderModifierStack();
   meshEditHint.textContent = state?.hasEdits
     ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
     : mode === 'object'
@@ -227,7 +288,7 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: updateSelectedObject,
+      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); },
       onEditChange: updateEditState
     });
     return viewport;
@@ -593,6 +654,45 @@ el('bevel-edge-button').addEventListener('click', () => {
     notify(`Bevel created ${result.bevelFaces} face segments.`);
   } catch (error) { notify(error.message || String(error), true); }
 });
+
+el('add-bevel-modifier').addEventListener('click', () => {
+  try { viewport.addModifier('bevel'); renderModifierStack(); notify('Bevel modifier added.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('add-mirror-modifier').addEventListener('click', () => {
+  try { viewport.addModifier('mirror'); renderModifierStack(); notify('Mirror modifier added.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('apply-modifiers').addEventListener('click', () => {
+  try { viewport.applyModifiers(); renderModifierStack(); notify('Modifier stack applied permanently to the mesh.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('modifier-stack-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-modifier-action]');
+  const card = event.target.closest('[data-modifier-id]');
+  if (!button || !card || !viewport) return;
+  try {
+    const id = card.dataset.modifierId;
+    const action = button.dataset.modifierAction;
+    if (action === 'toggle') {
+      const modifier = viewport.selectedModifierStack().find((item) => item.id === id);
+      viewport.changeModifier(id, { enabled: !modifier.enabled });
+    } else if (action === 'up') viewport.reorderModifier(id, -1);
+    else if (action === 'down') viewport.reorderModifier(id, 1);
+    else if (action === 'remove') viewport.deleteModifier(id);
+    renderModifierStack();
+  } catch (error) { notify(error.message || String(error), true); }
+});
+el('modifier-stack-list').addEventListener('change', (event) => {
+  const input = event.target.closest('[data-modifier-prop]');
+  const card = event.target.closest('[data-modifier-id]');
+  if (!input || !card || !viewport) return;
+  const prop = input.dataset.modifierProp;
+  const value = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
+  try { viewport.changeModifier(card.dataset.modifierId, { [prop]: value }); renderModifierStack(); }
+  catch (error) { notify(error.message || String(error), true); renderModifierStack(); }
+});
+
 el('spec-button').addEventListener('click', () => {
   if (!session) return;
   try {
