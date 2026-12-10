@@ -37,6 +37,9 @@ const statusDot = el('status-dot');
 const previewState = el('preview-state');
 const previewImage = el('preview-image');
 const previewPlaceholder = el('preview-placeholder');
+const viewportCanvas = el('viewport-canvas');
+const sceneList = el('scene-list');
+const sceneCount = el('scene-count');
 const messageText = el('message-text');
 const inspector = el('inspector');
 const inspectorOutput = el('inspector-output');
@@ -45,6 +48,8 @@ const toast = el('toast');
 
 let engine = null;
 let session = null;
+let viewport = null;
+let viewportLoadError = null;
 let previewUrl = null;
 let toastTimer = null;
 let currentRevision = 0;
@@ -138,6 +143,7 @@ function persistDraft() {
 }
 
 function setPreview(bytes) {
+  viewportCanvas.hidden = true;
   const blob = new Blob([bytes], { type: 'image/png' });
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
@@ -147,20 +153,96 @@ function setPreview(bytes) {
   previewState.textContent = 'RENDER CURRENT';
 }
 
+function updateSceneList(items) {
+  sceneCount.textContent = `${items.length} ${items.length === 1 ? 'OBJECT' : 'OBJECTS'}`;
+  sceneList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'scene-empty';
+    empty.textContent = 'Build a model to populate the scene.';
+    sceneList.append(empty);
+    return;
+  }
+
+  for (const item of items) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'scene-item';
+    button.dataset.objectId = item.id;
+    button.style.paddingLeft = `${9 + item.depth * 14}px`;
+    const icon = document.createElement('span');
+    icon.className = 'scene-item-icon';
+    icon.textContent = item.type === 'Mesh' ? '◇' : '▸';
+    const label = document.createElement('span');
+    label.textContent = item.name;
+    button.append(icon, label);
+    button.addEventListener('click', () => viewport?.selectObject(item.id));
+    sceneList.append(button);
+  }
+}
+
+function updateSelectedObject(selection) {
+  for (const button of sceneList.querySelectorAll('.scene-item')) {
+    button.classList.toggle('selected', Boolean(selection && button.dataset.objectId === selection.id));
+  }
+}
+
+async function ensureViewport() {
+  if (viewport) return viewport;
+  if (viewportLoadError) return null;
+  try {
+    const { ScultaViewport } = await import('./viewport.mjs');
+    viewport = new ScultaViewport({
+      container: el('viewport'),
+      canvas: viewportCanvas,
+      onSceneChange: updateSceneList,
+      onSelectionChange: updateSelectedObject
+    });
+    return viewport;
+  } catch (error) {
+    viewportLoadError = error;
+    viewportCanvas.hidden = true;
+    console.warn('Interactive viewport unavailable; using the static renderer:', error);
+    return null;
+  }
+}
+
 function clearPreview() {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
   previewImage.removeAttribute('src');
   previewImage.hidden = true;
+  viewport?.clearModel();
+  viewportCanvas.hidden = !viewport;
   previewPlaceholder.hidden = false;
   previewState.textContent = 'AWAITING BUILD';
   buildTime.textContent = 'No build yet';
 }
 
 async function renderCurrent() {
+  const activeViewport = await ensureViewport();
+  if (activeViewport) {
+    try {
+      const glb = session.exportSceneBytes('glb');
+      await activeViewport.setModel(glb);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = null;
+      previewImage.removeAttribute('src');
+      previewImage.hidden = true;
+      previewPlaceholder.hidden = true;
+      viewportCanvas.hidden = false;
+      previewState.textContent = 'LIVE VIEWPORT';
+      return;
+    } catch (error) {
+      console.warn('Could not load the scene into the interactive viewport:', error);
+      activeViewport.clearModel();
+    }
+  }
+
   const png = session.exportScenePngBytes(720, 'quad');
   if (typeof session.markRendered === 'function') session.markRendered();
   setPreview(png);
+  previewState.textContent = 'STATIC PREVIEW';
 }
 
 async function buildModel() {
@@ -415,6 +497,14 @@ el('close-inspector').addEventListener('click', () => { inspector.hidden = true;
 el('example-flange').addEventListener('click', () => applyExample('flange'));
 el('example-enclosure').addEventListener('click', () => applyExample('enclosure'));
 el('example-gear').addEventListener('click', () => applyExample('gear'));
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => {
+    if (!viewport) return;
+    const view = button.dataset.view;
+    if (view === 'fit') viewport.fit();
+    else viewport.setView(view);
+  });
+}
 el('spec-button').addEventListener('click', () => {
   if (!session) return;
   try {
@@ -445,6 +535,7 @@ async function startEngine() {
     engine = await loadSculta(response);
     session = engine.createSession();
     const restoredMeshes = await restoreMeshes();
+    await ensureViewport();
     setStatus('ready', 'Local engine ready');
     setBusy(false);
     messageText.textContent = restoredMeshes
