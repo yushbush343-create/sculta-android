@@ -5,6 +5,6 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check app/src/main/assets/js/core.mjs && node --check app/src/main/assets/js/scene-tree.mjs && node --check app/src/main/assets/js/viewport.mjs && node --check app/src/main/assets/js/mcp-tools.mjs && node --check app/src/main/assets/js/mcp-ui.mjs && node --check app/src/main/assets/js/app.mjs && node --check mcp-relay/lib/core.mjs && node --check mcp-relay/lib/store.js && node --check mcp-relay/api/register.js && node --check mcp-relay/api/device.js && node --check 'mcp-relay/api/mcp/[key].js' && node --check mcp-relay/api/mcp.js && npm test"
+    "check": "node --check app/src/main/assets/js/core.mjs && node --check app/src/main/assets/js/scene-tree.mjs && node --check app/src/main/assets/js/mesh-edit-core.mjs && node --check app/src/main/assets/js/viewport.mjs && node --check app/src/main/assets/js/mcp-tools.mjs && node --check app/src/main/assets/js/mcp-ui.mjs && node --check app/src/main/assets/js/app.mjs && node --check mcp-relay/lib/core.mjs && node --check mcp-relay/lib/store.js && node --check mcp-relay/api/register.js && node --check mcp-relay/api/device.js && node --check 'mcp-relay/api/mcp/[key].js' && node --check mcp-relay/api/mcp.js && npm test"
   }
 }
