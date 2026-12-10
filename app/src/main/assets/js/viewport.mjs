@@ -294,6 +294,7 @@ export class ScultaViewport {
       hasEdits: this.hasEdits,
       mode: this.componentMode,
       selectionCount: this.selectedComponentCount(),
+      canUndo: this.editHistory.length > 0,
       objectName: this.selectedObject?.name || 'Mesh'
     };
   }
