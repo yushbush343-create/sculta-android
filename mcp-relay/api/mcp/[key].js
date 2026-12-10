@@ -5,6 +5,7 @@ import {
   enqueueDeviceJob, takeDeviceJobResult, cancelDeviceJob
 } from '../../lib/store.js';
 import { validateKey } from '../../lib/core.mjs';
+import { runRobloxAssetTool } from '../../lib/roblox-assets.mjs';
 
 export const config = { api: { bodyParser: false } };
 const PROTOCOL_VERSION = '2025-03-26';
@@ -80,6 +81,21 @@ async function handlePollingRpc(req, res, rpc, connectCode) {
 
   const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
     ? params.arguments : {};
+
+  if (name === 'roblox_upload_glb' || name === 'roblox_check_model_upload') {
+    try {
+      const result = await runRobloxAssetTool(name, args);
+      return sendJson(res, 200, toolResult(id, JSON.stringify(result), result));
+    } catch (error) {
+      return sendJson(res, 200, toolResult(
+        id,
+        error instanceof Error ? error.message : 'Roblox asset operation failed.',
+        {},
+        true
+      ));
+    }
+  }
+
   const jobId = randomUUID();
   try {
     await enqueueDeviceJob(connectCode, {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
+import { runRobloxAssetTool } from '../lib/roblox-assets.mjs';
 import {
   getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders,
   enqueueDeviceJob, takeDeviceJobResult, cancelDeviceJob
@@ -111,6 +112,20 @@ async function handleToolCall(req, res, rpc, sessionId) {
       { connected: false },
       true
     ));
+  }
+
+  if (toolName === 'roblox_upload_glb' || toolName === 'roblox_check_model_upload') {
+    try {
+      const result = await runRobloxAssetTool(toolName, args);
+      return sendJson(res, 200, toolResult(rpc.id, JSON.stringify(result), result));
+    } catch (error) {
+      return sendJson(res, 200, toolResult(
+        rpc.id,
+        error instanceof Error ? error.message : 'Roblox asset operation failed.',
+        {},
+        true
+      ));
+    }
   }
 
   const record = await getTunnel(connectCode);
