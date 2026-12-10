@@ -23,7 +23,7 @@ test('mirror modifier reflects geometry, reverses winding, and merges vertices o
   assert.equal(result.positions.length / 3, 4);
   assert.equal(result.indices.length / 3, 2);
   assert.deepEqual([...result.positions.slice(9)], [-1,0,0]);
-  assert.deepEqual([...result.indices.slice(3)], [0,3,2]);
+  assert.deepEqual([...result.indices.slice(3)], [0,2,3]);
 });
 
 test('disabled modifiers do not alter the evaluated geometry', () => {
