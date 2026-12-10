@@ -456,5 +456,7 @@ export function vertexMarkerRadius(boundsRadius) {
   if (!Number.isFinite(radius) || radius < 0) {
     throw new TypeError('Mesh bounds radius must be a finite non-negative number.');
   }
-  return Math.max(0.025, Math.min(0.12, radius * 0.012));
+  // Marker size must stay relative to the mesh. Absolute world-unit minimums
+  // make markers overwhelm small CAD parts (for example, millimeter geometry).
+  return radius === 0 ? 0.001 : radius * 0.006;
 }
