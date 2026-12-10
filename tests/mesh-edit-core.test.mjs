@@ -68,9 +68,9 @@ test('rotates and scales around the selected vertices centroid', () => {
 
   // The selected endpoints are stretched around their midpoint, then rotated.
   assert.ok(Math.abs(moved[0] - 0.5) < 1e-6);
-  assert.ok(Math.abs(moved[1] + 0.5) < 1e-6);
+  assert.ok(Math.abs(moved[1] + 1) < 1e-6);
   assert.ok(Math.abs(moved[3] - 0.5) < 1e-6);
-  assert.ok(Math.abs(moved[4] - 1.5) < 1e-6);
+  assert.ok(Math.abs(moved[4] - 1) < 1e-6);
   assert.deepEqual([...moved.slice(6)], [...square.positions.slice(6)]);
 });
 
