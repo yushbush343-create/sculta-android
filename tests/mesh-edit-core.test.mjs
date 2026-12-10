@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildMeshTopology,
   selectedVerticesForComponents,
-  transformMeshVertices
+  transformMeshVertices,
+  extrudeSelectedFaces,
+  insetSelectedFaces
 } from '../app/src/main/assets/js/mesh-edit-core.mjs';
 
 const square = {
@@ -80,4 +82,43 @@ test('rejects transforms with non-finite values and missing component selections
     translate: [0, Number.NaN, 0]
   }), /finite/);
   assert.throws(() => transformMeshVertices(square.positions, [8], {}), /vertex index 8/);
+});
+
+
+test('extrudes a selected two-triangle quad with one shared top and boundary walls', () => {
+  const result = extrudeSelectedFaces(square.positions, square.indices, [0, 1], 2);
+
+  assert.equal(result.positions.length / 3, 8);
+  assert.equal(result.indices.length / 3, 12);
+  assert.deepEqual(result.topFaceIndices, [2, 3]);
+  assert.deepEqual([...result.positions.slice(12)], [
+    0, 0, 2,
+    1, 0, 2,
+    1, 1, 2,
+    0, 1, 2
+  ]);
+});
+
+test('extrudes a single triangle and creates side walls on all three boundary edges', () => {
+  const result = extrudeSelectedFaces(square.positions, square.indices, [0], 1);
+
+  assert.equal(result.positions.length / 3, 7);
+  assert.equal(result.indices.length / 3, 9);
+  assert.deepEqual(result.topFaceIndices, [2]);
+});
+
+test('insets one face into an inner triangle and a six-triangle border', () => {
+  const result = insetSelectedFaces(square.positions, square.indices, [0], 0.1);
+
+  assert.equal(result.positions.length / 3, 7);
+  assert.equal(result.indices.length / 3, 8);
+  assert.deepEqual(result.innerFaceIndices, [7]);
+  assert.ok(result.positions[12] > 0 && result.positions[12] < 1);
+});
+
+test('rejects empty, zero-distance, and excessive face operations', () => {
+  assert.throws(() => extrudeSelectedFaces(square.positions, square.indices, [], 1), /Select at least one face/);
+  assert.throws(() => extrudeSelectedFaces(square.positions, square.indices, [0], 0), /non-zero/);
+  assert.throws(() => insetSelectedFaces(square.positions, square.indices, [0], 0), /positive/);
+  assert.throws(() => insetSelectedFaces(square.positions, square.indices, [0], 2), /too large/);
 });
