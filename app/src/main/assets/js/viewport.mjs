@@ -2,6 +2,9 @@ import * as THREE from '../vendor/three/build/three.module.js';
 import { OrbitControls } from '../vendor/three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
+import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
+import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -19,20 +22,28 @@ function disposeObject(root) {
 }
 
 export class ScultaViewport {
-  constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {} }) {
+  constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {}, onEditChange = () => {} }) {
     if (!container || !canvas) throw new TypeError('A viewport container and canvas are required.');
 
     this.container = container;
     this.canvas = canvas;
     this.onSceneChange = onSceneChange;
     this.onSelectionChange = onSelectionChange;
+    this.onEditChange = onEditChange;
     this.loader = new GLTFLoader();
+    this.gltfExporter = new GLTFExporter();
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
     this.modelRoot = null;
     this.selectedObject = null;
     this.selectionBox = null;
     this.sceneItems = [];
+    this.componentMode = 'object';
+    this.componentSelections = { vertex: new Set(), edge: new Set(), face: new Set() };
+    this.topologyByObject = new Map();
+    this.componentOverlay = null;
+    this.editHistory = [];
+    this.hasEdits = false;
     this.disposed = false;
 
     this.scene = new THREE.Scene();
@@ -112,8 +123,16 @@ export class ScultaViewport {
       -((event.clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(pointer, this.camera);
-    const hits = this.raycaster.intersectObject(this.modelRoot, true);
-    this.selectObject(hits[0]?.object?.uuid ?? null);
+    const hits = this.raycaster.intersectObject(this.modelRoot, true)
+      .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
+    const hit = hits[0];
+    if (!hit) {
+      if (this.componentMode === 'object') this.selectObject(null);
+      else this.clearComponentSelection();
+      return;
+    }
+    if (this.componentMode === 'object') this.selectObject(hit.object.uuid);
+    else this.selectComponentFromHit(hit, event);
   };
 
   animate = () => {
@@ -145,6 +164,10 @@ export class ScultaViewport {
 
     this.clearModel();
     this.modelRoot = gltf.scene;
+    this.prepareEditableMeshes();
+    this.componentMode = 'object';
+    this.editHistory = [];
+    this.hasEdits = false;
     this.scene.add(this.modelRoot);
     this.sceneItems = collectSceneItems(this.modelRoot);
     this.onSceneChange(this.sceneItems);
@@ -165,6 +188,10 @@ export class ScultaViewport {
       disposeObject(this.modelRoot);
       this.modelRoot = null;
     }
+    this.clearComponentSelection();
+    this.topologyByObject.clear();
+    this.editHistory = [];
+    this.hasEdits = false;
     this.selectedObject = null;
     this.sceneItems = [];
     this.onSceneChange([]);
@@ -185,7 +212,8 @@ export class ScultaViewport {
     return true;
   }
 
-  setSelection(object) {
+  setSelection(object, preserveComponents = false) {
+    if (!preserveComponents) this.clearComponentSelection();
     this.selectedObject = object;
     if (this.selectionBox) {
       this.scene.remove(this.selectionBox);
@@ -201,8 +229,275 @@ export class ScultaViewport {
     this.onSelectionChange(object ? {
       id: object.uuid,
       name: object.name || (object.isMesh ? 'Mesh' : 'Group'),
-      type: object.isMesh ? 'Mesh' : 'Group'
+      type: object.isMesh ? 'Mesh' : 'Group',
+      mode: this.componentMode,
+      componentCount: this.selectedComponentCount()
     } : null);
+    this.onEditChange(this.describeEditState());
+  }
+
+  prepareEditableMeshes() {
+    this.topologyByObject.clear();
+    if (!this.modelRoot) return;
+    this.modelRoot.traverse((object) => {
+      if (!object.isMesh || object.isSkinnedMesh || !object.geometry?.getAttribute('position')) return;
+      let geometry = object.geometry;
+      if (!geometry.index) {
+        const indexed = mergeVertices(geometry, 1e-5);
+        if (indexed !== geometry) {
+          object.geometry = indexed;
+          geometry.dispose();
+          geometry = indexed;
+        }
+      }
+      if (!geometry.index) return;
+      try {
+        const positions = geometry.getAttribute('position').array;
+        const indices = geometry.index.array;
+        this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
+        geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+      } catch (error) {
+        console.warn('Mesh component editing is unavailable for this geometry:', error);
+      }
+    });
+  }
+
+  clearComponentSelection() {
+    for (const selection of Object.values(this.componentSelections)) selection.clear();
+    if (this.componentOverlay) {
+      const parent = this.componentOverlay.parent;
+      parent?.remove(this.componentOverlay);
+      disposeObject(this.componentOverlay);
+      this.componentOverlay = null;
+    }
+  }
+
+  setComponentMode(mode) {
+    if (!['object', 'vertex', 'edge', 'face'].includes(mode)) {
+      throw new TypeError(`Unsupported mesh selection mode: ${String(mode)}.`);
+    }
+    this.componentMode = mode;
+    this.clearComponentSelection();
+    this.updateSelectionMetadata();
+    this.onEditChange(this.describeEditState());
+  }
+
+  selectedComponentCount() {
+    if (this.componentMode === 'object') return this.selectedObject ? 1 : 0;
+    return this.componentSelections[this.componentMode]?.size ?? 0;
+  }
+
+  describeEditState() {
+    return {
+      hasEdits: this.hasEdits,
+      mode: this.componentMode,
+      selectionCount: this.selectedComponentCount(),
+      objectName: this.selectedObject?.name || 'Mesh'
+    };
+  }
+
+  updateSelectionMetadata() {
+    if (!this.selectedObject) return;
+    this.onSelectionChange({
+      id: this.selectedObject.uuid,
+      name: this.selectedObject.name || (this.selectedObject.isMesh ? 'Mesh' : 'Group'),
+      type: this.selectedObject.isMesh ? 'Mesh' : 'Group',
+      mode: this.componentMode,
+      componentCount: this.selectedComponentCount()
+    });
+  }
+
+  selectComponentFromHit(hit, event) {
+    const mesh = hit.object;
+    const topology = this.topologyByObject.get(mesh.uuid);
+    if (!topology || !Number.isInteger(hit.faceIndex) || !topology.faces[hit.faceIndex]) return;
+    if (this.selectedObject !== mesh) this.setSelection(mesh);
+    const mode = this.componentMode;
+    const face = topology.faces[hit.faceIndex];
+    const positions = mesh.geometry.getAttribute('position').array;
+    const localPoint = mesh.worldToLocal(hit.point.clone());
+    let componentId;
+
+    if (mode === 'vertex') {
+      componentId = face.reduce((closest, vertex) => {
+        const offset = vertex * 3;
+        const dx = positions[offset] - localPoint.x;
+        const dy = positions[offset + 1] - localPoint.y;
+        const dz = positions[offset + 2] - localPoint.z;
+        const distance = dx * dx + dy * dy + dz * dz;
+        return !closest || distance < closest.distance ? { id: vertex, distance } : closest;
+      }, null).id;
+    } else if (mode === 'edge') {
+      const edgeIds = topology.faceEdges[hit.faceIndex];
+      const distanceToSegment = (edge) => {
+        const ax = positions[edge.a * 3], ay = positions[edge.a * 3 + 1], az = positions[edge.a * 3 + 2];
+        const bx = positions[edge.b * 3], by = positions[edge.b * 3 + 1], bz = positions[edge.b * 3 + 2];
+        const vx = bx - ax, vy = by - ay, vz = bz - az;
+        const lengthSq = vx * vx + vy * vy + vz * vz;
+        const t = lengthSq > 0 ? THREE.MathUtils.clamp(((localPoint.x - ax) * vx + (localPoint.y - ay) * vy + (localPoint.z - az) * vz) / lengthSq, 0, 1) : 0;
+        const dx = localPoint.x - (ax + vx * t), dy = localPoint.y - (ay + vy * t), dz = localPoint.z - (az + vz * t);
+        return dx * dx + dy * dy + dz * dz;
+      };
+      componentId = edgeIds.reduce((best, id) => {
+        const distance = distanceToSegment(topology.edges[id]);
+        return !best || distance < best.distance ? { id, distance } : best;
+      }, null).id;
+    } else {
+      componentId = hit.faceIndex;
+    }
+
+    const selection = this.componentSelections[mode];
+    if (!event.shiftKey) selection.clear();
+    if (event.shiftKey && selection.has(componentId)) selection.delete(componentId);
+    else selection.add(componentId);
+    this.refreshComponentOverlay();
+    this.updateSelectionMetadata();
+    this.onEditChange(this.describeEditState());
+  }
+
+  refreshComponentOverlay() {
+    if (this.componentOverlay) {
+      this.componentOverlay.parent?.remove(this.componentOverlay);
+      disposeObject(this.componentOverlay);
+      this.componentOverlay = null;
+    }
+    const mesh = this.selectedObject;
+    const topology = mesh && this.topologyByObject.get(mesh.uuid);
+    if (!mesh?.isMesh || !topology || this.componentMode === 'object') return;
+
+    const geometry = mesh.geometry;
+    const positions = geometry.getAttribute('position').array;
+    const selection = this.componentSelections[this.componentMode];
+    if (!selection.size) return;
+    const overlay = new THREE.Group();
+    overlay.userData.componentOverlay = true;
+    const readVertex = (id) => [positions[id * 3], positions[id * 3 + 1], positions[id * 3 + 2]];
+
+    if (this.componentMode === 'vertex') {
+      const points = [...selection].flatMap(readVertex);
+      const pointsGeometry = new THREE.BufferGeometry();
+      pointsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      const dots = new THREE.Points(pointsGeometry, new THREE.PointsMaterial({ color: 0xffca65, size: 0.12, sizeAttenuation: true, depthTest: false }));
+      dots.userData.componentOverlay = true;
+      dots.renderOrder = 20;
+      overlay.add(dots);
+    } else if (this.componentMode === 'edge') {
+      const points = [...selection].flatMap((id) => {
+        const edge = topology.edges[id];
+        return [...readVertex(edge.a), ...readVertex(edge.b)];
+      });
+      const edgeGeometry = new THREE.BufferGeometry();
+      edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      const lines = new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial({ color: 0xffca65, depthTest: false }));
+      lines.userData.componentOverlay = true;
+      lines.renderOrder = 20;
+      overlay.add(lines);
+    } else if (this.componentMode === 'face') {
+      const points = [...selection].flatMap((id) => topology.faces[id].flatMap(readVertex));
+      const faceGeometry = new THREE.BufferGeometry();
+      faceGeometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      faceGeometry.computeVertexNormals();
+      const faces = new THREE.Mesh(faceGeometry, new THREE.MeshBasicMaterial({ color: 0xffca65, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthTest: false }));
+      faces.userData.componentOverlay = true;
+      faces.renderOrder = 19;
+      overlay.add(faces);
+    }
+
+    mesh.add(overlay);
+    this.componentOverlay = overlay;
+  }
+
+  recordEditHistory(mesh, kind) {
+    this.editHistory.push(kind === 'object'
+      ? { mesh, kind, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone() }
+      : { mesh, kind, positions: new Float32Array(mesh.geometry.getAttribute('position').array) });
+    if (this.editHistory.length > 20) this.editHistory.shift();
+  }
+
+  applyTransform({ operation = 'move', values = [0, 0, 0] } = {}) {
+    if (!this.selectedObject) throw new Error('Select a mesh in the viewport or scene hierarchy first.');
+    if (!['move', 'rotate', 'scale'].includes(operation)) throw new TypeError('Transform must be move, rotate, or scale.');
+    const vector = new THREE.Vector3(...values.map(Number));
+    if (![vector.x, vector.y, vector.z].every(Number.isFinite)) throw new TypeError('Transform values must be finite numbers.');
+
+    if (this.componentMode === 'object') {
+      const object = this.selectedObject;
+      this.recordEditHistory(object, 'object');
+      if (operation === 'move') object.position.add(vector);
+      else if (operation === 'rotate') object.rotation.set(
+        object.rotation.x + THREE.MathUtils.degToRad(vector.x),
+        object.rotation.y + THREE.MathUtils.degToRad(vector.y),
+        object.rotation.z + THREE.MathUtils.degToRad(vector.z)
+      );
+      else object.scale.multiply(vector);
+      object.updateMatrixWorld(true);
+      this.selectionBox?.update();
+    } else {
+      const mesh = this.selectedObject;
+      const topology = this.topologyByObject.get(mesh.uuid);
+      const selection = this.componentSelections[this.componentMode];
+      if (!topology || !selection.size) throw new Error(`Select at least one ${this.componentMode} before transforming.`);
+      const vertexIds = selectedVerticesForComponents(topology, this.componentMode, selection);
+      this.recordEditHistory(mesh, 'components');
+      const transform = operation === 'move' ? { translate: values }
+        : operation === 'rotate' ? { rotate: values }
+          : { scale: values };
+      const attribute = mesh.geometry.getAttribute('position');
+      const changed = transformMeshVertices(attribute.array, vertexIds, transform);
+      attribute.array.set(changed);
+      attribute.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      this.refreshComponentOverlay();
+      this.selectionBox?.update();
+    }
+
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  undoEdit() {
+    const entry = this.editHistory.pop();
+    if (!entry) return false;
+    if (entry.kind === 'object') {
+      entry.mesh.position.copy(entry.position);
+      entry.mesh.quaternion.copy(entry.quaternion);
+      entry.mesh.scale.copy(entry.scale);
+      entry.mesh.updateMatrixWorld(true);
+    } else {
+      const attribute = entry.mesh.geometry.getAttribute('position');
+      attribute.array.set(entry.positions);
+      attribute.needsUpdate = true;
+      entry.mesh.geometry.computeVertexNormals();
+      entry.mesh.geometry.computeBoundingBox();
+      entry.mesh.geometry.computeBoundingSphere();
+      this.refreshComponentOverlay();
+      this.selectionBox?.update();
+    }
+    this.hasEdits = this.editHistory.length > 0;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  async exportEditedGlb() {
+    if (!this.modelRoot) throw new Error('Build a model before exporting.');
+    this.modelRoot.updateMatrixWorld(true);
+    const result = await new Promise((resolve, reject) => {
+      this.gltfExporter.parse(this.modelRoot, resolve, reject, { binary: true, onlyVisible: true, trs: true });
+    });
+    if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
+    return new Uint8Array(result);
+  }
+
+  async exportPngBytes() {
+    this.renderer.render(this.scene, this.camera);
+    if (typeof this.canvas.toBlob !== 'function') throw new Error('PNG capture is not supported by this WebView.');
+    const blob = await new Promise((resolve, reject) => this.canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not capture the viewport image.')), 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
   }
 
   fit() {
