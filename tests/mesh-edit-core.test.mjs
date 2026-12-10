@@ -77,7 +77,7 @@ test('rotates and scales around the selected vertices centroid', () => {
 });
 
 test('rejects transforms with non-finite values and missing component selections', () => {
-  assert.throws(() => transformMeshVertices(square.positions, [], {}), /select at least one/);
+  assert.throws(() => transformMeshVertices(square.positions, [], {}), /Select at least one/);
   assert.throws(() => transformMeshVertices(square.positions, [1], {
     translate: [0, Number.NaN, 0]
   }), /finite/);
