@@ -140,16 +140,22 @@ test('bevels one real 90-degree crease by trimming both faces and adding a strip
   assert.equal(result.positions.length / 3, 8);
   assert.equal(result.indices.length / 3, 4);
   assert.deepEqual(result.bevelFaceIndices, [2]);
-  assert.ok(result.positions[12] > 0 && result.positions[12] < 0.1);
-  assert.ok(result.positions[14] > 0 && result.positions[14] < 0.1);
+  assert.ok(result.positions[13] > 0 && result.positions[13] < 0.1);
+  assert.ok(result.positions[20] > 0 && result.positions[20] < 0.1);
 });
 
 test('rejects boundary, coplanar, over-wide, and adjacent selected-edge bevels', () => {
   const singleTriangle = new Uint16Array([0, 1, 2]);
   const squareTopology = buildMeshTopology(square.positions, square.indices);
   const diagonal = squareTopology.edges.findIndex((edge) => edge.a === 0 && edge.b === 2);
+  const tetraPositions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const tetraIndices = new Uint16Array([0, 1, 2, 0, 3, 1, 1, 3, 2, 0, 2, 3]);
+  const tetraTopology = buildMeshTopology(tetraPositions, tetraIndices);
+  const edge01 = tetraTopology.edges.findIndex((edge) => edge.a === 0 && edge.b === 1);
+  const edge02 = tetraTopology.edges.findIndex((edge) => edge.a === 0 && edge.b === 2);
   assert.throws(() => bevelSelectedEdges(square.positions, singleTriangle, [0], 0.1), /exactly two/);
   assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [diagonal], 0.1), /Coplanar/);
   assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [diagonal], 0), /positive/);
-  assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [0, 1], 0.1), /share a triangle/);
+  assert.throws(() => bevelSelectedEdges(tetraPositions, tetraIndices, [edge01], 0.6), /too large/);
+  assert.throws(() => bevelSelectedEdges(tetraPositions, tetraIndices, [edge01, edge02], 0.1), /share a triangle/);
 });
