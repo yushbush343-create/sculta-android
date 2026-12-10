@@ -55,6 +55,7 @@ THREE_TARBALL="$(npm pack "three@${THREE_VERSION}" --pack-destination "$TEMP_DIR
 mkdir -p "$TEMP_DIR/three"
 tar -xzf "$TEMP_DIR/$THREE_TARBALL" -C "$TEMP_DIR/three" \
   package/build/three.module.js \
+  package/build/three.core.js \
   package/examples/jsm/controls/OrbitControls.js \
   package/examples/jsm/loaders/GLTFLoader.js \
   package/examples/jsm/utils/BufferGeometryUtils.js
@@ -62,6 +63,7 @@ tar -xzf "$TEMP_DIR/$THREE_TARBALL" -C "$TEMP_DIR/three" \
 VENDOR="$ROOT/app/src/main/assets/vendor/three"
 mkdir -p "$VENDOR/build" "$VENDOR/examples/jsm/controls" "$VENDOR/examples/jsm/loaders" "$VENDOR/examples/jsm/utils"
 install -m 0644 "$TEMP_DIR/three/package/build/three.module.js" "$VENDOR/build/three.module.js"
+install -m 0644 "$TEMP_DIR/three/package/build/three.core.js" "$VENDOR/build/three.core.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/controls/OrbitControls.js" "$VENDOR/examples/jsm/controls/OrbitControls.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/loaders/GLTFLoader.js" "$VENDOR/examples/jsm/loaders/GLTFLoader.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/utils/BufferGeometryUtils.js" "$VENDOR/examples/jsm/utils/BufferGeometryUtils.js"
