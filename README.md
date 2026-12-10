@@ -8,7 +8,7 @@ A native Android application shell for the Sculta 3D modeling engine. The app bu
 - Minimum Android version: Android 8.0 (API 26).
 - Runtime: Android System WebView + the Sculta Rust fork compiled to WebAssembly, using the upstream zero-dependency JavaScript C-ABI wrapper.
 - Network: the optional MCP connection uses outbound HTTPS to the Vercel relay; no public tunnel provider is required.
-- Viewport: locally bundled Three.js modules load the engine's scene-wide GLB export; touch orbit, pan, pinch zoom, camera presets, tap selection, and a scene outliner are provided when WebGL is available.
+- Viewport: locally bundled Three.js modules load the engine's scene-wide GLB export; touch orbit, pan, pinch zoom, camera presets, object/vertex/edge/face selection, numeric transforms, viewport undo, and a scene outliner are provided when WebGL is available.
 - Imports: `.sculta`, `.txt`, `.glb`, `.obj`, `.stl` (25 MB per-file limit); imported meshes are retained in app-private IndexedDB storage.
 - Exports: `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png`.
 
@@ -49,6 +49,10 @@ The optional MCP connection registers the phone with the Vercel relay, then the 
 
 The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`. Keep Sculta Mobile open while connected. Upstash Redis queues tool calls and matches results to their waiting MCP requests; the geometry engine and tool execution stay on the phone.
 
+## Mesh editing
+
+Mesh editing currently operates on indexed triangle meshes in the live GLB viewport. Non-indexed meshes are welded into indexed geometry for component selection. Object and component transforms are available from the mobile edit panel; hold Shift while tapping to add/remove vertices, edges, or triangular faces. Live mesh changes can be exported as GLB or PNG. Rebuilding the Sculta-Pipe script returns the viewport to the parametric engine scene.
+
 ## First mobile build scope
 
 - Sculta-Pipe editor with working example scripts.
@@ -60,7 +64,7 @@ The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`
 
 The mobile file bridge caps individual imports and exports at 25 MB to protect app memory.
 
-The current Phase 1 viewport renders the actual multi-part GLB exported by the Sculta engine. Camera navigation and object selection are view-only: camera gestures never alter model geometry, and editing gizmos are intentionally deferred until transforms can be committed safely back into the engine scene.
+The Phase 2 viewport supports object, vertex, edge, and triangle-face selection, component-aware move/rotate/scale, and a 20-step mesh-edit undo history. Component edits modify the actual Three.js geometry buffer, not just the selection highlight. After live edits, GLB and PNG exports use the viewport scene; script, STEP, 3MF, STL, OBJ, and SVG exports are blocked with an explanation because they still represent the last Sculta engine build. Rebuilding the script also resets live viewport edits. Camera navigation remains independent of mesh geometry.
 
 ## Upstream engines and licenses
 
