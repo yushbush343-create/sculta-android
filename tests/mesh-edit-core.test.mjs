@@ -140,8 +140,8 @@ test('bevels one real 90-degree crease by trimming both faces and adding a strip
   assert.equal(result.positions.length / 3, 8);
   assert.equal(result.indices.length / 3, 4);
   assert.deepEqual(result.bevelFaceIndices, [2]);
-  assert.ok(result.positions[13] > 0 && result.positions[13] < 0.1);
-  assert.ok(result.positions[20] > 0 && result.positions[20] < 0.1);
+  assert.ok(Math.abs(result.positions[13] - 0.1) < 1e-6);
+  assert.ok(Math.abs(result.positions[20] - 0.1) < 1e-6);
 });
 
 test('rejects boundary, coplanar, over-wide, and adjacent selected-edge bevels', () => {
