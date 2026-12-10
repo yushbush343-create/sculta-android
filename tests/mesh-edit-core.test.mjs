@@ -5,7 +5,8 @@ import {
   selectedVerticesForComponents,
   transformMeshVertices,
   extrudeSelectedFaces,
-  insetSelectedFaces
+  insetSelectedFaces,
+  bevelSelectedEdges
 } from '../app/src/main/assets/js/mesh-edit-core.mjs';
 
 const square = {
@@ -121,4 +122,34 @@ test('rejects empty, zero-distance, and excessive face operations', () => {
   assert.throws(() => extrudeSelectedFaces(square.positions, square.indices, [0], 0), /non-zero/);
   assert.throws(() => insetSelectedFaces(square.positions, square.indices, [0], 0), /positive/);
   assert.throws(() => insetSelectedFaces(square.positions, square.indices, [0], 2), /too large/);
+});
+
+
+test('bevels one real 90-degree crease by trimming both faces and adding a strip', () => {
+  const positions = new Float32Array([
+    0, 0, 0,
+    1, 0, 0,
+    0, 1, 0,
+    0, 0, 1
+  ]);
+  const indices = new Uint16Array([0, 1, 2, 1, 0, 3]);
+  const topology = buildMeshTopology(positions, indices);
+  const edgeId = topology.edges.findIndex((edge) => edge.a === 0 && edge.b === 1);
+  const result = bevelSelectedEdges(positions, indices, [edgeId], 0.1);
+
+  assert.equal(result.positions.length / 3, 8);
+  assert.equal(result.indices.length / 3, 4);
+  assert.deepEqual(result.bevelFaceIndices, [2]);
+  assert.ok(result.positions[12] > 0 && result.positions[12] < 0.1);
+  assert.ok(result.positions[14] > 0 && result.positions[14] < 0.1);
+});
+
+test('rejects boundary, coplanar, over-wide, and adjacent selected-edge bevels', () => {
+  const singleTriangle = new Uint16Array([0, 1, 2]);
+  const squareTopology = buildMeshTopology(square.positions, square.indices);
+  const diagonal = squareTopology.edges.findIndex((edge) => edge.a === 0 && edge.b === 2);
+  assert.throws(() => bevelSelectedEdges(square.positions, singleTriangle, [0], 0.1), /exactly two/);
+  assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [diagonal], 0.1), /Coplanar/);
+  assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [diagonal], 0), /positive/);
+  assert.throws(() => bevelSelectedEdges(square.positions, square.indices, [0, 1], 0.1), /share a triangle/);
 });
