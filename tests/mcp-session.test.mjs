@@ -167,10 +167,11 @@ test('keyed MCP endpoint supports stateless polling without MCP session affinity
   assert.ok(listed.includes('sculta_build'));
   assert.ok(!listed.includes('sculta_connect'));
 
+  const callRes = makeResponse();
   const callPromise = handler(makeRequest({
     jsonrpc: '2.0', id: 3, method: 'tools/call',
     params: { name: 'sculta_status', arguments: {} }
-  }), makeResponse()).then((response) => response);
+  }), callRes);
   let job = null;
   for (let attempt = 0; attempt < 40 && !job; attempt += 1) {
     job = await claimDeviceJob(connectCode);
@@ -182,7 +183,7 @@ test('keyed MCP endpoint supports stateless polling without MCP session affinity
     ok: true, result: { ready: true, revision: 'test-revision' }
   }), true);
 
-  const callRes = await callPromise;
+  await callPromise;
   assert.equal(callRes.statusCode, 200);
   assert.deepEqual(
     JSON.parse(callRes.body).result.structuredContent,
