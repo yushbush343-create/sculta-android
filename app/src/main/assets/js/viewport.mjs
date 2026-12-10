@@ -4,7 +4,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices } from './mesh-edit-core.mjs';
+import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -413,7 +413,12 @@ export class ScultaViewport {
   recordEditHistory(mesh, kind) {
     this.editHistory.push(kind === 'object'
       ? { mesh, kind, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone() }
-      : { mesh, kind, positions: new Float32Array(mesh.geometry.getAttribute('position').array) });
+      : {
+          mesh,
+          kind,
+          positions: new Float32Array(mesh.geometry.getAttribute('position').array),
+          indices: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null
+        });
     if (this.editHistory.length > 20) this.editHistory.shift();
   }
 
@@ -461,6 +466,43 @@ export class ScultaViewport {
     return true;
   }
 
+  applyFaceOperation(operation, distance) {
+    if (this.componentMode !== 'face') throw new Error('Switch to Face mode and select one or more faces first.');
+    const mesh = this.selectedObject;
+    const topology = mesh && this.topologyByObject.get(mesh.uuid);
+    const selectedFaces = this.componentSelections.face;
+    if (!mesh?.isMesh || !topology || !selectedFaces.size) throw new Error('Select one or more triangular faces first.');
+    if (!['extrude', 'inset'].includes(operation)) throw new TypeError('Face operation must be extrude or inset.');
+
+    const geometry = mesh.geometry;
+    const position = geometry.getAttribute('position');
+    const index = geometry.index;
+    if (!index) throw new Error('This mesh is not indexed and cannot be edited safely.');
+    const result = operation === 'extrude'
+      ? extrudeSelectedFaces(position.array, index.array, selectedFaces, distance)
+      : insetSelectedFaces(position.array, index.array, selectedFaces, distance);
+
+    this.recordEditHistory(mesh, 'components');
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
+    geometry.setIndex(new THREE.BufferAttribute(result.indices, 1));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    this.topologyByObject.set(mesh.uuid, buildMeshTopology(
+      geometry.getAttribute('position').array,
+      geometry.index.array
+    ));
+
+    selectedFaces.clear();
+    const nextFaces = operation === 'extrude' ? result.topFaceIndices : result.innerFaceIndices;
+    for (const faceId of nextFaces) selectedFaces.add(faceId);
+    this.refreshComponentOverlay();
+    this.selectionBox?.update();
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return { selectedFaces: nextFaces.length };
+  }
+
   undoEdit() {
     const entry = this.editHistory.pop();
     if (!entry) return false;
@@ -470,9 +512,13 @@ export class ScultaViewport {
       entry.mesh.scale.copy(entry.scale);
       entry.mesh.updateMatrixWorld(true);
     } else {
-      const attribute = entry.mesh.geometry.getAttribute('position');
-      attribute.array.set(entry.positions);
-      attribute.needsUpdate = true;
+      const geometry = entry.mesh.geometry;
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
+      geometry.setIndex(entry.indices ? new THREE.BufferAttribute(new Uint32Array(entry.indices), 1) : null);
+      const topology = geometry.index
+        ? buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array)
+        : null;
+      if (topology) this.topologyByObject.set(entry.mesh.uuid, topology);
       entry.mesh.geometry.computeVertexNormals();
       entry.mesh.geometry.computeBoundingBox();
       entry.mesh.geometry.computeBoundingSphere();
