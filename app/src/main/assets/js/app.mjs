@@ -55,6 +55,7 @@ let viewportLoadError = null;
 let previewUrl = null;
 let toastTimer = null;
 let currentRevision = 0;
+let appBusy = false;
 let assetDbPromise = null;
 
 function openAssetStore() {
@@ -121,6 +122,7 @@ function setStatus(state, label) {
 }
 
 function setBusy(busy) {
+  appBusy = busy;
   for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button']) {
     el(id).disabled = busy || !session;
   }
@@ -200,9 +202,10 @@ function updateEditState(state) {
   for (const button of document.querySelectorAll('[data-component-mode]')) {
     button.classList.toggle('active', button.dataset.componentMode === mode);
   }
-  el('apply-transform').disabled = !session || count === 0;
-  el('undo-edit-button').disabled = !session || !state?.canUndo;
-  const canEditFaces = Boolean(session && mode === 'face' && count > 0);
+  el('apply-transform').disabled = appBusy || !session || count === 0;
+  el('undo-edit-button').disabled = appBusy || !session || !state?.canUndo;
+  for (const button of document.querySelectorAll('[data-component-mode]')) button.disabled = appBusy || !session;
+  const canEditFaces = Boolean(!appBusy && session && mode === 'face' && count > 0);
   el('extrude-face-button').disabled = !canEditFaces;
   el('inset-face-button').disabled = !canEditFaces;
   meshEditHint.textContent = state?.hasEdits
