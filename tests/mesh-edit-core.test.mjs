@@ -174,11 +174,12 @@ test('shows object bounds only in object selection mode', () => {
 
 
 test('sizes vertex markers in screen space across camera zoom and viewport sizes', () => {
-  const close = screenSpaceMarkerRadius(2, 42, 600, 7);
-  const far = screenSpaceMarkerRadius(20, 42, 600, 7);
-  const tallerViewport = screenSpaceMarkerRadius(2, 42, 1200, 7);
+  const close = screenSpaceMarkerRadius(2, 42, 600, 2);
+  const far = screenSpaceMarkerRadius(20, 42, 600, 2);
+  const tallerViewport = screenSpaceMarkerRadius(2, 42, 1200, 2);
   assert.ok(Math.abs(far / close - 10) < 1e-10);
   assert.ok(Math.abs(tallerViewport / close - 0.5) < 1e-10);
+  assert.ok(close < screenSpaceMarkerRadius(2, 42, 600, 7));
   assert.throws(() => screenSpaceMarkerRadius(0, 42, 600), /positive/);
   assert.throws(() => screenSpaceMarkerRadius(2, 180, 600), /field of view/);
   assert.throws(() => screenSpaceMarkerRadius(2, 42, 0), /viewport height/);
