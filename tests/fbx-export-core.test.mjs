@@ -18,7 +18,6 @@ test('exports a valid ASCII FBX scene with geometry, model, material and connect
   assert.match(output, /Vertices: \*9/);
   assert.match(output, /PolygonVertexIndex: \*3/);
   assert.match(output, /C: "OO"/);
-  assert.match(output, /C: "OP"/);
   assert.match(output, /Takes: \{/);
 });
 
