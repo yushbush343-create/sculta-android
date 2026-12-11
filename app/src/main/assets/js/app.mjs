@@ -459,7 +459,10 @@ async function exportModel() {
   const format = extensionForFormat(el('export-format').value);
   try {
     let bytes;
-    if (format === 'scultaproject') {
+    if (format === 'fbx') {
+      if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
+      bytes = viewport.exportFbxBytes();
+    } else if (format === 'scultaproject') {
       const sceneSnapshot = viewport?.modelRoot
         ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb()) }
         : null;
