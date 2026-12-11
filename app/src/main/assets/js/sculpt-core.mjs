@@ -108,17 +108,17 @@ function normalizedVector(value, label) {
   return vector.map((item) => item / length);
 }
 
-function mirroredVector(value, axis) {
+function mirroredVector(value, axis, origin = [0, 0, 0]) {
   const result = [...value];
   const index = { x: 0, y: 1, z: 2 }[axis];
-  result[index] *= -1;
+  result[index] = origin[index] * 2 - result[index];
   return result;
 }
 
 export function applySculptBrushSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
   falloff = 'smooth', brush = 'draw', symmetry = [], vertexMask = null,
-  vertexNormals = null, neighbors = null, grabDelta = null
+  vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0]
 } = {}) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
@@ -147,14 +147,15 @@ export function applySculptBrushSample({
     throw new TypeError('Smooth brush requires one neighbor list per vertex.');
   }
   const drag = brush === 'grab' ? vector3(grabDelta, 'Grab delta') : null;
+  const mirrorOrigin = vector3(symmetryOrigin, 'Symmetry origin');
   const centers = [{ center: origin, normal: direction, drag }];
   for (const axis of symmetry) {
     const existing = [...centers];
     for (const item of existing) {
       centers.push({
-        center: mirroredVector(item.center, axis),
-        normal: mirroredVector(item.normal, axis),
-        drag: item.drag ? mirroredVector(item.drag, axis) : null
+        center: mirroredVector(item.center, axis, mirrorOrigin),
+        normal: mirroredVector(item.normal, axis, [0, 0, 0]),
+        drag: item.drag ? mirroredVector(item.drag, axis, [0, 0, 0]) : null
       });
     }
   }
