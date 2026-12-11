@@ -769,28 +769,20 @@ for (const [id, property] of [
     catch (error) { notify(error.message || String(error), true); renderMaterialPanel(); }
   });
 }
-el('material-texture-button').addEventListener('click', () => el('material-texture-file').click());
-el('material-texture-file').addEventListener('change', async (event) => {
-  const file = event.target.files?.[0];
-  if (!file || !viewport) return;
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) {
-    notify('Choose a PNG, JPEG, or WebP image under 12 MB.', true);
-    event.target.value = '';
-    return;
-  }
+el('material-texture-button').addEventListener('click', () => {
+  try { NativeBridge.chooseTexture(); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+window.onNativeTextureImport = async (name, mime, encoded) => {
+  if (!viewport) return;
   try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error('Could not read the selected image.'));
-      reader.readAsDataURL(file);
-    });
-    await viewport.setMaterialTexture(dataUrl, file.name);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) throw new Error('Choose a PNG, JPEG, or WebP image.');
+    await viewport.setMaterialTexture(`data:${mime};base64,${encoded}`, name);
     renderMaterialPanel();
     notify('Image texture applied to the selected mesh.');
   } catch (error) { notify(error.message || String(error), true); }
-  finally { event.target.value = ''; }
-});
+};
+window.onNativeTextureImportError = (_success, message) => notify(message || 'Texture import failed.', true);
 el('material-clear-texture').addEventListener('click', () => {
   try { viewport?.clearMaterialTexture(); renderMaterialPanel(); notify('Image texture removed.'); }
   catch (error) { notify(error.message || String(error), true); }
