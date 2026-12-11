@@ -323,6 +323,6 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target:** Phase 11. Phase 10 passed the target Android device check. Phase 11 now has an eight-brush deformation core (Draw, Clay, Smooth, Inflate, Grab, Flatten, Crease, Pinch), local-axis symmetry controls, and mobile viewport integration. Mask painting, face-set/region grouping, brush presets, and device verification remain outstanding. Do not start Phase 12 until Phase 11 passes its acceptance criteria.
+**Current implementation target:** Phase 11. Phase 10 passed the target Android device check. Phase 11 now has an eight-brush deformation core (Draw, Clay, Smooth, Inflate, Grab, Flatten, Crease, Pinch), local-axis symmetry controls, and mobile viewport integration. Mask painting/erase, invert/clear, red mask preview, mask-aware deformation, and mask stroke undo/redo are implemented. Face-set/region grouping, brush presets, and device verification remain outstanding. Do not start Phase 12 until Phase 11 passes its acceptance criteria.
 
 **Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
