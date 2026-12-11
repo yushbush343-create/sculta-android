@@ -76,7 +76,7 @@ export function createRig(inputBones) {
   return {
     rootId: roots[0].id,
     bones: ordered,
-    boneIndexById: Object.fromEntries(ordered.map((bone, index) => [bone.id, index]))
+    boneIndexById: new Map(ordered.map((bone, index) => [bone.id, index]))
   };
 }
 
@@ -88,7 +88,7 @@ export function normalizeSkinWeights(vertexInfluences, rig) {
     const combined = new Map();
     for (const influence of influences) {
       const boneId = String(influence?.boneId ?? '');
-      const boneIndex = rig.boneIndexById[boneId];
+      const boneIndex = rig.boneIndexById.get(boneId);
       if (boneIndex === undefined) throw new RangeError(`Unknown bone ID: ${boneId}.`);
       const weight = finite(influence?.weight, 'Skin weight');
       if (weight < 0) throw new RangeError('Skin weights cannot be negative.');
@@ -100,7 +100,7 @@ export function normalizeSkinWeights(vertexInfluences, rig) {
     const boneIndices = strongest.map(([index]) => index);
     const weights = strongest.map(([, weight]) => weight / total);
     while (boneIndices.length < MAX_INFLUENCES) {
-      boneIndices.push(rig.boneIndexById[rig.rootId]);
+      boneIndices.push(rig.boneIndexById.get(rig.rootId));
       weights.push(0);
     }
     return { boneIndices, weights };
