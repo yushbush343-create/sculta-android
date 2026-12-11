@@ -2,6 +2,7 @@ import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
 import { executeScultaTool } from './mcp-tools.mjs';
 import { createProject, parseProject, serializeProject } from './project-core.mjs';
+import { animationTimelineEnd } from './animation-core.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -307,7 +308,7 @@ function updateEditState(state) {
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   if (!state || !el('animation-time')) return;
-  const duration = Math.max(10, state.duration || 0);
+  const duration = animationTimelineEnd(state.duration || 0);
   el('animation-time').max = String(duration);
   el('animation-time').value = String(Math.min(state.currentTime || 0, duration));
   el('animation-time-readout').textContent = (state.currentTime || 0).toFixed(2) + 's / ' + (state.duration || 0).toFixed(2) + 's';
