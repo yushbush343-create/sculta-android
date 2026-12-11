@@ -6,11 +6,9 @@ function vector3(value, label) {
 }
 
 function validatePositions(positions) {
-  if (!positions || !Number.isInteger(positions.length) || positions.length < 9 || positions.length % 3 !== 0) {
-    throw new TypeError('Sculpt positions must contain at least three XYZ vertices.');
-  }
-  for (let index = 0; index < positions.length; index += 1) {
-    if (!Number.isFinite(Number(positions[index]))) throw new TypeError(`Vertex position ${index} is not finite.`);
+  if (!(positions instanceof Float32Array || positions instanceof Float64Array) ||
+      !Number.isInteger(positions.length) || positions.length < 9 || positions.length % 3 !== 0) {
+    throw new TypeError('Sculpt positions must be a Float32Array or Float64Array with at least three XYZ vertices.');
   }
 }
 
@@ -41,9 +39,13 @@ export function applySculptSample({
   const radiusSquared = brushRadius * brushRadius;
   for (let vertex = 0; vertex < positions.length / 3; vertex += 1) {
     const offset = vertex * 3;
-    const dx = positions[offset] - origin[0];
-    const dy = positions[offset + 1] - origin[1];
-    const dz = positions[offset + 2] - origin[2];
+    const px = positions[offset], py = positions[offset + 1], pz = positions[offset + 2];
+    if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) {
+      throw new TypeError(`Vertex ${vertex} contains a non-finite coordinate.`);
+    }
+    const dx = px - origin[0];
+    const dy = py - origin[1];
+    const dz = pz - origin[2];
     const distanceSquared = dx * dx + dy * dy + dz * dz;
     if (distanceSquared >= radiusSquared) continue;
     const distance = Math.sqrt(distanceSquared);
