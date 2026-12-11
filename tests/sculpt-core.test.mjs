@@ -152,7 +152,7 @@ test('X symmetry mirrors a sculpt dab across the local origin plane', () => {
 
 test('sculpt masks protect vertices and partial masks scale deformation', () => {
   const positions = new Float32Array([0, 0, 0, 0.25, 0, 0, 0.5, 0, 0]);
-  const mask = new Float32Array([0, 0.5, 1]);
+  const mask = new Float32Array([1, 0.5, 0]);
   const stroke = beginSculptStroke('masked-mesh');
   applySculptBrushSample({
     positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
