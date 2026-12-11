@@ -107,3 +107,44 @@ test('defaults missing animation data for older projects and rejects malformed t
     animationTracks: [{ objectId: '', keyframes: [] }]
   }), /target|object|id/i);
 });
+
+
+test('stores skeletal rig definitions and bone animation tracks in version-4 projects', () => {
+  const rigs = [{
+    meshObjectId: 'mesh-stable-1',
+    bones: [
+      { id: 'root', name: 'Root', parentId: null, restTransform: { position: [0, -1, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+      { id: 'tip', name: 'Tip', parentId: 'root', restTransform: { position: [0, 2, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } }
+    ],
+    tracks: [{
+      objectId: 'tip',
+      keyframes: [
+        { time: 0, transform: { position: [0, 2, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+        { time: 1, transform: { position: [0, 2, 0], quaternion: [0, 0.5, 0, 0.8660254], scale: [1, 1, 1] } }
+      ]
+    }]
+  }];
+  const project = createProject({ name: 'Rigged', script: 'box(1,1,1)', rigs, animationTime: 0.5 }, { id: 'rigged-1', now: '2026-12-11T00:00:00.000Z' });
+  assert.equal(project.version, 4);
+  assert.deepEqual(project.rigs, rigs);
+  assert.deepEqual(parseProject(serializeProject(project)), project);
+});
+
+test('rejects invalid skeletal rig references, duplicate mesh IDs, and unknown bone tracks', () => {
+  const bone = { id: 'root', name: 'Root', parentId: null, restTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } };
+  const validRig = { meshObjectId: 'mesh-1', bones: [bone], tracks: [] };
+  assert.throws(() => createProject({ name: 'Bad', script: 'box(1,1,1)', rigs: [{ ...validRig, meshObjectId: '' }] }), /mesh|ID/i);
+  assert.throws(() => createProject({ name: 'Bad', script: 'box(1,1,1)', rigs: [validRig, validRig] }), /unique|duplicate/i);
+  assert.throws(() => createProject({ name: 'Bad', script: 'box(1,1,1)', rigs: [{ ...validRig, tracks: [{ objectId: 'missing-bone', keyframes: [] }] }] }), /bone|target/i);
+});
+
+test('migrates version-3 projects to version 4 with no skeletal rig metadata', () => {
+  const legacy = {
+    format: 'sculta-project', version: 3, id: 'v3', name: 'Old', script: 'box(1,1,1)',
+    sceneSnapshot: null, animationTracks: [], animationTime: 0,
+    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
+  };
+  const migrated = parseProject(legacy);
+  assert.equal(migrated.version, 4);
+  assert.deepEqual(migrated.rigs, []);
+});
