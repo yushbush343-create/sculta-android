@@ -60,3 +60,21 @@ test('rejects excessive bone counts and malformed rest transforms', () => {
   assert.throws(() => createRig(Array.from({ length: 257 }, (_, i) => ({ id: String(i), parentId: i ? String(i - 1) : null }))), /256/i);
   assert.throws(() => createRig([{ id: 'root', restTransform: { quaternion: [0, 0, 0, 0] } }]), /quaternion/i);
 });
+
+test('builds a vertical bone chain and smoothly blends vertex weights between adjacent bones', async () => {
+  const { createVerticalRig, buildVerticalSkinInfluences } = await import('../app/src/main/assets/js/rigging-core.mjs');
+  const rig = createVerticalRig(-1, 1, 3);
+  assert.deepEqual(rig.bones.map((bone) => bone.id), ['root', 'bone-2', 'bone-3']);
+  assert.deepEqual(rig.bones.map((bone) => bone.restTransform.position[1]), [-1, 1, 1]);
+  const influences = buildVerticalSkinInfluences([0, -1, 0, 0, 0, 0, 0, 1, 0], rig);
+  assert.deepEqual(influences[0], [{ boneId: 'root', weight: 1 }]);
+  assert.deepEqual(influences[1], [{ boneId: 'root', weight: 0.5 }, { boneId: 'bone-2', weight: 0.5 }]);
+  assert.deepEqual(influences[2], [{ boneId: 'bone-3', weight: 1 }]);
+});
+
+test('rejects invalid vertical auto-rig bounds and bone counts', async () => {
+  const { createVerticalRig } = await import('../app/src/main/assets/js/rigging-core.mjs');
+  assert.throws(() => createVerticalRig(1, 1, 3), /vertical size/i);
+  assert.throws(() => createVerticalRig(0, 1, 1), /2 to 8/i);
+  assert.throws(() => createVerticalRig(0, 1, 9), /2 to 8/i);
+});
