@@ -2,18 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, parseProject, serializeProject, updateProject } from '../app/src/main/assets/js/project-core.mjs';
 
-test('creates a named version-2 project with an optional scene snapshot', () => {
+test('creates a named version-3 project with an optional scene snapshot', () => {
   const project = createProject(
     { name: 'Gear Pair', script: 'units("mm")\nbox(2, 2, 2)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
     { now: '2026-12-11T00:00:00.000Z', id: 'project-1' }
   );
   assert.deepEqual(project, {
     format: 'sculta-project',
-    version: 2,
+    version: 3,
     id: 'project-1',
     name: 'Gear Pair',
     script: 'units("mm")\nbox(2, 2, 2)',
     sceneSnapshot: { format: 'glb', data: 'AAECAw==' },
+    animationTracks: [],
+    animationTime: 0,
     createdAt: '2026-12-11T00:00:00.000Z',
     updatedAt: '2026-12-11T00:00:00.000Z'
   });
@@ -50,7 +52,7 @@ test('migrates version-1 script-only projects to version 2 without losing conten
     updatedAt: '2026-12-02T00:00:00.000Z'
   };
   const migrated = parseProject(legacy);
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, 3);
   assert.equal(migrated.name, 'Legacy');
   assert.equal(migrated.script, 'box(1,1,1)');
   assert.equal(migrated.sceneSnapshot, null);
