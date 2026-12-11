@@ -864,9 +864,50 @@ export class ScultaViewport {
     return true;
   }
 
+  animationObjectId(object, create = false) {
+    if (!object) return null;
+    object.userData ||= {};
+    if (!object.userData.scultaAnimationId && create) {
+      object.userData.scultaAnimationId = `sculta-${object.uuid}`;
+    }
+    return object.userData.scultaAnimationId || null;
+  }
+
   animationTrackForSelection() {
     const object = this.selectedObject;
-    return object ? this.animationTracks.get(object.uuid) || createAnimationTrack(object.uuid) : null;
+    const id = this.animationObjectId(object, true);
+    return id ? this.animationTracks.get(id) || createAnimationTrack(id) : null;
+  }
+
+  exportAnimationState() {
+    return {
+      tracks: [...this.animationTracks.values()].map((track) => structuredClone(track)),
+      currentTime: this.animationCurrentTime
+    };
+  }
+
+  restoreAnimationState(tracks = [], currentTime = 0) {
+    if (!Array.isArray(tracks)) throw new TypeError('Animation tracks must be an array.');
+    const available = new Set();
+    this.modelRoot?.traverse((object) => {
+      const id = this.animationObjectId(object, false);
+      if (id) available.add(id);
+    });
+    const restored = new Map();
+    for (const input of tracks) {
+      const track = createAnimationTrack(input?.objectId, input?.keyframes ?? []);
+      if (!available.has(track.objectId)) continue;
+      restored.set(track.objectId, track);
+    }
+    this.animationTracks = restored;
+    const duration = animationDuration([...restored.values()]);
+    const requestedTime = Number(currentTime);
+    if (!Number.isFinite(requestedTime) || requestedTime < 0) throw new RangeError('Animation playhead must be a finite non-negative number.');
+    this.animationCurrentTime = Math.min(requestedTime, Math.max(duration, 30));
+    this.animationPlaying = false;
+    this.applyAnimationPose(this.animationCurrentTime);
+    this.onAnimationChange(this.describeAnimation());
+    return restored.size;
   }
 
   describeAnimation() {
@@ -890,7 +931,7 @@ export class ScultaViewport {
       scale: object.scale.toArray()
     };
     const track = upsertKeyframe(this.animationTrackForSelection(), { time: Number(time), transform });
-    this.animationTracks.set(object.uuid, track);
+    this.animationTracks.set(track.objectId, track);
     this.animationCurrentTime = Number(time);
     this.onAnimationChange(this.describeAnimation());
     return track;
@@ -909,7 +950,7 @@ export class ScultaViewport {
   applyAnimationPose(time) {
     for (const [id, track] of this.animationTracks) {
       let object = null;
-      this.modelRoot?.traverse((candidate) => { if (candidate.uuid === id) object = candidate; });
+      this.modelRoot?.traverse((candidate) => { if (this.animationObjectId(candidate, false) === id) object = candidate; });
       if (!object) continue;
       const pose = sampleAnimationTrack(track, time);
       if (!pose) continue;
