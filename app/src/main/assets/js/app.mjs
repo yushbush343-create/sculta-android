@@ -578,12 +578,19 @@ const mcpContext = {
   },
   async undo() {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.editHistory?.length) {
+      viewport.undoEdit();
+      renderMaterialPanel();
+      currentRevision += 1;
+      notify('Last viewport edit undone through Sculta MCP.');
+      return { success: true, revision: currentRevision, scope: 'viewport' };
+    }
     session.tx('undo');
     await renderCurrent();
     currentRevision += 1;
     buildTime.textContent = `UNDO · REV ${currentRevision}`;
     notify('Last modeling transaction undone through Sculta MCP.');
-    return { success: true, revision: currentRevision };
+    return { success: true, revision: currentRevision, scope: 'script' };
   }
 };
 
