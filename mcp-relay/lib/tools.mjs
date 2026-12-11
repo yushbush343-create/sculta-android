@@ -58,6 +58,39 @@ export const SCULTA_TOOLS = [
     }
   },
   {
+    name: 'sculta_material_get',
+    description: 'Read physically based material settings from the currently selected mesh in Object mode.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'sculta_material_set',
+    description: 'Set base color, metallic, roughness, opacity, transparency, or emission on the currently selected mesh.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        color: { type: 'string' },
+        metalness: { type: 'number', minimum: 0, maximum: 1 },
+        roughness: { type: 'number', minimum: 0, maximum: 1 },
+        opacity: { type: 'number', minimum: 0, maximum: 1 },
+        transparent: { type: 'boolean' },
+        emissive: { type: 'string' },
+        emissiveIntensity: { type: 'number', minimum: 0, maximum: 8 }
+      },
+      minProperties: 1,
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'sculta_material_preset',
+    description: 'Apply a Plastic, Metal, Glass, Rubber, or Ceramic material preset to the currently selected mesh.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', enum: ['plastic', 'metal', 'glass', 'rubber', 'ceramic'] } },
+      required: ['name'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'sculta_undo',
     description: 'Undo the most recent Sculta modeling transaction.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
