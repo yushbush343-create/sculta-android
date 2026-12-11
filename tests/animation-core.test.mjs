@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { animationDuration, createAnimationTrack, sampleAnimationTrack, upsertKeyframe } from '../app/src/main/assets/js/animation-core.mjs';
+import { animationDuration, animationTimelineEnd, createAnimationTrack, sampleAnimationTrack, upsertKeyframe } from '../app/src/main/assets/js/animation-core.mjs';
 
 const pose = (x, y = 0, z = 0) => ({
   position: [x, y, z], quaternion: [0, 0, 0, 1], scale: [1, 1, 1]
@@ -65,4 +65,13 @@ test('rejects invalid target IDs, duplicate times, non-finite values, and zero q
   ]), /duplicate/i);
   assert.throws(() => createAnimationTrack('a', [{ time: NaN, transform: pose(0) }]), /finite/i);
   assert.throws(() => createAnimationTrack('a', [{ time: 0, transform: { ...pose(0), quaternion: [0, 0, 0, 0] } }]), /zero/i);
+});
+
+test('keeps the playhead movable when only the first keyframe exists', () => {
+  const tracks = [createAnimationTrack('mesh-1', [{ time: 0, transform: pose(0) }])];
+  assert.equal(animationTimelineEnd(animationDuration(tracks)), 10);
+});
+
+test('expands the timeline beyond its default when later keyframes exist', () => {
+  assert.equal(animationTimelineEnd(12), 12);
 });
