@@ -629,10 +629,19 @@ export class ScultaViewport {
         name: material?.name || '',
         color: material?.color?.clone?.() || new THREE.Color(0xb7c6c2),
         map: material?.map || null,
+        alphaMap: material?.alphaMap || null,
+        aoMap: material?.aoMap || null,
+        bumpMap: material?.bumpMap || null,
+        emissiveMap: material?.emissiveMap || null,
+        lightMap: material?.lightMap || null,
+        normalMap: material?.normalMap || null,
+        displacementMap: material?.displacementMap || null,
         side: material?.side,
         transparent: material?.transparent || false,
         opacity: material?.opacity ?? 1,
-        vertexColors: material?.vertexColors || false
+        vertexColors: material?.vertexColors || false,
+        wireframe: material?.wireframe || false,
+        flatShading: material?.flatShading || false
       });
       if (material) this.retiredMaterials.add(material);
       return converted;
@@ -643,7 +652,7 @@ export class ScultaViewport {
 
   updateMaterial(changes) {
     const mesh = this.selectedObject;
-    if (!mesh?.isMesh) throw new Error('Select a mesh in Object mode to edit its material.');
+    if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to edit its material.');
     const current = this.describeMaterial();
     const settings = updateMaterialSettings(current, changes);
     this.recordMaterialHistory(mesh);
@@ -670,7 +679,7 @@ export class ScultaViewport {
 
   async setMaterialTexture(dataUrl, filename = 'texture') {
     const mesh = this.selectedObject;
-    if (!mesh?.isMesh) throw new Error('Select a mesh before adding a texture.');
+    if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before adding a texture.');
     if (typeof dataUrl !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 17 * 1024 * 1024) {
       throw new TypeError('Choose a PNG, JPEG, or WebP image under 12 MB.');
     }
@@ -693,7 +702,7 @@ export class ScultaViewport {
 
   clearMaterialTexture() {
     const mesh = this.selectedObject;
-    if (!mesh?.isMesh) throw new Error('Select a mesh before removing its texture.');
+    if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before removing its texture.');
     const current = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     if (!current.some((material) => material?.map)) return false;
     this.recordMaterialHistory(mesh);
