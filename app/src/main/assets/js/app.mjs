@@ -1,6 +1,7 @@
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
 import { executeScultaTool } from './mcp-tools.mjs';
+import { createProject, parseProject, serializeProject } from './project-core.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -442,7 +443,11 @@ async function exportModel() {
   const format = extensionForFormat(el('export-format').value);
   try {
     let bytes;
-    if (viewport?.hasEdits) {
+    if (format === 'scultaproject') {
+      if (viewport?.hasEdits) throw new Error('Build or reset live mesh edits before saving a script project. Export the edited mesh as GLB to preserve those geometry changes.');
+      const project = createProject({ name: el('project-name').value || 'Untitled Project', script: editor.value });
+      bytes = new TextEncoder().encode(serializeProject(project));
+    } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
       else if (format === 'png') bytes = await viewport.exportPngBytes();
       else throw new Error('This scene has live mesh edits. Export as GLB or PNG to preserve the current viewport; script and other CAD exports still reflect the last Sculta build.');
@@ -456,7 +461,8 @@ async function exportModel() {
       bytes = session.exportSceneBytes(format);
     }
     if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('This mobile build limits individual exports to 25 MB.');
-    const filename = safeFilename(format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
+    const baseName = safeFilename(el('project-name').value || 'sculta-project', 'sculta-project');
+    const filename = safeFilename(format === 'scultaproject' ? `${baseName}.scultaproject` : format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
     NativeBridge.saveExport(filename, mimeForFormat(format), bytesToBase64(bytes));
     notify(`Preparing ${format.toUpperCase()} export…`);
   } catch (error) {
@@ -617,6 +623,15 @@ window.onNativeImport = async (name, mime, encoded) => {
   try {
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
+    if (ext === 'scultaproject') {
+      const project = parseProject(new TextDecoder().decode(base64ToBytes(encoded)));
+      editor.value = project.script;
+      el('project-name').value = project.name;
+      updateLineCount();
+      persistDraft();
+      notify(`Opened project: ${project.name}. Tap Build to rebuild its scene.`);
+      return;
+    }
     if (ext === 'sculta' || ext === 'txt') {
       editor.value = new TextDecoder().decode(base64ToBytes(encoded));
       updateLineCount();
