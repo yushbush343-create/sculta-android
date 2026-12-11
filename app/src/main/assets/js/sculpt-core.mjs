@@ -13,6 +13,31 @@ export function resolveSculptBrushRadius(relativeRadius, geometryRadius) {
   return size * bounds;
 }
 
+export function resolveSculptBrushStrength(relativeStrength, geometryRadius) {
+  const strength = Number(relativeStrength);
+  const bounds = Number(geometryRadius);
+  if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
+  if (!Number.isFinite(bounds) || bounds <= 0) throw new RangeError('Mesh bounds radius must be positive.');
+  return strength * bounds * 0.1;
+}
+
+export function shouldApplySculptDab(previousCenter, nextCenter, minimumSpacing) {
+  const next = vector3(nextCenter, 'Brush center');
+  const spacing = Number(minimumSpacing);
+  if (!Number.isFinite(spacing) || spacing < 0) throw new RangeError('Brush spacing must be non-negative.');
+  if (previousCenter == null) return true;
+  const previous = vector3(previousCenter, 'Previous brush center');
+  return Math.hypot(next[0] - previous[0], next[1] - previous[1], next[2] - previous[2]) >= spacing;
+}
+
+export function clampSculptCameraDistance(distance, zoomFactor, minimum, maximum) {
+  const values = [distance, zoomFactor, minimum, maximum].map(Number);
+  if (values.some((value) => !Number.isFinite(value)) || values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || values[3] < values[2]) {
+    throw new RangeError('Camera distance and zoom limits must be valid positive values.');
+  }
+  return Math.min(values[3], Math.max(values[2], values[0] * values[1]));
+}
+
 function validatePositions(positions) {
   if (!(positions instanceof Float32Array || positions instanceof Float64Array) ||
       !Number.isInteger(positions.length) || positions.length < 9 || positions.length % 3 !== 0) {
