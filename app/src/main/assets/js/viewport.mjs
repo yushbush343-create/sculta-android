@@ -10,7 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
-import { beginSculptStroke, applySculptSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, resolveSculptBrushRadius } from './sculpt-core.mjs';
+import { beginSculptStroke, applySculptSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -174,7 +174,6 @@ export class ScultaViewport {
     this.activePointers.delete(event.pointerId);
     if (this.sculptPointerId === event.pointerId) this.cancelActiveSculptStroke();
     if (this.activePointers.size < 2) this.sculptGesture = null;
-    this.controls.enabled = true;
   };
 
   handlePointerUp = (event) => {
@@ -182,12 +181,10 @@ export class ScultaViewport {
     if (this.sculptPointerId === event.pointerId) {
       this.finishSculptPointer();
       if (this.activePointers.size < 2) this.sculptGesture = null;
-      this.controls.enabled = true;
       return;
     }
     if (this.sculptMode && this.activePointers.size < 2) {
       this.sculptGesture = null;
-      this.controls.enabled = true;
     }
     if (this.sculptMode || !this.pointerStart || this.disposed) return;
     const dx = event.clientX - this.pointerStart.x;
@@ -234,7 +231,11 @@ export class ScultaViewport {
     }
     const previous = this.sculptGesture;
     const zoom = THREE.MathUtils.clamp(previous.distance / current.distance, 0.85, 1.18);
-    const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(zoom);
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const safeDistance = clampSculptCameraDistance(offset.length(), zoom,
+      Math.max(this.controls.minDistance, 0.01),
+      Math.max(this.controls.maxDistance, this.controls.minDistance));
+    offset.setLength(safeDistance);
     const angleDelta = Math.atan2(
       Math.sin(current.angle - previous.angle),
       Math.cos(current.angle - previous.angle)
@@ -265,8 +266,10 @@ export class ScultaViewport {
     }
     if (this.sculptStroke) this.cancelActiveSculptStroke();
     this.sculptMode = next;
-    this.controls.enabled = true;
+    this.controls.enabled = !next;
     this.sculptCursor.visible = false;
+    this.activePointers.clear();
+    this.sculptGesture = null;
     return this.sculptMode;
   }
 
@@ -307,11 +310,11 @@ export class ScultaViewport {
     this.sculptPointerId = event.pointerId;
     this.sculptStroke = beginSculptStroke(found.mesh.uuid);
     if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
-    this.sculptStroke.brushRadius = resolveSculptBrushRadius(
-      this.sculptSettings.radius,
-      found.mesh.geometry.boundingSphere?.radius || 0
-    );
-    this.controls.enabled = false;
+    const geometryRadius = found.mesh.geometry.boundingSphere?.radius || 0;
+    this.sculptStroke.geometryRadius = geometryRadius;
+    this.sculptStroke.brushRadius = resolveSculptBrushRadius(this.sculptSettings.radius, geometryRadius);
+    this.sculptStroke.brushStrength = resolveSculptBrushStrength(this.sculptSettings.strength, geometryRadius);
+    this.sculptStroke.lastDabCenter = null;
     try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
     this.applySculptHit(found, event);
     this.onEditChange(this.describeEditState());
@@ -328,13 +331,16 @@ export class ScultaViewport {
     const position = found.mesh.geometry.getAttribute('position');
     const pressure = event.pointerType === 'mouse' ? 1 : (event.pressure > 0 ? event.pressure : 1);
     const localBrushRadius = this.sculptStroke.brushRadius;
+    const center = found.localPoint.toArray();
+    if (!shouldApplySculptDab(this.sculptStroke.lastDabCenter, center, localBrushRadius * 0.12)) return;
+    this.sculptStroke.lastDabCenter = center;
     applySculptSample({
       positions: position.array,
       stroke: this.sculptStroke,
-      center: found.localPoint.toArray(),
+      center,
       normal: found.localNormal.toArray(),
       radius: localBrushRadius,
-      strength: this.sculptSettings.strength,
+      strength: this.sculptStroke.brushStrength,
       pressure,
       falloff: this.sculptSettings.falloff
     });
