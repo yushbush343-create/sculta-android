@@ -135,3 +135,51 @@ export function sampleRigPose(rig, inputTracks = [], time = 0) {
     };
   });
 }
+
+
+export function createVerticalRig(minY, maxY, boneCount = 3) {
+  const lower = finite(minY, 'Rig minimum Y');
+  const upper = finite(maxY, 'Rig maximum Y');
+  const count = Number(boneCount);
+  if (upper - lower < 1e-5) throw new RangeError('The selected mesh must have a non-zero vertical size to auto-rig.');
+  if (!Number.isInteger(count) || count < 2 || count > 8) throw new RangeError('Auto rig bone count must be an integer from 2 to 8.');
+  const step = (upper - lower) / (count - 1);
+  return createRig(Array.from({ length: count }, (_, index) => ({
+    id: index === 0 ? 'root' : `bone-${index + 1}`,
+    name: index === 0 ? 'Root' : index === count - 1 ? 'Tip' : `Bone ${index + 1}`,
+    parentId: index === 0 ? null : index === 1 ? 'root' : `bone-${index}`,
+    restTransform: {
+      position: [0, index === 0 ? lower : step, 0],
+      quaternion: [0, 0, 0, 1],
+      scale: [1, 1, 1]
+    }
+  })));
+}
+
+export function buildVerticalSkinInfluences(positions, rig) {
+  if (!positions || typeof positions.length !== 'number' || positions.length % 3 !== 0) {
+    throw new TypeError('Mesh positions must be a flat XYZ array.');
+  }
+  if (!rig?.bones?.length) throw new TypeError('A valid rig is required for skin binding.');
+  const boneY = [];
+  let accumulatedY = 0;
+  for (const bone of rig.bones) {
+    accumulatedY += bone.restTransform.position[1];
+    boneY.push(accumulatedY);
+  }
+  return Array.from({ length: positions.length / 3 }, (_, vertexIndex) => {
+    const y = finite(positions[vertexIndex * 3 + 1], 'Vertex Y');
+    if (y <= boneY[0]) return [{ boneId: rig.bones[0].id, weight: 1 }];
+    const last = boneY.length - 1;
+    if (y >= boneY[last]) return [{ boneId: rig.bones[last].id, weight: 1 }];
+    let upper = 1;
+    while (upper < boneY.length - 1 && y > boneY[upper]) upper += 1;
+    const lower = upper - 1;
+    const span = boneY[upper] - boneY[lower];
+    const upperWeight = span > 0 ? (y - boneY[lower]) / span : 0;
+    return [
+      { boneId: rig.bones[lower].id, weight: 1 - upperWeight },
+      { boneId: rig.bones[upper].id, weight: upperWeight }
+    ].filter((influence) => influence.weight > 0);
+  });
+}
