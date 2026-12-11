@@ -25,7 +25,7 @@ function normalizeKeyframe(input) {
     time,
     transform: {
       position: vector(transform.position ?? [0, 0, 0], 3, 'Position'),
-      quaternion: quaternion.map((value) => value / length),
+      quaternion: Math.abs(length - 1) < 1e-7 ? quaternion : quaternion.map((value) => value / length),
       scale: vector(transform.scale ?? [1, 1, 1], 3, 'Scale')
     }
   };
