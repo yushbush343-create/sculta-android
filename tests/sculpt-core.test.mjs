@@ -25,7 +25,7 @@ test('draw sample moves nearby vertices along the hit normal with smooth falloff
   const stroke = beginSculptStroke('mesh-a');
   const result = applySculptSample({
     positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
-    radius: 1.1, strength: 0.5, pressure: 1
+    radius: 1.1, strength: 0.4, pressure: 1
   });
   assert.ok(result.changedCount > 0);
   assert.ok(positions[13] > 0);
