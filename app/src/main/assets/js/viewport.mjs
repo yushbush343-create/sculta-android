@@ -7,6 +7,7 @@ import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporte
 import { createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
+import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration } from './animation-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -24,7 +25,7 @@ function disposeObject(root) {
 }
 
 export class ScultaViewport {
-  constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {}, onEditChange = () => {} }) {
+  constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {}, onEditChange = () => {}, onAnimationChange = () => {} }) {
     if (!container || !canvas) throw new TypeError('A viewport container and canvas are required.');
 
     this.container = container;
@@ -32,6 +33,12 @@ export class ScultaViewport {
     this.onSceneChange = onSceneChange;
     this.onSelectionChange = onSelectionChange;
     this.onEditChange = onEditChange;
+    this.onAnimationChange = onAnimationChange;
+    this.animationTracks = new Map();
+    this.animationPlaying = false;
+    this.animationLoop = true;
+    this.animationCurrentTime = 0;
+    this.animationStartedAt = 0;
     this.loader = new GLTFLoader();
     this.gltfExporter = new GLTFExporter();
     this.textureLoader = new THREE.TextureLoader();
@@ -146,6 +153,7 @@ export class ScultaViewport {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
     this.controls.update();
+    this.updateAnimationPlayback(performance.now());
     this.updateVertexMarkerSizes();
     this.renderer.render(this.scene, this.camera);
   };
@@ -198,6 +206,10 @@ export class ScultaViewport {
     this.componentMode = 'object';
     this.editHistory = [];
     this.hasEdits = false;
+    this.animationTracks.clear();
+    this.animationCurrentTime = 0;
+    this.animationPlaying = false;
+    this.onAnimationChange(this.describeAnimation());
     this.scene.add(this.modelRoot);
     this.sceneItems = collectSceneItems(this.modelRoot);
     this.onSceneChange(this.sceneItems);
@@ -226,6 +238,10 @@ export class ScultaViewport {
     this.retiredMaterials.clear();
     this.editHistory = [];
     this.hasEdits = false;
+    this.animationTracks.clear();
+    this.animationCurrentTime = 0;
+    this.animationPlaying = false;
+    this.onAnimationChange(this.describeAnimation());
     this.selectedObject = null;
     this.sceneItems = [];
     this.onSceneChange([]);
@@ -846,6 +862,96 @@ export class ScultaViewport {
     this.hasEdits = this.editHistory.length > 0;
     this.onEditChange(this.describeEditState());
     return true;
+  }
+
+  animationTrackForSelection() {
+    const object = this.selectedObject;
+    return object ? this.animationTracks.get(object.uuid) || createAnimationTrack(object.uuid) : null;
+  }
+
+  describeAnimation() {
+    const tracks = [...this.animationTracks.values()];
+    return {
+      playing: this.animationPlaying,
+      currentTime: this.animationCurrentTime,
+      duration: animationDuration(tracks),
+      keyframeCount: tracks.reduce((count, track) => count + track.keyframes.length, 0),
+      selectedKeyframeCount: this.animationTrackForSelection()?.keyframes.length || 0,
+      canPlay: tracks.some((track) => track.keyframes.length >= 2)
+    };
+  }
+
+  setAnimationKeyframe(time = this.animationCurrentTime) {
+    const object = this.selectedObject;
+    if (!object || this.componentMode !== 'object') throw new Error('Select an object in Object mode before adding a keyframe.');
+    const transform = {
+      position: object.position.toArray(),
+      quaternion: object.quaternion.toArray(),
+      scale: object.scale.toArray()
+    };
+    const track = upsertKeyframe(this.animationTrackForSelection(), { time: Number(time), transform });
+    this.animationTracks.set(object.uuid, track);
+    this.animationCurrentTime = Number(time);
+    this.onAnimationChange(this.describeAnimation());
+    return track;
+  }
+
+  seekAnimation(time) {
+    const duration = animationDuration([...this.animationTracks.values()]);
+    const nextTime = Math.max(0, Math.min(Number(time), Math.max(duration, 0)));
+    if (!Number.isFinite(nextTime)) throw new TypeError('Timeline time must be a finite number.');
+    this.animationCurrentTime = nextTime;
+    this.applyAnimationPose(nextTime);
+    this.onAnimationChange(this.describeAnimation());
+    return nextTime;
+  }
+
+  applyAnimationPose(time) {
+    for (const [id, track] of this.animationTracks) {
+      let object = null;
+      this.modelRoot?.traverse((candidate) => { if (candidate.uuid === id) object = candidate; });
+      if (!object) continue;
+      const pose = sampleAnimationTrack(track, time);
+      if (!pose) continue;
+      object.position.fromArray(pose.position);
+      object.quaternion.fromArray(pose.quaternion);
+      object.scale.fromArray(pose.scale);
+      object.updateMatrixWorld(true);
+    }
+    this.selectionBox?.update();
+  }
+
+  playAnimation(loop = true) {
+    const duration = animationDuration([...this.animationTracks.values()]);
+    if (duration <= 0 || !this.describeAnimation().canPlay) throw new Error('Add at least two keyframes on an object before playing.');
+    this.animationLoop = Boolean(loop);
+    this.animationPlaying = true;
+    this.animationStartedAt = performance.now() - this.animationCurrentTime * 1000;
+    this.onAnimationChange(this.describeAnimation());
+  }
+
+  stopAnimation() {
+    this.animationPlaying = false;
+    this.onAnimationChange(this.describeAnimation());
+    return this.animationCurrentTime;
+  }
+
+  updateAnimationPlayback(now) {
+    if (!this.animationPlaying) return;
+    const duration = animationDuration([...this.animationTracks.values()]);
+    let time = Math.max(0, (now - this.animationStartedAt) / 1000);
+    if (time >= duration) {
+      if (this.animationLoop && duration > 0) {
+        time %= duration;
+        this.animationStartedAt = now - time * 1000;
+      } else {
+        time = duration;
+        this.animationPlaying = false;
+      }
+    }
+    this.animationCurrentTime = time;
+    this.applyAnimationPose(time);
+    this.onAnimationChange(this.describeAnimation());
   }
 
   async exportEditedGlb() {
