@@ -33,25 +33,25 @@ function materialFor(mesh, index) {
 
 function geometryBlock(mesh, id) {
   const polygonIndices = mesh.indices.map((value, index) => index % 3 === 2 ? -value - 1 : value);
+  const normals = [];
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const a = mesh.indices[i] * 3, b = mesh.indices[i + 1] * 3, c = mesh.indices[i + 2] * 3;
+    const ab = [mesh.positions[b] - mesh.positions[a], mesh.positions[b + 1] - mesh.positions[a + 1], mesh.positions[b + 2] - mesh.positions[a + 2]];
+    const ac = [mesh.positions[c] - mesh.positions[a], mesh.positions[c + 1] - mesh.positions[a + 1], mesh.positions[c + 2] - mesh.positions[a + 2]];
+    const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+    const length = Math.hypot(...n) || 1;
+    normals.push(...n.map((value) => value / length), ...n.map((value) => value / length), ...n.map((value) => value / length));
+  }
   return `  Geometry: ${id}, "Geometry::${quote(mesh.name)}", "Mesh" {
     GeometryVersion: 124
-    Vertices: *${mesh.positions.length} {
-      a: ${mesh.positions.map(number).join(',')}
-    }
-    PolygonVertexIndex: *${polygonIndices.length} {
-      a: ${polygonIndices.join(',')}
-    }
+    Vertices: *${mesh.positions.length} { a: ${mesh.positions.map(number).join(',')} }
+    PolygonVertexIndex: *${polygonIndices.length} { a: ${polygonIndices.join(',')} }
     LayerElementNormal: 0 {
-      Version:  LayerElementVersion: 101
+      Version: 101
       Name: ""
       MappingInformationType: "ByPolygonVertex"
       ReferenceInformationType: "Direct"
-      Normals: *${mesh.indices.length * 3} {
-        a: ${mesh.indices.map((index) => {
-          const i = index * 3;
-          return [0, 0, 1].map(number).join(',');
-        }).join(',')}
-      }
+      Normals: *${normals.length} { a: ${normals.map(number).join(',')} }
     }
     Layer: 0 {
       Version: 100
