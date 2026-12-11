@@ -1,7 +1,7 @@
 const HEADER = '; FBX 7.4.0 project file\n; Sculta Mobile ASCII FBX exporter\nFBXHeaderExtension:  {\n  FBXHeaderVersion: 1003\n  FBXVersion: 7400\n  Creator: "Sculta Mobile"\n}\n';
-const safeName = (value, fallback) => String(value || fallback).replace(/[\\r\\n]/g, ' ').slice(0, 120);
-const quote = (value) => String(value).replace(/\\\\/g, '\\\\\\\\').replace(/"/g, '\\\\"');
-const number = (value) => Number.isFinite(Number(value)) ? Number(value).toPrecision(9).replace(/\\.?0+$/, '') : '0';
+const safeName = (value, fallback) => String(value || fallback).replace(/[\r\n]/g, ' ').slice(0, 120);
+const quote = (value) => String(value).replace(/"/g, '\\"');
+const number = (value) => Number.isFinite(Number(value)) ? String(Number(Number(value).toFixed(6))) : '0';
 const vector = (value, fallback) => Array.isArray(value) && value.length >= 3 ? value.slice(0, 3).map(Number) : fallback;
 
 function validateMesh(mesh, meshIndex) {
