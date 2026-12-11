@@ -35,6 +35,7 @@ export class ScultaViewport {
     this.loader = new GLTFLoader();
     this.gltfExporter = new GLTFExporter();
     this.textureLoader = new THREE.TextureLoader();
+    this.retiredMaterials = new Set();
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
     this.modelRoot = null;
@@ -221,6 +222,8 @@ export class ScultaViewport {
     this.topologyByObject.clear();
     this.baseMeshesByObject.clear();
     this.modifierStacks.clear();
+    for (const material of this.retiredMaterials) material.dispose?.();
+    this.retiredMaterials.clear();
     this.editHistory = [];
     this.hasEdits = false;
     this.selectedObject = null;
@@ -631,7 +634,7 @@ export class ScultaViewport {
         opacity: material?.opacity ?? 1,
         vertexColors: material?.vertexColors || false
       });
-      material?.dispose?.();
+      if (material) this.retiredMaterials.add(material);
       return converted;
     });
     mesh.material = wasArray ? materials : materials[0];
