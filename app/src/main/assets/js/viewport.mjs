@@ -306,6 +306,11 @@ export class ScultaViewport {
     if (!found) return;
     this.sculptPointerId = event.pointerId;
     this.sculptStroke = beginSculptStroke(found.mesh.uuid);
+    if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
+    this.sculptStroke.brushRadius = resolveSculptBrushRadius(
+      this.sculptSettings.radius,
+      found.mesh.geometry.boundingSphere?.radius || 0
+    );
     this.controls.enabled = false;
     try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
     this.applySculptHit(found, event);
@@ -322,11 +327,7 @@ export class ScultaViewport {
     if (!this.sculptStroke || found.mesh.uuid !== this.sculptStroke.meshId) return;
     const position = found.mesh.geometry.getAttribute('position');
     const pressure = event.pointerType === 'mouse' ? 1 : (event.pressure > 0 ? event.pressure : 1);
-    if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
-    const localBrushRadius = resolveSculptBrushRadius(
-      this.sculptSettings.radius,
-      found.mesh.geometry.boundingSphere?.radius || 0
-    );
+    const localBrushRadius = this.sculptStroke.brushRadius;
     applySculptSample({
       positions: position.array,
       stroke: this.sculptStroke,
