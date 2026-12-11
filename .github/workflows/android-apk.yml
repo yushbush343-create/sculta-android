@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main, feature/fbx-export-foundation]
   workflow_dispatch:
 
 permissions:
@@ -16,13 +18,30 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
+      - name: Check out Android app
         uses: actions/checkout@v4
+
+      - name: Check out Sculta Rust fork
+        uses: actions/checkout@v4
+        with:
+          repository: yushbush343-create/sculta-androidrust
+          ref: 00e82449f6bc806a746f0d839e329c84250fed1c
+          path: sculta-androidrust
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Set up Rust and WebAssembly target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sculta-androidrust -> sculta-androidrust/target
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -47,7 +66,10 @@ jobs:
           unzip -q /tmp/gradle-8.9-bin.zip -d /opt
           echo "/opt/gradle-8.9/bin" >> "$GITHUB_PATH"
 
-      - name: Prepare official Sculta WebAssembly engine
+      - name: Prepare fork WASM and offline viewport runtime
+        env:
+          SCULTA_RUST_DIR: ${{ github.workspace }}/sculta-androidrust
+          SCULTA_RUST_REF: 00e82449f6bc806a746f0d839e329c84250fed1c
         run: ./scripts/prepare-engine.sh
 
       - name: Check JavaScript and real WASM engine tests

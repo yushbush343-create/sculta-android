@@ -30,6 +30,7 @@ export function extensionForFormat(format) {
 export function mimeForFormat(format) {
   switch (extensionForFormat(format)) {
     case 'glb': return 'model/gltf-binary';
+    case 'fbx': return 'application/octet-stream';
     case 'step': return 'model/step';
     case '3mf': return 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml';
     case 'stl': return 'model/stl';
@@ -37,6 +38,7 @@ export function mimeForFormat(format) {
     case 'svg': return 'image/svg+xml';
     case 'png': return 'image/png';
     case 'sculta': case 'txt': return 'text/plain';
+    case 'scultaproject': return 'application/vnd.sculta.project+json';
     default: return 'application/octet-stream';
   }
 }

@@ -26,6 +26,9 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_inspect',
     'sculta_render',
     'sculta_export',
+    'sculta_material_get',
+    'sculta_material_set',
+    'sculta_material_preset',
     'sculta_undo'
   ]);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
@@ -80,4 +83,17 @@ test('encodes preview and export bytes as base64', async () => {
 test('rejects unsupported export formats and unknown tools', async () => {
   await assert.rejects(executeScultaTool('sculta_export', { format: 'exe' }, context()), /Unsupported/);
   await assert.rejects(executeScultaTool('not_a_tool', {}, context()), /Unknown Sculta tool/);
+});
+
+test('exposes selected-object material settings through MCP', async () => {
+  const calls = [];
+  const ctx = context({
+    getMaterial: () => ({ color: '#ffffff', metalness: 0.4 }),
+    setMaterial: (changes) => { calls.push(changes); return { color: changes.color }; },
+    applyMaterialPreset: (name) => ({ preset: name })
+  });
+  assert.deepEqual(await executeScultaTool('sculta_material_get', {}, ctx), { color: '#ffffff', metalness: 0.4 });
+  assert.deepEqual(await executeScultaTool('sculta_material_set', { color: '#ff0000', roughness: 0.2 }, ctx), { color: '#ff0000' });
+  assert.deepEqual(calls, [{ color: '#ff0000', roughness: 0.2 }]);
+  assert.deepEqual(await executeScultaTool('sculta_material_preset', { name: 'metal' }, ctx), { preset: 'metal' });
 });

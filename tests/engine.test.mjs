@@ -34,3 +34,34 @@ test('default flange evaluates strictly and produces a fresh preview', async () 
     }
   }
 });
+
+
+test('fork WASM exports the complete named scene as a valid GLB 2.0 file', async () => {
+  const wasm = await readFile(new URL('../app/src/main/assets/engine/sculta.wasm', import.meta.url));
+  const engine = await loadSculta(new Response(wasm));
+  const session = engine.createSession();
+
+  try {
+    session.eval(`units("mm")
+base = box(10, 10, 2)
+handle = box(2, 2, 8) | move(0, 0, 5)
+`, { strict: true });
+
+    const glb = session.exportSceneBytes('glb');
+    assert.ok(glb instanceof Uint8Array, 'scene export should return binary bytes');
+    assert.equal(new TextDecoder().decode(glb.subarray(0, 4)), 'glTF', 'GLB magic should be present');
+
+    const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+    assert.equal(view.getUint32(4, true), 2, 'GLB version should be 2');
+    assert.equal(view.getUint32(8, true), glb.byteLength, 'GLB header should report the exact file size');
+
+    const jsonLength = view.getUint32(12, true);
+    const jsonText = new TextDecoder().decode(glb.subarray(20, 20 + jsonLength)).trim();
+    const document = JSON.parse(jsonText);
+    const names = (document.nodes || []).map((node) => node.name).filter(Boolean);
+    assert.ok(names.includes('base'), 'scene GLB should preserve the base part name');
+    assert.ok(names.includes('handle'), 'scene GLB should preserve the handle part name');
+  } finally {
+    session.free();
+  }
+});

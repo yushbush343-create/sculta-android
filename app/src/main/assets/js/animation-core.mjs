@@ -1,0 +1,105 @@
+const MAX_KEYFRAMES = 10000;
+const MAX_TIME = 60 * 60;
+
+function finite(value, label) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new TypeError(`${label} must be a finite number.`);
+  return number;
+}
+
+function vector(value, length, label) {
+  if (!Array.isArray(value) || value.length !== length) throw new TypeError(`${label} must contain ${length} numbers.`);
+  return value.map((item) => finite(item, label));
+}
+
+function normalizeKeyframe(input) {
+  if (!input || typeof input !== 'object') throw new TypeError('Keyframe data is required.');
+  const time = finite(input.time, 'Keyframe time');
+  if (time < 0 || time > MAX_TIME) throw new RangeError('Keyframe time must be between 0 and 3600 seconds.');
+  const transform = input.transform;
+  if (!transform || typeof transform !== 'object') throw new TypeError('Keyframe transform is required.');
+  const quaternion = vector(transform.quaternion ?? [0, 0, 0, 1], 4, 'Quaternion');
+  const length = Math.hypot(...quaternion);
+  if (length < 1e-8) throw new RangeError('Quaternion cannot be zero.');
+  return {
+    time,
+    transform: {
+      position: vector(transform.position ?? [0, 0, 0], 3, 'Position'),
+      quaternion: quaternion.map((value) => value / length),
+      scale: vector(transform.scale ?? [1, 1, 1], 3, 'Scale')
+    }
+  };
+}
+
+export function createAnimationTrack(objectId, keyframes = []) {
+  if (typeof objectId !== 'string' || !objectId.trim() || objectId.length > 128) {
+    throw new TypeError('Animation target ID is required.');
+  }
+  if (!Array.isArray(keyframes) || keyframes.length > MAX_KEYFRAMES) throw new RangeError('Animation keyframes are invalid or exceed the limit.');
+  const normalized = keyframes.map(normalizeKeyframe).sort((a, b) => a.time - b.time);
+  for (let index = 1; index < normalized.length; index += 1) {
+    if (normalized[index - 1].time === normalized[index].time) throw new RangeError('A track cannot contain duplicate keyframe times.');
+  }
+  return { objectId, keyframes: normalized };
+}
+
+export function upsertKeyframe(track, input) {
+  const current = createAnimationTrack(track?.objectId, track?.keyframes ?? []);
+  const keyframe = normalizeKeyframe(input);
+  const next = current.keyframes.filter((item) => item.time !== keyframe.time);
+  if (next.length >= MAX_KEYFRAMES) throw new RangeError('Animation track has reached its keyframe limit.');
+  next.push(keyframe);
+  next.sort((a, b) => a.time - b.time);
+  return { ...current, keyframes: next };
+}
+
+function slerp(a, b, t) {
+  let end = [...b];
+  let dot = a.reduce((sum, value, index) => sum + value * end[index], 0);
+  if (dot < 0) {
+    end = end.map((value) => -value);
+    dot = -dot;
+  }
+  if (dot > 0.9995) {
+    const result = a.map((value, index) => value + (end[index] - value) * t);
+    const length = Math.hypot(...result) || 1;
+    return result.map((value) => value / length);
+  }
+  const theta = Math.acos(Math.min(1, Math.max(-1, dot)));
+  const sinTheta = Math.sin(theta);
+  const left = Math.sin((1 - t) * theta) / sinTheta;
+  const right = Math.sin(t * theta) / sinTheta;
+  return a.map((value, index) => value * left + end[index] * right);
+}
+
+export function sampleAnimationTrack(track, time) {
+  const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? []);
+  const at = Math.max(0, finite(time, 'Playback time'));
+  const keys = normalized.keyframes;
+  if (!keys.length) return null;
+  if (at <= keys[0].time) return structuredClone(keys[0].transform);
+  if (at >= keys[keys.length - 1].time) return structuredClone(keys[keys.length - 1].transform);
+  let right = 1;
+  while (right < keys.length && keys[right].time < at) right += 1;
+  const leftKey = keys[right - 1];
+  const rightKey = keys[right];
+  const amount = (at - leftKey.time) / (rightKey.time - leftKey.time);
+  const lerp = (a, b) => a.map((value, index) => value + (b[index] - value) * amount);
+  return {
+    position: lerp(leftKey.transform.position, rightKey.transform.position),
+    quaternion: slerp(leftKey.transform.quaternion, rightKey.transform.quaternion, amount),
+    scale: lerp(leftKey.transform.scale, rightKey.transform.scale)
+  };
+}
+
+export function animationDuration(tracks) {
+  if (!Array.isArray(tracks)) throw new TypeError('Animation tracks must be an array.');
+  return tracks.reduce((duration, track) => Math.max(duration, ...((track?.keyframes || []).map((key) => Number(key.time) || 0))), 0);
+}
+
+export function animationTimelineEnd(duration, minimum = 30) {
+  const value = Number(duration);
+  const floor = Number(minimum);
+  if (!Number.isFinite(value) || !Number.isFinite(floor) || floor < 0) throw new TypeError('Timeline bounds must be finite and non-negative.');
+  return Math.max(value, floor);
+}

@@ -25,7 +25,7 @@ export const SCULTA_TOOLS = [
   },
   {
     name: 'sculta_build',
-    description: 'Strictly evaluate a Sculta-Pipe script and refresh the four-view model preview.',
+    description: 'Strictly evaluate a Sculta-Pipe script and refresh the live 3D viewport.',
     inputSchema: {
       type: 'object',
       properties: { script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS } },
@@ -50,6 +50,39 @@ export const SCULTA_TOOLS = [
       type: 'object',
       properties: { format: { type: 'string', enum: [...FORMATS] } },
       required: ['format'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'sculta_material_get',
+    description: 'Read physically based material settings from the currently selected mesh in Object mode.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'sculta_material_set',
+    description: 'Set base color, metallic, roughness, opacity, transparency, or emission on the currently selected mesh.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        color: { type: 'string' },
+        metalness: { type: 'number', minimum: 0, maximum: 1 },
+        roughness: { type: 'number', minimum: 0, maximum: 1 },
+        opacity: { type: 'number', minimum: 0, maximum: 1 },
+        transparent: { type: 'boolean' },
+        emissive: { type: 'string' },
+        emissiveIntensity: { type: 'number', minimum: 0, maximum: 8 }
+      },
+      minProperties: 1,
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'sculta_material_preset',
+    description: 'Apply a Plastic, Metal, Glass, Rubber, or Ceramic material preset to the currently selected mesh.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', enum: ['plastic', 'metal', 'glass', 'rubber', 'ceramic'] } },
+      required: ['name'],
       additionalProperties: false
     }
   },
@@ -118,6 +151,13 @@ export async function executeScultaTool(name, args = {}, context) {
         data: encodeBase64(bytes)
       };
     }
+    case 'sculta_material_get':
+      return context.getMaterial();
+    case 'sculta_material_set':
+      if (!args || typeof args !== 'object' || !Object.keys(args).length) throw new Error('Provide at least one material property to update.');
+      return context.setMaterial(args);
+    case 'sculta_material_preset':
+      return context.applyMaterialPreset(args.name);
     case 'sculta_undo':
       return context.undo();
     default:

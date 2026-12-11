@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createProject, parseProject, serializeProject, updateProject } from '../app/src/main/assets/js/project-core.mjs';
+
+test('creates a named version-3 project with an optional scene snapshot', () => {
+  const project = createProject(
+    { name: 'Gear Pair', script: 'units("mm")\nbox(2, 2, 2)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
+    { now: '2026-12-11T00:00:00.000Z', id: 'project-1' }
+  );
+  assert.deepEqual(project, {
+    format: 'sculta-project',
+    version: 3,
+    id: 'project-1',
+    name: 'Gear Pair',
+    script: 'units("mm")\nbox(2, 2, 2)',
+    sceneSnapshot: { format: 'glb', data: 'AAECAw==' },
+    animationTracks: [],
+    animationTime: 0,
+    createdAt: '2026-12-11T00:00:00.000Z',
+    updatedAt: '2026-12-11T00:00:00.000Z'
+  });
+});
+
+test('updates project content while preserving identity, creation time, and an unchanged scene snapshot', () => {
+  const original = createProject(
+    { name: 'Draft', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
+    { now: '2026-12-01T00:00:00.000Z', id: 'p1' }
+  );
+  const updated = updateProject(original, { name: 'Final', script: 'box(2,2,2)' }, { now: '2026-12-11T00:00:00.000Z' });
+  assert.equal(updated.id, 'p1');
+  assert.equal(updated.createdAt, original.createdAt);
+  assert.equal(updated.updatedAt, '2026-12-11T00:00:00.000Z');
+  assert.equal(updated.name, 'Final');
+  assert.equal(updated.script, 'box(2,2,2)');
+  assert.deepEqual(updated.sceneSnapshot, original.sceneSnapshot);
+});
+
+test('serializes and parses a project without losing its script or scene snapshot', () => {
+  const project = createProject(
+    { name: '  My Model  ', script: 'units("mm")\nbox(5, 6, 7)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
+    { now: '2026-12-11T00:00:00.000Z', id: 'p2' }
+  );
+  const restored = parseProject(serializeProject(project));
+  assert.deepEqual(restored, project);
+  assert.equal(restored.name, 'My Model');
+});
+
+test('migrates version-1 script-only projects to version 3 without losing content', () => {
+  const legacy = {
+    format: 'sculta-project', version: 1, id: 'legacy-1', name: 'Legacy',
+    script: 'box(1,1,1)', createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-02T00:00:00.000Z'
+  };
+  const migrated = parseProject(legacy);
+  assert.equal(migrated.version, 3);
+  assert.equal(migrated.name, 'Legacy');
+  assert.equal(migrated.script, 'box(1,1,1)');
+  assert.equal(migrated.sceneSnapshot, null);
+});
+
+test('rejects invalid project names, empty scripts, unsupported versions, and malformed files', () => {
+  assert.throws(() => createProject({ name: '  ', script: 'box(1,1,1)' }), /name/i);
+  assert.throws(() => createProject({ name: 'Good', script: '   ' }), /script/i);
+  assert.throws(() => parseProject('{broken'), /project file/i);
+  assert.throws(() => parseProject({ format: 'sculta-project', version: 99 }), /version/i);
+});
+
+test('rejects invalid or oversized scene snapshots', () => {
+  assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'obj', data: 'AAECAw==' } }), /snapshot|format/i);
+  assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'not-base64!' } }), /base64/i);
+  assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'A'.repeat(16 * 1024 * 1024 + 4) } }), /size|large|limit/i);
+});
+
+test('rejects oversized project names and scripts', () => {
+  assert.throws(() => createProject({ name: 'x'.repeat(121), script: 'box(1,1,1)' }), /name/i);
+  assert.throws(() => createProject({ name: 'Good', script: 'x'.repeat(1_000_001) }), /script/i);
+});
+
+
+test('stores and restores validated animation tracks in version-3 projects', () => {
+  const animationTracks = [{
+    objectId: 'anim-object-1',
+    keyframes: [
+      { time: 0, transform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+      { time: 2.5, transform: { position: [5, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } }
+    ]
+  }];
+  const project = createProject({ name: 'Animated', script: 'box(1,1,1)', animationTracks, animationTime: 1.25 }, { now: '2026-12-11T00:00:00.000Z', id: 'anim-1' });
+  assert.equal(project.version, 3);
+  assert.deepEqual(project.animationTracks, animationTracks);
+  assert.equal(project.animationTime, 1.25);
+  assert.deepEqual(parseProject(serializeProject(project)), project);
+});
+
+test('defaults missing animation data for older projects and rejects malformed tracks', () => {
+  const legacy = {
+    format: 'sculta-project', version: 2, id: 'v2', name: 'Old',
+    script: 'box(1,1,1)', sceneSnapshot: null,
+    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
+  };
+  const migrated = parseProject(legacy);
+  assert.equal(migrated.version, 3);
+  assert.deepEqual(migrated.animationTracks, []);
+  assert.equal(migrated.animationTime, 0);
+  assert.throws(() => createProject({
+    name: 'Bad', script: 'box(1,1,1)',
+    animationTracks: [{ objectId: '', keyframes: [] }]
+  }), /target|object|id/i);
+});
