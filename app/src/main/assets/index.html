@@ -31,6 +31,7 @@
         <button id="import-button" class="button button-quiet" disabled>Import file</button>
         <label class="select-wrap">
           <span class="sr-only">Export format</span>
+          <input id="project-name" class="project-name-input" type="text" maxlength="120" value="Untitled Project" aria-label="Project name" placeholder="Project name">
           <select id="export-format" aria-label="Export format">
             <option value="glb">GLB</option>
             <option value="step">STEP</option>
@@ -40,6 +41,7 @@
             <option value="svg">SVG blueprint</option>
             <option value="png">PNG preview</option>
             <option value="sculta">Sculta script (.sculta)</option>
+            <option value="scultaproject">Sculta project (.scultaproject)</option>
           </select>
         </label>
         <button id="export-button" class="button button-outline" disabled>Export</button>
