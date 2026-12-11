@@ -134,6 +134,21 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <section class="sculpt-panel" aria-label="Sculpting tools">
+          <div class="sculpt-heading"><span>SCULPT MODE</span><span id="sculpt-status">SELECT A MESH</span></div>
+          <div class="sculpt-actions">
+            <button id="sculpt-mode-toggle" type="button" disabled>Enter Sculpt Mode</button>
+            <button id="sculpt-undo" type="button" disabled>Undo stroke</button>
+            <button id="sculpt-redo" type="button" disabled>Redo stroke</button>
+            <button id="sculpt-cancel" type="button" disabled>Cancel stroke</button>
+          </div>
+          <div class="sculpt-settings">
+            <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
+            <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
+            <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
+          </div>
+          <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
+        </section>
         <section class="mesh-edit-panel" aria-label="Mesh component editing">
           <div class="mesh-edit-heading"><span>EDIT MODE</span><span id="mesh-edit-status">No component selected</span></div>
           <div class="mesh-mode-row" role="group" aria-label="Component selection mode">
