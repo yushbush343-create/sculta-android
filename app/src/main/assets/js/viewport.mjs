@@ -220,6 +220,7 @@ export class ScultaViewport {
     const a = points[0], b = points[1];
     return {
       distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
       midpoint: { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }
     };
   }
@@ -234,6 +235,11 @@ export class ScultaViewport {
     const previous = this.sculptGesture;
     const zoom = THREE.MathUtils.clamp(previous.distance / current.distance, 0.85, 1.18);
     const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(zoom);
+    const angleDelta = Math.atan2(
+      Math.sin(current.angle - previous.angle),
+      Math.cos(current.angle - previous.angle)
+    );
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), -angleDelta);
     this.camera.position.copy(this.controls.target).add(offset);
     const height = Math.max(1, this.container.clientHeight);
     const worldPerPixel = 2 * this.camera.position.distanceTo(this.controls.target) *
