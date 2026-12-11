@@ -4,7 +4,7 @@ import { createProject, parseProject, serializeProject, updateProject } from '..
 
 test('creates a named version-2 project with an optional scene snapshot', () => {
   const project = createProject(
-    { name: 'Gear Pair', script: 'units("mm")\\nbox(2, 2, 2)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
+    { name: 'Gear Pair', script: 'units("mm")\nbox(2, 2, 2)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
     { now: '2026-12-11T00:00:00.000Z', id: 'project-1' }
   );
   assert.deepEqual(project, {
@@ -12,7 +12,7 @@ test('creates a named version-2 project with an optional scene snapshot', () => 
     version: 2,
     id: 'project-1',
     name: 'Gear Pair',
-    script: 'units("mm")\\nbox(2, 2, 2)',
+    script: 'units("mm")\nbox(2, 2, 2)',
     sceneSnapshot: { format: 'glb', data: 'AAECAw==' },
     createdAt: '2026-12-11T00:00:00.000Z',
     updatedAt: '2026-12-11T00:00:00.000Z'
@@ -35,7 +35,7 @@ test('updates project content while preserving identity, creation time, and an u
 
 test('serializes and parses a project without losing its script or scene snapshot', () => {
   const project = createProject(
-    { name: '  My Model  ', script: 'units("mm")\\nbox(5, 6, 7)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
+    { name: '  My Model  ', script: 'units("mm")\nbox(5, 6, 7)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
     { now: '2026-12-11T00:00:00.000Z', id: 'p2' }
   );
   const restored = parseProject(serializeProject(project));
