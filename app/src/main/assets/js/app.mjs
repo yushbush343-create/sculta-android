@@ -252,6 +252,30 @@ function renderModifierStack() {
 }
 
 
+function renderMaterialPanel() {
+  const selected = Boolean(viewport?.selectedObject?.isMesh && viewport.componentMode === 'object');
+  const settings = selected ? viewport.describeMaterial() : null;
+  const ids = ['material-preset', 'material-color', 'material-metalness', 'material-roughness', 'material-opacity', 'material-emissive', 'material-emissive-intensity', 'material-texture-button', 'material-clear-texture'];
+  for (const id of ids) el(id).disabled = appBusy || !selected;
+  el('material-state').textContent = selected ? 'EDITING SELECTED MESH' : 'NO MESH SELECTED';
+  if (!settings) {
+    el('material-texture-name').textContent = 'No image texture';
+    return;
+  }
+  el('material-preset').value = '';
+  el('material-color').value = settings.color;
+  el('material-metalness').value = String(settings.metalness);
+  el('material-roughness').value = String(settings.roughness);
+  el('material-opacity').value = String(settings.opacity);
+  el('material-emissive').value = settings.emissive;
+  el('material-emissive-intensity').value = String(settings.emissiveIntensity);
+  el('material-metalness-value').textContent = settings.metalness.toFixed(2);
+  el('material-roughness-value').textContent = settings.roughness.toFixed(2);
+  el('material-opacity-value').textContent = settings.opacity.toFixed(2);
+  el('material-clear-texture').disabled = appBusy || !selected || !settings.hasTexture;
+  el('material-texture-name').textContent = settings.hasTexture ? (settings.textureName || 'Image texture applied') : 'No image texture';
+}
+
 function updateEditState(state) {
   if (!meshEditStatus || !meshEditHint) return;
   const mode = state?.mode || 'object';
@@ -270,6 +294,7 @@ function updateEditState(state) {
   el('inset-face-button').disabled = !canEditFaces;
   el('bevel-edge-button').disabled = appBusy || !session || mode !== 'edge' || count === 0;
   renderModifierStack();
+  renderMaterialPanel();
   meshEditHint.textContent = state?.hasEdits
     ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
     : mode === 'object'
@@ -288,7 +313,7 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); },
+      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); },
       onEditChange: updateEditState
     });
     return viewport;
@@ -691,6 +716,57 @@ el('modifier-stack-list').addEventListener('change', (event) => {
   const value = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
   try { viewport.changeModifier(card.dataset.modifierId, { [prop]: value }); renderModifierStack(); }
   catch (error) { notify(error.message || String(error), true); renderModifierStack(); }
+});
+
+el('material-preset').addEventListener('change', (event) => {
+  if (!event.target.value || !viewport) return;
+  try { viewport.applyMaterialPreset(event.target.value); renderMaterialPanel(); notify(`${event.target.value} material applied.`); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+for (const [id, property] of [
+  ['material-color', 'color'],
+  ['material-metalness', 'metalness'],
+  ['material-roughness', 'roughness'],
+  ['material-opacity', 'opacity'],
+  ['material-emissive', 'emissive'],
+  ['material-emissive-intensity', 'emissiveIntensity']
+]) {
+  el(id).addEventListener('input', (event) => {
+    const output = el(`${id}-value`);
+    if (output) output.textContent = Number(event.target.value).toFixed(2);
+  });
+  el(id).addEventListener('change', (event) => {
+    if (!viewport) return;
+    const value = event.target.type === 'number' || event.target.type === 'range' ? Number(event.target.value) : event.target.value;
+    try { viewport.updateMaterial({ [property]: value }); renderMaterialPanel(); }
+    catch (error) { notify(error.message || String(error), true); renderMaterialPanel(); }
+  });
+}
+el('material-texture-button').addEventListener('click', () => el('material-texture-file').click());
+el('material-texture-file').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file || !viewport) return;
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) {
+    notify('Choose a PNG, JPEG, or WebP image under 12 MB.', true);
+    event.target.value = '';
+    return;
+  }
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Could not read the selected image.'));
+      reader.readAsDataURL(file);
+    });
+    await viewport.setMaterialTexture(dataUrl, file.name);
+    renderMaterialPanel();
+    notify('Image texture applied to the selected mesh.');
+  } catch (error) { notify(error.message || String(error), true); }
+  finally { event.target.value = ''; }
+});
+el('material-clear-texture').addEventListener('click', () => {
+  try { viewport?.clearMaterialTexture(); renderMaterialPanel(); notify('Image texture removed.'); }
+  catch (error) { notify(error.message || String(error), true); }
 });
 
 el('spec-button').addEventListener('click', () => {
