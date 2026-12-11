@@ -97,7 +97,7 @@ export function animationDuration(tracks) {
   return tracks.reduce((duration, track) => Math.max(duration, ...((track?.keyframes || []).map((key) => Number(key.time) || 0))), 0);
 }
 
-export function animationTimelineEnd(duration, minimum = 10) {
+export function animationTimelineEnd(duration, minimum = 30) {
   const value = Number(duration);
   const floor = Number(minimum);
   if (!Number.isFinite(value) || !Number.isFinite(floor) || floor < 0) throw new TypeError('Timeline bounds must be finite and non-negative.');
