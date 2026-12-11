@@ -276,11 +276,15 @@ export class ScultaViewport {
   updateSculptSettings(changes = {}) {
     const radius = changes.radius === undefined ? this.sculptSettings.radius : Number(changes.radius);
     const strength = changes.strength === undefined ? this.sculptSettings.strength : Number(changes.strength);
-    const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);\n    const brush = changes.brush === undefined ? this.sculptSettings.brush : String(changes.brush);\n    const symmetry = changes.symmetry === undefined ? this.sculptSettings.symmetry : [...changes.symmetry];
+    const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
+    const brush = changes.brush === undefined ? this.sculptSettings.brush : String(changes.brush);
+    const symmetry = changes.symmetry === undefined ? this.sculptSettings.symmetry : [...changes.symmetry];
     if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
     if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
     if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
-    this.sculptSettings = { radius, strength, falloff };
+    if (!['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch'].includes(brush)) throw new TypeError('Choose a supported sculpt brush.');
+    if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) throw new TypeError('Symmetry axes must be unique X, Y, or Z values.');
+    this.sculptSettings = { radius, strength, falloff, brush, symmetry };
     return { ...this.sculptSettings };
   }
 
