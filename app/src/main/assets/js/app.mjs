@@ -463,10 +463,13 @@ async function exportModel() {
       const sceneSnapshot = viewport?.modelRoot
         ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb()) }
         : null;
+      const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
       const project = createProject({
         name: el('project-name').value || 'Untitled Project',
         script: editor.value,
-        sceneSnapshot
+        sceneSnapshot,
+        animationTracks: sceneSnapshot ? animation.tracks : [],
+        animationTime: sceneSnapshot ? animation.currentTime : 0
       });
       bytes = new TextEncoder().encode(serializeProject(project));
     } else if (viewport?.hasEdits) {
@@ -655,7 +658,8 @@ window.onNativeImport = async (name, mime, encoded) => {
         const activeViewport = await ensureViewport();
         if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
         await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data));
-        notify(`Opened project: ${project.name}. Scene, geometry, transforms, and GLB materials were restored.`);
+        const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime);
+        notify(`Opened project: ${project.name}. Scene and materials restored; ${restoredTracks} animation track(s) loaded.`);
       } else {
         viewport?.clearModel();
         notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
