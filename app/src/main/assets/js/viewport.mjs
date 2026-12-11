@@ -7,7 +7,7 @@ import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporte
 import { createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
-import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration } from './animation-core.mjs';
+import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -898,7 +898,7 @@ export class ScultaViewport {
 
   seekAnimation(time) {
     const duration = animationDuration([...this.animationTracks.values()]);
-    const nextTime = Math.max(0, Math.min(Number(time), Math.max(duration, 0)));
+    const nextTime = Math.max(0, Math.min(Number(time), animationTimelineEnd(duration)));
     if (!Number.isFinite(nextTime)) throw new TypeError('Timeline time must be a finite number.');
     this.animationCurrentTime = nextTime;
     this.applyAnimationPose(nextTime);
