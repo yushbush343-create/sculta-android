@@ -444,8 +444,14 @@ async function exportModel() {
   try {
     let bytes;
     if (format === 'scultaproject') {
-      if (viewport?.hasEdits) throw new Error('Build or reset live mesh edits before saving a script project. Export the edited mesh as GLB to preserve those geometry changes.');
-      const project = createProject({ name: el('project-name').value || 'Untitled Project', script: editor.value });
+      const sceneSnapshot = viewport?.modelRoot
+        ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb()) }
+        : null;
+      const project = createProject({
+        name: el('project-name').value || 'Untitled Project',
+        script: editor.value,
+        sceneSnapshot
+      });
       bytes = new TextEncoder().encode(serializeProject(project));
     } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
@@ -629,7 +635,15 @@ window.onNativeImport = async (name, mime, encoded) => {
       el('project-name').value = project.name;
       updateLineCount();
       persistDraft();
-      notify(`Opened project: ${project.name}. Tap Build to rebuild its scene.`);
+      if (project.sceneSnapshot) {
+        const activeViewport = await ensureViewport();
+        if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
+        await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data));
+        notify(`Opened project: ${project.name}. Scene, geometry, transforms, and GLB materials were restored.`);
+      } else {
+        viewport?.clearModel();
+        notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
+      }
       return;
     }
     if (ext === 'sculta' || ext === 'txt') {
