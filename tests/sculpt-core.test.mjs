@@ -9,7 +9,8 @@ import {
   resolveSculptBrushRadius,
   resolveSculptBrushStrength,
   shouldApplySculptDab,
-  clampSculptCameraDistance
+  clampSculptCameraDistance,
+  applySculptBrushSample
 } from '../app/src/main/assets/js/sculpt-core.mjs';
 
 const plane = new Float32Array([
@@ -110,4 +111,65 @@ test('clamps pinch zoom to camera distance limits', () => {
   assert.equal(clampSculptCameraDistance(1, 0.01, 0.2, 10), 0.2);
   assert.equal(clampSculptCameraDistance(1, 100, 0.2, 10), 10);
   assert.equal(clampSculptCameraDistance(1, 2, 0.2, 10), 2);
+});
+
+
+test('core sculpt brushes produce distinct predictable deformation', () => {
+  const source = new Float32Array(plane);
+  const run = (brush) => {
+    const positions = new Float32Array(source);
+    const stroke = beginSculptStroke('brush-mesh');
+    applySculptBrushSample({
+      positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
+      radius: 1.1, strength: 0.4, pressure: 1, brush,
+      vertexNormals: new Float32Array(Array.from({ length: 9 }, (_, i) => [0, 1, 0]).flat()),
+      neighbors: Array.from({ length: 9 }, (_, i) => [Math.max(0, i - 1), Math.min(8, i + 1)])
+    });
+    return positions;
+  };
+  for (const brush of ['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch']) {
+    const result = run(brush);
+    assert.ok([...result].every(Number.isFinite), brush + ' must keep finite coordinates');
+    assert.notDeepEqual([...result], [...source], brush + ' must change geometry');
+  }
+});
+
+test('X symmetry mirrors a sculpt dab across the local origin plane', () => {
+  const positions = new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 2, 0, 0]);
+  const stroke = beginSculptStroke('symmetric-mesh');
+  applySculptBrushSample({
+    positions, stroke, center: [0.5, 0, 0], normal: [0, 1, 0],
+    radius: 0.4, strength: 0.2, brush: 'draw', symmetry: ['x']
+  });
+  assert.ok(Math.abs(positions[1] - positions[4]) < 1e-7);
+  assert.equal(positions[7], 0);
+});
+
+test('sculpt masks protect vertices and partial masks scale deformation', () => {
+  const positions = new Float32Array([0, 0, 0, 0.25, 0, 0, 0.5, 0, 0]);
+  const mask = new Float32Array([0, 0.5, 1]);
+  const stroke = beginSculptStroke('masked-mesh');
+  applySculptBrushSample({
+    positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
+    radius: 1, strength: 0.4, brush: 'draw', vertexMask: mask
+  });
+  assert.equal(positions[1], 0);
+  assert.ok(positions[4] > 0 && positions[4] < positions[7]);
+});
+
+test('invalid brush, symmetry, and mask inputs are rejected', () => {
+  const positions = new Float32Array(plane);
+  const stroke = beginSculptStroke('validation-mesh');
+  assert.throws(() => applySculptBrushSample({
+    positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
+    radius: 1, strength: 0.5, brush: 'explode'
+  }), /brush/i);
+  assert.throws(() => applySculptBrushSample({
+    positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
+    radius: 1, strength: 0.5, brush: 'draw', symmetry: ['q']
+  }), /symmetry/i);
+  assert.throws(() => applySculptBrushSample({
+    positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
+    radius: 1, strength: 0.5, brush: 'draw', vertexMask: new Float32Array(2)
+  }), /mask/i);
 });
