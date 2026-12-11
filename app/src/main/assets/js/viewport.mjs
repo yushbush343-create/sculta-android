@@ -668,7 +668,7 @@ export class ScultaViewport {
   async setMaterialTexture(dataUrl, filename = 'texture') {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh before adding a texture.');
-    if (typeof dataUrl !== 'string' || !/^data:image\\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 17 * 1024 * 1024) {
+    if (typeof dataUrl !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 17 * 1024 * 1024) {
       throw new TypeError('Choose a PNG, JPEG, or WebP image under 12 MB.');
     }
     const texture = await new Promise((resolve, reject) => {
