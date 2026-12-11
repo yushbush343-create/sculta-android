@@ -49,6 +49,10 @@ The optional MCP connection registers the phone with the Vercel relay, then the 
 
 The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`. Keep Sculta Mobile open while connected. Upstash Redis queues tool calls and matches results to their waiting MCP requests; the geometry engine and tool execution stay on the phone.
 
+## Animation timeline
+
+The first animation slice adds object-level transform keyframes in the live viewport. Position and scale interpolate linearly; rotation uses quaternion interpolation. Select an object, set a pose, add keyframes at different playhead times, then play or scrub the timeline. Keyframes are currently held in memory for the open scene only; saving animation tracks into `.scultaproject` files and exporting animated GLB clips are follow-up work. Rigging, skeletal animation, and graph editing are not included in this first slice.
+
 ## Project files
 
 Version-2 `.scultaproject` files preserve the editable Sculta-Pipe script and an optional binary GLB scene snapshot. Reopening a snapshot restores the evaluated scene, mesh geometry, object transforms, and GLB-supported materials/textures directly, including unscripted viewport mesh edits. Version-1 script-only projects remain importable and migrate in memory to version 2.
