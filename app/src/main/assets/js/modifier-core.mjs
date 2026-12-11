@@ -94,7 +94,8 @@ function mirrorMesh(mesh, modifier) {
     positions.push(...point);
     mirroredIds.set(vertex, id);
   }
-  for (let offset = 0; offset < indices.length; offset += 3) {
+  const originalIndexCount = indices.length;
+  for (let offset = 0; offset < originalIndexCount; offset += 3) {
     indices.push(mirroredIds.get(indices[offset]), mirroredIds.get(indices[offset + 2]), mirroredIds.get(indices[offset + 1]));
   }
   return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
