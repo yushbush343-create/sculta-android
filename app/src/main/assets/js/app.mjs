@@ -202,12 +202,12 @@ function renderSculptPanel() {
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
-  for (const controlId of ['sculpt-radius', 'sculpt-strength', 'sculpt-falloff']) el(controlId).disabled = appBusy || !active;
+  for (const controlId of ['sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z']) el(controlId).disabled = appBusy || !active;
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active
-    ? 'Drag on the selected surface with one finger to sculpt. Two fingers cancel the current stroke and navigate the camera.'
+    ? 'Choose a brush and optional mirror axes. Drag with one finger; two fingers cancel the stroke and navigate the camera.'
     : hasModifiers ? 'Apply or remove this mesh modifier stack before sculpting.'
       : 'Select a mesh in Object mode, then enter Sculpt Mode. Sculpt history is separate from object/edit history.';
 }
@@ -757,6 +757,19 @@ for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-stren
     } catch (error) { notify(error.message || String(error), true); }
   });
 }
+el('sculpt-brush').addEventListener('change', (event) => {
+  try { viewport?.updateSculptSettings({ brush: event.target.value }); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+for (const axis of ['x', 'y', 'z']) {
+  el(`sculpt-symmetry-${axis}`).addEventListener('change', () => {
+    if (!viewport) return;
+    const symmetry = ['x', 'y', 'z'].filter((item) => el(`sculpt-symmetry-${item}`).checked);
+    try { viewport.updateSculptSettings({ symmetry }); }
+    catch (error) { notify(error.message || String(error), true); }
+  });
+}
+
 el('sculpt-undo').addEventListener('click', () => {
   if (!viewport) return;
   if (viewport.undoSculptStroke()) notify('Sculpt stroke undone.');
