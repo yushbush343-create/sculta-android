@@ -203,11 +203,11 @@ function renderSculptPanel() {
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
   for (const controlId of ['sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
-  el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
-  el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
+  el('sculpt-undo').disabled = appBusy || !(viewport.sculptUndoHistory.length || viewport.sculptMaskUndoHistory.length);
+  el('sculpt-redo').disabled = appBusy || !(viewport.sculptRedoHistory.length || viewport.sculptMaskRedoHistory.length);
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active
-    ? 'Choose a brush and optional mirror axes. Drag with one finger; two fingers cancel the stroke and navigate the camera.'
+    ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
     : hasModifiers ? 'Apply or remove this mesh modifier stack before sculpting.'
       : 'Select a mesh in Object mode, then enter Sculpt Mode. Sculpt history is separate from object/edit history.';
 }
