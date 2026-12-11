@@ -143,6 +143,7 @@
             <button id="sculpt-cancel" type="button" disabled>Cancel stroke</button>
           </div>
           <div class="sculpt-settings">
+            <label>Preset<select id="sculpt-preset" disabled><option value="custom">Custom</option><option value="anatomy">Anatomy blockout</option><option value="clay">Clay buildup</option><option value="smooth">Surface polish</option><option value="crease">Fine crease</option><option value="pinch">Pinch detail</option><option value="inflate">Volume inflate</option></select></label>
             <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option></select></label>
             <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
             <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
