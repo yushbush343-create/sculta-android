@@ -73,3 +73,35 @@ test('rejects oversized project names and scripts', () => {
   assert.throws(() => createProject({ name: 'x'.repeat(121), script: 'box(1,1,1)' }), /name/i);
   assert.throws(() => createProject({ name: 'Good', script: 'x'.repeat(1_000_001) }), /script/i);
 });
+
+
+test('stores and restores validated animation tracks in version-3 projects', () => {
+  const animationTracks = [{
+    objectId: 'anim-object-1',
+    keyframes: [
+      { time: 0, transform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+      { time: 2.5, transform: { position: [5, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } }
+    ]
+  }];
+  const project = createProject({ name: 'Animated', script: 'box(1,1,1)', animationTracks, animationTime: 1.25 }, { now: '2026-12-11T00:00:00.000Z', id: 'anim-1' });
+  assert.equal(project.version, 3);
+  assert.deepEqual(project.animationTracks, animationTracks);
+  assert.equal(project.animationTime, 1.25);
+  assert.deepEqual(parseProject(serializeProject(project)), project);
+});
+
+test('defaults missing animation data for older projects and rejects malformed tracks', () => {
+  const legacy = {
+    format: 'sculta-project', version: 2, id: 'v2', name: 'Old',
+    script: 'box(1,1,1)', sceneSnapshot: null,
+    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
+  };
+  const migrated = parseProject(legacy);
+  assert.equal(migrated.version, 3);
+  assert.deepEqual(migrated.animationTracks, []);
+  assert.equal(migrated.animationTime, 0);
+  assert.throws(() => createProject({
+    name: 'Bad', script: 'box(1,1,1)',
+    animationTracks: [{ objectId: '', keyframes: [] }]
+  }), /target|object|id/i);
+});
