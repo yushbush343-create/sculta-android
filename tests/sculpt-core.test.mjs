@@ -6,7 +6,10 @@ import {
   commitSculptStroke,
   cancelSculptStroke,
   applySculptHistoryEntry,
-  resolveSculptBrushRadius
+  resolveSculptBrushRadius,
+  resolveSculptBrushStrength,
+  shouldApplySculptDab,
+  clampSculptCameraDistance
 } from '../app/src/main/assets/js/sculpt-core.mjs';
 
 const plane = new Float32Array([
@@ -88,4 +91,23 @@ test('scales brush radius to mesh bounds so a small mesh is not deformed as one 
   assert.ok(positions[1] > 0);
   assert.equal(positions[4], 0);
   assert.equal(positions[7], 0);
+});
+
+
+test('scales deformation strength to mesh size instead of fixed scene units', () => {
+  const strength = resolveSculptBrushStrength(0.35, 0.01);
+  assert.ok(strength < 0.001);
+  assert.equal(strength, 0.00035);
+});
+
+test('does not apply repeated sculpt dabs when the pointer has not moved enough', () => {
+  assert.equal(shouldApplySculptDab(null, [0, 0, 0], 0.01), true);
+  assert.equal(shouldApplySculptDab([0, 0, 0], [0.001, 0, 0], 0.01), false);
+  assert.equal(shouldApplySculptDab([0, 0, 0], [0.02, 0, 0], 0.01), true);
+});
+
+test('clamps pinch zoom to camera distance limits', () => {
+  assert.equal(clampSculptCameraDistance(1, 0.01, 0.2, 10), 0.2);
+  assert.equal(clampSculptCameraDistance(1, 100, 0.2, 10), 10);
+  assert.equal(clampSculptCameraDistance(1, 2, 0.2, 10), 2);
 });
