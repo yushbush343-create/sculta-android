@@ -53,7 +53,8 @@ export class ScultaViewport {
     this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth' };
     this.sculptStroke = null;
     this.sculptPointerId = null;
-    this.activePointers = new Set();
+    this.activePointers = new Map();
+    this.sculptGesture = null;
     this.sculptUndoHistory = [];
     this.sculptRedoHistory = [];
     this.modelRoot = null;
@@ -141,22 +142,13 @@ export class ScultaViewport {
 
   handlePointerDown = (event) => {
     if (this.disposed) return;
-    this.activePointers.add(event.pointerId);
+    this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.sculptMode) {
       this.pointerStart = null;
       if (this.activePointers.size > 1) {
         this.cancelActiveSculptStroke();
-        this.controls.enabled = true;
-        // OrbitControls missed this second pointer because sculpt mode temporarily
-        // disabled it after the first pointerdown. Forward the second pointer so
-        // the existing two-finger dolly/pan gesture can take over.
-        if (event.isTrusted && typeof PointerEvent === 'function') {
-          this.canvas.dispatchEvent(new PointerEvent('pointerdown', {
-            bubbles: true, pointerId: event.pointerId, pointerType: event.pointerType,
-            isPrimary: event.isPrimary, clientX: event.clientX, clientY: event.clientY,
-            button: 0, buttons: 1
-          }));
-        }
+        this.controls.enabled = false;
+        this.sculptGesture = this.measureSculptGesture();
         return;
       }
       if (event.isPrimary !== false) this.beginSculptPointer(event);
@@ -166,13 +158,21 @@ export class ScultaViewport {
   };
 
   handlePointerMove = (event) => {
-    if (!this.sculptStroke || this.sculptPointerId !== event.pointerId || this.activePointers.size > 1) return;
-    this.applySculptPointer(event);
+    if (!this.sculptMode) return;
+    if (this.activePointers.has(event.pointerId)) {
+      this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (this.activePointers.size > 1) {
+      this.updateSculptNavigation();
+      return;
+    }
+    if (this.sculptStroke && this.sculptPointerId === event.pointerId) this.applySculptPointer(event);
   };
 
   handlePointerCancel = (event) => {
     this.activePointers.delete(event.pointerId);
     if (this.sculptPointerId === event.pointerId) this.cancelActiveSculptStroke();
+    if (this.activePointers.size < 2) this.sculptGesture = null;
     this.controls.enabled = true;
   };
 
@@ -180,8 +180,13 @@ export class ScultaViewport {
     this.activePointers.delete(event.pointerId);
     if (this.sculptPointerId === event.pointerId) {
       this.finishSculptPointer();
+      if (this.activePointers.size < 2) this.sculptGesture = null;
       this.controls.enabled = true;
       return;
+    }
+    if (this.sculptMode && this.activePointers.size < 2) {
+      this.sculptGesture = null;
+      this.controls.enabled = true;
     }
     if (this.sculptMode || !this.pointerStart || this.disposed) return;
     const dx = event.clientX - this.pointerStart.x;
@@ -207,6 +212,41 @@ export class ScultaViewport {
     if (this.componentMode === 'object') this.selectObject(hit.object.uuid);
     else this.selectComponentFromHit(hit, event);
   };
+
+  measureSculptGesture() {
+    const points = [...this.activePointers.values()];
+    if (points.length < 2) return null;
+    const a = points[0], b = points[1];
+    return {
+      distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      midpoint: { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }
+    };
+  }
+
+  updateSculptNavigation() {
+    const current = this.measureSculptGesture();
+    if (!current) return;
+    if (!this.sculptGesture) {
+      this.sculptGesture = current;
+      return;
+    }
+    const previous = this.sculptGesture;
+    const zoom = THREE.MathUtils.clamp(previous.distance / current.distance, 0.85, 1.18);
+    const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(zoom);
+    this.camera.position.copy(this.controls.target).add(offset);
+    const height = Math.max(1, this.container.clientHeight);
+    const worldPerPixel = 2 * this.camera.position.distanceTo(this.controls.target) *
+      Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) / height;
+    this.camera.updateMatrixWorld(true);
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0).normalize();
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1).normalize();
+    const pan = right.multiplyScalar(-(current.midpoint.x - previous.midpoint.x) * worldPerPixel)
+      .addScaledVector(up, (current.midpoint.y - previous.midpoint.y) * worldPerPixel);
+    this.camera.position.add(pan);
+    this.controls.target.add(pan);
+    this.controls.update();
+    this.sculptGesture = current;
+  }
 
   setSculptMode(enabled) {
     const next = Boolean(enabled);
