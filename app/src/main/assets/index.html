@@ -208,6 +208,21 @@
           </div>
           <p class="material-hint">PBR settings and image textures are included in GLB exports. Image limit: 12 MB.</p>
         </section>
+        <section class="rigging-panel" aria-label="Rigging and skeletal animation">
+          <div class="rigging-heading"><span>RIGGING / SKELETAL ANIMATION</span><span id="rigging-status">NO RIG</span></div>
+          <div class="rigging-actions">
+            <button id="rig-auto" type="button" disabled>Auto rig selected mesh</button>
+            <select id="rig-bone" aria-label="Active rig bone" disabled><option value="">No bones</option></select>
+            <button id="rig-keyframe" type="button" disabled>◆ Keyframe bone</button>
+          </div>
+          <div class="rigging-rotation">
+            <label>Rotate X°<input id="rig-rotate-x" type="number" step="5" value="0" inputmode="decimal"></label>
+            <label>Rotate Y°<input id="rig-rotate-y" type="number" step="5" value="0" inputmode="decimal"></label>
+            <label>Rotate Z°<input id="rig-rotate-z" type="number" step="5" value="0" inputmode="decimal"></label>
+            <button id="rig-apply-rotation" type="button" disabled>Apply bone rotation</button>
+          </div>
+          <p class="rigging-hint">Auto rig creates a vertical bone chain and blends vertex weights. Select a bone, rotate it, move the timeline, then keyframe it.</p>
+        </section>
         <section class="animation-panel" aria-label="Animation timeline">
           <div class="animation-heading"><span>ANIMATION TIMELINE</span><span id="animation-status">ADD TWO KEYFRAMES</span></div>
           <div class="animation-actions">

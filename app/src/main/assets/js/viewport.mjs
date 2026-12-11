@@ -8,6 +8,7 @@ import { createModifier, evaluateModifierStack, updateModifier, moveModifier, re
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
+import { createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 
 function disposeObject(root) {
@@ -36,6 +37,7 @@ export class ScultaViewport {
     this.onEditChange = onEditChange;
     this.onAnimationChange = onAnimationChange;
     this.animationTracks = new Map();
+    this.riggedMeshes = new Map();
     this.animationPlaying = false;
     this.animationLoop = true;
     this.animationCurrentTime = 0;
@@ -154,6 +156,7 @@ export class ScultaViewport {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
     this.controls.update();
+    for (const rigState of this.riggedMeshes.values()) rigState.helper?.update();
     this.updateAnimationPlayback(performance.now());
     this.updateVertexMarkerSizes();
     this.renderer.render(this.scene, this.camera);
@@ -208,6 +211,7 @@ export class ScultaViewport {
     this.editHistory = [];
     this.hasEdits = false;
     this.animationTracks.clear();
+    this.riggedMeshes.clear();
     this.animationCurrentTime = 0;
     this.animationPlaying = false;
     this.onAnimationChange(this.describeAnimation());
@@ -232,6 +236,10 @@ export class ScultaViewport {
       this.modelRoot = null;
     }
     this.clearComponentSelection();
+    for (const rigState of this.riggedMeshes.values()) {
+      if (rigState.helper) { this.scene.remove(rigState.helper); disposeObject(rigState.helper); }
+    }
+    this.riggedMeshes.clear();
     this.topologyByObject.clear();
     this.baseMeshesByObject.clear();
     this.modifierStacks.clear();
@@ -865,6 +873,124 @@ export class ScultaViewport {
     return true;
   }
 
+  createAutoRig(boneCount = 3) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before creating a rig.');
+    if (mesh.isSkinnedMesh || this.riggedMeshes.has(mesh)) throw new Error('This mesh already has a rig.');
+    const geometry = mesh.geometry;
+    const position = geometry?.getAttribute('position');
+    if (!position) throw new Error('The selected mesh has no vertex positions.');
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox;
+    if (!bounds) throw new Error('Could not calculate mesh bounds.');
+    const rig = createVerticalRig(bounds.min.y, bounds.max.y, boneCount);
+    const rawInfluences = buildVerticalSkinInfluences(position.array, rig);
+    const influences = normalizeSkinWeights(rawInfluences, rig);
+    const skinIndices = new Uint16Array(position.count * 4);
+    const skinWeights = new Float32Array(position.count * 4);
+    influences.forEach((influence, vertexIndex) => {
+      for (let slot = 0; slot < 4; slot += 1) {
+        skinIndices[vertexIndex * 4 + slot] = influence.boneIndices[slot];
+        skinWeights[vertexIndex * 4 + slot] = influence.weights[slot];
+      }
+    });
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+    const parent = mesh.parent;
+    if (!parent) throw new Error('The selected mesh is not attached to the scene.');
+    const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
+    skinned.name = mesh.name;
+    skinned.position.copy(mesh.position);
+    skinned.quaternion.copy(mesh.quaternion);
+    skinned.scale.copy(mesh.scale);
+    skinned.userData = { ...mesh.userData };
+    skinned.visible = mesh.visible;
+    skinned.castShadow = mesh.castShadow;
+    skinned.receiveShadow = mesh.receiveShadow;
+    skinned.renderOrder = mesh.renderOrder;
+    parent.add(skinned);
+    parent.remove(mesh);
+
+    const boneObjects = new Map();
+    for (const definition of rig.bones) {
+      const bone = new THREE.Bone();
+      bone.name = definition.name;
+      bone.userData.scultaBoneId = definition.id;
+      bone.position.fromArray(definition.restTransform.position);
+      bone.quaternion.fromArray(definition.restTransform.quaternion);
+      bone.scale.fromArray(definition.restTransform.scale);
+      const parentBone = definition.parentId ? boneObjects.get(definition.parentId) : null;
+      (parentBone || skinned).add(bone);
+      boneObjects.set(definition.id, bone);
+    }
+    skinned.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(rig.bones.map((bone) => boneObjects.get(bone.id)));
+    skinned.bind(skeleton);
+    skinned.normalizeSkinWeights();
+    skinned.updateMatrixWorld(true);
+    const helper = new THREE.SkeletonHelper(skinned);
+    helper.material.depthTest = false;
+    helper.renderOrder = 30;
+    this.scene.add(helper);
+    const rigState = { rig, bones: boneObjects, skeleton, helper, tracks: new Map(), activeBoneId: rig.rootId };
+    this.riggedMeshes.set(skinned, rigState);
+    this.selectedObject = skinned;
+    this.refreshSelectionBox();
+    this.onSelectionChange({
+      id: skinned.uuid, name: skinned.name || 'Skinned Mesh', type: 'Skinned Mesh',
+      mode: this.componentMode, componentCount: 1
+    });
+    this.onAnimationChange(this.describeAnimation());
+    return this.describeRig();
+  }
+
+  describeRig() {
+    const state = this.riggedMeshes.get(this.selectedObject);
+    if (!state) return { isRigged: false, bones: [], activeBoneId: null };
+    return {
+      isRigged: true,
+      bones: state.rig.bones.map((bone) => ({ id: bone.id, name: bone.name, parentId: bone.parentId })),
+      activeBoneId: state.activeBoneId
+    };
+  }
+
+  setActiveRigBone(boneId) {
+    const state = this.riggedMeshes.get(this.selectedObject);
+    if (!state || !state.bones.has(boneId)) throw new Error('Choose a bone from the selected mesh rig.');
+    state.activeBoneId = boneId;
+    return this.describeRig();
+  }
+
+  setActiveRigBoneRotation(degrees) {
+    const state = this.riggedMeshes.get(this.selectedObject);
+    if (!state) throw new Error('Auto-rig a mesh before editing a bone.');
+    if (!Array.isArray(degrees) || degrees.length !== 3 || degrees.some((value) => !Number.isFinite(Number(value)))) {
+      throw new TypeError('Bone rotation requires three finite angles.');
+    }
+    const bone = state.bones.get(state.activeBoneId);
+    bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(Number(value))), 'XYZ'));
+    this.selectedObject.updateMatrixWorld(true);
+    state.skeleton.update();
+    state.helper?.update();
+    return true;
+  }
+
+  setRigBoneKeyframe(time = this.animationCurrentTime) {
+    const state = this.riggedMeshes.get(this.selectedObject);
+    if (!state) throw new Error('Auto-rig a mesh before keyframing a bone.');
+    const bone = state.bones.get(state.activeBoneId);
+    const track = upsertKeyframe(
+      state.tracks.get(state.activeBoneId) || createAnimationTrack(state.activeBoneId),
+      { time: Number(time), transform: {
+        position: bone.position.toArray(), quaternion: bone.quaternion.toArray(), scale: bone.scale.toArray()
+      } }
+    );
+    state.tracks.set(state.activeBoneId, track);
+    this.animationCurrentTime = Number(time);
+    this.onAnimationChange(this.describeAnimation());
+    return track;
+  }
+
   animationObjectId(object, create = false) {
     if (!object) return null;
     object.userData ||= {};
@@ -911,14 +1037,23 @@ export class ScultaViewport {
     return restored.size;
   }
 
+  allAnimationTracks() {
+    return [
+      ...this.animationTracks.values(),
+      ...[...this.riggedMeshes.values()].flatMap((state) => [...state.tracks.values()])
+    ];
+  }
+
   describeAnimation() {
-    const tracks = [...this.animationTracks.values()];
+    const tracks = this.allAnimationTracks();
+    const rigState = this.riggedMeshes.get(this.selectedObject);
+    const selectedBoneTrack = rigState?.tracks.get(rigState.activeBoneId);
     return {
       playing: this.animationPlaying,
       currentTime: this.animationCurrentTime,
       duration: animationDuration(tracks),
       keyframeCount: tracks.reduce((count, track) => count + track.keyframes.length, 0),
-      selectedKeyframeCount: this.animationTrackForSelection()?.keyframes.length || 0,
+      selectedKeyframeCount: selectedBoneTrack?.keyframes.length || this.animationTrackForSelection()?.keyframes.length || 0,
       canPlay: tracks.some((track) => track.keyframes.length >= 2)
     };
   }
@@ -939,7 +1074,7 @@ export class ScultaViewport {
   }
 
   seekAnimation(time) {
-    const duration = animationDuration([...this.animationTracks.values()]);
+    const duration = animationDuration(this.allAnimationTracks());
     const nextTime = Math.max(0, Math.min(Number(time), animationTimelineEnd(duration)));
     if (!Number.isFinite(nextTime)) throw new TypeError('Timeline time must be a finite number.');
     this.animationCurrentTime = nextTime;
@@ -960,11 +1095,23 @@ export class ScultaViewport {
       object.scale.fromArray(pose.scale);
       object.updateMatrixWorld(true);
     }
+    for (const state of this.riggedMeshes.values()) {
+      const pose = sampleRigPose(state.rig, [...state.tracks.values()], time);
+      for (const item of pose) {
+        const bone = state.bones.get(item.boneId);
+        bone.position.fromArray(item.transform.position);
+        bone.quaternion.fromArray(item.transform.quaternion);
+        bone.scale.fromArray(item.transform.scale);
+      }
+      this.modelRoot?.updateMatrixWorld(true);
+      state.skeleton.update();
+      state.helper?.update();
+    }
     this.selectionBox?.update();
   }
 
   playAnimation(loop = true) {
-    const duration = animationDuration([...this.animationTracks.values()]);
+    const duration = animationDuration(this.allAnimationTracks());
     if (duration <= 0 || !this.describeAnimation().canPlay) throw new Error('Add at least two keyframes on an object before playing.');
     this.animationLoop = Boolean(loop);
     this.animationPlaying = true;
@@ -980,7 +1127,7 @@ export class ScultaViewport {
 
   updateAnimationPlayback(now) {
     if (!this.animationPlaying) return;
-    const duration = animationDuration([...this.animationTracks.values()]);
+    const duration = animationDuration(this.allAnimationTracks());
     let time = Math.max(0, (now - this.animationStartedAt) / 1000);
     if (time >= duration) {
       if (this.animationLoop && duration > 0) {

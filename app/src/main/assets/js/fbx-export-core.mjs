@@ -143,10 +143,10 @@ DocumentInfo:  {
 }
 ${definitions}
 Objects:  {
-${objects.join('\\n')}
+${objects.join('\n')}
 }
 Connections:  {
-${connections.join('\\n')}
+${connections.join('\n')}
 }
 Takes:  {
   Current: ""

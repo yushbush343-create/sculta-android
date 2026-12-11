@@ -306,6 +306,23 @@ function updateEditState(state) {
         : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
 }
 
+function renderRigPanel() {
+  if (!viewport) return;
+  const state = viewport.describeRig();
+  const canRig = Boolean(viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh && viewport.componentMode === 'object');
+  el('rig-auto').disabled = appBusy || !canRig;
+  el('rig-bone').disabled = appBusy || !state.isRigged;
+  el('rig-keyframe').disabled = appBusy || !state.isRigged;
+  el('rig-apply-rotation').disabled = appBusy || !state.isRigged;
+  el('rigging-status').textContent = state.isRigged ? `${state.bones.length} BONES · ${state.activeBoneId}`.toUpperCase() : 'NO RIG';
+  const selected = state.activeBoneId || '';
+  const current = el('rig-bone').value;
+  el('rig-bone').innerHTML = state.isRigged
+    ? state.bones.map((bone) => `<option value="${bone.id}">${bone.name}</option>`).join('')
+    : '<option value="">No bones</option>';
+  if (state.isRigged) el('rig-bone').value = selected;
+}
+
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   if (!state || !el('animation-time')) return;
   const duration = animationTimelineEnd(state.duration || 0);
@@ -318,6 +335,7 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
   el('animation-keyframe').disabled = appBusy || !viewport?.selectedObject || viewport.componentMode !== 'object';
   el('animation-time').disabled = appBusy || !state.keyframeCount;
   el('animation-status').textContent = state.playing ? 'PLAYING' : state.canPlay ? 'READY' : 'ADD TWO KEYFRAMES';
+  renderRigPanel();
 }
 
 async function ensureViewport() {
@@ -329,7 +347,7 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
+      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
       onEditChange: updateEditState,
       onAnimationChange: updateAnimationPanel
     });
@@ -693,6 +711,38 @@ window.onNativeImport = async (name, mime, encoded) => {
 
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
+
+el('rig-auto').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    const rig = viewport.createAutoRig(3);
+    renderRigPanel();
+    renderAnimationPanelSafe();
+    notify(`Created a ${rig.bones.length}-bone rig with automatic vertex weights.`);
+  } catch (error) { notify(error.message || String(error), true); }
+});
+function renderAnimationPanelSafe() { updateAnimationPanel(viewport?.describeAnimation()); }
+el('rig-bone').addEventListener('change', () => {
+  if (!viewport) return;
+  try { viewport.setActiveRigBone(el('rig-bone').value); renderRigPanel(); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('rig-apply-rotation').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    const degrees = ['x', 'y', 'z'].map((axis) => Number(el(`rig-rotate-${axis}`).value));
+    viewport.setActiveRigBoneRotation(degrees);
+    notify('Bone rotation applied. Add a keyframe to animate it.');
+  } catch (error) { notify(error.message || String(error), true); }
+});
+el('rig-keyframe').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    viewport.setRigBoneKeyframe(Number(el('animation-time').value));
+    updateAnimationPanel(viewport.describeAnimation());
+    notify('Skeletal keyframe recorded.');
+  } catch (error) { notify(error.message || String(error), true); }
+});
 
 el('animation-keyframe').addEventListener('click', () => {
   if (!viewport) return;

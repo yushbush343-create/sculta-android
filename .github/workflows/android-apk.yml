@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/rigging-animation]
   pull_request:
     branches: [main, feature/fbx-export-foundation]
   workflow_dispatch:
