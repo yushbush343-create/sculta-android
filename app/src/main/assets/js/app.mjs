@@ -307,7 +307,7 @@ function updateEditState(state) {
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   if (!state || !el('animation-time')) return;
-  const duration = Math.max(1, state.duration || 0, 10);
+  const duration = Math.max(10, state.duration || 0);
   el('animation-time').max = String(duration);
   el('animation-time').value = String(Math.min(state.currentTime || 0, duration));
   el('animation-time-readout').textContent = (state.currentTime || 0).toFixed(2) + 's / ' + (state.duration || 0).toFixed(2) + 's';
@@ -698,7 +698,8 @@ el('animation-play').addEventListener('click', () => {
 el('animation-stop').addEventListener('click', () => { viewport?.stopAnimation(); notify('Animation playback stopped.'); });
 el('animation-time').addEventListener('input', () => {
   if (!viewport) return;
-  try { viewport.stopAnimation(); viewport.seekAnimation(Number(el('animation-time').value)); }
+  const requestedTime = Number(el('animation-time').value);
+  try { viewport.stopAnimation(); viewport.seekAnimation(requestedTime); }
   catch (error) { notify(error.message || String(error), true); }
 });
 
