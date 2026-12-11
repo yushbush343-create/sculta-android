@@ -120,8 +120,8 @@ test('core sculpt brushes produce distinct predictable deformation', () => {
     const positions = new Float32Array(source);
     const stroke = beginSculptStroke('brush-mesh');
     applySculptBrushSample({
-      positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
-      radius: 1.1, strength: 0.4, pressure: 1, brush,
+      positions, stroke, center: [0, 0, 0], normal: brush === 'flatten' ? [1, 0, 0] : [0, 1, 0],
+      radius: 1.1, strength: 0.4, pressure: 1, brush, grabDelta: [0.1, 0, 0],
       vertexNormals: new Float32Array(Array.from({ length: 9 }, (_, i) => [0, 1, 0]).flat()),
       neighbors: Array.from({ length: 9 }, (_, i) => [Math.max(0, i - 1), Math.min(8, i + 1)])
     });
