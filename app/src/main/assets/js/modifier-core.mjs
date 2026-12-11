@@ -82,7 +82,7 @@ function mirrorMesh(mesh, modifier) {
       }
     }
   }
-  for (let vertex = 0; vertex < positions.length / 3; vertex += 1) {
+  for (let vertex = 0; vertex < originalVertexCount; vertex += 1) {
     const offset = vertex * 3;
     const point = [positions[offset], positions[offset + 1], positions[offset + 2]];
     point[axisIndex] = -point[axisIndex];
