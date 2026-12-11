@@ -46,14 +46,14 @@ test('serializes and parses a project without losing its script or scene snapsho
   assert.equal(restored.name, 'My Model');
 });
 
-test('migrates version-1 script-only projects to version 3 without losing content', () => {
+test('migrates version-1 script-only projects to version 4 without losing content', () => {
   const legacy = {
     format: 'sculta-project', version: 1, id: 'legacy-1', name: 'Legacy',
     script: 'box(1,1,1)', createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-02T00:00:00.000Z'
   };
   const migrated = parseProject(legacy);
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, 4);
   assert.equal(migrated.name, 'Legacy');
   assert.equal(migrated.script, 'box(1,1,1)');
   assert.equal(migrated.sceneSnapshot, null);
