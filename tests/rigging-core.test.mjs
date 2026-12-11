@@ -66,7 +66,7 @@ test('builds a vertical bone chain and smoothly blends vertex weights between ad
   const rig = createVerticalRig(-1, 1, 3);
   assert.deepEqual(rig.bones.map((bone) => bone.id), ['root', 'bone-2', 'bone-3']);
   assert.deepEqual(rig.bones.map((bone) => bone.restTransform.position[1]), [-1, 1, 1]);
-  const influences = buildVerticalSkinInfluences([0, -1, 0, 0, 0, 0, 0, 1, 0], rig);
+  const influences = buildVerticalSkinInfluences([0, -1, 0, 0, -0.5, 0, 0, 1, 0], rig);
   assert.deepEqual(influences[0], [{ boneId: 'root', weight: 1 }]);
   assert.deepEqual(influences[1], [{ boneId: 'root', weight: 0.5 }, { boneId: 'bone-2', weight: 0.5 }]);
   assert.deepEqual(influences[2], [{ boneId: 'bone-3', weight: 1 }]);
