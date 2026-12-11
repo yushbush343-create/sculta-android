@@ -8,6 +8,7 @@ import { createModifier, evaluateModifierStack, updateModifier, moveModifier, re
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
+import { exportAsciiFbx } from './fbx-export-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -993,6 +994,44 @@ export class ScultaViewport {
     this.animationCurrentTime = time;
     this.applyAnimationPose(time);
     this.onAnimationChange(this.describeAnimation());
+  }
+
+  exportFbxBytes() {
+    if (!this.modelRoot) throw new Error('Build or import a model before exporting FBX.');
+    this.modelRoot.updateMatrixWorld(true);
+    const meshes = [];
+    const worldPosition = new THREE.Vector3();
+    const worldQuaternion = new THREE.Quaternion();
+    const worldScale = new THREE.Vector3();
+    const worldEuler = new THREE.Euler();
+    this.modelRoot.traverse((object) => {
+      if (!object.isMesh || !object.geometry?.getAttribute('position')) return;
+      const geometry = object.geometry;
+      const position = geometry.getAttribute('position');
+      const index = geometry.index?.array || Array.from({ length: position.count }, (_, i) => i);
+      if (index.length % 3 !== 0) throw new Error(`Mesh "${object.name || 'Mesh'}" is not triangulated and cannot be exported to FBX yet.`);
+      object.matrixWorld.decompose(worldPosition, worldQuaternion, worldScale);
+      worldEuler.setFromQuaternion(worldQuaternion, 'XYZ');
+      const sourceMaterial = (Array.isArray(object.material) ? object.material[0] : object.material);
+      const color = sourceMaterial?.color?.toArray?.() || [0.8, 0.8, 0.8];
+      meshes.push({
+        name: object.name || `Mesh_${meshes.length + 1}`,
+        positions: Array.from(position.array),
+        indices: Array.from(index),
+        translation: worldPosition.toArray(),
+        rotation: [worldEuler.x, worldEuler.y, worldEuler.z].map((value) => THREE.MathUtils.radToDeg(value)),
+        scale: worldScale.toArray(),
+        material: {
+          name: sourceMaterial?.name || 'Material',
+          color,
+          opacity: sourceMaterial?.opacity ?? 1,
+          metallic: sourceMaterial?.metalness ?? 0,
+          roughness: sourceMaterial?.roughness ?? 0.7
+        }
+      });
+    });
+    const text = exportAsciiFbx(meshes, { name: 'ScultaScene' });
+    return new TextEncoder().encode(text);
   }
 
   async exportEditedGlb() {
