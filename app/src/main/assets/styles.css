@@ -449,3 +449,16 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #material-texture-name { flex:1 1 100%; overflow-wrap:anywhere; color:#82968e; font:9px var(--mono); }
 .material-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
 @media (max-width:760px) { .material-panel { margin-left:13px; margin-right:13px; } }
+
+/* Phase 8 — automatic rigging and skeletal keyframing */
+.rigging-panel { margin:10px 13px 0; padding:10px; border:1px solid var(--line); border-radius:7px; background:#131a1e; }
+.rigging-heading { display:flex; justify-content:space-between; gap:8px; margin-bottom:9px; color:#8da099; font:9px var(--mono); letter-spacing:.08em; }
+#rigging-status { color:#70cba8; }
+.rigging-actions { display:grid; grid-template-columns:1.1fr 1fr 1fr; gap:6px; }
+.rigging-actions button, .rigging-rotation button { min-width:0; min-height:31px; border:1px solid #397a61; border-radius:5px; background:#192321; color:#84d8b7; font:9px var(--mono); }
+.rigging-actions select, .rigging-rotation input { box-sizing:border-box; width:100%; min-width:0; min-height:31px; border:1px solid #34433f; border-radius:5px; background:#0e1517; color:#d3e2dc; padding:0 6px; font:10px var(--mono); }
+.rigging-rotation { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) 1.3fr; align-items:end; gap:6px; margin-top:8px; }
+.rigging-rotation label { display:flex; flex-direction:column; gap:3px; color:#789087; font:9px var(--mono); }
+.rigging-actions button:disabled, .rigging-rotation button:disabled { opacity:.42; }
+.rigging-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
+@media (max-width:760px) { .rigging-panel { margin-left:13px; margin-right:13px; } .rigging-actions { grid-template-columns:1fr 1fr; } .rigging-actions #rig-auto { grid-column:1 / -1; } .rigging-rotation { grid-template-columns:repeat(3,minmax(0,1fr)); } .rigging-rotation button { grid-column:1 / -1; } }
