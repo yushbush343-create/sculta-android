@@ -15,7 +15,9 @@ import {
   invertSculptMask,
   clearSculptMask,
   commitSculptMaskStroke,
-  applySculptMaskHistory
+  applySculptMaskHistory,
+  SCULPT_BRUSH_PRESETS,
+  resolveSculptBrushPreset
 } from '../app/src/main/assets/js/sculpt-core.mjs';
 
 const plane = new Float32Array([
@@ -212,4 +214,20 @@ test('mask painting rejects malformed mask and mode', () => {
   const stroke = beginSculptStroke('bad-mask');
   assert.throws(() => applySculptMaskSample({ mask: new Float32Array(2), positions, stroke, center: [0, 0, 0], radius: 1 }), /mask/i);
   assert.throws(() => applySculptMaskSample({ mask: new Float32Array(3), positions, stroke, center: [0, 0, 0], radius: 1, mode: 'blur' }), /mode/i);
+});
+
+
+test('sculpt brush presets provide valid, independent quick-start settings', () => {
+  assert.deepEqual(Object.keys(SCULPT_BRUSH_PRESETS), ['anatomy', 'clay', 'smooth', 'crease', 'pinch', 'inflate']);
+  for (const [name, preset] of Object.entries(SCULPT_BRUSH_PRESETS)) {
+    const settings = resolveSculptBrushPreset(name);
+    assert.equal(settings.brush, preset.brush);
+    assert.ok(settings.radius > 0);
+    assert.ok(settings.strength >= 0 && settings.strength <= 1);
+    assert.ok(['smooth', 'linear'].includes(settings.falloff));
+  }
+  const first = resolveSculptBrushPreset('anatomy');
+  first.radius = 99;
+  assert.equal(resolveSculptBrushPreset('anatomy').radius, 0.48);
+  assert.throws(() => resolveSculptBrushPreset('unknown'), /preset/i);
 });
