@@ -556,6 +556,26 @@ const mcpContext = {
     }
     return session.exportSceneBytes(format);
   },
+  getMaterial() {
+    if (!viewport) throw new Error('The interactive viewport is unavailable.');
+    const material = viewport.describeMaterial();
+    if (!material) throw new Error('Select a mesh in Object mode before reading its material.');
+    return material;
+  },
+  setMaterial(changes) {
+    if (!viewport) throw new Error('The interactive viewport is unavailable.');
+    const material = viewport.updateMaterial(changes);
+    renderMaterialPanel();
+    notify('Material updated through Sculta MCP.');
+    return material;
+  },
+  applyMaterialPreset(name) {
+    if (!viewport) throw new Error('The interactive viewport is unavailable.');
+    const material = viewport.applyMaterialPreset(name);
+    renderMaterialPanel();
+    notify(`${name} material applied through Sculta MCP.`);
+    return material;
+  },
   async undo() {
     if (!session) throw new Error('Sculta engine is not ready.');
     session.tx('undo');
