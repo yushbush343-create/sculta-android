@@ -49,6 +49,10 @@ The optional MCP connection registers the phone with the Vercel relay, then the 
 
 The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`. Keep Sculta Mobile open while connected. Upstash Redis queues tool calls and matches results to their waiting MCP requests; the geometry engine and tool execution stay on the phone.
 
+## Materials and textures
+
+The Phase 4 material inspector edits the selected mesh with physically based base color, metallic, roughness, opacity, and emission settings. Five starter presets are included: Plastic, Metal, Glass, Rubber, and Ceramic. PNG, JPEG, and WebP base-color textures can be loaded from the Android device (12 MB limit). Material settings and image textures are included in edited GLB exports; material changes can be undone in the viewport history. The MCP interface also exposes material read, set, and preset tools for the currently selected mesh.
+
 ## Mesh editing
 
 Mesh editing currently operates on indexed triangle meshes in the live GLB viewport. Non-indexed meshes are welded into indexed geometry for component selection. Object and component transforms are available from the mobile edit panel; hold Shift while tapping to add/remove vertices, edges, or triangular faces. Live mesh changes can be exported as GLB or PNG. Bevel currently accepts manifold edges between non-coplanar triangles; it rejects boundary edges, coplanar triangulation diagonals, overly wide bevels, and selected edges that share a triangle. Rebuilding the Sculta-Pipe script returns the viewport to the parametric engine scene.
