@@ -351,7 +351,7 @@ export class ScultaViewport {
       return false;
     }
     const entry = commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
-    if (!entry) return false;
+    if (!entry) { this.onEditChange(this.describeEditState()); return false; }
     this.sculptUndoHistory.push({ ...entry, mesh });
     if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
     this.sculptRedoHistory.length = 0;
