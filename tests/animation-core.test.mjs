@@ -72,8 +72,8 @@ test('keeps the playhead movable when only the first keyframe exists', () => {
   assert.equal(animationTimelineEnd(animationDuration(tracks)), 30);
 });
 
-test('expands the timeline beyond its default when later keyframes exist', () => {
-  assert.equal(animationTimelineEnd(12), 12);
+test('keeps the 30-second minimum when an animation is shorter than the timeline', () => {
+  assert.equal(animationTimelineEnd(12), 30);
 });
 
 
