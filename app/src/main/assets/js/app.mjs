@@ -202,7 +202,7 @@ function renderSculptPanel() {
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
-  for (const controlId of ['sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
+  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
   el('sculpt-undo').disabled = appBusy || !(viewport.sculptUndoHistory.length || viewport.sculptMaskUndoHistory.length);
   el('sculpt-redo').disabled = appBusy || !(viewport.sculptRedoHistory.length || viewport.sculptMaskRedoHistory.length);
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
@@ -757,6 +757,19 @@ for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-stren
     } catch (error) { notify(error.message || String(error), true); }
   });
 }
+el('sculpt-preset').addEventListener('change', (event) => {
+  if (!viewport || event.target.value === 'custom') return;
+  try {
+    const settings = viewport.applySculptPreset(event.target.value);
+    el('sculpt-brush').value = settings.brush;
+    el('sculpt-radius').value = settings.radius;
+    el('sculpt-radius-value').textContent = settings.radius.toFixed(2);
+    el('sculpt-strength').value = settings.strength;
+    el('sculpt-strength-value').textContent = settings.strength.toFixed(2);
+    el('sculpt-falloff').value = settings.falloff;
+    notify('Sculpt preset applied. Adjust any setting to customize it.');
+  } catch (error) { notify(error.message || String(error), true); event.target.value = 'custom'; }
+});
 el('sculpt-mode').addEventListener('change', (event) => {
   try { viewport?.updateSculptSettings({ mode: event.target.value }); }
   catch (error) { notify(error.message || String(error), true); }
