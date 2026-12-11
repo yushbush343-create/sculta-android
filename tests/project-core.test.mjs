@@ -2,20 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, parseProject, serializeProject, updateProject } from '../app/src/main/assets/js/project-core.mjs';
 
-test('creates a named version-3 project with an optional scene snapshot', () => {
+test('creates a named version-4 project with an optional scene snapshot', () => {
   const project = createProject(
     { name: 'Gear Pair', script: 'units("mm")\nbox(2, 2, 2)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
     { now: '2026-12-11T00:00:00.000Z', id: 'project-1' }
   );
   assert.deepEqual(project, {
     format: 'sculta-project',
-    version: 3,
+    version: 4,
     id: 'project-1',
     name: 'Gear Pair',
     script: 'units("mm")\nbox(2, 2, 2)',
     sceneSnapshot: { format: 'glb', data: 'AAECAw==' },
     animationTracks: [],
     animationTime: 0,
+    rigs: [],
     createdAt: '2026-12-11T00:00:00.000Z',
     updatedAt: '2026-12-11T00:00:00.000Z'
   });
