@@ -10,7 +10,12 @@ import {
   resolveSculptBrushStrength,
   shouldApplySculptDab,
   clampSculptCameraDistance,
-  applySculptBrushSample
+  applySculptBrushSample,
+  applySculptMaskSample,
+  invertSculptMask,
+  clearSculptMask,
+  commitSculptMaskStroke,
+  applySculptMaskHistory
 } from '../app/src/main/assets/js/sculpt-core.mjs';
 
 const plane = new Float32Array([
@@ -172,4 +177,39 @@ test('invalid brush, symmetry, and mask inputs are rejected', () => {
     positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
     radius: 1, strength: 0.5, brush: 'draw', vertexMask: new Float32Array(2)
   }), /mask/i);
+});
+
+
+test('mask paint and erase are localized, clamped, and undoable', () => {
+  const positions = new Float32Array([0, 0, 0, 0.5, 0, 0, 2, 0, 0]);
+  const mask = new Float32Array(3);
+  const stroke = beginSculptStroke('mask-mesh');
+  const painted = applySculptMaskSample({ mask, positions, stroke, center: [0, 0, 0], radius: 1, strength: 1, falloff: 'linear' });
+  assert.equal(painted.changedCount, 2);
+  assert.equal(mask[0], 1);
+  assert.ok(mask[1] > 0 && mask[1] < 1);
+  assert.equal(mask[2], 0);
+  const entry = commitSculptMaskStroke(stroke, mask);
+  applySculptMaskHistory(mask, entry, 'undo');
+  assert.deepEqual([...mask], [0, 0, 0]);
+  applySculptMaskHistory(mask, entry, 'redo');
+  assert.ok(mask[0] > 0);
+  const erase = beginSculptStroke('mask-mesh');
+  applySculptMaskSample({ mask, positions, stroke: erase, center: [0, 0, 0], radius: 1, strength: 1, falloff: 'linear', mode: 'erase' });
+  assert.equal(mask[0], 0);
+});
+
+test('mask invert and clear operate on normalized weights', () => {
+  const mask = new Float32Array([0, 0.25, 1]);
+  invertSculptMask(mask);
+  assert.deepEqual([...mask], [1, 0.75, 0]);
+  clearSculptMask(mask);
+  assert.deepEqual([...mask], [0, 0, 0]);
+});
+
+test('mask painting rejects malformed mask and mode', () => {
+  const positions = new Float32Array(9);
+  const stroke = beginSculptStroke('bad-mask');
+  assert.throws(() => applySculptMaskSample({ mask: new Float32Array(2), positions, stroke, center: [0, 0, 0], radius: 1 }), /mask/i);
+  assert.throws(() => applySculptMaskSample({ mask: new Float32Array(3), positions, stroke, center: [0, 0, 0], radius: 1, mode: 'blur' }), /mode/i);
 });
