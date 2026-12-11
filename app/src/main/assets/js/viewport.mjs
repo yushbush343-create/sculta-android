@@ -275,7 +275,13 @@ export class ScultaViewport {
     return this.sculptMode;
   }
 
-  applySculptPreset(name) {\n    const settings = resolveSculptBrushPreset(name);\n    this.updateSculptSettings(settings);\n    return { ...this.sculptSettings };\n  }\n\n  updateSculptSettings(changes = {}) {
+  applySculptPreset(name) {
+    const settings = resolveSculptBrushPreset(name);
+    this.updateSculptSettings(settings);
+    return { ...this.sculptSettings };
+  }
+
+  updateSculptSettings(changes = {}) {
     const radius = changes.radius === undefined ? this.sculptSettings.radius : Number(changes.radius);
     const strength = changes.strength === undefined ? this.sculptSettings.strength : Number(changes.strength);
     const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
