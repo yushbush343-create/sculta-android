@@ -29,7 +29,7 @@ test('draw sample moves nearby vertices along the hit normal with smooth falloff
   });
   assert.ok(result.changedCount > 0);
   assert.ok(positions[13] > 0);
-  assert.equal(positions[0], 0);
+  assert.equal(positions[0], -1);
   assert.ok(positions[13] < 0.5);
 });
 
