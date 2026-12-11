@@ -124,7 +124,7 @@ function setStatus(state, label) {
 
 function setBusy(busy) {
   appBusy = busy;
-  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button', 'bevel-edge-button']) {
+  for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button', 'bevel-edge-button', 'animation-keyframe', 'animation-play', 'animation-stop']) {
     el(id).disabled = busy || !session;
   }
   el('run-button').textContent = busy ? 'Building…' : '▶  Build';
@@ -305,6 +305,19 @@ function updateEditState(state) {
         : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
 }
 
+function updateAnimationPanel(state = viewport?.describeAnimation()) {
+  if (!state || !el('animation-time')) return;
+  const duration = Math.max(1, state.duration || 0, 10);
+  el('animation-time').max = String(duration);
+  el('animation-time').value = String(Math.min(state.currentTime || 0, duration));
+  el('animation-time-readout').textContent = (state.currentTime || 0).toFixed(2) + 's / ' + (state.duration || 0).toFixed(2) + 's';
+  el('animation-keyframe-count').textContent = (state.selectedKeyframeCount || 0) + ' KEYFRAMES ON SELECTED OBJECT';
+  el('animation-play').disabled = appBusy || !state.canPlay;
+  el('animation-stop').disabled = appBusy || !state.playing;
+  el('animation-keyframe').disabled = appBusy || !viewport?.selectedObject || viewport.componentMode !== 'object';
+  el('animation-status').textContent = state.playing ? 'PLAYING' : state.canPlay ? 'READY' : 'ADD TWO KEYFRAMES';
+}
+
 async function ensureViewport() {
   if (viewport) return viewport;
   if (viewportLoadError) return null;
@@ -314,8 +327,9 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); },
-      onEditChange: updateEditState
+      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
+      onEditChange: updateEditState,
+      onAnimationChange: updateAnimationPanel
     });
     return viewport;
   } catch (error) {
@@ -670,6 +684,22 @@ window.onNativeImport = async (name, mime, encoded) => {
 
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
+
+el('animation-keyframe').addEventListener('click', () => {
+  if (!viewport) return;
+  try { viewport.setAnimationKeyframe(Number(el('animation-time').value)); notify('Transform keyframe recorded.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('animation-play').addEventListener('click', () => {
+  try { viewport.playAnimation(true); notify('Animation playback started.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('animation-stop').addEventListener('click', () => { viewport?.stopAnimation(); notify('Animation playback stopped.'); });
+el('animation-time').addEventListener('input', () => {
+  if (!viewport) return;
+  try { viewport.stopAnimation(); viewport.seekAnimation(Number(el('animation-time').value)); }
+  catch (error) { notify(error.message || String(error), true); }
+});
 
 el('run-button').addEventListener('click', buildModel);
 el('undo-button').addEventListener('click', undoModel);
