@@ -69,9 +69,9 @@ The goal is a serious mobile modeling and character-creation tool. “Better tha
 - Implement Draw, Clay/Clay Strips, Smooth, Inflate, Grab, Flatten, Crease, and Pinch brushes.
 - Use predictable brush falloff curves and surface-normal-aware deformation.
 - Add X/Y/Z symmetry with a defined mirror plane and stable mirrored hit mapping.
-- Add brush presets and per-brush settings; support pressure-to-size and pressure-to-strength mappings.
+- Add brush presets and per-brush settings; support pressure-to-size and pressure-to-strength mappings.\n  - Implemented: anatomy blockout, clay buildup, surface polish, fine crease, pinch detail, and volume inflate quick-start presets; radius, strength, falloff, and brush remain manually adjustable.
 - Add mask painting, invert/clear mask, and protected-region behavior.
-- Add face-set or equivalent region grouping for isolating parts of a mesh.
+- Add face-set or equivalent region grouping for isolating parts of a mesh. (Not yet implemented.)
 - Add brush preview and a small, touch-friendly settings panel.
 
 **Acceptance criteria**
