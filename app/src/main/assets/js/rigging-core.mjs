@@ -24,7 +24,7 @@ function normalizeTransform(input = {}) {
   if (magnitude < 1e-8) throw new RangeError('Bone quaternion cannot be zero.');
   return {
     position: vector(source.position, 3, [0, 0, 0], 'Bone position'),
-    quaternion: quaternion.map((value) => value / magnitude),
+    quaternion: Math.abs(magnitude - 1) < 1e-7 ? quaternion : quaternion.map((value) => value / magnitude),
     scale: vector(source.scale, 3, [1, 1, 1], 'Bone scale')
   };
 }
