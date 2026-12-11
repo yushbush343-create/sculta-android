@@ -96,3 +96,10 @@ export function animationDuration(tracks) {
   if (!Array.isArray(tracks)) throw new TypeError('Animation tracks must be an array.');
   return tracks.reduce((duration, track) => Math.max(duration, ...((track?.keyframes || []).map((key) => Number(key.time) || 0))), 0);
 }
+
+export function animationTimelineEnd(duration, minimum = 10) {
+  const value = Number(duration);
+  const floor = Number(minimum);
+  if (!Number.isFinite(value) || !Number.isFinite(floor) || floor < 0) throw new TypeError('Timeline bounds must be finite and non-negative.');
+  return Math.max(value, floor);
+}
