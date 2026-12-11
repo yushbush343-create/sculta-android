@@ -43,3 +43,10 @@ test('escapes FBX names and applies material defaults safely', () => {
   assert.match(output, /DiffuseColor/);
   assert.match(output, /Opacity/);
 });
+
+test('separates FBX object and connection records with real line breaks', () => {
+  const output = exportAsciiFbx([triangle]);
+  assert.ok(output.includes('Objects:  {\n'));
+  assert.ok(output.includes('Connections:  {\n'));
+  assert.equal(output.includes('\\\\n'), false);
+});
