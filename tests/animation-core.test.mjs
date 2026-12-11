@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { animationDuration, createAnimationTrack, sampleAnimationTrack, upsertKeyframe } from '../app/src/main/assets/js/animation-core.mjs';
+
+const pose = (x, y = 0, z = 0) => ({
+  position: [x, y, z], quaternion: [0, 0, 0, 1], scale: [1, 1, 1]
+});
+
+test('creates a normalized animation track sorted by keyframe time', () => {
+  const track = createAnimationTrack('mesh-1', [
+    { time: 2, transform: pose(2) },
+    { time: 0, transform: pose(0) }
+  ]);
+  assert.deepEqual(track.keyframes.map((key) => key.time), [0, 2]);
+});
+
+test('upserts a keyframe at the same time instead of creating a duplicate', () => {
+  const track = createAnimationTrack('mesh-1', [{ time: 0, transform: pose(0) }]);
+  const updated = upsertKeyframe(track, { time: 0, transform: pose(4) });
+  assert.equal(updated.keyframes.length, 1);
+  assert.deepEqual(updated.keyframes[0].transform.position, [4, 0, 0]);
+});
+
+test('linearly interpolates position and scale between keyframes', () => {
+  const track = createAnimationTrack('mesh-1', [
+    { time: 0, transform: pose(0) },
+    { time: 2, transform: { ...pose(10), scale: [3, 3, 3] } }
+  ]);
+  assert.deepEqual(sampleAnimationTrack(track, 1), {
+    position: [5, 0, 0], quaternion: [0, 0, 0, 1], scale: [2, 2, 2]
+  });
+});
+
+test('clamps sampling before the first and after the last keyframe', () => {
+  const track = createAnimationTrack('mesh-1', [
+    { time: 1, transform: pose(3) },
+    { time: 3, transform: pose(9) }
+  ]);
+  assert.deepEqual(sampleAnimationTrack(track, 0).position, [3, 0, 0]);
+  assert.deepEqual(sampleAnimationTrack(track, 4).position, [9, 0, 0]);
+});
+
+test('uses shortest-path quaternion interpolation and normalizes keyframes', () => {
+  const track = createAnimationTrack('mesh-1', [
+    { time: 0, transform: { ...pose(0), quaternion: [0, 0, 0, 2] } },
+    { time: 1, transform: { ...pose(0), quaternion: [0, 0, 1, 0] } }
+  ]);
+  const mid = sampleAnimationTrack(track, 0.5);
+  assert.ok(Math.abs(Math.hypot(...mid.quaternion) - 1) < 1e-8);
+  assert.ok(mid.quaternion[2] > 0);
+});
+
+test('reports the longest track duration', () => {
+  const tracks = [
+    createAnimationTrack('a', [{ time: 1, transform: pose(0) }]),
+    createAnimationTrack('b', [{ time: 4, transform: pose(0) }])
+  ];
+  assert.equal(animationDuration(tracks), 4);
+});
+
+test('rejects invalid target IDs, duplicate times, non-finite values, and zero quaternions', () => {
+  assert.throws(() => createAnimationTrack('', []), /target/i);
+  assert.throws(() => createAnimationTrack('a', [
+    { time: 1, transform: pose(0) }, { time: 1, transform: pose(1) }
+  ]), /duplicate/i);
+  assert.throws(() => createAnimationTrack('a', [{ time: NaN, transform: pose(0) }]), /finite/i);
+  assert.throws(() => createAnimationTrack('a', [{ time: 0, transform: { ...pose(0), quaternion: [0, 0, 0, 0] } }]), /zero/i);
+});
