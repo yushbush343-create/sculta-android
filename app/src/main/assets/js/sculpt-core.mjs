@@ -164,7 +164,7 @@ export function applySculptBrushSample({
   let changedCount = 0;
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const offset = vertex * 3;
-    const maskWeight = vertexMask ? vertexMask[vertex] : 1;
+    const maskWeight = vertexMask ? 1 - vertexMask[vertex] : 1;
     if (maskWeight <= 0) continue;
     const point = [original[offset], original[offset + 1], original[offset + 2]];
     if (!point.every(Number.isFinite)) throw new TypeError(`Vertex ${vertex} contains a non-finite coordinate.`);
