@@ -69,9 +69,15 @@ test('rejects invalid target IDs, duplicate times, non-finite values, and zero q
 
 test('keeps the playhead movable when only the first keyframe exists', () => {
   const tracks = [createAnimationTrack('mesh-1', [{ time: 0, transform: pose(0) }])];
-  assert.equal(animationTimelineEnd(animationDuration(tracks)), 10);
+  assert.equal(animationTimelineEnd(animationDuration(tracks)), 30);
 });
 
 test('expands the timeline beyond its default when later keyframes exist', () => {
   assert.equal(animationTimelineEnd(12), 12);
+});
+
+
+test('keeps a 30-second minimum while allowing longer animations', () => {
+  assert.equal(animationTimelineEnd(30), 30);
+  assert.equal(animationTimelineEnd(42), 42);
 });
