@@ -164,15 +164,6 @@ export async function executeScultaTool(name, args = {}, context) {
       throw new Error(`Unknown Sculta tool: ${String(name)}`);
   }
 }
- },
-        metalness: { type: 'number', minimum: 0, maximum: 1 },
-        roughness: { type: 'number', minimum: 0, maximum: 1 },
-        opacity: { type: 'number', minimum: 0, maximum: 1 },
-        transparent: { type: 'boolean' },
-        emissive: { type: 'string', pattern: '^#[0-9a-fA-F]{6}
-    description: 'Undo the most recent Sculta modeling transaction.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
-  }
 ];
 
 function asBytes(value) {
