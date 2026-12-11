@@ -53,7 +53,6 @@ The goal is a serious mobile modeling and character-creation tool. “Better tha
 - Implement a stroke lifecycle: begin, sample, apply, commit/cancel.
 - Store stroke undo data efficiently (changed vertex ranges or reversible deltas), not a full project snapshot for every pointer sample.
 - Add per-stroke cancellation, undo/redo integration, and safe handling when the active mesh changes mid-stroke.
-- Add low/medium/high viewport quality modes and a visible polygon/vertex budget warning.
 
 **Acceptance criteria**
 - A finger or stylus can make a continuous stroke on the intended surface without accidentally orbiting the camera.
@@ -249,7 +248,7 @@ The goal is a serious mobile modeling and character-creation tool. “Better tha
 These apply to every phase:
 
 - **Touch-first interaction:** controls must work on a phone screen, not just a desktop browser.
-- **Performance budgets:** measure stroke latency, frame time, mesh size, peak memory, save time, and remesh time on the target Android device.
+- **Baseline performance and stability:** every phase must meet its minimum usable frame-time, memory, and responsiveness requirements on the target Android device. These are engineering acceptance checks, not user-facing performance settings.
 - **Safe editing:** transactional operations, undo/redo, cancellation, autosave, and recovery from invalid operations.
 - **Project compatibility:** version project data and provide migrations when adding sculpt attributes, texture layers, multires data, weights, or morph targets.
 - **Data integrity:** never silently discard mesh attributes. Preserve, migrate, or warn.
@@ -272,6 +271,10 @@ These apply to every phase:
 11. Phase 20 — Production export and Roblox validation.
 
 This order deliberately separates sculpt topology from animation topology. A high-density sculpt is not automatically a good deforming character mesh.
+
+### Deferred work — Mobile Performance Settings (after Phase 20)
+
+Do not add a user-facing mobile-performance settings panel or quality-mode toggle during Phases 10–20. Keep the implementation focused on completing the sculpting and character workflow first. After all 11 phases (10–20) have passed their acceptance criteria, add a dedicated, user-toggleable **Mobile Performance** option in Settings. It may expose tested controls such as viewport quality, adaptive detail, mesh/texture budgets, and performance diagnostics. The setting must have clear descriptions, safe defaults, and a reliable way to restore defaults. This deferral does not waive baseline performance, memory-safety, or stability requirements during any phase; features must still be usable on the target phone.
 
 ## 6. Research notes and references
 
@@ -321,3 +324,5 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 20 | Production export and Roblox validation | Not started |
 
 **Next implementation target:** Phase 10 only. Do not start Phase 11 until Phase 10 passes its acceptance criteria on the target Android device.
+
+**Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
