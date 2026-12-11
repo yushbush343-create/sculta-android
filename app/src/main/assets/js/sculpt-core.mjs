@@ -98,6 +98,131 @@ export function applySculptSample({
   return { changedCount, touchedVertexCount: stroke.before.size };
 }
 
+
+const SCULPT_BRUSHES = new Set(['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch']);
+
+function normalizedVector(value, label) {
+  const vector = vector3(value, label);
+  const length = Math.hypot(...vector);
+  if (length < 1e-8) throw new RangeError(`${label} must not be zero.`);
+  return vector.map((item) => item / length);
+}
+
+function mirroredVector(value, axis) {
+  const result = [...value];
+  const index = { x: 0, y: 1, z: 2 }[axis];
+  result[index] *= -1;
+  return result;
+}
+
+export function applySculptBrushSample({
+  positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
+  falloff = 'smooth', brush = 'draw', symmetry = [], vertexMask = null,
+  vertexNormals = null, neighbors = null, grabDelta = null
+} = {}) {
+  validatePositions(positions);
+  if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
+  if (!SCULPT_BRUSHES.has(brush)) throw new TypeError(`Unsupported sculpt brush: ${String(brush)}.`);
+  const origin = vector3(center, 'Brush center');
+  const direction = normalizedVector(normal, 'Brush normal');
+  const brushRadius = Number(radius);
+  const brushStrength = Number(strength);
+  const brushPressure = Number(pressure);
+  if (!Number.isFinite(brushRadius) || brushRadius <= 0) throw new RangeError('Brush radius must be positive.');
+  if (!Number.isFinite(brushStrength) || brushStrength < 0 || brushStrength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
+  if (!Number.isFinite(brushPressure) || brushPressure < 0 || brushPressure > 1) throw new RangeError('Brush pressure must be between 0 and 1.');
+  if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Falloff must be smooth or linear.');
+  if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) {
+    throw new TypeError('Symmetry must contain unique x, y, or z axes.');
+  }
+  const vertexCount = positions.length / 3;
+  if (vertexMask != null && (!(vertexMask instanceof Float32Array || vertexMask instanceof Float64Array) ||
+      vertexMask.length !== vertexCount || [...vertexMask].some((value) => !Number.isFinite(value) || value < 0 || value > 1))) {
+    throw new TypeError('Vertex mask must contain one finite 0–1 value per vertex.');
+  }
+  if (vertexNormals != null && (!(vertexNormals instanceof Float32Array || vertexNormals instanceof Float64Array) || vertexNormals.length !== positions.length)) {
+    throw new TypeError('Vertex normals must match the position array.');
+  }
+  if (brush === 'smooth' && (!Array.isArray(neighbors) || neighbors.length !== vertexCount)) {
+    throw new TypeError('Smooth brush requires one neighbor list per vertex.');
+  }
+  const drag = brush === 'grab' ? vector3(grabDelta, 'Grab delta') : null;
+  const centers = [{ center: origin, normal: direction, drag }];
+  for (const axis of symmetry) {
+    const existing = [...centers];
+    for (const item of existing) {
+      centers.push({
+        center: mirroredVector(item.center, axis),
+        normal: mirroredVector(item.normal, axis),
+        drag: item.drag ? mirroredVector(item.drag, axis) : null
+      });
+    }
+  }
+  const original = new Float32Array(positions);
+  const radiusSquared = brushRadius * brushRadius;
+  let changedCount = 0;
+  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+    const offset = vertex * 3;
+    const maskWeight = vertexMask ? vertexMask[vertex] : 1;
+    if (maskWeight <= 0) continue;
+    const point = [original[offset], original[offset + 1], original[offset + 2]];
+    if (!point.every(Number.isFinite)) throw new TypeError(`Vertex ${vertex} contains a non-finite coordinate.`);
+    let best = null;
+    for (const sample of centers) {
+      const dx = point[0] - sample.center[0];
+      const dy = point[1] - sample.center[1];
+      const dz = point[2] - sample.center[2];
+      const distanceSquared = dx * dx + dy * dy + dz * dz;
+      if (distanceSquared >= radiusSquared) continue;
+      const edge = 1 - Math.sqrt(distanceSquared) / brushRadius;
+      const weight = falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge;
+      if (!best || weight > best.weight) best = { ...sample, weight };
+    }
+    if (!best) continue;
+    const amount = brushStrength * brushPressure * best.weight * maskWeight;
+    if (amount <= 1e-8) continue;
+    let delta = [0, 0, 0];
+    if (brush === 'draw' || brush === 'clay' || brush === 'crease') {
+      const sign = brush === 'crease' ? -1 : 1;
+      const clayScale = brush === 'clay' ? 0.65 : 1;
+      delta = best.normal.map((value) => value * amount * sign * clayScale);
+    } else if (brush === 'flatten') {
+      const signedDistance = (point[0] - best.center[0]) * best.normal[0] +
+        (point[1] - best.center[1]) * best.normal[1] +
+        (point[2] - best.center[2]) * best.normal[2];
+      delta = best.normal.map((value) => -value * signedDistance * amount);
+    } else if (brush === 'grab') {
+      delta = best.drag.map((value) => value * amount);
+    } else if (brush === 'pinch') {
+      const toward = best.center.map((value, axis) => value - point[axis]);
+      const alongNormal = toward.reduce((sum, value, axis) => sum + value * best.normal[axis], 0);
+      const tangent = toward.map((value, axis) => value - best.normal[axis] * alongNormal);
+      delta = tangent.map((value) => value * amount);
+    } else if (brush === 'inflate') {
+      const vertexNormal = vertexNormals
+        ? normalizedVector(Array.from(vertexNormals.subarray(offset, offset + 3)), `Vertex ${vertex} normal`)
+        : normalizedVector(point.map((value, axis) => value - best.center[axis]), `Vertex ${vertex} radial direction`);
+      delta = vertexNormal.map((value) => value * amount);
+    } else if (brush === 'smooth') {
+      const adjacent = neighbors[vertex];
+      if (!Array.isArray(adjacent) || !adjacent.length || adjacent.some((id) => !Number.isInteger(id) || id < 0 || id >= vertexCount)) continue;
+      const average = [0, 0, 0];
+      for (const neighbor of adjacent) {
+        for (let axis = 0; axis < 3; axis += 1) average[axis] += original[neighbor * 3 + axis] / adjacent.length;
+      }
+      delta = average.map((value, axis) => (value - point[axis]) * amount);
+    }
+    if (delta.every((value) => Math.abs(value) <= 1e-8)) continue;
+    if (!stroke.before.has(vertex)) stroke.before.set(vertex, point);
+    positions[offset] += delta[0];
+    positions[offset + 1] += delta[1];
+    positions[offset + 2] += delta[2];
+    changedCount += 1;
+  }
+  stroke.sampleCount += 1;
+  return { changedCount, touchedVertexCount: stroke.before.size };
+}
+
 export function commitSculptStroke(stroke, positions) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
