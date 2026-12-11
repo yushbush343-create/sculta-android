@@ -78,7 +78,7 @@ test('rejects oversized project names and scripts', () => {
 });
 
 
-test('stores and restores validated animation tracks in version-3 projects', () => {
+test('stores and restores validated animation tracks in version-4 projects', () => {
   const animationTracks = [{
     objectId: 'anim-object-1',
     keyframes: [
@@ -87,7 +87,7 @@ test('stores and restores validated animation tracks in version-3 projects', () 
     ]
   }];
   const project = createProject({ name: 'Animated', script: 'box(1,1,1)', animationTracks, animationTime: 1.25 }, { now: '2026-12-11T00:00:00.000Z', id: 'anim-1' });
-  assert.equal(project.version, 3);
+  assert.equal(project.version, 4);
   assert.deepEqual(project.animationTracks, animationTracks);
   assert.equal(project.animationTime, 1.25);
   assert.deepEqual(parseProject(serializeProject(project)), project);
@@ -100,7 +100,7 @@ test('defaults missing animation data for older projects and rejects malformed t
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
   };
   const migrated = parseProject(legacy);
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, 4);
   assert.deepEqual(migrated.animationTracks, []);
   assert.equal(migrated.animationTime, 0);
   assert.throws(() => createProject({
