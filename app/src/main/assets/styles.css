@@ -417,3 +417,21 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .modifier-card input[type="checkbox"] { width:auto; min-height:0; }
 .modifier-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
 @media (max-width:760px) { .modifier-panel { margin-left:13px; margin-right:13px; } .modifier-card-actions button { padding:0 5px; } }
+
+/* Phase 4 — physically based material inspector */
+.material-panel { margin:10px 13px 0; padding:10px; border:1px solid var(--line); border-radius:7px; background:#131a1e; }
+.material-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:9px; color:#8da099; font:9px var(--mono); letter-spacing:.09em; }
+#material-state { color:#70cba8; }
+.material-presets { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:9px; }
+.material-presets label, .material-range-grid label { display:flex; flex-direction:column; gap:5px; color:#82968e; font:9px var(--mono); }
+.material-presets select, .material-presets input:not([type="color"]), .material-presets input[type="number"] { box-sizing:border-box; width:100%; min-height:30px; border:1px solid #34433f; border-radius:5px; background:#0e1517; color:#d3e2dc; padding:0 7px; font:10px var(--mono); }
+.material-presets input[type="color"] { width:100%; height:30px; padding:2px; border:1px solid #34433f; border-radius:5px; background:#0e1517; }
+.material-range-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:9px; margin:8px 0 10px; }
+.material-range-grid output { color:#d3e2dc; }
+.material-range-grid input { width:100%; min-width:0; accent-color:#70cba8; }
+.material-texture-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.material-texture-row button { min-height:29px; padding:0 8px; border:1px solid #397a61; border-radius:5px; background:#192321; color:#84d8b7; font:9px var(--mono); }
+.material-texture-row button:disabled { opacity:.42; }
+#material-texture-name { flex:1 1 100%; overflow-wrap:anywhere; color:#82968e; font:9px var(--mono); }
+.material-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
+@media (max-width:760px) { .material-panel { margin-left:13px; margin-right:13px; } }
