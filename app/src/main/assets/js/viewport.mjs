@@ -289,9 +289,10 @@ export class ScultaViewport {
     if (!hit?.face) return null;
     mesh.updateMatrixWorld(true);
     const localPoint = mesh.worldToLocal(hit.point.clone());
-    const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld).invert();
-    const localNormal = hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
-    return { mesh, hit, localPoint, localNormal };
+    const localNormal = hit.face.normal.clone().normalize();
+    const worldNormal = hit.face.normal.clone()
+      .applyMatrix3(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)).normalize();
+    return { mesh, hit, localPoint, localNormal, worldNormal };
   }
 
   beginSculptPointer(event) {
@@ -331,8 +332,8 @@ export class ScultaViewport {
     found.mesh.geometry.computeBoundingSphere();
     found.mesh.updateMatrixWorld(true);
     this.selectionBox?.update();
-    this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.hit.face.normal, 0.002);
-    this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.hit.face.normal.clone().normalize());
+    this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
+    this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
     this.sculptCursor.scale.setScalar(this.sculptSettings.radius);
     this.sculptCursor.visible = true;
   }
