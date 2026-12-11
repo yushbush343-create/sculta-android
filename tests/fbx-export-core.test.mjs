@@ -34,7 +34,7 @@ test('triangulates indexed polygons and marks each polygon end in FBX indices', 
 test('rejects malformed geometry and scenes without exportable meshes', () => {
   assert.throws(() => exportAsciiFbx([]), /mesh/i);
   assert.throws(() => exportAsciiFbx([{ name: 'Bad', positions: [0, 0], indices: [0, 1, 2] }]), /position|geometry/i);
-  assert.throws(() => exportAsciiFbx([{ name: 'Bad', positions: [0,0,0], indices: [0, 1, 9] }]), /index/i);
+  assert.throws(() => exportAsciiFbx([{ name: 'Bad', positions: [0,0,0, 1,0,0, 0,1,0], indices: [0, 1, 9] }]), /index/i);
 });
 
 test('escapes FBX names and applies material defaults safely', () => {
