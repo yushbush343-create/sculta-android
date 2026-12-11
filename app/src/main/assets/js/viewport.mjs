@@ -292,6 +292,29 @@ export class ScultaViewport {
     return { ...this.sculptSettings };
   }
 
+  updateSculptMaskDisplay(mesh) {
+    const mask = mesh?.userData?.scultaMask;
+    const position = mesh?.geometry?.getAttribute('position');
+    if (!mask || !position || mask.length !== position.count) return;
+    let color = mesh.geometry.getAttribute('color');
+    if (!color || color.count !== position.count) {
+      color = new THREE.Float32BufferAttribute(new Float32Array(position.count * 3).fill(1), 3);
+      mesh.geometry.setAttribute('color', color);
+    }
+    for (let vertex = 0; vertex < mask.length; vertex += 1) {
+      const tint = 1 - Math.max(0, Math.min(1, mask[vertex])) * 0.72;
+      color.setXYZ(vertex, 1, tint, tint);
+    }
+    color.needsUpdate = true;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (!material) continue;
+      if (material.userData.scultaOriginalVertexColors === undefined) material.userData.scultaOriginalVertexColors = material.vertexColors;
+      material.vertexColors = true;
+      material.needsUpdate = true;
+    }
+  }
+
   setSculptMaskUniform(value) {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || !mesh.geometry?.getAttribute('position')) throw new Error('Select a mesh before editing its mask.');
@@ -303,6 +326,7 @@ export class ScultaViewport {
     const vertexIndices = Uint32Array.from({ length: count }, (_, index) => index);
     const entry = { mesh, vertexIndices, before: previous, after: next };
     mesh.userData.scultaMask = next;
+    this.updateSculptMaskDisplay(mesh);
     this.sculptMaskUndoHistory.push(entry);
     if (this.sculptMaskUndoHistory.length > 30) this.sculptMaskUndoHistory.shift();
     this.sculptMaskRedoHistory.length = 0;
@@ -318,6 +342,7 @@ export class ScultaViewport {
     if (!(mesh.userData.scultaMask instanceof Float32Array) || mesh.userData.scultaMask.length !== count) mesh.userData.scultaMask = new Float32Array(count);
     const before = new Float32Array(mesh.userData.scultaMask);
     invertSculptMask(mesh.userData.scultaMask);
+    this.updateSculptMaskDisplay(mesh);
     const entry = { mesh, vertexIndices: Uint32Array.from({ length: count }, (_, i) => i), before, after: new Float32Array(mesh.userData.scultaMask) };
     this.sculptMaskUndoHistory.push(entry);
     this.sculptMaskRedoHistory.length = 0;
@@ -419,6 +444,7 @@ export class ScultaViewport {
         falloff: this.sculptSettings.falloff,
         mode: this.sculptStroke.maskMode
       });
+      this.updateSculptMaskDisplay(found.mesh);
       this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
       this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
       this.sculptCursor.scale.setScalar(localBrushRadius * Math.max(...found.mesh.getWorldScale(new THREE.Vector3()).toArray()));
@@ -441,6 +467,7 @@ export class ScultaViewport {
       symmetryOrigin: this.sculptStroke.symmetryOrigin,
       vertexNormals: normalAttribute?.array || null,
       neighbors: this.sculptStroke.neighbors || null,
+      vertexMask: found.mesh.userData.scultaMask || null,
       grabDelta
     });
     position.needsUpdate = true;
@@ -519,6 +546,7 @@ export class ScultaViewport {
     const maskEntry = this.sculptMaskUndoHistory.pop();
     if (maskEntry) {
       applySculptMaskHistory(maskEntry.mesh.userData.scultaMask, maskEntry, 'undo');
+      this.updateSculptMaskDisplay(maskEntry.mesh);
       this.sculptMaskRedoHistory.push(maskEntry);
       this.hasEdits = true;
       this.onEditChange(this.describeEditState());
@@ -541,6 +569,7 @@ export class ScultaViewport {
     const maskEntry = this.sculptMaskRedoHistory.pop();
     if (maskEntry) {
       applySculptMaskHistory(maskEntry.mesh.userData.scultaMask, maskEntry, 'redo');
+      this.updateSculptMaskDisplay(maskEntry.mesh);
       this.sculptMaskUndoHistory.push(maskEntry);
       this.hasEdits = true;
       this.onEditChange(this.describeEditState());
