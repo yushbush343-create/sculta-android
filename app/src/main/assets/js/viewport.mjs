@@ -10,7 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
-import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
+import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, invertSculptMask, clearSculptMask, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -50,13 +50,15 @@ export class ScultaViewport {
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
     this.sculptMode = false;
-    this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth', brush: 'draw', symmetry: [] };
+    this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth', brush: 'draw', symmetry: [], mode: 'sculpt' };
     this.sculptStroke = null;
     this.sculptPointerId = null;
     this.activePointers = new Map();
     this.sculptGesture = null;
     this.sculptUndoHistory = [];
     this.sculptRedoHistory = [];
+    this.sculptMaskUndoHistory = [];
+    this.sculptMaskRedoHistory = [];
     this.modelRoot = null;
     this.selectedObject = null;
     this.selectionBox = null;
@@ -279,13 +281,53 @@ export class ScultaViewport {
     const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
     const brush = changes.brush === undefined ? this.sculptSettings.brush : String(changes.brush);
     const symmetry = changes.symmetry === undefined ? this.sculptSettings.symmetry : [...changes.symmetry];
+    const mode = changes.mode === undefined ? this.sculptSettings.mode : String(changes.mode);
     if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
     if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
     if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
     if (!['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch'].includes(brush)) throw new TypeError('Choose a supported sculpt brush.');
+    if (!['sculpt', 'paint', 'erase'].includes(mode)) throw new TypeError('Choose Sculpt, Mask Paint, or Mask Erase mode.');
     if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) throw new TypeError('Symmetry axes must be unique X, Y, or Z values.');
-    this.sculptSettings = { radius, strength, falloff, brush, symmetry };
+    this.sculptSettings = { radius, strength, falloff, brush, symmetry, mode };
     return { ...this.sculptSettings };
+  }
+
+  setSculptMaskUniform(value) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh || !mesh.geometry?.getAttribute('position')) throw new Error('Select a mesh before editing its mask.');
+    const count = mesh.geometry.getAttribute('position').count;
+    const previous = mesh.userData.scultaMask instanceof Float32Array && mesh.userData.scultaMask.length === count
+      ? new Float32Array(mesh.userData.scultaMask) : new Float32Array(count);
+    const next = new Float32Array(count);
+    next.fill(value);
+    const vertexIndices = Uint32Array.from({ length: count }, (_, index) => index);
+    const entry = { mesh, vertexIndices, before: previous, after: next };
+    mesh.userData.scultaMask = next;
+    this.sculptMaskUndoHistory.push(entry);
+    if (this.sculptMaskUndoHistory.length > 30) this.sculptMaskUndoHistory.shift();
+    this.sculptMaskRedoHistory.length = 0;
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  invertSculptMask() {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh before inverting its mask.');
+    const count = mesh.geometry.getAttribute('position').count;
+    if (!(mesh.userData.scultaMask instanceof Float32Array) || mesh.userData.scultaMask.length !== count) mesh.userData.scultaMask = new Float32Array(count);
+    const before = new Float32Array(mesh.userData.scultaMask);
+    invertSculptMask(mesh.userData.scultaMask);
+    const entry = { mesh, vertexIndices: Uint32Array.from({ length: count }, (_, i) => i), before, after: new Float32Array(mesh.userData.scultaMask) };
+    this.sculptMaskUndoHistory.push(entry);
+    this.sculptMaskRedoHistory.length = 0;
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  clearSculptMask() {
+    return this.setSculptMaskUniform(0);
   }
 
   sculptHitFromEvent(event) {
@@ -313,6 +355,11 @@ export class ScultaViewport {
     if (!found) return;
     this.sculptPointerId = event.pointerId;
     this.sculptStroke = beginSculptStroke(found.mesh.uuid);
+    if (this.sculptSettings.mode !== 'sculpt') {
+      const count = found.mesh.geometry.getAttribute('position').count;
+      if (!(found.mesh.userData.scultaMask instanceof Float32Array) || found.mesh.userData.scultaMask.length !== count) found.mesh.userData.scultaMask = new Float32Array(count);
+      this.sculptStroke.maskMode = this.sculptSettings.mode;
+    }
     if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
     const geometryRadius = found.mesh.geometry.boundingSphere?.radius || 0;
     this.sculptStroke.geometryRadius = geometryRadius;
@@ -360,6 +407,24 @@ export class ScultaViewport {
     const previousCenter = this.sculptStroke.lastDabCenter;
     if (!shouldApplySculptDab(previousCenter, center, localBrushRadius * 0.12)) return;
     this.sculptStroke.lastDabCenter = center;
+    if (this.sculptStroke.maskMode) {
+      applySculptMaskSample({
+        mask: found.mesh.userData.scultaMask,
+        positions: position.array,
+        stroke: this.sculptStroke,
+        center,
+        radius: localBrushRadius,
+        strength: this.sculptStroke.brushStrength,
+        pressure,
+        falloff: this.sculptSettings.falloff,
+        mode: this.sculptStroke.maskMode
+      });
+      this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
+      this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
+      this.sculptCursor.scale.setScalar(localBrushRadius * Math.max(...found.mesh.getWorldScale(new THREE.Vector3()).toArray()));
+      this.sculptCursor.visible = true;
+      return;
+    }
     const normalAttribute = found.mesh.geometry.getAttribute('normal');
     const grabDelta = previousCenter ? center.map((value, axis) => value - previousCenter[axis]) : [0, 0, 0];
     applySculptBrushSample({
@@ -404,11 +469,14 @@ export class ScultaViewport {
       stroke.closed = true;
       return false;
     }
-    const entry = commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
+    const entry = stroke.maskMode
+      ? commitSculptMaskStroke(stroke, mesh.userData.scultaMask)
+      : commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
     if (!entry) { this.onEditChange(this.describeEditState()); return false; }
-    this.sculptUndoHistory.push({ ...entry, mesh });
-    if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
-    this.sculptRedoHistory.length = 0;
+    const history = stroke.maskMode ? this.sculptMaskUndoHistory : this.sculptUndoHistory;
+    history.push({ ...entry, mesh });
+    if (history.length > 30) history.shift();
+    (stroke.maskMode ? this.sculptMaskRedoHistory : this.sculptRedoHistory).length = 0;
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
     return true;
@@ -424,9 +492,19 @@ export class ScultaViewport {
     if (!this.sculptStroke) return false;
     const mesh = this.findMeshById(this.sculptStroke.meshId);
     if (mesh?.geometry?.getAttribute('position')) {
-      cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke);
-      mesh.geometry.getAttribute('position').needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
+      if (this.sculptStroke.maskMode) {
+        for (const [vertex, value] of this.sculptStroke.before) mesh.userData.scultaMask[vertex] = value;
+      } else {
+        cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke);
+        mesh.geometry.getAttribute('position').needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+      }
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      /* mask strokes do not alter mesh normals */
+      if (!this.sculptStroke.maskMode) mesh.geometry.computeVertexNormals();
+      /* retain geometry bounds for cursor/raycast updates */
+      
       mesh.geometry.computeBoundingBox();
       mesh.geometry.computeBoundingSphere();
     } else this.sculptStroke.closed = true;
@@ -438,6 +516,14 @@ export class ScultaViewport {
   }
 
   undoSculptStroke() {
+    const maskEntry = this.sculptMaskUndoHistory.pop();
+    if (maskEntry) {
+      applySculptMaskHistory(maskEntry.mesh.userData.scultaMask, maskEntry, 'undo');
+      this.sculptMaskRedoHistory.push(maskEntry);
+      this.hasEdits = true;
+      this.onEditChange(this.describeEditState());
+      return true;
+    }
     const entry = this.sculptUndoHistory.pop();
     if (!entry) return false;
     applySculptHistoryEntry(entry.mesh.geometry.getAttribute('position').array, entry, 'undo');
@@ -452,6 +538,14 @@ export class ScultaViewport {
   }
 
   redoSculptStroke() {
+    const maskEntry = this.sculptMaskRedoHistory.pop();
+    if (maskEntry) {
+      applySculptMaskHistory(maskEntry.mesh.userData.scultaMask, maskEntry, 'redo');
+      this.sculptMaskUndoHistory.push(maskEntry);
+      this.hasEdits = true;
+      this.onEditChange(this.describeEditState());
+      return true;
+    }
     const entry = this.sculptRedoHistory.pop();
     if (!entry) return false;
     applySculptHistoryEntry(entry.mesh.geometry.getAttribute('position').array, entry, 'redo');
@@ -551,6 +645,8 @@ export class ScultaViewport {
     this.cancelActiveSculptStroke();
     this.sculptUndoHistory.length = 0;
     this.sculptRedoHistory.length = 0;
+    this.sculptMaskUndoHistory.length = 0;
+    this.sculptMaskRedoHistory.length = 0;
     this.sculptCursor.visible = false;
     this.sculptMode = false;
     this.clearComponentSelection();
