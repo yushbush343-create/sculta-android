@@ -148,6 +148,13 @@
             <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
             <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
           </div>
+          <div class="sculpt-mask-controls">
+            <label>Tool mode<select id="sculpt-mode" disabled><option value="sculpt">Sculpt</option><option value="paint">Mask Paint</option><option value="erase">Mask Erase</option></select></label>
+            <div class="sculpt-actions">
+              <button id="sculpt-mask-invert" type="button" disabled>Invert mask</button>
+              <button id="sculpt-mask-clear" type="button" disabled>Clear mask</button>
+            </div>
+          </div>
           <div class="sculpt-symmetry" role="group" aria-label="Sculpt symmetry">
             <span>SYMMETRY</span>
             <label><input id="sculpt-symmetry-x" type="checkbox" disabled> X</label>
