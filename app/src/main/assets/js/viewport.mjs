@@ -10,6 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
+import { beginSculptStroke, applySculptSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -48,6 +49,20 @@ export class ScultaViewport {
     this.retiredMaterials = new Set();
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
+    this.sculptMode = false;
+    this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth' };
+    this.sculptStroke = null;
+    this.sculptPointerId = null;
+    this.activePointers = new Set();
+    this.sculptUndoHistory = [];
+    this.sculptRedoHistory = [];
+    this.sculptCursor = new THREE.Mesh(
+      new THREE.RingGeometry(0.92, 1, 48),
+      new THREE.MeshBasicMaterial({ color: 0x70e0b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 })
+    );
+    this.sculptCursor.visible = false;
+    this.sculptCursor.renderOrder = 40;
+    this.scene.add(this.sculptCursor);
     this.modelRoot = null;
     this.selectedObject = null;
     this.selectionBox = null;
@@ -113,7 +128,9 @@ export class ScultaViewport {
     window.addEventListener('resize', this.handleResize);
     this.handleResize = () => this.resize();
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
+    this.canvas.addEventListener('pointercancel', this.handlePointerCancel);
 
     this.frameId = 0;
     this.animate();
@@ -123,11 +140,40 @@ export class ScultaViewport {
   handleResize = () => this.resize();
 
   handlePointerDown = (event) => {
+    if (this.disposed) return;
+    this.activePointers.add(event.pointerId);
+    if (this.sculptMode) {
+      this.pointerStart = null;
+      if (this.activePointers.size > 1) {
+        this.cancelActiveSculptStroke();
+        this.controls.enabled = true;
+        return;
+      }
+      if (event.isPrimary !== false) this.beginSculptPointer(event);
+      return;
+    }
     this.pointerStart = { x: event.clientX, y: event.clientY };
   };
 
+  handlePointerMove = (event) => {
+    if (!this.sculptStroke || this.sculptPointerId !== event.pointerId || this.activePointers.size > 1) return;
+    this.applySculptPointer(event);
+  };
+
+  handlePointerCancel = (event) => {
+    this.activePointers.delete(event.pointerId);
+    if (this.sculptPointerId === event.pointerId) this.cancelActiveSculptStroke();
+    this.controls.enabled = true;
+  };
+
   handlePointerUp = (event) => {
-    if (!this.pointerStart || this.disposed) return;
+    this.activePointers.delete(event.pointerId);
+    if (this.sculptPointerId === event.pointerId) {
+      this.finishSculptPointer();
+      this.controls.enabled = true;
+      return;
+    }
+    if (this.sculptMode || !this.pointerStart || this.disposed) return;
     const dx = event.clientX - this.pointerStart.x;
     const dy = event.clientY - this.pointerStart.y;
     this.pointerStart = null;
@@ -151,6 +197,165 @@ export class ScultaViewport {
     if (this.componentMode === 'object') this.selectObject(hit.object.uuid);
     else this.selectComponentFromHit(hit, event);
   };
+
+  setSculptMode(enabled) {
+    const next = Boolean(enabled);
+    if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh)) {
+      throw new Error('Select a non-skinned mesh in Object mode before entering Sculpt mode.');
+    }
+    if (next && (this.modifierStacks.get(this.selectedObject.uuid) || []).length) {
+      throw new Error('Apply or remove the selected mesh modifiers before sculpting.');
+    }
+    if (this.sculptStroke) this.cancelActiveSculptStroke();
+    this.sculptMode = next;
+    this.controls.enabled = true;
+    this.sculptCursor.visible = false;
+    return this.sculptMode;
+  }
+
+  updateSculptSettings(changes = {}) {
+    const radius = changes.radius === undefined ? this.sculptSettings.radius : Number(changes.radius);
+    const strength = changes.strength === undefined ? this.sculptSettings.strength : Number(changes.strength);
+    const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
+    if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
+    if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
+    if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
+    this.sculptSettings = { radius, strength, falloff };
+    return { ...this.sculptSettings };
+  }
+
+  sculptHitFromEvent(event) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh || !mesh.geometry?.getAttribute('position')) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(pointer, this.camera);
+    const hit = this.raycaster.intersectObject(mesh, false)[0];
+    if (!hit?.face) return null;
+    mesh.updateMatrixWorld(true);
+    const localPoint = mesh.worldToLocal(hit.point.clone());
+    const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld).invert();
+    const localNormal = hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
+    return { mesh, hit, localPoint, localNormal };
+  }
+
+  beginSculptPointer(event) {
+    const found = this.sculptHitFromEvent(event);
+    if (!found) return;
+    this.sculptPointerId = event.pointerId;
+    this.sculptStroke = beginSculptStroke(found.mesh.uuid);
+    this.controls.enabled = false;
+    try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
+    this.applySculptHit(found, event);
+  }
+
+  applySculptPointer(event) {
+    const found = this.sculptHitFromEvent(event);
+    if (found) this.applySculptHit(found, event);
+    else this.sculptCursor.visible = false;
+  }
+
+  applySculptHit(found, event) {
+    if (!this.sculptStroke || found.mesh.uuid !== this.sculptStroke.meshId) return;
+    const position = found.mesh.geometry.getAttribute('position');
+    const pressure = event.pointerType === 'mouse' ? 1 : (event.pressure > 0 ? event.pressure : 1);
+    applySculptSample({
+      positions: position.array,
+      stroke: this.sculptStroke,
+      center: found.localPoint.toArray(),
+      normal: found.localNormal.toArray(),
+      radius: this.sculptSettings.radius,
+      strength: this.sculptSettings.strength,
+      pressure,
+      falloff: this.sculptSettings.falloff
+    });
+    position.needsUpdate = true;
+    found.mesh.geometry.computeVertexNormals();
+    found.mesh.geometry.computeBoundingBox();
+    found.mesh.geometry.computeBoundingSphere();
+    found.mesh.updateMatrixWorld(true);
+    this.selectionBox?.update();
+    this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.hit.face.normal, 0.002);
+    this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.hit.face.normal.clone().normalize());
+    this.sculptCursor.scale.setScalar(this.sculptSettings.radius);
+    this.sculptCursor.visible = true;
+  }
+
+  finishSculptPointer() {
+    if (!this.sculptStroke) return false;
+    const mesh = this.selectedObject?.uuid === this.sculptStroke.meshId
+      ? this.selectedObject
+      : this.findMeshById(this.sculptStroke.meshId);
+    const stroke = this.sculptStroke;
+    this.sculptStroke = null;
+    this.sculptPointerId = null;
+    if (!mesh?.geometry?.getAttribute('position')) {
+      stroke.closed = true;
+      return false;
+    }
+    const entry = commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
+    if (!entry) return false;
+    this.sculptUndoHistory.push({ ...entry, mesh });
+    if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
+    this.sculptRedoHistory.length = 0;
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  findMeshById(id) {
+    let match = null;
+    this.modelRoot?.traverse((object) => { if (object.uuid === id && object.isMesh) match = object; });
+    return match;
+  }
+
+  cancelActiveSculptStroke() {
+    if (!this.sculptStroke) return false;
+    const mesh = this.findMeshById(this.sculptStroke.meshId);
+    if (mesh?.geometry?.getAttribute('position')) {
+      cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke);
+      mesh.geometry.getAttribute('position').needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+    } else this.sculptStroke.closed = true;
+    this.sculptStroke = null;
+    this.sculptPointerId = null;
+    this.sculptCursor.visible = false;
+    return true;
+  }
+
+  undoSculptStroke() {
+    const entry = this.sculptUndoHistory.pop();
+    if (!entry) return false;
+    applySculptHistoryEntry(entry.mesh.geometry.getAttribute('position').array, entry, 'undo');
+    entry.mesh.geometry.getAttribute('position').needsUpdate = true;
+    entry.mesh.geometry.computeVertexNormals();
+    entry.mesh.geometry.computeBoundingBox();
+    entry.mesh.geometry.computeBoundingSphere();
+    this.sculptRedoHistory.push(entry);
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  redoSculptStroke() {
+    const entry = this.sculptRedoHistory.pop();
+    if (!entry) return false;
+    applySculptHistoryEntry(entry.mesh.geometry.getAttribute('position').array, entry, 'redo');
+    entry.mesh.geometry.getAttribute('position').needsUpdate = true;
+    entry.mesh.geometry.computeVertexNormals();
+    entry.mesh.geometry.computeBoundingBox();
+    entry.mesh.geometry.computeBoundingSphere();
+    this.sculptUndoHistory.push(entry);
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
 
   animate = () => {
     if (this.disposed) return;
@@ -235,6 +440,11 @@ export class ScultaViewport {
       disposeObject(this.modelRoot);
       this.modelRoot = null;
     }
+    this.cancelActiveSculptStroke();
+    this.sculptUndoHistory.length = 0;
+    this.sculptRedoHistory.length = 0;
+    this.sculptCursor.visible = false;
+    this.sculptMode = false;
     this.clearComponentSelection();
     for (const rigState of this.riggedMeshes.values()) {
       if (rigState.helper) { this.scene.remove(rigState.helper); disposeObject(rigState.helper); }
@@ -1294,7 +1504,9 @@ export class ScultaViewport {
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+    this.canvas.removeEventListener('pointercancel', this.handlePointerCancel);
     this.controls.dispose();
     this.clearModel();
     this.grid.geometry.dispose();
