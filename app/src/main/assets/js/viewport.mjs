@@ -8,7 +8,7 @@ import { createModifier, evaluateModifierStack, updateModifier, moveModifier, re
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
-import { createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, sampleRigPose } from './rigging-core.mjs';
+import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 
 function disposeObject(root) {
@@ -904,6 +904,7 @@ export class ScultaViewport {
     skinned.quaternion.copy(mesh.quaternion);
     skinned.scale.copy(mesh.scale);
     skinned.userData = { ...mesh.userData };
+    this.animationObjectId(skinned, true);
     skinned.visible = mesh.visible;
     skinned.castShadow = mesh.castShadow;
     skinned.receiveShadow = mesh.receiveShadow;
@@ -1007,34 +1008,76 @@ export class ScultaViewport {
   }
 
   exportAnimationState() {
+    const rigs = [...this.riggedMeshes.entries()].map(([mesh, state]) => ({
+      meshObjectId: this.animationObjectId(mesh, true),
+      bones: state.rig.bones.map((bone) => ({
+        id: bone.id, name: bone.name, parentId: bone.parentId,
+        restTransform: structuredClone(bone.restTransform)
+      })),
+      tracks: [...state.tracks.values()].map((track) => structuredClone(track))
+    }));
     return {
       tracks: [...this.animationTracks.values()].map((track) => structuredClone(track)),
+      rigs,
       currentTime: this.animationCurrentTime
     };
   }
 
-  restoreAnimationState(tracks = [], currentTime = 0) {
-    if (!Array.isArray(tracks)) throw new TypeError('Animation tracks must be an array.');
-    const available = new Set();
+  restoreAnimationState(tracks = [], currentTime = 0, rigs = []) {
+    if (!Array.isArray(tracks) || !Array.isArray(rigs)) throw new TypeError('Animation tracks and rigs must be arrays.');
+    const available = new Map();
     this.modelRoot?.traverse((object) => {
       const id = this.animationObjectId(object, false);
-      if (id) available.add(id);
+      if (id) available.set(id, object);
     });
     const restored = new Map();
     for (const input of tracks) {
       const track = createAnimationTrack(input?.objectId, input?.keyframes ?? []);
-      if (!available.has(track.objectId)) continue;
-      restored.set(track.objectId, track);
+      if (available.has(track.objectId)) restored.set(track.objectId, track);
     }
     this.animationTracks = restored;
-    const duration = animationDuration([...restored.values()]);
+    for (const oldState of this.riggedMeshes.values()) {
+      if (oldState.helper) { this.scene.remove(oldState.helper); disposeObject(oldState.helper); }
+    }
+    this.riggedMeshes.clear();
+    for (const input of rigs) {
+      const mesh = available.get(input?.meshObjectId);
+      if (!mesh?.isSkinnedMesh || !mesh.skeleton?.bones?.length) continue;
+      const rig = createRig(input.bones);
+      const boneObjects = new Map();
+      const byId = new Map(mesh.skeleton.bones.map((bone) => [bone.userData?.scultaBoneId, bone]).filter(([id]) => id));
+      const byName = new Map(mesh.skeleton.bones.map((bone) => [bone.name, bone]));
+      for (const definition of rig.bones) {
+        let bone = byId.get(definition.id);
+        if (!bone) {
+          bone = byName.get(definition.name);
+          if (bone) {
+            bone.userData ||= {};
+            bone.userData.scultaBoneId = definition.id;
+          }
+        }
+        if (!bone) throw new Error(`Could not reconnect saved bone "${definition.name}" to the imported skeleton.`);
+        boneObjects.set(definition.id, bone);
+      }
+      const boneTracks = validateRigAnimationTracks(rig, input.tracks ?? []);
+      const helper = new THREE.SkeletonHelper(mesh);
+      helper.material.depthTest = false;
+      helper.renderOrder = 30;
+      this.scene.add(helper);
+      this.riggedMeshes.set(mesh, {
+        rig, bones: boneObjects, skeleton: mesh.skeleton, helper,
+        tracks: new Map(boneTracks.map((track) => [track.objectId, track])),
+        activeBoneId: rig.rootId
+      });
+    }
+    const duration = animationDuration(this.allAnimationTracks());
     const requestedTime = Number(currentTime);
     if (!Number.isFinite(requestedTime) || requestedTime < 0) throw new RangeError('Animation playhead must be a finite non-negative number.');
     this.animationCurrentTime = Math.min(requestedTime, Math.max(duration, 30));
     this.animationPlaying = false;
     this.applyAnimationPose(this.animationCurrentTime);
     this.onAnimationChange(this.describeAnimation());
-    return restored.size;
+    return restored.size + [...this.riggedMeshes.values()].reduce((count, state) => count + state.tracks.size, 0);
   }
 
   allAnimationTracks() {

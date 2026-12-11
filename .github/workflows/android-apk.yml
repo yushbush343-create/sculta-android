@@ -2,9 +2,9 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, feature/rigging-animation]
+    branches: [main, feature/rigging-animation, feature/animation-persistence]
   pull_request:
-    branches: [main]
+    branches: [main, feature/rigging-animation]
   workflow_dispatch:
 
 permissions:

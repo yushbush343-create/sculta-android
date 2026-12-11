@@ -1,7 +1,8 @@
 import { createAnimationTrack } from './animation-core.mjs';
+import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
 
 const FORMAT = 'sculta-project';
-const VERSION = 3;
+const VERSION = 4;
 const MAX_NAME_LENGTH = 120;
 const MAX_SCRIPT_LENGTH = 1_000_000;
 const MAX_SCENE_BASE64_LENGTH = 16 * 1024 * 1024;
@@ -50,6 +51,27 @@ function validateAnimationTracks(value) {
   });
 }
 
+function validateRigs(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 100) throw new RangeError('Project rigs must be an array with at most 100 rigs.');
+  const meshIds = new Set();
+  return value.map((input) => {
+    const meshObjectId = validateId(input?.meshObjectId);
+    if (meshIds.has(meshObjectId)) throw new RangeError('Rig mesh target IDs must be unique.');
+    meshIds.add(meshObjectId);
+    const rig = createRig(input?.bones);
+    const tracks = validateRigAnimationTracks(rig, input?.tracks ?? []);
+    return {
+      meshObjectId,
+      bones: rig.bones.map((bone) => ({
+        id: bone.id, name: bone.name, parentId: bone.parentId,
+        restTransform: structuredClone(bone.restTransform)
+      })),
+      tracks
+    };
+  });
+}
+
 function validateAnimationTime(value) {
   const time = Number(value ?? 0);
   if (!Number.isFinite(time) || time < 0 || time > 3600) throw new RangeError('Animation playhead must be between 0 and 3600 seconds.');
@@ -84,6 +106,7 @@ export function createProject(input, options = {}) {
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
     animationTracks: validateAnimationTracks(input.animationTracks),
     animationTime: validateAnimationTime(input.animationTime),
+    rigs: validateRigs(input.rigs),
     createdAt: now,
     updatedAt: now
   };
@@ -107,6 +130,7 @@ export function updateProject(project, changes, options = {}) {
     animationTime: Object.prototype.hasOwnProperty.call(changes, 'animationTime')
       ? validateAnimationTime(changes.animationTime)
       : current.animationTime,
+    rigs: Object.prototype.hasOwnProperty.call(changes, 'rigs') ? validateRigs(changes.rigs) : current.rigs,
     updatedAt: timestamp(options.now)
   };
 }
@@ -127,7 +151,7 @@ export function parseProject(source) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.format !== FORMAT) {
     throw new TypeError('File is not a Sculta project.');
   }
-  if (![1, 2, VERSION].includes(value.version)) {
+  if (![1, 2, 3, VERSION].includes(value.version)) {
     throw new RangeError(`Unsupported Sculta project version: ${String(value.version)}.`);
   }
   const project = {
@@ -139,6 +163,7 @@ export function parseProject(source) {
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
+    rigs: value.version < 4 ? [] : validateRigs(value.rigs),
     createdAt: timestamp(value.createdAt),
     updatedAt: timestamp(value.updatedAt)
   };
