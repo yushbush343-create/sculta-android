@@ -418,6 +418,20 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .modifier-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
 @media (max-width:760px) { .modifier-panel { margin-left:13px; margin-right:13px; } .modifier-card-actions button { padding:0 5px; } }
 
+/* Phase 7 — mobile object animation timeline */
+.animation-panel { margin:10px 13px 0; padding:10px; border:1px solid var(--line); border-radius:7px; background:#131a1e; }
+.animation-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:9px; color:#8da099; font:9px var(--mono); letter-spacing:.09em; }
+#animation-status { color:#70cba8; }
+.animation-actions { display:flex; gap:6px; }
+.animation-actions button { flex:1; min-height:31px; border:1px solid #354742; border-radius:5px; background:#192321; color:#b4c5bd; font:10px var(--mono); }
+.animation-actions button:disabled { opacity:.42; }
+.animation-timeline-row { display:grid; grid-template-columns:auto minmax(70px,1fr) auto; align-items:center; gap:8px; margin-top:10px; color:#82968e; font:9px var(--mono); }
+.animation-timeline-row input { width:100%; min-width:0; accent-color:#70cba8; }
+#animation-time-readout { color:#d3e2dc; white-space:nowrap; }
+.animation-keyframe-count { margin-top:8px; color:#70cba8; font:9px var(--mono); }
+.animation-hint { margin:7px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
+@media (max-width:760px) { .animation-panel { margin-left:13px; margin-right:13px; } }
+
 /* Phase 4 — physically based material inspector */
 .material-panel { margin:10px 13px 0; padding:10px; border:1px solid var(--line); border-radius:7px; background:#131a1e; }
 .material-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:9px; color:#8da099; font:9px var(--mono); letter-spacing:.09em; }
