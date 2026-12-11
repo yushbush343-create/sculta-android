@@ -202,7 +202,7 @@ function renderSculptPanel() {
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
-  for (const controlId of ['sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z']) el(controlId).disabled = appBusy || !active;
+  for (const controlId of ['sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
@@ -757,6 +757,18 @@ for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-stren
     } catch (error) { notify(error.message || String(error), true); }
   });
 }
+el('sculpt-mode').addEventListener('change', (event) => {
+  try { viewport?.updateSculptSettings({ mode: event.target.value }); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-mask-invert').addEventListener('click', () => {
+  try { viewport?.invertSculptMask(); renderSculptPanel(); notify('Mask inverted.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-mask-clear').addEventListener('click', () => {
+  try { viewport?.clearSculptMask(); renderSculptPanel(); notify('Mask cleared.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
 el('sculpt-brush').addEventListener('change', (event) => {
   try { viewport?.updateSculptSettings({ brush: event.target.value }); }
   catch (error) { notify(error.message || String(error), true); }
