@@ -10,7 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
-import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, invertSculptMask, clearSculptMask, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
+import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, invertSculptMask, resolveSculptBrushPreset, clearSculptMask, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -275,7 +275,7 @@ export class ScultaViewport {
     return this.sculptMode;
   }
 
-  updateSculptSettings(changes = {}) {
+  applySculptPreset(name) {\n    const settings = resolveSculptBrushPreset(name);\n    this.updateSculptSettings(settings);\n    return { ...this.sculptSettings };\n  }\n\n  updateSculptSettings(changes = {}) {
     const radius = changes.radius === undefined ? this.sculptSettings.radius : Number(changes.radius);
     const strength = changes.strength === undefined ? this.sculptSettings.strength : Number(changes.strength);
     const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
