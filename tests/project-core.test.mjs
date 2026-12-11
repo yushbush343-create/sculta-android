@@ -66,7 +66,7 @@ test('rejects invalid project names, empty scripts, unsupported versions, and ma
 test('rejects invalid or oversized scene snapshots', () => {
   assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'obj', data: 'AAECAw==' } }), /snapshot|format/i);
   assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'not-base64!' } }), /base64/i);
-  assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'A'.repeat(32 * 1024 * 1024 + 4) } }), /size|large|limit/i);
+  assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'A'.repeat(16 * 1024 * 1024 + 4) } }), /size|large|limit/i);
 });
 
 test('rejects oversized project names and scripts', () => {
