@@ -49,6 +49,7 @@ export function updateMaterialSettings(current, changes) {
       next[key] = value;
     }
   }
+  if (Object.hasOwn(changes, 'opacity') && !Object.hasOwn(changes, 'transparent')) next.transparent = next.opacity < 1;
   if (next.opacity < 1) next.transparent = true;
   return next;
 }
