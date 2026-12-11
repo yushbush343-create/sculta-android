@@ -960,6 +960,19 @@ export class ScultaViewport {
     return this.describeRig();
   }
 
+  setActiveRigBoneRotation(degrees) {
+    const state = this.riggedMeshes.get(this.selectedObject);
+    if (!state) throw new Error('Auto-rig a mesh before editing a bone.');
+    if (!Array.isArray(degrees) || degrees.length !== 3 || degrees.some((value) => !Number.isFinite(Number(value)))) {
+      throw new TypeError('Bone rotation requires three finite angles.');
+    }
+    const bone = state.bones.get(state.activeBoneId);
+    bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(Number(value))), 'XYZ'));
+    state.skeleton.update();
+    state.helper?.update();
+    return true;
+  }
+
   setRigBoneKeyframe(time = this.animationCurrentTime) {
     const state = this.riggedMeshes.get(this.selectedObject);
     if (!state) throw new Error('Auto-rig a mesh before keyframing a bone.');
