@@ -321,7 +321,7 @@ public final class MainActivity extends Activity {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
                 intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                        "model/gltf-binary", "model/stl", "application/octet-stream", "text/plain"
+                        "model/gltf-binary", "model/stl", "application/octet-stream", "application/json", "application/vnd.sculta.project+json", "text/plain"
                 });
                 startActivityForResult(intent, REQUEST_IMPORT);
             });
@@ -412,8 +412,8 @@ public final class MainActivity extends Activity {
             byte[] bytes = readLimited(input, MAX_IMPORT_BYTES);
             String name = queryDisplayName(uri);
             String lower = name.toLowerCase();
-            if (!(lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl") || lower.endsWith(".sculta") || lower.endsWith(".txt"))) {
-                throw new IOException("Supported files: .sculta, .txt, .glb, .obj, and .stl.");
+            if (!(lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl") || lower.endsWith(".sculta") || lower.endsWith(".scultaproject") || lower.endsWith(".txt"))) {
+                throw new IOException("Supported files: .scultaproject, .sculta, .txt, .glb, .obj, and .stl.");
             }
             String mime = getContentResolver().getType(uri);
             String script = "window.onNativeImport && window.onNativeImport(" +
