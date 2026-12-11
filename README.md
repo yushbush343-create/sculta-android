@@ -53,7 +53,7 @@ The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`
 
 Version-2 `.scultaproject` files preserve the editable Sculta-Pipe script and an optional binary GLB scene snapshot. Reopening a snapshot restores the evaluated scene, mesh geometry, object transforms, and GLB-supported materials/textures directly, including unscripted viewport mesh edits. Version-1 script-only projects remain importable and migrate in memory to version 2.
 
-The current snapshot is an evaluated GLB scene: non-destructive modifier stacks, edit undo history, current selection, and viewport camera state are not yet serialized. Individual project files remain subject to the 25 MB Android import/export safety limit; very large scenes should be exported separately as GLB.
+The current snapshot is an evaluated GLB scene: non-destructive modifier stacks, edit undo history, current selection, and viewport camera state are not yet serialized. Embedded scene snapshots are limited to 12 MB to control WebView memory use; the complete project remains subject to Android's 25 MB file limit. Larger scenes should be exported separately as GLB.
 
 ## Materials and textures
 
