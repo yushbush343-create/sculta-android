@@ -49,7 +49,7 @@ The optional MCP connection registers the phone with the Vercel relay, then the 
 
 The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`. Keep Sculta Mobile open while connected. Upstash Redis queues tool calls and matches results to their waiting MCP requests; the geometry engine and tool execution stay on the phone.
 
-## Materials and textures
+## Project files\n\nThe initial project workflow saves a versioned `.scultaproject` file containing a project name and Sculta-Pipe script, and can reopen that file from the Android document picker. Live viewport mesh edits are not silently discarded into a script-only project: export those edits as GLB first.\n\n## Materials and textures
 
 The Phase 4 material inspector edits the selected mesh with physically based base color, metallic, roughness, opacity, and emission settings. Five starter presets are included: Plastic, Metal, Glass, Rubber, and Ceramic. PNG, JPEG, and WebP base-color textures can be loaded from the Android device (12 MB limit). Material settings and image textures are included in edited GLB exports; material changes can be undone in the viewport history. The MCP interface also exposes material read, set, and preset tools for the currently selected mesh.
 
