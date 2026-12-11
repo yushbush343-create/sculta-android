@@ -300,25 +300,68 @@ export class ScultaViewport {
 
   updateSculptMaskDisplay(mesh) {
     const mask = mesh?.userData?.scultaMask;
-    const position = mesh?.geometry?.getAttribute('position');
-    if (!mask || !position || mask.length !== position.count) return;
-    let color = mesh.geometry.getAttribute('color');
-    if (!color || color.count !== position.count) {
-      color = new THREE.Float32BufferAttribute(new Float32Array(position.count * 3).fill(1), 3);
-      mesh.geometry.setAttribute('color', color);
+    const sourceGeometry = mesh?.geometry;
+    const position = sourceGeometry?.getAttribute('position');
+    if (!mesh?.isMesh || !mask || !position || mask.length !== position.count) return false;
+
+    // Keep the mask visualization separate from the source material. Imported GLB
+    // materials vary widely and must not be modified just to display a sculpt mask.
+    let overlay = mesh.userData.scultaMaskOverlay;
+    if (!overlay || overlay.userData.maskVertexCount !== position.count) {
+      if (overlay) {
+        mesh.remove(overlay);
+        overlay.geometry?.dispose?.();
+        overlay.material?.dispose?.();
+      }
+      const overlayGeometry = sourceGeometry.clone();
+      // Share the live position buffer so sculpt deformation and undo/redo are
+      // reflected without copying geometry or introducing a second mesh state.
+      overlayGeometry.setAttribute('position', position);
+      overlayGeometry.setAttribute('scultaMask', new THREE.Float32BufferAttribute(new Float32Array(mask.length), 1));
+      const overlayMaterial = new THREE.ShaderMaterial({
+        uniforms: {},
+        vertexShader: `
+          attribute float scultaMask;
+          varying float vScultaMask;
+          void main() {
+            vScultaMask = clamp(scultaMask, 0.0, 1.0);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying float vScultaMask;
+          void main() {
+            if (vScultaMask < 0.015) discard;
+            gl_FragColor = vec4(1.0, 0.025, 0.015, 0.78 * vScultaMask);
+          }
+        `,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        toneMapped: false
+      });
+      overlay = new THREE.Mesh(overlayGeometry, overlayMaterial);
+      overlay.name = 'Sculta Sculpt Mask Preview';
+      overlay.userData.componentOverlay = true;
+      overlay.userData.maskVertexCount = position.count;
+      overlay.raycast = () => {};
+      overlay.frustumCulled = false;
+      overlay.renderOrder = 5;
+      mesh.add(overlay);
+      mesh.userData.scultaMaskOverlay = overlay;
     }
-    for (let vertex = 0; vertex < mask.length; vertex += 1) {
-      const tint = 1 - Math.max(0, Math.min(1, mask[vertex])) * 0.72;
-      color.setXYZ(vertex, 1, tint, tint);
-    }
-    color.needsUpdate = true;
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of materials) {
-      if (!material) continue;
-      if (material.userData.scultaOriginalVertexColors === undefined) material.userData.scultaOriginalVertexColors = material.vertexColors;
-      material.vertexColors = true;
-      material.needsUpdate = true;
-    }
+
+    const maskAttribute = overlay.geometry.getAttribute('scultaMask');
+    maskAttribute.array.set(mask);
+    maskAttribute.needsUpdate = true;
+    overlay.visible = mask.some((weight) => weight > 0.015);
+    overlay.geometry.boundingBox = sourceGeometry.boundingBox?.clone?.() || null;
+    overlay.geometry.boundingSphere = sourceGeometry.boundingSphere?.clone?.() || null;
+    return true;
   }
 
   setSculptMaskUniform(value) {
