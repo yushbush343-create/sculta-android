@@ -148,6 +148,7 @@ export class ScultaViewport {
       if (this.activePointers.size > 1) {
         this.cancelActiveSculptStroke();
         this.controls.enabled = false;
+        try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
         this.sculptGesture = this.measureSculptGesture();
         return;
       }
