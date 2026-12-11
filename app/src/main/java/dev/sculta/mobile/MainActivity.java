@@ -40,8 +40,10 @@ public final class MainActivity extends Activity {
     private static final String TAG = "ScultaMobile";
     private static final int REQUEST_IMPORT = 4101;
     private static final int REQUEST_EXPORT = 4102;
+    private static final int REQUEST_TEXTURE = 4103;
     private static final int MAX_IMPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
+    private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
     private static final String APP_HOST = "appassets.androidplatform.net";
 
     private WebView webView;
@@ -326,6 +328,17 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void chooseTexture() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/png", "image/jpeg", "image/webp"});
+                startActivityForResult(intent, REQUEST_TEXTURE);
+            });
+        }
+
+        @JavascriptInterface
         public void saveExport(String filename, String mimeType, String base64) {
             try {
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
@@ -372,6 +385,7 @@ public final class MainActivity extends Activity {
         Uri uri = data.getData();
         if (requestCode == REQUEST_EXPORT) saveToUri(uri);
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
+        else if (requestCode == REQUEST_TEXTURE) importTextureFromUri(uri);
     }
 
     private void saveToUri(Uri uri) {
@@ -411,12 +425,34 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void importTextureFromUri(Uri uri) {
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("The selected image could not be opened.");
+            byte[] bytes = readLimited(input, MAX_TEXTURE_BYTES, "The selected image exceeds the 12 MB texture limit.");
+            String mime = getContentResolver().getType(uri);
+            if (!("image/png".equals(mime) || "image/jpeg".equals(mime) || "image/webp".equals(mime))) {
+                throw new IOException("Choose a PNG, JPEG, or WebP image.");
+            }
+            String name = queryDisplayName(uri);
+            String javascript = "window.onNativeTextureImport && window.onNativeTextureImport(" +
+                    JSONObject.quote(name) + "," + JSONObject.quote(mime) + "," +
+                    JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
+            webView.post(() -> webView.evaluateJavascript(javascript, null));
+        } catch (IOException exception) {
+            notifyPage("onNativeTextureImportError", false, exception.getMessage());
+        }
+    }
+
     private byte[] readLimited(InputStream input, int maxBytes) throws IOException {
+        return readLimited(input, maxBytes, "The selected file exceeds the 25 MB import limit.");
+    }
+
+    private byte[] readLimited(InputStream input, int maxBytes, String limitMessage) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
         while ((count = input.read(buffer)) != -1) {
-            if (output.size() + count > maxBytes) throw new IOException("The selected file exceeds the 25 MB import limit.");
+            if (output.size() + count > maxBytes) throw new IOException(limitMessage);
             output.write(buffer, 0, count);
         }
         return output.toByteArray();
