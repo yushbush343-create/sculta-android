@@ -5,6 +5,7 @@ import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
 import { createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
+import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 
 function disposeObject(root) {
@@ -33,6 +34,7 @@ export class ScultaViewport {
     this.onEditChange = onEditChange;
     this.loader = new GLTFLoader();
     this.gltfExporter = new GLTFExporter();
+    this.textureLoader = new THREE.TextureLoader();
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
     this.modelRoot = null;
@@ -587,6 +589,118 @@ export class ScultaViewport {
     return { bevelFaces: this.componentSelections.face.size };
   }
 
+  describeMaterial() {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) return null;
+    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!material) return createMaterialSettings();
+    return {
+      color: `#${(material.color?.getHexString?.() || 'b7c6c2').toLowerCase()}`,
+      metalness: Number.isFinite(material.metalness) ? material.metalness : 0,
+      roughness: Number.isFinite(material.roughness) ? material.roughness : 0.65,
+      opacity: Number.isFinite(material.opacity) ? material.opacity : 1,
+      transparent: Boolean(material.transparent),
+      emissive: `#${(material.emissive?.getHexString?.() || '000000').toLowerCase()}`,
+      emissiveIntensity: Number.isFinite(material.emissiveIntensity) ? material.emissiveIntensity : 0,
+      hasTexture: Boolean(material.map),
+      textureName: material.map?.name || ''
+    };
+  }
+
+  recordMaterialHistory(mesh) {
+    const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    this.editHistory.push({
+      mesh, kind: 'material',
+      materials: source.map((material) => material?.clone?.() || material),
+      wasArray: Array.isArray(mesh.material)
+    });
+    if (this.editHistory.length > 20) this.editHistory.shift();
+  }
+
+  standardMaterials(mesh) {
+    const wasArray = Array.isArray(mesh.material);
+    const source = wasArray ? mesh.material : [mesh.material];
+    const materials = source.map((material) => {
+      if (material?.isMeshStandardMaterial || material?.isMeshPhysicalMaterial) return material;
+      return new THREE.MeshStandardMaterial({
+        name: material?.name || '',
+        color: material?.color?.clone?.() || new THREE.Color(0xb7c6c2),
+        map: material?.map || null,
+        side: material?.side,
+        transparent: material?.transparent || false,
+        opacity: material?.opacity ?? 1,
+        vertexColors: material?.vertexColors || false
+      });
+    });
+    mesh.material = wasArray ? materials : materials[0];
+    return materials;
+  }
+
+  updateMaterial(changes) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh in Object mode to edit its material.');
+    const current = this.describeMaterial();
+    const settings = updateMaterialSettings(current, changes);
+    this.recordMaterialHistory(mesh);
+    for (const material of this.standardMaterials(mesh)) {
+      material.color.set(settings.color);
+      material.metalness = settings.metalness;
+      material.roughness = settings.roughness;
+      material.opacity = settings.opacity;
+      material.transparent = settings.transparent;
+      material.emissive.set(settings.emissive);
+      material.emissiveIntensity = settings.emissiveIntensity;
+      material.needsUpdate = true;
+    }
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return this.describeMaterial();
+  }
+
+  applyMaterialPreset(name) {
+    const preset = MATERIAL_PRESETS[name];
+    if (!preset) throw new TypeError(`Unsupported material preset: ${String(name)}.`);
+    return this.updateMaterial(preset);
+  }
+
+  async setMaterialTexture(dataUrl, filename = 'texture') {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh before adding a texture.');
+    if (typeof dataUrl !== 'string' || !/^data:image\\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 16 * 1024 * 1024) {
+      throw new TypeError('Choose a PNG, JPEG, or WebP image under 12 MB.');
+    }
+    const texture = await new Promise((resolve, reject) => {
+      this.textureLoader.load(dataUrl, resolve, undefined, () => reject(new Error('The selected image could not be decoded.')));
+    });
+    texture.name = String(filename).slice(0, 120);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.flipY = false;
+    texture.needsUpdate = true;
+    this.recordMaterialHistory(mesh);
+    for (const material of this.standardMaterials(mesh)) {
+      material.map = texture;
+      material.needsUpdate = true;
+    }
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return this.describeMaterial();
+  }
+
+  clearMaterialTexture() {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh) throw new Error('Select a mesh before removing its texture.');
+    const materials = this.standardMaterials(mesh);
+    if (!materials.some((material) => material.map)) return false;
+    this.recordMaterialHistory(mesh);
+    for (const material of materials) {
+      material.map = null;
+      material.needsUpdate = true;
+    }
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
   selectedModifierStack() {
     return this.selectedObject ? (this.modifierStacks.get(this.selectedObject.uuid) || []).map((item) => ({ ...item })) : [];
   }
@@ -674,7 +788,11 @@ export class ScultaViewport {
   undoEdit() {
     const entry = this.editHistory.pop();
     if (!entry) return false;
-    if (entry.kind === 'modifier') {
+    if (entry.kind === 'material') {
+      entry.mesh.material = entry.wasArray ? entry.materials : entry.materials[0];
+      for (const material of entry.materials) material?.needsUpdate && (material.needsUpdate = true);
+      this.hasEdits = true;
+    } else if (entry.kind === 'modifier') {
       const geometry = entry.mesh.geometry;
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
       geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(entry.indices), 1));
