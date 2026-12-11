@@ -650,6 +650,13 @@ const mcpContext = {
   },
   async undo() {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.sculptUndoHistory?.length) {
+      viewport.undoSculptStroke();
+      renderSculptPanel();
+      currentRevision += 1;
+      notify('Last sculpt stroke undone through Sculta MCP.');
+      return { success: true, revision: currentRevision, scope: 'sculpt' };
+    }
     if (viewport?.editHistory?.length) {
       viewport.undoEdit();
       renderMaterialPanel();
