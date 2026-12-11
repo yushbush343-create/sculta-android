@@ -143,9 +143,16 @@
             <button id="sculpt-cancel" type="button" disabled>Cancel stroke</button>
           </div>
           <div class="sculpt-settings">
+            <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option></select></label>
             <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
             <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
             <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
+          </div>
+          <div class="sculpt-symmetry" role="group" aria-label="Sculpt symmetry">
+            <span>SYMMETRY</span>
+            <label><input id="sculpt-symmetry-x" type="checkbox" disabled> X</label>
+            <label><input id="sculpt-symmetry-y" type="checkbox" disabled> Y</label>
+            <label><input id="sculpt-symmetry-z" type="checkbox" disabled> Z</label>
           </div>
           <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
         </section>
