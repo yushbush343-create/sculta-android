@@ -147,6 +147,16 @@ export class ScultaViewport {
       if (this.activePointers.size > 1) {
         this.cancelActiveSculptStroke();
         this.controls.enabled = true;
+        // OrbitControls missed this second pointer because sculpt mode temporarily
+        // disabled it after the first pointerdown. Forward the second pointer so
+        // the existing two-finger dolly/pan gesture can take over.
+        if (typeof PointerEvent === 'function') {
+          this.canvas.dispatchEvent(new PointerEvent('pointerdown', {
+            bubbles: true, pointerId: event.pointerId, pointerType: event.pointerType,
+            isPrimary: event.isPrimary, clientX: event.clientX, clientY: event.clientY,
+            button: 0, buttons: 1
+          }));
+        }
         return;
       }
       if (event.isPrimary !== false) this.beginSculptPointer(event);
@@ -482,6 +492,12 @@ export class ScultaViewport {
   }
 
   setSelection(object, preserveComponents = false) {
+    if (this.sculptStroke && object !== this.selectedObject) this.cancelActiveSculptStroke();
+    if (object !== this.selectedObject && this.sculptMode) {
+      this.sculptMode = false;
+      this.controls.enabled = true;
+      this.sculptCursor.visible = false;
+    }
     if (!preserveComponents) this.clearComponentSelection();
     this.selectedObject = object;
     if (this.selectionBox) {
@@ -1509,6 +1525,9 @@ export class ScultaViewport {
     this.canvas.removeEventListener('pointercancel', this.handlePointerCancel);
     this.controls.dispose();
     this.clearModel();
+    this.scene.remove(this.sculptCursor);
+    this.sculptCursor.geometry.dispose();
+    this.sculptCursor.material.dispose();
     this.grid.geometry.dispose();
     this.grid.material.dispose();
     this.axes.geometry.dispose();
