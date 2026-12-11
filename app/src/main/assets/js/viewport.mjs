@@ -150,7 +150,7 @@ export class ScultaViewport {
         // OrbitControls missed this second pointer because sculpt mode temporarily
         // disabled it after the first pointerdown. Forward the second pointer so
         // the existing two-finger dolly/pan gesture can take over.
-        if (typeof PointerEvent === 'function') {
+        if (event.isTrusted && typeof PointerEvent === 'function') {
           this.canvas.dispatchEvent(new PointerEvent('pointerdown', {
             bubbles: true, pointerId: event.pointerId, pointerType: event.pointerType,
             isPrimary: event.isPrimary, clientX: event.clientX, clientY: event.clientY,
@@ -261,6 +261,7 @@ export class ScultaViewport {
     this.controls.enabled = false;
     try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
     this.applySculptHit(found, event);
+    this.onEditChange(this.describeEditState());
   }
 
   applySculptPointer(event) {
@@ -336,6 +337,7 @@ export class ScultaViewport {
     this.sculptStroke = null;
     this.sculptPointerId = null;
     this.sculptCursor.visible = false;
+    this.onEditChange(this.describeEditState());
     return true;
   }
 
