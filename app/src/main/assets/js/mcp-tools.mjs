@@ -64,7 +64,30 @@ export const SCULTA_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}
+        color: { type: 'string' },
+        metalness: { type: 'number', minimum: 0, maximum: 1 },
+        roughness: { type: 'number', minimum: 0, maximum: 1 },
+        opacity: { type: 'number', minimum: 0, maximum: 1 },
+        transparent: { type: 'boolean' },
+        emissive: { type: 'string' },
+        emissiveIntensity: { type: 'number', minimum: 0, maximum: 8 }
+      },
+      minProperties: 1,
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'sculta_material_preset',
+    description: 'Apply a Plastic, Metal, Glass, Rubber, or Ceramic material preset to the currently selected mesh.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', enum: ['plastic', 'metal', 'glass', 'rubber', 'ceramic'] } },
+      required: ['name'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'sculta_undo',
     description: 'Undo the most recent Sculta modeling transaction.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
