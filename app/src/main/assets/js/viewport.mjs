@@ -923,6 +923,7 @@ export class ScultaViewport {
       (parentBone || skinned).add(bone);
       boneObjects.set(definition.id, bone);
     }
+    skinned.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(rig.bones.map((bone) => boneObjects.get(bone.id)));
     skinned.bind(skeleton);
     skinned.normalizeSkinWeights();
@@ -968,6 +969,7 @@ export class ScultaViewport {
     }
     const bone = state.bones.get(state.activeBoneId);
     bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(Number(value))), 'XYZ'));
+    this.selectedObject.updateMatrixWorld(true);
     state.skeleton.update();
     state.helper?.update();
     return true;
@@ -1101,6 +1103,7 @@ export class ScultaViewport {
         bone.quaternion.fromArray(item.transform.quaternion);
         bone.scale.fromArray(item.transform.scale);
       }
+      this.modelRoot?.updateMatrixWorld(true);
       state.skeleton.update();
       state.helper?.update();
     }
