@@ -479,3 +479,12 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .sculpt-settings select { min-height:30px; border:1px solid #34433f; border-radius:5px; background:#0e1517; color:#d3e2dc; padding:0 7px; font:10px var(--mono); }
 #sculpt-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
 @media (max-width:760px) { .sculpt-panel { margin-left:13px; margin-right:13px; } .sculpt-actions button { min-height:36px; } }
+
+
+/* Phase 11 sculpt brush controls */
+.sculpt-settings select { width: 100%; min-height: 32px; margin-top: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #11181b; color: var(--text); font-size: 10px; }
+.sculpt-symmetry { display: flex; align-items: center; gap: 14px; padding: 8px 0 2px; color: var(--muted); font: 9px var(--mono); }
+.sculpt-symmetry > span { color: #7d918b; letter-spacing: .1em; }
+.sculpt-symmetry label { display: inline-flex; align-items: center; gap: 5px; }
+.sculpt-symmetry input { accent-color: var(--accent); }
+@media (max-width: 760px) { .sculpt-symmetry { min-height: 34px; } }
