@@ -311,8 +311,8 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 
 | Phase | Name | Status |
 |---|---|---|
-| 10 | Sculpting viewport foundation | In progress |
-| 11 | Core sculpt brushes and symmetry | Not started |
+| 10 | Sculpting viewport foundation | Complete — phone-tested |
+| 11 | Core sculpt brushes and symmetry | In progress — brush engine and controls implemented; verification pending |
 | 12 | Sculpt remeshing and topology density | Not started |
 | 13 | Multiresolution sculpt workflow | Not started |
 | 14 | Masks, face sets, and selection tools | Not started |
@@ -323,6 +323,6 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target:** Phase 10 only. The touch stroke engine, brush cursor, basic Draw deformation, and stroke history are under implementation. Do not start Phase 11 until Phase 10 passes its acceptance criteria on the target Android device.
+**Current implementation target:** Phase 11. Phase 10 passed the target Android device check. Phase 11 now has an eight-brush deformation core (Draw, Clay, Smooth, Inflate, Grab, Flatten, Crease, Pinch), local-axis symmetry controls, and mobile viewport integration. Mask painting, face-set/region grouping, brush presets, and device verification remain outstanding. Do not start Phase 12 until Phase 11 passes its acceptance criteria.
 
 **Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
