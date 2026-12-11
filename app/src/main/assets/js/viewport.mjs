@@ -10,7 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
-import { beginSculptStroke, applySculptSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry } from './sculpt-core.mjs';
+import { beginSculptStroke, applySculptSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, resolveSculptBrushRadius } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -322,12 +322,17 @@ export class ScultaViewport {
     if (!this.sculptStroke || found.mesh.uuid !== this.sculptStroke.meshId) return;
     const position = found.mesh.geometry.getAttribute('position');
     const pressure = event.pointerType === 'mouse' ? 1 : (event.pressure > 0 ? event.pressure : 1);
+    if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
+    const localBrushRadius = resolveSculptBrushRadius(
+      this.sculptSettings.radius,
+      found.mesh.geometry.boundingSphere?.radius || 0
+    );
     applySculptSample({
       positions: position.array,
       stroke: this.sculptStroke,
       center: found.localPoint.toArray(),
       normal: found.localNormal.toArray(),
-      radius: this.sculptSettings.radius,
+      radius: localBrushRadius,
       strength: this.sculptSettings.strength,
       pressure,
       falloff: this.sculptSettings.falloff
@@ -340,7 +345,9 @@ export class ScultaViewport {
     this.selectionBox?.update();
     this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
     this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
-    this.sculptCursor.scale.setScalar(this.sculptSettings.radius);
+    const worldScale = found.mesh.getWorldScale(new THREE.Vector3());
+    const cursorRadius = localBrushRadius * Math.max(worldScale.x, worldScale.y, worldScale.z);
+    this.sculptCursor.scale.setScalar(cursorRadius);
     this.sculptCursor.visible = true;
   }
 

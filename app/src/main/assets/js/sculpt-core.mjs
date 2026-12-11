@@ -5,6 +5,14 @@ function vector3(value, label) {
   return value.map(Number);
 }
 
+export function resolveSculptBrushRadius(relativeRadius, geometryRadius) {
+  const size = Number(relativeRadius);
+  const bounds = Number(geometryRadius);
+  if (!Number.isFinite(size) || size <= 0) throw new RangeError('Brush radius must be positive.');
+  if (!Number.isFinite(bounds) || bounds <= 0) throw new RangeError('Mesh bounds radius must be positive.');
+  return size * bounds;
+}
+
 function validatePositions(positions) {
   if (!(positions instanceof Float32Array || positions instanceof Float64Array) ||
       !Number.isInteger(positions.length) || positions.length < 9 || positions.length % 3 !== 0) {

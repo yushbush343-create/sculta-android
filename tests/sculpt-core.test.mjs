@@ -5,7 +5,8 @@ import {
   applySculptSample,
   commitSculptStroke,
   cancelSculptStroke,
-  applySculptHistoryEntry
+  applySculptHistoryEntry,
+  resolveSculptBrushRadius
 } from '../app/src/main/assets/js/sculpt-core.mjs';
 
 const plane = new Float32Array([
@@ -67,4 +68,24 @@ test('rejects invalid geometry, brush settings, and history operations', () => {
     radius: 0, strength: 0.5
   }), /radius/);
   assert.throws(() => applySculptHistoryEntry(plane, null, 'undo'), /history entry/);
+});
+
+
+test('scales brush radius to mesh bounds so a small mesh is not deformed as one piece', () => {
+  const positions = new Float32Array([
+    0, 0, 0,
+    0.01, 0, 0,
+    -0.01, 0, 0
+  ]);
+  const stroke = beginSculptStroke('small-mesh');
+  const radius = resolveSculptBrushRadius(0.35, 0.01);
+  assert.ok(radius < 0.01);
+  const result = applySculptSample({
+    positions, stroke, center: [0, 0, 0], normal: [0, 1, 0],
+    radius, strength: 0.35, pressure: 1
+  });
+  assert.equal(result.changedCount, 1);
+  assert.ok(positions[1] > 0);
+  assert.equal(positions[4], 0);
+  assert.equal(positions[7], 0);
 });
