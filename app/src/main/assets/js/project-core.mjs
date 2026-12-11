@@ -2,7 +2,7 @@ const FORMAT = 'sculta-project';
 const VERSION = 2;
 const MAX_NAME_LENGTH = 120;
 const MAX_SCRIPT_LENGTH = 1_000_000;
-const MAX_SCENE_BASE64_LENGTH = 32 * 1024 * 1024;
+const MAX_SCENE_BASE64_LENGTH = 16 * 1024 * 1024;
 
 function normalizeName(value) {
   if (typeof value !== 'string') throw new TypeError('Project name must be text.');
@@ -43,7 +43,7 @@ function validateSceneSnapshot(value) {
     throw new TypeError('Scene snapshot data must be valid base64.');
   }
   if (data.length > MAX_SCENE_BASE64_LENGTH) {
-    throw new RangeError('Scene snapshot exceeds the 24 MB project safety limit.');
+    throw new RangeError('Embedded scene snapshot exceeds the 12 MB mobile safety limit.');
   }
   return { format: 'glb', data };
 }
