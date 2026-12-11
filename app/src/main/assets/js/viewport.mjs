@@ -622,7 +622,7 @@ export class ScultaViewport {
     const source = wasArray ? mesh.material : [mesh.material];
     const materials = source.map((material) => {
       if (material?.isMeshStandardMaterial || material?.isMeshPhysicalMaterial) return material;
-      return new THREE.MeshStandardMaterial({
+      const converted = new THREE.MeshStandardMaterial({
         name: material?.name || '',
         color: material?.color?.clone?.() || new THREE.Color(0xb7c6c2),
         map: material?.map || null,
@@ -631,6 +631,8 @@ export class ScultaViewport {
         opacity: material?.opacity ?? 1,
         vertexColors: material?.vertexColors || false
       });
+      material?.dispose?.();
+      return converted;
     });
     mesh.material = wasArray ? materials : materials[0];
     return materials;
@@ -666,7 +668,7 @@ export class ScultaViewport {
   async setMaterialTexture(dataUrl, filename = 'texture') {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh before adding a texture.');
-    if (typeof dataUrl !== 'string' || !/^data:image\\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 16 * 1024 * 1024) {
+    if (typeof dataUrl !== 'string' || !/^data:image\\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 17 * 1024 * 1024) {
       throw new TypeError('Choose a PNG, JPEG, or WebP image under 12 MB.');
     }
     const texture = await new Promise((resolve, reject) => {
@@ -689,9 +691,10 @@ export class ScultaViewport {
   clearMaterialTexture() {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh before removing its texture.');
-    const materials = this.standardMaterials(mesh);
-    if (!materials.some((material) => material.map)) return false;
+    const current = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (!current.some((material) => material?.map)) return false;
     this.recordMaterialHistory(mesh);
+    const materials = this.standardMaterials(mesh);
     for (const material of materials) {
       material.map = null;
       material.needsUpdate = true;
