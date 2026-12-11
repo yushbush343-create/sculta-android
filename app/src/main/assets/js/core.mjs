@@ -37,6 +37,7 @@ export function mimeForFormat(format) {
     case 'svg': return 'image/svg+xml';
     case 'png': return 'image/png';
     case 'sculta': case 'txt': return 'text/plain';
+    case 'scultaproject': return 'application/vnd.sculta.project+json';
     default: return 'application/octet-stream';
   }
 }
