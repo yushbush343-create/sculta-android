@@ -1,0 +1,328 @@
+# Sculta Mobile — Sculpting & Character-Creation Roadmap
+
+**Status:** Planning memo  
+**Branch:** `docs/sculpting-character-roadmap`  
+**Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
+**Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
+
+This roadmap extends the existing Sculta Mobile work after the current project phases for viewport, mesh editing, modifiers, materials, project persistence, animation timeline, rigging, and animation persistence. It does not claim those earlier phases are all merged or fully device-verified.
+
+---
+
+## 1. Why this roadmap exists
+
+The Retroslop creature exercise exposed a real product gap. Sculta can currently assemble convincing blockouts from procedural primitives, sweeps, booleans, remeshing, and smoothing, but that is not the same workflow as sculpting a production-quality organic character.
+
+The current Android app README describes a bundled Sculta WASM modeling runtime, a WebView-based Android shell, imports/exports, and a built-in studio preview. It does not describe a complete brush-based sculpting workflow. The current project also has separate work for viewport editing, modifiers, materials, project snapshots, animation, and rigging. The next roadmap therefore needs to connect the geometry engine to an interactive, touch-first sculpting and character workflow.
+
+### Important distinction: engine capability vs app capability
+
+The upstream Sculta engine reference already documents useful geometry operations such as voxel `remesh`, Catmull-Clark `subsurf`, `decimate`, `unwrap`, mesh booleans, and strict manifold checks. These are valuable building blocks, but they do not automatically provide a brush-driven sculpting UX, live topology management, paint tools, retopology UI, or a complete character pipeline in the Android app.
+
+We should prefer reusing and exposing proven engine operations where appropriate, but interactive sculpting needs viewport-side geometry interaction and carefully designed mobile performance controls. Do not rewrite an existing engine operation without first checking whether it can be safely exposed through the app.
+
+---
+
+## 2. Target outcome
+
+A user should eventually be able to:
+
+1. Block out an organic creature or character.
+2. Sculpt its silhouette and anatomy directly with touch or stylus.
+3. Remesh/refine it without losing control of detail or performance.
+4. Produce clean topology suitable for deformation.
+5. UV unwrap and paint material maps.
+6. Build a usable skeleton, paint weights, and animate the character.
+7. Export and re-import the asset with geometry, materials, rig, and animation intact in the intended target application.
+
+The goal is a serious mobile modeling and character-creation tool. “Better than Blender” is an aspiration, not a current capability claim or a phase acceptance criterion.
+
+---
+
+## 3. Phased implementation plan
+
+### Phase 10 — Sculpting viewport foundation
+
+**Goal:** Turn the existing viewport into a reliable touch/stylus sculpting surface before adding a large brush library.
+
+**Work**
+- Add a dedicated Sculpt mode, separate from Object/Edit modes.
+- Raycast screen-space pointer positions against the active mesh and resolve stable surface hit points/normals.
+- Support touch drag strokes, stylus pressure when available, multi-touch camera navigation, and a clear gesture priority model.
+- Add brush cursor/radius preview, strength, radius, falloff, symmetry toggle, and front/back-face behavior.
+- Implement a stroke lifecycle: begin, sample, apply, commit/cancel.
+- Store stroke undo data efficiently (changed vertex ranges or reversible deltas), not a full project snapshot for every pointer sample.
+- Add per-stroke cancellation, undo/redo integration, and safe handling when the active mesh changes mid-stroke.
+
+**Acceptance criteria**
+- A finger or stylus can make a continuous stroke on the intended surface without accidentally orbiting the camera.
+- Camera orbit/pan/zoom still works reliably with multi-touch.
+- A stroke can be undone, redone, cancelled, saved, and restored without corrupting geometry.
+- No unbounded memory growth during a long stroke session.
+- Tested on the target Android device, not only desktop browser.
+
+### Phase 11 — Core sculpt brushes and symmetry
+
+**Goal:** Make the first sculpt session useful for shaping anatomy.
+
+**Work**
+- Implement Draw, Clay/Clay Strips, Smooth, Inflate, Grab, Flatten, Crease, and Pinch brushes.
+- Use predictable brush falloff curves and surface-normal-aware deformation.
+- Add X/Y/Z symmetry with a defined mirror plane and stable mirrored hit mapping.
+- Add brush presets and per-brush settings; support pressure-to-size and pressure-to-strength mappings.
+- Add mask painting, invert/clear mask, and protected-region behavior.
+- Add face-set or equivalent region grouping for isolating parts of a mesh.
+- Add brush preview and a small, touch-friendly settings panel.
+
+**Acceptance criteria**
+- Each brush has documented behavior and deterministic unit tests for representative mesh fixtures.
+- Symmetry produces mirrored results within a defined numeric tolerance.
+- Masked vertices remain unchanged.
+- Brush strokes do not create NaN/invalid coordinates or silently break mesh invariants.
+- A user can block out a recognizable head, torso, limbs, and facial forms without writing Sculta-Pipe.
+
+### Phase 12 — Sculpt remeshing and topology density controls
+
+**Goal:** Let users combine forms and maintain workable geometry as they sculpt.
+
+**Work**
+- Expose the existing voxel-remesh capability in the app, after verifying the exact WASM API and its limitations.
+- Provide voxel size/resolution presets plus an explicit polygon budget and preview estimate.
+- Add preserve-volume and attribute-transfer behavior where supported by the engine.
+- Add optional adaptive/dynamic topology only after profiling the simpler voxel workflow.
+- Keep remesh operations transactional and cancellable where technically possible.
+- Preserve or explicitly warn about data that cannot survive remeshing (UVs, masks, face sets, weights, shape keys, material assignments).
+- Add mesh statistics and a recovery path if remeshing fails or exceeds memory limits.
+
+**Acceptance criteria**
+- Intersecting blockout parts can be fused into one watertight sculpt surface.
+- Remesh produces valid manifold geometry on the supported test set.
+- Resolution changes are predictable and do not exceed configured mobile memory/triangle budgets.
+- The UI explains which attributes are preserved, transferred, or discarded.
+- Undo restores the exact pre-remesh mesh and associated project state.
+
+**Important topology note:** Voxel remeshing is appropriate for sculpt cleanup and uniform sculpt density, but its grid-like topology is not final deformation topology. Do not use voxel remesh as a substitute for character retopology.
+
+### Phase 13 — Multiresolution sculpt workflow
+
+**Goal:** Allow broad shape work and fine detail work without forcing one permanently dense mesh.
+
+**Work**
+- Add a multiresolution/subdivision-level data model with explicit base mesh and higher-resolution displacement/detail levels.
+- Add subdivide, switch level, sculpt at level, and safely lower display detail while navigating.
+- Preserve detail when moving between levels; define how edits propagate.
+- Integrate subdivision with undo, project snapshots, import/export metadata, and memory management.
+- Add mobile-specific limits, warnings, and autosave checkpoints.
+
+**Acceptance criteria**
+- A user can sculpt at multiple levels and switch levels without losing previously authored detail.
+- Project save/reopen restores all levels and their active state.
+- Level changes are deterministic and respect device memory limits.
+- The app degrades viewport detail during navigation without modifying the source geometry.
+
+### Phase 14 — Masks, face sets, and sculpt selection tools
+
+**Goal:** Make complex sculpt editing controllable and non-destructive.
+
+**Work**
+- Expand masks with lasso/box/brush selection, blur, sharpen, grow/shrink, invert, and clear.
+- Add face sets or region IDs with visibility/isolation controls.
+- Add hide/reveal and region-based sculpt restrictions.
+- Add pose/transform-like sculpt operations for selected regions where safe.
+- Define attribute transfer behavior through remesh and multires operations.
+
+**Acceptance criteria**
+- Users can isolate a limb, face region, or other surface region and sculpt only that region.
+- Hidden/masked regions are not accidentally modified.
+- Mask/face-set state persists through save/reopen and supported remesh operations.
+
+### Phase 15 — Retopology and deformation-ready mesh tools
+
+**Goal:** Convert high-density sculpt results into manageable meshes with usable edge flow.
+
+**Work**
+- Add manual retopology tools: draw vertices/edges/faces, Poly Build-style surface construction, snapping/shrinkwrap to a sculpt, and X symmetry.
+- Add loop/ring selection, edge slide, relax, bridge, merge, and basic quad-flow inspection.
+- Evaluate automatic quad remeshing as an optional, separately benchmarked feature; do not promise production-quality automatic retopology.
+- Add cage/source visibility and overlay controls.
+- Add topology checks for poles, non-manifold edges, stretched faces, density, and symmetry.
+
+**Acceptance criteria**
+- A user can manually build a quad-dominant mesh over a sculpt and keep it attached to the source surface.
+- Symmetric retopology stays aligned.
+- The tool reports topology issues instead of silently producing broken geometry.
+- Automatic retopology, if included, is labelled as a starting point requiring review.
+
+### Phase 16 — UV mapping and texture painting
+
+**Goal:** Move beyond flat material colors to character-ready surface maps.
+
+**Work**
+- Add UV editor, seam marking, unwrap, pack, island transforms, and checker preview.
+- Expose the existing engine unwrap operation only after verifying seam/UV editing requirements; a one-click unwrap alone is not a full UV workflow.
+- Add texture layers and paint-on-mesh/2D texture painting.
+- Add brush size, falloff, color picker, symmetry, projection modes, and layer visibility/opacity.
+- Support base color first, then normal, roughness, metallic, and ambient-occlusion map workflows as technically feasible.
+- Add texture resolution controls and mobile memory budgeting.
+
+**Acceptance criteria**
+- UV islands are editable and can be saved/reopened.
+- Paint strokes land on the intended UV/surface region without visible projection seams in test assets.
+- Texture layers and map files survive project round-trip.
+- Exported textures are referenced correctly by supported formats.
+
+### Phase 17 — PBR materials and viewport presentation
+
+**Goal:** Make sculpted and painted assets readable under useful lighting.
+
+**Work**
+- Upgrade material editing to expose base color, metallic, roughness, normal, alpha, emissive, and texture slots.
+- Add a small set of studio HDR/environment lighting presets, key/fill/rim lights, ground plane toggle, and shadow controls.
+- Add material preview modes: solid, material, and rendered/preview quality.
+- Add optional matcap-style sculpt display for form inspection.
+- Profile renderer choices on Android; keep a reliable WebGL 2 fallback. Treat WebGPU as an optional future path, not a hard dependency.
+
+**Acceptance criteria**
+- Material values and texture maps display consistently in the viewport and supported exports.
+- Lighting presets are deterministic and usable on the target phone.
+- Renderer fallback does not break core editing.
+- Frame-time and memory budgets are documented for representative scenes.
+
+### Phase 18 — Character topology, rigging, and weight painting
+
+**Goal:** Make the current basic rigging foundation usable for real characters and creatures.
+
+**Work**
+- Replace the simple vertical-chain-only workflow with editable skeleton creation: bones, hierarchy, naming, pivots, parenting, and constraints.
+- Add humanoid and quadruped starter rigs as templates, not hard-coded assumptions.
+- Add vertex weight painting, normalization, mirror weights, smooth/blur, limit influences, and bone heat/nearest-surface or other tested auto-weight method.
+- Add bind/unbind, pose mode, joint limits, and deformation preview.
+- Add topology/deformation diagnostics at shoulders, hips, elbows, knees, jaw, and tail.
+- Preserve rig and weight data in project snapshots.
+
+**Acceptance criteria**
+- A character can be rigged with an editable hierarchy and deforms continuously under representative poses.
+- Weight painting is visible and editable.
+- Mirrored weights are deterministic.
+- Save/reopen restores skeleton, weights, bind pose, and animation links.
+- Rigging tests include humanoid and quadruped fixtures.
+
+### Phase 19 — Facial controls, morph targets, and animation integration
+
+**Goal:** Support expressive character animation beyond moving separate objects/bones.
+
+**Work**
+- Add shape-key/morph-target creation, naming, editing, and weight controls.
+- Add facial control presets (jaw open, blink, brow, mouth shapes) built on morph targets or bone controls.
+- Integrate morph weights with the existing timeline/keyframe system.
+- Add animation clip management, looping, interpolation, and retargeting groundwork.
+- Verify glTF skin and morph animation serialization against the official specification and independent loaders.
+
+**Acceptance criteria**
+- Morph targets can be created, edited, keyed, saved, restored, and played.
+- Skin and morph animation survive GLB export/import in independent test viewers.
+- No animation data is silently dropped; unsupported features are reported explicitly.
+
+### Phase 20 — Production export and Roblox validation
+
+**Goal:** Deliver a dependable asset pipeline for the user's actual target applications, including Roblox where supported.
+
+**Work**
+- Define an export compatibility matrix for GLB, FBX, and Roblox workflows.
+- Implement animated export only for formats and feature sets that are genuinely supported by the exporter.
+- Validate transforms, units, normals, UVs, materials, texture references, skeleton hierarchy, bone names, weights, animation clips, and morph data.
+- Add export warnings for unsupported features and a preflight report.
+- Build automated round-trip fixtures and a documented manual Roblox Studio import test.
+- Keep static mesh export separate from animated character export; do not label static FBX as animated FBX.
+
+**Acceptance criteria**
+- Each supported export format passes automated structural validation.
+- A representative animated character can be exported, re-imported, and checked in an independent application.
+- Roblox compatibility is claimed only after a documented Roblox Studio test confirms the exact supported feature set.
+- The app clearly reports anything that will not survive export.
+
+---
+
+## 4. Cross-phase engineering requirements
+
+These apply to every phase:
+
+- **Touch-first interaction:** controls must work on a phone screen, not just a desktop browser.
+- **Baseline performance and stability:** every phase must meet its minimum usable frame-time, memory, and responsiveness requirements on the target Android device. These are engineering acceptance checks, not user-facing performance settings.
+- **Safe editing:** transactional operations, undo/redo, cancellation, autosave, and recovery from invalid operations.
+- **Project compatibility:** version project data and provide migrations when adding sculpt attributes, texture layers, multires data, weights, or morph targets.
+- **Data integrity:** never silently discard mesh attributes. Preserve, migrate, or warn.
+- **Test strategy:** unit tests for geometry algorithms; integration tests for viewport interaction and project round-trips; device tests for gestures, performance, and memory; export tests in independent consumers.
+- **Incremental architecture:** keep expensive geometry algorithms in the Rust/WASM engine when practical; keep pointer/raycast interaction and viewport feedback in the client; define explicit interfaces between them.
+- **No fake completion:** a UI control that does nothing, a static preview, or a successful build alone does not satisfy acceptance criteria.
+
+## 5. Suggested implementation order
+
+1. Phase 10 — Sculpting viewport foundation.
+2. Phase 11 — Core brushes and symmetry.
+3. Phase 12 — Voxel remesh and density controls.
+4. Phase 13 — Multiresolution.
+5. Phase 14 — Masks and face sets.
+6. Phase 15 — Retopology.
+7. Phase 16 — UV and texture painting.
+8. Phase 17 — PBR materials and viewport presentation.
+9. Phase 18 — Character rigging and weight painting.
+10. Phase 19 — Facial controls and morph animation.
+11. Phase 20 — Production export and Roblox validation.
+
+This order deliberately separates sculpt topology from animation topology. A high-density sculpt is not automatically a good deforming character mesh.
+
+### Deferred work — Mobile Performance Settings (after Phase 20)
+
+Do not add a user-facing mobile-performance settings panel or quality-mode toggle during Phases 10–20. Keep the implementation focused on completing the sculpting and character workflow first. After all 11 phases (10–20) have passed their acceptance criteria, add a dedicated, user-toggleable **Mobile Performance** option in Settings. It may expose tested controls such as viewport quality, adaptive detail, mesh/texture budgets, and performance diagnostics. The setting must have clear descriptions, safe defaults, and a reliable way to restore defaults. This deferral does not waive baseline performance, memory-safety, or stability requirements during any phase; features must still be usable on the target phone.
+
+## 6. Research notes and references
+
+The following references informed the roadmap. They describe established workflows and format requirements; they do not imply that Sculta already implements those features.
+
+1. **Blender Manual — Remeshing and Retopology (5.4):** explains voxel remesh for uniform sculpt topology and cleanup, Quad remesh for subdivision workflows, and why automatic remeshing does not generally create final deformation topology.  
+   https://docs.blender.org/manual/en/5.4/modeling/meshes/retopology.html
+2. **Blender Manual — Multiresolution Modifier:** describes subdividing a mesh and editing subdivision levels in Sculpt Mode.  
+   https://docs.blender.org/manual/en/latest/modeling/modifiers/generate/multiresolution.html
+3. **Blender Manual — Visibility, Masking & Face Sets:** documents masks, face sets, hiding/isolation, and region-aware sculpting.  
+   https://docs.blender.org/manual/en/dev/sculpt_paint/sculpting/introduction/visibility_masking_face_sets.html
+4. **Blender Manual — Sculpt Brushes:** reference for brush families and utility/painting workflows.  
+   https://docs.blender.org/manual/en/5.3/sculpt_paint/sculpting/brushes/brushes.html
+5. **Khronos glTF 2.0 Specification:** defines skins/joint hierarchies, morph targets, and animation channels for node transforms and morph weights.  
+   https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
+6. **Three.js WebGLRenderer documentation:** documents the WebGL 2 rendering path and renderer options relevant to mobile performance.  
+   https://threejs.org/docs/pages/WebGLRenderer
+7. **Three.js WebGPURenderer manual:** describes the WebGPU renderer and its WebGL 2 fallback, while noting the renderer's evolving status and compatibility considerations.  
+   https://threejs.org/manual/pages/webgpurenderer
+
+### Existing Sculta capabilities to reuse or verify
+
+The Sculta engine's language/format reference documents:
+- Core primitives, booleans, sweeps, and mesh transforms.
+- Catmull-Clark `subsurf`, `remesh(voxel_size=...)`, and `decimate`.
+- `unwrap()` as a UV-generation operation.
+- GLB import/export and material factors.
+
+Before implementing each app phase, verify the exact version bundled by Sculta Mobile and the actual WASM/API behavior. The presence of an operator in a language reference is not proof that a complete interactive feature exists in the Android UI.
+
+---
+
+## 7. Progress tracker
+
+| Phase | Name | Status |
+|---|---|---|
+| 10 | Sculpting viewport foundation | Not started |
+| 11 | Core sculpt brushes and symmetry | Not started |
+| 12 | Sculpt remeshing and topology density | Not started |
+| 13 | Multiresolution sculpt workflow | Not started |
+| 14 | Masks, face sets, and selection tools | Not started |
+| 15 | Retopology and deformation-ready meshes | Not started |
+| 16 | UV mapping and texture painting | Not started |
+| 17 | PBR materials and viewport presentation | Not started |
+| 18 | Character topology, rigging, and weight painting | Not started |
+| 19 | Facial controls, morph targets, and animation | Not started |
+| 20 | Production export and Roblox validation | Not started |
+
+**Next implementation target:** Phase 10 only. Do not start Phase 11 until Phase 10 passes its acceptance criteria on the target Android device.
+
+**Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
