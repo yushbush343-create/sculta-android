@@ -10,7 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
-import { beginSculptStroke, applySculptSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
+import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -50,7 +50,7 @@ export class ScultaViewport {
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
     this.sculptMode = false;
-    this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth' };
+    this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth', brush: 'draw', symmetry: [] };
     this.sculptStroke = null;
     this.sculptPointerId = null;
     this.activePointers = new Map();
@@ -276,7 +276,7 @@ export class ScultaViewport {
   updateSculptSettings(changes = {}) {
     const radius = changes.radius === undefined ? this.sculptSettings.radius : Number(changes.radius);
     const strength = changes.strength === undefined ? this.sculptSettings.strength : Number(changes.strength);
-    const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
+    const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);\n    const brush = changes.brush === undefined ? this.sculptSettings.brush : String(changes.brush);\n    const symmetry = changes.symmetry === undefined ? this.sculptSettings.symmetry : [...changes.symmetry];
     if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
     if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
     if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
@@ -315,6 +315,14 @@ export class ScultaViewport {
     this.sculptStroke.brushRadius = resolveSculptBrushRadius(this.sculptSettings.radius, geometryRadius);
     this.sculptStroke.brushStrength = resolveSculptBrushStrength(this.sculptSettings.strength, geometryRadius);
     this.sculptStroke.lastDabCenter = null;
+    found.mesh.geometry.computeBoundingBox();
+    this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
+    const topology = this.topologyByObject.get(found.mesh.uuid);
+    if (topology) {
+      const neighbors = Array.from({ length: topology.vertexCount }, () => new Set());
+      for (const edge of topology.edges) { neighbors[edge.a].add(edge.b); neighbors[edge.b].add(edge.a); }
+      this.sculptStroke.neighbors = neighbors.map((items) => [...items]);
+    }
     try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
     this.applySculptHit(found, event);
     this.onEditChange(this.describeEditState());
@@ -332,9 +340,12 @@ export class ScultaViewport {
     const pressure = event.pointerType === 'mouse' ? 1 : (event.pressure > 0 ? event.pressure : 1);
     const localBrushRadius = this.sculptStroke.brushRadius;
     const center = found.localPoint.toArray();
-    if (!shouldApplySculptDab(this.sculptStroke.lastDabCenter, center, localBrushRadius * 0.12)) return;
+    const previousCenter = this.sculptStroke.lastDabCenter;
+    if (!shouldApplySculptDab(previousCenter, center, localBrushRadius * 0.12)) return;
     this.sculptStroke.lastDabCenter = center;
-    applySculptSample({
+    const normalAttribute = found.mesh.geometry.getAttribute('normal');
+    const grabDelta = previousCenter ? center.map((value, axis) => value - previousCenter[axis]) : [0, 0, 0];
+    applySculptBrushSample({
       positions: position.array,
       stroke: this.sculptStroke,
       center,
@@ -342,7 +353,13 @@ export class ScultaViewport {
       radius: localBrushRadius,
       strength: this.sculptStroke.brushStrength,
       pressure,
-      falloff: this.sculptSettings.falloff
+      falloff: this.sculptSettings.falloff,
+      brush: this.sculptSettings.brush,
+      symmetry: this.sculptSettings.symmetry,
+      symmetryOrigin: this.sculptStroke.symmetryOrigin,
+      vertexNormals: normalAttribute?.array || null,
+      neighbors: this.sculptStroke.neighbors || null,
+      grabDelta
     });
     position.needsUpdate = true;
     found.mesh.geometry.computeVertexNormals();
