@@ -264,3 +264,79 @@ export function applySculptHistoryEntry(positions, entry, direction = 'undo') {
   }
   return true;
 }
+
+
+export function applySculptMaskSample({ mask, stroke, positions, center, radius, strength = 1, pressure = 1, falloff = 'smooth', mode = 'paint' } = {}) {
+  validatePositions(positions);
+  const vertexCount = positions.length / 3;
+  if (!(mask instanceof Float32Array) || mask.length !== vertexCount ||
+      [...mask].some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+    throw new TypeError('Sculpt mask must contain one finite 0–1 value per vertex.');
+  }
+  if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active mask stroke is required.');
+  const origin = vector3(center, 'Mask brush center');
+  const brushRadius = Number(radius), brushStrength = Number(strength), brushPressure = Number(pressure);
+  if (!Number.isFinite(brushRadius) || brushRadius <= 0) throw new RangeError('Mask brush radius must be positive.');
+  if (!Number.isFinite(brushStrength) || brushStrength < 0 || brushStrength > 1 ||
+      !Number.isFinite(brushPressure) || brushPressure < 0 || brushPressure > 1) throw new RangeError('Mask strength and pressure must be between 0 and 1.');
+  if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Mask falloff must be smooth or linear.');
+  if (!['paint', 'erase'].includes(mode)) throw new TypeError('Mask mode must be paint or erase.');
+  let changedCount = 0;
+  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+    const offset = vertex * 3;
+    const distance = Math.hypot(positions[offset] - origin[0], positions[offset + 1] - origin[1], positions[offset + 2] - origin[2]);
+    if (distance >= brushRadius) continue;
+    const edge = 1 - distance / brushRadius;
+    const weight = falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge;
+    const amount = brushStrength * brushPressure * weight;
+    if (amount <= 1e-8) continue;
+    const next = mode === 'paint' ? mask[vertex] + (1 - mask[vertex]) * amount : mask[vertex] * (1 - amount);
+    if (Math.abs(next - mask[vertex]) <= 1e-8) continue;
+    if (!stroke.before.has(vertex)) stroke.before.set(vertex, mask[vertex]);
+    mask[vertex] = Math.max(0, Math.min(1, next));
+    changedCount += 1;
+  }
+  stroke.sampleCount += 1;
+  return { changedCount, touchedVertexCount: stroke.before.size };
+}
+
+export function invertSculptMask(mask) {
+  if (!(mask instanceof Float32Array) || [...mask].some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+    throw new TypeError('Sculpt mask must be a Float32Array containing values from 0 to 1.');
+  }
+  for (let index = 0; index < mask.length; index += 1) mask[index] = 1 - mask[index];
+  return mask;
+}
+
+export function clearSculptMask(mask) {
+  if (!(mask instanceof Float32Array) || [...mask].some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+    throw new TypeError('Sculpt mask must be a Float32Array containing values from 0 to 1.');
+  }
+  mask.fill(0);
+  return mask;
+}
+
+export function commitSculptMaskStroke(stroke, mask) {
+  if (!(mask instanceof Float32Array) || !stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active mask stroke is required.');
+  stroke.closed = true;
+  if (!stroke.before.size) return null;
+  const vertexIndices = Uint32Array.from(stroke.before.keys());
+  const before = new Float32Array(vertexIndices.length);
+  const after = new Float32Array(vertexIndices.length);
+  vertexIndices.forEach((vertex, index) => { before[index] = stroke.before.get(vertex); after[index] = mask[vertex]; });
+  return { vertexIndices, before, after };
+}
+
+export function applySculptMaskHistory(mask, entry, direction = 'undo') {
+  if (!(mask instanceof Float32Array) || !entry || !(entry.vertexIndices instanceof Uint32Array) ||
+      !(entry.before instanceof Float32Array) || !(entry.after instanceof Float32Array) ||
+      entry.before.length !== entry.vertexIndices.length || entry.after.length !== entry.before.length ||
+      !['undo', 'redo'].includes(direction)) throw new TypeError('A valid mask history entry and direction are required.');
+  const values = direction === 'undo' ? entry.before : entry.after;
+  for (let index = 0; index < entry.vertexIndices.length; index += 1) {
+    const vertex = entry.vertexIndices[index];
+    if (vertex >= mask.length) throw new RangeError('Mask history vertex index is out of range.');
+    mask[vertex] = values[index];
+  }
+  return true;
+}
