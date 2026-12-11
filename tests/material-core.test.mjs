@@ -40,3 +40,10 @@ test('rejects unknown material properties and invalid preset names', () => {
   assert.throws(() => updateMaterialSettings(createMaterialSettings(), { shader: 'custom' }), /unsupported/i);
   assert.throws(() => updateMaterialSettings(createMaterialSettings(), { preset: 'unknown' }), /unsupported/i);
 });
+
+test('returns opacity to opaque mode when opacity is restored to one', () => {
+  const glass = updateMaterialSettings(createMaterialSettings(), { opacity: 0.3 });
+  assert.equal(glass.transparent, true);
+  const opaque = updateMaterialSettings(glass, { opacity: 1 });
+  assert.equal(opaque.transparent, false);
+});
