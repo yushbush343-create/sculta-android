@@ -310,7 +310,7 @@ function renderRigPanel() {
   if (!viewport) return;
   const state = viewport.describeRig();
   const canRig = Boolean(viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh && viewport.componentMode === 'object');
-  el('rig-auto').disabled = appBusy || (!canRig && !state.isRigged);
+  el('rig-auto').disabled = appBusy || !canRig;
   el('rig-bone').disabled = appBusy || !state.isRigged;
   el('rig-keyframe').disabled = appBusy || !state.isRigged;
   el('rig-apply-rotation').disabled = appBusy || !state.isRigged;
@@ -320,7 +320,7 @@ function renderRigPanel() {
   el('rig-bone').innerHTML = state.isRigged
     ? state.bones.map((bone) => `<option value="${bone.id}">${bone.name}</option>`).join('')
     : '<option value="">No bones</option>';
-  if (state.isRigged) el('rig-bone').value = state.bones.some((bone) => bone.id === current) ? current : selected;
+  if (state.isRigged) el('rig-bone').value = selected;
 }
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
