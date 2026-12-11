@@ -315,6 +315,7 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
   el('animation-play').disabled = appBusy || !state.canPlay;
   el('animation-stop').disabled = appBusy || !state.playing;
   el('animation-keyframe').disabled = appBusy || !viewport?.selectedObject || viewport.componentMode !== 'object';
+  el('animation-time').disabled = appBusy || !state.keyframeCount;
   el('animation-status').textContent = state.playing ? 'PLAYING' : state.canPlay ? 'READY' : 'ADD TWO KEYFRAMES';
 }
 
