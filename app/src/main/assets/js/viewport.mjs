@@ -56,13 +56,6 @@ export class ScultaViewport {
     this.activePointers = new Set();
     this.sculptUndoHistory = [];
     this.sculptRedoHistory = [];
-    this.sculptCursor = new THREE.Mesh(
-      new THREE.RingGeometry(0.92, 1, 48),
-      new THREE.MeshBasicMaterial({ color: 0x70e0b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 })
-    );
-    this.sculptCursor.visible = false;
-    this.sculptCursor.renderOrder = 40;
-    this.scene.add(this.sculptCursor);
     this.modelRoot = null;
     this.selectedObject = null;
     this.selectionBox = null;
@@ -79,6 +72,13 @@ export class ScultaViewport {
     this.disposed = false;
 
     this.scene = new THREE.Scene();
+    this.sculptCursor = new THREE.Mesh(
+      new THREE.RingGeometry(0.92, 1, 48),
+      new THREE.MeshBasicMaterial({ color: 0x70e0b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 })
+    );
+    this.sculptCursor.visible = false;
+    this.sculptCursor.renderOrder = 40;
+    this.scene.add(this.sculptCursor);
     this.scene.background = new THREE.Color(0x11181b);
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.001, 10000);
     this.camera.up.set(0, 1, 0);
@@ -200,7 +200,7 @@ export class ScultaViewport {
 
   setSculptMode(enabled) {
     const next = Boolean(enabled);
-    if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh)) {
+    if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh || this.componentMode !== 'object')) {
       throw new Error('Select a non-skinned mesh in Object mode before entering Sculpt mode.');
     }
     if (next && (this.modifierStacks.get(this.selectedObject.uuid) || []).length) {
