@@ -318,11 +318,24 @@ export class ScultaViewport {
     found.mesh.geometry.computeBoundingBox();
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
     const topology = this.topologyByObject.get(found.mesh.uuid);
-    if (topology) {
-      const neighbors = Array.from({ length: topology.vertexCount }, () => new Set());
-      for (const edge of topology.edges) { neighbors[edge.a].add(edge.b); neighbors[edge.b].add(edge.a); }
-      this.sculptStroke.neighbors = neighbors.map((items) => [...items]);
+    const geometry = found.mesh.geometry;
+    const vertexCount = geometry.getAttribute('position').count;
+    const neighbors = Array.from({ length: vertexCount }, () => new Set());
+    const edgePairs = topology
+      ? topology.edges.map((edge) => [edge.a, edge.b])
+      : (() => {
+          const indices = geometry.index?.array || Array.from({ length: vertexCount }, (_, index) => index);
+          const pairs = [];
+          for (let index = 0; index + 2 < indices.length; index += 3) {
+            const a = indices[index], b = indices[index + 1], c = indices[index + 2];
+            pairs.push([a, b], [b, c], [c, a]);
+          }
+          return pairs;
+        })();
+    for (const [a, b] of edgePairs) {
+      if (a < vertexCount && b < vertexCount) { neighbors[a].add(b); neighbors[b].add(a); }
     }
+    this.sculptStroke.neighbors = neighbors.map((items) => [...items]);
     try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
     this.applySculptHit(found, event);
     this.onEditChange(this.describeEditState());
