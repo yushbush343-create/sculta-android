@@ -1693,7 +1693,7 @@ export class ScultaViewport {
     const worldScale = new THREE.Vector3();
     const worldEuler = new THREE.Euler();
     this.modelRoot.traverse((object) => {
-      if (!object.isMesh || !object.geometry?.getAttribute('position')) return;
+      if (object.userData.componentOverlay || !object.isMesh || !object.geometry?.getAttribute('position')) return;
       const geometry = object.geometry;
       const position = geometry.getAttribute('position');
       const index = geometry.index?.array || Array.from({ length: position.count }, (_, i) => i);
@@ -1725,11 +1725,21 @@ export class ScultaViewport {
   async exportEditedGlb() {
     if (!this.modelRoot) throw new Error('Build a model before exporting.');
     this.modelRoot.updateMatrixWorld(true);
-    const result = await new Promise((resolve, reject) => {
-      this.gltfExporter.parse(this.modelRoot, resolve, reject, { binary: true, onlyVisible: true, trs: true });
+    // Viewport-only overlays (including sculpt masks) must never become model geometry.
+    const overlays = [];
+    this.modelRoot.traverse((object) => {
+      if (object.userData.componentOverlay && object.parent) overlays.push({ object, parent: object.parent });
     });
-    if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
-    return new Uint8Array(result);
+    for (const { object, parent } of overlays) parent.remove(object);
+    try {
+      const result = await new Promise((resolve, reject) => {
+        this.gltfExporter.parse(this.modelRoot, resolve, reject, { binary: true, onlyVisible: true, trs: true });
+      });
+      if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
+      return new Uint8Array(result);
+    } finally {
+      for (const { object, parent } of overlays) parent.add(object);
+    }
   }
 
   async exportPngBytes() {
