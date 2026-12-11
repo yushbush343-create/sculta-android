@@ -51,13 +51,13 @@ export function createRig(inputBones) {
     });
   }
 
-  const roots = [...byId.values()].filter((bone) => bone.parentId === null);
-  if (roots.length !== 1) throw new RangeError('A rig must have exactly one root bone.');
   for (const bone of byId.values()) {
     if (bone.parentId && !byId.has(bone.parentId)) {
       throw new RangeError(`Bone ${bone.id} references missing parent ${bone.parentId}.`);
     }
   }
+  const roots = [...byId.values()].filter((bone) => bone.parentId === null);
+  if (roots.length !== 1) throw new RangeError('A rig must have exactly one root bone.');
 
   const ordered = [];
   const visiting = new Set();
