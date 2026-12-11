@@ -1,5 +1,7 @@
+import { createAnimationTrack } from './animation-core.mjs';
+
 const FORMAT = 'sculta-project';
-const VERSION = 2;
+const VERSION = 3;
 const MAX_NAME_LENGTH = 120;
 const MAX_SCRIPT_LENGTH = 1_000_000;
 const MAX_SCENE_BASE64_LENGTH = 16 * 1024 * 1024;
@@ -33,6 +35,27 @@ function validateId(value) {
   return value;
 }
 
+function validateAnimationTracks(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 500) throw new RangeError('Animation tracks must be an array with at most 500 tracks.');
+  const ids = new Set();
+  let totalKeys = 0;
+  return value.map((track) => {
+    const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? []);
+    if (ids.has(normalized.objectId)) throw new RangeError('Animation track target IDs must be unique.');
+    ids.add(normalized.objectId);
+    totalKeys += normalized.keyframes.length;
+    if (totalKeys > 10000) throw new RangeError('A project can contain at most 10,000 animation keyframes.');
+    return normalized;
+  });
+}
+
+function validateAnimationTime(value) {
+  const time = Number(value ?? 0);
+  if (!Number.isFinite(time) || time < 0 || time > 3600) throw new RangeError('Animation playhead must be between 0 and 3600 seconds.');
+  return time;
+}
+
 function validateSceneSnapshot(value) {
   if (value == null) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.format !== 'glb') {
@@ -59,6 +82,8 @@ export function createProject(input, options = {}) {
     name: normalizeName(input.name),
     script: validateScript(input.script),
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
+    animationTracks: validateAnimationTracks(input.animationTracks),
+    animationTime: validateAnimationTime(input.animationTime),
     createdAt: now,
     updatedAt: now
   };
@@ -76,6 +101,12 @@ export function updateProject(project, changes, options = {}) {
     sceneSnapshot: Object.prototype.hasOwnProperty.call(changes, 'sceneSnapshot')
       ? validateSceneSnapshot(changes.sceneSnapshot)
       : current.sceneSnapshot,
+    animationTracks: Object.prototype.hasOwnProperty.call(changes, 'animationTracks')
+      ? validateAnimationTracks(changes.animationTracks)
+      : current.animationTracks,
+    animationTime: Object.prototype.hasOwnProperty.call(changes, 'animationTime')
+      ? validateAnimationTime(changes.animationTime)
+      : current.animationTime,
     updatedAt: timestamp(options.now)
   };
 }
@@ -96,7 +127,7 @@ export function parseProject(source) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.format !== FORMAT) {
     throw new TypeError('File is not a Sculta project.');
   }
-  if (value.version !== 1 && value.version !== VERSION) {
+  if (![1, 2, VERSION].includes(value.version)) {
     throw new RangeError(`Unsupported Sculta project version: ${String(value.version)}.`);
   }
   const project = {
@@ -106,6 +137,8 @@ export function parseProject(source) {
     name: normalizeName(value.name),
     script: validateScript(value.script),
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
+    animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
+    animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
     createdAt: timestamp(value.createdAt),
     updatedAt: timestamp(value.updatedAt)
   };
