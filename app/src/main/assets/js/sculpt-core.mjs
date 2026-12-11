@@ -340,3 +340,19 @@ export function applySculptMaskHistory(mask, entry, direction = 'undo') {
   }
   return true;
 }
+
+
+export const SCULPT_BRUSH_PRESETS = Object.freeze({
+  anatomy: Object.freeze({ label: 'Anatomy blockout', brush: 'draw', radius: 0.48, strength: 0.42, falloff: 'smooth' }),
+  clay: Object.freeze({ label: 'Clay buildup', brush: 'clay', radius: 0.34, strength: 0.32, falloff: 'smooth' }),
+  smooth: Object.freeze({ label: 'Surface polish', brush: 'smooth', radius: 0.42, strength: 0.5, falloff: 'smooth' }),
+  crease: Object.freeze({ label: 'Fine crease', brush: 'crease', radius: 0.16, strength: 0.28, falloff: 'linear' }),
+  pinch: Object.freeze({ label: 'Pinch detail', brush: 'pinch', radius: 0.18, strength: 0.36, falloff: 'smooth' }),
+  inflate: Object.freeze({ label: 'Volume inflate', brush: 'inflate', radius: 0.3, strength: 0.3, falloff: 'smooth' })
+});
+
+export function resolveSculptBrushPreset(name) {
+  const preset = SCULPT_BRUSH_PRESETS[String(name)];
+  if (!preset) throw new TypeError(`Unknown sculpt brush preset: ${String(name)}.`);
+  return { brush: preset.brush, radius: preset.radius, strength: preset.strength, falloff: preset.falloff };
+}
