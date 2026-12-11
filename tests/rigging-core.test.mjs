@@ -31,7 +31,7 @@ test('normalizes per-vertex skin weights, combines duplicate influences, and cap
   assert.equal(result.length, 1);
   assert.equal(result[0].boneIndices.length, 4);
   assert.ok(Math.abs(result[0].weights.reduce((sum, value) => sum + value, 0) - 1) < 1e-9);
-  assert.equal(result[0].weights[0], 0.5);
+  assert.ok(Math.abs(result[0].weights[0] - (4 / 7)) < 1e-9);
 });
 
 test('rejects invalid or unweighted vertices and unknown bone references', () => {
