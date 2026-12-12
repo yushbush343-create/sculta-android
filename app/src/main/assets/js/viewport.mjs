@@ -10,7 +10,7 @@ import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
-import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, invertSculptMask, resolveSculptBrushPreset, clearSculptMask, resolveSculptBrushRadius, resolveSculptBrushStrength, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
+import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, invertSculptMask, resolveSculptBrushPreset, clearSculptMask, resolveSculptBrushRadius, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
@@ -454,7 +454,7 @@ export class ScultaViewport {
     const geometryRadius = found.mesh.geometry.boundingSphere?.radius || 0;
     this.sculptStroke.geometryRadius = geometryRadius;
     this.sculptStroke.brushRadius = resolveSculptBrushRadius(this.sculptSettings.radius, geometryRadius);
-    this.sculptStroke.brushStrength = this.sculptStroke.maskMode ? this.sculptSettings.strength : resolveSculptBrushStrength(this.sculptSettings.strength, geometryRadius);
+    this.sculptStroke.brushStrength = this.sculptSettings.strength;
     this.sculptStroke.lastDabCenter = null;
     found.mesh.geometry.computeBoundingBox();
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
@@ -527,6 +527,7 @@ export class ScultaViewport {
       normal: found.localNormal.toArray(),
       radius: localBrushRadius,
       strength: this.sculptStroke.brushStrength,
+      geometryRadius: this.sculptStroke.geometryRadius,
       pressure,
       falloff: this.sculptSettings.falloff,
       brush: this.sculptSettings.brush,
@@ -723,6 +724,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.setSculptMode(false);
     if (this.selectionBox) {
       this.scene.remove(this.selectionBox);
       this.selectionBox.geometry.dispose();
@@ -734,11 +736,8 @@ export class ScultaViewport {
       disposeObject(this.modelRoot);
       this.modelRoot = null;
     }
-    this.cancelActiveSculptStroke();
     this.sculptUndoHistory.length = 0;
     this.sculptRedoHistory.length = 0;
-    this.sculptCursor.visible = false;
-    this.sculptMode = false;
     this.clearComponentSelection();
     for (const rigState of this.riggedMeshes.values()) {
       if (rigState.helper) { this.scene.remove(rigState.helper); disposeObject(rigState.helper); }
@@ -858,6 +857,7 @@ export class ScultaViewport {
     if (!['object', 'vertex', 'edge', 'face'].includes(mode)) {
       throw new TypeError(`Unsupported mesh selection mode: ${String(mode)}.`);
     }
+    if (this.sculptMode && mode !== 'object') this.setSculptMode(false);
     this.componentMode = mode;
     this.clearComponentSelection();
     this.refreshSelectionBox();
@@ -996,12 +996,31 @@ export class ScultaViewport {
     this.componentOverlay = overlay;
   }
 
+  replaceMeshBuffers(mesh, positions, indices) {
+    const geometry = mesh.geometry;
+    const count = positions.length / 3;
+    if (geometry.getAttribute('position').count !== count) {
+      // Three.js reuses an existing normal buffer even when its size is stale.
+      geometry.deleteAttribute('normal');
+      this.sculptUndoHistory = this.sculptUndoHistory.filter(entry => entry.mesh !== mesh);
+      this.sculptRedoHistory = this.sculptRedoHistory.filter(entry => entry.mesh !== mesh);
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices ? new THREE.BufferAttribute(indices, 1) : null);
+    this.updateSculptMaskDisplay(mesh);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }
+
   recordEditHistory(mesh, kind) {
     this.editHistory.push(kind === 'object'
       ? { mesh, kind, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone() }
       : {
           mesh,
           kind,
+          mask: mesh.userData.scultaMask?.slice(),
+          hadEdits: this.hasEdits,
           positions: new Float32Array(mesh.geometry.getAttribute('position').array),
           indices: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null,
           componentMode: this.componentMode,
@@ -1071,12 +1090,7 @@ export class ScultaViewport {
       : insetSelectedFaces(position.array, index.array, selectedFaces, distance);
 
     this.recordEditHistory(mesh, 'components');
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(result.indices, 1));
-    this.updateSculptMaskDisplay(mesh);
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    this.replaceMeshBuffers(mesh, result.positions, result.indices);
     this.topologyByObject.set(mesh.uuid, buildMeshTopology(
       geometry.getAttribute('position').array,
       geometry.index.array
@@ -1106,12 +1120,7 @@ export class ScultaViewport {
     const result = bevelSelectedEdges(position.array, index.array, selectedEdges, width);
 
     this.recordEditHistory(mesh, 'components');
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(result.indices, 1));
-    this.updateSculptMaskDisplay(mesh);
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    this.replaceMeshBuffers(mesh, result.positions, result.indices);
     this.topologyByObject.set(mesh.uuid, buildMeshTopology(
       geometry.getAttribute('position').array,
       geometry.index.array
@@ -1260,6 +1269,8 @@ export class ScultaViewport {
   recordModifierHistory(mesh) {
     this.editHistory.push({
       mesh, kind: 'modifier',
+      mask: mesh.userData.scultaMask?.slice(),
+      hadEdits: this.hasEdits,
       positions: new Float32Array(mesh.geometry.getAttribute('position').array),
       indices: new Uint32Array(mesh.geometry.index.array),
       base: this.baseMeshesByObject.get(mesh.uuid),
@@ -1272,12 +1283,7 @@ export class ScultaViewport {
     const base = this.baseMeshesByObject.get(mesh.uuid);
     if (!base) throw new Error('The selected mesh has no editable base geometry.');
     const evaluated = evaluateModifierStack(base, stack);
-    mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(evaluated.positions, 3));
-    mesh.geometry.setIndex(new THREE.BufferAttribute(evaluated.indices, 1));
-    this.updateSculptMaskDisplay(mesh);
-    mesh.geometry.computeVertexNormals();
-    mesh.geometry.computeBoundingBox();
-    mesh.geometry.computeBoundingSphere();
+    this.replaceMeshBuffers(mesh, evaluated.positions, evaluated.indices);
     this.topologyByObject.set(mesh.uuid, buildMeshTopology(evaluated.positions, evaluated.indices));
     this.modifierStacks.set(mesh.uuid, stack.map((item) => ({ ...item })));
     this.hasEdits = true;
@@ -1289,6 +1295,14 @@ export class ScultaViewport {
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to add modifiers.');
     const stack = this.selectedModifierStack();
     const modifier = createModifier(type, `modifier-${++this.modifierSequence}`);
+    if (this.sculptMode) this.setSculptMode(false);
+    if (!stack.length && mesh.geometry.index) {
+      // The first modifier must start from current sculpt and component edits.
+      this.baseMeshesByObject.set(mesh.uuid, {
+        positions: mesh.geometry.getAttribute('position').array.slice(),
+        indices: new Uint32Array(mesh.geometry.index.array)
+      });
+    }
     this.recordModifierHistory(mesh);
     this.refreshModifierGeometry(mesh, [...stack, modifier]);
     return modifier;
@@ -1347,13 +1361,11 @@ export class ScultaViewport {
       this.hasEdits = true;
     } else if (entry.kind === 'modifier') {
       const geometry = entry.mesh.geometry;
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
-      geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(entry.indices), 1));
-      this.updateSculptMaskDisplay(entry.mesh);
+      if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
+      this.replaceMeshBuffers(entry.mesh, entry.positions, entry.indices);
       this.baseMeshesByObject.set(entry.mesh.uuid, entry.base);
       this.modifierStacks.set(entry.mesh.uuid, entry.stack.map((item) => ({ ...item })));
       this.topologyByObject.set(entry.mesh.uuid, buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array));
-      geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
       this.refreshComponentOverlay(); this.selectionBox?.update();
     } else if (entry.kind === 'object') {
       entry.mesh.position.copy(entry.position);
@@ -1362,9 +1374,8 @@ export class ScultaViewport {
       entry.mesh.updateMatrixWorld(true);
     } else {
       const geometry = entry.mesh.geometry;
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
-      geometry.setIndex(entry.indices ? new THREE.BufferAttribute(new Uint32Array(entry.indices), 1) : null);
-      this.updateSculptMaskDisplay(entry.mesh);
+      if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
+      this.replaceMeshBuffers(entry.mesh, entry.positions, entry.indices);
       const topology = geometry.index
         ? buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array)
         : null;
@@ -1377,13 +1388,10 @@ export class ScultaViewport {
           face: new Set(entry.selection.face || [])
         };
       }
-      entry.mesh.geometry.computeVertexNormals();
-      entry.mesh.geometry.computeBoundingBox();
-      entry.mesh.geometry.computeBoundingSphere();
       this.refreshComponentOverlay();
       this.selectionBox?.update();
     }
-    this.hasEdits = this.editHistory.length > 0;
+    this.hasEdits = Boolean(entry.hadEdits || this.editHistory.length || this.sculptUndoHistory.length);
     this.onEditChange(this.describeEditState());
     return true;
   }

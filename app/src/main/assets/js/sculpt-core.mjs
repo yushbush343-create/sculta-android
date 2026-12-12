@@ -117,7 +117,7 @@ function mirroredVector(value, axis, origin = [0, 0, 0]) {
 
 export function applySculptBrushSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
-  falloff = 'smooth', brush = 'draw', symmetry = [], vertexMask = null,
+  falloff = 'smooth', brush = 'draw', symmetry = [], vertexMask = null, geometryRadius = null,
   vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0]
 } = {}) {
   validatePositions(positions);
@@ -159,6 +159,10 @@ export function applySculptBrushSample({
       });
     }
   }
+  // Only offsets along a normal need a length. The other brushes already
+  // multiply strength by a drag vector or distance in mesh coordinates.
+  const displacement = geometryRadius == null ? brushStrength
+    : resolveSculptBrushStrength(brushStrength, geometryRadius);
   const original = new Float32Array(positions);
   const radiusSquared = brushRadius * brushRadius;
   let changedCount = 0;
@@ -180,13 +184,14 @@ export function applySculptBrushSample({
       if (!best || weight > best.weight) best = { ...sample, weight };
     }
     if (!best) continue;
-    const amount = brushStrength * brushPressure * best.weight * maskWeight;
+    const influence = brushPressure * best.weight * maskWeight;
+    const amount = brushStrength * influence;
     if (amount <= 1e-8) continue;
     let delta = [0, 0, 0];
     if (brush === 'draw' || brush === 'clay' || brush === 'crease') {
       const sign = brush === 'crease' ? -1 : 1;
       const clayScale = brush === 'clay' ? 0.65 : 1;
-      delta = best.normal.map((value) => value * amount * sign * clayScale);
+      delta = best.normal.map((value) => value * displacement * influence * sign * clayScale);
     } else if (brush === 'flatten') {
       const signedDistance = (point[0] - best.center[0]) * best.normal[0] +
         (point[1] - best.center[1]) * best.normal[1] +
@@ -200,10 +205,12 @@ export function applySculptBrushSample({
       const tangent = toward.map((value, axis) => value - best.normal[axis] * alongNormal);
       delta = tangent.map((value) => value * amount);
     } else if (brush === 'inflate') {
-      const vertexNormal = vertexNormals
-        ? normalizedVector(Array.from(vertexNormals.subarray(offset, offset + 3)), `Vertex ${vertex} normal`)
-        : normalizedVector(point.map((value, axis) => value - best.center[axis]), `Vertex ${vertex} radial direction`);
-      delta = vertexNormal.map((value) => value * amount);
+      const candidate = vertexNormals
+        ? Array.from(vertexNormals.subarray(offset, offset + 3))
+        : point.map((value, axis) => value - best.center[axis]);
+      const vertexNormal = Math.hypot(...candidate) < 1e-8
+        ? best.normal : normalizedVector(candidate, `Vertex ${vertex} normal`);
+      delta = vertexNormal.map((value) => value * displacement * influence);
     } else if (brush === 'smooth') {
       const adjacent = neighbors[vertex];
       if (!Array.isArray(adjacent) || !adjacent.length || adjacent.some((id) => !Number.isInteger(id) || id < 0 || id >= vertexCount)) continue;
