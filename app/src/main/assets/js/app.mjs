@@ -193,6 +193,24 @@ function updateSelectedObject(selection) {
     button.classList.toggle('selected', Boolean(selection && button.dataset.objectId === selection.id));
   }
 }
+function renderSculptPanel() {
+  if (!viewport || !el('sculpt-mode-toggle')) return;
+  const mesh = viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh;
+  const hasModifiers = mesh && (viewport.modifierStacks.get(viewport.selectedObject.uuid) || []).length > 0;
+  const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
+  const active = Boolean(viewport.sculptMode);
+  el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
+  el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
+  el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
+  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
+  el('sculpt-undo').disabled = appBusy || !(viewport.sculptUndoHistory.length || viewport.sculptMaskUndoHistory.length);
+  el('sculpt-redo').disabled = appBusy || !(viewport.sculptRedoHistory.length || viewport.sculptMaskRedoHistory.length);
+  el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
+  el('sculpt-hint').textContent = active
+    ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
+    : hasModifiers ? 'Apply or remove this mesh modifier stack before sculpting.'
+      : 'Select a mesh in Object mode, then enter Sculpt Mode. Sculpt history is separate from object/edit history.';
+}
 
 function renderModifierStack() {
   const list = el('modifier-stack-list');
@@ -297,6 +315,7 @@ function updateEditState(state) {
   el('bevel-edge-button').disabled = appBusy || !session || mode !== 'edge' || count === 0;
   renderModifierStack();
   renderMaterialPanel();
+  renderSculptPanel();
   meshEditHint.textContent = state?.hasEdits
     ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
     : mode === 'object'
@@ -347,7 +366,7 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
+      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderSculptPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
       onEditChange: updateEditState,
       onAnimationChange: updateAnimationPanel
     });
@@ -631,6 +650,13 @@ const mcpContext = {
   },
   async undo() {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.sculptUndoHistory?.length) {
+      viewport.undoSculptStroke();
+      renderSculptPanel();
+      currentRevision += 1;
+      notify('Last sculpt stroke undone through Sculta MCP.');
+      return { success: true, revision: currentRevision, scope: 'sculpt' };
+    }
     if (viewport?.editHistory?.length) {
       viewport.undoEdit();
       renderMaterialPanel();
@@ -713,6 +739,78 @@ window.onNativeImport = async (name, mime, encoded) => {
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
 
+el('sculpt-mode-toggle').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    const active = viewport.setSculptMode(!viewport.sculptMode);
+    renderSculptPanel();
+    notify(active ? 'Sculpt Mode enabled. Drag on the selected mesh.' : 'Sculpt Mode disabled.');
+  } catch (error) { notify(error.message || String(error), true); }
+});
+for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-strength', 'strength'], ['sculpt-falloff', 'falloff']]) {
+  el(controlId).addEventListener('input', (event) => {
+    const value = event.target.type === 'range' ? Number(event.target.value) : event.target.value;
+    try {
+      viewport?.updateSculptSettings({ [property]: value });
+      const output = el(controlId + '-value');
+      if (output) output.textContent = Number(value).toFixed(2);
+    } catch (error) { notify(error.message || String(error), true); }
+  });
+}
+el('sculpt-preset').addEventListener('change', (event) => {
+  if (!viewport || event.target.value === 'custom') return;
+  try {
+    const settings = viewport.applySculptPreset(event.target.value);
+    el('sculpt-brush').value = settings.brush;
+    el('sculpt-radius').value = settings.radius;
+    el('sculpt-radius-value').textContent = settings.radius.toFixed(2);
+    el('sculpt-strength').value = settings.strength;
+    el('sculpt-strength-value').textContent = settings.strength.toFixed(2);
+    el('sculpt-falloff').value = settings.falloff;
+    notify('Sculpt preset applied. Adjust any setting to customize it.');
+  } catch (error) { notify(error.message || String(error), true); event.target.value = 'custom'; }
+});
+el('sculpt-mode').addEventListener('change', (event) => {
+  try { viewport?.updateSculptSettings({ mode: event.target.value }); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-mask-invert').addEventListener('click', () => {
+  try { viewport?.invertSculptMask(); renderSculptPanel(); notify('Mask inverted.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-mask-clear').addEventListener('click', () => {
+  try { viewport?.clearSculptMask(); renderSculptPanel(); notify('Mask cleared.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-brush').addEventListener('change', (event) => {
+  try { viewport?.updateSculptSettings({ brush: event.target.value }); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+for (const axis of ['x', 'y', 'z']) {
+  el(`sculpt-symmetry-${axis}`).addEventListener('change', () => {
+    if (!viewport) return;
+    const symmetry = ['x', 'y', 'z'].filter((item) => el(`sculpt-symmetry-${item}`).checked);
+    try { viewport.updateSculptSettings({ symmetry }); }
+    catch (error) { notify(error.message || String(error), true); }
+  });
+}
+
+el('sculpt-undo').addEventListener('click', () => {
+  if (!viewport) return;
+  if (viewport.undoSculptStroke()) notify('Sculpt stroke undone.');
+  renderSculptPanel();
+});
+el('sculpt-redo').addEventListener('click', () => {
+  if (!viewport) return;
+  if (viewport.redoSculptStroke()) notify('Sculpt stroke redone.');
+  renderSculptPanel();
+});
+el('sculpt-cancel').addEventListener('click', () => {
+  if (!viewport) return;
+  viewport.cancelActiveSculptStroke();
+  renderSculptPanel();
+  notify('Active sculpt stroke cancelled.');
+});
 el('rig-auto').addEventListener('click', () => {
   if (!viewport) return;
   try {

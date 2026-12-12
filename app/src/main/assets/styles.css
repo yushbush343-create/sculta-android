@@ -462,3 +462,29 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .rigging-actions button:disabled, .rigging-rotation button:disabled { opacity:.42; }
 .rigging-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
 @media (max-width:760px) { .rigging-panel { margin-left:13px; margin-right:13px; } .rigging-actions { grid-template-columns:1fr 1fr; } .rigging-actions #rig-auto { grid-column:1 / -1; } .rigging-rotation { grid-template-columns:repeat(3,minmax(0,1fr)); } .rigging-rotation button { grid-column:1 / -1; } }
+
+
+/* Phase 10 — touch-first sculpt controls */
+.sculpt-panel { margin:10px 13px 0; padding:10px; border:1px solid var(--line); border-radius:7px; background:#131a1e; }
+.sculpt-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:9px; color:#8da099; font:9px var(--mono); letter-spacing:.09em; }
+#sculpt-status { color:#70cba8; text-align:right; }
+.sculpt-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.sculpt-actions button { min-width:0; min-height:33px; padding:0 8px; border:1px solid #354742; border-radius:5px; background:#192321; color:#b4c5bd; font:10px var(--mono); }
+#sculpt-mode-toggle { border-color:#397a61; color:#84d8b7; }
+.sculpt-actions button:disabled { opacity:.42; }
+.sculpt-settings { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
+.sculpt-settings label { display:flex; flex-direction:column; gap:5px; color:#82968e; font:9px var(--mono); }
+.sculpt-settings output { color:#d3e2dc; }
+.sculpt-settings input { width:100%; min-width:0; accent-color:#70cba8; }
+.sculpt-settings select { min-height:30px; border:1px solid #34433f; border-radius:5px; background:#0e1517; color:#d3e2dc; padding:0 7px; font:10px var(--mono); }
+#sculpt-hint { margin:8px 0 0; color:var(--faint); font-size:9px; line-height:1.45; }
+@media (max-width:760px) { .sculpt-panel { margin-left:13px; margin-right:13px; } .sculpt-actions button { min-height:36px; } }
+
+
+/* Phase 11 sculpt brush controls */
+.sculpt-settings select { width: 100%; min-height: 32px; margin-top: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #11181b; color: var(--text); font-size: 10px; }
+.sculpt-symmetry { display: flex; align-items: center; gap: 14px; padding: 8px 0 2px; color: var(--muted); font: 9px var(--mono); }
+.sculpt-symmetry > span { color: #7d918b; letter-spacing: .1em; }
+.sculpt-symmetry label { display: inline-flex; align-items: center; gap: 5px; }
+.sculpt-symmetry input { accent-color: var(--accent); }
+@media (max-width: 760px) { .sculpt-symmetry { min-height: 34px; } }

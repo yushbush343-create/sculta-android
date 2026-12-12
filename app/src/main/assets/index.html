@@ -134,6 +134,36 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <section class="sculpt-panel" aria-label="Sculpting tools">
+          <div class="sculpt-heading"><span>SCULPT MODE</span><span id="sculpt-status">SELECT A MESH</span></div>
+          <div class="sculpt-actions">
+            <button id="sculpt-mode-toggle" type="button" disabled>Enter Sculpt Mode</button>
+            <button id="sculpt-undo" type="button" disabled>Undo stroke</button>
+            <button id="sculpt-redo" type="button" disabled>Redo stroke</button>
+            <button id="sculpt-cancel" type="button" disabled>Cancel stroke</button>
+          </div>
+          <div class="sculpt-settings">
+            <label>Preset<select id="sculpt-preset" disabled><option value="custom">Custom</option><option value="anatomy">Anatomy blockout</option><option value="clay">Clay buildup</option><option value="smooth">Surface polish</option><option value="crease">Fine crease</option><option value="pinch">Pinch detail</option><option value="inflate">Volume inflate</option></select></label>
+            <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option></select></label>
+            <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
+            <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
+            <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
+          </div>
+          <div class="sculpt-mask-controls">
+            <label>Tool mode<select id="sculpt-mode" disabled><option value="sculpt">Sculpt</option><option value="paint">Mask Paint</option><option value="erase">Mask Erase</option></select></label>
+            <div class="sculpt-actions">
+              <button id="sculpt-mask-invert" type="button" disabled>Invert mask</button>
+              <button id="sculpt-mask-clear" type="button" disabled>Clear mask</button>
+            </div>
+          </div>
+          <div class="sculpt-symmetry" role="group" aria-label="Sculpt symmetry">
+            <span>SYMMETRY</span>
+            <label><input id="sculpt-symmetry-x" type="checkbox" disabled> X</label>
+            <label><input id="sculpt-symmetry-y" type="checkbox" disabled> Y</label>
+            <label><input id="sculpt-symmetry-z" type="checkbox" disabled> Z</label>
+          </div>
+          <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
+        </section>
         <section class="mesh-edit-panel" aria-label="Mesh component editing">
           <div class="mesh-edit-heading"><span>EDIT MODE</span><span id="mesh-edit-status">No component selected</span></div>
           <div class="mesh-mode-row" role="group" aria-label="Component selection mode">
