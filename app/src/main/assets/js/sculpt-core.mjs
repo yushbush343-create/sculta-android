@@ -266,7 +266,7 @@ export function applySculptHistoryEntry(positions, entry, direction = 'undo') {
 }
 
 
-export function applySculptMaskSample({ mask, stroke, positions, center, radius, strength = 1, pressure = 1, falloff = 'smooth', mode = 'paint' } = {}) {
+export function applySculptMaskSample({ mask, stroke, positions, center, radius, face = null, strength = 1, pressure = 1, falloff = 'smooth', mode = 'paint' } = {}) {
   validatePositions(positions);
   const vertexCount = positions.length / 3;
   if (!(mask instanceof Float32Array) || mask.length !== vertexCount ||
@@ -282,19 +282,33 @@ export function applySculptMaskSample({ mask, stroke, positions, center, radius,
   if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Mask falloff must be smooth or linear.');
   if (!['paint', 'erase'].includes(mode)) throw new TypeError('Mask mode must be paint or erase.');
   let changedCount = 0;
+  function applyWeight(vertex, weight) {
+    const amount = brushStrength * brushPressure * weight;
+    if (amount <= 1e-8) return;
+    const next = mode === 'paint' ? mask[vertex] + (1 - mask[vertex]) * amount : mask[vertex] * (1 - amount);
+    if (Math.abs(next - mask[vertex]) <= 1e-8) return;
+    if (!stroke.before.has(vertex)) stroke.before.set(vertex, mask[vertex]);
+    mask[vertex] = Math.max(0, Math.min(1, next));
+    changedCount += 1;
+  }
+  let covered = false;
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const offset = vertex * 3;
     const distance = Math.hypot(positions[offset] - origin[0], positions[offset + 1] - origin[1], positions[offset + 2] - origin[2]);
     if (distance >= brushRadius) continue;
     const edge = 1 - distance / brushRadius;
     const weight = falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge;
-    const amount = brushStrength * brushPressure * weight;
-    if (amount <= 1e-8) continue;
-    const next = mode === 'paint' ? mask[vertex] + (1 - mask[vertex]) * amount : mask[vertex] * (1 - amount);
-    if (Math.abs(next - mask[vertex]) <= 1e-8) continue;
-    if (!stroke.before.has(vertex)) stroke.before.set(vertex, mask[vertex]);
-    mask[vertex] = Math.max(0, Math.min(1, next));
-    changedCount += 1;
+    covered = true;
+    applyWeight(vertex, weight);
+  }
+  // A brush can fit entirely between vertices. Use the hit triangle as
+  // the smallest paintable patch only when the normal footprint is empty.
+  if (!covered && face) {
+    const corners = new Set([face.a, face.b, face.c]);
+    for (const vertex of corners) {
+      if (!Number.isInteger(vertex) || vertex < 0 || vertex >= vertexCount) throw new RangeError('Invalid mask face index.');
+    }
+    for (const vertex of corners) applyWeight(vertex, 1);
   }
   stroke.sampleCount += 1;
   return { changedCount, touchedVertexCount: stroke.before.size };

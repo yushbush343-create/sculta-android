@@ -245,3 +245,13 @@ test('mask stroke strength is independent of mesh size in viewport', async () =>
     assert.equal(mask[4], 1);
   }
 });
+
+test('a sparse mask dab falls back to the raycast triangle without painting adjacent faces', () => {
+  const positions = new Float32Array([-1,-1,0, 1,-1,0, 0,1,0, 0,0,-2]);
+  const mask = new Float32Array(4);
+  const sample = {mask, positions, center:[0,0,0], radius:0.05, strength:0.5, face:{a:0,b:1,c:2}};
+  applySculptMaskSample({...sample, stroke:beginSculptStroke('sparse')});
+  assert.deepEqual([...mask], [0.5,0.5,0.5,0]);
+  applySculptMaskSample({...sample, center:[0,1,0], stroke:beginSculptStroke('sparse')});
+  assert.deepEqual([...mask], [0.5,0.5,0.75,0]);
+});

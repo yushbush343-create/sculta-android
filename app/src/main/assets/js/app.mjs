@@ -203,8 +203,8 @@ function renderSculptPanel() {
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
   for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
-  el('sculpt-undo').disabled = appBusy || !(viewport.sculptUndoHistory.length || viewport.sculptMaskUndoHistory.length);
-  el('sculpt-redo').disabled = appBusy || !(viewport.sculptRedoHistory.length || viewport.sculptMaskRedoHistory.length);
+  el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
+  el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active
     ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
@@ -501,7 +501,7 @@ async function exportModel() {
       bytes = viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
       const sceneSnapshot = viewport?.modelRoot
-        ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb()) }
+        ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb({ project: true })) }
         : null;
       const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
       const project = createProject({
@@ -705,7 +705,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       if (project.sceneSnapshot) {
         const activeViewport = await ensureViewport();
         if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
-        await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data));
+        await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data), { project: true });
         const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime, project.rigs);
         notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
       } else {
