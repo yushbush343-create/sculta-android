@@ -231,3 +231,17 @@ test('sculpt brush presets provide valid, independent quick-start settings', () 
   assert.equal(resolveSculptBrushPreset('anatomy').radius, 0.48);
   assert.throws(() => resolveSculptBrushPreset('unknown'), /preset/i);
 });
+
+
+test('mask stroke strength is independent of mesh size in viewport', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../app/src/main/assets/js/viewport.mjs', import.meta.url), 'utf8');
+  const assignment = source.match(/this\.sculptStroke\.brushStrength = ([^;]+);/)[1];
+  const resolve = new Function('resolveSculptBrushStrength', 'geometryRadius', 'return function () { return ' + assignment + '; }');
+  for (const radius of [0.01, 1, 100]) {
+    const strength = resolve(resolveSculptBrushStrength, radius).call({sculptStroke:{maskMode:'paint'}, sculptSettings:{strength:1}});
+    const mask = new Float32Array(plane.length / 3);
+    applySculptMaskSample({mask, positions:plane, stroke:beginSculptStroke('mesh'), center:[0,0,0], radius:1.1, strength});
+    assert.equal(mask[4], 1);
+  }
+});
