@@ -438,7 +438,7 @@ export class ScultaViewport {
     const geometryRadius = found.mesh.geometry.boundingSphere?.radius || 0;
     this.sculptStroke.geometryRadius = geometryRadius;
     this.sculptStroke.brushRadius = resolveSculptBrushRadius(this.sculptSettings.radius, geometryRadius);
-    this.sculptStroke.brushStrength = resolveSculptBrushStrength(this.sculptSettings.strength, geometryRadius);
+    this.sculptStroke.brushStrength = this.sculptStroke.maskMode ? this.sculptSettings.strength : resolveSculptBrushStrength(this.sculptSettings.strength, geometryRadius);
     this.sculptStroke.lastDabCenter = null;
     found.mesh.geometry.computeBoundingBox();
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
@@ -570,6 +570,7 @@ export class ScultaViewport {
     if (mesh?.geometry?.getAttribute('position')) {
       if (this.sculptStroke.maskMode) {
         for (const [vertex, value] of this.sculptStroke.before) mesh.userData.scultaMask[vertex] = value;
+        this.updateSculptMaskDisplay(mesh);
       } else {
         cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke);
         mesh.geometry.getAttribute('position').needsUpdate = true;
