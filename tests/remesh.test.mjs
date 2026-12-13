@@ -73,6 +73,10 @@ test('volume compensation and exact scene undo after fusion',()=>{
   assert.equal(a.geometry,original);
   assert.equal(a.userData.scultaMask[0],1);
   assert.equal(view.hasEdits,true);
+  assert.equal(view.stepHistory("redo"),"viewport");
+  assert.equal(root.children.length,1);
+  assert.equal(view.stepHistory("undo"),"viewport");
+  assert.deepEqual(root.children,[a,b]);
   a.position.y=5;
   assert.throws(()=>view.applyRemesh(job,result),/changed/i);
   assert.deepEqual(root.children,[a,b]);

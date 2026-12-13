@@ -1,3 +1,4 @@
+import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {unwrap,pack,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
@@ -74,12 +75,25 @@ export function bindTexture(getView,notify,checkpoint) {
       if(stroke) finish();
       abort.abort();
       view.paint=null;
+      view.onHistoryChange?.();
       el('panel').hidden=true;
       el('open').textContent='Edit texture';
       el('size').disabled=false;
       preview.clearRect(0,0,map.width,map.height);
     }
-    view.paint={close};
+    function replay(direction) {
+      if (geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
+      const [src,dst]=direction==='undo'?[undo,redo]:[redo,undo];
+      if (!src.length || stroke) return false;
+      const record=src.at(-1);
+      active=record.active;
+      dst.push(stamp(snapshot(),record));
+      current().ctx.putImageData(record.image,0,0);
+      src.pop();
+      sync(); save();
+      return true;
+    }
+    view.paint={close,get drawing(){return !!stroke;},history:{scope:'paint',undo,redo,apply:replay}};
     el('open').textContent='Done';
     el('panel').hidden=false;
     el('tool').value='paint';
@@ -208,12 +222,7 @@ export function bindTexture(getView,notify,checkpoint) {
           layers.push({ctx:surface(size),visible:true,opacity:1});
           active=layers.length-1;
         } else if(action==='undo'||action==='redo') {
-          const [src,dst]=action==='undo'?[undo,redo]:[redo,undo];
-          if(!src.length) return;
-          const record=src.pop();
-          active=record.active;
-          dst.push(snapshot());
-          current().ctx.putImageData(record.image,0,0);
+          return view.stepHistory(action,'paint');
         } else return install(transform(uv,charts[selected],action));
         sync(); save();
       } catch(error) { notify(error.message,true); }
@@ -235,9 +244,10 @@ export function bindTexture(getView,notify,checkpoint) {
       const before=stroke.before;
       stroke=null;
       if(cancel) { layers[before.active].ctx.putImageData(before.image,0,0); draw(); return; }
+      view.recordAction(before);
       undo.push(before);
       if(undo.length>Math.min(12,2097152/(size*size))) undo.shift();
-      redo=[];
+      redo.length=0;
       save();
     }
     function sample(event,target) {

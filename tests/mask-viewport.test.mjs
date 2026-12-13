@@ -172,3 +172,48 @@ test('undoing mirror restores mask weights and their preview', () => {
   assert.equal(mesh.userData.scultaMask?.[0],1);
   assert.equal(mesh.children[0].geometry.attributes.scultaMask.getX(0),1);
 });
+
+test('global history follows mask, move and sculpt order and discards a redo branch', () => {
+  const {view,mesh,dab}=fixture();
+  Object.assign(view,{editHistory:[],componentMode:'object',riggedMeshes:new Map()});
+  dab('paint',-1,-1,1);
+  view.applyTransform({values:[2,0,0]});
+  view.clearSculptMask();
+  assert.equal(view.stepHistory('undo'),'sculpt');
+  assert.equal(mesh.userData.scultaMask[0],1);
+  assert.equal(view.stepHistory('undo'),'viewport');
+  assert.equal(mesh.position.x,0);
+  assert.equal(view.stepHistory('undo'),'sculpt');
+  assert.equal(mesh.userData.scultaMask[0],0);
+  assert.equal(view.stepHistory('redo'),'sculpt');
+  assert.equal(view.stepHistory('redo'),'viewport');
+  assert.equal(mesh.position.x,2);
+  view.applyTransform({values:[1,0,0]});
+  assert.equal(view.stepHistory('redo'),null);
+  assert.equal(mesh.userData.scultaMask[0],1);
+});
+
+test('modifier undo and redo preserve vertex count and mask preview', () => {
+  const {view,mesh}=sculptWithModifiers(true);
+  const count=mesh.geometry.attributes.position.count;
+  view.stepHistory('undo');
+  assert.equal(mesh.geometry.attributes.position.count,4);
+  assert.equal(mesh.userData.scultaMask[0],1);
+  view.stepHistory('redo');
+  assert.equal(mesh.geometry.attributes.position.count,count);
+  view.stepHistory('undo');
+  assert.equal(mesh.userData.scultaMask[0],1);
+});
+
+test('history traverses a topology change before accessing the old vertex indices', () => {
+  const {view,mesh,sculpted}=sculptWithModifiers(true);
+  const mirrored=mesh.geometry.attributes.position.array.slice();
+  assert.throws(()=>view.stepHistory('undo','sculpt'), /viewport/);
+  assert.equal(view.stepHistory('undo'),'viewport');
+  assert.equal(view.stepHistory('undo'),'sculpt');
+  assert.notDeepEqual(mesh.geometry.attributes.position.array,sculpted);
+  assert.equal(view.stepHistory('undo'),'sculpt');
+  assert.equal(mesh.userData.scultaMask[0],0);
+  for (const kind of ['sculpt','sculpt','viewport']) assert.equal(view.stepHistory('redo'),kind);
+  assert.deepEqual(mesh.geometry.attributes.position.array,mirrored);
+});

@@ -1,3 +1,4 @@
+import {stamp,nextAction,newerThan} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
@@ -804,6 +805,41 @@ export class ScultaViewport {
     if (state.levels.length === 1) levelsFor.delete(mesh);
   }
 
+  discardRedo() {
+    for (const entry of this.editRedoHistory || []) {
+      if (entry.kind === 'remesh') disposeObject(entry.output);
+    }
+    this.editRedoHistory = [];
+    if (this.sculptRedoHistory) this.sculptRedoHistory.length = 0;
+    for (const state of this.riggedMeshes?.values() ?? []) {
+      if (state.redo) state.redo.length = 0;
+    }
+    for (const tool of [this.paint, this.retopo]) {
+      if (tool?.history) tool.history.redo.length = 0;
+    }
+  }
+
+  recordAction(entry) {
+    this.discardRedo();
+    stamp(entry);
+    this.onHistoryChange?.();
+  }
+
+  stepHistory(direction, expected) {
+    if (!['undo','redo'].includes(direction)) throw Error('Unknown history direction.');
+    if (this.sculptStroke || this.paint?.drawing || this.weights?.drawing) throw Error('Finish the stroke first.');
+    const action = nextAction(this,direction);
+    if (!action) return null;
+    if (action.scope === 'viewport' && (this.paint || this.retopo) &&
+        (direction === 'undo' ? this.editHistory : this.editRedoHistory).at(-1)?.kind !== 'object') {
+      throw Error('Close texture or cage editing before restoring this edit.');
+    }
+    if (expected && action.scope !== expected) throw Error('Use the main ' + direction + ' button for the ' + action.scope + ' edit first.');
+    if (!action.apply()) throw Error('Cannot restore that edit.');
+    this.onHistoryChange?.();
+    return action.scope;
+  }
+
   recordSculptEdit(entry) {
     const state = levelsFor.get(entry.mesh);
     if (state) {
@@ -812,16 +848,19 @@ export class ScultaViewport {
       else if (!entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
       this.onLevelChange?.();
     }
+    this.recordAction(entry);
     this.sculptUndoHistory.push(entry);
     if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
     this.sculptRedoHistory.length = 0;
   }
 
   undoSculptStroke() {
+    if (nextAction(this,'undo')?.scope !== 'sculpt') return false;
     return this.restoreSculptEdit('undo', this.sculptUndoHistory, this.sculptRedoHistory);
   }
 
   redoSculptStroke() {
+    if (nextAction(this,'redo')?.scope !== 'sculpt') return false;
     return this.restoreSculptEdit('redo', this.sculptRedoHistory, this.sculptUndoHistory);
   }
 
@@ -1067,6 +1106,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.discardRedo();
     this.pendingLoad = null;
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
@@ -1184,8 +1224,14 @@ export class ScultaViewport {
     const positions=g.attributes.position.array, indices=g.index.array;
     this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
     this.baseMeshesByObject.set(mesh.uuid,{positions:new Float32Array(positions),indices:new Uint32Array(indices)});
+    // UV seams can split and reorder vertices. Old indices must never hit the new mesh.
+    this.discardRedo();
+    this.sculptUndoHistory = this.sculptUndoHistory.filter(entry => entry.mesh !== mesh);
+    this.editHistory = this.editHistory.filter(entry =>
+      entry.mesh !== mesh || !['components','modifier'].includes(entry.kind));
     mesh.geometry=g;
     old.dispose();
+    this.onHistoryChange?.();
   }
 
   prepareEditableMeshes() {
@@ -1387,8 +1433,8 @@ export class ScultaViewport {
     if (geometry.getAttribute('position').count !== count || geometry.index?.count !== indices?.length) {
       // Three.js reuses an existing normal buffer even when its size is stale.
       geometry.deleteAttribute('normal');
-      this.sculptUndoHistory = this.sculptUndoHistory.filter(entry => entry.mesh !== mesh);
-      this.sculptRedoHistory = this.sculptRedoHistory.filter(entry => entry.mesh !== mesh);
+      // Earlier strokes are reachable only after their original topology is restored.
+      if (mesh.userData.scultaMask?.length !== count) delete mesh.userData.scultaMask;
     }
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices ? new THREE.BufferAttribute(indices, 1) : null);
@@ -1398,8 +1444,8 @@ export class ScultaViewport {
     geometry.computeBoundingSphere();
   }
 
-  recordEditHistory(mesh, kind) {
-    this.editHistory.push(kind === 'object'
+  captureEditHistory(mesh, kind) {
+    return kind === 'object'
       ? { mesh, kind, hadEdits:this.hasEdits, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone() }
       : {
           mesh,
@@ -1410,7 +1456,11 @@ export class ScultaViewport {
           indices: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null,
           componentMode: this.componentMode,
           selection: Object.fromEntries(Object.entries(this.componentSelections).map(([mode, ids]) => [mode, [...ids]]))
-        });
+        };
+  }
+
+  recordEditHistory(mesh, kind) {
+    this.editHistory.push(this.captureEditHistory(mesh, kind));
     this.trimEditHistory();
   }
 
@@ -1541,13 +1591,17 @@ export class ScultaViewport {
     };
   }
 
-  recordMaterialHistory(mesh) {
+  captureMaterialHistory(mesh) {
     const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    this.editHistory.push({
+    return {
       mesh, kind: 'material', hadEdits:this.hasEdits,
       materials: source.map((material) => material?.clone?.() || material),
       wasArray: Array.isArray(mesh.material)
-    });
+    };
+  }
+
+  recordMaterialHistory(mesh) {
+    this.editHistory.push(this.captureMaterialHistory(mesh));
     this.trimEditHistory();
   }
 
@@ -1669,16 +1723,20 @@ export class ScultaViewport {
     return this.selectedObject ? (this.modifierStacks.get(this.selectedObject.uuid) || []).map((item) => ({ ...item })) : [];
   }
 
-  recordModifierHistory(mesh) {
-    this.editHistory.push({
+  captureModifierHistory(mesh) {
+    return {
       mesh, kind: 'modifier',
       uv: mesh.geometry.attributes.uv?.array.slice(), mask: mesh.userData.scultaMask?.slice(),
       hadEdits: this.hasEdits,
       positions: new Float32Array(mesh.geometry.getAttribute('position').array),
       indices: new Uint32Array(mesh.geometry.index.array),
       base: this.baseMeshesByObject.get(mesh.uuid),
-      stack: this.selectedModifierStack()
-    });
+      stack: (this.modifierStacks.get(mesh.uuid) || []).map(item => ({...item}))
+    };
+  }
+
+  recordModifierHistory(mesh) {
+    this.editHistory.push(this.captureModifierHistory(mesh));
     this.trimEditHistory();
   }
 
@@ -1857,10 +1915,20 @@ export class ScultaViewport {
     output.quaternion.copy(first.quaternion);
     output.scale.copy(first.scale);
     const entry = {kind:'remesh',sources,output,hadEdits:this.hasEdits,sculpt:this.sculptMode,
-      undo:this.sculptUndoHistory,redo:this.sculptRedoHistory};
+      undo:this.sculptUndoHistory};
+    this.installRemesh(entry, false, topology);
+  }
+
+  installRemesh(entry, replay, topology) {
+    const {output, sources} = entry;
+    const positions = output.geometry.attributes.position.array;
+    const indices = output.geometry.index.array;
+    topology ??= buildMeshTopology(positions,indices);
+    if (replay) entry.undo = this.sculptUndoHistory;
     this.setSculptMode(false);
     this.sculptUndoHistory = [];
-    this.sculptRedoHistory = [];
+    this.sculptRedoHistory = entry.afterRedo || [];
+    entry.afterRedo = null;
     for (const {mesh} of sources) {
       mesh.removeFromParent();
       this.topologyByObject.delete(mesh.uuid);
@@ -1871,8 +1939,10 @@ export class ScultaViewport {
     this.topologyByObject.set(output.uuid,topology);
     this.baseMeshesByObject.set(output.uuid,{positions:positions.slice(),indices:indices.slice()});
     this.modifierStacks.set(output.uuid,[]);
-    this.editHistory.push(entry);
-    this.trimEditHistory();
+    if (!replay) {
+      this.editHistory.push(entry);
+      this.trimEditHistory();
+    }
     this.hasEdits = true;
     this.refreshRemeshSelection(output,entry.sculpt);
   }
@@ -1880,7 +1950,6 @@ export class ScultaViewport {
   restoreRemesh(entry) {
     this.setSculptMode(false);
     entry.output.removeFromParent();
-    disposeObject(entry.output);
     this.topologyByObject.delete(entry.output.uuid);
     this.baseMeshesByObject.delete(entry.output.uuid);
     this.modifierStacks.delete(entry.output.uuid);
@@ -1893,29 +1962,48 @@ export class ScultaViewport {
       this.baseMeshesByObject.set(mesh.uuid,{positions:positions.slice(),indices:new Uint32Array(indices)});
       this.modifierStacks.set(mesh.uuid,[]);
     }
+    entry.afterRedo = this.sculptRedoHistory;
     this.sculptUndoHistory = entry.undo;
-    this.sculptRedoHistory = entry.redo;
+    this.sculptRedoHistory = [];
     this.hasEdits = entry.hadEdits;
     this.refreshRemeshSelection(entry.sources[0].mesh,entry.sculpt);
     return true;
   }
 
   trimEditHistory() {
+    this.recordAction(this.editHistory.at(-1));
     if (this.editHistory.length <= 20) return;
     const expired = this.editHistory.shift();
+    if (['components','modifier'].includes(expired.kind)) {
+      this.sculptUndoHistory = this.sculptUndoHistory.filter(item =>
+        item.mesh !== expired.mesh || newerThan(item, expired));
+    }
     if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
   }
 
-  undoEdit() {
-    const last = this.editHistory.at(-1);
+  undoEdit(direction = 'undo') {
+    const undo = direction === 'undo';
+    this.editRedoHistory ??= [];
+    const source = undo ? this.editHistory : this.editRedoHistory;
+    const destination = undo ? this.editRedoHistory : this.editHistory;
+    const last = source.at(-1);
     if(last && ['modifier','components','remesh'].includes(last.kind)&&faces.has(last.mesh||last.output)) throw Error('Undo would invalidate shape keys.');
     if (last && ['components','modifier'].includes(last.kind) && regions.has(last.mesh.geometry))
       throw Error('Clear face sets before undoing the topology edit.');
     if (last && ['components','modifier','remesh'].includes(last.kind) && levelsFor.has(last.mesh || last.output))
       throw Error('Undo subdivision levels before undoing this geometry edit.');
-    const entry = this.editHistory.pop();
-    if (!entry) return false;
-    if (entry.kind === 'remesh') return this.restoreRemesh(entry);
+    if (!last) return false;
+    const entry = last;
+    if (entry.kind === 'remesh') {
+      source.pop();
+      destination.push(entry);
+      if (undo) return this.restoreRemesh(entry);
+      this.installRemesh(entry, true);
+      return true;
+    }
+    const inverse = entry.kind === 'material' ? this.captureMaterialHistory(entry.mesh)
+      : entry.kind === 'modifier' ? this.captureModifierHistory(entry.mesh)
+      : this.captureEditHistory(entry.mesh,entry.kind);
     if (entry.kind === 'material') {
       entry.mesh.material = entry.wasArray ? entry.materials : entry.materials[0];
       for (const material of entry.materials) material?.needsUpdate && (material.needsUpdate = true);
@@ -1923,6 +2011,7 @@ export class ScultaViewport {
     } else if (entry.kind === 'modifier') {
       const geometry = entry.mesh.geometry;
       if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
+      else delete entry.mesh.userData.scultaMask;
       this.replaceMeshBuffers(entry.mesh, entry.positions, entry.indices,entry.uv);
       this.baseMeshesByObject.set(entry.mesh.uuid, entry.base);
       this.modifierStacks.set(entry.mesh.uuid, entry.stack.map((item) => ({ ...item })));
@@ -1936,6 +2025,7 @@ export class ScultaViewport {
     } else {
       const geometry = entry.mesh.geometry;
       if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
+      else delete entry.mesh.userData.scultaMask;
       this.replaceMeshBuffers(entry.mesh, entry.positions, entry.indices,entry.uv);
       const topology = geometry.index
         ? buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array)
@@ -1952,6 +2042,8 @@ export class ScultaViewport {
       this.refreshComponentOverlay();
       this.selectionBox?.update();
     }
+    source.pop();
+    destination.push(stamp(inverse,entry));
     this.hasEdits = Boolean(entry.hadEdits || this.editHistory.length || this.sculptUndoHistory.length);
     this.onEditChange(this.describeEditState());
     return true;
@@ -2020,6 +2112,7 @@ export class ScultaViewport {
       skinned.morphTargetInfluences=mesh.morphTargetInfluences.slice();
     }
     if(cages.has(mesh)) cages.set(skinned,cages.get(mesh));
+    this.discardRedo();
     this.editHistory=this.editHistory.filter(entry=>{
       if(entry.output===mesh) return false;
       if(entry.mesh!==mesh) return true;

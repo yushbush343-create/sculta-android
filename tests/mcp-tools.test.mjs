@@ -29,7 +29,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_get',
     'sculta_material_set',
     'sculta_material_preset',
-    'sculta_undo'
+    'sculta_undo', 'sculta_redo'
   ]);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

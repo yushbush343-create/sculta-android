@@ -362,7 +362,8 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [x] ~~Rotate three local checkpoints in a single IndexedDB transaction. Preserve the previous single checkpoint on upgrade. Offer another copy after a checksum failure.~~
 - [x] ~~Prepare incoming scene geometry, modifiers, masks, paint layers, animation links, rigs and the saved pose before replacing the live viewport. Reject stale loads and preserve undo on validation failure.~~
 - [ ] Add exact size checks before destructive edits. Verify Android process death, peak memory during scene swaps and storage exhaustion on device. On the Tecno, try a project with a missing rig target while a modifier is selected. Confirm the previous selection and undo still work, then load a valid rigged project and scrub its animation.
-- [ ] Replace separate edit histories with one chronological command log. Test interleaved sculpt, mask, mesh, cage, paint and weight edits, redo invalidation and memory limits.
+- [x] ~~Order supported viewport, sculpt, mask, cage, texture stroke and weight edits across the toolbar and MCP. Add viewport redo, remesh replay and branch invalidation.~~
+- [ ] Test on the Tecno. Invert a mask, move the object, undo twice, redo twice, undo and make a different edit. Confirm Redo clears. Check peak memory with a dense remesh and layered paint strokes. Keep independent buffer limits. Cage and texture stroke records currently expire when their editor closes. Extend history across those closures after memory profiling.
 - [ ] Verify upgrades, camera framing, selection, large files, low memory and interrupted Android saves. Undo history remains session-local.
 
 ### 22–40 — Planned releases

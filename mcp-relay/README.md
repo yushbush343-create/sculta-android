@@ -76,7 +76,8 @@ Sculta tools:
 - `sculta_inspect` — geometry observation and craftsmanship lint.
 - `sculta_render` — render the current scene to a PNG.
 - `sculta_export` — export GLB, STEP, 3MF, STL, OBJ, SVG, PNG, or the Sculta script.
-- `sculta_undo` — undo the last modeling transaction.
+- `sculta_undo` — undo the latest supported editor action or a script transaction on an unedited scene.
+- `sculta_redo` — redo the next available viewport edit. Both tools report the affected scope and revision. Update the relay catalogue and Android app together.
 
 Binary results are returned as base64 and capped at 4 MiB per MCP response. Larger exports should be saved locally from the Android app.
 

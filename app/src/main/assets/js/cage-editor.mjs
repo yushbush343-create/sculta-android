@@ -1,3 +1,4 @@
+import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
 import {cages,inspect,edit,trace,obj} from './retopo.mjs';
@@ -58,6 +59,7 @@ export function bindCage(getViewport,notify,checkpoint) {
       dispose();
       overlay.removeFromParent();
       view.retopo=null;
+      view.onHistoryChange?.();
       el('panel').hidden=true;
       el('toggle').textContent='Build cage';
       el('panel').onclick=el('panel').onchange=null;
@@ -90,12 +92,20 @@ export function bindCage(getViewport,notify,checkpoint) {
     }
     function commit(next,selection=[],history=true) {
       inspect(next);
-      if(history) { undo.push(cage); if(undo.length>30) undo.shift(); redo.length=0; }
+      if(history) { view.recordAction(cage); undo.push(cage); if(undo.length>30) undo.shift(); redo.length=0; }
       cage=next;
       cages.set(mesh,cage);
       ids=selection;
       draw();
       checkpoint();
+    }
+    function replay(direction) {
+      moving=false;
+      const [from,to]=direction==='undo'?[undo,redo]:[redo,undo];
+      if (!from.length) return false;
+      to.push(stamp(cage,from.at(-1)));
+      commit(from.pop(),[],false);
+      return true;
     }
     function tap(pointer,rect) {
       if(!el('show').checked) return notify('Show the cage to edit it.',true);
@@ -145,8 +155,7 @@ export function bindCage(getViewport,notify,checkpoint) {
           if(!cage.points.length) throw Error('Add cage points first.');
           window.NativeBridge.saveExport('cage.obj','text/plain',bytesToBase64(new TextEncoder().encode(obj(cage))));
         } else if(action==='undo'||action==='redo') {
-          const [from,to]=action==='undo'?[undo,redo]:[redo,undo];
-          if(from.length) { to.push(cage); return commit(from.pop(),[],false); }
+          return view.stepHistory(action,'cage');
         } else {
           const snap=['wrap','slide','relax'].includes(action)?projector(mesh.geometry,ids.length||cage.points.length):undefined;
           return commit(edit(cage,action,ids,snap));
@@ -154,7 +163,7 @@ export function bindCage(getViewport,notify,checkpoint) {
         draw();
       } catch(error) { notify(error.message,true); }
     };
-    view.retopo={tap,close,sync};
+    view.retopo={tap,close,sync,history:{scope:'cage',undo,redo,apply:replay}};
     draw();
   };
 }

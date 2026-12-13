@@ -82,6 +82,8 @@ export function bindRemeshPanel(getView, notify) {
   };
   el('undo').onclick = () => {
     const view = getView();
-    if (view.editHistory.at(-1)?.kind === 'remesh' && view.undoEdit()) notify('Original geometry restored.');
+    try {
+      if (view.editHistory.at(-1)?.kind === 'remesh' && view.stepHistory('undo','viewport')) notify('Original geometry restored.');
+    } catch (error) { notify(error.message,true); }
   };
 }

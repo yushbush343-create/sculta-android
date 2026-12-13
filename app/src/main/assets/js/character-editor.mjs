@@ -1,3 +1,4 @@
+import {stamp} from './history.mjs';
 import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
@@ -95,7 +96,8 @@ function changed(view,mesh) {
   view.weights?.update();
   view.hasEdits=true;
 }
-function remember(s,g,before) {
+function remember(view,s,g,before) {
+  view.recordAction(before);
   s.undo.push(before);
   if(s.undo.length>Math.max(1,Math.min(16,Math.floor(8388608/(24*g.attributes.position.count))))) s.undo.shift();
   s.redo.length=0;
@@ -133,7 +135,7 @@ function enablePaint(view,mesh,s,save) {
   function finish(cancel) {
     if(!stroke) return;
     if(cancel) { restore(g,stroke.before); changed(view,mesh); }
-    else if(stroke.modified) { remember(s,g,stroke.before); save(); }
+    else if(stroke.modified) { remember(view,s,g,stroke.before); save(); }
     stroke=null;
   }
   canvas.addEventListener('pointerdown',e=>{
@@ -148,7 +150,7 @@ function enablePaint(view,mesh,s,save) {
     canvas.addEventListener(type,e=>{ if(e.pointerId===stroke?.id) finish(type!=='pointerup'); },options);
   const button=panel().querySelector('[data-joint=paint]');
   button.textContent='Finish painting';
-  view.weights={update,preview(render){
+  view.weights={update,get drawing(){return !!stroke;},preview(render){
     const old=mesh.material,attr=g.attributes.color;
     try { mesh.material=mat; g.setAttribute('color',colors); render(); }
     finally { mesh.material=old; if(attr) g.setAttribute('color',attr); else g.deleteAttribute('color'); }
@@ -192,6 +194,15 @@ export function bindCharacter(getView,notify,render,save) {
       panel().querySelector('[data-joint=unbind]').textContent='Unbind mesh';
     }
     s.undo??=[]; s.redo??=[];
+    s.history ??= {scope:'weights',undo:s.undo,redo:s.redo,apply(direction) {
+      const from=s[direction], to=direction==='undo'?s.redo:s.undo;
+      if (!from.length || mesh.geometry!==g) return false;
+      to.push(stamp(snapshot(g),from.at(-1)));
+      restore(g,from.pop());
+      changed(view,mesh);
+      render(); save();
+      return true;
+    }};
     try {
       if(view.animationPlaying) {
         view.animationPlaying=false;
@@ -233,6 +244,7 @@ export function bindCharacter(getView,notify,render,save) {
         g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight');
         mesh.parent.add(plain); mesh.removeFromParent();
         s.helper.removeFromParent(); s.helper.dispose(); s.skeleton.dispose();
+        view.discardRedo();
         view.riggedMeshes.delete(mesh);
         view.editHistory=view.editHistory.filter(entry=>entry.mesh!==mesh);
         view.prepareEditableMeshesFor(plain);
@@ -244,13 +256,11 @@ export function bindCharacter(getView,notify,render,save) {
       if(action==='mirror') {
         const before=snapshot(g);
         const result=mirror(g,ids(s));
-        remember(s,g,before);
+        remember(view,s,g,before);
         info(result.matched+' mirrored · '+result.missing+' unmatched');
       }
       if(['undo','redo'].includes(action)) {
-        const from=s[action], to=action==='undo'?s.redo:s.undo;
-        if(!from.length) throw Error('No weight history available.');
-        to.push(snapshot(g)); restore(g,from.pop());
+        return view.stepHistory(action,'weights');
       }
       changed(view,mesh);
       render(); save();

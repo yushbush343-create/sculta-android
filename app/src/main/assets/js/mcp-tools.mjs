@@ -88,7 +88,12 @@ export const SCULTA_TOOLS = [
   },
   {
     name: 'sculta_undo',
-    description: 'Undo the most recent Sculta modeling transaction.',
+    description: 'Undo the latest supported editor action, or the previous script transaction on an unedited scene.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'sculta_redo',
+    description: 'Redo the next available viewport edit in the current session.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
@@ -158,6 +163,8 @@ export async function executeScultaTool(name, args = {}, context) {
       return context.setMaterial(args);
     case 'sculta_material_preset':
       return context.applyMaterialPreset(args.name);
+    case 'sculta_redo':
+      return context.redo();
     case 'sculta_undo':
       return context.undo();
     default:

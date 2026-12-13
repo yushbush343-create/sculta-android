@@ -188,7 +188,8 @@ public final class LocalMcpServer {
                 new JSONObject().put("format", new JSONObject().put("type", "string").put("enum",
                         new JSONArray().put("glb").put("step").put("3mf").put("stl").put("obj").put("svg").put("png").put("sculta").put("txt"))),
                 new JSONArray().put("format")));
-        tools.put(tool("sculta_undo", "Undo the most recent Sculta modeling transaction.", new JSONObject(), new JSONArray()));
+        tools.put(tool("sculta_undo", "Undo the latest supported editor action.", new JSONObject(), new JSONArray()));
+        tools.put(tool("sculta_redo", "Redo the next available viewport edit.", new JSONObject(), new JSONArray()));
         return tools;
     }
 

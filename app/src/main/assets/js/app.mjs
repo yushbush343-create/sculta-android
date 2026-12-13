@@ -1,3 +1,4 @@
+import {nextAction} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
 import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
@@ -322,6 +323,7 @@ function updateEditState(state) {
     button.classList.toggle('active', button.dataset.componentMode === mode);
   }
   el('apply-transform').disabled = appBusy || !session || count === 0;
+  updateHistoryButtons();
   el('undo-edit-button').disabled = appBusy || !session || !state?.canUndo;
   for (const button of document.querySelectorAll('[data-component-mode]')) {
     button.disabled = appBusy || !session || (button.dataset.componentMode!=='object' && !!viewport?.selectedObject?.isSkinnedMesh);
@@ -406,6 +408,7 @@ async function ensureViewport() {
       onAnimationChange: updateAnimationPanel
     });
     viewport.onLevelChange = scheduleCheckpoint;
+    viewport.onHistoryChange = updateHistoryButtons;
     return viewport;
   } catch (error) {
     viewportLoadError = error;
@@ -495,17 +498,31 @@ async function buildModel() {
   }
 }
 
-async function undoModel() {
-  if (!session) return;
-  try {
+function updateHistoryButtons() {
+  const redo = viewport && nextAction(viewport,'redo');
+  el('redo-button').disabled = appBusy || !redo;
+  el('redo-button').title = redo ? 'Redo ' + redo.scope : 'No edit to redo';
+}
+
+async function changeHistory(direction) {
+  if (!session || appBusy) throw Error('Wait for the engine to be ready.');
+  let scope = viewport?.stepHistory(direction);
+  if (!scope) {
+    if (direction==='redo') throw Error('No viewport edit to redo.');
+    if (viewport && nextAction(viewport,'redo')) throw Error('No earlier viewport edit. Redo is still available.');
+    if (viewport?.hasEdits || viewport?.paint || viewport?.retopo || viewport?.weights) {
+      throw Error('No earlier reversible edit. Save before rebuilding the script.');
+    }
     session.tx('undo');
     await renderCurrent();
-    currentRevision += 1;
-    buildTime.textContent = `UNDO · REV ${currentRevision}`;
-    notify('Last modeling transaction undone.');
-  } catch (error) {
-    notify(error.message || String(error), true);
+    scope='script';
   }
+  currentRevision++;
+  updateHistoryButtons();
+  renderSculptPanel();
+  const verb = direction==='undo' ? 'Undid' : 'Redid';
+  notify(verb+' '+scope+' edit.');
+  return {success:true,revision:currentRevision,scope};
 }
 
 function resetModel() {
@@ -779,29 +796,8 @@ const mcpContext = {
     notify(`${name} material applied through Sculta MCP.`);
     return material;
   },
-  async undo() {
-    if (!session) throw new Error('Sculta engine is not ready.');
-    if (viewport?.sculptUndoHistory?.length) {
-      viewport.undoSculptStroke();
-      renderSculptPanel();
-      currentRevision += 1;
-      notify('Last sculpt stroke undone through Sculta MCP.');
-      return { success: true, revision: currentRevision, scope: 'sculpt' };
-    }
-    if (viewport?.editHistory?.length) {
-      viewport.undoEdit();
-      renderMaterialPanel();
-      currentRevision += 1;
-      notify('Last viewport edit undone through Sculta MCP.');
-      return { success: true, revision: currentRevision, scope: 'viewport' };
-    }
-    session.tx('undo');
-    await renderCurrent();
-    currentRevision += 1;
-    buildTime.textContent = `UNDO · REV ${currentRevision}`;
-    notify('Last modeling transaction undone through Sculta MCP.');
-    return { success: true, revision: currentRevision, scope: 'script' };
-  }
+  undo: () => changeHistory('undo'),
+  redo: () => changeHistory('redo')
 };
 
 window.__scultaMcpDispatch = async (toolName, args, requestId) => {
@@ -922,13 +918,13 @@ for (const axis of ['x', 'y', 'z']) {
 
 el('sculpt-undo').addEventListener('click', () => {
   if (!viewport) return;
-  try { if (viewport.undoSculptStroke()) notify('Sculpt edit undone.'); }
+  try { if (viewport.stepHistory('undo','sculpt')) notify('Sculpt edit undone.'); }
   catch (error) { notify(error.message,true); }
   renderSculptPanel();
 });
 el('sculpt-redo').addEventListener('click', () => {
   if (!viewport) return;
-  try { if (viewport.redoSculptStroke()) notify('Sculpt edit redone.'); }
+  try { if (viewport.stepHistory('redo','sculpt')) notify('Sculpt edit redone.'); }
   catch (error) { notify(error.message,true); }
   renderSculptPanel();
 });
@@ -988,7 +984,9 @@ el('animation-time').addEventListener('input', () => {
 });
 
 el('run-button').addEventListener('click', buildModel);
-el('undo-button').addEventListener('click', undoModel);
+for (const direction of ['undo','redo']) {
+  el(direction+'-button').onclick = () => changeHistory(direction).catch(error => notify(error.message,true));
+}
 el('reset-button').addEventListener('click', resetModel);
 el('import-button').addEventListener('click', importMesh);
 el('export-button').addEventListener('click', exportModel);
@@ -1016,7 +1014,7 @@ el('apply-transform').addEventListener('click', () => {
 el('undo-edit-button').addEventListener('click', () => {
   if (!viewport) return;
   try {
-    if (viewport.undoEdit()) notify('Last viewport mesh edit undone.');
+    if (viewport.stepHistory('undo','viewport')) notify('Last viewport mesh edit undone.');
     else notify('There is no viewport mesh edit to undo.', true);
   } catch(error) { notify(error.message,true); }
 });

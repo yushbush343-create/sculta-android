@@ -55,6 +55,12 @@ Use **Replace code and disconnect** to stop the phone and replace its private co
 
 Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports read-only clip playback and selection. Compound CAD scripts still require valid solids. Use animated GLB for interchange and static FBX for geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).
 
+## Undo and Redo
+
+The toolbar and MCP follow the order of supported edits across object transforms, components, modifiers, materials, remeshing, sculpting, masks, face sets, cages, texture strokes and skin weights. A new tracked edit clears the redo branch. Tool-specific buttons ask you to undo intervening actions first. Close the paint or cage editor before reverting geometry.
+
+Histories are bounded and session-local. Cage and texture stroke history expires when its editor closes. Changing UV topology invalidates incompatible vertex edits. Save before rigging, unwrapping or rebuilding. Script undo remains available on an unedited scene without pending redo. Script transactions, animation keys and rig hierarchy changes do not have toolbar redo.
+
 ## Project files
 
 Use **Save local** after building or opening a scene. Wait for **Saved locally** before leaving the app. **Recover** lists the last three manual and automatic checkpoints across all projects on this device. If a copy is damaged, review the suggested alternative and confirm again. Some tools autosave, including sculpt level changes. Use manual saves for other edits. Clearing app storage removes checkpoints. Export project files for permanent backups.
