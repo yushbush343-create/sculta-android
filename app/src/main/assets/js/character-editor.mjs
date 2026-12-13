@@ -1,3 +1,4 @@
+import {organization} from './outliner.mjs';
 import {stamp} from './history.mjs';
 import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
@@ -234,6 +235,7 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         await protectScene();
         if(view.riggedMeshes.get(mesh)!==s || mesh.geometry!==g) return;
         const plain=new T.Mesh(g,mesh.material);
+        if(organization.has(mesh)) organization.set(plain,organization.get(mesh));
         T.Object3D.prototype.copy.call(plain,mesh,false);
         plain.userData=mesh.userData;
         if(faces.has(mesh)) {

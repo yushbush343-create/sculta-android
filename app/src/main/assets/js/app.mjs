@@ -1,3 +1,5 @@
+import {drawOutliner,organization} from './outliner.mjs';
+import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
 import {nextAction} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
@@ -181,24 +183,12 @@ function updateSceneList(items) {
     return;
   }
 
-  for (const item of items) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'scene-item';
-    button.dataset.objectId = item.id;
-    button.style.paddingLeft = `${9 + item.depth * 14}px`;
-    const icon = document.createElement('span');
-    icon.className = 'scene-item-icon';
-    icon.textContent = item.type === 'Mesh' ? '◇' : '▸';
-    const label = document.createElement('span');
-    label.textContent = item.name;
-    button.append(icon, label);
-    button.addEventListener('click', () => viewport?.selectObject(item.id));
-    sceneList.append(button);
-  }
+  drawOutliner(viewport,sceneList,items);
 }
 
 function updateSelectedObject(selection) {
+  el('collection').value=organization.get(viewport?.selectedObject)?.group??'';
+  el('assign-group').disabled=!viewport?.selectedObject?.isMesh;
   for (const button of sceneList.querySelectorAll('.scene-item')) {
     button.classList.toggle('selected', Boolean(selection && button.dataset.objectId === selection.id));
   }
@@ -411,6 +401,7 @@ async function ensureViewport() {
       onAnimationChange: updateAnimationPanel
     });
     bindPerformance(viewport);
+    bindWorkspaces(viewport,notify);
     viewport.onLevelChange = scheduleCheckpoint;
     viewport.onHistoryChange = updateHistoryButtons;
     return viewport;
@@ -515,7 +506,7 @@ async function changeHistory(direction) {
   if (!scope) {
     if (direction==='redo') throw Error('No viewport edit to redo.');
     if (viewport && nextAction(viewport,'redo')) throw Error('No earlier viewport edit. Redo is still available.');
-    if (viewport?.hasEdits || viewport?.paint || viewport?.retopo || viewport?.weights) {
+    if (viewport?.hasEdits || viewport?.organizationChanged || viewport?.paint || viewport?.retopo || viewport?.weights) {
       throw Error('No earlier reversible edit. Save before rebuilding the script.');
     }
     session.tx('undo');
@@ -571,7 +562,7 @@ async function protectScene(interactive=true) {
   if (!root) return;
   if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights?.drawing)
     throw Error('Finish the stroke first.');
-  if (!viewport.hasEdits && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
+  if (!viewport.hasEdits && !viewport.organizationChanged && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
   const selected=viewport.selectedObject;
   try {
     await snapshotProject(true,true);
@@ -603,7 +594,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
-      position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+      mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     animationTime: scene ? animation.currentTime : 0,
@@ -624,6 +615,8 @@ async function openProject(project, bytes) {
     previewState.textContent = 'LIVE VIEWPORT';
     const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
     if (project.workspace) {
+      el('workspace').value=project.workspace.mode || 'all';
+      el('workspace').dispatchEvent(new Event('change'));
       activeViewport.camera.position.fromArray(project.workspace.position);
       activeViewport.controls.target.fromArray(project.workspace.target);
       activeViewport.controls.update();

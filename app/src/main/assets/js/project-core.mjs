@@ -99,7 +99,8 @@ function workspace(value) {
   if (![position, target].every(v => Array.isArray(v) && v.length === 3 &&
       v.every(n => Number.isFinite(n) && Math.abs(n) < 1e12)) ||
       position.every((n,i) => n === target[i])) throw Error('Invalid saved camera.');
-  return { workspace: { position: [...position], target: [...target] } };
+  const mode=['all','model','sculpt','uv','paint','rig','animate','render'].includes(value.mode)?{mode:value.mode}:{};
+  return { workspace: { ...mode, position: [...position], target: [...target] } };
 }
 
 function clipIndex(value) {

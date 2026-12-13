@@ -1,3 +1,4 @@
+import {organization} from './outliner.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
@@ -71,6 +72,7 @@ export class ScultaViewport {
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode: (object, node) => {
+        if(organization.has(object)) node.extras={...node.extras,scultaOrganization:organization.get(object)};
         if (object === this.selectedObject) node.extras = {...node.extras, scultaSelected:true};
         const stack = this.modifierStacks.get(object.uuid);
         if (stack?.length) {
@@ -123,6 +125,7 @@ export class ScultaViewport {
     this.componentOverlay = null;
     this.editHistory = [];
     this.hasEdits = false;
+    this.organizationChanged = false;
     this.disposed = false;
 
     this.scene = new THREE.Scene();
@@ -258,6 +261,7 @@ export class ScultaViewport {
     const hits = this.raycaster.intersectObject(this.modelRoot, true)
       .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
     const hit = hits[0];
+    if(organization.get(hit?.object)?.locked) return;
     if (!hit) {
       if (this.componentMode === 'object') this.selectObject(null);
       else this.clearComponentSelection();
@@ -1026,6 +1030,11 @@ export class ScultaViewport {
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      const org=mesh.userData.scultaOrganization;
+      delete mesh.userData.scultaOrganization;
+      if(project && mesh.isMesh && org) organization.set(mesh,{
+        group:typeof org.group==='string'?org.group.trim().slice(0,40):'', locked:org.locked===true
+      });
       if (project && mesh.userData.scultaSelected === true) selection = mesh;
       delete mesh.userData.scultaSelected;
       if (project && mesh.isMesh && mesh.userData.scultaModifiers) {
@@ -1177,6 +1186,7 @@ export class ScultaViewport {
     }
     this.editHistory = [];
     this.hasEdits = false;
+    this.organizationChanged = false;
     this.animationTracks.clear();
     this.animationCurrentTime = 0;
     this.animationPlaying = false;
@@ -1196,12 +1206,13 @@ export class ScultaViewport {
     this.modelRoot.traverse((object) => {
       if (object.uuid === id) match = object;
     });
-    if (!match) return false;
+    if (!match || organization.get(match)?.locked) return false;
     this.setSelection(match);
     return true;
   }
 
   setSelection(object, preserveComponents = false) {
+    if(organization.get(object)?.locked) object=null;
     if(object!==this.selectedObject) this.weights?.close();
     if (object !== this.selectedObject) this.retopo?.close();
     if (object !== this.selectedObject) this.paint?.close();
@@ -2116,6 +2127,7 @@ export class ScultaViewport {
     const parent = mesh.parent;
     if (!parent) throw new Error('The selected mesh is not attached to the scene.');
     const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
+    if(organization.has(mesh)) organization.set(skinned,organization.get(mesh));
     skinned.name = mesh.name;
     skinned.position.copy(mesh.position);
     skinned.quaternion.copy(mesh.quaternion);

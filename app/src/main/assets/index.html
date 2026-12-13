@@ -130,6 +130,24 @@
           </div>
           <span id="preview-state" class="preview-state">AWAITING BUILD</span>
         </div>
+        <nav class="workbar" aria-label="Workspace controls">
+          <select id="workspace" aria-label="Workspace">
+            <option value="all">All tools</option><option value="model">Modeling</option>
+            <option value="sculpt">Sculpt</option><option value="uv">UV</option>
+            <option value="paint">Paint</option><option value="rig">Rigging</option>
+            <option value="animate">Animation</option><option value="render">Rendering</option>
+          </select>
+          <button id="fold-tools">Hide tools</button><button id="commands">Find</button>
+          <button id="focus-view">Full</button>
+        </nav>
+        <dialog id="command-box" aria-label="Find tools and help">
+          <form method="dialog"><strong>Find a tool</strong><button>Close</button></form>
+          <input type="search" placeholder="Search tools or workspaces" aria-label="Search tools" id="command-query">
+          <p id="workspace-help"></p>
+          <div id="command-results"></div>
+          <p>Ctrl K · Find &nbsp; F · Full view &nbsp; Esc · Exit<br>Ctrl Z · Undo &nbsp; Ctrl Shift Z · Redo</p>
+          <p>Tap a mesh to select. Drag to orbit, pinch to zoom and drag two fingers to pan. Lock prevents selection. Assign the same group name to organize meshes. Assign a blank name to remove a mesh.</p>
+        </dialog>
         <div class="viewport" id="viewport">
           <div class="viewport-grid" aria-hidden="true"></div>
           <canvas id="viewport-canvas" aria-label="Interactive three-dimensional model viewport"></canvas>
@@ -470,6 +488,7 @@
         </section>
         <section class="scene-outliner" aria-label="Scene hierarchy">
           <div class="scene-outliner-heading"><span>SCENE HIERARCHY</span><span id="scene-count">0 OBJECTS</span></div>
+          <div class="workbar"><input id="collection" maxlength="40" placeholder="Group name" aria-label="Group name"><button id="assign-group" disabled>Assign group</button></div>
           <div id="scene-list" class="scene-list"><p class="scene-empty">Build a model to populate the scene.</p></div>
         </section>
         <div class="preview-actions">

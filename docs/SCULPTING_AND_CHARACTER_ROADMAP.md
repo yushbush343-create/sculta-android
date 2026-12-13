@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 22 Mobile Performance enabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 23 workspaces implemented. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -376,13 +376,20 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [x] ~~Enable Settings · Mobile Performance with the approved release override.~~ Earlier acceptance checks remain open.
 - [ ] Tecno Spark 10 Pro · Android 13 · no device attached in Cloud. Compare frame rate, temperature, battery use and navigation on a dense textured scene. Check Studio shadows, restore defaults, restart, reopen and compare exports. Verify actual GPU memory separately from the RGBA estimate.
 
-### 23–40 — Planned releases
+### 23 — Workspaces · Android acceptance pending
+
+- [x] ~~Add Modeling, Sculpt, UV, Paint, Rigging, Animation and Rendering views, plus All tools. Save the workspace with the project.~~
+- [x] ~~Add full viewport, tool and panel folding, keyboard shortcuts, searchable button navigation and contextual help.~~
+- [x] ~~Organize meshes into collapsible groups and lock direct selection. Preserve groups and locks on project reload.~~
+- [x] ~~Exercise portrait and landscape layouts, keyboard search, simulated pen input, and project reopening in Chromium.~~
+- [ ] Tecno Spark 10 Pro · Android 13 · no device attached in Cloud. Rotate while in full view, check touch and stylus targeting, and use an external keyboard. Group and lock a mesh, tap it in the viewport, reopen the project, then unlock and transform it.
+
+### 24–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 23 | Modeling, sculpt, UV, paint, rig, animation and rendering workspaces. Fullscreen, collapsible panels, shortcuts, command search, help, outliner groups and locks. Verify portrait, landscape, keyboard and stylus. |
 | 24 | Loop cuts, knife, dissolve, merge by distance, bridge, fill, snapping, proportional edits and normal repair. Validate topology and UVs after undo. |
 | 25 | Subdivision, solidify, array, Boolean, shrinkwrap, decimate and smooth modifiers. Compare reordered, reopened and applied output. |
 | 26 | Profile dynamic topology before enabling it. Add sculpt layers, alpha brushes, scrape, rotation, elastic deformation, spacing and pressure curves. Test mask preservation. |
