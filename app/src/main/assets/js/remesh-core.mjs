@@ -1,3 +1,4 @@
+import {transferRegions} from './region-transfer.mjs';
 // Keep the mobile grid bounded well below the engine's 128-cell maximum.
 export function planRemesh(parts, resolution, budget) {
   if (![16,24,40].includes(resolution)) throw Error('Choose a supported resolution.');
@@ -110,7 +111,9 @@ export function runRemesh(engine, parts, resolution, budget, preserve=false) {
         !stats.tris || !(stats.volume>0)) throw Error('Invalid surface. Try another density.');
     if (stats.tris > budget) throw Error(stats.tris+' triangles exceed the budget. Choose a coarser grid.');
     const scale = plan.span/2 * (preserve ? Math.cbrt(source.volume/stats.volume) : 1);
-    return {...decode(session.exportSceneBytes('obj'),plan,scale,stats.tris),
+    const output=decode(session.exportSceneBytes('obj'),plan,scale,stats.tris);
+    transferRegions(parts,output);
+    return {...output,
       volume:stats.volume*scale**3, originalVolume:source.volume*(plan.span/2)**3};
   } finally {
     session.free();

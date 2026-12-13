@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 13 implementation and verification
+**Status:** Phase 14 implementation and verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -315,7 +315,7 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 11 | Core sculpt brushes and symmetry | Brush engine and six presets implemented. Region grouping and remaining checks deferred by request |
 | 12 | Sculpt remeshing and topology density | In progress, Android device verification pending |
 | 13 | Multiresolution sculpt workflow | Implemented for static meshes, Android device verification pending |
-| 14 | Masks, face sets, and selection tools | Not started |
+| 14 | Masks, face sets, and selection tools | Implemented, Android device verification pending |
 | 15 | Retopology and deformation-ready meshes | Not started |
 | 16 | UV mapping and texture painting | Not started |
 | 17 | PBR materials and viewport presentation | Not started |
@@ -323,7 +323,16 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 13. Earlier Phase 11 checks remain deferred by request. Phases 11–13 still need Android device sign-off.
+**Current implementation target** — Phase 14. Phases 11–14 still need Android device sign-off.
+
+#### Phase 14 workflow and device checklist
+
+1. Select an indexed mesh, enter Sculpt Mode and choose Mask Paint. Compare Brush with Box and Lasso. Shape tools paint or erase at full strength through both sides by projecting vertices onto the screen. A second finger cancels the outline. Test Mask Erase, Blur, Sharpen, Grow, Shrink, Invert, Clear and undo/redo.
+2. Paint a limb and tap **Set from mask**. A triangle joins the new numbered set if its average vertex mask is at least 50%. Unassigned faces have ID zero. Up to 255 numbered sets can coexist. Teal highlights the selected set in Sculpt Mode. Red mask weights continue to protect geometry until cleared.
+3. Clear the mask, choose **Isolate**, switch to Sculpt and draw across a boundary. Hidden faces and vertices they share with visible faces must stay fixed. **Restrict sculpt** limits edits to the selected set without hiding other sets. **Hide set** switches to a remaining visible set. **Reveal all** clears visibility and restriction filters. **Clear sets** removes the grouping, with undo available.
+4. Move a set along a local axis in steps of up to 2% of the mesh bounding radius, reduced near thin triangles. Shared boundaries stay fixed, so very small sets can have no movable vertices. This is a translation tool, not skeletal posing. Verify undo/redo and touch performance on the Tecno Spark 10 Pro.
+5. Save and reopen a Sculta project. Select the same mesh and re-enter Sculpt Mode. Check masks, face IDs, selected set, visibility, restrictions and levels. Standalone geometry exports include the entire active mesh without sculpt metadata or highlights.
+6. Subdivision copies each face ID to its four children. Each level then keeps its own sets and masks. Component edits, new modifiers and rig creation require clearing sets first. Remesh a static single-level copy and check both sides of narrow surfaces where nearest-surface transfer can shift assignments.
 
 #### Phase 13 workflow and device checklist
 
@@ -349,6 +358,6 @@ right = box(2,2,2) | move(1,0,0)
 3. In the original session, verify **Undo remesh** restores part order, transforms, geometry, materials, selection and masks. Undo history is session-local. Test a disconnected pair and confirm rejection leaves the scene intact.
 4. On the Tecno Spark 10 Pro check worker loading in Android WebView, cancellation, repeated use and peak memory. Dynamic topology remains deferred until profiling.
 
-The app runs strict WASM union followed by `remesh(voxel_size=...)`. Volume compensation uniformly scales the result about the bounds center. Thin details can vanish. Only the selected base color transfers. UVs, textures, masks, weights, face sets and material assignments do not transfer. Apply modifiers first. Use static, indexed, closed leaf meshes without rigs, animation or morph targets. Limits are eight parts, 40,000 input triangles, 120,000 input vertices, three million estimated scanline visits, 40,000 output triangles and a 30-second preview timeout. These limits do not guarantee a fixed peak process size.
+The app runs strict WASM union followed by `remesh(voxel_size=...)`. Volume compensation uniformly scales the result about the bounds center. Thin details can vanish. The selected base color transfers. From Phase 14, new vertices interpolate mask weights on the nearest source triangle. New face centers take the closest source triangle’s set ID. A single part retains isolation when the selected label survives. Fusion renumbers sets across inputs and reveals all. Thin details and small sets can vanish. UVs, textures, weights and material assignments do not transfer. Apply modifiers first. Use static, indexed, closed leaf meshes without rigs, animation or morph targets. Limits are eight parts, 40,000 input triangles, 120,000 input vertices, three million estimated scanline visits, 40,000 output triangles and a 30-second preview timeout. These limits do not guarantee a fixed peak process size.
 
 **Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.

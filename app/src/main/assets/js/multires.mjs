@@ -1,3 +1,4 @@
+import {inheritRegions, saveRegions, restoreRegions} from './regions.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
 
@@ -75,6 +76,7 @@ export function subdivide(state) {
     if(attr) geometry.setAttribute(name,new THREE.BufferAttribute(interpolate(attributeData(attr),attr.itemSize,pairs),attr.itemSize));
   }
   refreshGeometry(geometry);
+  inheritRegions(source,geometry);
   levels.push({geometry,pairs:new Uint32Array(pairs),detail:new Float64Array(geometry.attributes.position.array.length),
     mask:parent.mask && interpolate(parent.mask,1,pairs)});
   state.active++;
@@ -113,7 +115,8 @@ export function packLevels(state) {
     if(attr) attributes[name]={width:attr.itemSize,data:encode(attributeData(attr))};
   }
   return {version:1,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
-    levels:state.levels.map(({detail,mask})=>({
+    levels:state.levels.map(({geometry,detail,mask})=>({
+      regions:saveRegions(geometry),
       detail:detail && encode(detail),mask:mask && encode(mask)
     }))};
 }
@@ -152,6 +155,7 @@ export function unpackLevels(data) {
       if(level.detail.length!==count*3) throw Error('Incomplete sculpt detail.');
       updateLevel(state,i,false);
     }
+    restoreRegions(level.geometry,saved.regions);
     if(saved.mask) {
       level.mask=decode(saved.mask,Float32Array,count);
       if(level.mask.length!==count || !level.mask.every(v=>v>=0 && v<=1)) throw Error('Invalid level mask.');

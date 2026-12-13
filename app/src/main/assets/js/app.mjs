@@ -1,3 +1,4 @@
+import {bindRegions,renderRegions} from './region-panel.mjs';
 import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
 import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
@@ -203,6 +204,7 @@ function renderSculptPanel() {
   const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
   const active = Boolean(viewport.sculptMode);
   renderLevels(canSculpt);
+  renderRegions(viewport,appBusy || !active);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
   const lastEdit = viewport.editHistory.at(-1);
   el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || lastEdit?.kind !== 'remesh' || levelsFor.has(lastEdit.output);
@@ -213,7 +215,9 @@ function renderSculptPanel() {
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
-  el('sculpt-hint').textContent = active
+  el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
+    ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'
+    : active
     ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
     : hasModifiers ? 'Apply or remove this mesh modifier stack before sculpting.'
       : 'Select a mesh in Object mode, then enter Sculpt Mode. Sculpt history is separate from object/edit history.';
@@ -790,7 +794,7 @@ el('sculpt-preset').addEventListener('change', (event) => {
   } catch (error) { notify(error.message || String(error), true); event.target.value = 'custom'; }
 });
 el('sculpt-mode').addEventListener('change', (event) => {
-  try { viewport?.updateSculptSettings({ mode: event.target.value }); }
+  try { viewport?.updateSculptSettings({ mode: event.target.value }); renderSculptPanel(); }
   catch (error) { notify(error.message || String(error), true); }
 });
 el('sculpt-mask-invert').addEventListener('click', () => {
@@ -1179,5 +1183,6 @@ el('level-confirm').onclick=async()=>{
 };
 readCheckpoint().then(displayCheckpoint).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
 
+bindRegions(() => viewport,notify,renderSculptPanel);
 startEngine();
 bindRemeshPanel(() => viewport, notify);

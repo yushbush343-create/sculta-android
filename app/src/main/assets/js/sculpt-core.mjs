@@ -273,7 +273,7 @@ export function applySculptHistoryEntry(positions, entry, direction = 'undo') {
 }
 
 
-export function applySculptMaskSample({ mask, stroke, positions, center, radius, face = null, strength = 1, pressure = 1, falloff = 'smooth', mode = 'paint' } = {}) {
+export function applySculptMaskSample({ mask, stroke, positions, center, radius, face = null, locked = null, strength = 1, pressure = 1, falloff = 'smooth', mode = 'paint' } = {}) {
   validatePositions(positions);
   const vertexCount = positions.length / 3;
   if (!(mask instanceof Float32Array) || mask.length !== vertexCount ||
@@ -290,6 +290,7 @@ export function applySculptMaskSample({ mask, stroke, positions, center, radius,
   if (!['paint', 'erase'].includes(mode)) throw new TypeError('Mask mode must be paint or erase.');
   let changedCount = 0;
   function applyWeight(vertex, weight) {
+    if (locked?.[vertex]) return;
     const amount = brushStrength * brushPressure * weight;
     if (amount <= 1e-8) return;
     const next = mode === 'paint' ? mask[vertex] + (1 - mask[vertex]) * amount : mask[vertex] * (1 - amount);

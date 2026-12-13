@@ -88,3 +88,14 @@ test('preflight bounds memory for pathological scanline workloads',()=>{
   const part={positions:new Float32Array([0,0,0,1,1,1,1,0,1]),indices:Array(30000).fill([0,1,2]).flat()};
   assert.throws(()=>planRemesh([part],40,20000),/memory/i);
 });
+
+test('voxel transfer projects soft mask weights and preserves distinct face sets on a closed block',()=>{
+  const part=box();
+  part.mask=Float32Array.from({length:part.positions.length/3},(_,i)=>(part.positions[i*3]+1)/2);
+  part.faceIds=Uint8Array.from({length:12},(_,i)=>1+Math.floor(i/2));
+  const result=runRemesh(engine,[part],16,20000);
+  assert.equal(result.mask.length,result.positions.length/3);
+  assert.equal(result.faceIds.length,result.indices.length/3);
+  assert.equal(new Set(result.faceIds).size,6);
+  assert.ok(result.mask.every((v,i)=>Math.abs(v-(result.positions[i*3]+1)/2)<0.04));
+});

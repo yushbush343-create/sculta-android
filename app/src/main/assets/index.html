@@ -156,6 +156,39 @@
               <button id="sculpt-mask-clear" type="button" disabled>Clear mask</button>
             </div>
           </div>
+          <div class="region-panel">
+            <label>Mask shape
+              <select id="mask-shape" disabled>
+                <option value="brush">Brush</option>
+                <option value="box">Box · through</option>
+                <option value="lasso">Lasso · through</option>
+              </select>
+            </label>
+            <div class="region-grid">
+              <button data-filter="blur" disabled>Blur</button>
+              <button data-filter="sharpen" disabled>Sharpen</button>
+              <button data-filter="grow" disabled>Grow</button>
+              <button data-filter="shrink" disabled>Shrink</button>
+            </div>
+            <h3>Face sets<button data-region="remove" disabled>Clear sets</button></h3>
+            <div class="region-grid">
+              <select id="region-select" aria-label="Selected face set" disabled><option>No sets</option></select>
+              <button data-region="create" disabled>Set from mask</button>
+              <button data-region="isolate" disabled>Isolate</button>
+              <button data-region="hide" disabled>Hide set</button>
+              <button data-region="restrict" aria-pressed="false" disabled>Restrict sculpt</button>
+              <button data-region="reveal" disabled>Reveal all</button>
+            </div>
+            <p id="region-status" role="status">Paint a red mask to define a set.</p>
+            <div class="region-move">
+              <select id="region-axis" aria-label="Local movement axis" disabled>
+                <option value="x">Local X</option><option value="y">Local Y</option><option value="z">Local Z</option>
+              </select>
+              <button data-move="-1" disabled>Move −</button>
+              <button data-move="1" disabled>Move +</button>
+            </div>
+            <p>Teal marks the selected set. Red protects vertices. Clear the mask before shaping the set. Moves use up to 2% of the radius, less near thin triangles. Hidden boundaries stay fixed.</p>
+          </div>
           <div class="sculpt-symmetry" role="group" aria-label="Sculpt symmetry">
             <span>SYMMETRY</span>
             <label><input id="sculpt-symmetry-x" type="checkbox" disabled> X</label>
@@ -330,7 +363,7 @@
     <label>Triangle budget<input id="remesh-budget" type="number" min="1000" max="40000" step="1" inputmode="numeric" value="20000"></label>
     <label><input id="remesh-volume" type="checkbox" checked> Preserve volume by uniform scaling</label>
     <p id="remesh-plan"></p>
-    <p id="remesh-warning">Use closed, overlapping solids. Thin features can disappear. Only the selected base color carries over. UVs, textures, masks, face sets, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
+    <p id="remesh-warning">Use closed, overlapping solids. Thin features can disappear. Base color carries over. Masks and face sets project to the nearest surface and may shift. Fusion renumbers sets and reveals all faces. UVs, textures, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
     <p id="remesh-result" role="status"></p>
     <div class="sculpt-actions">
       <button id="remesh-cancel" type="button">Cancel</button>

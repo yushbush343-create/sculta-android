@@ -516,3 +516,16 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #level-dialog { width:min(340px,90vw); box-sizing:border-box; padding:18px; background:#131b1e; color:#dce9e6; border:1px solid #3a534c; border-radius:12px; font:14px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
 #level-dialog h2 { font-size:18px; margin:0; }
 #level-dialog::backdrop { background:#050909c9; }
+
+.region-panel { margin-top:12px; border-top:1px solid #374641; padding-top:10px; }
+.region-panel label, .region-panel h3 { display:flex; align-items:center; justify-content:space-between; font:12px var(--mono); color:#b7d0c8; margin:6px 0; }
+.region-panel h3 { margin-top:15px; text-transform:uppercase; letter-spacing:.06em; }
+.region-grid, .region-move { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.region-move { grid-template-columns:1.2fr 1fr 1fr; }
+.region-panel :is(button,select) { min-width:0; min-height:44px; border-radius:7px; background:#192321; border:1px solid #435952; color:#dce9e6; padding:0 6px; font:13px system-ui,sans-serif; }
+.region-panel select { background:#0d1619; }
+.region-panel :disabled { opacity:.48; }
+.region-panel [aria-pressed=true] { color:#09211c; background:#79e0cc; }
+.region-panel p { font:12px/1.45 system-ui,sans-serif; color:#abbdb6; margin:9px 0; }
+#region-status { color:#8ee1bc; }
+.mask-outline { position:absolute; inset:0; z-index:3; width:100%; height:100%; pointer-events:none; }
