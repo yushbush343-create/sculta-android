@@ -363,6 +363,7 @@
         <section class="rigging-panel" aria-label="Rigging and skeletal animation">
           <div class="rigging-heading"><span>RIGGING / SKELETAL ANIMATION</span><span id="rigging-status">NO RIG</span></div>
           <div class="rigging-actions">
+            <label>Skeleton<select id="rig-kind"><option value="chain">Chain</option><option value="human">Humanoid</option><option value="quad">Quadruped</option></select></label>
             <button id="rig-auto" type="button" disabled>Auto rig selected mesh</button>
             <select id="rig-bone" aria-label="Active rig bone" disabled><option value="">No bones</option></select>
             <button id="rig-keyframe" type="button" disabled>◆ Keyframe bone</button>
@@ -373,7 +374,29 @@
             <label>Rotate Z°<input id="rig-rotate-z" type="number" step="5" value="0" inputmode="decimal"></label>
             <button id="rig-apply-rotation" type="button" disabled>Apply bone rotation</button>
           </div>
-          <p class="rigging-hint">Auto rig creates a vertical bone chain and blends vertex weights. Select a bone, rotate it, move the timeline, then keyframe it.</p>
+          <p class="rigging-hint">Choose Chain, a Y-up humanoid in T-pose, or a quadruped facing +Z. Bind with Auto rig. Select a bone, rotate it, move the timeline, then keyframe it.</p>
+          <details id="character">
+            <summary>Skeleton &amp; weight painting</summary>
+            <p>Choose a bone above. Pivots are offsets from the parent in model units. Save before changing the bind pose.</p>
+            <div class="sculpt-actions">
+              <label>Name<input id="joint-name" maxlength="80"></label>
+              <label>Parent<select id="joint-parent"></select></label>
+              <label>Pivot X<input type="number" id="joint-x" step="any"></label>
+              <label>Pivot Y<input type="number" id="joint-y" step="any"></label>
+              <label>Pivot Z<input type="number" id="joint-z" step="any"></label>
+              <label>Limit ±°<input type="number" id="joint-limit" min="0" max="180" value="180"></label>
+              <button data-joint="edit">Update bone</button><button data-joint="add">Add child</button>
+              <button data-joint="rest">Rest pose</button><button data-joint="unbind">Unbind mesh</button>
+              <button data-joint="paint">Paint weights</button><button data-joint="mirror">Mirror +X to −X</button>
+              <label>Brush<select id="joint-mode"><option value="add">Add</option><option value="erase">Reduce</option><option value="smooth">Smooth</option></select></label>
+              <label>Max influences<select id="joint-max"><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
+              <label>Radius %<input id="joint-radius" type="range" min="1" max="150" value="25"></label>
+              <label>Strength<input id="joint-strength" type="range" min="1" max="100" value="50"></label>
+              <button data-joint="undo">Undo weights</button><button data-joint="redo">Redo weights</button>
+              <button data-joint="inspect">Check pose</button>
+            </div>
+            <p id="joint-info" role="status"></p>
+          </details>
         </section>
         <section class="animation-panel" aria-label="Animation timeline">
           <div class="animation-heading"><span>ANIMATION TIMELINE</span><span id="animation-status">ADD TWO KEYFRAMES</span></div>

@@ -351,10 +351,11 @@ function renderRigPanel() {
   el('rigging-status').textContent = state.isRigged ? `${state.bones.length} BONES · ${state.activeBoneId}`.toUpperCase() : 'NO RIG';
   const selected = state.activeBoneId || '';
   const current = el('rig-bone').value;
-  el('rig-bone').innerHTML = state.isRigged
-    ? state.bones.map((bone) => `<option value="${bone.id}">${bone.name}</option>`).join('')
-    : '<option value="">No bones</option>';
-  if (state.isRigged) el('rig-bone').value = selected;
+  el('rig-bone').replaceChildren(...(state.isRigged
+    ? state.bones.map(bone=>new Option(bone.name,bone.id))
+    : [new Option('No bones','')]));
+  if(state.isRigged) el('rig-bone').value=selected;
+  refreshCharacter(viewport);
 }
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
@@ -843,10 +844,10 @@ el('sculpt-cancel').addEventListener('click', () => {
 el('rig-auto').addEventListener('click', () => {
   if (!viewport) return;
   try {
-    const rig = viewport.createAutoRig(3);
+    const rig = viewport.createAutoRig(3,el('rig-kind').value);
     renderRigPanel();
     renderAnimationPanelSafe();
-    notify(`Created a ${rig.bones.length}-bone rig with automatic vertex weights.`);
+    notify(`Bound ${rig.bones.length} bones with automatic vertex weights.`);
   } catch (error) { notify(error.message || String(error), true); }
 });
 function renderAnimationPanelSafe() { updateAnimationPanel(viewport?.describeAnimation()); }
@@ -1212,3 +1213,6 @@ el('studio').addEventListener('input',event=>{
   const value=input.type==='range'?Number(input.value):input.type==='checkbox'?input.checked:input.value;
   el('studio-info').textContent=viewport.studio.update({[input.id.slice(7)]:value});
 });
+
+import {bindCharacter,refreshCharacter} from './character-editor.mjs';
+bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint);

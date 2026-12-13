@@ -555,3 +555,8 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #studio input[type=range], #studio select { width:100%; min-width:0; }
 #studio input[type=checkbox] { width:20px; height:20px; }
 #material-slot { min-height:44px; max-width:100%; }
+#character { font-size:13px; color:#c8d9d3; }
+#character summary { line-height:44px; color:#84d8b7; }
+#character button, #character select, #character input, #rig-kind { min-height:44px; width:100%; min-width:0; }
+#character label { min-width:0; }
+#joint-info { overflow-wrap:anywhere; }

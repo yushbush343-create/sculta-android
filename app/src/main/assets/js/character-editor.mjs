@@ -1,0 +1,253 @@
+import * as T from '../vendor/three/build/three.module.js';
+import {createRig} from './rigging-core.mjs';
+import {read,paint,mirror,diagnose} from './character.mjs';
+import {cages} from './retopo.mjs';
+
+const el=id=>document.getElementById('joint-'+id);
+const panel=()=>document.getElementById('character');
+const info=text=>el('info').textContent=text;
+const axes=['x','y','z'];
+const ids=s=>s.skeleton.bones.map(b=>b.userData.scultaBoneId);
+let shown, pendingUnbind;
+export function refreshCharacter(view) {
+  const s=view.riggedMeshes.get(view.selectedObject);
+  panel().hidden=!s;
+  const bone=s?.bones.get(s.activeBoneId);
+  if(shown===bone) return;
+  pendingUnbind=null;
+  panel().querySelector('[data-joint=unbind]').textContent='Unbind mesh';
+  shown=bone;
+  if(!bone) return;
+  const def=s.rig.bones.find(b=>b.id===s.activeBoneId);
+  el('name').value=def.name;
+  el('parent').replaceChildren(new Option('Root',''),...s.rig.bones.filter(b=>b!==def).map(b=>new Option(b.name,b.id)));
+  el('parent').value=def.parentId||'';
+  el('parent').disabled=!def.parentId;
+  axes.forEach((axis,i)=>el(axis).value=def.restTransform.position[i]);
+  el('limit').value=bone.userData.limit??180;
+  info('Blue = zero weight · red = full weight. Paint in rest pose. Mirror matches .L and .R bone IDs.');
+  view.weights?.update();
+}
+
+function rest(mesh,s) {
+  for(const def of s.rig.bones) {
+    const b=s.bones.get(def.id), t=def.restTransform;
+    b.position.fromArray(t.position);
+    b.quaternion.fromArray(t.quaternion);
+    b.scale.fromArray(t.scale);
+  }
+  mesh.updateMatrixWorld(true);
+  s.skeleton.update();
+  mesh.computeBoundingSphere();
+}
+
+function edit(view,mesh,s,add) {
+  const defs=structuredClone(s.rig.bones);
+  const active=defs.find(b=>b.id===s.activeBoneId);
+  const name=el('name').value.trim(), limit=el('limit').valueAsNumber;
+  const position=axes.map(a=>el(a).valueAsNumber);
+  if(!name||!position.every(Number.isFinite)||!(limit>=0&&limit<=180)) throw Error('Enter a name, three offsets and a limit from 0 to 180.');
+  const parentId=add?active.id:el('parent').value||null;
+  const id=add?T.MathUtils.generateUUID():active.id;
+  if(add) defs.push({name,id,parentId,position});
+  else {
+    if(s.tracks.has(id)&&(parentId!==active.parentId||position.some((n,i)=>n!==active.restTransform.position[i])))
+      throw Error('Changing this keyed pivot would invalidate animation.');
+    Object.assign(active,{name,parentId});
+    active.restTransform.position=position;
+  }
+  const rig=createRig(defs);
+  const bone=add?new T.Bone():s.bones.get(id);
+  bone.name=name;
+  Object.assign(bone.userData,{scultaBoneId:id,limit});
+  (s.bones.get(parentId)||mesh).add(bone);
+  s.bones.set(id,bone);
+  s.rig=rig;
+  s.activeBoneId=id;
+  // Preserve the skin index order even when hierarchy order changes.
+  const ordered=[...s.skeleton.bones];
+  if(add) ordered.push(bone);
+  rest(mesh,s);
+  s.skeleton.dispose();
+  s.skeleton=new T.Skeleton(ordered);
+  mesh.bind(s.skeleton);
+  s.helper.removeFromParent();
+  s.helper.dispose();
+  s.helper=new T.SkeletonHelper(mesh);
+  s.helper.material.depthTest=false;
+  s.helper.renderOrder=30;
+  view.scene.add(s.helper);
+  shown=null;
+}
+
+function snapshot(g) {
+  return ['skinIndex','skinWeight'].map(k=>g.attributes[k].array.slice());
+}
+function restore(g,data) {
+  ['skinIndex','skinWeight'].forEach((k,i)=>g.attributes[k].array.set(data[i]));
+}
+function changed(view,mesh) {
+  const g=mesh.geometry;
+  g.attributes.skinWeight.needsUpdate=g.attributes.skinIndex.needsUpdate=true;
+  mesh.computeBoundingSphere();
+  mesh.computeBoundingBox();
+  view.weights?.update();
+  view.hasEdits=true;
+}
+function remember(s,g,before) {
+  s.undo.push(before);
+  if(s.undo.length>Math.max(1,Math.min(16,Math.floor(8388608/(24*g.attributes.position.count))))) s.undo.shift();
+  s.redo.length=0;
+}
+
+function enablePaint(view,mesh,s,save) {
+  const g=mesh.geometry,canvas=view.canvas;
+  const colors=new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
+  const mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
+  const abort=new AbortController(), options={capture:true,signal:abort.signal};
+  const controls=view.controls.enabled;
+  view.controls.enabled=false;
+  let stroke=null;
+  function update() {
+    const bone=ids(s).indexOf(s.activeBoneId),color=new T.Color();
+    for(let i=0;i<colors.count;i++) {
+      color.setHSL((1-(read(g,i).get(bone)||0))*.66,1,.5);
+      colors.setXYZ(i,color.r,color.g,color.b);
+    }
+    colors.needsUpdate=true;
+  }
+  function sample(e) {
+    const rect=canvas.getBoundingClientRect();
+    const point=new T.Vector2((e.clientX-rect.left)*2/rect.width-1,1-(e.clientY-rect.top)*2/rect.height);
+    view.raycaster.setFromCamera(point,view.camera);
+    const hit=view.raycaster.intersectObject(mesh,false)[0];
+    if(!hit) return;
+    const boneIds=ids(s);
+    const count=paint(g,boneIds.indexOf(s.activeBoneId),mesh.worldToLocal(hit.point),
+      g.boundingSphere.radius*Number(el('radius').value)/100,Number(el('strength').value)/100,
+      el('mode').value,Number(el('max').value),boneIds.indexOf(s.rig.rootId));
+    info(count?count+' vertices in brush · blue to red':'No vertices in brush. Increase radius.');
+    if(count) { stroke.modified=true; changed(view,mesh); }
+  }
+  function finish(cancel) {
+    if(!stroke) return;
+    if(cancel) { restore(g,stroke.before); changed(view,mesh); }
+    else if(stroke.modified) { remember(s,g,stroke.before); save(); }
+    stroke=null;
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    e.stopImmediatePropagation();
+    if(stroke) { finish(true); return; }
+    canvas.setPointerCapture(e.pointerId);
+    stroke={id:e.pointerId,before:snapshot(g)};
+    sample(e);
+  },options);
+  canvas.addEventListener('pointermove',e=>{ if(e.pointerId===stroke?.id) sample(e); },options);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])
+    canvas.addEventListener(type,e=>{ if(e.pointerId===stroke?.id) finish(type!=='pointerup'); },options);
+  const button=panel().querySelector('[data-joint=paint]');
+  button.textContent='Finish painting';
+  view.weights={update,preview(render){
+    const old=mesh.material,attr=g.attributes.color;
+    try { mesh.material=mat; g.setAttribute('color',colors); render(); }
+    finally { mesh.material=old; if(attr) g.setAttribute('color',attr); else g.deleteAttribute('color'); }
+  },close(){
+    finish(true);
+    abort.abort();
+    mat.dispose();
+    view.controls.enabled=controls;
+    view.weights=null;
+    button.textContent='Paint weights';
+  }};
+  update();
+  info('Drag over mesh · blue = zero · red = full. Finish painting to orbit.');
+}
+
+function inspectPose(mesh,s) {
+  const g=mesh.geometry, names=ids(s), {invalid,counts}=diagnose(g,names);
+  const points=[],p=g.attributes.position;
+  for(let i=0;i<p.count;i++) points.push(mesh.getVertexPosition(i,new T.Vector3()));
+  const bad=new Set();
+  for(let k=0;k<(g.index?.count??p.count);k+=3) for(let j=0;j<3;j++) {
+    const a=k+j,b=k+(j+1)%3,i=g.index?g.index.getX(a):a,t=g.index?g.index.getX(b):b;
+    const length=new T.Vector3().fromBufferAttribute(p,i).distanceTo(new T.Vector3().fromBufferAttribute(p,t));
+    const posed=points[i].distanceTo(points[t]);
+    if(length && (posed>2*length||posed<.25*length)) for(const n of read(g,i).keys()) bad.add(names[n]);
+  }
+  const labels=items=>items.map(id=>s.bones.get(id).name).join(', ')||'none';
+  info(invalid+' invalid weights · unused bones '+labels(names.filter((_,i)=>!counts[i]))+' · stretched or collapsed edges near '+labels([...bad]));
+}
+
+export function bindCharacter(getView,notify,render,save) {
+  panel().ontoggle=()=>{ if(!panel().open) getView()?.weights?.close(); };
+  panel().onclick=e=>{
+    const action=e.target.dataset.joint;
+    if(!action) return;
+    const view=getView(),mesh=view.selectedObject,s=view.riggedMeshes.get(mesh);
+    if(!s) return;
+    const g=mesh.geometry;
+    if(action!=='unbind') {
+      pendingUnbind=null;
+      panel().querySelector('[data-joint=unbind]').textContent='Unbind mesh';
+    }
+    s.undo??=[]; s.redo??=[];
+    try {
+      if(view.animationPlaying) {
+        view.animationPlaying=false;
+        view.onAnimationChange(view.describeAnimation());
+      }
+      if(action==='inspect') return inspectPose(mesh,s);
+      if(action==='paint') {
+        if(view.weights) return view.weights.close();
+        rest(mesh,s);
+        return enablePaint(view,mesh,s,save);
+      }
+      if(['edit','add','unbind','rest'].includes(action)) view.weights?.close();
+      if(action==='rest') {
+        rest(mesh,s);
+        for(const axis of axes) document.getElementById('rig-rotate-'+axis).value=0;
+        return info('Rest pose restored. Keyframes are unchanged.');
+      }
+      if(action==='edit'||action==='add') edit(view,mesh,s,action==='add');
+      if(action==='unbind') {
+        if(pendingUnbind!==mesh || e.target.textContent!=='Confirm unbind') {
+          pendingUnbind=mesh;
+          e.target.textContent='Confirm unbind';
+          info('Removes weights, skeleton and bone animation. Tap again within 5 seconds.');
+          const target=e.target;
+          setTimeout(()=>target.textContent='Unbind mesh',5000);
+          return;
+        }
+        e.target.textContent='Unbind mesh';
+        const plain=new T.Mesh(g,mesh.material);
+        T.Object3D.prototype.copy.call(plain,mesh,false);
+        plain.userData=mesh.userData;
+        if(cages.has(mesh)) cages.set(plain,cages.get(mesh));
+        for(const child of [...mesh.children]) if(!child.isBone) plain.add(child);
+        g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight');
+        mesh.parent.add(plain); mesh.removeFromParent();
+        s.helper.removeFromParent(); s.helper.dispose(); s.skeleton.dispose();
+        view.riggedMeshes.delete(mesh);
+        view.editHistory=view.editHistory.filter(entry=>entry.mesh!==mesh);
+        view.prepareEditableMeshesFor(plain);
+        if(plain.userData.scultaMask) view.updateSculptMaskDisplay(plain);
+        view.refreshRemeshSelection(plain,false);
+        view.onAnimationChange(view.describeAnimation());
+        save(); return;
+      }
+      if(action==='mirror') {
+        const before=snapshot(g);
+        const result=mirror(g,ids(s));
+        remember(s,g,before);
+        info(result.matched+' mirrored · '+result.missing+' unmatched');
+      }
+      if(['undo','redo'].includes(action)) {
+        const from=s[action], to=action==='undo'?s.redo:s.undo;
+        if(!from.length) throw Error('No weight history available.');
+        to.push(snapshot(g)); restore(g,from.pop());
+      }
+      changed(view,mesh);
+      render(); save();
+    } catch(error) { notify(error.message,true); info(error.message); }
+  };
+}

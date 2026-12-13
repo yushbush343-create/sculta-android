@@ -1,3 +1,4 @@
+import {template,autoWeights} from './character.mjs';
 import {Studio} from './studio.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 import {paintings} from './uv.mjs';
@@ -978,6 +979,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.weights?.close();
     this.retopo?.close();
     this.paint?.close();
     this.setSculptMode(false);
@@ -1034,6 +1036,7 @@ export class ScultaViewport {
   }
 
   setSelection(object, preserveComponents = false) {
+    if(object!==this.selectedObject) this.weights?.close();
     if (object !== this.selectedObject) this.retopo?.close();
     if (object !== this.selectedObject) this.paint?.close();
     if (this.sculptStroke && object !== this.selectedObject) this.cancelActiveSculptStroke();
@@ -1095,31 +1098,33 @@ export class ScultaViewport {
   prepareEditableMeshes() {
     this.topologyByObject.clear();
     if (!this.modelRoot) return;
-    this.modelRoot.traverse((object) => {
-      if (!object.isMesh || object.isSkinnedMesh || !object.geometry?.getAttribute('position')) return;
-      let geometry = object.geometry;
-      if (!geometry.index) {
-        const indexed = mergeVertices(geometry, 1e-5);
-        if (indexed !== geometry) {
-          object.geometry = indexed;
-          geometry.dispose();
-          geometry = indexed;
-        }
+    this.modelRoot.traverse(object=>this.prepareEditableMeshesFor(object));
+  }
+
+  prepareEditableMeshesFor(object) {
+    if (!object.isMesh || object.isSkinnedMesh || !object.geometry?.getAttribute('position')) return;
+    let geometry = object.geometry;
+    if (!geometry.index) {
+      const indexed = mergeVertices(geometry, 1e-5);
+      if (indexed !== geometry) {
+        object.geometry = indexed;
+        geometry.dispose();
+        geometry = indexed;
       }
-      if (!geometry.index) return;
-      try {
-        const positions = geometry.getAttribute('position').array;
-        const indices = geometry.index.array;
-        this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
-        this.baseMeshesByObject.set(object.uuid, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
-        this.modifierStacks.set(object.uuid, []);
-        geometry.computeVertexNormals();
-        geometry.computeBoundingBox();
-        geometry.computeBoundingSphere();
-      } catch (error) {
-        console.warn('Mesh component editing is unavailable for this geometry:', error);
-      }
-    });
+    }
+    if (!geometry.index) return;
+    try {
+      const positions = geometry.getAttribute('position').array;
+      const indices = geometry.index.array;
+      this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
+      this.baseMeshesByObject.set(object.uuid, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
+      this.modifierStacks.set(object.uuid, []);
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+    } catch (error) {
+      console.warn('Mesh component editing is unavailable for this geometry:', error);
+    }
   }
 
   clearComponentSelection() {
@@ -1855,7 +1860,7 @@ export class ScultaViewport {
     return true;
   }
 
-  createAutoRig(boneCount = 3) {
+  createAutoRig(boneCount = 3,kind='chain') {
     if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
     if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     const mesh = this.selectedObject;
@@ -1873,8 +1878,8 @@ export class ScultaViewport {
     geometry.computeBoundingBox();
     const bounds = geometry.boundingBox;
     if (!bounds) throw new Error('Could not calculate mesh bounds.');
-    const rig = createVerticalRig(bounds.min.y, bounds.max.y, boneCount);
-    const rawInfluences = buildVerticalSkinInfluences(position.array, rig);
+    const rig = kind==='chain'?createVerticalRig(bounds.min.y, bounds.max.y, boneCount):template(kind,bounds);
+    const rawInfluences = kind==='chain'?buildVerticalSkinInfluences(position.array, rig):autoWeights(position,rig);
     const influences = normalizeSkinWeights(rawInfluences, rig);
     const skinIndices = new Uint16Array(position.count * 4);
     const skinWeights = new Float32Array(position.count * 4);
@@ -1979,13 +1984,14 @@ export class ScultaViewport {
   }
 
   setActiveRigBoneRotation(degrees) {
+    this.weights?.close();
     const state = this.riggedMeshes.get(this.selectedObject);
     if (!state) throw new Error('Auto-rig a mesh before editing a bone.');
     if (!Array.isArray(degrees) || degrees.length !== 3 || degrees.some((value) => !Number.isFinite(Number(value)))) {
       throw new TypeError('Bone rotation requires three finite angles.');
     }
     const bone = state.bones.get(state.activeBoneId);
-    bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(Number(value))), 'XYZ'));
+    bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(THREE.MathUtils.clamp(Number(value),-(bone.userData.limit??180),bone.userData.limit??180))), 'XYZ'));
     this.selectedObject.updateMatrixWorld(true);
     state.skeleton.update();
     state.helper?.updateMatrixWorld(true);
@@ -2133,6 +2139,7 @@ export class ScultaViewport {
   }
 
   seekAnimation(time) {
+    this.weights?.close();
     const duration = animationDuration(this.allAnimationTracks());
     const nextTime = Math.max(0, Math.min(Number(time), animationTimelineEnd(duration)));
     if (!Number.isFinite(nextTime)) throw new TypeError('Timeline time must be a finite number.');
@@ -2160,6 +2167,11 @@ export class ScultaViewport {
         const bone = state.bones.get(item.boneId);
         bone.position.fromArray(item.transform.position);
         bone.quaternion.fromArray(item.transform.quaternion);
+        if(Number.isFinite(bone.userData.limit)) {
+          const max=THREE.MathUtils.degToRad(bone.userData.limit);
+          const e=bone.rotation;
+          e.set(...[e.x,e.y,e.z].map(v=>THREE.MathUtils.clamp(v,-max,max)));
+        }
         bone.scale.fromArray(item.transform.scale);
       }
       this.modelRoot?.updateMatrixWorld(true);
@@ -2170,6 +2182,7 @@ export class ScultaViewport {
   }
 
   playAnimation(loop = true) {
+    this.weights?.close();
     const duration = animationDuration(this.allAnimationTracks());
     if (duration <= 0 || !this.describeAnimation().canPlay) throw new Error('Add at least two keyframes on an object before playing.');
     this.animationLoop = Boolean(loop);

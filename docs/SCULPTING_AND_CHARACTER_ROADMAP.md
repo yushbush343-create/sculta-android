@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 17 implementation and regression verification
+**Status:** Phase 18 rig and weight editing verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -319,11 +319,19 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 15 | Retopology and deformation-ready meshes | Manual cage editing implemented, device checks pending |
 | 16 | UV mapping and texture painting | UV and base color implemented, other paint channels pending |
 | 17 | PBR materials and viewport presentation | WebGL 2 preview and PBR map slots implemented, device checks pending |
-| 18 | Character topology, rigging, and weight painting | Not started |
+| 18 | Character topology, rigging, and weight painting | Starter rigs and weight editor implemented, character and device checks pending |
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 17. Phases 11–17 still need Android device sign-off.
+**Current implementation target** — Phase 18. Phases 11–18 still need Android device sign-off.
+
+#### Phase 18 workflow and device checklist
+
+1. Save before binding. Apply modifiers, then select a single static mesh. Preserve the original Chain workflow or choose Humanoid (18 bones, Y up, T-pose) or Quadruped (20 bones, Y up, facing +Z). Templates use local bounds and inverse-distance weights from the four closest pivots. Thin or adjacent limbs may share unintended influences.
+2. Select a bone, open Skeleton & weight painting and edit its name, parent, parent-relative pivot and symmetric XYZ rotation limit. Add child uses the selected bone as parent. Verify cycles are rejected. Editing resets the rest pose and keeps vertex indices linked to the original bones. A keyed bone must retain its pivot and parent.
+3. Paint in rest pose. Blue indicates zero and red full influence. Test Add, Reduce, Smooth, radius, strength, max influences per touched vertex, cancellation and weight undo/redo. The spherical brush can reach through thin parts. Mirror copies local +X to −X, matches positions rounded to five decimals and swaps template .L/.R identifiers. Custom bone names do not create mirror pairs.
+4. Finish painting, rotate joints, key poses and check playback. Check pose reports invalid weight totals, unused bones and edges outside 0.25–2 times their rest length. Inspect shoulders, elbows, hips, knees, jaw and tail on representative characters. These checks cannot certify anatomical quality.
+5. Save and reopen a Sculta project. Verify GLB skin attributes, bind transforms, joint limits and animation links. Test the confirmation for unbinding on a copy. It removes the skeleton, weights and bone tracks. Weight undo is session-only. Verify dense painting, actual character motion, project recovery and performance on the Tecno before sign-off.
 
 #### Phase 17 workflow and device checklist
 

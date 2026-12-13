@@ -113,7 +113,11 @@ export class Studio {
     return o.mode==='rendered'&&!hdr?'HDR unavailable · direct lights active':'';
   }
 
-  render() { renderPreview(this.view,this.modes[this.options.mode]); }
+  render() {
+    const weights=this.view.weights;
+    if(weights) return weights.preview(()=>renderPreview(this.view,null));
+    renderPreview(this.view,this.modes[this.options.mode]);
+  }
 
   dispose() {
     this.env?.dispose();
