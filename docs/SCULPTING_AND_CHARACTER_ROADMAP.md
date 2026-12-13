@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 16 base-color implementation and verification
+**Status:** Phase 17 implementation and regression verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -316,14 +316,25 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 12 | Sculpt remeshing and topology density | In progress, Android device verification pending |
 | 13 | Multiresolution sculpt workflow | Implemented for static meshes, Android device verification pending |
 | 14 | Masks, face sets, and selection tools | Implemented, Android device verification pending |
-| 15 | Retopology and deformation-ready meshes | Not started |
-| 16 | UV mapping and texture painting | Not started |
-| 17 | PBR materials and viewport presentation | Not started |
+| 15 | Retopology and deformation-ready meshes | Manual cage editing implemented, device checks pending |
+| 16 | UV mapping and texture painting | UV and base color implemented, other paint channels pending |
+| 17 | PBR materials and viewport presentation | WebGL 2 preview and PBR map slots implemented, device checks pending |
 | 18 | Character topology, rigging, and weight painting | Not started |
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 16. Phases 11–16 still need Android device sign-off.
+**Current implementation target** — Phase 17. Phases 11–17 still need Android device sign-off.
+
+#### Phase 17 workflow and device checklist
+
+1. Open Studio lighting & preview. Compare Material, Solid, Clay matcap and Rendered HDR. Switch Neutral, Warm and Cool presets. Adjust key, fill, rim, exposure, ground and shadows. Fit after moving the model to recenter lights and ground. These are session preview controls. GLB exports use the underlying material.
+2. Choose an unwrapped mesh. Test base color, normal, roughness (green), metalness (blue), emissive and ambient occlusion (red) image slots. The color and emissive maps use sRGB. Data maps use linear samples. Test scalar opacity. Verify slot removal, undo, project reload and GLB import in a second viewer. Paint editing remains base-color only.
+3. Test shared materials, mirrored textures, component edits and undo. New extrusion and bevel vertices inherit source UVs. Newly created side faces can require unwrapping. Finish topology changes before painting. Auto-rig replaces the mesh and invalidates earlier topology and sculpt undo entries for it. Save before rigging.
+4. Verify auto-rig, bone rotation, keyframes, playback, scene selection and project recovery on the phone. Repeat the red mask and protected geometry test. Verify Android file pickers and MCP on a paired device.
+
+**Proposed device budgets, pending measurement.** On the Tecno Spark 10 Pro, measure 60 seconds of orbit and inspect WebView process memory after warm-up. For a 10k-triangle model with a 512 px color map, target median frame intervals under 33.4 ms and incremental memory below 64 MiB. For a 30k-triangle textured scene with six 1024 px maps and shadows, target median below 50 ms and incremental memory below 192 MiB. Six RGBA8 maps with mipmaps alone cost about 32 MiB on the GPU. Also check repeated preset switches for memory growth. Rendered mode uses a 256 × 128 half-float environment and falls back to direct lights without floating-point color buffers. Shadows use one 512 px map. The existing static preview remains available if WebGL initialization fails.
+
+A short Chromium software-rendering sample of a 12-triangle box at 342 × 298 pixels recorded 16.7 ms median animation-frame intervals across all four modes. This measures browser frame scheduling only. Android GPU time and memory remain unmeasured.
 
 #### Phase 16 workflow and device checklist
 

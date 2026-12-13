@@ -13,7 +13,7 @@ function cloneMesh(mesh) {
     throw new TypeError('A valid indexed triangle mesh is required.');
   }
   buildMeshTopology(mesh.positions, mesh.indices);
-  return { positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices) };
+  return { ...(mesh.uv ? {uv:mesh.uv.slice()} : {}), positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices) };
 }
 
 export function createModifier(type, id) {
@@ -70,6 +70,7 @@ function mirrorMesh(mesh, modifier) {
   const threshold = modifier.merge ? Number(modifier.mergeThreshold) : 0;
   const positions = Array.from(mesh.positions, Number);
   const indices = Array.from(mesh.indices, Number);
+  const coords=mesh.uv ? Array.from(mesh.uv) : null;
   const mirroredIds = new Map();
   const originalVertexCount = positions.length / 3;
   const keyFor = (x, y, z) => `${x.toFixed(7)}:${y.toFixed(7)}:${z.toFixed(7)}`;
@@ -92,13 +93,14 @@ function mirrorMesh(mesh, modifier) {
     }
     const id = positions.length / 3;
     positions.push(...point);
+    coords?.push(mesh.uv[2*vertex],mesh.uv[2*vertex+1]);
     mirroredIds.set(vertex, id);
   }
   const originalIndexCount = indices.length;
   for (let offset = 0; offset < originalIndexCount; offset += 3) {
     indices.push(mirroredIds.get(indices[offset]), mirroredIds.get(indices[offset + 2]), mirroredIds.get(indices[offset + 1]));
   }
-  return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+  return { ...(coords ? {uv:new Float32Array(coords)} : {}), positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
 
 function bevelMesh(mesh, modifier) {
@@ -126,7 +128,7 @@ function bevelMesh(mesh, modifier) {
     edge.faces.forEach((face) => occupiedFaces.add(face));
   }
   if (!selected.length || Number(modifier.width) === 0) return mesh;
-  return bevelSelectedEdges(mesh.positions, mesh.indices, selected, Number(modifier.width));
+  return bevelSelectedEdges(mesh.positions, mesh.indices, selected, Number(modifier.width),mesh.uv);
 }
 
 /** Evaluate enabled modifiers in stack order from an immutable base mesh. */

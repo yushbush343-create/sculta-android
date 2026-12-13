@@ -228,14 +228,14 @@ function renderModifierStack() {
   if (!list || !viewport) return;
   const stack = viewport.selectedModifierStack();
   el('modifier-count').textContent = `${stack.length} MODIFIER${stack.length === 1 ? '' : 'S'}`;
-  el('add-bevel-modifier').disabled = appBusy || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
-  el('add-mirror-modifier').disabled = appBusy || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
+  el('add-bevel-modifier').disabled = appBusy || viewport.selectedObject?.isSkinnedMesh || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
+  el('add-mirror-modifier').disabled = appBusy || viewport.selectedObject?.isSkinnedMesh || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
   el('apply-modifiers').disabled = appBusy || !stack.length;
   list.replaceChildren();
   if (!stack.length) {
     const empty = document.createElement('p');
     empty.className = 'scene-empty';
-    empty.textContent = viewport.selectedObject?.isMesh ? 'No modifiers. Add Bevel or Mirror.' : 'Select a mesh in Object mode to add modifiers.';
+    empty.textContent = viewport.selectedObject?.isSkinnedMesh ? 'Skin weights require fixed topology.' : viewport.selectedObject?.isMesh ? 'No modifiers. Add Bevel or Mirror.' : 'Select a mesh in Object mode to add modifiers.';
     list.append(empty);
     return;
   }
@@ -303,8 +303,10 @@ function renderMaterialPanel() {
   el('material-metalness-value').textContent = settings.metalness.toFixed(2);
   el('material-roughness-value').textContent = settings.roughness.toFixed(2);
   el('material-opacity-value').textContent = settings.opacity.toFixed(2);
-  el('material-clear-texture').disabled = appBusy || !selected || !settings.hasTexture;
-  el('material-texture-name').textContent = settings.hasTexture ? (settings.textureName || 'Image texture applied') : 'No image texture';
+  const material=viewport.selectedObject.material;
+  const texture=(Array.isArray(material)?material[0]:material)?.[el('material-slot').value];
+  el('material-clear-texture').disabled = appBusy || !selected || !texture;
+  el('material-texture-name').textContent = texture ? (texture.name || 'Image texture applied') : 'No image texture';
 }
 
 function updateEditState(state) {
@@ -319,7 +321,9 @@ function updateEditState(state) {
   }
   el('apply-transform').disabled = appBusy || !session || count === 0;
   el('undo-edit-button').disabled = appBusy || !session || !state?.canUndo;
-  for (const button of document.querySelectorAll('[data-component-mode]')) button.disabled = appBusy || !session;
+  for (const button of document.querySelectorAll('[data-component-mode]')) {
+    button.disabled = appBusy || !session || (button.dataset.componentMode!=='object' && !!viewport?.selectedObject?.isSkinnedMesh);
+  }
   const canEditFaces = Boolean(!appBusy && session && mode === 'face' && count > 0);
   el('extrude-face-button').disabled = !canEditFaces;
   el('inset-face-button').disabled = !canEditFaces;
@@ -1014,6 +1018,7 @@ for (const [id, property] of [
     catch (error) { notify(error.message || String(error), true); renderMaterialPanel(); }
   });
 }
+el('material-slot').addEventListener('change',renderMaterialPanel);
 el('material-texture-button').addEventListener('click', () => {
   try { NativeBridge.chooseTexture(); }
   catch (error) { notify(error.message || String(error), true); }
@@ -1022,14 +1027,14 @@ window.onNativeTextureImport = async (name, mime, encoded) => {
   if (!viewport) return;
   try {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) throw new Error('Choose a PNG, JPEG, or WebP image.');
-    await viewport.setMaterialTexture(`data:${mime};base64,${encoded}`, name);
+    await viewport.setMaterialTexture(`data:${mime};base64,${encoded}`, name, el('material-slot').value);
     renderMaterialPanel();
-    notify('Image texture applied to the selected mesh.');
+    notify(viewport.selectedObject.geometry.attributes.uv ? 'Image texture applied to the selected mesh.' : 'Image loaded. Use Edit texture → Unwrap + pack to add UV coordinates.');
   } catch (error) { notify(error.message || String(error), true); }
 };
 window.onNativeTextureImportError = (_success, message) => notify(message || 'Texture import failed.', true);
 el('material-clear-texture').addEventListener('click', () => {
-  try { viewport?.clearMaterialTexture(); renderMaterialPanel(); notify('Image texture removed.'); }
+  try { viewport?.clearMaterialTexture(el('material-slot').value); renderMaterialPanel(); notify('Image texture removed.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 
@@ -1192,3 +1197,18 @@ bindCage(()=>viewport,notify,scheduleCheckpoint);
 
 import {bindTexture} from './texture-editor.mjs';
 bindTexture(()=>viewport,notify,scheduleCheckpoint);
+el('uv-open').addEventListener('click',()=>{
+  if(viewport?.paint && ['clay','solid'].includes(el('studio-mode').value)) {
+    el('studio-mode').value='material';
+    viewport.studio.update({mode:'material'});
+    el('studio-info').textContent='';
+  }
+  renderMaterialPanel();
+});
+
+el('studio').addEventListener('input',event=>{
+  const input=event.target;
+  if(!viewport?.studio || !input.id.startsWith('studio-')) return;
+  const value=input.type==='range'?Number(input.value):input.type==='checkbox'?input.checked:input.value;
+  el('studio-info').textContent=viewport.studio.update({[input.id.slice(7)]:value});
+});

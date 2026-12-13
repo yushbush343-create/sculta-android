@@ -134,6 +134,20 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <details class="sculpt-panel" id="studio">
+          <summary>Studio lighting &amp; preview</summary>
+          <div class="material-presets">
+            <label>Display<select id="studio-mode"><option value="material">Material</option><option value="solid">Solid</option><option value="rendered">Rendered HDR</option><option value="clay">Clay matcap</option></select></label>
+            <label>Lighting<select id="studio-preset"><option value="neutral">Neutral</option><option value="warm">Warm</option><option value="cool">Cool</option></select></label>
+            <label>Key<input id="studio-key" type="range" min="0" max="5" step=".05" value="2.3"></label>
+            <label>Fill<input id="studio-fill" type="range" min="0" max="5" step=".05" value=".75"></label>
+            <label>Rim<input id="studio-rim" type="range" min="0" max="5" step=".05" value="0"></label>
+            <label>Exposure<input id="studio-exposure" type="range" min=".1" max="3" step=".01" value="1.12"></label>
+            <label><input id="studio-ground" type="checkbox"> Ground</label>
+            <label><input id="studio-shadows" type="checkbox"> Shadows</label>
+          </div>
+          <small id="studio-info" role="status"></small>
+        </details>
         <section class="sculpt-panel" aria-label="UV and texture paint">
           <div class="sculpt-heading"><span>UV / BASE COLOR</span><button id="uv-open">Edit texture</button></div>
           <div id="uv-panel" hidden>
@@ -332,6 +346,13 @@
             <label>Emission<input id="material-emissive" type="color" value="#000000" disabled></label>
             <label>Emission strength<input id="material-emissive-intensity" type="number" min="0" max="8" step="0.1" value="0" disabled></label>
           </div>
+          <label class="material-hint">Texture slot
+            <select id="material-slot">
+              <option value="map">Base color</option><option value="normalMap">Normal</option>
+              <option value="roughnessMap">Roughness · green</option><option value="metalnessMap">Metallic · blue</option>
+              <option value="emissiveMap">Emission</option><option value="aoMap">Occlusion · red</option>
+            </select>
+          </label>
           <div class="material-texture-row">
             <button id="material-texture-button" type="button" disabled>Load image texture</button>
             <button id="material-clear-texture" type="button" disabled>Remove texture</button>

@@ -548,3 +548,10 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #uv-panel label { display:flex; align-items:center; gap:6px; min-height:44px; }
 #uv-panel input, #uv-panel select { min-width:0; max-width:60%; }
 #uv-panel button, #uv-open { min-height:44px; font:12px var(--mono); background:#192321; color:#bcead9; border:1px solid #397a61; border-radius:6px; }
+
+#studio { font-size:13px; color:#c8d9d3; }
+#studio summary { cursor:pointer; line-height:44px; color:#84d8b7; }
+#studio label { min-width:0; min-height:44px; }
+#studio input[type=range], #studio select { width:100%; min-width:0; }
+#studio input[type=checkbox] { width:20px; height:20px; }
+#material-slot { min-height:44px; max-width:100%; }
