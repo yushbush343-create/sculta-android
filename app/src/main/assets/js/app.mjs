@@ -1186,3 +1186,6 @@ readCheckpoint().then(displayCheckpoint).catch(()=>{ el('level-save').textConten
 bindRegions(() => viewport,notify,renderSculptPanel);
 startEngine();
 bindRemeshPanel(() => viewport, notify);
+
+import {bindCage} from './cage-editor.mjs';
+bindCage(()=>viewport,notify,scheduleCheckpoint);

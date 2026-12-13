@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 14 implementation and verification
+**Status:** Phase 15 implementation and verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -323,7 +323,16 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 14. Phases 11–14 still need Android device sign-off.
+**Current implementation target** — Phase 15. Phases 11–15 still need Android device sign-off.
+
+#### Phase 15 workflow and device checklist
+
+1. Exit sculpting, select a static mesh in Object mode and tap **Build cage**. Tap four corners around a patch and choose **Make face**. **Auto quad** joins each four selected corners. Reuse existing points by tapping them. Drag to orbit.
+2. Check **Move point**, **Undo cage** and **Redo cage**. Pick an edge for Loop or Ring, then relax the selection. To slide, pick two edge ends followed by a third corner of the target quad. Bridge takes two edges in perimeter order. Merge keeps the first point.
+3. Build one side of a symmetric source, then use **Mirror X** once. This copies across local X and reverses face winding. It does not link later edits. Check unmatched points and use **Shrinkwrap** after changing the sculpt. Projection uses nearest triangles, so inspect thin surfaces. Work in smaller selections above five million point-triangle comparisons.
+4. Toggle source, cage and X-ray. Check for stretched faces (longest edge over four times the shortest), interior poles, winding conflicts and unmatched X positions. A third face on an edge must be rejected. These checks cannot certify deformation quality or detect all intersections.
+5. Save and reopen a Sculta project, reselect the mesh and verify the cage. Confirm **Save cage OBJ** preserves quads in local coordinates through the Android file picker. Standard model exports omit the cage. Cage history lasts for the editing session. Save before replacing the source mesh.
+6. Verify on the Tecno with dense sculpts and monitor touch accuracy, responsiveness and memory. Automatic quad remeshing remains deferred pending separate quality and mobile resource benchmarks.
 
 #### Phase 14 workflow and device checklist
 

@@ -529,3 +529,16 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .region-panel p { font:12px/1.45 system-ui,sans-serif; color:#abbdb6; margin:9px 0; }
 #region-status { color:#8ee1bc; }
 .mask-outline { position:absolute; inset:0; z-index:3; width:100%; height:100%; pointer-events:none; }
+
+#cage-toggle, #cage-panel button {
+  min-height:44px;
+  font:12px var(--mono);
+  border:1px solid #397a61;
+  border-radius:6px;
+  background:#192321;
+  color:#bcead9;
+}
+#cage-panel { font-size:13px; line-height:1.5; color:#c8d9d3; }
+#cage-panel label { display:inline-flex; align-items:center; min-height:44px; gap:4px; margin-right:8px; }
+#cage-panel input { width:18px; height:18px; }
+#cage-report { color:#84d8b7; margin:0 0 8px; }

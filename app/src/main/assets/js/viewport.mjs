@@ -1,3 +1,4 @@
+import {cages, inspect} from './retopo.mjs';
 import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
 import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
@@ -59,6 +60,7 @@ export class ScultaViewport {
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode(object, node) {
+        if (cages.has(object)) node.extras = {...node.extras, scultaCage:cages.get(object)};
         const state = levelsFor.get(object);
         if (state) {
           node.extras = { ...node.extras, scultaLevels: packLevels(state) };
@@ -186,6 +188,7 @@ export class ScultaViewport {
       }
       return;
     }
+    if (this.retopo && this.activePointers.size > 1) { this.pointerStart=null; return; }
     this.pointerStart = { x: event.clientX, y: event.clientY };
   };
 
@@ -233,6 +236,7 @@ export class ScultaViewport {
       -((event.clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(pointer, this.camera);
+    if (this.retopo) return this.retopo.tap(pointer,rect);
     const hits = this.raycaster.intersectObject(this.modelRoot, true)
       .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
     const hit = hits[0];
@@ -291,6 +295,7 @@ export class ScultaViewport {
   }
 
   setSculptMode(enabled) {
+    if (enabled) this.retopo?.close();
     const next = Boolean(enabled);
     if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh || this.componentMode !== 'object')) {
       throw new Error('Select a non-skinned mesh in Object mode before entering Sculpt mode.');
@@ -843,6 +848,7 @@ export class ScultaViewport {
     this.controls.update();
     for (const rigState of this.riggedMeshes.values()) rigState.helper?.update();
     this.updateAnimationPlayback(performance.now());
+    this.retopo?.sync();
     this.updateVertexMarkerSizes();
     const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
     if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
@@ -897,6 +903,15 @@ export class ScultaViewport {
     // Validate all detail data before replacing the currently open scene.
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaCage')) {
+        const saved = mesh.userData.scultaCage;
+        delete mesh.userData.scultaCage;
+        if (project) {
+          const cage = {points:saved.points,edges:saved.edges,faces:saved.faces};
+          inspect(cage);
+          cages.set(mesh,cage);
+        }
+      }
       if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaRegions')) {
         const saved = mesh.userData.scultaRegions;
         delete mesh.userData.scultaRegions;
@@ -957,6 +972,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.retopo?.close();
     this.setSculptMode(false);
     if (this.selectionBox) {
       this.scene.remove(this.selectionBox);
@@ -1011,6 +1027,7 @@ export class ScultaViewport {
   }
 
   setSelection(object, preserveComponents = false) {
+    if (object !== this.selectedObject) this.retopo?.close();
     if (this.sculptStroke && object !== this.selectedObject) this.cancelActiveSculptStroke();
     if (object !== this.selectedObject && this.sculptMode) {
       this.cancelShape();
@@ -1091,6 +1108,7 @@ export class ScultaViewport {
   }
 
   setComponentMode(mode) {
+    if (mode !== 'object') this.retopo?.close();
     if (mode !== 'object' && regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before editing components.');
     if (mode !== 'object' && levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     if (!['object', 'vertex', 'edge', 'face'].includes(mode)) {

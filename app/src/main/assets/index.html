@@ -134,6 +134,27 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <section class="sculpt-panel" aria-label="Retopology">
+          <div class="sculpt-heading"><span>RETOPOLOGY</span><button id="cage-toggle">Build cage</button></div>
+          <div id="cage-panel" hidden>
+            <p>Tap the surface to add points. Tap a point to select or release it. Pick corners in perimeter order, then make a face. Drag to orbit.</p>
+            <div class="sculpt-actions">
+              <button data-cage="edge">Edge</button><button data-cage="face">Make face</button>
+              <button data-cage="clear">Deselect</button><button data-cage="mirror">Mirror X</button>
+              <button data-cage="loop">Loop</button><button data-cage="ring">Ring</button>
+              <button data-cage="slide">Slide 25%</button><button data-cage="relax">Relax</button>
+              <button data-cage="bridge">Bridge</button><button data-cage="merge">Merge</button>
+              <button data-cage="wrap">Shrinkwrap</button><button data-cage="export">Save cage OBJ</button>
+              <button data-cage="move">Move point</button><button data-cage="quad">Auto quad · Off</button>
+              <button data-cage="undo">Undo cage</button><button data-cage="redo">Redo cage</button>
+            </div>
+            <label><input id="cage-source" type="checkbox" checked> Source</label>
+            <label><input id="cage-show" type="checkbox" checked> Cage</label>
+            <label><input id="cage-through" type="checkbox" checked> X-ray</label>
+            <p id="cage-report" role="status"></p>
+            <small>Slide uses two edge ends and a third quad corner. Bridge uses two edges. Relax and shrinkwrap affect all points when none are selected. Mirror X copies across local X. Save the project to keep the cage.</small>
+          </div>
+        </section>
         <section class="sculpt-panel" aria-label="Sculpting tools">
           <div class="sculpt-heading"><span>SCULPT MODE</span><span id="sculpt-status">SELECT A MESH</span></div>
           <div class="sculpt-actions">
