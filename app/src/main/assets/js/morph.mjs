@@ -89,5 +89,5 @@ export function clips(view) {
   for(const [id,t] of view.animationTracks) transform(objects.get(id),t);
   for(const s of view.riggedMeshes.values()) for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
   if(!groups.size&&shared.length) groups.set('Timeline',[]);
-  return [...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks]));
+  return (view.importedClips || []).concat([...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks])));
 }

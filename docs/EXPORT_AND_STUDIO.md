@@ -8,7 +8,8 @@ Use **Export checks → Check current scene** after editing and before saving. C
 | GLB | Visible meshes, normals, UVs and supported PBR images | Skin, position morphs, object and bone transforms, keyed clips | Animated interchange. Image layers flatten. |
 | Roblox Studio checks · GLB | Same geometry with additional checks for general meshes | Choose one clip when multiple clips exist. Other clips stay in the project. | Candidate for Studio testing. Studio support is unconfirmed. |
 | Static FBX · ASCII 7.4 | Triangles, flat normals, primary UVs, decomposed world transforms, first material. No embedded images or vertex colors. | Rigged, animated and morph meshes blocked | Static interchange only. Some readers require binary FBX. |
-| Script import of GLB | Mesh geometry | No editable animation import | Use the project file to resume editing. |
+| Standalone GLB scene | Materials, skin, morphs and supported animation clips | First clip plays. Imported keys are read-only. | Export GLB or save a project. |
+| GLB in a compound CAD script | Mesh geometry | No editable animation import | Use the project file to resume editing. |
 
 Coordinates are Y up. Numeric dimensions are preserved. GLB uses meters and FBX declares centimeters. A model 2 units tall has different physical sizes in those formats. Check import units and scaling. Preview lights, ground, weight colors and viewport helpers do not ship. The mobile file limit is 25 MB. Keep the editable project separately.
 
@@ -19,6 +20,7 @@ Run from the Android repository after preparing assets. Python Playwright, Chrom
 ```sh
 out=$(mktemp -d)
 python tests/export-roundtrip.py "$out"
+python tests/glb-import-touch.py "$out/StudioFixture.glb" "$out/StudioFixture.glb"
 npm install --prefix "$out" three@0.180.0 gltf-validator
 node tests/export-independent.mjs "$out" "$out"
 blender -b --python-exit-code 1 -P tests/export-blender.py -- "$out"

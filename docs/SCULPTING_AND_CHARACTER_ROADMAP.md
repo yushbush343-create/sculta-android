@@ -225,6 +225,8 @@ The goal is a serious mobile modeling and character-creation tool. “Better tha
 
 ### Phase 20 — Production export and Roblox validation
 
+**Tecno retest pending.** Save current work. Import the self-contained StudioFixture.glb, accept the scene prompt and tap Build. An existing standalone `StudioFixture = load("StudioFixture.glb")` draft should also work. Check that the character appears and export checks clear. Scrub Wave to 0.5 seconds, check the smile and elbow, save a project, reopen it and export GLB. Check the animation again after import. Compound CAD scripts still require valid solids. Confirm the MCP panel hides its code and Copy code still works.
+
 **Goal:** Deliver a dependable asset pipeline for the user's actual target applications, including Roblox where supported.
 
 **Work**

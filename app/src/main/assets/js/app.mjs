@@ -135,6 +135,7 @@ function setBusy(busy) {
   }
   el('run-button').textContent = busy ? 'Building…' : '▶  Build';
   updateEditState(viewport?.describeEditState() || { mode: 'object', selectionCount: 0, canUndo: false });
+  updateAnimationPanel();
 }
 
 function notify(message, isError = false) {
@@ -410,12 +411,12 @@ function clearPreview() {
   buildTime.textContent = 'No build yet';
 }
 
-async function renderCurrent() {
+async function renderCurrent(sceneBytes) {
   const activeViewport = await ensureViewport();
   if (activeViewport) {
     try {
-      const glb = session.exportSceneBytes('glb');
-      await activeViewport.setModel(glb);
+      const glb = sceneBytes ?? session.exportSceneBytes('glb');
+      await activeViewport.setModel(glb, { imported: !!sceneBytes });
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = null;
       previewImage.removeAttribute('src');
@@ -425,11 +426,13 @@ async function renderCurrent() {
       previewState.textContent = 'LIVE VIEWPORT';
       return;
     } catch (error) {
+      if (sceneBytes) throw error;
       console.warn('Could not load the scene into the interactive viewport:', error);
       activeViewport.clearModel();
     }
   }
 
+  if (sceneBytes) throw Error('GLB scenes require the interactive viewport.');
   const png = session.exportScenePngBytes(720, 'quad');
   if (typeof session.markRendered === 'function') session.markRendered();
   setPreview(png);
@@ -442,18 +445,32 @@ async function buildModel() {
   if (!code) return notify('Add a Sculta-Pipe script before building.', true);
   setBusy(true);
   const start = performance.now();
+  // A standalone GLB can contain overlapping parts, skins and motion.
+  // Compound scripts still use the strict solid engine.
+  const scene = /^\w+\s*=\s*load\s*\(\s*"([\w.-]+\.glb)"\s*\)\s*;?$/i.exec(code);
   previewState.textContent = 'BUILDING…';
   try {
-    const result = session.eval(code, { strict: true });
+    let result;
+    if (scene) {
+      const db = await openAssetStore();
+      const data = await idbRequest(db.transaction('meshes').objectStore('meshes').get(scene[1]));
+      if (!data) throw Error('Import ' + scene[1] + ' again before building.');
+      await renderCurrent(new Uint8Array(data));
+      session.tx('reset');
+      result = { text: 'GLB scene · ' + scene[1] };
+    } else {
+      result = session.eval(code, { strict: true });
+      await renderCurrent();
+    }
+    if (el('preflight').open) checkExport();
     currentRevision += 1;
-    await renderCurrent();
     buildTime.textContent = `${(performance.now() - start).toFixed(1)} ms · REV ${currentRevision}`;
     previewState.textContent = 'BUILD SUCCESS';
-    messageText.textContent = 'Geometry generated locally. Strict manifold validation is enabled.';
-    notify('Model built and rendered on this device.');
+    const loaded = viewport?.importedClips?.length ? 'GLB scene loaded. Playback uses the first clip.' : 'GLB scene loaded.';
+    notify(scene ? loaded : 'Model built and rendered on this device.');
     inspectorOutput.textContent = result.text || JSON.stringify(result, null, 2);
   } catch (error) {
-    clearPreview();
+    if (!scene) clearPreview();
     previewState.textContent = 'BUILD FAILED';
     notify(error instanceof Error ? error.message : String(error), true);
     inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
@@ -792,9 +809,14 @@ window.onNativeImport = async (name, mime, encoded) => {
     await persistMesh(safeName, assetBytes);
     const variable = safeName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';
     const safeVariable = /^[A-Za-z_]/.test(variable) ? variable : `mesh_${variable}`;
-    editor.value = `${editor.value.trim()}\n\n${safeVariable} = load(${JSON.stringify(safeName)})\n`;
+    const existing = editor.value.trim();
+    const standalone = ext === 'glb' && (!existing || window.confirm(
+      'Open GLB as a scene with materials and animation? This replaces the current script. Cancel to append as CAD geometry instead.'
+    ));
+    editor.value = `${standalone || !existing ? '' : existing + "\n\n"}${safeVariable} = load(${JSON.stringify(safeName)})\n`;
     updateLineCount();
     persistDraft();
+    if (standalone) return notify('Tap Build to open the GLB scene.');
     notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${safeName}. Build the script to add it to the scene.`);
   } catch (error) {
     notify(error.message || String(error), true);

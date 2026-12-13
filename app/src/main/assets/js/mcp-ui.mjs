@@ -19,7 +19,7 @@ function readNativeSettings() {
     endpoint = settings.endpoint || '';
     connectCode = settings.connectCode || '';
     endpointText.textContent = endpoint || 'Start the tunnel to register this phone.';
-    connectCodeText.textContent = connectCode || 'Generated on this device.';
+    connectCodeText.textContent = connectCode ? 'Private code hidden' : 'Generated on this device.';
     copyCodeButton.disabled = !connectCode;
     copyButton.disabled = !endpoint;
     if (settings.running) {

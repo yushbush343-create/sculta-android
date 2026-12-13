@@ -62,7 +62,10 @@ export class ScultaViewport {
     this.animationLoop = true;
     this.animationCurrentTime = 0;
     this.animationStartedAt = 0;
-    this.loader = new GLTFLoader();
+    this.loader = new GLTFLoader(new THREE.LoadingManager().setURLModifier(url => {
+      if (/^(blob:|data:)/i.test(url)) return url;
+      throw Error('Use a self-contained GLB without external files.');
+    }));
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode(object, node) {
@@ -95,6 +98,7 @@ export class ScultaViewport {
     this.sculptUndoHistory = [];
     this.sculptRedoHistory = [];
     this.modelRoot = null;
+    this.importedClips = [];
     this.selectedObject = null;
     this.selectionBox = null;
     this.sceneItems = [];
@@ -892,7 +896,7 @@ export class ScultaViewport {
     this.camera.updateProjectionMatrix();
   }
 
-  async setModel(bytes, { project = false } = {}) {
+  async setModel(bytes, { project = false, imported = false } = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
     const data = toArrayBuffer(bytes);
     const gltf = await new Promise((resolve, reject) => {
@@ -941,12 +945,28 @@ export class ScultaViewport {
       mesh.geometry.dispose();
       mesh.geometry = state.levels[state.active].geometry;
     });
+    // Bind before editing can rename nodes. The exporter also resolves UUIDs.
+    for (const clip of gltf.animations) for (const track of clip.tracks) {
+      const binding = THREE.PropertyBinding.parseTrackName(track.name);
+      const node = THREE.PropertyBinding.findNode(gltf.scene, binding.nodeName);
+      if (!node) throw Error('Missing animation target in ' + clip.name);
+      track.name = node.uuid + '.' + binding.propertyName;
+    }
     this.clearModel();
     this.modelRoot = gltf.scene;
+    this.importedClips = gltf.animations;
+    const first = this.importedClips[0];
+    if (first) {
+      this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
+      this.importedAction = this.importedMixer.clipAction(first).setLoop(THREE.LoopOnce, 1);
+      this.importedAction.clampWhenFinished = true;
+      this.importedAction.play();
+      this.importedMixer.setTime(0);
+    }
     this.prepareEditableMeshes();
     this.componentMode = 'object';
     this.editHistory = [];
-    this.hasEdits = project || levelTriangles > 0;
+    this.hasEdits = imported || project || levelTriangles > 0;
     this.animationTracks.clear();
     this.riggedMeshes.clear();
     this.animationCurrentTime = 0;
@@ -988,6 +1008,9 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.importedMixer?.stopAllAction();
+    this.importedMixer = this.importedAction = null;
+    this.importedClips = [];
     this.weights?.close();
     this.retopo?.close();
     this.paint?.close();
@@ -2121,6 +2144,8 @@ export class ScultaViewport {
 
   allAnimationTracks() {
     const facial=[];
+    const duration = this.importedClips?.[0]?.duration;
+    if (duration > 0) facial.push({ keyframes: [{time:0}, {time:duration}] });
     this.modelRoot?.traverse(m=>{ if(facialClip(m)) facial.push(facialClip(m)); });
     return [
       ...facial,
@@ -2170,6 +2195,10 @@ export class ScultaViewport {
   }
 
   applyAnimationPose(time) {
+    if (this.importedMixer) {
+      this.importedAction.reset().play();
+      this.importedMixer.setTime(time);
+    }
     this.modelRoot?.traverse(m=>{
       const values=sampleFace(facialClip(m),time);
       if(values) m.morphTargetInfluences=values;
@@ -2298,7 +2327,7 @@ export class ScultaViewport {
         const exporter = project ? this.projectExporter : this.gltfExporter;
         let root=this.modelRoot;
         // GLTFLoader returns a Group. Skip only its identity scene wrapper.
-        if(!project && root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
+        if(root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
            !root.userData.scultaAnimationId && root.children.some(m=>m.isSkinnedMesh)) {
           const scene=new THREE.Scene();
           scene.children=root.children.slice();
@@ -2306,7 +2335,7 @@ export class ScultaViewport {
           scene.userData=root.userData;
           root=scene;
         }
-        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?[]:report.animations.filter(a=>!studio||!selected||a.name===selected) });
+        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?this.importedClips:report.animations.filter(a=>!studio||!selected||a.name===selected) });
       });
       if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
       const bytes=new Uint8Array(result);

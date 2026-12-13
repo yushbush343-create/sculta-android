@@ -128,7 +128,7 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #mcp-relay-url:focus { border-color: #3f9578; }
 .mcp-endpoint-label { margin: 15px 0 7px; }
 .mcp-endpoint-row { display: flex; align-items: center; gap: 9px; }
-#mcp-endpoint { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 9px 10px; border: 1px solid #29383b; border-radius: 6px; background: #11181b; color: #9dcab9; font: 10px/1.5 var(--mono); }
+#mcp-endpoint, #mcp-connect-code { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 9px 10px; border: 1px solid #29383b; border-radius: 6px; background: #11181b; color: #9dcab9; font: 10px/1.5 var(--mono); }
 .mcp-detail { margin-top: 10px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .mcp-note { margin: 8px 0 0; color: #697b75; font-size: 9px; line-height: 1.5; }
 #mcp-state-pill[data-state="connected"] { border-color: #327b65; color: var(--accent); }
