@@ -162,6 +162,10 @@
             <label><input id="sculpt-symmetry-y" type="checkbox" disabled> Y</label>
             <label><input id="sculpt-symmetry-z" type="checkbox" disabled> Z</label>
           </div>
+          <div class="sculpt-actions remesh-row">
+            <button id="remesh-open" type="button" disabled>Voxel remesh</button>
+            <button id="remesh-undo" type="button" disabled>Undo remesh</button>
+          </div>
           <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
         </section>
         <section class="mesh-edit-panel" aria-label="Mesh component editing">
@@ -289,6 +293,29 @@
     </footer>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog id="remesh-dialog" aria-labelledby="remesh-title">
+    <h2 id="remesh-title">Voxel remesh</h2>
+    <p id="remesh-name"></p>
+    <label>Surface<select id="remesh-scope">
+      <option value="one">Selected mesh</option>
+      <option value="all">Fuse all visible meshes</option>
+    </select></label>
+    <label>Grid density<select id="remesh-density">
+      <option value="16">Coarse · 16 cells</option>
+      <option value="24" selected>Medium · 24 cells</option>
+      <option value="40">Fine · 40 cells</option>
+    </select></label>
+    <label>Triangle budget<input id="remesh-budget" type="number" min="1000" max="40000" step="1" inputmode="numeric" value="20000"></label>
+    <label><input id="remesh-volume" type="checkbox" checked> Preserve volume by uniform scaling</label>
+    <p id="remesh-plan"></p>
+    <p id="remesh-warning">Use closed, overlapping solids. Thin features can disappear. Only the selected base color carries over. UVs, textures, masks, face sets, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
+    <p id="remesh-result" role="status"></p>
+    <div class="sculpt-actions">
+      <button id="remesh-cancel" type="button">Cancel</button>
+      <button id="remesh-preview" type="button">Preview count</button>
+      <button id="remesh-apply" type="button" hidden>Apply remesh</button>
+    </div>
+  </dialog>
   <script type="module" src="./js/app.mjs"></script>\n  <script type="module" src="./js/mcp-ui.mjs"></script>
 </body>
 </html>

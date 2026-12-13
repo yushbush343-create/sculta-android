@@ -748,6 +748,9 @@ export class ScultaViewport {
     this.modifierStacks.clear();
     for (const material of this.retiredMaterials) material.dispose?.();
     this.retiredMaterials.clear();
+    for (const entry of this.editHistory) {
+      if (entry.kind === 'remesh') for (const {mesh} of entry.sources) disposeObject(mesh);
+    }
     this.editHistory = [];
     this.hasEdits = false;
     this.animationTracks.clear();
@@ -1026,7 +1029,7 @@ export class ScultaViewport {
           componentMode: this.componentMode,
           selection: Object.fromEntries(Object.entries(this.componentSelections).map(([mode, ids]) => [mode, [...ids]]))
         });
-    if (this.editHistory.length > 20) this.editHistory.shift();
+    this.trimEditHistory();
   }
 
   applyTransform({ operation = 'move', values = [0, 0, 0] } = {}) {
@@ -1163,7 +1166,7 @@ export class ScultaViewport {
       materials: source.map((material) => material?.clone?.() || material),
       wasArray: Array.isArray(mesh.material)
     });
-    if (this.editHistory.length > 20) this.editHistory.shift();
+    this.trimEditHistory();
   }
 
   standardMaterials(mesh) {
@@ -1276,7 +1279,7 @@ export class ScultaViewport {
       base: this.baseMeshesByObject.get(mesh.uuid),
       stack: this.selectedModifierStack()
     });
-    if (this.editHistory.length > 20) this.editHistory.shift();
+    this.trimEditHistory();
   }
 
   refreshModifierGeometry(mesh, stack) {
@@ -1352,9 +1355,136 @@ export class ScultaViewport {
     return stack;
   }
 
+  captureRemesh(fuse = false) {
+    const selected = this.selectedObject;
+    if (!this.modelRoot || !selected?.isMesh || this.componentMode !== 'object' || this.sculptStroke)
+      throw Error('Select a mesh in Object mode and finish any stroke.');
+    if (this.riggedMeshes.size || this.animationTracks.size || this.animationPlaying)
+      throw Error('Use a static project without rigs or keyframes.');
+    this.modelRoot.updateMatrixWorld(true);
+    const meshes = [selected];
+    if (fuse) this.modelRoot.traverseVisible(m => {
+      if (m.isMesh && m !== selected && !m.userData.componentOverlay) meshes.push(m);
+    });
+    if (fuse && meshes.length < 2) throw Error('Fusion needs at least two visible meshes.');
+    if (meshes.length > 8) throw Error('Fusion supports up to eight parts.');
+    const inverse = selected.matrixWorld.clone().invert();
+    let triangles = 0, vertices = 0;
+    const sources = meshes.map(mesh => {
+      const geometry = mesh.geometry;
+      const position = geometry.getAttribute('position');
+      if (mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
+          mesh.children.some(child => !child.userData.componentOverlay) ||
+          !geometry.index || !position || !mesh.parent || !mesh.matrixWorld.determinant() ||
+          this.modifierStacks.get(mesh.uuid)?.length)
+        throw Error('Use indexed, static leaf meshes. Apply modifiers first.');
+      triangles += geometry.index.count/3;
+      vertices += position.count;
+      if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
+      return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
+        matrix:mesh.matrixWorld.clone(), position, version:position.version,
+        index:geometry.index, indexVersion:geometry.index.version};
+    });
+    const parts = sources.map(({matrix,position,index}) => {
+      const transform = inverse.clone().multiply(matrix);
+      const positions = new Float32Array(position.count*3);
+      const point = new THREE.Vector3();
+      for (let i=0;i<position.count;i++) point.fromBufferAttribute(position,i).applyMatrix4(transform).toArray(positions,3*i);
+      const indices = new Uint32Array(index.array);
+      if (transform.determinant()<0) {
+        for (let i=0;i<indices.length;i+=3) [indices[i],indices[i+1]] = [indices[i+1],indices[i]];
+      }
+      return {positions,indices};
+    });
+    return {sources,parts,fuse};
+  }
+
+  refreshRemeshSelection(mesh, sculpt) {
+    this.sceneItems = collectSceneItems(this.modelRoot);
+    this.onSceneChange(this.sceneItems);
+    this.setSelection(mesh);
+    if (sculpt) this.setSculptMode(true);
+    this.onEditChange(this.describeEditState());
+  }
+
+  applyRemesh(job, result) {
+    const {sources} = job;
+    const current = this.captureRemesh(job.fuse).sources;
+    if (current.length !== sources.length || current.some((s,i) => {
+      const old = sources[i];
+      return s.mesh !== old.mesh || s.parent !== old.parent || s.order !== old.order ||
+        !s.matrix.equals(old.matrix) || s.position !== old.position || s.version !== old.version ||
+        s.index !== old.index || s.indexVersion !== old.indexVersion;
+    })) throw Error('Scene changed. Preview again.');
+    const {positions,indices} = result;
+    const topology = buildMeshTopology(positions,indices);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+    geometry.setIndex(new THREE.BufferAttribute(indices,1));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const first = sources[0].mesh;
+    const material = Array.isArray(first.material) ? first.material[0] : first.material;
+    const output = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:material?.color ?? 0xb8c8c4}));
+    output.name = first.name || 'Remeshed surface';
+    output.position.copy(first.position);
+    output.quaternion.copy(first.quaternion);
+    output.scale.copy(first.scale);
+    const entry = {kind:'remesh',sources,output,hadEdits:this.hasEdits,sculpt:this.sculptMode,
+      undo:this.sculptUndoHistory,redo:this.sculptRedoHistory};
+    this.setSculptMode(false);
+    this.sculptUndoHistory = [];
+    this.sculptRedoHistory = [];
+    for (const {mesh} of sources) {
+      mesh.removeFromParent();
+      this.topologyByObject.delete(mesh.uuid);
+      this.baseMeshesByObject.delete(mesh.uuid);
+      this.modifierStacks.delete(mesh.uuid);
+    }
+    sources[0].parent.add(output);
+    this.topologyByObject.set(output.uuid,topology);
+    this.baseMeshesByObject.set(output.uuid,{positions:positions.slice(),indices:indices.slice()});
+    this.modifierStacks.set(output.uuid,[]);
+    this.editHistory.push(entry);
+    this.trimEditHistory();
+    this.hasEdits = true;
+    this.refreshRemeshSelection(output,entry.sculpt);
+  }
+
+  restoreRemesh(entry) {
+    this.setSculptMode(false);
+    entry.output.removeFromParent();
+    disposeObject(entry.output);
+    this.topologyByObject.delete(entry.output.uuid);
+    this.baseMeshesByObject.delete(entry.output.uuid);
+    this.modifierStacks.delete(entry.output.uuid);
+    for (const {mesh,parent,order} of [...entry.sources].sort((a,b) => a.order-b.order)) {
+      parent.add(mesh);
+      parent.children.splice(order,0,parent.children.pop());
+      const positions = mesh.geometry.attributes.position.array;
+      const indices = mesh.geometry.index.array;
+      this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
+      this.baseMeshesByObject.set(mesh.uuid,{positions:positions.slice(),indices:new Uint32Array(indices)});
+      this.modifierStacks.set(mesh.uuid,[]);
+    }
+    this.sculptUndoHistory = entry.undo;
+    this.sculptRedoHistory = entry.redo;
+    this.hasEdits = entry.hadEdits;
+    this.refreshRemeshSelection(entry.sources[0].mesh,entry.sculpt);
+    return true;
+  }
+
+  trimEditHistory() {
+    if (this.editHistory.length <= 20) return;
+    const expired = this.editHistory.shift();
+    if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
+  }
+
   undoEdit() {
     const entry = this.editHistory.pop();
     if (!entry) return false;
+    if (entry.kind === 'remesh') return this.restoreRemesh(entry);
     if (entry.kind === 'material') {
       entry.mesh.material = entry.wasArray ? entry.materials : entry.materials[0];
       for (const material of entry.materials) material?.needsUpdate && (material.needsUpdate = true);

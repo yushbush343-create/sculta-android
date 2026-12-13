@@ -488,3 +488,19 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .sculpt-symmetry label { display: inline-flex; align-items: center; gap: 5px; }
 .sculpt-symmetry input { accent-color: var(--accent); }
 @media (max-width: 760px) { .sculpt-symmetry { min-height: 34px; } }
+
+.remesh-row { margin-top:10px; }
+#remesh-dialog { box-sizing:border-box; width:min(390px,94vw); max-height:90dvh; overflow:auto; padding:18px; background:#131b1e; color:#dce9e6; border:1px solid #3a534c; border-radius:14px; font:14px/1.45 system-ui,sans-serif; }
+#remesh-dialog::backdrop { background:#050909c9; }
+#remesh-dialog h2 { margin:0; font-size:20px; }
+#remesh-dialog p { margin:10px 0; overflow-wrap:anywhere; }
+#remesh-dialog label { display:flex; align-items:center; gap:10px; min-height:48px; }
+#remesh-dialog select, #remesh-budget { box-sizing:border-box; margin-left:auto; width:60%; min-width:0; min-height:44px; padding:6px; border:1px solid #435952; background:#0f1416; color:inherit; border-radius:6px; font-size:14px; }
+#remesh-volume { width:20px; height:20px; accent-color:#70cba8; }
+#remesh-plan, #remesh-name { color:#9fc2b6; font:12px/1.6 var(--mono); }
+#remesh-warning { color:#ebc895; font-size:13px; }
+#remesh-result { color:#8ee1bc; }
+#remesh-result[data-error=true] { color:#ffaba4; }
+#remesh-dialog button, .remesh-row button { min-height:44px; font-size:13px; }
+#remesh-apply { background:#85dfba; color:#0c211b; font-weight:700; }
+#remesh-dialog [hidden] { display:none; }

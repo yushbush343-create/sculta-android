@@ -1,3 +1,4 @@
+import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
 import { executeScultaTool } from './mcp-tools.mjs';
@@ -199,6 +200,8 @@ function renderSculptPanel() {
   const hasModifiers = mesh && (viewport.modifierStacks.get(viewport.selectedObject.uuid) || []).length > 0;
   const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
   const active = Boolean(viewport.sculptMode);
+  el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke);
+  el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || viewport.editHistory.at(-1)?.kind !== 'remesh';
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
@@ -1051,3 +1054,4 @@ async function startEngine() {
 }
 
 startEngine();
+bindRemeshPanel(() => viewport, notify);

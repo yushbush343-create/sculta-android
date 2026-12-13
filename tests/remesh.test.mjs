@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {loadSculta} from '../app/src/main/assets/engine/sculta-edge.mjs';
+import {planRemesh, runRemesh} from '../app/src/main/assets/js/remesh-core.mjs';
+import {ScultaViewport} from '../app/src/main/assets/js/viewport.mjs';
+
+const engine = await loadSculta(new Response(await readFile(new URL('../app/src/main/assets/engine/sculta.wasm',import.meta.url))));
+function box(x=0, size=2) {
+  const g = new T.BoxGeometry(size,size,size).translate(x,0,0);
+  return {positions:g.attributes.position.array,indices:g.index.array};
+}
+function checkSurface({positions,indices}) {
+  assert.ok(positions.every(Number.isFinite));
+  const edges=new Map();
+  for(let i=0;i<indices.length;i++){
+    const a=indices[i], b=indices[i%3===2?i-2:i+1];
+    assert.ok(a!==b && a<positions.length/3);
+    const k=a+':'+b;
+    assert.ok(!edges.has(k));
+    edges.set(k,b+':'+a);
+  }
+  for(const opposite of edges.values()) assert.ok(edges.has(opposite));
+}
+test('intersecting blocks fuse to a closed surface in original coordinates',()=>{
+  const mesh=runRemesh(engine,[box(),box(1)],16,20000);
+  checkSurface(mesh);
+  assert.ok(Math.abs(mesh.volume-12)<0.5);
+  assert.ok(Math.abs(Math.max(...mesh.positions)-2)<0.12);
+});
+test('denser grids add detail even on millimetre meshes',()=>{
+  const parts=[box(0,0.002)];
+  const a=runRemesh(engine,parts,16,20000), b=runRemesh(engine,parts,24,20000);
+  assert.ok(a.indices.length < b.indices.length);
+  checkSurface(b);
+  assert.ok(Math.abs(b.volume/8e-9-1)<0.02);
+});
+test('reject invalid settings and inputs, disconnected fusion and over-budget results',()=>{
+  assert.throws(()=>planRemesh([box()],256,10000),/resolution/i);
+  assert.throws(()=>planRemesh([box()],16,1e8),/budget/i);
+  assert.throws(()=>planRemesh([box()],16,NaN),/budget/i);
+  assert.throws(()=>runRemesh(engine,[box()],16,1000),/budget/i);
+  assert.throws(()=>runRemesh(engine,[box(),box(5)],16,10000));
+  const bad=box(); bad.positions[1]=NaN;
+  assert.throws(()=>planRemesh([bad],16,10000));
+});
+
+test('volume compensation and exact scene undo after fusion',()=>{
+  const root = new T.Group(), a = new T.Mesh(new T.BoxGeometry()), b = new T.Mesh(new T.BoxGeometry());
+  root.add(a,b);
+  a.position.x=2;
+  b.position.x=2.5;
+  const view=Object.assign(Object.create(ScultaViewport.prototype),{
+    modelRoot:root, selectedObject:a, componentMode:'object', modifierStacks:new Map(),
+    riggedMeshes:new Map(), animationTracks:new Map(), topologyByObject:new Map(),baseMeshesByObject:new Map(),
+    sculptUndoHistory:[],sculptRedoHistory:[],editHistory:[],activePointers:new Map(),
+    controls:{enabled:true},sculptCursor:new T.Object3D(),hasEdits:true,sculptMode:false,
+    setSelection(m){this.selectedObject=m;},onSceneChange(){},onEditChange(){},describeEditState(){}
+  });
+  view.prepareEditableMeshes();
+  a.userData.scultaMask=new Float32Array(a.geometry.attributes.position.count).fill(1);
+  const original=a.geometry;
+  const job=view.captureRemesh(true);
+  const result=runRemesh(engine,job.parts,16,20000,true);
+  assert.ok(Math.abs(result.volume-1.5)<1e-5);
+  view.applyRemesh(job,result);
+  assert.equal(root.children.length,1);
+  assert.equal(view.selectedObject.position.x,2);
+  assert.ok(view.undoEdit());
+  assert.deepEqual(root.children,[a,b]);
+  assert.equal(view.selectedObject,a);
+  assert.equal(a.geometry,original);
+  assert.equal(a.userData.scultaMask[0],1);
+  assert.equal(view.hasEdits,true);
+  a.position.y=5;
+  assert.throws(()=>view.applyRemesh(job,result),/changed/i);
+  assert.deepEqual(root.children,[a,b]);
+});
+
+test('fine preset stays within the triangle limit and rejects open sheets',()=>{
+  const fine=runRemesh(engine,[box()],40,20000);
+  checkSurface(fine);
+  assert.equal(fine.indices.length/3,19200);
+  assert.throws(()=>runRemesh(engine,[{positions:new Float32Array([0,0,0,1,0,0,0,1,0]),indices:[0,1,2]}],16,10000),/solid/);
+});
+test('preflight bounds memory for pathological scanline workloads',()=>{
+  const part={positions:new Float32Array([0,0,0,1,1,1,1,0,1]),indices:Array(30000).fill([0,1,2]).flat()};
+  assert.throws(()=>planRemesh([part],40,20000),/memory/i);
+});

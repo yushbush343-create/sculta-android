@@ -1,0 +1,87 @@
+import {planRemesh} from './remesh-core.mjs';
+
+export function bindRemeshPanel(getView, notify) {
+  const el = key => document.getElementById('remesh-'+key);
+  const dialog = el('dialog');
+  let worker, timer, pending;
+  function stop() {
+    clearTimeout(timer);
+    worker?.terminate();
+    worker = null;
+    pending = null;
+    el('preview').hidden = false;
+    el('apply').hidden = true;
+  }
+  function report(text, error=false) {
+    el('result').textContent = text;
+    el('result').dataset.error = String(error);
+  }
+  function prepare() {
+    stop();
+    el('preview').disabled = true;
+    el('plan').textContent = '';
+    try {
+      const view = getView();
+      const resolution = Number(el('density').value);
+      const budget = el('budget').valueAsNumber;
+      const job = view.captureRemesh(el('scope').value === 'all');
+      const plan = planRemesh(job.parts,resolution,budget);
+      el('name').textContent = view.selectedObject.name || 'Selected mesh';
+      el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      report('Preview checks the actual triangle count before applying.');
+      el('preview').disabled = false;
+      return {job,resolution,budget,preserve:el('volume').checked};
+    } catch(error) { report(error.message,true); }
+  }
+  function fail(message) {
+    stop();
+    el('preview').disabled = false;
+    report(message+' Original scene unchanged.',true);
+  }
+  el('open').onclick = () => {
+    el('scope').value = 'one';
+    dialog.showModal();
+    prepare();
+  };
+  dialog.oninput = prepare;
+  dialog.oncancel = stop;
+  dialog.onclose = stop;
+  el('cancel').onclick = () => { stop(); dialog.close(); };
+  el('preview').onclick = () => {
+    const request = prepare();
+    if (!request) return;
+    const {job,resolution,budget,preserve} = request;
+    try {
+      const task = new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
+      worker = task;
+      el('preview').disabled = true;
+      report('Building surface… Cancel to stop.');
+      timer = setTimeout(() => fail('Timed out. Try a coarser grid.'),30000);
+      task.onerror = () => { if (worker===task) fail('Worker failed. Try a smaller mesh.'); };
+      task.onmessage = ({data}) => {
+        if (worker!==task) return;
+        if (data.error) return fail(data.error);
+        stop();
+        pending = {job,result:data};
+        el('preview').hidden = true;
+        el('apply').hidden = false;
+        const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
+        report(`Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
+      };
+      task.postMessage({parts:job.parts,resolution,budget,preserve});
+    } catch(error) { fail(error.message); }
+  };
+  el('apply').onclick = () => {
+    if (!pending) return;
+    try {
+      const count = pending.result.indices.length/3;
+      getView().applyRemesh(pending.job,pending.result);
+      dialog.close();
+      notify(`Remeshed · ${count} triangles. Undo remesh restores the originals.`);
+    } catch(error) { fail(error.message); }
+  };
+  el('undo').onclick = () => {
+    const view = getView();
+    if (view.editHistory.at(-1)?.kind === 'remesh' && view.undoEdit()) notify('Original geometry restored.');
+  };
+}

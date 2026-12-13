@@ -16,7 +16,7 @@ export function collectSceneItems(root) {
   let unnamedMeshIndex = 0;
 
   function visit(node, depth, path) {
-    if (!node || typeof node !== 'object') return;
+    if (!node || typeof node !== 'object' || node.userData?.componentOverlay) return;
     const isRenderable = Boolean(node.isMesh || node.isSkinnedMesh);
     const containsMesh = isRenderable || (
       Array.isArray(node.children) && node.children.some(hasRenderableMesh)

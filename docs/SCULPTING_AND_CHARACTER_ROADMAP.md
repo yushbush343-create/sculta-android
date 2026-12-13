@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Planning memo  
+**Status:** Phase 12 implementation and verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -312,8 +312,8 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | Phase | Name | Status |
 |---|---|---|
 | 10 | Sculpting viewport foundation | Complete — phone-tested |
-| 11 | Core sculpt brushes and symmetry | In progress — brush engine and controls implemented; verification pending |
-| 12 | Sculpt remeshing and topology density | Not started |
+| 11 | Core sculpt brushes and symmetry | Brush engine and six presets implemented. Region grouping and remaining checks deferred by request |
+| 12 | Sculpt remeshing and topology density | In progress, Android device verification pending |
 | 13 | Multiresolution sculpt workflow | Not started |
 | 14 | Masks, face sets, and selection tools | Not started |
 | 15 | Retopology and deformation-ready meshes | Not started |
@@ -323,6 +323,21 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target:** Phase 11. Phase 10 passed the target Android device check. Phase 11 now has an eight-brush deformation core (Draw, Clay, Smooth, Inflate, Grab, Flatten, Crease, Pinch), local-axis symmetry controls, and mobile viewport integration. Mask painting/erase, invert/clear, red mask preview, mask-aware deformation, and mask stroke undo/redo are implemented. Face-set/region grouping, brush presets, and device verification remain outstanding. Do not start Phase 12 until Phase 11 passes its acceptance criteria.
+**Current implementation target** — Phase 12. The project owner requested starting Phase 12 while deferring remaining Phase 11 checks. Phase 11 has no device sign-off yet.
+
+#### Phase 12 device checklist
+
+1. Build a closed solid and select its mesh in Object mode. Open **Voxel remesh**. Compare Coarse, Medium and Fine at 16, 24 and 40 cells along the longest local axis. The box estimate is approximate. **Preview count** computes the actual mesh in a disposable worker.
+2. Reset and build two overlapping parts with the script below. Select a part and choose **Fuse all visible meshes**. Cancel a preview and confirm both originals remain. At Medium, a budget of 1,000 should reject the 4,096-triangle result. Set 20,000, preview and apply. Verify one editable surface, then save and reopen a project copy.
+
+```
+left = box(2,2,2)
+right = box(2,2,2) | move(1,0,0)
+```
+
+3. In the original session, verify **Undo remesh** restores part order, transforms, geometry, materials, selection and masks. Undo history is session-local. Test a disconnected pair and confirm rejection leaves the scene intact.
+4. On the Tecno Spark 10 Pro check worker loading in Android WebView, cancellation, repeated use and peak memory. Dynamic topology remains deferred until profiling.
+
+The app runs strict WASM union followed by `remesh(voxel_size=...)`. Volume compensation uniformly scales the result about the bounds center. Thin details can vanish. Only the selected base color transfers. UVs, textures, masks, weights, face sets and material assignments do not transfer. Apply modifiers first. Use static, indexed, closed leaf meshes without rigs, animation or morph targets. Limits are eight parts, 40,000 input triangles, 120,000 input vertices, three million estimated scanline visits, 40,000 output triangles and a 30-second preview timeout. These limits do not guarantee a fixed peak process size.
 
 **Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
