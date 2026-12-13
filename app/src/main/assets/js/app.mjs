@@ -540,11 +540,11 @@ function showInspector() {
   }
 }
 
-async function snapshotProject() {
+async function snapshotProject(checkpoint = false) {
   const root = viewport?.modelRoot;
   const scene = root ? await viewport.exportEditedGlb({ project:true }) : null;
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
-  const packed = scene?.length > 12 * 1024 * 1024;
+  const packed = scene && (checkpoint || scene.length > 12 * 1024 * 1024);
   const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
   const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
   const project = createProject({
@@ -1214,16 +1214,48 @@ el('level-add').onclick=()=>{
 };
 
 let checkpointTimer, checkpointGeneration=0, checkpointBusy=false;
-async function readCheckpoint() {
-  const db=await openAssetStore();
-  return idbRequest(db.transaction('checkpoints').objectStore('checkpoints').get('sculpt'));
+// Store the index and payloads in one transaction. Quota failures roll back pruning.
+async function checkpointHistory(store) {
+  const history = await idbRequest(store.get('history'));
+  if (history) return history;
+  const old = await idbRequest(store.get('sculpt'));
+  return old ? [{id:'sculpt', name:old.project?.name || 'Legacy checkpoint', time:old.time}] : [];
 }
+
+async function listCheckpoints() {
+  const db = await openAssetStore();
+  return checkpointHistory(db.transaction('checkpoints').objectStore('checkpoints'));
+}
+
+async function saveCheckpoint(snapshot, current) {
+  const db = await openAssetStore();
+  const tx = db.transaction('checkpoints','readwrite');
+  const store = tx.objectStore('checkpoints');
+  const history = await checkpointHistory(store);
+  if (!current()) return;
+  const entry = {id:crypto.randomUUID(), time:Date.now(), name:snapshot.project.name};
+  await new Promise((resolve,reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || Error('Storage unavailable.'));
+    try {
+      store.add(snapshot.packageBytes,entry.id);
+      for (const expired of history.slice(2)) store.delete(expired.id);
+      store.put([entry,...history.slice(0,2)],'history');
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
+  });
+  return entry;
+}
+
 function displayCheckpoint(saved) {
   el('level-recover').disabled=!saved;
   el('level-save').textContent=saved ? 'Saved locally · '+new Date(saved.time).toLocaleTimeString() : 'No checkpoint yet';
 }
 
-function scheduleCheckpoint() {
+function scheduleCheckpoint(immediate = false) {
+  if (!viewport?.modelRoot) return notify('Build or open a scene before saving.', true);
   const generation=++checkpointGeneration;
   const root=viewport.modelRoot;
   clearTimeout(checkpointTimer);
@@ -1240,54 +1272,79 @@ function scheduleCheckpoint() {
     }
     checkpointBusy=true;
     try {
-      const snapshot=await snapshotProject();
-      if(root!==viewport.modelRoot || generation!==checkpointGeneration) return;
-      if(viewport.sculptStroke) {
+      const snapshot = await snapshotProject(true);
+      const current = () => root === viewport.modelRoot && generation === checkpointGeneration;
+      if (!current()) return;
+      if (viewport.sculptStroke) {
         checkpointTimer=setTimeout(save,500);
         return;
       }
-      const saved={time:Date.now(),...snapshot};
-      const db=await openAssetStore();
-      await new Promise((resolve,reject)=>{
-        const tx=db.transaction('checkpoints','readwrite');
-        tx.oncomplete=resolve;
-        tx.onabort=()=>reject(tx.error || Error('Storage unavailable.'));
-        tx.objectStore('checkpoints').put(saved,'sculpt');
-      });
-      if(generation===checkpointGeneration) displayCheckpoint(saved);
+      const saved = await saveCheckpoint(snapshot,current);
+      if (saved && current()) displayCheckpoint(saved);
     } catch(error) {
-      el('level-save').textContent='Autosave failed · export a copy';
+      el('level-save').textContent='Local save failed · export a copy';
       notify(error.message,true);
     } finally { checkpointBusy=false; }
   }
-  checkpointTimer=setTimeout(save,900);
+  checkpointTimer=setTimeout(save,immediate === true ? 0 : 900);
 }
 
-let recovery;
-el('level-recover').onclick=async()=>{
+const checkpointChoice = el('checkpoint-choice');
+const checkpointDialog = el('level-dialog');
+let recovery = [];
+el('checkpoint-save').onclick = () => scheduleCheckpoint(true);
+el('level-recover').onclick = async () => {
   try {
-    recovery=await readCheckpoint();
-    if(!recovery) throw Error('No saved checkpoint.');
-    el('level-description').textContent=recovery.project.name+' · '+new Date(recovery.time).toLocaleString();
-    el('level-dialog').showModal();
+    recovery = await listCheckpoints();
+    if (!recovery.length) throw Error('No saved checkpoint.');
+    checkpointChoice.replaceChildren(...recovery.map((item,index) =>
+      new Option(item.name + ' · ' + new Date(item.time).toLocaleString(),index)));
+    el('level-description').textContent = 'Choose the scene you want to restore.';
+    el('level-confirm').disabled = false;
+    checkpointDialog.showModal();
   } catch(error) { notify(error.message,true); }
 };
-el('level-cancel').onclick=()=>el('level-dialog').close();
-el('level-confirm').onclick=async()=>{
-  el('level-confirm').disabled=true;
+el('level-cancel').onclick = () => checkpointDialog.close();
+checkpointDialog.oncancel = event => {
+  if (checkpointChoice.disabled) event.preventDefault();
+};
+el('level-confirm').onclick = async () => {
+  const entry = recovery[checkpointChoice.selectedIndex];
+  if (!entry || appBusy || checkpointBusy) {
+    el('level-description').textContent = 'Wait for saving or building to finish, then retry.';
+    return;
+  }
+  el('level-confirm').disabled = checkpointChoice.disabled = el('level-cancel').disabled = true;
   try {
+    const db = await openAssetStore();
+    const saved = await idbRequest(db.transaction('checkpoints').objectStore('checkpoints').get(entry.id));
+    let decoded;
+    try {
+      if (!saved) throw Error('Missing checkpoint.');
+      decoded = entry.id !== 'sculpt' ? unpackProject(saved)
+        : saved.packageBytes ? unpackProject(saved.packageBytes) : {project:parseProject(saved.project)};
+      if (!decoded.bytes && !decoded.project.sceneSnapshot) throw Error('Missing scene.');
+    } catch {
+      checkpointChoice.selectedOptions[0].disabled = true;
+      const next = Array.from(checkpointChoice.options).findIndex(option => !option.disabled);
+      checkpointChoice.selectedIndex = next;
+      el('level-description').textContent = next < 0 ? 'No readable checkpoints remain.'
+        : 'That copy is missing or damaged. Check the alternative above before restoring.';
+      return;
+    }
     clearTimeout(checkpointTimer);
     checkpointGeneration++;
-    if (recovery.packageBytes) {
-      const {project,bytes} = unpackProject(recovery.packageBytes);
-      await openProject(project,bytes);
-    } else await openProject(parseProject(serializeProject(recovery.project)));
-    el('level-dialog').close();
-    displayCheckpoint(recovery);
-  } catch(error) { notify(error.message,true); }
-  finally { el('level-confirm').disabled=false; }
+    await openProject(decoded.project,decoded.bytes);
+    checkpointDialog.close();
+    el('level-save').textContent = 'Restored · ' + new Date(entry.time).toLocaleString();
+  } catch(error) {
+    el('level-description').textContent = error.message;
+  } finally {
+    checkpointChoice.disabled = el('level-cancel').disabled = false;
+    el('level-confirm').disabled = checkpointChoice.selectedIndex < 0;
+  }
 };
-readCheckpoint().then(displayCheckpoint).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
+listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
 
 bindRegions(() => viewport,notify,renderSculptPanel);
 startEngine();

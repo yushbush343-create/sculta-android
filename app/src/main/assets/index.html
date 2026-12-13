@@ -49,6 +49,11 @@
         <button id="export-button" class="button button-outline" disabled>Export</button>
       </div>
     </nav>
+    <div class="level-tools checkpoint-bar">
+      <output id="level-save" role="status">No checkpoint yet</output>
+      <button type="button" id="checkpoint-save">Save local</button>
+      <button type="button" id="level-recover" disabled>Recover</button>
+    </div>
 
 
     <details class="sculpt-panel" id="preflight">
@@ -276,10 +281,7 @@
             </div>
             <p id="level-next"></p>
             <p>Broad edits carry up. Fine detail stays above. Masks are copied on subdivision, then edited per level. Save a project for all levels. GLB exports only the active level.</p>
-            <div class="level-tools">
-              <output id="level-save" role="status">No checkpoint yet</output>
-              <button type="button" id="level-recover" disabled>Recover</button>
-            </div>
+
           </div>
           <div class="sculpt-actions remesh-row">
             <button id="remesh-open" type="button" disabled>Voxel remesh</button>
@@ -470,8 +472,10 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <dialog id="level-dialog" aria-labelledby="level-title">
-    <h2 id="level-title">Recover sculpt checkpoint?</h2>
-    <p id="level-description"></p>
+    <h2 id="level-title">Recover local scene?</h2>
+    <label for="checkpoint-choice">Latest three saves on this device</label>
+    <select id="checkpoint-choice"></select>
+    <p role="status" id="level-description"></p>
     <p>This replaces the open scene and its undo history. Export any unsaved work first.</p>
     <div class="sculpt-actions">
       <button id="level-cancel" type="button">Cancel</button>

@@ -573,3 +573,6 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .imported-playback:not([hidden]) { display:grid; gap:6px; margin:12px 0; font-size:12px; }
 #imported-clip { width:100%; min-width:0; min-height:44px; border:1px solid var(--line); border-radius:6px; background:#11181b; color:#d3dedb; padding:0 8px; }
 .imported-playback small { color:#a8bab5; font-size:11px; line-height:1.4; }
+
+.level-tools.checkpoint-bar { grid-template-columns:minmax(0,1fr) auto auto; margin:8px 0; }
+#checkpoint-choice { width:100%; min-height:44px; margin-top:6px; color:#dce9e6; background:#192321; border:1px solid #435952; border-radius:7px; }

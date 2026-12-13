@@ -359,7 +359,8 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [x] ~~Preserve editable bevel and mirror stacks, selected objects and camera in project snapshots. Support legacy versions 1–4 and an SCP5 binary package for larger snapshots.~~
 - [x] ~~Reject damaged binary packages before changing the open scene. Warn before importing GLBs over 12 MiB.~~
 - [ ] Verify credential replacement on Android and a deployed relay. Test cancellation, offline rotation, reconnect, old-session denial, fresh pairing and restart. Never record real secrets.
-- [ ] Add exact size checks before destructive edits, transactional restoration for all scene metadata, rotating checkpoints, and recovery after process death or failed storage writes.
+- [x] ~~Rotate three local checkpoints in a single IndexedDB transaction. Preserve the previous single checkpoint on upgrade. Offer another copy after a checksum failure.~~
+- [ ] Add exact size checks before destructive edits and transactional restoration for all scene metadata. Verify Android process death and storage exhaustion on device.
 - [ ] Replace separate edit histories with one chronological command log. Test interleaved sculpt, mask, mesh, cage, paint and weight edits, redo invalidation and memory limits.
 - [ ] Verify upgrades, camera framing, selection, large files, low memory and interrupted Android saves. Undo history remains session-local.
 
@@ -462,7 +463,7 @@ A short Chromium software-rendering sample of a 12-triangle box at 342 × 298 pi
 2. Draw fine detail at level 2. Switch to Base, make a broad edit, then return to level 2. Higher levels inherit the new positions plus their saved local displacement. Edits never propagate downward. Masks interpolate when a level is created and are independent afterward.
 3. Undo and redo strokes across levels. Use **Undo stroke** to undo a subdivision when it is the latest sculpt edit. During two-finger navigation the selected mesh displays its base without its overlay. Releasing the gesture restores the active level.
 4. Save a Sculta project with level 1 active. Reopen it, select the mesh and verify level 2 still contains the detail. Project snapshots use version 1 of the per-mesh `scultaLevels` data in GLB node extras. Older single-level projects remain supported. Standalone GLB exports contain only the active level.
-5. Wait for **Saved locally**, restart the app and use **Recover**. This single IndexedDB checkpoint is replaced after a pause in level changes or multiresolution strokes. It is shared across projects on this installation. Undo history is session-local. Keep exported backups.
+5. Wait for **Saved locally**, restart the app and use **Recover**. After a pause in level changes or multiresolution strokes, autosave adds a checkpoint. **Save local** also works outside Sculpt mode. Choose among the latest three saves across projects on this installation. A damaged package requires confirming another entry. Run `python tests/checkpoints-touch.py` to check rotation, interrupted writes and upgrades. Undo history is session-local. Keep exported backups.
 6. On the Tecno Spark 10 Pro, check touch response, peak memory, mask handling and recovery with low storage. Test the Phase 12 workflow on a separate static mesh.
 
 Use an indexed, unrigged single-material mesh with no live modifiers or morph targets. Supported attributes are position, normal, primary UV and vertex color. Limits are five subdivisions, 40,000 triangles and 60,000 vertices per level, and 60,000 triangles summed across the highest levels of multiresolution meshes. The existing project snapshot size limit still applies. Export and reimport a standalone GLB copy before topology edits, modifiers, remeshing or rigging.
