@@ -93,6 +93,10 @@ function validateSceneSnapshot(value) {
   return { format: 'glb', data };
 }
 
+function clipIndex(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
 export function createProject(input, options = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Project data is required.');
   const now = timestamp(options.now);
@@ -105,6 +109,7 @@ export function createProject(input, options = {}) {
     script: validateScript(input.script),
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
     animationTracks: validateAnimationTracks(input.animationTracks),
+    importedClip: clipIndex(input.importedClip),
     animationTime: validateAnimationTime(input.animationTime),
     rigs: validateRigs(input.rigs),
     createdAt: now,
@@ -119,6 +124,7 @@ export function updateProject(project, changes, options = {}) {
   }
   return {
     ...current,
+    importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
     script: validateScript(changes.script ?? current.script),
     sceneSnapshot: Object.prototype.hasOwnProperty.call(changes, 'sceneSnapshot')
@@ -162,6 +168,7 @@ export function parseProject(source) {
     script: validateScript(value.script),
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
+    importedClip: clipIndex(value.importedClip),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
     rigs: value.version < 4 ? [] : validateRigs(value.rigs),
     createdAt: timestamp(value.createdAt),

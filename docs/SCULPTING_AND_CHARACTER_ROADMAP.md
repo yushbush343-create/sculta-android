@@ -274,6 +274,12 @@ These apply to every phase:
 
 This order deliberately separates sculpt topology from animation topology. A high-density sculpt is not automatically a good deforming character mesh.
 
+### Imported animation playback follow-up
+
+The timeline can switch between embedded GLB clips. Each switch stops playback, restores the previous clip’s animated properties and starts the selected clip at zero. Projects remember the clip index and playhead. Older projects default to the first clip. Imported keyframes remain read-only.
+
+**Device checklist** — Open TwoClips.glb as a scene and tap Build. Play Wave (1 second), then choose Lower arm (2 seconds). Check that playback stops at zero and the arm lowers when you press Play. Pause, save and reopen the project. Verify the selected clip and time, export a standard GLB and reimport it to check both clips. Reset and build a box to check that the picker disappears.
+
 ### Deferred work — Mobile Performance Settings (after Phase 20)
 
 Do not add a user-facing mobile-performance settings panel or quality-mode toggle during Phases 10–20. Keep the implementation focused on completing the sculpting and character workflow first. After all 11 phases (10–20) have passed their acceptance criteria, add a dedicated, user-toggleable **Mobile Performance** option in Settings. It may expose tested controls such as viewport quality, adaptive detail, mesh/texture budgets, and performance diagnostics. The setting must have clear descriptions, safe defaults, and a reliable way to restore defaults. This deferral does not waive baseline performance, memory-safety, or stability requirements during any phase; features must still be usable on the target phone.

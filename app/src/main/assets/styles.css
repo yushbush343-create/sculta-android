@@ -569,3 +569,7 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #preflight summary { line-height:44px; color:#84d8b7; }
 #preflight button, #studio-clip { min-height:44px; max-width:100%; }
 #export-report { white-space:pre-wrap; overflow-wrap:anywhere; max-height:36vh; overflow:auto; font:12px/1.6 var(--mono); }
+
+.imported-playback:not([hidden]) { display:grid; gap:6px; margin:12px 0; font-size:12px; }
+#imported-clip { width:100%; min-width:0; min-height:44px; border:1px solid var(--line); border-radius:6px; background:#11181b; color:#d3dedb; padding:0 8px; }
+.imported-playback small { color:#a8bab5; font-size:11px; line-height:1.4; }

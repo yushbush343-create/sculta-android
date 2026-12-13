@@ -360,9 +360,25 @@ function renderRigPanel() {
   refreshCharacter(viewport);
 }
 
+let listedClips;
+el('imported-clip').onchange = event => {
+  try { viewport.selectImportedClip(Number(event.target.value)); }
+  catch (error) { notify(error.message, true); }
+};
+
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   syncFace(viewport);
   if (!state || !el('animation-time')) return;
+  const picker = el('imported-clip');
+  const clips = viewport?.importedClips;
+  if (clips !== listedClips) {
+    listedClips = clips;
+    picker.parentElement.hidden = !clips?.length;
+    picker.replaceChildren(...(clips || []).map((clip, index) =>
+      new Option(`${index + 1}. ${clip.name || 'Untitled'} · ${clip.duration.toFixed(2)}s`, index)));
+  }
+  picker.disabled = appBusy || !clips || clips.length < 2;
+  if (clips?.length && picker.selectedIndex !== viewport.importedClip) picker.selectedIndex = viewport.importedClip;
   const duration = animationTimelineEnd(state.duration || 0);
   el('animation-time').max = String(duration);
   el('animation-time').value = String(Math.min(state.currentTime || 0, duration));
@@ -466,7 +482,7 @@ async function buildModel() {
     currentRevision += 1;
     buildTime.textContent = `${(performance.now() - start).toFixed(1)} ms · REV ${currentRevision}`;
     previewState.textContent = 'BUILD SUCCESS';
-    const loaded = viewport?.importedClips?.length ? 'GLB scene loaded. Playback uses the first clip.' : 'GLB scene loaded.';
+    const loaded = viewport?.importedClips?.length ? 'GLB loaded. Find imported clips in the animation timeline.' : 'GLB scene loaded.';
     notify(scene ? loaded : 'Model built and rendered on this device.');
     inspectorOutput.textContent = result.text || JSON.stringify(result, null, 2);
   } catch (error) {
@@ -537,6 +553,7 @@ async function snapshotProject() {
     script: editor.value,
     sceneSnapshot,
     animationTracks: sceneSnapshot ? animation.tracks : [],
+    importedClip: sceneSnapshot ? viewport.importedClip : 0,
     animationTime: sceneSnapshot ? animation.currentTime : 0,
     rigs: sceneSnapshot ? animation.rigs : []
   });
@@ -546,7 +563,7 @@ async function openProject(project) {
   if (project.sceneSnapshot) {
     const activeViewport = await ensureViewport();
     if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
-    await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data), { project: true });
+    await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data), { project: true, importedClip: project.importedClip });
     previewPlaceholder.hidden = true;
     previewImage.hidden = true;
     previewState.textContent = 'LIVE VIEWPORT';

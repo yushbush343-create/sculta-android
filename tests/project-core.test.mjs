@@ -15,6 +15,7 @@ test('creates a named version-4 project with an optional scene snapshot', () => 
     script: 'units("mm")\nbox(2, 2, 2)',
     sceneSnapshot: { format: 'glb', data: 'AAECAw==' },
     animationTracks: [],
+    importedClip: 0,
     animationTime: 0,
     rigs: [],
     createdAt: '2026-12-11T00:00:00.000Z',
@@ -148,4 +149,13 @@ test('migrates version-3 projects to version 4 with no skeletal rig metadata', (
   const migrated = parseProject(legacy);
   assert.equal(migrated.version, 4);
   assert.deepEqual(migrated.rigs, []);
+});
+
+test('imported clip selection survives edits and defaults safely for legacy data', () => {
+  const project = createProject({ name: 'First', script: 'box(1,1,1)', importedClip: 2 });
+  assert.equal(parseProject(serializeProject(updateProject(project, { name: 'Take' }))).importedClip, 2);
+  assert.equal(updateProject(project, { importedClip: 0 }).importedClip, 0);
+  for (const importedClip of [undefined, -1, 0.2, '3', null]) {
+    assert.equal(parseProject({ ...project, importedClip }).importedClip, 0);
+  }
 });

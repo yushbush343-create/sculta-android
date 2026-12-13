@@ -99,6 +99,7 @@ export class ScultaViewport {
     this.sculptRedoHistory = [];
     this.modelRoot = null;
     this.importedClips = [];
+    this.importedClip = 0;
     this.selectedObject = null;
     this.selectionBox = null;
     this.sceneItems = [];
@@ -896,7 +897,7 @@ export class ScultaViewport {
     this.camera.updateProjectionMatrix();
   }
 
-  async setModel(bytes, { project = false, imported = false } = {}) {
+  async setModel(bytes, { project = false, imported = false, importedClip = 0 } = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
     const data = toArrayBuffer(bytes);
     const gltf = await new Promise((resolve, reject) => {
@@ -955,13 +956,9 @@ export class ScultaViewport {
     this.clearModel();
     this.modelRoot = gltf.scene;
     this.importedClips = gltf.animations;
-    const first = this.importedClips[0];
-    if (first) {
+    if (this.importedClips.length) {
       this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
-      this.importedAction = this.importedMixer.clipAction(first).setLoop(THREE.LoopOnce, 1);
-      this.importedAction.clampWhenFinished = true;
-      this.importedAction.play();
-      this.importedMixer.setTime(0);
+      this.bindImportedClip(this.importedClips[importedClip] ? importedClip : 0);
     }
     this.prepareEditableMeshes();
     this.componentMode = 'object';
@@ -1011,6 +1008,7 @@ export class ScultaViewport {
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
     this.importedClips = [];
+    this.importedClip = 0;
     this.weights?.close();
     this.retopo?.close();
     this.paint?.close();
@@ -2142,9 +2140,27 @@ export class ScultaViewport {
     return this.allAnimationTracks().filter(t=>t.keyframes.length).length;
   }
 
+  bindImportedClip(index) {
+    const clip = this.importedClips[index];
+    if (!Number.isInteger(index) || !clip) throw Error('Choose an available animation clip.');
+    // Restore properties animated only by the previous clip before switching.
+    this.importedAction?.stop();
+    this.importedClip = index;
+    this.importedAction = this.importedMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
+    this.importedAction.clampWhenFinished = true;
+    this.importedAction.reset().play();
+    this.importedMixer.setTime(0);
+  }
+
+  selectImportedClip(index) {
+    this.bindImportedClip(index);
+    this.animationPlaying = false;
+    this.seekAnimation(0);
+  }
+
   allAnimationTracks() {
     const facial=[];
-    const duration = this.importedClips?.[0]?.duration;
+    const duration = this.importedAction?.getClip().duration;
     if (duration > 0) facial.push({ keyframes: [{time:0}, {time:duration}] });
     this.modelRoot?.traverse(m=>{ if(facialClip(m)) facial.push(facialClip(m)); });
     return [
