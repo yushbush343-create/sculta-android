@@ -27,6 +27,7 @@ function projector(geometry,count) {
 export function bindCage(getViewport,notify,checkpoint) {
   el('toggle').onclick=()=>{
     const view=getViewport(), mesh=view?.selectedObject;
+    view?.paint?.close();
     if(view?.retopo) return view.retopo.close();
     if(!mesh?.isMesh || mesh.isSkinnedMesh || view.sculptMode || view.componentMode!=='object')
       return notify('Exit Sculpt and select a static mesh in Object mode.',true);

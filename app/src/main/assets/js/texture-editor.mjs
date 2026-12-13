@@ -1,0 +1,324 @@
+import * as T from '../vendor/three/build/three.module.js';
+import {unwrap,pack,transform,edgeId,paintings} from './uv.mjs';
+import {levelsFor} from './multires.mjs';
+import {regions} from './regions.mjs';
+
+const el=id=>document.getElementById('uv-'+id);
+function surface(size) {
+  const c=document.createElement('canvas');
+  c.width=c.height=size;
+  return c.getContext('2d',{willReadFrequently:true});
+}
+function dab(ctx,x,y,r) {
+  const color=el('color').value;
+  const grad=ctx.createRadialGradient(x,y,0,x,y,r);
+  grad.addColorStop(0,color);
+  grad.addColorStop(+el('hard').value/100,color);
+  grad.addColorStop(1,color+'00');
+  ctx.fillStyle=grad;
+  ctx.fillRect(x-r,y-r,r*2,r*2);
+}
+
+// Flatten each intersecting triangle in its own tangent plane. Map the
+// circular brush through that plane to reach both sides of UV cuts.
+function project(ctx,g,uv,center,r,size) {
+  const p=g.attributes.position, index=g.index;
+  const tri=new T.Triangle(), nearest=new T.Vector3();
+  for(let i=0;i<index.count;i+=3) {
+    tri.a.fromBufferAttribute(p,index.getX(i));
+    tri.b.fromBufferAttribute(p,index.getX(i+1));
+    tri.c.fromBufferAttribute(p,index.getX(i+2));
+    if(tri.closestPointToPoint(center,nearest).distanceToSquared(center)>r*r) continue;
+    const x=tri.b.clone().sub(tri.a), w=x.length();
+    if(!w) continue;
+    x.normalize();
+    const y=tri.getNormal(new T.Vector3()).cross(x);
+    const ac=tri.c.clone().sub(tri.a), h=ac.dot(y), d=ac.dot(x);
+    if(!h) continue;
+    const k=i*2, u=uv[k]*size,v=uv[k+1]*size;
+    const a=(uv[k+2]*size-u)/w,b=(uv[k+3]*size-v)/w;
+    const c=(uv[k+4]*size-u-a*d)/h,e=(uv[k+5]*size-v-b*d)/h;
+    if(Math.abs(a*e-b*c)<1e-10) continue;
+    const delta=center.clone().sub(tri.a);
+    const radius=Math.sqrt(Math.max(0,r*r-delta.dot(tri.getNormal(new T.Vector3()))**2));
+    if(!radius) continue;
+    ctx.save();
+    ctx.setTransform(a,b,c,e,u,v);
+    ctx.beginPath();
+    ctx.moveTo(0,0); ctx.lineTo(w,0); ctx.lineTo(d,h); ctx.closePath();
+    ctx.clip();
+    dab(ctx,delta.dot(x),delta.dot(y),radius);
+    ctx.restore();
+  }
+}
+
+export function bindTexture(getView,notify,checkpoint) {
+  el('open').onclick=async()=>{
+    const view=getView(), mesh=view?.selectedObject;
+    if(view?.paint) return view.paint.close();
+    if(!mesh?.isMesh || !mesh.geometry.index || mesh.geometry.index.count>90000 ||
+       mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.length||
+       view.componentMode!=='object'||view.sculptMode||Array.isArray(mesh.material)||
+       view.modifierStacks.get(mesh.uuid)?.length||view.riggedMeshes.has(mesh.uuid)||
+       levelsFor.has(mesh)||regions.has(mesh.geometry)||mesh.userData.scultaMask?.some(Boolean))
+      return notify('Use a static single-material mesh in Object mode, up to 30,000 triangles, without modifiers, masks, sets or detail levels.',true);
+    view.retopo?.close();
+    const map=el('map'), preview=map.getContext('2d');
+    const saved=paintings.get(mesh.material.map);
+    let size,composite,texture,uv,charts,geometry=mesh.geometry,active=0,selected=0;
+    let layers=[],seams=[],undo=[],redo=[],stroke=null;
+    const abort=new AbortController();
+    const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:abort.signal,capture:true});
+    const current=()=>layers[active];
+    function close() {
+      if(stroke) finish();
+      abort.abort();
+      view.paint=null;
+      el('panel').hidden=true;
+      el('open').textContent='Edit texture';
+      el('size').disabled=false;
+      preview.clearRect(0,0,map.width,map.height);
+    }
+    view.paint={close};
+    el('open').textContent='Done';
+    el('panel').hidden=false;
+    el('tool').value='paint';
+    el('check').checked=false;
+    el('info').textContent='Unwrap a static mesh or use its existing UV map.';
+    el('layer').replaceChildren();
+
+    function draw() {
+      if(!uv) return;
+      composite.clearRect(0,0,size,size);
+      for(const l of layers) if(l.visible) {
+        composite.globalAlpha=l.opacity;
+        composite.drawImage(l.ctx.canvas,0,0);
+      }
+      composite.globalAlpha=1;
+      texture.needsUpdate=true;
+      preview.clearRect(0,0,size,size);
+      preview.drawImage(composite.canvas,0,0);
+      if(el('check').checked) for(let i=0;i<256;i++) {
+        preview.fillStyle=(i+Math.floor(i/16))%2?'#ddd':'#555';
+        preview.fillRect(i%16*size/16,Math.floor(i/16)*size/16,size/16,size/16);
+      }
+      if(el('tool').value!=='paint'||el('check').checked) {
+        const marked=new Set(seams);
+        for(const [j,faces] of charts.entries()) for(const f of faces) for(let k=0;k<3;k++) {
+          const i=f*6+2*k,t=f*6+2*((k+1)%3);
+          preview.strokeStyle=marked.size&&marked.has(edgeId(geometry,f,k))?'#ff3355':j===selected?'#ffad13':'#008e87';
+          preview.lineWidth=size/320;
+          preview.beginPath(); preview.moveTo(uv[i]*size,uv[i+1]*size);
+          preview.lineTo(uv[t]*size,uv[t+1]*size); preview.stroke();
+        }
+      }
+      el('info').textContent='Island '+(selected+1)+' / '+charts.length+' · '+seams.length+' seams · '+size+' px · '+((layers.length+4)*size*size/262144).toFixed(1)+' MiB canvas budget';
+    }
+    function save() {
+      paintings.set(texture,{size,seams:[...seams],layers:layers.map(l=>({
+        visible:l.visible,opacity:l.opacity,png:l.ctx.canvas.toDataURL()
+      }))});
+      view.hasEdits=true;
+      checkpoint();
+    }
+    function sync() {
+      el('layer').replaceChildren(...layers.map((_,i)=>new Option('Layer '+(i+1),i)));
+      el('layer').value=active;
+      el('visible').checked=current().visible;
+      el('opacity').value=current().opacity*100;
+      draw();
+    }
+    function install(next) {
+      view.installUV(mesh,next);
+      geometry=mesh.geometry;
+      uv=next;
+      draw(); save();
+    }
+    async function start(existing,data) {
+      if(existing&&!geometry.attributes.uv) throw Error('No UVs yet. Choose Unwrap + pack.');
+      size=data?.size??Number(el('size').value);
+      if(![256,512,1024].includes(size)) throw Error('Invalid map resolution');
+      const limit=size===1024?3:6;
+      if(data) {
+        if(!Array.isArray(data.layers)||!data.layers.length||data.layers.length>limit||
+          !Array.isArray(data.seams)||data.seams.length>90000) throw Error('Invalid layer data');
+        seams=data.seams;
+        layers=await Promise.all(data.layers.map(async l=>{
+          if(typeof l.png!=='string'||!l.png.startsWith('data:image/png;base64,')||
+             !Number.isFinite(l.opacity)||l.opacity<0||l.opacity>1) throw Error('Invalid paint layer');
+          const image=new Image();
+          image.src=l.png;
+          await image.decode();
+          if(image.width!==size||image.height!==size) throw Error('Layer resolution mismatch');
+          const ctx=surface(size);
+          ctx.drawImage(image,0,0);
+          return {ctx,visible:!!l.visible,opacity:l.opacity};
+        }));
+        if(abort.signal.aborted) return;
+      } else {
+        const ctx=surface(size);
+        ctx.fillStyle='#'+mesh.material.color.getHexString();
+        ctx.fillRect(0,0,size,size);
+        if(mesh.material.map?.image) ctx.drawImage(mesh.material.map.image,0,0,size,size);
+        layers=[{ctx,visible:true,opacity:1}];
+      }
+      const layout=unwrap(geometry,seams,existing);
+      if(existing && layout.uv.some(v=>!Number.isFinite(v)||v<0||v>1))
+        throw Error('Tiled UVs are unsupported. Unwrap into a single map first.');
+      charts=layout.charts;
+      uv=layout.uv;
+      map.width=map.height=size;
+      el('size').value=size;
+      el('size').disabled=true;
+      composite=surface(size);
+      const reuse=data&&mesh.material.map?.isCanvasTexture;
+      texture=reuse?mesh.material.map:new T.CanvasTexture(composite.canvas);
+      texture.image=composite.canvas;
+      texture.flipY=false;
+      texture.colorSpace=T.SRGBColorSpace;
+      const old=mesh.material;
+      if(!reuse) {
+        mesh.material=old.clone();
+        view.retiredMaterials.add(old);
+      }
+      mesh.material.color.set(0xffffff);
+      mesh.material.map=texture;
+      mesh.material.needsUpdate=true;
+      if(!existing) install(uv);
+      sync();
+      if(!data) save();
+    }
+    if(saved) {
+      try { await start(true,saved); }
+      catch(error) { close(); notify(error.message,true); return; }
+      if(abort.signal.aborted) return;
+    }
+    listen(el('panel'),'click',async event=>{
+      const action=event.target.dataset.uv;
+      if(!action) return;
+      try {
+        if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
+        if(!uv) {
+          if(!['existing','unwrap'].includes(action)) throw Error('Choose UVs first.');
+          return await start(action==='existing');
+        }
+        if(action==='existing') return;
+        if(action==='unwrap') {
+          const layout=unwrap(geometry,seams);
+          charts=layout.charts; selected=0;
+          return install(layout.uv);
+        }
+        if(action==='pack') return install(pack(uv,charts));
+        if(action==='png') return window.NativeBridge.saveExport('base-color.png','image/png',composite.canvas.toDataURL().split(',')[1]);
+        if(action==='add') {
+          if(layers.length>=(size===1024?3:6)) throw Error('Layer memory limit reached at this resolution.');
+          layers.push({ctx:surface(size),visible:true,opacity:1});
+          active=layers.length-1;
+        } else if(action==='undo'||action==='redo') {
+          const [src,dst]=action==='undo'?[undo,redo]:[redo,undo];
+          if(!src.length) return;
+          const record=src.pop();
+          active=record.active;
+          dst.push(snapshot());
+          current().ctx.putImageData(record.image,0,0);
+        } else return install(transform(uv,charts[selected],action));
+        sync(); save();
+      } catch(error) { notify(error.message,true); }
+    });
+    listen(el('panel'),'change',event=>{
+      if(!uv) return;
+      const id=event.target.id;
+      if(id==='uv-layer') active=+el('layer').value;
+      if(id==='uv-opacity'||id==='uv-visible') {
+        current().opacity=+el('opacity').value/100;
+        current().visible=el('visible').checked;
+        save();
+      }
+      sync();
+    });
+    function snapshot() { return {active,image:current().ctx.getImageData(0,0,size,size)}; }
+    function finish(cancel=false) {
+      if(!stroke) return;
+      const before=stroke.before;
+      stroke=null;
+      if(cancel) { layers[before.active].ctx.putImageData(before.image,0,0); draw(); return; }
+      undo.push(before);
+      if(undo.length>Math.min(12,2097152/(size*size))) undo.shift();
+      redo=[];
+      save();
+    }
+    function sample(event,target) {
+      const box=target.getBoundingClientRect(),tool=el('tool').value;
+      let u=(event.clientX-box.left)/box.width,v=(event.clientY-box.top)/box.height,hit;
+      if(target===view.canvas) {
+        view.raycaster.setFromCamera(new T.Vector2(2*u-1,1-2*v),view.camera);
+        hit=view.raycaster.intersectObject(mesh,false)[0];
+        if(!hit?.uv) return;
+        u=hit.uv.x; v=hit.uv.y;
+      }
+      if(tool==='pick') {
+        const rgb=composite.getImageData(u*size,v*size,1,1).data;
+        el('color').value='#'+Array.from(rgb.slice(0,3),x=>x.toString(16).padStart(2,'0')).join('');
+        return;
+      }
+      if(tool==='select'||tool==='seam') {
+        const p=new T.Vector3(u,v,0);
+        let best=.04,edge;
+        for(const [j,faces] of charts.entries()) for(const f of faces) {
+          const pts=[0,1,2].map(i=>new T.Vector3(uv[6*f+2*i],uv[6*f+2*i+1],0));
+          if(tool==='select'&&new T.Triangle(...pts).containsPoint(p)) selected=j;
+          if(tool==='seam') for(let k=0;k<3;k++) {
+            const line=new T.Line3(pts[k],pts[(k+1)%3]);
+            const dist=line.closestPointToPoint(p,true,new T.Vector3()).distanceTo(p);
+            if(dist<best) { best=dist; edge=edgeId(geometry,f,k); }
+          }
+        }
+        if(edge) {
+          seams=seams.includes(edge)?seams.filter(s=>s!==edge):[...seams,edge];
+          save();
+        }
+        draw(); return;
+      }
+      if(!stroke) return;
+      const ctx=current().ctx,r=+el('radius').value,mirror=el('mirror').checked;
+      if(hit && el('projection').value==='surface') {
+        const center=mesh.worldToLocal(hit.point);
+        if(!geometry.boundingSphere) geometry.computeBoundingSphere();
+        const radius=geometry.boundingSphere.radius*r/256;
+        project(ctx,geometry,uv,center,radius,size);
+        if(mirror) { center.x*=-1; project(ctx,geometry,uv,center,radius,size); }
+      } else {
+        const x=u*size,y=v*size;
+        const [a,b]=hit?[x,y]:stroke.last??[x,y];
+        const count=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)*2/r));
+        for(let i=1;i<=count;i++) {
+          const px=a+(x-a)*i/count,py=b+(y-b)*i/count;
+          dab(ctx,px,py,r);
+          if(mirror) dab(ctx,size-px,py,r);
+        }
+        stroke.last=[x,y];
+      }
+      draw();
+    }
+    for(const target of [map,view.canvas]) {
+      listen(target,'pointerdown',event=>{
+        if(!uv||el('tool').value==='orbit') return;
+        event.stopImmediatePropagation();
+        if(stroke) return;
+        if(geometry!==mesh.geometry || mesh.material.map!==texture) {
+          close();
+          return notify('Mesh or texture changed. Reopen texture editing.',true);
+        }
+        if(el('tool').value==='paint') {
+          if(!current().visible) return notify('Show the active layer first.',true);
+          target.setPointerCapture(event.pointerId);
+          stroke={id:event.pointerId,before:snapshot()};
+        }
+        sample(event,target);
+      });
+      listen(target,'pointermove',e=>{ if(stroke?.id===e.pointerId) sample(e,target); });
+      listen(target,'pointerup',e=>{ if(stroke?.id===e.pointerId) finish(); });
+      listen(target,'pointercancel',e=>{ if(stroke?.id===e.pointerId) finish(true); });
+    }
+  };
+}

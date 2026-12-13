@@ -1189,3 +1189,6 @@ bindRemeshPanel(() => viewport, notify);
 
 import {bindCage} from './cage-editor.mjs';
 bindCage(()=>viewport,notify,scheduleCheckpoint);
+
+import {bindTexture} from './texture-editor.mjs';
+bindTexture(()=>viewport,notify,scheduleCheckpoint);

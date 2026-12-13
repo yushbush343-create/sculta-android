@@ -134,6 +134,36 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <section class="sculpt-panel" aria-label="UV and texture paint">
+          <div class="sculpt-heading"><span>UV / BASE COLOR</span><button id="uv-open">Edit texture</button></div>
+          <div id="uv-panel" hidden>
+            <div class="sculpt-actions">
+              <label>Map size <select id="uv-size"><option>256</option><option selected>512</option><option>1024</option></select></label>
+              <button data-uv="unwrap">Unwrap + pack</button>
+              <button data-uv="existing">Use current UVs</button><button data-uv="pack">Pack islands</button>
+            </div>
+            <p id="uv-info" role="status">Unwrap a static mesh or use its existing UV map.</p>
+            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
+            <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
+            <label><input type="checkbox" id="uv-check"> Checker</label>
+            <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
+            <div class="sculpt-actions">
+              <button data-uv="left">← Left</button><button data-uv="right">Right →</button>
+              <button data-uv="up">↑ Up</button><button data-uv="down">↓ Down</button>
+              <button data-uv="rotate">Rotate 90°</button><button data-uv="shrink">Shrink</button>
+              <button data-uv="grow">Grow</button><button data-uv="png">Save PNG</button>
+              <label>Color <input id="uv-color" type="color" value="#ed3856"></label>
+              <label><input type="checkbox" id="uv-mirror"> Mirror X</label>
+              <label>Radius <input id="uv-radius" type="range" min="2" max="60" value="16"></label>
+              <label>Hardness <input id="uv-hard" type="range" min="0" max="100" value="65"></label>
+              <label>Layer <select id="uv-layer"></select></label><button data-uv="add">Add layer</button>
+              <label><input id="uv-visible" type="checkbox" checked> Visible</label>
+              <label>Opacity <input id="uv-opacity" type="range" min="0" max="100" value="100"></label>
+              <button data-uv="undo">Undo paint</button><button data-uv="redo">Redo paint</button>
+            </div>
+            <small>Tap edges on the map to mark seams, then unwrap again. Finish UV edits before painting. Changing UVs moves the texture on the mesh. Mirror uses local X in 3D and the map center in 2D.</small>
+          </div>
+        </section>
         <section class="sculpt-panel" aria-label="Retopology">
           <div class="sculpt-heading"><span>RETOPOLOGY</span><button id="cage-toggle">Build cage</button></div>
           <div id="cage-panel" hidden>

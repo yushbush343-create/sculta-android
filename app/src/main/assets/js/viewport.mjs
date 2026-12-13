@@ -1,3 +1,4 @@
+import {paintings} from './uv.mjs';
 import {cages, inspect} from './retopo.mjs';
 import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
 import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
@@ -60,6 +61,7 @@ export class ScultaViewport {
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode(object, node) {
+        if (paintings.has(object.material?.map)) node.extras = {...node.extras, scultaPaint:paintings.get(object.material.map)};
         if (cages.has(object)) node.extras = {...node.extras, scultaCage:cages.get(object)};
         const state = levelsFor.get(object);
         if (state) {
@@ -236,6 +238,7 @@ export class ScultaViewport {
       -((event.clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(pointer, this.camera);
+    if (this.paint) return;
     if (this.retopo) return this.retopo.tap(pointer,rect);
     const hits = this.raycaster.intersectObject(this.modelRoot, true)
       .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
@@ -296,6 +299,7 @@ export class ScultaViewport {
 
   setSculptMode(enabled) {
     if (enabled) this.retopo?.close();
+    if (enabled) this.paint?.close();
     const next = Boolean(enabled);
     if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh || this.componentMode !== 'object')) {
       throw new Error('Select a non-skinned mesh in Object mode before entering Sculpt mode.');
@@ -903,6 +907,11 @@ export class ScultaViewport {
     // Validate all detail data before replacing the currently open scene.
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaPaint')) {
+        const data=mesh.userData.scultaPaint;
+        delete mesh.userData.scultaPaint;
+        if(project && mesh.material?.map) paintings.set(mesh.material.map,data);
+      }
       if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaCage')) {
         const saved = mesh.userData.scultaCage;
         delete mesh.userData.scultaCage;
@@ -933,7 +942,7 @@ export class ScultaViewport {
     this.prepareEditableMeshes();
     this.componentMode = 'object';
     this.editHistory = [];
-    this.hasEdits = levelTriangles > 0;
+    this.hasEdits = project || levelTriangles > 0;
     this.animationTracks.clear();
     this.riggedMeshes.clear();
     this.animationCurrentTime = 0;
@@ -973,6 +982,7 @@ export class ScultaViewport {
 
   clearModel() {
     this.retopo?.close();
+    this.paint?.close();
     this.setSculptMode(false);
     if (this.selectionBox) {
       this.scene.remove(this.selectionBox);
@@ -1028,6 +1038,7 @@ export class ScultaViewport {
 
   setSelection(object, preserveComponents = false) {
     if (object !== this.selectedObject) this.retopo?.close();
+    if (object !== this.selectedObject) this.paint?.close();
     if (this.sculptStroke && object !== this.selectedObject) this.cancelActiveSculptStroke();
     if (object !== this.selectedObject && this.sculptMode) {
       this.cancelShape();
@@ -1065,6 +1076,23 @@ export class ScultaViewport {
     this.selectionBox = new THREE.BoxHelper(this.selectedObject, 0x44d7a8);
     this.scene.add(this.selectionBox);
     this.selectionBox.update();
+  }
+
+  installUV(mesh,uv) {
+    const old=mesh.geometry;
+    const raw=old.toNonIndexed();
+    raw.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    raw.deleteAttribute('tangent');
+    // Split UV seams without welding unrelated coincident vertices.
+    raw.setAttribute('sourceIndex',new THREE.Float32BufferAttribute(old.index.array,1));
+    const g=mergeVertices(raw,1e-7);
+    g.deleteAttribute('sourceIndex');
+    raw.dispose();
+    const positions=g.attributes.position.array, indices=g.index.array;
+    this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
+    this.baseMeshesByObject.set(mesh.uuid,{positions:new Float32Array(positions),indices:new Uint32Array(indices)});
+    mesh.geometry=g;
+    old.dispose();
   }
 
   prepareEditableMeshes() {
@@ -1109,6 +1137,7 @@ export class ScultaViewport {
 
   setComponentMode(mode) {
     if (mode !== 'object') this.retopo?.close();
+    if (mode !== 'object') this.paint?.close();
     if (mode !== 'object' && regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before editing components.');
     if (mode !== 'object' && levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     if (!['object', 'vertex', 'edge', 'face'].includes(mode)) {
@@ -1481,6 +1510,7 @@ export class ScultaViewport {
   }
 
   async setMaterialTexture(dataUrl, filename = 'texture') {
+    this.paint?.close();
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before adding a texture.');
     if (typeof dataUrl !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 17 * 1024 * 1024) {
@@ -1504,6 +1534,7 @@ export class ScultaViewport {
   }
 
   clearMaterialTexture() {
+    this.paint?.close();
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before removing its texture.');
     const current = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

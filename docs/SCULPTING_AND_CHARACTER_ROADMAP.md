@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 15 implementation and verification
+**Status:** Phase 16 base-color implementation and verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -323,7 +323,16 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 15. Phases 11–15 still need Android device sign-off.
+**Current implementation target** — Phase 16. Phases 11–16 still need Android device sign-off.
+
+#### Phase 16 workflow and device checklist
+
+1. Save the project before editing. Choose a static, single-material mesh in Object mode with up to 30,000 triangles and no active masks, face sets, multiresolution levels, rigs or modifiers. Finish topology changes before painting.
+2. Open **Edit texture** and choose 256, 512 or 1024 pixels. Use current UVs in the unit square or **Unwrap + pack**. The editor groups connected faces by signed dominant axis and packs planar islands into padded cells. This can overlap on complex folds. Inspect the 2D checker and island outlines.
+3. Toggle seams along a complete cut, then unwrap again. Select islands to move, rotate or scale. Transforming UVs changes surface placement of existing pixels. Keep the original project to revert layout changes.
+4. Add a layer. Paint on the mesh with Surface sphere or UV stamp, and directly on the map. Test mirrored strokes, picking, hardness, opacity, visibility, cancellation and paint history. The spherical brush can reach the opposite side of thin shells. Check seams and fast strokes on the Tecno.
+5. Save PNG through the Android picker. Reopen the Sculta project and verify seams, UVs, layers and colors. GLB carries a flattened base-color texture. Test in an independent viewer. The editor allows six layers at 256/512 and three at 1024. Canvas estimates exclude GPU allocations and compressed copies. The existing 12 MB embedded scene limit can still reject noisy textures.
+6. Normal, roughness, metallic and AO painting remain open. Verify projection quality on curved meshes and device memory before sign-off.
 
 #### Phase 15 workflow and device checklist
 
