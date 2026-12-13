@@ -145,3 +145,22 @@ export function evaluateModifierStack(baseMesh, stack = []) {
   }
   return result;
 }
+
+export function restoreModifiers(saved) {
+  const { stack, positions, indices, uv } = saved;
+  if (!Array.isArray(stack) || !stack.length || stack.length > 64 ||
+      !Array.isArray(positions) || !positions.every(Number.isFinite) ||
+      !Array.isArray(indices) || !indices.every(i => Number.isInteger(i) && i >= 0 && i < positions.length / 3) ||
+      (uv != null && (!Array.isArray(uv) || uv.length !== positions.length / 3 * 2 || !uv.every(Number.isFinite)))) {
+    throw Error('Invalid modifier base.');
+  }
+  const ids = new Set();
+  for (const item of stack) {
+    validateModifier(item);
+    if (ids.has(item.id)) throw Error('Duplicate modifier ID.');
+    ids.add(item.id);
+  }
+  const base = cloneMesh({positions, indices, uv: uv && new Float32Array(uv)});
+  if (!base.positions.every(Number.isFinite) || (base.uv && !base.uv.every(Number.isFinite))) throw Error('Invalid modifier coordinates.');
+  return { base, stack };
+}

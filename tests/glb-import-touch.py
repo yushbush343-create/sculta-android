@@ -16,13 +16,21 @@ with sync_playwright() as p:
     errors=[]
     page.on('pageerror',lambda e: (print('ERROR',e),errors.append(str(e))))
     page.on('console',lambda m: print(m.text[:200]) if m.type=='error' else None)
-    page.add_init_script("window.NativeBridge={copyMcpUrl:value=>window.copied=value,getMcpSettings:()=>JSON.stringify({connectCode:'test-secret'})}")
+    page.add_init_script("window.NativeBridge={rotateMcpCredentials:()=>{window.rotated=true;window.onMcpStatus({state:'rotated'})},copyMcpUrl:value=>window.copied=value,getMcpSettings:()=>JSON.stringify({connectCode:window.rotated?'new-secret':'test-secret'})}")
     page.goto(f'http://127.0.0.1:{s.server_port}/index.html')
     page.wait_for_selector('.scene-item')
     page.wait_for_selector('#run-button:enabled')
     assert 'test-secret' not in page.inner_text('body')
     page.tap('#mcp-copy-code')
     assert page.evaluate('window.copied') == 'test-secret'
+    page.once('dialog',lambda dialog: dialog.dismiss())
+    page.tap('#mcp-rotate')
+    assert not page.evaluate('!!window.rotated')
+    page.once('dialog',lambda dialog: dialog.accept())
+    page.tap('#mcp-rotate')
+    page.tap('#mcp-copy-code')
+    assert page.evaluate('window.copied') == 'new-secret'
+    assert 'new-secret' not in page.inner_text('body')
     scene=page.locator('.scene-item')
     print('initial',scene.all_inner_texts())
     page.once('dialog',lambda dialog: dialog.accept())
@@ -86,6 +94,11 @@ with sync_playwright() as p:
     page.evaluate("""() => { const t=document.querySelector('#animation-time');
         for(const time of [1,0,.5]) { t.value=time; t.dispatchEvent(new Event('input')); } } """)
     assert page.inner_text('#animation-time-readout').startswith('0.50s')
+    page.evaluate('''async () => {
+      NativeBridge.completeMcpRequest = (_, data) => window.reply = JSON.parse(data);
+      await window.__scultaMcpDispatch('sculta_inspect',{},'test');
+    }''')
+    assert page.evaluate('window.reply.result.source') == 'viewport'
     for fmt in ['scultaproject','glb']:
         page.select_option('#export-format',fmt)
         page.evaluate('window.snapshot=null')
@@ -109,5 +122,13 @@ with sync_playwright() as p:
     assert len(doc['skins'][0]['joints'])==18
     assert [c['name'] for c in doc['animations']]==(['Wave','Lower arm'] if multi else ['Wave'])
     assert {'weights','rotation'} <= {c['target']['path'] for c in doc['animations'][0]['channels']}
+    previous = page.input_value('#code-editor')
+    page.evaluate("""() => window.__scultaMcpDispatch('sculta_build',{script:'broken = box('},'test')""")
+    assert not page.evaluate('window.reply.ok')
+    assert scene.count() > 0 and page.input_value('#code-editor') == previous
+    page.fill('#code-editor','broken = box(')
+    page.tap('#run-button')
+    page.wait_for_selector('#run-button:enabled')
+    assert scene.count() > 0, 'Failed build discarded the open scene'
     assert not errors
     print('PASS GLB build, project and animated export')

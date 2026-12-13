@@ -26,7 +26,7 @@ Loopback Streamable HTTP MCP server :44755
 Sculta WASM engine in the app WebView
 ```
 
-The MCP URL is fixed and does not contain a device secret. A Connect Code is generated on the phone and displayed separately in the app. In ChatGPT, call `sculta_connect` once with that code; the relay stores the pairing against the current MCP session for seven days. Call `sculta_disconnect` to remove the pairing.
+The MCP URL is fixed and does not contain a device secret. A Connect Code is generated on the phone and available through Copy code in the app. In ChatGPT, call `sculta_connect` once with that code; the relay stores the pairing against the current MCP session for seven days. Call `sculta_disconnect` to remove the pairing.
 
 The Android app also stores a separate private registration token. It proves ownership when the phone updates or deactivates its tunnel mapping; it is never returned to the AI client. The local MCP bearer token is also separate and is injected by Vercel when forwarding requests.
 
@@ -60,7 +60,7 @@ The fixed endpoint has this form:
 https://YOUR-RELAY.vercel.app/api/mcp
 ```
 
-In a connected ChatGPT MCP client, add that endpoint once. Then call `sculta_connect` with the Connect Code shown in Sculta Mobile. The Connect Code is a device credential: do not post it publicly or include it in source control. You should only share it with the AI session you intend to pair.
+In a connected ChatGPT MCP client, add that endpoint once. Then call `sculta_connect` with the Connect Code copied from Sculta Mobile. The Connect Code is a device credential: do not post it publicly or include it in source control. You should only share it with the AI session you intend to pair.
 
 ## Available MCP tools
 
@@ -79,6 +79,12 @@ Sculta tools:
 - `sculta_undo` — undo the last modeling transaction.
 
 Binary results are returned as base64 and capped at 4 MiB per MCP response. Larger exports should be saved locally from the Android app.
+
+## Credential replacement
+
+Deploy the relay changes together. Old code-only sessions require fresh pairing after upgrade. New sessions bind to a hash of the registration token. The relay reads the current device record for authorization, so budget for extra Redis reads. An ownership change invalidates the pairing. Normal Stop leaves the code reusable.
+
+For an exposed code, use **Replace code and disconnect**. The phone stops polling, rejects queued dispatch from the old connection and replaces all three local credentials. Restart the connection and use Copy code to pair trusted clients again. The relay URL stays the same. An offline phone cannot guarantee immediate deletion of old records. Old pairings can remain stored until expiry but cannot address the new phone code. Operations already executing are not rolled back. Never reuse the retired credentials.
 
 ## Security and limitations
 

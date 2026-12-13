@@ -93,6 +93,15 @@ function validateSceneSnapshot(value) {
   return { format: 'glb', data };
 }
 
+function workspace(value) {
+  if (value == null) return {};
+  const { position, target } = value;
+  if (![position, target].every(v => Array.isArray(v) && v.length === 3 &&
+      v.every(n => Number.isFinite(n) && Math.abs(n) < 1e12)) ||
+      position.every((n,i) => n === target[i])) throw Error('Invalid saved camera.');
+  return { workspace: { position: [...position], target: [...target] } };
+}
+
 function clipIndex(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
@@ -109,6 +118,7 @@ export function createProject(input, options = {}) {
     script: validateScript(input.script),
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
     animationTracks: validateAnimationTracks(input.animationTracks),
+    ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
     animationTime: validateAnimationTime(input.animationTime),
     rigs: validateRigs(input.rigs),
@@ -124,6 +134,7 @@ export function updateProject(project, changes, options = {}) {
   }
   return {
     ...current,
+    ...workspace(changes.workspace),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
     script: validateScript(changes.script ?? current.script),
@@ -168,6 +179,7 @@ export function parseProject(source) {
     script: validateScript(value.script),
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
+    ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
     rigs: value.version < 4 ? [] : validateRigs(value.rigs),
@@ -175,4 +187,44 @@ export function parseProject(source) {
     updatedAt: timestamp(value.updatedAt)
   };
   return project;
+}
+
+// SCP5 envelope: magic, metadata length, GLB length and payload checksum.
+// Keep the validated v4 metadata schema without a second base64 copy of the GLB.
+const MAGIC = 0x35504353;
+const FILE_LIMIT = 25 * 1024 * 1024;
+function checksum(bytes) {
+  let hash = 2166136261;
+  for (let i = 16; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 16777619);
+  return hash >>> 0;
+}
+
+export function packProject(project, scene) {
+  const metadata = new TextEncoder().encode(serializeProject({...project, sceneSnapshot:null}));
+  const length = 16 + metadata.length + scene.length;
+  if (length > FILE_LIMIT) throw Error('Project exceeds 25 MiB. Save a GLB copy or reduce texture sizes.');
+  const output = new Uint8Array(length);
+  const view = new DataView(output.buffer);
+  view.setUint32(0, MAGIC, true);
+  view.setUint32(4, metadata.length, true);
+  view.setUint32(8, scene.length, true);
+  output.set(metadata, 16);
+  output.set(scene, 16 + metadata.length);
+  view.setUint32(12, checksum(output), true);
+  return output;
+}
+
+export function unpackProject(file) {
+  if (file.length > FILE_LIMIT) throw Error('Project exceeds 25 MiB.');
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const decode = bytes => parseProject(new TextDecoder().decode(bytes));
+  if (file.length < 4 || view.getUint32(0,true) !== MAGIC) return {project:decode(file)};
+  const damaged = () => { throw Error('Project package is damaged. Open a backup.'); };
+  if (file.length < 16) damaged();
+  const offset = 16 + view.getUint32(4,true);
+  if (offset + view.getUint32(8,true) !== file.length || checksum(file) !== view.getUint32(12,true) ||
+      offset + 4 > file.length || view.getUint32(offset,true) !== 0x46546c67) damaged();
+  const project = decode(file.subarray(16,offset));
+  if (project.sceneSnapshot) damaged();
+  return {project, bytes:file.subarray(offset)};
 }

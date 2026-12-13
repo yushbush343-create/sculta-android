@@ -165,7 +165,7 @@ export default async function handler(req, res) {
 
   let record;
   try {
-    record = await getTunnel(key.key);
+    record = await getTunnel(key.key, { bypassCache: true });
   } catch (error) {
     return res.status(503).json({ error: error.message || 'Relay storage is unavailable.' });
   }

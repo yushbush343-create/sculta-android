@@ -190,3 +190,14 @@ test('keyed MCP endpoint supports stateless polling without MCP session affinity
     { ready: true, revision: 'test-revision' }
   );
 });
+
+test('old pairings cannot follow a private code to another registration', async () => {
+  const code = 'sc_'+'x'.repeat(80);
+  const id = 'rotation-test';
+  const record = { mode:'poll', token:'a'.repeat(48), registrationToken:'b'.repeat(48) };
+  await saveTunnel(code, record);
+  await saveMcpSession(id,code,record.registrationToken);
+  assert.equal(await getMcpSession(id),code);
+  await saveTunnel(code,{...record,registrationToken:'c'.repeat(48)});
+  assert.equal(await getMcpSession(id),null);
+});

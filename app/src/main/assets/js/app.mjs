@@ -5,7 +5,7 @@ import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
 import { executeScultaTool } from './mcp-tools.mjs';
-import { createProject, parseProject, serializeProject } from './project-core.mjs';
+import { createProject, parseProject, serializeProject, packProject, unpackProject } from './project-core.mjs';
 import { animationTimelineEnd } from './animation-core.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
@@ -486,7 +486,7 @@ async function buildModel() {
     notify(scene ? loaded : 'Model built and rendered on this device.');
     inspectorOutput.textContent = result.text || JSON.stringify(result, null, 2);
   } catch (error) {
-    if (!scene) clearPreview();
+    if (!viewport?.modelRoot) clearPreview();
     previewState.textContent = 'BUILD FAILED';
     notify(error instanceof Error ? error.message : String(error), true);
     inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
@@ -527,14 +527,11 @@ function resetModel() {
 function showInspector() {
   if (!session) return;
   try {
-    const observation = session.inspect();
-    const lint = session.lint();
+    const report = mcpContext.inspect();
     inspectorOutput.textContent = [
-      'SCENE OBSERVATION',
-      observation.text || JSON.stringify(observation, null, 2),
-      '',
-      'CRAFTSMANSHIP LINT',
-      lint.text || JSON.stringify(lint, null, 2)
+      report.source === 'viewport' ? 'LIVE VIEWPORT' : 'SCRIPT ENGINE',
+      report.observation, '', report.source === 'viewport' ? 'GLB CHECKS' : 'CRAFTSMANSHIP LINT',
+      report.craftsmanshipLint
     ].join('\n');
     inspector.hidden = false;
   } catch (error) {
@@ -544,30 +541,41 @@ function showInspector() {
 }
 
 async function snapshotProject() {
-  const sceneSnapshot = viewport?.modelRoot
-    ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb({ project: true })) }
-    : null;
+  const root = viewport?.modelRoot;
+  const scene = root ? await viewport.exportEditedGlb({ project:true }) : null;
+  if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
+  const packed = scene?.length > 12 * 1024 * 1024;
+  const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
   const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
-  return createProject({
+  const project = createProject({
     name: el('project-name').value || 'Untitled Project',
     script: editor.value,
     sceneSnapshot,
-    animationTracks: sceneSnapshot ? animation.tracks : [],
-    importedClip: sceneSnapshot ? viewport.importedClip : 0,
-    animationTime: sceneSnapshot ? animation.currentTime : 0,
-    rigs: sceneSnapshot ? animation.rigs : []
+    animationTracks: scene ? animation.tracks : [],
+    workspace: scene ? {
+      position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+    } : undefined,
+    importedClip: scene ? viewport.importedClip : 0,
+    animationTime: scene ? animation.currentTime : 0,
+    rigs: scene ? animation.rigs : []
   });
+  return {project, packageBytes: packed ? packProject(project, scene) : null};
 }
 
-async function openProject(project) {
-  if (project.sceneSnapshot) {
+async function openProject(project, bytes) {
+  if (bytes || project.sceneSnapshot) {
     const activeViewport = await ensureViewport();
     if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
-    await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data), { project: true, importedClip: project.importedClip });
+    await activeViewport.setModel(bytes ?? base64ToBytes(project.sceneSnapshot.data), { project: true, importedClip: project.importedClip });
     previewPlaceholder.hidden = true;
     previewImage.hidden = true;
     previewState.textContent = 'LIVE VIEWPORT';
     const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime, project.rigs);
+    if (project.workspace) {
+      activeViewport.camera.position.fromArray(project.workspace.position);
+      activeViewport.controls.target.fromArray(project.workspace.target);
+      activeViewport.controls.update();
+    }
     notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
   } else {
     viewport?.clearModel();
@@ -620,8 +628,8 @@ async function exportModel() {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
       bytes = viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
-      const project = await snapshotProject();
-      bytes = new TextEncoder().encode(serializeProject(project));
+      const {project,packageBytes} = await snapshotProject();
+      bytes = packageBytes ?? new TextEncoder().encode(serializeProject(project));
     } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
       else if (format === 'png') bytes = await viewport.exportPngBytes();
@@ -639,7 +647,8 @@ async function exportModel() {
     if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('This mobile build limits individual exports to 25 MB.');
     const baseName = safeFilename(el('project-name').value || 'sculta-project', 'sculta-project');
     const filename = safeFilename(format === 'scultaproject' ? `${baseName}.scultaproject` : format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
-    NativeBridge.saveExport(filename, mimeForFormat(format), bytesToBase64(bytes));
+    const binaryProject = format === 'scultaproject' && bytes[0] === 83;
+    NativeBridge.saveExport(filename, binaryProject ? 'application/octet-stream' : mimeForFormat(format), bytesToBase64(bytes));
     notify(`Preparing ${format.toUpperCase()} export…`);
   } catch (error) {
     notify(error.message || String(error), true);
@@ -674,15 +683,16 @@ const mcpContext = {
   },
   async build(script) {
     if (!session) throw new Error('Sculta engine is not ready.');
-    editor.value = script;
-    updateLineCount();
-    persistDraft();
+    if (appBusy) throw Error('Another operation is in progress.');
     setBusy(true);
     previewState.textContent = 'BUILDING…';
     const started = performance.now();
     try {
       const result = session.eval(script, { strict: true });
       await renderCurrent();
+      editor.value = script;
+      updateLineCount();
+      persistDraft();
       currentRevision += 1;
       previewState.textContent = 'BUILD SUCCESS';
       buildTime.textContent = `${(performance.now() - started).toFixed(1)} ms · REV ${currentRevision}`;
@@ -696,8 +706,7 @@ const mcpContext = {
         output: result.text || JSON.stringify(result, null, 2)
       };
     } catch (error) {
-      previewState.textContent = 'BUILD FAILED';
-      clearPreview();
+      if (!viewport?.modelRoot) clearPreview();
       previewState.textContent = 'BUILD FAILED';
       inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
       notify(error.message || String(error), true);
@@ -708,9 +717,19 @@ const mcpContext = {
   },
   inspect() {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.modelRoot && viewport.hasEdits) {
+      const report = preflight(viewport, 'glb');
+      return {
+        source: 'viewport',
+        observation: report.rows.join('\n'),
+        craftsmanshipLint: [...report.errors, ...report.warnings].join('\n'),
+        clips: report.animations.map(clip => clip.name)
+      };
+    }
     const observation = session.inspect();
     const lint = session.lint();
     return {
+      source: 'script',
       observation: observation.text || observation,
       craftsmanshipLint: lint.text || lint
     };
@@ -809,8 +828,8 @@ window.onNativeImport = async (name, mime, encoded) => {
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
     if (ext === 'scultaproject') {
-      const project = parseProject(new TextDecoder().decode(base64ToBytes(encoded)));
-      await openProject(project);
+      const {project,bytes} = unpackProject(base64ToBytes(encoded));
+      await openProject(project, bytes);
       return;
     }
     if (ext === 'sculta' || ext === 'txt') {
@@ -822,6 +841,8 @@ window.onNativeImport = async (name, mime, encoded) => {
     }
     if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .sculta, .txt, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
+    if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
+        !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
     session.insertAsset(safeName, assetBytes);
     await persistMesh(safeName, assetBytes);
     const variable = safeName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';
@@ -1219,13 +1240,13 @@ function scheduleCheckpoint() {
     }
     checkpointBusy=true;
     try {
-      const project=await snapshotProject();
+      const snapshot=await snapshotProject();
       if(root!==viewport.modelRoot || generation!==checkpointGeneration) return;
       if(viewport.sculptStroke) {
         checkpointTimer=setTimeout(save,500);
         return;
       }
-      const saved={time:Date.now(),project};
+      const saved={time:Date.now(),...snapshot};
       const db=await openAssetStore();
       await new Promise((resolve,reject)=>{
         const tx=db.transaction('checkpoints','readwrite');
@@ -1257,7 +1278,10 @@ el('level-confirm').onclick=async()=>{
   try {
     clearTimeout(checkpointTimer);
     checkpointGeneration++;
-    await openProject(parseProject(serializeProject(recovery.project)));
+    if (recovery.packageBytes) {
+      const {project,bytes} = unpackProject(recovery.packageBytes);
+      await openProject(project,bytes);
+    } else await openProject(parseProject(serializeProject(recovery.project)));
     el('level-dialog').close();
     displayCheckpoint(recovery);
   } catch(error) { notify(error.message,true); }

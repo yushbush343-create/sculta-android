@@ -13,7 +13,7 @@ import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
+import { restoreModifiers, createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
@@ -68,7 +68,16 @@ export class ScultaViewport {
     }));
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
-      writeNode(object, node) {
+      writeNode: (object, node) => {
+        if (object === this.selectedObject) node.extras = {...node.extras, scultaSelected:true};
+        const stack = this.modifierStacks.get(object.uuid);
+        if (stack?.length) {
+          const base = this.baseMeshesByObject.get(object.uuid);
+          node.extras = {...node.extras, scultaModifiers:{
+            stack, positions:Array.from(base.positions), indices:Array.from(base.indices),
+            uv:base.uv && Array.from(base.uv)
+          }};
+        }
         if(faces.has(object)) node.extras={...node.extras,scultaFace:faces.get(object)};
         if (paintings.has(object.material?.map)) node.extras = {...node.extras, scultaPaint:paintings.get(object.material.map)};
         if (cages.has(object)) node.extras = {...node.extras, scultaCage:cages.get(object)};
@@ -909,8 +918,17 @@ export class ScultaViewport {
     }
 
     // Validate all detail data before replacing the currently open scene.
+    const modifiers = new Map();
+    let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      if (project && mesh.userData.scultaSelected === true) selection = mesh;
+      delete mesh.userData.scultaSelected;
+      if (project && mesh.isMesh && mesh.userData.scultaModifiers) {
+        if (mesh.isSkinnedMesh || mesh.morphTargetInfluences?.length) throw Error('Incompatible modifier stack.');
+        modifiers.set(mesh, restoreModifiers(mesh.userData.scultaModifiers));
+      }
+      delete mesh.userData.scultaModifiers;
       if(mesh.isMesh && Object.hasOwn(mesh.userData,'scultaFace')) {
         const saved=mesh.userData.scultaFace;
         delete mesh.userData.scultaFace;
@@ -961,6 +979,12 @@ export class ScultaViewport {
       this.bindImportedClip(this.importedClips[importedClip] ? importedClip : 0);
     }
     this.prepareEditableMeshes();
+    for (const [mesh, saved] of modifiers) {
+      this.baseMeshesByObject.set(mesh.uuid, saved.base);
+      this.modifierStacks.set(mesh.uuid, saved.stack.map(item => ({
+        ...item, id: 'modifier-' + (++this.modifierSequence)
+      })));
+    }
     this.componentMode = 'object';
     this.editHistory = [];
     this.hasEdits = imported || project || levelTriangles > 0;
@@ -1001,6 +1025,7 @@ export class ScultaViewport {
     this.onSceneChange(this.sceneItems);
     this.canvas.hidden = false;
     this.fit();
+    if (selection && this.sceneItems.some(item => item.id === selection.uuid)) this.setSelection(selection);
     return this.sceneItems;
   }
 
@@ -1631,13 +1656,14 @@ export class ScultaViewport {
   }
 
   addModifier(type) {
-    if(faces.has(this.selectedObject)) throw Error('Modifiers would invalidate shape keys.');
+    if(this.selectedObject?.morphTargetInfluences?.length || faces.has(this.selectedObject)) throw Error('Modifiers would invalidate shape keys.');
     if(this.selectedObject?.isSkinnedMesh) throw Error('Modifiers would invalidate skin weights.');
     if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
     if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to add modifiers.');
     const stack = this.selectedModifierStack();
+    if (stack.length >= 64) throw Error('Apply the stack before adding more modifiers.');
     const modifier = createModifier(type, `modifier-${++this.modifierSequence}`);
     if (this.sculptMode) this.setSculptMode(false);
     this.paint?.close();

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 const CACHE_TTL_MS = 45_000;
 const LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
 const localRecords = new Map();
@@ -205,28 +206,44 @@ function sessionRedisKey(sessionId) {
   return `sculta:mcp-session:${sessionId}`;
 }
 
-export async function saveMcpSession(sessionId, connectCode) {
+function ownerTag(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export async function saveMcpSession(sessionId, connectCode, registrationToken) {
+  const value = JSON.stringify({connectCode, owner: registrationToken ? ownerTag(registrationToken) : null});
   if (redisConfig()) {
-    await redisCommand(['SET', sessionRedisKey(sessionId), connectCode, 'EX', String(SESSION_TTL_SECONDS)]);
+    await redisCommand(['SET', sessionRedisKey(sessionId), value, 'EX', String(SESSION_TTL_SECONDS)]);
   } else {
     if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
-    localSessions.set(sessionId, { connectCode, expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 });
+    localSessions.set(sessionId, { value, expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 });
   }
 }
 
-export async function getMcpSession(sessionId) {
+export async function getMcpSession(sessionId, requireOwner = false) {
   if (!sessionId) return null;
+  let value;
   if (redisConfig()) {
-    const value = await redisCommand(['GET', sessionRedisKey(sessionId)]);
-    return typeof value === 'string' && value ? value : null;
+    value = await redisCommand(['GET', sessionRedisKey(sessionId)]);
+  } else {
+    if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
+    const record = localSessions.get(sessionId);
+    if (!record || record.expiresAt <= Date.now()) {
+      localSessions.delete(sessionId);
+      return null;
+    }
+    value = record.value;
   }
-  if (process.env.VERCEL) throw new Error('Persistent storage is not configured.');
-  const record = localSessions.get(sessionId);
-  if (!record || record.expiresAt <= Date.now()) {
-    localSessions.delete(sessionId);
+  // Legacy sessions stored only the code. Require a new pairing on upgrade.
+  if (typeof value !== 'string' || !value.startsWith('{')) return null;
+  const {connectCode,owner} = JSON.parse(value);
+  if (!owner) return requireOwner ? null : connectCode;
+  const device = await getTunnel(connectCode, {bypassCache:true});
+  if (!device?.registrationToken || owner !== ownerTag(device.registrationToken)) {
+    await deleteMcpSession(sessionId);
     return null;
   }
-  return record.connectCode;
+  return requireOwner ? {connectCode, device} : connectCode;
 }
 
 export async function deleteMcpSession(sessionId) {

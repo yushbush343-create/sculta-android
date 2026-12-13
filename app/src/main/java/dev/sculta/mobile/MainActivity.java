@@ -50,7 +50,8 @@ public final class MainActivity extends Activity {
     private byte[] pendingExport;
     private String pendingExportName;
     private LocalMcpServer mcpServer;
-    private McpTunnel mcpTunnel;
+    private volatile McpTunnel mcpTunnel;
+    private volatile long connectionGeneration;
     private final ConcurrentHashMap<String, CompletableFuture<String>> pendingMcpRequests = new ConcurrentHashMap<>();
     private static final int MCP_PORT = 44755;
     private static final String MCP_PREFS = "sculta_mcp";
@@ -204,6 +205,7 @@ public final class MainActivity extends Activity {
                     parsed.getUserInfo() != null || parsed.getQuery() != null || parsed.getRef() != null) {
                 throw new IllegalArgumentException("Enter a Vercel relay base URL using HTTPS, without a path.");
             }
+            long generation = ++connectionGeneration;
             if (mcpTunnel != null) mcpTunnel.stop();
             if (mcpServer != null) mcpServer.stop();
 
@@ -217,12 +219,16 @@ public final class MainActivity extends Activity {
                     connectCode,
                     token,
                     registrationToken,
-                    (name, arguments) -> dispatchMcpTool(name, arguments),
-                    (state, url, detail) -> notifyMcpState(state, url, detail)
+                    (name, arguments) -> dispatchMcpTool(name, arguments, generation),
+                    (state, url, detail) -> {
+                        if (generation == connectionGeneration) notifyMcpState(state, url, detail);
+                    }
             );
             notifyMcpState("starting", relay + "/api/mcp", "Connecting this phone to the permanent Vercel MCP relay…");
             mcpTunnel.start();
         } catch (Exception error) {
+            connectionGeneration++;
+            if (mcpTunnel != null) mcpTunnel.stop();
             if (mcpServer != null) mcpServer.stop();
             mcpServer = null;
             mcpTunnel = null;
@@ -231,6 +237,7 @@ public final class MainActivity extends Activity {
     }
 
     private void stopMcpTunnelInternal() {
+        connectionGeneration++;
         if (mcpTunnel != null) {
             mcpTunnel.stop();
             mcpTunnel = null;
@@ -256,7 +263,7 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    private JSONObject dispatchMcpTool(String name, JSONObject arguments) throws Exception {
+    private JSONObject dispatchMcpTool(String name, JSONObject arguments, long generation) throws Exception {
         if (webView == null) throw new IllegalStateException("Sculta WebView is not available.");
         String requestId = UUID.randomUUID().toString();
         CompletableFuture<String> future = new CompletableFuture<>();
@@ -264,10 +271,10 @@ public final class MainActivity extends Activity {
         String javascript = "window.__scultaMcpDispatch && window.__scultaMcpDispatch(" +
                 JSONObject.quote(name) + "," + arguments.toString() + "," + JSONObject.quote(requestId) + ");";
         webView.post(() -> {
-            if (webView != null) webView.evaluateJavascript(javascript, null);
+            if (webView != null && generation == connectionGeneration) webView.evaluateJavascript(javascript, null);
             else {
                 CompletableFuture<String> pending = pendingMcpRequests.remove(requestId);
-                if (pending != null) pending.completeExceptionally(new IllegalStateException("Sculta WebView closed."));
+                if (pending != null) pending.completeExceptionally(new IllegalStateException("Sculta connection closed."));
             }
         });
         try {
@@ -291,6 +298,21 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String getMcpSettings() {
             return mcpSettingsJson().toString();
+        }
+
+        @JavascriptInterface
+        public void rotateMcpCredentials() {
+            runOnUiThread(() -> {
+                stopMcpTunnelInternal();
+                boolean saved = mcpPreferences().edit()
+                        .putString("connect_code", generateSecret("sc_", 72))
+                        .putString("bearer_token", generateSecret("", 48))
+                        .putString("registration_token", generateSecret("reg_", 48))
+                        .commit();
+                notifyMcpState(saved ? "rotated" : "error", "", saved
+                        ? "New private code saved. Start the tunnel and pair again."
+                        : "Could not persist credentials. Keep the tunnel offline and retry.");
+            });
         }
 
         @JavascriptInterface

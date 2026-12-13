@@ -8,6 +8,15 @@ const copyCodeButton = document.getElementById('mcp-copy-code');
 const detailText = document.getElementById('mcp-detail');
 const statePill = document.getElementById('mcp-state-pill');
 
+const rotateButton = document.getElementById('mcp-rotate');
+rotateButton.disabled = !window.NativeBridge?.rotateMcpCredentials;
+rotateButton.onclick = () => {
+  if (!window.confirm('Disconnect this phone and replace the private code? All clients must pair again.')) return;
+  connectCode = '';
+  copyCodeButton.disabled = true;
+  NativeBridge.rotateMcpCredentials();
+};
+
 let endpoint = '';
 let connectCode = '';
 
@@ -33,7 +42,9 @@ function readNativeSettings() {
 }
 
 function showState(state) {
+  if (state.state === 'rotated') readNativeSettings();
   const labels = {
+    rotated: 'OFFLINE',
     stopped: 'OFFLINE',
     starting: 'STARTING',
     connecting: 'CONNECTING',

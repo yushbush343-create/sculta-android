@@ -1,6 +1,6 @@
-# Sculta Mobile — Sculpting & Character-Creation Roadmap
+# Sculta Android — Master Development Roadmap
 
-**Status:** Phase 20 export verification, Studio and device testing pending
+**Status:** 20.3 verification and 21 data safety in progress. Phone and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -13,7 +13,7 @@ This roadmap extends the existing Sculta Mobile work after the current project p
 
 The Retroslop creature exercise exposed a real product gap. Sculta can currently assemble convincing blockouts from procedural primitives, sweeps, booleans, remeshing, and smoothing, but that is not the same workflow as sculpting a production-quality organic character.
 
-The current Android app README describes a bundled Sculta WASM modeling runtime, a WebView-based Android shell, imports/exports, and a built-in studio preview. It does not describe a complete brush-based sculpting workflow. The current project also has separate work for viewport editing, modifiers, materials, project snapshots, animation, and rigging. The next roadmap therefore needs to connect the geometry engine to an interactive, touch-first sculpting and character workflow.
+The Android app combines a bundled Sculta WASM runtime, a WebView editor and Three.js. The acceptance target is a continuous mobile workflow from sculpting through character animation and independently verified export.
 
 ### Important distinction: engine capability vs app capability
 
@@ -315,23 +315,87 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 
 ---
 
-## 7. Progress tracker
+## 7. Master progress tracker
 
-| Phase | Name | Status |
+Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The right column remains open until acceptance evidence is recorded. Phone results for early phases come from the development handover.
+
+| Phase | Implemented | Remaining acceptance or extension |
 |---|---|---|
-| 10 | Sculpting viewport foundation | Complete — phone-tested |
-| 11 | Core sculpt brushes and symmetry | Brush engine and six presets implemented. Region grouping and remaining checks deferred by request |
-| 12 | Sculpt remeshing and topology density | In progress, Android device verification pending |
-| 13 | Multiresolution sculpt workflow | Implemented for static meshes, Android device verification pending |
-| 14 | Masks, face sets, and selection tools | Implemented, Android device verification pending |
-| 15 | Retopology and deformation-ready meshes | Manual cage editing implemented, device checks pending |
-| 16 | UV mapping and texture painting | UV and base color implemented, other paint channels pending |
-| 17 | PBR materials and viewport presentation | WebGL 2 preview and PBR map slots implemented, device checks pending |
-| 18 | Character topology, rigging, and weight painting | Starter rigs and weight editor implemented, character and device checks pending |
-| 19 | Facial controls, morph targets, and animation | Procedural shapes and GLB clips implemented, device and character testing pending |
-| 20 | Production export and Roblox validation | Preflight and interchange fixtures implemented. Roblox Studio unverified |
+| 1 | ~~Interactive viewport~~ | Phone-tested |
+| 2 | ~~Mesh and component editing~~ | Phone-tested. Advanced edits in 24 |
+| 3 | ~~Bevel and mirror stack~~ | Additional modifiers in 25 |
+| 4 | ~~Materials and textures~~ | Channel painting and baking in 28–29 |
+| 5 | ~~Project workflow~~ | Phone-tested |
+| 6 | ~~Scene snapshots~~ | Full recovery tests in 21 |
+| 7 | ~~Timeline and transform keys~~ | Phone-tested. Curve editing in 32 |
+| 8 | ~~Chain rigging~~ | Constraints and retargeting in 31–32 |
+| 9 | ~~Animation restoration~~ | Legacy project regression on phone |
+| 10 | ~~Sculpt viewport~~ | Phone-tested |
+| 11 | ~~Eight brushes, six presets, symmetry and mask painting~~ | Red overlay and protection on device. Face sets delivered in 14 |
+| 12 | ~~Voxel remesh and fusion~~ | Peak memory, cancellation and exact undo on phone |
+| 13 | ~~Static multiresolution sculpting~~ | Dense-mesh level changes on phone |
+| 14 | ~~Mask filters, face sets, isolation and selection~~ | Boundary and transfer tests on phone |
+| 15 | ~~Manual retopology cage and snapping~~ | Character edge flow and touch precision |
+| 16 | ~~UV tools and layered base color~~ | Seams on device. Additional channels in 28 |
+| 17 | ~~PBR previews and texture slots~~ | Mali GPU and memory measurements |
+| 18 | ~~Humanoid and quadruped rigs, hierarchy and weights~~ | Real character poses, bind and reload |
+| 19 | ~~Facial shapes and named expressions~~ | Facial quality and deformation |
+| 20 | ~~Export checks, animated GLB and static FBX~~ | Android file picker and Studio import |
+| 20.1 | ~~Standalone GLB with overlapping parts, skin and motion~~ | Rebuild StudioFixture on phone |
+| 20.2 | ~~Multi-clip playback and saved selection~~ | Verify TwoClips on phone |
 
-**Current implementation target** — Phase 20. Phases 11–20 still need Android device sign-off.
+### 20.3 — Verification in progress
+
+- [x] Run JS/WASM and locked Rust suites. Exercise mobile Chromium modeling, masks, remeshing, levels, regions, retopology, textures, materials, rigs, expressions and GLB round-trips.
+- [x] Validate the exported fixture in Khronos Validator and Blender and read the static FBX independently.
+- [x] Preserve the last open scene after rejected script builds. Preserve the editor draft after an invalid MCP build.
+- [ ] Run the detailed checklists below on the Tecno Spark 10 Pro. Record OS, WebView, commit, input asset, gestures, screenshots without credentials, memory, frame intervals and failures.
+- [ ] Complete the [Studio import record](EXPORT_AND_STUDIO.md) for static geometry and a real skinned character. Keep the Studio claim open until independently verified.
+
+### 21 — Data safety and MCP security in progress
+
+- [x] ~~Replace the phone's connect code, bearer token and registration token together on request. Stop polling and reject queued dispatch from the previous connection.~~
+- [x] ~~Bind new relay pairings to device ownership. Report script or viewport source in inspection.~~
+- [x] ~~Preserve editable bevel and mirror stacks, selected objects and camera in project snapshots. Support legacy versions 1–4 and an SCP5 binary package for larger snapshots.~~
+- [x] ~~Reject damaged binary packages before changing the open scene. Warn before importing GLBs over 12 MiB.~~
+- [ ] Verify credential replacement on Android and a deployed relay. Test cancellation, offline rotation, reconnect, old-session denial, fresh pairing and restart. Never record real secrets.
+- [ ] Add exact size checks before destructive edits, transactional restoration for all scene metadata, rotating checkpoints, and recovery after process death or failed storage writes.
+- [ ] Replace separate edit histories with one chronological command log. Test interleaved sculpt, mask, mesh, cage, paint and weight edits, redo invalidation and memory limits.
+- [ ] Verify upgrades, camera framing, selection, large files, low memory and interrupted Android saves. Undo history remains session-local.
+
+### 22–40 — Planned releases
+
+Follow this order. Defer user-facing performance settings until Phases 10–20 pass their original acceptance criteria. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
+
+| Phase | Deliverable and acceptance |
+|---|---|
+| 22 | Mobile Performance in Settings. Battery Saver, Balanced, Quality and Custom profiles, resolution, frame cap, adaptive navigation, shadows, texture and geometry budgets, diagnostics and defaults. Preview changes must preserve exported assets. |
+| 23 | Modeling, sculpt, UV, paint, rig, animation and rendering workspaces. Fullscreen, collapsible panels, shortcuts, command search, help, outliner groups and locks. Verify portrait, landscape, keyboard and stylus. |
+| 24 | Loop cuts, knife, dissolve, merge by distance, bridge, fill, snapping, proportional edits and normal repair. Validate topology and UVs after undo. |
+| 25 | Subdivision, solidify, array, Boolean, shrinkwrap, decimate and smooth modifiers. Compare reordered, reopened and applied output. |
+| 26 | Profile dynamic topology before enabling it. Add sculpt layers, alpha brushes, scrape, rotation, elastic deformation, spacing and pressure curves. Test mask preservation. |
+| 27 | Guided quad remeshing, density painting and edge-flow diagnostics. Compare against manual cages under joint deformation. |
+| 28 | Improved packing and overlap detection. Layered roughness, metalness, normal, emissive and AO painting. Check seams, color spaces and exported channels. |
+| 29 | Normal, AO and curvature baking, procedural materials, reusable libraries and touch node editing. Transfer a high-detail sculpt onto a textured low-detail mesh. |
+| 30 | Original humanoid, stylized and creature bases. Proportion sliders, hands, feet, eyes, teeth and facial loops. Verify extreme proportions under posing. |
+| 31 | IK/FK, pole targets, constraints, control rigs, improved weights and corrective deformation. Test joint limits and stable switching. |
+| 32 | Editable imported tracks, dope sheet, curves, interpolation, pose libraries, blending and retargeting. Compare sampled animation before and after interchange. |
+| 33 | Facial landmarks, expression controls, visemes, blinks, corrective shapes and optional audio synchronization. Review expressions on original faces. |
+| 34 | Hair cards and curves, garment fitting, collisions, cloth and secondary motion. Measure stability and memory over repeated playback. |
+| 35 | HDR environments, area lights, cameras, depth of field, transparent and high-resolution stills, animation rendering. Complete an original character entirely on Android. |
+| 36 | Binary and skeletal FBX, texture packaging, axis and scale conversion, named clip management. Check materials and sampled poses independently. |
+| 37 | R15 templates, attachment helpers, naming, scale, weights and facial checks. Record actual Studio imports before labelling presets verified. |
+| 38 | MCP capability discovery and permission-controlled modeling, sculpting, painting, rigging, animation and project tools. Share UI commands, preview destructive edits and support rollback. |
+| 39 | Reference-guided and procedural asset creation, iterative inspection, repair suggestions and repeatable recipes. Demonstrate an authorized end-to-end asset workflow. |
+| 40 | Regression and stress tests, accessibility, onboarding, documentation, release signing and distribution preparation. Publishing requires separate authorization. |
+
+### Engineering and release checklist
+
+Keep Android responsible for files, lifecycle, credentials and native integration. Use Rust/WASM for expensive geometry, cancellable workers for long tasks, and Three.js for interactive feedback. Reuse validated commands across the UI and MCP. Each command needs preview where relevant, commit, cancel and reversible edits. Version project changes and provide migration tests.
+
+For each phase, reproduce defects first. Run JS/WASM, locked Rust, Android unit and mobile touch tests. Test invalid inputs, cancellation, undo/redo, save, recovery and legacy loading. Check independent consumers and the Tecno budgets below. Build locally, verify the APK signature and bundled assets, record commit and remaining risks, then strike out only completed deliverables. Apply the development skills in AGENTS.md and keep developer tooling out of the APK.
+
+## 8. Original workflow and device checklists
 
 #### Phase 20 workflow and acceptance
 

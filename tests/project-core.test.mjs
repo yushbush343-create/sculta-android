@@ -159,3 +159,24 @@ test('imported clip selection survives edits and defaults safely for legacy data
     assert.equal(parseProject({ ...project, importedClip }).importedClip, 0);
   }
 });
+
+test('camera round-trip and invalid camera rejection', () => {
+  const workspace = {position:[3,4,5], target:[0,0,0]};
+  const project = createProject({name:'View',script:'a = box(2,2,2)',workspace});
+  assert.deepEqual(parseProject(serializeProject(project)).workspace, workspace);
+  assert.throws(() => parseProject({...project, workspace:{...workspace,target:workspace.position}}), /camera/);
+});
+
+test('large project package keeps raw scene bytes and rejects truncation and excess size', async () => {
+  const {packProject, unpackProject} = await import('../app/src/main/assets/js/project-core.mjs');
+  const project = createProject({name:'Large',script:'a = box(1,1,1)'});
+  const scene = new Uint8Array(12*1024*1024+1);
+  scene.set([103,108,84,70]);
+  scene[scene.length-1] = 42;
+  const file = packProject(project,scene);
+  const restored = unpackProject(file);
+  assert.equal(restored.project.name,'Large');
+  assert.deepEqual(restored.bytes,scene);
+  assert.throws(()=>unpackProject(file.subarray(0,file.length-1)),/damaged/);
+  assert.throws(()=>packProject(project,new Uint8Array(25*1024*1024)),/25 MiB/);
+});

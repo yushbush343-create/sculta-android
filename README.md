@@ -49,15 +49,19 @@ The optional MCP connection registers the phone with the Vercel relay, then the 
 
 The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`. Keep Sculta Mobile open while connected. Upstash Redis queues tool calls and matches results to their waiting MCP requests; the geometry engine and tool execution stay on the phone.
 
+Use **Replace code and disconnect** to stop the phone and replace its private code and both device tokens. Confirm only when ready to pair each client again. See the [relay upgrade notes](mcp-relay/README.md#credential-replacement).
+
 ## Animation timeline
 
-The first animation slice adds object-level transform keyframes in the live viewport. Position and scale interpolate linearly; rotation uses quaternion interpolation. Select an object, set a pose, add keyframes at different playhead times, then play or scrub the timeline. Keyframes are currently held in memory for the open scene only; saving animation tracks into `.scultaproject` files and exporting animated GLB clips are follow-up work. Rigging, skeletal animation, and graph editing are not included in this first slice.
+Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports read-only clip playback and selection. Compound CAD scripts still require valid solids. Use animated GLB for interchange and static FBX for geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).
 
 ## Project files
 
-Version-2 `.scultaproject` files preserve the editable Sculta-Pipe script and an optional binary GLB scene snapshot. Reopening a snapshot restores the evaluated scene, mesh geometry, object transforms, and GLB-supported materials/textures directly, including unscripted viewport mesh edits. Version-1 script-only projects remain importable and migrate in memory to version 2.
+Open versions 1–4 of JSON `.scultaproject` files and SCP5 binary packages. Projects can retain the script, scene, camera position and orbit target, exported object selection, editable bevel and mirror stacks, supported sculpt and texture data, animation and rigs. Undo history stays in memory. Save a separate copy before upgrading or changing topology.
 
-The current snapshot is an evaluated GLB scene: non-destructive modifier stacks, edit undo history, current selection, and viewport camera state are not yet serialized. Embedded scene snapshots are limited to 12 MB to control WebView memory use; the complete project remains subject to Android's 25 MB file limit. Larger scenes should be exported separately as GLB.
+Snapshots up to 12 MiB use the version 4 JSON format. Larger snapshots use SCP5 with checked lengths, a corruption checksum, version 4 metadata and raw GLB bytes. Older builds cannot open SCP5. The complete file must fit within 25 MiB. A large import can exceed that limit after edits. Keep the original and export GLB if necessary.
+
+See the [master roadmap and device checklists](docs/SCULPTING_AND_CHARACTER_ROADMAP.md#7-master-progress-tracker) for outstanding acceptance work.
 
 ## Materials and textures
 
