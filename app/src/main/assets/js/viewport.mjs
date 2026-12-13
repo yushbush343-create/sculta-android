@@ -1,4 +1,4 @@
-import {stamp,nextAction,newerThan} from './history.mjs';
+import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
@@ -814,7 +814,7 @@ export class ScultaViewport {
     for (const state of this.riggedMeshes?.values() ?? []) {
       if (state.redo) state.redo.length = 0;
     }
-    for (const tool of [this.paint, this.retopo]) {
+    for (const tool of toolOwners(this)) {
       if (tool?.history) tool.history.redo.length = 0;
     }
   }
@@ -1115,6 +1115,7 @@ export class ScultaViewport {
     this.weights?.close();
     this.retopo?.close();
     this.paint?.close();
+    this.closedCage = this.closedPaint = null;
     this.setSculptMode(false);
     if (this.selectionBox) {
       this.scene.remove(this.selectionBox);
@@ -2481,7 +2482,18 @@ export class ScultaViewport {
     return output;
   }
 
-  async exportEditedGlb({ project = false, studio=false, selected='' } = {}) {
+  exportEditedGlb(options) {
+    // Export temporarily removes overlays. Keep concurrent saves from sharing that window.
+    const root=this.modelRoot;
+    const task=(this.exportQueue ?? Promise.resolve()).then(() => {
+      if(root!==this.modelRoot) throw Error('Scene changed. Retry export.');
+      return this.encodeGlb(options);
+    });
+    this.exportQueue=task.then(()=>{},()=>{});
+    return task;
+  }
+
+  async encodeGlb({ project = false, studio=false, selected='' } = {}) {
     const report=project?null:preflight(this,studio?'roblox':'glb',selected);
     if(report?.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build a model before exporting.');

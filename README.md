@@ -59,9 +59,11 @@ Key object and bone transforms, create facial expressions, and scrub or play cli
 
 The toolbar and MCP follow the order of supported edits across object transforms, components, modifiers, materials, remeshing, sculpting, masks, face sets, cages, texture strokes and skin weights. A new tracked edit clears the redo branch. Tool-specific buttons ask you to undo intervening actions first. Close the paint or cage editor before reverting geometry.
 
-Histories are bounded and session-local. Cage and texture stroke history expires when its editor closes. Changing UV topology invalidates incompatible vertex edits. Save before rigging, unwrapping or rebuilding. Script undo remains available on an unedited scene without pending redo. Script transactions, animation keys and rig hierarchy changes do not have toolbar redo.
+Histories are bounded and session-local. Closing the editor keeps up to 30 cage edits and up to 12 texture strokes (8 MiB of stroke pixels) for the last target in each tool. Switching targets, replacing the geometry or texture, or loading another scene can clear those records. Changing UV topology invalidates incompatible vertex edits. Save before rigging, unwrapping or rebuilding. Script undo remains available on an unedited scene without pending redo. Script transactions, animation keys and rig hierarchy changes do not have toolbar redo.
 
 ## Project files
+
+Select the project format and tap **Check current scene** to see the encoded file size and remaining bytes. Before replacing an edited scene, applying modifiers, remeshing, starting a UV map, unwrapping or unbinding, Sculta checks whether the current scene fits a local project checkpoint. If encoding fails, cancel to keep the scene. An MCP build stops automatically. The check does not write a backup or predict the size after your edit.
 
 Use **Save local** after building or opening a scene. Wait for **Saved locally** before leaving the app. **Recover** lists the last three manual and automatic checkpoints across all projects on this device. If a copy is damaged, review the suggested alternative and confirm again. Some tools autosave, including sculpt level changes. Use manual saves for other edits. Clearing app storage removes checkpoints. Export project files for permanent backups.
 

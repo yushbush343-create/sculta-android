@@ -180,3 +180,11 @@ test('large project package keeps raw scene bytes and rejects truncation and exc
   assert.throws(()=>unpackProject(file.subarray(0,file.length-1)),/damaged/);
   assert.throws(()=>packProject(project,new Uint8Array(25*1024*1024)),/25 MiB/);
 });
+
+test('binary size check includes header and UTF-8 metadata at the exact limit', async () => {
+  const {packageSize, FILE_LIMIT, packProject} = await import('../app/src/main/assets/js/project-core.mjs');
+  const project=createProject({name:'模型',script:'a = box(1,1,1)'});
+  const overhead=packProject(project,new Uint8Array()).length;
+  assert.equal(packageSize(project,FILE_LIMIT-overhead),FILE_LIMIT);
+  assert.throws(()=>packageSize(project,FILE_LIMIT-overhead+1),/25 MiB/);
+});

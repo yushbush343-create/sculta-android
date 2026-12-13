@@ -192,17 +192,26 @@ export function parseProject(source) {
 // SCP5 envelope: magic, metadata length, GLB length and payload checksum.
 // Keep the validated v4 metadata schema without a second base64 copy of the GLB.
 const MAGIC = 0x35504353;
-const FILE_LIMIT = 25 * 1024 * 1024;
+export const FILE_LIMIT = 25 * 1024 * 1024;
 function checksum(bytes) {
   let hash = 2166136261;
   for (let i = 16; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 16777619);
   return hash >>> 0;
 }
 
-export function packProject(project, scene) {
+function packageHeader(project, sceneLength) {
   const metadata = new TextEncoder().encode(serializeProject({...project, sceneSnapshot:null}));
-  const length = 16 + metadata.length + scene.length;
+  const length = 16 + metadata.length + sceneLength;
   if (length > FILE_LIMIT) throw Error('Project exceeds 25 MiB. Save a GLB copy or reduce texture sizes.');
+  return {metadata,length};
+}
+
+export function packageSize(project, sceneLength) {
+  return packageHeader(project, sceneLength).length;
+}
+
+export function packProject(project, scene) {
+  const {metadata,length}=packageHeader(project,scene.length);
   const output = new Uint8Array(length);
   const view = new DataView(output.buffer);
   view.setUint32(0, MAGIC, true);

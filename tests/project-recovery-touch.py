@@ -73,6 +73,7 @@ with sync_playwright() as p:
     page.tap('#add-bevel-modifier')
     assert page.locator('.modifier-card').count() == 2
     page.tap('#apply-modifiers')
+    page.wait_for_selector('.modifier-card',state='detached')
     assert page.locator('.modifier-card').count() == 0
     assert not errors
     print('PASS editable modifier stack and selection')

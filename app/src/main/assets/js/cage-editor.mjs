@@ -36,7 +36,10 @@ export function bindCage(getViewport,notify,checkpoint) {
     overlay.matrixAutoUpdate=false;
     view.scene.add(overlay);
     let cage=cages.get(mesh)??{points:[],edges:[],faces:[]}, ids=[];
-    const undo=[],redo=[];
+    const geometry=mesh.geometry;
+    const previous=view.closedCage;
+    const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
+    view.closedCage=null;
     let moving=false, auto=false;
     const button=name=>el('panel').querySelector('[data-cage='+name+']');
     function sync() {
@@ -58,6 +61,7 @@ export function bindCage(getViewport,notify,checkpoint) {
       mesh.layers.mask=layers;
       dispose();
       overlay.removeFromParent();
+      if(undo.length||redo.length) view.closedCage=view.retopo;
       view.retopo=null;
       view.onHistoryChange?.();
       el('panel').hidden=true;
@@ -96,7 +100,8 @@ export function bindCage(getViewport,notify,checkpoint) {
       cage=next;
       cages.set(mesh,cage);
       ids=selection;
-      draw();
+      view.hasEdits=true;
+      if(view.retopo?.history.apply===replay) draw();
       checkpoint();
     }
     function replay(direction) {
@@ -163,7 +168,9 @@ export function bindCage(getViewport,notify,checkpoint) {
         draw();
       } catch(error) { notify(error.message,true); }
     };
-    view.retopo={tap,close,sync,history:{scope:'cage',undo,redo,apply:replay}};
+    view.retopo={tap,close,sync,mesh,
+      valid:()=>mesh.geometry===geometry && view.modelRoot?.getObjectById(mesh.id)===mesh,
+      history:{scope:'cage',undo,redo,apply:replay}};
     draw();
   };
 }

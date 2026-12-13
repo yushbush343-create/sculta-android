@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** 20.3 verification and 21 data safety in progress. Phone and Studio checks pending.
+**Status:** Phase 21 implementation consolidated. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -352,7 +352,7 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [ ] Run the detailed checklists below on the Tecno Spark 10 Pro. Record OS, WebView, commit, input asset, gestures, screenshots without credentials, memory, frame intervals and failures.
 - [ ] Complete the [Studio import record](EXPORT_AND_STUDIO.md) for static geometry and a real skinned character. Keep the Studio claim open until independently verified.
 
-### 21 — Data safety and MCP security in progress
+### 21 — Data safety and MCP security · device and relay acceptance pending
 
 - [x] ~~Replace the phone's connect code, bearer token and registration token together on request. Stop polling and reject queued dispatch from the previous connection.~~
 - [x] ~~Bind new relay pairings to device ownership. Report script or viewport source in inspection.~~
@@ -361,9 +361,11 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [ ] Verify credential replacement on Android and a deployed relay. Test cancellation, offline rotation, reconnect, old-session denial, fresh pairing and restart. Never record real secrets.
 - [x] ~~Rotate three local checkpoints in a single IndexedDB transaction. Preserve the previous single checkpoint on upgrade. Offer another copy after a checksum failure.~~
 - [x] ~~Prepare incoming scene geometry, modifiers, masks, paint layers, animation links, rigs and the saved pose before replacing the live viewport. Reject stale loads and preserve undo on validation failure.~~
-- [ ] Add exact size checks before destructive edits. Verify Android process death, peak memory during scene swaps and storage exhaustion on device. On the Tecno, try a project with a missing rig target while a modifier is selected. Confirm the previous selection and undo still work, then load a valid rigged project and scrub its animation.
+- [x] ~~Measure the actual project export and check checkpoint size before replacing edited scenes, applying modifiers, remeshing, unbinding and unwrapping. Block unsafe remote builds and allow local cancellation.~~
+- [x] ~~Keep bounded undo and redo for the last cage and paint target across editor closure. Check face counts, pixels and redo invalidation in mobile Chromium.~~
+- [ ] On Android, compare the project size report with an exported file. Cancel an oversized reset and check the scene, selection and script. Verify Android process death, peak memory during scene swaps and storage exhaustion on device. On the Tecno, try a project with a missing rig target while a modifier is selected. Confirm the previous selection and undo still work, then load a valid rigged project and scrub its animation.
 - [x] ~~Order supported viewport, sculpt, mask, cage, texture stroke and weight edits across the toolbar and MCP. Add viewport redo, remesh replay and branch invalidation.~~
-- [ ] Test on the Tecno. Invert a mask, move the object, undo twice, redo twice, undo and make a different edit. Confirm Redo clears. Check peak memory with a dense remesh and layered paint strokes. Keep independent buffer limits. Cage and texture stroke records currently expire when their editor closes. Extend history across those closures after memory profiling.
+- [ ] Test on the Tecno. Invert a mask, move the object, undo twice, redo twice, undo and make a different edit. Confirm Redo clears. Check peak memory with a dense remesh and layered paint strokes. Keep independent buffer limits. Close each editor, undo from the toolbar, reopen and redo. Check the cage face and painted pixels.
 - [ ] Verify upgrades, camera framing, selection, large files, low memory and interrupted Android saves. Undo history remains session-local.
 
 ### 22–40 — Planned releases

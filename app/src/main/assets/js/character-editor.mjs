@@ -181,9 +181,9 @@ function inspectPose(mesh,s) {
   info(invalid+' invalid weights · unused bones '+labels(names.filter((_,i)=>!counts[i]))+' · stretched or collapsed edges near '+labels([...bad]));
 }
 
-export function bindCharacter(getView,notify,render,save) {
+export function bindCharacter(getView,notify,render,save,protectScene) {
   panel().ontoggle=()=>{ if(!panel().open) getView()?.weights?.close(); };
-  panel().onclick=e=>{
+  panel().onclick=async e=>{
     const action=e.target.dataset.joint;
     if(!action) return;
     const view=getView(),mesh=view.selectedObject,s=view.riggedMeshes.get(mesh);
@@ -231,6 +231,8 @@ export function bindCharacter(getView,notify,render,save) {
           return;
         }
         e.target.textContent='Unbind mesh';
+        await protectScene();
+        if(view.riggedMeshes.get(mesh)!==s || mesh.geometry!==g) return;
         const plain=new T.Mesh(g,mesh.material);
         T.Object3D.prototype.copy.call(plain,mesh,false);
         plain.userData=mesh.userData;

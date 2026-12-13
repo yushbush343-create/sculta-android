@@ -53,7 +53,7 @@ function project(ctx,g,uv,center,r,size) {
   }
 }
 
-export function bindTexture(getView,notify,checkpoint) {
+export function bindTexture(getView,notify,checkpoint,protectScene) {
   el('open').onclick=async()=>{
     const view=getView(), mesh=view?.selectedObject;
     if(view?.paint) return view.paint.close();
@@ -74,6 +74,7 @@ export function bindTexture(getView,notify,checkpoint) {
     function close() {
       if(stroke) finish();
       abort.abort();
+      if(undo.length||redo.length) view.closedPaint=view.paint;
       view.paint=null;
       view.onHistoryChange?.();
       el('panel').hidden=true;
@@ -93,7 +94,9 @@ export function bindTexture(getView,notify,checkpoint) {
       sync(); save();
       return true;
     }
-    view.paint={close,get drawing(){return !!stroke;},history:{scope:'paint',undo,redo,apply:replay}};
+    view.paint={close,mesh,
+      valid:()=>mesh.geometry===geometry && mesh.material.map===texture && view.modelRoot?.getObjectById(mesh.id)===mesh,
+      get drawing(){return !!stroke;},history:{scope:'paint',undo,redo,apply:replay}};
     el('open').textContent='Done';
     el('panel').hidden=false;
     el('tool').value='paint';
@@ -110,6 +113,7 @@ export function bindTexture(getView,notify,checkpoint) {
       }
       composite.globalAlpha=1;
       texture.needsUpdate=true;
+      if(abort.signal.aborted) return;
       preview.clearRect(0,0,size,size);
       preview.drawImage(composite.canvas,0,0);
       if(el('check').checked) for(let i=0;i<256;i++) {
@@ -136,6 +140,7 @@ export function bindTexture(getView,notify,checkpoint) {
       checkpoint();
     }
     function sync() {
+      if(abort.signal.aborted) return draw();
       el('layer').replaceChildren(...layers.map((_,i)=>new Option('Layer '+(i+1),i)));
       el('layer').value=active;
       el('visible').checked=current().visible;
@@ -191,8 +196,15 @@ export function bindTexture(getView,notify,checkpoint) {
       mesh.material.color.set(0xffffff);
       mesh.material.map=texture;
       mesh.material.needsUpdate=true;
+      const previous=view.closedPaint;
+      if(data && previous?.mesh===mesh && previous.valid()) {
+        undo.push(...previous.history.undo);
+        redo.push(...previous.history.redo);
+      }
+      view.closedPaint=null;
       if(!existing) install(uv);
       sync();
+      view.onHistoryChange?.();
       if(!data) save();
     }
     if(saved) {
@@ -205,6 +217,10 @@ export function bindTexture(getView,notify,checkpoint) {
       if(!action) return;
       try {
         if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
+        if(action==='unwrap' || (!uv && action==='existing')) {
+          await protectScene();
+          if(abort.signal.aborted || geometry!==mesh.geometry || stroke) return;
+        }
         if(!uv) {
           if(!['existing','unwrap'].includes(action)) throw Error('Choose UVs first.');
           return await start(action==='existing');

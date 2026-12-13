@@ -4,6 +4,7 @@ import {
   saveMcpSession,
   getMcpSession,
   deleteMcpSession,
+  deactivateTunnel,
   saveTunnel
 } from '../mcp-relay/lib/store.js';
 
@@ -99,6 +100,22 @@ test('relay tool session connects to an active Sculta device and disconnects', a
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  // Rotation stops the old endpoint. Its paired session cannot reach a new phone code.
+  await deactivateTunnel(connectCode, 'test-registration-token-1234567890');
+  const nextCode='sc_'+'r'.repeat(96);
+  await saveTunnel(nextCode, {mode:'poll',token:'n'.repeat(48),registrationToken:'o'.repeat(48)});
+  async function call(name,args={}) {
+    const res=makeResponse();
+    await handler(makeRequest({
+      jsonrpc:'2.0',id:6,method:'tools/call',params:{name,arguments:args}
+    },{'mcp-session-id':actualSession}),res);
+    return JSON.parse(res.body).result.structuredContent;
+  }
+  assert.equal((await call('sculta_status')).online,false);
+  assert.equal((await call('sculta_connect',{connectCode})).connected,false);
+  assert.equal((await call('sculta_connect',{connectCode:nextCode})).online,true);
+  assert.equal((await getMcpSession(actualSession,true)).connectCode,nextCode);
 
   const disconnectRes = makeResponse();
   await handler(makeRequest({

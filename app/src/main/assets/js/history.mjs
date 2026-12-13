@@ -11,6 +11,13 @@ export function newerThan(entry, boundary) {
   return order.get(entry) > order.get(boundary);
 }
 
+export function toolOwners(view) {
+  for (const key of ['closedCage','closedPaint']) {
+    if (view[key] && !view[key].valid()) view[key] = null;
+  }
+  return [view.retopo ?? view.closedCage, view.paint ?? view.closedPaint];
+}
+
 export function nextAction(view, direction) {
   const undo = direction === 'undo';
   const candidates = [];
@@ -21,7 +28,7 @@ export function nextAction(view, direction) {
   add('viewport', undo ? view.editHistory : view.editRedoHistory, () => view.undoEdit(direction));
   add('sculpt', undo ? view.sculptUndoHistory : view.sculptRedoHistory,
     () => undo ? view.undoSculptStroke() : view.redoSculptStroke());
-  for (const owner of [view.retopo, view.paint, ...Array.from(view.riggedMeshes?.values() ?? [])]) {
+  for (const owner of [...toolOwners(view), ...Array.from(view.riggedMeshes?.values() ?? [])]) {
     const history = owner?.history;
     if (history) add(history.scope, history[direction], () => history.apply(direction));
   }

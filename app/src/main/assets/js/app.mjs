@@ -6,7 +6,7 @@ import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
 import { executeScultaTool } from './mcp-tools.mjs';
-import { createProject, parseProject, serializeProject, packProject, unpackProject } from './project-core.mjs';
+import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
 import { animationTimelineEnd } from './animation-core.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
@@ -63,6 +63,7 @@ let previewUrl = null;
 let toastTimer = null;
 let currentRevision = 0;
 let appBusy = false;
+let pendingReset;
 let assetDbPromise = null;
 
 function openAssetStore() {
@@ -131,6 +132,7 @@ function setStatus(state, label) {
 
 function setBusy(busy) {
   appBusy = busy;
+  editor.readOnly = busy;
   for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button', 'bevel-edge-button', 'animation-keyframe', 'animation-play', 'animation-stop']) {
     el(id).disabled = busy || !session;
   }
@@ -469,6 +471,7 @@ async function buildModel() {
   const scene = /^\w+\s*=\s*load\s*\(\s*"([\w.-]+\.glb)"\s*\)\s*;?$/i.exec(code);
   previewState.textContent = 'BUILDING…';
   try {
+    await protectScene();
     let result;
     if (scene) {
       const db = await openAssetStore();
@@ -525,9 +528,11 @@ async function changeHistory(direction) {
   return {success:true,revision:currentRevision,scope};
 }
 
-function resetModel() {
-  if (!session) return;
+async function resetModel() {
+  if (!session || appBusy) return;
+  setBusy(true);
   try {
+    await protectScene();
     session.tx('reset');
     editor.value = '';
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* Reset still succeeds without storage. */ }
@@ -538,6 +543,8 @@ function resetModel() {
     notify('Scene reset. Your script editor is clear.');
   } catch (error) {
     notify(error.message || String(error), true);
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -557,7 +564,31 @@ function showInspector() {
   }
 }
 
-async function snapshotProject(checkpoint = false) {
+async function protectScene(interactive=true) {
+  const root=viewport?.modelRoot;
+  if (!root) return;
+  if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights?.drawing)
+    throw Error('Finish the stroke first.');
+  if (!viewport.hasEdits && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
+  const selected=viewport.selectedObject;
+  try {
+    await snapshotProject(true,true);
+  } catch(error) {
+    if (root!==viewport?.modelRoot || !interactive) throw error;
+    if (!window.confirm(error.message+'\nThe current scene cannot be saved as a project. Continue and risk losing edits?'))
+      throw Error('Cancelled. Current scene kept.');
+  }
+  if(root!==viewport?.modelRoot || selected!==viewport.selectedObject) throw Error('Scene changed. Try again.');
+}
+
+async function projectFile() {
+  const {project,packageBytes}=await snapshotProject();
+  const bytes=packageBytes ?? new TextEncoder().encode(serializeProject(project));
+  if(bytes.length>FILE_LIMIT) throw Error('Project exceeds 25 MiB.');
+  return bytes;
+}
+
+async function snapshotProject(checkpoint = false, measureOnly = false) {
   const root = viewport?.modelRoot;
   const scene = root ? await viewport.exportEditedGlb({ project:true }) : null;
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
@@ -576,10 +607,12 @@ async function snapshotProject(checkpoint = false) {
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
   });
+  if (measureOnly) return packageSize(project,scene.length);
   return {project, packageBytes: packed ? packProject(project, scene) : null};
 }
 
 async function openProject(project, bytes) {
+  await protectScene();
   if (bytes || project.sceneSnapshot) {
     const activeViewport = await ensureViewport();
     if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
@@ -611,6 +644,10 @@ function checkExport(show=true) {
   el('studio-clip-row').hidden=!studio;
   el('preflight').open=show;
   const out=el('export-report');
+  if(format==='scultaproject') {
+    out.textContent='Tap Check current scene to measure the project file.';
+    return;
+  }
   if(!['glb','fbx','roblox'].includes(format)) {
     out.textContent='Scene checks cover GLB, Studio checks and static FBX.';
     return;
@@ -624,7 +661,19 @@ function checkExport(show=true) {
   if(report.errors.length) el('preflight').open=true;
   return report;
 }
-el('check-export').onclick=()=>checkExport();
+el('check-export').onclick=async()=>{
+  if(el('export-format').value!=='scultaproject') return checkExport();
+  const out=el('export-report');
+  el('check-export').disabled=true;
+  out.textContent='Measuring project…';
+  try {
+    const bytes=await projectFile();
+    if(el('export-format').value==='scultaproject')
+      out.textContent=bytes.length+' bytes · '+(FILE_LIMIT-bytes.length)+' bytes free of 25 MiB';
+  } catch(error) {
+    if(el('export-format').value==='scultaproject') out.textContent=error.message;
+  } finally { el('check-export').disabled=false; }
+};
 el('studio-clip').onchange=()=>checkExport();
 el('export-format').addEventListener('change',()=>checkExport(['fbx','roblox'].includes(el('export-format').value)));
 
@@ -645,8 +694,7 @@ async function exportModel() {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
       bytes = viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
-      const {project,packageBytes} = await snapshotProject();
-      bytes = packageBytes ?? new TextEncoder().encode(serializeProject(project));
+      bytes = await projectFile();
     } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
       else if (format === 'png') bytes = await viewport.exportPngBytes();
@@ -705,6 +753,7 @@ const mcpContext = {
     previewState.textContent = 'BUILDING…';
     const started = performance.now();
     try {
+      await protectScene(false);
       const result = session.eval(script, { strict: true });
       await renderCurrent();
       editor.value = script;
@@ -821,6 +870,7 @@ function applyExample(name) {
 
 window.onNativeImport = async (name, mime, encoded) => {
   try {
+    if (pendingReset) await pendingReset;
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
     if (ext === 'scultaproject') {
@@ -987,7 +1037,9 @@ el('run-button').addEventListener('click', buildModel);
 for (const direction of ['undo','redo']) {
   el(direction+'-button').onclick = () => changeHistory(direction).catch(error => notify(error.message,true));
 }
-el('reset-button').addEventListener('click', resetModel);
+el('reset-button').addEventListener('click', () => {
+  pendingReset=resetModel().finally(()=>{ pendingReset=null; });
+});
 el('import-button').addEventListener('click', importMesh);
 el('export-button').addEventListener('click', exportModel);
 for (const button of document.querySelectorAll('[data-component-mode]')) {
@@ -1060,8 +1112,8 @@ el('add-mirror-modifier').addEventListener('click', () => {
   try { viewport.addModifier('mirror'); renderModifierStack(); notify('Mirror modifier added.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
-el('apply-modifiers').addEventListener('click', () => {
-  try { viewport.applyModifiers(); renderModifierStack(); notify('Modifier stack applied permanently to the mesh.'); }
+el('apply-modifiers').addEventListener('click', async () => {
+  try { await protectScene(); viewport.applyModifiers(); renderModifierStack(); notify('Modifier stack applied permanently to the mesh.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 el('modifier-stack-list').addEventListener('click', (event) => {
@@ -1346,13 +1398,13 @@ listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level
 
 bindRegions(() => viewport,notify,renderSculptPanel);
 startEngine();
-bindRemeshPanel(() => viewport, notify);
+bindRemeshPanel(() => viewport, notify,protectScene);
 
 import {bindCage} from './cage-editor.mjs';
 bindCage(()=>viewport,notify,scheduleCheckpoint);
 
 import {bindTexture} from './texture-editor.mjs';
-bindTexture(()=>viewport,notify,scheduleCheckpoint);
+bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
 el('uv-open').addEventListener('click',()=>{
   if(viewport?.paint && ['clay','solid'].includes(el('studio-mode').value)) {
     el('studio-mode').value='material';
@@ -1370,7 +1422,7 @@ el('studio').addEventListener('input',event=>{
 });
 
 import {bindCharacter,refreshCharacter} from './character-editor.mjs';
-bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint);
+bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint,protectScene);
 
 import {bindFace,syncFace} from './face-editor.mjs';
 bindFace(()=>viewport,notify,scheduleCheckpoint);

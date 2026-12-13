@@ -107,6 +107,7 @@ with sync_playwright() as p:
     assert attrs(restored)==attrs(glb)
     act('unbind')
     act('unbind')
+    page.wait_for_selector('#rig-auto:enabled')
     assert page.is_enabled('#rig-auto')
     page.select_option('#rig-kind','quad')
     page.tap('#rig-auto')

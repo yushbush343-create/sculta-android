@@ -1,6 +1,6 @@
 import {planRemesh} from './remesh-core.mjs';
 
-export function bindRemeshPanel(getView, notify) {
+export function bindRemeshPanel(getView, notify, protectScene) {
   const el = key => document.getElementById('remesh-'+key);
   const dialog = el('dialog');
   let worker, timer, pending;
@@ -71,9 +71,12 @@ export function bindRemeshPanel(getView, notify) {
       task.postMessage({parts:job.parts,resolution,budget,preserve});
     } catch(error) { fail(error.message); }
   };
-  el('apply').onclick = () => {
+  el('apply').onclick = async () => {
     if (!pending) return;
     try {
+      const job=pending;
+      await protectScene();
+      if(job!==pending) return;
       const count = pending.result.indices.length/3;
       getView().applyRemesh(pending.job,pending.result);
       dialog.close();
