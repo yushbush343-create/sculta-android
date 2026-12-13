@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 18 rig and weight editing verification
+**Status:** Phase 19 facial animation verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -320,10 +320,19 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 16 | UV mapping and texture painting | UV and base color implemented, other paint channels pending |
 | 17 | PBR materials and viewport presentation | WebGL 2 preview and PBR map slots implemented, device checks pending |
 | 18 | Character topology, rigging, and weight painting | Starter rigs and weight editor implemented, character and device checks pending |
-| 19 | Facial controls, morph targets, and animation | Not started |
+| 19 | Facial controls, morph targets, and animation | Procedural shapes and GLB clips implemented, device and character testing pending |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 18. Phases 11–18 still need Android device sign-off.
+**Current implementation target** — Phase 19. Phases 11–19 still need Android device sign-off.
+
+#### Phase 19 workflow and device checklist
+
+1. Save a copy before creating shapes. Finish topology, UV and sculpt work. Use a centered, Y-up, +Z-facing mesh. For a full character, adjust Center and Height to place the facial region over the head. Presets use proportional falloffs, so inspect the eyes, lips and jaw on the actual character. They do not detect landmarks. Custom offset moves the central region by XYZ percentages of face height.
+2. Add a named shape, set its weight and use Replace shape to edit the selected target in place. The limit is 16 targets and one million total target vertices per mesh. Shape keys lock topology. Save the project before replacing a shape because these edits have no dedicated undo.
+3. Key Neutral at zero, move the timeline, set slider values, and key the expression. Test scrubbing, Remove key, linear versus stepped interpolation, playback and looping. Key expressions stores all shape weights at the playhead. Loop is a playback preference.
+4. Create named facial clips. Copy and paste under a new clip name on the same mesh or another mesh with matching target names. This transfers weights by exact shape name. It does not transfer skeletons. Object and bone tracks are shared across clips. GLB groups keyed expressions with the same clip name across meshes. Unkeyed shapes carry their current weights.
+5. Use Sculta project files for editable round-trips. New facial data lives in the project GLB mesh node extras. Existing snapshots without it still open. Standard GLB carries relative position targets, names, weights and animation channels. Script asset import loads geometry. Animated FBX remains unsupported.
+6. Run tests/morph-touch.py with Chromium and Playwright. Check exported GLBs with Khronos glTF Validator and Blender. The Cloud smoke test uses a synthetic rigged box. Verify actual facial motion, expression quality, memory and touch controls on the Tecno before sign-off.
 
 #### Phase 18 workflow and device checklist
 

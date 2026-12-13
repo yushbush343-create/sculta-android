@@ -398,6 +398,29 @@
             <p id="joint-info" role="status"></p>
           </details>
         </section>
+        <details class="sculpt-panel" id="facial">
+          <summary>Facial animation &amp; shape keys</summary>
+          <p>Use a centered, +Z facing mesh. Finish topology and UV edits first. Set face center and height as percentages of mesh height.</p>
+          <div class="sculpt-actions">
+            <label>Preset<select id="face-preset"><option value="jaw">Jaw open</option><option value="blink">Blink</option><option value="brow">Brow raise</option><option value="smile">Smile</option><option value="round">Mouth O</option><option value="custom">Custom offset</option></select></label>
+            <label>Shape name<input id="face-name" maxlength="48" value="Jaw open"></label>
+            <label>Center %<input type="number" id="face-center" value="50" min="0" max="100"></label>
+            <label>Height %<input type="number" id="face-height" value="100" min="1" max="100"></label>
+            <label>Intensity %<input type="number" id="face-strength" value="100" min="-200" max="200"></label>
+            <label>Custom XYZ %<input id="face-offset" value="0,5,0"></label>
+            <button data-face="add">Add shape</button><button data-face="edit">Replace shape</button>
+            <label>Active shape<select id="face-target"></select></label>
+            <label>Weight <output id="face-value"></output><input id="face-weight" type="range" min="0" max="100" value="0"></label>
+            <label>Clip<select id="face-clip"></select></label>
+            <label>New clip name<input id="face-title" maxlength="48"></label>
+            <button data-face="new">New clip</button><button data-face="copy">Copy clip</button>
+            <button data-face="paste">Paste by name</button><button data-face="zero">Neutral</button>
+            <label>Blend<select id="face-blend"><option value="linear">Linear</option><option value="step">Step</option></select></label>
+            <label><input type="checkbox" id="face-loop" checked> Loop playback</label>
+            <button data-face="key">Key expression</button><button data-face="remove">Remove key</button>
+          </div>
+          <p id="face-status" role="status"></p>
+        </details>
         <section class="animation-panel" aria-label="Animation timeline">
           <div class="animation-heading"><span>ANIMATION TIMELINE</span><span id="animation-status">ADD TWO KEYFRAMES</span></div>
           <div class="animation-actions">

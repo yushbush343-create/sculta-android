@@ -359,6 +359,7 @@ function renderRigPanel() {
 }
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
+  syncFace(viewport);
   if (!state || !el('animation-time')) return;
   const duration = animationTimelineEnd(state.duration || 0);
   el('animation-time').max = String(duration);
@@ -758,7 +759,7 @@ window.onNativeImport = async (name, mime, encoded) => {
     editor.value = `${editor.value.trim()}\n\n${safeVariable} = load(${JSON.stringify(safeName)})\n`;
     updateLineCount();
     persistDraft();
-    notify(`Imported ${safeName}. Build the script to add it to the scene.`);
+    notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${safeName}. Build the script to add it to the scene.`);
   } catch (error) {
     notify(error.message || String(error), true);
   }
@@ -879,7 +880,7 @@ el('animation-keyframe').addEventListener('click', () => {
   catch (error) { notify(error.message || String(error), true); }
 });
 el('animation-play').addEventListener('click', () => {
-  try { viewport.playAnimation(true); notify('Animation playback started.'); }
+  try { viewport.playAnimation(el('face-loop').checked); notify('Animation playback started.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 el('animation-stop').addEventListener('click', () => { viewport?.stopAnimation(); notify('Animation playback stopped.'); });
@@ -1216,3 +1217,6 @@ el('studio').addEventListener('input',event=>{
 
 import {bindCharacter,refreshCharacter} from './character-editor.mjs';
 bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint);
+
+import {bindFace,syncFace} from './face-editor.mjs';
+bindFace(()=>viewport,notify,scheduleCheckpoint);

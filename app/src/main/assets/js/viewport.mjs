@@ -1,3 +1,4 @@
+import {faces,active as facialClip,sample as sampleFace,clips,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
 import {Studio} from './studio.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
@@ -64,6 +65,7 @@ export class ScultaViewport {
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode(object, node) {
+        if(faces.has(object)) node.extras={...node.extras,scultaFace:faces.get(object)};
         if (paintings.has(object.material?.map)) node.extras = {...node.extras, scultaPaint:paintings.get(object.material.map)};
         if (cages.has(object)) node.extras = {...node.extras, scultaCage:cages.get(object)};
         const state = levelsFor.get(object);
@@ -296,6 +298,7 @@ export class ScultaViewport {
   setSculptMode(enabled) {
     if (enabled) this.retopo?.close();
     if (enabled) this.paint?.close();
+    if(enabled&&faces.has(this.selectedObject)) throw Error('Shape keys lock the basis mesh.');
     const next = Boolean(enabled);
     if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh || this.componentMode !== 'object')) {
       throw new Error('Select a non-skinned mesh in Object mode before entering Sculpt mode.');
@@ -902,6 +905,11 @@ export class ScultaViewport {
     // Validate all detail data before replacing the currently open scene.
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      if(mesh.isMesh && Object.hasOwn(mesh.userData,'scultaFace')) {
+        const saved=mesh.userData.scultaFace;
+        delete mesh.userData.scultaFace;
+        if(project) faces.set(mesh,validateFace(saved,mesh.morphTargetInfluences?.length||0));
+      }
       if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaPaint')) {
         const data=mesh.userData.scultaPaint;
         delete mesh.userData.scultaPaint;
@@ -1140,6 +1148,7 @@ export class ScultaViewport {
   setComponentMode(mode) {
     if (mode !== 'object') this.retopo?.close();
     if (mode !== 'object') this.paint?.close();
+    if(mode!=='object'&&faces.has(this.selectedObject)) throw Error('Finish component edits before adding shape keys.');
     if (mode !== 'object' && this.selectedObject?.isSkinnedMesh) throw Error('Component editing would invalidate skin weights.');
     if (mode !== 'object' && regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before editing components.');
     if (mode !== 'object' && levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
@@ -1600,6 +1609,7 @@ export class ScultaViewport {
   }
 
   addModifier(type) {
+    if(faces.has(this.selectedObject)) throw Error('Modifiers would invalidate shape keys.');
     if(this.selectedObject?.isSkinnedMesh) throw Error('Modifiers would invalidate skin weights.');
     if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
     if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
@@ -1812,6 +1822,7 @@ export class ScultaViewport {
 
   undoEdit() {
     const last = this.editHistory.at(-1);
+    if(last && ['modifier','components','remesh'].includes(last.kind)&&faces.has(last.mesh||last.output)) throw Error('Undo would invalidate shape keys.');
     if (last && ['components','modifier'].includes(last.kind) && regions.has(last.mesh.geometry))
       throw Error('Clear face sets before undoing the topology edit.');
     if (last && ['components','modifier','remesh'].includes(last.kind) && levelsFor.has(last.mesh || last.output))
@@ -1917,6 +1928,11 @@ export class ScultaViewport {
       maskPreviews.delete(mesh);
     }
     for(const child of [...mesh.children]) if(!child.userData.componentOverlay) skinned.add(child);
+    if(faces.has(mesh)) {
+      faces.set(skinned,faces.get(mesh));
+      skinned.morphTargetDictionary={...mesh.morphTargetDictionary};
+      skinned.morphTargetInfluences=mesh.morphTargetInfluences.slice();
+    }
     if(cages.has(mesh)) cages.set(skinned,cages.get(mesh));
     this.editHistory=this.editHistory.filter(entry=>{
       if(entry.output===mesh) return false;
@@ -2099,11 +2115,14 @@ export class ScultaViewport {
     this.animationPlaying = false;
     this.applyAnimationPose(this.animationCurrentTime);
     this.onAnimationChange(this.describeAnimation());
-    return restored.size + [...this.riggedMeshes.values()].reduce((count, state) => count + state.tracks.size, 0);
+    return this.allAnimationTracks().filter(t=>t.keyframes.length).length;
   }
 
   allAnimationTracks() {
+    const facial=[];
+    this.modelRoot?.traverse(m=>{ if(facialClip(m)) facial.push(facialClip(m)); });
     return [
+      ...facial,
       ...this.animationTracks.values(),
       ...[...this.riggedMeshes.values()].flatMap((state) => [...state.tracks.values()])
     ];
@@ -2118,7 +2137,7 @@ export class ScultaViewport {
       currentTime: this.animationCurrentTime,
       duration: animationDuration(tracks),
       keyframeCount: tracks.reduce((count, track) => count + track.keyframes.length, 0),
-      selectedKeyframeCount: selectedBoneTrack?.keyframes.length || this.animationTrackForSelection()?.keyframes.length || 0,
+      selectedKeyframeCount: facialClip(this.selectedObject)?.keyframes.length || selectedBoneTrack?.keyframes.length || this.animationTrackForSelection()?.keyframes.length || 0,
       canPlay: tracks.some((track) => track.keyframes.length >= 2)
     };
   }
@@ -2150,6 +2169,10 @@ export class ScultaViewport {
   }
 
   applyAnimationPose(time) {
+    this.modelRoot?.traverse(m=>{
+      const values=sampleFace(facialClip(m),time);
+      if(values) m.morphTargetInfluences=values;
+    });
     for (const [id, track] of this.animationTracks) {
       let object = null;
       this.modelRoot?.traverse((candidate) => { if (this.animationObjectId(candidate, false) === id) object = candidate; });
@@ -2216,6 +2239,7 @@ export class ScultaViewport {
   }
 
   exportFbxBytes() {
+    if(this.allAnimationTracks().length||this.riggedMeshes.size) throw Error('FBX is static. Use GLB for rigs and animation.');
     if (!this.modelRoot) throw new Error('Build or import a model before exporting FBX.');
     this.modelRoot.updateMatrixWorld(true);
     const meshes = [];
@@ -2265,7 +2289,17 @@ export class ScultaViewport {
     try {
       const result = await new Promise((resolve, reject) => {
         const exporter = project ? this.projectExporter : this.gltfExporter;
-        exporter.parse(this.modelRoot, resolve, reject, { binary: true, onlyVisible: true, trs: true });
+        let root=this.modelRoot;
+        // GLTFLoader returns a Group. Skip only its identity scene wrapper.
+        if(!project && root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
+           !root.userData.scultaAnimationId && root.children.some(m=>m.isSkinnedMesh)) {
+          const scene=new THREE.Scene();
+          scene.children=root.children.slice();
+          scene.name=root.name;
+          scene.userData=root.userData;
+          root=scene;
+        }
+        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?[]:clips(this) });
       });
       if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
       return new Uint8Array(result);

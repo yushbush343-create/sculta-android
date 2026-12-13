@@ -1,3 +1,4 @@
+import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
 import {read,paint,mirror,diagnose} from './character.mjs';
@@ -222,6 +223,11 @@ export function bindCharacter(getView,notify,render,save) {
         const plain=new T.Mesh(g,mesh.material);
         T.Object3D.prototype.copy.call(plain,mesh,false);
         plain.userData=mesh.userData;
+        if(faces.has(mesh)) {
+          faces.set(plain,faces.get(mesh));
+          plain.morphTargetDictionary={...mesh.morphTargetDictionary};
+          plain.morphTargetInfluences=mesh.morphTargetInfluences.slice();
+        }
         if(cages.has(mesh)) cages.set(plain,cages.get(mesh));
         for(const child of [...mesh.children]) if(!child.isBone) plain.add(child);
         g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight');

@@ -560,3 +560,8 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #character button, #character select, #character input, #rig-kind { min-height:44px; width:100%; min-width:0; }
 #character label { min-width:0; }
 #joint-info { overflow-wrap:anywhere; }
+#facial { font-size:13px; color:#c8d9d3; }
+#facial summary { line-height:44px; color:#84d8b7; }
+#facial label { min-width:0; }
+#facial button, #facial input, #facial select { min-height:44px; width:100%; min-width:0; box-sizing:border-box; }
+#facial input[type=checkbox] { width:22px; vertical-align:middle; }
