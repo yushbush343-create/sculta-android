@@ -360,7 +360,8 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [x] ~~Reject damaged binary packages before changing the open scene. Warn before importing GLBs over 12 MiB.~~
 - [ ] Verify credential replacement on Android and a deployed relay. Test cancellation, offline rotation, reconnect, old-session denial, fresh pairing and restart. Never record real secrets.
 - [x] ~~Rotate three local checkpoints in a single IndexedDB transaction. Preserve the previous single checkpoint on upgrade. Offer another copy after a checksum failure.~~
-- [ ] Add exact size checks before destructive edits and transactional restoration for all scene metadata. Verify Android process death and storage exhaustion on device.
+- [x] ~~Prepare incoming scene geometry, modifiers, masks, paint layers, animation links, rigs and the saved pose before replacing the live viewport. Reject stale loads and preserve undo on validation failure.~~
+- [ ] Add exact size checks before destructive edits. Verify Android process death, peak memory during scene swaps and storage exhaustion on device. On the Tecno, try a project with a missing rig target while a modifier is selected. Confirm the previous selection and undo still work, then load a valid rigged project and scrub its animation.
 - [ ] Replace separate edit histories with one chronological command log. Test interleaved sculpt, mask, mesh, cage, paint and weight edits, redo invalidation and memory limits.
 - [ ] Verify upgrades, camera framing, selection, large files, low memory and interrupted Android saves. Undo history remains session-local.
 

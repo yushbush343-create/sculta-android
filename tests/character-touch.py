@@ -76,6 +76,16 @@ with sync_playwright() as p:
         raise AssertionError(page.inner_text('#toast'))
     glb=base64.b64decode(export('glb'))
     encoded=export('scultaproject')
+    # Valid project metadata can still refer to a different scene.
+    broken=json.loads(base64.b64decode(encoded))
+    broken['name']='Wrong skeleton'
+    broken['rigs'][0]['meshObjectId']='missing-mesh'
+    damaged=base64.b64encode(json.dumps(broken).encode()).decode()
+    original=page.input_value('#project-name')
+    page.evaluate("data=>window.onNativeImport('bad.scultaproject','',data)",damaged)
+    assert page.input_value('#project-name')==original, page.inner_text('#toast')
+    assert page.locator('#rig-bone option').count()==19
+    assert 'rig' in page.inner_text('#toast').lower()
     page.tap('#reset-button')
     page.evaluate("async bytes=>await window.onNativeImport('test.scultaproject','',bytes)",encoded)
     scene.last.tap()

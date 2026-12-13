@@ -35,6 +35,27 @@ with sync_playwright() as p:
         if page.evaluate('!!window.snapshot'): break
         page.wait_for_timeout(50)
     assert page.evaluate('!!window.snapshot'),page.inner_text('.toast')
+    import json, base64, struct
+    saved = json.loads(base64.b64decode(page.evaluate('window.snapshot')))
+    raw = base64.b64decode(saved['sceneSnapshot']['data'])
+    end = 20 + struct.unpack_from('<I',raw,12)[0]
+    for field, value in [('scultaPaint',{'layers':[]}), ('scultaMask',[2])]:
+        doc = json.loads(raw[20:end])
+        mesh = next(n for n in doc['nodes'] if 'mesh' in n)
+        mesh.setdefault('extras',{})[field] = value
+        chunk = json.dumps(doc).encode()
+        chunk += b' ' * (-len(chunk)%4)
+        size = 20 + len(chunk) + len(raw) - end
+        glb = raw[:8] + struct.pack('<II',size,len(chunk)) + b'JSON' + chunk + raw[end:]
+        saved['sceneSnapshot']['data'] = base64.b64encode(glb).decode()
+        saved['name'] = 'Broken scene'
+        payload = base64.b64encode(json.dumps(saved).encode()).decode()
+        page.evaluate("data=>window.onNativeImport('broken.scultaproject','',data)",payload)
+        assert page.input_value('#project-name') != 'Broken scene', field
+        assert page.locator('.modifier-card').count() == 1
+    page.tap('#undo-edit-button')
+    assert page.locator('.modifier-card').count() == 0, 'Lost undo history'
+    page.tap('#add-mirror-modifier')
     page.evaluate('''async () => {
       const {packProject} = await import('./js/project-core.mjs');
       const {base64ToBytes,bytesToBase64} = await import('./js/core.mjs');

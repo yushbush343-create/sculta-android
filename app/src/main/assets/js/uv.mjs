@@ -1,6 +1,27 @@
 import {Vector3,Triangle} from '../vendor/three/build/three.module.js';
 
 export const paintings=new WeakMap();
+export function validatePaint(data) {
+  const limit = data?.size === 1024 ? 3 : 6;
+  if (![256,512,1024].includes(data?.size) || !Array.isArray(data.layers) ||
+      !data.layers.length || data.layers.length > limit || !Array.isArray(data.seams) ||
+      data.seams.length > 90000 || !data.seams.every(edge => typeof edge === 'string')) {
+    throw Error('Invalid paint layer data.');
+  }
+}
+
+export async function decodePaintLayer(layer, size) {
+  if (typeof layer?.png !== 'string' || !layer.png.startsWith('data:image/png;base64,') ||
+      !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1) {
+    throw Error('Invalid paint layer.');
+  }
+  const image = new Image();
+  image.src = layer.png;
+  await image.decode();
+  if (image.width !== size || image.height !== size) throw Error('Layer resolution mismatch.');
+  return image;
+}
+
 const point=(g,i)=>new Vector3().fromBufferAttribute(g.attributes.position,g.index.getX(i));
 export function edgeId(g,f,e) {
   return [e,(e+1)%3].map(k=>point(g,3*f+k).toArray().join(',')).sort().join('|');

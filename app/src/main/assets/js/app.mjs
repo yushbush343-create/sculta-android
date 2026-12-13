@@ -566,11 +566,11 @@ async function openProject(project, bytes) {
   if (bytes || project.sceneSnapshot) {
     const activeViewport = await ensureViewport();
     if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
-    await activeViewport.setModel(bytes ?? base64ToBytes(project.sceneSnapshot.data), { project: true, importedClip: project.importedClip });
+    await activeViewport.setModel(bytes ?? base64ToBytes(project.sceneSnapshot.data), { project: true, importedClip: project.importedClip, animation: project });
     previewPlaceholder.hidden = true;
     previewImage.hidden = true;
     previewState.textContent = 'LIVE VIEWPORT';
-    const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime, project.rigs);
+    const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
     if (project.workspace) {
       activeViewport.camera.position.fromArray(project.workspace.position);
       activeViewport.controls.target.fromArray(project.workspace.target);

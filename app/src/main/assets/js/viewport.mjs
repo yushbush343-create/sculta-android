@@ -3,7 +3,7 @@ import {faces,active as facialClip,sample as sampleFace,validate as validateFace
 import {template,autoWeights} from './character.mjs';
 import {Studio} from './studio.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
-import {paintings} from './uv.mjs';
+import {paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {cages, inspect} from './retopo.mjs';
 import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
 import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
@@ -906,19 +906,52 @@ export class ScultaViewport {
     this.camera.updateProjectionMatrix();
   }
 
-  async setModel(bytes, { project = false, imported = false, importedClip = 0 } = {}) {
+  async setModel(bytes, options = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
+    const request = this.pendingLoad = Symbol();
     const data = toArrayBuffer(bytes);
     const gltf = await new Promise((resolve, reject) => {
       this.loader.parse(data, '', resolve, reject);
     });
-    if (this.disposed) {
+    if (this.disposed || request !== this.pendingLoad) {
       disposeObject(gltf.scene);
-      return [];
+      throw Error('Scene load cancelled.');
     }
 
+    // Prepare with isolated maps and no renderer, DOM callbacks or live undo state.
+    // Only the resulting model fields cross the commit boundary.
+    const candidate = Object.assign(Object.create(ScultaViewport.prototype), {
+      modelRoot: gltf.scene, modifierSequence: this.modifierSequence,
+      topologyByObject: new Map(), baseMeshesByObject: new Map(), modifierStacks: new Map(),
+      riggedMeshes: new Map(), animationTracks: new Map(),
+      importedAction: null, importedMixer: null, importedClip: 0
+    });
+    let selection;
+    try {
+      selection = await candidate.prepareModel(gltf, options);
+      if (request !== this.pendingLoad || this.disposed) throw Error('Scene load cancelled.');
+    } catch (error) {
+      candidate.importedMixer?.stopAllAction();
+      for (const state of candidate.riggedMeshes.values()) disposeObject(state.helper);
+      disposeObject(gltf.scene);
+      throw error;
+    }
+    this.clearModel();
+    Object.assign(this, candidate);
+    this.scene.add(this.modelRoot);
+    for (const state of this.riggedMeshes.values()) this.scene.add(state.helper);
+    this.onAnimationChange(this.describeAnimation());
+    this.onSceneChange(this.sceneItems);
+    this.canvas.hidden = false;
+    this.fit();
+    if (selection && this.sceneItems.some(item => item.id === selection.uuid)) this.setSelection(selection);
+    return this.sceneItems;
+  }
+
+  async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
     // Validate all detail data before replacing the currently open scene.
     const modifiers = new Map();
+    const paintData = [];
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
@@ -937,7 +970,12 @@ export class ScultaViewport {
       if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaPaint')) {
         const data=mesh.userData.scultaPaint;
         delete mesh.userData.scultaPaint;
-        if(project && mesh.material?.map) paintings.set(mesh.material.map,data);
+        if (project) {
+          if (!mesh.material?.map || !mesh.geometry.attributes.uv) throw Error('Missing paint texture or UVs.');
+          validatePaint(data);
+          paintData.push(data);
+          paintings.set(mesh.material.map,data);
+        }
       }
       if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaCage')) {
         const saved = mesh.userData.scultaCage;
@@ -964,6 +1002,10 @@ export class ScultaViewport {
       mesh.geometry.dispose();
       mesh.geometry = state.levels[state.active].geometry;
     });
+    // Decode one image at a time to bound temporary memory on the phone.
+    for (const paint of paintData) {
+      for (const layer of paint.layers) await decodePaintLayer(layer,paint.size);
+    }
     // Bind before editing can rename nodes. The exporter also resolves UUIDs.
     for (const clip of gltf.animations) for (const track of clip.tracks) {
       const binding = THREE.PropertyBinding.parseTrackName(track.name);
@@ -971,8 +1013,6 @@ export class ScultaViewport {
       if (!node) throw Error('Missing animation target in ' + clip.name);
       track.name = node.uuid + '.' + binding.propertyName;
     }
-    this.clearModel();
-    this.modelRoot = gltf.scene;
     this.importedClips = gltf.animations;
     if (this.importedClips.length) {
       this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
@@ -988,12 +1028,8 @@ export class ScultaViewport {
     this.componentMode = 'object';
     this.editHistory = [];
     this.hasEdits = imported || project || levelTriangles > 0;
-    this.animationTracks.clear();
-    this.riggedMeshes.clear();
     this.animationCurrentTime = 0;
     this.animationPlaying = false;
-    this.onAnimationChange(this.describeAnimation());
-    this.scene.add(this.modelRoot);
     this.sceneItems = collectSceneItems(this.modelRoot);
     const maskedMeshes = [];
     this.modelRoot.traverse(mesh => {
@@ -1010,11 +1046,12 @@ export class ScultaViewport {
       if (!mesh.isMesh || !Object.hasOwn(mesh.userData, 'scultaMask')) return;
       const saved = mesh.userData.scultaMask;
       delete mesh.userData.scultaMask;
-      if (!project || !saved || typeof saved !== 'object') return;
+      if (!project || saved == null) return;
+      if (typeof saved !== 'object') throw Error('Invalid saved sculpt mask.');
       // Older snapshots stored Float32Array weights as numeric JSON keys.
       const values = Array.isArray(saved) ? saved : Object.values(saved);
       if (values.length !== mesh.geometry.getAttribute('position')?.count ||
-          !values.every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return;
+          !values.every(value => Number.isFinite(value) && value >= 0 && value <= 1)) throw Error('Invalid saved sculpt mask.');
       mesh.userData.scultaMask = new Float32Array(values);
       maskedMeshes.push(mesh);
     });
@@ -1022,14 +1059,15 @@ export class ScultaViewport {
       if(mesh.isSkinnedMesh) Object.defineProperty(mesh.userData,'scultaMask',{enumerable:false});
       else this.updateSculptMaskDisplay(mesh);
     }
-    this.onSceneChange(this.sceneItems);
-    this.canvas.hidden = false;
-    this.fit();
-    if (selection && this.sceneItems.some(item => item.id === selection.uuid)) this.setSelection(selection);
-    return this.sceneItems;
+    if (project && !this.sceneItems.some(item => item.type === 'Mesh')) {
+      throw Error('Project snapshot contains no mesh.');
+    }
+    if (animation) this.prepareAnimationState(animation.animationTracks, animation.animationTime, animation.rigs);
+    return selection;
   }
 
   clearModel() {
+    this.pendingLoad = null;
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
     this.importedClips = [];
@@ -2109,26 +2147,24 @@ export class ScultaViewport {
     };
   }
 
-  restoreAnimationState(tracks = [], currentTime = 0, rigs = []) {
+  prepareAnimationState(tracks = [], currentTime = 0, rigs = []) {
     if (!Array.isArray(tracks) || !Array.isArray(rigs)) throw new TypeError('Animation tracks and rigs must be arrays.');
     const available = new Map();
     this.modelRoot?.traverse((object) => {
       const id = this.animationObjectId(object, false);
+      if (id && available.has(id)) throw Error('Duplicate animation target in project.');
       if (id) available.set(id, object);
     });
     const restored = new Map();
     for (const input of tracks) {
       const track = createAnimationTrack(input?.objectId, input?.keyframes ?? []);
-      if (available.has(track.objectId)) restored.set(track.objectId, track);
+      if (!available.has(track.objectId)) throw Error('Missing animation target in project.');
+      restored.set(track.objectId, track);
     }
     this.animationTracks = restored;
-    for (const oldState of this.riggedMeshes.values()) {
-      if (oldState.helper) { this.scene.remove(oldState.helper); disposeObject(oldState.helper); }
-    }
-    this.riggedMeshes.clear();
     for (const input of rigs) {
       const mesh = available.get(input?.meshObjectId);
-      if (!mesh?.isSkinnedMesh || !mesh.skeleton?.bones?.length) continue;
+      if (!mesh?.isSkinnedMesh || !mesh.skeleton?.bones?.length) throw Error('Missing rig mesh in project.');
       const rig = createRig(input.bones);
       const boneObjects = new Map();
       const byId = new Map(mesh.skeleton.bones.map((bone) => [bone.userData?.scultaBoneId, bone]).filter(([id]) => id));
@@ -2145,11 +2181,12 @@ export class ScultaViewport {
         if (!bone) throw new Error(`Could not reconnect saved bone "${definition.name}" to the imported skeleton.`);
         boneObjects.set(definition.id, bone);
       }
+      if (new Set(boneObjects.values()).size !== rig.bones.length) throw Error('Ambiguous rig bone links.');
       const boneTracks = validateRigAnimationTracks(rig, input.tracks ?? []);
       const helper = new THREE.SkeletonHelper(mesh);
       helper.material.depthTest = false;
       helper.renderOrder = 30;
-      this.scene.add(helper);
+
       this.riggedMeshes.set(mesh, {
         rig, bones: boneObjects, skeleton: mesh.skeleton, helper,
         tracks: new Map(boneTracks.map((track) => [track.objectId, track])),
@@ -2162,8 +2199,6 @@ export class ScultaViewport {
     this.animationCurrentTime = Math.min(requestedTime, Math.max(duration, 30));
     this.animationPlaying = false;
     this.applyAnimationPose(this.animationCurrentTime);
-    this.onAnimationChange(this.describeAnimation());
-    return this.allAnimationTracks().filter(t=>t.keyframes.length).length;
   }
 
   bindImportedClip(index) {

@@ -1,5 +1,5 @@
 import * as T from '../vendor/three/build/three.module.js';
-import {unwrap,pack,transform,edgeId,paintings} from './uv.mjs';
+import {unwrap,pack,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
 
@@ -138,18 +138,11 @@ export function bindTexture(getView,notify,checkpoint) {
       if(existing&&!geometry.attributes.uv) throw Error('No UVs yet. Choose Unwrap + pack.');
       size=data?.size??Number(el('size').value);
       if(![256,512,1024].includes(size)) throw Error('Invalid map resolution');
-      const limit=size===1024?3:6;
       if(data) {
-        if(!Array.isArray(data.layers)||!data.layers.length||data.layers.length>limit||
-          !Array.isArray(data.seams)||data.seams.length>90000) throw Error('Invalid layer data');
+        validatePaint(data);
         seams=data.seams;
         layers=await Promise.all(data.layers.map(async l=>{
-          if(typeof l.png!=='string'||!l.png.startsWith('data:image/png;base64,')||
-             !Number.isFinite(l.opacity)||l.opacity<0||l.opacity>1) throw Error('Invalid paint layer');
-          const image=new Image();
-          image.src=l.png;
-          await image.decode();
-          if(image.width!==size||image.height!==size) throw Error('Layer resolution mismatch');
+          const image=await decodePaintLayer(l,size);
           const ctx=surface(size);
           ctx.drawImage(image,0,0);
           return {ctx,visible:!!l.visible,opacity:l.opacity};
