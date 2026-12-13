@@ -1,3 +1,4 @@
+import {levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import { OrbitControls } from '../vendor/three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
@@ -15,6 +16,10 @@ import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSc
 function disposeObject(root) {
   if (!root) return;
   root.traverse((object) => {
+    const state = levelsFor.get(object);
+    if (state) for (const level of state.levels) {
+      if (level.geometry !== object.geometry) level.geometry.dispose();
+    }
     object.geometry?.dispose?.();
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
@@ -49,6 +54,11 @@ export class ScultaViewport {
     this.gltfExporter = new GLTFExporter();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode(object, node) {
+        const state = levelsFor.get(object);
+        if (state) {
+          node.extras = { ...node.extras, scultaLevels: packLevels(state) };
+          return;
+        }
         const mask = object.userData.scultaMask;
         if (object.isMesh && mask instanceof Float32Array && mask.some(Boolean)) {
           node.extras = { ...node.extras, scultaMask: Array.from(mask) };
@@ -602,7 +612,69 @@ export class ScultaViewport {
     return true;
   }
 
+  addSculptLevel(mesh = this.selectedObject, record = true) {
+    if (!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
+        Array.isArray(mesh.material) || this.riggedMeshes.has(mesh.uuid) || this.componentMode !== 'object' ||
+        this.modifierStacks.get(mesh.uuid)?.length || this.sculptStroke)
+      throw Error('Finish the stroke and use an unrigged, single-material mesh without modifiers.');
+    const state = levelsFor.get(mesh) || startLevels(mesh.geometry,mesh.userData.scultaMask);
+    const next = mesh.geometry.index.count/3*4;
+    let total = next;
+    this.modelRoot.traverse(object => {
+      const other = levelsFor.get(object);
+      if (other && object !== mesh) total += other.levels.at(-1).geometry.index.count/3;
+    });
+    if (total > 60000) throw Error('Project limit of 60,000 multiresolution triangles exceeded.');
+    subdivide(state);
+    levelsFor.set(mesh,state);
+    this.showSculptLevel(mesh,state.active);
+    if (record) {
+      this.recordSculptEdit({mesh,subdivision:true});
+      this.onEditChange(this.describeEditState());
+    }
+  }
+
+  showSculptLevel(mesh,index) {
+    const state = levelsFor.get(mesh);
+    const level = state?.levels[index];
+    if (!Number.isInteger(index) || !level || this.sculptStroke) throw Error('Finish your stroke and choose a valid level.');
+    const geometry = level.geometry;
+    const topology = buildMeshTopology(geometry.attributes.position.array,geometry.index.array);
+    state.active = index;
+    mesh.geometry = geometry;
+    if (level.mask) mesh.userData.scultaMask = level.mask;
+    else delete mesh.userData.scultaMask;
+    this.updateSculptMaskDisplay(mesh);
+    this.topologyByObject.set(mesh.uuid,topology);
+    this.selectionBox?.update();
+    this.hasEdits = true;
+  }
+
+  chooseSculptLevel(index) {
+    this.showSculptLevel(this.selectedObject,index);
+    this.onEditChange(this.describeEditState());
+    this.onLevelChange?.();
+  }
+
+  restoreSubdivision(mesh,direction) {
+    if (direction === 'redo') {
+      this.addSculptLevel(mesh,false);
+      return;
+    }
+    const state = levelsFor.get(mesh);
+    this.showSculptLevel(mesh,state.levels.length-2);
+    state.levels.pop().geometry.dispose();
+    if (state.levels.length === 1) levelsFor.delete(mesh);
+  }
+
   recordSculptEdit(entry) {
+    const state = levelsFor.get(entry.mesh);
+    if (state) {
+      entry.level = state.active;
+      if (entry.maskEdit) state.levels[state.active].mask = entry.mesh.userData.scultaMask;
+      else if (!entry.subdivision) commitDetail(state,state.active);
+      this.onLevelChange?.();
+    }
     this.sculptUndoHistory.push(entry);
     if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
     this.sculptRedoHistory.length = 0;
@@ -619,9 +691,19 @@ export class ScultaViewport {
   restoreSculptEdit(direction, source, destination) {
     const entry = source[source.length - 1];
     if (!entry) return false;
+    if (this.sculptStroke) return false;
     const { mesh } = entry;
-    if (entry.maskEdit) {
+    const state = levelsFor.get(mesh);
+    if (!entry.subdivision && state && state.active !== entry.level)
+      this.showSculptLevel(mesh,entry.level ?? 0);
+    if (entry.subdivision) this.restoreSubdivision(mesh,direction);
+    else if (entry.maskEdit) {
+      // Redo can recreate a level that had no mask before its first stroke.
+      if (!mesh.userData.scultaMask) {
+        mesh.userData.scultaMask = new Float32Array(mesh.geometry.attributes.position.count);
+      }
       applySculptMaskHistory(mesh.userData.scultaMask, entry, direction);
+      if (state) state.levels[state.active].mask = mesh.userData.scultaMask;
       this.updateSculptMaskDisplay(mesh);
     } else {
       const position = mesh.geometry.getAttribute('position');
@@ -632,6 +714,8 @@ export class ScultaViewport {
       mesh.geometry.computeBoundingSphere();
       this.selectionBox?.update();
     }
+    if (state && !entry.maskEdit && !entry.subdivision) commitDetail(state,state.active);
+    if (state || entry.subdivision) this.onLevelChange?.();
     destination.push(source.pop());
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
@@ -645,7 +729,10 @@ export class ScultaViewport {
     for (const rigState of this.riggedMeshes.values()) rigState.helper?.update();
     this.updateAnimationPlayback(performance.now());
     this.updateVertexMarkerSizes();
-    this.renderer.render(this.scene, this.camera);
+    const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
+    if (navigating && levelsFor.get(this.selectedObject)?.active) {
+      renderCoarse(this.selectedObject, () => this.renderer.render(this.scene,this.camera));
+    } else this.renderer.render(this.scene, this.camera);
   };
 
   updateVertexMarkerSizes() {
@@ -690,12 +777,26 @@ export class ScultaViewport {
       return [];
     }
 
+    // Validate all detail data before replacing the currently open scene.
+    let levelTriangles = 0;
+    gltf.scene.traverse(mesh => {
+      if (!mesh.isMesh || !Object.hasOwn(mesh.userData,'scultaLevels')) return;
+      const saved = mesh.userData.scultaLevels;
+      delete mesh.userData.scultaLevels;
+      if (!project) return;
+      const state = unpackLevels(saved);
+      levelTriangles += state.levels.at(-1).geometry.index.count/3;
+      if (levelTriangles > 60000) throw Error('Project exceeds the multiresolution triangle limit.');
+      levelsFor.set(mesh,state);
+      mesh.geometry.dispose();
+      mesh.geometry = state.levels[state.active].geometry;
+    });
     this.clearModel();
     this.modelRoot = gltf.scene;
     this.prepareEditableMeshes();
     this.componentMode = 'object';
     this.editHistory = [];
-    this.hasEdits = false;
+    this.hasEdits = levelTriangles > 0;
     this.animationTracks.clear();
     this.riggedMeshes.clear();
     this.animationCurrentTime = 0;
@@ -705,6 +806,16 @@ export class ScultaViewport {
     this.sceneItems = collectSceneItems(this.modelRoot);
     const maskedMeshes = [];
     this.modelRoot.traverse(mesh => {
+      const state = levelsFor.get(mesh);
+      if (state) {
+        delete mesh.userData.scultaMask;
+        const mask = state.levels[state.active].mask;
+        if (mask) {
+          mesh.userData.scultaMask = mask;
+          maskedMeshes.push(mesh);
+        }
+        return;
+      }
       if (!mesh.isMesh || !Object.hasOwn(mesh.userData, 'scultaMask')) return;
       const saved = mesh.userData.scultaMask;
       delete mesh.userData.scultaMask;
@@ -857,6 +968,7 @@ export class ScultaViewport {
   }
 
   setComponentMode(mode) {
+    if (mode !== 'object' && levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     if (!['object', 'vertex', 'edge', 'face'].includes(mode)) {
       throw new TypeError(`Unsupported mesh selection mode: ${String(mode)}.`);
     }
@@ -1294,6 +1406,7 @@ export class ScultaViewport {
   }
 
   addModifier(type) {
+    if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to add modifiers.');
     const stack = this.selectedModifierStack();
@@ -1371,6 +1484,7 @@ export class ScultaViewport {
     const inverse = selected.matrixWorld.clone().invert();
     let triangles = 0, vertices = 0;
     const sources = meshes.map(mesh => {
+      if (levelsFor.has(mesh)) throw Error('Export a single level as GLB before voxel remeshing.');
       const geometry = mesh.geometry;
       const position = geometry.getAttribute('position');
       if (mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
@@ -1482,6 +1596,9 @@ export class ScultaViewport {
   }
 
   undoEdit() {
+    const last = this.editHistory.at(-1);
+    if (last && ['components','modifier','remesh'].includes(last.kind) && levelsFor.has(last.mesh || last.output))
+      throw Error('Undo subdivision levels before undoing this geometry edit.');
     const entry = this.editHistory.pop();
     if (!entry) return false;
     if (entry.kind === 'remesh') return this.restoreRemesh(entry);
@@ -1527,6 +1644,7 @@ export class ScultaViewport {
   }
 
   createAutoRig(boneCount = 3) {
+    if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before creating a rig.');
     if (mesh.isSkinnedMesh || this.riggedMeshes.has(mesh)) throw new Error('This mesh already has a rig.');

@@ -162,6 +162,19 @@
             <label><input id="sculpt-symmetry-y" type="checkbox" disabled> Y</label>
             <label><input id="sculpt-symmetry-z" type="checkbox" disabled> Z</label>
           </div>
+          <div class="levels-panel">
+            <div class="sculpt-heading"><span>SCULPT LEVELS</span><output id="level-stats">Select a mesh</output></div>
+            <div class="level-tools">
+              <select id="level-select" aria-label="Active sculpt level" disabled><option value="0">Base</option></select>
+              <button type="button" id="level-add" disabled>Subdivide</button>
+            </div>
+            <p id="level-next"></p>
+            <p>Broad edits carry up. Fine detail stays above. Masks are copied on subdivision, then edited per level. Save a project for all levels. GLB exports only the active level.</p>
+            <div class="level-tools">
+              <output id="level-save" role="status">No checkpoint yet</output>
+              <button type="button" id="level-recover" disabled>Recover</button>
+            </div>
+          </div>
           <div class="sculpt-actions remesh-row">
             <button id="remesh-open" type="button" disabled>Voxel remesh</button>
             <button id="remesh-undo" type="button" disabled>Undo remesh</button>
@@ -293,6 +306,15 @@
     </footer>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog id="level-dialog" aria-labelledby="level-title">
+    <h2 id="level-title">Recover sculpt checkpoint?</h2>
+    <p id="level-description"></p>
+    <p>This replaces the open scene and its undo history. Export any unsaved work first.</p>
+    <div class="sculpt-actions">
+      <button id="level-cancel" type="button">Cancel</button>
+      <button id="level-confirm" type="button">Restore scene</button>
+    </div>
+  </dialog>
   <dialog id="remesh-dialog" aria-labelledby="remesh-title">
     <h2 id="remesh-title">Voxel remesh</h2>
     <p id="remesh-name"></p>

@@ -1,3 +1,4 @@
+import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
 import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
@@ -65,8 +66,9 @@ function openAssetStore() {
   if (assetDbPromise) return assetDbPromise;
   assetDbPromise = new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) return reject(new Error('Local mesh storage is unavailable in this WebView.'));
-    const request = indexedDB.open('sculta-mobile-assets', 1);
+    const request = indexedDB.open('sculta-mobile-assets', 2);
     request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('checkpoints')) request.result.createObjectStore('checkpoints');
       if (!request.result.objectStoreNames.contains('meshes')) request.result.createObjectStore('meshes');
     };
     request.onsuccess = () => resolve(request.result);
@@ -200,8 +202,10 @@ function renderSculptPanel() {
   const hasModifiers = mesh && (viewport.modifierStacks.get(viewport.selectedObject.uuid) || []).length > 0;
   const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
   const active = Boolean(viewport.sculptMode);
-  el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke);
-  el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || viewport.editHistory.at(-1)?.kind !== 'remesh';
+  renderLevels(canSculpt);
+  el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
+  const lastEdit = viewport.editHistory.at(-1);
+  el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || lastEdit?.kind !== 'remesh' || levelsFor.has(lastEdit.output);
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
@@ -373,6 +377,7 @@ async function ensureViewport() {
       onEditChange: updateEditState,
       onAnimationChange: updateAnimationPanel
     });
+    viewport.onLevelChange = scheduleCheckpoint;
     return viewport;
   } catch (error) {
     viewportLoadError = error;
@@ -494,6 +499,41 @@ function showInspector() {
   }
 }
 
+async function snapshotProject() {
+  const sceneSnapshot = viewport?.modelRoot
+    ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb({ project: true })) }
+    : null;
+  const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
+  return createProject({
+    name: el('project-name').value || 'Untitled Project',
+    script: editor.value,
+    sceneSnapshot,
+    animationTracks: sceneSnapshot ? animation.tracks : [],
+    animationTime: sceneSnapshot ? animation.currentTime : 0,
+    rigs: sceneSnapshot ? animation.rigs : []
+  });
+}
+
+async function openProject(project) {
+  if (project.sceneSnapshot) {
+    const activeViewport = await ensureViewport();
+    if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
+    await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data), { project: true });
+    previewPlaceholder.hidden = true;
+    previewImage.hidden = true;
+    previewState.textContent = 'LIVE VIEWPORT';
+    const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime, project.rigs);
+    notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
+  } else {
+    viewport?.clearModel();
+    notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
+  }
+  editor.value = project.script;
+  el('project-name').value = project.name;
+  updateLineCount();
+  persistDraft();
+}
+
 async function exportModel() {
   if (!session) return;
   const format = extensionForFormat(el('export-format').value);
@@ -503,18 +543,7 @@ async function exportModel() {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
       bytes = viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
-      const sceneSnapshot = viewport?.modelRoot
-        ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb({ project: true })) }
-        : null;
-      const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
-      const project = createProject({
-        name: el('project-name').value || 'Untitled Project',
-        script: editor.value,
-        sceneSnapshot,
-        animationTracks: sceneSnapshot ? animation.tracks : [],
-        animationTime: sceneSnapshot ? animation.currentTime : 0,
-        rigs: sceneSnapshot ? animation.rigs : []
-      });
+      const project = await snapshotProject();
       bytes = new TextEncoder().encode(serializeProject(project));
     } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
@@ -701,20 +730,7 @@ window.onNativeImport = async (name, mime, encoded) => {
     const ext = safeName.split('.').pop().toLowerCase();
     if (ext === 'scultaproject') {
       const project = parseProject(new TextDecoder().decode(base64ToBytes(encoded)));
-      editor.value = project.script;
-      el('project-name').value = project.name;
-      updateLineCount();
-      persistDraft();
-      if (project.sceneSnapshot) {
-        const activeViewport = await ensureViewport();
-        if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
-        await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data), { project: true });
-        const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime, project.rigs);
-        notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
-      } else {
-        viewport?.clearModel();
-        notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
-      }
+      await openProject(project);
       return;
     }
     if (ext === 'sculta' || ext === 'txt') {
@@ -800,12 +816,14 @@ for (const axis of ['x', 'y', 'z']) {
 
 el('sculpt-undo').addEventListener('click', () => {
   if (!viewport) return;
-  if (viewport.undoSculptStroke()) notify('Sculpt stroke undone.');
+  try { if (viewport.undoSculptStroke()) notify('Sculpt edit undone.'); }
+  catch (error) { notify(error.message,true); }
   renderSculptPanel();
 });
 el('sculpt-redo').addEventListener('click', () => {
   if (!viewport) return;
-  if (viewport.redoSculptStroke()) notify('Sculpt stroke redone.');
+  try { if (viewport.redoSculptStroke()) notify('Sculpt edit redone.'); }
+  catch (error) { notify(error.message,true); }
   renderSculptPanel();
 });
 el('sculpt-cancel').addEventListener('click', () => {
@@ -891,8 +909,10 @@ el('apply-transform').addEventListener('click', () => {
 });
 el('undo-edit-button').addEventListener('click', () => {
   if (!viewport) return;
-  if (viewport.undoEdit()) notify('Last viewport mesh edit undone.');
-  else notify('There is no viewport mesh edit to undo.', true);
+  try {
+    if (viewport.undoEdit()) notify('Last viewport mesh edit undone.');
+    else notify('There is no viewport mesh edit to undo.', true);
+  } catch(error) { notify(error.message,true); }
 });
 for (const [id, operation] of [['extrude-face-button', 'extrude'], ['inset-face-button', 'inset']]) {
   el(id).addEventListener('click', () => {
@@ -1052,6 +1072,112 @@ async function startEngine() {
     messageText.textContent = 'The app shell loaded, but the Sculta engine asset could not start.';
   }
 }
+
+function renderLevels(canSculpt) {
+  const mesh=viewport.selectedObject;
+  const state=levelsFor.get(mesh);
+  const index=state?.active ?? 0;
+  const highest=(state?.levels.length ?? 1)-1;
+  const triangles=(mesh?.geometry?.index?.count || 0)/3;
+  const busy=appBusy || !canSculpt || !viewport.sculptMode || Boolean(viewport.sculptStroke);
+  const select=el('level-select');
+  if (select.options.length!==highest+1) {
+    select.replaceChildren();
+    for(let i=0;i<=highest;i++) select.add(new Option(i ? 'Level '+i : 'Base',String(i)));
+  }
+  select.value=String(index);
+  select.disabled=busy || !highest;
+  el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
+  const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
+  el('level-add').disabled=busy || !triangles || index!==highest || limit;
+  el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
+    : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
+    : index!==highest ? 'Choose the highest level to subdivide again.'
+    : limit ? 'Limit reached · 5 subdivisions or 40,000 triangles per mesh.'
+    : 'Next level · '+(triangles*4).toLocaleString()+' triangles of 40,000';
+}
+
+el('level-select').onchange=event=>{
+  try { viewport.chooseSculptLevel(Number(event.target.value)); }
+  catch(error) { notify(error.message,true); renderSculptPanel(); }
+};
+el('level-add').onclick=()=>{
+  try { viewport.addSculptLevel(); }
+  catch(error) { notify(error.message,true); }
+};
+
+let checkpointTimer, checkpointGeneration=0, checkpointBusy=false;
+async function readCheckpoint() {
+  const db=await openAssetStore();
+  return idbRequest(db.transaction('checkpoints').objectStore('checkpoints').get('sculpt'));
+}
+function displayCheckpoint(saved) {
+  el('level-recover').disabled=!saved;
+  el('level-save').textContent=saved ? 'Saved locally · '+new Date(saved.time).toLocaleTimeString() : 'No checkpoint yet';
+}
+
+function scheduleCheckpoint() {
+  const generation=++checkpointGeneration;
+  const root=viewport.modelRoot;
+  clearTimeout(checkpointTimer);
+  el('level-save').textContent='Checkpoint pending…';
+  async function save() {
+    if(generation!==checkpointGeneration) return;
+    if(root!==viewport.modelRoot) {
+      el('level-save').textContent='Scene changed before autosave';
+      return;
+    }
+    if(checkpointBusy || viewport.sculptStroke || appBusy) {
+      checkpointTimer=setTimeout(save,500);
+      return;
+    }
+    checkpointBusy=true;
+    try {
+      const project=await snapshotProject();
+      if(root!==viewport.modelRoot || generation!==checkpointGeneration) return;
+      if(viewport.sculptStroke) {
+        checkpointTimer=setTimeout(save,500);
+        return;
+      }
+      const saved={time:Date.now(),project};
+      const db=await openAssetStore();
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction('checkpoints','readwrite');
+        tx.oncomplete=resolve;
+        tx.onabort=()=>reject(tx.error || Error('Storage unavailable.'));
+        tx.objectStore('checkpoints').put(saved,'sculpt');
+      });
+      if(generation===checkpointGeneration) displayCheckpoint(saved);
+    } catch(error) {
+      el('level-save').textContent='Autosave failed · export a copy';
+      notify(error.message,true);
+    } finally { checkpointBusy=false; }
+  }
+  checkpointTimer=setTimeout(save,900);
+}
+
+let recovery;
+el('level-recover').onclick=async()=>{
+  try {
+    recovery=await readCheckpoint();
+    if(!recovery) throw Error('No saved checkpoint.');
+    el('level-description').textContent=recovery.project.name+' · '+new Date(recovery.time).toLocaleString();
+    el('level-dialog').showModal();
+  } catch(error) { notify(error.message,true); }
+};
+el('level-cancel').onclick=()=>el('level-dialog').close();
+el('level-confirm').onclick=async()=>{
+  el('level-confirm').disabled=true;
+  try {
+    clearTimeout(checkpointTimer);
+    checkpointGeneration++;
+    await openProject(parseProject(serializeProject(recovery.project)));
+    el('level-dialog').close();
+    displayCheckpoint(recovery);
+  } catch(error) { notify(error.message,true); }
+  finally { el('level-confirm').disabled=false; }
+};
+readCheckpoint().then(displayCheckpoint).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
 
 startEngine();
 bindRemeshPanel(() => viewport, notify);

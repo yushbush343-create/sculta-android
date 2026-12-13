@@ -504,3 +504,15 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #remesh-dialog button, .remesh-row button { min-height:44px; font-size:13px; }
 #remesh-apply { background:#85dfba; color:#0c211b; font-weight:700; }
 #remesh-dialog [hidden] { display:none; }
+
+.levels-panel { margin-top:12px; padding:12px 0 0; border-top:1px solid #374641; }
+.levels-panel p, #level-save { margin:7px 0; color:#abbdb6; font:12px/1.45 system-ui,sans-serif; }
+.levels-panel #level-next, #level-stats { color:#84d8b7; }
+.level-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,0.76fr); align-items:center; gap:8px; }
+.level-tools button, .level-tools select, #level-dialog button { min-height:44px; min-width:0; padding:0 10px; font:13px system-ui,sans-serif; border:1px solid #435952; background:#192321; color:#dce9e6; border-radius:7px; }
+.level-tools select { background:#0f1416; }
+#level-add:enabled, #level-confirm { background:#85dfba; color:#0c211b; font-weight:650; }
+.level-tools :disabled { opacity:.52; }
+#level-dialog { width:min(340px,90vw); box-sizing:border-box; padding:18px; background:#131b1e; color:#dce9e6; border:1px solid #3a534c; border-radius:12px; font:14px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
+#level-dialog h2 { font-size:18px; margin:0; }
+#level-dialog::backdrop { background:#050909c9; }

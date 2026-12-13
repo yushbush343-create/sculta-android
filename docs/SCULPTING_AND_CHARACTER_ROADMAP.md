@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 12 implementation and verification
+**Status:** Phase 13 implementation and verification
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -314,7 +314,7 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 10 | Sculpting viewport foundation | Complete — phone-tested |
 | 11 | Core sculpt brushes and symmetry | Brush engine and six presets implemented. Region grouping and remaining checks deferred by request |
 | 12 | Sculpt remeshing and topology density | In progress, Android device verification pending |
-| 13 | Multiresolution sculpt workflow | Not started |
+| 13 | Multiresolution sculpt workflow | Implemented for static meshes, Android device verification pending |
 | 14 | Masks, face sets, and selection tools | Not started |
 | 15 | Retopology and deformation-ready meshes | Not started |
 | 16 | UV mapping and texture painting | Not started |
@@ -323,7 +323,18 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 19 | Facial controls, morph targets, and animation | Not started |
 | 20 | Production export and Roblox validation | Not started |
 
-**Current implementation target** — Phase 12. The project owner requested starting Phase 12 while deferring remaining Phase 11 checks. Phase 11 has no device sign-off yet.
+**Current implementation target** — Phase 13. Earlier Phase 11 checks remain deferred by request. Phases 11–13 still need Android device sign-off.
+
+#### Phase 13 workflow and device checklist
+
+1. Select the default flange and enter Sculpt Mode. Under **Sculpt levels**, tap **Subdivide** twice. The base has 672 triangles, level 1 has 2,688 and level 2 has 10,752. A third split exceeds the per-mesh cap and should be disabled. Midpoint subdivision splits every triangle into four without smoothing the shape.
+2. Draw fine detail at level 2. Switch to Base, make a broad edit, then return to level 2. Higher levels inherit the new positions plus their saved local displacement. Edits never propagate downward. Masks interpolate when a level is created and are independent afterward.
+3. Undo and redo strokes across levels. Use **Undo stroke** to undo a subdivision when it is the latest sculpt edit. During two-finger navigation the selected mesh displays its base without its overlay. Releasing the gesture restores the active level.
+4. Save a Sculta project with level 1 active. Reopen it, select the mesh and verify level 2 still contains the detail. Project snapshots use version 1 of the per-mesh `scultaLevels` data in GLB node extras. Older single-level projects remain supported. Standalone GLB exports contain only the active level.
+5. Wait for **Saved locally**, restart the app and use **Recover**. This single IndexedDB checkpoint is replaced after a pause in level changes or multiresolution strokes. It is shared across projects on this installation. Undo history is session-local. Keep exported backups.
+6. On the Tecno Spark 10 Pro, check touch response, peak memory, mask handling and recovery with low storage. Test the Phase 12 workflow on a separate static mesh.
+
+Use an indexed, unrigged single-material mesh with no live modifiers or morph targets. Supported attributes are position, normal, primary UV and vertex color. Limits are five subdivisions, 40,000 triangles and 60,000 vertices per level, and 60,000 triangles summed across the highest levels of multiresolution meshes. The existing project snapshot size limit still applies. Export and reimport a standalone GLB copy before topology edits, modifiers, remeshing or rigging.
 
 #### Phase 12 device checklist
 
