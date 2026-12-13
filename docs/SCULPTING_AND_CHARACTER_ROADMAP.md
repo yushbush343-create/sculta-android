@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 21 implementation consolidated. Phone, live relay and Studio checks pending.
+**Status:** Phase 22 Mobile Performance enabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -280,7 +280,7 @@ The timeline can switch between embedded GLB clips. Each switch stops playback, 
 
 **Device checklist** — Open TwoClips.glb as a scene and tap Build. Play Wave (1 second), then choose Lower arm (2 seconds). Check that playback stops at zero and the arm lowers when you press Play. Pause, save and reopen the project. Verify the selected clip and time, export a standard GLB and reimport it to check both clips. Reset and build a box to check that the picker disappears.
 
-### Deferred work — Mobile Performance Settings (after Phase 20)
+### Original deferral — Mobile Performance Settings (overridden for Phase 22)
 
 Do not add a user-facing mobile-performance settings panel or quality-mode toggle during Phases 10–20. Keep the implementation focused on completing the sculpting and character workflow first. After all 11 phases (10–20) have passed their acceptance criteria, add a dedicated, user-toggleable **Mobile Performance** option in Settings. It may expose tested controls such as viewport quality, adaptive detail, mesh/texture budgets, and performance diagnostics. The setting must have clear descriptions, safe defaults, and a reliable way to restore defaults. This deferral does not waive baseline performance, memory-safety, or stability requirements during any phase; features must still be usable on the target phone.
 
@@ -368,13 +368,20 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [ ] Test on the Tecno. Invert a mask, move the object, undo twice, redo twice, undo and make a different edit. Confirm Redo clears. Check peak memory with a dense remesh and layered paint strokes. Keep independent buffer limits. Close each editor, undo from the toolbar, reopen and redo. Check the cage face and painted pixels.
 - [ ] Verify upgrades, camera framing, selection, large files, low memory and interrupted Android saves. Undo history remains session-local.
 
-### 22–40 — Planned releases
+### 22 — Mobile Performance · device checks pending
 
-Follow this order. Defer user-facing performance settings until Phases 10–20 pass their original acceptance criteria. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
+- [x] ~~Implement Battery Saver, Balanced, Quality and Custom profiles, frame caps, resolution, adaptive navigation and shadow controls. Save preferences locally and restore defaults.~~
+- [x] ~~Report FPS, preview dimensions, triangle count and estimated texture memory. Lower preview resolution and suspend shadows above either soft budget.~~
+- [x] ~~Test the controls with touch input in Chromium. Compare project GLB bytes, reopened mesh and texture data, and PNG size between profiles.~~
+- [x] ~~Enable Settings · Mobile Performance with the approved release override.~~ Earlier acceptance checks remain open.
+- [ ] Tecno Spark 10 Pro · Android 13 · no device attached in Cloud. Compare frame rate, temperature, battery use and navigation on a dense textured scene. Check Studio shadows, restore defaults, restart, reopen and compare exports. Verify actual GPU memory separately from the RGBA estimate.
+
+### 23–40 — Planned releases
+
+Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 22 | Mobile Performance in Settings. Battery Saver, Balanced, Quality and Custom profiles, resolution, frame cap, adaptive navigation, shadows, texture and geometry budgets, diagnostics and defaults. Preview changes must preserve exported assets. |
 | 23 | Modeling, sculpt, UV, paint, rig, animation and rendering workspaces. Fullscreen, collapsible panels, shortcuts, command search, help, outliner groups and locks. Verify portrait, landscape, keyboard and stylus. |
 | 24 | Loop cuts, knife, dissolve, merge by distance, bridge, fill, snapping, proportional edits and normal repair. Validate topology and UVs after undo. |
 | 25 | Subdivision, solidify, array, Boolean, shrinkwrap, decimate and smooth modifiers. Compare reordered, reopened and applied output. |

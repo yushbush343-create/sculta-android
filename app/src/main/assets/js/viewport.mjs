@@ -1,3 +1,4 @@
+import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
@@ -171,8 +172,8 @@ export class ScultaViewport {
       ? new ResizeObserver(() => this.resize())
       : null;
     this.resizeObserver?.observe(container);
-    window.addEventListener('resize', this.handleResize);
     this.handleResize = () => this.resize();
+    window.addEventListener('resize', this.handleResize);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
@@ -899,14 +900,45 @@ export class ScultaViewport {
     return true;
   }
 
+  setPerformance(settings) {
+    this.performanceProfile=profile(settings);
+    this.lastPreviewFrame=null;
+    this.sampleStart=null;
+  }
+
+  updatePerformance(now,navigating) {
+    const p=this.performanceProfile;
+    const sample=this.sampleStart==null || now-this.sampleStart>=1000;
+    if(sample) {
+      this.cost=sceneCost(this.modelRoot);
+      this.previewFps=this.sampleStart==null ? null : Math.round(this.frames*1000/(now-this.sampleStart));
+      this.frames=0;
+      this.sampleStart=now;
+    }
+    this.frames++;
+    const state=preview(p,window.devicePixelRatio,navigating,this.cost.triangles,this.cost.texture);
+    const changed=state.ratio!==this.renderer.getPixelRatio();
+    if(changed) this.renderer.setPixelRatio(state.ratio);
+    this.renderer.shadowMap.enabled=state.shadows && this.studio.options.shadows;
+    if(sample || changed) this.onDiagnostics?.({...state,...this.cost,fps:this.previewFps,
+      width:this.canvas.width,height:this.canvas.height,shadows:this.renderer.shadowMap.enabled});
+  }
+
   animate = () => {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
+    const now=performance.now();
+    if(this.performanceProfile) {
+      const next=frameDue(this.lastPreviewFrame,now,this.performanceProfile.fps);
+      if(next===null) return;
+      this.lastPreviewFrame=next;
+    }
     this.controls.update();
-    this.updateAnimationPlayback(performance.now());
+    this.updateAnimationPlayback(now);
     this.retopo?.sync();
     this.updateVertexMarkerSizes();
     const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
+    if(this.performanceProfile) this.updatePerformance(now,navigating);
     if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
       renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
     } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
@@ -2535,9 +2567,22 @@ export class ScultaViewport {
   }
 
   async exportPngBytes() {
-    this.studio.render();
-    if (typeof this.canvas.toBlob !== 'function') throw new Error('PNG capture is not supported by this WebView.');
-    const blob = await new Promise((resolve, reject) => this.canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not capture the viewport image.')), 'image/png'));
+    const ratio=this.renderer.getPixelRatio();
+    const full=Math.min(window.devicePixelRatio || 1,1.75);
+    const shadows=this.renderer.shadowMap.enabled;
+    let capture;
+    try {
+      if(ratio!==full) this.renderer.setPixelRatio(full);
+      this.renderer.shadowMap.enabled=this.studio.options.shadows;
+      this.studio.render();
+      // toBlob snapshots the pixels synchronously, before the next preview frame.
+      capture=new Promise((resolve,reject)=>this.canvas.toBlob(value=>
+        value ? resolve(value) : reject(Error('Could not capture the viewport image.')), 'image/png'));
+    } finally {
+      if(ratio!==full) this.renderer.setPixelRatio(ratio);
+      this.renderer.shadowMap.enabled=shadows;
+    }
+    const blob=await capture;
     return new Uint8Array(await blob.arrayBuffer());
   }
 

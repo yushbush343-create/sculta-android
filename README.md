@@ -61,6 +61,12 @@ The toolbar and MCP follow the order of supported edits across object transforms
 
 Histories are bounded and session-local. Closing the editor keeps up to 30 cage edits and up to 12 texture strokes (8 MiB of stroke pixels) for the last target in each tool. Switching targets, replacing the geometry or texture, or loading another scene can clear those records. Changing UV topology invalidates incompatible vertex edits. Save before rigging, unwrapping or rebuilding. Script undo remains available on an unedited scene without pending redo. Script transactions, animation keys and rig hierarchy changes do not have toolbar redo.
 
+## Mobile Performance
+
+Open **Settings · Mobile Performance** below the viewport. Balanced is the default. Battery Saver limits rendering to 30 FPS at 60% resolution and pauses Studio shadows. Quality keeps full resolution during navigation unless the scene exceeds a budget. Adjust any control to create a Custom profile. **Restore defaults** returns to Balanced. Preferences stay on this device.
+
+The triangle and texture budgets lower preview resolution and suspend shadows. They do not cap allocations. The texture estimate counts four bytes per pixel for each unique visible texture and excludes mipmaps, paint layers and driver overhead. The FPS readout measures rendered frames. Project files, mesh exports and PNG capture retain their original quality.
+
 ## Project files
 
 Select the project format and tap **Check current scene** to see the encoded file size and remaining bytes. Before replacing an edited scene, applying modifiers, remeshing, starting a UV map, unwrapping or unbinding, Sculta checks whether the current scene fits a local project checkpoint. If encoding fails, cancel to keep the scene. An MCP build stops automatically. The check does not write a backup or predict the size after your edit.

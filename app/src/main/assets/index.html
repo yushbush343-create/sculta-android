@@ -148,6 +148,23 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <details class="sculpt-panel" id="performance" hidden>
+          <summary>Settings · Mobile Performance</summary>
+          <p>Adjust the viewport on this device. Exports keep their original quality.</p>
+          <label>Profile<select id="perf-name"><option value="battery">Battery Saver</option><option value="balanced">Balanced</option><option value="quality">Quality</option><option value="custom">Custom</option></select></label>
+          <div class="material-presets">
+            <label>Resolution<select id="perf-scale"><option value="50">50%</option><option value="60">60%</option><option value="75">75%</option><option value="100">100%</option></select></label>
+            <label>Frame cap<select id="perf-fps"><option>24</option><option>30</option><option>60</option></select></label>
+            <label>Triangles<select id="perf-triangles"><option value="100000">100,000</option><option value="250000">250,000</option><option value="500000">500,000</option></select></label>
+            <label>Textures<select id="perf-texture"><option value="64">64 MiB</option><option value="128">128 MiB</option><option value="256">256 MiB</option></select></label>
+          </div>
+          <label><input type="checkbox" id="perf-adaptive"> Reduce detail while navigating</label>
+          <label><input type="checkbox" id="perf-shadows"> Allow Studio shadows</label>
+          <p>Above either budget, the preview lowers resolution and pauses shadows. Texture estimates use four bytes per pixel.</p>
+          <p id="perf-report"></p>
+          <p id="perf-warning" role="alert" hidden>Storage unavailable. Changes apply to this session only.</p>
+          <button type="button" id="perf-reset">Restore defaults</button>
+        </details>
         <details class="sculpt-panel" id="studio">
           <summary>Studio lighting &amp; preview</summary>
           <div class="material-presets">

@@ -1,3 +1,4 @@
+import {bindPerformance} from './performance-panel.mjs';
 import {nextAction} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
@@ -409,6 +410,7 @@ async function ensureViewport() {
       onEditChange: updateEditState,
       onAnimationChange: updateAnimationPanel
     });
+    bindPerformance(viewport);
     viewport.onLevelChange = scheduleCheckpoint;
     viewport.onHistoryChange = updateHistoryButtons;
     return viewport;
