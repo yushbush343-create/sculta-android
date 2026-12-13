@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 23 workspaces implemented. Phone, live relay and Studio checks pending.
+**Status:** Phase 24 triangle mesh tools implemented. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -384,13 +384,21 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 - [x] ~~Exercise portrait and landscape layouts, keyboard search, simulated pen input, and project reopening in Chromium.~~
 - [ ] Tecno Spark 10 Pro · Android 13 · no device attached in Cloud. Rotate while in full view, check touch and stylus targeting, and use an external keyboard. Group and lock a mesh, tap it in the viewport, reopen the project, then unlock and transform it.
 
-### 24–40 — Planned releases
+### 24 — Advanced mesh modeling · device acceptance pending
+
+- [x] ~~Add touch multi-selection, axis-plane loop cuts, two-edge knife cuts, interior vertex dissolve, seam-aware merge, boundary edge bridges and hole filling.~~
+- [x] ~~Add local grid snapping, proportional XYZ movement and winding repair. Reject invalid topology before recording history.~~
+- [x] ~~Verify cut positions, indices, UVs and selection through undo and redo. Reopen a saved cut and import its GLB into Blender 4.3.2.~~
+- [ ] Tecno Spark 10 Pro · Android 13 · no device attached to Cloud. Build a box, select an edge and cut at 50%. Check multi-select, knife, undo and redo. Repeat on an open textured mesh. Check seams and patch UVs after bridge, fill, dissolve and merge. Check the grid, falloff and face orientation, then reopen the project. Measure latency and peak memory on dense meshes.
+
+The tools operate on indexed triangles. Loop cut uses a plane through the mesh and Knife connects two edges within a triangle. Quad-ring traversal, freehand strokes and arbitrary self-intersection detection remain outside this implementation.
+
+### 25–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 24 | Loop cuts, knife, dissolve, merge by distance, bridge, fill, snapping, proportional edits and normal repair. Validate topology and UVs after undo. |
 | 25 | Subdivision, solidify, array, Boolean, shrinkwrap, decimate and smooth modifiers. Compare reordered, reopened and applied output. |
 | 26 | Profile dynamic topology before enabling it. Add sculpt layers, alpha brushes, scrape, rotation, elastic deformation, spacing and pressure curves. Test mask preservation. |
 | 27 | Guided quad remeshing, density painting and edge-flow diagnostics. Compare against manual cages under joint deformation. |

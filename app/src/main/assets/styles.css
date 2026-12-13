@@ -616,3 +616,10 @@ body.focus-view { overflow:hidden; }
 .fold-section::after { content:'−'; color:#62e6bf; font-size:20px; }
 .fold-section[aria-expanded=false]::after { content:'+'; }
 .collapsed-tool > :not(.fold-section) { display:none!important; }
+
+.model-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:10px 0; align-items:end; }
+.model-tools label,.tool-guide,#tool-report { font:13px/1.45 system-ui; color:#b6cdc5; }
+.model-tools :is(button,input,select) { width:100%; min-width:0; min-height:44px; padding:6px; border:1px solid #3b514d; border-radius:6px; background:#1c2a2b; color:#e3efec; font-size:13px; }
+.model-tools :is(input,select) { display:block; background:#0f1618; }
+.model-tools button[aria-pressed=true] { background:#60e4bb; color:#10221b; }
+.tool-guide summary { padding:12px 0; color:#60e4bb; }

@@ -1,3 +1,4 @@
+import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
@@ -1404,8 +1405,9 @@ export class ScultaViewport {
     }
 
     const selection = this.componentSelections[mode];
-    if (!event.shiftKey) selection.clear();
-    if (event.shiftKey && selection.has(componentId)) selection.delete(componentId);
+    const additive=event.shiftKey || this.multiPick;
+    if (!additive) selection.clear();
+    if (additive && selection.has(componentId)) selection.delete(componentId);
     else selection.add(componentId);
     this.refreshComponentOverlay();
     this.updateSelectionMetadata();
@@ -1550,6 +1552,43 @@ export class ScultaViewport {
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
     return true;
+  }
+
+  applyModelTool(operation,options={}) {
+    const mesh=this.selectedObject, g=mesh?.geometry;
+    const mode=this.componentMode;
+    if(!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || !g.index ||
+       Array.isArray(mesh.material) || g.morphAttributes.position?.length ||
+       Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k)) ||
+       g.attributes.position.isInterleavedBufferAttribute || g.attributes.uv?.isInterleavedBufferAttribute ||
+       g.attributes.position.normalized || g.attributes.uv?.normalized)
+      throw Error('Choose an indexed static mesh with positions, normals and optional UVs.');
+    if(this.sculptMode || this.paint || this.retopo || this.weights || this.modifierStacks.get(mesh.uuid)?.length ||
+       levelsFor.has(mesh) || regions.has(g) || faces.has(mesh) || mesh.userData.scultaMask?.some(Boolean))
+      throw Error('Finish active tools and clear modifiers, masks, levels, face sets and shape keys first.');
+    const required={loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'}[operation];
+    if(required && mode!==required) throw Error('Switch to '+required+' mode first.');
+    if(mode==='object' && operation!=='normals') throw Error('Select vertices, edges or faces first.');
+    const ids=[...(this.componentSelections[mode]??[])];
+    if(operation==='loop' && options.axis===-1 && ids.length) {
+      const edge=this.topologyByObject.get(mesh.uuid).edges[ids[0]];
+      const diff=[0,1,2].map(i=>Math.abs(g.attributes.position.array[3*edge.a+i]-g.attributes.position.array[3*edge.b+i]));
+      options={...options,axis:diff.indexOf(Math.max(...diff))};
+    }
+    let shared=false;
+    this.modelRoot.traverse(o=>{if(o!==mesh && o.isMesh && o.geometry===g && !o.userData.componentOverlay) shared=true;});
+    if(shared) throw Error('This mesh shares geometry. Use an independent copy.');
+    const result=editMesh({positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv?.array},
+      {...options,operation,mode,ids});
+    this.recordEditHistory(mesh,'components');
+    this.replaceMeshBuffers(mesh,result.positions,result.indices,result.uv);
+    this.topologyByObject.set(mesh.uuid,result.topology);
+    this.clearComponentSelection();
+    this.updateSelectionMetadata();
+    this.selectionBox?.update();
+    this.hasEdits=true;
+    this.onEditChange(this.describeEditState());
+    return result.topology.faceCount;
   }
 
   applyFaceOperation(operation, distance) {

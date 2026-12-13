@@ -333,8 +333,8 @@ function updateEditState(state) {
     : mode === 'object'
       ? 'Tap a part or choose it in the hierarchy. Move, rotate, or scale the whole object.'
       : mode === 'face'
-        ? 'Tap a triangle to select it. Use Extrude or Inset for real mesh geometry changes; hold Shift to multi-select.'
-        : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
+        ? 'Tap a triangle to select it. Use Extrude or Inset for real mesh geometry changes; use Multi-select or Shift.'
+        : `Tap the model to select ${mode}s. Use Multi-select or Shift to add or remove components.`;
 }
 
 function renderRigPanel() {
@@ -1048,6 +1048,33 @@ el('transform-operation').addEventListener('change', () => {
   const isScale = el('transform-operation').value === 'scale';
   for (const axis of ['x', 'y', 'z']) el(`transform-${axis}`).value = isScale ? '1' : '0';
 });
+el('multi-pick').onclick=()=>{
+  if(!viewport) return;
+  viewport.multiPick=!viewport.multiPick;
+  el('multi-pick').setAttribute('aria-pressed',String(viewport.multiPick));
+};
+el('clear-picks').onclick=()=>{
+  if(!viewport) return;
+  if(viewport.componentMode==='object') viewport.selectObject(null);
+  else viewport.setComponentMode(viewport.componentMode);
+};
+for(const button of document.querySelectorAll('[data-mesh-tool]')) {
+  button.onclick=()=>{
+    if(!viewport || appBusy) return;
+    const report=el('tool-report');
+    try {
+      const count=viewport.applyModelTool(button.dataset.meshTool,{
+        distance:el('mesh-distance').valueAsNumber,
+        axis:Number(el('slice-axis').value),
+        fraction:el('cut-factor').valueAsNumber/100,
+        delta:['x','y','z'].map(axis=>el('transform-'+axis).valueAsNumber)
+      });
+      currentRevision++;
+      report.textContent=button.textContent+' · '+count+' triangles. Undo edit to restore.';
+      notify(report.textContent);
+    } catch(error) { report.textContent=error.message; notify(error.message,true); }
+  };
+}
 el('apply-transform').addEventListener('click', () => {
   if (!viewport) return;
   try {

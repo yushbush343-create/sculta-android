@@ -333,6 +333,10 @@
             <button type="button" data-component-mode="edge">Edge</button>
             <button type="button" data-component-mode="face">Face</button>
           </div>
+          <div class="model-tools">
+            <button id="multi-pick" aria-pressed="false">Multi-select</button>
+            <button id="clear-picks">Clear selection</button>
+          </div>
           <div class="mesh-transform-row">
             <select id="transform-operation" aria-label="Transform operation">
               <option value="move">Move</option>
@@ -356,6 +360,25 @@
             <button id="apply-transform" type="button" disabled>Apply transform</button>
             <button id="undo-edit-button" type="button" disabled>Undo edit</button>
           </div>
+          <div class="model-tools">
+            <label>Slice axis<select id="slice-axis"><option value="-1">Auto</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
+            <label>Cut %<input id="cut-factor" type="number" min="1" max="99" value="50"></label>
+            <button data-mesh-tool="loop">Loop cut</button>
+            <button data-mesh-tool="knife">Knife</button>
+            <button data-mesh-tool="bridge">Bridge edges</button>
+            <button data-mesh-tool="fill">Fill hole</button>
+            <button data-mesh-tool="dissolve">Dissolve vertex</button>
+            <button data-mesh-tool="normals">Repair normals</button>
+            <label>Distance<input id="mesh-distance" type="number" value="0.01" min="0" step="any"></label>
+            <button data-mesh-tool="merge">Merge by distance</button>
+            <button data-mesh-tool="snap">Snap to grid</button>
+            <button data-mesh-tool="soft">Proportional move</button>
+          </div>
+          <p id="tool-report" role="status">Loop cut slices the mesh through one edge. Knife connects two edges on one triangle. Cut % starts at the lower vertex ID.</p>
+          <details class="tool-guide"><summary>Selection guide</summary>
+            <p>Bridge two separate open edges or fill a hole from one rim edge. Dissolve one interior vertex. Multi-select toggles each tap.</p>
+            <p>Distance sets the merge limit, grid spacing or falloff radius in mesh units. Proportional move uses the XYZ offsets above. Merge preserves UV seams.</p>
+          </details>
           <p id="mesh-edit-hint">Choose Object, Vertex, Edge, or Face, then tap the model to select.</p>
         </section>
         <section class="modifier-panel" aria-label="Modifier stack">

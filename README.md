@@ -69,6 +69,23 @@ Choose **All tools**, Modeling, Sculpt, UV, Paint, Rigging, Animation or Renderi
 
 In Scene hierarchy, select a mesh, enter a group name and tap **Assign group**. Use the same name on other meshes to collect them. Assign an empty name to remove one. Groups organize the list without reparenting geometry. **Lock** prevents direct mesh selection by touch and in the list. It does not freeze animation, parent transforms or history. Project files retain workspace, mesh groups and selection locks. Regular GLB exports omit these editor settings.
 
+## Advanced mesh editing
+
+Open **Modeling → Mesh component editing**. Select a mesh and choose Vertex, Edge or Face. Enable **Multi-select** to toggle components with a tap. Undo restores the previous component selection.
+
+| Tool | Selection and behavior |
+|---|---|
+| Loop cut | One edge. Slice the whole mesh with a local axis plane through the edge. Auto uses its largest coordinate change. Separate parts of the same mesh may also be cut. |
+| Knife | Two edges sharing a triangle. Connect their cut points and split the adjacent triangles at the same points. Cut % runs from the lower vertex ID on each edge. |
+| Bridge edges / Fill hole | Two separate open edges for a bridge, or one edge on a simple closed boundary for a triangulated patch. Inspect the result on curved surfaces. |
+| Dissolve vertex | One interior vertex. Replace its fan with a triangulated patch. |
+| Merge by distance | Select up to 2,000 vertices. Matching points within Distance merge into earlier vertices while distinct UV coordinates stay separate. |
+| Snap to grid | Round selected component positions to local grid multiples of Distance. |
+| Proportional move | Move selected components by XYZ and taper the effect over Distance. Nearby disconnected surfaces can also move. |
+| Repair normals | Orient connected triangles consistently and closed shells outward. Open surfaces follow their first face. |
+
+Use a static, independent, indexed single-material mesh with positions, normals and optional UVs. Finish active editing tools and clear modifiers, masks, levels, face sets and shape keys first. The input and output limit is 100,000 triangles. Save a copy before editing. Checks catch collapsed triangles, duplicates and non-manifold edges, but cannot rule out all self-intersections. New patches reuse rim UVs and can require unwrapping.
+
 ## Mobile Performance
 
 Open **Settings · Mobile Performance** below the viewport. Balanced is the default. Battery Saver limits rendering to 30 FPS at 60% resolution and pauses Studio shadows. Quality keeps full resolution during navigation unless the scene exceeds a budget. Adjust any control to create a Custom profile. **Restore defaults** returns to Balanced. Preferences stay on this device.
