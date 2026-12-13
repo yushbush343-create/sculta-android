@@ -12,6 +12,7 @@ function validateMesh(mesh, meshIndex) {
     throw new TypeError(`Mesh ${meshIndex + 1} has invalid position geometry.`);
   }
   const vertexCount = positions.length / 3;
+  if(mesh.uv && (mesh.uv.length!==vertexCount*2||!Array.from(mesh.uv).every(Number.isFinite))) throw Error('Invalid FBX UV coordinates.');
   const source = indices == null ? Array.from({ length: vertexCount }, (_, i) => i) : Array.from(indices, Number);
   if (source.length < 3 || source.length % 3 !== 0) throw new TypeError(`Mesh ${meshIndex + 1} indices must describe triangles.`);
   for (const index of source) {
@@ -44,17 +45,39 @@ function geometryBlock(mesh, id) {
   }
   return `  Geometry: ${id}, "Geometry::${quote(mesh.name)}", "Mesh" {
     GeometryVersion: 124
-    Vertices: *${mesh.positions.length} { a: ${mesh.positions.map(number).join(',')} }
-    PolygonVertexIndex: *${polygonIndices.length} { a: ${polygonIndices.join(',')} }
+    Vertices: *${mesh.positions.length} {
+      a: ${mesh.positions.map(number).join(',')}
+    }
+    PolygonVertexIndex: *${polygonIndices.length} {
+      a: ${polygonIndices.join(',')}
+    }
     LayerElementNormal: 0 {
       Version: 101
       Name: ""
       MappingInformationType: "ByPolygonVertex"
       ReferenceInformationType: "Direct"
-      Normals: *${normals.length} { a: ${normals.map(number).join(',')} }
+      Normals: *${normals.length} {
+        a: ${normals.map(number).join(',')}
+      }
     }
+    ${mesh.uv?`LayerElementUV: 0 {
+      Version: 101
+      Name: "UVMap"
+      MappingInformationType: "ByPolygonVertex"
+      ReferenceInformationType: "IndexToDirect"
+      UV: *${mesh.uv.length} {
+        a: ${Array.from(mesh.uv,(v,i)=>number(i%2?1-v:v)).join(',')}
+      }
+      UVIndex: *${mesh.indices.length} {
+        a: ${mesh.indices.join(',')}
+      }
+    }`:''}
     Layer: 0 {
       Version: 100
+      ${mesh.uv?`LayerElement:  {
+        Type: "LayerElementUV"
+        TypedIndex: 0
+      }`:''}
       LayerElement:  {
         Type: "LayerElementNormal"
         TypedIndex: 0
@@ -117,12 +140,20 @@ export function exportAsciiFbx(inputMeshes, options = {}) {
   const definitions = `Definitions:  {
   Version: 100
   Count: ${objects.length + 1}
-  ObjectType: "GlobalSettings" { Count: 1 }
-  ObjectType: "Geometry" { Count: ${meshes.length} }
-  ObjectType: "Model" { Count: ${meshes.length} }
-  ObjectType: "Material" { Count: ${materials.length} }
+  ObjectType: "GlobalSettings" {
+    Count: 1
+  }
+  ObjectType: "Geometry" {
+    Count: ${meshes.length}
+  }
+  ObjectType: "Model" {
+    Count: ${meshes.length}
+  }
+  ObjectType: "Material" {
+    Count: ${materials.length}
+  }
 }`;
-  return HEADER + `
+  const document = HEADER + `
 GlobalSettings:  {
   Version: 1000
   Properties70:  {
@@ -152,4 +183,6 @@ Takes:  {
   Current: ""
 }
 `;
+  // Many ASCII FBX readers determine nesting by counting leading tabs.
+  return document.replace(/^ +/gm, spaces=>'\t'.repeat(spaces.length/2));
 }

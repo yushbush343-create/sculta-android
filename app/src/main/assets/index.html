@@ -34,7 +34,8 @@
           <input id="project-name" class="project-name-input" type="text" maxlength="120" value="Untitled Project" aria-label="Project name" placeholder="Project name">
           <select id="export-format" aria-label="Export format">
             <option value="glb">GLB</option>
-            <option value="fbx">FBX (Roblox / rigging-ready)</option>
+            <option value="roblox">Roblox Studio checks · GLB</option>
+            <option value="fbx">Static FBX · ASCII</option>
             <option value="step">STEP</option>
             <option value="3mf">3MF</option>
             <option value="stl">STL</option>
@@ -50,6 +51,12 @@
     </nav>
 
 
+    <details class="sculpt-panel" id="preflight">
+      <summary>Export checks</summary>
+      <label id="studio-clip-row" hidden>Studio clip <select id="studio-clip"></select></label>
+      <button id="check-export">Check current scene</button>
+      <pre id="export-report" role="status">Choose GLB, Studio checks or static FBX to review the scene.</pre>
+    </details>
     <section class="mcp-connect panel" aria-labelledby="mcp-heading">
       <div class="panel-heading mcp-heading">
         <div>

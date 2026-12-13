@@ -1,6 +1,6 @@
 # Sculta Mobile — Sculpting & Character-Creation Roadmap
 
-**Status:** Phase 19 facial animation verification
+**Status:** Phase 20 export verification, Studio and device testing pending
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -321,9 +321,13 @@ Before implementing each app phase, verify the exact version bundled by Sculta M
 | 17 | PBR materials and viewport presentation | WebGL 2 preview and PBR map slots implemented, device checks pending |
 | 18 | Character topology, rigging, and weight painting | Starter rigs and weight editor implemented, character and device checks pending |
 | 19 | Facial controls, morph targets, and animation | Procedural shapes and GLB clips implemented, device and character testing pending |
-| 20 | Production export and Roblox validation | Not started |
+| 20 | Production export and Roblox validation | Preflight and interchange fixtures implemented. Roblox Studio unverified |
 
-**Current implementation target** — Phase 19. Phases 11–19 still need Android device sign-off.
+**Current implementation target** — Phase 20. Phases 11–20 still need Android device sign-off.
+
+#### Phase 20 workflow and acceptance
+
+See the [compatibility matrix, automated fixtures and Studio checklist](EXPORT_AND_STUDIO.md). Static ASCII FBX and animated GLB have separate export paths. Roblox Studio import, actual character deformation and physical Android file saving remain open. Keep optional performance controls deferred until all acceptance checks pass.
 
 #### Phase 19 workflow and device checklist
 

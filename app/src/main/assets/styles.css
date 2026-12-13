@@ -565,3 +565,7 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #facial label { min-width:0; }
 #facial button, #facial input, #facial select { min-height:44px; width:100%; min-width:0; box-sizing:border-box; }
 #facial input[type=checkbox] { width:22px; vertical-align:middle; }
+#preflight { color:#c8d9d3; font-size:13px; }
+#preflight summary { line-height:44px; color:#84d8b7; }
+#preflight button, #studio-clip { min-height:44px; max-width:100%; }
+#export-report { white-space:pre-wrap; overflow-wrap:anywhere; max-height:36vh; overflow:auto; font:12px/1.6 var(--mono); }

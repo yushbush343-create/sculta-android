@@ -28,7 +28,7 @@ test('triangulates indexed polygons and marks each polygon end in FBX indices', 
     indices: [0,1,2, 0,2,3]
   };
   const output = exportAsciiFbx([quad]);
-  assert.match(output, /PolygonVertexIndex: \*6 \{ a: 0,1,-3,0,2,-4 \}/);
+  assert.match(output, /PolygonVertexIndex: \*6 \{\s+a: 0,1,-3,0,2,-4\s+\}/);
 });
 
 test('rejects malformed geometry and scenes without exportable meshes', () => {

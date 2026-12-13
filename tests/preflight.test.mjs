@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {preflight,verifyBytes} from '../app/src/main/assets/js/preflight.mjs';
+import {exportAsciiFbx} from '../app/src/main/assets/js/fbx-export-core.mjs';
+function fixture(){
+ const modelRoot=new T.Group(),m=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+ m.name='Block'; modelRoot.add(m);
+ return {modelRoot,m,animationTracks:new Map(),riggedMeshes:new Map()};
+}
+test('static FBX carries UVs and rejects invalid buffers',()=>{
+ const {m}=fixture(),g=m.geometry;
+ const mesh={positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv.array};
+ const text=exportAsciiFbx([mesh]);
+ assert.match(text,/UVIndex: \*36/);
+ assert.throws(()=>exportAsciiFbx([{...mesh,uv:[1]}]));
+ verifyBytes(new TextEncoder().encode(text),'fbx');
+});
+test('bad geometry and missing texture data stop export',()=>{
+ const v=fixture();
+ assert.equal(preflight(v,'glb').errors.length,0);
+ v.m.geometry.index.array[0]=400;
+ v.m.material.map=new T.Texture();
+ v.m.scale.y=0;
+ assert.ok(preflight(v,'glb').errors.length>=3);
+});
+test('Studio checks mesh budget separately from ordinary GLB',()=>{
+ const v=fixture();
+ v.m.geometry=new T.PlaneGeometry(2,2,101,100);
+ assert.equal(preflight(v,'glb').errors.length,0);
+ assert.match(preflight(v,'roblox').errors.join(' '),/20,000/);
+});
+test('animated FBX is blocked and truncated GLB rejected',()=>{
+ const v=fixture();
+ v.m.morphTargetInfluences=[0];
+ assert.ok(preflight(v,'fbx').errors.length);
+ assert.throws(()=>verifyBytes(new Uint8Array(20),'glb'));
+});

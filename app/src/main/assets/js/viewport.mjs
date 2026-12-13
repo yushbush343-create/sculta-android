@@ -1,4 +1,5 @@
-import {faces,active as facialClip,sample as sampleFace,clips,validate as validateFace} from './morph.mjs';
+import {preflight,verifyBytes} from './preflight.mjs';
+import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
 import {Studio} from './studio.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
@@ -2239,7 +2240,8 @@ export class ScultaViewport {
   }
 
   exportFbxBytes() {
-    if(this.allAnimationTracks().length||this.riggedMeshes.size) throw Error('FBX is static. Use GLB for rigs and animation.');
+    const report=preflight(this,'fbx');
+    if(report.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build or import a model before exporting FBX.');
     this.modelRoot.updateMatrixWorld(true);
     const meshes = [];
@@ -2247,7 +2249,7 @@ export class ScultaViewport {
     const worldQuaternion = new THREE.Quaternion();
     const worldScale = new THREE.Vector3();
     const worldEuler = new THREE.Euler();
-    this.modelRoot.traverse((object) => {
+    this.modelRoot.traverseVisible((object) => {
       if (object.userData.componentOverlay || !object.isMesh || !object.geometry?.getAttribute('position')) return;
       const geometry = object.geometry;
       const position = geometry.getAttribute('position');
@@ -2259,6 +2261,7 @@ export class ScultaViewport {
       const color = sourceMaterial?.color?.toArray?.() || [0.8, 0.8, 0.8];
       meshes.push({
         name: object.name || `Mesh_${meshes.length + 1}`,
+        uv:geometry.attributes.uv?.array,
         positions: Array.from(position.array),
         indices: Array.from(index),
         translation: worldPosition.toArray(),
@@ -2274,10 +2277,14 @@ export class ScultaViewport {
       });
     });
     const text = exportAsciiFbx(meshes, { name: 'ScultaScene' });
-    return new TextEncoder().encode(text);
+    const output=new TextEncoder().encode(text);
+    verifyBytes(output,'fbx');
+    return output;
   }
 
-  async exportEditedGlb({ project = false } = {}) {
+  async exportEditedGlb({ project = false, studio=false, selected='' } = {}) {
+    const report=project?null:preflight(this,studio?'roblox':'glb',selected);
+    if(report?.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build a model before exporting.');
     this.modelRoot.updateMatrixWorld(true);
     // Viewport-only overlays (including sculpt masks) must never become model geometry.
@@ -2299,10 +2306,18 @@ export class ScultaViewport {
           scene.userData=root.userData;
           root=scene;
         }
-        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?[]:clips(this) });
+        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?[]:report.animations.filter(a=>!studio||!selected||a.name===selected) });
       });
       if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
-      return new Uint8Array(result);
+      const bytes=new Uint8Array(result);
+      if(!project) {
+        const doc=verifyBytes(bytes,'glb');
+        const expected=report.animations.filter(a=>!studio||!selected||a.name===selected);
+        if((doc.animations?.length||0)!==expected.length ||
+           expected.some((clip,i)=>clip.tracks.length!==doc.animations[i].channels.length))
+          throw Error('Animation channels missing from export. Save a project and check hidden targets.');
+      }
+      return bytes;
     } finally {
       for (const { object, parent } of overlays) parent.add(object);
     }

@@ -1,3 +1,4 @@
+import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
 import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
 import {bindRemeshPanel} from './remesh-panel.mjs';
@@ -544,12 +545,44 @@ async function openProject(project) {
   persistDraft();
 }
 
+function checkExport(show=true) {
+  const format=el('export-format').value;
+  const clip=el('studio-clip');
+  const studio=format==='roblox';
+  el('studio-clip-row').hidden=!studio;
+  el('preflight').open=show;
+  const out=el('export-report');
+  if(!['glb','fbx','roblox'].includes(format)) {
+    out.textContent='Scene checks cover GLB, Studio checks and static FBX.';
+    return;
+  }
+  const report=preflight(viewport,format,studio?clip.value:'');
+  const previous=clip.value;
+  clip.replaceChildren(new Option('All clips',''),...(report.animations||[]).map(a=>new Option(a.name,a.name)));
+  if([...clip.options].some(o=>o.value===previous)) clip.value=previous;
+  out.textContent=[report.errors.length?'Export blocked':'No blocking errors',
+    ...report.errors,...report.rows,...report.warnings.map(w=>'Note · '+w)].join('\n');
+  if(report.errors.length) el('preflight').open=true;
+  return report;
+}
+el('check-export').onclick=()=>checkExport();
+el('studio-clip').onchange=()=>checkExport();
+el('export-format').addEventListener('change',()=>checkExport(['fbx','roblox'].includes(el('export-format').value)));
+
 async function exportModel() {
   if (!session) return;
-  const format = extensionForFormat(el('export-format').value);
+  const studio=el('export-format').value==='roblox';
+  const format = studio?'glb':extensionForFormat(el('export-format').value);
   try {
     let bytes;
-    if (format === 'fbx') {
+    if(['glb','fbx'].includes(format)&&viewport?.modelRoot) {
+      const report=checkExport(studio||format==='fbx'||el('preflight').open);
+      if(report.errors.length) throw Error(report.errors[0]);
+    }
+    if(studio || (format==='glb'&&viewport?.modelRoot)) {
+      if(!viewport?.modelRoot) throw Error('Build a scene to use Studio checks.');
+      bytes=await viewport.exportEditedGlb({studio,selected:studio?el('studio-clip').value:''});
+    } else if (format === 'fbx') {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
       bytes = viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
@@ -568,6 +601,7 @@ async function exportModel() {
     } else {
       bytes = session.exportSceneBytes(format);
     }
+    if(format==='glb'&&!viewport?.modelRoot) verifyBytes(bytes,'glb');
     if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('This mobile build limits individual exports to 25 MB.');
     const baseName = safeFilename(el('project-name').value || 'sculta-project', 'sculta-project');
     const filename = safeFilename(format === 'scultaproject' ? `${baseName}.scultaproject` : format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
@@ -655,6 +689,8 @@ const mcpContext = {
     return png;
   },
   async export(format) {
+    if(format==='glb'&&viewport?.modelRoot) return viewport.exportEditedGlb();
+    if(format==='fbx'&&viewport?.modelRoot) return viewport.exportFbxBytes();
     if (!session) throw new Error('Sculta engine is not ready.');
     if (viewport?.hasEdits) {
       if (format === 'glb') return viewport.exportEditedGlb();
