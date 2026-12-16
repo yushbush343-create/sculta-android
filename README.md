@@ -51,6 +51,14 @@ The permanent MCP endpoint remains `https://sculta-mcp-relay.vercel.app/api/mcp`
 
 Use **Replace code and disconnect** to stop the phone and replace its private code and both device tokens. Confirm only when ready to pair each client again. See the [relay upgrade notes](mcp-relay/README.md#credential-replacement).
 
+### MCP permissions and rollback (Phase 38)
+
+The phone starts in **Read only**. A paired client can read scripts, images and project data. Choose **Disabled** to block project access or **Review each edit** to allow one request at a time. Review the target and arguments on the phone. Decline or let the dialog expire after 30 seconds to leave the scene unchanged. Disconnecting cancels a pending review.
+
+Use **Roll back** to restore the project saved just before the last successful MCP edit, including selection changes. This replaces any newer edits and resets the ordinary undo history. The backup is held in memory and disappears on reload. Save an independent project file before a long session.
+
+Install the updated APK and deploy the matching [relay catalogue](mcp-relay/README.md#available-mcp-tools) together for remote discovery. Existing relay deployments do not update when you install an APK.
+
 ## Animation timeline
 
 Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports clip selection and editing of linear and stepped keys. Compound CAD scripts still require valid solids. Choose GLB for morph animation, binary FBX for skeletal animation or ASCII FBX for static geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).

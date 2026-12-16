@@ -78,6 +78,26 @@
         <span id="mcp-state-pill" class="preview-state">OFFLINE</span>
       </div>
       <div class="mcp-body">
+        <label class="mcp-label" for="mcp-access">AI access on this phone</label>
+        <div class="mcp-controls">
+          <select id="mcp-access">
+            <option value="off">Disabled</option>
+            <option value="read" selected>Read only</option>
+            <option value="review">Review each edit</option>
+          </select>
+          <button id="mcp-rollback" class="button button-quiet" disabled>Roll back</button>
+        </div>
+        <small id="mcp-access-info" role="status">Read access includes scripts, images and project downloads. Rollback keeps one pre-edit project until the app closes.</small>
+        <dialog id="mcp-review" aria-labelledby="mcp-review-title">
+          <small>AI EDIT REQUEST · EXPIRES IN 30 SECONDS</small>
+          <h3 id="mcp-review-title"></h3>
+          <p id="mcp-review-description"></p>
+          <pre id="mcp-review-data"></pre>
+          <div class="mcp-controls">
+            <button id="mcp-reject" class="button button-quiet" autofocus>Decline</button>
+            <button id="mcp-approve" class="button button-primary">Allow once</button>
+          </div>
+        </dialog>
         <label class="mcp-label" for="mcp-relay-url">Vercel relay URL</label>
         <div class="mcp-controls">
           <input id="mcp-relay-url" type="url" inputmode="url" autocomplete="url"
@@ -792,6 +812,7 @@
       <button id="remesh-apply" type="button" hidden>Apply remesh</button>
     </div>
   </dialog>
-  <script type="module" src="./js/app.mjs"></script>\n  <script type="module" src="./js/mcp-ui.mjs"></script>
+  <script type="module" src="./js/app.mjs"></script>
+  <script type="module" src="./js/mcp-ui.mjs"></script>
 </body>
 </html>

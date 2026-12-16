@@ -123,7 +123,10 @@ with sync_playwright() as p:
     assert [c['name'] for c in doc['animations']]==(['Wave','Lower arm'] if multi else ['Wave'])
     assert {'weights','rotation'} <= {c['target']['path'] for c in doc['animations'][0]['channels']}
     previous = page.input_value('#code-editor')
-    page.evaluate("""() => window.__scultaMcpDispatch('sculta_build',{script:'broken = box('},'test')""")
+    page.select_option('#mcp-access','review')
+    page.evaluate("() => { window.reply=null; window.__scultaMcpDispatch('sculta_build',{script:'broken = box('},'test'); }")
+    page.tap('#mcp-approve')
+    page.wait_for_function("()=>!!window.reply")
     assert not page.evaluate('window.reply.ok')
     assert scene.count() > 0 and page.input_value('#code-editor') == previous
     page.fill('#code-editor','broken = box(')
@@ -131,4 +134,9 @@ with sync_playwright() as p:
     page.wait_for_selector('#run-button:enabled')
     assert scene.count() > 0, 'Failed build discarded the open scene'
     assert not errors
+    page.evaluate("code=>{window.reply=null;window.__scultaMcpDispatch('sculta_build',{script:code},'glb')}",previous)
+    page.tap('#mcp-approve')
+    page.wait_for_function("()=>!!window.reply")
+    assert page.evaluate('window.reply.ok'),page.evaluate('window.reply.error')
+    assert page.is_enabled('#animation-time')
     print('PASS GLB build, project and animated export')

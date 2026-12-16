@@ -13,7 +13,7 @@ import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
 import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
-import { executeScultaTool } from './mcp-tools.mjs';
+import {bindMcpEditor} from './mcp-editor.mjs';
 import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
 import { animationTimelineEnd } from './animation-core.mjs';
 
@@ -491,30 +491,35 @@ async function renderCurrent(sceneBytes,animation) {
   previewState.textContent = 'STATIC PREVIEW';
 }
 
+async function evaluateScene(code) {
+  // A standalone GLB can contain overlapping parts, skins and motion.
+  // Compound scripts still use the strict solid engine.
+  const scene = /^\w+\s*=\s*load\s*\(\s*"([\w.-]+\.glb)"\s*\)\s*;?$/i.exec(code);
+  let result;
+  if (scene) {
+    const db = await openAssetStore();
+    const data = await idbRequest(db.transaction('meshes').objectStore('meshes').get(scene[1]));
+    if (!data) throw Error('Import ' + scene[1] + ' again before building.');
+    await renderCurrent(new Uint8Array(data));
+    session.tx('reset');
+    result = { text: 'GLB scene · ' + scene[1] };
+  } else {
+    result = session.eval(code, { strict: true });
+    await renderCurrent();
+  }
+  return {result,scene};
+}
+
 async function buildModel() {
   if (!session) return;
   const code = editor.value.trim();
   if (!code) return notify('Add a Sculta-Pipe script before building.', true);
   setBusy(true);
   const start = performance.now();
-  // A standalone GLB can contain overlapping parts, skins and motion.
-  // Compound scripts still use the strict solid engine.
-  const scene = /^\w+\s*=\s*load\s*\(\s*"([\w.-]+\.glb)"\s*\)\s*;?$/i.exec(code);
   previewState.textContent = 'BUILDING…';
   try {
     await protectScene();
-    let result;
-    if (scene) {
-      const db = await openAssetStore();
-      const data = await idbRequest(db.transaction('meshes').objectStore('meshes').get(scene[1]));
-      if (!data) throw Error('Import ' + scene[1] + ' again before building.');
-      await renderCurrent(new Uint8Array(data));
-      session.tx('reset');
-      result = { text: 'GLB scene · ' + scene[1] };
-    } else {
-      result = session.eval(code, { strict: true });
-      await renderCurrent();
-    }
+    const {result,scene}=await evaluateScene(code);
     if (el('preflight').open) checkExport();
     currentRevision += 1;
     buildTime.textContent = `${(performance.now() - start).toFixed(1)} ms · REV ${currentRevision}`;
@@ -796,8 +801,7 @@ const mcpContext = {
     const started = performance.now();
     try {
       await protectScene(false);
-      const result = session.eval(script, { strict: true });
-      await renderCurrent();
+      const {result}=await evaluateScene(script.trim());
       editor.value = script;
       updateLineCount();
       persistDraft();
@@ -844,14 +848,19 @@ const mcpContext = {
   },
   async render() {
     if (!session) throw new Error('Sculta engine is not ready.');
-    if (viewport?.hasEdits) return viewport.exportPngBytes();
+    if (viewport?.modelRoot) return viewport.exportPngBytes();
     const png = session.exportScenePngBytes(720, 'quad');
     if (typeof session.markRendered === 'function') session.markRendered();
     return png;
   },
   async export(format) {
+    if(format==='scultaproject') return projectFile();
     if(format==='glb'&&viewport?.modelRoot) return viewport.exportEditedGlb();
-    if(format==='fbx'&&viewport?.modelRoot) return viewport.exportFbxBytes();
+    if(format==='fbx'&&viewport?.modelRoot){
+      const checked=preflight(viewport,'binaryfbx');
+      if(checked.errors.length) throw Error(checked.errors[0]);
+      return binaryFbx(viewport.modelRoot,checked.animations);
+    }
     if (!session) throw new Error('Sculta engine is not ready.');
     if (viewport?.hasEdits) {
       if (format === 'glb') return viewport.exportEditedGlb();
@@ -891,9 +900,23 @@ const mcpContext = {
   redo: () => changeHistory('redo')
 };
 
+const dispatchMcp=bindMcpEditor({
+  view:()=>viewport,context:mcpContext,busy:()=>appBusy,
+  project:()=>({name:el('project-name').value,workspace:el('workspace').value,
+    selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
+  snapshot:projectFile,
+  restore:async data=>{
+    const {project,bytes}=unpackProject(data);
+    await openProject(project,bytes);
+    currentRevision++;
+  },
+  refresh:()=>{
+    renderRigPanel();renderSculptPanel();renderAnimationPanelSafe();updateHistoryButtons();
+  }
+});
 window.__scultaMcpDispatch = async (toolName, args, requestId) => {
   try {
-    const result = await executeScultaTool(toolName, args || {}, mcpContext);
+    const result = await dispatchMcp(toolName, args ?? {});
     NativeBridge.completeMcpRequest(String(requestId), JSON.stringify({ ok: true, result }));
   } catch (error) {
     NativeBridge.completeMcpRequest(String(requestId), JSON.stringify({

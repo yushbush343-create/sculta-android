@@ -68,18 +68,27 @@ Pairing tools:
 - `sculta_connect` — pair the current MCP session to the device using its Connect Code.
 - `sculta_disconnect` — remove the current session's device pairing.
 
-Sculta tools:
-- `sculta_status` — engine readiness and current build revision.
-- `sculta_get_script` — read the editor script.
-- `sculta_set_script` — replace the editor script without building.
-- `sculta_build` — strict Sculta-Pipe evaluation and four-view preview.
-- `sculta_inspect` — geometry observation and craftsmanship lint.
-- `sculta_render` — render the current scene to a PNG.
-- `sculta_export` — export GLB, STEP, 3MF, STL, OBJ, SVG, PNG, or the Sculta script.
-- `sculta_undo` — undo the latest supported editor action or a script transaction on an unedited scene.
-- `sculta_redo` — redo the next available viewport edit. Both tools report the affected scope and revision. Update the relay catalogue and Android app together.
+The relay advertises 23 phone tools in addition to session pairing. Check `sculta_capabilities` for the installed phone's schemas, current access, pending work and rollback availability. Deploy the matching relay changes to expose new tools in the client. Refresh the client catalogue after deployment.
 
-Binary results are returned as base64 and capped at 4 MiB per MCP response. Larger exports should be saved locally from the Android app.
+| Task | Tools |
+|---|---|
+| Discover the scene | `sculta_capabilities`, `sculta_status`, `sculta_scene`, `sculta_project`, `sculta_inspect` |
+| Edit or rebuild a script | `sculta_get_script`, `sculta_set_script`, `sculta_build` |
+| Edit a mesh | `sculta_select`, `sculta_transform`, `sculta_sculpt`, `sculta_paint` |
+| Edit appearance | `sculta_material_get`, `sculta_material_set`, `sculta_material_preset` |
+| Rig and animate | `sculta_rig`, `sculta_pose`, `sculta_keyframe` |
+| Inspect output | `sculta_render`, `sculta_export` |
+| Recover changes | `sculta_undo`, `sculta_redo`, `sculta_rollback` |
+
+**Phone policy.** Disabled permits capability discovery only. Read only permits reads and argument previews. It includes project and script downloads. Review each edit requires one local decision for every write, including legacy writes and rollback. The client cannot grant approval. A request expires after 30 seconds. Reconnects reset review access. After a transport timeout, inspect the current state before retrying.
+
+**Typical edit.** Call `sculta_scene` and use the mesh UUID with `sculta_select`. Pass `previewOnly: true` to an editing tool to review its parameters and target without executing it. Remove that flag to request a phone decision. The phone shows before and after values for transforms. Other previews describe the operation and its parameters. Re-query mesh IDs after a rebuild, rig or rollback.
+
+**Brushes.** Sculpt uses one dab at normalized viewport coordinates with the origin at top left. Mask and erase affect geometry protection. Paint uses one dab at normalized UV canvas coordinates and a radius in pixels. Open Edit texture on the phone, unwrap or use existing UVs and activate a visible base-color layer first. Inspect `paintReady` on the scene result. Use the phone to prepare a different layer or camera angle.
+
+**Recovery.** Before a write, the phone must be able to save a project within 25 MiB. One in-memory project backup covers the last successful edit. Rollback replaces later local edits too. It does not restore the script engine transaction stack. Save a project for durable recovery. Undo and redo use the same history scopes as the toolbar.
+
+**Output.** Use `sculta_export` with `scultaproject` for an editable file, `glb` for interchange or `fbx` for binary skeletal FBX. Script, PNG and supported CAD exports remain available. The phone limits binary results to 4 MiB before base64 encoding. Hosting and client limits may be smaller. Save larger exports locally.
 
 ## Credential replacement
 

@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 37 R15 starters implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 38 MCP controls implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -500,13 +500,20 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Exercise touch, project reload and export.~~ The Harbor GLB passed Khronos validation without warnings or errors. Blender sampled the animated hand and its grip in GLB and binary FBX.
 - [ ] Record physical Android export and actual Studio imports using the [R15 checklist](EXPORT_AND_STUDIO.md#r15-starters). Attachment conversion, face compatibility, caging and Marketplace readiness remain unverified.
 
-### 38–40 — Planned releases
+### Phase 38 — MCP permissions and editing
+
+- [x] ~~Discover capabilities, scene objects, rig bones and project state.~~ The phone and relay expose matching schemas for 23 tools.
+- [x] ~~Review AI edits on the phone.~~ Read only is the startup default. Disabled blocks access to project data. Editing tools support parameter previews, one-time local approval, decline, expiry and disconnect cancellation.
+- [x] ~~Share editor commands for modeling, sculpting, UV painting, rigging and animation.~~ Standalone GLB loads now use the same path for MCP and the Build button. Brush commands apply individual dabs.
+- [x] ~~Restore the previous project.~~ The phone saves one pre-edit project in memory. The browser test compared mesh transforms across decline, approval and rollback. Ordinary undo and redo remain available for supported editor actions.
+- [ ] Deploy the matching relay with approval and refresh the client catalogue. Pair a Tecno with a test project, try blocked reads, decline and approve edits, let a request expire, stop the connection during review, and restore the prior scene. Verify downloads and large-file limits on the actual relay. Cloud browser tests use a simulated Android bridge.
+
+### 39–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 38 | MCP capability discovery and permission-controlled modeling, sculpting, painting, rigging, animation and project tools. Share UI commands, preview destructive edits and support rollback. |
 | 39 | Reference-guided and procedural asset creation, iterative inspection, repair suggestions and repeatable recipes. Demonstrate an authorized end-to-end asset workflow. |
 | 40 | Regression and stress tests, accessibility, onboarding, documentation, release signing and distribution preparation. Publishing requires separate authorization. |
 

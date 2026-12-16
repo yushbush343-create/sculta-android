@@ -26,7 +26,10 @@ with sync_playwright() as p:
     page.fill('#transform-x','1')
     page.tap('#apply-transform')
     def remote(direction):
-        page.evaluate("name=>window.__scultaMcpDispatch('sculta_'+name,{},'test')",direction)
+        page.select_option('#mcp-access','review')
+        page.evaluate("name => { window.result=null; window.__scultaMcpDispatch('sculta_'+name,{},'test'); }",direction)
+        page.tap('#mcp-approve')
+        page.wait_for_function("()=>!!window.result")
         reply=page.evaluate('window.result')
         assert reply['ok'], reply
         return reply['result']['scope']

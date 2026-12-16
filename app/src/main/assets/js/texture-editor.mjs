@@ -14,8 +14,7 @@ function surface(size) {
   return c.getContext('2d',{willReadFrequently:true});
 }
 const gray=n=>'#'+Math.round(n).toString(16).padStart(2,'0').repeat(3);
-function dab(ctx,x,y,r) {
-  const color=el('scalar').hidden?el('color').value:gray(+el('value').value);
+function dab(ctx,x,y,r,color=el('scalar').hidden?el('color').value:gray(+el('value').value)) {
   const grad=ctx.createRadialGradient(x,y,0,x,y,r);
   grad.addColorStop(0,color);
   grad.addColorStop(+el('hard').value/100,color);
@@ -124,6 +123,15 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       return true;
     }
     view.paint={close,mesh,
+      canDab:()=>!!uv&&!pending&&!stroke&&channel==='map'&&current()?.visible&&view.paint?.valid(),
+      dab:({u,v,radius,color})=>{
+        stroke={before:snapshot()};
+        try{
+          dab(current().ctx,u*size,v*size,radius,color);
+          draw();
+          finish();
+        }catch(error){finish(true);throw error;}
+      },
       valid:()=>mesh.geometry===geometry && mesh.material.map===baseTexture && view.modelRoot?.getObjectById(mesh.id)===mesh,
       get drawing(){return !!stroke||pending;},history:{scope:'paint',undo,redo,apply:replay}};
     el('open').textContent='Done';

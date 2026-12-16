@@ -693,3 +693,11 @@ body.focus-view { overflow:hidden; }
 #r15 select, #r15 button { max-width:65%; min-height:44px; margin:3px 0; border:1px solid #397a61; border-radius:6px; background:#192321; color:#d2faf1; }
 #r15 #r15-create { background:#74e7c8; color:#121919; }
 #r15-report { line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+#mcp-access { min-height:44px; min-width:0; flex:1; background:#14221f; color:#edf9f5; border:1px solid #457666; border-radius:7px; padding:6px; }
+#mcp-access-info { color:#b9cac7; line-height:1.5; }
+#mcp-review { background:#141f20; color:#edf9f5; border:1px solid #51766e; border-radius:12px; width:min(90vw,460px); padding:16px; }
+#mcp-review::backdrop { background:#070e10cc; }
+#mcp-review small { color:#80e0c3; }
+#mcp-review-data { max-height:40vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; background:#0d1517; font-size:13px; }
+#mcp-review button, #mcp-rollback { min-height:44px; }
+#mcp-review-description { white-space:pre-line; overflow-wrap:anywhere; }

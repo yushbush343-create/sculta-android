@@ -33,7 +33,10 @@ with sync_playwright() as p:
     page.evaluate("""async()=>{const {ScultaViewport}=await import('./js/viewport.mjs');
         ScultaViewport.prototype.exportEditedGlb=()=>new Uint8Array(25*1024*1024)}""")
     draft=page.input_value('#code-editor')
-    page.evaluate("window.__scultaMcpDispatch('sculta_build',{script:'a = box(1,1,1)'},'id')")
+    page.select_option('#mcp-access','review')
+    page.evaluate("() => { window.reply=null; window.__scultaMcpDispatch('sculta_build',{script:'a = box(1,1,1)'},'id'); }")
+    page.tap('#mcp-approve')
+    page.wait_for_function("()=>!!window.reply")
     reply=page.evaluate('window.reply')
     assert not reply['ok'] and '25 MiB' in str(reply),reply
     dialogs=[]

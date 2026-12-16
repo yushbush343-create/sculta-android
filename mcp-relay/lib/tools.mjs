@@ -1,9 +1,14 @@
-const scriptSchema = {
-  type: 'string',
-  minLength: 1,
-  maxLength: 1_000_000
-};
+// Mirror the app catalogue for standalone relay deployment. Checked by mcp-access.test.mjs.
+const MAX_SCRIPT_CHARS = 1_000_000;
+const FORMATS = new Set(['glb', 'step', '3mf', 'stl', 'obj', 'svg', 'png', 'sculta', 'txt', 'scultaproject', 'fbx']);
 
+const number=(minimum,maximum)=>({type:'number',minimum,maximum});
+const choice=(...values)=>({type:'string',enum:values});
+const vector=limit=>({x:number(-limit,limit),y:number(-limit,limit),z:number(-limit,limit)});
+const id={type:'string',minLength:1,maxLength:128};
+function tool(name,description,properties={},required=Object.keys(properties)){
+  return {name:'sculta_'+name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}};
+}
 export const SCULTA_TOOLS = [
   {
     name: 'sculta_status',
@@ -20,17 +25,17 @@ export const SCULTA_TOOLS = [
     description: 'Replace the script in the Sculta editor without building it.',
     inputSchema: {
       type: 'object',
-      properties: { script: scriptSchema },
+      properties: { script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS } },
       required: ['script'],
       additionalProperties: false
     }
   },
   {
     name: 'sculta_build',
-    description: 'Strictly evaluate a Sculta-Pipe script and refresh the four-view model preview.',
+    description: 'Replace the scene from a strict script or standalone saved GLB load. Resets viewport history.',
     inputSchema: {
       type: 'object',
-      properties: { script: scriptSchema },
+      properties: { script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS } },
       required: ['script'],
       additionalProperties: false
     }
@@ -47,12 +52,10 @@ export const SCULTA_TOOLS = [
   },
   {
     name: 'sculta_export',
-    description: 'Export the current scene or editor script. Returns the file as base64 bytes.',
+    description: 'Export the current scene, project or script as base64. FBX is binary. Maximum 4 MiB.',
     inputSchema: {
       type: 'object',
-      properties: {
-        format: { type: 'string', enum: ['glb', 'step', '3mf', 'stl', 'obj', 'svg', 'png', 'sculta', 'txt'] }
-      },
+      properties: { format: { type: 'string', enum: [...FORMATS] } },
       required: ['format'],
       additionalProperties: false
     }
@@ -99,5 +102,28 @@ export const SCULTA_TOOLS = [
     name: 'sculta_redo',
     description: 'Redo the next available viewport edit in the current session.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
-  }
+  },
+  tool('capabilities','Discover tool schemas, current phone access and rollback availability.'),
+  tool('scene','List up to 50 meshes and selected rig details. Use the UUID for select.',{offset:{type:'integer',minimum:0,maximum:100000}},[]),
+  tool('select','Select a mesh by its current scene UUID.',{id}),
+  tool('transform','Move in parent units, rotate in degrees or multiply scale on the selected object.',{operation:choice('move','rotate','scale'),...vector(10000)}),
+  tool('sculpt','One dab on the selected static mesh. x,y are normalized viewport coordinates from top left. Uses current symmetry and falloff.',{
+    brush:choice('draw','clay','smooth','inflate','flatten','crease','pinch','mask','erase'),
+    x:number(0,1),y:number(0,1),radius:number(.05,2.5),strength:number(.01,1)}),
+  tool('paint','Paint a base color dab on the open visible UV layer. UV canvas origin is top left. Radius in pixels.',{
+    u:number(0,1),v:number(0,1),radius:number(1,128),color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}}),
+  tool('rig','Replace a selected static mesh with a weighted rig.',{kind:choice('chain','human','quad')}),
+  tool('pose','Rotate one bone in degrees on the selected rig. Use scene for IDs.',{bone:id,...vector(180)}),
+  tool('keyframe','Record or replace a key in seconds for the selected object or active bone.',{target:choice('object','bone'),time:number(0,30)}),
+  tool('project','Read project name, workspace, playhead and current selection. Use export with scultaproject to download.'),
+  tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
+const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project']);
+for(const entry of SCULTA_TOOLS){
+  const readOnlyHint=read.has(entry.name.slice(7));
+  entry.annotations={readOnlyHint,destructiveHint:!readOnlyHint};
+  if(!readOnlyHint){
+    entry.inputSchema.properties.previewOnly={type:'boolean',description:'Return an edit summary without changing the scene.'};
+    entry.description+=' Requires review on the phone.';
+  }
+}
