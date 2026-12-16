@@ -686,3 +686,10 @@ body.focus-view { overflow:hidden; }
 #render-progress::backdrop { background:#091012bc; }
 #binary-options label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0; }
 #binary-options input, #binary-options select { min-height:44px; max-width:48%; background:#172321; color:#edf9f5; border:1px solid #457666; border-radius:6px; padding:6px; }
+#r15 { margin-bottom:12px; font-size:13px; color:#c8d9d3; }
+#r15 summary { line-height:44px; color:#74e7c8; }
+#r15 label { display:flex; gap:8px; align-items:center; justify-content:space-between; min-height:46px; }
+#r15 input { flex:1; min-width:0; accent-color:#74e7c8; }
+#r15 select, #r15 button { max-width:65%; min-height:44px; margin:3px 0; border:1px solid #397a61; border-radius:6px; background:#192321; color:#d2faf1; }
+#r15 #r15-create { background:#74e7c8; color:#121919; }
+#r15-report { line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }

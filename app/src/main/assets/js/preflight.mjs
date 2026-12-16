@@ -1,3 +1,4 @@
+import {inspectR15} from './r15.mjs';
 import {isFabric} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
@@ -8,7 +9,8 @@ export function preflight(view,format,selected="") {
   const studio=format==='roblox',fbx=format==='fbx',binary=format==='binaryfbx';
   const errors=[],warnings=[],rows=[],names=new Set();
   const root=view?.modelRoot;
-  let triangles=0,bones=0,targets=0,images=0;
+  const bones=new Set();
+  let triangles=0,targets=0,images=0;
   if(!root) return {errors:['Build a mesh first.'],warnings,rows};
   root.updateMatrixWorld(true);
   root.traverse(o=>{
@@ -84,7 +86,7 @@ export function preflight(view,format,selected="") {
       g.morphAttributes.position?.some(a=>a.count!==p.count||!finite(a.array))) error('Shape target mismatch.');
     if(m.isSkinnedMesh) {
       const skeleton=m.skeleton, joints=skeleton?.bones||[],set=new Set(joints);
-      bones+=joints.length;
+      for(const joint of joints) bones.add(joint);
       if(!joints.length||set.size!==joints.length||skeleton.boneInverses.length!==joints.length||
         skeleton.boneInverses.some(b=>!finite(b.elements)||!b.determinant())) error('Invalid bind matrices.');
       const roots=joints.filter(b=>!set.has(b.parent));
@@ -119,13 +121,18 @@ export function preflight(view,format,selected="") {
     }
   } catch(e) { errors.push(e.message); }
   if(fbx) {
-    if(bones||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
+    if(bones.size||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
     warnings.push('ASCII FBX · flat normals, first material, no texture images. Units are centimeters.');
   } else if(binary){
     if(targets) errors.push('Binary FBX cannot retain shape targets. Use GLB.');
     if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
     warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal and emissive images are embedded.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');
+  if((studio||binary)&&root.getObjectByName('LowerTorso_Geo')){
+    const avatar=inspectR15(root);
+    warnings.push(...avatar.errors.map(message=>'R15 · '+message));
+    warnings.push('R15 · '+avatar.parts+'/15 parts, '+avatar.attachments+'/19 markers, '+avatar.missing.length+' missing facial poses. Check cages and attachment conversion in Studio.');
+  }
   if(studio) {
     if(selected&&animations.some(a=>a.name===selected)) warnings.push('Only '+selected+' will export.');
     else if(animations.length>1||selected) errors.push('Studio expects one animation. Select one clip below.');
@@ -133,7 +140,7 @@ export function preflight(view,format,selected="") {
     warnings.push('Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing.');
   }
   const bounds=errors.length?null:new T.Box3().setFromObject(root).getSize(new T.Vector3());
-  rows.unshift(triangles+' triangles · '+images+' texture slots · '+bones+' bones · '+targets+' shapes',
+  rows.unshift(triangles+' triangles · '+images+' texture slots · '+bones.size+' bones · '+targets+' shapes',
     bounds?'Size '+bounds.toArray().map(v=>Number(v.toPrecision(5))).join(' × ')+(fbx?' cm':' m'):'Fix errors to inspect dimensions.',
     'Clips: '+(animations.map(a=>a.name).join(', ')||'none'));
   return {errors,warnings,rows,animations};

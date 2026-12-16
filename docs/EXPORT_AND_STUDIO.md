@@ -56,3 +56,25 @@ The synthetic T-pose has separate intersecting primitives and no texture image. 
 3. Inspect the Wave clip in the Animation Editor. Verify elbow deformation at 0, 0.5 and 1 seconds. Record morph playback separately. Check for missing bones, reset transforms, missing channels and differences in timing. If any feature is unsupported, mark it explicitly.
 4. Import StudioFixture.fbx separately as static geometry. Record ASCII support or rejection. Verify orientation, UVs, dimensions and material. No animation is expected.
 5. Repeat with a textured mesh and a real character. Check color, normal, metalness and roughness independently. Record pass, failure or untested for each feature and attach screenshots. Only claim the exact combinations confirmed in Studio. Avatar bodies, layered clothing, cages and facial animation compliance require separate testing.
+
+## R15 starters
+
+Harbor and Summit use the standard hierarchy in the [Roblox body specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications). Root and LowerTorso have zero pivots. Each segment is fully weighted to its matching bone. The 19 small gold mesh markers follow their respective joints. Grip markers are perpendicular to the arms in the rest pose.
+
+Treat the report as an editing aid. It compares axis-aligned rest bounds in an I-pose at 0.28 m per stud. Studio may rotate or rescale parts during validation. The facial check looks for matching named position targets from the [17 required poses](https://create.roblox.com/docs/avatar/dynamic-heads/specifications). It cannot evaluate expression quality or validate bone-driven FACS data. Both starters use static heads. They lack inner and outer cages. Roblox describes automatic conversion of _Att meshes for imports with caging data. Check the actual conversion before relying on these helpers.
+
+### Cloud checks
+
+Run the touch test with prepared assets. Set VALIDATOR_PREFIX to a temporary npm prefix with gltf-validator installed.
+
+```sh
+python tests/r15-touch.py
+node tests/r15-validator.mjs "$VALIDATOR_PREFIX"
+blender -b --python-exit-code 1 -P tests/r15-blender.py
+```
+
+The Harbor test moves and realigns Hat_Att, keys a 60° left arm lift, reloads the project and exports GLB and binary FBX. Blender checks for a single shared armature, all parts and markers, the starting and sampled hand positions, motion of the grip marker and a stationary opposite hand.
+
+### Studio and phone record
+
+No Studio import or physical phone run recorded yet. On the Tecno, create each starter, adjust a grip, undo, save, reopen and export. In Studio, record the version, import options, dimensions, body names, attachment conversion, arm movement and any cage or face validation messages for each format. Keep the results separate from general mesh import tests.

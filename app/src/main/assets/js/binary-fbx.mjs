@@ -95,7 +95,7 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
   root.updateWorldMatrix(true,true);
   root.traverseVisible(obj=>{
     if(obj.userData.componentOverlay&&!isFabric(obj)||obj!==root&&!ids.has(obj.parent)) return;
-    const kind=obj.isSkinnedMesh?'Null':obj.isBone?'LimbNode':obj.isMesh?'Mesh':'Null';
+    const kind=obj.isSkinnedMesh&&obj.children.some(c=>c.isBone)?'Null':obj.isBone?'LimbNode':obj.isMesh?'Mesh':'Null';
     const id=add('Model',obj.name||kind,kind,model(obj));
     ids.set(obj,id);
     link(id,obj===root?base:ids.get(obj.parent));
@@ -127,7 +127,7 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
 
   for(const [obj,parent] of ids){
     if(!obj.isMesh) continue;
-    const id=obj.isSkinnedMesh?add('Model',obj.name||'Surface','Mesh',model(new T.Object3D())):parent;
+    const id=obj.isSkinnedMesh&&obj.children.some(c=>c.isBone)?add('Model',obj.name||'Surface','Mesh',model(new T.Object3D())):parent;
     if(id!==parent) link(id,parent);
     if(obj.isInstancedMesh) throw Error('Convert instances to meshes before FBX export.');
     const g=obj.geometry;

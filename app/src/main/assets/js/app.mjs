@@ -463,12 +463,12 @@ function clearPreview() {
   buildTime.textContent = 'No build yet';
 }
 
-async function renderCurrent(sceneBytes) {
+async function renderCurrent(sceneBytes,animation) {
   const activeViewport = await ensureViewport();
   if (activeViewport) {
     try {
       const glb = sceneBytes ?? session.exportSceneBytes('glb');
-      await activeViewport.setModel(glb, { imported: !!sceneBytes });
+      await activeViewport.setModel(glb, { imported: !!sceneBytes,animation });
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = null;
       previewImage.removeAttribute('src');
@@ -1572,7 +1572,8 @@ import {bindFace,syncFace} from './face-editor.mjs';
 bindFace(()=>viewport,notify,scheduleCheckpoint);
 
 import {bindBases} from './base-editor.mjs';
-bindBases(async base=>{
+import {bindR15} from './r15-editor.mjs';
+async function createBase(base,animation){
   if(appBusy||!session) throw Error('Wait for the current build.');
   if((viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
   setBusy(true);
@@ -1581,13 +1582,22 @@ bindBases(async base=>{
     const view=await ensureViewport();
     if(!view) throw Error('The interactive viewport is unavailable.');
     const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true}));
-    const filename=[base.name,...Object.values(base.userData.scultaBase)].join('-')+'.glb';
+    const filename=[base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
     await persistMesh(filename,data);
-    await renderCurrent(data);
+    await renderCurrent(data,animation);
     session.tx('reset');
     editor.value=base.name+' = load("'+filename+'")\n';
     updateLineCount();
     persistDraft();
+    if(animation){
+      view.selectObject(view.modelRoot.getObjectByName('LowerTorso_Geo').uuid);
+      buildTime.textContent='R15 starter · REV '+(++currentRevision);
+      inspectorOutput.textContent=base.name+' · 15 body parts';
+      if(el('preflight').open) checkExport();
+      scheduleCheckpoint();
+      notify(base.name+' created. Select a bone to pose the character.');
+      return true;
+    }
     el('rig-kind').value=base.userData.scultaBase.kind==='creature'?'quad':'human';
     currentRevision++;
     buildTime.textContent='Character base · REV '+currentRevision;
@@ -1597,7 +1607,9 @@ bindBases(async base=>{
     scheduleCheckpoint();
     notify(base.name+' created. Select the mesh and tap Auto rig for fitted joints.');
   }finally{setBusy(false);}
-},notify);
+}
+bindBases(createBase,notify);
+bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 

@@ -253,3 +253,11 @@ After preparing engine assets, run `python tests/render-touch.py` with Playwrigh
 Choose **Binary FBX · rigs** and open **Export checks**. Select all clips or one named clip. For one clip, enter an optional export name. The project keeps the original name. Choose Y or Z up and a size multiplier from 0.001 to 1000. A multiplier of 1 preserves the size in meters. Export creates a single binary FBX 7.4 file.
 
 Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibility matrix](docs/EXPORT_AND_STUDIO.md) for limits and independent import tests.
+
+### R15 starters (Phase 37)
+
+Open **Rig → Roblox R15 starters & checks**. Choose Harbor or Summit, adjust scale and save the current project before replacing the scene. The starters are original robots in an I-pose with 15 rigidly weighted parts. **Select rig** selects LowerTorso_Geo for bone posing and animation. Save a Sculta project to retain the editable rig and keys.
+
+Use **Select marker** and the Model workspace to move an attachment. Movement is relative to the parent bone. **Realign marker** restores its default position on the rest mesh. Run **Check current R15 scene** to inspect names, body bounds, triangle budgets, the hierarchy, skin weights, marker locations and missing facial targets.
+
+These starters have no cages or facial poses. Roblox Studio import and conversion of markers into attachments remain unverified. See the [R15 test procedure](docs/EXPORT_AND_STUDIO.md#r15-starters).

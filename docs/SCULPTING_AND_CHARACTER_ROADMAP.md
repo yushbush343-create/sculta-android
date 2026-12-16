@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 36 binary FBX implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 37 R15 starters implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -492,13 +492,20 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Select and name animation takes.~~ Export all uniquely named clips or one named clip with an optional export alias. Names in the project are unchanged.
 - [ ] Save from the Tecno through the Android picker. Import the file in Roblox Studio, inspect scale and orientation, check embedded images, compare bone weights and sample the clip. Record device memory and export time. The Blender checks do not establish Studio compatibility.
 
-### 37–40 — Planned releases
+### Phase 37 — R15 starters and checks
+
+- [x] ~~Generate two editable starter rigs.~~ Harbor and Summit use 15 named body parts, one 17-bone skeleton, rigid weights and 19 attachment markers. Select LowerTorso_Geo to animate the rig.
+- [x] ~~Select and align attachment helpers.~~ Markers follow their bones. Placement checks use bind space to avoid mistaking an animated arm for a misplaced grip.
+- [x] ~~Inspect naming, body scale, triangle counts, weights and facial targets.~~ I-pose bounds assume 0.28 m per stud. Both starters report 17 missing facial poses. No cages are supplied.
+- [x] ~~Exercise touch, project reload and export.~~ The Harbor GLB passed Khronos validation without warnings or errors. Blender sampled the animated hand and its grip in GLB and binary FBX.
+- [ ] Record physical Android export and actual Studio imports using the [R15 checklist](EXPORT_AND_STUDIO.md#r15-starters). Attachment conversion, face compatibility, caging and Marketplace readiness remain unverified.
+
+### 38–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 37 | R15 templates, attachment helpers, naming, scale, weights and facial checks. Record actual Studio imports before labelling presets verified. |
 | 38 | MCP capability discovery and permission-controlled modeling, sculpting, painting, rigging, animation and project tools. Share UI commands, preview destructive edits and support rollback. |
 | 39 | Reference-guided and procedural asset creation, iterative inspection, repair suggestions and repeatable recipes. Demonstrate an authorized end-to-end asset workflow. |
 | 40 | Regression and stress tests, accessibility, onboarding, documentation, release signing and distribution preparation. Publishing requires separate authorization. |
