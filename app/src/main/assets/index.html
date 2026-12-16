@@ -195,6 +195,19 @@
             <label><input id="studio-ground" type="checkbox"> Ground</label>
             <label><input id="studio-shadows" type="checkbox"> Shadows</label>
           </div>
+          <h4>Camera &amp; output</h4>
+          <div class="material-presets">
+            <label>Area light<input id="studio-area" type="range" min="0" max="15" step=".1" value="0"><output>0</output></label>
+            <label>Field of view (°)<input id="studio-fov" type="range" min="15" max="90" value="42"><output>42</output></label>
+            <label>Focus distance (%)<input id="studio-focus" type="range" min="40" max="160" value="100"><output>100</output></label>
+            <label>Aperture<input id="studio-blur" type="range" min="0" max="8" value="0"><output>0</output></label>
+            <label>Still long edge<select id="studio-size"><option>512</option><option selected>1024</option><option>2048</option></select></label>
+            <label>Frames per second<select id="studio-fps"><option>6</option><option selected>12</option><option>24</option></select></label>
+            <label><input type="checkbox" id="studio-alpha"> Transparent</label>
+          </div>
+          <small>Focus at 100% puts the orbit target in focus. Aperture blur appears in output only. Transparent hides the ground. Animation uses 512 px and up to 120 frames.</small>
+          <div class="sculpt-actions"><button id="render-still">Render PNG</button><button id="render-film">Animated PNG</button></div>
+          <dialog id="render-progress"><p role="status"></p><button>Cancel render</button></dialog>
           <small id="studio-info" role="status"></small>
         </details>
         <section class="sculpt-panel" aria-label="UV and texture paint">

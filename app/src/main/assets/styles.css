@@ -679,3 +679,8 @@ body.focus-view { overflow:hidden; }
 #wardrobe input[type=range] { flex:1; min-width:0; accent-color:#74e7c8; }
 #wardrobe output { min-width:40px; }
 #wardrobe select, #wardrobe button { min-height:44px; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }
+#studio h4 { margin:14px 0 6px; color:#a9eada; }
+#studio output { color:#8ce9ce; font-variant-numeric:tabular-nums; }
+#studio button, #studio select { min-height:44px; }
+#render-progress { background:#152221; color:#edf9f5; border:1px solid #51766e; border-radius:12px; }
+#render-progress::backdrop { background:#091012bc; }

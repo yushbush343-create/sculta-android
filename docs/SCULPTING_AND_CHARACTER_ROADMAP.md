@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 34 hair and cloth implemented in Cloud. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 35 rendering implemented in Cloud. Android character exercise pending. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -477,13 +477,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Check project reload and GLB.~~ Chromium restored the fit and wind. Blender imported Scout, the swept hair and the cape with positive triangle areas. Only Sculta simulates the outfit.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Check touch controls, clipping during turns, repeated playback memory, thermals, project reload and frame rate on the phone.
 
-### 35–40 — Planned releases
+### Phase 35 — Cameras, lighting and rendering
+
+- [x] ~~Add area lighting and camera controls to the procedural HDR studio.~~ Saved projects retain field of view, framing, lighting, focus, aperture and output settings. HDR needs floating-point color buffers.
+- [x] ~~Render high-resolution and transparent stills with depth of field.~~ The long edge can reach 2048 px. Aperture uses 17 samples per frame. Chromium produced an RGBA PNG with opaque geometry and transparent margins.
+- [x] ~~Render animation.~~ Looping APNG supports 6, 12 and 24 fps within 120 frames, 512 px and 25 MiB. Browser tests cover cancellation and a completed turn with a simulated cape. Pillow decoded six distinct frames.
+- [ ] Complete an original character entirely on Android. On the Tecno Spark 10 Pro, start from a new base, edit proportions and materials, add hair and a cape, rig, animate, light and save. Reopen and render through Android’s document picker. Check alpha, focus, frame pacing, cancellation, thermal behavior and memory at the highest still resolution. A Cloud browser run cannot verify this step.
+
+### 36–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 35 | HDR environments, area lights, cameras, depth of field, transparent and high-resolution stills, animation rendering. Complete an original character entirely on Android. |
 | 36 | Binary and skeletal FBX, texture packaging, axis and scale conversion, named clip management. Check materials and sampled poses independently. |
 | 37 | R15 templates, attachment helpers, naming, scale, weights and facial checks. Record actual Studio imports before labelling presets verified. |
 | 38 | MCP capability discovery and permission-controlled modeling, sculpting, painting, rigging, animation and project tools. Share UI commands, preview destructive edits and support rollback. |
@@ -521,7 +527,7 @@ See the [compatibility matrix, automated fixtures and Studio checklist](EXPORT_A
 
 #### Phase 17 workflow and device checklist
 
-1. Open Studio lighting & preview. Compare Material, Solid, Clay matcap and Rendered HDR. Switch Neutral, Warm and Cool presets. Adjust key, fill, rim, exposure, ground and shadows. Fit after moving the model to recenter lights and ground. These are session preview controls. GLB exports use the underlying material.
+1. Open Studio lighting & preview. Compare Material, Solid, Clay matcap and Rendered HDR. Switch Neutral, Warm and Cool presets. Adjust key, fill, rim, exposure, ground and shadows. Fit after moving the model to recenter lights and ground. Project snapshots now retain these settings. GLB exports use the underlying material.
 2. Choose an unwrapped mesh. Test base color, normal, roughness (green), metalness (blue), emissive and ambient occlusion (red) image slots. The color and emissive maps use sRGB. Data maps use linear samples. Test scalar opacity. Verify slot removal, undo, project reload and GLB import in a second viewer. Paint editing remains base-color only.
 3. Test shared materials, mirrored textures, component edits and undo. New extrusion and bevel vertices inherit source UVs. Newly created side faces can require unwrapping. Finish topology changes before painting. Auto-rig replaces the mesh and invalidates earlier topology and sculpt undo entries for it. Save before rigging.
 4. Verify auto-rig, bone rotation, keyframes, playback, scene selection and project recovery on the phone. Repeat the red mask and protected geometry test. Verify Android file pickers and MCP on a paired device.

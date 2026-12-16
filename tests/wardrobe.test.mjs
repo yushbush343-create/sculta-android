@@ -37,3 +37,17 @@ for(const kind of ['human','stylized','creature']) test(kind+' fitting survives 
  detach(mesh);
  assert.equal(outfit(mesh),undefined);
 });
+
+test('film simulation restores the exact live drape',async()=>{
+ const {saveDrape}=await import('../app/src/main/assets/js/wardrobe.mjs');
+ const mesh=baseMesh({kind:'human'}),state=fit(mesh,defaults);
+ advance(mesh,state,.05,true);
+ const position=state.parts[1].mesh.geometry.attributes.position.array;
+ const before=position.slice(),time=state.time;
+ const restore=saveDrape(mesh,state);
+ advance(mesh,state,.05,true);
+ assert.notDeepEqual(position,before);
+ restore();
+ assert.equal(state.time,time);
+ assert.deepEqual(position,before);
+});

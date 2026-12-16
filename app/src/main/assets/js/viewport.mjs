@@ -155,7 +155,7 @@ export class ScultaViewport {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
-      alpha: false,
+      alpha: true,
       powerPreference: 'high-performance'
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
@@ -1021,6 +1021,7 @@ export class ScultaViewport {
   animate = () => {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
+    if(this.renderingFilm) return;
     const now=performance.now();
     if(this.performanceProfile) {
       const next=frameDue(this.lastPreviewFrame,now,this.performanceProfile.fps);

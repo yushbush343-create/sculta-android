@@ -1,3 +1,4 @@
+import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor} from './sculpt-layers.mjs';
@@ -631,7 +632,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
-      mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+      render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     animationTime: scene ? animation.currentTime : 0,
@@ -651,6 +652,7 @@ async function openProject(project, bytes) {
     previewImage.hidden = true;
     previewState.textContent = 'LIVE VIEWPORT';
     const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
+    restoreStudio(activeViewport,project.workspace?.render);
     if (project.workspace) {
       el('workspace').value=project.workspace.mode || 'all';
       el('workspace').dispatchEvent(new Event('change'));
@@ -1550,7 +1552,8 @@ el('uv-open').addEventListener('click',()=>{
 el('studio').addEventListener('input',event=>{
   const input=event.target;
   if(!viewport?.studio || !input.id.startsWith('studio-')) return;
-  const value=input.type==='range'?Number(input.value):input.type==='checkbox'?input.checked:input.value;
+  if(input.nextElementSibling?.tagName==='OUTPUT') input.nextElementSibling.value=input.value;
+  const value=input.type==='range'||['studio-size','studio-fps'].includes(input.id)?Number(input.value):input.type==='checkbox'?input.checked:input.value;
   el('studio-info').textContent=viewport.studio.update({[input.id.slice(7)]:value});
 });
 
@@ -1589,3 +1592,18 @@ bindBases(async base=>{
 },notify);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
+
+for(const film of [false,true]){
+  el(film?'render-film':'render-still').onclick=async()=>{
+    if(appBusy) return;
+    try{
+      setBusy(true);
+      const blob=await renderOutput(viewport,film,el('render-progress'));
+      if(blob.size>FILE_LIMIT) throw Error('Render exceeds 25 MiB.');
+      const bytes=new Uint8Array(await blob.arrayBuffer());
+      NativeBridge.saveExport(safeFilename(el('project-name').value)+(film?'-animated.png':'.png'),'image/png',bytesToBase64(bytes));
+      el('studio-info').textContent='Rendered '+(bytes.length/1024).toFixed(0)+' KiB.';
+    }catch(error){el('studio-info').textContent=error.message;}
+    finally{setBusy(false);}
+  };
+}

@@ -258,3 +258,20 @@ export function advance(mesh,state,elapsed,playing){
   }
   state.time+=steps/60;
 }
+
+// Render from rest without losing a paused simulation or its velocity.
+export function saveDrape(mesh,state){
+  const {time,accumulator}=state;
+  const saved=state.parts.map(p=>({
+    points:p.points.map(v=>v.clone()),previous:p.previous.map(v=>v.clone()),last:p.last.clone()
+  }));
+  return ()=>{
+    Object.assign(state,{time,accumulator});
+    mesh.updateWorldMatrix(true,true);
+    state.parts.forEach((p,i)=>{
+      Object.assign(p,saved[i]);
+      pose(mesh,p);
+      write(p);
+    });
+  };
+}

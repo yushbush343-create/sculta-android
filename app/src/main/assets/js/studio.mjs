@@ -1,3 +1,6 @@
+import {RectAreaLightUniformsLib} from '../vendor/three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import {defaults} from './render-core.mjs';
+let initialized=false;
 import * as T from '../vendor/three/build/three.module.js';
 
 const palettes={
@@ -64,7 +67,7 @@ export class Studio {
     this.lights[0].shadow.bias=-.0003;
     view.scene.add(this.hemi,...this.lights,...this.lights.map(l=>l.target),this.floor);
     this.modes={solid:new T.MeshLambertMaterial({color:0xafbfc8,side:T.DoubleSide}),clay:clay()};
-    this.options={mode:'material',preset:'neutral',ground:false,shadows:false,key:2.3,fill:.75,rim:0,exposure:1.12};
+    this.options={...defaults};
     this.update({});
   }
 
@@ -101,6 +104,22 @@ export class Studio {
       l.target.position.copy(center);
       l.position.set(...dirs[i]).setLength(4*r).add(center);
     });
+    this.view.camera.fov=o.fov;
+    this.view.camera.updateProjectionMatrix();
+    if(o.area&&!this.panel){
+      if(!initialized){RectAreaLightUniformsLib.init();initialized=true;}
+      this.panel=new T.RectAreaLight();
+      scene.add(this.panel);
+    }
+    if(this.panel){
+      this.panel.visible=o.area>0;
+      this.panel.intensity=o.area;
+      this.panel.color.set(key);
+      this.panel.width=r*1.6;
+      this.panel.height=r*2;
+      this.panel.position.set(-1.4,1,1.3).multiplyScalar(r).add(center);
+      this.panel.lookAt(center);
+    }
     const sun=this.lights[0];
     renderer.shadowMap.enabled=sun.castShadow=o.shadows;
     const camera=sun.shadow.camera;

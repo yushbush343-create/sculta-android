@@ -237,3 +237,13 @@ Select a character in Object mode at rest. Open **Animate → Hair & cloth**, ch
 Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB includes the current outfit as static geometry. FBX omits it.
 
 With prepared assets run `node --expose-gc tests/wardrobe-benchmark.mjs` for the isolated solver measurement. Run `python tests/wardrobe-touch.py` before `blender -b --python-exit-code 1 -P tests/wardrobe-blender.py` to check the exported sample.
+
+### Camera and final renders (Phase 35)
+
+In the Render workspace, open **Studio lighting & preview**. Frame the subject with orbit, zoom and field of view. Select **Rendered HDR** for procedural environment lighting on supported GPUs. **Area light** adjusts a rectangular panel above and to the left of the subject. Project files store these settings with the orbit camera.
+
+Use **Render PNG** for a still with a 512, 1024 or 2048 pixel long edge. Transparent output hides the background and floor. Focus distance is a percentage of camera distance to the orbit target. Aperture zero keeps the frame sharp. Higher values use 17 lens samples per output frame. Final renders use scene materials and omit editor overlays. The general PNG export remains a viewport capture.
+
+**Animated PNG** renders from time zero at 6, 12 or 24 fps, with a 512 pixel long edge and a maximum of 120 frames and 25 MiB. Use a browser or APNG-compatible viewer to see motion. The animation loops without sound. Outfit simulation starts at rest. Cancel between frames to return to editing.
+
+After preparing engine assets, run `python tests/render-touch.py` with Playwright, Chromium and Pillow. It creates a custom character from Scout, saves and reloads the project, renders transparent stills, cancels an export and decodes the completed animation.
