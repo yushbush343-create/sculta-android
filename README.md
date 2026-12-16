@@ -200,3 +200,11 @@ Open **Rigging → Character bases**. Scout and Pip start in a T-pose. Reef stan
 Select the new mesh and tap **Auto rig** with Humanoid for Scout and Pip or Quadruped for Reef. This uses joints and skin weights fitted to the original proportions. After geometry edits the rig can fall back to the generic skeleton. Choose the static mesh for sculpting, or save a copy before binding for animation.
 
 Each character is one indexed mesh with separate overlapping parts and vertex colors. The eye and mouth rings are separate mesh islands. Hands move with the wrist and teeth with the jaw. Extreme bends can expose gaps or intersections. These bases need further topology work for continuous skin, detailed facial performance and individual finger articulation.
+
+### Limb controls and joint volume
+
+1. Auto rig a mesh. Open **Animation → Skeleton & weight painting → IK / FK limb controls**. Animation shows the time slider and rig controls together.
+2. Choose an end bone with two parents, such as hand.L or foot.R. **Match IK** reads the current pose. Target sliders place the end relative to the chain root as a percentage of its reach, in the root parent's axes. The pole sliders set the bend direction. The solver preserves bone lengths and applies the joint rotation limits. It reports the remaining distance when it cannot reach a target.
+3. **Return to FK** keeps the solved rotations. Select bones above the panel to adjust individual rotations. **Key chain** records all three bones at the current time. Move the playhead, pose again and key again. The control works on two segments with unit bone scales. Playback interpolates bone transforms. It does not pin a hand or foot to a world point.
+4. **Blend hinge weights** redistributes nearby weights between the first two bones. Inspect the result and use **Undo weights** if needed. **Set bend corrective** adds a radial volume shape driven by the middle joint's rotation from rest. It reaches full strength at 90°. Set weights before creating the corrective and regenerate it after weight or pivot changes.
+5. Save a project for editable control settings. GLB stores joint animation and corrective weights sampled at the hinge keys. Between keys the exported weight interpolates linearly. The current implementation supports one corrective per mesh and requires a mesh without facial or imported morph targets.

@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 30 character starter meshes and fitted rigs implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 31 two-bone limb controls and bend correction implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -448,13 +448,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Exercise extreme proportions under posing.~~ Geometry tests cover four extreme combinations per base. Chromium created each base, applied a 60° elbow rotation, reopened the project and exported a GLB. Blender checked the weights and evaluated posed triangle areas. This does not rule out interpenetration or visible gaps.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Inspect preview responsiveness, scene replacement cancellation, the static sculpt workflow, wrist and shoulder seams, saved poses and exported colors. No physical device connected in Cloud.
 
-### 31–40 — Planned releases
+### Phase 31 — Limb controls and corrective deformation
+
+- [x] ~~Match IK and FK, set pole targets, enforce rotation and reach limits, and key the chain.~~ Select an end bone with two parents. Controls use the chain root parent’s frame. Animation uses solved rotations. No world-space pinning or general constraint graph.
+- [x] ~~Improve hinge weights and add pose-driven correction.~~ Local weight blending supports undo and redo. One volume corrective per mesh follows the middle joint. It requires a mesh without other morph targets.
+- [x] ~~Check limits and stable switching.~~ Tested opposite pole directions, singular targets and repeated pose matches. Fixed unkeyed poses resetting during project load. The regression checks exported joint quaternions. Blender imported a one-second GLB with animated bones and corrective weight changing from 0 to 0.65.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Check drag responsiveness, bent elbows and knees, limb switching and reload on device. Compare the exported animation in Roblox Studio.
+
+### 32–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 31 | IK/FK, pole targets, constraints, control rigs, improved weights and corrective deformation. Test joint limits and stable switching. |
 | 32 | Editable imported tracks, dope sheet, curves, interpolation, pose libraries, blending and retargeting. Compare sampled animation before and after interchange. |
 | 33 | Facial landmarks, expression controls, visemes, blinks, corrective shapes and optional audio synchronization. Review expressions on original faces. |
 | 34 | Hair cards and curves, garment fitting, collisions, cloth and secondary motion. Measure stability and memory over repeated playback. |

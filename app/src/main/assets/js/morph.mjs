@@ -1,3 +1,4 @@
+import {volumeWeight} from './limb.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
 export const faces=new WeakMap();
@@ -87,7 +88,15 @@ export function clips(view) {
     }
   });
   for(const [id,t] of view.animationTracks) transform(objects.get(id),t);
-  for(const s of view.riggedMeshes.values()) for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
+  for(const [mesh,s] of view.riggedMeshes){
+    for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
+    const config=mesh.userData?.scultaVolume;
+    const keys=config&&s.tracks.get(config.id)?.keyframes;
+    if(!keys?.length) continue;
+    const rest=s.rig.bones.find(b=>b.id===config.id);
+    shared.push(new T.NumberKeyframeTrack(mesh.uuid+'.morphTargetInfluences',
+      keys.map(k=>k.time),keys.map(k=>volumeWeight(config,rest,new T.Quaternion().fromArray(k.transform.quaternion)))));
+  }
   if(!groups.size&&shared.length) groups.set('Timeline',[]);
   return (view.importedClips || []).concat([...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks])));
 }

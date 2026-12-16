@@ -67,6 +67,8 @@ with sync_playwright() as p:
         assert len(doc['skins'][0]['joints'])==(20 if kind=='creature' else 18)
         elbows=[n['translation'] for n in doc['nodes'] if 'elbow' in n.get('name','')]
         assert len(elbows)==2
+        elbow=next(n for n in doc["nodes"] if n.get("extras",{}).get("scultaBoneId")=="elbow.L")
+        assert abs(elbow.get("rotation",[0,0,0,1])[2]-.5)<1e-5,elbow
         assert all(abs(e[2]+.225)<1e-5 if kind=='creature' else abs(abs(e[0])-.6875)<1e-5 for e in elbows)
     assert not errors,errors
     print('PASS base creation, cancellation, extreme pose and reload')

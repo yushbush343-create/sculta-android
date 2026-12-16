@@ -1,3 +1,5 @@
+import {refreshLimb,bindLimb,chainFor,switchMode,status} from './limb-editor.mjs';
+import {driveVolume,soften,jointZone,setVolume} from './limb.mjs';
 import {organization} from './outliner.mjs';
 import {stamp} from './history.mjs';
 import {faces} from './morph.mjs';
@@ -15,6 +17,7 @@ let shown, pendingUnbind;
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
   panel().hidden=!s;
+  if(s) refreshLimb(view,s);
   const bone=s?.bones.get(s.activeBoneId);
   if(shown===bone) return;
   pendingUnbind=null;
@@ -39,6 +42,7 @@ function rest(mesh,s) {
     b.quaternion.fromArray(t.quaternion);
     b.scale.fromArray(t.scale);
   }
+  driveVolume(mesh,s);
   mesh.updateMatrixWorld(true);
   s.skeleton.update();
   mesh.computeBoundingSphere();
@@ -183,6 +187,7 @@ function inspectPose(mesh,s) {
 }
 
 export function bindCharacter(getView,notify,render,save,protectScene) {
+  bindLimb(getView,save);
   panel().ontoggle=()=>{ if(!panel().open) getView()?.weights?.close(); };
   panel().onclick=async e=>{
     const action=e.target.dataset.joint;
@@ -209,6 +214,38 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         view.animationPlaying=false;
         view.onAnimationChange(view.describeAnimation());
       }
+      if(['ik','fk','keychain','blend','volume','removeVolume'].includes(action)){
+        view.weights?.close();
+        const chain=chainFor(s);
+        if(action==='ik'||action==='fk'){
+          switchMode(view,s,action==='ik');
+        }else if(action==='keychain'){
+          const active=s.activeBoneId,tracks=new Map(s.tracks);
+          try{
+            for(const bone of chain){
+              s.activeBoneId=bone.userData.scultaBoneId;
+              view.setRigBoneKeyframe();
+            }
+          }catch(error){s.tracks=tracks;throw error;}
+          finally{s.activeBoneId=active;render();}
+          status('Three bone rotations keyed at '+view.animationCurrentTime.toFixed(2)+' s.');
+        }else if(action==='blend'){
+          const before=snapshot(g);
+          soften(g,jointZone(mesh,chain));
+          remember(view,s,g,before);
+          changed(view,mesh);
+          status('Hinge weights blended. Undo weights restores them.');
+        }else{
+          if(action==='removeVolume'&&!mesh.userData.scultaVolume) throw Error('No bend corrective to remove.');
+          const amount=action==='volume'?Number(document.getElementById('limb-volume').value)/100:0;
+          setVolume(mesh,s,chain,amount);
+          view.updateRigPose(mesh,s);
+          view.hasEdits=true;
+          status(amount?'Volume follows '+chain[1].name+' through 90°.':'Corrective removed.');
+        }
+        save();
+        return;
+      }
       if(action==='inspect') return inspectPose(mesh,s);
       if(action==='paint') {
         if(view.weights) return view.weights.close();
@@ -218,6 +255,7 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       if(['edit','add','unbind','rest'].includes(action)) view.weights?.close();
       if(action==='rest') {
         rest(mesh,s);
+        refreshLimb(view,s);
         for(const axis of axes) document.getElementById('rig-rotate-'+axis).value=0;
         return info('Rest pose restored. Keyframes are unchanged.');
       }
@@ -234,6 +272,8 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         e.target.textContent='Unbind mesh';
         await protectScene();
         if(view.riggedMeshes.get(mesh)!==s || mesh.geometry!==g) return;
+        if(mesh.userData.scultaVolume) setVolume(mesh,s,null,0);
+        delete mesh.userData.scultaControl;
         const plain=new T.Mesh(g,mesh.material);
         if(organization.has(mesh)) organization.set(plain,organization.get(mesh));
         T.Object3D.prototype.copy.call(plain,mesh,false);
@@ -268,6 +308,6 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       }
       changed(view,mesh);
       render(); save();
-    } catch(error) { notify(error.message,true); info(error.message); }
+    } catch(error) { notify(error.message,true); info(error.message); status(error.message); }
   };
 }

@@ -1,3 +1,4 @@
+import {driveVolume} from './limb.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs} from './sculpt-core.mjs';
@@ -1113,6 +1114,13 @@ export class ScultaViewport {
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      const control=mesh.userData.scultaControl;
+      if(!project||typeof control?.end!=='string'||typeof control.ik!=='boolean') delete mesh.userData.scultaControl;
+      const volume=mesh.userData.scultaVolume;
+      if(!project) delete mesh.userData.scultaVolume;
+      else if(volume!==undefined&&(!mesh.isSkinnedMesh||mesh.morphTargetDictionary?.Joint_volume!==0||
+        mesh.morphTargetInfluences.length!==1||mesh.userData.scultaFace||typeof volume?.id!=='string'||
+        !Number.isFinite(volume.amount)||volume.amount<0||volume.amount>1)) throw Error('Invalid joint corrective.');
       const org=mesh.userData.scultaOrganization;
       delete mesh.userData.scultaOrganization;
       if(project && mesh.isMesh && org) organization.set(mesh,{
@@ -2405,10 +2413,18 @@ export class ScultaViewport {
     }
     const bone = state.bones.get(state.activeBoneId);
     bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(THREE.MathUtils.clamp(Number(value),-(bone.userData.limit??180),bone.userData.limit??180))), 'XYZ'));
-    this.selectedObject.updateMatrixWorld(true);
+    this.updateRigPose(this.selectedObject,state);
+    this.hasEdits=true;
+    return true;
+  }
+
+  updateRigPose(mesh,state) {
+    driveVolume(mesh,state);
+    mesh.updateMatrixWorld(true);
     state.skeleton.update();
     state.helper?.updateMatrixWorld(true);
-    return true;
+    mesh.computeBoundingSphere();
+    this.selectionBox?.update();
   }
 
   setRigBoneKeyframe(time = this.animationCurrentTime) {
@@ -2493,6 +2509,8 @@ export class ScultaViewport {
         boneObjects.set(definition.id, bone);
       }
       if (new Set(boneObjects.values()).size !== rig.bones.length) throw Error('Ambiguous rig bone links.');
+      if(mesh.userData.scultaVolume&&!boneObjects.has(mesh.userData.scultaVolume.id))
+        throw Error('Missing corrective joint.');
       const boneTracks = validateRigAnimationTracks(rig, input.tracks ?? []);
       const helper = new THREE.SkeletonHelper(mesh);
       helper.material.depthTest = false;
@@ -2602,9 +2620,10 @@ export class ScultaViewport {
       object.scale.fromArray(pose.scale);
       object.updateMatrixWorld(true);
     }
-    for (const state of this.riggedMeshes.values()) {
+    for (const [mesh,state] of this.riggedMeshes) {
       const pose = sampleRigPose(state.rig, [...state.tracks.values()], time);
       for (const item of pose) {
+        if(!state.tracks.get(item.boneId)?.keyframes.length) continue;
         const bone = state.bones.get(item.boneId);
         bone.position.fromArray(item.transform.position);
         bone.quaternion.fromArray(item.transform.quaternion);
@@ -2615,6 +2634,7 @@ export class ScultaViewport {
         }
         bone.scale.fromArray(item.transform.scale);
       }
+      driveVolume(mesh,state);
       this.modelRoot?.updateMatrixWorld(true);
       state.skeleton.update();
       state.helper?.updateMatrixWorld(true);

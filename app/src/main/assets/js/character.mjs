@@ -48,7 +48,7 @@ export function read(g,i) {
   return row;
 }
 
-function write(g,i,row,limit=4) {
+export function write(g,i,row,limit=4) {
   const sorted=[...row].filter(([,w])=>w>0).sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,limit);
   const sum=sorted.reduce((n,p)=>n+p[1],0);
   if(!sum) return;

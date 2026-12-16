@@ -1092,6 +1092,11 @@ el('rig-apply-rotation').addEventListener('click', () => {
   try {
     const degrees = ['x', 'y', 'z'].map((axis) => Number(el(`rig-rotate-${axis}`).value));
     viewport.setActiveRigBoneRotation(degrees);
+    const rig=viewport.riggedMeshes.get(viewport.selectedObject);
+    rig.ik=false;
+    if(viewport.selectedObject.userData.scultaControl) viewport.selectedObject.userData.scultaControl.ik=false;
+    renderRigPanel();
+    scheduleCheckpoint();
     notify('Bone rotation applied. Add a keyframe to animate it.');
   } catch (error) { notify(error.message || String(error), true); }
 });

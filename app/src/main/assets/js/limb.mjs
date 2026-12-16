@@ -1,0 +1,139 @@
+import {Vector3,Quaternion,MathUtils,Float32BufferAttribute} from '../vendor/three/build/three.module.js';
+import {read,write} from './character.mjs';
+
+const V=(...args)=>new Vector3(...args);
+const clamp=MathUtils.clamp;
+
+function perpendicular(axis,hint){
+  const v=hint.clone().addScaledVector(axis,-hint.dot(axis));
+  if(v.lengthSq()<1e-16) v.crossVectors(axis,Math.abs(axis.z)<.9?V(0,0,1):V(0,1,0));
+  return v.normalize();
+}
+
+// Coordinates are offsets from the chain root in its parent's frame.
+export function match([upper,mid,end]){
+  if([upper,mid].some(b=>b.scale.distanceToSquared(V(1,1,1))>1e-10))
+    throw Error('Restore unit bone scale before using IK.');
+  const first=mid.position.clone().applyQuaternion(upper.quaternion);
+  const last=end.position.clone().applyQuaternion(mid.quaternion).applyQuaternion(upper.quaternion);
+  if(Math.min(first.length(),last.length())<1e-7) throw Error('Choose two nonzero bone lengths.');
+  const target=first.clone().add(last);
+  const axis=(target.lengthSq()<1e-16?first:target).clone().normalize();
+  return {target:target.toArray(),pole:perpendicular(axis,first).toArray(),reach:first.length()+last.length()};
+}
+
+function aim(bone,local,direction){
+  const from=local.clone().normalize().applyQuaternion(bone.quaternion);
+  bone.quaternion.premultiply(new Quaternion().setFromUnitVectors(from,direction.normalize())).normalize();
+  const limit=bone.userData.limit;
+  if(Number.isFinite(limit)&&limit>=0&&limit<180){
+    const max=MathUtils.degToRad(limit),e=bone.rotation;
+    e.set(...[e.x,e.y,e.z].map(v=>clamp(v,-max,max)));
+  }
+}
+
+export function solve(chain,target,pole){
+  if([target,pole].some(v=>!Array.isArray(v)||v.length!==3||!v.every(n=>Number.isFinite(n)&&Math.abs(n)<1e10)))
+    throw Error('Enter finite target and pole coordinates.');
+  const [upper,mid,end]=chain;
+  const current=match(chain);
+  const a=mid.position.length(),b=end.position.length();
+  const goal=V(...target);
+  const axis=goal.length()>1e-9?goal.clone().normalize():mid.position.clone().normalize().applyQuaternion(upper.quaternion);
+  const distance=clamp(goal.length(),Math.max(Math.abs(a-b),current.reach*1e-8),current.reach);
+  const along=(a*a-b*b+distance*distance)/(2*distance);
+  const height=Math.sqrt(Math.max(0,a*a-along*along));
+  const side=V(...pole);
+  const bend=perpendicular(axis,side.clone().cross(axis).lengthSq()<1e-14?V(...current.pole):side);
+  const first=axis.clone().multiplyScalar(along).addScaledVector(bend,height);
+  // Rotate from the current frame so matching an existing pose retains twist.
+  aim(upper,mid.position,first);
+  const second=axis.multiplyScalar(distance).applyQuaternion(upper.quaternion.clone().invert()).sub(mid.position);
+  if(second.lengthSq()>1e-16) aim(mid,end.position,second);
+  const result=match(chain);
+  return {...result,error:goal.distanceTo(V(...result.target))};
+}
+
+export function jointZone(mesh,chain){
+  const {bones,boneInverses}=mesh.skeleton;
+  const ids=chain.map(b=>bones.indexOf(b));
+  const [start,center,end]=ids.map(i=>V().setFromMatrixPosition(boneInverses[i].clone().invert())
+    .applyMatrix4(mesh.bindMatrix.clone().invert()));
+  const radius=.48*Math.min(center.distanceTo(start),center.distanceTo(end));
+  if(radius<1e-7) throw Error('Joint needs nonzero rest lengths.');
+  return {center,axis:end.sub(center).normalize(),radius,parent:ids[0],child:ids[1]};
+}
+
+function eachVertex(g,{center,radius,parent,child},apply){
+  const p=g.attributes.position,v=V();
+  let count=0;
+  for(let i=0;i<p.count;i++){
+    v.fromBufferAttribute(p,i).sub(center);
+    const falloff=1-v.length()/radius;
+    if(falloff<=0) continue;
+    const row=read(g,i),total=(row.get(parent)||0)+(row.get(child)||0);
+    if(total<.01) continue;
+    apply(i,v,falloff,total,row);
+    count++;
+  }
+  if(!count) throw Error('No weighted vertices near this joint.');
+}
+
+// Blend the two adjacent influences without smoothing across unrelated parts.
+export function soften(g,zone){
+  eachVertex(g,zone,(i,v,f,total,row)=>{
+    const ratio=clamp(.5+v.dot(zone.axis)/zone.radius,0,1);
+    const w=MathUtils.lerp(row.get(zone.child)||0,total*ratio,f);
+    row.set(zone.child,w);
+    row.set(zone.parent,total-w);
+    write(g,i,row);
+  });
+  g.attributes.skinWeight.needsUpdate=g.attributes.skinIndex.needsUpdate=true;
+}
+
+export function corrective(g,zone){
+  const delta=new Float32BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
+  eachVertex(g,zone,(i,v,f,total)=>{
+    v.addScaledVector(zone.axis,-v.dot(zone.axis)).multiplyScalar(.65*f*total);
+    delta.setXYZ(i,v.x,v.y,v.z);
+  });
+  if(!delta.array.some(x=>Math.abs(x)>1e-9)) throw Error('No radial detail near this joint.');
+  delta.name='Joint_volume';
+  return delta;
+}
+
+export function volumeWeight(config,rest,quaternion){
+  const angle=quaternion.angleTo(new Quaternion().fromArray(rest.restTransform.quaternion));
+  return clamp(config.amount,0,1)*Math.min(1,angle/(Math.PI/2));
+}
+
+export function driveVolume(mesh,state){
+  const config=mesh.userData.scultaVolume;
+  if(!config||mesh.morphTargetInfluences?.length!==1||!Number.isFinite(config.amount)) return;
+  const bone=state.bones.get(config.id);
+  const rest=state.rig.bones.find(b=>b.id===config.id);
+  if(!bone||!rest) return;
+  mesh.morphTargetInfluences[0]=volumeWeight(config,rest,bone.quaternion);
+}
+
+export function setVolume(mesh,state,chain,amount){
+  const g=mesh.geometry;
+  if(mesh.morphTargetInfluences?.length&&!mesh.userData.scultaVolume)
+    throw Error('Use a mesh without facial or imported morph targets.');
+  const delta=amount?corrective(g,jointZone(mesh,chain)):null;
+  g.dispose();
+  if(delta){
+    g.morphTargetsRelative=true;
+    g.morphAttributes.position=[delta];
+    mesh.userData.scultaVolume={id:chain[1].userData.scultaBoneId,amount};
+    mesh.updateMorphTargets();
+    driveVolume(mesh,state);
+  }else{
+    delete g.morphAttributes.position;
+    delete mesh.userData.scultaVolume;
+    mesh.morphTargetDictionary={};
+    mesh.morphTargetInfluences=[];
+  }
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+}

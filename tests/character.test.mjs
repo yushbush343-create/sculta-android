@@ -44,6 +44,8 @@ for(const kind of ['human','quad']) test(kind+' limb deforms under constrained r
  view.setActiveRigBoneRotation([0,0,80]);
  assert.ok(Math.abs(T.MathUtils.radToDeg(b.rotation.z)-40)<1e-6);
  const posed=sample();
+ view.applyAnimationPose(0);
+ assert.ok(Math.abs(T.MathUtils.radToDeg(b.rotation.z)-40)<1e-6,"Unkeyed pose lost when restoring playhead");
  assert.ok(posed.some((v,i)=>v.distanceTo(before[i])>.01));
  assert.ok(posed.every(v=>Number.isFinite(v.length())));
  view.setActiveRigBoneRotation([0,0,0]);
