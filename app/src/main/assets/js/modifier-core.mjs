@@ -1,3 +1,4 @@
+import {defaults,validateAdvanced,advanced,budget} from './advanced-modifiers.mjs';
 import { buildMeshTopology, bevelSelectedEdges } from './mesh-edit-core.mjs';
 
 const AXES = new Set(['x', 'y', 'z']);
@@ -13,11 +14,12 @@ function cloneMesh(mesh) {
     throw new TypeError('A valid indexed triangle mesh is required.');
   }
   buildMeshTopology(mesh.positions, mesh.indices);
-  return { ...(mesh.uv ? {uv:mesh.uv.slice()} : {}), positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices) };
+  return { ...(mesh.uv ? {uv:new Float32Array(mesh.uv)} : {}), positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices) };
 }
 
 export function createModifier(type, id) {
   if (typeof id !== 'string' || !id.trim()) throw new TypeError('Modifier ID is required.');
+  if(Object.hasOwn(defaults,type)) return {id,type,enabled:true,...defaults[type]};
   if (type === 'bevel') return { id, type, enabled: true, width: 0.05, segments: 1, angle: 30 };
   if (type === 'mirror') return { id, type, enabled: true, axis: 'x', merge: true, mergeThreshold: 0.0001 };
   throw new TypeError(`Unsupported modifier type: ${String(type)}.`);
@@ -26,7 +28,8 @@ export function createModifier(type, id) {
 function validateModifier(modifier) {
   if (!modifier || typeof modifier.id !== 'string' || !modifier.id.trim()) throw new TypeError('Modifier ID is required.');
   if (typeof modifier.enabled !== 'boolean') throw new TypeError('Modifier enabled must be a boolean.');
-  if (modifier.type === 'bevel') {
+  if(Object.hasOwn(defaults,modifier.type)) validateAdvanced(modifier);
+  else if (modifier.type === 'bevel') {
     finite(modifier.width, 'width');
     finite(modifier.segments, 'segments', 1);
     if (!Number.isInteger(Number(modifier.segments)) || Number(modifier.segments) > 8) throw new RangeError('Modifier segments must be an integer from 1 to 8.');
@@ -140,8 +143,13 @@ export function evaluateModifierStack(baseMesh, stack = []) {
     if (ids.has(modifier.id)) throw new TypeError(`Duplicate modifier ID: ${modifier.id}.`);
     ids.add(modifier.id);
     if (!modifier.enabled) continue;
+    budget(result.positions.length/3,result.indices.length/3);
     if (modifier.type === 'mirror') result = mirrorMesh(result, modifier);
     else if (modifier.type === 'bevel') result = bevelMesh(result, modifier);
+    else result=advanced(result,modifier);
+    budget(result.positions.length/3,result.indices.length/3);
+    if(!result.positions.every(Number.isFinite) || (result.uv && !result.uv.every(Number.isFinite)))
+      throw Error('Modifier produced invalid coordinates.');
   }
   return result;
 }

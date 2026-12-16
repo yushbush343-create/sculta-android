@@ -14,7 +14,7 @@ A native Android application shell for the Sculta 3D modeling engine. The app bu
 
 ## Prepare the engines
 
-The repository intentionally does not check in generated WASM or vendored Three.js build artifacts. The preparation script builds the pinned Rust fork and downloads the pinned JavaScript wrapper and Three.js modules.
+The repository intentionally does not check in generated WASM or vendored Three.js build artifacts. The preparation script builds the pinned Rust fork and downloads the pinned JavaScript wrapper and Three.js modules. It also runs `scripts/prepare-modifiers.sh` to verify and bundle Manifold 4.0.0 (Apache-2.0) and meshoptimizer 0.23.0 (MIT), including their licenses. Existing build environments can run `bash scripts/prepare-modifiers.sh` separately.
 
 Fetch the pinned official Sculta npm release:
 
@@ -69,6 +69,24 @@ Choose **All tools**, Modeling, Sculpt, UV, Paint, Rigging, Animation or Renderi
 
 In Scene hierarchy, select a mesh, enter a group name and tap **Assign group**. Use the same name on other meshes to collect them. Assign an empty name to remove one. Groups organize the list without reparenting geometry. **Lock** prevents direct mesh selection by touch and in the list. It does not freeze animation, parent transforms or history. Project files retain workspace, mesh groups and selection locks. Regular GLB exports omit these editor settings.
 
+## Modifier stack
+
+Select a static mesh in Object mode and open **Modeling → Modifier stack**. The stack evaluates from top to bottom on the original geometry. Toggle a modifier to compare, use the arrows to reorder, or remove it with ×. Save a project to retain editable parameters. Apply bakes the preview into the mesh and clears the stack. Undo restores it.
+
+| Modifier | Behavior |
+|---|---|
+| Subdivision | Split each triangle into four with shared edge midpoints and interpolated UVs, for 1–3 levels. Add Smooth for rounding. |
+| Solidify | Offset a second surface inward along averaged normals and close open borders. Large offsets can intersect. Inspect side-wall UVs before painting. |
+| Array | Repeat the mesh 2–32 times along a local axis using signed spacing. Copies remain part of the mesh. |
+| Boolean | Union, subtract or intersect two closed oriented solids. |
+| Shrinkwrap | Move each vertex toward the closest target triangle. Strength 0.5 moves halfway. |
+| Decimate | Request a retained triangle ratio from 0.01 to 1. Seams and topology can limit reduction. |
+| Smooth | Blend toward neighboring positions for 1–20 passes. High strength can shrink a shape. |
+
+For Boolean and Shrinkwrap, choose another static mesh in **Target mesh** before adding the modifier. Sculta captures its current geometry in the selected mesh’s local coordinates. Moving the original target later leaves the snapshot unchanged. Remove and re-add to resample. The original remains visible and is included in scene exports.
+
+Use independent, indexed single-material geometry with positions, normals and optional UVs. Clear active masks before adding the new modifiers. Stack steps allow up to 100,000 triangles and 200,000 vertices. Targets allow 30,000 triangles and vertices. Boolean inputs allow 30,000 triangles each. Shrinkwrap allows four million vertex–triangle comparisons. These limits do not guarantee smooth playback on every phone.
+
 ## Advanced mesh editing
 
 Open **Modeling → Mesh component editing**. Select a mesh and choose Vertex, Edge or Face. Enable **Multi-select** to toggle components with a tap. Undo restores the previous component selection.
@@ -98,7 +116,7 @@ Select the project format and tap **Check current scene** to see the encoded fil
 
 Use **Save local** after building or opening a scene. Wait for **Saved locally** before leaving the app. **Recover** lists the last three manual and automatic checkpoints across all projects on this device. If a copy is damaged, review the suggested alternative and confirm again. Some tools autosave, including sculpt level changes. Use manual saves for other edits. Clearing app storage removes checkpoints. Export project files for permanent backups.
 
-Open versions 1–4 of JSON `.scultaproject` files and SCP5 binary packages. Projects can retain the script, scene, camera position and orbit target, exported object selection, editable bevel and mirror stacks, supported sculpt and texture data, animation and rigs. Undo history stays in memory. Save a separate copy before upgrading or changing topology.
+Open versions 1–4 of JSON `.scultaproject` files and SCP5 binary packages. Projects can retain the script, scene, camera position and orbit target, exported object selection, editable modifier stacks and target snapshots, supported sculpt and texture data, animation and rigs. Undo history stays in memory. Save a separate copy before upgrading or changing topology.
 
 Snapshots up to 12 MiB use the version 4 JSON format. Larger snapshots use SCP5 with checked lengths, a corruption checksum, version 4 metadata and raw GLB bytes. Older builds cannot open SCP5. The complete file must fit within 25 MiB. A large import can exceed that limit after edits. Keep the original and export GLB if necessary.
 

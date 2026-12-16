@@ -227,11 +227,19 @@ function renderModifierStack() {
   el('add-bevel-modifier').disabled = appBusy || viewport.selectedObject?.isSkinnedMesh || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
   el('add-mirror-modifier').disabled = appBusy || viewport.selectedObject?.isSkinnedMesh || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
   el('apply-modifiers').disabled = appBusy || !stack.length;
+  const picker=el('mod-target'), prior=picker.value;
+  const targets=viewport.sceneItems.filter(item=>item.type==='Mesh' && item.id!==viewport.selectedObject?.uuid);
+  picker.replaceChildren(...(targets.length?targets.map((item,i)=>new Option((i+1)+' · '+item.name,item.id)):[new Option('No other mesh','')]));
+  if(targets.some(t=>t.id===prior)) picker.value=prior;
+  for(const button of document.querySelectorAll('[data-add-mod]'))
+    button.disabled=el('add-mirror-modifier').disabled || (!targets.length && ['boolean','shrinkwrap'].includes(button.dataset.addMod));
+  const triangles=viewport.selectedObject?.geometry?.index?.count/3;
+  el('mod-triangles').textContent=triangles?triangles+' triangles':'';
   list.replaceChildren();
   if (!stack.length) {
     const empty = document.createElement('p');
     empty.className = 'scene-empty';
-    empty.textContent = viewport.selectedObject?.isSkinnedMesh ? 'Skin weights require fixed topology.' : viewport.selectedObject?.isMesh ? 'No modifiers. Add Bevel or Mirror.' : 'Select a mesh in Object mode to add modifiers.';
+    empty.textContent = viewport.selectedObject?.isSkinnedMesh ? 'Skin weights require fixed topology.' : viewport.selectedObject?.isMesh ? 'Choose a modifier to preview it.' : 'Select a mesh in Object mode to add modifiers.';
     list.append(empty);
     return;
   }
@@ -242,7 +250,7 @@ function renderModifierStack() {
     const head = document.createElement('div');
     head.className = 'modifier-card-head';
     const name = document.createElement('strong');
-    name.textContent = modifier.type === 'bevel' ? 'BEVEL' : 'MIRROR';
+    name.textContent = modifier.type.toUpperCase()+(modifier.target?' · '+modifier.target.name:'');
     const actions = document.createElement('div');
     actions.className = 'modifier-card-actions';
     for (const [action, label] of [['toggle', modifier.enabled ? 'On' : 'Off'], ['up', '↑'], ['down', '↓'], ['remove', '×']]) {
@@ -257,10 +265,12 @@ function renderModifierStack() {
       const input = document.createElement(type === 'select' ? 'select' : 'input');
       if (type === 'select') {
         for (const optionValue of options) {
-          const option = document.createElement('option'); option.value = optionValue; option.textContent = optionValue.toUpperCase(); input.append(option);
+          const option = document.createElement('option'); option.value = optionValue; option.textContent = optionValue==='add'?'UNION':optionValue.toUpperCase(); input.append(option);
         }
       } else if (type === 'checkbox') input.type = 'checkbox';
       else { input.type = 'number'; input.step = '0.01'; input.min = '0'; }
+      if(prop==='offset') input.removeAttribute('min');
+      if(['levels','iterations','count'].includes(prop)) input.step='1';
       input.dataset.modifierProp = prop;
       if (type === 'checkbox') input.checked = Boolean(value); else input.value = String(value);
       label.append(input); card.append(label);
@@ -269,10 +279,17 @@ function renderModifierStack() {
       addField('Width', 'width', modifier.width);
       addField('Angle °', 'angle', modifier.angle);
       addField('Segments', 'segments', modifier.segments);
-    } else {
+    } else if(modifier.type==='mirror') {
       addField('Axis', 'axis', modifier.axis, 'select', ['x','y','z']);
       addField('Merge seam', 'merge', modifier.merge, 'checkbox');
       addField('Merge tolerance', 'mergeThreshold', modifier.mergeThreshold);
+    } else {
+      const fields={subdivision:['levels'],solidify:['thickness'],array:['axis','count','offset'],
+        smooth:['strength','iterations'],shrinkwrap:['strength'],decimate:['ratio'],boolean:['operation']};
+      for(const field of fields[modifier.type]) {
+        const choices={axis:['x','y','z'],operation:['subtract','add','intersect']}[field];
+        addField(field[0].toUpperCase()+field.slice(1),field,modifier[field],choices?'select':'number',choices);
+      }
     }
     list.append(card);
   }
@@ -1126,6 +1143,15 @@ el('bevel-edge-button').addEventListener('click', () => {
   } catch (error) { notify(error.message || String(error), true); }
 });
 
+for(const button of document.querySelectorAll('[data-add-mod]')) {
+  button.onclick=()=>{
+    try {
+      viewport.addModifier(button.dataset.addMod,el('mod-target').value,el('mod-operation').value);
+      renderModifierStack();
+      el('modifier-stack-list').lastElementChild.scrollIntoView({block:'nearest'});
+    } catch(error) { notify(error.message,true); }
+  };
+}
 el('add-bevel-modifier').addEventListener('click', () => {
   try { viewport.addModifier('bevel'); renderModifierStack(); notify('Bevel modifier added.'); }
   catch (error) { notify(error.message || String(error), true); }

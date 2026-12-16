@@ -65,11 +65,13 @@ test('material undo retains earlier project edits for GLB export',()=>{
  assert.ok(view.hasEdits);
 });
 test('mirror and undo keep one UV pair per vertex on textured geometry',()=>{
- const {view,first}=fixture();
+ const {view,first,second}=fixture();
  const original=first.geometry.attributes.uv.array.slice();
  Object.assign(view,{baseMeshesByObject:new Map(),modifierStacks:new Map(),modifierSequence:0,
    topologyByObject:new Map(),sculptUndoHistory:[],sculptRedoHistory:[],refreshComponentOverlay(){}});
  view.addModifier('mirror');
+ assert.notEqual(first.geometry,second.geometry);
+ assert.deepEqual(second.geometry.attributes.uv.array,original);
  assert.equal(first.geometry.attributes.uv.count,first.geometry.attributes.position.count);
  assert.deepEqual(first.geometry.attributes.uv.array.slice(original.length),original);
  view.undoEdit();

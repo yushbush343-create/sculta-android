@@ -388,6 +388,19 @@
             <button id="add-mirror-modifier" type="button" disabled>+ Mirror</button>
             <button id="apply-modifiers" type="button" disabled>Apply</button>
           </div>
+          <div class="model-tools">
+            <button data-add-mod="subdivision" id="add-subdivision-modifier">+ Subdivision</button>
+            <button data-add-mod="solidify" id="add-solidify-modifier">+ Solidify</button>
+            <button data-add-mod="array" id="add-array-modifier">+ Array</button>
+            <button data-add-mod="smooth" id="add-smooth-modifier">+ Smooth</button>
+            <button data-add-mod="decimate" id="add-decimate-modifier">+ Decimate</button>
+            <output id="mod-triangles"></output>
+            <label>Target mesh<select id="mod-target"></select></label>
+            <label>Boolean<select id="mod-operation"><option value="subtract">Subtract</option><option value="add">Union</option><option value="intersect">Intersect</option></select></label>
+            <button data-add-mod="boolean" id="add-boolean-modifier">+ Boolean</button>
+            <button data-add-mod="shrinkwrap" id="add-shrinkwrap-modifier">+ Shrinkwrap</button>
+          </div>
+          <p class="modifier-hint">Boolean and Shrinkwrap capture the target at its current position. The original stays in the scene. Boolean needs two closed solids.</p>
           <div id="modifier-stack-list" class="modifier-stack-list"><p class="scene-empty">Select a mesh in Object mode to add modifiers.</p></div>
           <p class="modifier-hint">Modifiers stay adjustable until applied to the mesh. Stack order is evaluated from top to bottom.</p>
         </section>

@@ -623,3 +623,10 @@ body.focus-view { overflow:hidden; }
 .model-tools :is(input,select) { display:block; background:#0f1618; }
 .model-tools button[aria-pressed=true] { background:#60e4bb; color:#10221b; }
 .tool-guide summary { padding:12px 0; color:#60e4bb; }
+#mod-triangles { align-self:center; color:#7ce9ca; text-align:center; font:13px var(--mono); }
+.modifier-card-head { flex-wrap:wrap; overflow-wrap:anywhere; font-size:12px; }
+.modifier-card-actions { flex-wrap:wrap; }
+.modifier-panel .modifier-card button,.modifier-panel .modifier-add-row button { min-width:44px; min-height:44px; font-size:13px; }
+.modifier-panel .modifier-card label,.modifier-panel .modifier-hint { font:13px/1.45 system-ui; color:#b6cdc5; }
+.modifier-panel .modifier-card :is(select,input:not([type=checkbox])) { min-height:44px; font-size:14px; }
+.modifier-panel .modifier-card select { width:132px; max-width:65%; }

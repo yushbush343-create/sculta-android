@@ -1324,6 +1324,7 @@ export class ScultaViewport {
   setComponentMode(mode) {
     if (mode !== 'object') this.retopo?.close();
     if (mode !== 'object') this.paint?.close();
+    if(mode!=='object' && this.modifierStacks?.get(this.selectedObject?.uuid)?.length) throw Error('Apply modifiers before editing components.');
     if(mode!=='object'&&faces.has(this.selectedObject)) throw Error('Finish component edits before adding shape keys.');
     if (mode !== 'object' && this.selectedObject?.isSkinnedMesh) throw Error('Component editing would invalidate skin weights.');
     if (mode !== 'object' && regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before editing components.');
@@ -1827,14 +1828,42 @@ export class ScultaViewport {
     const base = this.baseMeshesByObject.get(mesh.uuid);
     if (!base) throw new Error('The selected mesh has no editable base geometry.');
     const evaluated = evaluateModifierStack(base, stack);
+    const topology=buildMeshTopology(evaluated.positions,evaluated.indices);
+    this.recordModifierHistory(mesh);
+    // GLB instances can share buffers. Detach only after validation succeeds.
+    let shared=false;
+    this.modelRoot.traverse(o=>{
+      if(o!==mesh && o.isMesh && o.geometry===mesh.geometry && !o.userData.componentOverlay) shared=true;
+    });
+    if(shared) mesh.geometry=mesh.geometry.clone();
     this.replaceMeshBuffers(mesh, evaluated.positions, evaluated.indices,evaluated.uv);
-    this.topologyByObject.set(mesh.uuid, buildMeshTopology(evaluated.positions, evaluated.indices));
+    this.topologyByObject.set(mesh.uuid,topology);
     this.modifierStacks.set(mesh.uuid, stack.map((item) => ({ ...item })));
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
   }
 
-  addModifier(type) {
+  captureTarget(mesh,id) {
+    const other=this.modelRoot.getObjectByProperty('uuid',id);
+    if(!other?.isMesh || mesh===other || other.isSkinnedMesh || other.isInstancedMesh ||
+       other.morphTargetInfluences?.length || !other.geometry.index)
+      throw Error('Choose a different static target mesh.');
+    const g=other.geometry;
+    if(g.index.count>90000 || g.attributes.position.count>30000) throw Error('Target exceeds 30,000 vertices or triangles.');
+    this.modelRoot.updateWorldMatrix(true,true);
+    const transform=mesh.matrixWorld.clone().invert().multiply(other.matrixWorld);
+    const positions=[],indices=Array.from(g.index.array);
+    const point=new THREE.Vector3();
+    for(let i=0;i<g.attributes.position.count;i++)
+      positions.push(...point.fromBufferAttribute(g.attributes.position,i).applyMatrix4(transform).toArray());
+    if(transform.determinant()<0) for(let i=0;i<indices.length;i+=3)
+      [indices[i],indices[i+1]]=[indices[i+1],indices[i]];
+    const uv=[];
+    if(g.attributes.uv) for(let i=0;i<g.attributes.uv.count;i++) uv.push(g.attributes.uv.getX(i),g.attributes.uv.getY(i));
+    return {positions,indices,uv:uv.length?uv:undefined,name:other.name || 'Mesh'};
+  }
+
+  addModifier(type,targetId,operation) {
     if(this.selectedObject?.morphTargetInfluences?.length || faces.has(this.selectedObject)) throw Error('Modifiers would invalidate shape keys.');
     if(this.selectedObject?.isSkinnedMesh) throw Error('Modifiers would invalidate skin weights.');
     if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
@@ -1843,7 +1872,16 @@ export class ScultaViewport {
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to add modifiers.');
     const stack = this.selectedModifierStack();
     if (stack.length >= 64) throw Error('Apply the stack before adding more modifiers.');
-    const modifier = createModifier(type, `modifier-${++this.modifierSequence}`);
+    const g=mesh.geometry;
+    if(!g.index || mesh.isInstancedMesh || Array.isArray(mesh.material) ||
+        Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k)) ||
+        g.attributes.position.isInterleavedBufferAttribute || g.attributes.uv?.isInterleavedBufferAttribute ||
+        g.attributes.position.normalized || g.attributes.uv?.normalized ||
+        (!['mirror','bevel'].includes(type) && mesh.userData.scultaMask?.some(Boolean)))
+      throw Error('Use a static single-material mesh with positions, normals, optional UVs and no active mask.');
+    const modifier = createModifier(type, 'modifier-'+(++this.modifierSequence));
+    if(type==='boolean' || type==='shrinkwrap') modifier.target=this.captureTarget(mesh,targetId);
+    if(type==='boolean' && operation) modifier.operation=operation;
     if (this.sculptMode) this.setSculptMode(false);
     this.paint?.close();
     this.retopo?.close();
@@ -1855,7 +1893,6 @@ export class ScultaViewport {
         indices: new Uint32Array(mesh.geometry.index.array)
       });
     }
-    this.recordModifierHistory(mesh);
     this.refreshModifierGeometry(mesh, [...stack, modifier]);
     return modifier;
   }
@@ -1865,7 +1902,6 @@ export class ScultaViewport {
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
     const stack = this.selectedModifierStack();
     const next = updateModifier(stack, id, changes);
-    this.recordModifierHistory(mesh);
     this.refreshModifierGeometry(mesh, next);
     return next;
   }
@@ -1873,7 +1909,6 @@ export class ScultaViewport {
   reorderModifier(id, offset) {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
-    this.recordModifierHistory(mesh);
     const stack = moveModifier(this.selectedModifierStack(), id, offset);
     this.refreshModifierGeometry(mesh, stack);
     return stack;
@@ -1886,6 +1921,7 @@ export class ScultaViewport {
     if (!stack.length) throw new Error('There are no modifiers to apply.');
     this.recordModifierHistory(mesh);
     this.baseMeshesByObject.set(mesh.uuid, {
+      uv:mesh.geometry.attributes.uv?.array.slice(),
       positions: new Float32Array(mesh.geometry.getAttribute('position').array),
       indices: new Uint32Array(mesh.geometry.index.array)
     });
@@ -1898,7 +1934,6 @@ export class ScultaViewport {
   deleteModifier(id) {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
-    this.recordModifierHistory(mesh);
     const stack = removeModifier(this.selectedModifierStack(), id);
     this.refreshModifierGeometry(mesh, stack);
     return stack;
@@ -2593,7 +2628,7 @@ export class ScultaViewport {
         let root=this.modelRoot;
         // GLTFLoader returns a Group. Skip only its identity scene wrapper.
         if(root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
-           !root.userData.scultaAnimationId && root.children.some(m=>m.isSkinnedMesh)) {
+           !root.userData.scultaAnimationId) {
           const scene=new THREE.Scene();
           scene.children=root.children.slice();
           scene.name=root.name;

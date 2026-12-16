@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 24 triangle mesh tools implemented. Phone, live relay and Studio checks pending.
+**Status:** Phase 25 advanced modifier stack implemented. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -323,7 +323,7 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 |---|---|---|
 | 1 | ~~Interactive viewport~~ | Phone-tested |
 | 2 | ~~Mesh and component editing~~ | Phone-tested. Advanced edits in 24 |
-| 3 | ~~Bevel and mirror stack~~ | Additional modifiers in 25 |
+| 3 | ~~Bevel and mirror stack~~ | ~~Advanced stack in 25~~ |
 | 4 | ~~Materials and textures~~ | Channel painting and baking in 28–29 |
 | 5 | ~~Project workflow~~ | Phone-tested |
 | 6 | ~~Scene snapshots~~ | Full recovery tests in 21 |
@@ -393,13 +393,21 @@ Baseline `c98f79f`. Strikethrough records shipped code or a completed check. The
 
 The tools operate on indexed triangles. Loop cut uses a plane through the mesh and Knife connects two edges within a triangle. Quad-ring traversal, freehand strokes and arbitrary self-intersection detection remain outside this implementation.
 
-### 25–40 — Planned releases
+### 25 — Advanced modifiers · device acceptance pending
+
+- [x] ~~Add triangle subdivision, inward solidify, linear array, solid Boolean, nearest-surface shrinkwrap, UV-aware decimation and iterative smoothing.~~
+- [x] ~~Save target snapshots, preserve undo and redo on failed evaluation and isolate geometry shared by scene instances.~~
+- [x] ~~Compare GLB output after reordering, undo, redo, project reload and Apply. Check the reordered mesh in Blender.~~
+- [ ] Tecno Spark 10 Pro · Android 13 · no device attached in Cloud. Reorder Smooth and Subdivision on a box. Reopen and apply, undo and compare the silhouette. Try two intersecting boxes for Boolean and Shrinkwrap, then move the target to inspect the captured result. Check wall thickness, seams, stability and peak memory on a textured mesh.
+
+Targets are snapshots. The original target remains in the scene and exports. Subdivision splits triangles linearly. Decimation uses a target ratio. Check for self-intersections after thickening or projection.
+
+### 26–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 25 | Subdivision, solidify, array, Boolean, shrinkwrap, decimate and smooth modifiers. Compare reordered, reopened and applied output. |
 | 26 | Profile dynamic topology before enabling it. Add sculpt layers, alpha brushes, scrape, rotation, elastic deformation, spacing and pressure curves. Test mask preservation. |
 | 27 | Guided quad remeshing, density painting and edge-flow diagnostics. Compare against manual cages under joint deformation. |
 | 28 | Improved packing and overlap detection. Layered roughness, metalness, normal, emissive and AO painting. Check seams, color spaces and exported channels. |

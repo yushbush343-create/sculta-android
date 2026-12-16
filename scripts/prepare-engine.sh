@@ -80,3 +80,4 @@ done
 
 printf 'Prepared Sculta %s fork WASM (%s bytes) and Three.js %s viewport modules.\n' \
   "$VERSION" "$(wc -c < "$ROOT/app/src/main/assets/engine/sculta.wasm" | tr -d ' ')" "$THREE_VERSION"
+bash "$ROOT/scripts/prepare-modifiers.sh"
