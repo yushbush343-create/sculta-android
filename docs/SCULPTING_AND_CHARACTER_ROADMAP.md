@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 31 two-bone limb controls and bend correction implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 32 animation editing and rotation retargeting implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -276,7 +276,7 @@ This order deliberately separates sculpt topology from animation topology. A hig
 
 ### Imported animation playback follow-up
 
-The timeline can switch between embedded GLB clips. Each switch stops playback, restores the previous clip’s animated properties and starts the selected clip at zero. Projects remember the clip index and playhead. Older projects default to the first clip. Imported keyframes remain read-only.
+The timeline can switch between embedded GLB clips. Each switch stops playback, restores the previous clip’s animated properties and starts the selected clip at zero. Projects remember the clip index and playhead. Older projects default to the first clip. Phase 32 adds editing for linear and stepped imported keys.
 
 **Device checklist** — Open TwoClips.glb as a scene and tap Build. Play Wave (1 second), then choose Lower arm (2 seconds). Check that playback stops at zero and the arm lowers when you press Play. Pause, save and reopen the project. Verify the selected clip and time, export a standard GLB and reimport it to check both clips. Reset and build a box to check that the picker disappears.
 
@@ -455,13 +455,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Check limits and stable switching.~~ Tested opposite pole directions, singular targets and repeated pose matches. Fixed unkeyed poses resetting during project load. The regression checks exported joint quaternions. Blender imported a one-second GLB with animated bones and corrective weight changing from 0 to 0.65.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Check drag responsiveness, bent elbows and knees, limb switching and reload on device. Compare the exported animation in Roblox Studio.
 
-### 32–40 — Planned releases
+### Phase 32 — Animation editing and interchange
+
+- [x] ~~Edit imported and native tracks in a dope sheet and component curve view.~~ Tap to select a key, edit numeric values and times, duplicate, delete or undo one edit. Linear and stepped interpolation are editable. Cubic spline tangents are preserved as read-only.
+- [x] ~~Save poses, blend rotations and retarget motion.~~ Local library of 32 poses. Session capture transfers rotation relative to the bind pose onto matching Sculta bone names with compatible axes. Root translation and scale are excluded.
+- [x] ~~Compare sampled animation after interchange.~~ Chromium round-tripped project and GLB data. Blender sampled Scout’s original elbow at 0°, 45° and 90° over one second. The edited two-second step and the shorter-armed Pip transfer both sampled at 0° at 0, 1 and 1.5 seconds and 90° at 2 seconds.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Check key selection on dense tracks, library persistence after restart and playback with multiple clips. Verify retargeted motion in Roblox Studio.
+
+### 33–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 32 | Editable imported tracks, dope sheet, curves, interpolation, pose libraries, blending and retargeting. Compare sampled animation before and after interchange. |
 | 33 | Facial landmarks, expression controls, visemes, blinks, corrective shapes and optional audio synchronization. Review expressions on original faces. |
 | 34 | Hair cards and curves, garment fitting, collisions, cloth and secondary motion. Measure stability and memory over repeated playback. |
 | 35 | HDR environments, area lights, cameras, depth of field, transparent and high-resolution stills, animation rendering. Complete an original character entirely on Android. |

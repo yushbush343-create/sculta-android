@@ -654,3 +654,16 @@ body.focus-view { overflow:hidden; }
 #limb-panel input { flex:1; min-width:0; accent-color:#74e7c8; }
 #limb-panel output { min-width:34px; text-align:right; }
 #limb-panel select, #limb-panel button { min-height:44px; max-width:100%; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }
+#motion-panel { font-size:13px; color:#c8d9d3; line-height:1.45; }
+#motion-panel summary { line-height:44px; color:#74e7c8; }
+#motion-panel label { display:flex; gap:8px; align-items:center; min-height:46px; }
+#motion-panel button, #motion-panel select, #motion-panel input { min-width:0; min-height:44px; max-width:100%; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }
+#motion-panel select, #motion-panel input { flex:1; }
+#motion-panel button:disabled { opacity:.48; }
+#motion-sheet { max-height:178px; overflow:auto; margin:6px 0; }
+#motion-sheet button { display:grid; grid-template-columns:36% 1fr; align-items:center; width:100%; text-align:left; }
+#motion-sheet span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#motion-sheet button[aria-pressed=true] { background:#205247; }
+#motion-sheet canvas, #motion-curve { width:100%; display:block; }
+#motion-sheet canvas { height:38px; }
+#motion-curve { background:#0b141a; border-radius:6px; }

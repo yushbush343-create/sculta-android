@@ -1,3 +1,4 @@
+import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
@@ -393,6 +394,7 @@ el('imported-clip').onchange = event => {
 };
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
+  refreshMotion();
   syncFace(viewport);
   if (!state || !el('animation-time')) return;
   const picker = el('imported-clip');
@@ -1583,3 +1585,4 @@ bindBases(async base=>{
     notify(base.name+' created. Select the mesh and tap Auto rig for fitted joints.');
   }finally{setBusy(false);}
 },notify);
+bindMotion(()=>viewport,scheduleCheckpoint);

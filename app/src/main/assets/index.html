@@ -617,7 +617,7 @@
           <div class="animation-heading"><span>ANIMATION TIMELINE</span><span id="animation-status">ADD TWO KEYFRAMES</span></div>
           <label class="imported-playback" hidden>Imported clip
             <select id="imported-clip" aria-label="Imported clip"></select>
-            <small>Switching clips stops playback and returns to the start. Imported keys are read-only.</small>
+            <small>Switching clips stops playback and returns to the start. Open Dope sheet to edit linear or stepped keys.</small>
           </label>
           <div class="animation-actions">
             <button id="animation-keyframe" type="button" disabled>◆ Add keyframe</button>
@@ -630,6 +630,37 @@
             <output id="animation-time-readout">0.00s / 0.00s</output>
           </div>
           <div id="animation-keyframe-count" class="animation-keyframe-count">0 KEYFRAMES ON SELECTED OBJECT</div>
+          <details id="motion-panel">
+            <summary>Dope sheet &amp; curves</summary>
+            <label>Track <select id="motion-track"></select></label>
+            <div id="motion-sheet"></div>
+            <label>Component <select id="motion-axis"></select></label>
+            <canvas id="motion-curve" width="640" height="200" aria-label="Selected component over time"></canvas>
+            <output id="motion-range"></output>
+            <label>Key <select id="motion-key"></select></label>
+            <label>Seconds <input type="number" id="motion-time" min="0" max="3600" step="any"></label>
+            <label>Value <input type="number" id="motion-value" step="any"></label>
+            <label>Interpolation <select id="motion-step"><option value="linear">Linear</option><option value="step">Step</option></select></label>
+            <p>Changing time moves a key. Use a new time to duplicate it. Native position, rotation and scale share times and interpolation. Rotation components are normalized quaternions.</p>
+            <button data-motion="apply">Apply key</button>
+            <button data-motion="copy">Duplicate</button>
+            <button data-motion="delete">Delete key</button>
+            <button data-motion="undo">Undo last edit</button>
+            <details>
+              <summary>Pose library &amp; retargeting</summary>
+              <label>Name <input id="motion-name" maxlength="40"></label>
+              <button data-motion="save">Save pose on device</button>
+              <label>Saved pose <select id="motion-pose"></select></label>
+              <button data-motion="remove">Remove pose</button>
+              <label>Blend <input id="motion-blend" type="range" min="0" max="100" value="100"><output>100%</output></label>
+              <button data-motion="blend">Blend into pose</button>
+              <button data-motion="key">Key pose</button>
+              <p>Capture rotations on the source, then select a compatible Sculta rig. Retarget replaces matching tracks and keeps target limb lengths. Blend sets the amount of motion from rest.</p>
+              <button data-motion="capture">Capture motion</button>
+              <button data-motion="transfer">Retarget motion</button>
+            </details>
+            <p role="status" id="motion-status"></p>
+          </details>
           <p class="animation-hint">Select an object, set its transform, move the playhead, then add keyframes. Playback interpolates transforms between keys.</p>
         </section>
         <section class="scene-outliner" aria-label="Scene hierarchy">

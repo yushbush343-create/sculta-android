@@ -75,7 +75,7 @@ export function clips(view) {
     const times=track.keyframes.map(k=>k.time);
     for(const prop of ['position','quaternion','scale']) {
       const Type=prop==='quaternion'?T.QuaternionKeyframeTrack:T.VectorKeyframeTrack;
-      shared.push(new Type(node.uuid+'.'+prop,times,track.keyframes.flatMap(k=>k.transform[prop])));
+      shared.push(new Type(node.uuid+'.'+prop,times,track.keyframes.flatMap(k=>k.transform[prop]),track.step?T.InterpolateDiscrete:T.InterpolateLinear));
     }
   }
   view.modelRoot.traverse(m=>{
@@ -95,7 +95,7 @@ export function clips(view) {
     if(!keys?.length) continue;
     const rest=s.rig.bones.find(b=>b.id===config.id);
     shared.push(new T.NumberKeyframeTrack(mesh.uuid+'.morphTargetInfluences',
-      keys.map(k=>k.time),keys.map(k=>volumeWeight(config,rest,new T.Quaternion().fromArray(k.transform.quaternion)))));
+      keys.map(k=>k.time),keys.map(k=>volumeWeight(config,rest,new T.Quaternion().fromArray(k.transform.quaternion))),s.tracks.get(config.id).step?T.InterpolateDiscrete:T.InterpolateLinear));
   }
   if(!groups.size&&shared.length) groups.set('Timeline',[]);
   return (view.importedClips || []).concat([...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks])));

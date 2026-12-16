@@ -53,7 +53,7 @@ Use **Replace code and disconnect** to stop the phone and replace its private co
 
 ## Animation timeline
 
-Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports read-only clip playback and selection. Compound CAD scripts still require valid solids. Use animated GLB for interchange and static FBX for geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).
+Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports clip selection and editing of linear and stepped keys. Compound CAD scripts still require valid solids. Use animated GLB for interchange and static FBX for geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).
 
 ## Undo and Redo
 
@@ -208,3 +208,16 @@ Each character is one indexed mesh with separate overlapping parts and vertex co
 3. **Return to FK** keeps the solved rotations. Select bones above the panel to adjust individual rotations. **Key chain** records all three bones at the current time. Move the playhead, pose again and key again. The control works on two segments with unit bone scales. Playback interpolates bone transforms. It does not pin a hand or foot to a world point.
 4. **Blend hinge weights** redistributes nearby weights between the first two bones. Inspect the result and use **Undo weights** if needed. **Set bend corrective** adds a radial volume shape driven by the middle joint's rotation from rest. It reaches full strength at 90°. Set weights before creating the corrective and regenerate it after weight or pivot changes.
 5. Save a project for editable control settings. GLB stores joint animation and corrective weights sampled at the hinge keys. Between keys the exported weight interpolates linearly. The current implementation supports one corrective per mesh and requires a mesh without facial or imported morph targets.
+
+
+### Dope sheet, curves and poses
+
+In **Animation**, open **Dope sheet & curves** after recording keys or opening an animated GLB. Pick a track or tap its row near a key. Tap the curve to select the nearest key. Choose a component, enter the time in seconds and the new value, then apply. Duplicate needs a different time. Delete keeps at least one key. **Undo last edit** reverses the most recent key edit in the current clip.
+
+Rotation fields use normalized quaternion components. Linear playback interpolates rotations on the shortest arc. Step holds each value until the next key. A native transform track shares timing and interpolation across position, rotation and scale. Imported channels can be edited independently. Cubic spline channels retain their tangents and are preview-only. The curve is a sampled view with numeric key editing.
+
+Use **Pose library & retargeting** on a Sculta rig to save up to 32 named rotation poses on the device. Reusing a name replaces that pose. Blend applies a fraction of the saved rotation to the current pose. Use **Key pose** before scrubbing to record the result. Clearing app storage removes the library.
+
+For motion transfer, select a keyed Sculta rig or an imported skinned mesh with an active clip. Tap **Capture motion**, then open or create a target Sculta rig in the same session. **Retarget motion** replaces matching transform tracks with rotations relative to the bind pose. Blend adjusts the amount of rotation from rest. Save the target first. Use matching bone names and compatible local axes. Translation and scale stay at target rest values, so root travel and changes of bone length do not transfer. Inspect joint limits and foot contact before export.
+
+Run `python tests/motion-touch.py` followed by `blender -b --python-exit-code 1 -P tests/motion-blender.py` to compare exported samples.

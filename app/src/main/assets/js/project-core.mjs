@@ -42,7 +42,7 @@ function validateAnimationTracks(value) {
   const ids = new Set();
   let totalKeys = 0;
   return value.map((track) => {
-    const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? []);
+    const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? [],track?.step);
     if (ids.has(normalized.objectId)) throw new RangeError('Animation track target IDs must be unique.');
     ids.add(normalized.objectId);
     totalKeys += normalized.keyframes.length;

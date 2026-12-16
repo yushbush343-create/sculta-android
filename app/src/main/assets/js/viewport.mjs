@@ -2484,7 +2484,7 @@ export class ScultaViewport {
     });
     const restored = new Map();
     for (const input of tracks) {
-      const track = createAnimationTrack(input?.objectId, input?.keyframes ?? []);
+      const track = createAnimationTrack(input?.objectId, input?.keyframes ?? [],input?.step);
       if (!available.has(track.objectId)) throw Error('Missing animation target in project.');
       restored.set(track.objectId, track);
     }
