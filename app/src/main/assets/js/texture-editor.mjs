@@ -1,3 +1,5 @@
+import {bake,capture,pattern} from './bake.mjs';
+import {nodeEditor} from './material-nodes.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
@@ -56,6 +58,16 @@ export function project(ctx,g,uv,center,r,size) {
 }
 
 export function bindTexture(getView,notify,checkpoint,protectScene) {
+  let source;
+  el('capture').onclick=()=>{
+    const mesh=getView()?.selectedObject;
+    if(!mesh?.isMesh||mesh.isInstancedMesh||mesh.isSkinnedMesh||mesh.morphTargetInfluences?.some(Boolean))
+      return notify('Select a static source mesh.',true);
+    try{
+      source=capture(mesh);
+      el('source').textContent=(mesh.name||'Source')+' · '+source.count+' triangles captured';
+    }catch(error){notify(error.message,true);}
+  };
   el('open').onclick=async()=>{
     const view=getView(), mesh=view?.selectedObject;
     if(view?.paint) return view.paint.close();
@@ -80,6 +92,11 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     let layers=[],seams=[],undo=[],redo=[],stroke=null;
     const abort=new AbortController();
     const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:abort.signal,capture:true});
+    let pending=false,cancelled=false,recipe=saved?.recipe;
+    const readNodes=nodeEditor(recipe,listen,notify);
+    el('progress').textContent='';
+    el('stop').hidden=true;
+    listen(el('stop'),'click',()=>{cancelled=true;});
     const current=()=>layers[active];
     function close() {
       if(stroke) finish();
@@ -101,13 +118,14 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       active=record.active;
       dst.push(stamp(snapshot(),record));
       current().ctx.putImageData(record.image,0,0);
+      recipe=record.recipe;
       src.pop();
       sync(); save();
       return true;
     }
     view.paint={close,mesh,
       valid:()=>mesh.geometry===geometry && mesh.material.map===baseTexture && view.modelRoot?.getObjectById(mesh.id)===mesh,
-      get drawing(){return !!stroke;},history:{scope:'paint',undo,redo,apply:replay}};
+      get drawing(){return !!stroke||pending;},history:{scope:'paint',undo,redo,apply:replay}};
     el('open').textContent='Done';
     el('panel').hidden=false;
     el('tool').value='paint';
@@ -169,7 +187,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }));
       const channels={};
       for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
-      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels});
+      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe});
       view.hasEdits=true;
       checkpoint();
     }
@@ -301,9 +319,49 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       catch(error) { close(); notify(error.message,true); return; }
       if(abort.signal.aborted) return;
     }
+    async function generate(action){
+      const mode=el('output').value;
+      const output={normal:'normalMap',ao:'aoMap',curvature:'roughnessMap'}[mode];
+      const baking=action==='bake';
+      if(baking){
+        if(!source) throw Error('Capture a detailed mesh first.');
+        if(channel!==output) throw Error('Select the destination paint channel shown beside the output.');
+        if(overlaps(uv)) throw Error('Resolve UV overlaps before baking.');
+      }else if(!['map','emissiveMap'].includes(channel)) throw Error('Select Base color or Emission.');
+      if(!current().visible) throw Error('Show the active layer first.');
+      pending=true;
+      cancelled=false;
+      el('stop').hidden=!baking;
+      el('progress').textContent=baking?'Baking…':'';
+      const next=baking?recipe:readNodes();
+      function check(){
+        if(abort.signal.aborted||cancelled||geometry!==mesh.geometry||mesh.material.map!==baseTexture)
+          throw Error('Bake cancelled.');
+      }
+      try{
+        const pixels=baking?await bake(source,mesh,size,mode,fraction=>{
+          check();
+          el('progress').textContent='Baking '+Math.round(fraction*100)+'%';
+        }):pattern(next,size);
+        check();
+        const before=snapshot();
+        current().ctx.putImageData(new ImageData(pixels,size),0,0);
+        recipe=next;
+        stroke={before};
+        draw();
+        finish();
+        if(baking) el('progress').textContent='Baked into layer '+(active+1);
+      }catch(error){
+        if(!abort.signal.aborted) el('progress').textContent=error.message;
+        throw error;
+      }finally{
+        pending=false;
+        if(!abort.signal.aborted) el('stop').hidden=true;
+      }
+    }
     listen(el('panel'),'click',async event=>{
       const action=event.target.dataset.uv;
-      if(!action||stroke) return;
+      if(!action||stroke||pending) return;
       try {
         if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
         if(action==='unwrap' || (!uv && action==='existing')) {
@@ -314,6 +372,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           if(!['existing','unwrap'].includes(action)) throw Error('Choose UVs first.');
           return await start(action==='existing');
         }
+        if(action==='bake'||action==='generate') return await generate(action);
         if(action==='existing') return;
         if(action==='unwrap') {
           const layout=unwrap(geometry,seams,false,size);
@@ -340,7 +399,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     listen(el('panel'),'change',event=>{
       if(!uv) return;
       const id=event.target.id;
-      if(stroke){
+      if(stroke||pending){
         el('channel').value=channel;
         return sync();
       }
@@ -361,7 +420,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
       sync();
     });
-    function snapshot() { return {channel,active,image:current().ctx.getImageData(0,0,size,size)}; }
+    function snapshot() { return {channel,active,recipe,image:current().ctx.getImageData(0,0,size,size)}; }
     function finish(cancel=false) {
       if(!stroke) return;
       const before=stroke.before;
@@ -432,7 +491,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     for(const target of [map,view.canvas]) {
       listen(target,'pointerdown',event=>{
-        if(!uv||el('tool').value==='orbit') return;
+        if(!uv||pending||el('tool').value==='orbit') return;
         event.stopImmediatePropagation();
         if(stroke) return;
         if(geometry!==mesh.geometry || mesh.material.map!==baseTexture) {

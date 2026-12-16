@@ -633,3 +633,9 @@ body.focus-view { overflow:hidden; }
 .modifier-panel .modifier-card select { width:132px; max-width:65%; }
 #stamp-map { display:block; width:150px; height:150px; border-radius:50%; touch-action:none; margin:10px auto; background:#0b1013; outline:1px solid #4d8a76; }
 #stamp-clear { min-height:44px; display:block; margin:0 auto 14px; }
+#uv-panel summary, #uv-capture { min-height:44px; line-height:44px; color:#74e7c8; }
+#uv-panel details { border-bottom:1px solid #397a61; padding:4px 0; }
+#uv-chain > div { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:8px; }
+#uv-chain button, #uv-chain select, #uv-library { min-width:44px; min-height:44px; }
+#uv-chain input { width:80px; }
+#uv-swatch { display:block; margin:8px auto; }

@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 28 UV packing and layered PBR painting implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 29 surface baking and procedural material nodes implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -434,13 +434,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Check seam projection, color spaces and exported channels.~~ Chromium touched both sides of a split plane and restored the channel layers. Decoded GLB pixels matched the painted values. Blender 4.3.2 read two sRGB and three non-color images at 512 pixels.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Check strokes across curved seams, memory use at 512 and 1024, channel switching, Android file picker and project reload. No physical device connected in Cloud.
 
-### 29–40 — Planned releases
+### Phase 29 — Surface baking and procedural materials
+
+- [x] ~~Bake normal, AO and curvature maps.~~ Capture a static source in world space, then project onto an aligned target. Bake at 256 or 512 pixels. Curvature writes an unsigned roughness mask. Eight rays approximate local occlusion.
+- [x] ~~Build and reuse procedural materials with touch controls.~~ A linear chain of up to eight nodes drives a two-color ramp. Projects retain the latest applied recipe. The device library stores up to 32 custom presets.
+- [x] ~~Transfer a detailed sculpt onto a textured low-detail mesh.~~ Chromium captured a 768-triangle subdivided mesh after a sculpt stroke. The 12-triangle target retained the procedural color and baked layers through project reload. Coverage includes cancellation, undo, redo, GLB inspection and Blender import.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Check memory, bake time, cancellation and seam quality at 256 and 512 pixels. Restart the app and check that saved presets remain. No device connected in Cloud.
+
+### 30–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 29 | Normal, AO and curvature baking, procedural materials, reusable libraries and touch node editing. Transfer a high-detail sculpt onto a textured low-detail mesh. |
 | 30 | Original humanoid, stylized and creature bases. Proportion sliders, hands, feet, eyes, teeth and facial loops. Verify extreme proportions under posing. |
 | 31 | IK/FK, pole targets, constraints, control rigs, improved weights and corrective deformation. Test joint limits and stable switching. |
 | 32 | Editable imported tracks, dope sheet, curves, interpolation, pose libraries, blending and retargeting. Compare sampled animation before and after interchange. |

@@ -1,8 +1,10 @@
+import {validateRecipe} from './bake.mjs';
 import {Vector3,Triangle} from '../vendor/three/build/three.module.js';
 
 export const paintings=new WeakMap();
 export const channels=['roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 export function validatePaint(data) {
+  if(data?.recipe!==undefined) validateRecipe(data.recipe);
   const limit = data?.size === 1024 ? 3 : 6;
   if(data?.channels!==undefined){
     if(!data.channels || typeof data.channels!=='object' || Array.isArray(data.channels))

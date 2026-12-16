@@ -175,3 +175,18 @@ Select a static mesh in Object mode and open **Build cage → Guided quads**. Ch
 Use **Preview quads** and **Simulate 60° bend** to compare peak edge length changes with the current cage. Red edges stretch or compress by more than 20%. Turn off the simulation and choose **Replace cage** or **Discard preview**. Replacement supports undo. Save a Sculta project to keep the applied cage and density settings, or use **Save cage OBJ** to export the quads.
 
 Use a closed convex part of up to 30,000 triangles. The generator projects 160 quads from the bounding box center. Thin details, holes, branches and overlapping shells can be missed. The simulated hinge is a diagnostic and does not use rig weights or edit the source.
+
+### Baking a sculpt onto a simpler mesh
+
+1. Select the static detailed mesh in Object mode. In the UV workspace tap **Capture bake source**. This stores one world-space copy in memory until another capture or app reload. The limit is 100,000 source triangles.
+2. Simplify the mesh or open an aligned target in the same session. Choose **Edit texture**, select 256 or 512 pixels, unwrap and check for overlaps. The target inherits the paint editor's 30,000 triangle limit.
+3. Choose Normal, Ambient occlusion or Roughness as the paint channel. **Add layer** protects existing paint. Open **Bake surface detail**, choose the matching output and tap **Bake layer**. The result replaces the active layer. Cancel leaves its pixels intact. Undo and redo work like a stroke.
+4. Save a Sculta project for editable layers, a GLB for the textured mesh or a PNG for the selected composite.
+
+The baker finds the closest source surface within 10% of its bounding-box diagonal. At least 90% of sampled target pixels must match. Nearby parts can project onto each other, so isolate thin or overlapping pieces. Normals use the target tangent frame. AO uses eight short hemisphere rays. Curvature measures unsigned changes in surface normals and goes into roughness as a grayscale mask. Adjust opacity for a subtler effect.
+
+### Material nodes
+
+Open **Material nodes** on Base color or Emission. Build a chain of up to eight nodes using noise, stripes, checker, contrast and invert. Use the arrow to move a node up and the cross to remove one. Change the scale and two endpoint colors while watching the preview. **Apply to layer** replaces the selected layer. The project stores the last applied chain and the rendered pixels. Changing the chain requires another application to update the texture.
+
+The library includes two starting materials. Save up to 32 custom names in local app storage. Saving under an existing custom name replaces that preset. Clearing app data removes local presets.

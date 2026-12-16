@@ -199,6 +199,8 @@
         </details>
         <section class="sculpt-panel" aria-label="UV and texture paint">
           <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
+          <button id="uv-capture">Capture bake source</button>
+          <small id="uv-source" role="status">Select the detailed mesh first. Capture keeps a copy in this session.</small>
           <div id="uv-panel" hidden>
             <div class="sculpt-actions">
               <label>Map size <select id="uv-size"><option>256</option><option selected>512</option><option>1024</option></select></label>
@@ -215,6 +217,29 @@
             </select></label>
             <label id="uv-scalar" hidden>Value <input id="uv-value" type="range" min="0" max="255" value="128"><output id="uv-number">128</output></label>
             <small id="uv-hint"></small>
+            <details id="uv-baker">
+              <summary>Bake surface detail</summary>
+              <p>Align the target with the captured mesh. Use a 256 or 512 px map. Bake replaces the active layer. Add a layer first to keep existing paint.</p>
+              <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option></select></label>
+              <button data-uv="bake">Bake layer</button>
+              <button id="uv-stop" hidden>Cancel bake</button>
+              <p id="uv-progress" role="status"></p>
+            </details>
+            <details id="uv-nodes">
+              <summary>Material nodes</summary>
+              <p>Nodes run from top to bottom. Apply replaces the active base color or emission layer.</p>
+              <div id="uv-chain"></div>
+              <button id="uv-append">Add node</button>
+              <label>Low <input type="color" id="uv-low"></label>
+              <label>High <input type="color" id="uv-high"></label>
+              <canvas width="128" height="128" id="uv-swatch" aria-label="Material preview"></canvas>
+              <button data-uv="generate">Apply to layer</button>
+              <label>Name <input id="uv-name" maxlength="32" placeholder="Material name"></label>
+              <button id="uv-store">Save on device</button>
+              <label>Library <select id="uv-library"></select></label>
+              <button id="uv-load">Load nodes</button>
+              <button id="uv-remove">Remove preset</button>
+            </details>
             <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
             <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
             <label><input type="checkbox" id="uv-check"> Checker</label>
