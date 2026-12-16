@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {match,solve,soften,corrective} from '../app/src/main/assets/js/limb.mjs';
+function chain(){
+ const bones=[new T.Bone(),new T.Bone(),new T.Bone()];
+ bones[0].add(bones[1]); bones[1].add(bones[2]);
+ bones[1].position.x=bones[2].position.x=1;
+ return bones;
+}
+test('two-bone pole changes bend side without moving target and matching preserves twist',()=>{
+ for(const sign of [1,-1]){
+  const bones=chain();
+  bones[0].rotation.x=.4;
+  const r=solve(bones,[1,0,0],[0,sign,0]);
+  assert.ok(r.error<1e-6);
+  assert.ok(match(bones).pole[1]*sign>.99);
+  const before=bones.map(b=>b.quaternion.clone());
+  for(let i=0;i<30;i++){
+   const {target,pole}=match(bones);
+   solve(bones,target,pole);
+  }
+  assert.ok(before.every((q,i)=>q.angleTo(bones[i].quaternion)<1e-6));
+ }
+});
+test('singular, unreachable and limited targets remain finite',()=>{
+ const bones=chain();
+ for(const x of [0,8,1.5]){
+   solve(bones,[x,0,0],[1,0,0]);
+   assert.ok(match(bones).target.every(Number.isFinite));
+ }
+ bones[1].userData.limit=15;
+ assert.ok(solve(bones,[1,0,0],[0,1,0]).error>.1);
+ assert.ok(Math.abs(bones[1].rotation.z)<=Math.PI/12+1e-6);
+ assert.throws(()=>solve(bones,[NaN,0,0],[0,1,0]));
+});
+test('joint blending conserves weight, corrective expands radially and fades with distance',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,.1,0,2,.1,0],3));
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,0,0,0,0,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0,1,0,0,0],4));
+ const zone={center:new T.Vector3(),axis:new T.Vector3(1,0,0),radius:.5,parent:0,child:1};
+ soften(g,zone);
+ assert.ok(g.attributes.skinWeight.getY(0)>0);
+ assert.equal(g.attributes.skinWeight.getY(1),0);
+ assert.ok(Math.abs(g.attributes.skinWeight.getX(0)+g.attributes.skinWeight.getY(0)-1)<1e-6);
+ const delta=corrective(g,zone);
+ assert.ok(delta.getY(0)>0);
+ assert.equal(delta.getY(1),0);
+});

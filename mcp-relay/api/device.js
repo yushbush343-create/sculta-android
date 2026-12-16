@@ -37,7 +37,7 @@ export default async function handler(req, res) {
   if (!key.ok) return res.status(400).json({ ok: false, error: key.error });
 
   let record;
-  try { record = await getTunnel(key.key); }
+  try { record = await getTunnel(key.key, { bypassCache: true }); }
   catch (error) { return res.status(503).json({ ok: false, error: error.message || 'Relay storage is unavailable.' }); }
   if (!record || record.mode !== 'poll' || !record.token) {
     return res.status(409).json({ ok: false, error: 'This Sculta device is not registered for relay polling.' });

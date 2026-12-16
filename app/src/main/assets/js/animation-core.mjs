@@ -31,7 +31,7 @@ function normalizeKeyframe(input) {
   };
 }
 
-export function createAnimationTrack(objectId, keyframes = []) {
+export function createAnimationTrack(objectId, keyframes = [], step = false) {
   if (typeof objectId !== 'string' || !objectId.trim() || objectId.length > 128) {
     throw new TypeError('Animation target ID is required.');
   }
@@ -40,11 +40,11 @@ export function createAnimationTrack(objectId, keyframes = []) {
   for (let index = 1; index < normalized.length; index += 1) {
     if (normalized[index - 1].time === normalized[index].time) throw new RangeError('A track cannot contain duplicate keyframe times.');
   }
-  return { objectId, keyframes: normalized };
+  return { objectId, keyframes: normalized, ...(step === true ? {step:true} : {}) };
 }
 
 export function upsertKeyframe(track, input) {
-  const current = createAnimationTrack(track?.objectId, track?.keyframes ?? []);
+  const current = createAnimationTrack(track?.objectId, track?.keyframes ?? [],track?.step);
   const keyframe = normalizeKeyframe(input);
   const next = current.keyframes.filter((item) => item.time !== keyframe.time);
   if (next.length >= MAX_KEYFRAMES) throw new RangeError('Animation track has reached its keyframe limit.');
@@ -73,7 +73,7 @@ function slerp(a, b, t) {
 }
 
 export function sampleAnimationTrack(track, time) {
-  const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? []);
+  const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? [],track?.step);
   const at = Math.max(0, finite(time, 'Playback time'));
   const keys = normalized.keyframes;
   if (!keys.length) return null;
@@ -83,6 +83,7 @@ export function sampleAnimationTrack(track, time) {
   while (right < keys.length && keys[right].time < at) right += 1;
   const leftKey = keys[right - 1];
   const rightKey = keys[right];
+  if(normalized.step) return structuredClone((at===rightKey.time?rightKey:leftKey).transform);
   const amount = (at - leftKey.time) / (rightKey.time - leftKey.time);
   const lerp = (a, b) => a.map((value, index) => value + (b[index] - value) * amount);
   return {

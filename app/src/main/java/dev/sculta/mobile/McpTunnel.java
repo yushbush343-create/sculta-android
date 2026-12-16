@@ -73,6 +73,7 @@ public final class McpTunnel {
                                 "Connected to the permanent Vercel relay over outbound HTTPS. No public tunnel is needed.");
                     }
                     JSONObject job = pollNextJob();
+                    if (!running.get()) break;
                     if (job != null) executeJob(job);
                     else sleep(IDLE_POLL_INTERVAL_MS);
                     consecutiveFailures = 0;

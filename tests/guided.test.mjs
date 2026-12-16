@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {BoxGeometry,SphereGeometry,PlaneGeometry} from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {inspect,edit} from '../app/src/main/assets/js/retopo.mjs';
+import {generate,paintBand,bend} from '../app/src/main/assets/js/guided.mjs';
+const box=new BoxGeometry(2,4,2);
+test('welded outward quads on every guide axis',()=>{
+  for(const axis of [0,1,2]){
+    const cage=generate(new SphereGeometry(1,16,12),axis);
+    const info=inspect(cage);
+    assert.equal(info.quads,160);
+    assert.equal(info.winding,0);
+    assert.ok([...info.links.values()].every(f=>f.length===2));
+    assert.equal(info.poles,8);
+  }
+});
+test('paint concentrates loops without changing budget or manual data',()=>{
+  const base=generate(box,1);
+  const bands=paintBand(undefined,1,0.51,1);
+  const dense=generate(box,1,bands);
+  const count=c=>c.points.filter(p=>Math.abs(p[1])<0.5).length;
+  assert.ok(count(dense)>count(base));
+  assert.equal(dense.faces.length,base.faces.length);
+  assert.deepEqual(edit(dense,'move',[0]).bands,bands);
+  assert.equal(paintBand(bands,1,0.51,-1).weights[4],0);
+  assert.throws(()=>inspect({...base,bands:{axis:1,weights:[Infinity]}}));
+});
+test('reject open surfaces and measure simulated strain without mutating cage',()=>{
+  assert.throws(()=>generate(new PlaneGeometry(),1));
+  const manual={points:[[-1,-2,1],[1,-2,1],[1,2,1],[-1,2,1]],edges:[],faces:[[0,1,2,3]]};
+  const copy=structuredClone(manual);
+  assert.ok(bend(manual,box,1).peak>0);
+  assert.deepEqual(manual,copy);
+});
+test('compare a hand-authored box cage and guided cage on the same 60 degree hinge',()=>{
+  const manual={
+    points:[[-1,-2,-1],[1,-2,-1],[1,-2,1],[-1,-2,1],[-1,2,-1],[1,2,-1],[1,2,1],[-1,2,1]],
+    edges:[],faces:[[0,1,2,3],[7,6,5,4],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
+  };
+  assert.equal(inspect(manual).winding,0);
+  const coarse=bend(manual,box,1);
+  const guided=bend(generate(box,1),box,1);
+  assert.ok(Math.abs(coarse.peak-(1-Math.sqrt(3)/2+0.25))<1e-6);
+  assert.ok(guided.hot.length>0);
+  console.log('Peak strain manual / guided',coarse.peak,guided.peak);
+});

@@ -1,0 +1,99 @@
+import {Ray,Vector3} from '../vendor/three/build/three.module.js';
+import {inspect} from './retopo.mjs';
+
+export function paintBand(previous,axis,t,step) {
+  const weights=previous?.axis===axis?[...previous.weights]:Array(8).fill(0);
+  const i=Math.max(0,Math.min(7,Math.floor(t*8)));
+  weights[i]=Math.max(0,Math.min(3,weights[i]+step));
+  return {axis,weights};
+}
+
+// Invert the cumulative density to distribute a fixed number of loops.
+function spacing(weights,t) {
+  let remaining=t*weights.reduce((sum,w)=>sum+1+w,0);
+  for(let i=0;i<weights.length;i++){
+    if(remaining<=1+weights[i]) return (i+remaining/(1+weights[i]))/weights.length;
+    remaining-=1+weights[i];
+  }
+  return 1;
+}
+
+export function generate(geometry,axis,bands=paintBand(null,axis,0,0)) {
+  const cage={points:[],edges:[],faces:[],bands};
+  inspect(cage);
+  if(axis!==bands.axis) throw Error('Clear density before changing axis.');
+  const {index,attributes:{position}}=geometry;
+  const total=index?.count??position.count;
+  if(total>90000) throw Error('Use a source with at most 30,000 triangles.');
+  geometry.computeBoundingBox();
+  const box=geometry.boundingBox, size=box.getSize(new Vector3()).toArray();
+  if(Math.min(...size)<=0) throw Error('Choose a closed volume.');
+  const center=box.getCenter(new Vector3());
+  const ray=new Ray(center),hit=new Vector3(),a=new Vector3(),b=new Vector3(),c=new Vector3();
+  const read=(v,i)=>v.fromBufferAttribute(position,index?index.getX(i):i);
+  const steps=[4,4,4], ids=new Map();
+  steps[axis]=8;
+  // Share integer grid keys at seams before projecting the six panels.
+  function vertex(grid) {
+    const key=grid.join(',');
+    if(ids.has(key)) return ids.get(key);
+    ray.direction.fromArray(grid.map((v,i)=>{
+      const t=v/steps[i];
+      return ((i===axis?spacing(bands.weights,t):t)-0.5)*size[i];
+    })).normalize();
+    let distance;
+    // Retry exact seam hits that round outside both neighboring triangles.
+    for(let attempt=0;attempt<2 && distance===undefined;attempt++){
+      if(attempt) ray.direction.add(new Vector3(1e-8,-2e-8,3e-8)).normalize();
+      for(let i=0;i<total;i+=3){
+        if(!ray.intersectTriangle(read(a,i),read(b,i+1),read(c,i+2),false,hit)) continue;
+        const d=hit.distanceTo(center);
+        if(distance!==undefined && Math.abs(distance-d)>1e-5*Math.max(...size))
+          throw Error('Multiple surfaces along a ray. Isolate a convex part.');
+        distance=d;
+      }
+    }
+    if(!distance) throw Error('Projection missed. Use a closed, center-visible mesh.');
+    const id=cage.points.push(ray.at(distance,hit).toArray())-1;
+    ids.set(key,id);
+    return id;
+  }
+  for(let normal=0;normal<3;normal++){
+    const u=(normal+1)%3,v=(normal+2)%3;
+    for(const side of [0,1]){
+      function point(x,y){
+        const grid=[];
+        grid[normal]=side*steps[normal];
+        grid[u]=x;
+        grid[v]=y;
+        return vertex(grid);
+      }
+      for(let x=0;x<steps[u];x++) for(let y=0;y<steps[v];y++){
+        const f=[point(x,y),point(x+1,y),point(x+1,y+1),point(x,y+1)];
+        cage.faces.push(side?f:f.reverse());
+      }
+    }
+  }
+  inspect(cage);
+  return cage;
+}
+
+// Two rigid transforms blended across the central half of the source.
+export function bend(cage,geometry,axis) {
+  if(!geometry.boundingBox) geometry.computeBoundingBox();
+  const box=geometry.boundingBox,center=box.getCenter(new Vector3());
+  const span=box.getSize(new Vector3()).getComponent(axis)||1;
+  const hinge=new Vector3().setComponent((axis+1)%3,1);
+  const original=cage.points.map(p=>new Vector3(...p).sub(center));
+  const bent=original.map(p=>{
+    const weight=Math.min(1,Math.max(0,0.5+2*p.getComponent(axis)/span));
+    return p.clone().lerp(p.clone().applyAxisAngle(hinge,Math.PI/3),weight);
+  });
+  let peak=0;
+  const hot=inspect(cage).lines.filter(([i,j])=>{
+    const strain=Math.abs(bent[i].distanceTo(bent[j])/original[i].distanceTo(original[j])-1);
+    peak=Math.max(peak,strain);
+    return strain>0.2;
+  });
+  return {peak,hot,points:bent.map(p=>p.add(center).toArray())};
+}

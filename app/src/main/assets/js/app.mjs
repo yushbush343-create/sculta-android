@@ -1,7 +1,20 @@
+import {binaryFbx} from './binary-fbx.mjs';
+import {restoreStudio,renderOutput} from './render.mjs';
+import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
+import {bindMotion,refreshMotion} from "./motion-editor.mjs";
+import {layersFor} from './sculpt-layers.mjs';
+import {drawOutliner,organization} from './outliner.mjs';
+import {bindWorkspaces} from './workspaces.mjs';
+import {bindPerformance} from './performance-panel.mjs';
+import {nextAction} from './history.mjs';
+import {preflight,verifyBytes} from './preflight.mjs';
+import {bindRegions,renderRegions} from './region-panel.mjs';
+import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
+import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
-import { executeScultaTool } from './mcp-tools.mjs';
-import { createProject, parseProject, serializeProject } from './project-core.mjs';
+import {bindMcpEditor} from './mcp-editor.mjs';
+import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
 import { animationTimelineEnd } from './animation-core.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
@@ -58,14 +71,16 @@ let previewUrl = null;
 let toastTimer = null;
 let currentRevision = 0;
 let appBusy = false;
+let pendingReset;
 let assetDbPromise = null;
 
 function openAssetStore() {
   if (assetDbPromise) return assetDbPromise;
   assetDbPromise = new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) return reject(new Error('Local mesh storage is unavailable in this WebView.'));
-    const request = indexedDB.open('sculta-mobile-assets', 1);
+    const request = indexedDB.open('sculta-mobile-assets', 2);
     request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('checkpoints')) request.result.createObjectStore('checkpoints');
       if (!request.result.objectStoreNames.contains('meshes')) request.result.createObjectStore('meshes');
     };
     request.onsuccess = () => resolve(request.result);
@@ -125,11 +140,13 @@ function setStatus(state, label) {
 
 function setBusy(busy) {
   appBusy = busy;
+  editor.readOnly = busy;
   for (const id of ['run-button', 'undo-button', 'reset-button', 'import-button', 'export-button', 'inspect-button', 'spec-button', 'apply-transform', 'undo-edit-button', 'extrude-face-button', 'inset-face-button', 'bevel-edge-button', 'animation-keyframe', 'animation-play', 'animation-stop']) {
     el(id).disabled = busy || !session;
   }
   el('run-button').textContent = busy ? 'Building…' : '▶  Build';
   updateEditState(viewport?.describeEditState() || { mode: 'object', selectionCount: 0, canUndo: false });
+  updateAnimationPanel();
 }
 
 function notify(message, isError = false) {
@@ -171,27 +188,53 @@ function updateSceneList(items) {
     return;
   }
 
-  for (const item of items) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'scene-item';
-    button.dataset.objectId = item.id;
-    button.style.paddingLeft = `${9 + item.depth * 14}px`;
-    const icon = document.createElement('span');
-    icon.className = 'scene-item-icon';
-    icon.textContent = item.type === 'Mesh' ? '◇' : '▸';
-    const label = document.createElement('span');
-    label.textContent = item.name;
-    button.append(icon, label);
-    button.addEventListener('click', () => viewport?.selectObject(item.id));
-    sceneList.append(button);
-  }
+  drawOutliner(viewport,sceneList,items);
 }
 
 function updateSelectedObject(selection) {
+  el('collection').value=organization.get(viewport?.selectedObject)?.group??'';
+  el('assign-group').disabled=!viewport?.selectedObject?.isMesh;
   for (const button of sceneList.querySelectorAll('.scene-item')) {
     button.classList.toggle('selected', Boolean(selection && button.dataset.objectId === selection.id));
   }
+}
+function renderSculptPanel() {
+  if (!viewport || !el('sculpt-mode-toggle')) return;
+  const mesh = viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh;
+  const hasModifiers = mesh && (viewport.modifierStacks.get(viewport.selectedObject.uuid) || []).length > 0;
+  const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
+  const active = Boolean(viewport.sculptMode);
+  const layers=layersFor.get(viewport.selectedObject);
+  const index=layers?.active??0;
+  const opacity=layers?.items[index]?.opacity??1;
+  const busyLayer=appBusy || !active || !!viewport.sculptStroke;
+  el('layer-index').replaceChildren(...(layers?layers.items.map((item,i)=>new Option('Layer '+(i+1),i)):[new Option('Base',0)]));
+  el('layer-index').value=index;
+  el('layer-count').textContent=(layers?.items.length??0)+' / 4';
+  el('layer-add').disabled=busyLayer || layers?.items.length===4;
+  el('layer-opacity').value=opacity;
+  el('layer-toggle').textContent=opacity?'Hide layer':'Show at 100%';
+  for(const name of ['index','remove','opacity','toggle','bake']) el('layer-'+name).disabled=busyLayer||!layers;
+  for(const name of ['alpha','pressure','spacing','rotation']) el('sculpt-'+name).disabled=busyLayer;
+  el('layer-hint').textContent=opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
+  renderLevels(canSculpt);
+  renderRegions(viewport,appBusy || !active);
+  el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
+  const lastEdit = viewport.editHistory.at(-1);
+  el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || lastEdit?.kind !== 'remesh' || levelsFor.has(lastEdit.output);
+  el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
+  el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
+  el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
+  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
+  el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
+  el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
+  el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
+  el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
+    ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'
+    : active
+    ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
+    : hasModifiers ? 'Apply or remove this mesh modifier stack before sculpting.'
+      : 'Select a mesh in Object mode, then enter Sculpt Mode. Sculpt history is separate from object/edit history.';
 }
 
 function renderModifierStack() {
@@ -199,14 +242,22 @@ function renderModifierStack() {
   if (!list || !viewport) return;
   const stack = viewport.selectedModifierStack();
   el('modifier-count').textContent = `${stack.length} MODIFIER${stack.length === 1 ? '' : 'S'}`;
-  el('add-bevel-modifier').disabled = appBusy || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
-  el('add-mirror-modifier').disabled = appBusy || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
+  el('add-bevel-modifier').disabled = appBusy || viewport.selectedObject?.isSkinnedMesh || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
+  el('add-mirror-modifier').disabled = appBusy || viewport.selectedObject?.isSkinnedMesh || !viewport.selectedObject?.isMesh || viewport.componentMode !== 'object';
   el('apply-modifiers').disabled = appBusy || !stack.length;
+  const picker=el('mod-target'), prior=picker.value;
+  const targets=viewport.sceneItems.filter(item=>item.type==='Mesh' && item.id!==viewport.selectedObject?.uuid);
+  picker.replaceChildren(...(targets.length?targets.map((item,i)=>new Option((i+1)+' · '+item.name,item.id)):[new Option('No other mesh','')]));
+  if(targets.some(t=>t.id===prior)) picker.value=prior;
+  for(const button of document.querySelectorAll('[data-add-mod]'))
+    button.disabled=el('add-mirror-modifier').disabled || (!targets.length && ['boolean','shrinkwrap'].includes(button.dataset.addMod));
+  const triangles=viewport.selectedObject?.geometry?.index?.count/3;
+  el('mod-triangles').textContent=triangles?triangles+' triangles':'';
   list.replaceChildren();
   if (!stack.length) {
     const empty = document.createElement('p');
     empty.className = 'scene-empty';
-    empty.textContent = viewport.selectedObject?.isMesh ? 'No modifiers. Add Bevel or Mirror.' : 'Select a mesh in Object mode to add modifiers.';
+    empty.textContent = viewport.selectedObject?.isSkinnedMesh ? 'Skin weights require fixed topology.' : viewport.selectedObject?.isMesh ? 'Choose a modifier to preview it.' : 'Select a mesh in Object mode to add modifiers.';
     list.append(empty);
     return;
   }
@@ -217,7 +268,7 @@ function renderModifierStack() {
     const head = document.createElement('div');
     head.className = 'modifier-card-head';
     const name = document.createElement('strong');
-    name.textContent = modifier.type === 'bevel' ? 'BEVEL' : 'MIRROR';
+    name.textContent = modifier.type.toUpperCase()+(modifier.target?' · '+modifier.target.name:'');
     const actions = document.createElement('div');
     actions.className = 'modifier-card-actions';
     for (const [action, label] of [['toggle', modifier.enabled ? 'On' : 'Off'], ['up', '↑'], ['down', '↓'], ['remove', '×']]) {
@@ -232,10 +283,12 @@ function renderModifierStack() {
       const input = document.createElement(type === 'select' ? 'select' : 'input');
       if (type === 'select') {
         for (const optionValue of options) {
-          const option = document.createElement('option'); option.value = optionValue; option.textContent = optionValue.toUpperCase(); input.append(option);
+          const option = document.createElement('option'); option.value = optionValue; option.textContent = optionValue==='add'?'UNION':optionValue.toUpperCase(); input.append(option);
         }
       } else if (type === 'checkbox') input.type = 'checkbox';
       else { input.type = 'number'; input.step = '0.01'; input.min = '0'; }
+      if(prop==='offset') input.removeAttribute('min');
+      if(['levels','iterations','count'].includes(prop)) input.step='1';
       input.dataset.modifierProp = prop;
       if (type === 'checkbox') input.checked = Boolean(value); else input.value = String(value);
       label.append(input); card.append(label);
@@ -244,10 +297,17 @@ function renderModifierStack() {
       addField('Width', 'width', modifier.width);
       addField('Angle °', 'angle', modifier.angle);
       addField('Segments', 'segments', modifier.segments);
-    } else {
+    } else if(modifier.type==='mirror') {
       addField('Axis', 'axis', modifier.axis, 'select', ['x','y','z']);
       addField('Merge seam', 'merge', modifier.merge, 'checkbox');
       addField('Merge tolerance', 'mergeThreshold', modifier.mergeThreshold);
+    } else {
+      const fields={subdivision:['levels'],solidify:['thickness'],array:['axis','count','offset'],
+        smooth:['strength','iterations'],shrinkwrap:['strength'],decimate:['ratio'],boolean:['operation']};
+      for(const field of fields[modifier.type]) {
+        const choices={axis:['x','y','z'],operation:['subtract','add','intersect']}[field];
+        addField(field[0].toUpperCase()+field.slice(1),field,modifier[field],choices?'select':'number',choices);
+      }
     }
     list.append(card);
   }
@@ -274,8 +334,10 @@ function renderMaterialPanel() {
   el('material-metalness-value').textContent = settings.metalness.toFixed(2);
   el('material-roughness-value').textContent = settings.roughness.toFixed(2);
   el('material-opacity-value').textContent = settings.opacity.toFixed(2);
-  el('material-clear-texture').disabled = appBusy || !selected || !settings.hasTexture;
-  el('material-texture-name').textContent = settings.hasTexture ? (settings.textureName || 'Image texture applied') : 'No image texture';
+  const material=viewport.selectedObject.material;
+  const texture=(Array.isArray(material)?material[0]:material)?.[el('material-slot').value];
+  el('material-clear-texture').disabled = appBusy || !selected || !texture;
+  el('material-texture-name').textContent = texture ? (texture.name || 'Image texture applied') : 'No image texture';
 }
 
 function updateEditState(state) {
@@ -289,24 +351,29 @@ function updateEditState(state) {
     button.classList.toggle('active', button.dataset.componentMode === mode);
   }
   el('apply-transform').disabled = appBusy || !session || count === 0;
+  updateHistoryButtons();
   el('undo-edit-button').disabled = appBusy || !session || !state?.canUndo;
-  for (const button of document.querySelectorAll('[data-component-mode]')) button.disabled = appBusy || !session;
+  for (const button of document.querySelectorAll('[data-component-mode]')) {
+    button.disabled = appBusy || !session || (button.dataset.componentMode!=='object' && !!viewport?.selectedObject?.isSkinnedMesh);
+  }
   const canEditFaces = Boolean(!appBusy && session && mode === 'face' && count > 0);
   el('extrude-face-button').disabled = !canEditFaces;
   el('inset-face-button').disabled = !canEditFaces;
   el('bevel-edge-button').disabled = appBusy || !session || mode !== 'edge' || count === 0;
   renderModifierStack();
   renderMaterialPanel();
+  renderSculptPanel();
   meshEditHint.textContent = state?.hasEdits
     ? 'Mesh changed in the live viewport. Export as GLB to preserve these edits; rebuild to return to the script version.'
     : mode === 'object'
       ? 'Tap a part or choose it in the hierarchy. Move, rotate, or scale the whole object.'
       : mode === 'face'
-        ? 'Tap a triangle to select it. Use Extrude or Inset for real mesh geometry changes; hold Shift to multi-select.'
-        : `Tap the model to select ${mode}s. Hold Shift while tapping to add or remove components.`;
+        ? 'Tap a triangle to select it. Use Extrude or Inset for real mesh geometry changes; use Multi-select or Shift.'
+        : `Tap the model to select ${mode}s. Use Multi-select or Shift to add or remove components.`;
 }
 
 function renderRigPanel() {
+  syncWardrobe(viewport);
   if (!viewport) return;
   const state = viewport.describeRig();
   const canRig = Boolean(viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh && viewport.componentMode === 'object');
@@ -317,14 +384,33 @@ function renderRigPanel() {
   el('rigging-status').textContent = state.isRigged ? `${state.bones.length} BONES · ${state.activeBoneId}`.toUpperCase() : 'NO RIG';
   const selected = state.activeBoneId || '';
   const current = el('rig-bone').value;
-  el('rig-bone').innerHTML = state.isRigged
-    ? state.bones.map((bone) => `<option value="${bone.id}">${bone.name}</option>`).join('')
-    : '<option value="">No bones</option>';
-  if (state.isRigged) el('rig-bone').value = selected;
+  el('rig-bone').replaceChildren(...(state.isRigged
+    ? state.bones.map(bone=>new Option(bone.name,bone.id))
+    : [new Option('No bones','')]));
+  if(state.isRigged) el('rig-bone').value=selected;
+  refreshCharacter(viewport);
 }
 
+let listedClips;
+el('imported-clip').onchange = event => {
+  try { viewport.selectImportedClip(Number(event.target.value)); }
+  catch (error) { notify(error.message, true); }
+};
+
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
+  refreshMotion();
+  syncFace(viewport);
   if (!state || !el('animation-time')) return;
+  const picker = el('imported-clip');
+  const clips = viewport?.importedClips;
+  if (clips !== listedClips) {
+    listedClips = clips;
+    picker.parentElement.hidden = !clips?.length;
+    picker.replaceChildren(...(clips || []).map((clip, index) =>
+      new Option(`${index + 1}. ${clip.name || 'Untitled'} · ${clip.duration.toFixed(2)}s`, index)));
+  }
+  picker.disabled = appBusy || !clips || clips.length < 2;
+  if (clips?.length && picker.selectedIndex !== viewport.importedClip) picker.selectedIndex = viewport.importedClip;
   const duration = animationTimelineEnd(state.duration || 0);
   el('animation-time').max = String(duration);
   el('animation-time').value = String(Math.min(state.currentTime || 0, duration));
@@ -347,10 +433,15 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
+      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderSculptPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
       onEditChange: updateEditState,
       onAnimationChange: updateAnimationPanel
     });
+    bindPerformance(viewport);
+    bindWorkspaces(viewport,notify);
+    viewport.onLevelChange = scheduleCheckpoint;
+    viewport.onLayerWarning=message=>notify(message,true);
+    viewport.onHistoryChange = updateHistoryButtons;
     return viewport;
   } catch (error) {
     viewportLoadError = error;
@@ -372,12 +463,12 @@ function clearPreview() {
   buildTime.textContent = 'No build yet';
 }
 
-async function renderCurrent() {
+async function renderCurrent(sceneBytes,animation) {
   const activeViewport = await ensureViewport();
   if (activeViewport) {
     try {
-      const glb = session.exportSceneBytes('glb');
-      await activeViewport.setModel(glb);
+      const glb = sceneBytes ?? session.exportSceneBytes('glb');
+      await activeViewport.setModel(glb, { imported: !!sceneBytes,animation });
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = null;
       previewImage.removeAttribute('src');
@@ -387,15 +478,36 @@ async function renderCurrent() {
       previewState.textContent = 'LIVE VIEWPORT';
       return;
     } catch (error) {
+      if (sceneBytes) throw error;
       console.warn('Could not load the scene into the interactive viewport:', error);
       activeViewport.clearModel();
     }
   }
 
+  if (sceneBytes) throw Error('GLB scenes require the interactive viewport.');
   const png = session.exportScenePngBytes(720, 'quad');
   if (typeof session.markRendered === 'function') session.markRendered();
   setPreview(png);
   previewState.textContent = 'STATIC PREVIEW';
+}
+
+async function evaluateScene(code) {
+  // A standalone GLB can contain overlapping parts, skins and motion.
+  // Compound scripts still use the strict solid engine.
+  const scene = /^\w+\s*=\s*load\s*\(\s*"([\w.-]+\.glb)"\s*\)\s*;?$/i.exec(code);
+  let result;
+  if (scene) {
+    const db = await openAssetStore();
+    const data = await idbRequest(db.transaction('meshes').objectStore('meshes').get(scene[1]));
+    if (!data) throw Error('Import ' + scene[1] + ' again before building.');
+    await renderCurrent(new Uint8Array(data));
+    session.tx('reset');
+    result = { text: 'GLB scene · ' + scene[1] };
+  } else {
+    result = session.eval(code, { strict: true });
+    await renderCurrent();
+  }
+  return {result,scene};
 }
 
 async function buildModel() {
@@ -406,16 +518,17 @@ async function buildModel() {
   const start = performance.now();
   previewState.textContent = 'BUILDING…';
   try {
-    const result = session.eval(code, { strict: true });
+    await protectScene();
+    const {result,scene}=await evaluateScene(code);
+    if (el('preflight').open) checkExport();
     currentRevision += 1;
-    await renderCurrent();
     buildTime.textContent = `${(performance.now() - start).toFixed(1)} ms · REV ${currentRevision}`;
     previewState.textContent = 'BUILD SUCCESS';
-    messageText.textContent = 'Geometry generated locally. Strict manifold validation is enabled.';
-    notify('Model built and rendered on this device.');
+    const loaded = viewport?.importedClips?.length ? 'GLB loaded. Find imported clips in the animation timeline.' : 'GLB scene loaded.';
+    notify(scene ? loaded : 'Model built and rendered on this device.');
     inspectorOutput.textContent = result.text || JSON.stringify(result, null, 2);
   } catch (error) {
-    clearPreview();
+    if (!viewport?.modelRoot) clearPreview();
     previewState.textContent = 'BUILD FAILED';
     notify(error instanceof Error ? error.message : String(error), true);
     inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
@@ -424,22 +537,38 @@ async function buildModel() {
   }
 }
 
-async function undoModel() {
-  if (!session) return;
-  try {
-    session.tx('undo');
-    await renderCurrent();
-    currentRevision += 1;
-    buildTime.textContent = `UNDO · REV ${currentRevision}`;
-    notify('Last modeling transaction undone.');
-  } catch (error) {
-    notify(error.message || String(error), true);
-  }
+function updateHistoryButtons() {
+  const redo = viewport && nextAction(viewport,'redo');
+  el('redo-button').disabled = appBusy || !redo;
+  el('redo-button').title = redo ? 'Redo ' + redo.scope : 'No edit to redo';
 }
 
-function resetModel() {
-  if (!session) return;
+async function changeHistory(direction) {
+  if (!session || appBusy) throw Error('Wait for the engine to be ready.');
+  let scope = viewport?.stepHistory(direction);
+  if (!scope) {
+    if (direction==='redo') throw Error('No viewport edit to redo.');
+    if (viewport && nextAction(viewport,'redo')) throw Error('No earlier viewport edit. Redo is still available.');
+    if (viewport?.hasEdits || viewport?.organizationChanged || viewport?.paint || viewport?.retopo || viewport?.weights) {
+      throw Error('No earlier reversible edit. Save before rebuilding the script.');
+    }
+    session.tx('undo');
+    await renderCurrent();
+    scope='script';
+  }
+  currentRevision++;
+  updateHistoryButtons();
+  renderSculptPanel();
+  const verb = direction==='undo' ? 'Undid' : 'Redid';
+  notify(verb+' '+scope+' edit.');
+  return {success:true,revision:currentRevision,scope};
+}
+
+async function resetModel() {
+  if (!session || appBusy) return;
+  setBusy(true);
   try {
+    await protectScene();
     session.tx('reset');
     editor.value = '';
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* Reset still succeeds without storage. */ }
@@ -450,20 +579,19 @@ function resetModel() {
     notify('Scene reset. Your script editor is clear.');
   } catch (error) {
     notify(error.message || String(error), true);
+  } finally {
+    setBusy(false);
   }
 }
 
 function showInspector() {
   if (!session) return;
   try {
-    const observation = session.inspect();
-    const lint = session.lint();
+    const report = mcpContext.inspect();
     inspectorOutput.textContent = [
-      'SCENE OBSERVATION',
-      observation.text || JSON.stringify(observation, null, 2),
-      '',
-      'CRAFTSMANSHIP LINT',
-      lint.text || JSON.stringify(lint, null, 2)
+      report.source === 'viewport' ? 'LIVE VIEWPORT' : 'SCRIPT ENGINE',
+      report.observation, '', report.source === 'viewport' ? 'GLB CHECKS' : 'CRAFTSMANSHIP LINT',
+      report.craftsmanshipLint
     ].join('\n');
     inspector.hidden = false;
   } catch (error) {
@@ -472,28 +600,148 @@ function showInspector() {
   }
 }
 
+async function protectScene(interactive=true) {
+  const root=viewport?.modelRoot;
+  if (!root) return;
+  if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights?.drawing)
+    throw Error('Finish the stroke first.');
+  if (!viewport.hasEdits && !viewport.organizationChanged && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
+  const selected=viewport.selectedObject;
+  try {
+    await snapshotProject(true,true);
+  } catch(error) {
+    if (root!==viewport?.modelRoot || !interactive) throw error;
+    if (!window.confirm(error.message+'\nThe current scene cannot be saved as a project. Continue and risk losing edits?'))
+      throw Error('Cancelled. Current scene kept.');
+  }
+  if(root!==viewport?.modelRoot || selected!==viewport.selectedObject) throw Error('Scene changed. Try again.');
+}
+
+async function projectFile() {
+  const {project,packageBytes}=await snapshotProject();
+  const bytes=packageBytes ?? new TextEncoder().encode(serializeProject(project));
+  if(bytes.length>FILE_LIMIT) throw Error('Project exceeds 25 MiB.');
+  return bytes;
+}
+
+async function snapshotProject(checkpoint = false, measureOnly = false) {
+  if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
+  const root = viewport?.modelRoot;
+  const scene = root ? await viewport.exportEditedGlb({ project:true }) : null;
+  if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
+  const packed = scene && (checkpoint || scene.length > 12 * 1024 * 1024);
+  const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
+  const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
+  const project = createProject({
+    name: el('project-name').value || 'Untitled Project',
+    script: editor.value,
+    sceneSnapshot,
+    animationTracks: scene ? animation.tracks : [],
+    workspace: scene ? {
+      render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+    } : undefined,
+    importedClip: scene ? viewport.importedClip : 0,
+    animationTime: scene ? animation.currentTime : 0,
+    rigs: scene ? animation.rigs : []
+  });
+  if (measureOnly) return packageSize(project,scene.length);
+  return {project, packageBytes: packed ? packProject(project, scene) : null};
+}
+
+async function openProject(project, bytes) {
+  await protectScene();
+  if (bytes || project.sceneSnapshot) {
+    const activeViewport = await ensureViewport();
+    if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
+    await activeViewport.setModel(bytes ?? base64ToBytes(project.sceneSnapshot.data), { project: true, importedClip: project.importedClip, animation: project });
+    previewPlaceholder.hidden = true;
+    previewImage.hidden = true;
+    previewState.textContent = 'LIVE VIEWPORT';
+    const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
+    restoreStudio(activeViewport,project.workspace?.render);
+    if (project.workspace) {
+      el('workspace').value=project.workspace.mode || 'all';
+      el('workspace').dispatchEvent(new Event('change'));
+      activeViewport.camera.position.fromArray(project.workspace.position);
+      activeViewport.controls.target.fromArray(project.workspace.target);
+      activeViewport.controls.update();
+    }
+    notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
+  } else {
+    viewport?.clearModel();
+    notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
+  }
+  editor.value = project.script;
+  el('project-name').value = project.name;
+  updateLineCount();
+  persistDraft();
+}
+
+function checkExport(show=true) {
+  const format=el('export-format').value;
+  const clip=el('studio-clip');
+  const studio=format==='roblox';
+  const binary=format==='binaryfbx';
+  el('studio-clip-row').hidden=!studio&&!binary;
+  el('binary-options').hidden=!binary;
+  el('preflight').open=show;
+  const out=el('export-report');
+  if(format==='scultaproject') {
+    out.textContent='Tap Check current scene to measure the project file.';
+    return;
+  }
+  if(!['glb','fbx','binaryfbx','roblox'].includes(format)) {
+    out.textContent='Scene checks cover GLB, Studio checks and FBX.';
+    return;
+  }
+  const report=preflight(viewport,format,(studio||binary)?clip.value:'');
+  const previous=clip.value;
+  clip.replaceChildren(new Option('All clips',''),...(report.animations||[]).map(a=>new Option(a.name,a.name)));
+  if([...clip.options].some(o=>o.value===previous)) clip.value=previous;
+  out.textContent=[report.errors.length?'Export blocked':'No blocking errors',
+    ...report.errors,...report.rows,...report.warnings.map(w=>'Note · '+w)].join('\n');
+  if(report.errors.length) el('preflight').open=true;
+  return report;
+}
+el('check-export').onclick=async()=>{
+  if(el('export-format').value!=='scultaproject') return checkExport();
+  const out=el('export-report');
+  el('check-export').disabled=true;
+  out.textContent='Measuring project…';
+  try {
+    const bytes=await projectFile();
+    if(el('export-format').value==='scultaproject')
+      out.textContent=bytes.length+' bytes · '+(FILE_LIMIT-bytes.length)+' bytes free of 25 MiB';
+  } catch(error) {
+    if(el('export-format').value==='scultaproject') out.textContent=error.message;
+  } finally { el('check-export').disabled=false; }
+};
+el('studio-clip').onchange=()=>checkExport();
+el('export-format').addEventListener('change',()=>checkExport(['fbx','binaryfbx','roblox'].includes(el('export-format').value)));
+
 async function exportModel() {
   if (!session) return;
-  const format = extensionForFormat(el('export-format').value);
+  const studio=el('export-format').value==='roblox';
+  const binary=el('export-format').value==='binaryfbx';
+  const format = binary?'fbx':studio?'glb':extensionForFormat(el('export-format').value);
   try {
     let bytes;
-    if (format === 'fbx') {
+    let checked;
+    if(['glb','fbx'].includes(format)&&viewport?.modelRoot) {
+      checked=checkExport(studio||format==='fbx'||el('preflight').open);
+      if(checked.errors.length) throw Error(checked.errors[0]);
+    }
+    if(studio || (format==='glb'&&viewport?.modelRoot)) {
+      if(!viewport?.modelRoot) throw Error('Build a scene to use Studio checks.');
+      bytes=await viewport.exportEditedGlb({studio,selected:studio?el('studio-clip').value:''});
+    } else if (format === 'fbx') {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
-      bytes = viewport.exportFbxBytes();
+      bytes = binary?binaryFbx(viewport.modelRoot,checked.animations,{
+        axis:el('fbx-axis').value,scale:el('fbx-scale').valueAsNumber,
+        selected:el('studio-clip').value,rename:el('fbx-name').value
+      }):viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
-      const sceneSnapshot = viewport?.modelRoot
-        ? { format: 'glb', data: bytesToBase64(await viewport.exportEditedGlb()) }
-        : null;
-      const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
-      const project = createProject({
-        name: el('project-name').value || 'Untitled Project',
-        script: editor.value,
-        sceneSnapshot,
-        animationTracks: sceneSnapshot ? animation.tracks : [],
-        animationTime: sceneSnapshot ? animation.currentTime : 0,
-        rigs: sceneSnapshot ? animation.rigs : []
-      });
-      bytes = new TextEncoder().encode(serializeProject(project));
+      bytes = await projectFile();
     } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
       else if (format === 'png') bytes = await viewport.exportPngBytes();
@@ -507,10 +755,12 @@ async function exportModel() {
     } else {
       bytes = session.exportSceneBytes(format);
     }
+    if(format==='glb'&&!viewport?.modelRoot) verifyBytes(bytes,'glb');
     if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('This mobile build limits individual exports to 25 MB.');
     const baseName = safeFilename(el('project-name').value || 'sculta-project', 'sculta-project');
     const filename = safeFilename(format === 'scultaproject' ? `${baseName}.scultaproject` : format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
-    NativeBridge.saveExport(filename, mimeForFormat(format), bytesToBase64(bytes));
+    const binaryProject = format === 'scultaproject' && bytes[0] === 83;
+    NativeBridge.saveExport(filename, binaryProject ? 'application/octet-stream' : mimeForFormat(format), bytesToBase64(bytes));
     notify(`Preparing ${format.toUpperCase()} export…`);
   } catch (error) {
     notify(error.message || String(error), true);
@@ -545,15 +795,16 @@ const mcpContext = {
   },
   async build(script) {
     if (!session) throw new Error('Sculta engine is not ready.');
-    editor.value = script;
-    updateLineCount();
-    persistDraft();
+    if (appBusy) throw Error('Another operation is in progress.');
     setBusy(true);
     previewState.textContent = 'BUILDING…';
     const started = performance.now();
     try {
-      const result = session.eval(script, { strict: true });
-      await renderCurrent();
+      await protectScene(false);
+      const {result}=await evaluateScene(script.trim());
+      editor.value = script;
+      updateLineCount();
+      persistDraft();
       currentRevision += 1;
       previewState.textContent = 'BUILD SUCCESS';
       buildTime.textContent = `${(performance.now() - started).toFixed(1)} ms · REV ${currentRevision}`;
@@ -567,8 +818,7 @@ const mcpContext = {
         output: result.text || JSON.stringify(result, null, 2)
       };
     } catch (error) {
-      previewState.textContent = 'BUILD FAILED';
-      clearPreview();
+      if (!viewport?.modelRoot) clearPreview();
       previewState.textContent = 'BUILD FAILED';
       inspectorOutput.textContent = error instanceof Error ? error.stack || error.message : String(error);
       notify(error.message || String(error), true);
@@ -579,21 +829,38 @@ const mcpContext = {
   },
   inspect() {
     if (!session) throw new Error('Sculta engine is not ready.');
+    if (viewport?.modelRoot && viewport.hasEdits) {
+      const report = preflight(viewport, 'glb');
+      return {
+        source: 'viewport',
+        observation: report.rows.join('\n'),
+        craftsmanshipLint: [...report.errors, ...report.warnings].join('\n'),
+        clips: report.animations.map(clip => clip.name)
+      };
+    }
     const observation = session.inspect();
     const lint = session.lint();
     return {
+      source: 'script',
       observation: observation.text || observation,
       craftsmanshipLint: lint.text || lint
     };
   },
   async render() {
     if (!session) throw new Error('Sculta engine is not ready.');
-    if (viewport?.hasEdits) return viewport.exportPngBytes();
+    if (viewport?.modelRoot) return viewport.exportPngBytes();
     const png = session.exportScenePngBytes(720, 'quad');
     if (typeof session.markRendered === 'function') session.markRendered();
     return png;
   },
   async export(format) {
+    if(format==='scultaproject') return projectFile();
+    if(format==='glb'&&viewport?.modelRoot) return viewport.exportEditedGlb();
+    if(format==='fbx'&&viewport?.modelRoot){
+      const checked=preflight(viewport,'binaryfbx');
+      if(checked.errors.length) throw Error(checked.errors[0]);
+      return binaryFbx(viewport.modelRoot,checked.animations);
+    }
     if (!session) throw new Error('Sculta engine is not ready.');
     if (viewport?.hasEdits) {
       if (format === 'glb') return viewport.exportEditedGlb();
@@ -629,27 +896,27 @@ const mcpContext = {
     notify(`${name} material applied through Sculta MCP.`);
     return material;
   },
-  async undo() {
-    if (!session) throw new Error('Sculta engine is not ready.');
-    if (viewport?.editHistory?.length) {
-      viewport.undoEdit();
-      renderMaterialPanel();
-      currentRevision += 1;
-      notify('Last viewport edit undone through Sculta MCP.');
-      return { success: true, revision: currentRevision, scope: 'viewport' };
-    }
-    session.tx('undo');
-    await renderCurrent();
-    currentRevision += 1;
-    buildTime.textContent = `UNDO · REV ${currentRevision}`;
-    notify('Last modeling transaction undone through Sculta MCP.');
-    return { success: true, revision: currentRevision, scope: 'script' };
-  }
+  undo: () => changeHistory('undo'),
+  redo: () => changeHistory('redo')
 };
 
+const dispatchMcp=bindMcpEditor({
+  view:()=>viewport,context:mcpContext,busy:()=>appBusy,
+  project:()=>({name:el('project-name').value,workspace:el('workspace').value,
+    selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
+  snapshot:projectFile,
+  restore:async data=>{
+    const {project,bytes}=unpackProject(data);
+    await openProject(project,bytes);
+    currentRevision++;
+  },
+  refresh:()=>{
+    renderRigPanel();renderSculptPanel();renderAnimationPanelSafe();updateHistoryButtons();
+  }
+});
 window.__scultaMcpDispatch = async (toolName, args, requestId) => {
   try {
-    const result = await executeScultaTool(toolName, args || {}, mcpContext);
+    const result = await dispatchMcp(toolName, args ?? {});
     NativeBridge.completeMcpRequest(String(requestId), JSON.stringify({ ok: true, result }));
   } catch (error) {
     NativeBridge.completeMcpRequest(String(requestId), JSON.stringify({
@@ -668,24 +935,12 @@ function applyExample(name) {
 
 window.onNativeImport = async (name, mime, encoded) => {
   try {
+    if (pendingReset) await pendingReset;
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
     if (ext === 'scultaproject') {
-      const project = parseProject(new TextDecoder().decode(base64ToBytes(encoded)));
-      editor.value = project.script;
-      el('project-name').value = project.name;
-      updateLineCount();
-      persistDraft();
-      if (project.sceneSnapshot) {
-        const activeViewport = await ensureViewport();
-        if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
-        await activeViewport.setModel(base64ToBytes(project.sceneSnapshot.data));
-        const restoredTracks = activeViewport.restoreAnimationState(project.animationTracks, project.animationTime, project.rigs);
-        notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
-      } else {
-        viewport?.clearModel();
-        notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
-      }
+      const {project,bytes} = unpackProject(base64ToBytes(encoded));
+      await openProject(project, bytes);
       return;
     }
     if (ext === 'sculta' || ext === 'txt') {
@@ -697,14 +952,21 @@ window.onNativeImport = async (name, mime, encoded) => {
     }
     if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .sculta, .txt, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
+    if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
+        !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
     session.insertAsset(safeName, assetBytes);
     await persistMesh(safeName, assetBytes);
     const variable = safeName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';
     const safeVariable = /^[A-Za-z_]/.test(variable) ? variable : `mesh_${variable}`;
-    editor.value = `${editor.value.trim()}\n\n${safeVariable} = load(${JSON.stringify(safeName)})\n`;
+    const existing = editor.value.trim();
+    const standalone = ext === 'glb' && (!existing || window.confirm(
+      'Open GLB as a scene with materials and animation? This replaces the current script. Cancel to append as CAD geometry instead.'
+    ));
+    editor.value = `${standalone || !existing ? '' : existing + "\n\n"}${safeVariable} = load(${JSON.stringify(safeName)})\n`;
     updateLineCount();
     persistDraft();
-    notify(`Imported ${safeName}. Build the script to add it to the scene.`);
+    if (standalone) return notify('Tap Build to open the GLB scene.');
+    notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${safeName}. Build the script to add it to the scene.`);
   } catch (error) {
     notify(error.message || String(error), true);
   }
@@ -713,13 +975,147 @@ window.onNativeImport = async (name, mime, encoded) => {
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
 
+el('sculpt-mode-toggle').addEventListener('click', () => {
+  if (!viewport) return;
+  try {
+    const active = viewport.setSculptMode(!viewport.sculptMode);
+    renderSculptPanel();
+    notify(active ? 'Sculpt Mode enabled. Drag on the selected mesh.' : 'Sculpt Mode disabled.');
+  } catch (error) { notify(error.message || String(error), true); }
+});
+for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-strength', 'strength'], ['sculpt-falloff', 'falloff']]) {
+  el(controlId).addEventListener('input', (event) => {
+    const value = event.target.type === 'range' ? Number(event.target.value) : event.target.value;
+    try {
+      viewport?.updateSculptSettings({ [property]: value });
+      const output = el(controlId + '-value');
+      if (output) output.textContent = Number(value).toFixed(2);
+    } catch (error) { notify(error.message || String(error), true); }
+  });
+}
+for(const [id,prop] of [['alpha','alpha'],['pressure','curve'],['spacing','spacing'],['rotation','rotation']]) {
+  const field=el('sculpt-'+id);
+  field.onchange=()=>{
+    try {
+      if(prop==='alpha') el('stamp-tools').hidden=field.value!=='stamp';
+      viewport.updateSculptSettings({[prop]:['spacing','rotation'].includes(prop)?Number(field.value):field.value});
+    } catch(error) {
+      field.value=viewport.sculptSettings[prop]??.12;
+      notify(error.message,true);
+    }
+  };
+}
+function bindAlphaPad() {
+  const pad=el('stamp-map'),ctx=pad.getContext('2d',{willReadFrequently:true});
+  let pointer=null;
+  ctx.strokeStyle='#65efc5';
+  ctx.fillStyle=ctx.strokeStyle;
+  ctx.lineWidth=3;
+  ctx.lineCap='round';
+  function draw(event) {
+    if(pointer!==event.pointerId) return;
+    const rect=pad.getBoundingClientRect();
+    const x=(event.clientX-rect.left)*32/rect.width,y=(event.clientY-rect.top)*32/rect.height;
+    if(event.type==='pointerdown') {
+      ctx.arc(x,y,ctx.lineWidth/2,0,2*Math.PI);
+      ctx.fill();
+    } else {
+      ctx.lineTo(x,y);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    const pixels=ctx.getImageData(0,0,32,32).data;
+    viewport.alphaStamp=Uint8Array.from({length:1024},(_,i)=>pixels[i*4+3]);
+  }
+  pad.onpointerdown=event=>{
+    if(pointer!==null) return;
+    pointer=event.pointerId;
+    pad.setPointerCapture(pointer);
+    ctx.beginPath();
+    draw(event);
+  };
+  pad.onpointermove=draw;
+  pad.onlostpointercapture=event=>{if(event.pointerId===pointer) pointer=null;};
+  el('stamp-clear').onclick=()=>{
+    ctx.clearRect(0,0,32,32);
+    viewport.alphaStamp=null;
+  };
+}
+bindAlphaPad();
+
+function editLayer(action,value) {
+  try { viewport.editLayer(action,value); }
+  catch(error) { notify(error.message,true); }
+  renderSculptPanel();
+}
+for(const action of ['add','remove','bake']) el('layer-'+action).onclick=()=>editLayer(action);
+el('layer-index').onchange=e=>editLayer('select',Number(e.target.value));
+el('layer-opacity').onchange=e=>editLayer('opacity',e.target.valueAsNumber);
+el('layer-toggle').onclick=()=>editLayer('opacity',el('layer-opacity').valueAsNumber?0:1);
+el('sculpt-preset').addEventListener('change', (event) => {
+  if (!viewport || event.target.value === 'custom') return;
+  try {
+    const settings = viewport.applySculptPreset(event.target.value);
+    el('sculpt-brush').value = settings.brush;
+    el('sculpt-radius').value = settings.radius;
+    el('sculpt-radius-value').textContent = settings.radius.toFixed(2);
+    el('sculpt-strength').value = settings.strength;
+    el('sculpt-strength-value').textContent = settings.strength.toFixed(2);
+    el('sculpt-falloff').value = settings.falloff;
+    notify('Sculpt preset applied. Adjust any setting to customize it.');
+  } catch (error) { notify(error.message || String(error), true); event.target.value = 'custom'; }
+});
+el('sculpt-mode').addEventListener('change', (event) => {
+  try { viewport?.updateSculptSettings({ mode: event.target.value }); renderSculptPanel(); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-mask-invert').addEventListener('click', () => {
+  try { viewport?.invertSculptMask(); renderSculptPanel(); notify('Mask inverted.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-mask-clear').addEventListener('click', () => {
+  try { viewport?.clearSculptMask(); renderSculptPanel(); notify('Mask cleared.'); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-brush').addEventListener('change', (event) => {
+  try { viewport?.updateSculptSettings({ brush: event.target.value }); }
+  catch (error) { notify(error.message || String(error), true); }
+});
+for (const axis of ['x', 'y', 'z']) {
+  el(`sculpt-symmetry-${axis}`).addEventListener('change', () => {
+    if (!viewport) return;
+    const symmetry = ['x', 'y', 'z'].filter((item) => el(`sculpt-symmetry-${item}`).checked);
+    try { viewport.updateSculptSettings({ symmetry }); }
+    catch (error) { notify(error.message || String(error), true); }
+  });
+}
+
+el('sculpt-undo').addEventListener('click', () => {
+  if (!viewport) return;
+  try { if (viewport.stepHistory('undo','sculpt')) notify('Sculpt edit undone.'); }
+  catch (error) { notify(error.message,true); }
+  renderSculptPanel();
+});
+el('sculpt-redo').addEventListener('click', () => {
+  if (!viewport) return;
+  try { if (viewport.stepHistory('redo','sculpt')) notify('Sculpt edit redone.'); }
+  catch (error) { notify(error.message,true); }
+  renderSculptPanel();
+});
+el('sculpt-cancel').addEventListener('click', () => {
+  if (!viewport) return;
+  viewport.cancelActiveSculptStroke();
+  renderSculptPanel();
+  notify('Active sculpt stroke cancelled.');
+});
 el('rig-auto').addEventListener('click', () => {
   if (!viewport) return;
   try {
-    const rig = viewport.createAutoRig(3);
+    const rig = viewport.createAutoRig(3,el('rig-kind').value);
     renderRigPanel();
     renderAnimationPanelSafe();
-    notify(`Created a ${rig.bones.length}-bone rig with automatic vertex weights.`);
+    notify(`Bound ${rig.bones.length} bones with automatic vertex weights.`);
   } catch (error) { notify(error.message || String(error), true); }
 });
 function renderAnimationPanelSafe() { updateAnimationPanel(viewport?.describeAnimation()); }
@@ -733,6 +1129,11 @@ el('rig-apply-rotation').addEventListener('click', () => {
   try {
     const degrees = ['x', 'y', 'z'].map((axis) => Number(el(`rig-rotate-${axis}`).value));
     viewport.setActiveRigBoneRotation(degrees);
+    const rig=viewport.riggedMeshes.get(viewport.selectedObject);
+    rig.ik=false;
+    if(viewport.selectedObject.userData.scultaControl) viewport.selectedObject.userData.scultaControl.ik=false;
+    renderRigPanel();
+    scheduleCheckpoint();
     notify('Bone rotation applied. Add a keyframe to animate it.');
   } catch (error) { notify(error.message || String(error), true); }
 });
@@ -751,7 +1152,7 @@ el('animation-keyframe').addEventListener('click', () => {
   catch (error) { notify(error.message || String(error), true); }
 });
 el('animation-play').addEventListener('click', () => {
-  try { viewport.playAnimation(true); notify('Animation playback started.'); }
+  try { viewport.playAnimation(el('face-loop').checked); notify('Animation playback started.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 el('animation-stop').addEventListener('click', () => { viewport?.stopAnimation(); notify('Animation playback stopped.'); });
@@ -763,8 +1164,12 @@ el('animation-time').addEventListener('input', () => {
 });
 
 el('run-button').addEventListener('click', buildModel);
-el('undo-button').addEventListener('click', undoModel);
-el('reset-button').addEventListener('click', resetModel);
+for (const direction of ['undo','redo']) {
+  el(direction+'-button').onclick = () => changeHistory(direction).catch(error => notify(error.message,true));
+}
+el('reset-button').addEventListener('click', () => {
+  pendingReset=resetModel().finally(()=>{ pendingReset=null; });
+});
 el('import-button').addEventListener('click', importMesh);
 el('export-button').addEventListener('click', exportModel);
 for (const button of document.querySelectorAll('[data-component-mode]')) {
@@ -778,6 +1183,33 @@ el('transform-operation').addEventListener('change', () => {
   const isScale = el('transform-operation').value === 'scale';
   for (const axis of ['x', 'y', 'z']) el(`transform-${axis}`).value = isScale ? '1' : '0';
 });
+el('multi-pick').onclick=()=>{
+  if(!viewport) return;
+  viewport.multiPick=!viewport.multiPick;
+  el('multi-pick').setAttribute('aria-pressed',String(viewport.multiPick));
+};
+el('clear-picks').onclick=()=>{
+  if(!viewport) return;
+  if(viewport.componentMode==='object') viewport.selectObject(null);
+  else viewport.setComponentMode(viewport.componentMode);
+};
+for(const button of document.querySelectorAll('[data-mesh-tool]')) {
+  button.onclick=()=>{
+    if(!viewport || appBusy) return;
+    const report=el('tool-report');
+    try {
+      const count=viewport.applyModelTool(button.dataset.meshTool,{
+        distance:el('mesh-distance').valueAsNumber,
+        axis:Number(el('slice-axis').value),
+        fraction:el('cut-factor').valueAsNumber/100,
+        delta:['x','y','z'].map(axis=>el('transform-'+axis).valueAsNumber)
+      });
+      currentRevision++;
+      report.textContent=button.textContent+' · '+count+' triangles. Undo edit to restore.';
+      notify(report.textContent);
+    } catch(error) { report.textContent=error.message; notify(error.message,true); }
+  };
+}
 el('apply-transform').addEventListener('click', () => {
   if (!viewport) return;
   try {
@@ -790,8 +1222,10 @@ el('apply-transform').addEventListener('click', () => {
 });
 el('undo-edit-button').addEventListener('click', () => {
   if (!viewport) return;
-  if (viewport.undoEdit()) notify('Last viewport mesh edit undone.');
-  else notify('There is no viewport mesh edit to undo.', true);
+  try {
+    if (viewport.stepHistory('undo','viewport')) notify('Last viewport mesh edit undone.');
+    else notify('There is no viewport mesh edit to undo.', true);
+  } catch(error) { notify(error.message,true); }
 });
 for (const [id, operation] of [['extrude-face-button', 'extrude'], ['inset-face-button', 'inset']]) {
   el(id).addEventListener('click', () => {
@@ -827,6 +1261,15 @@ el('bevel-edge-button').addEventListener('click', () => {
   } catch (error) { notify(error.message || String(error), true); }
 });
 
+for(const button of document.querySelectorAll('[data-add-mod]')) {
+  button.onclick=()=>{
+    try {
+      viewport.addModifier(button.dataset.addMod,el('mod-target').value,el('mod-operation').value);
+      renderModifierStack();
+      el('modifier-stack-list').lastElementChild.scrollIntoView({block:'nearest'});
+    } catch(error) { notify(error.message,true); }
+  };
+}
 el('add-bevel-modifier').addEventListener('click', () => {
   try { viewport.addModifier('bevel'); renderModifierStack(); notify('Bevel modifier added.'); }
   catch (error) { notify(error.message || String(error), true); }
@@ -835,8 +1278,8 @@ el('add-mirror-modifier').addEventListener('click', () => {
   try { viewport.addModifier('mirror'); renderModifierStack(); notify('Mirror modifier added.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
-el('apply-modifiers').addEventListener('click', () => {
-  try { viewport.applyModifiers(); renderModifierStack(); notify('Modifier stack applied permanently to the mesh.'); }
+el('apply-modifiers').addEventListener('click', async () => {
+  try { await protectScene(); viewport.applyModifiers(); renderModifierStack(); notify('Modifier stack applied permanently to the mesh.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 el('modifier-stack-list').addEventListener('click', (event) => {
@@ -889,6 +1332,7 @@ for (const [id, property] of [
     catch (error) { notify(error.message || String(error), true); renderMaterialPanel(); }
   });
 }
+el('material-slot').addEventListener('change',renderMaterialPanel);
 el('material-texture-button').addEventListener('click', () => {
   try { NativeBridge.chooseTexture(); }
   catch (error) { notify(error.message || String(error), true); }
@@ -897,14 +1341,14 @@ window.onNativeTextureImport = async (name, mime, encoded) => {
   if (!viewport) return;
   try {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) throw new Error('Choose a PNG, JPEG, or WebP image.');
-    await viewport.setMaterialTexture(`data:${mime};base64,${encoded}`, name);
+    await viewport.setMaterialTexture(`data:${mime};base64,${encoded}`, name, el('material-slot').value);
     renderMaterialPanel();
-    notify('Image texture applied to the selected mesh.');
+    notify(viewport.selectedObject.geometry.attributes.uv ? 'Image texture applied to the selected mesh.' : 'Image loaded. Use Edit texture → Unwrap + pack to add UV coordinates.');
   } catch (error) { notify(error.message || String(error), true); }
 };
 window.onNativeTextureImportError = (_success, message) => notify(message || 'Texture import failed.', true);
 el('material-clear-texture').addEventListener('click', () => {
-  try { viewport?.clearMaterialTexture(); renderMaterialPanel(); notify('Image texture removed.'); }
+  try { viewport?.clearMaterialTexture(el('material-slot').value); renderMaterialPanel(); notify('Image texture removed.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 
@@ -952,4 +1396,270 @@ async function startEngine() {
   }
 }
 
+function renderLevels(canSculpt) {
+  const mesh=viewport.selectedObject;
+  const state=levelsFor.get(mesh);
+  const index=state?.active ?? 0;
+  const highest=(state?.levels.length ?? 1)-1;
+  const triangles=(mesh?.geometry?.index?.count || 0)/3;
+  const busy=appBusy || !canSculpt || !viewport.sculptMode || Boolean(viewport.sculptStroke);
+  const select=el('level-select');
+  if (select.options.length!==highest+1) {
+    select.replaceChildren();
+    for(let i=0;i<=highest;i++) select.add(new Option(i ? 'Level '+i : 'Base',String(i)));
+  }
+  select.value=String(index);
+  select.disabled=busy || !highest;
+  el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
+  const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
+  el('level-add').disabled=busy || !triangles || index!==highest || limit;
+  el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
+    : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
+    : index!==highest ? 'Choose the highest level to subdivide again.'
+    : limit ? 'Limit reached · 5 subdivisions or 40,000 triangles per mesh.'
+    : 'Next level · '+(triangles*4).toLocaleString()+' triangles of 40,000';
+}
+
+el('level-select').onchange=event=>{
+  try { viewport.chooseSculptLevel(Number(event.target.value)); }
+  catch(error) { notify(error.message,true); renderSculptPanel(); }
+};
+el('level-add').onclick=()=>{
+  try { viewport.addSculptLevel(); }
+  catch(error) { notify(error.message,true); }
+};
+
+let checkpointTimer, checkpointGeneration=0, checkpointBusy=false;
+// Store the index and payloads in one transaction. Quota failures roll back pruning.
+async function checkpointHistory(store) {
+  const history = await idbRequest(store.get('history'));
+  if (history) return history;
+  const old = await idbRequest(store.get('sculpt'));
+  return old ? [{id:'sculpt', name:old.project?.name || 'Legacy checkpoint', time:old.time}] : [];
+}
+
+async function listCheckpoints() {
+  const db = await openAssetStore();
+  return checkpointHistory(db.transaction('checkpoints').objectStore('checkpoints'));
+}
+
+async function saveCheckpoint(snapshot, current) {
+  const db = await openAssetStore();
+  const tx = db.transaction('checkpoints','readwrite');
+  const store = tx.objectStore('checkpoints');
+  const history = await checkpointHistory(store);
+  if (!current()) return;
+  const entry = {id:crypto.randomUUID(), time:Date.now(), name:snapshot.project.name};
+  await new Promise((resolve,reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || Error('Storage unavailable.'));
+    try {
+      store.add(snapshot.packageBytes,entry.id);
+      for (const expired of history.slice(2)) store.delete(expired.id);
+      store.put([entry,...history.slice(0,2)],'history');
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
+  });
+  return entry;
+}
+
+function displayCheckpoint(saved) {
+  el('level-recover').disabled=!saved;
+  el('level-save').textContent=saved ? 'Saved locally · '+new Date(saved.time).toLocaleTimeString() : 'No checkpoint yet';
+}
+
+function scheduleCheckpoint(immediate = false) {
+  if (!viewport?.modelRoot) return notify('Build or open a scene before saving.', true);
+  const generation=++checkpointGeneration;
+  const root=viewport.modelRoot;
+  clearTimeout(checkpointTimer);
+  el('level-save').textContent='Checkpoint pending…';
+  async function save() {
+    if(generation!==checkpointGeneration) return;
+    if(root!==viewport.modelRoot) {
+      el('level-save').textContent='Scene changed before autosave';
+      return;
+    }
+    if(checkpointBusy || viewport.sculptStroke || appBusy) {
+      checkpointTimer=setTimeout(save,500);
+      return;
+    }
+    checkpointBusy=true;
+    try {
+      const snapshot = await snapshotProject(true);
+      const current = () => root === viewport.modelRoot && generation === checkpointGeneration;
+      if (!current()) return;
+      if (viewport.sculptStroke) {
+        checkpointTimer=setTimeout(save,500);
+        return;
+      }
+      const saved = await saveCheckpoint(snapshot,current);
+      if (saved && current()) displayCheckpoint(saved);
+    } catch(error) {
+      el('level-save').textContent='Local save failed · export a copy';
+      notify(error.message,true);
+    } finally { checkpointBusy=false; }
+  }
+  checkpointTimer=setTimeout(save,immediate === true ? 0 : 900);
+}
+
+const checkpointChoice = el('checkpoint-choice');
+const checkpointDialog = el('level-dialog');
+let recovery = [];
+el('checkpoint-save').onclick = () => scheduleCheckpoint(true);
+el('level-recover').onclick = async () => {
+  try {
+    recovery = await listCheckpoints();
+    if (!recovery.length) throw Error('No saved checkpoint.');
+    checkpointChoice.replaceChildren(...recovery.map((item,index) =>
+      new Option(item.name + ' · ' + new Date(item.time).toLocaleString(),index)));
+    el('level-description').textContent = 'Choose the scene you want to restore.';
+    el('level-confirm').disabled = false;
+    checkpointDialog.showModal();
+  } catch(error) { notify(error.message,true); }
+};
+el('level-cancel').onclick = () => checkpointDialog.close();
+checkpointDialog.oncancel = event => {
+  if (checkpointChoice.disabled) event.preventDefault();
+};
+el('level-confirm').onclick = async () => {
+  const entry = recovery[checkpointChoice.selectedIndex];
+  if (!entry || appBusy || checkpointBusy) {
+    el('level-description').textContent = 'Wait for saving or building to finish, then retry.';
+    return;
+  }
+  el('level-confirm').disabled = checkpointChoice.disabled = el('level-cancel').disabled = true;
+  try {
+    const db = await openAssetStore();
+    const saved = await idbRequest(db.transaction('checkpoints').objectStore('checkpoints').get(entry.id));
+    let decoded;
+    try {
+      if (!saved) throw Error('Missing checkpoint.');
+      decoded = entry.id !== 'sculpt' ? unpackProject(saved)
+        : saved.packageBytes ? unpackProject(saved.packageBytes) : {project:parseProject(saved.project)};
+      if (!decoded.bytes && !decoded.project.sceneSnapshot) throw Error('Missing scene.');
+    } catch {
+      checkpointChoice.selectedOptions[0].disabled = true;
+      const next = Array.from(checkpointChoice.options).findIndex(option => !option.disabled);
+      checkpointChoice.selectedIndex = next;
+      el('level-description').textContent = next < 0 ? 'No readable checkpoints remain.'
+        : 'That copy is missing or damaged. Check the alternative above before restoring.';
+      return;
+    }
+    clearTimeout(checkpointTimer);
+    checkpointGeneration++;
+    await openProject(decoded.project,decoded.bytes);
+    checkpointDialog.close();
+    el('level-save').textContent = 'Restored · ' + new Date(entry.time).toLocaleString();
+  } catch(error) {
+    el('level-description').textContent = error.message;
+  } finally {
+    checkpointChoice.disabled = el('level-cancel').disabled = false;
+    el('level-confirm').disabled = checkpointChoice.selectedIndex < 0;
+  }
+};
+listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
+
+bindRegions(() => viewport,notify,renderSculptPanel);
 startEngine();
+bindRemeshPanel(() => viewport, notify,protectScene);
+
+import {bindCage} from './cage-editor.mjs';
+bindCage(()=>viewport,notify,scheduleCheckpoint);
+
+import {bindTexture} from './texture-editor.mjs';
+bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
+el('uv-open').addEventListener('click',()=>{
+  if(viewport?.paint && ['clay','solid'].includes(el('studio-mode').value)) {
+    el('studio-mode').value='material';
+    viewport.studio.update({mode:'material'});
+    el('studio-info').textContent='';
+  }
+  renderMaterialPanel();
+});
+
+el('studio').addEventListener('input',event=>{
+  const input=event.target;
+  if(!viewport?.studio || !input.id.startsWith('studio-')) return;
+  if(input.nextElementSibling?.tagName==='OUTPUT') input.nextElementSibling.value=input.value;
+  const value=input.type==='range'||['studio-size','studio-fps'].includes(input.id)?Number(input.value):input.type==='checkbox'?input.checked:input.value;
+  el('studio-info').textContent=viewport.studio.update({[input.id.slice(7)]:value});
+});
+
+import {bindCharacter,refreshCharacter} from './character-editor.mjs';
+bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint,protectScene);
+
+import {bindFace,syncFace} from './face-editor.mjs';
+bindFace(()=>viewport,notify,scheduleCheckpoint);
+
+import {bindVessel} from './vessel-editor.mjs';
+import {bindBases} from './base-editor.mjs';
+import {bindR15} from './r15-editor.mjs';
+async function createBase(base,animation){
+  if(appBusy||!session) throw Error('Wait for the current build.');
+  if((viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
+  setBusy(true);
+  try{
+    await protectScene(false);
+    const view=await ensureViewport();
+    if(!view) throw Error('The interactive viewport is unavailable.');
+    const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true}));
+    const vessel=base.userData.scultaLathe;
+    const filename=vessel?'Vessel-'+base.uuid+'.glb':
+      [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
+    await persistMesh(filename,data);
+    await renderCurrent(data,animation);
+    session.tx('reset');
+    editor.value=base.name+' = load("'+filename+'")\n';
+    updateLineCount();
+    persistDraft();
+    if(vessel){
+      view.selectObject(view.modelRoot.getObjectByName(base.name).uuid);
+      buildTime.textContent='Vessel · REV '+(++currentRevision);
+      inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
+      if(el('preflight').open) checkExport();
+      scheduleCheckpoint();
+      notify('Vessel created. Save a project to keep the shape and recipe.');
+      return true;
+    }
+    if(animation){
+      view.selectObject(view.modelRoot.getObjectByName('LowerTorso_Geo').uuid);
+      buildTime.textContent='R15 starter · REV '+(++currentRevision);
+      inspectorOutput.textContent=base.name+' · 15 body parts';
+      if(el('preflight').open) checkExport();
+      scheduleCheckpoint();
+      notify(base.name+' created. Select a bone to pose the character.');
+      return true;
+    }
+    el('rig-kind').value=base.userData.scultaBase.kind==='creature'?'quad':'human';
+    currentRevision++;
+    buildTime.textContent='Character base · REV '+currentRevision;
+    inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
+    el('base-studio').open=false;
+    if(el('preflight').open) checkExport();
+    scheduleCheckpoint();
+    notify(base.name+' created. Select the mesh and tap Auto rig for fitted joints.');
+  }finally{setBusy(false);}
+}
+bindBases(createBase,notify);
+bindVessel(()=>viewport,createBase);
+bindR15(()=>viewport,createBase,scheduleCheckpoint);
+bindMotion(()=>viewport,scheduleCheckpoint);
+bindWardrobe(()=>viewport,scheduleCheckpoint);
+
+for(const film of [false,true]){
+  el(film?'render-film':'render-still').onclick=async()=>{
+    if(appBusy) return;
+    try{
+      setBusy(true);
+      const blob=await renderOutput(viewport,film,el('render-progress'));
+      if(blob.size>FILE_LIMIT) throw Error('Render exceeds 25 MiB.');
+      const bytes=new Uint8Array(await blob.arrayBuffer());
+      NativeBridge.saveExport(safeFilename(el('project-name').value)+(film?'-animated.png':'.png'),'image/png',bytesToBase64(bytes));
+      el('studio-info').textContent='Rendered '+(bytes.length/1024).toFixed(0)+' KiB.';
+    }catch(error){el('studio-info').textContent=error.message;}
+    finally{setBusy(false);}
+  };
+}

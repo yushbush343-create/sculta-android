@@ -15,6 +15,7 @@ test('creates a named version-4 project with an optional scene snapshot', () => 
     script: 'units("mm")\nbox(2, 2, 2)',
     sceneSnapshot: { format: 'glb', data: 'AAECAw==' },
     animationTracks: [],
+    importedClip: 0,
     animationTime: 0,
     rigs: [],
     createdAt: '2026-12-11T00:00:00.000Z',
@@ -148,4 +149,42 @@ test('migrates version-3 projects to version 4 with no skeletal rig metadata', (
   const migrated = parseProject(legacy);
   assert.equal(migrated.version, 4);
   assert.deepEqual(migrated.rigs, []);
+});
+
+test('imported clip selection survives edits and defaults safely for legacy data', () => {
+  const project = createProject({ name: 'First', script: 'box(1,1,1)', importedClip: 2 });
+  assert.equal(parseProject(serializeProject(updateProject(project, { name: 'Take' }))).importedClip, 2);
+  assert.equal(updateProject(project, { importedClip: 0 }).importedClip, 0);
+  for (const importedClip of [undefined, -1, 0.2, '3', null]) {
+    assert.equal(parseProject({ ...project, importedClip }).importedClip, 0);
+  }
+});
+
+test('camera round-trip and invalid camera rejection', () => {
+  const workspace = {position:[3,4,5], target:[0,0,0]};
+  const project = createProject({name:'View',script:'a = box(2,2,2)',workspace});
+  assert.deepEqual(parseProject(serializeProject(project)).workspace, workspace);
+  assert.throws(() => parseProject({...project, workspace:{...workspace,target:workspace.position}}), /camera/);
+});
+
+test('large project package keeps raw scene bytes and rejects truncation and excess size', async () => {
+  const {packProject, unpackProject} = await import('../app/src/main/assets/js/project-core.mjs');
+  const project = createProject({name:'Large',script:'a = box(1,1,1)'});
+  const scene = new Uint8Array(12*1024*1024+1);
+  scene.set([103,108,84,70]);
+  scene[scene.length-1] = 42;
+  const file = packProject(project,scene);
+  const restored = unpackProject(file);
+  assert.equal(restored.project.name,'Large');
+  assert.deepEqual(restored.bytes,scene);
+  assert.throws(()=>unpackProject(file.subarray(0,file.length-1)),/damaged/);
+  assert.throws(()=>packProject(project,new Uint8Array(25*1024*1024)),/25 MiB/);
+});
+
+test('binary size check includes header and UTF-8 metadata at the exact limit', async () => {
+  const {packageSize, FILE_LIMIT, packProject} = await import('../app/src/main/assets/js/project-core.mjs');
+  const project=createProject({name:'模型',script:'a = box(1,1,1)'});
+  const overhead=packProject(project,new Uint8Array()).length;
+  assert.equal(packageSize(project,FILE_LIMIT-overhead),FILE_LIMIT);
+  assert.throws(()=>packageSize(project,FILE_LIMIT-overhead+1),/25 MiB/);
 });

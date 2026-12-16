@@ -114,7 +114,7 @@ export function validateRigAnimationTracks(rig, inputTracks = []) {
   const known = new Set(rig?.bones?.map((bone) => bone.id) || []);
   const seen = new Set();
   return inputTracks.map((input) => {
-    const track = createAnimationTrack(input?.objectId, input?.keyframes ?? []);
+    const track = createAnimationTrack(input?.objectId, input?.keyframes ?? [],input?.step);
     if (!known.has(track.objectId)) throw new RangeError(`Animation target ${track.objectId} is not a bone in this rig.`);
     if (seen.has(track.objectId)) throw new RangeError(`Duplicate animation track for bone ${track.objectId}.`);
     seen.add(track.objectId);

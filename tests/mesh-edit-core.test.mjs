@@ -183,3 +183,19 @@ test('sizes vertex markers in screen space across camera zoom and viewport sizes
   assert.throws(() => screenSpaceMarkerRadius(2, 180, 600), /field of view/);
   assert.throws(() => screenSpaceMarkerRadius(2, 42, 0), /viewport height/i);
 });
+
+test('extrude, inset and bevel provide UVs for new vertices',()=>{
+  const uv=new Float32Array([0,0,1,0,1,1,0,1]);
+  const crease=new Float32Array([0,0,0, 1,0,0, 0,1,0, 0,0,1]);
+  const edges=new Uint16Array([0,1,2,1,0,3]);
+  const edge=buildMeshTopology(crease,edges).edges.findIndex(e=>e.a===0&&e.b===1);
+  for(const result of [
+    extrudeSelectedFaces(square.positions,square.indices,[0],.1,uv),
+    insetSelectedFaces(square.positions,square.indices,[0],.1,uv),
+    bevelSelectedEdges(crease,edges,[edge],.1,uv)
+  ]) {
+    assert.equal(result.uv.length/2,result.positions.length/3);
+    assert.deepEqual(result.uv.slice(0,8),uv);
+    assert.ok(result.uv.every(Number.isFinite));
+  }
+});

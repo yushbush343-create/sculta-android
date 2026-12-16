@@ -4,6 +4,7 @@ import {
   saveMcpSession,
   getMcpSession,
   deleteMcpSession,
+  deactivateTunnel,
   saveTunnel
 } from '../mcp-relay/lib/store.js';
 
@@ -100,6 +101,22 @@ test('relay tool session connects to an active Sculta device and disconnects', a
     globalThis.fetch = originalFetch;
   }
 
+  // Rotation stops the old endpoint. Its paired session cannot reach a new phone code.
+  await deactivateTunnel(connectCode, 'test-registration-token-1234567890');
+  const nextCode='sc_'+'r'.repeat(96);
+  await saveTunnel(nextCode, {mode:'poll',token:'n'.repeat(48),registrationToken:'o'.repeat(48)});
+  async function call(name,args={}) {
+    const res=makeResponse();
+    await handler(makeRequest({
+      jsonrpc:'2.0',id:6,method:'tools/call',params:{name,arguments:args}
+    },{'mcp-session-id':actualSession}),res);
+    return JSON.parse(res.body).result.structuredContent;
+  }
+  assert.equal((await call('sculta_status')).online,false);
+  assert.equal((await call('sculta_connect',{connectCode})).connected,false);
+  assert.equal((await call('sculta_connect',{connectCode:nextCode})).online,true);
+  assert.equal((await getMcpSession(actualSession,true)).connectCode,nextCode);
+
   const disconnectRes = makeResponse();
   await handler(makeRequest({
     jsonrpc: '2.0', id: 4, method: 'tools/call',
@@ -189,4 +206,15 @@ test('keyed MCP endpoint supports stateless polling without MCP session affinity
     JSON.parse(callRes.body).result.structuredContent,
     { ready: true, revision: 'test-revision' }
   );
+});
+
+test('old pairings cannot follow a private code to another registration', async () => {
+  const code = 'sc_'+'x'.repeat(80);
+  const id = 'rotation-test';
+  const record = { mode:'poll', token:'a'.repeat(48), registrationToken:'b'.repeat(48) };
+  await saveTunnel(code, record);
+  await saveMcpSession(id,code,record.registrationToken);
+  assert.equal(await getMcpSession(id),code);
+  await saveTunnel(code,{...record,registrationToken:'c'.repeat(48)});
+  assert.equal(await getMcpSession(id),null);
 });

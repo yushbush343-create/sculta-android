@@ -86,7 +86,7 @@ async function handleToolCall(req, res, rpc, sessionId) {
         true
       ));
     }
-    await saveMcpSession(sessionId, key.key);
+    await saveMcpSession(sessionId, key.key, record.registrationToken);
     return sendJson(res, 200, toolResult(
       rpc.id,
       'Connected to Sculta Mobile. Sculta tools are now available in this ChatGPT session.',
@@ -103,8 +103,8 @@ async function handleToolCall(req, res, rpc, sessionId) {
     ));
   }
 
-  const connectCode = await getMcpSession(sessionId);
-  if (!connectCode) {
+  const pairing = await getMcpSession(sessionId, true);
+  if (!pairing) {
     return sendJson(res, 200, toolResult(
       rpc.id,
       'This ChatGPT session is not paired. Call sculta_connect with the Connect Code shown in Sculta Mobile first.',
@@ -113,7 +113,7 @@ async function handleToolCall(req, res, rpc, sessionId) {
     ));
   }
 
-  const record = await getTunnel(connectCode);
+  const {connectCode, device:record} = pairing;
   if (!record || (!record.tunnelUrl && record.mode !== 'poll') || !record.token) {
     return sendJson(res, 200, toolResult(
       rpc.id,

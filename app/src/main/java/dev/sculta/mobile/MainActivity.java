@@ -41,6 +41,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT = 4101;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
+    private static final int REQUEST_REFERENCE = 4105;
+    private static final int REQUEST_VOICE = 4104;
     private static final int MAX_IMPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
@@ -50,7 +52,8 @@ public final class MainActivity extends Activity {
     private byte[] pendingExport;
     private String pendingExportName;
     private LocalMcpServer mcpServer;
-    private McpTunnel mcpTunnel;
+    private volatile McpTunnel mcpTunnel;
+    private volatile long connectionGeneration;
     private final ConcurrentHashMap<String, CompletableFuture<String>> pendingMcpRequests = new ConcurrentHashMap<>();
     private static final int MCP_PORT = 44755;
     private static final String MCP_PREFS = "sculta_mcp";
@@ -204,6 +207,7 @@ public final class MainActivity extends Activity {
                     parsed.getUserInfo() != null || parsed.getQuery() != null || parsed.getRef() != null) {
                 throw new IllegalArgumentException("Enter a Vercel relay base URL using HTTPS, without a path.");
             }
+            long generation = ++connectionGeneration;
             if (mcpTunnel != null) mcpTunnel.stop();
             if (mcpServer != null) mcpServer.stop();
 
@@ -217,12 +221,16 @@ public final class MainActivity extends Activity {
                     connectCode,
                     token,
                     registrationToken,
-                    (name, arguments) -> dispatchMcpTool(name, arguments),
-                    (state, url, detail) -> notifyMcpState(state, url, detail)
+                    (name, arguments) -> dispatchMcpTool(name, arguments, generation),
+                    (state, url, detail) -> {
+                        if (generation == connectionGeneration) notifyMcpState(state, url, detail);
+                    }
             );
             notifyMcpState("starting", relay + "/api/mcp", "Connecting this phone to the permanent Vercel MCP relay…");
             mcpTunnel.start();
         } catch (Exception error) {
+            connectionGeneration++;
+            if (mcpTunnel != null) mcpTunnel.stop();
             if (mcpServer != null) mcpServer.stop();
             mcpServer = null;
             mcpTunnel = null;
@@ -231,6 +239,7 @@ public final class MainActivity extends Activity {
     }
 
     private void stopMcpTunnelInternal() {
+        connectionGeneration++;
         if (mcpTunnel != null) {
             mcpTunnel.stop();
             mcpTunnel = null;
@@ -256,7 +265,7 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    private JSONObject dispatchMcpTool(String name, JSONObject arguments) throws Exception {
+    private JSONObject dispatchMcpTool(String name, JSONObject arguments, long generation) throws Exception {
         if (webView == null) throw new IllegalStateException("Sculta WebView is not available.");
         String requestId = UUID.randomUUID().toString();
         CompletableFuture<String> future = new CompletableFuture<>();
@@ -264,10 +273,10 @@ public final class MainActivity extends Activity {
         String javascript = "window.__scultaMcpDispatch && window.__scultaMcpDispatch(" +
                 JSONObject.quote(name) + "," + arguments.toString() + "," + JSONObject.quote(requestId) + ");";
         webView.post(() -> {
-            if (webView != null) webView.evaluateJavascript(javascript, null);
+            if (webView != null && generation == connectionGeneration) webView.evaluateJavascript(javascript, null);
             else {
                 CompletableFuture<String> pending = pendingMcpRequests.remove(requestId);
-                if (pending != null) pending.completeExceptionally(new IllegalStateException("Sculta WebView closed."));
+                if (pending != null) pending.completeExceptionally(new IllegalStateException("Sculta connection closed."));
             }
         });
         try {
@@ -291,6 +300,21 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String getMcpSettings() {
             return mcpSettingsJson().toString();
+        }
+
+        @JavascriptInterface
+        public void rotateMcpCredentials() {
+            runOnUiThread(() -> {
+                stopMcpTunnelInternal();
+                boolean saved = mcpPreferences().edit()
+                        .putString("connect_code", generateSecret("sc_", 72))
+                        .putString("bearer_token", generateSecret("", 48))
+                        .putString("registration_token", generateSecret("reg_", 48))
+                        .commit();
+                notifyMcpState(saved ? "rotated" : "error", "", saved
+                        ? "New private code saved. Start the tunnel and pair again."
+                        : "Could not persist credentials. Keep the tunnel offline and retry.");
+            });
         }
 
         @JavascriptInterface
@@ -328,13 +352,28 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void chooseTexture() {
+        public void chooseVoice() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("audio/*");
+                startActivityForResult(intent, REQUEST_VOICE);
+            });
+        }
+
+        @JavascriptInterface
+        public void chooseTexture() { chooseImage(REQUEST_TEXTURE); }
+
+        @JavascriptInterface
+        public void chooseReference() { chooseImage(REQUEST_REFERENCE); }
+
+        private void chooseImage(int request) {
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("image/*");
                 intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/png", "image/jpeg", "image/webp"});
-                startActivityForResult(intent, REQUEST_TEXTURE);
+                startActivityForResult(intent, request);
             });
         }
 
@@ -385,7 +424,21 @@ public final class MainActivity extends Activity {
         Uri uri = data.getData();
         if (requestCode == REQUEST_EXPORT) saveToUri(uri);
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
-        else if (requestCode == REQUEST_TEXTURE) importTextureFromUri(uri);
+        else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
+            importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
+        else if (requestCode == REQUEST_VOICE) new Thread(() -> {
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("Could not open audio.");
+                byte[] bytes = readLimited(input, 6 * 1024 * 1024, "Choose a WAV under 6 MiB.");
+                String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                String script = "window.onNativeVoice && window.onNativeVoice(" + JSONObject.quote(encoded) + ")";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(script, null);
+                });
+            } catch (IOException | SecurityException error) {
+                notifyPage("onNativeVoiceError", false, error.getMessage());
+            }
+        }, "ScultaVoice").start();
     }
 
     private void saveToUri(Uri uri) {
@@ -425,21 +478,31 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void importTextureFromUri(Uri uri) {
+    private void importTextureFromUri(Uri uri, boolean reference) {
+        String callback = reference ? "onNativeReferenceImport" : "onNativeTextureImport";
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("The selected image could not be opened.");
             byte[] bytes = readLimited(input, MAX_TEXTURE_BYTES, "The selected image exceeds the 12 MB texture limit.");
+            if (reference) {
+                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+                        (long) bounds.outWidth * bounds.outHeight > 16000000L) {
+                    throw new IOException("Choose a reference image up to 16 megapixels.");
+                }
+            }
             String mime = getContentResolver().getType(uri);
             if (!("image/png".equals(mime) || "image/jpeg".equals(mime) || "image/webp".equals(mime))) {
                 throw new IOException("Choose a PNG, JPEG, or WebP image.");
             }
             String name = queryDisplayName(uri);
-            String javascript = "window.onNativeTextureImport && window.onNativeTextureImport(" +
+            String javascript = "window." + callback + " && window." + callback + "(" +
                     JSONObject.quote(name) + "," + JSONObject.quote(mime) + "," +
                     JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
             webView.post(() -> webView.evaluateJavascript(javascript, null));
         } catch (IOException exception) {
-            notifyPage("onNativeTextureImportError", false, exception.getMessage());
+            notifyPage(callback + "Error", false, exception.getMessage());
         }
     }
 

@@ -18,13 +18,14 @@
           <div class="brand-subtitle">Parametric modeling studio</div>
         </div>
       </div>
-      <div class="connection-state"><i id="status-dot" class="status-dot"></i><span id="engine-status">Starting local engine…</span></div>
+      <div class="connection-state"><i id="status-dot" class="status-dot"></i><span id="engine-status" role="status">Starting local engine…</span></div>
     </header>
 
     <nav class="actionbar" aria-label="Model actions">
       <div class="action-group">
         <button id="run-button" class="button button-primary" disabled><span class="button-icon">▶</span> Build</button>
         <button id="undo-button" class="button button-quiet" disabled>Undo</button>
+        <button id="redo-button" class="button button-quiet" disabled>Redo</button>
         <button id="reset-button" class="button button-quiet" disabled>Reset</button>
       </div>
       <div class="action-group action-group-secondary">
@@ -34,7 +35,9 @@
           <input id="project-name" class="project-name-input" type="text" maxlength="120" value="Untitled Project" aria-label="Project name" placeholder="Project name">
           <select id="export-format" aria-label="Export format">
             <option value="glb">GLB</option>
-            <option value="fbx">FBX (Roblox / rigging-ready)</option>
+            <option value="roblox">Roblox Studio checks · GLB</option>
+            <option value="binaryfbx">Binary FBX · rigs</option>
+            <option value="fbx">Static FBX · ASCII</option>
             <option value="step">STEP</option>
             <option value="3mf">3MF</option>
             <option value="stl">STL</option>
@@ -48,8 +51,35 @@
         <button id="export-button" class="button button-outline" disabled>Export</button>
       </div>
     </nav>
+    <details id="guide">
+      <summary>Quick start · Build, edit and save</summary>
+      <ol>
+        <li>Tap Build to run the model script. Drag to orbit, pinch to zoom and tap a mesh to select it.
+          <button data-target="viewport-canvas">Go to model</button></li>
+        <li>Choose a workspace to narrow the tools. Use Find to locate a command without running it.
+          <button data-target="workspace">Choose workspace</button></li>
+        <li>Choose Sculta project and tap Export to save an editable copy. Use Import file to reopen it. For a 3D viewer, export GLB.
+          <button data-target="export-format">Go to export format</button></li>
+      </ol>
+    </details>
+    <div class="level-tools checkpoint-bar">
+      <output id="level-save" role="status">No checkpoint yet</output>
+      <button type="button" id="checkpoint-save">Save local</button>
+      <button type="button" id="level-recover" disabled>Recover</button>
+    </div>
 
 
+    <details class="sculpt-panel" id="preflight">
+      <summary>Export checks</summary>
+      <label id="studio-clip-row" hidden>Animation clip <select id="studio-clip"></select></label>
+      <div id="binary-options" hidden>
+        <label>Up axis<select id="fbx-axis"><option>Y</option><option>Z</option></select></label>
+        <label>Size multiplier<input id="fbx-scale" type="number" min="0.001" max="1000" step="any" value="1"></label>
+        <label>Export name for one clip<input id="fbx-name" maxlength="60" placeholder="Keep original name"></label>
+      </div>
+      <button id="check-export">Check current scene</button>
+      <pre id="export-report" role="status">Choose GLB, Studio checks or FBX to review the scene.</pre>
+    </details>
     <section class="mcp-connect panel" aria-labelledby="mcp-heading">
       <div class="panel-heading mcp-heading">
         <div>
@@ -59,6 +89,26 @@
         <span id="mcp-state-pill" class="preview-state">OFFLINE</span>
       </div>
       <div class="mcp-body">
+        <label class="mcp-label" for="mcp-access">AI access on this phone</label>
+        <div class="mcp-controls">
+          <select id="mcp-access">
+            <option value="off">Disabled</option>
+            <option value="read" selected>Read only</option>
+            <option value="review">Review each edit</option>
+          </select>
+          <button id="mcp-rollback" class="button button-quiet" disabled>Roll back</button>
+        </div>
+        <small id="mcp-access-info" role="status">Read access includes scripts, images and project downloads. Rollback keeps one pre-edit project until the app closes.</small>
+        <dialog id="mcp-review" aria-labelledby="mcp-review-title">
+          <small>AI EDIT REQUEST · EXPIRES IN 30 SECONDS</small>
+          <h3 id="mcp-review-title"></h3>
+          <p id="mcp-review-description"></p>
+          <pre id="mcp-review-data"></pre>
+          <div class="mcp-controls">
+            <button id="mcp-reject" class="button button-quiet" autofocus>Decline</button>
+            <button id="mcp-approve" class="button button-primary">Allow once</button>
+          </div>
+        </dialog>
         <label class="mcp-label" for="mcp-relay-url">Vercel relay URL</label>
         <div class="mcp-controls">
           <input id="mcp-relay-url" type="url" inputmode="url" autocomplete="url"
@@ -76,6 +126,7 @@
           <code id="mcp-connect-code">Generated on this device.</code>
           <button id="mcp-copy-code" class="button button-outline" disabled>Copy code</button>
         </div>
+        <button id="mcp-rotate" class="button button-quiet" disabled>Replace code and disconnect</button>
         <div id="mcp-detail" class="mcp-detail" role="status" aria-live="polite">
           The app exposes Sculta tools locally. Starting the tunnel registers this phone with your Vercel relay.
         </div>
@@ -116,9 +167,27 @@
           </div>
           <span id="preview-state" class="preview-state">AWAITING BUILD</span>
         </div>
+        <nav class="workbar" aria-label="Workspace controls">
+          <select id="workspace" aria-label="Workspace">
+            <option value="all">All tools</option><option value="model">Modeling</option>
+            <option value="sculpt">Sculpt</option><option value="uv">UV</option>
+            <option value="paint">Paint</option><option value="rig">Rigging</option>
+            <option value="animate">Animation</option><option value="render">Rendering</option>
+          </select>
+          <button id="fold-tools">Hide tools</button><button id="commands" aria-haspopup="dialog" aria-controls="command-box">Find</button>
+          <button id="focus-view">Full</button>
+        </nav>
+        <dialog id="command-box" aria-label="Find tools and help">
+          <form method="dialog"><strong>Find a tool</strong><button>Close</button></form>
+          <input type="search" placeholder="Search tools or workspaces" aria-label="Search tools" id="command-query">
+          <p id="workspace-help"></p>
+          <div id="command-results"></div>
+          <p>Ctrl K · Find &nbsp; F · Full view &nbsp; Esc · Exit<br>Ctrl Z · Undo &nbsp; Ctrl Shift Z · Redo</p>
+          <p>Tap a mesh to select. Drag to orbit, pinch to zoom and drag two fingers to pan. Lock prevents selection. Assign the same group name to organize meshes. Assign a blank name to remove a mesh.</p>
+        </dialog>
         <div class="viewport" id="viewport">
           <div class="viewport-grid" aria-hidden="true"></div>
-          <canvas id="viewport-canvas" aria-label="Interactive three-dimensional model viewport"></canvas>
+          <canvas id="viewport-canvas" tabindex="0" aria-label="Interactive three-dimensional model viewport"></canvas>
           <div class="preview-placeholder" id="preview-placeholder">
             <div class="placeholder-cube"><span></span><span></span><span></span></div>
             <strong>Your model appears here</strong>
@@ -134,6 +203,276 @@
           </div>
           <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
         </div>
+        <details class="sculpt-panel" id="performance" hidden>
+          <summary>Settings · Mobile Performance</summary>
+          <p>Adjust the viewport on this device. Exports keep their original quality.</p>
+          <label>Profile<select id="perf-name"><option value="battery">Battery Saver</option><option value="balanced">Balanced</option><option value="quality">Quality</option><option value="custom">Custom</option></select></label>
+          <div class="material-presets">
+            <label>Resolution<select id="perf-scale"><option value="50">50%</option><option value="60">60%</option><option value="75">75%</option><option value="100">100%</option></select></label>
+            <label>Frame cap<select id="perf-fps"><option>24</option><option>30</option><option>60</option></select></label>
+            <label>Triangles<select id="perf-triangles"><option value="100000">100,000</option><option value="250000">250,000</option><option value="500000">500,000</option></select></label>
+            <label>Textures<select id="perf-texture"><option value="64">64 MiB</option><option value="128">128 MiB</option><option value="256">256 MiB</option></select></label>
+          </div>
+          <label><input type="checkbox" id="perf-adaptive"> Reduce detail while navigating</label>
+          <label><input type="checkbox" id="perf-shadows"> Allow Studio shadows</label>
+          <p>Above either budget, the preview lowers resolution and pauses shadows. Texture estimates use four bytes per pixel.</p>
+          <p id="perf-report"></p>
+          <p id="perf-warning" role="alert" hidden>Storage unavailable. Changes apply to this session only.</p>
+          <button type="button" id="perf-reset">Restore defaults</button>
+        </details>
+        <details class="sculpt-panel" id="studio">
+          <summary>Studio lighting &amp; preview</summary>
+          <div class="material-presets">
+            <label>Display<select id="studio-mode"><option value="material">Material</option><option value="solid">Solid</option><option value="rendered">Rendered HDR</option><option value="clay">Clay matcap</option></select></label>
+            <label>Lighting<select id="studio-preset"><option value="neutral">Neutral</option><option value="warm">Warm</option><option value="cool">Cool</option></select></label>
+            <label>Key<input id="studio-key" type="range" min="0" max="5" step=".05" value="2.3"></label>
+            <label>Fill<input id="studio-fill" type="range" min="0" max="5" step=".05" value=".75"></label>
+            <label>Rim<input id="studio-rim" type="range" min="0" max="5" step=".05" value="0"></label>
+            <label>Exposure<input id="studio-exposure" type="range" min=".1" max="3" step=".01" value="1.12"></label>
+            <label><input id="studio-ground" type="checkbox"> Ground</label>
+            <label><input id="studio-shadows" type="checkbox"> Shadows</label>
+          </div>
+          <h4>Camera &amp; output</h4>
+          <div class="material-presets">
+            <label>Area light<input id="studio-area" type="range" min="0" max="15" step=".1" value="0"><output>0</output></label>
+            <label>Field of view (°)<input id="studio-fov" type="range" min="15" max="90" value="42"><output>42</output></label>
+            <label>Focus distance (%)<input id="studio-focus" type="range" min="40" max="160" value="100"><output>100</output></label>
+            <label>Aperture<input id="studio-blur" type="range" min="0" max="8" value="0"><output>0</output></label>
+            <label>Still long edge<select id="studio-size"><option>512</option><option selected>1024</option><option>2048</option></select></label>
+            <label>Frames per second<select id="studio-fps"><option>6</option><option selected>12</option><option>24</option></select></label>
+            <label><input type="checkbox" id="studio-alpha"> Transparent</label>
+          </div>
+          <small>Focus at 100% puts the orbit target in focus. Aperture blur appears in output only. Transparent hides the ground. Animation uses 512 px and up to 120 frames.</small>
+          <div class="sculpt-actions"><button id="render-still">Render PNG</button><button id="render-film">Animated PNG</button></div>
+          <dialog id="render-progress"><p role="status"></p><button>Cancel render</button></dialog>
+          <small id="studio-info" role="status"></small>
+        </details>
+        <section class="sculpt-panel" aria-label="UV and texture paint">
+          <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
+          <button id="uv-capture">Capture bake source</button>
+          <small id="uv-source" role="status">Select the detailed mesh first. Capture keeps a copy in this session.</small>
+          <div id="uv-panel" hidden>
+            <div class="sculpt-actions">
+              <label>Map size <select id="uv-size"><option>256</option><option selected>512</option><option>1024</option></select></label>
+              <button data-uv="unwrap">Unwrap + pack</button>
+              <button data-uv="existing">Use current UVs</button><button data-uv="pack">Pack islands</button>
+              <button data-uv="scan">Check overlaps</button>
+            </div>
+            <p id="uv-info" role="status">Unwrap a static mesh or use its existing UV map.</p>
+            <p id="uv-scan" role="status"></p>
+            <label>Paint channel <select id="uv-channel" disabled>
+              <option value="map">Base color</option><option value="roughnessMap">Roughness</option>
+              <option value="metalnessMap">Metalness</option><option value="normalMap">Normal</option>
+              <option value="emissiveMap">Emission</option><option value="aoMap">Ambient occlusion</option>
+            </select></label>
+            <label id="uv-scalar" hidden>Value <input id="uv-value" type="range" min="0" max="255" value="128"><output id="uv-number">128</output></label>
+            <small id="uv-hint"></small>
+            <details id="uv-baker">
+              <summary>Bake surface detail</summary>
+              <p>Align the target with the captured mesh. Use a 256 or 512 px map. Bake replaces the active layer. Add a layer first to keep existing paint.</p>
+              <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option></select></label>
+              <button data-uv="bake">Bake layer</button>
+              <button id="uv-stop" hidden>Cancel bake</button>
+              <p id="uv-progress" role="status"></p>
+            </details>
+            <details id="uv-nodes">
+              <summary>Material nodes</summary>
+              <p>Nodes run from top to bottom. Apply replaces the active base color or emission layer.</p>
+              <div id="uv-chain"></div>
+              <button id="uv-append">Add node</button>
+              <label>Low <input type="color" id="uv-low"></label>
+              <label>High <input type="color" id="uv-high"></label>
+              <canvas width="128" height="128" id="uv-swatch" aria-label="Material preview"></canvas>
+              <button data-uv="generate">Apply to layer</button>
+              <label>Name <input id="uv-name" maxlength="32" placeholder="Material name"></label>
+              <button id="uv-store">Save on device</button>
+              <label>Library <select id="uv-library"></select></label>
+              <button id="uv-load">Load nodes</button>
+              <button id="uv-remove">Remove preset</button>
+            </details>
+            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
+            <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
+            <label><input type="checkbox" id="uv-check"> Checker</label>
+            <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
+            <div class="sculpt-actions">
+              <button data-uv="left">← Left</button><button data-uv="right">Right →</button>
+              <button data-uv="up">↑ Up</button><button data-uv="down">↓ Down</button>
+              <button data-uv="rotate">Rotate 90°</button><button data-uv="shrink">Shrink</button>
+              <button data-uv="grow">Grow</button><button data-uv="png">Save PNG</button>
+              <label id="uv-tint">Color <input id="uv-color" type="color" value="#ed3856"></label>
+              <label><input type="checkbox" id="uv-mirror"> Mirror X</label>
+              <label>Radius <input id="uv-radius" type="range" min="2" max="60" value="16"></label>
+              <label>Hardness <input id="uv-hard" type="range" min="0" max="100" value="65"></label>
+              <label>Layer <select id="uv-layer"></select></label><button data-uv="add">Add layer</button>
+              <label><input id="uv-visible" type="checkbox" checked> Visible</label>
+              <label>Opacity <input id="uv-opacity" type="range" min="0" max="100" value="100"></label>
+              <button data-uv="undo">Undo paint</button><button data-uv="redo">Redo paint</button>
+            </div>
+            <small>Tap edges on the map to mark seams, then unwrap again. Finish UV edits before painting. Changing UVs moves the texture on the mesh. Mirror uses local X in 3D and the map center in 2D.</small>
+          </div>
+        </section>
+        <section class="sculpt-panel" aria-label="Retopology">
+          <div class="sculpt-heading"><span>RETOPOLOGY</span><button id="cage-toggle">Build cage</button></div>
+          <div id="cage-panel" hidden>
+            <p>Tap the surface to add points. Tap a point to select or release it. Pick corners in perimeter order, then make a face. Drag to orbit.</p>
+            <div class="sculpt-actions">
+              <button data-cage="edge">Edge</button><button data-cage="face">Make face</button>
+              <button data-cage="clear">Deselect</button><button data-cage="mirror">Mirror X</button>
+              <button data-cage="loop">Loop</button><button data-cage="ring">Ring</button>
+              <button data-cage="slide">Slide 25%</button><button data-cage="relax">Relax</button>
+              <button data-cage="bridge">Bridge</button><button data-cage="merge">Merge</button>
+              <button data-cage="wrap">Shrinkwrap</button><button data-cage="export">Save cage OBJ</button>
+              <button data-cage="move">Move point</button><button data-cage="quad">Auto quad · Off</button>
+              <button data-cage="undo">Undo cage</button><button data-cage="redo">Redo cage</button>
+            </div>
+            <label><input id="cage-source" type="checkbox" checked> Source</label>
+            <label><input id="cage-show" type="checkbox" checked> Cage</label>
+            <label><input id="cage-through" type="checkbox" checked> X-ray</label>
+            <p id="cage-report" role="status"></p>
+            <details>
+              <summary>Guided quads · 160 faces</summary>
+              <p>Choose the long axis of a closed, convex part. Tap the source to paint denser bands. Clear bands to switch axes.</p>
+              <label>Local axis <select id="cage-axis"><option>X</option><option selected>Y</option><option>Z</option></select></label>
+              <label>Tap tool <select id="cage-tool"><option>Points</option><option>Paint density</option><option>Erase density</option></select></label>
+              <p id="cage-density" role="status"></p>
+              <div class="sculpt-actions">
+                <button data-cage="resetBands">Clear bands</button>
+                <button data-cage="preview">Preview quads</button>
+                <button data-cage="apply">Replace cage</button>
+                <button data-cage="cancel">Discard preview</button>
+              </div>
+              <label><input type="checkbox" id="cage-bent"> Simulate 60° bend · red edges change over 20%</label>
+              <p id="cage-strain" role="status"></p>
+            </details>
+            <small>Slide uses two edge ends and a third quad corner. Bridge uses two edges. Relax and shrinkwrap affect all points when none are selected. Mirror X copies across local X. Save the project to keep the cage.</small>
+          </div>
+        </section>
+        <section class="sculpt-panel" aria-label="Sculpting tools">
+          <div class="sculpt-heading"><span>SCULPT MODE</span><span id="sculpt-status">SELECT A MESH</span></div>
+          <div class="sculpt-actions">
+            <button id="sculpt-mode-toggle" type="button" disabled>Enter Sculpt Mode</button>
+            <button id="sculpt-undo" type="button" disabled>Undo stroke</button>
+            <button id="sculpt-redo" type="button" disabled>Redo stroke</button>
+            <button id="sculpt-cancel" type="button" disabled>Cancel stroke</button>
+          </div>
+          <div class="sculpt-settings">
+            <label>Preset<select id="sculpt-preset" disabled><option value="custom">Custom</option><option value="anatomy">Anatomy blockout</option><option value="clay">Clay buildup</option><option value="smooth">Surface polish</option><option value="crease">Fine crease</option><option value="pinch">Pinch detail</option><option value="inflate">Volume inflate</option></select></label>
+            <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option><option value="scrape">Scrape</option><option value="rotate">Rotate</option><option value="elastic">Elastic drag</option></select></label>
+            <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
+            <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
+            <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
+          </div>
+          <div class="model-tools">
+            <label>Brush alpha<select id="sculpt-alpha"><option value="round">Round</option><option value="soft">Soft spot</option><option value="ring">Ring</option><option value="ridges">Ridges</option><option value="stamp">Custom stamp</option></select></label>
+            <label>Pen pressure<select id="sculpt-pressure"><option value="linear">Linear</option><option value="soft">Soft</option><option value="firm">Firm</option></select></label>
+            <label>Spacing · radius<input id="sculpt-spacing" type="number" min="0.05" max="1" step="0.01" value="0.12"></label>
+            <label>Rotation<select id="sculpt-rotation"><option value="1">Left</option><option value="-1">Right</option></select></label>
+          </div>
+          <div id="stamp-tools" hidden>
+            <p class="modifier-hint">Draw inside the circle. Light areas apply the brush. The stamp lasts until you close the app.</p>
+            <canvas id="stamp-map" width="32" height="32" aria-label="Draw brush alpha"></canvas>
+            <button class="button button-quiet" id="stamp-clear">Clear stamp</button>
+          </div>
+          <div class="sculpt-heading"><span>SCULPT LAYERS</span><span id="layer-count"></span></div>
+          <div class="model-tools">
+            <label>Active layer<select id="layer-index"></select></label>
+            <label>Opacity · 0 to 1<input id="layer-opacity" type="number" min="0" max="1" step=".01" value="1"></label>
+            <button id="layer-add">Add layer</button>
+            <button id="layer-remove">Remove layer</button>
+            <button id="layer-toggle">Hide layer</button>
+            <button id="layer-bake">Bake layers</button>
+          </div>
+          <p class="modifier-hint" id="layer-hint">Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.</p>
+          <div class="sculpt-mask-controls">
+            <label>Tool mode<select id="sculpt-mode" disabled><option value="sculpt">Sculpt</option><option value="paint">Mask Paint</option><option value="erase">Mask Erase</option></select></label>
+            <div class="sculpt-actions">
+              <button id="sculpt-mask-invert" type="button" disabled>Invert mask</button>
+              <button id="sculpt-mask-clear" type="button" disabled>Clear mask</button>
+            </div>
+          </div>
+          <div class="region-panel">
+            <label>Mask shape
+              <select id="mask-shape" disabled>
+                <option value="brush">Brush</option>
+                <option value="box">Box · through</option>
+                <option value="lasso">Lasso · through</option>
+              </select>
+            </label>
+            <div class="region-grid">
+              <button data-filter="blur" disabled>Blur</button>
+              <button data-filter="sharpen" disabled>Sharpen</button>
+              <button data-filter="grow" disabled>Grow</button>
+              <button data-filter="shrink" disabled>Shrink</button>
+            </div>
+            <h3>Face sets<button data-region="remove" disabled>Clear sets</button></h3>
+            <div class="region-grid">
+              <select id="region-select" aria-label="Selected face set" disabled><option>No sets</option></select>
+              <button data-region="create" disabled>Set from mask</button>
+              <button data-region="isolate" disabled>Isolate</button>
+              <button data-region="hide" disabled>Hide set</button>
+              <button data-region="restrict" aria-pressed="false" disabled>Restrict sculpt</button>
+              <button data-region="reveal" disabled>Reveal all</button>
+            </div>
+            <p id="region-status" role="status">Paint a red mask to define a set.</p>
+            <div class="region-move">
+              <select id="region-axis" aria-label="Local movement axis" disabled>
+                <option value="x">Local X</option><option value="y">Local Y</option><option value="z">Local Z</option>
+              </select>
+              <button data-move="-1" disabled>Move −</button>
+              <button data-move="1" disabled>Move +</button>
+            </div>
+            <p>Teal marks the selected set. Red protects vertices. Clear the mask before shaping the set. Moves use up to 2% of the radius, less near thin triangles. Hidden boundaries stay fixed.</p>
+          </div>
+          <div class="sculpt-symmetry" role="group" aria-label="Sculpt symmetry">
+            <span>SYMMETRY</span>
+            <label><input id="sculpt-symmetry-x" type="checkbox" disabled> X</label>
+            <label><input id="sculpt-symmetry-y" type="checkbox" disabled> Y</label>
+            <label><input id="sculpt-symmetry-z" type="checkbox" disabled> Z</label>
+          </div>
+          <div class="levels-panel">
+            <div class="sculpt-heading"><span>SCULPT LEVELS</span><output id="level-stats">Select a mesh</output></div>
+            <div class="level-tools">
+              <select id="level-select" aria-label="Active sculpt level" disabled><option value="0">Base</option></select>
+              <button type="button" id="level-add" disabled>Subdivide</button>
+            </div>
+            <p id="level-next"></p>
+            <p>Broad edits carry up. Fine detail stays above. Masks are copied on subdivision, then edited per level. Save a project for all levels. GLB exports only the active level.</p>
+
+          </div>
+          <div class="sculpt-actions remesh-row">
+            <button id="remesh-open" type="button" disabled>Voxel remesh</button>
+            <button id="remesh-undo" type="button" disabled>Undo remesh</button>
+          </div>
+          <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
+        </section>
+        <details id="vessel" class="sculpt-panel">
+          <summary>Vessel from a silhouette</summary>
+          <p>Choose a starter or a side view you have permission to use. Use a filled silhouette on a plain background, without handles or holes.</p>
+          <div class="sculpt-actions">
+            <select id="vessel-style" aria-label="Vessel starter"><option>Urn</option><option>Bottle</option><option>Bowl</option><option value="" disabled>Custom profile</option></select>
+            <button id="vessel-image">Trace image</button>
+            <button id="vessel-load">Read selected mesh recipe</button>
+          </div>
+          <canvas id="vessel-canvas" width="600" height="470" aria-label="Symmetric profile. Drag either edge or use sample and radius below."></canvas>
+          <small>Drag either edge to reshape the outline. The dotted line keeps the starting profile.</small>
+          <label>Sample<input type="range" id="vessel-row" min="0" max="32" value="16"><output></output></label>
+          <label>Radius<input type="range" id="vessel-radius" min="0" max="1500"><output></output></label>
+          <label>Height<input type="range" id="vessel-height" min="12" max="60"><output></output></label>
+          <label>Wall<input type="range" id="vessel-wall" min="2" max="12"><output></output></label>
+          <label>Flutes<input type="range" id="vessel-flutes" min="0" max="16"><output></output></label>
+          <label>Glaze<input type="color" id="vessel-color"></label>
+          <p id="vessel-report" role="status"></p>
+          <div class="sculpt-actions">
+            <button id="vessel-undo">Undo profile</button>
+            <button id="vessel-repair">Apply suggestions</button>
+            <button id="vessel-create">Create new scene</button>
+          </div>
+          <details><summary>Reusable recipe</summary>
+            <p>Copy the JSON to reuse this shape. Only the measured profile and settings are saved.</p>
+            <textarea id="vessel-json" aria-label="Vessel recipe JSON" spellcheck="false"></textarea>
+            <button id="vessel-apply">Load JSON</button>
+          </details>
+        </details>
         <section class="mesh-edit-panel" aria-label="Mesh component editing">
           <div class="mesh-edit-heading"><span>EDIT MODE</span><span id="mesh-edit-status">No component selected</span></div>
           <div class="mesh-mode-row" role="group" aria-label="Component selection mode">
@@ -141,6 +480,10 @@
             <button type="button" data-component-mode="vertex">Vertex</button>
             <button type="button" data-component-mode="edge">Edge</button>
             <button type="button" data-component-mode="face">Face</button>
+          </div>
+          <div class="model-tools">
+            <button id="multi-pick" aria-pressed="false">Multi-select</button>
+            <button id="clear-picks">Clear selection</button>
           </div>
           <div class="mesh-transform-row">
             <select id="transform-operation" aria-label="Transform operation">
@@ -165,6 +508,25 @@
             <button id="apply-transform" type="button" disabled>Apply transform</button>
             <button id="undo-edit-button" type="button" disabled>Undo edit</button>
           </div>
+          <div class="model-tools">
+            <label>Slice axis<select id="slice-axis"><option value="-1">Auto</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
+            <label>Cut %<input id="cut-factor" type="number" min="1" max="99" value="50"></label>
+            <button data-mesh-tool="loop">Loop cut</button>
+            <button data-mesh-tool="knife">Knife</button>
+            <button data-mesh-tool="bridge">Bridge edges</button>
+            <button data-mesh-tool="fill">Fill hole</button>
+            <button data-mesh-tool="dissolve">Dissolve vertex</button>
+            <button data-mesh-tool="normals">Repair normals</button>
+            <label>Distance<input id="mesh-distance" type="number" value="0.01" min="0" step="any"></label>
+            <button data-mesh-tool="merge">Merge by distance</button>
+            <button data-mesh-tool="snap">Snap to grid</button>
+            <button data-mesh-tool="soft">Proportional move</button>
+          </div>
+          <p id="tool-report" role="status">Loop cut slices the mesh through one edge. Knife connects two edges on one triangle. Cut % starts at the lower vertex ID.</p>
+          <details class="tool-guide"><summary>Selection guide</summary>
+            <p>Bridge two separate open edges or fill a hole from one rim edge. Dissolve one interior vertex. Multi-select toggles each tap.</p>
+            <p>Distance sets the merge limit, grid spacing or falloff radius in mesh units. Proportional move uses the XYZ offsets above. Merge preserves UV seams.</p>
+          </details>
           <p id="mesh-edit-hint">Choose Object, Vertex, Edge, or Face, then tap the model to select.</p>
         </section>
         <section class="modifier-panel" aria-label="Modifier stack">
@@ -174,6 +536,19 @@
             <button id="add-mirror-modifier" type="button" disabled>+ Mirror</button>
             <button id="apply-modifiers" type="button" disabled>Apply</button>
           </div>
+          <div class="model-tools">
+            <button data-add-mod="subdivision" id="add-subdivision-modifier">+ Subdivision</button>
+            <button data-add-mod="solidify" id="add-solidify-modifier">+ Solidify</button>
+            <button data-add-mod="array" id="add-array-modifier">+ Array</button>
+            <button data-add-mod="smooth" id="add-smooth-modifier">+ Smooth</button>
+            <button data-add-mod="decimate" id="add-decimate-modifier">+ Decimate</button>
+            <output id="mod-triangles"></output>
+            <label>Target mesh<select id="mod-target"></select></label>
+            <label>Boolean<select id="mod-operation"><option value="subtract">Subtract</option><option value="add">Union</option><option value="intersect">Intersect</option></select></label>
+            <button data-add-mod="boolean" id="add-boolean-modifier">+ Boolean</button>
+            <button data-add-mod="shrinkwrap" id="add-shrinkwrap-modifier">+ Shrinkwrap</button>
+          </div>
+          <p class="modifier-hint">Boolean and Shrinkwrap capture the target at its current position. The original stays in the scene. Boolean needs two closed solids.</p>
           <div id="modifier-stack-list" class="modifier-stack-list"><p class="scene-empty">Select a mesh in Object mode to add modifiers.</p></div>
           <p class="modifier-hint">Modifiers stay adjustable until applied to the mesh. Stack order is evaluated from top to bottom.</p>
         </section>
@@ -201,6 +576,13 @@
             <label>Emission<input id="material-emissive" type="color" value="#000000" disabled></label>
             <label>Emission strength<input id="material-emissive-intensity" type="number" min="0" max="8" step="0.1" value="0" disabled></label>
           </div>
+          <label class="material-hint">Texture slot
+            <select id="material-slot">
+              <option value="map">Base color</option><option value="normalMap">Normal</option>
+              <option value="roughnessMap">Roughness · green</option><option value="metalnessMap">Metallic · blue</option>
+              <option value="emissiveMap">Emission</option><option value="aoMap">Occlusion · red</option>
+            </select>
+          </label>
           <div class="material-texture-row">
             <button id="material-texture-button" type="button" disabled>Load image texture</button>
             <button id="material-clear-texture" type="button" disabled>Remove texture</button>
@@ -210,7 +592,56 @@
         </section>
         <section class="rigging-panel" aria-label="Rigging and skeletal animation">
           <div class="rigging-heading"><span>RIGGING / SKELETAL ANIMATION</span><span id="rigging-status">NO RIG</span></div>
+          <details id="r15">
+            <summary>Roblox R15 starters &amp; checks</summary>
+            <p>Start with a rigid I-pose. Select LowerTorso_Geo to animate the shared skeleton. Save a project before replacing your scene.</p>
+            <label>Starter<select id="r15-kind"><option>Harbor</option><option>Summit</option></select></label>
+            <label>Scale<input id="r15-scale" type="range" value="100" min="85" max="125"><output>100%</output></label>
+            <button id="r15-create">Create new R15 scene</button>
+            <button id="r15-rig">Select rig</button>
+            <label>Attachment<select id="r15-marker"></select></label>
+            <button id="r15-select">Select marker</button>
+            <button id="r15-align">Realign marker</button>
+            <p>Use Move in Model to adjust the selected marker. Realign places it on the rest mesh. Undo restores the last move.</p>
+            <button id="r15-check">Check current R15 scene</button>
+            <p id="r15-report" role="status">Studio import unverified. Outer cages and facial animation are required for a complete avatar.</p>
+          </details>
+          <details id="base-studio">
+            <summary>Character bases</summary>
+            <label>Base <select id="base-kind"><option value="human">Scout · Humanoid</option><option value="stylized">Pip · Stylized</option><option value="creature">Reef · Quadruped</option></select></label>
+            <canvas id="base-preview" width="420" height="350" aria-label="Character proportions preview"></canvas>
+            <label>View <input id="base-view" type="range" min="-180" max="180" value="15"><output>15°</output></label>
+            <label>Head <input id="base-head" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <label>Width <input id="base-width" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <label><span id="base-arm-label">Arms</span><input id="base-arms" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <label>Legs <input id="base-legs" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <p id="base-info" role="status"></p>
+            <button id="base-reset">Reset sliders</button>
+            <button id="base-create">Create new scene</button>
+            <p>Save the current project first. Creating a base replaces the scene and script. Use Auto rig before editing the mesh for fitted joints.</p>
+          </details>
+          <details id="wardrobe">
+            <summary>Hair &amp; cloth</summary>
+            <p>Select a character and fit in the rest pose. Other upright meshes use an approximate fit.</p>
+            <label>Hair <select id="wear-hair"><option value="cards">Ribbon cards</option><option value="curves">Round curves</option><option value="none">None</option></select></label>
+            <label>Hair color <input id="wear-hairColor" type="color"></label>
+            <label>Length <input id="wear-length" type="range" min="50" max="160"><output></output></label>
+            <label>Curl <input id="wear-curl" type="range" min="0" max="100"><output></output></label>
+            <label><input id="wear-cape" type="checkbox"> Cape or saddle cloth</label>
+            <label>Fabric color <input id="wear-clothColor" type="color"></label>
+            <label>Width <input id="wear-fit" type="range" min="80" max="140"><output></output></label>
+            <label>Drop <input id="wear-drop" type="range" min="50" max="150"><output></output></label>
+            <label>Stiffness <input id="wear-stiffness" type="range" min="0" max="100"><output></output></label>
+            <label>Wind <input id="wear-wind" type="range" min="0" max="100"><output></output></label>
+            <button data-wear="fit">Fit &amp; replace</button>
+            <button data-wear="preview">Preview motion</button>
+            <button data-wear="reset">Reset drape</button>
+            <button data-wear="remove">Remove outfit</button>
+            <p id="wear-status" role="status"></p>
+            <small>Fit applies the settings. Play runs the simulation. Projects keep the fit. GLB captures a static drape.</small>
+          </details>
           <div class="rigging-actions">
+            <label>Skeleton<select id="rig-kind"><option value="chain">Chain</option><option value="human">Humanoid</option><option value="quad">Quadruped</option></select></label>
             <button id="rig-auto" type="button" disabled>Auto rig selected mesh</button>
             <select id="rig-bone" aria-label="Active rig bone" disabled><option value="">No bones</option></select>
             <button id="rig-keyframe" type="button" disabled>◆ Keyframe bone</button>
@@ -221,10 +652,105 @@
             <label>Rotate Z°<input id="rig-rotate-z" type="number" step="5" value="0" inputmode="decimal"></label>
             <button id="rig-apply-rotation" type="button" disabled>Apply bone rotation</button>
           </div>
-          <p class="rigging-hint">Auto rig creates a vertical bone chain and blends vertex weights. Select a bone, rotate it, move the timeline, then keyframe it.</p>
+          <p class="rigging-hint">Choose Chain, a Y-up humanoid in T-pose, or a quadruped facing +Z. Bind with Auto rig. Select a bone, rotate it, move the timeline, then keyframe it.</p>
+          <details id="character">
+            <summary>Skeleton &amp; weight painting</summary>
+            <details id="limb-panel">
+              <summary>IK / FK limb controls</summary>
+              <label>End bone <select id="limb-end"></select></label>
+              <p id="limb-chain"></p>
+              <div class="sculpt-actions">
+                <button data-joint="ik">Match IK</button>
+                <button data-joint="fk">Return to FK</button>
+                <button data-joint="keychain">Key chain</button>
+              </div>
+              <fieldset id="limb-inputs" disabled>
+                <legend>IK target · % of reach from root</legend>
+                <p>Axes follow the root’s parent. The pole sets the bend direction.</p>
+                <label>Target X <input id="limb-target-x" type="range" min="-100" max="100" step="any"><output>0</output></label>
+                <label>Target Y <input id="limb-target-y" type="range" min="-100" max="100" step="any"><output>0</output></label>
+                <label>Target Z <input id="limb-target-z" type="range" min="-100" max="100" step="any"><output>0</output></label>
+                <label>Pole X <input id="limb-pole-x" type="range" min="-100" max="100" step="any"><output>0</output></label>
+                <label>Pole Y <input id="limb-pole-y" type="range" min="-100" max="100" step="any"><output>0</output></label>
+                <label>Pole Z <input id="limb-pole-z" type="range" min="-100" max="100" step="any"><output>0</output></label>
+              </fieldset>
+              <button data-joint="blend">Blend hinge weights</button>
+              <label>Volume <input id="limb-volume" type="range" min="0" max="100" value="65"></label>
+              <button data-joint="volume">Set bend corrective</button>
+              <button data-joint="removeVolume">Remove corrective</button>
+              <p>One bend corrective per mesh. Setting another replaces it. Use a mesh without other morph targets.</p>
+              <p id="limb-info" role="status"></p>
+            </details>
+            <p>Choose a bone above. Pivots are offsets from the parent in model units. Save before changing the bind pose.</p>
+            <div class="sculpt-actions">
+              <label>Name<input id="joint-name" maxlength="80"></label>
+              <label>Parent<select id="joint-parent"></select></label>
+              <label>Pivot X<input type="number" id="joint-x" step="any"></label>
+              <label>Pivot Y<input type="number" id="joint-y" step="any"></label>
+              <label>Pivot Z<input type="number" id="joint-z" step="any"></label>
+              <label>Limit ±°<input type="number" id="joint-limit" min="0" max="180" value="180"></label>
+              <button data-joint="edit">Update bone</button><button data-joint="add">Add child</button>
+              <button data-joint="rest">Rest pose</button><button data-joint="unbind">Unbind mesh</button>
+              <button data-joint="paint">Paint weights</button><button data-joint="mirror">Mirror +X to −X</button>
+              <label>Brush<select id="joint-mode"><option value="add">Add</option><option value="erase">Reduce</option><option value="smooth">Smooth</option></select></label>
+              <label>Max influences<select id="joint-max"><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
+              <label>Radius %<input id="joint-radius" type="range" min="1" max="150" value="25"></label>
+              <label>Strength<input id="joint-strength" type="range" min="1" max="100" value="50"></label>
+              <button data-joint="undo">Undo weights</button><button data-joint="redo">Redo weights</button>
+              <button data-joint="inspect">Check pose</button>
+            </div>
+            <p id="joint-info" role="status"></p>
+          </details>
         </section>
+        <details class="sculpt-panel" id="facial">
+          <summary>Facial animation &amp; shape keys</summary>
+          <details id="acting">
+            <summary>Landmarks &amp; expressions</summary>
+            <p>Scout, Pip and Reef have built-in landmarks. For another +Z facing mesh, use front view in a neutral pose. Tap the two eye centers from screen left to right, then the mouth center.</p>
+            <button id="acting-pick">Place landmarks</button>
+            <button id="acting-fit">Fit expressions</button>
+            <button id="acting-focus">Frame face</button>
+            <p id="acting-status" role="status"></p>
+            <div id="acting-controls" hidden>
+              <div id="acting-sliders"></div>
+              <label>Speech shape <select id="acting-speech">
+                <option>Rest</option><option>AA</option><option>EE</option><option>OH</option><option>MBP</option>
+              </select></label>
+              <button id="acting-blink">Key blink · 230 ms</button>
+              <p>Use Key expression below to record a mix. The smile correction follows Grin and AA together.</p>
+              <button id="acting-audio">Load WAV guide</button>
+              <button id="acting-bake">New clip from volume</button>
+              <button id="acting-clear">Detach audio</button>
+              <p id="acting-guide" role="status">Optional · PCM WAV up to 30 seconds and 6 MiB. Volume drives AA. Audio stays in this session.</p>
+            </div>
+          </details>
+          <p>Use a centered, +Z facing mesh. Finish topology and UV edits first. Set face center and height as percentages of mesh height.</p>
+          <div class="sculpt-actions">
+            <label>Preset<select id="face-preset"><option value="jaw">Jaw open</option><option value="blink">Blink</option><option value="brow">Brow raise</option><option value="smile">Smile</option><option value="round">Mouth O</option><option value="custom">Custom offset</option></select></label>
+            <label>Shape name<input id="face-name" maxlength="48" value="Jaw open"></label>
+            <label>Center %<input type="number" id="face-center" value="50" min="0" max="100"></label>
+            <label>Height %<input type="number" id="face-height" value="100" min="1" max="100"></label>
+            <label>Intensity %<input type="number" id="face-strength" value="100" min="-200" max="200"></label>
+            <label>Custom XYZ %<input id="face-offset" value="0,5,0"></label>
+            <button data-face="add">Add shape</button><button data-face="edit">Replace shape</button>
+            <label>Active shape<select id="face-target"></select></label>
+            <label>Weight <output id="face-value"></output><input id="face-weight" type="range" min="0" max="100" value="0"></label>
+            <label>Clip<select id="face-clip"></select></label>
+            <label>New clip name<input id="face-title" maxlength="48"></label>
+            <button data-face="new">New clip</button><button data-face="copy">Copy clip</button>
+            <button data-face="paste">Paste by name</button><button data-face="zero">Neutral</button>
+            <label>Blend<select id="face-blend"><option value="linear">Linear</option><option value="step">Step</option></select></label>
+            <label><input type="checkbox" id="face-loop" checked> Loop playback</label>
+            <button data-face="key">Key expression</button><button data-face="remove">Remove key</button>
+          </div>
+          <p id="face-status" role="status"></p>
+        </details>
         <section class="animation-panel" aria-label="Animation timeline">
           <div class="animation-heading"><span>ANIMATION TIMELINE</span><span id="animation-status">ADD TWO KEYFRAMES</span></div>
+          <label class="imported-playback" hidden>Imported clip
+            <select id="imported-clip" aria-label="Imported clip"></select>
+            <small>Switching clips stops playback and returns to the start. Open Dope sheet to edit linear or stepped keys.</small>
+          </label>
           <div class="animation-actions">
             <button id="animation-keyframe" type="button" disabled>◆ Add keyframe</button>
             <button id="animation-play" type="button" disabled>▶ Play</button>
@@ -236,10 +762,42 @@
             <output id="animation-time-readout">0.00s / 0.00s</output>
           </div>
           <div id="animation-keyframe-count" class="animation-keyframe-count">0 KEYFRAMES ON SELECTED OBJECT</div>
+          <details id="motion-panel">
+            <summary>Dope sheet &amp; curves</summary>
+            <label>Track <select id="motion-track"></select></label>
+            <div id="motion-sheet"></div>
+            <label>Component <select id="motion-axis"></select></label>
+            <canvas id="motion-curve" width="640" height="200" aria-label="Selected component over time"></canvas>
+            <output id="motion-range"></output>
+            <label>Key <select id="motion-key"></select></label>
+            <label>Seconds <input type="number" id="motion-time" min="0" max="3600" step="any"></label>
+            <label>Value <input type="number" id="motion-value" step="any"></label>
+            <label>Interpolation <select id="motion-step"><option value="linear">Linear</option><option value="step">Step</option></select></label>
+            <p>Changing time moves a key. Use a new time to duplicate it. Native position, rotation and scale share times and interpolation. Rotation components are normalized quaternions.</p>
+            <button data-motion="apply">Apply key</button>
+            <button data-motion="copy">Duplicate</button>
+            <button data-motion="delete">Delete key</button>
+            <button data-motion="undo">Undo last edit</button>
+            <details>
+              <summary>Pose library &amp; retargeting</summary>
+              <label>Name <input id="motion-name" maxlength="40"></label>
+              <button data-motion="save">Save pose on device</button>
+              <label>Saved pose <select id="motion-pose"></select></label>
+              <button data-motion="remove">Remove pose</button>
+              <label>Blend <input id="motion-blend" type="range" min="0" max="100" value="100"><output>100%</output></label>
+              <button data-motion="blend">Blend into pose</button>
+              <button data-motion="key">Key pose</button>
+              <p>Capture rotations on the source, then select a compatible Sculta rig. Retarget replaces matching tracks and keeps target limb lengths. Blend sets the amount of motion from rest.</p>
+              <button data-motion="capture">Capture motion</button>
+              <button data-motion="transfer">Retarget motion</button>
+            </details>
+            <p role="status" id="motion-status"></p>
+          </details>
           <p class="animation-hint">Select an object, set its transform, move the playhead, then add keyframes. Playback interpolates transforms between keys.</p>
         </section>
         <section class="scene-outliner" aria-label="Scene hierarchy">
           <div class="scene-outliner-heading"><span>SCENE HIERARCHY</span><span id="scene-count">0 OBJECTS</span></div>
+          <div class="workbar"><input id="collection" maxlength="40" placeholder="Group name" aria-label="Group name"><button id="assign-group" disabled>Assign group</button></div>
           <div id="scene-list" class="scene-list"><p class="scene-empty">Build a model to populate the scene.</p></div>
         </section>
         <div class="preview-actions">
@@ -259,6 +817,41 @@
     </footer>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./js/app.mjs"></script>\n  <script type="module" src="./js/mcp-ui.mjs"></script>
+  <dialog id="level-dialog" aria-labelledby="level-title">
+    <h2 id="level-title">Recover local scene?</h2>
+    <label for="checkpoint-choice">Latest three saves on this device</label>
+    <select id="checkpoint-choice"></select>
+    <p role="status" id="level-description"></p>
+    <p>This replaces the open scene and its undo history. Export any unsaved work first.</p>
+    <div class="sculpt-actions">
+      <button id="level-cancel" type="button">Cancel</button>
+      <button id="level-confirm" type="button">Restore scene</button>
+    </div>
+  </dialog>
+  <dialog id="remesh-dialog" aria-labelledby="remesh-title">
+    <h2 id="remesh-title">Voxel remesh</h2>
+    <p id="remesh-name"></p>
+    <label>Surface<select id="remesh-scope">
+      <option value="one">Selected mesh</option>
+      <option value="all">Fuse all visible meshes</option>
+    </select></label>
+    <label>Grid density<select id="remesh-density">
+      <option value="16">Coarse · 16 cells</option>
+      <option value="24" selected>Medium · 24 cells</option>
+      <option value="40">Fine · 40 cells</option>
+    </select></label>
+    <label>Triangle budget<input id="remesh-budget" type="number" min="1000" max="40000" step="1" inputmode="numeric" value="20000"></label>
+    <label><input id="remesh-volume" type="checkbox" checked> Preserve volume by uniform scaling</label>
+    <p id="remesh-plan"></p>
+    <p id="remesh-warning">Use closed, overlapping solids. Thin features can disappear. Base color carries over. Masks and face sets project to the nearest surface and may shift. Fusion renumbers sets and reveals all faces. UVs, textures, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
+    <p id="remesh-result" role="status"></p>
+    <div class="sculpt-actions">
+      <button id="remesh-cancel" type="button">Cancel</button>
+      <button id="remesh-preview" type="button">Preview count</button>
+      <button id="remesh-apply" type="button" hidden>Apply remesh</button>
+    </div>
+  </dialog>
+  <script type="module" src="./js/app.mjs"></script>
+  <script type="module" src="./js/mcp-ui.mjs"></script>
 </body>
 </html>

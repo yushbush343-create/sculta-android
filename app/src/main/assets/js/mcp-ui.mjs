@@ -8,6 +8,15 @@ const copyCodeButton = document.getElementById('mcp-copy-code');
 const detailText = document.getElementById('mcp-detail');
 const statePill = document.getElementById('mcp-state-pill');
 
+const rotateButton = document.getElementById('mcp-rotate');
+rotateButton.disabled = !window.NativeBridge?.rotateMcpCredentials;
+rotateButton.onclick = () => {
+  if (!window.confirm('Disconnect this phone and replace the private code? All clients must pair again.')) return;
+  connectCode = '';
+  copyCodeButton.disabled = true;
+  NativeBridge.rotateMcpCredentials();
+};
+
 let endpoint = '';
 let connectCode = '';
 
@@ -19,7 +28,7 @@ function readNativeSettings() {
     endpoint = settings.endpoint || '';
     connectCode = settings.connectCode || '';
     endpointText.textContent = endpoint || 'Start the tunnel to register this phone.';
-    connectCodeText.textContent = connectCode || 'Generated on this device.';
+    connectCodeText.textContent = connectCode ? 'Private code hidden' : 'Generated on this device.';
     copyCodeButton.disabled = !connectCode;
     copyButton.disabled = !endpoint;
     if (settings.running) {
@@ -33,7 +42,11 @@ function readNativeSettings() {
 }
 
 function showState(state) {
+  if(['stopped','rotated','error','reconnecting'].includes(state.state))
+    window.dispatchEvent(new Event('sculta-disconnected'));
+  if (state.state === 'rotated') readNativeSettings();
   const labels = {
+    rotated: 'OFFLINE',
     stopped: 'OFFLINE',
     starting: 'STARTING',
     connecting: 'CONNECTING',

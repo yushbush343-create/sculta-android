@@ -1,0 +1,126 @@
+import {createAccess} from './mcp-access.mjs';
+import {executeScultaTool} from './mcp-tools.mjs';
+
+const el=key=>document.getElementById('mcp-'+key);
+
+function sculpt(v,a){
+  const previous=v.sculptSettings,wasActive=v.sculptMode;
+  const rect=v.canvas.getBoundingClientRect();
+  const event={clientX:rect.left+a.x*rect.width,clientY:rect.top+a.y*rect.height,pointerType:'touch',pressure:1,pointerId:-1};
+  const mask=['mask','erase'].includes(a.brush);
+  try{
+    v.setSculptMode(true);
+    v.updateSculptSettings({brush:mask?'draw':a.brush,mode:mask?(a.brush==='mask'?'paint':'erase'):'sculpt',
+      radius:a.radius,strength:a.strength});
+    v.camera.updateMatrixWorld();
+    v.beginSculptPointer(event);
+    if(!v.finishSculptPointer()) throw Error('No editable vertices hit. Check the view, brush radius and mask.');
+  }finally{
+    v.cancelActiveSculptStroke();
+    v.sculptSettings=previous;
+    if(!wasActive&&v.sculptMode) v.setSculptMode(false);
+  }
+}
+
+function command(v,name,a){
+  if(!v?.modelRoot) throw Error('Build or import a scene first.');
+  const mesh=v.selectedObject;
+  if(name==='sculta_scene'){
+    const items=v.sceneItems.filter(item=>item.type==='Mesh'),start=a.offset??0;
+    return {total:items.length,items:items.slice(start,start+50).map(({id,name})=>({id,name})),
+      selected:mesh?.uuid??null,rig:v.describeRig(),paintReady:!!v.paint?.canDab(),sculpt:v.sculptMode};
+  }
+  if(name==='sculta_select'){
+    if(!v.sceneItems.some(item=>item.type==='Mesh'&&item.id===a.id)||!v.selectObject(a.id))
+      throw Error('Mesh missing or locked. Refresh sculta_scene.');
+    return {selected:a.id};
+  }
+  if(!mesh?.isMesh||v.componentMode!=='object') throw Error('Select a mesh in Object mode.');
+  const xyz=[a.x,a.y,a.z];
+  switch(name){
+    case 'sculta_transform': v.applyTransform({operation:a.operation,values:xyz});break;
+    case 'sculta_sculpt': sculpt(v,a);break;
+    case 'sculta_paint':
+      if(!v.paint?.canDab()) throw Error('Open Edit texture and activate a visible base color layer with UVs.');
+      v.paint.dab(a);break;
+    case 'sculta_rig': v.createAutoRig(3,a.kind);return v.describeRig();
+    case 'sculta_pose': v.setActiveRigBone(a.bone);v.setActiveRigBoneRotation(xyz);break;
+    case 'sculta_keyframe':
+      if(a.target==='bone') v.setRigBoneKeyframe(a.time);
+      else v.setAnimationKeyframe(a.time);
+      break;
+    default:throw Error('Unsupported editor command.');
+  }
+  return {success:true,selected:mesh.uuid};
+}
+
+export function bindMcpEditor({view,context,snapshot,restore,refresh,busy,project}){
+  const modal=el('review'),mode=el('access'),undo=el('rollback');
+  let deny;
+  const access=createAccess({
+    mode:()=>mode.value,
+    target:()=>{
+      const v=view(),m=v?.selectedObject;
+      if(busy()||v?.renderingFilm||v?.sculptStroke||v?.paint?.drawing||v?.weights||v?.retopo||v?.animationPlaying)
+        throw Error('Finish editing and pause playback before reviewing MCP changes.');
+      return JSON.stringify({scene:v?.modelRoot?.uuid,mesh:m?.name,id:m?.uuid,bone:v?.describeRig().activeBoneId,
+        project:project().name,revision:context.getStatus().revision});
+    },
+    review(summary){
+      const {name,args}=summary,target=JSON.parse(summary.target);
+      const selected=target.mesh||'No mesh selected';
+      el('review-title').textContent=name;
+      let description=summary.description.replace(' Requires review on the phone.','');
+      if(name==='sculta_transform'&&view()?.selectedObject){
+        const mesh=view().selectedObject;
+        const from=args.operation==='move'?mesh.position.toArray():args.operation==='scale'?mesh.scale.toArray():
+          mesh.rotation.toArray().slice(0,3).map(r=>r*180/Math.PI);
+        const to=[args.x,args.y,args.z].map((n,i)=>args.operation==='scale'?from[i]*n:from[i]+n);
+        const list=values=>values.map(n=>Number(n.toFixed(4))).join(', ');
+        description=args.operation+' · '+list(from)+' → '+list(to)+(args.operation==='rotate'?' degrees':'');
+      }
+      el('review-description').textContent=target.project+' · '+selected+'\n'+description;
+      el('review-data').textContent=JSON.stringify(args,null,2);
+      el('approve').disabled=el('reject').disabled=false;
+      modal.showModal();
+      return new Promise(resolve=>{
+        const deadline=Date.now()+30000;
+        const timer=setTimeout(()=>finish(false),30000);
+        function finish(ok){
+          clearTimeout(timer);
+          deny=null;
+          el('approve').disabled=el('reject').disabled=true;
+          resolve(ok&&Date.now()<deadline);
+        }
+        deny=()=>finish(false);
+        modal.oncancel=e=>{e.preventDefault();deny?.();};
+        el('reject').onclick=deny;
+        el('approve').onclick=()=>finish(true);
+      });
+    },
+    snapshot,restore,
+    async run(name,args){
+      if(name==='sculta_project') return project();
+      return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a)});
+    },
+    changed(available){
+      undo.disabled=!available;
+      if(modal.open){
+        modal.close();
+        el('review-data').textContent='';
+        refresh();
+      }
+    }
+  });
+  mode.value='read';
+  mode.onchange=()=>{access.revoke();deny?.();};
+  window.addEventListener('sculta-disconnected',()=>{
+    if(mode.value==='review') mode.value='read';
+    mode.onchange();
+  });
+  undo.onclick=async()=>{
+    try{await access.call('sculta_rollback',{},true);el('access-info').textContent='Project restored.';}
+    catch(error){el('access-info').textContent=error.message;}
+  };
+  return (name,args)=>access.call(name,args);
+}

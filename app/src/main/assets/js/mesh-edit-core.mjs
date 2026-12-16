@@ -200,7 +200,8 @@ function selectedFaceIds(topology, selection) {
  * become the extrusion bottom, duplicated vertices form the new cap, and side
  * walls are created only along the boundary of the selected face region.
  */
-export function extrudeSelectedFaces(positionInput, indexInput, faceSelection, distance) {
+export function extrudeSelectedFaces(positionInput, indexInput, faceSelection, distance, uv) {
+  const coords=uv ? Array.from(uv) : null;
   const topology = buildMeshTopology(positionInput, indexInput);
   const faceIds = selectedFaceIds(topology, faceSelection);
   const amount = Number(distance);
@@ -233,6 +234,7 @@ export function extrudeSelectedFaces(positionInput, indexInput, faceSelection, d
     const offset = vertex * 3;
     const clone = positionValues.length / 3;
     cloneIds.set(vertex, clone);
+    coords?.push(uv[vertex*2],uv[vertex*2+1]);
     positionValues.push(
       Number(positionInput[offset]) + (sum[0] / length) * amount,
       Number(positionInput[offset + 1]) + (sum[1] / length) * amount,
@@ -255,6 +257,7 @@ export function extrudeSelectedFaces(positionInput, indexInput, faceSelection, d
   }
 
   return {
+    ...(coords ? {uv:new Float32Array(coords)} : {}),
     positions: new Float32Array(positionValues),
     indices: new Uint32Array(indexValues),
     topFaceIndices
@@ -266,7 +269,8 @@ export function extrudeSelectedFaces(positionInput, indexInput, faceSelection, d
  * triangle centroid. The operation replaces each selected triangle with a
  * ring (six triangles) and a smaller inner triangle.
  */
-export function insetSelectedFaces(positionInput, indexInput, faceSelection, distance) {
+export function insetSelectedFaces(positionInput, indexInput, faceSelection, distance, uv) {
+  const coords=uv ? Array.from(uv) : null;
   const topology = buildMeshTopology(positionInput, indexInput);
   const faceIds = selectedFaceIds(topology, faceSelection);
   const amount = Number(distance);
@@ -298,7 +302,12 @@ export function insetSelectedFaces(positionInput, indexInput, faceSelection, dis
     const ratio = amount / averageEdge;
     if (ratio >= 0.45) throw new RangeError('Inset distance is too large for the selected triangle.');
     const centroid = [0, 1, 2].map((axis) => (points[0][axis] + points[1][axis] + points[2][axis]) / 3);
-    const inner = points.map((point) => {
+    const inner = points.map((point,k) => {
+      if(coords) for(const axis of [0,1]) {
+        const center=face.reduce((sum,i)=>sum+uv[2*i+axis],0)/3;
+        const value=uv[face[k]*2+axis];
+        coords.push(value+(center-value)*ratio);
+      }
       const next = point.map((value, axis) => value + (centroid[axis] - value) * ratio);
       const id = positionValues.length / 3;
       positionValues.push(...next);
@@ -316,6 +325,7 @@ export function insetSelectedFaces(positionInput, indexInput, faceSelection, dis
   }
 
   return {
+    ...(coords ? {uv:new Float32Array(coords)} : {}),
     positions: new Float32Array(positionValues),
     indices: new Uint32Array(indexValues),
     innerFaceIndices
@@ -329,7 +339,8 @@ export function insetSelectedFaces(positionInput, indexInput, faceSelection, dis
  * a new two-triangle bevel strip bridges those lines. To keep topology valid,
  * selected edges must be non-coplanar and must not share a source triangle.
  */
-export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, width) {
+export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, width, uv) {
+  const coords=uv ? Array.from(uv) : null;
   const topology = buildMeshTopology(positionInput, indexInput);
   const edgeIds = [...new Set(Array.from(edgeSelection ?? []))]
     .map((id) => readIndex(id, topology.edges.length, 'Edge index'));
@@ -411,6 +422,7 @@ export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, wid
       for (const vertex of [plan.edge.a, plan.edge.b]) {
         const base = vertex * 3;
         const createdId = positionValues.length / 3;
+        coords?.push(uv[vertex*2],uv[vertex*2+1]);
         positionValues.push(
           Number(positionInput[base]) + side.inward[0] * amount,
           Number(positionInput[base + 1]) + side.inward[1] * amount,
@@ -437,6 +449,7 @@ export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, wid
   for (const triangle of bevelTriangles) indexValues.push(...triangle);
 
   return {
+    ...(coords ? {uv:new Float32Array(coords)} : {}),
     positions: new Float32Array(positionValues),
     indices: new Uint32Array(indexValues),
     bevelFaceIndices: edgePlans.map((_, index) => topology.faceCount + index * 2)

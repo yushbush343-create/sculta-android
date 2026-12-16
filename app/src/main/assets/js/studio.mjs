@@ -1,0 +1,150 @@
+import {RectAreaLightUniformsLib} from '../vendor/three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import {defaults} from './render-core.mjs';
+let initialized=false;
+import * as T from '../vendor/three/build/three.module.js';
+
+const palettes={
+  neutral:[0xffffff,0x8bcbb6,0xdcecff,0x11181b],
+  warm:[0xffd19b,0x9cbfff,0xffebcf,0x291e19],
+  cool:[0xb9dfff,0x88aaf0,0xdaefff,0x101b30]
+};
+
+// Procedural HDR light panels, stored in linear half floats.
+export function environment(name) {
+  const [key,fill,sky]=palettes[name].map(n=>new T.Color(n));
+  const data=new Uint16Array(256*128*4);
+  for(let y=0;y<128;y++) for(let x=0;x<256;x++) {
+    const i=4*(256*y+x);
+    const panel=y>68&&y<101;
+    const light=panel&&x>125&&x<160?key:panel&&x>25&&x<54?fill:sky;
+    const power=light===key?5:light===fill?2:.04+.32*y/128;
+    for(const [j,c] of light.toArray().entries()) data[i+j]=T.DataUtils.toHalfFloat(c*power);
+    data[i+3]=T.DataUtils.toHalfFloat(1);
+  }
+  const texture=new T.DataTexture(data,256,128,T.RGBAFormat,T.HalfFloatType);
+  texture.mapping=T.EquirectangularReflectionMapping;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+function clay() {
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=128;
+  const ctx=canvas.getContext('2d');
+  const gradient=ctx.createRadialGradient(42,29,1,64,64,69);
+  for(const [offset,color] of [[0,'#fff3db'],[.46,'#d29576'],[.85,'#663935'],[1,'#bc8262']])
+    gradient.addColorStop(offset,color);
+  ctx.fillStyle=gradient;
+  ctx.fillRect(0,0,128,128);
+  const matcap=new T.CanvasTexture(canvas);
+  matcap.colorSpace=T.SRGBColorSpace;
+  return new T.MeshMatcapMaterial({matcap,side:T.DoubleSide});
+}
+
+export function renderPreview(view,override) {
+  const originals=[];
+  try {
+    if(override) view.modelRoot?.traverse(mesh=>{
+      if(!mesh.isMesh||mesh.userData.componentOverlay) return;
+      originals.push([mesh,mesh.material]);
+      mesh.material=override;
+    });
+    view.renderer.render(view.scene,view.camera);
+  } finally {
+    for(const [mesh,material] of originals) mesh.material=material;
+  }
+}
+
+export class Studio {
+  constructor(view) {
+    this.view=view;
+    this.hemi=new T.HemisphereLight(0xdcecff,0x29352f,2.1);
+    this.lights=[new T.DirectionalLight(),new T.DirectionalLight(),new T.DirectionalLight()];
+    this.floor=new T.Mesh(new T.PlaneGeometry(),new T.MeshStandardMaterial({color:0x586064,roughness:.96}));
+    this.floor.rotation.x=-Math.PI/2;
+    this.floor.receiveShadow=true;
+    this.lights[0].shadow.mapSize.set(512,512);
+    this.lights[0].shadow.bias=-.0003;
+    view.scene.add(this.hemi,...this.lights,...this.lights.map(l=>l.target),this.floor);
+    this.modes={solid:new T.MeshLambertMaterial({color:0xafbfc8,side:T.DoubleSide}),clay:clay()};
+    this.options={...defaults};
+    this.update({});
+  }
+
+  update(changes) {
+    const {scene,renderer,modelRoot,grid}=this.view;
+    const o=Object.assign(this.options,changes);
+    const [key,fill,sky,bg]=palettes[o.preset];
+    scene.background.set(bg);
+    this.hemi.color.set(sky);
+    renderer.toneMappingExposure=o.exposure;
+    const hdr=o.mode==='rendered'&&renderer.extensions.has('EXT_color_buffer_float');
+    if(this.env && (!hdr||this.envName!==o.preset)) {
+      scene.environment=null;
+      this.env.dispose();
+      this.env=null;
+    }
+    if(hdr&&!this.env) {
+      this.envName=o.preset;
+      scene.environment=this.env=environment(o.preset);
+    }
+    const box=new T.Box3();
+    if(modelRoot) box.setFromObject(modelRoot);
+    const sphere=box.getBoundingSphere(new T.Sphere());
+    const r=Math.max(sphere.radius,.01), center=sphere.center;
+    this.floor.visible=o.ground&&!box.isEmpty();
+    grid.visible=!this.floor.visible;
+    this.floor.scale.setScalar(8*r);
+    this.floor.position.copy(center);
+    if(!box.isEmpty()) this.floor.position.y=box.min.y-r*.003;
+    const dirs=[[7,10,8],[-7,3,-5],[1,4,-9]];
+    this.lights.forEach((l,i)=>{
+      l.color.set([key,fill,sky][i]);
+      l.intensity=[o.key,o.fill,o.rim][i];
+      l.target.position.copy(center);
+      l.position.set(...dirs[i]).setLength(4*r).add(center);
+    });
+    this.view.camera.fov=o.fov;
+    this.view.camera.updateProjectionMatrix();
+    if(o.area&&!this.panel){
+      if(!initialized){RectAreaLightUniformsLib.init();initialized=true;}
+      this.panel=new T.RectAreaLight();
+      scene.add(this.panel);
+    }
+    if(this.panel){
+      this.panel.visible=o.area>0;
+      this.panel.intensity=o.area;
+      this.panel.color.set(key);
+      this.panel.width=r*1.6;
+      this.panel.height=r*2;
+      this.panel.position.set(-1.4,1,1.3).multiplyScalar(r).add(center);
+      this.panel.lookAt(center);
+    }
+    const sun=this.lights[0];
+    renderer.shadowMap.enabled=sun.castShadow=o.shadows;
+    const camera=sun.shadow.camera;
+    Object.assign(camera,{left:-2*r,right:2*r,bottom:-2*r,top:2*r,near:.01*r,far:9*r});
+    camera.updateProjectionMatrix();
+    sun.shadow.normalBias=r*.002;
+    modelRoot?.traverse(mesh=>{
+      if(mesh.isMesh&&!mesh.userData.componentOverlay) mesh.castShadow=mesh.receiveShadow=o.shadows;
+    });
+    return o.mode==='rendered'&&!hdr?'HDR unavailable · direct lights active':'';
+  }
+
+  render() {
+    const weights=this.view.weights;
+    if(weights) return weights.preview(()=>renderPreview(this.view,null));
+    renderPreview(this.view,this.modes[this.options.mode]);
+  }
+
+  dispose() {
+    this.env?.dispose();
+    this.modes.clay.matcap.dispose();
+    this.modes.clay.dispose();
+    this.modes.solid.dispose();
+    this.floor.geometry.dispose();
+    this.floor.material.dispose();
+    this.lights.forEach(l=>l.dispose());
+  }
+}

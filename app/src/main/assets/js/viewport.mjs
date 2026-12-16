@@ -1,19 +1,47 @@
+import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit} from './wardrobe.mjs';
+import {pickLandmark} from './acting.mjs';
+import {driveVolume} from './limb.mjs';
+import {baseBinding} from './bases.mjs';
+import {layersFor,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {pressureValue,strokeDabs} from './sculpt-core.mjs';
+import {editMesh} from './model-tools.mjs';
+import {organization} from './outliner.mjs';
+import {profile,preview,frameDue,sceneCost} from './performance.mjs';
+import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
+import {preflight,verifyBytes} from './preflight.mjs';
+import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
+import {template,autoWeights} from './character.mjs';
+import {Studio} from './studio.mjs';
+const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
+import {paintings,validatePaint,decodePaintLayer} from './uv.mjs';
+import {cages, inspect} from './retopo.mjs';
+import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
+import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import { OrbitControls } from '../vendor/three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import { createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
+import { restoreModifiers, createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
+import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, resolveSculptBrushPreset, resolveSculptBrushRadius, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
 function disposeObject(root) {
   if (!root) return;
   root.traverse((object) => {
+    if (object.geometry) clearRegions(object.geometry);
+    const state = levelsFor.get(object);
+    if (state) for (const level of state.levels) {
+      if (level.geometry !== object.geometry) {
+        clearRegions(level.geometry);
+        level.geometry.dispose();
+      }
+    }
     object.geometry?.dispose?.();
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
@@ -25,6 +53,8 @@ function disposeObject(root) {
     }
   });
 }
+
+const maskPreviews = new WeakMap();
 
 export class ScultaViewport {
   constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {}, onEditChange = () => {}, onAnimationChange = () => {} }) {
@@ -42,13 +72,58 @@ export class ScultaViewport {
     this.animationLoop = true;
     this.animationCurrentTime = 0;
     this.animationStartedAt = 0;
-    this.loader = new GLTFLoader();
+    this.loader = new GLTFLoader(new THREE.LoadingManager().setURLModifier(url => {
+      if (/^(blob:|data:)/i.test(url)) return url;
+      throw Error('Use a self-contained GLB without external files.');
+    }));
     this.gltfExporter = new GLTFExporter();
+    this.projectOutfits=new WeakMap();
+    this.projectExporter = new GLTFExporter().register(() => ({
+      writeNode: (object, node) => {
+        const wardrobe=this.projectOutfits.get(object);
+        if(wardrobe) node.extras={...node.extras,scultaWardrobe:wardrobe.settings};
+        if(organization.has(object)) node.extras={...node.extras,scultaOrganization:organization.get(object)};
+        if (object === this.selectedObject) node.extras = {...node.extras, scultaSelected:true};
+        const stack = this.modifierStacks.get(object.uuid);
+        if (stack?.length) {
+          const base = this.baseMeshesByObject.get(object.uuid);
+          node.extras = {...node.extras, scultaModifiers:{
+            stack, positions:Array.from(base.positions), indices:Array.from(base.indices),
+            uv:base.uv && Array.from(base.uv)
+          }};
+        }
+        if(faces.has(object)) node.extras={...node.extras,scultaFace:faces.get(object)};
+        if (paintings.has(object.material?.map)) node.extras = {...node.extras, scultaPaint:paintings.get(object.material.map)};
+        if (cages.has(object)) node.extras = {...node.extras, scultaCage:cages.get(object)};
+        if(layersFor.has(object)) node.extras={...node.extras,scultaLayers:packLayers(layersFor.get(object))};
+        const state = levelsFor.get(object);
+        if (state) {
+          node.extras = { ...node.extras, scultaLevels: packLevels(state) };
+          return;
+        }
+        const sets = object.isMesh && saveRegions(object.geometry);
+        if (sets) node.extras = {...node.extras,scultaRegions:sets};
+        const mask = object.userData.scultaMask;
+        if (object.isMesh && mask instanceof Float32Array && mask.some(Boolean)) {
+          node.extras = { ...node.extras, scultaMask: Array.from(mask) };
+        }
+      }
+    }));
     this.textureLoader = new THREE.TextureLoader();
     this.retiredMaterials = new Set();
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
+    this.sculptMode = false;
+    this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth', brush: 'draw', symmetry: [], mode: 'sculpt' };
+    this.sculptStroke = null;
+    this.sculptPointerId = null;
+    this.activePointers = new Map();
+    this.sculptGesture = null;
+    this.sculptUndoHistory = [];
+    this.sculptRedoHistory = [];
     this.modelRoot = null;
+    this.importedClips = [];
+    this.importedClip = 0;
     this.selectedObject = null;
     this.selectionBox = null;
     this.sceneItems = [];
@@ -61,9 +136,17 @@ export class ScultaViewport {
     this.componentOverlay = null;
     this.editHistory = [];
     this.hasEdits = false;
+    this.organizationChanged = false;
     this.disposed = false;
 
     this.scene = new THREE.Scene();
+    this.sculptCursor = new THREE.Mesh(
+      new THREE.RingGeometry(0.92, 1, 48),
+      new THREE.MeshBasicMaterial({ color: 0x70e0b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 })
+    );
+    this.sculptCursor.visible = false;
+    this.sculptCursor.renderOrder = 40;
+    this.scene.add(this.sculptCursor);
     this.scene.background = new THREE.Color(0x11181b);
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.001, 10000);
     this.camera.up.set(0, 1, 0);
@@ -72,7 +155,7 @@ export class ScultaViewport {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
-      alpha: false,
+      alpha: true,
       powerPreference: 'high-performance'
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
@@ -81,17 +164,10 @@ export class ScultaViewport {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.setClearColor(0x11181b, 1);
 
-    this.scene.add(new THREE.HemisphereLight(0xdcecff, 0x29352f, 2.1));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.3);
-    keyLight.position.set(7, 10, 8);
-    this.scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x8bcbb6, 0.75);
-    fillLight.position.set(-7, 3, -5);
-    this.scene.add(fillLight);
-
     this.grid = new THREE.GridHelper(10, 20, 0x3a7461, 0x293b36);
     this.grid.position.y = -0.001;
     this.scene.add(this.grid);
+    this.studio=new Studio(this);
     this.axes = new THREE.AxesHelper(1.25);
     this.scene.add(this.axes);
 
@@ -110,10 +186,12 @@ export class ScultaViewport {
       ? new ResizeObserver(() => this.resize())
       : null;
     this.resizeObserver?.observe(container);
-    window.addEventListener('resize', this.handleResize);
     this.handleResize = () => this.resize();
+    window.addEventListener('resize', this.handleResize);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
+    this.canvas.addEventListener('pointercancel', this.handlePointerCancel);
 
     this.frameId = 0;
     this.animate();
@@ -123,11 +201,60 @@ export class ScultaViewport {
   handleResize = () => this.resize();
 
   handlePointerDown = (event) => {
+    if (this.disposed) return;
+    this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (this.sculptMode) {
+      this.pointerStart = null;
+      if (this.activePointers.size > 1) {
+        this.cancelShape();
+        this.cancelActiveSculptStroke();
+        this.controls.enabled = false;
+        try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
+        this.sculptGesture = this.measureSculptGesture();
+        return;
+      }
+      if (event.isPrimary !== false) {
+        if (this.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(this.maskShape)) this.startShape(event);
+        else this.beginSculptPointer(event);
+      }
+      return;
+    }
+    if (this.retopo && this.activePointers.size > 1) { this.pointerStart=null; return; }
     this.pointerStart = { x: event.clientX, y: event.clientY };
   };
 
+  handlePointerMove = (event) => {
+    if (!this.sculptMode) return;
+    if (this.activePointers.has(event.pointerId)) {
+      this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (this.activePointers.size > 1) {
+      this.updateSculptNavigation();
+      return;
+    }
+    if (this.shapeDrag?.id === event.pointerId) return this.traceShape(event);
+    if (this.sculptStroke && this.sculptPointerId === event.pointerId) this.applySculptPointer(event);
+  };
+
+  handlePointerCancel = (event) => {
+    if (this.shapeDrag?.id === event.pointerId) this.cancelShape();
+    this.activePointers.delete(event.pointerId);
+    if (this.sculptPointerId === event.pointerId) this.cancelActiveSculptStroke();
+    if (this.activePointers.size < 2) this.sculptGesture = null;
+  };
+
   handlePointerUp = (event) => {
-    if (!this.pointerStart || this.disposed) return;
+    this.activePointers.delete(event.pointerId);
+    if (this.shapeDrag?.id === event.pointerId) return this.finishShape(event);
+    if (this.sculptPointerId === event.pointerId) {
+      this.finishSculptPointer();
+      if (this.activePointers.size < 2) this.sculptGesture = null;
+      return;
+    }
+    if (this.sculptMode && this.activePointers.size < 2) {
+      this.sculptGesture = null;
+    }
+    if (this.sculptMode || !this.pointerStart || this.disposed) return;
     const dx = event.clientX - this.pointerStart.x;
     const dy = event.clientY - this.pointerStart.y;
     this.pointerStart = null;
@@ -140,9 +267,13 @@ export class ScultaViewport {
       -((event.clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(pointer, this.camera);
+    if (this.paint) return;
+    if (this.retopo) return this.retopo.tap(pointer,rect);
     const hits = this.raycaster.intersectObject(this.modelRoot, true)
       .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
     const hit = hits[0];
+    if(organization.get(hit?.object)?.locked) return;
+    if(pickLandmark(this,hit)) return;
     if (!hit) {
       if (this.componentMode === 'object') this.selectObject(null);
       else this.clearComponentSelection();
@@ -152,14 +283,770 @@ export class ScultaViewport {
     else this.selectComponentFromHit(hit, event);
   };
 
+  measureSculptGesture() {
+    const points = [...this.activePointers.values()];
+    if (points.length < 2) return null;
+    const a = points[0], b = points[1];
+    return {
+      distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+      midpoint: { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }
+    };
+  }
+
+  updateSculptNavigation() {
+    const current = this.measureSculptGesture();
+    if (!current) return;
+    if (!this.sculptGesture) {
+      this.sculptGesture = current;
+      return;
+    }
+    const previous = this.sculptGesture;
+    const zoom = THREE.MathUtils.clamp(previous.distance / current.distance, 0.85, 1.18);
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const safeDistance = clampSculptCameraDistance(offset.length(), zoom,
+      Math.max(this.controls.minDistance, 0.01),
+      Math.max(this.controls.maxDistance, this.controls.minDistance));
+    offset.setLength(safeDistance);
+    const angleDelta = Math.atan2(
+      Math.sin(current.angle - previous.angle),
+      Math.cos(current.angle - previous.angle)
+    );
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), -angleDelta);
+    this.camera.position.copy(this.controls.target).add(offset);
+    const height = Math.max(1, this.container.clientHeight);
+    const worldPerPixel = 2 * this.camera.position.distanceTo(this.controls.target) *
+      Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) / height;
+    this.camera.updateMatrixWorld(true);
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0).normalize();
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1).normalize();
+    const pan = right.multiplyScalar(-(current.midpoint.x - previous.midpoint.x) * worldPerPixel)
+      .addScaledVector(up, (current.midpoint.y - previous.midpoint.y) * worldPerPixel);
+    this.camera.position.add(pan);
+    this.controls.target.add(pan);
+    this.controls.update();
+    this.sculptGesture = current;
+  }
+
+  setSculptMode(enabled) {
+    if (enabled) this.retopo?.close();
+    if (enabled) this.paint?.close();
+    if(enabled&&faces.has(this.selectedObject)) throw Error('Shape keys lock the basis mesh.');
+    const next = Boolean(enabled);
+    if (next && (!this.selectedObject?.isMesh || this.selectedObject.isSkinnedMesh || this.componentMode !== 'object')) {
+      throw new Error('Select a non-skinned mesh in Object mode before entering Sculpt mode.');
+    }
+    if (next && (this.modifierStacks.get(this.selectedObject.uuid) || []).length) {
+      throw new Error('Apply or remove the selected mesh modifiers before sculpting.');
+    }
+    if (this.sculptStroke) this.cancelActiveSculptStroke();
+    this.cancelShape();
+    this.sculptMode = next;
+    this.controls.enabled = !next;
+    this.sculptCursor.visible = false;
+    this.activePointers.clear();
+    this.sculptGesture = null;
+    return this.sculptMode;
+  }
+
+  applySculptPreset(name) {
+    const settings = resolveSculptBrushPreset(name);
+    this.updateSculptSettings(settings);
+    return { ...this.sculptSettings };
+  }
+
+  updateSculptSettings(changes = {}) {
+    const radius = changes.radius === undefined ? this.sculptSettings.radius : Number(changes.radius);
+    const strength = changes.strength === undefined ? this.sculptSettings.strength : Number(changes.strength);
+    const falloff = changes.falloff === undefined ? this.sculptSettings.falloff : String(changes.falloff);
+    const brush = changes.brush === undefined ? this.sculptSettings.brush : String(changes.brush);
+    const symmetry = changes.symmetry === undefined ? this.sculptSettings.symmetry : [...changes.symmetry];
+    const mode = changes.mode === undefined ? this.sculptSettings.mode : String(changes.mode);
+    if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
+    if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
+    if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
+    if (!['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch','scrape','rotate','elastic'].includes(brush)) throw new TypeError('Choose a supported sculpt brush.');
+    if (!['sculpt', 'paint', 'erase'].includes(mode)) throw new TypeError('Choose Sculpt, Mask Paint, or Mask Erase mode.');
+    if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) throw new TypeError('Symmetry axes must be unique X, Y, or Z values.');
+    const {alpha='round',curve='linear',spacing=.12,rotation=1}={...this.sculptSettings,...changes};
+    if(!['round','ring','ridges','soft','stamp'].includes(alpha) || !['soft','linear','firm'].includes(curve) ||
+       !Number.isFinite(spacing) || spacing<.05 || spacing>1 || ![-1,1].includes(rotation))
+      throw Error('Invalid alpha, pressure curve, spacing or rotation.');
+    this.sculptSettings = { radius, strength, falloff, brush, symmetry, mode,alpha,curve,spacing,rotation };
+    return { ...this.sculptSettings };
+  }
+
+  updateSculptMaskDisplay(mesh) {
+    const mask = mesh?.userData?.scultaMask;
+    const sourceGeometry = mesh?.geometry;
+    const position = sourceGeometry?.getAttribute('position');
+    const valid = mesh?.isMesh && position && mask?.length === position.count;
+    const preview = maskPreviews.get(mesh);
+    let overlay = preview?.overlay;
+    if (overlay && (!valid || preview.source !== sourceGeometry ||
+        overlay.geometry.getAttribute('position') !== position || overlay.geometry.index !== sourceGeometry.index)) {
+      overlay.removeFromParent();
+      overlay.geometry.dispose();
+      overlay.material.dispose();
+      maskPreviews.delete(mesh);
+      overlay = null;
+    }
+    if (!valid) {
+      if (mask) {
+        delete mesh.userData.scultaMask;
+        this.sculptUndoHistory = this.sculptUndoHistory.filter(entry => entry.mesh !== mesh);
+        this.sculptRedoHistory = this.sculptRedoHistory.filter(entry => entry.mesh !== mesh);
+      }
+      return false;
+    }
+    // Keep runtime weights out of ordinary GLB extras and Three.js clones.
+    Object.defineProperty(mesh.userData, 'scultaMask', { enumerable: false });
+    if (!overlay) {
+      const overlayGeometry = new THREE.BufferGeometry();
+      overlayGeometry.setIndex(sourceGeometry.index);
+      // Share the live position buffer so sculpt deformation and undo/redo are
+      // reflected without copying geometry or introducing a second mesh state.
+      overlayGeometry.setAttribute('position', position);
+      overlayGeometry.setAttribute('scultaMask', new THREE.Float32BufferAttribute(new Float32Array(mask.length), 1));
+      const overlayMaterial = new THREE.ShaderMaterial({
+        uniforms: {},
+        vertexShader: `
+          attribute float scultaMask;
+          varying float vScultaMask;
+          void main() {
+            vScultaMask = clamp(scultaMask, 0.0, 1.0);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying float vScultaMask;
+          void main() {
+            if (vScultaMask < 0.015) discard;
+            gl_FragColor = vec4(1.0, 0.025, 0.015, 0.78 * vScultaMask);
+          }
+        `,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        toneMapped: false
+      });
+      overlay = new THREE.Mesh(overlayGeometry, overlayMaterial);
+      overlay.name = 'Sculta Sculpt Mask Preview';
+      overlay.userData.componentOverlay = true;
+      overlay.raycast = () => {};
+      overlay.frustumCulled = false;
+      overlay.renderOrder = 5;
+      mesh.add(overlay);
+      maskPreviews.set(mesh, { source: sourceGeometry, overlay });
+    }
+
+    const maskAttribute = overlay.geometry.getAttribute('scultaMask');
+    maskAttribute.array.set(mask);
+    maskAttribute.needsUpdate = true;
+    overlay.visible = mask.some((weight) => weight > 0.015);
+    overlay.geometry.boundingBox = sourceGeometry.boundingBox?.clone?.() || null;
+    overlay.geometry.boundingSphere = sourceGeometry.boundingSphere?.clone?.() || null;
+    return true;
+  }
+
+  replaceMask(next) {
+    const mesh=this.selectedObject;
+    const before=mesh.userData.scultaMask?.slice() || new Float32Array(next.length);
+    const locked=lockedVertices(mesh.geometry);
+    for(let i=0;i<next.length;i++) if(locked?.[i]) next[i]=before[i];
+    if(next.every((value,i)=>value===before[i]) && mesh.userData.scultaMask) return false;
+    mesh.userData.scultaMask=next;
+    this.updateSculptMaskDisplay(mesh);
+    this.recordSculptEdit({mesh,maskEdit:true,before,after:next.slice(),
+      vertexIndices:Uint32Array.from({length:next.length},(_,i)=>i)});
+    this.hasEdits=true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  filterSculptMask(operation) {
+    const mesh=this.selectedObject;
+    if(!mesh?.geometry?.index) throw Error('Select an indexed mesh.');
+    const mask=mesh.userData.scultaMask || new Float32Array(mesh.geometry.attributes.position.count);
+    return this.replaceMask(filterMask(mesh.geometry,mask,operation));
+  }
+
+  invertSculptMask() { return this.filterSculptMask('invert'); }
+  clearSculptMask() { return this.filterSculptMask('clear'); }
+
+  editRegion(operation,value) {
+    const mesh=this.selectedObject;
+    const before=saveRegions(mesh.geometry);
+    changeRegion(mesh.geometry,operation,mesh.userData.scultaMask,value);
+    this.recordSculptEdit({mesh,regionEdit:true,before,after:saveRegions(mesh.geometry)});
+    this.hasEdits=true;
+    this.onEditChange(this.describeEditState());
+  }
+
+  moveRegion(axis,sign) {
+    const layers=layersFor.get(this.selectedObject);
+    if(layers && layers.items[layers.active].opacity!==1) throw Error('Set the active sculpt layer to 100% first.');
+    const mesh=this.selectedObject, g=mesh.geometry;
+    const state=regions.get(g);
+    if(!state || !['x','y','z'].includes(axis) || ![1,-1].includes(sign)) throw Error('Choose a face set and axis.');
+    const locked=lockedVertices(g), position=g.attributes.position;
+    const protection=mesh.userData.scultaMask?.slice() || new Float32Array(position.count);
+    g.index.array.forEach((id,i)=>{
+      if(state.ids[Math.floor(i/3)]!==state.selected || locked?.[id]) protection[id]=1;
+    });
+    g.computeBoundingSphere();
+    bindSeams(position,protection);
+    const step=sign*safeStep(g,protection), offset="xyz".indexOf(axis);
+    const stroke=beginSculptStroke(mesh.uuid);
+    protection.forEach((weight,i)=>{
+      const delta=step*(1-weight);
+      if(!delta) return;
+      const start=3*i;
+      stroke.before.set(i,Array.from(position.array.subarray(start,start+3)));
+      position.array[start+offset]+=delta;
+    });
+    const entry=commitSculptStroke(stroke,position.array);
+    if(!entry) throw Error('No movable vertices. Clear the mask or select a larger set.');
+    refreshGeometry(g);
+    this.recordSculptEdit({...entry,mesh});
+    this.hasEdits=true;
+    this.selectionBox?.update();
+    this.onEditChange(this.describeEditState());
+  }
+
+  startShape(event) {
+    const rect=this.canvas.getBoundingClientRect();
+    const layer=document.createElement('canvas');
+    layer.className='mask-outline';
+    layer.width=rect.width;
+    layer.height=rect.height;
+    this.container.append(layer);
+    const start=[event.clientX-rect.left,event.clientY-rect.top];
+    this.shapeDrag={layer,rect,points:[start,start],id:event.pointerId,mesh:this.selectedObject,geometry:this.selectedObject.geometry,
+      shape:this.maskShape,mode:this.sculptSettings.mode};
+    try { this.canvas.setPointerCapture(event.pointerId); } catch {}
+  }
+
+  cancelShape() {
+    this.shapeDrag?.layer.remove();
+    this.shapeDrag=null;
+  }
+
+  traceShape(event) {
+    const {layer,rect,points,shape}=this.shapeDrag;
+    const end=[event.clientX-rect.left,event.clientY-rect.top];
+    if(shape==='box') points[1]=end;
+    else {
+      const last=points.at(-1);
+      if(Math.hypot(end[0]-last[0],end[1]-last[1])<3) return;
+      if(points.length>=256) points.splice(0,points.length,...points.filter((_,i)=>i%2===0));
+      points.push(end);
+    }
+    const ctx=layer.getContext('2d');
+    ctx.clearRect(0,0,layer.width,layer.height);
+    ctx.strokeStyle='#ffa99c';
+    ctx.fillStyle='rgba(255,70,52,0.17)';
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    const [x,y]=points[0];
+    if(shape==='box') ctx.rect(x,y,end[0]-x,end[1]-y);
+    else {
+      ctx.moveTo(x,y);
+      for(const point of points) ctx.lineTo(...point);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  finishShape(event) {
+    this.traceShape(event);
+    const {mesh,geometry,rect,points,shape,mode}=this.shapeDrag;
+    this.cancelShape();
+    if(mesh!==this.selectedObject || geometry!==mesh.geometry || !this.sculptMode) return;
+    const position=mesh.geometry.attributes.position;
+    const mask=mesh.userData.scultaMask?.slice() || new Float32Array(position.count);
+    mesh.updateWorldMatrix(true,false);
+    this.camera.updateMatrixWorld();
+    const project=new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    const point=new THREE.Vector3();
+    for(let i=0;i<position.count;i++) {
+      point.fromBufferAttribute(position,i).applyMatrix4(project);
+      if(point.z>=-1 && point.z<=1 && containsPoint(shape,points,(1+point.x)*rect.width/2,(1-point.y)*rect.height/2))
+        mask[i]=mode==='paint'?1:0;
+    }
+    this.replaceMask(mask);
+  }
+
+  sculptHitFromEvent(event) {
+    const mesh = this.selectedObject;
+    if (!mesh?.isMesh || !mesh.geometry?.getAttribute('position')) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(pointer, this.camera);
+    const set = regions.get(mesh.geometry);
+    const hit = this.raycaster.intersectObject(mesh, false).find(hit=>!set?.hidden.has(set.ids[hit.faceIndex]));
+    if (hit && !faceAllowed(set,hit.faceIndex)) return null;
+    if (!hit?.face) return null;
+    mesh.updateMatrixWorld(true);
+    const localPoint = mesh.worldToLocal(hit.point.clone());
+    const localNormal = hit.face.normal.clone().normalize();
+    const worldNormal = hit.face.normal.clone()
+      .applyMatrix3(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)).normalize();
+    return { mesh, hit, localPoint, localNormal, worldNormal };
+  }
+
+  beginSculptPointer(event) {
+    const found = this.sculptHitFromEvent(event);
+    if (!found) return;
+    if(this.sculptSettings.alpha==='stamp' && !this.alphaStamp?.some(Boolean) && this.sculptSettings.mode==='sculpt') {
+      this.onLayerWarning?.('Draw a custom alpha first.');
+      return;
+    }
+    const layers=layersFor.get(found.mesh);
+    if(layers && this.sculptSettings.mode==='sculpt' && layers.items[layers.active].opacity!==1) {
+      this.onLayerWarning?.('Set the active layer to 100% to sculpt, or add a layer.');
+      return;
+    }
+    this.sculptPointerId = event.pointerId;
+    this.sculptStroke = beginSculptStroke(found.mesh.uuid);
+    const locked=lockedVertices(found.mesh.geometry);
+    if (locked) {
+      this.sculptStroke.locked=locked;
+      this.sculptStroke.protection=Float32Array.from(locked,(value,i)=>value || found.mesh.userData.scultaMask?.[i] || 0);
+    }
+    if (this.sculptSettings.mode !== 'sculpt') {
+      const count = found.mesh.geometry.getAttribute('position').count;
+      if (!(found.mesh.userData.scultaMask instanceof Float32Array) || found.mesh.userData.scultaMask.length !== count) found.mesh.userData.scultaMask = new Float32Array(count);
+      this.sculptStroke.maskMode = this.sculptSettings.mode;
+    }
+    if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
+    const geometryRadius = found.mesh.geometry.boundingSphere?.radius || 0;
+    this.sculptStroke.geometryRadius = geometryRadius;
+    this.sculptStroke.brushRadius = resolveSculptBrushRadius(this.sculptSettings.radius, geometryRadius);
+    this.sculptStroke.brushStrength = this.sculptSettings.strength;
+    this.sculptStroke.lastDabCenter = null;
+    found.mesh.geometry.computeBoundingBox();
+    this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
+    const topology = this.topologyByObject.get(found.mesh.uuid);
+    const geometry = found.mesh.geometry;
+    const vertexCount = geometry.getAttribute('position').count;
+    if(this.sculptSettings.brush==='smooth') {
+      const neighbors = Array.from({ length: vertexCount }, () => new Set());
+      const edgePairs = topology
+        ? topology.edges.map((edge) => [edge.a, edge.b])
+        : (() => {
+            const indices = geometry.index?.array || Array.from({ length: vertexCount }, (_, index) => index);
+            const pairs = [];
+            for (let index = 0; index + 2 < indices.length; index += 3) {
+              const a = indices[index], b = indices[index + 1], c = indices[index + 2];
+              pairs.push([a, b], [b, c], [c, a]);
+            }
+            return pairs;
+          })();
+      for (const [a, b] of edgePairs) {
+        if (a < vertexCount && b < vertexCount) { neighbors[a].add(b); neighbors[b].add(a); }
+      }
+      this.sculptStroke.neighbors = neighbors.map((items) => [...items]);
+    }
+    try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
+    this.applySculptHit(found, event);
+    this.onEditChange(this.describeEditState());
+  }
+
+  applySculptPointer(event) {
+    const found = this.sculptHitFromEvent(event);
+    if (found) this.applySculptHit(found, event);
+    else {
+      this.sculptCursor.visible=false;
+      if(this.sculptStroke) this.sculptStroke.lastDabCenter=null;
+    }
+  }
+
+  applySculptHit(found, event) {
+    if (!this.sculptStroke || found.mesh.uuid !== this.sculptStroke.meshId) return;
+    const position = found.mesh.geometry.getAttribute('position');
+    const pressure=pressureValue(event.pointerType,event.pressure,this.sculptSettings.curve);
+    const localBrushRadius = this.sculptStroke.brushRadius;
+    const center = found.localPoint.toArray();
+    const previousCenter = this.sculptStroke.lastDabCenter;
+    const step=localBrushRadius*(this.sculptSettings.spacing??.12);
+    if (!shouldApplySculptDab(previousCenter,center,step)) return;
+    this.sculptStroke.lastDabCenter=center;
+    if (this.sculptStroke.maskMode) {
+      applySculptMaskSample({
+        mask: found.mesh.userData.scultaMask,
+        face: found.hit.face,
+        locked: this.sculptStroke.locked,
+        positions: position.array,
+        stroke: this.sculptStroke,
+        center,
+        radius: localBrushRadius,
+        strength: this.sculptStroke.brushStrength,
+        // Finger pressure is often synthetic or near zero on Android.
+        pressure: event.pointerType === 'pen' ? pressure : 1,
+        falloff: this.sculptSettings.falloff,
+        mode: this.sculptStroke.maskMode
+      });
+      this.updateSculptMaskDisplay(found.mesh);
+      this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
+      this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
+      this.sculptCursor.scale.setScalar(localBrushRadius * Math.max(...found.mesh.getWorldScale(new THREE.Vector3()).toArray()));
+      this.sculptCursor.visible = true;
+      return;
+    }
+    const normalAttribute = found.mesh.geometry.getAttribute('normal');
+    let last=previousCenter;
+    for(const center of strokeDabs(previousCenter,found.localPoint.toArray(),step)) {
+      const grabDelta = last ? center.map((value, axis) => value - last[axis]) : [0, 0, 0];
+      applySculptBrushSample({
+        positions: position.array,
+        stroke: this.sculptStroke,
+        center,
+        normal: found.localNormal.toArray(),
+        radius: localBrushRadius,
+        strength: this.sculptStroke.brushStrength,
+        geometryRadius: this.sculptStroke.geometryRadius,
+        pressure,
+        falloff: this.sculptSettings.falloff,
+        brush: this.sculptSettings.brush,
+        alpha:this.sculptSettings.alpha,stamp:this.alphaStamp,rotation:this.sculptSettings.rotation,
+        symmetry: this.sculptSettings.symmetry,
+        symmetryOrigin: this.sculptStroke.symmetryOrigin,
+        vertexNormals: normalAttribute?.array || null,
+        neighbors: this.sculptStroke.neighbors || null,
+        vertexMask: this.sculptStroke.protection || found.mesh.userData.scultaMask || null,
+        grabDelta
+      });
+      last=center;
+    }
+    this.sculptStroke.lastDabCenter=last;
+    position.needsUpdate = true;
+    found.mesh.geometry.computeVertexNormals();
+    found.mesh.geometry.computeBoundingBox();
+    found.mesh.geometry.computeBoundingSphere();
+    found.mesh.updateMatrixWorld(true);
+    this.selectionBox?.update();
+    this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
+    this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
+    const worldScale = found.mesh.getWorldScale(new THREE.Vector3());
+    const cursorRadius = localBrushRadius * Math.max(worldScale.x, worldScale.y, worldScale.z);
+    this.sculptCursor.scale.setScalar(cursorRadius);
+    this.sculptCursor.visible = true;
+  }
+
+  finishSculptPointer() {
+    if (!this.sculptStroke) return false;
+    const mesh = this.selectedObject?.uuid === this.sculptStroke.meshId
+      ? this.selectedObject
+      : this.findMeshById(this.sculptStroke.meshId);
+    const stroke = this.sculptStroke;
+    this.sculptStroke = null;
+    this.sculptPointerId = null;
+    if (!mesh?.geometry?.getAttribute('position')) {
+      stroke.closed = true;
+      return false;
+    }
+    const entry = stroke.maskMode
+      ? commitSculptMaskStroke(stroke, mesh.userData.scultaMask)
+      : commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
+    if (!entry) { this.onEditChange(this.describeEditState()); return false; }
+    this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode) });
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  findMeshById(id) {
+    let match = null;
+    this.modelRoot?.traverse((object) => { if (object.uuid === id && object.isMesh) match = object; });
+    return match;
+  }
+
+  cancelActiveSculptStroke() {
+    if (!this.sculptStroke) return false;
+    const mesh = this.findMeshById(this.sculptStroke.meshId);
+    if (mesh?.geometry?.getAttribute('position')) {
+      if (this.sculptStroke.maskMode) {
+        for (const [vertex, value] of this.sculptStroke.before) mesh.userData.scultaMask[vertex] = value;
+        this.updateSculptMaskDisplay(mesh);
+      } else {
+        cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke);
+        mesh.geometry.getAttribute('position').needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+      }
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+    } else this.sculptStroke.closed = true;
+    this.sculptStroke = null;
+    this.sculptPointerId = null;
+    this.sculptCursor.visible = false;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  setLayerState(mesh,state) {
+    const pos=mesh.geometry.attributes.position.array;
+    if(state) {
+      if(state.base.length!==pos.length) throw Error('Sculpt layer topology changed.');
+      pos.set(compose(state));
+      refreshGeometry(mesh.geometry);
+      this.selectionBox?.update();
+    }
+    if(state?.items.length) layersFor.set(mesh,state);
+    else layersFor.delete(mesh);
+  }
+
+  editLayer(action,value) {
+    const mesh=this.selectedObject;
+    if(!this.sculptMode || !mesh?.isMesh || this.sculptStroke || mesh.isInstancedMesh ||
+       !mesh.geometry.index || levelsFor.has(mesh) || mesh.morphTargetInfluences?.length)
+      throw Error('Finish the stroke and select a single-resolution mesh in Sculpt mode.');
+    const before=layersFor.get(mesh);
+    if(!before && action==='add') {
+      let shared=false;
+      this.modelRoot.traverse(other=>{
+        if(other!==mesh && other.isMesh && other.geometry===mesh.geometry && !other.userData.componentOverlay) shared=true;
+      });
+      if(shared) {
+        if(regions.has(mesh.geometry)) throw Error('Separate the shared mesh before layering face sets.');
+        mesh.geometry=mesh.geometry.clone();
+        this.updateSculptMaskDisplay(mesh);
+      }
+    }
+    if(action==='bake' && !before) throw Error('No layers to bake.');
+    const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,value);
+    this.setLayerState(mesh,after);
+    if(action!=='select') {
+      this.recordSculptEdit({mesh,layerEdit:true,before,after});
+      this.hasEdits=true;
+      this.onLevelChange?.();
+    }
+    this.onEditChange(this.describeEditState());
+  }
+
+  addSculptLevel(mesh = this.selectedObject, record = true) {
+    requireBaked(mesh);
+    if (!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
+        Array.isArray(mesh.material) || this.riggedMeshes.has(mesh.uuid) || this.componentMode !== 'object' ||
+        this.modifierStacks.get(mesh.uuid)?.length || this.sculptStroke)
+      throw Error('Finish the stroke and use an unrigged, single-material mesh without modifiers.');
+    const state = levelsFor.get(mesh) || startLevels(mesh.geometry,mesh.userData.scultaMask);
+    const next = mesh.geometry.index.count/3*4;
+    let total = next;
+    this.modelRoot.traverse(object => {
+      const other = levelsFor.get(object);
+      if (other && object !== mesh) total += other.levels.at(-1).geometry.index.count/3;
+    });
+    if (total > 60000) throw Error('Project limit of 60,000 multiresolution triangles exceeded.');
+    subdivide(state);
+    levelsFor.set(mesh,state);
+    this.showSculptLevel(mesh,state.active);
+    if (record) {
+      this.recordSculptEdit({mesh,subdivision:true});
+      this.onEditChange(this.describeEditState());
+    }
+  }
+
+  showSculptLevel(mesh,index) {
+    const state = levelsFor.get(mesh);
+    const level = state?.levels[index];
+    if (!Number.isInteger(index) || !level || this.sculptStroke) throw Error('Finish your stroke and choose a valid level.');
+    const geometry = level.geometry;
+    const topology = buildMeshTopology(geometry.attributes.position.array,geometry.index.array);
+    state.active = index;
+    mesh.geometry = geometry;
+    if (level.mask) mesh.userData.scultaMask = level.mask;
+    else delete mesh.userData.scultaMask;
+    this.updateSculptMaskDisplay(mesh);
+    this.topologyByObject.set(mesh.uuid,topology);
+    this.selectionBox?.update();
+    this.hasEdits = true;
+  }
+
+  chooseSculptLevel(index) {
+    this.showSculptLevel(this.selectedObject,index);
+    this.onEditChange(this.describeEditState());
+    this.onLevelChange?.();
+  }
+
+  restoreSubdivision(mesh,direction) {
+    if (direction === 'redo') {
+      this.addSculptLevel(mesh,false);
+      return;
+    }
+    const state = levelsFor.get(mesh);
+    this.showSculptLevel(mesh,state.levels.length-2);
+    clearRegions(state.levels.at(-1).geometry);
+    state.levels.pop().geometry.dispose();
+    if (state.levels.length === 1) levelsFor.delete(mesh);
+  }
+
+  discardRedo() {
+    for (const entry of this.editRedoHistory || []) {
+      if (entry.kind === 'remesh') disposeObject(entry.output);
+    }
+    this.editRedoHistory = [];
+    if (this.sculptRedoHistory) this.sculptRedoHistory.length = 0;
+    for (const state of this.riggedMeshes?.values() ?? []) {
+      if (state.redo) state.redo.length = 0;
+    }
+    for (const tool of toolOwners(this)) {
+      if (tool?.history) tool.history.redo.length = 0;
+    }
+  }
+
+  recordAction(entry) {
+    this.discardRedo();
+    stamp(entry);
+    this.onHistoryChange?.();
+  }
+
+  stepHistory(direction, expected) {
+    if (!['undo','redo'].includes(direction)) throw Error('Unknown history direction.');
+    if (this.sculptStroke || this.paint?.drawing || this.weights?.drawing) throw Error('Finish the stroke first.');
+    const action = nextAction(this,direction);
+    if (!action) return null;
+    if (action.scope === 'viewport' && (this.paint || this.retopo) &&
+        (direction === 'undo' ? this.editHistory : this.editRedoHistory).at(-1)?.kind !== 'object') {
+      throw Error('Close texture or cage editing before restoring this edit.');
+    }
+    if (expected && action.scope !== expected) throw Error('Use the main ' + direction + ' button for the ' + action.scope + ' edit first.');
+    if (!action.apply()) throw Error('Cannot restore that edit.');
+    this.onHistoryChange?.();
+    return action.scope;
+  }
+
+  recordSculptEdit(entry) {
+    const before=layersFor.get(entry.mesh);
+    if(before && entry.vertexIndices && !entry.maskEdit && !entry.regionEdit) {
+      const after=recordLayerStroke(before,entry);
+      this.setLayerState(entry.mesh,after);
+      entry={mesh:entry.mesh,layerEdit:true,before,after};
+      this.onLevelChange?.();
+    }
+    const state = levelsFor.get(entry.mesh);
+    if (state) {
+      entry.level = state.active;
+      if (entry.maskEdit) state.levels[state.active].mask = entry.mesh.userData.scultaMask;
+      else if (!entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
+      this.onLevelChange?.();
+    }
+    this.recordAction(entry);
+    this.sculptUndoHistory.push(entry);
+    if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
+    this.sculptRedoHistory.length = 0;
+  }
+
+  undoSculptStroke() {
+    if (nextAction(this,'undo')?.scope !== 'sculpt') return false;
+    return this.restoreSculptEdit('undo', this.sculptUndoHistory, this.sculptRedoHistory);
+  }
+
+  redoSculptStroke() {
+    if (nextAction(this,'redo')?.scope !== 'sculpt') return false;
+    return this.restoreSculptEdit('redo', this.sculptRedoHistory, this.sculptUndoHistory);
+  }
+
+  restoreSculptEdit(direction, source, destination) {
+    const entry = source[source.length - 1];
+    if (!entry) return false;
+    if (this.sculptStroke) return false;
+    const { mesh } = entry;
+    const state = levelsFor.get(mesh);
+    if (!entry.subdivision && state && state.active !== entry.level)
+      this.showSculptLevel(mesh,entry.level ?? 0);
+    if(entry.layerEdit) {
+      this.setLayerState(mesh,direction==='undo'?entry.before:entry.after);
+      this.onLevelChange?.();
+    } else if (entry.subdivision) this.restoreSubdivision(mesh,direction);
+    else if (entry.regionEdit) restoreRegions(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
+    else if (entry.maskEdit) {
+      // Redo can recreate a level that had no mask before its first stroke.
+      if (!mesh.userData.scultaMask) {
+        mesh.userData.scultaMask = new Float32Array(mesh.geometry.attributes.position.count);
+      }
+      applySculptMaskHistory(mesh.userData.scultaMask, entry, direction);
+      if (state) state.levels[state.active].mask = mesh.userData.scultaMask;
+      this.updateSculptMaskDisplay(mesh);
+    } else {
+      const position = mesh.geometry.getAttribute('position');
+      applySculptHistoryEntry(position.array, entry, direction);
+      position.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      this.selectionBox?.update();
+    }
+    if (state && !entry.maskEdit && !entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
+    if (state || entry.subdivision) this.onLevelChange?.();
+    destination.push(source.pop());
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+    return true;
+  }
+
+  setPerformance(settings) {
+    this.performanceProfile=profile(settings);
+    this.lastPreviewFrame=null;
+    this.sampleStart=null;
+  }
+
+  updatePerformance(now,navigating) {
+    const p=this.performanceProfile;
+    const sample=this.sampleStart==null || now-this.sampleStart>=1000;
+    if(sample) {
+      this.cost=sceneCost(this.modelRoot);
+      this.previewFps=this.sampleStart==null ? null : Math.round(this.frames*1000/(now-this.sampleStart));
+      this.frames=0;
+      this.sampleStart=now;
+    }
+    this.frames++;
+    const state=preview(p,window.devicePixelRatio,navigating,this.cost.triangles,this.cost.texture);
+    const changed=state.ratio!==this.renderer.getPixelRatio();
+    if(changed) this.renderer.setPixelRatio(state.ratio);
+    this.renderer.shadowMap.enabled=state.shadows && this.studio.options.shadows;
+    if(sample || changed) this.onDiagnostics?.({...state,...this.cost,fps:this.previewFps,
+      width:this.canvas.width,height:this.canvas.height,shadows:this.renderer.shadowMap.enabled});
+  }
+
   animate = () => {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
+    if(this.renderingFilm) return;
+    const now=performance.now();
+    if(this.performanceProfile) {
+      const next=frameDue(this.lastPreviewFrame,now,this.performanceProfile.fps);
+      if(next===null) return;
+      this.lastPreviewFrame=next;
+    }
     this.controls.update();
-    for (const rigState of this.riggedMeshes.values()) rigState.helper?.update();
-    this.updateAnimationPlayback(performance.now());
+    this.updateAnimationPlayback(now);
+    if(this.hasWardrobe&&!this.savingWardrobe){
+      const seconds=Math.max(0,(now-(this.fabricFrame??now))/1000);
+      this.fabricFrame=now;
+      this.modelRoot?.traverse(object=>{
+        const state=outfit(object);
+        if(state) simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
+      });
+    }
+    this.retopo?.sync();
     this.updateVertexMarkerSizes();
-    this.renderer.render(this.scene, this.camera);
+    const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
+    if(this.performanceProfile) this.updatePerformance(now,navigating);
+    if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
+      renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
+    } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
+      renderCoarse(this.selectedObject, () => this.studio.render());
+    } else this.studio.render();
   };
 
   updateVertexMarkerSizes() {
@@ -193,37 +1080,209 @@ export class ScultaViewport {
     this.camera.updateProjectionMatrix();
   }
 
-  async setModel(bytes) {
+  async setModel(bytes, options = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
+    const request = this.pendingLoad = Symbol();
     const data = toArrayBuffer(bytes);
     const gltf = await new Promise((resolve, reject) => {
       this.loader.parse(data, '', resolve, reject);
     });
-    if (this.disposed) {
+    if (this.disposed || request !== this.pendingLoad) {
       disposeObject(gltf.scene);
-      return [];
+      throw Error('Scene load cancelled.');
     }
 
+    // Prepare with isolated maps and no renderer, DOM callbacks or live undo state.
+    // Only the resulting model fields cross the commit boundary.
+    const candidate = Object.assign(Object.create(ScultaViewport.prototype), {
+      modelRoot: gltf.scene, modifierSequence: this.modifierSequence,
+      topologyByObject: new Map(), baseMeshesByObject: new Map(), modifierStacks: new Map(),
+      riggedMeshes: new Map(), animationTracks: new Map(),
+      importedAction: null, importedMixer: null, importedClip: 0
+    });
+    let selection;
+    try {
+      selection = await candidate.prepareModel(gltf, options);
+      if (request !== this.pendingLoad || this.disposed) throw Error('Scene load cancelled.');
+    } catch (error) {
+      candidate.importedMixer?.stopAllAction();
+      for (const state of candidate.riggedMeshes.values()) disposeObject(state.helper);
+      disposeObject(gltf.scene);
+      throw error;
+    }
     this.clearModel();
-    this.modelRoot = gltf.scene;
-    this.prepareEditableMeshes();
-    this.componentMode = 'object';
-    this.editHistory = [];
-    this.hasEdits = false;
-    this.animationTracks.clear();
-    this.riggedMeshes.clear();
-    this.animationCurrentTime = 0;
-    this.animationPlaying = false;
-    this.onAnimationChange(this.describeAnimation());
+    Object.assign(this, candidate);
     this.scene.add(this.modelRoot);
-    this.sceneItems = collectSceneItems(this.modelRoot);
+    for (const state of this.riggedMeshes.values()) this.scene.add(state.helper);
+    this.onAnimationChange(this.describeAnimation());
     this.onSceneChange(this.sceneItems);
     this.canvas.hidden = false;
     this.fit();
+    if (selection && this.sceneItems.some(item => item.id === selection.uuid)) this.setSelection(selection);
     return this.sceneItems;
   }
 
+  async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
+    // Validate all detail data before replacing the currently open scene.
+    const modifiers = new Map();
+    const paintData = [],outfits=[];
+    let selection;
+    let levelTriangles = 0;
+    gltf.scene.traverse(mesh => {
+      if(Object.hasOwn(mesh.userData,'scultaWardrobe')){
+        if(project&&mesh.isMesh) outfits.push([mesh,mesh.userData.scultaWardrobe]);
+        delete mesh.userData.scultaWardrobe;
+      }
+      const control=mesh.userData.scultaControl;
+      if(!project||typeof control?.end!=='string'||typeof control.ik!=='boolean') delete mesh.userData.scultaControl;
+      const volume=mesh.userData.scultaVolume;
+      if(!project) delete mesh.userData.scultaVolume;
+      else if(volume!==undefined&&(!mesh.isSkinnedMesh||mesh.morphTargetDictionary?.Joint_volume!==0||
+        mesh.morphTargetInfluences.length!==1||mesh.userData.scultaFace||typeof volume?.id!=='string'||
+        !Number.isFinite(volume.amount)||volume.amount<0||volume.amount>1)) throw Error('Invalid joint corrective.');
+      const org=mesh.userData.scultaOrganization;
+      delete mesh.userData.scultaOrganization;
+      if(project && mesh.isMesh && org) organization.set(mesh,{
+        group:typeof org.group==='string'?org.group.trim().slice(0,40):'', locked:org.locked===true
+      });
+      if (project && mesh.userData.scultaSelected === true) selection = mesh;
+      delete mesh.userData.scultaSelected;
+      if (project && mesh.isMesh && mesh.userData.scultaModifiers) {
+        if (mesh.isSkinnedMesh || mesh.morphTargetInfluences?.length) throw Error('Incompatible modifier stack.');
+        modifiers.set(mesh, restoreModifiers(mesh.userData.scultaModifiers));
+      }
+      delete mesh.userData.scultaModifiers;
+      if(mesh.isMesh && Object.hasOwn(mesh.userData,'scultaFace')) {
+        const saved=mesh.userData.scultaFace;
+        delete mesh.userData.scultaFace;
+        if(project) faces.set(mesh,validateFace(saved,mesh.morphTargetInfluences?.length||0));
+      }
+      if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaPaint')) {
+        const data=mesh.userData.scultaPaint;
+        delete mesh.userData.scultaPaint;
+        if (project) {
+          if (!mesh.material?.map || !mesh.geometry.attributes.uv) throw Error('Missing paint texture or UVs.');
+          validatePaint(data);
+          paintData.push(data);
+          paintings.set(mesh.material.map,data);
+        }
+      }
+      if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaCage')) {
+        const saved = mesh.userData.scultaCage;
+        delete mesh.userData.scultaCage;
+        if (project) {
+          const cage = {points:saved.points,edges:saved.edges,faces:saved.faces,bands:saved.bands};
+          inspect(cage);
+          cages.set(mesh,cage);
+        }
+      }
+      if (mesh.isMesh && Object.hasOwn(mesh.userData,'scultaRegions')) {
+        const saved = mesh.userData.scultaRegions;
+        delete mesh.userData.scultaRegions;
+        if (project) restoreRegions(mesh.geometry,saved);
+      }
+      if(mesh.isMesh && Object.hasOwn(mesh.userData,'scultaLayers')) {
+        const data=mesh.userData.scultaLayers;
+        delete mesh.userData.scultaLayers;
+        if(project) {
+          if(mesh.isSkinnedMesh || mesh.isInstancedMesh || modifiers.has(mesh) || mesh.morphTargetInfluences?.length ||
+             mesh.userData.scultaLevels || !mesh.geometry.index) throw Error('Incompatible sculpt layers.');
+          layersFor.set(mesh,restoreLayers(data,mesh.geometry.attributes.position.array));
+        }
+      }
+      if (!mesh.isMesh || !Object.hasOwn(mesh.userData,'scultaLevels')) return;
+      const saved = mesh.userData.scultaLevels;
+      delete mesh.userData.scultaLevels;
+      if (!project) return;
+      const state = unpackLevels(saved);
+      levelTriangles += state.levels.at(-1).geometry.index.count/3;
+      if (levelTriangles > 60000) throw Error('Project exceeds the multiresolution triangle limit.');
+      levelsFor.set(mesh,state);
+      mesh.geometry.dispose();
+      mesh.geometry = state.levels[state.active].geometry;
+    });
+    // Decode one image at a time to bound temporary memory on the phone.
+    for (const paint of paintData) {
+      for (const stack of [paint.layers,...Object.values(paint.channels??{})])
+        for (const layer of stack) await decodePaintLayer(layer,paint.size);
+    }
+    // Bind before editing can rename nodes. The exporter also resolves UUIDs.
+    for (const clip of gltf.animations) for (const track of clip.tracks) {
+      const binding = THREE.PropertyBinding.parseTrackName(track.name);
+      const node = THREE.PropertyBinding.findNode(gltf.scene, binding.nodeName);
+      if (!node) throw Error('Missing animation target in ' + clip.name);
+      track.name = node.uuid + '.' + binding.propertyName;
+    }
+    this.importedClips = gltf.animations;
+    if (this.importedClips.length) {
+      this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
+      this.bindImportedClip(this.importedClips[importedClip] ? importedClip : 0);
+    }
+    this.prepareEditableMeshes();
+    for (const [mesh, saved] of modifiers) {
+      this.baseMeshesByObject.set(mesh.uuid, saved.base);
+      this.modifierStacks.set(mesh.uuid, saved.stack.map(item => ({
+        ...item, id: 'modifier-' + (++this.modifierSequence)
+      })));
+    }
+    this.componentMode = 'object';
+    this.editHistory = [];
+    this.hasEdits = imported || project || levelTriangles > 0;
+    this.animationCurrentTime = 0;
+    this.animationPlaying = false;
+    this.sceneItems = collectSceneItems(this.modelRoot);
+    const maskedMeshes = [];
+    this.modelRoot.traverse(mesh => {
+      const state = levelsFor.get(mesh);
+      if (state) {
+        delete mesh.userData.scultaMask;
+        const mask = state.levels[state.active].mask;
+        if (mask) {
+          mesh.userData.scultaMask = mask;
+          maskedMeshes.push(mesh);
+        }
+        return;
+      }
+      if (!mesh.isMesh || !Object.hasOwn(mesh.userData, 'scultaMask')) return;
+      const saved = mesh.userData.scultaMask;
+      delete mesh.userData.scultaMask;
+      if (!project || saved == null) return;
+      if (typeof saved !== 'object') throw Error('Invalid saved sculpt mask.');
+      // Older snapshots stored Float32Array weights as numeric JSON keys.
+      const values = Array.isArray(saved) ? saved : Object.values(saved);
+      if (values.length !== mesh.geometry.getAttribute('position')?.count ||
+          !values.every(value => Number.isFinite(value) && value >= 0 && value <= 1)) throw Error('Invalid saved sculpt mask.');
+      mesh.userData.scultaMask = new Float32Array(values);
+      maskedMeshes.push(mesh);
+    });
+    for (const mesh of maskedMeshes) {
+      if(mesh.isSkinnedMesh) Object.defineProperty(mesh.userData,'scultaMask',{enumerable:false});
+      else this.updateSculptMaskDisplay(mesh);
+    }
+    if (project && !this.sceneItems.some(item => item.type === 'Mesh')) {
+      throw Error('Project snapshot contains no mesh.');
+    }
+    if (animation) this.prepareAnimationState(animation.animationTracks, animation.animationTime, animation.rigs);
+    if(outfits.length>8) throw Error('Mobile limit of eight outfits per scene.');
+    for(const [mesh,settings] of outfits) fitOutfit(mesh,settings);
+    this.hasWardrobe=outfits.length>0;
+    return selection;
+  }
+
   clearModel() {
+    this.hasWardrobe=false;
+    this.fabricFrame=null;
+    this.discardRedo();
+    this.pendingLoad = null;
+    this.importedMixer?.stopAllAction();
+    this.importedMixer = this.importedAction = null;
+    this.importedClips = [];
+    this.importedClip = 0;
+    this.weights?.close();
+    this.retopo?.close();
+    this.paint?.close();
+    this.closedCage = this.closedPaint = null;
+    this.setSculptMode(false);
     if (this.selectionBox) {
       this.scene.remove(this.selectionBox);
       this.selectionBox.geometry.dispose();
@@ -235,6 +1294,8 @@ export class ScultaViewport {
       disposeObject(this.modelRoot);
       this.modelRoot = null;
     }
+    this.sculptUndoHistory.length = 0;
+    this.sculptRedoHistory.length = 0;
     this.clearComponentSelection();
     for (const rigState of this.riggedMeshes.values()) {
       if (rigState.helper) { this.scene.remove(rigState.helper); disposeObject(rigState.helper); }
@@ -245,8 +1306,12 @@ export class ScultaViewport {
     this.modifierStacks.clear();
     for (const material of this.retiredMaterials) material.dispose?.();
     this.retiredMaterials.clear();
+    for (const entry of this.editHistory) {
+      if (entry.kind === 'remesh') for (const {mesh} of entry.sources) disposeObject(mesh);
+    }
     this.editHistory = [];
     this.hasEdits = false;
+    this.organizationChanged = false;
     this.animationTracks.clear();
     this.animationCurrentTime = 0;
     this.animationPlaying = false;
@@ -266,12 +1331,23 @@ export class ScultaViewport {
     this.modelRoot.traverse((object) => {
       if (object.uuid === id) match = object;
     });
-    if (!match) return false;
+    if (!match || organization.get(match)?.locked) return false;
     this.setSelection(match);
     return true;
   }
 
   setSelection(object, preserveComponents = false) {
+    if(organization.get(object)?.locked) object=null;
+    if(object!==this.selectedObject) this.weights?.close();
+    if (object !== this.selectedObject) this.retopo?.close();
+    if (object !== this.selectedObject) this.paint?.close();
+    if (this.sculptStroke && object !== this.selectedObject) this.cancelActiveSculptStroke();
+    if (object !== this.selectedObject && this.sculptMode) {
+      this.cancelShape();
+      this.sculptMode = false;
+      this.controls.enabled = true;
+      this.sculptCursor.visible = false;
+    }
     if (!preserveComponents) this.clearComponentSelection();
     this.selectedObject = object;
     if (this.selectionBox) {
@@ -304,34 +1380,60 @@ export class ScultaViewport {
     this.selectionBox.update();
   }
 
+  installUV(mesh,uv) {
+    requireBaked(mesh);
+    const old=mesh.geometry;
+    const raw=old.toNonIndexed();
+    raw.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    raw.deleteAttribute('tangent');
+    // Split UV seams without welding unrelated coincident vertices.
+    raw.setAttribute('sourceIndex',new THREE.Float32BufferAttribute(old.index.array,1));
+    const g=mergeVertices(raw,1e-7);
+    g.deleteAttribute('sourceIndex');
+    raw.dispose();
+    const positions=g.attributes.position.array, indices=g.index.array;
+    this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
+    this.baseMeshesByObject.set(mesh.uuid,{positions:new Float32Array(positions),indices:new Uint32Array(indices)});
+    // UV seams can split and reorder vertices. Old indices must never hit the new mesh.
+    this.discardRedo();
+    this.sculptUndoHistory = this.sculptUndoHistory.filter(entry => entry.mesh !== mesh);
+    this.editHistory = this.editHistory.filter(entry =>
+      entry.mesh !== mesh || !['components','modifier'].includes(entry.kind));
+    mesh.geometry=g;
+    old.dispose();
+    this.onHistoryChange?.();
+  }
+
   prepareEditableMeshes() {
     this.topologyByObject.clear();
     if (!this.modelRoot) return;
-    this.modelRoot.traverse((object) => {
-      if (!object.isMesh || object.isSkinnedMesh || !object.geometry?.getAttribute('position')) return;
-      let geometry = object.geometry;
-      if (!geometry.index) {
-        const indexed = mergeVertices(geometry, 1e-5);
-        if (indexed !== geometry) {
-          object.geometry = indexed;
-          geometry.dispose();
-          geometry = indexed;
-        }
+    this.modelRoot.traverse(object=>this.prepareEditableMeshesFor(object));
+  }
+
+  prepareEditableMeshesFor(object) {
+    if (!object.isMesh || object.isSkinnedMesh || !object.geometry?.getAttribute('position')) return;
+    let geometry = object.geometry;
+    if (!geometry.index) {
+      const indexed = mergeVertices(geometry, 1e-5);
+      if (indexed !== geometry) {
+        object.geometry = indexed;
+        geometry.dispose();
+        geometry = indexed;
       }
-      if (!geometry.index) return;
-      try {
-        const positions = geometry.getAttribute('position').array;
-        const indices = geometry.index.array;
-        this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
-        this.baseMeshesByObject.set(object.uuid, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
-        this.modifierStacks.set(object.uuid, []);
-        geometry.computeVertexNormals();
-        geometry.computeBoundingBox();
-        geometry.computeBoundingSphere();
-      } catch (error) {
-        console.warn('Mesh component editing is unavailable for this geometry:', error);
-      }
-    });
+    }
+    if (!geometry.index) return;
+    try {
+      const positions = geometry.getAttribute('position').array;
+      const indices = geometry.index.array;
+      this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
+      this.baseMeshesByObject.set(object.uuid, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
+      this.modifierStacks.set(object.uuid, []);
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+    } catch (error) {
+      console.warn('Mesh component editing is unavailable for this geometry:', error);
+    }
   }
 
   clearComponentSelection() {
@@ -345,9 +1447,18 @@ export class ScultaViewport {
   }
 
   setComponentMode(mode) {
+    if (mode !== 'object') this.retopo?.close();
+    if (mode !== 'object') this.paint?.close();
+    if(mode!=='object') requireBaked(this.selectedObject);
+    if(mode!=='object' && this.modifierStacks?.get(this.selectedObject?.uuid)?.length) throw Error('Apply modifiers before editing components.');
+    if(mode!=='object'&&faces.has(this.selectedObject)) throw Error('Finish component edits before adding shape keys.');
+    if (mode !== 'object' && this.selectedObject?.isSkinnedMesh) throw Error('Component editing would invalidate skin weights.');
+    if (mode !== 'object' && regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before editing components.');
+    if (mode !== 'object' && levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     if (!['object', 'vertex', 'edge', 'face'].includes(mode)) {
       throw new TypeError(`Unsupported mesh selection mode: ${String(mode)}.`);
     }
+    if (this.sculptMode && mode !== 'object') this.setSculptMode(false);
     this.componentMode = mode;
     this.clearComponentSelection();
     this.refreshSelectionBox();
@@ -421,8 +1532,9 @@ export class ScultaViewport {
     }
 
     const selection = this.componentSelections[mode];
-    if (!event.shiftKey) selection.clear();
-    if (event.shiftKey && selection.has(componentId)) selection.delete(componentId);
+    const additive=event.shiftKey || this.multiPick;
+    if (!additive) selection.clear();
+    if (additive && selection.has(componentId)) selection.delete(componentId);
     else selection.add(componentId);
     this.refreshComponentOverlay();
     this.updateSelectionMetadata();
@@ -486,18 +1598,43 @@ export class ScultaViewport {
     this.componentOverlay = overlay;
   }
 
-  recordEditHistory(mesh, kind) {
-    this.editHistory.push(kind === 'object'
-      ? { mesh, kind, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone() }
+  replaceMeshBuffers(mesh, positions, indices, uv) {
+    const geometry = mesh.geometry;
+    const count = positions.length / 3;
+    if(uv) geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    else if(geometry.attributes.uv?.count!==count) geometry.deleteAttribute('uv');
+    if (geometry.getAttribute('position').count !== count || geometry.index?.count !== indices?.length) {
+      // Three.js reuses an existing normal buffer even when its size is stale.
+      geometry.deleteAttribute('normal');
+      // Earlier strokes are reachable only after their original topology is restored.
+      if (mesh.userData.scultaMask?.length !== count) delete mesh.userData.scultaMask;
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices ? new THREE.BufferAttribute(indices, 1) : null);
+    this.updateSculptMaskDisplay(mesh);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }
+
+  captureEditHistory(mesh, kind) {
+    return kind === 'object'
+      ? { mesh, kind, hadEdits:this.hasEdits, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone() }
       : {
           mesh,
           kind,
+          uv: mesh.geometry.attributes.uv?.array.slice(), mask: mesh.userData.scultaMask?.slice(),
+          hadEdits: this.hasEdits,
           positions: new Float32Array(mesh.geometry.getAttribute('position').array),
           indices: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null,
           componentMode: this.componentMode,
           selection: Object.fromEntries(Object.entries(this.componentSelections).map(([mode, ids]) => [mode, [...ids]]))
-        });
-    if (this.editHistory.length > 20) this.editHistory.shift();
+        };
+  }
+
+  recordEditHistory(mesh, kind) {
+    this.editHistory.push(this.captureEditHistory(mesh, kind));
+    this.trimEditHistory();
   }
 
   applyTransform({ operation = 'move', values = [0, 0, 0] } = {}) {
@@ -544,6 +1681,44 @@ export class ScultaViewport {
     return true;
   }
 
+  applyModelTool(operation,options={}) {
+    requireBaked(this.selectedObject);
+    const mesh=this.selectedObject, g=mesh?.geometry;
+    const mode=this.componentMode;
+    if(!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || !g.index ||
+       Array.isArray(mesh.material) || g.morphAttributes.position?.length ||
+       Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k)) ||
+       g.attributes.position.isInterleavedBufferAttribute || g.attributes.uv?.isInterleavedBufferAttribute ||
+       g.attributes.position.normalized || g.attributes.uv?.normalized)
+      throw Error('Choose an indexed static mesh with positions, normals and optional UVs.');
+    if(this.sculptMode || this.paint || this.retopo || this.weights || this.modifierStacks.get(mesh.uuid)?.length ||
+       levelsFor.has(mesh) || regions.has(g) || faces.has(mesh) || mesh.userData.scultaMask?.some(Boolean))
+      throw Error('Finish active tools and clear modifiers, masks, levels, face sets and shape keys first.');
+    const required={loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'}[operation];
+    if(required && mode!==required) throw Error('Switch to '+required+' mode first.');
+    if(mode==='object' && operation!=='normals') throw Error('Select vertices, edges or faces first.');
+    const ids=[...(this.componentSelections[mode]??[])];
+    if(operation==='loop' && options.axis===-1 && ids.length) {
+      const edge=this.topologyByObject.get(mesh.uuid).edges[ids[0]];
+      const diff=[0,1,2].map(i=>Math.abs(g.attributes.position.array[3*edge.a+i]-g.attributes.position.array[3*edge.b+i]));
+      options={...options,axis:diff.indexOf(Math.max(...diff))};
+    }
+    let shared=false;
+    this.modelRoot.traverse(o=>{if(o!==mesh && o.isMesh && o.geometry===g && !o.userData.componentOverlay) shared=true;});
+    if(shared) throw Error('This mesh shares geometry. Use an independent copy.');
+    const result=editMesh({positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv?.array},
+      {...options,operation,mode,ids});
+    this.recordEditHistory(mesh,'components');
+    this.replaceMeshBuffers(mesh,result.positions,result.indices,result.uv);
+    this.topologyByObject.set(mesh.uuid,result.topology);
+    this.clearComponentSelection();
+    this.updateSelectionMetadata();
+    this.selectionBox?.update();
+    this.hasEdits=true;
+    this.onEditChange(this.describeEditState());
+    return result.topology.faceCount;
+  }
+
   applyFaceOperation(operation, distance) {
     if (this.componentMode !== 'face') throw new Error('Switch to Face mode and select one or more faces first.');
     const mesh = this.selectedObject;
@@ -557,15 +1732,11 @@ export class ScultaViewport {
     const index = geometry.index;
     if (!index) throw new Error('This mesh is not indexed and cannot be edited safely.');
     const result = operation === 'extrude'
-      ? extrudeSelectedFaces(position.array, index.array, selectedFaces, distance)
-      : insetSelectedFaces(position.array, index.array, selectedFaces, distance);
+      ? extrudeSelectedFaces(position.array, index.array, selectedFaces, distance, geometry.attributes.uv?.array)
+      : insetSelectedFaces(position.array, index.array, selectedFaces, distance, geometry.attributes.uv?.array);
 
     this.recordEditHistory(mesh, 'components');
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(result.indices, 1));
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    this.replaceMeshBuffers(mesh, result.positions, result.indices,result.uv);
     this.topologyByObject.set(mesh.uuid, buildMeshTopology(
       geometry.getAttribute('position').array,
       geometry.index.array
@@ -592,14 +1763,10 @@ export class ScultaViewport {
     const position = geometry.getAttribute('position');
     const index = geometry.index;
     if (!index) throw new Error('This mesh is not indexed and cannot be beveled safely.');
-    const result = bevelSelectedEdges(position.array, index.array, selectedEdges, width);
+    const result = bevelSelectedEdges(position.array, index.array, selectedEdges, width, geometry.attributes.uv?.array);
 
     this.recordEditHistory(mesh, 'components');
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(result.indices, 1));
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    this.replaceMeshBuffers(mesh, result.positions, result.indices,result.uv);
     this.topologyByObject.set(mesh.uuid, buildMeshTopology(
       geometry.getAttribute('position').array,
       geometry.index.array
@@ -635,21 +1802,31 @@ export class ScultaViewport {
     };
   }
 
-  recordMaterialHistory(mesh) {
+  captureMaterialHistory(mesh) {
     const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    this.editHistory.push({
-      mesh, kind: 'material',
+    return {
+      mesh, kind: 'material', hadEdits:this.hasEdits,
       materials: source.map((material) => material?.clone?.() || material),
       wasArray: Array.isArray(mesh.material)
-    });
-    if (this.editHistory.length > 20) this.editHistory.shift();
+    };
+  }
+
+  recordMaterialHistory(mesh) {
+    this.editHistory.push(this.captureMaterialHistory(mesh));
+    this.trimEditHistory();
   }
 
   standardMaterials(mesh) {
     const wasArray = Array.isArray(mesh.material);
     const source = wasArray ? mesh.material : [mesh.material];
     const materials = source.map((material) => {
-      if (material?.isMeshStandardMaterial || material?.isMeshPhysicalMaterial) return material;
+      if (material?.isMeshStandardMaterial || material?.isMeshPhysicalMaterial) {
+        let shared=false;
+        this.modelRoot?.traverse(other=>{
+          if(other!==mesh && (other.material===material || (Array.isArray(other.material)&&other.material.includes(material)))) shared=true;
+        });
+        return shared?material.clone():material;
+      }
       const converted = new THREE.MeshStandardMaterial({
         name: material?.name || '',
         color: material?.color?.clone?.() || new THREE.Color(0xb7c6c2),
@@ -702,7 +1879,9 @@ export class ScultaViewport {
     return this.updateMaterial(preset);
   }
 
-  async setMaterialTexture(dataUrl, filename = 'texture') {
+  async setMaterialTexture(dataUrl, filename = 'texture', slot='map') {
+    if(!slots.includes(slot)) throw Error('Unknown texture slot');
+    this.paint?.close();
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before adding a texture.');
     if (typeof dataUrl !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(dataUrl) || dataUrl.length > 17 * 1024 * 1024) {
@@ -712,12 +1891,20 @@ export class ScultaViewport {
       this.textureLoader.load(dataUrl, resolve, undefined, () => reject(new Error('The selected image could not be decoded.')));
     });
     texture.name = String(filename).slice(0, 120);
-    texture.colorSpace = THREE.SRGBColorSpace;
+    if(mesh!==this.selectedObject || this.disposed) {
+      texture.dispose();
+      throw Error('Selection changed during image loading.');
+    }
+    texture.colorSpace = ['map','emissiveMap'].includes(slot)?THREE.SRGBColorSpace:THREE.NoColorSpace;
     texture.flipY = false;
     texture.needsUpdate = true;
     this.recordMaterialHistory(mesh);
     for (const material of this.standardMaterials(mesh)) {
-      material.map = texture;
+      material[slot] = texture;
+      if(slot==='emissiveMap' && !material.emissive.getHex()) material.emissive.set(0xffffff);
+      if(slot==='emissiveMap' && !material.emissiveIntensity) material.emissiveIntensity=1;
+      if(slot==='metalnessMap' && !material.metalness) material.metalness=1;
+      if(slot==='roughnessMap' && !material.roughness) material.roughness=1;
       material.needsUpdate = true;
     }
     this.hasEdits = true;
@@ -725,15 +1912,17 @@ export class ScultaViewport {
     return this.describeMaterial();
   }
 
-  clearMaterialTexture() {
+  clearMaterialTexture(slot='map') {
+    if(!slots.includes(slot)) throw Error('Unknown texture slot');
+    this.paint?.close();
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before removing its texture.');
     const current = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    if (!current.some((material) => material?.map)) return false;
+    if (!current.some((material) => material?.[slot])) return false;
     this.recordMaterialHistory(mesh);
     const materials = this.standardMaterials(mesh);
     for (const material of materials) {
-      material.map = null;
+      material[slot] = null;
       material.needsUpdate = true;
     }
     this.hasEdits = true;
@@ -745,38 +1934,93 @@ export class ScultaViewport {
     return this.selectedObject ? (this.modifierStacks.get(this.selectedObject.uuid) || []).map((item) => ({ ...item })) : [];
   }
 
-  recordModifierHistory(mesh) {
-    this.editHistory.push({
+  captureModifierHistory(mesh) {
+    return {
       mesh, kind: 'modifier',
+      uv: mesh.geometry.attributes.uv?.array.slice(), mask: mesh.userData.scultaMask?.slice(),
+      hadEdits: this.hasEdits,
       positions: new Float32Array(mesh.geometry.getAttribute('position').array),
       indices: new Uint32Array(mesh.geometry.index.array),
       base: this.baseMeshesByObject.get(mesh.uuid),
-      stack: this.selectedModifierStack()
-    });
-    if (this.editHistory.length > 20) this.editHistory.shift();
+      stack: (this.modifierStacks.get(mesh.uuid) || []).map(item => ({...item}))
+    };
+  }
+
+  recordModifierHistory(mesh) {
+    this.editHistory.push(this.captureModifierHistory(mesh));
+    this.trimEditHistory();
   }
 
   refreshModifierGeometry(mesh, stack) {
     const base = this.baseMeshesByObject.get(mesh.uuid);
     if (!base) throw new Error('The selected mesh has no editable base geometry.');
     const evaluated = evaluateModifierStack(base, stack);
-    mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(evaluated.positions, 3));
-    mesh.geometry.setIndex(new THREE.BufferAttribute(evaluated.indices, 1));
-    mesh.geometry.computeVertexNormals();
-    mesh.geometry.computeBoundingBox();
-    mesh.geometry.computeBoundingSphere();
-    this.topologyByObject.set(mesh.uuid, buildMeshTopology(evaluated.positions, evaluated.indices));
+    const topology=buildMeshTopology(evaluated.positions,evaluated.indices);
+    this.recordModifierHistory(mesh);
+    // GLB instances can share buffers. Detach only after validation succeeds.
+    let shared=false;
+    this.modelRoot.traverse(o=>{
+      if(o!==mesh && o.isMesh && o.geometry===mesh.geometry && !o.userData.componentOverlay) shared=true;
+    });
+    if(shared) mesh.geometry=mesh.geometry.clone();
+    this.replaceMeshBuffers(mesh, evaluated.positions, evaluated.indices,evaluated.uv);
+    this.topologyByObject.set(mesh.uuid,topology);
     this.modifierStacks.set(mesh.uuid, stack.map((item) => ({ ...item })));
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
   }
 
-  addModifier(type) {
+  captureTarget(mesh,id) {
+    const other=this.modelRoot.getObjectByProperty('uuid',id);
+    if(!other?.isMesh || mesh===other || other.isSkinnedMesh || other.isInstancedMesh ||
+       other.morphTargetInfluences?.length || !other.geometry.index)
+      throw Error('Choose a different static target mesh.');
+    const g=other.geometry;
+    if(g.index.count>90000 || g.attributes.position.count>30000) throw Error('Target exceeds 30,000 vertices or triangles.');
+    this.modelRoot.updateWorldMatrix(true,true);
+    const transform=mesh.matrixWorld.clone().invert().multiply(other.matrixWorld);
+    const positions=[],indices=Array.from(g.index.array);
+    const point=new THREE.Vector3();
+    for(let i=0;i<g.attributes.position.count;i++)
+      positions.push(...point.fromBufferAttribute(g.attributes.position,i).applyMatrix4(transform).toArray());
+    if(transform.determinant()<0) for(let i=0;i<indices.length;i+=3)
+      [indices[i],indices[i+1]]=[indices[i+1],indices[i]];
+    const uv=[];
+    if(g.attributes.uv) for(let i=0;i<g.attributes.uv.count;i++) uv.push(g.attributes.uv.getX(i),g.attributes.uv.getY(i));
+    return {positions,indices,uv:uv.length?uv:undefined,name:other.name || 'Mesh'};
+  }
+
+  addModifier(type,targetId,operation) {
+    requireBaked(this.selectedObject);
+    if(this.selectedObject?.morphTargetInfluences?.length || faces.has(this.selectedObject)) throw Error('Modifiers would invalidate shape keys.');
+    if(this.selectedObject?.isSkinnedMesh) throw Error('Modifiers would invalidate skin weights.');
+    if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
+    if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode to add modifiers.');
     const stack = this.selectedModifierStack();
-    const modifier = createModifier(type, `modifier-${++this.modifierSequence}`);
-    this.recordModifierHistory(mesh);
+    if (stack.length >= 64) throw Error('Apply the stack before adding more modifiers.');
+    const g=mesh.geometry;
+    if(!g.index || mesh.isInstancedMesh || Array.isArray(mesh.material) ||
+        Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k)) ||
+        g.attributes.position.isInterleavedBufferAttribute || g.attributes.uv?.isInterleavedBufferAttribute ||
+        g.attributes.position.normalized || g.attributes.uv?.normalized ||
+        (!['mirror','bevel'].includes(type) && mesh.userData.scultaMask?.some(Boolean)))
+      throw Error('Use a static single-material mesh with positions, normals, optional UVs and no active mask.');
+    const modifier = createModifier(type, 'modifier-'+(++this.modifierSequence));
+    if(type==='boolean' || type==='shrinkwrap') modifier.target=this.captureTarget(mesh,targetId);
+    if(type==='boolean' && operation) modifier.operation=operation;
+    if (this.sculptMode) this.setSculptMode(false);
+    this.paint?.close();
+    this.retopo?.close();
+    if (!stack.length && mesh.geometry.index) {
+      // The first modifier must start from current sculpt and component edits.
+      this.baseMeshesByObject.set(mesh.uuid, {
+        uv: mesh.geometry.attributes.uv?.array.slice(),
+        positions: mesh.geometry.getAttribute('position').array.slice(),
+        indices: new Uint32Array(mesh.geometry.index.array)
+      });
+    }
     this.refreshModifierGeometry(mesh, [...stack, modifier]);
     return modifier;
   }
@@ -786,7 +2030,6 @@ export class ScultaViewport {
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
     const stack = this.selectedModifierStack();
     const next = updateModifier(stack, id, changes);
-    this.recordModifierHistory(mesh);
     this.refreshModifierGeometry(mesh, next);
     return next;
   }
@@ -794,7 +2037,6 @@ export class ScultaViewport {
   reorderModifier(id, offset) {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
-    this.recordModifierHistory(mesh);
     const stack = moveModifier(this.selectedModifierStack(), id, offset);
     this.refreshModifierGeometry(mesh, stack);
     return stack;
@@ -807,6 +2049,7 @@ export class ScultaViewport {
     if (!stack.length) throw new Error('There are no modifiers to apply.');
     this.recordModifierHistory(mesh);
     this.baseMeshesByObject.set(mesh.uuid, {
+      uv:mesh.geometry.attributes.uv?.array.slice(),
       positions: new Float32Array(mesh.geometry.getAttribute('position').array),
       indices: new Uint32Array(mesh.geometry.index.array)
     });
@@ -819,27 +2062,207 @@ export class ScultaViewport {
   deleteModifier(id) {
     const mesh = this.selectedObject;
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
-    this.recordModifierHistory(mesh);
     const stack = removeModifier(this.selectedModifierStack(), id);
     this.refreshModifierGeometry(mesh, stack);
     return stack;
   }
 
-  undoEdit() {
-    const entry = this.editHistory.pop();
-    if (!entry) return false;
+  captureRemesh(fuse = false) {
+    const selected = this.selectedObject;
+    if (!this.modelRoot || !selected?.isMesh || this.componentMode !== 'object' || this.sculptStroke)
+      throw Error('Select a mesh in Object mode and finish any stroke.');
+    if (this.riggedMeshes.size || this.animationTracks.size || this.animationPlaying)
+      throw Error('Use a static project without rigs or keyframes.');
+    this.modelRoot.updateMatrixWorld(true);
+    const meshes = [selected];
+    if (fuse) this.modelRoot.traverseVisible(m => {
+      if (m.isMesh && m !== selected && !m.userData.componentOverlay) meshes.push(m);
+    });
+    if (fuse && meshes.length < 2) throw Error('Fusion needs at least two visible meshes.');
+    if (meshes.length > 8) throw Error('Fusion supports up to eight parts.');
+    const inverse = selected.matrixWorld.clone().invert();
+    let triangles = 0, vertices = 0;
+    const sources = meshes.map(mesh => {
+      requireBaked(mesh);
+      if (levelsFor.has(mesh)) throw Error('Export a single level as GLB before voxel remeshing.');
+      const geometry = mesh.geometry;
+      const position = geometry.getAttribute('position');
+      if (mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
+          mesh.children.some(child => !child.userData.componentOverlay) ||
+          !geometry.index || !position || !mesh.parent || !mesh.matrixWorld.determinant() ||
+          this.modifierStacks.get(mesh.uuid)?.length)
+        throw Error('Use indexed, static leaf meshes. Apply modifiers first.');
+      triangles += geometry.index.count/3;
+      vertices += position.count;
+      if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
+      return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
+        matrix:mesh.matrixWorld.clone(), position, version:position.version,
+        index:geometry.index, indexVersion:geometry.index.version};
+    });
+    const parts = sources.map(({mesh,matrix,position,index}) => {
+      const transform = inverse.clone().multiply(matrix);
+      const positions = new Float32Array(position.count*3);
+      const point = new THREE.Vector3();
+      for (let i=0;i<position.count;i++) point.fromBufferAttribute(position,i).applyMatrix4(transform).toArray(positions,3*i);
+      const indices = new Uint32Array(index.array);
+      if (transform.determinant()<0) {
+        for (let i=0;i<indices.length;i+=3) [indices[i],indices[i+1]] = [indices[i+1],indices[i]];
+      }
+      return {positions,indices,mask:mesh.userData.scultaMask?.slice(),
+        faceIds:regions.get(mesh.geometry)?.ids.slice()};
+    });
+    return {sources,parts,fuse};
+  }
+
+  refreshRemeshSelection(mesh, sculpt) {
+    this.sceneItems = collectSceneItems(this.modelRoot);
+    this.onSceneChange(this.sceneItems);
+    this.setSelection(mesh);
+    if (sculpt) this.setSculptMode(true);
+    this.onEditChange(this.describeEditState());
+  }
+
+  applyRemesh(job, result) {
+    const {sources} = job;
+    const current = this.captureRemesh(job.fuse).sources;
+    if (current.length !== sources.length || current.some((s,i) => {
+      const old = sources[i];
+      return s.mesh !== old.mesh || s.parent !== old.parent || s.order !== old.order ||
+        !s.matrix.equals(old.matrix) || s.position !== old.position || s.version !== old.version ||
+        s.index !== old.index || s.indexVersion !== old.indexVersion;
+    })) throw Error('Scene changed. Preview again.');
+    const {positions,indices} = result;
+    const topology = buildMeshTopology(positions,indices);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+    geometry.setIndex(new THREE.BufferAttribute(indices,1));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const first = sources[0].mesh;
+    const material = Array.isArray(first.material) ? first.material[0] : first.material;
+    const output = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:material?.color ?? 0xb8c8c4}));
+    output.name = first.name || 'Remeshed surface';
+    if (result.mask) {
+      output.userData.scultaMask=result.mask;
+      this.updateSculptMaskDisplay(output);
+    }
+    if (result.faceIds?.some(Boolean)) {
+      const ids=result.faceIds;
+      const previous=job.fuse ? null : regions.get(first.geometry);
+      const surviving=new Set(ids);
+      const keep=previous && surviving.has(previous.selected);
+      regions.set(geometry,{
+        ids, selected:keep ? previous.selected : ids.find(Boolean),
+        hidden:new Set(keep ? [...previous.hidden].filter(id=>surviving.has(id)) : []),
+        only:keep ? previous.only : false
+      });
+    }
+    output.position.copy(first.position);
+    output.quaternion.copy(first.quaternion);
+    output.scale.copy(first.scale);
+    const entry = {kind:'remesh',sources,output,hadEdits:this.hasEdits,sculpt:this.sculptMode,
+      undo:this.sculptUndoHistory};
+    this.installRemesh(entry, false, topology);
+  }
+
+  installRemesh(entry, replay, topology) {
+    const {output, sources} = entry;
+    const positions = output.geometry.attributes.position.array;
+    const indices = output.geometry.index.array;
+    topology ??= buildMeshTopology(positions,indices);
+    if (replay) entry.undo = this.sculptUndoHistory;
+    this.setSculptMode(false);
+    this.sculptUndoHistory = [];
+    this.sculptRedoHistory = entry.afterRedo || [];
+    entry.afterRedo = null;
+    for (const {mesh} of sources) {
+      mesh.removeFromParent();
+      this.topologyByObject.delete(mesh.uuid);
+      this.baseMeshesByObject.delete(mesh.uuid);
+      this.modifierStacks.delete(mesh.uuid);
+    }
+    sources[0].parent.add(output);
+    this.topologyByObject.set(output.uuid,topology);
+    this.baseMeshesByObject.set(output.uuid,{positions:positions.slice(),indices:indices.slice()});
+    this.modifierStacks.set(output.uuid,[]);
+    if (!replay) {
+      this.editHistory.push(entry);
+      this.trimEditHistory();
+    }
+    this.hasEdits = true;
+    this.refreshRemeshSelection(output,entry.sculpt);
+  }
+
+  restoreRemesh(entry) {
+    this.setSculptMode(false);
+    entry.output.removeFromParent();
+    this.topologyByObject.delete(entry.output.uuid);
+    this.baseMeshesByObject.delete(entry.output.uuid);
+    this.modifierStacks.delete(entry.output.uuid);
+    for (const {mesh,parent,order} of [...entry.sources].sort((a,b) => a.order-b.order)) {
+      parent.add(mesh);
+      parent.children.splice(order,0,parent.children.pop());
+      const positions = mesh.geometry.attributes.position.array;
+      const indices = mesh.geometry.index.array;
+      this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
+      this.baseMeshesByObject.set(mesh.uuid,{positions:positions.slice(),indices:new Uint32Array(indices)});
+      this.modifierStacks.set(mesh.uuid,[]);
+    }
+    entry.afterRedo = this.sculptRedoHistory;
+    this.sculptUndoHistory = entry.undo;
+    this.sculptRedoHistory = [];
+    this.hasEdits = entry.hadEdits;
+    this.refreshRemeshSelection(entry.sources[0].mesh,entry.sculpt);
+    return true;
+  }
+
+  trimEditHistory() {
+    this.recordAction(this.editHistory.at(-1));
+    if (this.editHistory.length <= 20) return;
+    const expired = this.editHistory.shift();
+    if (['components','modifier'].includes(expired.kind)) {
+      this.sculptUndoHistory = this.sculptUndoHistory.filter(item =>
+        item.mesh !== expired.mesh || newerThan(item, expired));
+    }
+    if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
+  }
+
+  undoEdit(direction = 'undo') {
+    const undo = direction === 'undo';
+    this.editRedoHistory ??= [];
+    const source = undo ? this.editHistory : this.editRedoHistory;
+    const destination = undo ? this.editRedoHistory : this.editHistory;
+    const last = source.at(-1);
+    if(last && ['modifier','components','remesh'].includes(last.kind)&&faces.has(last.mesh||last.output)) throw Error('Undo would invalidate shape keys.');
+    if (last && ['components','modifier'].includes(last.kind) && regions.has(last.mesh.geometry))
+      throw Error('Clear face sets before undoing the topology edit.');
+    if (last && ['components','modifier','remesh'].includes(last.kind) && levelsFor.has(last.mesh || last.output))
+      throw Error('Undo subdivision levels before undoing this geometry edit.');
+    if (!last) return false;
+    const entry = last;
+    if (entry.kind === 'remesh') {
+      source.pop();
+      destination.push(entry);
+      if (undo) return this.restoreRemesh(entry);
+      this.installRemesh(entry, true);
+      return true;
+    }
+    const inverse = entry.kind === 'material' ? this.captureMaterialHistory(entry.mesh)
+      : entry.kind === 'modifier' ? this.captureModifierHistory(entry.mesh)
+      : this.captureEditHistory(entry.mesh,entry.kind);
     if (entry.kind === 'material') {
       entry.mesh.material = entry.wasArray ? entry.materials : entry.materials[0];
       for (const material of entry.materials) material?.needsUpdate && (material.needsUpdate = true);
       this.hasEdits = true;
     } else if (entry.kind === 'modifier') {
       const geometry = entry.mesh.geometry;
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
-      geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(entry.indices), 1));
+      if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
+      else delete entry.mesh.userData.scultaMask;
+      this.replaceMeshBuffers(entry.mesh, entry.positions, entry.indices,entry.uv);
       this.baseMeshesByObject.set(entry.mesh.uuid, entry.base);
       this.modifierStacks.set(entry.mesh.uuid, entry.stack.map((item) => ({ ...item })));
       this.topologyByObject.set(entry.mesh.uuid, buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array));
-      geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
       this.refreshComponentOverlay(); this.selectionBox?.update();
     } else if (entry.kind === 'object') {
       entry.mesh.position.copy(entry.position);
@@ -848,8 +2271,9 @@ export class ScultaViewport {
       entry.mesh.updateMatrixWorld(true);
     } else {
       const geometry = entry.mesh.geometry;
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(entry.positions, 3));
-      geometry.setIndex(entry.indices ? new THREE.BufferAttribute(new Uint32Array(entry.indices), 1) : null);
+      if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
+      else delete entry.mesh.userData.scultaMask;
+      this.replaceMeshBuffers(entry.mesh, entry.positions, entry.indices,entry.uv);
       const topology = geometry.index
         ? buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array)
         : null;
@@ -862,29 +2286,38 @@ export class ScultaViewport {
           face: new Set(entry.selection.face || [])
         };
       }
-      entry.mesh.geometry.computeVertexNormals();
-      entry.mesh.geometry.computeBoundingBox();
-      entry.mesh.geometry.computeBoundingSphere();
       this.refreshComponentOverlay();
       this.selectionBox?.update();
     }
-    this.hasEdits = this.editHistory.length > 0;
+    source.pop();
+    destination.push(stamp(inverse,entry));
+    this.hasEdits = Boolean(entry.hadEdits || this.editHistory.length || this.sculptUndoHistory.length);
     this.onEditChange(this.describeEditState());
     return true;
   }
 
-  createAutoRig(boneCount = 3) {
+  createAutoRig(boneCount = 3,kind='chain') {
+    requireBaked(this.selectedObject);
+    if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
+    if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
     const mesh = this.selectedObject;
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before creating a rig.');
     if (mesh.isSkinnedMesh || this.riggedMeshes.has(mesh)) throw new Error('This mesh already has a rig.');
-    const geometry = mesh.geometry;
+    if(this.modifierStacks?.get(mesh.uuid)?.length) throw Error('Apply or remove modifiers before rigging.');
+    this.paint?.close();
+    this.retopo?.close();
+    if(this.sculptMode) this.setSculptMode(false);
+    let sharedGeometry=false;
+    this.modelRoot.traverse(other=>{ if(other!==mesh && other.geometry===mesh.geometry) sharedGeometry=true; });
+    const geometry=sharedGeometry?mesh.geometry.clone():mesh.geometry;
     const position = geometry?.getAttribute('position');
     if (!position) throw new Error('The selected mesh has no vertex positions.');
     geometry.computeBoundingBox();
     const bounds = geometry.boundingBox;
     if (!bounds) throw new Error('Could not calculate mesh bounds.');
-    const rig = createVerticalRig(bounds.min.y, bounds.max.y, boneCount);
-    const rawInfluences = buildVerticalSkinInfluences(position.array, rig);
+    const fitted=baseBinding(mesh,kind);
+    const rig = fitted?.rig ?? (kind==='chain'?createVerticalRig(bounds.min.y, bounds.max.y, boneCount):template(kind,bounds));
+    const rawInfluences = fitted?.weights ?? (kind==='chain'?buildVerticalSkinInfluences(position.array, rig):autoWeights(position,rig));
     const influences = normalizeSkinWeights(rawInfluences, rig);
     const skinIndices = new Uint16Array(position.count * 4);
     const skinWeights = new Float32Array(position.count * 4);
@@ -899,11 +2332,15 @@ export class ScultaViewport {
     const parent = mesh.parent;
     if (!parent) throw new Error('The selected mesh is not attached to the scene.');
     const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
+    if(organization.has(mesh)) organization.set(skinned,organization.get(mesh));
     skinned.name = mesh.name;
     skinned.position.copy(mesh.position);
     skinned.quaternion.copy(mesh.quaternion);
     skinned.scale.copy(mesh.scale);
     skinned.userData = { ...mesh.userData };
+    if(mesh.userData.scultaMask) Object.defineProperty(skinned.userData,'scultaMask',{
+      value:mesh.userData.scultaMask.slice(),writable:true,configurable:true
+    });
     this.animationObjectId(skinned, true);
     skinned.visible = mesh.visible;
     skinned.castShadow = mesh.castShadow;
@@ -911,6 +2348,31 @@ export class ScultaViewport {
     skinned.renderOrder = mesh.renderOrder;
     parent.add(skinned);
     parent.remove(mesh);
+    const oldOverlay=maskPreviews.get(mesh)?.overlay;
+    if(oldOverlay) {
+      oldOverlay.removeFromParent();
+      oldOverlay.geometry.dispose();
+      oldOverlay.material.dispose();
+      maskPreviews.delete(mesh);
+    }
+    for(const child of [...mesh.children]) if(!child.userData.componentOverlay||isFabric(child)) skinned.add(child);
+    if(faces.has(mesh)) {
+      faces.set(skinned,faces.get(mesh));
+      skinned.morphTargetDictionary={...mesh.morphTargetDictionary};
+      skinned.morphTargetInfluences=mesh.morphTargetInfluences.slice();
+    }
+    if(cages.has(mesh)) cages.set(skinned,cages.get(mesh));
+    this.discardRedo();
+    this.editHistory=this.editHistory.filter(entry=>{
+      if(entry.output===mesh) return false;
+      if(entry.mesh!==mesh) return true;
+      if(!['material','object'].includes(entry.kind)) return false;
+      entry.mesh=skinned;
+      entry.hadEdits=true;
+      return true;
+    });
+    this.sculptUndoHistory=this.sculptUndoHistory.filter(entry=>entry.mesh!==mesh);
+    this.sculptRedoHistory=this.sculptRedoHistory.filter(entry=>entry.mesh!==mesh);
 
     const boneObjects = new Map();
     for (const definition of rig.bones) {
@@ -935,7 +2397,11 @@ export class ScultaViewport {
     this.scene.add(helper);
     const rigState = { rig, bones: boneObjects, skeleton, helper, tracks: new Map(), activeBoneId: rig.rootId };
     this.riggedMeshes.set(skinned, rigState);
+    this.hasEdits=true;
+    this.sceneItems=collectSceneItems(this.modelRoot);
+    this.onSceneChange(this.sceneItems);
     this.selectedObject = skinned;
+    this.onEditChange(this.describeEditState());
     this.refreshSelectionBox();
     this.onSelectionChange({
       id: skinned.uuid, name: skinned.name || 'Skinned Mesh', type: 'Skinned Mesh',
@@ -963,17 +2429,26 @@ export class ScultaViewport {
   }
 
   setActiveRigBoneRotation(degrees) {
+    this.weights?.close();
     const state = this.riggedMeshes.get(this.selectedObject);
     if (!state) throw new Error('Auto-rig a mesh before editing a bone.');
     if (!Array.isArray(degrees) || degrees.length !== 3 || degrees.some((value) => !Number.isFinite(Number(value)))) {
       throw new TypeError('Bone rotation requires three finite angles.');
     }
     const bone = state.bones.get(state.activeBoneId);
-    bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(Number(value))), 'XYZ'));
-    this.selectedObject.updateMatrixWorld(true);
-    state.skeleton.update();
-    state.helper?.update();
+    bone.quaternion.setFromEuler(new THREE.Euler(...degrees.map((value) => THREE.MathUtils.degToRad(THREE.MathUtils.clamp(Number(value),-(bone.userData.limit??180),bone.userData.limit??180))), 'XYZ'));
+    this.updateRigPose(this.selectedObject,state);
+    this.hasEdits=true;
     return true;
+  }
+
+  updateRigPose(mesh,state) {
+    driveVolume(mesh,state);
+    mesh.updateMatrixWorld(true);
+    state.skeleton.update();
+    state.helper?.updateMatrixWorld(true);
+    mesh.computeBoundingSphere();
+    this.selectionBox?.update();
   }
 
   setRigBoneKeyframe(time = this.animationCurrentTime) {
@@ -1023,26 +2498,24 @@ export class ScultaViewport {
     };
   }
 
-  restoreAnimationState(tracks = [], currentTime = 0, rigs = []) {
+  prepareAnimationState(tracks = [], currentTime = 0, rigs = []) {
     if (!Array.isArray(tracks) || !Array.isArray(rigs)) throw new TypeError('Animation tracks and rigs must be arrays.');
     const available = new Map();
     this.modelRoot?.traverse((object) => {
       const id = this.animationObjectId(object, false);
+      if (id && available.has(id)) throw Error('Duplicate animation target in project.');
       if (id) available.set(id, object);
     });
     const restored = new Map();
     for (const input of tracks) {
-      const track = createAnimationTrack(input?.objectId, input?.keyframes ?? []);
-      if (available.has(track.objectId)) restored.set(track.objectId, track);
+      const track = createAnimationTrack(input?.objectId, input?.keyframes ?? [],input?.step);
+      if (!available.has(track.objectId)) throw Error('Missing animation target in project.');
+      restored.set(track.objectId, track);
     }
     this.animationTracks = restored;
-    for (const oldState of this.riggedMeshes.values()) {
-      if (oldState.helper) { this.scene.remove(oldState.helper); disposeObject(oldState.helper); }
-    }
-    this.riggedMeshes.clear();
     for (const input of rigs) {
       const mesh = available.get(input?.meshObjectId);
-      if (!mesh?.isSkinnedMesh || !mesh.skeleton?.bones?.length) continue;
+      if (!mesh?.isSkinnedMesh || !mesh.skeleton?.bones?.length) throw Error('Missing rig mesh in project.');
       const rig = createRig(input.bones);
       const boneObjects = new Map();
       const byId = new Map(mesh.skeleton.bones.map((bone) => [bone.userData?.scultaBoneId, bone]).filter(([id]) => id));
@@ -1059,11 +2532,14 @@ export class ScultaViewport {
         if (!bone) throw new Error(`Could not reconnect saved bone "${definition.name}" to the imported skeleton.`);
         boneObjects.set(definition.id, bone);
       }
+      if (new Set(boneObjects.values()).size !== rig.bones.length) throw Error('Ambiguous rig bone links.');
+      if(mesh.userData.scultaVolume&&!boneObjects.has(mesh.userData.scultaVolume.id))
+        throw Error('Missing corrective joint.');
       const boneTracks = validateRigAnimationTracks(rig, input.tracks ?? []);
       const helper = new THREE.SkeletonHelper(mesh);
       helper.material.depthTest = false;
       helper.renderOrder = 30;
-      this.scene.add(helper);
+
       this.riggedMeshes.set(mesh, {
         rig, bones: boneObjects, skeleton: mesh.skeleton, helper,
         tracks: new Map(boneTracks.map((track) => [track.objectId, track])),
@@ -1076,12 +2552,33 @@ export class ScultaViewport {
     this.animationCurrentTime = Math.min(requestedTime, Math.max(duration, 30));
     this.animationPlaying = false;
     this.applyAnimationPose(this.animationCurrentTime);
-    this.onAnimationChange(this.describeAnimation());
-    return restored.size + [...this.riggedMeshes.values()].reduce((count, state) => count + state.tracks.size, 0);
+  }
+
+  bindImportedClip(index) {
+    const clip = this.importedClips[index];
+    if (!Number.isInteger(index) || !clip) throw Error('Choose an available animation clip.');
+    // Restore properties animated only by the previous clip before switching.
+    this.importedAction?.stop();
+    this.importedClip = index;
+    this.importedAction = this.importedMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
+    this.importedAction.clampWhenFinished = true;
+    this.importedAction.reset().play();
+    this.importedMixer.setTime(0);
+  }
+
+  selectImportedClip(index) {
+    this.bindImportedClip(index);
+    this.animationPlaying = false;
+    this.seekAnimation(0);
   }
 
   allAnimationTracks() {
+    const facial=[];
+    const duration = this.importedAction?.getClip().duration;
+    if (duration > 0) facial.push({ keyframes: [{time:0}, {time:duration}] });
+    this.modelRoot?.traverse(m=>{ if(facialClip(m)) facial.push(facialClip(m)); });
     return [
+      ...facial,
       ...this.animationTracks.values(),
       ...[...this.riggedMeshes.values()].flatMap((state) => [...state.tracks.values()])
     ];
@@ -1096,7 +2593,7 @@ export class ScultaViewport {
       currentTime: this.animationCurrentTime,
       duration: animationDuration(tracks),
       keyframeCount: tracks.reduce((count, track) => count + track.keyframes.length, 0),
-      selectedKeyframeCount: selectedBoneTrack?.keyframes.length || this.animationTrackForSelection()?.keyframes.length || 0,
+      selectedKeyframeCount: facialClip(this.selectedObject)?.keyframes.length || selectedBoneTrack?.keyframes.length || this.animationTrackForSelection()?.keyframes.length || 0,
       canPlay: tracks.some((track) => track.keyframes.length >= 2)
     };
   }
@@ -1117,6 +2614,7 @@ export class ScultaViewport {
   }
 
   seekAnimation(time) {
+    this.weights?.close();
     const duration = animationDuration(this.allAnimationTracks());
     const nextTime = Math.max(0, Math.min(Number(time), animationTimelineEnd(duration)));
     if (!Number.isFinite(nextTime)) throw new TypeError('Timeline time must be a finite number.');
@@ -1127,6 +2625,14 @@ export class ScultaViewport {
   }
 
   applyAnimationPose(time) {
+    if (this.importedMixer) {
+      this.importedAction.reset().play();
+      this.importedMixer.setTime(time);
+    }
+    this.modelRoot?.traverse(m=>{
+      const values=sampleFace(facialClip(m),time);
+      if(values) m.morphTargetInfluences=values;
+    });
     for (const [id, track] of this.animationTracks) {
       let object = null;
       this.modelRoot?.traverse((candidate) => { if (this.animationObjectId(candidate, false) === id) object = candidate; });
@@ -1138,22 +2644,30 @@ export class ScultaViewport {
       object.scale.fromArray(pose.scale);
       object.updateMatrixWorld(true);
     }
-    for (const state of this.riggedMeshes.values()) {
+    for (const [mesh,state] of this.riggedMeshes) {
       const pose = sampleRigPose(state.rig, [...state.tracks.values()], time);
       for (const item of pose) {
+        if(!state.tracks.get(item.boneId)?.keyframes.length) continue;
         const bone = state.bones.get(item.boneId);
         bone.position.fromArray(item.transform.position);
         bone.quaternion.fromArray(item.transform.quaternion);
+        if(Number.isFinite(bone.userData.limit)) {
+          const max=THREE.MathUtils.degToRad(bone.userData.limit);
+          const e=bone.rotation;
+          e.set(...[e.x,e.y,e.z].map(v=>THREE.MathUtils.clamp(v,-max,max)));
+        }
         bone.scale.fromArray(item.transform.scale);
       }
+      driveVolume(mesh,state);
       this.modelRoot?.updateMatrixWorld(true);
       state.skeleton.update();
-      state.helper?.update();
+      state.helper?.updateMatrixWorld(true);
     }
     this.selectionBox?.update();
   }
 
   playAnimation(loop = true) {
+    this.weights?.close();
     const duration = animationDuration(this.allAnimationTracks());
     if (duration <= 0 || !this.describeAnimation().canPlay) throw new Error('Add at least two keyframes on an object before playing.');
     this.animationLoop = Boolean(loop);
@@ -1187,6 +2701,8 @@ export class ScultaViewport {
   }
 
   exportFbxBytes() {
+    const report=preflight(this,'fbx');
+    if(report.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build or import a model before exporting FBX.');
     this.modelRoot.updateMatrixWorld(true);
     const meshes = [];
@@ -1194,8 +2710,8 @@ export class ScultaViewport {
     const worldQuaternion = new THREE.Quaternion();
     const worldScale = new THREE.Vector3();
     const worldEuler = new THREE.Euler();
-    this.modelRoot.traverse((object) => {
-      if (!object.isMesh || !object.geometry?.getAttribute('position')) return;
+    this.modelRoot.traverseVisible((object) => {
+      if (object.userData.componentOverlay || !object.isMesh || !object.geometry?.getAttribute('position')) return;
       const geometry = object.geometry;
       const position = geometry.getAttribute('position');
       const index = geometry.index?.array || Array.from({ length: position.count }, (_, i) => i);
@@ -1206,6 +2722,7 @@ export class ScultaViewport {
       const color = sourceMaterial?.color?.toArray?.() || [0.8, 0.8, 0.8];
       meshes.push({
         name: object.name || `Mesh_${meshes.length + 1}`,
+        uv:geometry.attributes.uv?.array,
         positions: Array.from(position.array),
         indices: Array.from(index),
         translation: worldPosition.toArray(),
@@ -1221,27 +2738,91 @@ export class ScultaViewport {
       });
     });
     const text = exportAsciiFbx(meshes, { name: 'ScultaScene' });
-    return new TextEncoder().encode(text);
+    const output=new TextEncoder().encode(text);
+    verifyBytes(output,'fbx');
+    return output;
   }
 
-  async exportEditedGlb() {
+  exportEditedGlb(options) {
+    // Export temporarily removes overlays. Keep concurrent saves from sharing that window.
+    const root=this.modelRoot;
+    const task=(this.exportQueue ?? Promise.resolve()).then(() => {
+      if(root!==this.modelRoot) throw Error('Scene changed. Retry export.');
+      return this.encodeGlb(options);
+    });
+    this.exportQueue=task.then(()=>{},()=>{});
+    return task;
+  }
+
+  async encodeGlb({ project = false, studio=false, selected='' } = {}) {
+    const report=project?null:preflight(this,studio?'roblox':'glb',selected);
+    if(report?.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build a model before exporting.');
     this.modelRoot.updateMatrixWorld(true);
-    const result = await new Promise((resolve, reject) => {
-      this.gltfExporter.parse(this.modelRoot, resolve, reject, { binary: true, onlyVisible: true, trs: true });
+    // Viewport-only overlays (including sculpt masks) must never become model geometry.
+    const overlays = [];
+    this.modelRoot.traverse((object) => {
+      const state=outfit(object);
+      if(state) simulateOutfit(object,state,0,false);
+      if(project&&state) this.projectOutfits.set(object,state);
+      if (object.userData.componentOverlay && object.parent && (project||!isFabric(object))) overlays.push({ object, parent: object.parent });
     });
-    if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
-    return new Uint8Array(result);
+    this.savingWardrobe=true;
+    for (const { object, parent } of overlays) parent.remove(object);
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const exporter = project ? this.projectExporter : this.gltfExporter;
+        let root=this.modelRoot;
+        // GLTFLoader returns a Group. Skip only its identity scene wrapper.
+        if(root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
+           !root.userData.scultaAnimationId) {
+          const scene=new THREE.Scene();
+          scene.children=root.children.slice();
+          scene.name=root.name;
+          scene.userData=root.userData;
+          root=scene;
+        }
+        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?this.importedClips:report.animations.filter(a=>!studio||!selected||a.name===selected) });
+      });
+      if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
+      const bytes=new Uint8Array(result);
+      if(!project) {
+        const doc=verifyBytes(bytes,'glb');
+        const expected=report.animations.filter(a=>!studio||!selected||a.name===selected);
+        if((doc.animations?.length||0)!==expected.length ||
+           expected.some((clip,i)=>clip.tracks.length!==doc.animations[i].channels.length))
+          throw Error('Animation channels missing from export. Save a project and check hidden targets.');
+      }
+      return bytes;
+    } finally {
+      for (const { object, parent } of overlays) parent.add(object);
+      this.savingWardrobe=false;
+      this.projectOutfits=new WeakMap();
+    }
   }
 
   async exportPngBytes() {
-    this.renderer.render(this.scene, this.camera);
-    if (typeof this.canvas.toBlob !== 'function') throw new Error('PNG capture is not supported by this WebView.');
-    const blob = await new Promise((resolve, reject) => this.canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not capture the viewport image.')), 'image/png'));
+    const ratio=this.renderer.getPixelRatio();
+    const full=Math.min(window.devicePixelRatio || 1,1.75);
+    const shadows=this.renderer.shadowMap.enabled;
+    let capture;
+    try {
+      if(ratio!==full) this.renderer.setPixelRatio(full);
+      this.renderer.shadowMap.enabled=this.studio.options.shadows;
+      this.studio.render();
+      // toBlob snapshots the pixels synchronously, before the next preview frame.
+      capture=new Promise((resolve,reject)=>this.canvas.toBlob(value=>
+        value ? resolve(value) : reject(Error('Could not capture the viewport image.')), 'image/png'));
+    } finally {
+      if(ratio!==full) this.renderer.setPixelRatio(ratio);
+      this.renderer.shadowMap.enabled=shadows;
+    }
+    const blob=await capture;
     return new Uint8Array(await blob.arrayBuffer());
   }
 
   fit() {
+    this.studio?.update({});
     if (!this.modelRoot) return;
     const bounds = new THREE.Box3().setFromObject(this.modelRoot);
     if (bounds.isEmpty()) return;
@@ -1294,9 +2875,15 @@ export class ScultaViewport {
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+    this.canvas.removeEventListener('pointercancel', this.handlePointerCancel);
     this.controls.dispose();
     this.clearModel();
+    this.scene.remove(this.sculptCursor);
+    this.sculptCursor.geometry.dispose();
+    this.sculptCursor.material.dispose();
+    this.studio.dispose();
     this.grid.geometry.dispose();
     this.grid.material.dispose();
     this.axes.geometry.dispose();

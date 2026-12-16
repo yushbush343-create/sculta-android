@@ -1,0 +1,277 @@
+import * as T from '../vendor/three/build/three.module.js';
+
+const vec=(...args)=>new T.Vector3(...args);
+const live=new WeakMap();
+export const isFabric=mesh=>live.has(mesh);
+export const outfit=mesh=>live.get(mesh?.children?.find(isFabric));
+export const defaults={hair:'cards',cape:true,length:100,curl:25,fit:100,drop:100,wind:25,
+  stiffness:55,hairColor:'#493049',clothColor:'#266699'};
+
+function validate(o){
+  if(!o||!['cards','curves','none'].includes(o.hair)||typeof o.cape!=='boolean'||
+    (o.hair==='none'&&!o.cape)||![o.hairColor,o.clothColor].every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)))
+    throw Error('Choose hair or a cape and valid colors.');
+  for(const [k,min,max] of [['length',50,160],['curl',0,100],['fit',80,140],['drop',50,150],
+    ['wind',0,100],['stiffness',0,100]]){
+    if(!Number.isInteger(o[k])||o[k]<min||o[k]>max) throw Error('Invalid garment or hair setting.');
+  }
+}
+
+export function resolveCollision(p,center,radius){
+  const x=p.x-center.x,y=p.y-center.y,z=p.z-center.z;
+  const d=Math.sqrt((x/radius.x)**2+(y/radius.y)**2+(z/radius.z)**2);
+  if(d<1){
+    if(d<1e-9) p.copy(center).z-=radius.z;
+    else p.set(center.x+x/d,center.y+y/d,center.z+z/d);
+  }
+}
+
+// Starter meshes use the same Y-up measurements as the base generator.
+// Other meshes use bounds and assume a centered upright figure facing +Z.
+function measure(mesh){
+  const spec=mesh.userData.scultaBase;
+  const quad=spec?.kind==='creature',toon=spec?.kind==='stylized';
+  if(['human','stylized','creature'].includes(spec?.kind)&&
+    ['legs','head','width'].every(k=>Number.isInteger(spec[k])&&spec[k]>=75&&spec[k]<=125)){
+    const hips=(quad?1.08:toon?1.28:1.75)*spec.legs/100;
+    const shoulders=hips+(quad ? .08:toon ? .91:1.12);
+    const r=(quad ? .47:toon ? .48:.31)*spec.head/100;
+    return {quad,r,head:vec(0,shoulders+(quad ? .27+.65*r:.16+1.25*r),quad ? .97+.78*r:0),
+      chest:vec(0,shoulders,quad ? .72:0),hips:vec(0,hips,quad?-.76:0),width:.46*spec.width/100};
+  }
+  mesh.geometry.computeBoundingBox();
+  const box=mesh.geometry.boundingBox,mid=box.getCenter(vec()),size=box.getSize(vec()),h=size.y;
+  if(!Number.isFinite(h)||h<1e-5||!Number.isFinite(mid.length())) throw Error('Choose an upright character.');
+  return {quad:false,r:h*.087,head:mid.clone().setY(box.max.y-h*.10),
+    chest:mid.clone().setY(box.max.y-h*.24),hips:mid.clone(),width:Math.min(size.x*.49,h*.155)};
+}
+
+function part(name,bone,color){
+  const material=new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.78,vertexColors:true});
+  const mesh=new T.Mesh(new T.BufferGeometry(),material);
+  mesh.name=name;
+  Object.defineProperty(mesh.userData,'componentOverlay',{value:true});
+  mesh.frustumCulled=false;
+  return {mesh,bone,rest:[],pins:[],fixed:[],links:[],offsets:[],indices:[],colors:[],uv:[],
+    frame:new T.Matrix4(),inverse:new T.Matrix4(),last:new T.Matrix4(),motion:new T.Matrix4(),gravity:vec(),tmp:vec()};
+}
+
+function particle(p,v,pin=false){
+  if(pin) p.pins.push(p.rest.length);
+  p.fixed.push(pin);
+  return p.rest.push(v)-1;
+}
+function link(p,i,j,weight=1){
+  p.links.push({i,j,length:p.rest[i].distanceTo(p.rest[j]),weight});
+}
+function vertex(p,id,offset,u,v,shade){
+  p.offsets.push({id,offset});
+  p.uv.push(u,v);
+  p.colors.push(shade,shade,shade);
+}
+function quad(p,a,b,c,d){p.indices.push(a,b,d,b,c,d);}
+
+function hair(body,o){
+  const tube=o.hair==='curves',p=part(tube?'Swept curves':'Hair cards','head',o.hairColor);
+  const count=tube?40:32,sides=tube?6:3,steps=14;
+  const {head,r}=body;
+  for(let strand=0;strand<count;strand++){
+    const angle=2*Math.PI*strand/count;
+    const x=Math.sin(angle),z=Math.cos(angle),front=Math.max(0,z);
+    const right=vec(z,0,-x),radial=vec(x,0,z);
+    const end=1.67-.79*front**3;
+    const drop=(1-front**2)*o.length/100*(1.1+.22*Math.cos(5*angle));
+    for(let j=0;j<=steps;j++){
+      const t=j/steps,arc=Math.min(1,t/.6)*end,tail=Math.max(0,(t-.6)/.4);
+      const wave=Math.sin(t*8+angle*3)*t*o.curl/450;
+      const center=head.clone().addScaledVector(radial,r*(1.065*Math.sin(arc)+tail*.14))
+        .addScaledVector(right,r*wave);
+      center.y+=r*(1.205*Math.cos(arc)-tail*drop-.07*t*Math.sin(angle*4));
+      const id=particle(p,center,j<=3);
+      if(j) link(p,id-1,id);
+      if(j>1) link(p,id-2,id,.48);
+      const normal=radial.clone().multiplyScalar(Math.sin(arc)).setY(Math.cos(arc));
+      const width=r*(tube ? .093:.143)*(.38+.62*Math.sin(arc))*(1-.91*tail**4);
+      for(let k=0;k<sides;k++){
+        const theta=k*2*Math.PI/sides;
+        const offset=right.clone().multiplyScalar(width*(tube?Math.cos(theta):k-1))
+          .addScaledVector(normal,width*(tube?Math.sin(theta):k===1 ? .18:0));
+        vertex(p,id,offset,k/(sides-1),t,.73+.19*Math.sin(strand*4)+.08*Math.cos(theta));
+      }
+      if(j) for(let k=0;k<(tube?sides:sides-1);k++){
+        const a=id*sides+k,b=id*sides+(k+1)%sides;
+        quad(p,a-sides,b-sides,b,a);
+      }
+    }
+  }
+  return p;
+}
+
+function garment(body,o){
+  const p=part(body.quad?'Saddle cloth':'Cape','chest',o.clothColor);
+  const cols=17,rows=19,{width,chest,hips}=body;
+  const length=chest.distanceTo(hips)*o.drop/100;
+  for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
+    const t=j/(rows-1),u=i/(cols-1),x=u*2-1;
+    const center=chest.clone();
+    center.x+=x*width*(.9+.53*t)*o.fit/100;
+    if(body.quad){
+      center.z-=length*t;
+      center.y+=width*(.95-.63*x*x);
+    }else{
+      center.y+=width*.13-1.48*length*t;
+      center.z-=width*(.72+.24*t-.24*x*x+.05*Math.sin(x*14));
+    }
+    const id=particle(p,center,j===0);
+    vertex(p,id,vec(),u,t,i===0||i===cols-1||j===rows-1 ? .48:.93);
+    if(i) link(p,id-1,id);
+    if(j) link(p,id-cols,id);
+    if(j&&i){
+      quad(p,id-cols-1,id-cols,id,id-1);
+      link(p,id-cols-1,id,.65);
+      link(p,id-cols,id-1,.65);
+    }
+    if(j>1) link(p,id-2*cols,id,.25);
+  }
+  return p;
+}
+
+function write(p){
+  const g=p.mesh.geometry,position=g.attributes.position;
+  for(let i=0;i<p.offsets.length;i++){
+    const {id,offset}=p.offsets[i],v=p.points[id];
+    position.setXYZ(i,v.x+offset.x,v.y+offset.y,v.z+offset.z);
+  }
+  position.needsUpdate=true;
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+}
+
+function pose(mesh,p){
+  const s=mesh.skeleton;
+  const index=s?.bones.findIndex(b=>b.userData.scultaBoneId===p.bone||b.name===p.bone)??-1;
+  const m=p.mesh.matrix;
+  if(index>=0){
+    m.copy(mesh.bindMatrixInverse).multiply(s.bones[index].matrixWorld).multiply(s.boneInverses[index]).multiply(mesh.bindMatrix);
+    m.decompose(p.mesh.position,p.mesh.quaternion,p.mesh.scale);
+  }else{
+    p.mesh.position.set(0,0,0);p.mesh.quaternion.identity();p.mesh.scale.setScalar(1);
+  }
+  p.mesh.updateMatrix();
+  p.frame.multiplyMatrices(mesh.matrixWorld,p.mesh.matrix);
+  p.inverse.copy(p.frame).invert();
+}
+
+export function reset(mesh,state){
+  state.time=state.accumulator=0;
+  mesh.updateWorldMatrix(true,true);
+  for(const p of state.parts){
+    pose(mesh,p);
+    p.last.copy(p.frame);
+    p.rest.forEach((v,i)=>{p.points[i].copy(v);p.previous[i].copy(v);});
+    write(p);
+  }
+}
+
+export function detach(mesh){
+  for(const p of outfit(mesh)?.parts??[]){
+    live.delete(p.mesh);
+    p.mesh.removeFromParent();
+    p.mesh.geometry.dispose();
+    p.mesh.material.dispose();
+  }
+}
+
+export function fit(mesh,settings){
+  validate(settings);
+  const body=measure(mesh),parts=[];
+  if(settings.hair!=='none') parts.push(hair(body,settings));
+  if(settings.cape) parts.push(garment(body,settings));
+  const {head,r,chest,hips,width,quad:q}=body;
+  const state={settings:{...settings},parts,body,playing:false,colliders:[
+    {center:head,radius:vec(1.035*r,1.17*r,r)},
+    {center:chest.clone().lerp(hips,.4),radius:q?vec(width,1.02*width,1.08):vec(width,.75,width*.76)},
+    {center:hips,radius:vec(width,.31,width*.72)}
+  ]};
+  for(const p of parts){
+    p.points=p.rest.map(v=>v.clone());
+    p.previous=p.rest.map(v=>v.clone());
+    const g=p.mesh.geometry;
+    g.setIndex(p.indices);
+    g.setAttribute('position',new T.BufferAttribute(new Float32Array(p.offsets.length*3),3).setUsage(T.DynamicDrawUsage));
+    g.setAttribute('color',new T.Float32BufferAttribute(p.colors,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(p.uv,2));
+    delete p.indices;delete p.colors;delete p.uv;
+  }
+  reset(mesh,state);
+  detach(mesh);
+  for(const p of parts){mesh.add(p.mesh);live.set(p.mesh,state);}
+  return state;
+}
+
+// Fixed-time Verlet integration with distance, bend, pin and body constraints.
+function step(p,state){
+  const {wind,stiffness}=state.settings;
+  const strand=p.bone==='head',scale=state.body.width;
+  const force=p.gravity.set(0,-1,0).transformDirection(p.inverse).multiplyScalar(scale*.006);
+  force.x+=scale*.00005*wind*Math.sin(state.time*4);
+  force.z-=scale*.00004*wind*(1+.4*Math.cos(state.time*7));
+  for(let i=0;i<p.points.length;i++){
+    if(p.fixed[i]) continue;
+    const v=p.points[i],old=p.previous[i];
+    const velocity=p.tmp.subVectors(v,old).multiplyScalar(.965).clampLength(0,scale*.15);
+    old.copy(v);
+    v.add(velocity).add(force).lerp(p.rest[i],(strand ? .035:.003)+stiffness*(strand ? .001:.00015));
+  }
+  for(let pass=0;pass<4;pass++){
+    for(const {i,j,length,weight} of p.links){
+      if(p.fixed[i]&&p.fixed[j]) continue;
+      const a=p.points[i],b=p.points[j],d=p.tmp.subVectors(b,a),dist=d.length();
+      if(dist<1e-10) continue;
+      d.multiplyScalar((1-length/dist)*weight*(p.fixed[i]||p.fixed[j]?1:.5));
+      if(!p.fixed[i]) a.add(d);
+      if(!p.fixed[j]) b.sub(d);
+    }
+    for(let i=0;i<p.points.length;i++) if(!p.fixed[i]){
+      for(const c of state.colliders) resolveCollision(p.points[i],c.center,c.radius);
+    }
+  }
+}
+
+export function advance(mesh,state,elapsed,playing){
+  mesh.updateWorldMatrix(true,true);
+  state.accumulator=playing?Math.min(.05,state.accumulator+elapsed):0;
+  const steps=Math.floor(state.accumulator*60);
+  state.accumulator-=steps/60;
+  for(const p of state.parts){
+    pose(mesh,p);
+    if(steps){
+      p.motion.multiplyMatrices(p.inverse,p.last);
+      for(let i=0;i<p.points.length;i++) if(!p.fixed[i]){
+        p.points[i].applyMatrix4(p.motion);
+        p.previous[i].applyMatrix4(p.motion);
+      }
+      for(let n=0;n<steps;n++) step(p,state);
+      write(p);
+    }
+    if(steps||!playing) p.last.copy(p.frame);
+  }
+  state.time+=steps/60;
+}
+
+// Render from rest without losing a paused simulation or its velocity.
+export function saveDrape(mesh,state){
+  const {time,accumulator}=state;
+  const saved=state.parts.map(p=>({
+    points:p.points.map(v=>v.clone()),previous:p.previous.map(v=>v.clone()),last:p.last.clone()
+  }));
+  return ()=>{
+    Object.assign(state,{time,accumulator});
+    mesh.updateWorldMatrix(true,true);
+    state.parts.forEach((p,i)=>{
+      Object.assign(p,saved[i]);
+      pose(mesh,p);
+      write(p);
+    });
+  };
+}

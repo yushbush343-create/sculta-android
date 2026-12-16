@@ -59,24 +59,31 @@ tar -xzf "$TEMP_DIR/$THREE_TARBALL" -C "$TEMP_DIR/three" \
   package/examples/jsm/controls/OrbitControls.js \
   package/examples/jsm/loaders/GLTFLoader.js \
   package/examples/jsm/utils/BufferGeometryUtils.js \
+  package/examples/jsm/lights/RectAreaLightTexturesLib.js \
+  package/examples/jsm/lights/RectAreaLightUniformsLib.js \
   package/examples/jsm/exporters/GLTFExporter.js
 
 VENDOR="$ROOT/app/src/main/assets/vendor/three"
-mkdir -p "$VENDOR/build" "$VENDOR/examples/jsm/controls" "$VENDOR/examples/jsm/loaders" "$VENDOR/examples/jsm/utils" "$VENDOR/examples/jsm/exporters"
+mkdir -p "$VENDOR/examples/jsm/lights" "$VENDOR/build" "$VENDOR/examples/jsm/controls" "$VENDOR/examples/jsm/loaders" "$VENDOR/examples/jsm/utils" "$VENDOR/examples/jsm/exporters"
 install -m 0644 "$TEMP_DIR/three/package/build/three.module.js" "$VENDOR/build/three.module.js"
 install -m 0644 "$TEMP_DIR/three/package/build/three.core.js" "$VENDOR/build/three.core.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/controls/OrbitControls.js" "$VENDOR/examples/jsm/controls/OrbitControls.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/loaders/GLTFLoader.js" "$VENDOR/examples/jsm/loaders/GLTFLoader.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/utils/BufferGeometryUtils.js" "$VENDOR/examples/jsm/utils/BufferGeometryUtils.js"
+install -m 0644 "$TEMP_DIR/three/package/examples/jsm/lights/RectAreaLightTexturesLib.js" "$VENDOR/examples/jsm/lights/RectAreaLightTexturesLib.js"
+install -m 0644 "$TEMP_DIR/three/package/examples/jsm/lights/RectAreaLightUniformsLib.js" "$VENDOR/examples/jsm/lights/RectAreaLightUniformsLib.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/exporters/GLTFExporter.js" "$VENDOR/examples/jsm/exporters/GLTFExporter.js"
 
 for module in \
   "$VENDOR/examples/jsm/controls/OrbitControls.js" \
   "$VENDOR/examples/jsm/loaders/GLTFLoader.js" \
   "$VENDOR/examples/jsm/utils/BufferGeometryUtils.js" \
+  "$VENDOR/examples/jsm/lights/RectAreaLightTexturesLib.js" \
+  "$VENDOR/examples/jsm/lights/RectAreaLightUniformsLib.js" \
   "$VENDOR/examples/jsm/exporters/GLTFExporter.js"; do
   sed -i "s/from 'three'/from '..\/..\/..\/build\/three.module.js'/g; s/from \"three\"/from \"..\/..\/..\/build\/three.module.js\"/g" "$module"
 done
 
 printf 'Prepared Sculta %s fork WASM (%s bytes) and Three.js %s viewport modules.\n' \
   "$VERSION" "$(wc -c < "$ROOT/app/src/main/assets/engine/sculta.wasm" | tr -d ' ')" "$THREE_VERSION"
+bash "$ROOT/scripts/prepare-modifiers.sh"

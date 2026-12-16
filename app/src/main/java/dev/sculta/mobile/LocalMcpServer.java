@@ -151,7 +151,7 @@ public final class LocalMcpServer {
         }
         if ("ping".equals(method)) return rpcResult(id, new JSONObject());
         if ("tools/list".equals(method)) {
-            return rpcResult(id, new JSONObject().put("tools", toolCatalogue()));
+            return rpcResult(id, new JSONObject().put("tools", dispatcher.call("sculta_capabilities", new JSONObject()).getJSONArray("tools")));
         }
         if ("tools/call".equals(method)) {
             if (params == null) throw new JSONException("Missing tools/call parameters.");
@@ -170,32 +170,6 @@ public final class LocalMcpServer {
         }
         if (method.startsWith("notifications/")) return null;
         throw new JSONException("Unsupported MCP method: " + method);
-    }
-
-    private static JSONArray toolCatalogue() throws JSONException {
-        JSONArray tools = new JSONArray();
-        tools.put(tool("sculta_status", "Check whether the local Sculta engine is ready and get the current build revision.", new JSONObject(), new JSONArray()));
-        tools.put(tool("sculta_get_script", "Read the script currently open in the Sculta editor.", new JSONObject(), new JSONArray()));
-        tools.put(tool("sculta_set_script", "Replace the script in the Sculta editor without building it.",
-                new JSONObject().put("script", new JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 1000000)),
-                new JSONArray().put("script")));
-        tools.put(tool("sculta_build", "Strictly evaluate a Sculta-Pipe script and refresh the four-view model preview.",
-                new JSONObject().put("script", new JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 1000000)),
-                new JSONArray().put("script")));
-        tools.put(tool("sculta_inspect", "Inspect the current scene and return its geometry observation and craftsmanship lint report.", new JSONObject(), new JSONArray()));
-        tools.put(tool("sculta_render", "Render the current scene as a PNG image and return its base64 bytes.", new JSONObject(), new JSONArray()));
-        tools.put(tool("sculta_export", "Export the current scene or editor script. Returns the file as base64 bytes.",
-                new JSONObject().put("format", new JSONObject().put("type", "string").put("enum",
-                        new JSONArray().put("glb").put("step").put("3mf").put("stl").put("obj").put("svg").put("png").put("sculta").put("txt"))),
-                new JSONArray().put("format")));
-        tools.put(tool("sculta_undo", "Undo the most recent Sculta modeling transaction.", new JSONObject(), new JSONArray()));
-        return tools;
-    }
-
-    private static JSONObject tool(String name, String description, JSONObject properties, JSONArray required) throws JSONException {
-        JSONObject schema = new JSONObject().put("type", "object").put("properties", properties).put("additionalProperties", false);
-        if (required.length() > 0) schema.put("required", required);
-        return new JSONObject().put("name", name).put("description", description).put("inputSchema", schema);
     }
 
     private static JSONObject rpcResult(Object id, JSONObject result) throws JSONException {
