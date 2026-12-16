@@ -1,7 +1,7 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 40 release preparation in Cloud. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
-**Branch:** `feature/sculpt-viewport-foundation`  
+**Status:** Phase 40 release preparation merged. [Phases 41–80](#planned-phases-4180) are planned, starting with the Android stability audit. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
+**Branch:** `main`
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
 
@@ -524,6 +524,62 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Document device checks, backup, signing, upgrade and distribution steps.~~ See the [release checklist](RELEASE.md).
 - [ ] Test TalkBack, large text, thermal and memory behavior, project recovery and file access on the Tecno Spark 10 Pro. Complete earlier device and Studio checklists.
 - [ ] Confirm the production version, use the owner's signing certificate, and test installation and upgrades. Publishing requires separate approval.
+
+### Planned phases 41–80
+
+All items below are open. Record test evidence and strike through completed work in this tracker. Keep earlier device checks open until verified. Evaluate proposed libraries for licensing, compatibility and performance on the Tecno Spark 10 Pro before adopting them.
+
+#### 41–50 · Professional modeling foundation
+
+- [ ] 41. **Android stability and tool audit** — Exercise every workspace, reproduce reported defects and add regression tests. Prioritize mask protection, import failures, undo and recovery after interrupted saves.
+- [ ] 42. **Mesh architecture and quad topology** — Preserve editable quad connectivity through editing, project reload and triangulated export.
+- [ ] 43. **Professional modeling tools** — Add quad loop cuts, edge sliding and multi-face knife strokes with preview and undo.
+- [ ] 44. **High-density sculpting and dynamic topology** — Profile adaptive subdivision and enforce memory limits while preserving masks.
+- [ ] 45. **Sculpt brushes and detailing** — Support custom brush profiles, alpha stamps and pressure curves.
+- [ ] 46. **Automatic retopology** — Generate quad layouts with density controls and inspect edge flow near joints.
+- [ ] 47. **Professional UV editing** — Visualize distortion, adjust seams and pack islands with consistent texel density.
+- [ ] 48. **Advanced texture painting** — Extend layer blending and test high-resolution and tiled texture workflows within device limits.
+- [ ] 49. **Shader nodes and procedural materials** — Build reusable node graphs with previews and project persistence.
+- [ ] 50. **High-quality texture baking** — Bake high-resolution detail onto simplified meshes and inspect seams in an independent viewer.
+
+#### 51–60 · Professional character creation
+
+- [ ] 51. **Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.
+- [ ] 52. **Facial creation** — Refine facial topology and sculptable features while preserving expressions.
+- [ ] 53. **Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.
+- [ ] 54. **Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.
+- [ ] 55. **Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.
+- [ ] 56. **Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.
+- [ ] 57. **IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.
+- [ ] 58. **Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.
+- [ ] 59. **Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.
+- [ ] 60. **Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.
+
+#### 61–70 · Physics, effects and rendering
+
+- [ ] 61. **JoltPhysics integration** — Benchmark a prototype on Android for step time, memory and scene synchronization.
+- [ ] 62. **Rigid bodies and collisions** — Edit colliders, mass and constraints, then replay and reset simulations.
+- [ ] 63. **Particle editor** — Author emitters, lifetime curves and reusable presets with particle limits.
+- [ ] 64. **Advanced visual effects** — Combine timed particle bursts, trails and animated materials.
+- [ ] 65. **Fluid and smoke effects** — Test adjustable simulation resolution and lower-cost fallbacks.
+- [ ] 66. **Audio engine and timeline** — Import, arrange, mix and synchronize multiple tracks with animation.
+- [ ] 67. **Spatial audio** — Attach sources to objects and preview listener position and distance attenuation.
+- [ ] 68. **Cinematic postprocessing** — Add adjustable bloom, depth of field and color grading.
+- [ ] 69. **Lighting and shadows** — Improve shadow quality and indirect lighting within measured frame budgets.
+- [ ] 70. **Rendering and animation export** — Render frame ranges and verify timing, image quality and audio synchronization externally.
+
+#### 71–80 · Advanced creation and production
+
+- [ ] 71. **Geometry nodes** — Build editable procedural geometry graphs with parameter controls and cycle detection.
+- [ ] 72. **Procedural environments** — Generate repeatable layouts from seeds and editable placement rules.
+- [ ] 73. **Terrain and vegetation** — Sculpt terrain and scatter vegetation with density and distance controls.
+- [ ] 74. **Asset library and presets** — Organize, preview and reuse assets across projects with attribution metadata.
+- [ ] 75. **AI-assisted modeling** — Expand reference-guided creation with editable intermediate results and repair suggestions.
+- [ ] 76. **MCP automation** — Expand command coverage and verify multi-step previews, approval, cancellation and rollback.
+- [ ] 77. **Roblox Studio production pipeline** — Verify scale, weights, animation, R15 attachments and cages in Studio.
+- [ ] 78. **Large-scene performance** — Measure memory, frame time and heat with instancing, culling and adaptive detail.
+- [ ] 79. **Mobile interface overhaul** — Validate touch ergonomics, workspace navigation, large text and TalkBack across screen sizes.
+- [ ] 80. **Production validation and release** — Run the full device matrix, verify signed upgrades and project migration, and prepare distribution. Publishing requires separate approval.
 
 ### Engineering and release checklist
 
