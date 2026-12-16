@@ -1,0 +1,120 @@
+import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
+
+export const labels=['Blink L','Blink R','Lift brows','Grin','Frown','AA','EE','OH','MBP','Smile jaw correction'];
+export function validPoints(m){
+  if(!['left','right','mouth'].every(k=>Array.isArray(m?.[k])&&m[k].length===3&&
+    m[k].every(x=>Number.isFinite(x)&&Math.abs(x)<1e8))) return false;
+  const d=m.right[0]-m.left[0];
+  return d>1e-6&&m.mouth[1]<Math.min(m.left[1],m.right[1])-.1*d;
+}
+
+export function deltas(g,marks){
+  if(!validPoints(marks)) throw Error('Place the screen-left eye, right eye and mouth below them in front view.');
+  const p=g.attributes.position;
+  if(p.count*labels.length>1000000) throw Error('Use a mesh with at most 100,000 vertices.');
+  const out=labels.map(name=>{
+    const a=new Float32BufferAttribute(new Float32Array(p.count*3),3);
+    a.name=name;
+    return a;
+  });
+  const size=(marks.right[0]-marks.left[0])/.7;
+  const ranges=marks.count===p.count&&['left','right','mouth'].every(k=>{
+    const r=marks.parts?.[k];
+    return Array.isArray(r)&&r.length===3&&r.every(Number.isInteger)&&0<=r[0]&&r[0]<r[1]&&r[1]<r[2]&&r[2]<=p.count;
+  })?marks.parts:null;
+  const v=new Vector3();
+  for(let i=0;i<p.count;i++){
+    v.fromBufferAttribute(p,i);
+    for(const [side,key] of ['left','right','mouth'].entries()){
+      const origin=marks[key],range=ranges?.[key];
+      if(range&&(i<range[0]||i>=range[2])) continue;
+      const x=(v.x-origin[0])/size,y=(v.y-origin[1])/size,z=(v.z-origin[2])/size;
+      const put=(slot,dx,dy,dz=0)=>out[slot].setXYZ(i,dx*size,dy*size,dz*size);
+      if(side<2){
+        const eye=range?Number(i<range[1]):Math.max(0,1-(x/.34)**2-(y/.29)**2-(z/.45)**2);
+        const brow=range?1-eye:Math.max(0,1-(x/.32)**2-((y-.29)/.16)**2-(z/.42)**2);
+        if(eye) put(side,0,(-.93*y+.93*x*x-.024)*eye);
+        if(brow) put(2,0,.14*brow);
+        continue;
+      }
+      const w=range?1:Math.max(0,1-(x/.65)**2-(y/.38)**2-(z/.4)**2);
+      if(!w) continue;
+      const corner=Math.min(1,Math.abs(x)/.32)**1.6*w;
+      const teeth=range&&i>=range[1];
+      put(3,.16*x*w,.14*corner);
+      put(4,0,-.115*corner);
+      if(!teeth) put(5,0,Math.min(0,y-.08)*.78*w);
+      put(6,.32*x*w,-.34*y*w);
+      put(7,-.36*x*w,.53*y*w,.11*w);
+      put(8,0,-.88*y*w);
+      put(9,-.08*x*w,-.055*corner,.045*corner);
+    }
+  }
+  if(out.some(t=>!t.array.some(x=>Math.abs(x)>1e-8)))
+    throw Error('Some features lack vertices. Adjust landmarks or subdivide the face.');
+  return out;
+}
+
+export function correct(values,start){
+  values[start+9]=values[start+3]*values[start+5];
+}
+
+export function insertBlink(clip,time,start,values,sample=()=>null){
+  if(!Number.isFinite(time)||time<0||time+.23>3600) throw Error('Blink exceeds the timeline.');
+  const keys=structuredClone(clip.keyframes);
+  for(const [dt,w] of [[0,0],[.1,1],[.23,0]]){
+    const at=time+dt;
+    let key=keys.find(k=>Math.abs(k.time-at)<.0005);
+    if(!key){
+      key={time:at,values:sample(clip,at)??values.slice()};
+      keys.push(key);
+    }
+    key.values[start]=key.values[start+1]=w;
+  }
+  if(keys.length>1000) throw Error('Blink exceeds 1,000 keys.');
+  return keys.sort((a,b)=>a.time-b.time);
+}
+
+export function envelope(samples,rate){
+  if(!samples.length||!Number.isFinite(rate)||rate<8000||samples.length/rate>30)
+    throw Error('Choose up to 30 seconds of audio.');
+  const step=Math.round(rate/20),keys=[];
+  for(let i=0;i<samples.length;i+=step){
+    let power=0;
+    const end=Math.min(i+step,samples.length);
+    for(let j=i;j<end;j++) power+=samples[j]*samples[j];
+    const rms=Math.sqrt(power/(end-i));
+    keys.push({time:i/rate,value:Math.max(0,Math.min(1,(rms-.016)*3))});
+  }
+  keys.push({time:samples.length/rate,value:0});
+  return keys;
+}
+
+// Decode only bounded PCM samples. A compressed file's size cannot bound decoded memory.
+export function readVoice(bytes){
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const tag=i=>String.fromCharCode(...bytes.subarray(i,i+4));
+  const u32=i=>view.getUint32(i,true),u16=i=>view.getUint16(i,true);
+  const invalid=()=>{throw Error('Use 16-bit PCM WAV, mono or stereo, 8–48 kHz, up to 30 seconds.');};
+  if(bytes.length>6*1024*1024||tag(0)!=='RIFF'||tag(8)!=='WAVE') invalid();
+  let rate,channels;
+  for(let i=12;i+8<=bytes.length;){
+    const n=u32(i+4),start=i+8;
+    if(start+n>bytes.length) invalid();
+    if(tag(i)==='fmt '){
+      if(n<16||u16(start)!==1||u16(start+14)!==16) invalid();
+      rate=u32(start+4);channels=u16(start+2);
+      if(rate<8000||rate>48000||![1,2].includes(channels)) invalid();
+    }
+    if(tag(i)==='data'){
+      const length=n/(2*channels);
+      if(!rate||!length||!Number.isInteger(length)||length>30*rate) invalid();
+      const samples=new Float32Array(length);
+      for(let j=0;j<length;j++) for(let k=0;k<channels;k++)
+        samples[j]+=view.getInt16(start+2*(j*channels+k),true)/(32768*channels);
+      return {samples,rate};
+    }
+    i=start+n+n%2;
+  }
+  invalid();
+}

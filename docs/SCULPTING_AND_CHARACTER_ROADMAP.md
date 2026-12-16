@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 32 animation editing and rotation retargeting implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 33 facial landmarks and voice-guided expression clips implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -462,13 +462,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Compare sampled animation after interchange.~~ Chromium round-tripped project and GLB data. Blender sampled Scout’s original elbow at 0°, 45° and 90° over one second. The edited two-second step and the shorter-armed Pip transfer both sampled at 0° at 0, 1 and 1.5 seconds and 90° at 2 seconds.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Check key selection on dense tracks, library persistence after restart and playback with multiple clips. Verify retargeted motion in Roblox Studio.
 
-### 33–40 — Planned releases
+### Phase 33 — Facial landmarks and voice guides
+
+- [x] ~~Fit expressions to original faces and manually placed landmarks.~~ Scout, Pip and Reef have eye and mouth landmarks. Reviewed Scout in close-up and adjusted eyelid curvature and jaw travel. Geometry tests cover all three bases.
+- [x] ~~Mix expressions, visemes, blinks and corrective shapes.~~ Ten targets include separate blinks, brow lift, grin, frown, AA, EE, OH, MBP and a smile correction. Blink timing spans 230 ms.
+- [x] ~~Add optional audio synchronization and check exported motion.~~ Local WAV volume drives AA in a new clip. The other speech shapes are manual. Chromium tested a synthetic guide and project reload. Blender sampled the exported blink, jaw opening and correction. Audio stays in the session.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Verify Android audio selection, audible sync during looping and scrubbing, and touch placement on a custom face. Inspect expression combinations on device.
+
+### 34–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 33 | Facial landmarks, expression controls, visemes, blinks, corrective shapes and optional audio synchronization. Review expressions on original faces. |
 | 34 | Hair cards and curves, garment fitting, collisions, cloth and secondary motion. Measure stability and memory over repeated playback. |
 | 35 | HDR environments, area lights, cameras, depth of field, transparent and high-resolution stills, animation rendering. Complete an original character entirely on Android. |
 | 36 | Binary and skeletal FBX, texture packaging, axis and scale conversion, named clip management. Check materials and sampled poses independently. |

@@ -592,6 +592,26 @@
         </section>
         <details class="sculpt-panel" id="facial">
           <summary>Facial animation &amp; shape keys</summary>
+          <details id="acting">
+            <summary>Landmarks &amp; expressions</summary>
+            <p>Scout, Pip and Reef have built-in landmarks. For another +Z facing mesh, use front view in a neutral pose. Tap the two eye centers from screen left to right, then the mouth center.</p>
+            <button id="acting-pick">Place landmarks</button>
+            <button id="acting-fit">Fit expressions</button>
+            <button id="acting-focus">Frame face</button>
+            <p id="acting-status" role="status"></p>
+            <div id="acting-controls" hidden>
+              <div id="acting-sliders"></div>
+              <label>Speech shape <select id="acting-speech">
+                <option>Rest</option><option>AA</option><option>EE</option><option>OH</option><option>MBP</option>
+              </select></label>
+              <button id="acting-blink">Key blink · 230 ms</button>
+              <p>Use Key expression below to record a mix. The smile correction follows Grin and AA together.</p>
+              <button id="acting-audio">Load WAV guide</button>
+              <button id="acting-bake">New clip from volume</button>
+              <button id="acting-clear">Detach audio</button>
+              <p id="acting-guide" role="status">Optional · PCM WAV up to 30 seconds and 6 MiB. Volume drives AA. Audio stays in this session.</p>
+            </div>
+          </details>
           <p>Use a centered, +Z facing mesh. Finish topology and UV edits first. Set face center and height as percentages of mesh height.</p>
           <div class="sculpt-actions">
             <label>Preset<select id="face-preset"><option value="jaw">Jaw open</option><option value="blink">Blink</option><option value="brow">Brow raise</option><option value="smile">Smile</option><option value="round">Mouth O</option><option value="custom">Custom offset</option></select></label>

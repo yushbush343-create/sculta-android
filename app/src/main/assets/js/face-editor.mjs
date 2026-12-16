@@ -1,3 +1,5 @@
+import {bindActing,syncActing} from './acting.mjs';
+import {correct} from './performance-face.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {active,faces,sample,shape,validate} from './morph.mjs';
 import {levelsFor} from './multires.mjs';
@@ -27,6 +29,7 @@ function addShape(view,m,replace) {
   check(!layersFor.has(m)&&!levelsFor.has(m)&&!regions.has(m.geometry)&&!view.modifierStacks.get(m.uuid)?.length&&!view.sculptMode&&!view.paint&&!view.retopo,
     'Finish sculpt, UV and cage work. Apply modifiers and use a single level without face sets.');
   const n=replace?index():count, labels=names(m);
+  check(!replace||data.recipes[n][0]!=='performance','Refit landmark shapes with Fit expressions.');
   const label=el('name').value.trim();
   check(label&&!(label in Object.prototype)&&!labels.some((x,i)=>x===label&&i!==n),'Choose a unique shape name.');
   check(n<16&&m.geometry.attributes.position.count*(replace?count:count+1)<=1000000,'Shape memory budget exceeded.');
@@ -70,6 +73,7 @@ function selection(m,n=0) {
   el('blend').value=active(m).step?'step':'linear';
   el('name').value=labels[n];
   const [preset,strength,center,height,offset]=data.recipes[n];
+  if(preset==='performance') return;
   el('preset').value=preset;
   el('strength').value=Math.round(strength*100);
   el('center').value=Math.round(center*100);
@@ -78,6 +82,7 @@ function selection(m,n=0) {
 }
 
 export function syncFace(view) {
+  syncActing(view);
   const m=view?.selectedObject;
   if(previous!==m) selection(m);
   const c=active(m);
@@ -93,6 +98,10 @@ export function bindFace(getView,notify,save) {
     view.onAnimationChange(view.describeAnimation());
     save();
   }
+  bindActing(getView,(view,m)=>{
+    selection(m,Math.min(index(),names(m).length-1));
+    changed(view);
+  });
   el('preset').onchange=()=>el('name').value=el('preset').selectedOptions[0].textContent;
   el('target').onchange=()=>{selection(getView().selectedObject,index());syncFace(getView());};
   el('weight').oninput=()=>{
@@ -100,6 +109,8 @@ export function bindFace(getView,notify,save) {
     if(!active(m)) return;
     v.animationPlaying=false;
     m.morphTargetInfluences[index()]=Number(el('weight').value)/100;
+    const perf=faces.get(m).performance;
+    if(perf&&index()!==perf.start+9) correct(m.morphTargetInfluences,perf.start);
     changed(v);
   };
   el('clip').onchange=()=>{

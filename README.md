@@ -221,3 +221,11 @@ Use **Pose library & retargeting** on a Sculta rig to save up to 32 named rotati
 For motion transfer, select a keyed Sculta rig or an imported skinned mesh with an active clip. Tap **Capture motion**, then open or create a target Sculta rig in the same session. **Retarget motion** replaces matching transform tracks with rotations relative to the bind pose. Blend adjusts the amount of rotation from rest. Save the target first. Use matching bone names and compatible local axes. Translation and scale stay at target rest values, so root travel and changes of bone length do not transfer. Inspect joint limits and foot contact before export.
 
 Run `python tests/motion-touch.py` followed by `blender -b --python-exit-code 1 -P tests/motion-blender.py` to compare exported samples.
+
+### Facial landmarks and voice guides
+
+Open **Animation → Facial animation & shape keys → Landmarks & expressions**. Select Scout, Pip or Reef and tap **Fit expressions**, then **Frame face**. On a different mesh, use front view with a neutral expression. Tap **Place landmarks**, then tap the screen-left eye, screen-right eye and mouth center on the mesh. Fit after finishing topology edits. The ten shapes need ten free target slots and a combined budget of one million shape vertices. Imported morph sets and the limb volume corrective require a separate mesh.
+
+Mix left and right blinks, brow lift, grin, frown and four speech shapes. AA opens the jaw, EE widens the lips, OH rounds them and MBP closes them. Grin and AA together drive a smile correction. Tap **Key expression** to record a mix. **Key blink** inserts three keys over 230 milliseconds in the current clip. Check eyelids and mouth corners in close-up, especially on meshes with sparse facial geometry.
+
+**Load WAV guide** accepts local 16-bit PCM WAV files, mono or stereo, 8–48 kHz, up to 30 seconds and 6 MiB. **New clip from volume** copies non-speech expressions into a new linear clip and uses loudness at 20 samples per second to animate AA. Choose the other speech shapes manually for specific sounds. Playback starts the guide at the playhead. The recording stays in memory and is excluded from project and GLB files. Reattach it to the desired clip after reopening.

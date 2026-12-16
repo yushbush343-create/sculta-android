@@ -1,3 +1,4 @@
+import {pickLandmark} from './acting.mjs';
 import {driveVolume} from './limb.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -268,6 +269,7 @@ export class ScultaViewport {
       .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
     const hit = hits[0];
     if(organization.get(hit?.object)?.locked) return;
+    if(pickLandmark(this,hit)) return;
     if (!hit) {
       if (this.componentMode === 'object') this.selectObject(null);
       else this.clearComponentSelection();

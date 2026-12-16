@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT = 4101;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
+    private static final int REQUEST_VOICE = 4104;
     private static final int MAX_IMPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
@@ -350,6 +351,16 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void chooseVoice() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("audio/*");
+                startActivityForResult(intent, REQUEST_VOICE);
+            });
+        }
+
+        @JavascriptInterface
         public void chooseTexture() {
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -408,6 +419,19 @@ public final class MainActivity extends Activity {
         if (requestCode == REQUEST_EXPORT) saveToUri(uri);
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
         else if (requestCode == REQUEST_TEXTURE) importTextureFromUri(uri);
+        else if (requestCode == REQUEST_VOICE) new Thread(() -> {
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("Could not open audio.");
+                byte[] bytes = readLimited(input, 6 * 1024 * 1024, "Choose a WAV under 6 MiB.");
+                String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                String script = "window.onNativeVoice && window.onNativeVoice(" + JSONObject.quote(encoded) + ")";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(script, null);
+                });
+            } catch (IOException | SecurityException error) {
+                notifyPage("onNativeVoiceError", false, error.getMessage());
+            }
+        }, "ScultaVoice").start();
     }
 
     private void saveToUri(Uri uri) {

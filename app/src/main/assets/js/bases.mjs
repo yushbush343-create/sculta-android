@@ -105,15 +105,19 @@ export function baseMesh({kind,head=100,width=100,arms=100,legs=100}){
     oval(chest.clone().add(V(0,-.23,.26)),.064,.078,.021,trim,'chest');
   }
   oval(skull,h,h*(toon?1.08:1.15),h*.93,skin,'head',24);
+  const parts={};
   const face=(x,y,z)=>skull.clone().add(V(x*h,y*h,z*h));
   for(const sign of [-1,1]){
     const side=sign===1?'.L':'.R';
     const x=.35*sign,eye=toon||quad ? .235:.178;
+    const start=weights.length;
     oval(face(x,.14,.82),eye*h,eye*h,eye*h,white,'head');
     oval(face(x,.14,.81+eye),eye*.55*h,eye*.62*h,.04*h,ink,'head');
     oval(face(x-.04,.19,.85+eye),.032*h,.032*h,.016*h,white,'head',8);
     loop(face(x,.14,.864),eye*h,eye*.94*h,.038*h,skin,'head');
+    const brow=weights.length;
     limb(face(x-sign*.17,.47,.795),face(x+sign*.17,.44,.795),.04*h,ink,'head');
+    parts[sign<0?'left':'right']=[start,brow,weights.length];
     if(quad) loft(face(sign*.65,.55,0),face(sign*1.06,1.56,-.21),
       [[0,0],[.12,.25*h],[.52,.18*h],[1,0]],trim,'head');
     else oval(face(sign*.97,0,0),.17*h,.27*h,.12*h,skin,'head');
@@ -152,9 +156,12 @@ export function baseMesh({kind,head=100,width=100,arms=100,legs=100}){
     }
   }
   oval(face(0,-.12,.935),.12*h,.165*h,.135*h,quad?ink:skin,'head');
+  parts.mouth=[weights.length];
   oval(face(0,-.45,.86),.325*h,.108*h,.04*h,ink,'jaw');
   loop(face(0,-.45,.87),.32*h,.112*h,.034*h,quad?suit:0x9b514e,'jaw');
+  parts.mouth.push(weights.length);
   for(let i=0;i<6;i++) oval(face((i-2.5)*.085,-.413,.901),.043*h,.047*h,.025*h,white,'jaw',8);
+  parts.mouth.push(weights.length);
   if(quad){
     const mid=hips.clone().add(V(0,.21,-.62)),end=mid.clone().add(V(0,.48,-.39));
     joint('tail','hips',hips); joint('tip','tail',mid);
@@ -169,6 +176,8 @@ export function baseMesh({kind,head=100,width=100,arms=100,legs=100}){
   const mesh=new Mesh(geometry,new MeshStandardMaterial({vertexColors:true,roughness:.72}));
   mesh.name={human:'Scout',stylized:'Pip',creature:'Reef'}[kind];
   mesh.userData.scultaBase=spec;
+  mesh.userData.scultaLandmarks={left:face(-.35,.14,.82).toArray(),right:face(.35,.14,.82).toArray(),
+    mouth:face(0,-.45,.86).toArray(),parts,count:weights.length};
   bindings.set(mesh,{rig:createRig(bones),weights});
   return mesh;
 }

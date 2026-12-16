@@ -1,3 +1,4 @@
+import {validPoints,labels} from './performance-face.mjs';
 import {volumeWeight} from './limb.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -36,7 +37,13 @@ export function validate(data,count) {
   const fail=()=>{throw Error('Invalid facial clip data. Check target count and keys.');};
   if(!data||!Array.isArray(data.clips)||data.clips.length>16||!Number.isInteger(data.active)||!data.clips[data.active]) fail();
   if(!count||count>16||!Array.isArray(data.recipes)||data.recipes.length!==count) fail();
-  for(const recipe of data.recipes) {
+  const perf=data.performance;
+  if(perf!==undefined&&(!validPoints(perf?.points)||!Number.isInteger(perf.start)||perf.start<0||perf.start+labels.length>count)) fail();
+  for(const [i,recipe] of data.recipes.entries()) {
+    if(perf&&i>=perf.start&&i<perf.start+labels.length){
+      if(!Array.isArray(recipe)||recipe[0]!=='performance'||!Array.isArray(recipe[4])) fail();
+      continue;
+    }
     if(!Array.isArray(recipe)||recipe.length!==5||!['jaw','blink','brow','smile','round','custom'].includes(recipe[0])||
        !recipe.slice(1,4).every(Number.isFinite)||!Array.isArray(recipe[4])||recipe[4].length!==3||!recipe[4].every(Number.isFinite)) fail();
   }

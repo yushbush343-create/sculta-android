@@ -667,3 +667,9 @@ body.focus-view { overflow:hidden; }
 #motion-sheet canvas, #motion-curve { width:100%; display:block; }
 #motion-sheet canvas { height:38px; }
 #motion-curve { background:#0b141a; border-radius:6px; }
+#acting { padding:8px; background:#10181b; border-radius:8px; font-size:13px; }
+#acting summary { line-height:44px; color:#74e7c8; }
+#acting label { min-height:44px; display:flex; gap:8px; align-items:center; }
+#acting input { min-width:0; flex:1; accent-color:#74e7c8; }
+#acting select, #acting button { min-height:44px; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }
+#acting output { min-width:38px; }
