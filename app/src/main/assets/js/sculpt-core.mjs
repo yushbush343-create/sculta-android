@@ -99,7 +99,30 @@ export function applySculptSample({
 }
 
 
-const SCULPT_BRUSHES = new Set(['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch']);
+export function pressureValue(type,pressure,curve='linear') {
+  if(type!=='pen' || !Number.isFinite(pressure)) return 1;
+  const p=Math.min(1,Math.max(0,pressure));
+  return curve==='soft'?Math.sqrt(p):curve==='firm'?p*p:p;
+}
+
+export function strokeDabs(start,end,step) {
+  if(!start) return [end];
+  if(!Number.isFinite(step) || step<=0) throw Error('Invalid brush spacing.');
+  const delta=end.map((x,i)=>x-start[i]);
+  const distance=Math.hypot(...delta);
+  const count=Math.floor(distance/step);
+  if(count>8) return [end]; // Avoid bridging distant surfaces or flooding a frame.
+  return Array.from({length:count},(_,j)=>start.map((x,i)=>x+delta[i]*step*(j+1)/distance));
+}
+
+function alphaWeight(alpha,r) {
+  if(alpha==='ring') return Math.max(0,1-Math.abs(r-.5)*4);
+  if(alpha==='ridges') return .5+.5*Math.cos(10*Math.PI*r);
+  if(alpha==='soft') return Math.exp(-5*r*r);
+  return 1;
+}
+
+const SCULPT_BRUSHES = new Set(['scrape','rotate','elastic','draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch']);
 
 function normalizedVector(value, label) {
   const vector = vector3(value, label);
@@ -117,12 +140,14 @@ function mirroredVector(value, axis, origin = [0, 0, 0]) {
 
 export function applySculptBrushSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
-  falloff = 'smooth', brush = 'draw', symmetry = [], vertexMask = null, geometryRadius = null,
+  falloff = 'smooth', brush = 'draw', alpha='round', stamp=null, rotation=1, symmetry = [], vertexMask = null, geometryRadius = null,
   vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0]
 } = {}) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
   if (!SCULPT_BRUSHES.has(brush)) throw new TypeError(`Unsupported sculpt brush: ${String(brush)}.`);
+  if(![-1,1].includes(rotation)) throw Error('Invalid brush rotation direction.');
+  if(!['round','ring','soft','ridges','stamp'].includes(alpha)) throw Error('Invalid brush alpha.');
   const origin = vector3(center, 'Brush center');
   const direction = normalizedVector(normal, 'Brush normal');
   const brushRadius = Number(radius);
@@ -146,13 +171,26 @@ export function applySculptBrushSample({
   if (brush === 'smooth' && (!Array.isArray(neighbors) || neighbors.length !== vertexCount)) {
     throw new TypeError('Smooth brush requires one neighbor list per vertex.');
   }
-  const drag = brush === 'grab' ? vector3(grabDelta, 'Grab delta') : null;
+  const drag = ['grab','elastic'].includes(brush) ? vector3(grabDelta, 'Grab delta') : null;
   const mirrorOrigin = vector3(symmetryOrigin, 'Symmetry origin');
-  const centers = [{ center: origin, normal: direction, drag }];
+  const centers = [{ center: origin, normal: direction, drag, parity:1, signs:[1,1,1] }];
+  let stampWeight;
+  if(alpha==='stamp') {
+    if(!(stamp instanceof Uint8Array) || stamp.length!==1024) throw Error('Draw a custom alpha first.');
+    const [a,b,c]=direction;
+    const u=Math.abs(c)>.999?[1,0,0]:normalizedVector([-b,a,0],'Stamp tangent');
+    const v=[b*u[2]-c*u[1],c*u[0]-a*u[2],a*u[1]-b*u[0]];
+    stampWeight=(signs,x,y,z)=>{
+      const pixel=axis=>Math.max(0,Math.min(31,Math.floor(16+16*(
+        axis[0]*x*signs[0]+axis[1]*y*signs[1]+axis[2]*z*signs[2])/brushRadius)));
+      return stamp[pixel(u)+32*(31-pixel(v))]/255;
+    };
+  }
   for (const axis of symmetry) {
     const existing = [...centers];
     for (const item of existing) {
       centers.push({
+        parity:-item.parity, signs:mirroredVector(item.signs,axis,[0,0,0]),
         center: mirroredVector(item.center, axis, mirrorOrigin),
         normal: mirroredVector(item.normal, axis, [0, 0, 0]),
         drag: item.drag ? mirroredVector(item.drag, axis, [0, 0, 0]) : null
@@ -180,7 +218,7 @@ export function applySculptBrushSample({
       const distanceSquared = dx * dx + dy * dy + dz * dz;
       if (distanceSquared >= radiusSquared) continue;
       const edge = 1 - Math.sqrt(distanceSquared) / brushRadius;
-      const weight = falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge;
+      const weight = (falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge)*(stampWeight?stampWeight(sample.signs,dx,dy,dz):alphaWeight(alpha,1-edge));
       if (!best || weight > best.weight) best = { ...sample, weight };
     }
     if (!best) continue;
@@ -192,10 +230,24 @@ export function applySculptBrushSample({
       const sign = brush === 'crease' ? -1 : 1;
       const clayScale = brush === 'clay' ? 0.65 : 1;
       delta = best.normal.map((value) => value * displacement * influence * sign * clayScale);
-    } else if (brush === 'flatten') {
+    } else if (brush === 'rotate') {
+      // Rodrigues rotation about the hit normal, reversing handedness under reflection.
+      const [x,y,z]=point.map((v,i)=>v-best.center[i]);
+      const [a,b,c]=best.normal;
+      const dot=x*a+y*b+z*c, angle=amount*rotation*best.parity;
+      const cross=[b*z-c*y,c*x-a*z,a*y-b*x];
+      delta=[x,y,z].map((v,i)=>(v-dot*best.normal[i])*(Math.cos(angle)-1)+cross[i]*Math.sin(angle));
+    } else if (brush === 'elastic') {
+      const r=point.map((x,i)=>(x-best.center[i])/brushRadius);
+      const d2=r.reduce((sum,x)=>sum+x*x,0);
+      const projection=r.reduce((sum,x,i)=>sum+x*best.drag[i],0);
+      const decay=amount/Math.sqrt(1+4*d2);
+      delta=best.drag.map((x,i)=>decay*(x+r[i]*projection/(.25+d2)));
+    } else if (brush === 'flatten' || brush === 'scrape') {
       const signedDistance = (point[0] - best.center[0]) * best.normal[0] +
         (point[1] - best.center[1]) * best.normal[1] +
         (point[2] - best.center[2]) * best.normal[2];
+      if(brush==='scrape' && signedDistance<=0) continue;
       delta = best.normal.map((value) => -value * signedDistance * amount);
     } else if (brush === 'grab') {
       delta = best.drag.map((value) => value * amount);

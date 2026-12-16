@@ -258,11 +258,32 @@
           </div>
           <div class="sculpt-settings">
             <label>Preset<select id="sculpt-preset" disabled><option value="custom">Custom</option><option value="anatomy">Anatomy blockout</option><option value="clay">Clay buildup</option><option value="smooth">Surface polish</option><option value="crease">Fine crease</option><option value="pinch">Pinch detail</option><option value="inflate">Volume inflate</option></select></label>
-            <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option></select></label>
+            <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option><option value="scrape">Scrape</option><option value="rotate">Rotate</option><option value="elastic">Elastic drag</option></select></label>
             <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
             <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
             <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
           </div>
+          <div class="model-tools">
+            <label>Brush alpha<select id="sculpt-alpha"><option value="round">Round</option><option value="soft">Soft spot</option><option value="ring">Ring</option><option value="ridges">Ridges</option><option value="stamp">Custom stamp</option></select></label>
+            <label>Pen pressure<select id="sculpt-pressure"><option value="linear">Linear</option><option value="soft">Soft</option><option value="firm">Firm</option></select></label>
+            <label>Spacing · radius<input id="sculpt-spacing" type="number" min="0.05" max="1" step="0.01" value="0.12"></label>
+            <label>Rotation<select id="sculpt-rotation"><option value="1">Left</option><option value="-1">Right</option></select></label>
+          </div>
+          <div id="stamp-tools" hidden>
+            <p class="modifier-hint">Draw inside the circle. Light areas apply the brush. The stamp lasts until you close the app.</p>
+            <canvas id="stamp-map" width="32" height="32" aria-label="Draw brush alpha"></canvas>
+            <button class="button button-quiet" id="stamp-clear">Clear stamp</button>
+          </div>
+          <div class="sculpt-heading"><span>SCULPT LAYERS</span><span id="layer-count"></span></div>
+          <div class="model-tools">
+            <label>Active layer<select id="layer-index"></select></label>
+            <label>Opacity · 0 to 1<input id="layer-opacity" type="number" min="0" max="1" step=".01" value="1"></label>
+            <button id="layer-add">Add layer</button>
+            <button id="layer-remove">Remove layer</button>
+            <button id="layer-toggle">Hide layer</button>
+            <button id="layer-bake">Bake layers</button>
+          </div>
+          <p class="modifier-hint" id="layer-hint">Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.</p>
           <div class="sculpt-mask-controls">
             <label>Tool mode<select id="sculpt-mode" disabled><option value="sculpt">Sculpt</option><option value="paint">Mask Paint</option><option value="erase">Mask Erase</option></select></label>
             <div class="sculpt-actions">

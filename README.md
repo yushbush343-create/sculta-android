@@ -69,6 +69,16 @@ Choose **All tools**, Modeling, Sculpt, UV, Paint, Rigging, Animation or Renderi
 
 In Scene hierarchy, select a mesh, enter a group name and tap **Assign group**. Use the same name on other meshes to collect them. Assign an empty name to remove one. Groups organize the list without reparenting geometry. **Lock** prevents direct mesh selection by touch and in the list. It does not freeze animation, parent transforms or history. Project files retain workspace, mesh groups and selection locks. Regular GLB exports omit these editor settings.
 
+## Sculpt layers and brushes
+
+Choose **Sculpt**, select an unrigged mesh in Object mode and tap **Enter Sculpt Mode**. Scrape lowers peaks above the stroke plane. Rotate twists the surface around the hit normal. Elastic drag moves nearby vertices with a distance-dependent falloff. Brush alphas shape the imprint. Choose Custom stamp to draw a 32 × 32 alpha with touch or pen. Stamps last for the session. Use a sufficiently dense mesh for fine patterns.
+
+Spacing is a fraction of the brush radius from 0.05 to 1. A value of 0.25 places a dab every quarter radius. Long gaps skip interpolation. Soft, Linear and Firm pressure curves apply to pen input. Fingers and mice use full pressure.
+
+**Add layer** records subsequent sculpt strokes separately. Select a layer at opacity 1 to sculpt. Set opacity between 0 and 1 to mix results, or hide and restore a layer. Remove discards that layer’s contribution. Bake keeps the visible result and clears the layer stack. Masks and face sets remain separate. A mask protects vertices from new strokes. Changing a layer’s opacity affects that layer’s earlier strokes.
+
+Use up to four layers on a single-resolution indexed mesh of up to 40,000 vertices. Bake before changing topology, adding detail levels, unwrapping, rigging or applying modifiers. Save an editable project before baking. Ordinary GLB exports include the visible shape. Large layer stacks can reach the project size limit.
+
 ## Modifier stack
 
 Select a static mesh in Object mode and open **Modeling → Modifier stack**. The stack evaluates from top to bottom on the original geometry. Toggle a modifier to compare, use the arrows to reorder, or remove it with ×. Save a project to retain editable parameters. Apply bakes the preview into the mesh and clears the stack. Undo restores it.

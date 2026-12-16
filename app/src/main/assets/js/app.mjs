@@ -1,3 +1,4 @@
+import {layersFor} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
@@ -199,6 +200,19 @@ function renderSculptPanel() {
   const hasModifiers = mesh && (viewport.modifierStacks.get(viewport.selectedObject.uuid) || []).length > 0;
   const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
   const active = Boolean(viewport.sculptMode);
+  const layers=layersFor.get(viewport.selectedObject);
+  const index=layers?.active??0;
+  const opacity=layers?.items[index]?.opacity??1;
+  const busyLayer=appBusy || !active || !!viewport.sculptStroke;
+  el('layer-index').replaceChildren(...(layers?layers.items.map((item,i)=>new Option('Layer '+(i+1),i)):[new Option('Base',0)]));
+  el('layer-index').value=index;
+  el('layer-count').textContent=(layers?.items.length??0)+' / 4';
+  el('layer-add').disabled=busyLayer || layers?.items.length===4;
+  el('layer-opacity').value=opacity;
+  el('layer-toggle').textContent=opacity?'Hide layer':'Show at 100%';
+  for(const name of ['index','remove','opacity','toggle','bake']) el('layer-'+name).disabled=busyLayer||!layers;
+  for(const name of ['alpha','pressure','spacing','rotation']) el('sculpt-'+name).disabled=busyLayer;
+  el('layer-hint').textContent=opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
   renderRegions(viewport,appBusy || !active);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
@@ -420,6 +434,7 @@ async function ensureViewport() {
     bindPerformance(viewport);
     bindWorkspaces(viewport,notify);
     viewport.onLevelChange = scheduleCheckpoint;
+    viewport.onLayerWarning=message=>notify(message,true);
     viewport.onHistoryChange = updateHistoryButtons;
     return viewport;
   } catch (error) {
@@ -599,6 +614,7 @@ async function projectFile() {
 }
 
 async function snapshotProject(checkpoint = false, measureOnly = false) {
+  if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
   const root = viewport?.modelRoot;
   const scene = root ? await viewport.exportEditedGlb({ project:true }) : null;
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
@@ -940,6 +956,66 @@ for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-stren
     } catch (error) { notify(error.message || String(error), true); }
   });
 }
+for(const [id,prop] of [['alpha','alpha'],['pressure','curve'],['spacing','spacing'],['rotation','rotation']]) {
+  const field=el('sculpt-'+id);
+  field.onchange=()=>{
+    try {
+      if(prop==='alpha') el('stamp-tools').hidden=field.value!=='stamp';
+      viewport.updateSculptSettings({[prop]:['spacing','rotation'].includes(prop)?Number(field.value):field.value});
+    } catch(error) {
+      field.value=viewport.sculptSettings[prop]??.12;
+      notify(error.message,true);
+    }
+  };
+}
+function bindAlphaPad() {
+  const pad=el('stamp-map'),ctx=pad.getContext('2d',{willReadFrequently:true});
+  let pointer=null;
+  ctx.strokeStyle='#65efc5';
+  ctx.fillStyle=ctx.strokeStyle;
+  ctx.lineWidth=3;
+  ctx.lineCap='round';
+  function draw(event) {
+    if(pointer!==event.pointerId) return;
+    const rect=pad.getBoundingClientRect();
+    const x=(event.clientX-rect.left)*32/rect.width,y=(event.clientY-rect.top)*32/rect.height;
+    if(event.type==='pointerdown') {
+      ctx.arc(x,y,ctx.lineWidth/2,0,2*Math.PI);
+      ctx.fill();
+    } else {
+      ctx.lineTo(x,y);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    const pixels=ctx.getImageData(0,0,32,32).data;
+    viewport.alphaStamp=Uint8Array.from({length:1024},(_,i)=>pixels[i*4+3]);
+  }
+  pad.onpointerdown=event=>{
+    if(pointer!==null) return;
+    pointer=event.pointerId;
+    pad.setPointerCapture(pointer);
+    ctx.beginPath();
+    draw(event);
+  };
+  pad.onpointermove=draw;
+  pad.onlostpointercapture=event=>{if(event.pointerId===pointer) pointer=null;};
+  el('stamp-clear').onclick=()=>{
+    ctx.clearRect(0,0,32,32);
+    viewport.alphaStamp=null;
+  };
+}
+bindAlphaPad();
+
+function editLayer(action,value) {
+  try { viewport.editLayer(action,value); }
+  catch(error) { notify(error.message,true); }
+  renderSculptPanel();
+}
+for(const action of ['add','remove','bake']) el('layer-'+action).onclick=()=>editLayer(action);
+el('layer-index').onchange=e=>editLayer('select',Number(e.target.value));
+el('layer-opacity').onchange=e=>editLayer('opacity',e.target.valueAsNumber);
+el('layer-toggle').onclick=()=>editLayer('opacity',el('layer-opacity').valueAsNumber?0:1);
 el('sculpt-preset').addEventListener('change', (event) => {
   if (!viewport || event.target.value === 'custom') return;
   try {

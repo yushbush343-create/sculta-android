@@ -1,3 +1,4 @@
+import {layersFor} from './sculpt-layers.mjs';
 import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {unwrap,pack,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
@@ -61,8 +62,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
        mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.length||
        view.componentMode!=='object'||view.sculptMode||Array.isArray(mesh.material)||
        view.modifierStacks.get(mesh.uuid)?.length||view.riggedMeshes.has(mesh.uuid)||
-       levelsFor.has(mesh)||regions.has(mesh.geometry)||mesh.userData.scultaMask?.some(Boolean))
-      return notify('Use a static single-material mesh in Object mode, up to 30,000 triangles, without modifiers, masks, sets or detail levels.',true);
+       layersFor.has(mesh)||levelsFor.has(mesh)||regions.has(mesh.geometry)||mesh.userData.scultaMask?.some(Boolean))
+      return notify('First bake any sculpt layers. Use a static single-material mesh in Object mode, up to 30,000 triangles, without modifiers, masks, sets or detail levels.',true);
     view.retopo?.close();
     const map=el('map'), preview=map.getContext('2d');
     const saved=paintings.get(mesh.material.map);

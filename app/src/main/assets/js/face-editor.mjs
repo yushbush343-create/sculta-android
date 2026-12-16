@@ -1,3 +1,4 @@
+import {layersFor} from './sculpt-layers.mjs';
 import {active,faces,sample,shape,validate} from './morph.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
@@ -23,7 +24,7 @@ function addShape(view,m,replace) {
   const data=faces.get(m), count=m.morphTargetInfluences?.length||0;
   check(!replace||data,'Add a shape first.');
   check(!count||data,'Imported morph targets cannot be overwritten.');
-  check(!levelsFor.has(m)&&!regions.has(m.geometry)&&!view.modifierStacks.get(m.uuid)?.length&&!view.sculptMode&&!view.paint&&!view.retopo,
+  check(!layersFor.has(m)&&!levelsFor.has(m)&&!regions.has(m.geometry)&&!view.modifierStacks.get(m.uuid)?.length&&!view.sculptMode&&!view.paint&&!view.retopo,
     'Finish sculpt, UV and cage work. Apply modifiers and use a single level without face sets.');
   const n=replace?index():count, labels=names(m);
   const label=el('name').value.trim();

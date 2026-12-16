@@ -630,3 +630,5 @@ body.focus-view { overflow:hidden; }
 .modifier-panel .modifier-card label,.modifier-panel .modifier-hint { font:13px/1.45 system-ui; color:#b6cdc5; }
 .modifier-panel .modifier-card :is(select,input:not([type=checkbox])) { min-height:44px; font-size:14px; }
 .modifier-panel .modifier-card select { width:132px; max-width:65%; }
+#stamp-map { display:block; width:150px; height:150px; border-radius:50%; touch-action:none; margin:10px auto; background:#0b1013; outline:1px solid #4d8a76; }
+#stamp-clear { min-height:44px; display:block; margin:0 auto 14px; }

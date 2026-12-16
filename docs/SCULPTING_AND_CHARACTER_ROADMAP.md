@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 25 advanced modifier stack implemented. Phone, live relay and Studio checks pending.
+**Status:** Phase 26 sculpt layers and advanced brushes implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -402,13 +402,30 @@ The tools operate on indexed triangles. Loop cut uses a plane through the mesh a
 
 Targets are snapshots. The original target remains in the scene and exports. Subdivision splits triangles linearly. Decimation uses a target ratio. Check for self-intersections after thickening or projection.
 
-### 26–40 — Planned releases
+### 26 — Sculpt layers and advanced brushes · device acceptance pending
+
+- [x] ~~Add four editable displacement layers, opacity, visibility, removal, baking, history and project restoration.~~
+- [x] ~~Add Scrape, Rotate, Elastic drag, patterned alphas, a session-local stamp pad, stroke spacing and pen pressure curves.~~
+- [x] ~~Test masked and unmasked strokes, cancellation, symmetry, layer history and project recovery in Cloud.~~
+- [x] ~~Profile voxel remeshing and a local split with full adjacency and normal rebuilding.~~
+- [ ] Tecno Spark 10 Pro · Android 13 · no device attached in Cloud. Mask half a sphere. Test all new brushes on both halves. Try light and firm pen pressure, multi-touch cancellation, stamp drawing, layer blending, project restart, bake and undo. Measure peak memory at four layers and 40,000 vertices.
+
+Run `node scripts/profile-sculpt.mjs` after asset preparation. Cloud Node 22 measurements below show medians in milliseconds after warm-up, with five WASM voxel runs and eleven local split runs per size.
+
+| Triangles | Voxel remesh | One local split |
+|---:|---:|---:|
+| 3,072 | 20.22 | 9.95 |
+| 6,912 | 43.07 | 24.63 |
+| 19,200 | 123.74 | 78.76 |
+
+The split benchmark uses the existing triangle knife on a voxel surface. It excludes picking, rendering, mask transfer and history. At 19,200 triangles even this isolated step exceeds 33 ms. Keep dynamic topology off pending incremental adjacency updates, attribute transfer and device measurements.
+
+### 27–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 26 | Profile dynamic topology before enabling it. Add sculpt layers, alpha brushes, scrape, rotation, elastic deformation, spacing and pressure curves. Test mask preservation. |
 | 27 | Guided quad remeshing, density painting and edge-flow diagnostics. Compare against manual cages under joint deformation. |
 | 28 | Improved packing and overlap detection. Layered roughness, metalness, normal, emissive and AO painting. Check seams, color spaces and exported channels. |
 | 29 | Normal, AO and curvature baking, procedural materials, reusable libraries and touch node editing. Transfer a high-detail sculpt onto a textured low-detail mesh. |
