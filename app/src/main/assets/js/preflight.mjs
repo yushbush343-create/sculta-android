@@ -5,7 +5,7 @@ import {clips} from './morph.mjs';
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
 export function preflight(view,format,selected="") {
-  const studio=format==='roblox',fbx=format==='fbx';
+  const studio=format==='roblox',fbx=format==='fbx',binary=format==='binaryfbx';
   const errors=[],warnings=[],rows=[],names=new Set();
   const root=view?.modelRoot;
   let triangles=0,bones=0,targets=0,images=0;
@@ -68,6 +68,12 @@ export function preflight(view,format,selected="") {
         images++;
         const tex=mat[slot];
         if(fbx) continue;
+        if(binary&&['metalnessMap','roughnessMap','aoMap'].includes(slot)){
+          warn(slot+' is omitted from FBX. Use GLB for PBR.');
+          continue;
+        }
+        if(binary&&(tex.channel||tex.rotation||tex.offset.x||tex.offset.y||tex.repeat.x!==1||tex.repeat.y!==1))
+          error('FBX needs untransformed UV0 textures. Use GLB.');
         if(!tex.image?.width||!tex.image?.height) error(slot+' image unavailable.');
         if(!g.attributes[tex.channel?'uv'+tex.channel:'uv']) error(slot+' needs a UV map. Unwrap first.');
       }
@@ -115,6 +121,10 @@ export function preflight(view,format,selected="") {
   if(fbx) {
     if(bones||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
     warnings.push('ASCII FBX · flat normals, first material, no texture images. Units are centimeters.');
+  } else if(binary){
+    if(targets) errors.push('Binary FBX cannot retain shape targets. Use GLB.');
+    if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
+    warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal and emissive images are embedded.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');
   if(studio) {
     if(selected&&animations.some(a=>a.name===selected)) warnings.push('Only '+selected+' will export.');

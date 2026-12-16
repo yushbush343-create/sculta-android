@@ -1,3 +1,4 @@
+import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
@@ -675,18 +676,20 @@ function checkExport(show=true) {
   const format=el('export-format').value;
   const clip=el('studio-clip');
   const studio=format==='roblox';
-  el('studio-clip-row').hidden=!studio;
+  const binary=format==='binaryfbx';
+  el('studio-clip-row').hidden=!studio&&!binary;
+  el('binary-options').hidden=!binary;
   el('preflight').open=show;
   const out=el('export-report');
   if(format==='scultaproject') {
     out.textContent='Tap Check current scene to measure the project file.';
     return;
   }
-  if(!['glb','fbx','roblox'].includes(format)) {
-    out.textContent='Scene checks cover GLB, Studio checks and static FBX.';
+  if(!['glb','fbx','binaryfbx','roblox'].includes(format)) {
+    out.textContent='Scene checks cover GLB, Studio checks and FBX.';
     return;
   }
-  const report=preflight(viewport,format,studio?clip.value:'');
+  const report=preflight(viewport,format,(studio||binary)?clip.value:'');
   const previous=clip.value;
   clip.replaceChildren(new Option('All clips',''),...(report.animations||[]).map(a=>new Option(a.name,a.name)));
   if([...clip.options].some(o=>o.value===previous)) clip.value=previous;
@@ -709,24 +712,29 @@ el('check-export').onclick=async()=>{
   } finally { el('check-export').disabled=false; }
 };
 el('studio-clip').onchange=()=>checkExport();
-el('export-format').addEventListener('change',()=>checkExport(['fbx','roblox'].includes(el('export-format').value)));
+el('export-format').addEventListener('change',()=>checkExport(['fbx','binaryfbx','roblox'].includes(el('export-format').value)));
 
 async function exportModel() {
   if (!session) return;
   const studio=el('export-format').value==='roblox';
-  const format = studio?'glb':extensionForFormat(el('export-format').value);
+  const binary=el('export-format').value==='binaryfbx';
+  const format = binary?'fbx':studio?'glb':extensionForFormat(el('export-format').value);
   try {
     let bytes;
+    let checked;
     if(['glb','fbx'].includes(format)&&viewport?.modelRoot) {
-      const report=checkExport(studio||format==='fbx'||el('preflight').open);
-      if(report.errors.length) throw Error(report.errors[0]);
+      checked=checkExport(studio||format==='fbx'||el('preflight').open);
+      if(checked.errors.length) throw Error(checked.errors[0]);
     }
     if(studio || (format==='glb'&&viewport?.modelRoot)) {
       if(!viewport?.modelRoot) throw Error('Build a scene to use Studio checks.');
       bytes=await viewport.exportEditedGlb({studio,selected:studio?el('studio-clip').value:''});
     } else if (format === 'fbx') {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
-      bytes = viewport.exportFbxBytes();
+      bytes = binary?binaryFbx(viewport.modelRoot,checked.animations,{
+        axis:el('fbx-axis').value,scale:el('fbx-scale').valueAsNumber,
+        selected:el('studio-clip').value,rename:el('fbx-name').value
+      }):viewport.exportFbxBytes();
     } else if (format === 'scultaproject') {
       bytes = await projectFile();
     } else if (viewport?.hasEdits) {

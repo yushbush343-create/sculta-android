@@ -53,7 +53,7 @@ Use **Replace code and disconnect** to stop the phone and replace its private co
 
 ## Animation timeline
 
-Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports clip selection and editing of linear and stepped keys. Compound CAD scripts still require valid solids. Use animated GLB for interchange and static FBX for geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).
+Key object and bone transforms, create facial expressions, and scrub or play clips. Standalone GLB import supports clip selection and editing of linear and stepped keys. Compound CAD scripts still require valid solids. Choose GLB for morph animation, binary FBX for skeletal animation or ASCII FBX for static geometry. See [export checks](docs/EXPORT_AND_STUDIO.md).
 
 ## Undo and Redo
 
@@ -234,7 +234,7 @@ Mix left and right blinks, brow lift, grin, frown and four speech shapes. AA ope
 
 Select a character in Object mode at rest. Open **Animate → Hair & cloth**, choose ribbon cards or round curves and an optional cape, then tap **Fit & replace**. Refit after changing the settings or body proportions. Try **Preview motion** for wind alone or play the timeline for motion from the rig. **Reset drape** returns the outfit to its initial shape. The scene supports up to eight outfits.
 
-Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB includes the current outfit as static geometry. FBX omits it.
+Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB includes the current outfit as static geometry. ASCII FBX omits it. Binary FBX includes a static drape.
 
 With prepared assets run `node --expose-gc tests/wardrobe-benchmark.mjs` for the isolated solver measurement. Run `python tests/wardrobe-touch.py` before `blender -b --python-exit-code 1 -P tests/wardrobe-blender.py` to check the exported sample.
 
@@ -247,3 +247,9 @@ Use **Render PNG** for a still with a 512, 1024 or 2048 pixel long edge. Transpa
 **Animated PNG** renders from time zero at 6, 12 or 24 fps, with a 512 pixel long edge and a maximum of 120 frames and 25 MiB. Use a browser or APNG-compatible viewer to see motion. The animation loops without sound. Outfit simulation starts at rest. Cancel between frames to return to editing.
 
 After preparing engine assets, run `python tests/render-touch.py` with Playwright, Chromium and Pillow. It creates a custom character from Scout, saves and reloads the project, renders transparent stills, cancels an export and decodes the completed animation.
+
+### Binary FBX (Phase 36)
+
+Choose **Binary FBX · rigs** and open **Export checks**. Select all clips or one named clip. For one clip, enter an optional export name. The project keeps the original name. Choose Y or Z up and a size multiplier from 0.001 to 1000. A multiplier of 1 preserves the size in meters. Export creates a single binary FBX 7.4 file.
+
+Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibility matrix](docs/EXPORT_AND_STUDIO.md) for limits and independent import tests.

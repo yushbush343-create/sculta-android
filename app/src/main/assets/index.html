@@ -36,6 +36,7 @@
           <select id="export-format" aria-label="Export format">
             <option value="glb">GLB</option>
             <option value="roblox">Roblox Studio checks · GLB</option>
+            <option value="binaryfbx">Binary FBX · rigs</option>
             <option value="fbx">Static FBX · ASCII</option>
             <option value="step">STEP</option>
             <option value="3mf">3MF</option>
@@ -59,9 +60,14 @@
 
     <details class="sculpt-panel" id="preflight">
       <summary>Export checks</summary>
-      <label id="studio-clip-row" hidden>Studio clip <select id="studio-clip"></select></label>
+      <label id="studio-clip-row" hidden>Animation clip <select id="studio-clip"></select></label>
+      <div id="binary-options" hidden>
+        <label>Up axis<select id="fbx-axis"><option>Y</option><option>Z</option></select></label>
+        <label>Size multiplier<input id="fbx-scale" type="number" min="0.001" max="1000" step="any" value="1"></label>
+        <label>Export name for one clip<input id="fbx-name" maxlength="60" placeholder="Keep original name"></label>
+      </div>
       <button id="check-export">Check current scene</button>
-      <pre id="export-report" role="status">Choose GLB, Studio checks or static FBX to review the scene.</pre>
+      <pre id="export-report" role="status">Choose GLB, Studio checks or FBX to review the scene.</pre>
     </details>
     <section class="mcp-connect panel" aria-labelledby="mcp-heading">
       <div class="panel-heading mcp-heading">

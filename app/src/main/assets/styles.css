@@ -684,3 +684,5 @@ body.focus-view { overflow:hidden; }
 #studio button, #studio select { min-height:44px; }
 #render-progress { background:#152221; color:#edf9f5; border:1px solid #51766e; border-radius:12px; }
 #render-progress::backdrop { background:#091012bc; }
+#binary-options label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0; }
+#binary-options input, #binary-options select { min-height:44px; max-width:48%; background:#172321; color:#edf9f5; border:1px solid #457666; border-radius:6px; padding:6px; }

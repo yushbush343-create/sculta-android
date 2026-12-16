@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 35 rendering implemented in Cloud. Android character exercise pending. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 36 binary FBX implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -484,13 +484,20 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Render animation.~~ Looping APNG supports 6, 12 and 24 fps within 120 frames, 512 px and 25 MiB. Browser tests cover cancellation and a completed turn with a simulated cape. Pillow decoded six distinct frames.
 - [ ] Complete an original character entirely on Android. On the Tecno Spark 10 Pro, start from a new base, edit proportions and materials, add hair and a cape, rig, animate, light and save. Reopen and render through Android’s document picker. Check alpha, focus, frame pacing, cancellation, thermal behavior and memory at the highest still resolution. A Cloud browser run cannot verify this step.
 
-### 36–40 — Planned releases
+### Phase 36 — Binary FBX interchange
+
+- [x] ~~Write binary FBX geometry, skeletons, bind poses and animation.~~ Blender and Three.js loaded the 18-bone character. Blender measured 0°, 22.5° and 45° at frames 0, 15 and 30 of Look.
+- [x] ~~Package texture images and check materials.~~ The binary exporter embeds base color, normal and emissive PNGs. Blender recovered the test material, UVs and red pixels with external image search disabled. Use GLB for shape targets and full PBR.
+- [x] ~~Convert axes and size.~~ Both Y-up and Z-up textured fixtures matched three expected vertex positions during a 90° bend. Blender measured 1.84 m across the half-scale character.
+- [x] ~~Select and name animation takes.~~ Export all uniquely named clips or one named clip with an optional export alias. Names in the project are unchanged.
+- [ ] Save from the Tecno through the Android picker. Import the file in Roblox Studio, inspect scale and orientation, check embedded images, compare bone weights and sample the clip. Record device memory and export time. The Blender checks do not establish Studio compatibility.
+
+### 37–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 36 | Binary and skeletal FBX, texture packaging, axis and scale conversion, named clip management. Check materials and sampled poses independently. |
 | 37 | R15 templates, attachment helpers, naming, scale, weights and facial checks. Record actual Studio imports before labelling presets verified. |
 | 38 | MCP capability discovery and permission-controlled modeling, sculpting, painting, rigging, animation and project tools. Share UI commands, preview destructive edits and support rollback. |
 | 39 | Reference-guided and procedural asset creation, iterative inspection, repair suggestions and repeatable recipes. Demonstrate an authorized end-to-end asset workflow. |
@@ -506,7 +513,7 @@ For each phase, reproduce defects first. Run JS/WASM, locked Rust, Android unit 
 
 #### Phase 20 workflow and acceptance
 
-See the [compatibility matrix, automated fixtures and Studio checklist](EXPORT_AND_STUDIO.md). Static ASCII FBX and animated GLB have separate export paths. Roblox Studio import, actual character deformation and physical Android file saving remain open. Keep optional performance controls deferred until all acceptance checks pass.
+See the [compatibility matrix, automated fixtures and Studio checklist](EXPORT_AND_STUDIO.md). Static ASCII FBX, binary FBX and animated GLB have separate export paths. Roblox Studio import, actual character deformation and physical Android file saving remain open. Keep optional performance controls deferred until all acceptance checks pass.
 
 #### Phase 19 workflow and device checklist
 
