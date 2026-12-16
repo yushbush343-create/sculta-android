@@ -1550,3 +1550,31 @@ bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint,protectScene
 
 import {bindFace,syncFace} from './face-editor.mjs';
 bindFace(()=>viewport,notify,scheduleCheckpoint);
+
+import {bindBases} from './base-editor.mjs';
+bindBases(async base=>{
+  if(appBusy||!session) throw Error('Wait for the current build.');
+  if((viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
+  setBusy(true);
+  try{
+    await protectScene(false);
+    const view=await ensureViewport();
+    if(!view) throw Error('The interactive viewport is unavailable.');
+    const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true}));
+    const filename=[base.name,...Object.values(base.userData.scultaBase)].join('-')+'.glb';
+    await persistMesh(filename,data);
+    await renderCurrent(data);
+    session.tx('reset');
+    editor.value=base.name+' = load("'+filename+'")\n';
+    updateLineCount();
+    persistDraft();
+    el('rig-kind').value=base.userData.scultaBase.kind==='creature'?'quad':'human';
+    currentRevision++;
+    buildTime.textContent='Character base · REV '+currentRevision;
+    inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
+    el('base-studio').open=false;
+    if(el('preflight').open) checkExport();
+    scheduleCheckpoint();
+    notify(base.name+' created. Select the mesh and tap Auto rig for fitted joints.');
+  }finally{setBusy(false);}
+},notify);

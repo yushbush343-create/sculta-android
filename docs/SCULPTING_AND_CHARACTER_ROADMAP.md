@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 29 surface baking and procedural material nodes implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 30 character starter meshes and fitted rigs implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -441,13 +441,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Transfer a detailed sculpt onto a textured low-detail mesh.~~ Chromium captured a 768-triangle subdivided mesh after a sculpt stroke. The 12-triangle target retained the procedural color and baked layers through project reload. Coverage includes cancellation, undo, redo, GLB inspection and Blender import.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Check memory, bake time, cancellation and seam quality at 256 and 512 pixels. Restart the app and check that saved presets remain. No device connected in Cloud.
 
-### 30–40 — Planned releases
+### Phase 30 — Character bases
+
+- [x] ~~Generate original humanoid, stylized and creature bases.~~ Scout and Pip each have 9,912 triangles and 18 fitted bones. Reef has 8,520 triangles and 20 fitted bones.
+- [x] ~~Preview proportions and build hands, feet, eyes, teeth and facial loops.~~ Touch controls cover 75–125% proportions. Each mesh uses separate overlapping parts. The eye and mouth rings are independent islands. The fingers share hand weights.
+- [x] ~~Exercise extreme proportions under posing.~~ Geometry tests cover four extreme combinations per base. Chromium created each base, applied a 60° elbow rotation, reopened the project and exported a GLB. Blender checked the weights and evaluated posed triangle areas. This does not rule out interpenetration or visible gaps.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Inspect preview responsiveness, scene replacement cancellation, the static sculpt workflow, wrist and shoulder seams, saved poses and exported colors. No physical device connected in Cloud.
+
+### 31–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 30 | Original humanoid, stylized and creature bases. Proportion sliders, hands, feet, eyes, teeth and facial loops. Verify extreme proportions under posing. |
 | 31 | IK/FK, pole targets, constraints, control rigs, improved weights and corrective deformation. Test joint limits and stable switching. |
 | 32 | Editable imported tracks, dope sheet, curves, interpolation, pose libraries, blending and retargeting. Compare sampled animation before and after interchange. |
 | 33 | Facial landmarks, expression controls, visemes, blinks, corrective shapes and optional audio synchronization. Review expressions on original faces. |

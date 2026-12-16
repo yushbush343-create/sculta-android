@@ -1,3 +1,4 @@
+import {baseBinding} from './bases.mjs';
 import {layersFor,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
@@ -2282,8 +2283,9 @@ export class ScultaViewport {
     geometry.computeBoundingBox();
     const bounds = geometry.boundingBox;
     if (!bounds) throw new Error('Could not calculate mesh bounds.');
-    const rig = kind==='chain'?createVerticalRig(bounds.min.y, bounds.max.y, boneCount):template(kind,bounds);
-    const rawInfluences = kind==='chain'?buildVerticalSkinInfluences(position.array, rig):autoWeights(position,rig);
+    const fitted=baseBinding(mesh,kind);
+    const rig = fitted?.rig ?? (kind==='chain'?createVerticalRig(bounds.min.y, bounds.max.y, boneCount):template(kind,bounds));
+    const rawInfluences = fitted?.weights ?? (kind==='chain'?buildVerticalSkinInfluences(position.array, rig):autoWeights(position,rig));
     const influences = normalizeSkinWeights(rawInfluences, rig);
     const skinIndices = new Uint16Array(position.count * 4);
     const skinWeights = new Float32Array(position.count * 4);

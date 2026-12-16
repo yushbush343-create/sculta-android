@@ -190,3 +190,13 @@ The baker finds the closest source surface within 10% of its bounding-box diagon
 Open **Material nodes** on Base color or Emission. Build a chain of up to eight nodes using noise, stripes, checker, contrast and invert. Use the arrow to move a node up and the cross to remove one. Change the scale and two endpoint colors while watching the preview. **Apply to layer** replaces the selected layer. The project stores the last applied chain and the rendered pixels. Changing the chain requires another application to update the texture.
 
 The library includes two starting materials. Save up to 32 custom names in local app storage. Saving under an existing custom name replaces that preset. Clearing app data removes local presets.
+
+### Character bases
+
+Open **Rigging → Character bases**. Scout and Pip start in a T-pose. Reef stands on four legs facing +Z. Rotate the preview with **View** and adjust head size, body width, arm reach or front elbow bend, and leg length. The proportion controls range from 75% to 125%. Reset sliders leaves the selected base unchanged.
+
+**Create new scene** replaces the script and model after confirmation. Save your current project first. The generated script loads the starter GLB from local storage. Export a Sculta project to keep a portable scene with later edits. The preview controls configure a new base each time.
+
+Select the new mesh and tap **Auto rig** with Humanoid for Scout and Pip or Quadruped for Reef. This uses joints and skin weights fitted to the original proportions. After geometry edits the rig can fall back to the generic skeleton. Choose the static mesh for sculpting, or save a copy before binding for animation.
+
+Each character is one indexed mesh with separate overlapping parts and vertex colors. The eye and mouth rings are separate mesh islands. Hands move with the wrist and teeth with the jaw. Extreme bends can expose gaps or intersections. These bases need further topology work for continuous skin, detailed facial performance and individual finger articulation.

@@ -514,6 +514,20 @@
         </section>
         <section class="rigging-panel" aria-label="Rigging and skeletal animation">
           <div class="rigging-heading"><span>RIGGING / SKELETAL ANIMATION</span><span id="rigging-status">NO RIG</span></div>
+          <details id="base-studio">
+            <summary>Character bases</summary>
+            <label>Base <select id="base-kind"><option value="human">Scout · Humanoid</option><option value="stylized">Pip · Stylized</option><option value="creature">Reef · Quadruped</option></select></label>
+            <canvas id="base-preview" width="420" height="350" aria-label="Character proportions preview"></canvas>
+            <label>View <input id="base-view" type="range" min="-180" max="180" value="15"><output>15°</output></label>
+            <label>Head <input id="base-head" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <label>Width <input id="base-width" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <label><span id="base-arm-label">Arms</span><input id="base-arms" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <label>Legs <input id="base-legs" type="range" min="75" max="125" value="100"><output>100%</output></label>
+            <p id="base-info" role="status"></p>
+            <button id="base-reset">Reset sliders</button>
+            <button id="base-create">Create new scene</button>
+            <p>Save the current project first. Creating a base replaces the scene and script. Use Auto rig before editing the mesh for fitted joints.</p>
+          </details>
           <div class="rigging-actions">
             <label>Skeleton<select id="rig-kind"><option value="chain">Chain</option><option value="human">Humanoid</option><option value="quad">Quadruped</option></select></label>
             <button id="rig-auto" type="button" disabled>Auto rig selected mesh</button>
