@@ -15,6 +15,13 @@ export function bindWorkspaces(view,notify) {
   const el=id=>document.getElementById(id);
   const mode=el('workspace'), fold=el('fold-tools'), full=el('focus-view');
   const box=el('command-box'), query=el('command-query'), results=el('command-results');
+  for(const button of el('guide').querySelectorAll('button[data-target]')){
+    button.onclick=()=>{
+      const target=el(button.dataset.target);
+      target.scrollIntoView({block:'center'});
+      target.focus({preventScroll:true});
+    };
+  }
   const panels=[
     ['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
     ['[aria-label="Retopology"]',['model','sculpt']],
@@ -114,6 +121,7 @@ export function bindWorkspaces(view,notify) {
   };
   query.oninput=search;
   query.onkeydown=e=>{
+    if(e.key==='Escape' && !e.isComposing) { e.preventDefault(); box.close(); return; }
     if(e.key==='Enter') { e.preventDefault(); results.querySelector('button')?.click(); }
   };
   document.addEventListener('keydown',e=>{

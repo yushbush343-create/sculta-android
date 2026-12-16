@@ -2,6 +2,8 @@
 
 A native Android application shell for the Sculta 3D modeling engine. The app bundles Sculta's official browser/WASM runtime into Android assets and runs modeling, inspection, rendering, and file export locally inside Android WebView.
 
+[Quick start, device tests and release signing](docs/RELEASE.md)
+
 ## Target
 
 - Android APK: installable on ARM64 Android phones, including Android 13.

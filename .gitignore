@@ -4,3 +4,9 @@ app/build/
 local.properties
 node_modules/
 .DS_Store
+
+# Local signing material
+*.jks
+*.keystore
+*.p12
+keystore.properties

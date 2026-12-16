@@ -714,3 +714,12 @@ body.focus-view { overflow:hidden; }
 #vessel-report { white-space:pre-wrap; }
 #vessel-load, #vessel-create { grid-column:1/-1; }
 #vessel button { font-size:12px; }
+
+#guide { color:#cddbd9; border-bottom:1px solid #30403f; line-height:1.5; }
+#guide summary { color:#74e5c3; cursor:pointer; min-height:48px; padding:12px 4px; }
+#guide ol { padding:0 12px 0 28px; max-width:64ch; }
+#guide button { display:block; min-height:48px; margin:8px 0 16px; padding:8px 14px; border:1px solid #4a756b; border-radius:8px; color:#a2f6dc; background:#162727; }
+:is(button,summary,input,textarea,select,a,[tabindex]):focus-visible { outline:3px solid #ffcf85; outline-offset:-3px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior:auto !important; transition-duration:0s !important; animation-duration:0.01ms !important; animation-iteration-count:1 !important; }
+}

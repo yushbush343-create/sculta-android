@@ -18,7 +18,7 @@
           <div class="brand-subtitle">Parametric modeling studio</div>
         </div>
       </div>
-      <div class="connection-state"><i id="status-dot" class="status-dot"></i><span id="engine-status">Starting local engine…</span></div>
+      <div class="connection-state"><i id="status-dot" class="status-dot"></i><span id="engine-status" role="status">Starting local engine…</span></div>
     </header>
 
     <nav class="actionbar" aria-label="Model actions">
@@ -51,6 +51,17 @@
         <button id="export-button" class="button button-outline" disabled>Export</button>
       </div>
     </nav>
+    <details id="guide">
+      <summary>Quick start · Build, edit and save</summary>
+      <ol>
+        <li>Tap Build to run the model script. Drag to orbit, pinch to zoom and tap a mesh to select it.
+          <button data-target="viewport-canvas">Go to model</button></li>
+        <li>Choose a workspace to narrow the tools. Use Find to locate a command without running it.
+          <button data-target="workspace">Choose workspace</button></li>
+        <li>Choose Sculta project and tap Export to save an editable copy. Use Import file to reopen it. For a 3D viewer, export GLB.
+          <button data-target="export-format">Go to export format</button></li>
+      </ol>
+    </details>
     <div class="level-tools checkpoint-bar">
       <output id="level-save" role="status">No checkpoint yet</output>
       <button type="button" id="checkpoint-save">Save local</button>
@@ -163,7 +174,7 @@
             <option value="paint">Paint</option><option value="rig">Rigging</option>
             <option value="animate">Animation</option><option value="render">Rendering</option>
           </select>
-          <button id="fold-tools">Hide tools</button><button id="commands">Find</button>
+          <button id="fold-tools">Hide tools</button><button id="commands" aria-haspopup="dialog" aria-controls="command-box">Find</button>
           <button id="focus-view">Full</button>
         </nav>
         <dialog id="command-box" aria-label="Find tools and help">
@@ -176,7 +187,7 @@
         </dialog>
         <div class="viewport" id="viewport">
           <div class="viewport-grid" aria-hidden="true"></div>
-          <canvas id="viewport-canvas" aria-label="Interactive three-dimensional model viewport"></canvas>
+          <canvas id="viewport-canvas" tabindex="0" aria-label="Interactive three-dimensional model viewport"></canvas>
           <div class="preview-placeholder" id="preview-placeholder">
             <div class="placeholder-cube"><span></span><span></span><span></span></div>
             <strong>Your model appears here</strong>

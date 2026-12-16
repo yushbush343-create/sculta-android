@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 39 silhouette vessels implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
+**Status:** Phase 40 release preparation in Cloud. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -515,13 +515,15 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Demonstrate creation through export.~~ The touch test draws an original reference, edits a fluted vessel, reopens the project and exports a 32 cm GLB for independent Blender checks.
 - [ ] On Tecno Spark 10 Pro with Android 13, test the native picker, large-image limits, touch editing, memory use, project reload and GLB export. Cloud browser tests simulate the Android callback.
 
-### 40 — Planned release
+### Phase 40 — Stability, accessibility and release preparation
 
-Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
-
-| Phase | Deliverable and acceptance |
-|---|---|
-| 40 | Regression and stress tests, accessibility, onboarding, documentation, release signing and distribution preparation. Publishing requires separate authorization. |
+- [x] ~~Quick start with links to the model, workspace selector and export controls.~~
+- [x] ~~Keyboard focus indicators, engine status announcements, reduced CSS motion and Escape handling in Find.~~
+- [x] ~~Stress exercise at 360 × 800 in Chromium.~~ Repeat workspace switching and Find dismissal 40 times, then rebuild the model ten times.
+- [x] ~~Build debug and release APKs, run release lint and verify signing with a disposable key.~~ A mismatched certificate was rejected. All 29 Cloud browser workflows passed.
+- [x] ~~Document device checks, backup, signing, upgrade and distribution steps.~~ See the [release checklist](RELEASE.md).
+- [ ] Test TalkBack, large text, thermal and memory behavior, project recovery and file access on the Tecno Spark 10 Pro. Complete earlier device and Studio checklists.
+- [ ] Confirm the production version, use the owner's signing certificate, and test installation and upgrades. Publishing requires separate approval.
 
 ### Engineering and release checklist
 
