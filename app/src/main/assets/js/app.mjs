@@ -1,3 +1,4 @@
+import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
@@ -370,6 +371,7 @@ function updateEditState(state) {
 }
 
 function renderRigPanel() {
+  syncWardrobe(viewport);
   if (!viewport) return;
   const state = viewport.describeRig();
   const canRig = Boolean(viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh && viewport.componentMode === 'object');
@@ -1586,3 +1588,4 @@ bindBases(async base=>{
   }finally{setBusy(false);}
 },notify);
 bindMotion(()=>viewport,scheduleCheckpoint);
+bindWardrobe(()=>viewport,scheduleCheckpoint);

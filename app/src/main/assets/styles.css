@@ -673,3 +673,9 @@ body.focus-view { overflow:hidden; }
 #acting input { min-width:0; flex:1; accent-color:#74e7c8; }
 #acting select, #acting button { min-height:44px; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }
 #acting output { min-width:38px; }
+#wardrobe { margin:8px 0; color:#c8d9d3; font-size:13px; }
+#wardrobe summary { line-height:44px; color:#74e7c8; }
+#wardrobe label { min-height:44px; display:flex; align-items:center; gap:8px; }
+#wardrobe input[type=range] { flex:1; min-width:0; accent-color:#74e7c8; }
+#wardrobe output { min-width:40px; }
+#wardrobe select, #wardrobe button { min-height:44px; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }

@@ -229,3 +229,11 @@ Open **Animation → Facial animation & shape keys → Landmarks & expressions**
 Mix left and right blinks, brow lift, grin, frown and four speech shapes. AA opens the jaw, EE widens the lips, OH rounds them and MBP closes them. Grin and AA together drive a smile correction. Tap **Key expression** to record a mix. **Key blink** inserts three keys over 230 milliseconds in the current clip. Check eyelids and mouth corners in close-up, especially on meshes with sparse facial geometry.
 
 **Load WAV guide** accepts local 16-bit PCM WAV files, mono or stereo, 8–48 kHz, up to 30 seconds and 6 MiB. **New clip from volume** copies non-speech expressions into a new linear clip and uses loudness at 20 samples per second to animate AA. Choose the other speech shapes manually for specific sounds. Playback starts the guide at the playhead. The recording stays in memory and is excluded from project and GLB files. Reattach it to the desired clip after reopening.
+
+### Hair and cloth (Phase 34)
+
+Select a character in Object mode at rest. Open **Animate → Hair & cloth**, choose ribbon cards or round curves and an optional cape, then tap **Fit & replace**. Refit after changing the settings or body proportions. Try **Preview motion** for wind alone or play the timeline for motion from the rig. **Reset drape** returns the outfit to its initial shape. The scene supports up to eight outfits.
+
+Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB includes the current outfit as static geometry. FBX omits it.
+
+With prepared assets run `node --expose-gc tests/wardrobe-benchmark.mjs` for the isolated solver measurement. Run `python tests/wardrobe-touch.py` before `blender -b --python-exit-code 1 -P tests/wardrobe-blender.py` to check the exported sample.

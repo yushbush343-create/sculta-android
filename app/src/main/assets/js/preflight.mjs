@@ -1,3 +1,4 @@
+import {isFabric} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
 
@@ -14,7 +15,11 @@ export function preflight(view,format,selected="") {
     if(o.visible===false&&!o.userData.componentOverlay&&(o.isMesh||o.isGroup)) warnings.push((o.name||'Hidden object')+' is excluded from export.');
   });
   root.traverseVisible(m=>{
-    if(!m.isMesh||m.userData.componentOverlay) return;
+    if(!m.isMesh||(m.userData.componentOverlay&&!isFabric(m))) return;
+    if(isFabric(m)){
+      if(fbx) { warnings.push('Hair and cloth are omitted from static FBX. Use GLB.');return; }
+      warnings.push(m.name+' exports as a static drape.');
+    }
     const label=m.name||'Mesh '+(rows.length+1);
     const error=msg=>errors.push(label+' — '+msg);
     const warn=msg=>warnings.push(label+' — '+msg);

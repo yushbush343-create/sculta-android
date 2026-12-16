@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 33 facial landmarks and voice-guided expression clips implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 34 hair and cloth implemented in Cloud. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -469,13 +469,20 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Add optional audio synchronization and check exported motion.~~ Local WAV volume drives AA in a new clip. The other speech shapes are manual. Chromium tested a synthetic guide and project reload. Blender sampled the exported blink, jaw opening and correction. Audio stays in the session.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Verify Android audio selection, audible sync during looping and scrubbing, and touch placement on a custom face. Inspect expression combinations on device.
 
-### 34–40 — Planned releases
+### Phase 34 — Hair and garments
+
+- [x] ~~Fit hair cards, swept curves and garments.~~ Scout and Pip wear capes. Reef wears a saddle cloth. Other upright meshes use an approximate fit.
+- [x] ~~Simulate secondary motion with pins and body collisions.~~ Three ellipsoids approximate the body. Extreme poses can clip. The solver does not handle self-collision.
+- [x] ~~Measure repeated playback.~~ Each starter passed 240 simulation steps with moving roots, stable pins and reset. On the Cloud host, 20 one-second cycles after warmup averaged 1.94 ms per solver step. Retained heap grew 107,264 bytes after forced collection. Array buffer size was unchanged. This excludes rendering.
+- [x] ~~Check project reload and GLB.~~ Chromium restored the fit and wind. Blender imported Scout, the swept hair and the cape with positive triangle areas. Only Sculta simulates the outfit.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Check touch controls, clipping during turns, repeated playback memory, thermals, project reload and frame rate on the phone.
+
+### 35–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 34 | Hair cards and curves, garment fitting, collisions, cloth and secondary motion. Measure stability and memory over repeated playback. |
 | 35 | HDR environments, area lights, cameras, depth of field, transparent and high-resolution stills, animation rendering. Complete an original character entirely on Android. |
 | 36 | Binary and skeletal FBX, texture packaging, axis and scale conversion, named clip management. Check materials and sampled poses independently. |
 | 37 | R15 templates, attachment helpers, naming, scale, weights and facial checks. Record actual Studio imports before labelling presets verified. |

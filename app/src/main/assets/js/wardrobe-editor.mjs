@@ -1,0 +1,71 @@
+import {fit,reset,detach,outfit,defaults} from './wardrobe.mjs';
+
+const panel=()=>document.getElementById('wardrobe');
+const el=k=>document.getElementById('wear-'+k);
+const report=text=>el('status').textContent=text;
+const preview=()=>panel().querySelector('[data-wear=preview]');
+let last;
+export function syncWardrobe(view){
+  const mesh=view?.selectedObject;
+  if(!panel().open||mesh===last) return;
+  const prior=outfit(last);
+  if(prior) prior.playing=false;
+  last=mesh;
+  const state=outfit(mesh);
+  for(const [key,value] of Object.entries(state?.settings??defaults)){
+    const field=el(key);
+    if(!field) continue;
+    if(field.type==='checkbox') field.checked=value;
+    else field.value=value;
+    if(field.type==='range') field.nextElementSibling.value=value+'%';
+  }
+  preview().textContent=state?.playing?'Pause preview':'Preview motion';
+  report(state?'Outfit fitted.':mesh?.isMesh?'Ready to fit.':'Choose a mesh in the scene.');
+}
+
+export function bindWardrobe(getView,save){
+  panel().ontoggle=()=>{
+    if(!panel().open){
+      const state=outfit(last);
+      if(state) state.playing=false;
+      last=null;
+    }else syncWardrobe(getView());
+  };
+  panel().oninput=e=>{
+    if(e.target.type==='range') e.target.nextElementSibling.value=e.target.value+'%';
+  };
+  panel().onclick=e=>{
+    const op=e.target.dataset.wear;
+    if(!op) return;
+    try{
+      const view=getView(),mesh=view?.selectedObject;
+      if(!mesh?.isMesh||mesh.isInstancedMesh||view.componentMode!=='object'||view.sculptMode||
+         view.paint||view.weights||view.retopo||view.savingWardrobe)
+        throw Error('Select a mesh in Object mode and finish other edits first.');
+      let state=outfit(mesh);
+      if(op==='fit'){
+        let count=0;
+        view.modelRoot.traverse(m=>{if(outfit(m)) count++;});
+        if(!state&&count>=8) throw Error('Mobile limit of eight outfits per scene.');
+        const settings={};
+        for(const key of Object.keys(defaults)){
+          const field=el(key);
+          settings[key]=field.type==='checkbox'?field.checked:field.type==='range'?field.valueAsNumber:field.value;
+        }
+        state=fit(mesh,settings);
+        view.hasWardrobe=true;
+      }else{
+        if(!state) throw Error('Fit the outfit first.');
+        if(op==='preview') state.playing=!state.playing;
+        if(op==='reset'){state.playing=false;reset(mesh,state);}
+        if(op==='remove'){detach(mesh);state=null;}
+      }
+      preview().textContent=state?.playing?'Pause preview':'Preview motion';
+      report(state?state.parts.map(p=>p.mesh.name+' · '+p.points.length+' particles').join(' / '):'Outfit removed.');
+      if(op==='fit'||op==='remove'){
+        view.hasEdits=true;
+        save();
+      }
+    }catch(error){report(error.message);}
+  };
+}

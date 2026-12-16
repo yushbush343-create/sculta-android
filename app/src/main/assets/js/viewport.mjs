@@ -1,3 +1,4 @@
+import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume} from './limb.mjs';
 import {baseBinding} from './bases.mjs';
@@ -76,8 +77,11 @@ export class ScultaViewport {
       throw Error('Use a self-contained GLB without external files.');
     }));
     this.gltfExporter = new GLTFExporter();
+    this.projectOutfits=new WeakMap();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode: (object, node) => {
+        const wardrobe=this.projectOutfits.get(object);
+        if(wardrobe) node.extras={...node.extras,scultaWardrobe:wardrobe.settings};
         if(organization.has(object)) node.extras={...node.extras,scultaOrganization:organization.get(object)};
         if (object === this.selectedObject) node.extras = {...node.extras, scultaSelected:true};
         const stack = this.modifierStacks.get(object.uuid);
@@ -1025,6 +1029,14 @@ export class ScultaViewport {
     }
     this.controls.update();
     this.updateAnimationPlayback(now);
+    if(this.hasWardrobe&&!this.savingWardrobe){
+      const seconds=Math.max(0,(now-(this.fabricFrame??now))/1000);
+      this.fabricFrame=now;
+      this.modelRoot?.traverse(object=>{
+        const state=outfit(object);
+        if(state) simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
+      });
+    }
     this.retopo?.sync();
     this.updateVertexMarkerSizes();
     const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
@@ -1112,10 +1124,14 @@ export class ScultaViewport {
   async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
     // Validate all detail data before replacing the currently open scene.
     const modifiers = new Map();
-    const paintData = [];
+    const paintData = [],outfits=[];
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      if(Object.hasOwn(mesh.userData,'scultaWardrobe')){
+        if(project&&mesh.isMesh) outfits.push([mesh,mesh.userData.scultaWardrobe]);
+        delete mesh.userData.scultaWardrobe;
+      }
       const control=mesh.userData.scultaControl;
       if(!project||typeof control?.end!=='string'||typeof control.ik!=='boolean') delete mesh.userData.scultaControl;
       const volume=mesh.userData.scultaVolume;
@@ -1246,10 +1262,15 @@ export class ScultaViewport {
       throw Error('Project snapshot contains no mesh.');
     }
     if (animation) this.prepareAnimationState(animation.animationTracks, animation.animationTime, animation.rigs);
+    if(outfits.length>8) throw Error('Mobile limit of eight outfits per scene.');
+    for(const [mesh,settings] of outfits) fitOutfit(mesh,settings);
+    this.hasWardrobe=outfits.length>0;
     return selection;
   }
 
   clearModel() {
+    this.hasWardrobe=false;
+    this.fabricFrame=null;
     this.discardRedo();
     this.pendingLoad = null;
     this.importedMixer?.stopAllAction();
@@ -2333,7 +2354,7 @@ export class ScultaViewport {
       oldOverlay.material.dispose();
       maskPreviews.delete(mesh);
     }
-    for(const child of [...mesh.children]) if(!child.userData.componentOverlay) skinned.add(child);
+    for(const child of [...mesh.children]) if(!child.userData.componentOverlay||isFabric(child)) skinned.add(child);
     if(faces.has(mesh)) {
       faces.set(skinned,faces.get(mesh));
       skinned.morphTargetDictionary={...mesh.morphTargetDictionary};
@@ -2740,8 +2761,12 @@ export class ScultaViewport {
     // Viewport-only overlays (including sculpt masks) must never become model geometry.
     const overlays = [];
     this.modelRoot.traverse((object) => {
-      if (object.userData.componentOverlay && object.parent) overlays.push({ object, parent: object.parent });
+      const state=outfit(object);
+      if(state) simulateOutfit(object,state,0,false);
+      if(project&&state) this.projectOutfits.set(object,state);
+      if (object.userData.componentOverlay && object.parent && (project||!isFabric(object))) overlays.push({ object, parent: object.parent });
     });
+    this.savingWardrobe=true;
     for (const { object, parent } of overlays) parent.remove(object);
     try {
       const result = await new Promise((resolve, reject) => {
@@ -2770,6 +2795,8 @@ export class ScultaViewport {
       return bytes;
     } finally {
       for (const { object, parent } of overlays) parent.add(object);
+      this.savingWardrobe=false;
+      this.projectOutfits=new WeakMap();
     }
   }
 
