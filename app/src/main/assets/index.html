@@ -198,14 +198,23 @@
           <small id="studio-info" role="status"></small>
         </details>
         <section class="sculpt-panel" aria-label="UV and texture paint">
-          <div class="sculpt-heading"><span>UV / BASE COLOR</span><button id="uv-open">Edit texture</button></div>
+          <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
           <div id="uv-panel" hidden>
             <div class="sculpt-actions">
               <label>Map size <select id="uv-size"><option>256</option><option selected>512</option><option>1024</option></select></label>
               <button data-uv="unwrap">Unwrap + pack</button>
               <button data-uv="existing">Use current UVs</button><button data-uv="pack">Pack islands</button>
+              <button data-uv="scan">Check overlaps</button>
             </div>
             <p id="uv-info" role="status">Unwrap a static mesh or use its existing UV map.</p>
+            <p id="uv-scan" role="status"></p>
+            <label>Paint channel <select id="uv-channel" disabled>
+              <option value="map">Base color</option><option value="roughnessMap">Roughness</option>
+              <option value="metalnessMap">Metalness</option><option value="normalMap">Normal</option>
+              <option value="emissiveMap">Emission</option><option value="aoMap">Ambient occlusion</option>
+            </select></label>
+            <label id="uv-scalar" hidden>Value <input id="uv-value" type="range" min="0" max="255" value="128"><output id="uv-number">128</output></label>
+            <small id="uv-hint"></small>
             <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
             <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
             <label><input type="checkbox" id="uv-check"> Checker</label>
@@ -215,7 +224,7 @@
               <button data-uv="up">↑ Up</button><button data-uv="down">↓ Down</button>
               <button data-uv="rotate">Rotate 90°</button><button data-uv="shrink">Shrink</button>
               <button data-uv="grow">Grow</button><button data-uv="png">Save PNG</button>
-              <label>Color <input id="uv-color" type="color" value="#ed3856"></label>
+              <label id="uv-tint">Color <input id="uv-color" type="color" value="#ed3856"></label>
               <label><input type="checkbox" id="uv-mirror"> Mirror X</label>
               <label>Radius <input id="uv-radius" type="range" min="2" max="60" value="16"></label>
               <label>Hardness <input id="uv-hard" type="range" min="0" max="100" value="65"></label>

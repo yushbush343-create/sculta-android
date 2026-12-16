@@ -1,8 +1,17 @@
 import {Vector3,Triangle} from '../vendor/three/build/three.module.js';
 
 export const paintings=new WeakMap();
+export const channels=['roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 export function validatePaint(data) {
   const limit = data?.size === 1024 ? 3 : 6;
+  if(data?.channels!==undefined){
+    if(!data.channels || typeof data.channels!=='object' || Array.isArray(data.channels))
+      throw Error('Invalid paint channels.');
+    for(const [name,stack] of Object.entries(data.channels)){
+      if(!channels.includes(name)||!Array.isArray(stack)||!stack.length||stack.length>limit)
+        throw Error('Invalid paint channel layers.');
+    }
+  }
   if (![256,512,1024].includes(data?.size) || !Array.isArray(data.layers) ||
       !data.layers.length || data.layers.length > limit || !Array.isArray(data.seams) ||
       data.seams.length > 90000 || !data.seams.every(edge => typeof edge === 'string')) {
@@ -36,23 +45,79 @@ function bounds(uv,ids) {
   return {x,y,w:u-x,h:v-y};
 }
 
-export function pack(input,charts) {
-  const uv=input.slice(), n=Math.ceil(Math.sqrt(charts.length));
-  for(const [j,faces] of charts.entries()) {
-    const ids=corners(faces), {x,y,w,h}=bounds(uv,ids);
-    const scale=.90/Math.max(w,h);
-    if(!Number.isFinite(scale)) throw Error('Collapsed UV island');
-    for(const i of ids) {
-      uv[2*i]=(j%n+.5+(uv[2*i]-x-w/2)*scale)/n;
-      uv[2*i+1]=(Math.floor(j/n)+.5+(uv[2*i+1]-y-h/2)*scale)/n;
+// Height-sorted shelves. Find the largest common scale, preserving chart ratios.
+export function pack(input,charts,size=512) {
+  const uv=input.slice();
+  const boxes=charts.map(faces=>{
+    const ids=corners(faces), box=bounds(input,ids);
+    if(!(box.w>0&&box.h>0)) throw Error('Collapsed UV island');
+    return {...box,ids};
+  }).sort((a,b)=>b.h-a.h||b.w-a.w);
+  if(!boxes.length) throw Error('No UV islands.');
+  const pad=2/size;
+  function layout(scale,write=false){
+    let x=0,y=0,row=0;
+    for(const box of boxes){
+      const w=box.w*scale+2*pad,h=box.h*scale+2*pad;
+      if(x+w>1){ y+=row; x=row=0; }
+      if(w>1||y+h>1) return false;
+      if(write) for(const i of box.ids){
+        uv[2*i]=x+pad+(input[2*i]-box.x)*scale;
+        uv[2*i+1]=y+pad+(input[2*i+1]-box.y)*scale;
+      }
+      x+=w;
+      row=Math.max(row,h);
+    }
+    return true;
+  }
+  let low=0,high=1/boxes.reduce((m,b)=>Math.max(m,b.w,b.h),0);
+  for(let i=0;i<28;i++){
+    const mid=(low+high)/2;
+    if(layout(mid)) low=mid;
+    else high=mid;
+  }
+  if(!low) throw Error('Too many islands for this resolution. Increase map size or reduce seams.');
+  layout(low,true);
+  return uv;
+}
+
+// Sweep bounding boxes, then test separating axes of both triangles.
+// Shared edges and zero-area faces have no interior intersection.
+export function overlaps(uv){
+  const boxes=[];
+  for(let i=0;i<uv.length;i+=6){
+    const [x,y,u,v,a,b]=uv.slice(i,i+6);
+    if((u-x)*(b-y)===(v-y)*(a-x)) continue;
+    boxes.push({x:Math.min(x,u,a),end:Math.max(x,u,a),y:Math.min(y,v,b),top:Math.max(y,v,b),i});
+  }
+  function separated(i,j){
+    for(let k=0;k<6;k+=2){
+      const p=i+k,q=i+(k+2)%6;
+      const nx=uv[p+1]-uv[q+1],ny=uv[q]-uv[p];
+      const dot=t=>nx*uv[t]+ny*uv[t+1];
+      const edge=dot(p),third=dot(i+(k+4)%6);
+      const a=dot(j),b=dot(j+2),c=dot(j+4);
+      if(Math.max(a,b,c)<=Math.min(edge,third)+1e-12 ||
+         Math.min(a,b,c)>=Math.max(edge,third)-1e-12) return true;
+    }
+    return false;
+  }
+  boxes.sort((a,b)=>a.x-b.x);
+  let count=0,budget=2000000;
+  for(let i=0;i<boxes.length;i++){
+    const a=boxes[i];
+    for(let j=i+1;j<boxes.length&&boxes[j].x<a.end;j++){
+      if(--budget<0) throw Error('Overlap scan limit reached. Check smaller mesh parts.');
+      const b=boxes[j];
+      if(a.y<b.top&&b.y<a.top&&!separated(a.i,b.i)&&!separated(b.i,a.i)) count++;
     }
   }
-  return uv;
+  return count;
 }
 
 // Split at seams and signed dominant-axis boundaries. Existing UVs join only
 // when both endpoints match in texture space.
-export function unwrap(g,seams=[],existing=false) {
+export function unwrap(g,seams=[],existing=false,size=512) {
   const cuts=new Set(seams), links=new Map(), graph=[], uv=new Float32Array(g.index.count*2);
   for(let f=0;f<g.index.count/3;f++) {
     graph.push([]);
@@ -86,7 +151,7 @@ export function unwrap(g,seams=[],existing=false) {
     }
     charts.push(island);
   }
-  return {charts,uv:existing?uv:pack(uv,charts)};
+  return {charts,uv:existing?uv:pack(uv,charts,size)};
 }
 
 export function transform(input,faces,action,step=.02) {

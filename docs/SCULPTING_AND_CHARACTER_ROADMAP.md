@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 27 guided quad cages implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 28 UV packing and layered PBR painting implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -427,13 +427,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Preview, discard, replace, undo, redo and restore from a project.~~ Chromium touch coverage at 390 × 844. Blender 4.3.2 imported the painted sample with 162 vertices and 160 valid quads.
 - [ ] Tecno Spark 10 Pro / Android 13 pending. Verify band feedback, orbit, preview responsiveness, red edges, undo and reopened projects on a limb mesh. No device connected in Cloud.
 
-### 28–40 — Planned releases
+### Phase 28 — UV packing and layered PBR painting
+
+- [x] ~~Pack islands and detect UV overlaps.~~ Height-sorted shelves, common scale and two pixels of padding per side. The scan excludes collapsed faces and shared edges. Complex folds inside an island may still overlap. Scan after packing.
+- [x] ~~Paint roughness, metalness, tangent normals, emission and AO in separate layer stacks.~~ Project files preserve editable layers. GLB flattens the channels. PNG saves the selected composite.
+- [x] ~~Check seam projection, color spaces and exported channels.~~ Chromium touched both sides of a split plane and restored the channel layers. Decoded GLB pixels matched the painted values. Blender 4.3.2 read two sRGB and three non-color images at 512 pixels.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Check strokes across curved seams, memory use at 512 and 1024, channel switching, Android file picker and project reload. No physical device connected in Cloud.
+
+### 29–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 28 | Improved packing and overlap detection. Layered roughness, metalness, normal, emissive and AO painting. Check seams, color spaces and exported channels. |
 | 29 | Normal, AO and curvature baking, procedural materials, reusable libraries and touch node editing. Transfer a high-detail sculpt onto a textured low-detail mesh. |
 | 30 | Original humanoid, stylized and creature bases. Proportion sliders, hands, feet, eyes, teeth and facial loops. Verify extreme proportions under posing. |
 | 31 | IK/FK, pole targets, constraints, control rigs, improved weights and corrective deformation. Test joint limits and stable switching. |
@@ -490,11 +496,11 @@ A short Chromium software-rendering sample of a 12-triangle box at 342 × 298 pi
 #### Phase 16 workflow and device checklist
 
 1. Save the project before editing. Choose a static, single-material mesh in Object mode with up to 30,000 triangles and no active masks, face sets, multiresolution levels, rigs or modifiers. Finish topology changes before painting.
-2. Open **Edit texture** and choose 256, 512 or 1024 pixels. Use current UVs in the unit square or **Unwrap + pack**. The editor groups connected faces by signed dominant axis and packs planar islands into padded cells. This can overlap on complex folds. Inspect the 2D checker and island outlines.
+2. Open **Edit texture** and choose 256, 512 or 1024 pixels. Use current UVs in the unit square or **Unwrap + pack**. The editor groups connected faces by signed dominant axis and packs planar islands into padded rows. This can overlap on complex folds. Inspect the 2D checker and island outlines.
 3. Toggle seams along a complete cut, then unwrap again. Select islands to move, rotate or scale. Transforming UVs changes surface placement of existing pixels. Keep the original project to revert layout changes.
 4. Add a layer. Paint on the mesh with Surface sphere or UV stamp, and directly on the map. Test mirrored strokes, picking, hardness, opacity, visibility, cancellation and paint history. The spherical brush can reach the opposite side of thin shells. Check seams and fast strokes on the Tecno.
-5. Save PNG through the Android picker. Reopen the Sculta project and verify seams, UVs, layers and colors. GLB carries a flattened base-color texture. Test in an independent viewer. The editor allows six layers at 256/512 and three at 1024. Canvas estimates exclude GPU allocations and compressed copies. The existing 12 MB embedded scene limit can still reject noisy textures.
-6. Normal, roughness, metallic and AO painting remain open. Verify projection quality on curved meshes and device memory before sign-off.
+5. Save PNG through the Android picker. Reopen the Sculta project and verify seams, UVs, layers and colors. GLB carries flattened PBR textures. Test in an independent viewer. The editor allows six layers at 256/512 and three at 1024. Canvas estimates exclude GPU allocations and compressed copies. The existing 12 MB embedded scene limit can still reject noisy textures.
+6. Phase 28 adds normal, roughness, metalness, emission and AO painting. Verify projection quality on curved meshes and device memory before sign-off.
 
 #### Phase 15 workflow and device checklist
 

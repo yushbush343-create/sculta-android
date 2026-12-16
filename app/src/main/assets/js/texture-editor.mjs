@@ -1,7 +1,7 @@
 import {layersFor} from './sculpt-layers.mjs';
 import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
-import {unwrap,pack,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
+import {unwrap,pack,overlaps,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
 
@@ -11,8 +11,9 @@ function surface(size) {
   c.width=c.height=size;
   return c.getContext('2d',{willReadFrequently:true});
 }
+const gray=n=>'#'+Math.round(n).toString(16).padStart(2,'0').repeat(3);
 function dab(ctx,x,y,r) {
-  const color=el('color').value;
+  const color=el('scalar').hidden?el('color').value:gray(+el('value').value);
   const grad=ctx.createRadialGradient(x,y,0,x,y,r);
   grad.addColorStop(0,color);
   grad.addColorStop(+el('hard').value/100,color);
@@ -23,7 +24,7 @@ function dab(ctx,x,y,r) {
 
 // Flatten each intersecting triangle in its own tangent plane. Map the
 // circular brush through that plane to reach both sides of UV cuts.
-function project(ctx,g,uv,center,r,size) {
+export function project(ctx,g,uv,center,r,size) {
   const p=g.attributes.position, index=g.index;
   const tri=new T.Triangle(), nearest=new T.Vector3();
   for(let i=0;i<index.count;i+=3) {
@@ -68,6 +69,14 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     const map=el('map'), preview=map.getContext('2d');
     const saved=paintings.get(mesh.material.map);
     let size,composite,texture,uv,charts,geometry=mesh.geometry,active=0,selected=0;
+    const stacks=new Map();
+    let channel='map',baseTexture;
+    el('channel').disabled=true;
+    el('channel').value='map';
+    el('scan').textContent='';
+    el('scalar').hidden=true;
+    el('tint').hidden=false;
+    el('hint').textContent='';
     let layers=[],seams=[],undo=[],redo=[],stroke=null;
     const abort=new AbortController();
     const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:abort.signal,capture:true});
@@ -88,6 +97,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       const [src,dst]=direction==='undo'?[undo,redo]:[redo,undo];
       if (!src.length || stroke) return false;
       const record=src.at(-1);
+      selectChannel(record.channel??'map');
       active=record.active;
       dst.push(stamp(snapshot(),record));
       current().ctx.putImageData(record.image,0,0);
@@ -96,7 +106,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       return true;
     }
     view.paint={close,mesh,
-      valid:()=>mesh.geometry===geometry && mesh.material.map===texture && view.modelRoot?.getObjectById(mesh.id)===mesh,
+      valid:()=>mesh.geometry===geometry && mesh.material.map===baseTexture && view.modelRoot?.getObjectById(mesh.id)===mesh,
       get drawing(){return !!stroke;},history:{scope:'paint',undo,redo,apply:replay}};
     el('open').textContent='Done';
     el('panel').hidden=false;
@@ -108,6 +118,10 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     function draw() {
       if(!uv) return;
       composite.clearRect(0,0,size,size);
+      if(channel!=='map'){
+        composite.fillStyle=stacks.get(channel).neutral;
+        composite.fillRect(0,0,size,size);
+      }
       for(const l of layers) if(l.visible) {
         composite.globalAlpha=l.opacity;
         composite.drawImage(l.ctx.canvas,0,0);
@@ -131,12 +145,31 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           preview.lineTo(uv[t]*size,uv[t+1]*size); preview.stroke();
         }
       }
-      el('info').textContent='Island '+(selected+1)+' / '+charts.length+' · '+seams.length+' seams · '+size+' px · '+((layers.length+4)*size*size/262144).toFixed(1)+' MiB canvas budget';
+      el('info').textContent='Island '+(selected+1)+' / '+charts.length+' · '+seams.length+' seams · '+size+' px · '+(([...stacks.values()].reduce((n,s)=>n+s.layers.length+1,3))*size*size/262144).toFixed(1)+' MiB canvas budget';
+    }
+    function selectChannel(name){
+      const prior=stacks.get(channel);
+      prior.active=active;
+      if(!abort.signal.aborted) prior.color=el('color').value;
+      channel=name;
+      const state=stacks.get(name);
+      ({layers,active,texture,composite}=state);
+      if(abort.signal.aborted) return;
+      el('channel').value=name;
+      const scalar=['roughnessMap','metalnessMap','aoMap'].includes(name);
+      el('scalar').hidden=!scalar;
+      el('tint').hidden=scalar;
+      el('color').value=state.color;
+      el('hint').textContent=scalar?'Linear value · black 0 to white 255':
+        name==='normalMap'?'Tangent RGB · flat #8080ff · positive Y':'sRGB color';
     }
     function save() {
-      paintings.set(texture,{size,seams:[...seams],layers:layers.map(l=>({
+      stacks.get(channel).encoded=layers.map(l=>({
         visible:l.visible,opacity:l.opacity,png:l.ctx.canvas.toDataURL()
-      }))});
+      }));
+      const channels={};
+      for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
+      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels});
       view.hasEdits=true;
       checkpoint();
     }
@@ -149,10 +182,55 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       draw();
     }
     function install(next) {
+      el('scan').textContent='';
       view.installUV(mesh,next);
       geometry=mesh.geometry;
       uv=next;
       draw(); save();
+    }
+    async function decode(stack){
+      return Promise.all(stack.map(async l=>{
+        const image=await decodePaintLayer(l,size);
+        const ctx=surface(size);
+        ctx.drawImage(image,0,0);
+        return {ctx,visible:!!l.visible,opacity:l.opacity};
+      }));
+    }
+    function makeChannel(name,decoded,encoded){
+      const material=mesh.material;
+      const neutral={roughnessMap:'#ffffff',metalnessMap:'#000000',normalMap:'#8080ff',
+        emissiveMap:'#000000',aoMap:'#ffffff'}[name];
+      const field=name.slice(0,-3);
+      if(!decoded){
+        const ctx=surface(size);
+        ctx.fillStyle=field==='roughness'||field==='metalness'?gray(material[field]*255):
+          field==='emissive'?'#'+material.emissive.getHexString():neutral;
+        ctx.fillRect(0,0,size,size);
+        const image=material[name]?.image;
+        if(image){
+          ctx.drawImage(image,0,0,size,size);
+          // glTF stores occlusion, roughness and metalness in R, G and B.
+          const component={ao:0,roughness:1,metalness:2}[field];
+          if(component!==undefined){
+            const pixels=ctx.getImageData(0,0,size,size),d=pixels.data;
+            const factor=field==='ao'?1:material[field];
+            for(let i=0;i<d.length;i+=4) d[i]=d[i+1]=d[i+2]=d[i+component]*factor;
+            ctx.putImageData(pixels,0,0);
+          }
+        }
+        decoded=[{ctx,visible:true,opacity:1}];
+      }
+      const composite=surface(size);
+      const texture=encoded&&material[name]?.isCanvasTexture?material[name]:new T.CanvasTexture(composite.canvas);
+      texture.image=composite.canvas;
+      texture.flipY=false;
+      texture.colorSpace=field==='emissive'?T.SRGBColorSpace:T.NoColorSpace;
+      if(field==='emissive') material.emissive.set(0xffffff);
+      if(field==='roughness'||field==='metalness') material[field]=1;
+      material[name]=texture;
+      material.needsUpdate=true;
+      stacks.set(name,{layers:decoded,encoded,texture,composite,active:0,neutral,
+        color:field==='normal'?'#80c0ee':'#ed3856'});
     }
     async function start(existing,data) {
       if(existing&&!geometry.attributes.uv) throw Error('No UVs yet. Choose Unwrap + pack.');
@@ -161,12 +239,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(data) {
         validatePaint(data);
         seams=data.seams;
-        layers=await Promise.all(data.layers.map(async l=>{
-          const image=await decodePaintLayer(l,size);
-          const ctx=surface(size);
-          ctx.drawImage(image,0,0);
-          return {ctx,visible:!!l.visible,opacity:l.opacity};
-        }));
+        layers=await decode(data.layers);
         if(abort.signal.aborted) return;
       } else {
         const ctx=surface(size);
@@ -175,7 +248,12 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(mesh.material.map?.image) ctx.drawImage(mesh.material.map.image,0,0,size,size);
         layers=[{ctx,visible:true,opacity:1}];
       }
-      const layout=unwrap(geometry,seams,existing);
+      const restored=[];
+      for(const [name,encoded] of Object.entries(data?.channels??{})){
+        restored.push([name,await decode(encoded),encoded]);
+        if(abort.signal.aborted) return;
+      }
+      const layout=unwrap(geometry,seams,existing,size);
       if(existing && layout.uv.some(v=>!Number.isFinite(v)||v<0||v>1))
         throw Error('Tiled UVs are unsupported. Unwrap into a single map first.');
       charts=layout.charts;
@@ -194,9 +272,19 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         mesh.material=old.clone();
         view.retiredMaterials.add(old);
       }
+      if(!mesh.material.isMeshStandardMaterial) view.standardMaterials(mesh);
       mesh.material.color.set(0xffffff);
       mesh.material.map=texture;
       mesh.material.needsUpdate=true;
+      baseTexture=texture;
+      stacks.set('map',{layers,active,texture,composite,encoded:data?.layers,color:el('color').value});
+      for(const args of restored){
+        makeChannel(...args);
+        selectChannel(args[0]);
+        draw();
+      }
+      selectChannel('map');
+      el('channel').disabled=false;
       const previous=view.closedPaint;
       if(data && previous?.mesh===mesh && previous.valid()) {
         undo.push(...previous.history.undo);
@@ -215,7 +303,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     listen(el('panel'),'click',async event=>{
       const action=event.target.dataset.uv;
-      if(!action) return;
+      if(!action||stroke) return;
       try {
         if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
         if(action==='unwrap' || (!uv && action==='existing')) {
@@ -228,12 +316,16 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         }
         if(action==='existing') return;
         if(action==='unwrap') {
-          const layout=unwrap(geometry,seams);
+          const layout=unwrap(geometry,seams,false,size);
           charts=layout.charts; selected=0;
           return install(layout.uv);
         }
-        if(action==='pack') return install(pack(uv,charts));
-        if(action==='png') return window.NativeBridge.saveExport('base-color.png','image/png',composite.canvas.toDataURL().split(',')[1]);
+        if(action==='scan'){
+          el('scan').textContent='Overlapping triangle pairs · '+overlaps(uv);
+          return;
+        }
+        if(action==='pack') return install(pack(uv,charts,size));
+        if(action==='png') return window.NativeBridge.saveExport(channel==='map'?'base-color.png':channel+'.png','image/png',composite.canvas.toDataURL().split(',')[1]);
         if(action==='add') {
           if(layers.length>=(size===1024?3:6)) throw Error('Layer memory limit reached at this resolution.');
           layers.push({ctx:surface(size),visible:true,opacity:1});
@@ -244,9 +336,23 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         sync(); save();
       } catch(error) { notify(error.message,true); }
     });
+    listen(el('value'),'input',()=>el('number').value=el('value').value);
     listen(el('panel'),'change',event=>{
       if(!uv) return;
       const id=event.target.id;
+      if(stroke){
+        el('channel').value=channel;
+        return sync();
+      }
+      if(id==='uv-channel'){
+        const name=el('channel').value;
+        const fresh=!stacks.has(name);
+        if(fresh) makeChannel(name);
+        selectChannel(name);
+        sync();
+        if(fresh) save();
+        return;
+      }
       if(id==='uv-layer') active=+el('layer').value;
       if(id==='uv-opacity'||id==='uv-visible') {
         current().opacity=+el('opacity').value/100;
@@ -255,7 +361,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
       sync();
     });
-    function snapshot() { return {active,image:current().ctx.getImageData(0,0,size,size)}; }
+    function snapshot() { return {channel,active,image:current().ctx.getImageData(0,0,size,size)}; }
     function finish(cancel=false) {
       if(!stroke) return;
       const before=stroke.before;
@@ -278,6 +384,10 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
       if(tool==='pick') {
         const rgb=composite.getImageData(u*size,v*size,1,1).data;
+        if(!el('scalar').hidden){
+          el('number').value=el('value').value=rgb[0];
+          return;
+        }
         el('color').value='#'+Array.from(rgb.slice(0,3),x=>x.toString(16).padStart(2,'0')).join('');
         return;
       }
@@ -325,7 +435,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(!uv||el('tool').value==='orbit') return;
         event.stopImmediatePropagation();
         if(stroke) return;
-        if(geometry!==mesh.geometry || mesh.material.map!==texture) {
+        if(geometry!==mesh.geometry || mesh.material.map!==baseTexture) {
           close();
           return notify('Mesh or texture changed. Reopen texture editing.',true);
         }

@@ -1175,7 +1175,8 @@ export class ScultaViewport {
     });
     // Decode one image at a time to bound temporary memory on the phone.
     for (const paint of paintData) {
-      for (const layer of paint.layers) await decodePaintLayer(layer,paint.size);
+      for (const stack of [paint.layers,...Object.values(paint.channels??{})])
+        for (const layer of stack) await decodePaintLayer(layer,paint.size);
     }
     // Bind before editing can rename nodes. The exporter also resolves UUIDs.
     for (const clip of gltf.animations) for (const track of clip.tracks) {

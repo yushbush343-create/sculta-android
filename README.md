@@ -134,6 +134,15 @@ See the [master roadmap and device checklists](docs/SCULPTING_AND_CHARACTER_ROAD
 
 ## Materials and textures
 
+### UV layout and PBR painting
+
+Select a static single-material mesh and open **Edit texture** in the UV workspace. Choose a resolution and unwrap or use current UVs. **Pack islands** fits charts at a common scale with two pixels of padding on each side. **Check overlaps** counts intersecting triangle pairs and ignores shared boundaries. A scan that exceeds two million candidate checks stops with a warning. Finish layout before painting. Repacking moves UVs without resampling the images.
+
+Select a channel to initialize its editable texture. Use **Add layer** for separate strokes, then adjust visibility or opacity. Base color and emission use sRGB. Roughness, metalness and ambient occlusion use linear values from 0 to 255. Normals take tangent-space RGB with positive Y and flat color #8080ff. Only the primary UV set is supported. Save a copy before editing imported maps with custom transforms or material multipliers.
+
+Save PNG exports the selected composite. GLB flattens each stack and packs roughness into green and metalness into blue. Save a Sculta project to keep the layers. Start at 256 or 512 pixels on mobile. Each channel allows six layers at these sizes or three at 1024. Large layered projects can exceed the 12 MB embedded scene limit.
+
+
 The Phase 4 material inspector edits the selected mesh with physically based base color, metallic, roughness, opacity, and emission settings. Five starter presets are included: Plastic, Metal, Glass, Rubber, and Ceramic. PNG, JPEG, and WebP base-color textures can be loaded from the Android device (12 MB limit). Material settings and image textures are included in edited GLB exports; material changes can be undone in the viewport history. The MCP interface also exposes material read, set, and preset tools for the currently selected mesh.
 
 ## Mesh editing
