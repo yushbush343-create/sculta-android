@@ -269,3 +269,13 @@ Open **Rig → Roblox R15 starters & checks**. Choose Harbor or Summit, adjust s
 Use **Select marker** and the Model workspace to move an attachment. Movement is relative to the parent bone. **Realign marker** restores its default position on the rest mesh. Run **Check current R15 scene** to inspect names, body bounds, triangle budgets, the hierarchy, skin weights, marker locations and missing facial targets.
 
 These starters have no cages or facial poses. Roblox Studio import and conversion of markers into attachments remain unverified. See the [R15 test procedure](docs/EXPORT_AND_STUDIO.md#r15-starters).
+
+### Phase 39 — Make a vessel from a silhouette
+
+Save your current scene first. Open **Model → Vessel from a silhouette**. Choose Urn, Bottle or Bowl, or tap **Trace image** and pick a side view you have permission to use. Use a single filled, symmetric shape with clear margins on a plain contrasting or transparent background. Android accepts PNG, JPEG and WebP up to 12 MiB and 16 megapixels.
+
+Drag the outline or adjust **Sample** and **Radius**. The dotted line shows the starting contour. Set height in centimeters, radial wall thickness in millimeters, flutes and glaze. Review warnings and use **Apply suggestions** or edit by hand. **Undo profile** reverses a repair. **Create new scene** revolves the 33 samples around a vertical axis and replaces the current scene after confirmation.
+
+Save a Sculta project to preserve the recipe. Reopen it, select the vessel and tap **Read selected mesh recipe** to make a variation. The recipe stores the generation settings and contour. Source pixels and subsequent mesh edits are excluded. Export GLB for interchange. The generated mesh uses vertex colors. Unwrap before texture painting. Handles, holes, asymmetric details and arbitrary photo reconstruction are outside this workflow.
+
+Run `python tests/vessel-touch.py` with the browser test dependencies to generate an original reference, project, recipe, render and GLB in /tmp. Then run `blender -b --python-exit-code 1 -P tests/vessel-blender.py` to check scale, vertex colors, closed edges, winding and face area.

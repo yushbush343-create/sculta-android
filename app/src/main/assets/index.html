@@ -434,6 +434,34 @@
           </div>
           <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
         </section>
+        <details id="vessel" class="sculpt-panel">
+          <summary>Vessel from a silhouette</summary>
+          <p>Choose a starter or a side view you have permission to use. Use a filled silhouette on a plain background, without handles or holes.</p>
+          <div class="sculpt-actions">
+            <select id="vessel-style" aria-label="Vessel starter"><option>Urn</option><option>Bottle</option><option>Bowl</option><option value="" disabled>Custom profile</option></select>
+            <button id="vessel-image">Trace image</button>
+            <button id="vessel-load">Read selected mesh recipe</button>
+          </div>
+          <canvas id="vessel-canvas" width="600" height="470" aria-label="Symmetric profile. Drag either edge or use sample and radius below."></canvas>
+          <small>Drag either edge to reshape the outline. The dotted line keeps the starting profile.</small>
+          <label>Sample<input type="range" id="vessel-row" min="0" max="32" value="16"><output></output></label>
+          <label>Radius<input type="range" id="vessel-radius" min="0" max="1500"><output></output></label>
+          <label>Height<input type="range" id="vessel-height" min="12" max="60"><output></output></label>
+          <label>Wall<input type="range" id="vessel-wall" min="2" max="12"><output></output></label>
+          <label>Flutes<input type="range" id="vessel-flutes" min="0" max="16"><output></output></label>
+          <label>Glaze<input type="color" id="vessel-color"></label>
+          <p id="vessel-report" role="status"></p>
+          <div class="sculpt-actions">
+            <button id="vessel-undo">Undo profile</button>
+            <button id="vessel-repair">Apply suggestions</button>
+            <button id="vessel-create">Create new scene</button>
+          </div>
+          <details><summary>Reusable recipe</summary>
+            <p>Copy the JSON to reuse this shape. Only the measured profile and settings are saved.</p>
+            <textarea id="vessel-json" aria-label="Vessel recipe JSON" spellcheck="false"></textarea>
+            <button id="vessel-apply">Load JSON</button>
+          </details>
+        </details>
         <section class="mesh-edit-panel" aria-label="Mesh component editing">
           <div class="mesh-edit-heading"><span>EDIT MODE</span><span id="mesh-edit-status">No component selected</span></div>
           <div class="mesh-mode-row" role="group" aria-label="Component selection mode">

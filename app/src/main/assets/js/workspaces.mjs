@@ -16,7 +16,7 @@ export function bindWorkspaces(view,notify) {
   const mode=el('workspace'), fold=el('fold-tools'), full=el('focus-view');
   const box=el('command-box'), query=el('command-query'), results=el('command-results');
   const panels=[
-    ['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
+    ['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
     ['[aria-label="Retopology"]',['model','sculpt']],
     ['[aria-label="Sculpting tools"]',['sculpt']],
     ['[aria-label="UV and texture paint"]',['paint','uv']],

@@ -701,3 +701,16 @@ body.focus-view { overflow:hidden; }
 #mcp-review-data { max-height:40vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; background:#0d1517; font-size:13px; }
 #mcp-review button, #mcp-rollback { min-height:44px; }
 #mcp-review-description { white-space:pre-line; overflow-wrap:anywhere; }
+#vessel summary { color:#7cebc8; line-height:44px; }
+#vessel p, #vessel small { color:#ccddd9; line-height:1.45; }
+#vessel label { display:grid; grid-template-columns:60px 1fr 72px; align-items:center; min-height:44px; }
+#vessel input { width:100%; min-width:0; accent-color:#68dcb5; }
+#vessel output { text-align:right; font-variant-numeric:tabular-nums; }
+#vessel-canvas { width:100%; touch-action:none; display:block; border-radius:10px; margin:10px 0; }
+#vessel button, #vessel select { min-height:44px; color:#dbf3ea; background:#192321; border:1px solid #42796a; border-radius:7px; padding:6px; }
+#vessel #vessel-create { color:#10201b; background:#74e7c8; }
+#vessel button:disabled { opacity:.48; }
+#vessel-json { width:100%; height:100px; background:#0e1719; color:#dcece6; }
+#vessel-report { white-space:pre-wrap; }
+#vessel-load, #vessel-create { grid-column:1/-1; }
+#vessel button { font-size:12px; }

@@ -1594,6 +1594,7 @@ bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint,protectScene
 import {bindFace,syncFace} from './face-editor.mjs';
 bindFace(()=>viewport,notify,scheduleCheckpoint);
 
+import {bindVessel} from './vessel-editor.mjs';
 import {bindBases} from './base-editor.mjs';
 import {bindR15} from './r15-editor.mjs';
 async function createBase(base,animation){
@@ -1605,13 +1606,24 @@ async function createBase(base,animation){
     const view=await ensureViewport();
     if(!view) throw Error('The interactive viewport is unavailable.');
     const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true}));
-    const filename=[base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
+    const vessel=base.userData.scultaLathe;
+    const filename=vessel?'Vessel-'+base.uuid+'.glb':
+      [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
     session.tx('reset');
     editor.value=base.name+' = load("'+filename+'")\n';
     updateLineCount();
     persistDraft();
+    if(vessel){
+      view.selectObject(view.modelRoot.getObjectByName(base.name).uuid);
+      buildTime.textContent='Vessel · REV '+(++currentRevision);
+      inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
+      if(el('preflight').open) checkExport();
+      scheduleCheckpoint();
+      notify('Vessel created. Save a project to keep the shape and recipe.');
+      return true;
+    }
     if(animation){
       view.selectObject(view.modelRoot.getObjectByName('LowerTorso_Geo').uuid);
       buildTime.textContent='R15 starter · REV '+(++currentRevision);
@@ -1632,6 +1644,7 @@ async function createBase(base,animation){
   }finally{setBusy(false);}
 }
 bindBases(createBase,notify);
+bindVessel(()=>viewport,createBase);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);

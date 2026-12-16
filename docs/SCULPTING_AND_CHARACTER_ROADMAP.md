@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 38 MCP controls implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
+**Status:** Phase 39 silhouette vessels implemented in Cloud. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -508,13 +508,19 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 - [x] ~~Restore the previous project.~~ The phone saves one pre-edit project in memory. The browser test compared mesh transforms across decline, approval and rollback. Ordinary undo and redo remain available for supported editor actions.
 - [ ] Deploy the matching relay with approval and refresh the client catalogue. Pair a Tecno with a test project, try blocked reads, decline and approve edits, let a request expire, stop the connection during review, and restore the prior scene. Verify downloads and large-file limits on the actual relay. Cloud browser tests use a simulated Android bridge.
 
-### 39–40 — Planned releases
+### Phase 39 — Reference-guided vessel creation
+
+- [x] ~~Trace a permitted side silhouette or start with a procedural profile.~~ Urn, bottle and bowl starters share an editable 33-point contour.
+- [x] ~~Inspect and repair the contour, undo changes and regenerate from a saved recipe.~~ Check narrow walls, abrupt transitions and small bases before scene replacement.
+- [x] ~~Demonstrate creation through export.~~ The touch test draws an original reference, edits a fluted vessel, reopens the project and exports a 32 cm GLB for independent Blender checks.
+- [ ] On Tecno Spark 10 Pro with Android 13, test the native picker, large-image limits, touch editing, memory use, project reload and GLB export. Cloud browser tests simulate the Android callback.
+
+### 40 — Planned release
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 39 | Reference-guided and procedural asset creation, iterative inspection, repair suggestions and repeatable recipes. Demonstrate an authorized end-to-end asset workflow. |
 | 40 | Regression and stress tests, accessibility, onboarding, documentation, release signing and distribution preparation. Publishing requires separate authorization. |
 
 ### Engineering and release checklist
