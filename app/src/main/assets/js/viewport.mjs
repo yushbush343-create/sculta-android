@@ -1143,7 +1143,7 @@ export class ScultaViewport {
         const saved = mesh.userData.scultaCage;
         delete mesh.userData.scultaCage;
         if (project) {
-          const cage = {points:saved.points,edges:saved.edges,faces:saved.faces};
+          const cage = {points:saved.points,edges:saved.edges,faces:saved.faces,bands:saved.bands};
           inspect(cage);
           cages.set(mesh,cage);
         }

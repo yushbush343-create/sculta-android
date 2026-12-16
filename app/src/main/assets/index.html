@@ -245,6 +245,21 @@
             <label><input id="cage-show" type="checkbox" checked> Cage</label>
             <label><input id="cage-through" type="checkbox" checked> X-ray</label>
             <p id="cage-report" role="status"></p>
+            <details>
+              <summary>Guided quads · 160 faces</summary>
+              <p>Choose the long axis of a closed, convex part. Tap the source to paint denser bands. Clear bands to switch axes.</p>
+              <label>Local axis <select id="cage-axis"><option>X</option><option selected>Y</option><option>Z</option></select></label>
+              <label>Tap tool <select id="cage-tool"><option>Points</option><option>Paint density</option><option>Erase density</option></select></label>
+              <p id="cage-density" role="status"></p>
+              <div class="sculpt-actions">
+                <button data-cage="resetBands">Clear bands</button>
+                <button data-cage="preview">Preview quads</button>
+                <button data-cage="apply">Replace cage</button>
+                <button data-cage="cancel">Discard preview</button>
+              </div>
+              <label><input type="checkbox" id="cage-bent"> Simulate 60° bend · red edges change over 20%</label>
+              <p id="cage-strain" role="status"></p>
+            </details>
             <small>Slide uses two edge ends and a third quad corner. Bridge uses two edges. Relax and shrinkwrap affect all points when none are selected. Mirror X copies across local X. Save the project to keep the cage.</small>
           </div>
         </section>

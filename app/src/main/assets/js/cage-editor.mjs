@@ -1,3 +1,4 @@
+import {generate,paintBand,bend} from './guided.mjs';
 import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
@@ -40,7 +41,11 @@ export function bindCage(getViewport,notify,checkpoint) {
     const previous=view.closedCage;
     const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
     view.closedCage=null;
-    let moving=false, auto=false;
+    let moving=false, auto=false, preview=null;
+    const axis=el('axis'),tool=el('tool'),bent=el('bent');
+    axis.selectedIndex=cage.bands?.axis??1;
+    tool.selectedIndex=0;
+    bent.checked=false;
     const button=name=>el('panel').querySelector('[data-cage='+name+']');
     function sync() {
       mesh.updateWorldMatrix(true,false);
@@ -75,27 +80,61 @@ export function bindCage(getViewport,notify,checkpoint) {
       sync();
       button('move').textContent=moving?'Tap surface · Cancel':'Move point';
       button('quad').textContent=auto?'Auto quad · On':'Auto quad · Off';
-      const info=inspect(cage);
+      const display=preview??cage;
+      if(cage.bands) axis.selectedIndex=cage.bands.axis;
+      axis.disabled=!!cage.bands||!!preview;
+      tool.disabled=!!preview||bent.checked;
+      button('apply').disabled=button('cancel').disabled=!preview;
+      const weights=cage.bands?.weights??Array(8).fill(0);
+      el('density').textContent='−'+'XYZ'[axis.selectedIndex]+'  '+weights.map(w=>'▁▃▅█'[w]).join(' ')+'  +'+'XYZ'[axis.selectedIndex];
+      if(tool.selectedIndex && !tool.disabled && cage.bands){
+        if(!geometry.boundingBox) geometry.computeBoundingBox();
+        const box=geometry.boundingBox;
+        const i=axis.selectedIndex;
+        const size=box.getSize(new T.Vector3());
+        const span=size.getComponent(i);
+        size.setComponent(i,span/8);
+        weights.forEach((weight,j)=>{
+          if(!weight) return;
+          const slab=new T.Mesh(new T.BoxGeometry(...size.toArray()),
+            new T.MeshBasicMaterial({color:0xffaa22,opacity:0.1*weight,transparent:true,depthWrite:false}));
+          box.getCenter(slab.position).setComponent(i,box.min.getComponent(i)+span*(j+0.5)/8);
+          overlay.add(slab);
+        });
+      }
+      const info=inspect(display);
+      const simulation=bent.checked?bend(display,geometry,axis.selectedIndex):null;
+      const points=simulation?.points??display.points;
+      const summary=result=>Math.round(result.peak*100)+'% peak · '+result.hot.length+' red edges';
+      el('strain').textContent=simulation?
+        (preview?'Current: '+summary(bend(cage,geometry,axis.selectedIndex))+' · Preview: ':'Current: ')+summary(simulation):'';
       const options={depthTest:!el('through').checked,depthWrite:false,transparent:true};
-      const positions=list=>new T.BufferGeometry().setFromPoints(list.map(i=>new T.Vector3(...cage.points[i])));
+      const positions=list=>new T.BufferGeometry().setFromPoints(list.map(i=>new T.Vector3(...points[i])));
       const lines=new T.LineSegments(positions(info.lines.flat()),new T.LineBasicMaterial({...options,color:0x20ffda}));
       lines.renderOrder=100;
       overlay.add(lines);
-      const selected=new Set(ids);
+      if(simulation){
+        const hot=new T.LineSegments(positions(simulation.hot.flat()),new T.LineBasicMaterial({...options,color:0xff3636}));
+        hot.renderOrder=103;
+        overlay.add(hot);
+      }
+      const selected=new Set(preview?[]:ids);
       for(const active of [false,true]) {
-        const list=cage.points.map((_,i)=>i).filter(i=>selected.has(i)===active);
+        const list=points.map((_,i)=>i).filter(i=>selected.has(i)===active);
         const dots=new T.Points(positions(list),new T.PointsMaterial({...options,color:active?0xffaa22:0x20ffda,size:active?16:12,sizeAttenuation:false}));
         dots.renderOrder=active?102:101;
         overlay.add(dots);
       }
-      el('report').textContent=[ids.length+' selected',cage.points.length+' points',info.lines.length+' edges',
-        info.quads+'/'+cage.faces.length+' quads',info.poles+' poles',info.stretched+' stretched',
+      el('report').textContent=[preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
+        info.quads+'/'+display.faces.length+' quads',info.poles+' poles',info.stretched+' stretched',
         info.winding+' winding conflicts',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
       for(const [name,stack] of [['undo',undo],['redo',redo]])
         el('panel').querySelector('[data-cage='+name+']').disabled=!stack.length;
     }
     function commit(next,selection=[],history=true) {
       inspect(next);
+      preview=null;
+      if(view.retopo?.history.apply===replay) bent.checked=false;
       if(history) { view.recordAction(cage); undo.push(cage); if(undo.length>30) undo.shift(); redo.length=0; }
       cage=next;
       cages.set(mesh,cage);
@@ -116,6 +155,19 @@ export function bindCage(getViewport,notify,checkpoint) {
       if(!el('show').checked) return notify('Show the cage to edit it.',true);
       try {
         const hit=view.raycaster.intersectObject(mesh,false)[0];
+        if(preview||bent.checked) throw Error('Finish preview and turn off bend to edit.');
+        if(tool.selectedIndex){
+          if(!hit) throw Error('Tap the visible source.');
+          const i=axis.selectedIndex;
+          geometry.computeBoundingBox();
+          const box=geometry.boundingBox;
+          const span=box.getSize(new T.Vector3()).getComponent(i);
+          if(!span) throw Error('No extent along this axis.');
+          const t=(mesh.worldToLocal(hit.point).getComponent(i)-box.min.getComponent(i))/span;
+          const bands=paintBand(cage.bands,i,t,tool.selectedIndex===1?1:-1);
+          if(bands.weights.every((w,j)=>w===(cage.bands?.weights[j]??0))) return;
+          return commit({...cage,bands:bands.weights.some(Boolean)?bands:undefined},ids);
+        }
         if(moving) {
           if(!hit) return notify('Tap the source to move the point.');
           moving=false;
@@ -142,12 +194,27 @@ export function bindCage(getViewport,notify,checkpoint) {
         if(auto && ids.length===4) commit(edit(cage,'face',ids));
       } catch(error) { notify(error.message,true); }
     }
-    el('panel').onchange=draw;
+    el('panel').onchange=()=>{
+      moving=false;
+      draw();
+    };
     el('panel').onclick=event=>{
       const action=event.target.dataset.cage;
       if(!action) return;
       try {
+        if(action==='cancel') { preview=null; bent.checked=false; return draw(); }
+        if(action==='apply'&&preview) return commit(preview);
+        if(action==='preview'){
+          preview=generate(geometry,axis.selectedIndex,cage.bands);
+          moving=auto=false;
+          tool.selectedIndex=0;
+          el('show').checked=true;
+          return draw();
+        }
+        if(preview||bent.checked) throw Error('Finish preview and turn off bend first.');
+        if(action==='resetBands') return commit({...cage,bands:undefined},ids);
         if(action==='move') {
+          tool.selectedIndex=0;
           if(ids.length!==1) throw Error('Select one point to move.');
           moving=!moving;
           return draw();

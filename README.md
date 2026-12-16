@@ -158,3 +158,11 @@ The Phase 2 viewport supports object, vertex, edge, and triangle-face selection,
 - Sculta: https://github.com/wrong-nebula/sculta (GPL-3.0-or-later).
 - Cloudflare Tunnel: https://github.com/cloudflare/cloudflared (Apache-2.0).
 - The bundled Cloudflare executable is built from the pinned upstream source release. Its license text is included at `app/src/main/assets/licenses/cloudflared-Apache-2.0.txt`.
+
+### Guided quad cages
+
+Select a static mesh in Object mode and open **Build cage → Guided quads**. Choose its long local axis. Select **Paint density** and tap the source to concentrate loops in one of eight bands. Amber bands show the affected range. Repeat up to three times or use **Erase density**. Clear bands to change axes.
+
+Use **Preview quads** and **Simulate 60° bend** to compare peak edge length changes with the current cage. Red edges stretch or compress by more than 20%. Turn off the simulation and choose **Replace cage** or **Discard preview**. Replacement supports undo. Save a Sculta project to keep the applied cage and density settings, or use **Save cage OBJ** to export the quads.
+
+Use a closed convex part of up to 30,000 triangles. The generator projects 160 quads from the bounding box center. Thin details, holes, branches and overlapping shells can be missed. The simulated hinge is a diagnostic and does not use rig weights or edit the source.

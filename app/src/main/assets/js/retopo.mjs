@@ -10,7 +10,9 @@ function check(ok,message='Invalid cage data') {
   if (!ok) throw new Error(message);
 }
 
-export function inspect({points,edges,faces}) {
+export function inspect({points,edges,faces,bands}) {
+  if (bands!==undefined) check([0,1,2].includes(bands?.axis) && Array.isArray(bands.weights) && bands.weights.length===8 &&
+    bands.weights.every(w=>Number.isInteger(w)&&w>=0&&w<=3),"Invalid density bands");
   check([points,edges,faces].every(a=>Array.isArray(a)&&a.length<=10000));
   const positions = new Set();
   for (const p of points) {
@@ -141,7 +143,7 @@ export function edit(cage,action,ids,snap=p=>p) {
       points[i]=snap(p.toArray());
     }
   }
-  const out={points,edges,faces};
+  const out={...cage,points,edges,faces};
   inspect(out);
   return out;
 }

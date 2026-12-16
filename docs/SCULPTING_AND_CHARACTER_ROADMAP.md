@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 26 sculpt layers and advanced brushes implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
+**Status:** Phase 27 guided quad cages implemented. Dynamic topology remains disabled. Phone, live relay and Studio checks pending.
 **Branch:** `feature/sculpt-viewport-foundation`  
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -420,13 +420,19 @@ Run `node scripts/profile-sculpt.mjs` after asset preparation. Cloud Node 22 mea
 
 The split benchmark uses the existing triangle knife on a voxel surface. It excludes picking, rendering, mask transfer and history. At 19,200 triangles even this isolated step exceeds 33 ms. Keep dynamic topology off pending incremental adjacency updates, attribute transfer and device measurements.
 
-### 27–40 — Planned releases
+### Phase 27 — Guided quad cages
+
+- [x] ~~Guide a welded quad cage by local axis and paint loop density.~~ Eight tap-painted bands redistribute a fixed 160 quads on closed, center-visible parts up to 30,000 source triangles. Sampled rays can miss small holes and concavities.
+- [x] ~~Compare edge flow under the same joint deformation.~~ A simulated 60° hinge highlights changes over 20%. On a 2 × 4 × 2 box the six-quad manual cage peaked at 38.4% absolute edge strain and the uniform generated cage at 55.8%. The coarse cage has no samples inside the joint. This measures local distortion. Overall skinning quality needs separate evaluation.
+- [x] ~~Preview, discard, replace, undo, redo and restore from a project.~~ Chromium touch coverage at 390 × 844. Blender 4.3.2 imported the painted sample with 162 vertices and 160 valid quads.
+- [ ] Tecno Spark 10 Pro / Android 13 pending. Verify band feedback, orbit, preview responsiveness, red edges, undo and reopened projects on a limb mesh. No device connected in Cloud.
+
+### 28–40 — Planned releases
 
 Follow this order. Each row needs a working touch workflow, regression tests, project round-trip and a device record.
 
 | Phase | Deliverable and acceptance |
 |---|---|
-| 27 | Guided quad remeshing, density painting and edge-flow diagnostics. Compare against manual cages under joint deformation. |
 | 28 | Improved packing and overlap detection. Layered roughness, metalness, normal, emissive and AO painting. Check seams, color spaces and exported channels. |
 | 29 | Normal, AO and curvature baking, procedural materials, reusable libraries and touch node editing. Transfer a high-detail sculpt onto a textured low-detail mesh. |
 | 30 | Original humanoid, stylized and creature bases. Proportion sliders, hands, feet, eyes, teeth and facial loops. Verify extreme proportions under posing. |
