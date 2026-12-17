@@ -42,44 +42,76 @@ export function autoWeights(position,rig) {
   });
 }
 
+export function weightForBone(g,i,bone) {
+  const {skinWeight:w,skinIndex:j}=g.attributes;
+  let total=0;
+  for(let k=0;k<4;k++) if(j.getComponent(i,k)===bone) total+=w.getComponent(i,k);
+  return total;
+}
+
 export function read(g,i) {
   const {skinWeight:w,skinIndex:j}=g.attributes, row=new Map();
-  for(let k=i*4;k<i*4+4;k++) if(w.array[k]>0) row.set(j.array[k],w.array[k]);
+  for(let k=0;k<4;k++) {
+    const weight=w.getComponent(i,k),bone=j.getComponent(i,k);
+    if(weight>0) row.set(bone,(row.get(bone)||0)+weight);
+  }
   return row;
 }
 
 export function write(g,i,row,limit=4) {
   const sorted=[...row].filter(([,w])=>w>0).sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,limit);
   const sum=sorted.reduce((n,p)=>n+p[1],0);
-  if(!sum) return;
+  if(!sum) return false;
+  const {skinWeight:w,skinIndex:j}=g.attributes;
+  let changed=false;
   for(let k=0;k<4;k++) {
-    g.attributes.skinIndex.array[i*4+k]=sorted[k]?.[0]??0;
-    g.attributes.skinWeight.array[i*4+k]=(sorted[k]?.[1]??0)/sum;
+    const prevBone=j.getComponent(i,k),prevWeight=w.getComponent(i,k);
+    j.setComponent(i,k,sorted[k]?.[0]??0);
+    w.setComponent(i,k,(sorted[k]?.[1]??0)/sum);
+    changed ||= prevBone!==j.getComponent(i,k) || prevWeight!==w.getComponent(i,k);
   }
+  return changed;
 }
 
-export function paint(g,bone,center,radius,strength,mode,limit=4,fallback=0) {
-  const p=g.attributes.position,temp=new T.Vector3(),changes=new Map();
-  const neighbors=new Map();
-  if(mode==='smooth') {
-    const idx=g.index?.array;
-    for(let k=0;k<(idx?.length??p.count);k+=3) {
-      const tri=[0,1,2].map(j=>idx?idx[k+j]:k+j);
-      for(const i of tri) {
-        if(!neighbors.has(i)) neighbors.set(i,new Set());
-        for(const j of tri) neighbors.get(i).add(j);
-      }
+function skinNeighbors(g) {
+  const idx=g.index,p=g.attributes.position,neighbors=new Map();
+  for(let k=0;k+2<(idx?.count??p.count);k+=3) {
+    const tri=idx?[idx.getX(k),idx.getX(k+1),idx.getX(k+2)]:[k,k+1,k+2];
+    for(const i of tri) {
+      if(!neighbors.has(i)) neighbors.set(i,new Set());
+      for(const j of tri) neighbors.get(i).add(j);
     }
   }
+  return neighbors;
+}
+
+// The rigged topology cannot change during a paint session.
+export function createWeightBrush(g) {
+  let neighbors;
+  return (bone,center,radius,strength,mode,limit,fallback)=>
+    paint(g,bone,center,radius,strength,mode,limit,fallback,
+      mode==='smooth'?(neighbors??=skinNeighbors(g)):undefined);
+}
+
+export function paint(g,bone,center,radius,strength,mode,limit=4,fallback=0,neighbors) {
+  const p=g.attributes.position,temp=new T.Vector3(),changes=new Map(),radius2=radius*radius;
+  if(mode==='smooth') neighbors??=skinNeighbors(g);
   for(let i=0;i<p.count;i++) {
-    const falloff=1-temp.fromBufferAttribute(p,i).distanceTo(center)/radius;
+    const distance2=temp.fromBufferAttribute(p,i).distanceToSquared(center);
+    if(distance2>=radius2) continue;
+    const falloff=1-Math.sqrt(distance2)/radius;
     const amount=mode==='replace'?falloff:strength*falloff;
     if(amount<=0) continue;
     const row=read(g,i),old=row.get(bone)||0;
     let target=mode==='add'?1:mode==='replace'?strength:0;
     if(mode==='smooth') {
-      const ns=[...(neighbors.get(i)||[i])];
-      target=ns.reduce((n,j)=>n+(read(g,j).get(bone)||0),0)/ns.length;
+      const ns=neighbors.get(i);
+      target=old;
+      if(ns?.size) {
+        let sum=0;
+        for(const j of ns) sum+=weightForBone(g,j,bone);
+        target=sum/ns.size;
+      }
     }
     const value=T.MathUtils.lerp(old,target,amount);
     if(value===old) continue;
@@ -92,8 +124,9 @@ export function paint(g,bone,center,radius,strength,mode,limit=4,fallback=0) {
     const sum=rest.reduce((n,p)=>n+p[1],0);
     changes.set(i,new Map([[bone,value],...rest.map(([id,w])=>[id,w*(1-value)/sum])]));
   }
-  for(const [i,row] of changes) write(g,i,row,limit);
-  return changes.size;
+  let count=0;
+  for(const [i,row] of changes) if(write(g,i,row,limit)) count++;
+  return count;
 }
 
 export function mirror(g,ids) {

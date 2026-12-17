@@ -21,16 +21,11 @@ export class SkinPreview {
 
   sync(root, strength) {
     this.strength.value = strength;
-    if (root !== this.root) {
-      this.root = root;
-      this.bodies = [];
-      root?.traverse(body => {
-        if (body.isSkinnedMesh && body.userData.scultaAnimationId === 'original-character-body') this.bodies.push(body);
-      });
-    }
-    for (const body of this.bodies ?? []) {
+    if (strength === 0) return;
+    root?.traverse(body => {
+      if (!body.isSkinnedMesh || body.userData.scultaAnimationId !== 'original-character-body') return;
       const material = body.material;
-      if (!material?.isMeshStandardMaterial || this.bound.has(material)) continue;
+      if (!material?.isMeshStandardMaterial || this.bound.has(material)) return;
       let shared = false;
       root.traverse(mesh => {
         if (mesh !== body && (mesh.material === material || mesh.material?.includes?.(material))) shared = true;
@@ -47,6 +42,6 @@ export class SkinPreview {
       skin.customProgramCacheKey = () => cache + ':skin-preview-v1';
       skin.needsUpdate = true;
       this.bound.add(skin);
-    }
+    });
   }
 }

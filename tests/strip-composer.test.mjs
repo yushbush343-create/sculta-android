@@ -74,3 +74,9 @@ test('shifted, retimed stepped keys switch exactly on their baked boundary',()=>
   near(move(baked,boundary),6);
   near(move(baked,boundary+.002),6);
 });
+
+test('adjacent stepped holds survive sequence baking even inside the guard interval',()=>{
+  const source=new T.VectorKeyframeTrack('leg.position',[0,.5,.5000005,1],[0,0,0,3,0,0,6,0,0,8,0,0],T.InterpolateDiscrete);
+  const baked=bakeStrips(T,'Adjacent keys',[{clip:clip('Step',source),start:0}]);
+  near(move(baked,.50000025),3);
+});

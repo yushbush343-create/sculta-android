@@ -5,7 +5,7 @@ import {stamp} from './history.mjs';
 import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
-import {read,paint,mirror,diagnose} from './character.mjs';
+import {read,createWeightBrush,weightForBone,mirror,diagnose} from './character.mjs';
 import {cages} from './retopo.mjs';
 
 const el=id=>document.getElementById('joint-'+id);
@@ -109,7 +109,7 @@ function remember(view,s,g,before) {
 }
 
 function enablePaint(view,mesh,s,save) {
-  const g=mesh.geometry,canvas=view.canvas;
+  const g=mesh.geometry,canvas=view.canvas,brush=createWeightBrush(g);
   const colors=new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
   const mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
   const abort=new AbortController(), options={capture:true,signal:abort.signal};
@@ -122,7 +122,7 @@ function enablePaint(view,mesh,s,save) {
   function update() {
     const bone=ids(s).indexOf(s.activeBoneId),color=new T.Color();
     for(let i=0;i<colors.count;i++) {
-      color.setHSL((1-(read(g,i).get(bone)||0))*.66,1,.5);
+      color.setHSL((1-(weightForBone(g,i,bone)))*.66,1,.5);
       colors.setXYZ(i,color.r,color.g,color.b);
     }
     colors.needsUpdate=true;
@@ -135,7 +135,7 @@ function enablePaint(view,mesh,s,save) {
     if(!hit) return;
     const boneIds=ids(s), bone=boneIds.indexOf(s.activeBoneId);
     const fallback=boneIds.indexOf(s.rig.rootId);
-    const count=paint(g,bone,mesh.worldToLocal(hit.point),
+    const count=brush(bone,mesh.worldToLocal(hit.point),
       g.boundingSphere.radius*Number(el('radius').value)/100,Number(el('strength').value)/100,
       el('mode').value,Number(el('max').value),fallback===bone?boneIds.findIndex((_,i)=>i!==bone):fallback);
     info(count?count+' vertices in brush · blue to red':'No weights changed. Try another bone, target or brush radius.');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
-import {template,autoWeights,paint,mirror,diagnose} from '../app/src/main/assets/js/character.mjs';
+import {template,autoWeights,createWeightBrush,paint,mirror,diagnose,read,weightForBone} from '../app/src/main/assets/js/character.mjs';
 import {normalizeSkinWeights} from '../app/src/main/assets/js/rigging-core.mjs';
 
 for(const kind of ['human','quad']) test(kind+' binds, paints and mirrors deterministically',()=>{
@@ -82,4 +82,46 @@ test('an unrepresentable weight edit on a one-bone rig is a no-op',()=>{
  assert.equal(paint(g,0,new T.Vector3(),.3,0,'replace',4,-1),0);
  assert.deepEqual([...g.attributes.skinIndex.array],[0,0,0,0]);
  assert.deepEqual([...g.attributes.skinWeight.array],[1,0,0,0]);
+});
+
+test('a capped stroke only adds history when normalized weights actually change',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3));
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0],4));
+ const center=new T.Vector3();
+ assert.equal(paint(g,1,center,.2,.25,'replace',1),0);
+ assert.deepEqual([...g.attributes.skinIndex.array],[0,0,0,0]);
+ assert.equal(paint(g,1,center,.2,.75,'replace',1),1);
+ assert.deepEqual([...g.attributes.skinIndex.array],[1,0,0,0]);
+ assert.deepEqual([...g.attributes.skinWeight.array],[1,0,0,0]);
+});
+
+
+test('brush reads normalized packed weights and combines repeated joint slots',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3));
+ g.setAttribute('skinIndex',new T.Uint8BufferAttribute([0,1,1,0],4));
+ g.setAttribute('skinWeight',new T.Uint8BufferAttribute([153,51,51,0],4,true));
+ assert.ok(Math.abs(weightForBone(g,0,1)-.4)<1e-9);
+ assert.ok(Math.abs(read(g,0).get(1)-.4)<1e-9);
+ assert.equal(paint(g,1,new T.Vector3(),1,.6,'replace'),1);
+ assert.ok(Math.abs(weightForBone(g,0,1)-.6)<1e-9);
+ assert.equal(diagnose(g,['hips','spine']).invalid,0);
+});
+
+test('reusable smoothing brush matches independent smoothing stamps exactly',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0, .5,0,0, 0,.5,0],3));
+ g.setIndex([0,1,2]);
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,1,0,0, 0,1,0,0, 1,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([.9,.1,0,0, .6,.4,0,0, .7,.3,0,0],4));
+ const other=g.clone(),brush=createWeightBrush(g);
+ for(const x of [0,.5,-.5,.2]){
+  const point=new T.Vector3(x,0,0);
+  assert.equal(brush(1,point,.8,.5,'smooth'),paint(other,1,point,.8,.5,'smooth'));
+ }
+ assert.deepEqual(g.attributes.skinIndex.array,other.attributes.skinIndex.array);
+ assert.deepEqual(g.attributes.skinWeight.array,other.attributes.skinWeight.array);
+ assert.equal(diagnose(g,['hips','spine']).invalid,0);
 });

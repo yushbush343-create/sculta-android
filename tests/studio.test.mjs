@@ -100,3 +100,22 @@ test('skin diffusion isolates shared materials and keeps one live uniform', asyn
   assert.equal(shader.uniforms.scultaSkinDiffusion.value, 0);
   assert.equal(standard.customProgramCacheKey().includes('skin-preview'), false);
 });
+
+test('skin diffusion follows a replaced original body in the same scene root', async () => {
+  const { SkinPreview } = await import('../app/src/main/assets/js/skin-preview.mjs');
+  const root=new T.Group(), preview=new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
+  const makeBody=()=>{
+    const mesh=new T.SkinnedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+    mesh.userData.scultaAnimationId='original-character-body';
+    return mesh;
+  };
+  const old=makeBody();
+  root.add(old);
+  preview.sync(root,.5);
+  assert.match(old.material.customProgramCacheKey(),/skin-preview/);
+  root.remove(old);
+  const next=makeBody();
+  root.add(next);
+  preview.sync(root,.75);
+  assert.match(next.material.customProgramCacheKey(),/skin-preview/);
+});

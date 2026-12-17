@@ -577,6 +577,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
   - [x] ~~Render sclera, iris, pupil, transparent cornea, lips, mouth interior and teeth as separate head-bound meshes.~~ Iris color is editable; Blender verified facial mesh binding and cornea alpha.
   - [x] ~~Use the correct linear base color and compare skin diffusion under real studio lights.~~ Studio has a direct-light skin diffusion control for original characters. The setting saves with the project; GLB and FBX keep standard materials.
+  - [x] ~~Refresh skin lighting when an Original Character body is replaced inside the same scene.~~ The live uniform still leaves GLB base colors unchanged.
   - [ ] Add spatial or depth-aware subsurface scattering. The current shader approximates its tonal effect; it does not simulate skin thickness, and the five swatch comparisons remain CPU approximations.
 - [x] 54. ~~**Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.~~ Length-preserving guide edits, seeded strands and cards held to a triangle budget (`hair.mjs`).
   - [x] ~~Expose hair color, length, density and curl, and prevent flat/zero-width cards and collapsed guide edits.~~
@@ -607,6 +608,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
   - [x] ~~Allow an exact 0% brush target and keep skin weights normalized.~~ The editor uses a valid alternate influence for a fully weighted root; an edit that a one-bone rig cannot represent is a no-op.
   - [x] ~~Preserve the pose while previewing rest-pose weight paint.~~ Leaving the tool restores the prior transforms; export ends the temporary preview rather than saving the rest pose.
+  - [x] ~~Reuse neighbors across smoothing stamps, read normalized packed weights, and skip no-op brush history.~~ The synthetic 40,000-vertex Node benchmark produced identical weights and dropped median warm smoothing time from about 71 ms to 1.7 ms per stamp. It does not measure raycasting, rendering, or Android performance.
   - [ ] Check stroke performance and heat-map cost on dense meshes on Android.
 - [x] 59. ~~**Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.~~ Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
   - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
@@ -615,6 +617,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Persist editable strip recipes alongside baked clips.~~ Mixed native and imported source snapshots, timing, weight and masks restore in the composer. Rebaking makes an additional clip; project-only snapshots stay out of standalone exports.
   - [x] ~~Edit imported cubic-spline tangents and keep the same spline through save, reopen, and GLB export.~~ The Dope sheet edits incoming and outgoing slopes per component, previews the updated curve, and supports undo. Key times, values, and other components are unchanged.
   - [x] ~~Keep shifted and retimed stepped keys from baking the previous pose at their boundary.~~ Continuous and cubic sources keep their existing sampling path.
+  - [x] ~~Use adjacent representable export times for hold boundaries.~~ Closely spaced stepped keys no longer blur together because of a fixed bake guard interval.
 - [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
   - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
@@ -648,6 +651,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 preview and timing audit** — 446 JS/WASM checks. Phone-sized Chromium tested hairstyle and skeleton changes during the first preview load, joint correction, project reopen and strip composition. Blender checked the reopened workflow’s animated FBX. No new APK, physical Android test or Roblox Studio import.
 
 **51–60 lower-body, weight paint, and cloth audit** — 448 JS/WASM checks passed. Phone-sized Chromium verified joint placement, paint/pose return, posed export, outfit save/reopen, and import/custom-rig correction. Blender opened the animated FBX. No Android APK, on-device profiling, or Roblox Studio import was tested.
+
+**51–60 brush, lighting, and close-key audit** — 453 JS/WASM checks. Phone-sized Chromium tested weight painting, undo and posed export, Studio skin lighting, and strip composition and reopen. Blender opened the animated FBX. No new Android APK, on-device profiling, or Roblox Studio import.
 
 #### 61–70 · Physics, effects and rendering
 

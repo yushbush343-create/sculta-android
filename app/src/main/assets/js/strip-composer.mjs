@@ -37,9 +37,15 @@ export function bakeStrips(THREE,name,strips) {
   const mark=time=>times.set(Math.fround(time),time);
   mark(0);mark(duration);
   for(let i=1;i<duration*30;i++) mark(i/30);
+  const bits=new DataView(new ArrayBuffer(4));
   const guard=(time,side)=>{
-    const near=Math.fround(time+side*Math.max(1e-6,time*2**-22));
-    if(near>0&&near<duration) mark(near);
+    // One exported Float32 tick is enough to encode a discontinuity. A fixed
+    // guard width can land on the wrong side of a neighboring authored key.
+    if(time<=0&&side<0) return;
+    bits.setFloat32(0,time);
+    bits.setUint32(0,bits.getUint32(0)+side);
+    const near=bits.getFloat32(0);
+    if(near>0&&near<duration&&!times.has(near)) mark(near);
   };
   for(const s of strips){
     if(!sources.has(s)) continue;
