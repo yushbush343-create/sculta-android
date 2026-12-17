@@ -726,3 +726,14 @@ body.focus-view { overflow:hidden; }
 
 #original-height { max-width:9rem; min-height:44px; }
 #original-proportions output { min-width:40px; text-align:right; }
+
+#original-character input[type="number"] { max-width:9rem; min-height:44px; }
+#original-appearance output { min-width:40px; text-align:right; }
+#original-rig-diagram { width:100%; max-width:420px; border:1px solid #397a61; border-radius:6px; color:#74e7c8; }
+#original-rig-diagram[hidden] { display:none; }
+#original-rig-status { min-height:1.25em; }
+#original-joint-mirror { flex:0 0 auto; }
+
+#original-lighting-list { list-style:none; padding:0; }
+#original-lighting-list li { display:flex; align-items:center; gap:8px; margin:4px 0; }
+#original-lighting-list i { display:inline-block; width:24px; height:14px; border:1px solid #397a61; border-radius:3px; }

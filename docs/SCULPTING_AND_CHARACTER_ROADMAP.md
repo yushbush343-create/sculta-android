@@ -565,22 +565,30 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Keep already-saved character meshes when the generator changes.~~ Reopening uses saved positions and triangles instead of requiring a new generator to reproduce them.
   - [ ] Assess the new proportions on the phone. The existing Scout, Pip and Reef base editor is unchanged.
 - [x] 52. ~~**Facial creation** — Refine facial topology and sculptable features while preserving expressions.~~ Ten mirrored features, expression rebasing and eyelid and lip loop checks (`facial.mjs`).
-  - [ ] Connect to the face editor and test on a real head with production edge loops.
+  - [x] ~~Expose the ten face controls for newly created Original Characters and reject face loops with missing or coincident vertices.~~
+  - [ ] Connect the sculpt and expression workflow on an existing production-topology head; the creation sliders do not replace it.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
-  - [ ] The comparison is a CPU approximation. Render subsurface and cornea layers in the Three.js viewport.
+  - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
+  - [ ] Add viewport cornea, teeth and subsurface rendering. Swatches are CPU approximations, not rendered material tests.
 - [x] 54. ~~**Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.~~ Length-preserving guide edits, seeded strands and cards held to a triangle budget (`hair.mjs`).
-  - [ ] Add a guide brush and alpha-textured cards. Measure card overdraw on the phone.
+  - [x] ~~Expose hair color, length, density and curl, and prevent flat/zero-width cards and collapsed guide edits.~~
+  - [ ] Add a viewport guide brush and alpha-textured cards; measure overdraw on the phone.
 - [x] 55. ~~**Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.~~ Five fabrics, capsule-body fitting and cloth with self-collision (`clothing.mjs`).
-  - [ ] Collision uses capsules, not the skinned mesh. Profile simulation time and memory on the phone.
+  - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
+  - [ ] Use skinned-mesh collision rather than capsules and measure mobile CPU and memory.
 - [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
-  - [ ] Only upright T-pose humanoids are handled. Add the skeleton preview overlay and test on a sculpted character.
+  - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
+  - [ ] Extend the preview to arbitrary sculpted bodies and non-T poses.
 - [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
-  - [ ] Add target and pole handles to the rig editor. Twist limits are not included.
+  - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
+  - [ ] Add draggable viewport handles and twist limits.
 - [x] 58. ~~**Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.~~ Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
-  - [ ] Add the on-screen brush and heat-map view. Check performance on dense meshes.
+  - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
+  - [ ] Check stroke performance and heat-map cost on dense meshes on Android.
 - [x] 59. ~~**Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.~~ Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
   - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
-  - [ ] Add Bézier handle editing to the timeline.
+  - [x] ~~Edit and persist outgoing Bézier handles for native object/bone keys in the Dope sheet; bake the same curve on export.~~ Capturing an original character’s motion also finds its imported wave.
+  - [ ] Add on-screen strip composition. Imported cubic-spline tangents remain read-only.
 - [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
   - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
@@ -594,6 +602,9 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] ~~Preserve skin weights when mirroring a vertex on the centerline.~~ Reject invalid brush coordinates; bind unweighted vertices to the root on conversion instead of collapsing them.
 - [x] ~~Fix fractional-repeat endpoints, zero-weight and fully faded strips, and non-finite timeline inputs.~~ Binary FBX keeps one key per FBX tick, even when authored keys and frame samples coincide.
 - [x] ~~Re-run the original-character touch/export workflow and the regression suite.~~ All 398 checks passed. Six previously saved body presets reopened without changing their geometry or weights. Blender opened the touch export with 17 bones, 17 skin groups, and matching wave poses. No physical Android or Roblox Studio testing in this batch.
+
+
+**51–60 gap pass** — Checked the existing implementation and editor path for each phase. The 390 × 844 touch flow verified creation, appearance controls, mirrored pre-bind correction, editable rig, IK/FK, weight heat map, cloth preview, animated FBX, an authored Bézier key after reopening, and rebuilding from the generated GLB. The reopened GLB timeline kept the eased midpoint. Blender imported the animated FBX with 17 bones, 17 weight groups, head-parented hair, and matching wave poses. All 408 JS/WASM tests passed. No Android APK, physical device checks, or Roblox Studio import were performed.
 
 #### 61–70 · Physics, effects and rendering
 

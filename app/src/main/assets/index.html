@@ -651,6 +651,35 @@
               <label>Neck length <input data-body-proportion="neck" type="range" min="75" max="125" value="100"><output>100%</output></label>
               <button id="original-reset" type="button">Reset to body type</button>
             </details>
+            <details id="original-appearance">
+              <summary>Face, skin &amp; hair</summary>
+              <label>Skin tone <select id="original-skin"></select></label>
+              <details>
+                <summary>Skin under five light setups</summary>
+                <p>Approximate color preview. This does not change viewport lighting.</p>
+                <ul id="original-lighting-list"></ul>
+              </details>
+              <label>Hair color <input id="original-hair-color" type="color" value="#6f583e"></label>
+              <label>Hair length (cm) <input id="original-hair-length" type="number" min="2" max="65" step="1" value="22"></label>
+              <label>Hair strands <input id="original-hair-density" type="number" min="1" max="400" step="1" value="80"></label>
+              <label>Hair curl <input id="original-hair-curl" type="range" min="0" max="100" value="0"><output>0%</output></label>
+              <div id="original-face-controls"></div>
+            </details>
+            <details id="original-rig-preview">
+              <summary>Check skeleton before binding</summary>
+              <button id="original-show-rig" type="button">Preview fitted joints</button>
+              <svg id="original-rig-diagram" viewBox="0 0 420 220" role="img" aria-label="Front view of fitted joints" hidden></svg>
+              <fieldset id="original-rig-fields" disabled>
+                <legend>Joint position (m)</legend>
+                <label>Joint <select id="original-joint"></select></label>
+                <label>X <input id="original-joint-x" type="number" inputmode="decimal" step="0.005"></label>
+                <label>Y <input id="original-joint-y" type="number" inputmode="decimal" step="0.005"></label>
+                <label>Z <input id="original-joint-z" type="number" inputmode="decimal" step="0.005"></label>
+                <label><input id="original-joint-mirror" type="checkbox" checked> Mirror the opposite joint</label>
+                <button id="original-apply-joint" type="button">Apply joint correction</button>
+              </fieldset>
+              <p id="original-rig-status" role="status"></p>
+            </details>
             <button id="original-create" type="button">Create rigged character</button>
             <p>Use Play to preview the wave. Export as a Sculta project to reopen it, or choose Binary FBX to keep the skeleton and animation.</p>
           </details>
@@ -726,10 +755,10 @@
               <button data-joint="edit">Update bone</button><button data-joint="add">Add child</button>
               <button data-joint="rest">Rest pose</button><button data-joint="unbind">Unbind mesh</button>
               <button data-joint="paint">Paint weights</button><button data-joint="mirror">Mirror +X to −X</button>
-              <label>Brush<select id="joint-mode"><option value="add">Add</option><option value="erase">Reduce</option><option value="smooth">Smooth</option></select></label>
+              <label>Brush<select id="joint-mode"><option value="add">Add</option><option value="erase">Reduce</option><option value="replace">Set target</option><option value="smooth">Smooth</option></select></label>
               <label>Max influences<select id="joint-max"><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
               <label>Radius %<input id="joint-radius" type="range" min="1" max="150" value="25"></label>
-              <label>Strength<input id="joint-strength" type="range" min="1" max="100" value="50"></label>
+              <label>Strength / target %<input id="joint-strength" type="range" min="1" max="100" value="50"></label>
               <button data-joint="undo">Undo weights</button><button data-joint="redo">Redo weights</button>
               <button data-joint="inspect">Check pose</button>
             </div>
@@ -812,6 +841,15 @@
             <button data-motion="copy">Duplicate</button>
             <button data-motion="delete">Delete key</button>
             <button data-motion="undo">Undo last edit</button>
+            <fieldset id="motion-ease-fields" disabled>
+              <legend>Bézier to the next key</legend>
+              <p>Native object or bone keys only. These handles change the timing of the outgoing segment.</p>
+              <label>First handle X <input id="motion-ease-0" type="number" min="0" max="1" step="0.01" value="0.42"></label>
+              <label>First handle Y <input id="motion-ease-1" type="number" min="0" max="1" step="0.01" value="0"></label>
+              <label>Second handle X <input id="motion-ease-2" type="number" min="0" max="1" step="0.01" value="0.58"></label>
+              <label>Second handle Y <input id="motion-ease-3" type="number" min="0" max="1" step="0.01" value="1"></label>
+              <button data-motion="ease">Apply Bézier</button><button data-motion="clearEase">Reset segment</button>
+            </fieldset>
             <details>
               <summary>Pose library &amp; retargeting</summary>
               <label>Name <input id="motion-name" maxlength="40"></label>

@@ -21,8 +21,12 @@ function normalizeKeyframe(input) {
   const quaternion = vector(transform.quaternion ?? [0, 0, 0, 1], 4, 'Quaternion');
   const length = Math.hypot(...quaternion);
   if (length < 1e-8) throw new RangeError('Quaternion cannot be zero.');
+  const ease=input.ease;
+  if(ease!=null&&(!Array.isArray(ease)||ease.length!==4||
+    !ease.every(n=>Number.isFinite(n)&&n>=0&&n<=1))) throw new RangeError('Bézier handles need four values from 0 to 1.');
   return {
     time,
+    ...(ease==null?{}:{ease:ease.slice()}),
     transform: {
       position: vector(transform.position ?? [0, 0, 0], 3, 'Position'),
       quaternion: Math.abs(length - 1) < 1e-7 ? quaternion : quaternion.map((value) => value / length),
@@ -46,6 +50,8 @@ export function createAnimationTrack(objectId, keyframes = [], step = false) {
 export function upsertKeyframe(track, input) {
   const current = createAnimationTrack(track?.objectId, track?.keyframes ?? [],track?.step);
   const keyframe = normalizeKeyframe(input);
+  const oldKey=current.keyframes.find(k=>k.time===keyframe.time);
+  if(input.ease===undefined&&oldKey?.ease)keyframe.ease=oldKey.ease.slice();
   const next = current.keyframes.filter((item) => item.time !== keyframe.time);
   if (next.length >= MAX_KEYFRAMES) throw new RangeError('Animation track has reached its keyframe limit.');
   next.push(keyframe);
@@ -72,6 +78,49 @@ function slerp(a, b, t) {
   return a.map((value, index) => value * left + end[index] * right);
 }
 
+export function bezierProgress([x1,y1,x2,y2],fraction) {
+  if(fraction<=0)return 0;
+  if(fraction>=1)return 1;
+  const cubic=(a,b,t)=>3*a*t*(1-t)**2+3*b*t*t*(1-t)+t**3;
+  let low=0,high=1;
+  for(let i=0;i<28;i++){
+    const mid=(low+high)/2;
+    if(cubic(x1,x2,mid)<fraction)low=mid;else high=mid;
+  }
+  return cubic(y1,y2,(low+high)/2);
+}
+
+function between(leftKey,rightKey,at) {
+  const fraction=(at-leftKey.time)/(rightKey.time-leftKey.time);
+  const amount=leftKey.ease?bezierProgress(leftKey.ease,fraction):fraction;
+  const lerp=(a,b)=>a.map((v,i)=>v+(b[i]-v)*amount);
+  return {
+    position:lerp(leftKey.transform.position,rightKey.transform.position),
+    quaternion:slerp(leftKey.transform.quaternion,rightKey.transform.quaternion,amount),
+    scale:lerp(leftKey.transform.scale,rightKey.transform.scale)
+  };
+}
+
+// Bake only curved segments; linear and stepped keys keep their original sparse representation.
+export function bakeAnimationKeys(track) {
+  const keys=track.keyframes;
+  if(track.step||!keys.some(k=>k.ease))return keys;
+  const baked=[];
+  for(let i=0;i<keys.length;i++){
+    const start=keys[i],end=keys[i+1];
+    baked.push(start);
+    if(!start.ease||!end)continue;
+    const count=Math.ceil((end.time-start.time)*30);
+    if(baked.length+count>180000)throw new RangeError('Shorten Bézier tracks before exporting.');
+    for(let f=1;f<count;f++){
+      const time=start.time+(end.time-start.time)*f/count;
+      if(Math.fround(time)<=Math.fround(baked.at(-1).time)||Math.fround(time)>=Math.fround(end.time))continue;
+      baked.push({time,transform:between(start,end,time)});
+    }
+  }
+  return baked;
+}
+
 export function sampleAnimationTrack(track, time) {
   const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? [],track?.step);
   const at = Math.max(0, finite(time, 'Playback time'));
@@ -84,13 +133,8 @@ export function sampleAnimationTrack(track, time) {
   const leftKey = keys[right - 1];
   const rightKey = keys[right];
   if(normalized.step) return structuredClone((at===rightKey.time?rightKey:leftKey).transform);
-  const amount = (at - leftKey.time) / (rightKey.time - leftKey.time);
-  const lerp = (a, b) => a.map((value, index) => value + (b[index] - value) * amount);
-  return {
-    position: lerp(leftKey.transform.position, rightKey.transform.position),
-    quaternion: slerp(leftKey.transform.quaternion, rightKey.transform.quaternion, amount),
-    scale: lerp(leftKey.transform.scale, rightKey.transform.scale)
-  };
+  if (at === rightKey.time) return structuredClone(rightKey.transform);
+  return between(leftKey,rightKey,at);
 }
 
 export function animationDuration(tracks) {

@@ -16,7 +16,7 @@ import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFi
 import {bindMcpEditor} from './mcp-editor.mjs';
 import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
 import { animationTimelineEnd } from './animation-core.mjs';
-import { BODY_TYPES } from './anatomy.mjs';
+import { bindOriginalCharacter } from './original-character-editor.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -1703,41 +1703,7 @@ async function createBase(base,animation,clips){
   }finally{setBusy(false);}
 }
 bindBases(createBase,notify);
-const originalProportions=[...el('original-proportions').querySelectorAll('[data-body-proportion]')];
-function showProportion(input){
-  input.nextElementSibling.value=input.value+'%';
-}
-function resetOriginalProportions(){
-  const preset=BODY_TYPES[el('original-body').value];
-  for(const input of originalProportions){
-    input.value=preset[input.dataset.bodyProportion];
-    showProportion(input);
-  }
-}
-el('original-body').onchange=()=>{
-  el('original-height').value=(1.75*BODY_TYPES[el('original-body').value].height/100).toFixed(2);
-  resetOriginalProportions();
-};
-el('original-reset').onclick=resetOriginalProportions;
-for(const input of originalProportions) input.addEventListener('input',()=>showProportion(input));
-el('original-create').onclick=async()=>{
-  if(appBusy||!session) return;
-  const button=el('original-create');
-  button.disabled=true;
-  try {
-    const height=el('original-height');
-    if(!height.reportValidity()) return;
-    const {animateCharacter,createCharacter,rigCharacter}=await import('./character-workflow.mjs');
-    const {buildCharacterExport}=await import('./character-workflow-export.mjs');
-    const character=animateCharacter(rigCharacter(createCharacter({
-      name:'OriginalCharacter',bodyType:el('original-body').value,heightMeters:height.valueAsNumber,
-      proportions:{height:100,...Object.fromEntries(originalProportions.map(input=>[input.dataset.bodyProportion,input.valueAsNumber]))}
-    })));
-    const {root,clips}=buildCharacterExport(character);
-    await createBase(root,undefined,clips);
-  } catch(error) { notify(error.message,true); }
-  finally { button.disabled=false; }
-};
+bindOriginalCharacter(createBase,notify);
 
 bindVessel(()=>viewport,createBase);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);

@@ -3,7 +3,7 @@
 // Everything is pure data, so it runs the same in the WebView on Android and in the Node tests.
 import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mjs';
 import { applyFaceFeatures } from './facial.mjs';
-import { eyeMaterial, skinMaterial, hexToRgb } from './character-materials.mjs';
+import { eyeMaterial, skinMaterial, hexToLinearRgb, hexToRgb } from './character-materials.mjs';
 import { createGuide, createStrandGroup, generateCards, growStrands } from './hair.mjs';
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
 import { createRig } from './rigging-core.mjs';
@@ -13,6 +13,7 @@ import { createProject, packProject, unpackProject } from './project-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 
 const FORMAT = 'sculta-character', VERSION = 1, RING = 12;
+const DEFAULT_HAIR = { strands:80, length:.22, seed:1, curl:0, color:'#6f583e' };
 
 // ---- create ---------------------------------------------------------------------------------------------------
 
@@ -88,13 +89,14 @@ function characterSurfaces(spec) {
   const skin = skinMaterial({ tone: spec.skinTone }), eyes = eyeMaterial({ iris: spec.irisColor });
   return { materials: { skin, eyes }, parts: [
     { name: 'Body', material: { name: 'Skin', color: hexToRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
-    { name: 'Hair', material: { name: 'Hair', color: [.16, .1, .06], roughness: .6, metallic: 0 } }
+    { name: 'Hair', material: { name: 'Hair', color: spec.hair?.color ? hexToLinearRgb(spec.hair.color) : [.16,.1,.06], roughness: .6, metallic: 0 } }
   ] };
 }
 
 export function createCharacter(spec = {}) {
-  const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', hair: { strands: 80, length: .22, seed: 1 }, ...spec };
+  const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', ...spec, hair: { ...DEFAULT_HAIR, ...spec.hair } };
   if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
+  if (!/^#[0-9a-f]{6}$/i.test(s.hair.color)) throw new RangeError('Hair color must be a #rrggbb color.');
   if (!(s.heightMeters > .5 && s.heightMeters < 2.6)) throw new RangeError('Height must be from 0.5 to 2.6 metres.');
   const controls = proportionControls(s.bodyType, s.proportions), marks = anatomyLandmarks(controls, s.heightMeters);
   const problems = checkAnatomy(marks);
@@ -102,7 +104,7 @@ export function createCharacter(spec = {}) {
   const built = buildBody(marks);
   const body = applyFaceFeatures(built.positions, faceLandmarks(built.head), s.face, built.head.headH);
   const roots = Array.from({ length: 10 }, (_, i) => [Math.cos(i * .628) * built.head.headR * .55, built.head.chinY + built.head.headH * .98, Math.sin(i * .628) * built.head.headR * .55]);
-  const group = createStrandGroup('hair', roots.map((r) => createGuide(r, [r[0], .5, r[2]], s.hair.length, { segments: 5 })), { width: .01 });
+  const group = createStrandGroup('hair', roots.map((r) => createGuide(r, [r[0], .5, r[2]], s.hair.length, { segments: 5, curl:s.hair.curl })), { width: .01 });
   const strands = growStrands(group, Math.max(1, s.hair.strands), s.hair.seed);
   const cards = generateCards(group, strands, { budget: 1500, cardWidth: .04 });
   const { materials, parts } = characterSurfaces(s);
@@ -117,8 +119,9 @@ export function createCharacter(spec = {}) {
 
 // ---- rig --------------------------------------------------------------------------------------------------------
 
-export function rigCharacter(character, { smooth = 2 } = {}) {
+export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const body = character.meshes[0], session = startRigSession(body.positions);
+  if(joints)session.joints=structuredClone(joints);
   const issues = validateSkeleton(session.joints, body.positions);
   if (issues.length) throw new RangeError(`Rigging stopped: ${issues[0]}`);
   const { rig, influences } = bindSkeleton(session);

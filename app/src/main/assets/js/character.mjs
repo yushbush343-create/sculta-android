@@ -72,10 +72,11 @@ export function paint(g,bone,center,radius,strength,mode,limit=4,fallback=0) {
     }
   }
   for(let i=0;i<p.count;i++) {
-    const amount=strength*(1-temp.fromBufferAttribute(p,i).distanceTo(center)/radius);
+    const falloff=1-temp.fromBufferAttribute(p,i).distanceTo(center)/radius;
+    const amount=mode==='replace'?falloff:strength*falloff;
     if(amount<=0) continue;
     const row=read(g,i),old=row.get(bone)||0;
-    let target=mode==='add'?1:0;
+    let target=mode==='add'?1:mode==='replace'?strength:0;
     if(mode==='smooth') {
       const ns=[...(neighbors.get(i)||[i])];
       target=ns.reduce((n,j)=>n+(read(g,j).get(bone)||0),0)/ns.length;

@@ -98,12 +98,16 @@ export function checkFaceLoops(positions, loops, minimum = 8) {
   for (const [name, ring] of Object.entries(loops)) {
     if (!Array.isArray(ring) || ring.length < minimum) { issues.push(`${name} needs at least ${minimum} vertices.`); continue; }
     if (new Set(ring).size !== ring.length) { issues.push(`${name} repeats a vertex.`); continue; }
+    if (ring.some(i=>!Number.isInteger(i)||i<0||i*3+2>=positions.length||
+      ![positions[i*3],positions[i*3+1],positions[i*3+2]].every(Number.isFinite))) {
+      issues.push(`${name} references a missing or invalid vertex.`); continue;
+    }
     const gaps = ring.map((v, i) => {
       const w = ring[(i + 1) % ring.length];
       return Math.hypot(positions[v * 3] - positions[w * 3], positions[v * 3 + 1] - positions[w * 3 + 1], positions[v * 3 + 2] - positions[w * 3 + 2]);
     });
     const sorted = [...gaps].sort((x, y) => x - y), median = sorted[sorted.length >> 1];
-    if (gaps.some((g) => g < median / 3 || g > median * 3)) issues.push(`${name} has uneven spacing.`);
+    if (gaps.some((g) => g < 1e-9 || g < median / 3 || g > median * 3)) issues.push(`${name} has uneven spacing.`);
   }
   return issues;
 }

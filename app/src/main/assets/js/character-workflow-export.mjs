@@ -26,6 +26,8 @@ export function buildCharacterExport(character) {
   root.name = character.spec.name;
   const body = new T.SkinnedMesh(...surface(meshes[0]));
   body.name = meshes[0].name;
+  body.userData.scultaAnimationId = 'original-character-body';
+  body.userData.scultaOriginalRig = rig.bones;
   root.add(body);
   body.geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(influences.flatMap(i => i.boneIndices), 4));
   body.geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(influences.flatMap(i => i.weights), 4));
@@ -34,6 +36,7 @@ export function buildCharacterExport(character) {
   for (const { id, name, parentId, restTransform } of rig.bones) {
     const bone = new T.Bone();
     bone.name = name;
+    bone.userData.scultaBoneId = id;
     bone.position.fromArray(restTransform.position);
     bone.quaternion.fromArray(restTransform.quaternion);
     bone.scale.fromArray(restTransform.scale);

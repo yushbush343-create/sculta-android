@@ -93,3 +93,21 @@ test('a layer dropped onto another keeps a gap when self-collision is on', () =>
   for (let i = 0; i < 64; i++) minGap = Math.min(minGap, garment.positions[(i + 64) * 3 + 1] - garment.positions[i * 3 + 1]);
   assert.ok(minGap > .005, `layers should not pass through each other, gap was ${minGap}`);
 });
+
+test('a vertex exactly on a capsule axis is pushed outward, not along the axis',()=>{
+  const cap={a:[0,-1,0],b:[0,1,0],radius:.25};
+  const garment=createGarment([0,0,0,.7,0,0,0,0,1],[0,1,2]);
+  fitGarment(garment,[cap]);
+  assert.deepEqual(clipping(garment.positions,[cap]),[]);
+});
+
+test('cloth self-collision separates coincident unconnected layers',()=>{
+  const g=createGarment([0,0,0,1,0,0,0,0,1,0,0,0],[0,1,2],{pinned:[0,1,2]});
+  simulate(g,[],{steps:1,iterations:1,gravity:0});
+  assert.ok(Math.hypot(...g.positions.slice(9))>=g.fabric.thickness*1.9);
+});
+
+test('malformed garment indices and non-finite step settings are rejected',()=>{
+  assert.throws(()=>createGarment([0,0,0,1,0,0,0,1,0],[-1,1,2]),/indices/);
+  assert.throws(()=>simulate(createGarment([0,0,0,1,0,0,0,1,0],[0,1,2]),[],{dt:NaN}),/step/);
+});

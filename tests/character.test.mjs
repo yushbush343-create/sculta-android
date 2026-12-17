@@ -51,3 +51,15 @@ for(const kind of ['human','quad']) test(kind+' limb deforms under constrained r
  view.setActiveRigBoneRotation([0,0,0]);
  assert.ok(sample().every((v,i)=>v.distanceTo(before[i])<1e-5));
 });
+
+test('the viewport brush can set a precise target while preserving normalized weights',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3));
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,1,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([.8,.2,0,0],4));
+ assert.equal(paint(g,1,new T.Vector3(),.3,.65,'replace'),1);
+ const w=g.attributes.skinWeight,index=g.attributes.skinIndex;
+ const result=Array.from({length:4},(_,k)=>[index.getComponent(0,k),w.getComponent(0,k)]);
+ assert.ok(Math.abs(result.find(([b])=>b===1)[1]-.65)<1e-6);
+ assert.ok(Math.abs(result.reduce((n,[,v])=>n+v,0)-1)<1e-6);
+});

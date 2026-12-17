@@ -22,7 +22,7 @@ function rng(seed) {
 // A guide starts at `root`, leaves along `direction`, and bends down under `gravity`, with an optional curl.
 export function createGuide(root, direction, length, { segments = 6, gravity = .25, curl = 0 } = {}) {
   vec(root, 'Root'); vec(direction, 'Direction');
-  if (!(length > 0)) throw new RangeError('Guide length must be positive.');
+  if (!Number.isFinite(length) || length <= 0) throw new RangeError('Guide length must be positive.');
   if (!Number.isInteger(segments) || segments < 2 || segments > MAX_POINTS - 1) throw new RangeError(`Segments must be an integer from 2 to ${MAX_POINTS - 1}.`);
   const d = unit(direction), step = length / segments;
   const side = unit(cross(d, Math.abs(d[1]) > .95 ? [1, 0, 0] : [0, 1, 0]));
@@ -51,7 +51,11 @@ export function editGuide(guide, index, delta, { falloff = 2, keepLength = true 
     const w = Math.max(0, 1 - Math.abs(i - index) / (falloff + 1));
     return add(p, mul(delta, w));
   });
-  if (keepLength) for (let i = 1; i < n; i++) moved[i] = add(moved[i - 1], mul(unit(sub(moved[i], moved[i - 1])), rest[i - 1]));
+  if (keepLength) for (let i = 1; i < n; i++) {
+    const next = sub(moved[i], moved[i - 1]);
+    const direction = len(next)>1e-9 ? next : sub(guide.points[i],guide.points[i-1]);
+    moved[i] = add(moved[i - 1], mul(unit(direction), rest[i - 1]));
+  }
   return { points: moved };
 }
 
@@ -101,7 +105,7 @@ export function generateCards(group, strands, { budget = 2000, scalpNormal = [0,
       const f = i / segments * n, lo = Math.min(n - 1, Math.floor(f)), p = lerp(strand.points[lo], strand.points[lo + 1], f - lo);
       const tangent = unit(sub(strand.points[lo + 1], strand.points[lo]));
       let side = cross(tangent, scalpNormal);
-      if (len(side) < 1e-6) side = cross(tangent, [1, 0, 0]);
+      if (len(side) < 1e-6) side = cross(tangent, Math.abs(tangent[0]) < .9 ? [1, 0, 0] : [0, 1, 0]);
       side = unit(side);
       const w = cardWidth * .5 * (1 - group.taper * (i / segments));
       positions.push(...add(p, mul(side, -w)), ...add(p, mul(side, w)));

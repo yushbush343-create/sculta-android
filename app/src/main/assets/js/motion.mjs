@@ -55,7 +55,7 @@ export function editChannel(track,change){
 // Carry rotation relative to each source bind frame, leaving target lengths intact.
 function row(id,rest,samples,step=false){
   const inverse=rotation(rest).invert();
-  return {id,step,keys:samples.map(([time,q])=>({time,delta:inverse.clone().multiply(rotation(q)).toArray()}))};
+  return {id,step,keys:samples.map(([time,q,ease])=>({time,delta:inverse.clone().multiply(rotation(q)).toArray(),...(ease?{ease:ease.slice()}:{})}))};
 }
 
 export function poseRows(state,animated=false){
@@ -63,7 +63,7 @@ export function poseRows(state,animated=false){
   for(const {id,restTransform} of state.rig.bones){
     const track=state.tracks.get(id);
     if(animated&&!track?.keyframes.length) continue;
-    const samples=animated?track.keyframes.map(k=>[k.time,k.transform.quaternion]):
+    const samples=animated?track.keyframes.map(k=>[k.time,k.transform.quaternion,k.ease]):
       [[0,state.bones.get(id).quaternion.toArray()]];
     rows.push(row(id,restTransform.quaternion,samples,track?.step));
   }
@@ -99,7 +99,7 @@ export function transfer(state,rows,amount,animated){
     const matches=rows.filter(r=>r.id===id||[id,name].some(n=>canonical(n)===canonical(r.id)));
     if(matches.length!==1) continue;
     const source=matches[0],bone=state.bones.get(id);
-    const keys=source.keys.map(({time,delta})=>{
+    const keys=source.keys.map(({time,delta,ease})=>{
       const q=rotation(restTransform.quaternion).multiply(rotation(delta));
       const result=(animated?rotation(restTransform.quaternion):bone.quaternion.clone()).slerp(q,amount);
       if(Number.isFinite(bone.userData.limit)&&bone.userData.limit<180){
@@ -107,7 +107,7 @@ export function transfer(state,rows,amount,animated){
         const e=new T.Euler().setFromQuaternion(result);
         result.setFromEuler(e.set(...[e.x,e.y,e.z].map(v=>T.MathUtils.clamp(v,-max,max))));
       }
-      return {time,transform:{...restTransform,quaternion:result.toArray()}};
+      return {time,transform:{...restTransform,quaternion:result.toArray()},...(ease?{ease}:{})};
     });
     if(!keys.length) throw Error('Empty motion.');
     pending.set(id,createAnimationTrack(id,keys,source.step));

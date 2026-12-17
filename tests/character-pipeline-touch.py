@@ -39,6 +39,20 @@ try:
         shoulder.fill('120')
         arms.fill('92')
         expect(shoulder.locator('xpath=following-sibling::output')).to_have_text('120%')
+        page.tap('#original-appearance summary')
+        page.select_option('#original-skin','deep')
+        assert page.locator('#original-lighting-list li').count()==5
+        page.fill('#original-hair-length','15')
+        page.fill('#original-hair-density','28')
+        page.get_by_role('slider',name='Nose length').fill('50')
+        page.tap('#original-rig-preview summary')
+        page.tap('#original-show-rig')
+        expect(page.locator('#original-rig-status')).to_contain_text('17 joints')
+        page.select_option('#original-joint','hand.L')
+        current_hand_x=float(page.locator('#original-joint-x').input_value())
+        page.fill('#original-joint-x',str(round(current_hand_x-.02,4)))
+        page.tap('#original-apply-joint')
+        expect(page.locator('#original-rig-status')).to_contain_text('ready to bind')
         confirmations = []
 
         def confirm(dialog):
@@ -56,6 +70,35 @@ try:
         page.tap('#original-create')
         expect(page.locator('#imported-clip')).to_contain_text('wave', timeout=16000)
         assert len(confirmations) == 2
+        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=3000)
+        page.tap('#character summary')
+        page.select_option('#rig-bone','elbow.L')
+        expect(page.locator('#joint-name')).to_have_value('elbow.L')
+        page.select_option('#rig-bone','hand.L')
+        hand_offset=float(page.locator('#joint-x').input_value())
+        page.select_option('#rig-bone','hand.R')
+        opposite_offset=float(page.locator('#joint-x').input_value())
+        assert abs(hand_offset+opposite_offset)<.001
+        page.tap('#limb-panel summary')
+        page.select_option('#limb-end','hand.L')
+        page.tap('[data-joint=ik]')
+        expect(page.locator('#limb-info')).to_contain_text('IK matched')
+        page.tap('[data-joint=fk]')
+        expect(page.locator('#limb-info')).to_contain_text('FK')
+        page.tap('[data-joint=paint]')
+        expect(page.locator('#joint-info')).to_contain_text('blue = zero')
+        page.tap('[data-joint=paint]')
+        page.tap('#character summary')
+        page.tap('#wardrobe summary')
+        page.select_option('#wear-hair','none')
+        page.locator('#wear-cape').check()
+        page.tap('[data-wear=fit]')
+        expect(page.locator('#wear-status')).to_contain_text('Cape')
+        page.tap('[data-wear=preview]')
+        expect(page.locator('[data-wear=preview]')).to_have_text('Pause preview')
+        page.tap('[data-wear=remove]')
+        expect(page.locator('#wear-status')).to_have_text('Outfit removed.')
+        page.tap('#wardrobe summary')
         assert page.locator('#animation-play').is_enabled()
         page.tap('#animation-play')
         expect(page.locator('#animation-status')).to_have_text('PLAYING')
@@ -84,14 +127,60 @@ try:
         page.evaluate("async bytes => window.onNativeImport('Original.scultaproject','',bytes)", saved)
         expect(page.locator('#toast')).to_contain_text('Opened project', timeout=16000)
         assert 'wave' in page.locator('#imported-clip').inner_text()
+        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=3000)
+        page.tap('#character summary')
+        page.select_option('#rig-bone','hand.L')
+        assert abs(float(page.locator('#joint-x').input_value())-hand_offset)<.00001
+        page.tap('#character summary')
         fbx = base64.b64decode(export('binaryfbx'))
         assert fbx.startswith(b'Kaydara FBX Binary')
         assert b'wave\0\x01AnimStack' in fbx
         assert b'Skin\0\x01Deformer' in fbx
+        # Exercise a real native transform curve after the FBX check for the imported wave.
+        page.fill('#animation-time','0')
+        page.tap('#animation-keyframe')
+        page.fill('#animation-time','1')
+        page.tap('#animation-keyframe')
+        page.tap('#motion-panel summary')
+        choices=page.locator('#motion-track option').all_text_contents()
+        track=next(i for i,v in enumerate(choices) if v.startswith('Body.position'))
+        page.select_option('#motion-track',str(track))
+        page.select_option('#motion-key','1')
+        page.fill('#motion-value','0.4')
+        page.tap('[data-motion=apply]')
+        page.select_option('#motion-key','0')
+        page.fill('#motion-ease-0','0.75')
+        page.tap('[data-motion=ease]')
+        expect(page.locator('#motion-status')).to_contain_text('Bézier curve applied')
+        curved=export('scultaproject')
+        payload=json.loads(base64.b64decode(curved))
+        assert payload['animationTracks'][0]['keyframes'][0]['ease'][0]==.75
+        page.evaluate("async bytes => window.onNativeImport('Curved.scultaproject','',bytes)",curved)
+        expect(page.locator('#toast')).to_contain_text('Opened project')
+        glb=base64.b64decode(export('glb'))
+        header_size=struct.unpack_from('<I',glb,12)[0]
+        doc=json.loads(glb[20:20+header_size])
+        timeline=next(a for a in doc['animations'] if a['name']=='Timeline')
+        sampler=timeline['samplers'][next(c for c in timeline['channels'] if c['target']['path']=='translation')['sampler']]
+        def values(key,width):
+            acc=doc['accessors'][sampler[key]]
+            view=doc['bufferViews'][acc['bufferView']]
+            offset=28+header_size+view.get('byteOffset',0)+acc.get('byteOffset',0)
+            return struct.unpack_from('<'+'f'*(acc['count']*width),glb,offset)
+        times=values('input',1)
+        xpos=values('output',3)[::3]
+        position=xpos[min(range(len(times)),key=lambda i:abs(times[i]-.5))]
+        assert 0<position<.15,position
+        page.tap('#motion-panel summary')
+
+        page.tap('#run-button')
+        expect(page.locator('#toast')).to_contain_text('GLB',timeout=12000)
+        page.locator('.scene-item').filter(has_text='Body').first.tap()
+        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=10000)
         assert not errors, errors
         if file := os.environ.get('SCULTA_TEST_FBX'):
             Path(file).write_bytes(fbx)
-        print('PASS: touch creation, cancel, playback, project reopen and animated FBX export')
+        print('PASS: touch appearance, pre-bind correction, editable rig, IK/FK, heat-map, playback, project reopen, rebuild and animated FBX')
         browser.close()
 finally:
     server.shutdown()

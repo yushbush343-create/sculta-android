@@ -1144,10 +1144,16 @@ export class ScultaViewport {
   async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
     // Validate all detail data before replacing the currently open scene.
     const modifiers = new Map();
-    const paintData = [],outfits=[];
+    const paintData = [],outfits=[],originalRigs=[];
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      const originalRig=mesh.userData.scultaOriginalRig;
+      delete mesh.userData.scultaOriginalRig;
+      if(imported&&!animation&&mesh.isSkinnedMesh&&mesh.userData.scultaAnimationId==='original-character-body'&&
+         Array.isArray(originalRig)&&originalRig.length===mesh.skeleton.bones.length){
+        originalRigs.push({meshObjectId:mesh.userData.scultaAnimationId,bones:originalRig,tracks:[]});
+      }
       if(Object.hasOwn(mesh.userData,'scultaWardrobe')){
         if(project&&mesh.isMesh) outfits.push([mesh,mesh.userData.scultaWardrobe]);
         delete mesh.userData.scultaWardrobe;
@@ -1282,6 +1288,7 @@ export class ScultaViewport {
       throw Error('Project snapshot contains no mesh.');
     }
     if (animation) this.prepareAnimationState(animation.animationTracks, animation.animationTime, animation.rigs);
+    else if(originalRigs.length) this.prepareAnimationState([],0,originalRigs);
     if(outfits.length>8) throw Error('Mobile limit of eight outfits per scene.');
     for(const [mesh,settings] of outfits) fitOutfit(mesh,settings);
     this.hasWardrobe=outfits.length>0;

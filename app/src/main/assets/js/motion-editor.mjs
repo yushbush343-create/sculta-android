@@ -1,4 +1,4 @@
-import {upsertKeyframe} from './animation-core.mjs';
+import {bakeAnimationKeys,createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {editChannel,editTransform,propertyOf,poseRows,importedRows,transfer} from './motion.mjs';
 
@@ -43,7 +43,13 @@ function channels(view){
 function curve(row,axis){
   const {t}=row,canvas=el('curve'),ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,640,200);
-  const end=t.times.at(-1)||1,interp=t.createInterpolant();
+  const end=t.times.at(-1)||1;
+  let interpolated=t;
+  if(row.track?.keyframes.some(k=>k.ease)&&!row.track.step){
+    const samples=bakeAnimationKeys(row.track);
+    interpolated=new t.constructor(t.name,samples.map(k=>k.time),samples.flatMap(k=>k.transform[row.property]));
+  }
+  const interp=interpolated.createInterpolant();
   const samples=Array.from({length:321},(_,i)=>interp.evaluate(i*end/320)[axis]);
   const low=Math.min(...samples),high=Math.max(...samples);
   const y=v=>high===low?100:184-168*(v-low)/(high-low);
@@ -92,6 +98,8 @@ export function bindMotion(getView,save){
     el('value').value=row.track?.keyframes[i].transform[row.property][axis.selectedIndex]??
       row.t.createInterpolant().evaluate(row.t.times[i])[axis.selectedIndex];
     el('step').value=row.t.getInterpolation()===T.InterpolateDiscrete?'step':'linear';
+    for(const [j,v] of (row.track?.keyframes[i]?.ease??[.42,0,.58,1]).entries())el('ease-'+j).value=v;
+    el('ease-fields').disabled=!row.track||i<0||i>=row.track.keyframes.length-1;
     curve(row,axis.selectedIndex);
   }
   function select(index=0,component=0){
@@ -101,6 +109,7 @@ export function bindMotion(getView,save){
     for(const name of actions) button(name).disabled=!row||!!cubic;
     if(!row){
       el('time').value=el('value').value='';
+      el('ease-fields').disabled=true;
       keys.replaceChildren();axis.replaceChildren();
       el('curve').getContext('2d').clearRect(0,0,640,200);
       el('range').textContent='Add keys or open an animated GLB.';
@@ -184,6 +193,19 @@ export function bindMotion(getView,save){
       if(!view?.modelRoot) throw Error('Build or open a scene first.');
       const mesh=view.selectedObject,state=view.riggedMeshes.get(mesh);
       view.animationPlaying=false;
+      if(action==='ease'||action==='clearEase'){
+        const row=selected(),k=keys.selectedIndex,c=axis.selectedIndex;
+        if(!row?.track||k<0||k>=row.track.keyframes.length-1)throw Error('Select a native key with a following key.');
+        const ease=action==='ease'?[0,1,2,3].map(i=>el('ease-'+i).valueAsNumber):null;
+        const edited=row.track.keyframes.map((key,i)=>i===k?{...key,ease}:key);
+        const next=createAnimationTrack(row.id,edited,action==='ease'?false:row.track.step);
+        install(view,row,next);
+        undo=()=>install(view,{...row,track:next},row.track);
+        view.hasEdits=true;
+        rebuild(picker.selectedIndex,k,c);
+        view.seekAnimation(view.animationCurrentTime);save();
+        return status(ease?'Bézier curve applied to the next segment.':'Selected segment reset to linear.');
+      }
       if(actions.includes(action)||action==='undo'){
         const row=selected();
         let time=view.animationCurrentTime;
@@ -205,7 +227,9 @@ export function bindMotion(getView,save){
         return status('Updated animation at '+time.toFixed(3)+' s.');
       }
       if(action==='capture'){
-        const rows=state?poseRows(state,true):mesh?.skeleton&&clip?importedRows(mesh,clip):[];
+        const native=state?poseRows(state,true):[];
+        const imported=mesh?.skeleton&&clip?importedRows(mesh,clip):[];
+        const rows=[...native,...imported.filter(row=>!native.some(track=>track.id===row.id))];
         if(!rows.length) throw Error('Select a skinned mesh with rotation keys.');
         motion=rows;
         return status('Captured '+rows.length+' rotation tracks for this session.');

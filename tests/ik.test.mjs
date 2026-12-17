@@ -116,3 +116,15 @@ test('a cone limit leaves directions inside alone and clamps those outside', () 
   assert.ok(Math.abs(Math.hypot(...out) - 1) < 1e-9);
   assert.ok(Number.isFinite(limitCone([0, -1, 0], axis, .5)[0]));
 });
+
+test('FABRIK can move a tip onto the previous joint of a straight chain',()=>{
+  const pose=solveChain([[0,0,0],[1,0,0],[2,0,0]],[1,0,0]);
+  close(pose.at(-1),[1,0,0],.001);
+  assert.ok(pose.flat().every(Number.isFinite));
+});
+
+test('an exact folded IK limit cannot produce non-finite joint positions',()=>{
+  const pose=solveTwoBone([0,0,0],[1,1],[.4,0,0],[0,1,0],{min:Math.PI,max:Math.PI});
+  close(pose.tip,[0,0,0]);
+  assert.ok(Math.abs(dist(pose.root,pose.mid)-1)<1e-6);
+});

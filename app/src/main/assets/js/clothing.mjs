@@ -25,7 +25,8 @@ export function fabricSettings(name = 'cotton', overrides = {}) {
 export function createGarment(positions, indices, { pinned = [], fabric = 'cotton', overrides = {} } = {}) {
   if (positions.length % 3 || indices.length % 3) throw new TypeError('Garment arrays must be flat triples.');
   const n = positions.length / 3;
-  if (Math.max(...indices) >= n) throw new RangeError('Garment indices point past the vertices.');
+  if (!positions.every(Number.isFinite)) throw new TypeError('Garment positions must be finite.');
+  if (indices.some(i=>!Number.isInteger(i)||i<0||i>=n)) throw new RangeError('Garment indices point past the vertices.');
   if (pinned.some((i) => !Number.isInteger(i) || i < 0 || i >= n)) throw new RangeError('Pinned vertex out of range.');
   return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices), pinned: new Set(pinned), fabric: fabricSettings(fabric, overrides) };
 }
@@ -46,7 +47,11 @@ function push(p, capsules, margin) {
   for (const cap of capsules) {
     const c = closest(p, cap), d = dist(p, c), r = cap.radius + margin;
     if (d < r - 1e-5) { // epsilon keeps a point that was just pushed out from counting as inside again after float32 rounding
-      const dir = d > 1e-9 ? sub(p, c).map((v) => v / d) : [0, 1, 0];
+      const axis = sub(cap.b, cap.a);
+      const normal = Math.abs(axis[0]) < Math.abs(axis[1]) + Math.abs(axis[2]) ?
+        [0, axis[2], -axis[1]] : [-axis[2], 0, axis[0]];
+      const norm = Math.hypot(...normal);
+      const dir = d > 1e-9 ? sub(p,c).map(v=>v/d) : norm>1e-9 ? normal.map(v=>v/norm) : [1,0,0];
       p = [c[0] + dir[0] * r, c[1] + dir[1] * r, c[2] + dir[2] * r];
       moved = true;
     }
@@ -94,7 +99,12 @@ function topology(indices, count) {
 // Non-neighbouring vertex pairs closer than `thickness`. Vertices within two edges of each other are ignored,
 // since they are meant to be close.
 export function selfCollisions(positions, indices, thickness) {
-  const n = positions.length / 3, { near } = topology(indices, n);
+  return findSelfCollisions(positions,topology(indices,positions.length/3).near,thickness);
+}
+
+function findSelfCollisions(positions,near,thickness){
+  if(!(thickness>0)) return [];
+  const n=positions.length/3;
   const cell = Math.max(thickness, 1e-6), grid = new Map(), pairs = [];
   const k = (x, y, z) => `${x},${y},${z}`;
   for (let i = 0; i < n; i++) {
@@ -106,15 +116,18 @@ export function selfCollisions(positions, indices, thickness) {
       }
     }
     const own = k(...c);
-    grid.set(own, [...(grid.get(own) || []), i]);
+    if(!grid.has(own))grid.set(own,[]);
+    grid.get(own).push(i);
   }
   return pairs;
 }
 
 // Verlet cloth with edge, bend, body and self collision constraints. Mutates garment.positions and returns stats.
 export function simulate(garment, capsules = [], { steps = 60, dt = 1 / 60, gravity = -9.8, iterations = 6, selfCollide = true } = {}) {
+  if (!Number.isSafeInteger(steps) || steps < 0 || !Number.isSafeInteger(iterations) || iterations < 1 ||
+      !Number.isFinite(dt) || dt <= 0 || !Number.isFinite(gravity)) throw new RangeError('Invalid cloth step settings.');
   const p = garment.positions, n = p.length / 3, f = garment.fabric;
-  const prev = Float32Array.from(p), { edges, bends } = topology(garment.indices, n);
+  const prev = Float32Array.from(p), { edges, bends, near } = topology(garment.indices, n);
   const rest = edges.map(([a, b]) => dist([p[a * 3], p[a * 3 + 1], p[a * 3 + 2]], [p[b * 3], p[b * 3 + 1], p[b * 3 + 2]]));
   const bendRest = bends.map(([a, b]) => dist([p[a * 3], p[a * 3 + 1], p[a * 3 + 2]], [p[b * 3], p[b * 3 + 1], p[b * 3 + 2]]));
   const at = (i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
@@ -147,13 +160,17 @@ export function simulate(garment, capsules = [], { steps = 60, dt = 1 / 60, grav
           prev[i * 3 + a] += (p[i * 3 + a] - prev[i * 3 + a]) * f.friction; // friction removes part of the velocity
         }
       }
-      if (selfCollide) for (const [a, b] of selfCollisions(p, garment.indices, f.thickness * 2)) {
-        const d = dist(at(a), at(b)) || 1e-9, over = (f.thickness * 2 - d) / d * .5, v = sub(at(b), at(a));
-        move(a, v.map((x) => -x * over)); move(b, v.map((x) => x * over));
+      if (selfCollide) for (const [a, b] of findSelfCollisions(p,near,f.thickness*2)) {
+        const pa=garment.pinned.has(a),pb=garment.pinned.has(b);
+        if(pa&&pb)continue;
+        const v=sub(at(b),at(a)),d=Math.hypot(...v);
+        const direction=d>1e-9?v.map(x=>x/d):[0,1,0];
+        const over=Math.max(0,f.thickness*2-d)*(pa||pb?1:.5);
+        move(a,direction.map(x=>-x*over));move(b,direction.map(x=>x*over));
       }
     }
   }
-  return { clipped: clipping(p, capsules, f.thickness * .5).length, selfPairs: selfCollisions(p, garment.indices, f.thickness).length, finite: p.every(Number.isFinite) };
+  return { clipped: clipping(p, capsules, f.thickness * .5).length, selfPairs: findSelfCollisions(p,near,f.thickness).length, finite: p.every(Number.isFinite) };
 }
 
 // Largest edge stretch relative to rest length; a quick way to see whether a fabric setting tears or sags.

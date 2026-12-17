@@ -48,7 +48,7 @@ export function flexion(chain) {
 export function solveTwoBone(root, lengths, target, pole, limits) {
   finite(root, 'Root'); finite(target, 'Target'); finite(pole, 'Pole');
   const [l1, l2] = lengths;
-  if (!(l1 > 0 && l2 > 0)) throw new RangeError('Bone lengths must be positive.');
+  if (![l1,l2].every(l=>Number.isFinite(l)&&l>1e-12)) throw new RangeError('Bone lengths must be positive.');
   const toTarget = sub(target, root);
   let d = len(toTarget);
   const dir = d > 1e-9 ? mul(toTarget, 1 / d) : [0, 1, 0];
@@ -60,7 +60,8 @@ export function solveTwoBone(root, lengths, target, pole, limits) {
     if (clamped !== f) d = Math.sqrt(Math.max(0, l1 * l1 + l2 * l2 - 2 * l1 * l2 * Math.cos(Math.PI - clamped)));
   }
   // Mid sits on the circle of points l1 from the root and l2 from the tip, on the pole's side of the root-tip line.
-  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), height = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const along = d > 1e-12 ? (l1 * l1 - l2 * l2 + d * d) / (2 * d) : 0;
+  const height = Math.sqrt(Math.max(0, l1 * l1 - along * along));
   let off = sub(pole, root);
   off = sub(off, mul(dir, dot(off, dir)));
   if (len(off) < 1e-9) off = cross(dir, Math.abs(dir[1]) < .9 ? [0, 1, 0] : [1, 0, 0]);
@@ -118,6 +119,11 @@ export function solveChain(points, target, { iterations = 24, tolerance = 1e-4 }
   if (!Array.isArray(points) || points.length < 2) throw new RangeError('A chain needs at least two points.');
   points.forEach((p, i) => finite(p, `Point ${i}`)); finite(target, 'Target');
   const lengths = points.slice(1).map((p, i) => len(sub(p, points[i]))), total = lengths.reduce((a, b) => a + b, 0);
+  if(lengths.some(d=>d<=1e-12)) throw new RangeError('Chain bones need nonzero lengths.');
+  if(points.length===3){
+    const {root,mid,tip}=solveTwoBone(points[0],lengths,target,points[1]);
+    return [root,mid,tip];
+  }
   const out = points.map((p) => [...p]), root = out[0];
   if (len(sub(target, root)) >= total) {
     const dir = unit(sub(target, root));

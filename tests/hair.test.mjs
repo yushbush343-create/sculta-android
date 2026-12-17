@@ -83,3 +83,16 @@ test('the groom check flags roots off the scalp and broken points', () => {
   assert.match(checkGroom([bad])[0], /invalid/);
   assert.ok(checkGroom([g], () => .5).some((m) => /off the scalp/.test(m)));
 });
+
+test('axis-aligned strands keep card width when their direction matches the scalp normal', () => {
+  const guide = createGuide([0,0,0], [1,0,0], .3, {gravity:0});
+  const groom = createStrandGroup('side', [guide]);
+  const cards = generateCards(groom, [guide], {scalpNormal:[1,0,0],cardWidth:.04});
+  assert.ok(Math.abs(Math.hypot(...cards.positions.slice(0,3).map((v,i)=>v-cards.positions[i+3]))-.04)<1e-6);
+});
+
+test('dragging a guide point exactly to the previous point preserves segment lengths',()=>{
+  const guide=createGuide([0,0,0],[1,0,0],.4,{segments:4,gravity:0});
+  const edited=editGuide(guide,1,[-.1,0,0],{falloff:0});
+  assert.ok(Math.abs(guideLength(edited)-.4)<1e-9);
+});

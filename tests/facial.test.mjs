@@ -82,3 +82,9 @@ test('loop check accepts an even ring and flags short, repeated and uneven rings
   const bad = Float32Array.from(p); bad[3] = bad[0] + .001; bad[4] = bad[1];
   assert.match(checkFaceLoops(bad, { eyelid: ids })[0], /uneven/);
 });
+
+test('eye and lip rings cannot contain missing or co-located vertices', () => {
+  const positions=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),0,Math.sin(i*Math.PI/4)]).flat();
+  assert.ok(checkFaceLoops(positions,{eye:[0,1,2,3,4,5,6,8]}).length);
+  assert.ok(checkFaceLoops(new Float32Array(24),{lip:[0,1,2,3,4,5,6,7]}).length);
+});

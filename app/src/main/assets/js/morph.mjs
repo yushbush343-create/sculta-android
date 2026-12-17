@@ -1,3 +1,4 @@
+import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
 import {volumeWeight} from './limb.mjs';
 import * as T from '../vendor/three/build/three.module.js';
@@ -79,10 +80,10 @@ export function clips(view) {
   function transform(node,track) {
     if(!track.keyframes.length) return;
     if(!node) throw Error('Missing animation target. Save a project to preserve tracks.');
-    const times=track.keyframes.map(k=>k.time);
+    const keys=bakeAnimationKeys(track),times=keys.map(k=>k.time);
     for(const prop of ['position','quaternion','scale']) {
       const Type=prop==='quaternion'?T.QuaternionKeyframeTrack:T.VectorKeyframeTrack;
-      shared.push(new Type(node.uuid+'.'+prop,times,track.keyframes.flatMap(k=>k.transform[prop]),track.step?T.InterpolateDiscrete:T.InterpolateLinear));
+      shared.push(new Type(node.uuid+'.'+prop,times,keys.flatMap(k=>k.transform[prop]),track.step?T.InterpolateDiscrete:T.InterpolateLinear));
     }
   }
   view.modelRoot.traverse(m=>{
@@ -98,7 +99,8 @@ export function clips(view) {
   for(const [mesh,s] of view.riggedMeshes){
     for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
     const config=mesh.userData?.scultaVolume;
-    const keys=config&&s.tracks.get(config.id)?.keyframes;
+    const volumeTrack=config&&s.tracks.get(config.id);
+    const keys=volumeTrack&&bakeAnimationKeys(volumeTrack);
     if(!keys?.length) continue;
     const rest=s.rig.bones.find(b=>b.id===config.id);
     shared.push(new T.NumberKeyframeTrack(mesh.uuid+'.morphTargetInfluences',

@@ -19,6 +19,7 @@ const color = (v, label) => {
 export const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 export const rgbToHex = (rgb) => '#' + rgb.map((v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('');
 const toLinear = (c) => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+export const hexToLinearRgb = (hex) => hexToRgb(hex).map(toLinear);
 const toSrgb = (c) => (c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055);
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
