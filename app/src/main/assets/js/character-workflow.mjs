@@ -1,0 +1,211 @@
+// Phase 60: original-character production workflow, end to end and without a desktop:
+// createCharacter -> rigCharacter -> animateCharacter -> saveCharacter -> openCharacter -> exportCharacterFbx.
+// Everything is pure data, so it runs the same in the WebView on Android and in the Node tests.
+import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mjs';
+import { applyFaceFeatures } from './facial.mjs';
+import { eyeMaterial, skinMaterial, hexToRgb } from './character-materials.mjs';
+import { createGuide, createStrandGroup, generateCards, growStrands } from './hair.mjs';
+import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
+import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights.mjs';
+import { createClip, createEditableTrack, sampleClip, setKeyCurve } from './animation-editor.mjs';
+import { sampleRigPose } from './rigging-core.mjs';
+import { createProject, packProject, unpackProject } from './project-core.mjs';
+import { exportAsciiFbx } from './fbx-export-core.mjs';
+
+const FORMAT = 'sculta-character', VERSION = 1, RING = 12;
+
+// ---- create ---------------------------------------------------------------------------------------------------
+
+function tube(a, b, ra, rb, stations = 4, ring = RING) {
+  const d = b.map((v, i) => v - a[i]), l = Math.hypot(...d);
+  if (l < 1e-9) throw new RangeError('A body part has zero length.');
+  const n = d.map((v) => v / l);
+  const seed = Math.abs(n[1]) < .9 ? [0, 1, 0] : [1, 0, 0];
+  const u = [n[1] * seed[2] - n[2] * seed[1], n[2] * seed[0] - n[0] * seed[2], n[0] * seed[1] - n[1] * seed[0]];
+  const ul = Math.hypot(...u), U = u.map((v) => v / ul);
+  const V = [n[1] * U[2] - n[2] * U[1], n[2] * U[0] - n[0] * U[2], n[0] * U[1] - n[1] * U[0]];
+  const positions = [], indices = [];
+  for (let s = 0; s <= stations; s++) {
+    const t = s / stations, r = ra + (rb - ra) * t;
+    for (let k = 0; k < ring; k++) {
+      const ang = k / ring * Math.PI * 2;
+      for (let i = 0; i < 3; i++) positions.push(a[i] + d[i] * t + (U[i] * Math.cos(ang) + V[i] * Math.sin(ang)) * r);
+    }
+  }
+  for (let s = 0; s < stations; s++) for (let k = 0; k < ring; k++) {
+    const p = s * ring + k, q = s * ring + (k + 1) % ring;
+    indices.push(p, q, p + ring, q, q + ring, p + ring);
+  }
+  return { positions, indices };
+}
+
+function join(parts) {
+  const positions = [], indices = [];
+  for (const p of parts) { const o = positions.length / 3; positions.push(...p.positions); indices.push(...p.indices.map((i) => i + o)); }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+}
+
+// A T-pose body built from the anatomy landmarks. Heads carry the face, so they get the extra detail.
+export function buildBody(marks) {
+  const H = marks.height, P = (n) => marks[n];
+  const parts = [], headH = marks.crown[1] - marks.chin[1], headR = headH * .42, hipX = P('hip.L')[0];
+  parts.push(tube([0, P('crotch.L')[1], 0], [0, P('waist.L')[1], 0], hipX * 1.15, P('waist.L')[0] * 1.1, 3));
+  parts.push(tube([0, P('waist.L')[1], 0], [0, P('chest.L')[1], 0], P('waist.L')[0] * 1.1, P('chest.L')[0] * 1.2, 3));
+  parts.push(tube([0, P('chest.L')[1], 0], [0, P('shoulder.L')[1], 0], P('chest.L')[0] * 1.2, P('shoulder.L')[0] * .85, 2));
+  parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1], 0], H * .04, H * .035, 2));
+  parts.push(tube([0, marks.chin[1], 0], [0, marks.crown[1], 0], headR * .8, headR * .8, 6, RING));
+  const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
+  for (const s of [1, -1]) {
+    parts.push(tube([s * sx, y, 0], [s * (sx + armLen * .52), y, 0], H * .03, H * .025, 3));
+    parts.push(tube([s * (sx + armLen * .52), y, 0], [s * (sx + armLen), y, 0], H * .025, H * .02, 3));
+    parts.push(tube([s * (sx + armLen), y, 0], [s * (sx + armLen + H * .1), y, 0], H * .02, H * .014, 2));
+    const hx = s * hipX;
+    parts.push(tube([hx, P('hip.L')[1], 0], [hx, P('knee.L')[1], 0], H * .05, H * .04, 4));
+    parts.push(tube([hx, P('knee.L')[1], 0], [hx, P('ankle.L')[1], 0], H * .04, H * .028, 4));
+    parts.push(tube([hx, P('ankle.L')[1], -H * .03], [hx, P('ankle.L')[1], H * .14], H * .028, H * .025, 2));
+  }
+  const mesh = join(parts);
+  const head = { chinY: marks.chin[1], headH, headR };
+  return { ...mesh, head };
+}
+
+function faceLandmarks({ chinY, headH, headR }) {
+  const z = headR * .8, at = (x, f, zf = 1) => [x * headR * .8, chinY + f * headH, z * zf];
+  return { eye: at(.4, .55), brow: at(.4, .66), nose: at(0, .4), mouth: at(0, .22), cheek: at(.65, .35, .85), jaw: at(.7, .08, .6), chin: at(0, .02) };
+}
+
+export function createCharacter(spec = {}) {
+  const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', hair: { strands: 80, length: .22, seed: 1 }, ...spec };
+  if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
+  if (!(s.heightMeters > .5 && s.heightMeters < 2.6)) throw new RangeError('Height must be from 0.5 to 2.6 metres.');
+  const controls = proportionControls(s.bodyType, s.proportions), marks = anatomyLandmarks(controls, s.heightMeters);
+  const problems = checkAnatomy(marks);
+  if (problems.length) throw new RangeError(`These proportions are not human: ${problems[0]}`);
+  const built = buildBody(marks);
+  const body = applyFaceFeatures(built.positions, faceLandmarks(built.head), s.face, built.head.headH);
+  const roots = Array.from({ length: 10 }, (_, i) => [Math.cos(i * .628) * built.head.headR * .55, built.head.chinY + built.head.headH * .98, Math.sin(i * .628) * built.head.headR * .55]);
+  const group = createStrandGroup('hair', roots.map((r) => createGuide(r, [r[0], .5, r[2]], s.hair.length, { segments: 5 })), { width: .01 });
+  const strands = growStrands(group, Math.max(1, s.hair.strands), s.hair.seed);
+  const cards = generateCards(group, strands, { budget: 1500, cardWidth: .04 });
+  const skin = skinMaterial({ tone: s.skinTone }), eyes = eyeMaterial({ iris: s.irisColor });
+  return {
+    spec: s, marks, anatomyIssues: problems,
+    meshes: [
+      { name: 'Body', positions: body, indices: built.indices, material: { name: 'Skin', color: hexToRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
+      { name: 'Hair', positions: cards.positions, indices: cards.indices, material: { name: 'Hair', color: [.16, .1, .06], roughness: .6, metallic: 0 } }
+    ],
+    materials: { skin, eyes }
+  };
+}
+
+// ---- rig --------------------------------------------------------------------------------------------------------
+
+export function rigCharacter(character, { smooth = 2 } = {}) {
+  const body = character.meshes[0], session = startRigSession(body.positions);
+  const issues = validateSkeleton(session.joints, body.positions);
+  if (issues.length) throw new RangeError(`Rigging stopped: ${issues[0]}`);
+  const { rig, influences } = bindSkeleton(session);
+  const B = rig.bones.length, dense = toDense(influences, B);
+  smoothWeights(dense, B, vertexNeighbors(body.indices, body.positions.length / 3), { iterations: smooth, factor: .5 });
+  return { ...character, rig, joints: session.joints, influences: toInfluences(dense, B) };
+}
+
+// ---- animate ----------------------------------------------------------------------------------------------------
+
+const rot = (axis, angle) => [axis[0] * Math.sin(angle / 2), axis[1] * Math.sin(angle / 2), axis[2] * Math.sin(angle / 2), Math.cos(angle / 2)];
+
+// A two second wave: the left arm lifts and the forearm swings. Bone ids come from the rig, not from a fixed list.
+export function animateCharacter(character, { name = 'wave', duration = 2 } = {}) {
+  if (!character.rig) throw new Error('Rig the character before animating it.');
+  if (!(duration > 0)) throw new RangeError('Duration must be positive.');
+  const rest = (id) => character.rig.bones[character.rig.boneIndexById.get(id)].restTransform;
+  const key = (id, time, angle, axis = [0, 0, 1]) => ({ time, transform: { position: rest(id).position, quaternion: rot(axis, angle), scale: [1, 1, 1] } });
+  const lift = createEditableTrack('shoulder.L', [key('shoulder.L', 0, 0), key('shoulder.L', duration * .25, 1.1), key('shoulder.L', duration * .75, 1.1), key('shoulder.L', duration, 0)]);
+  const swing = createEditableTrack('elbow.L', [key('elbow.L', 0, 0), key('elbow.L', duration * .4, .5), key('elbow.L', duration * .6, -.5), key('elbow.L', duration, 0)]);
+  const easedLift = [0, duration * .75].reduce((t, time) => setKeyCurve(t, time, 'easeInOut'), lift);
+  return { ...character, clip: createClip(name, [easedLift, swing]) };
+}
+
+export function poseAt(character, time) {
+  return sampleRigPose(character.rig, character.clip.tracks.map((t) => t.track), time);
+}
+
+// ---- save and reopen --------------------------------------------------------------------------------------------
+
+function glb(meshes, extras) {
+  const chunks = [], views = [], accessors = [];
+  let offset = 0;
+  const push = (bytes) => { chunks.push(bytes); const v = { buffer: 0, byteOffset: offset, byteLength: bytes.byteLength }; offset += bytes.byteLength; views.push(v); return views.length - 1; };
+  const primitives = meshes.map((m) => {
+    const pos = Float32Array.from(m.positions), idx = Uint32Array.from(m.indices), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < pos.length; i += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], pos[i + a]); hi[a] = Math.max(hi[a], pos[i + a]); }
+    accessors.push({ bufferView: push(new Uint8Array(pos.buffer)), componentType: 5126, count: pos.length / 3, type: 'VEC3', min: lo, max: hi });
+    accessors.push({ bufferView: push(new Uint8Array(idx.buffer)), componentType: 5125, count: idx.length, type: 'SCALAR' });
+    return { attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1 };
+  });
+  const bin = new Uint8Array(offset);
+  let at = 0;
+  for (const c of chunks) { bin.set(c, at); at += c.byteLength; }
+  const json = JSON.stringify({
+    asset: { version: '2.0', generator: 'Sculta Mobile', extras },
+    scene: 0, scenes: [{ nodes: meshes.map((_, i) => i) }], nodes: meshes.map((m, i) => ({ name: m.name, mesh: i })),
+    meshes: meshes.map((m, i) => ({ name: m.name, primitives: [primitives[i]] })), accessors, bufferViews: views, buffers: [{ byteLength: bin.length }]
+  });
+  const text = new TextEncoder().encode(json), jsonLen = Math.ceil(text.length / 4) * 4, binLen = Math.ceil(bin.length / 4) * 4;
+  const out = new Uint8Array(12 + 8 + jsonLen + 8 + binLen).fill(0x20), view = new DataView(out.buffer);
+  view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, out.length, true);
+  view.setUint32(12, jsonLen, true); view.setUint32(16, 0x4e4f534a, true); out.set(text, 20);
+  view.setUint32(20 + jsonLen, binLen, true); view.setUint32(24 + jsonLen, 0x004e4942, true);
+  out.fill(0, 28 + jsonLen); out.set(bin, 28 + jsonLen);
+  return out;
+}
+
+function readGlb(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 28 || view.getUint32(0, true) !== 0x46546c67) throw new Error('Character scene is not a GLB.');
+  const jsonLen = view.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen)));
+  const bin = bytes.subarray(28 + jsonLen);
+  const positions = (meshIndex) => {
+    const a = json.accessors[json.meshes[meshIndex].primitives[0].attributes.POSITION], v = json.bufferViews[a.bufferView];
+    return new Float32Array(bin.slice(v.byteOffset, v.byteOffset + v.byteLength).buffer);
+  };
+  return { json, positions };
+}
+
+export function saveCharacter(character) {
+  if (!character.rig || !character.clip) throw new Error('Rig and animate the character before saving.');
+  const doc = {
+    format: FORMAT, version: VERSION, spec: character.spec, joints: character.joints, influences: character.influences,
+    clip: { name: character.clip.name, tracks: character.clip.tracks.map((t) => ({ track: t.track, curves: t.curves })) }
+  };
+  const project = createProject({
+    name: character.spec.name, script: `// ${character.spec.name}: generated by the character workflow`, sceneSnapshot: null,
+    rigs: [{ meshObjectId: 'Body', bones: character.rig.bones, tracks: character.clip.tracks.map((t) => t.track) }]
+  });
+  return packProject(project, glb(character.meshes, doc));
+}
+
+export function openCharacter(file) {
+  const { project, bytes } = unpackProject(file);
+  if (!bytes) throw new Error('This project has no character scene.');
+  const { json, positions } = readGlb(bytes), doc = json.asset?.extras;
+  if (doc?.format !== FORMAT) throw new TypeError('This project was not made by the character workflow.');
+  if (doc.version !== VERSION) throw new RangeError(`Unsupported character version: ${doc.version}.`);
+  const rebuilt = createCharacter(doc.spec);
+  if (rebuilt.meshes.some((m, i) => m.positions.length !== positions(i).length)) throw new Error('The saved mesh does not match its description.');
+  const saved = positions(0);
+  if (rebuilt.meshes[0].positions.some((v, i) => Math.abs(v - saved[i]) > 1e-4)) throw new Error('The saved mesh does not match its description.');
+  const tracks = doc.clip.tracks.map((t) => createEditableTrack(t.track.objectId, t.track.keyframes, t.curves));
+  const rigged = rigCharacter(rebuilt);
+  if (doc.influences.length !== rigged.influences.length) throw new Error('Saved skin weights do not fit this mesh.');
+  return { ...rigged, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
+}
+
+// ---- export -----------------------------------------------------------------------------------------------------
+
+// Mesh and materials as ASCII FBX. Bone animation is not written here: the app's binary FBX path needs the live scene.
+export function exportCharacterFbx(character) {
+  return exportAsciiFbx(character.meshes, { name: character.spec.name });
+}
+
+export { sampleClip };
