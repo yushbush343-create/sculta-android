@@ -65,20 +65,35 @@ try:
         expect(canvas).to_be_visible()
         canvas.scroll_into_view_if_needed()
         rect=canvas.bounding_box()
-        point=canvas.evaluate('''c=>{
+        def selected_handle():
+            return canvas.evaluate('''c=>{
           const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
           for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
             const i=(y*c.width+x)*4;
             if(data[i]===255&&data[i+1]===193&&data[i+2]===104)return [x+3,y+3];
           }
         }''')
-        assert point
-        x=rect['x']+point[0]*rect['width']/420
-        y=rect['y']+point[1]*rect['height']/220
         touch=page.context.new_cdp_session(page)
-        for kind, points in [('touchStart',[{'x':x,'y':y}]),('touchMove',[{'x':x+14,'y':y+10}]),('touchEnd',[])]:
-            touch.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':points})
+        def move_guide():
+            point=selected_handle()
+            assert point
+            x=rect['x']+point[0]*rect['width']/420
+            y=rect['y']+point[1]*rect['height']/220
+            for kind, points in [('touchStart',[{'x':x,'y':y}]),('touchMove',[{'x':x+14,'y':y+10}])]:
+                touch.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':points})
+        def release_guide():
+            touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+        move_guide()
+        release_guide()
         expect(page.locator('#original-groom-status')).to_contain_text('1 guide edit')
+        # A second control can change view while a touch still holds a guide.
+        move_guide()
+        page.locator('#original-groom-view').evaluate("e=>{e.value='side';e.dispatchEvent(new Event('change'))}")
+        release_guide()
+        expect(page.locator('#original-groom-status')).to_contain_text('Drag canceled')
+        expect(page.locator('#original-groom-status')).to_contain_text('1 guide edit')
+        if screenshot:=os.getenv('SCULTA_GROOM_EDIT_SCREENSHOT'):
+            canvas.locator('xpath=..').screenshot(path=screenshot)
         page.tap('#original-appearance > summary')
 
         page.tap('#original-rig-preview > summary')

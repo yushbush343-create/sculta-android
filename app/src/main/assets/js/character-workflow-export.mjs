@@ -86,11 +86,16 @@ export function buildCharacterExport(character) {
     if (!keys.length) continue;
     // Bake the editor's actual pose, not the underlying linear track. Keep off-grid
     // keys and a sample just before each one so held poses still snap on the key.
-    const times = [...new Set([
-      0, clip.duration, ...Array.from({ length: frameCount }, (_, i) => i / 30),
-      ...keys.flatMap(({ time }) => time > .0001 ? [time - .0001, time] : [time])
-    ])].sort((a, b) => a - b);
-    const poses = times.map(time => sampleEditable(editable, time));
+    // Three stores key times as Float32, as does glTF. Collapse coincident
+    // rounded samples here so the authored pose wins over a frame or guard.
+    const samples=new Map();
+    const mark=time=>samples.set(Math.fround(time),time);
+    mark(0);mark(clip.duration);
+    for(let i=0;i<frameCount;i++) mark(i/30);
+    for(const {time} of keys) if(time>.0001) mark(time-.0001);
+    for(const {time} of keys) mark(time);
+    const times=[...samples.keys()].sort((a,b)=>a-b);
+    const poses=times.map(time=>sampleEditable(editable,samples.get(time)));
     for (const [property, Track] of [
       ['position', T.VectorKeyframeTrack], ['quaternion', T.QuaternionKeyframeTrack], ['scale', T.VectorKeyframeTrack]
     ]) {

@@ -28,13 +28,25 @@ export function bindOriginalGroom(getSpec,onEdit){
       });
     });
   }
+  const editCount=()=>edits.length+' guide edit'+(edits.length===1?'':'s');
+  function cancelStroke(){
+    if(!stroke) return false;
+    const {id,guide,base}=stroke;
+    stroke=null;
+    guides[guide]=base;
+    if(canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    status.textContent='Drag canceled · '+editCount()+' kept.';
+    return true;
+  }
   function invalidate(){
-    revision++;edits.length=0;guides=[];stroke=null;
+    cancelStroke();
+    revision++;edits.length=0;guides=[];
     canvas.hidden=true;guide.disabled=true;el('view').disabled=true;
     status.textContent='Open a fresh preview to edit guides.';
   }
   el('show').onclick=async()=>{
     const options=getSpec();if(!options)return;
+    if(cancelStroke()) draw();
     const requested=revision;
     el('show').disabled=true;
     try{
@@ -48,8 +60,8 @@ export function bindOriginalGroom(getSpec,onEdit){
     }catch(e){if(requested===revision)status.textContent=e.message;}
     finally{el('show').disabled=false;}
   };
-  guide.onchange=draw;
-  el('view').onchange=()=>{if(guides.length){frame();draw();}};
+  guide.onchange=()=>{cancelStroke();draw();};
+  el('view').onchange=()=>{if(guides.length){cancelStroke();frame();draw();}};
   el('reset').onclick=()=>{invalidate();onEdit();};
   const position=e=>{
     const r=canvas.getBoundingClientRect();
@@ -76,13 +88,13 @@ export function bindOriginalGroom(getSpec,onEdit){
   };
   function finish(e,cancel){
     if(stroke?.id!==e.pointerId)return;
-    const {guide,point,delta,base}=stroke;
+    if(cancel){cancelStroke();draw();return;}
+    const {guide,point,delta}=stroke;
     stroke=null;
-    if(cancel){guides[guide]=base;draw();return;}
     if(Math.hypot(...delta)<1e-5)return;
     edits.push({guide,point,delta});
     onEdit();
-    status.textContent=edits.length+' guide edit'+(edits.length===1?'':'s')+' · applied when creating';
+    status.textContent=editCount()+' · applied when creating';
   }
   canvas.onpointerup=e=>finish(e,false);
   canvas.onpointercancel=e=>finish(e,true);

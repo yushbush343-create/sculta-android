@@ -67,3 +67,14 @@ test('rest-relative twist bounds do not cause the IK target to drift',()=>{
   }
  }
 });
+
+test('a local twist clamp never exceeds the hard Euler joint limit',()=>{
+ const bones=chain(), rest=new T.Quaternion();
+ bones[0].userData.limit=35;
+ const solved=solve(bones,[.8,0,1],[0,0,1],[{rest,max:8}]);
+ const {x,y,z}=bones[0].rotation,q=bones[0].quaternion;
+ assert.ok(Math.max(Math.abs(x),Math.abs(y),Math.abs(z))<=T.MathUtils.degToRad(35)+1e-8,[x,y,z]);
+ const twist=(2*Math.atan2(q.x,q.w)+3*Math.PI)%(2*Math.PI)-Math.PI;
+ assert.ok(Math.abs(twist)<=T.MathUtils.degToRad(8)+1e-8,twist);
+ assert.ok(Number.isFinite(solved.error)&&solved.error>0);
+});

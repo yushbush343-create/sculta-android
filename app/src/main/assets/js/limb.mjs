@@ -1,4 +1,4 @@
-import {Vector3,Quaternion,MathUtils,Float32BufferAttribute} from '../vendor/three/build/three.module.js';
+import {Vector3,Quaternion,Euler,MathUtils,Float32BufferAttribute} from '../vendor/three/build/three.module.js';
 import {read,write} from './character.mjs';
 
 const V=(...args)=>new Vector3(...args);
@@ -38,7 +38,27 @@ function aim(bone,local,direction,twist){
     // adjustment is local, so it does not displace the child.
     const angle=MathUtils.euclideanModulo(2*Math.atan2(dot,relative.w)+Math.PI,2*Math.PI)-Math.PI;
     const max=MathUtils.degToRad(twist.max);
-    bone.quaternion.multiply(new Quaternion().setFromAxisAngle(axis,clamp(angle,-max,max)-angle)).normalize();
+    const candidate=bone.quaternion.clone()
+      .multiply(new Quaternion().setFromAxisAngle(axis,clamp(angle,-max,max)-angle)).normalize();
+    if(!Number.isFinite(limit)||limit<0||limit>=180){bone.quaternion.copy(candidate);return;}
+    const angles=new Euler(), hardMax=MathUtils.degToRad(limit)+1e-9;
+    const fits=q=>{
+      angles.setFromQuaternion(q,bone.rotation.order);
+      return Math.max(Math.abs(angles.x),Math.abs(angles.y),Math.abs(angles.z))<=hardMax;
+    };
+    if(fits(candidate)){bone.quaternion.copy(candidate);return;}
+    // Shorten the rest-relative rotation while keeping the reduced twist.
+    // If the original rest orientation is itself excluded, favor the hard stop.
+    if(!fits(twist.rest)) return;
+    const probe=new Quaternion();
+    let low=0,high=1;
+    for(let i=0;i<14;i++){
+      const t=(low+high)/2;
+      probe.slerpQuaternions(twist.rest,candidate,t);
+      if(fits(probe)) low=t;
+      else high=t;
+    }
+    bone.quaternion.slerpQuaternions(twist.rest,candidate,low);
   }
 }
 

@@ -34,3 +34,14 @@ test('the reopened character exports a named, weighted skeleton with its own ani
   assert.ok(Math.abs(new T.Quaternion().fromArray(got).dot(new T.Quaternion().fromArray(expected)) - 1) < 1e-6);
   assert.equal(clips[0].duration, c.clip.duration);
 });
+
+test('original character export keeps Float32 key times strictly increasing', () => {
+  const c=reopened();
+  const editable=c.clip.tracks[0];
+  const first=editable.track.keyframes[0].transform;
+  const key=.5+1e-9;
+  editable.track.keyframes=[{time:0,transform:first},{time:key,transform:{...first,position:[3,0,0]}}];
+  const track=buildCharacterExport(c).clips[0].tracks[0];
+  assert.ok(track.times.every((time,i)=>i===0||time>track.times[i-1]));
+  assert.equal(track.createInterpolant().evaluate(Math.fround(key))[0],3);
+});

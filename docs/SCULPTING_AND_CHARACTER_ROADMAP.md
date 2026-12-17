@@ -584,6 +584,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Brush pinned-root guides from front or side and export UV-mapped alpha hair cards.~~ Touch drag, saved UVs and embedded FBX texture were verified.
   - [x] ~~Replace the crown-only roots with scalp-fitted side sweep, brushed back and loose fringe.~~ A textured scalp base fills gaps without adding a material pass. Cards keep stable width orientation, and the whole groom still fits 1,500 triangles. Existing saved hair meshes stay unchanged.
   - [x] ~~Discard a pending guide preview if hairstyle settings change while it loads.~~ Reopening the preview uses the new style.
+  - [x] ~~Cancel an unfinished hair guide drag when switching guides or changing the front/side view.~~ Earlier guide edits remain in place.
   - [ ] Measure hair-card overdraw on physical Android.
 - [x] 55. ~~**Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.~~ Five fabrics, capsule-body fitting and cloth with self-collision (`clothing.mjs`).
   - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
@@ -604,6 +605,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
   - [x] ~~Drag viewport target and pole handles, cancel drags without moving the pose, and keep rest-axis IK twist limits after project reopen.~~ Verified without placing handle geometry into exported scenes.
   - [x] ~~Cancel a viewport IK drag when its rig or chain changes before release.~~ A canceled drag does not clear unrelated edits.
+  - [x] ~~Keep hard joint stops when a rest-axis twist limit also applies.~~ Reach can be limited rather than exceeding the configured rotation stop.
 - [x] 58. ~~**Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.~~ Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
   - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
   - [x] ~~Allow an exact 0% brush target and keep skin weights normalized.~~ The editor uses a valid alternate influence for a fully weighted root; an edit that a one-bone rig cannot represent is a no-op.
@@ -620,6 +622,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Use adjacent representable export times for hold boundaries.~~ Closely spaced stepped keys no longer blur together because of a fixed bake guard interval.
 - [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
+  - [x] ~~Keep character export key times unique at Float32 precision.~~ An authored pose wins if it shares a timestamp with an automatic sample.
   - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
 
 **Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 390 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
@@ -653,6 +656,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 lower-body, weight paint, and cloth audit** — 448 JS/WASM checks passed. Phone-sized Chromium verified joint placement, paint/pose return, posed export, outfit save/reopen, and import/custom-rig correction. Blender opened the animated FBX. No Android APK, on-device profiling, or Roblox Studio import was tested.
 
 **51–60 brush, lighting, and close-key audit** — 453 JS/WASM checks. Phone-sized Chromium tested weight painting, undo and posed export, Studio skin lighting, and strip composition and reopen. Blender opened the animated FBX. No new Android APK, on-device profiling, or Roblox Studio import.
+
+**51–60 guide, joint stop, and export timing audit** — 455 JS/WASM checks passed. Phone-sized Chromium covered the interrupted hair drag, joint handles, project reopen, and posed export; Blender imported the animated FBX. No new APK, physical Android test or Roblox Studio import.
 
 #### 61–70 · Physics, effects and rendering
 
