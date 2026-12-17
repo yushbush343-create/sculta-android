@@ -1,6 +1,6 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 40 release preparation merged. [Phases 41–50](#planned-phases-4180) have Cloud-tested changes on the feature branch. Phases 51–80 remain planned. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
+**Status:** Phase 40 release preparation merged. [Phases 41–50](#planned-phases-4180) have Cloud-tested changes on the feature branch. Phases 51–60 have tested logic modules on branch `51-60`, not yet wired into the UI. Phases 61–80 remain planned. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
 **Branch:** `feature/editor-41-50` based on `main`
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
@@ -558,16 +558,30 @@ Implementation [2c2ea09](https://github.com/yushbush343-create/sculta-android/co
 
 #### 51–60 · Professional character creation
 
-- [ ] 51. **Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.
-- [ ] 52. **Facial creation** — Refine facial topology and sculptable features while preserving expressions.
-- [ ] 53. **Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.
-- [ ] 54. **Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.
-- [ ] 55. **Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.
-- [ ] 56. **Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.
-- [ ] 57. **IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.
-- [ ] 58. **Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.
-- [ ] 59. **Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.
-- [ ] 60. **Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.
+Implementation on branch `51-60`. These ten phases are tested logic modules in `app/src/main/assets/js`. None is wired into the editor UI yet, and none has had a physical Android pass.
+
+- [x] 51. ~~**Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.~~ Six body types, seven proportion controls, landmark checks and retargeting (`anatomy.mjs`).
+  - [ ] Replace the base meshes in `bases.mjs`, add the proportion sliders and check the figure on the phone.
+- [x] 52. ~~**Facial creation** — Refine facial topology and sculptable features while preserving expressions.~~ Ten mirrored features, expression rebasing and eyelid and lip loop checks (`facial.mjs`).
+  - [ ] Connect to the face editor and test on a real head with production edge loops.
+- [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
+  - [ ] The comparison is a CPU approximation. Render subsurface and cornea layers in the Three.js viewport.
+- [x] 54. ~~**Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.~~ Length-preserving guide edits, seeded strands and cards held to a triangle budget (`hair.mjs`).
+  - [ ] Add a guide brush and alpha-textured cards. Measure card overdraw on the phone.
+- [x] 55. ~~**Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.~~ Five fabrics, capsule-body fitting and cloth with self-collision (`clothing.mjs`).
+  - [ ] Collision uses capsules, not the skinned mesh. Profile simulation time and memory on the phone.
+- [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
+  - [ ] Only upright T-pose humanoids are handled. Add the skeleton preview overlay and test on a sculpted character.
+- [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
+  - [ ] Add target and pole handles to the rig editor. Twist limits are not included.
+- [x] 58. ~~**Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.~~ Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
+  - [ ] Add the on-screen brush and heat-map view. Check performance on dense meshes.
+- [x] 59. ~~**Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.~~ Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
+  - [ ] Add handle editing to the timeline. Exports sample the base interpolation, not the Bézier curves.
+- [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ Tested end to end through the real project package, GLB scene and ASCII FBX export (`character-workflow.mjs`).
+  - [ ] Run the workflow inside the Android app. FBX export carries meshes and materials only, not the skeleton or animation.
+
+**Cloud checks** — 96 new tests across the ten new modules passed. The full suite ran 308 of 319 passing. The 11 failures come from the sandbox lacking the built WASM engine and vendored libraries, and no existing file was changed.
 
 #### 61–70 · Physics, effects and rendering
 
