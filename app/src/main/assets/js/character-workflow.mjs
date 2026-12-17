@@ -8,7 +8,6 @@ import { createGuide, createStrandGroup, generateCards, growStrands } from './ha
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
 import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights.mjs';
 import { createClip, createEditableTrack, sampleClip, setKeyCurve } from './animation-editor.mjs';
-import { sampleRigPose } from './rigging-core.mjs';
 import { createProject, packProject, unpackProject } from './project-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 
@@ -127,7 +126,12 @@ export function animateCharacter(character, { name = 'wave', duration = 2 } = {}
 }
 
 export function poseAt(character, time) {
-  return sampleRigPose(character.rig, character.clip.tracks.map((t) => t.track), time);
+  if (!Number.isFinite(time)) throw new TypeError('Rig playback time must be finite.');
+  const pose = sampleClip(character.clip, time);
+  return character.rig.bones.map((bone) => ({
+    boneId: bone.id,
+    transform: pose[bone.id] ?? structuredClone(bone.restTransform)
+  }));
 }
 
 // ---- save and reopen --------------------------------------------------------------------------------------------
