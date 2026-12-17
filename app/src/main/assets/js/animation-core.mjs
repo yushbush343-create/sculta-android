@@ -103,13 +103,14 @@ function between(leftKey,rightKey,at) {
 
 // Bake only curved segments; linear and stepped keys keep their original sparse representation.
 export function bakeAnimationKeys(track) {
-  const keys=track.keyframes;
-  if(track.step||!keys.some(k=>k.ease))return keys;
-  const baked=[];
+  const keys=track.keyframes,baked=[];
   for(let i=0;i<keys.length;i++){
     const start=keys[i],end=keys[i+1];
-    baked.push(start);
-    if(!start.ease||!end)continue;
+    // The editable project keeps exact times. Float32 export can only encode
+    // one pose at a rounded timestamp, so retain the last authored key there.
+    if(baked.length&&Math.fround(baked.at(-1).time)===Math.fround(start.time)) baked[baked.length-1]=start;
+    else baked.push(start);
+    if(track.step||!start.ease||!end)continue;
     const count=Math.ceil((end.time-start.time)*30);
     if(baked.length+count>180000)throw new RangeError('Shorten Bézier tracks before exporting.');
     for(let f=1;f<count;f++){

@@ -11,6 +11,14 @@ export function markOriginalFaceDetail(part, name) {
   if (eyes.has(name) || mouth.has(name)) part.userData[tag] = name;
 }
 
+export function ownsOriginalFaceDetail(body, part) {
+  if (body.userData.scultaAnimationId !== 'original-character-body' || !part?.isMesh) return false;
+  const kind=part.userData[tag];
+  if (!eyes.has(kind) && !mouth.has(kind)) return false;
+  for (let parent=part.parent;parent;parent=parent.parent) if(parent===body)return true;
+  return false;
+}
+
 export function eachOriginalFaceDetail(body, handle) {
   // Do not target a mesh just because it happens to share an object or material name.
   if (body.userData.scultaAnimationId !== 'original-character-body') return;

@@ -1,4 +1,4 @@
-import {fitOriginalFaceDetails} from './original-face-motion.mjs';
+import {fitOriginalFaceDetails,ownsOriginalFaceDetail} from './original-face-motion.mjs';
 import {baseMesh} from './bases.mjs';
 import {Vector3} from '../vendor/three/build/three.module.js';
 import {active,faces,sample} from './morph.mjs';
@@ -19,13 +19,14 @@ export function pickLandmark(view,hit){
   if(!document.getElementById('acting').getClientRects().length||!document.getElementById('facial').open){
     cancel();return false;
   }
-  if(hit?.object!==picking.mesh){message('Tap the selected face.');return true;}
+  if(hit?.object!==picking.mesh&&!ownsOriginalFaceDetail(picking.mesh,hit?.object)){message('Tap the selected face.');return true;}
   const p=picking.mesh.worldToLocal(hit.point.clone()).toArray();
   picking.list.push(p);
   if(picking.list.length<3) message(picking.list.length===1?'Tap the screen-right eye.':'Tap the mouth center.');
   else{
     const [left,right,mouth]=picking.list;
-    const points={left,right,mouth};
+    const fitScale=picking.mesh.userData.scultaLandmarks?.fitScale;
+    const points={left,right,mouth,...(Number.isFinite(fitScale)?{fitScale}:{})};
     if(validPoints(points)){
       draft.set(picking.mesh,points);
       message('Three landmarks set. Tap Fit expressions.');

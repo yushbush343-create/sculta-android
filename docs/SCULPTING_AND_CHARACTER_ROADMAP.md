@@ -572,6 +572,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Carry animated facial blend shapes into Binary FBX.~~ The same reopened-project export preserves the 17-bone skin and position shapes on the body and detail meshes. Blender evaluated the blink and open-mouth deformation and matching weights at three frames. Shape normals are not exported.
   - [x] ~~Refine the procedural head and test actual eye/lip rim edges.~~ A denser tapered head gives the width controls room to deform without folding across the centerline. Rim validation checks the edges of generated triangles. Earlier saved geometry is unchanged.
   - [x] ~~Fix expression fitting with narrow eyes and keep closed blink layers behind the skin.~~ Left and right closure use measured depth on the deformed local head. Re-fit expressions to update earlier saved morph geometry.
+  - [x] ~~Accept attached eye and lip layers when manually placing landmarks on the selected Original Character.~~ Preserve the generated head-scale hint when refitting narrow eyes.
   - [ ] Weld the eyelid and lip details to a production head and validate the connected deformation. The existing facial details remain separate meshes.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
   - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
@@ -592,6 +593,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Sample wind on each fixed simulation step.~~ Matching 30 Hz and 60 Hz runs on the same body now produce the same drape.
   - [x] ~~Keep live cloth timing and attachment motion intact when saving a project or exporting GLB.~~ Projects still restore garment settings, not transient simulation state.
   - [x] ~~Use proxy cloth collision when a posed skin has no usable triangles.~~ Surface collision resumes once a valid pose returns.
+  - [x] ~~Refresh cloth collision after a same-size edit to the triangle index buffer.~~ Invalid replacements fall back safely instead of leaving stale triangles active.
   - [ ] Measure the simulation on physical Android.
 - [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
@@ -620,6 +622,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Edit imported cubic-spline tangents and keep the same spline through save, reopen, and GLB export.~~ The Dope sheet edits incoming and outgoing slopes per component, previews the updated curve, and supports undo. Key times, values, and other components are unchanged.
   - [x] ~~Keep shifted and retimed stepped keys from baking the previous pose at their boundary.~~ Continuous and cubic sources keep their existing sampling path.
   - [x] ~~Use adjacent representable export times for hold boundaries.~~ Closely spaced stepped keys no longer blur together because of a fixed bake guard interval.
+  - [x] ~~Keep native linear, stepped, and Bézier export times unique when two project keys round to the same Float32 time.~~ Export uses the later authored key without rewriting the editable project.
 - [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
   - [x] ~~Keep character export key times unique at Float32 precision.~~ An authored pose wins if it shares a timestamp with an automatic sample.
@@ -658,6 +661,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 brush, lighting, and close-key audit** — 453 JS/WASM checks. Phone-sized Chromium tested weight painting, undo and posed export, Studio skin lighting, and strip composition and reopen. Blender opened the animated FBX. No new Android APK, on-device profiling, or Roblox Studio import.
 
 **51–60 guide, joint stop, and export timing audit** — 455 JS/WASM checks passed. Phone-sized Chromium covered the interrupted hair drag, joint handles, project reopen, and posed export; Blender imported the animated FBX. No new APK, physical Android test or Roblox Studio import.
+
+**51–60 landmark, cloth topology, and native timing audit** — 458 JS/WASM checks passed. Phone-sized Chromium checked expression fitting and project/export, wardrobe playback and reopen, and the original-character workflow. Blender validated animated face exports. No APK build, physical Android test, or Roblox Studio import.
 
 #### 61–70 · Physics, effects and rendering
 

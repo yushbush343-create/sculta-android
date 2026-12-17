@@ -5,7 +5,8 @@ const MAX_TRIANGLES=12000,MAX_VERTICES=18000,MAX_BONES=128,LEAF_SIZE=8;
 // Keep the topology tree across frames. Refit its bounds from the current skinned
 // positions, so queries see the same surface as the viewport even at bent joints.
 export function makeWardrobeCollider(mesh){
-  const g=mesh.geometry,{position,skinIndex,skinWeight}=g.attributes,index=g.index;
+  const g=mesh.geometry,{position,skinIndex,skinWeight}=g.attributes;
+  let index=g.index,indexVersion=index?.version;
   const triangles=(index?.count??position?.count)/3;
   if(!mesh.isSkinnedMesh||!mesh.skeleton?.bones.length||mesh.skeleton.bones.length>MAX_BONES||
     !position||position.count>MAX_VERTICES||!Number.isInteger(triangles)||!triangles||triangles>MAX_TRIANGLES||
@@ -44,9 +45,19 @@ export function makeWardrobeCollider(mesh){
     triangle.c.fromArray(vertices,faces[f+2]);
   }
   function refresh(){
-    if(mesh.geometry!==g||g.index!==index||g.attributes.position!==position||
+    if(mesh.geometry!==g||(g.index?.count??position.count)!==faces.length||g.attributes.position!==position||
       g.attributes.skinIndex?.count!==position.count||g.attributes.skinWeight?.count!==position.count||
       !mesh.skeleton?.bones.length||mesh.skeleton.bones.length>MAX_BONES) return false;
+    if(g.index!==index||g.index?.version!==indexVersion){
+      // Refitting bounds only works if collider faces also follow edited indices.
+      for(let i=0;i<faces.length;i++){
+        const v=g.index?g.index.getX(i):i;
+        if(!Number.isInteger(v)||v<0||v>=position.count) return false;
+      }
+      for(let i=0;i<faces.length;i++) faces[i]=(g.index?g.index.getX(i):i)*3;
+      index=g.index;
+      indexVersion=index?.version;
+    }
     try{
       for(const bone of mesh.skeleton.bones) bone.updateWorldMatrix(true,false);
       for(let i=0;i<position.count;i++){

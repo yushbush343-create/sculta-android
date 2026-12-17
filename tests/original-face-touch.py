@@ -51,6 +51,34 @@ try:
         page.tap('#facial > summary')
         page.tap('#acting > summary')
         expect(page.locator('#acting-status')).to_contain_text('Landmarks available')
+        await_view = '''async () => {
+          const {ScultaViewport}=await import('/js/viewport.mjs');
+          const original=ScultaViewport.prototype.applyAnimationPose;
+          ScultaViewport.prototype.applyAnimationPose=function(time) {
+            window.testView=this;
+            return original.call(this,time);
+          };
+        }'''
+        page.evaluate(await_view)
+        page.fill('#animation-time','0.1')
+        page.fill('#animation-time','0')
+        page.tap('#acting-focus')
+        page.tap('#acting-pick')
+        canvas=page.locator('#viewport-canvas')
+        canvas.scroll_into_view_if_needed()
+        points=page.evaluate('''async () => {
+          const {Vector3}=await import('/vendor/three/build/three.module.js');
+          const {selectedObject:body,camera,canvas}=window.testView;
+          camera.updateMatrixWorld(true);
+          return ['left','right','mouth'].map(key=>{
+            const p=body.localToWorld(new Vector3(...body.userData.scultaLandmarks[key])).project(camera);
+            const r=canvas.getBoundingClientRect();
+            return {x:(1+p.x)*r.width/2,y:(1-p.y)*r.height/2};
+          });
+        }''')
+        for point,hint in zip(points,['screen-right eye','mouth center','Three landmarks set']):
+            canvas.tap(position=point)
+            expect(page.locator('#acting-status')).to_contain_text(hint)
         page.tap('#acting-fit')
         expect(page.locator('#acting-status')).to_contain_text('Fitted ten shapes')
         page.fill('#animation-time', '0')

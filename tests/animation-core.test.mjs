@@ -95,3 +95,19 @@ test('native easing survives key replacement and produces the same baked curve',
   assert.deepEqual(baked.find(k=>k.time===.5).transform,sampleAnimationTrack(track,.5));
   assert.throws(()=>createAnimationTrack('body',[{time:0,transform:{},ease:[NaN,0,1,1]}]),/Bézier/);
 });
+
+test('native export collapses indistinguishable Float32 times without changing project keys',()=>{
+  for(const mode of ['step','linear','bezier']){
+    const track=createAnimationTrack('body',[
+      {time:0,transform:pose(0),...(mode==='bezier'?{ease:[.75,0,.85,1]}:{})},
+      {time:.5,transform:pose(1)},
+      {time:.5+1e-9,transform:pose(2)},
+      {time:1,transform:pose(3)}
+    ],mode==='step');
+    const baked=bakeAnimationKeys(track),times=Float32Array.from(baked,k=>k.time);
+    assert.ok(times.every((t,i)=>i===0||t>times[i-1]),mode);
+    assert.equal(baked.filter(k=>Math.fround(k.time)===.5)[0].transform.position[0],2,mode);
+    assert.equal(track.keyframes.length,4);
+    assert.equal(track.keyframes[1].time,.5);
+  }
+});

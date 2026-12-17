@@ -164,3 +164,29 @@ test('a temporarily collapsed skinned surface uses the proxy and recovers',async
  advance(mesh,state,1/60,true);
  assert.equal(state.collisionMode,'skinned');
 });
+
+test('wardrobe collider follows topology edits to an existing index buffer',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {makeWardrobeCollider}=await import('../app/src/main/assets/js/wardrobe-collider.mjs');
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0, 4,0,0, 5,0,0, 4,1,0],3));
+ g.setIndex([0,1,2]);
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(24),4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(6).fill([1,0,0,0]).flat(),4));
+ const mesh=new T.SkinnedMesh(g),bone=new T.Bone();
+ mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));
+ const surface=makeWardrobeCollider(mesh);
+ assert.ok(surface.refresh());
+ assert.ok(surface.project(new T.Vector3(.2,.2,-.05),.01,.1));
+ for(let i=0;i<3;i++) g.index.setX(i,3+i);
+ g.index.needsUpdate=true;
+ assert.ok(surface.refresh());
+ assert.equal(surface.project(new T.Vector3(.2,.2,-.05),.01,.1),false);
+ assert.ok(surface.project(new T.Vector3(4.2,.2,-.05),.01,.1));
+ const edited=g.index;
+ g.setIndex([0,1,99]);
+ assert.equal(surface.refresh(),false);
+ g.setIndex(edited);
+ assert.ok(surface.refresh());
+ assert.ok(surface.project(new T.Vector3(4.2,.2,-.05),.01,.1));
+});
