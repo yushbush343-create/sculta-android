@@ -123,3 +123,27 @@ test('wardrobe wind advances every fixed step regardless of display frame groupi
  const maxDelta=frames30.reduce((max,v,i)=>Math.max(max,Math.abs(v-frames60[i])),0);
  assert.ok(maxDelta<1e-7,`identical elapsed time produced a ${maxDelta} geometry difference`);
 });
+
+test('project encoding leaves live wardrobe substeps and attachment history intact',async()=>{
+ const {ScultaViewport}=await import('../app/src/main/assets/js/viewport.mjs');
+ const mesh=baseMesh({kind:'human'}),state=fit(mesh,{...defaults,hair:'none'});
+ const cape=state.parts[0],last=cape.last.clone();
+ // Start a fast render frame that hasn't accumulated a complete physics tick.
+ mesh.position.x=.2;
+ advance(mesh,state,1/120,true);
+ assert.equal(state.accumulator,1/120);
+ const original=cape.mesh.geometry.attributes.position.array.slice();
+ const view=Object.assign(Object.create(ScultaViewport.prototype),{
+   modelRoot:mesh,projectOutfits:new WeakMap(),importedClips:[],
+   projectExporter:{parse(root,done){
+     assert.equal(outfit(root),undefined,'project should store settings, not live cloth geometry');
+     assert.deepEqual(view.projectOutfits.get(root).settings,state.settings);
+     done(new ArrayBuffer(1));
+   }}
+ });
+ await view.encodeGlb({project:true});
+ assert.equal(outfit(mesh),state);
+ assert.equal(state.accumulator,1/120);
+ assert.ok(cape.last.equals(last));
+ assert.deepEqual(cape.mesh.geometry.attributes.position.array,original);
+});

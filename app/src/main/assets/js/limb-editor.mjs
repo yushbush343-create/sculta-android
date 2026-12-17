@@ -81,7 +81,7 @@ function syncTwists(mesh,end){
   });
 }
 
-function apply(view,mesh,state,chain,reach){
+function apply(view,mesh,state,chain,reach,markDirty=true){
   view.animationPlaying=false;
   view.weights?.close();
   const limits=limitsFor(mesh,el('end').value);
@@ -93,7 +93,7 @@ function apply(view,mesh,state,chain,reach){
   const result=solve(chain,read('target').map(v=>v*reach),read('pole'),twist);
   view.updateRigPose(mesh,state);
   syncAngles(state);
-  view.hasEdits=true;
+  if(markDirty) view.hasEdits=true;
   status(result.error>1e-5?'Limited by reach or joint constraints · error '+result.error.toPrecision(3):'IK target reached');
 }
 
@@ -116,25 +116,24 @@ export function bindLimb(getView,save){
        !document.getElementById('character').open||!inputs.getClientRects().length||inputs.disabled) return null;
     try{
       const chain=chainFor(state),{reach}=match(chain);
-      return {mesh,state,chain,reach,target:read('target').map(x=>x*reach),pole:read('pole'),hadEdits:view.hasEdits};
+      return {mesh,state,chain,reach,target:read('target').map(x=>x*reach),pole:read('pole')};
     }catch{return null;}
   };
   attachHandles=(view)=>{
     view.limbHandles??=limbHandles(view,()=>context(view),(c,kind,vector)=>{
       values(kind,vector);
-      try{apply(view,c.mesh,c.state,c.chain,c.reach);}catch(error){status(error.message);}
+      try{apply(view,c.mesh,c.state,c.chain,c.reach,false);}catch(error){status(error.message);}
     },(c,pose)=>{
       if(view.riggedMeshes.get(c.mesh)!==c.state) return;
       c.chain.forEach((bone,i)=>bone.quaternion.copy(pose[i]));
       view.updateRigPose(c.mesh,c.state);
-      view.hasEdits=c.hadEdits;
       if(view.selectedObject===c.mesh&&el('end').value===c.chain[2].userData.scultaBoneId){
         values('target',c.target.map(x=>x/c.reach));
         values('pole',c.pole);
         syncAngles(c.state);
         status('IK drag canceled.');
       }
-    },save);
+    },()=>{view.hasEdits=true;save();});
   };
   el('end').onchange=()=>{
     const view=getView(),state=view?.riggedMeshes.get(view?.selectedObject);

@@ -1,7 +1,7 @@
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
-import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit} from './wardrobe.mjs';
+import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume} from './limb.mjs';
 import {baseBinding} from './bases.mjs';
@@ -2841,7 +2841,7 @@ export class ScultaViewport {
     const overlays = [];
     this.modelRoot.traverse((object) => {
       const state=outfit(object);
-      if(state) simulateOutfit(object,state,0,false);
+      if(state&&!project) syncOutfitPose(object,state);
       if(project&&state) this.projectOutfits.set(object,state);
       if (object.userData.componentOverlay && object.parent && (project||!isFabric(object))) overlays.push({ object, parent: object.parent });
     });

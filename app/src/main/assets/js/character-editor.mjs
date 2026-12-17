@@ -130,11 +130,12 @@ function enablePaint(view,mesh,s,save) {
     view.raycaster.setFromCamera(point,view.camera);
     const hit=view.raycaster.intersectObject(mesh,false)[0];
     if(!hit) return;
-    const boneIds=ids(s);
-    const count=paint(g,boneIds.indexOf(s.activeBoneId),mesh.worldToLocal(hit.point),
+    const boneIds=ids(s), bone=boneIds.indexOf(s.activeBoneId);
+    const fallback=boneIds.indexOf(s.rig.rootId);
+    const count=paint(g,bone,mesh.worldToLocal(hit.point),
       g.boundingSphere.radius*Number(el('radius').value)/100,Number(el('strength').value)/100,
-      el('mode').value,Number(el('max').value),boneIds.indexOf(s.rig.rootId));
-    info(count?count+' vertices in brush · blue to red':'No vertices in brush. Increase radius.');
+      el('mode').value,Number(el('max').value),fallback===bone?boneIds.findIndex((_,i)=>i!==bone):fallback);
+    info(count?count+' vertices in brush · blue to red':'No weights changed. Try another bone, target or brush radius.');
     if(count) { stroke.modified=true; changed(view,mesh); }
   }
   function finish(cancel) {

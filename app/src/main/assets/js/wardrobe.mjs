@@ -170,6 +170,12 @@ function syncBodyPose(mesh){
     mesh.bindMatrixInverse.copy(mesh.matrixWorld).invert();
 }
 
+// Update attachment transforms for export without advancing or pausing cloth.
+export function syncOutfitPose(mesh,state){
+  syncBodyPose(mesh);
+  for(const p of state.parts) pose(mesh,p);
+}
+
 export function reset(mesh,state){
   state.time=state.accumulator=0;
   syncBodyPose(mesh);

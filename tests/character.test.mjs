@@ -63,3 +63,23 @@ test('the viewport brush can set a precise target while preserving normalized we
  assert.ok(Math.abs(result.find(([b])=>b===1)[1]-.65)<1e-6);
  assert.ok(Math.abs(result.reduce((n,[,v])=>n+v,0)-1)<1e-6);
 });
+
+test('the brush can set a reordered root to zero and uses a valid other bone',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3));
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([1,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0],4));
+ assert.equal(paint(g,1,new T.Vector3(),.3,0,'replace',4,0),1);
+ assert.deepEqual([...g.attributes.skinIndex.array],[0,0,0,0]);
+ assert.deepEqual([...g.attributes.skinWeight.array],[1,0,0,0]);
+});
+
+test('an unrepresentable weight edit on a one-bone rig is a no-op',()=>{
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3));
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0],4));
+ assert.equal(paint(g,0,new T.Vector3(),.3,0,'replace',4,-1),0);
+ assert.deepEqual([...g.attributes.skinIndex.array],[0,0,0,0]);
+ assert.deepEqual([...g.attributes.skinWeight.array],[1,0,0,0]);
+});

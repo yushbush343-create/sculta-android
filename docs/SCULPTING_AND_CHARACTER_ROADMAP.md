@@ -587,6 +587,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
   - [x] ~~Use the actual posed skinned triangles for local wardrobe contact within the mesh budget.~~ Larger, invalid or static skins use proxies, and the local projection is not a deep-penetration solver.
   - [x] ~~Sample wind on each fixed simulation step.~~ Matching 30 Hz and 60 Hz runs on the same body now produce the same drape.
+  - [x] ~~Keep live cloth timing and attachment motion intact when saving a project or exporting GLB.~~ Projects still restore garment settings, not transient simulation state.
   - [ ] Measure the simulation on physical Android.
 - [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
@@ -597,8 +598,10 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
   - [x] ~~Drag viewport target and pole handles, cancel drags without moving the pose, and keep rest-axis IK twist limits after project reopen.~~ Verified without placing handle geometry into exported scenes.
+  - [x] ~~Cancel a viewport IK drag when its rig or chain changes before release.~~ A canceled drag does not clear unrelated edits.
 - [x] 58. ~~**Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.~~ Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
   - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
+  - [x] ~~Allow an exact 0% brush target and keep skin weights normalized.~~ The editor uses a valid alternate influence for a fully weighted root; an edit that a one-bone rig cannot represent is a no-op.
   - [ ] Check stroke performance and heat-map cost on dense meshes on Android.
 - [x] 59. ~~**Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.~~ Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
   - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
@@ -633,6 +636,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 head, skin and drape audit** — 437 JS/WASM checks passed. Actual Studio PNGs verified the skin control changes lighting without changing GLB base colors and restores after reopening. The new face geometry keeps animated expressions in both GLB and Binary FBX; Blender verified the latter. No Android APK, physical Android profiling, or Roblox Studio import was performed.
 
 **51–60 hair, blink, and stance audit** — 441 JS/WASM checks. Phone-sized Chromium reopened and rendered all three hairstyles with distinct geometry and saved UVs. Extreme narrow-eye expressions were fitted, keyed, saved, reopened and exported; Blender independently opened the Binary FBX. The imported arms-down rig round-trip retained edited joints. No Android APK, on-device performance test or Roblox Studio import in this batch.
+
+**51–60 cloth, IK, and weights audit** — All 445 JS/WASM checks passed. Phone-sized Chromium exercised appearance, rig controls, the weight brush, cloth playback and project reopen, and animation/export. Physical Android testing, a new APK and Roblox Studio import were not performed.
 
 #### 61–70 · Physics, effects and rendering
 

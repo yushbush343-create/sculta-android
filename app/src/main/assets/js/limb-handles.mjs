@@ -16,8 +16,10 @@ export function limbHandles(view,context,apply,restore,save){
   });
   const ray=new Raycaster(),ndc=new Vector2(),point=new Vector3();
   let drag;
+  const matchesDrag=state=>state&&state.mesh===drag.state.mesh&&
+    state.chain.every((bone,i)=>bone===drag.state.chain[i]);
   function sync(state=context()){
-    if(drag&&(!state||state.mesh!==drag.state.mesh||state.chain[0]!==drag.state.chain[0]||state.chain[2]!==drag.state.chain[2])) finish(false);
+    if(drag&&!matchesDrag(state)) finish(false);
     if(state){
       const {chain:[upper],reach}=state;
       const {width,height}=canvas.getBoundingClientRect();
@@ -76,7 +78,7 @@ export function limbHandles(view,context,apply,restore,save){
     if(e.pointerId!==drag?.id) return;
     consume(e);
     const state=context();
-    if(!state||state.mesh!==drag.state.mesh||state.chain[2]!==drag.state.chain[2]) return finish(false);
+    if(!matchesDrag(state)) return finish(false);
     projectEvent(e,canvas.getBoundingClientRect());
     if(!ray.ray.intersectPlane(drag.plane,point)) return;
     const [upper]=state.chain;
@@ -88,7 +90,7 @@ export function limbHandles(view,context,apply,restore,save){
   },options);
   for(const type of ['pointerup','pointercancel','lostpointercapture']){
     canvas.addEventListener(type,e=>{
-      if(e.pointerId===drag?.id){consume(e);finish(type==='pointerup');}
+      if(e.pointerId===drag?.id){consume(e);finish(type==='pointerup'&&matchesDrag(context()));}
     },options);
   }
   return {sync,dispose(){finish(false);abort.abort();markers.forEach(({node})=>node.remove());}};

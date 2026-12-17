@@ -84,7 +84,10 @@ export function paint(g,bone,center,radius,strength,mode,limit=4,fallback=0) {
     const value=T.MathUtils.lerp(old,target,amount);
     if(value===old) continue;
     row.delete(bone);
-    if(!row.size) row.set(fallback===bone?1:fallback,1);
+    if(!row.size && value<1) {
+      if(fallback<0 || fallback===bone) continue;
+      row.set(fallback,1);
+    }
     const rest=[...row].sort((a,b)=>b[1]-a[1]).slice(0,Math.max(1,limit-(value>0?1:0)));
     const sum=rest.reduce((n,p)=>n+p[1],0);
     changes.set(i,new Map([[bone,value],...rest.map(([id,w])=>[id,w*(1-value)/sum])]));
