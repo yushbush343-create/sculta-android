@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HUMANOID, bindSkeleton, inferJoints, moveJoint, previewSkeleton, startRigSession, templateJoints, validateSkeleton } from '../app/src/main/assets/js/autorig.mjs';
+
+const TRUE = {
+  hips: [0, .9, 0], spine: [0, 1.08, 0], chest: [0, 1.3, 0], neck: [0, 1.53, 0], head: [0, 1.66, 0],
+  'shoulder.L': [.2, 1.42, 0], 'elbow.L': [.55, 1.42, 0], 'hand.L': [.88, 1.42, 0],
+  'hip.L': [.13, .9, 0], 'knee.L': [.13, .5, 0], 'foot.L': [.13, .08, 0]
+};
+const mirrorName = (n) => n.replace('.L', '.R');
+
+// A point-cloud T-pose with a pelvis, hands and feet, sampled densely on the surface.
+function figure() {
+  const pts = [];
+  const tube = (a, b, r) => {
+    for (let t = 0; t <= 1.0001; t += .02) for (let k = 0; k < 48; k++) {
+      const ang = k * Math.PI / 24;
+      pts.push(a[0] + (b[0] - a[0]) * t + Math.cos(ang) * r, a[1] + (b[1] - a[1]) * t + Math.sin(ang) * r * .6, a[2] + (b[2] - a[2]) * t + Math.sin(ang) * r);
+    }
+  };
+  const J = { ...TRUE };
+  for (const [n, p] of Object.entries(TRUE)) if (n.endsWith('.L')) J[mirrorName(n)] = [-p[0], p[1], p[2]];
+  tube(J.hips, J.chest, .16); tube(J.chest, J.neck, .17); tube(J.neck, [0, 1.8, 0], .1);
+  for (const s of ['.L', '.R']) {
+    const out = s === '.L' ? 1 : -1;
+    tube(J['shoulder' + s], J['elbow' + s], .05); tube(J['elbow' + s], J['hand' + s], .045);
+    tube(J['hand' + s], [out * 1.06, 1.42, 0], .04); // the hand reaches past the wrist
+    tube(J['hip' + s], J['knee' + s], .08); tube(J['knee' + s], J['foot' + s], .06);
+    tube([out * .13, .04, -.06], [out * .13, .04, .16], .04); // the foot lies on the floor
+  }
+  return { positions: Float32Array.from(pts), joints: J };
+}
+const error = (joints, truth) => Object.entries(truth).reduce((n, [k, p]) => n + Math.hypot(...p.map((v, i) => v - joints[k][i])), 0);
+
+test('inference returns every humanoid joint, finite and left/right symmetric', () => {
+  const { positions } = figure(), joints = inferJoints(positions);
+  assert.equal(Object.keys(joints).length, HUMANOID.length);
+  for (const [n, p] of Object.entries(joints)) assert.ok(p.every(Number.isFinite), n);
+  for (const [n] of HUMANOID) if (n.endsWith('.L')) {
+    const l = joints[n], r = joints[mirrorName(n)];
+    assert.ok(Math.abs(l[0] + r[0]) < 1e-5 && Math.abs(l[1] - r[1]) < 1e-5, n);
+  }
+});
+
+test('inferred joints land on the true joints and clearly beat the template alone', () => {
+  const { positions, joints } = figure(), inferred = inferJoints(positions);
+  const H = 1.8, worst = Object.entries(joints).map(([k, p]) => [k, Math.hypot(...p.map((v, i) => v - inferred[k][i]))]).sort((a, b) => b[1] - a[1])[0];
+  assert.ok(worst[1] < .05 * H, Object.entries(joints).map(([k, p]) => `${k} true ${p.map((v) => v.toFixed(2))} got ${inferred[k].map((v) => v.toFixed(2))}`).join('\n'));
+  const a = error(inferred, joints), b = error(templateJoints(positions), joints);
+  assert.ok(a < b * .6, `inferred ${a.toFixed(3)} should clearly beat template ${b.toFixed(3)}`);
+});
+
+test('inference rejects empty or non-finite meshes', () => {
+  assert.throws(() => inferJoints(Float32Array.from([0, 0, 0])), TypeError);
+  assert.throws(() => inferJoints(Float32Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0])), RangeError);
+  assert.throws(() => inferJoints(Float32Array.from([0, 0, 0, 1, NaN, 0, 0, 1, 1])), TypeError);
+});
+
+test('the preview lists every bone with a positive length', () => {
+  const bones = previewSkeleton(inferJoints(figure().positions));
+  assert.equal(bones.length, HUMANOID.length - 1);
+  assert.ok(bones.every((b) => b.length > 0));
+});
+
+test('validation accepts an inferred skeleton and flags a broken one', () => {
+  const { positions } = figure(), joints = inferJoints(positions);
+  assert.deepEqual(validateSkeleton(joints, positions), []);
+  assert.ok(validateSkeleton({ ...joints, 'knee.L': [.13, 1.5, 0] }, positions).length > 0);
+  assert.ok(validateSkeleton({ ...joints, head: [0, 9, 0] }, positions).some((m) => /outside/.test(m)));
+  const missing = { ...joints }; delete missing.hips;
+  assert.ok(validateSkeleton(missing, positions).some((m) => /missing/.test(m)));
+});
+
+test('manual correction can mirror and carry children, and rejects bad input', () => {
+  const s = startRigSession(figure().positions), before = s.joints['hand.L'].slice();
+  moveJoint(s, 'elbow.L', [s.joints['elbow.L'][0] + .1, s.joints['elbow.L'][1], 0], { mirror: true, children: true });
+  assert.ok(Math.abs(s.joints['elbow.R'][0] + s.joints['elbow.L'][0] - 2 * s.joints.hips[0]) < 1e-9);
+  assert.ok(Math.abs(s.joints['hand.L'][0] - (before[0] + .1)) < 1e-9, 'the hand follows its parent');
+  assert.throws(() => moveJoint(s, 'tail', [0, 0, 0]), /Unknown joint/);
+  assert.throws(() => moveJoint(s, 'head', [0, 0]), TypeError);
+});
+
+test('binding produces normalized weights, favouring the nearest bone, and mirrors', () => {
+  const { positions } = figure(), s = startRigSession(positions);
+  const { rig, influences } = bindSkeleton(s);
+  assert.equal(influences.length, positions.length / 3);
+  for (const inf of influences) {
+    assert.ok(Math.abs(inf.weights.reduce((a, b) => a + b, 0) - 1) < 1e-6);
+    assert.equal(inf.boneIndices.length, 4);
+  }
+  const nearest = (p) => {
+    let best = 0, d = Infinity;
+    for (let i = 0; i < positions.length; i += 3) {
+      const e = Math.hypot(positions[i] - p[0], positions[i + 1] - p[1], positions[i + 2] - p[2]);
+      if (e < d) { d = e; best = i / 3; }
+    }
+    return best;
+  };
+  const dominant = (v) => rig.bones[influences[v].boneIndices[influences[v].weights.indexOf(Math.max(...influences[v].weights))]].id;
+  assert.equal(dominant(nearest([.7, 1.42, 0])), 'elbow.L', 'forearm vertex');
+  assert.equal(dominant(nearest([.13, .3, 0])), 'knee.L', 'shin vertex');
+  assert.equal(dominant(nearest([-.13, .3, 0])), 'knee.R', 'mirrored shin vertex');
+});
+
+test('a skeleton is bound once and cannot be edited afterwards', () => {
+  const s = startRigSession(figure().positions);
+  bindSkeleton(s);
+  assert.throws(() => bindSkeleton(s), /already bound/);
+  assert.throws(() => moveJoint(s, 'head', [0, 1.7, 0]), /already bound/);
+});
+
+test('an invalid skeleton cannot be bound and the session stays editable', () => {
+  const s = startRigSession(figure().positions);
+  moveJoint(s, 'knee.L', [.13, 1.6, 0]);
+  assert.throws(() => bindSkeleton(s), /Cannot bind/);
+  assert.equal(s.bound, false);
+  moveJoint(s, 'knee.L', [.13, .5, 0]);
+  assert.doesNotThrow(() => bindSkeleton(s));
+});
