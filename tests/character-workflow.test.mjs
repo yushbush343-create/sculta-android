@@ -13,7 +13,7 @@ const width = (c) => { const p = c.meshes[0].positions; let lo = Infinity, hi = 
 test('a character has a valid body and hair mesh in human proportions', () => {
   const c = createCharacter(spec);
   assert.deepEqual(c.anatomyIssues, []);
-  assert.deepEqual(c.meshes.map((m) => m.name), ['Body', 'Hair']);
+  assert.deepEqual(c.meshes.map((m) => m.name), ['Body', 'Hair', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Lips', 'Mouth', 'Teeth']);
   for (const m of c.meshes) {
     assert.ok(m.positions.every(Number.isFinite));
     assert.ok(Math.max(...m.indices) < m.positions.length / 3);
@@ -170,4 +170,34 @@ test('generated head, hands and shoes have faces over the exposed ends', () => {
   // Use the authored heel and toe planes, not the wider torso's depth.
   const height = marks.height;
   assert.ok(cap(2,-height*.03)&&cap(2,height*.14),'heel and toe');
+});
+
+test('hair guide edits change the generated cards and UVs survive the project round trip',()=>{
+  const options={bodyType:'athletic',hair:{strands:20,length:.15}};
+  const before=createCharacter(options);
+  const after=createCharacter({...options,hair:{...options.hair,edits:[{guide:1,point:3,delta:[.025,-.04,0]}]}});
+  assert.notDeepEqual(after.meshes[1].positions,before.meshes[1].positions);
+  assert.deepEqual(after.groom.guides[1].points[0],before.groom.guides[1].points[0]);
+  assert.equal(after.meshes[1].uvs.length,after.meshes[1].positions.length/3*2);
+  const file=saveCharacter(animateCharacter(rigCharacter(after)));
+  const loaded=openCharacter(file);
+  assert.deepEqual(loaded.meshes[1].positions,after.meshes[1].positions);
+  assert.deepEqual(loaded.meshes[1].uvs,after.meshes[1].uvs);
+});
+
+test('face layers track presets, survive save and keep legacy two-part saves readable', () => {
+  const base = createCharacter();
+  const styled = createCharacter({ irisColor: '#914527', face: { eyeSpacing: 1, eyeSize: 1, mouthWidth: 1 } });
+  const part = (c, name) => c.meshes.find(m => m.name === name);
+  assert.notDeepEqual(part(styled, 'Iris').material.color, part(base, 'Iris').material.color);
+  assert.notDeepEqual(part(styled, 'Sclera').positions, part(base, 'Sclera').positions);
+  assert.notDeepEqual(part(styled, 'Lips').positions, part(base, 'Lips').positions);
+  assert.equal(part(styled, 'Cornea').material.transparent, true);
+  assert.equal(part(styled, 'Cornea').material.opacity, .12);
+  const roundTrip = c => openCharacter(saveCharacter(animateCharacter(rigCharacter(c))));
+  assert.deepEqual(roundTrip(styled).meshes, styled.meshes);
+  const legacy = createCharacter({ facialDetails: false });
+  delete legacy.spec.facialDetails; // Reproduce the metadata and mesh list stored before this feature.
+  assert.deepEqual(roundTrip(legacy).meshes.map(m => m.name), ['Body', 'Hair']);
+  assert.match(exportCharacterFbx(styled), /Geometry::Teeth/);
 });

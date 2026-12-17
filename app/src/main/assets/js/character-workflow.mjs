@@ -3,8 +3,9 @@
 // Everything is pure data, so it runs the same in the WebView on Android and in the Node tests.
 import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mjs';
 import { applyFaceFeatures } from './facial.mjs';
-import { eyeMaterial, skinMaterial, hexToLinearRgb, hexToRgb } from './character-materials.mjs';
-import { createGuide, createStrandGroup, generateCards, growStrands } from './hair.mjs';
+import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geometry.mjs';
+import { eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb, hexToRgb } from './character-materials.mjs';
+import { createGuide, createStrandGroup, editGuide, generateCards, growStrands } from './hair.mjs';
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
 import { createRig } from './rigging-core.mjs';
 import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights.mjs';
@@ -87,14 +88,26 @@ function faceLandmarks({ chinY, headH, headR }) {
 
 function characterSurfaces(spec) {
   const skin = skinMaterial({ tone: spec.skinTone }), eyes = eyeMaterial({ iris: spec.irisColor });
-  return { materials: { skin, eyes }, parts: [
+  const teeth = teethMaterial();
+  const surface = (name, m) => ({
+    name, attachment: 'head', material: { name, color: hexToLinearRgb(m.color), roughness: m.roughness, metallic: 0,
+      opacity: m.opacity ?? 1, transparent: m.transparent ?? false }
+  });
+  return { materials: { skin, eyes, ...(spec.facialDetails && { teeth }) }, parts: [
     { name: 'Body', material: { name: 'Skin', color: hexToRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
-    { name: 'Hair', material: { name: 'Hair', color: spec.hair?.color ? hexToLinearRgb(spec.hair.color) : [.16,.1,.06], roughness: .6, metallic: 0 } }
+    { name: 'Hair', material: { name: 'Hair', color: spec.hair?.color ? hexToLinearRgb(spec.hair.color) : [.16,.1,.06], roughness: .6, metallic: 0 } },
+    ...(spec.facialDetails ? [
+      surface('Sclera', eyes.sclera), surface('Iris', eyes.iris),
+      surface('Pupil', { color: eyes.iris.extras.pupilColor, roughness: .4 }),
+      surface('Cornea', eyes.cornea),
+      surface('Lips', { color: skin.extras.subsurfaceColor, roughness: .68 }),
+      surface('Mouth', { color: '#281716', roughness: .9 }), surface('Teeth', teeth)
+    ] : [])
   ] };
 }
 
 export function createCharacter(spec = {}) {
-  const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', ...spec, hair: { ...DEFAULT_HAIR, ...spec.hair } };
+  const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', facialDetails: true, ...spec, hair: { ...DEFAULT_HAIR, ...spec.hair } };
   if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
   if (!/^#[0-9a-f]{6}$/i.test(s.hair.color)) throw new RangeError('Hair color must be a #rrggbb color.');
   if (!(s.heightMeters > .5 && s.heightMeters < 2.6)) throw new RangeError('Height must be from 0.5 to 2.6 metres.');
@@ -102,17 +115,27 @@ export function createCharacter(spec = {}) {
   const problems = checkAnatomy(marks);
   if (problems.length) throw new RangeError(`These proportions are not human: ${problems[0]}`);
   const built = buildBody(marks);
-  const body = applyFaceFeatures(built.positions, faceLandmarks(built.head), s.face, built.head.headH);
+  const landmarks = faceLandmarks(built.head);
+  const body = applyFaceFeatures(built.positions, landmarks, s.face, built.head.headH);
   const roots = Array.from({ length: 10 }, (_, i) => [Math.cos(i * .628) * built.head.headR * .55, built.head.chinY + built.head.headH * .98, Math.sin(i * .628) * built.head.headR * .55]);
   const group = createStrandGroup('hair', roots.map((r) => createGuide(r, [r[0], .5, r[2]], s.hair.length, { segments: 5, curl:s.hair.curl })), { width: .01 });
+  const edits=s.hair.edits??[];
+  if(!Array.isArray(edits)||edits.length>64)throw new RangeError('Use at most 64 hair-guide edits.');
+  for (const {guide,point,delta} of edits) {
+    if(!Number.isInteger(guide)||!group.guides[guide])throw new RangeError('Unknown hair guide.');
+    group.guides[guide]=editGuide(group.guides[guide],point,delta);
+  }
   const strands = growStrands(group, Math.max(1, s.hair.strands), s.hair.seed);
   const cards = generateCards(group, strands, { budget: 1500, cardWidth: .04 });
   const { materials, parts } = characterSurfaces(s);
   return {
-    spec: s, marks, anatomyIssues: problems, materials,
+    spec: s, marks, anatomyIssues: problems, materials, groom:group,
+    facePoints:originalFaceLandmarks(body,built.indices,landmarks,built.head.headH,s.face),
     meshes: [
       { ...parts[0], positions: body, indices: built.indices },
-      { ...parts[1], positions: cards.positions, indices: cards.indices }
+      { ...parts[1], positions: cards.positions, indices: cards.indices, uvs:cards.uvs },
+      ...(s.facialDetails ? buildFacialGeometry(body, built.indices, landmarks, built.head.headH, s.face, materials.eyes)
+        .map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])
     ]
   };
 }
@@ -166,7 +189,13 @@ function glb(meshes, extras) {
     for (let i = 0; i < pos.length; i += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], pos[i + a]); hi[a] = Math.max(hi[a], pos[i + a]); }
     accessors.push({ bufferView: push(new Uint8Array(pos.buffer)), componentType: 5126, count: pos.length / 3, type: 'VEC3', min: lo, max: hi });
     accessors.push({ bufferView: push(new Uint8Array(idx.buffer)), componentType: 5125, count: idx.length, type: 'SCALAR' });
-    return { attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1 };
+    const primitive={attributes:{POSITION:accessors.length-2},indices:accessors.length-1};
+    if(m.uvs){
+      const uv=Float32Array.from(m.uvs);
+      primitive.attributes.TEXCOORD_0=accessors.length;
+      accessors.push({bufferView:push(new Uint8Array(uv.buffer)),componentType:5126,count:uv.length/2,type:'VEC2'});
+    }
+    return primitive;
   });
   const bin = new Uint8Array(offset);
   let at = 0;
@@ -193,7 +222,7 @@ function readGlb(bytes) {
   function attribute(index, type, layout, ArrayType) {
     const a = json.accessors[index], v = json.bufferViews[a.bufferView];
     const start = (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const length = a.count * (layout === 'VEC3' ? 3 : 1) * ArrayType.BYTES_PER_ELEMENT;
+    const length = a.count * (layout === 'VEC3' ? 3 : layout === 'VEC2' ? 2 : 1) * ArrayType.BYTES_PER_ELEMENT;
     if (a.componentType !== type || a.type !== layout || v.buffer !== 0 || v.byteStride ||
         !Number.isSafeInteger(length) || length < 0 || start < 0 || start + length > bin.length ||
         length > v.byteLength - (a.byteOffset ?? 0)) throw new Error('Saved character geometry is invalid.');
@@ -207,7 +236,10 @@ function readGlb(bytes) {
         positions.some(v => !Number.isFinite(v)) || indices.some(i => i >= positions.length / 3)) {
       throw new Error('Saved character geometry is invalid.');
     }
-    return {positions,indices};
+    const uvIndex=primitive.attributes.TEXCOORD_0;
+    const uvs=uvIndex==null?null:attribute(uvIndex,5126,'VEC2',Float32Array);
+    if(uvs&&(uvs.length!==positions.length/3*2||uvs.some(v=>!Number.isFinite(v))))throw new Error('Saved hair UVs are invalid.');
+    return {positions,indices,...(uvs?{uvs}:{})};
   }
   return { json, geometry };
 }
@@ -216,6 +248,7 @@ export function saveCharacter(character) {
   if (!character.rig || !character.clip) throw new Error('Rig and animate the character before saving.');
   const doc = {
     format: FORMAT, version: VERSION, spec: character.spec, joints: character.joints, influences: character.influences,
+    facePoints:character.facePoints,
     clip: { name: character.clip.name, tracks: character.clip.tracks.map((t) => ({ track: t.track, curves: t.curves })) }
   };
   const project = createProject({
@@ -244,7 +277,7 @@ export function openCharacter(file) {
   if (!Array.isArray(doc.influences) || doc.influences.length !== meshes[0].positions.length / 3) {
     throw new Error('Saved skin weights do not fit this mesh.');
   }
-  return { spec, marks, anatomyIssues: checkAnatomy(marks), materials, meshes, rig, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
+  return { spec, marks, anatomyIssues: checkAnatomy(marks), materials, meshes, rig, facePoints:doc.facePoints, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
 }
 
 // ---- export -----------------------------------------------------------------------------------------------------

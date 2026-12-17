@@ -1,0 +1,80 @@
+"""Build, sequence, save and reopen animation strips at Android-sized touch dimensions."""
+import base64
+import json
+import os
+import struct
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from shutil import which
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=assets))
+Thread(target=server.serve_forever, daemon=True).start()
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or which('chromium'), args=[
+            '--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+        page = browser.new_page(is_mobile=True, has_touch=True, viewport={'width': 390, 'height': 844})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.wait_for_selector('#run-button:enabled')
+        page.wait_for_selector('.scene-item')
+        page.select_option('#workspace', 'animate')
+        page.tap('#original-character summary')
+        page.once('dialog', lambda d: d.accept())
+        page.tap('#original-create')
+        picker = page.locator('#imported-clip')
+        expect(picker).to_contain_text('wave', timeout=20000)
+        page.tap('#motion-panel > summary')
+        page.tap('#strip-composer > summary')
+        composer = page.locator('#strip-composer')
+        add = composer.get_by_role('button', name='Add strip')
+        add.tap()
+        add.tap()
+        second = composer.locator('fieldset').nth(1)
+        second.get_by_label('Start (s)').fill('0.25')
+        second.get_by_label('Speed').fill('0')
+        save = composer.get_by_role('button', name='Create sequence clip')
+        save.tap()
+        expect(composer.get_by_role('status')).to_contain_text('positive speed')
+        expect(picker.locator('option')).to_have_count(1)
+        second.get_by_label('Speed').fill('1.5')
+        second.get_by_label('Repeat').fill('1.5')
+        second.get_by_label('Fade in (s)').fill('0.25')
+        composer.get_by_label('Sequence name').fill('Double Wave')
+        save.tap()
+        expect(composer.get_by_role('status')).to_contain_text('Source clips are unchanged')
+        expect(picker).to_have_value('1')
+        expect(picker.locator('option')).to_have_count(2)
+        page.tap('#animation-play')
+        expect(page.locator('#animation-status')).to_have_text('PLAYING')
+        page.tap('#animation-stop')
+
+        page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.saved=bytes;}}")
+        def export(fmt):
+            page.evaluate('window.saved=null')
+            page.select_option('#export-format', fmt)
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.saved')
+            return page.evaluate('window.saved')
+
+        project = export('scultaproject')
+        page.evaluate("async bytes=>window.onNativeImport('Sequence.scultaproject','',bytes)", project)
+        expect(page.locator('#toast')).to_contain_text('Opened project')
+        expect(picker).to_contain_text('Sequence: Double Wave')
+        assert 'wave' in picker.inner_text()
+        glb = base64.b64decode(export('glb'))
+        doc = json.loads(glb[20:20+struct.unpack_from('<I',glb,12)[0]])
+        animations = {a['name']: a for a in doc['animations']}
+        assert 'wave' in animations and 'Sequence: Double Wave' in animations, list(animations)
+        assert animations['Sequence: Double Wave']['channels']
+        assert not errors, errors
+        print('PASS: touch layers, invalid input preserves clips, timeline playback, project reopen, and animated GLB')
+        browser.close()
+finally:
+    server.shutdown()

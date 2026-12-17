@@ -1,3 +1,4 @@
+import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume} from './limb.mjs';
@@ -1049,6 +1050,7 @@ export class ScultaViewport {
     }
     this.controls.update();
     this.updateAnimationPlayback(now);
+    this.limbHandles?.sync();
     if(this.hasWardrobe&&!this.savingWardrobe){
       const seconds=Math.max(0,(now-(this.fabricFrame??now))/1000);
       this.fabricFrame=now;
@@ -2582,6 +2584,14 @@ export class ScultaViewport {
     this.applyAnimationPose(this.animationCurrentTime);
   }
 
+  addSequenceClip(clip) {
+    if(!isSequenceClip(clip)||!this.modelRoot) throw Error('Build or open a scene first.');
+    this.importedMixer??=new THREE.AnimationMixer(this.modelRoot);
+    this.importedClips=[...this.importedClips,clip];
+    this.selectImportedClip(this.importedClips.length-1);
+    this.hasEdits=true;
+  }
+
   bindImportedClip(index) {
     const clip = this.importedClips[index];
     if (!Number.isInteger(index) || !clip) throw Error('Choose an available animation clip.');
@@ -2604,6 +2614,7 @@ export class ScultaViewport {
     const facial=[];
     const duration = this.importedAction?.getClip().duration;
     if (duration > 0) facial.push({ keyframes: [{time:0}, {time:duration}] });
+    if(isSequenceClip(this.importedAction?.getClip())) return facial;
     this.modelRoot?.traverse(m=>{ if(facialClip(m)) facial.push(facialClip(m)); });
     return [
       ...facial,
@@ -2656,6 +2667,11 @@ export class ScultaViewport {
     if (this.importedMixer) {
       this.importedAction.reset().play();
       this.importedMixer.setTime(time);
+      if(isSequenceClip(this.importedAction.getClip())){
+        this.modelRoot?.updateMatrixWorld(true);
+        this.selectionBox?.update();
+        return;
+      }
     }
     this.modelRoot?.traverse(m=>{
       const values=sampleFace(facialClip(m),time);
@@ -2900,6 +2916,7 @@ export class ScultaViewport {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
+    this.limbHandles?.dispose();
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);

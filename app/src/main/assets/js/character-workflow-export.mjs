@@ -3,15 +3,32 @@ import * as T from '../vendor/three/build/three.module.js';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
 
-function surface({ positions, indices, material }) {
+function surface({ positions, indices, material, uvs, name }) {
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
   geometry.setIndex(new T.BufferAttribute(indices, 1));
+  if(uvs)geometry.setAttribute('uv',new T.BufferAttribute(uvs,2));
   geometry.computeVertexNormals();
   const mat = new T.MeshStandardMaterial({
     name: material.name, color: new T.Color().fromArray(material.color),
-    roughness: material.roughness, metalness: material.metallic, side: T.DoubleSide
+    roughness: material.roughness, metalness: material.metallic, side: material.transparent ? T.FrontSide : T.DoubleSide,
+    opacity: material.opacity ?? 1, transparent: material.transparent ?? false, depthWrite: !material.transparent
   });
+  if(name==='Hair'&&uvs&&typeof document!=='undefined'){
+    const image=document.createElement('canvas');
+    image.width=32;image.height=64;
+    const context=image.getContext('2d'),pixels=context.createImageData(image.width,image.height);
+    for(let y=0;y<64;y++)for(let x=0;x<32;x++){
+      const t=1-y/63,edge=(x+.5)/32,grain=.47+.53*Math.sin((x+Math.sin(y*.1)*.55)*2.35)**2;
+      const fade=Math.min(1,edge*9,(1-edge)*9,(1-t)*5);
+      const i=(y*32+x)*4;
+      pixels.data.set([255,255,255,Math.round(255*grain*fade)],i);
+    }
+    context.putImageData(pixels,0,0);
+    mat.map=new T.CanvasTexture(image);
+    mat.map.colorSpace=T.SRGBColorSpace;
+    mat.alphaTest=.38;
+  }
   return [geometry, mat];
 }
 
@@ -28,6 +45,7 @@ export function buildCharacterExport(character) {
   body.name = meshes[0].name;
   body.userData.scultaAnimationId = 'original-character-body';
   body.userData.scultaOriginalRig = rig.bones;
+  if(character.facePoints)body.userData.scultaLandmarks=character.facePoints;
   root.add(body);
   body.geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(influences.flatMap(i => i.boneIndices), 4));
   body.geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(influences.flatMap(i => i.weights), 4));
@@ -50,7 +68,7 @@ export function buildCharacterExport(character) {
     const part = new T.Mesh(...surface(mesh));
     part.name = mesh.name;
     root.add(part);
-    if (mesh.name === 'Hair') bones.get('head')?.attach(part);
+    if (mesh.attachment || mesh.name === 'Hair') bones.get(mesh.attachment ?? 'head')?.attach(part);
   }
 
   const tracks = [];

@@ -51,3 +51,62 @@ test('film simulation restores the exact live drape',async()=>{
  assert.equal(state.time,time);
  assert.deepEqual(position,before);
 });
+
+test('cape collides with its current skinned body, including a bone outside its attachment frame',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const geometry=new T.BoxGeometry(2,3,1);
+ const n=geometry.attributes.position.count;
+ // The entire actual body follows an independently movable bone; the cape follows the chest.
+ geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(Array(n).fill([1,0,0,0]).flat(),4));
+ geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(n).fill([1,0,0,0]).flat(),4));
+ const mesh=new T.SkinnedMesh(geometry);
+ const chest=new T.Bone(),body=new T.Bone();
+ chest.name='chest';mesh.add(chest,body);
+ mesh.updateMatrixWorld(true);
+ mesh.bind(new T.Skeleton([chest,body]));
+ const state=fit(mesh,{...defaults,hair:'none',wind:0});
+ const cape=state.parts[0],i=8+17*2;
+ advance(mesh,state,1/60,true);
+ assert.equal(state.collisionMode,'skinned');
+ assert.ok(cape.points[i].z<-.5,'cape must clear the actual back, not just the torso proxy');
+ body.position.z=-.2;
+ advance(mesh,state,1/60,true);
+ assert.ok(cape.points[i].z<-.7,'contact must follow the deformed body on the next frame');
+ assert.ok(cape.pins.every(j=>cape.points[j].equals(cape.rest[j])));
+});
+
+test('real animated characters use mesh collision without reallocating cape geometry',async()=>{
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+ const {AnimationMixer}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {root,clips}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({bodyType:'athletic'}))));
+ const mesh=root.getObjectByName('Body'),state=fit(mesh,{...defaults,hair:'none'});
+ const cape=state.parts[0],buffer=cape.mesh.geometry.attributes.position.array;
+ const mixer=new AnimationMixer(root);
+ mixer.clipAction(clips[0]).play();
+ root.position.set(.2,-.3,.5);root.rotation.y=.6;
+ for(let i=0;i<90;i++){
+   mixer.update(1/60);
+   advance(mesh,state,1/60,true);
+   assert.equal(state.collisionMode,'skinned');
+ }
+ assert.equal(cape.mesh.geometry.attributes.position.array,buffer);
+ assert.ok(buffer.every(Number.isFinite));
+ assert.ok(cape.pins.every(j=>cape.points[j].equals(cape.rest[j])));
+});
+
+test('unsupported skins keep the bounded proxy preview',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const g=new T.BoxGeometry(2,3,1);
+ const n=g.attributes.position.count;
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(n*4),4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(n).fill([1,0,0,0]).flat(),4));
+ g.setIndex(Array.from({length:12001*3},(_,i)=>i%3));
+ const mesh=new T.SkinnedMesh(g),bone=new T.Bone();
+ mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));
+ const state=fit(mesh,{...defaults,hair:'none'});
+ assert.equal(state.bodyCollider,null);
+ advance(mesh,state,1/60,true);
+ assert.equal(state.collisionMode,'proxy');
+ assert.ok(state.parts[0].points.every(v=>Number.isFinite(v.lengthSq())));
+});

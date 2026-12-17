@@ -22,7 +22,7 @@ export function match([upper,mid,end]){
   return {target:target.toArray(),pole:perpendicular(axis,first).toArray(),reach:first.length()+last.length()};
 }
 
-function aim(bone,local,direction){
+function aim(bone,local,direction,twist){
   const from=local.clone().normalize().applyQuaternion(bone.quaternion);
   bone.quaternion.premultiply(new Quaternion().setFromUnitVectors(from,direction.normalize())).normalize();
   const limit=bone.userData.limit;
@@ -30,9 +30,19 @@ function aim(bone,local,direction){
     const max=MathUtils.degToRad(limit),e=bone.rotation;
     e.set(...[e.x,e.y,e.z].map(v=>clamp(v,-max,max)));
   }
+  if(twist?.rest&&Number.isFinite(twist.max)&&twist.max>=0&&twist.max<180){
+    const axis=local.clone().normalize();
+    const relative=twist.rest.clone().invert().multiply(bone.quaternion);
+    const dot=V(relative.x,relative.y,relative.z).dot(axis);
+    // Project the rest-relative rotation onto the segment axis. The
+    // adjustment is local, so it does not displace the child.
+    const angle=MathUtils.euclideanModulo(2*Math.atan2(dot,relative.w)+Math.PI,2*Math.PI)-Math.PI;
+    const max=MathUtils.degToRad(twist.max);
+    bone.quaternion.multiply(new Quaternion().setFromAxisAngle(axis,clamp(angle,-max,max)-angle)).normalize();
+  }
 }
 
-export function solve(chain,target,pole){
+export function solve(chain,target,pole,twist=[]){
   if([target,pole].some(v=>!Array.isArray(v)||v.length!==3||!v.every(n=>Number.isFinite(n)&&Math.abs(n)<1e10)))
     throw Error('Enter finite target and pole coordinates.');
   const [upper,mid,end]=chain;
@@ -47,9 +57,9 @@ export function solve(chain,target,pole){
   const bend=perpendicular(axis,side.clone().cross(axis).lengthSq()<1e-14?V(...current.pole):side);
   const first=axis.clone().multiplyScalar(along).addScaledVector(bend,height);
   // Rotate from the current frame so matching an existing pose retains twist.
-  aim(upper,mid.position,first);
+  aim(upper,mid.position,first,twist[0]);
   const second=axis.multiplyScalar(distance).applyQuaternion(upper.quaternion.clone().invert()).sub(mid.position);
-  if(second.lengthSq()>1e-16) aim(mid,end.position,second);
+  if(second.lengthSq()>1e-16) aim(mid,end.position,second,twist[1]);
   const result=match(chain);
   return {...result,error:goal.distanceTo(V(...result.target))};
 }

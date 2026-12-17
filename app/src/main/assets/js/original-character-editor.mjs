@@ -1,3 +1,4 @@
+import { bindOriginalGroom } from './original-groom-editor.mjs';
 import { BODY_TYPES } from './anatomy.mjs';
 import { FEATURES } from './facial.mjs';
 import { compareLighting, skinMaterial, SKIN_TONES } from './character-materials.mjs';
@@ -8,6 +9,7 @@ const labelOf=id=>id.replace(/[A-Z]/g,c=>' '+c.toLowerCase()).replace(/^./,c=>c.
 
 export function bindOriginalCharacter(createScene, notify) {
   let preview;
+  const groom=bindOriginalGroom(spec,clearPreview);
   const body=el('body'), diagram=el('rig-diagram'), status=el('rig-status');
   const proportions=[...el('proportions').querySelectorAll('[data-body-proportion]')];
   const face=Object.keys(FEATURES).map(name=>{
@@ -40,7 +42,7 @@ export function bindOriginalCharacter(createScene, notify) {
   function resetProportions(){
     const preset=BODY_TYPES[body.value];
     for(const input of proportions){input.value=preset[input.dataset.bodyProportion];display(input);}
-    clearPreview();
+    groom.invalidate();clearPreview();
   }
   body.onchange=()=>{
     el('height').value=(1.75*BODY_TYPES[body.value].height/100).toFixed(2);
@@ -49,9 +51,11 @@ export function bindOriginalCharacter(createScene, notify) {
   el('reset').onclick=resetProportions;
   for(const input of [...proportions,...face.map(([,input])=>input),el('hair-curl')]){
     display(input);
-    input.addEventListener('input',()=>{display(input);clearPreview();});
+    input.addEventListener('input',()=>{display(input);if(proportions.includes(input)||input===el('hair-curl'))groom.invalidate();clearPreview();});
   }
-  for(const id of ['height','skin','hair-color','hair-length','hair-density'])el(id).addEventListener('input',clearPreview);
+  for(const id of ['height','skin','iris','hair-color','hair-length','hair-density'])el(id).addEventListener('input',()=>{
+    if(id==='height'||id==='hair-length')groom.invalidate();clearPreview();
+  });
 
   function spec(){
     if(!['height','hair-length','hair-density'].every(id=>el(id).reportValidity()))return null;
@@ -59,9 +63,9 @@ export function bindOriginalCharacter(createScene, notify) {
       name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,
       proportions:{height:100,...Object.fromEntries(proportions.map(input=>[input.dataset.bodyProportion,input.valueAsNumber]))},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
-      skinTone:el('skin').value,
+      skinTone:el('skin').value,irisColor:el('iris').value,
       hair:{color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
-        strands:el('hair-density').valueAsNumber,curl:el('hair-curl').valueAsNumber/100}
+        strands:el('hair-density').valueAsNumber,curl:el('hair-curl').valueAsNumber/100,edits:groom.edits}
     };
   }
 

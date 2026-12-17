@@ -48,3 +48,22 @@ test('joint blending conserves weight, corrective expands radially and fades wit
  assert.ok(delta.getY(0)>0);
  assert.equal(delta.getY(1),0);
 });
+
+test('rest-relative twist bounds do not cause the IK target to drift',()=>{
+ const bones=chain();
+ const rest=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),.3);
+ const axis=new T.Vector3(1,0,0);
+ const options=[{rest,max:20},{rest:new T.Quaternion(),max:0}];
+ for(const sign of [-1,1]){
+  bones[0].quaternion.copy(rest).multiply(new T.Quaternion().setFromAxisAngle(axis,sign*1.2));
+  bones[1].quaternion.setFromAxisAngle(axis,sign*.8);
+  const target=[1,1,.3],pole=[0,0,1];
+  assert.ok(solve(bones,target,pole,options).error<1e-6);
+  assert.ok(solve(bones,target,pole,options).error<1e-6);
+  for(let i=0;i<2;i++){
+    const relative=options[i].rest.clone().invert().multiply(bones[i].quaternion);
+    const twist=(2*Math.atan2(relative.x,relative.w)+3*Math.PI)%(2*Math.PI)-Math.PI;
+    assert.ok(Math.abs(twist)<=options[i].max*Math.PI/180+1e-6);
+  }
+ }
+});

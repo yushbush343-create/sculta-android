@@ -45,7 +45,29 @@ try:
         page.fill('#original-hair-length','15')
         page.fill('#original-hair-density','28')
         page.get_by_role('slider',name='Nose length').fill('50')
-        page.tap('#original-rig-preview summary')
+        page.get_by_text('Brush hair guides',exact=True).tap()
+        page.tap('#original-groom-show')
+        canvas=page.locator('#original-groom-preview')
+        expect(canvas).to_be_visible()
+        canvas.scroll_into_view_if_needed()
+        rect=canvas.bounding_box()
+        point=canvas.evaluate('''c=>{
+          const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+          for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
+            const i=(y*c.width+x)*4;
+            if(data[i]===255&&data[i+1]===193&&data[i+2]===104)return [x+3,y+3];
+          }
+        }''')
+        assert point
+        x=rect['x']+point[0]*rect['width']/420
+        y=rect['y']+point[1]*rect['height']/220
+        touch=page.context.new_cdp_session(page)
+        for kind, points in [('touchStart',[{'x':x,'y':y}]),('touchMove',[{'x':x+14,'y':y+10}]),('touchEnd',[])]:
+            touch.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':points})
+        expect(page.locator('#original-groom-status')).to_contain_text('1 guide edit')
+        page.tap('#original-appearance > summary')
+
+        page.tap('#original-rig-preview > summary')
         page.tap('#original-show-rig')
         expect(page.locator('#original-rig-status')).to_contain_text('17 joints')
         page.select_option('#original-joint','hand.L')
@@ -119,6 +141,11 @@ try:
         header_size = struct.unpack_from('<I', glb, 12)[0]
         doc = json.loads(glb[20:20 + header_size])
         body_node = next(n for n in doc['nodes'] if n.get('name') == 'Body')
+        hair_node=next(n for n in doc['nodes'] if n.get('name')=='Hair')
+        hair=doc['meshes'][hair_node['mesh']]['primitives'][0]
+        assert 'TEXCOORD_0' in hair['attributes']
+        assert doc['materials'][hair['material']]['alphaMode']=='MASK'
+        assert {'Sclera','Iris','Cornea','Teeth'}<={n.get('name') for n in doc['nodes']}
         pos = doc['accessors'][doc['meshes'][body_node['mesh']]['primitives'][0]['attributes']['POSITION']]
         assert abs(pos['max'][1] - 1.8) < .001 and abs(pos['min'][1]) < .001, pos
         expected_width = 2 * (.115 * 1.20 + .44 * .92 + .1) * 1.8
@@ -172,6 +199,12 @@ try:
         position=xpos[min(range(len(times)),key=lambda i:abs(times[i]-.5))]
         assert 0<position<.15,position
         page.tap('#motion-panel summary')
+        page.tap('#facial > summary')
+        page.tap('#acting > summary')
+        expect(page.locator('#acting-status')).to_contain_text('Landmarks available')
+        page.tap('#acting-fit')
+        expect(page.locator('#acting-status')).to_contain_text('Fitted ten shapes')
+        page.tap('#facial > summary')
 
         page.tap('#run-button')
         expect(page.locator('#toast')).to_contain_text('GLB',timeout=12000)

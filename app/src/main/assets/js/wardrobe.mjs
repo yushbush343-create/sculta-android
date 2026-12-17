@@ -1,4 +1,5 @@
 import * as T from '../vendor/three/build/three.module.js';
+import {makeWardrobeCollider} from './wardrobe-collider.mjs';
 
 const vec=(...args)=>new T.Vector3(...args);
 const live=new WeakMap();
@@ -53,7 +54,7 @@ function part(name,bone,color){
   Object.defineProperty(mesh.userData,'componentOverlay',{value:true});
   mesh.frustumCulled=false;
   return {mesh,bone,rest:[],pins:[],fixed:[],links:[],offsets:[],indices:[],colors:[],uv:[],
-    frame:new T.Matrix4(),inverse:new T.Matrix4(),last:new T.Matrix4(),motion:new T.Matrix4(),gravity:vec(),tmp:vec()};
+    frame:new T.Matrix4(),inverse:new T.Matrix4(),last:new T.Matrix4(),motion:new T.Matrix4(),gravity:vec(),tmp:vec(),contact:vec(),toBody:new T.Matrix4(),fromBody:new T.Matrix4()};
 }
 
 function particle(p,v,pin=false){
@@ -162,9 +163,16 @@ function pose(mesh,p){
   p.inverse.copy(p.frame).invert();
 }
 
+function syncBodyPose(mesh){
+  mesh.updateWorldMatrix(true,true);
+  // updateWorldMatrix doesn't refresh Three's attached skin binding inverse.
+  if(mesh.isSkinnedMesh&&mesh.bindMode===T.AttachedBindMode)
+    mesh.bindMatrixInverse.copy(mesh.matrixWorld).invert();
+}
+
 export function reset(mesh,state){
   state.time=state.accumulator=0;
-  mesh.updateWorldMatrix(true,true);
+  syncBodyPose(mesh);
   for(const p of state.parts){
     pose(mesh,p);
     p.last.copy(p.frame);
@@ -188,7 +196,7 @@ export function fit(mesh,settings){
   if(settings.hair!=='none') parts.push(hair(body,settings));
   if(settings.cape) parts.push(garment(body,settings));
   const {head,r,chest,hips,width,quad:q}=body;
-  const state={settings:{...settings},parts,body,playing:false,colliders:[
+  const state={settings:{...settings},parts,body,playing:false,bodyCollider:makeWardrobeCollider(mesh),collisionMode:'proxy',colliders:[
     {center:head,radius:vec(1.035*r,1.17*r,r)},
     {center:chest.clone().lerp(hips,.4),radius:q?vec(width,1.02*width,1.08):vec(width,.75,width*.76)},
     {center:hips,radius:vec(width,.31,width*.72)}
@@ -210,7 +218,7 @@ export function fit(mesh,settings){
 }
 
 // Fixed-time Verlet integration with distance, bend, pin and body constraints.
-function step(p,state){
+function step(p,state,surface){
   const {wind,stiffness}=state.settings;
   const strand=p.bone==='head',scale=state.body.width;
   const force=p.gravity.set(0,-1,0).transformDirection(p.inverse).multiplyScalar(scale*.006);
@@ -232,17 +240,30 @@ function step(p,state){
       if(!p.fixed[i]) a.add(d);
       if(!p.fixed[j]) b.sub(d);
     }
-    for(let i=0;i<p.points.length;i++) if(!p.fixed[i]){
-      for(const c of state.colliders) resolveCollision(p.points[i],c.center,c.radius);
+    // One exact contact pass at the end of the constraint solve. The proxy still
+    // runs its original four passes on static or over-budget bodies.
+    if(!surface||pass===3) for(let i=0;i<p.points.length;i++) if(!p.fixed[i]){
+      const v=p.points[i];
+      if(surface){
+        const hit=p.contact.copy(v).applyMatrix4(p.toBody);
+        if(surface.project(hit,scale*.035,scale*.65)) v.copy(hit).applyMatrix4(p.fromBody);
+      }else{
+        for(const c of state.colliders) resolveCollision(v,c.center,c.radius);
+      }
     }
   }
 }
 
 export function advance(mesh,state,elapsed,playing){
-  mesh.updateWorldMatrix(true,true);
+  syncBodyPose(mesh);
   state.accumulator=playing?Math.min(.05,state.accumulator+elapsed):0;
   const steps=Math.floor(state.accumulator*60);
   state.accumulator-=steps/60;
+  let surface;
+  if(steps){
+    if(state.bodyCollider?.refresh()) surface=state.bodyCollider;
+    state.collisionMode=surface?'skinned':'proxy';
+  }
   for(const p of state.parts){
     pose(mesh,p);
     if(steps){
@@ -251,7 +272,11 @@ export function advance(mesh,state,elapsed,playing){
         p.points[i].applyMatrix4(p.motion);
         p.previous[i].applyMatrix4(p.motion);
       }
-      for(let n=0;n<steps;n++) step(p,state);
+      if(surface){
+        p.toBody.copy(p.mesh.matrix);
+        p.fromBody.copy(p.toBody).invert();
+      }
+      for(let n=0;n<steps;n++) step(p,state,surface);
       write(p);
     }
     if(steps||!playing) p.last.copy(p.frame);
@@ -267,7 +292,7 @@ export function saveDrape(mesh,state){
   }));
   return ()=>{
     Object.assign(state,{time,accumulator});
-    mesh.updateWorldMatrix(true,true);
+    syncBodyPose(mesh);
     state.parts.forEach((p,i)=>{
       Object.assign(p,saved[i]);
       pose(mesh,p);

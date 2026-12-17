@@ -654,6 +654,7 @@
             <details id="original-appearance">
               <summary>Face, skin &amp; hair</summary>
               <label>Skin tone <select id="original-skin"></select></label>
+              <label>Iris color <input id="original-iris" type="color" value="#4a7a8c"></label>
               <details>
                 <summary>Skin under five light setups</summary>
                 <p>Approximate color preview. This does not change viewport lighting.</p>
@@ -664,6 +665,15 @@
               <label>Hair strands <input id="original-hair-density" type="number" min="1" max="400" step="1" value="80"></label>
               <label>Hair curl <input id="original-hair-curl" type="range" min="0" max="100" value="0"><output>0%</output></label>
               <div id="original-face-controls"></div>
+              <details>
+                <summary>Brush hair guides</summary>
+                <button id="original-groom-show" type="button">Preview hair guides</button>
+                <label>Guide <select id="original-groom-guide" disabled></select></label>
+                <label>View <select id="original-groom-view" disabled><option value="front">Front</option><option value="side">Side</option></select></label>
+                <canvas id="original-groom-preview" width="420" height="220" aria-label="Hair brush guide preview" hidden></canvas>
+                <button id="original-groom-reset" type="button">Reset guide edits</button>
+                <p id="original-groom-status" role="status"></p>
+              </details>
             </details>
             <details id="original-rig-preview">
               <summary>Check skeleton before binding</summary>

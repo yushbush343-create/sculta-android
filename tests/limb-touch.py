@@ -1,6 +1,7 @@
 """Run with Python Playwright and Chromium after preparing Android assets."""
 from pathlib import Path
 import functools
+import os
 import shutil
 from playwright.sync_api import sync_playwright
 import http.server, threading
@@ -9,7 +10,7 @@ handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(
 s=http.server.ThreadingHTTPServer(('127.0.0.1',0),handler)
 threading.Thread(target=s.serve_forever,daemon=True).start()
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+    b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
     page.set_default_timeout(18000)
     errors=[]
@@ -62,6 +63,33 @@ with sync_playwright() as p:
     assert angles()==bent
     act('ik')
     assert angles()==bent
+    page.fill('#limb-twist-upper','14')
+    page.locator('#limb-twist-upper').press('Tab')
+    page.fill('#limb-twist-mid','35')
+    page.locator('#limb-twist-mid').press('Tab')
+    cdp=page.context.new_cdp_session(page)
+    def drag_handle(kind,dx,dy,cancel=False):
+        page.locator('#viewport-canvas').scroll_into_view_if_needed()
+        marker=page.locator('#viewport-limb-'+kind)
+        marker.wait_for(state='visible')
+        box=marker.bounding_box()
+        x,y=box['x']+box['width']/2,box['y']+box['height']/2
+        assert page.evaluate('([x,y])=>document.elementFromPoint(x,y)?.id',[x,y])=='viewport-canvas',(kind,x,y)
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+        for step in range(1,6):
+            cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+dx*step/5,'y':y+dy*step/5}]})
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchCancel' if cancel else 'touchEnd','touchPoints':[]})
+    def values(kind):
+        return [float(page.input_value('#limb-'+kind+'-'+a)) for a in 'xyz']
+    for kind,dx,dy in [('target',-31,18),('pole',38,-16)]:
+        before=values(kind)
+        drag_handle(kind,dx,dy)
+        assert max(abs(a-b) for a,b in zip(before,values(kind)))>2,kind
+    before=angles(),values('target')
+    drag_handle('target',-30,12,True)
+    assert (angles(),values('target'))==before
+    assert 'canceled' in page.inner_text('#limb-info')
+    bent=angles()
     act('keychain')
     saved=export('scultaproject')
     page.evaluate("b=>window.onNativeImport('limb.scultaproject','',b)",saved)
@@ -69,6 +97,8 @@ with sync_playwright() as p:
     page.select_option('#rig-bone','elbow.L')
     assert all(abs(x-y)<.01 for x,y in zip(bent,angles())),(bent,angles())
     assert page.is_enabled('#limb-target-x')
+    assert page.input_value('#limb-twist-upper')=='14'
+    assert page.input_value('#limb-twist-mid')=='35'
     page.fill('#animation-time','0')
     assert max(map(abs,angles()))<.01,angles()
     page.fill('#animation-time','1')
@@ -80,4 +110,4 @@ with sync_playwright() as p:
     act('removeVolume')
     assert 'removed' in page.inner_text('#limb-info')
     assert not errors,errors
-    print('PASS IK FK, corrective, blending, animation, project and GLB')
+    print('PASS IK FK, target and pole touch drags and cancellation, twist persistence, corrective, blending, animation, project and GLB')

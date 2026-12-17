@@ -140,6 +140,21 @@ const envelope = (s, local) => {
   return Math.max(0, Math.min(1, e)) * (s.weight ?? 1);
 };
 
+// Translate a sequence time into its source clip time and blend envelope.
+export function stripSample(s,time) {
+  const local=time-s.start,length=stripLength(s);
+  const tolerance=Math.max(Math.abs(time),length)*Number.EPSILON*4;
+  if(local < 0||local > length+tolerance) return null;
+  const atEnd=local>=length-tolerance;
+  const elapsed=Math.max(local,0);
+  const influence=envelope(s,atEnd?length:elapsed);
+  if(influence<=0) return null;
+  const repeat=s.repeat??1,total=s.clip.duration;
+  const source=elapsed*(s.speed??1),cycle=Math.round(source/total);
+  const atRestart=cycle>0&&Math.abs(source-cycle*total)<=tolerance*(s.speed??1);
+  return {time:atEnd?total*(repeat%1||1):atRestart?0:source%total,influence};
+}
+
 // Strips are layered in order: each active strip is blended over what came before by its envelope.
 // `rest` is the pose a fading-in strip blends from when nothing lies beneath it.
 export function evaluateSequence(strips, time, rest = {}) {
@@ -148,15 +163,9 @@ export function evaluateSequence(strips, time, rest = {}) {
   if (bad.length) throw new RangeError(bad[0]);
   let pose = { ...rest };
   for (const s of strips) {
-    const local = time - s.start, length = stripLength(s);
-    const tolerance = Math.max(Math.abs(time), length) * Number.EPSILON * 4;
-    if (local < 0 || local > length + tolerance) continue;
-    const atEnd = local >= length - tolerance;
-    const influence = envelope(s, atEnd ? length : local);
-    if (influence <= 0) continue;
-    const repeat = s.repeat ?? 1, total = s.clip.duration;
-    const clipTime = atEnd ? total * (repeat % 1 || 1) : (local * (s.speed ?? 1)) % total;
-    pose = blendPoses(pose, sampleClip(s.clip, clipTime), influence, s.mask ?? null);
+    const sample=stripSample(s,time);
+    if(!sample) continue;
+    pose = blendPoses(pose, sampleClip(s.clip, sample.time), sample.influence, s.mask ?? null);
   }
   return pose;
 }

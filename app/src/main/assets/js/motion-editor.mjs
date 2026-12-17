@@ -1,3 +1,5 @@
+import { mountStripComposer } from './strip-composer.mjs';
+import { clips as sceneClips } from './morph.mjs';
 import {bakeAnimationKeys,createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {editChannel,editTransform,propertyOf,poseRows,importedRows,transfer} from './motion.mjs';
@@ -83,6 +85,7 @@ export function bindMotion(getView,save){
   let rows=[],root,clip,undo,motion;
   const panel=el('panel'),picker=el('track'),axis=el('axis'),keys=el('key');
   const selected=()=>rows[picker.selectedIndex];
+  const refreshStrips=mountStripComposer(panel,getView,save,T,view=>sceneClips(view).slice(view.importedClips.length));
   let library=[];
   try{
     const data=JSON.parse(localStorage.getItem(key)||'[]');
@@ -167,12 +170,13 @@ export function bindMotion(getView,save){
   redraw=()=>{
     const view=getView();
     if(!panel.open||!view||view.animationPlaying) return;
+    refreshStrips();
     const current=view.importedClips[view.importedClip];
     if(root!==view.modelRoot||clip!==current||rows.some(r=>r.map&&r.map.get(r.id)!==r.track)||
       rows.length!==(current?.tracks.length??0)+3*(view.animationTracks.size+
         [...view.riggedMeshes.values()].reduce((sum,s)=>sum+s.tracks.size,0))) rebuild();
   };
-  panel.ontoggle=()=>{if(panel.open) rebuild();};
+  panel.ontoggle=()=>{if(panel.open){rebuild();refreshStrips();}};
   picker.onchange=()=>select();
   axis.onchange=showKey;
   el('curve').onclick=e=>{
