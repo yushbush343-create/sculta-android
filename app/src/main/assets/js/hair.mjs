@@ -73,10 +73,17 @@ export function createStrandGroup(name, guides, { width = .012, taper = .6, clum
 export function growStrands(group, count, seed = 1) {
   if (!Number.isInteger(count) || count < 1 || count > 5000) throw new RangeError('Strand count must be an integer from 1 to 5000.');
   const rand = rng(seed), g = group.guides;
+  const neighbors = g.map(a => {
+    let closest = a, minimum = Infinity;
+    for(const b of g) if(b!==a){
+      const distance = len(sub(a.points[0], b.points[0]));
+      if(distance<minimum){closest=b;minimum=distance;}
+    }
+    return closest;
+  });
   const strands = [];
   for (let s = 0; s < count; s++) {
-    const a = g[Math.floor(rand() * g.length)];
-    const near = g.filter((x) => x !== a).sort((x, y) => len(sub(x.points[0], a.points[0])) - len(sub(y.points[0], a.points[0])))[0] || a;
+    const i=Math.floor(rand()*g.length), a=g[i], near=neighbors[i];
     const t = rand() * .5, jitter = [(rand() - .5) * group.spread, 0, (rand() - .5) * group.spread];
     strands.push({
       points: a.points.map((p, i) => {
@@ -101,12 +108,15 @@ export function generateCards(group, strands, { budget = 2000, scalpNormal = [0,
   for (let c = 0; c < cards; c++) {
     const strand = strands[Math.floor(c * stride)], n = strand.points.length - 1;
     const base = positions.length / 3;
+    let previousSide;
     for (let i = 0; i <= segments; i++) {
       const f = i / segments * n, lo = Math.min(n - 1, Math.floor(f)), p = lerp(strand.points[lo], strand.points[lo + 1], f - lo);
       const tangent = unit(sub(strand.points[lo + 1], strand.points[lo]));
       let side = cross(tangent, scalpNormal);
       if (len(side) < 1e-6) side = cross(tangent, Math.abs(tangent[0]) < .9 ? [1, 0, 0] : [0, 1, 0]);
       side = unit(side);
+      if(previousSide&&side.reduce((sum,v,j)=>sum+v*previousSide[j],0)<0) side=mul(side,-1);
+      previousSide=side;
       const w = cardWidth * .5 * (1 - group.taper * (i / segments));
       positions.push(...add(p, mul(side, -w)), ...add(p, mul(side, w)));
       uvs.push(0, i / segments, 1, i / segments);

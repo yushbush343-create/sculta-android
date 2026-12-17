@@ -196,6 +196,7 @@ test('hair guide edits change the generated cards and UVs survive the project ro
   const loaded=openCharacter(file);
   assert.deepEqual(loaded.meshes[1].positions,after.meshes[1].positions);
   assert.deepEqual(loaded.meshes[1].uvs,after.meshes[1].uvs);
+  assert.equal(loaded.meshes[1].scalpBase,true);
 });
 
 test('face layers track presets, survive save and keep legacy two-part saves readable', () => {

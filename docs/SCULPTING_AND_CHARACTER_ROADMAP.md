@@ -571,6 +571,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Animate eye and mouth details with fitted expressions and preserve their tracks in GLB.~~ The original head plus seven detail meshes carry the edited facial performance after project reopen. Re-fit expressions to upgrade earlier generated heads.
   - [x] ~~Carry animated facial blend shapes into Binary FBX.~~ The same reopened-project export preserves the 17-bone skin and position shapes on the body and detail meshes. Blender evaluated the blink and open-mouth deformation and matching weights at three frames. Shape normals are not exported.
   - [x] ~~Refine the procedural head and test actual eye/lip rim edges.~~ A denser tapered head gives the width controls room to deform without folding across the centerline. Rim validation checks the edges of generated triangles. Earlier saved geometry is unchanged.
+  - [x] ~~Fix expression fitting with narrow eyes and keep closed blink layers behind the skin.~~ Left and right closure use measured depth on the deformed local head. Re-fit expressions to update earlier saved morph geometry.
   - [ ] Weld the eyelid and lip details to a production head and validate the connected deformation. The existing facial details remain separate meshes.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
   - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
@@ -580,6 +581,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] 54. ~~**Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.~~ Length-preserving guide edits, seeded strands and cards held to a triangle budget (`hair.mjs`).
   - [x] ~~Expose hair color, length, density and curl, and prevent flat/zero-width cards and collapsed guide edits.~~
   - [x] ~~Brush pinned-root guides from front or side and export UV-mapped alpha hair cards.~~ Touch drag, saved UVs and embedded FBX texture were verified.
+  - [x] ~~Replace the crown-only roots with scalp-fitted side sweep, brushed back and loose fringe.~~ A textured scalp base fills gaps without adding a material pass. Cards keep stable width orientation, and the whole groom still fits 1,500 triangles. Existing saved hair meshes stay unchanged.
   - [ ] Measure hair-card overdraw on physical Android.
 - [x] 55. ~~**Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.~~ Five fabrics, capsule-body fitting and cloth with self-collision (`clothing.mjs`).
   - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
@@ -590,6 +592,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
   - [x] ~~Preview and manually correct the fit on selected imported or edited humanoid meshes before binding.~~ Front/side views show mesh vertices and the actual joint positions. A T-pose silhouette fit and an arms-down starting template are available for single Y-up bodies up to 60,000 vertices. Invalid or stale previews cannot bind.
   - [x] ~~Estimate lowered shoulder, elbow, and wrist positions for separated arms.~~ The editor reports whether it fitted the arms or used the editable fallback; the torso and legs still use the starter template.
+  - [x] ~~Fit lateral and depth pivots of clearly separated legs in the arms-down preview.~~ The preview reports whether it fitted the legs or used the editable fallback. Joint heights retain the starter template.
   - [ ] Infer arbitrary non-T poses, including bent, crossed, or occluded arms.
 - [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
@@ -628,6 +631,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 curve, rig and export checks** — Imported cubic tangents survived a phone-sized touch edit, undo, save/reopen, and exact GLB data check. The arms-down preview fitted an imported body and kept corrected joints after reopening. A Binary FBX exported from the touch workflow opened in Blender with animated facial shapes and the 17-bone skin. No Android APK, physical Android test, or Roblox Studio import was run.
 
 **51–60 head, skin and drape audit** — 437 JS/WASM checks passed. Actual Studio PNGs verified the skin control changes lighting without changing GLB base colors and restores after reopening. The new face geometry keeps animated expressions in both GLB and Binary FBX; Blender verified the latter. No Android APK, physical Android profiling, or Roblox Studio import was performed.
+
+**51–60 hair, blink, and stance audit** — 441 JS/WASM checks. Phone-sized Chromium reopened and rendered all three hairstyles with distinct geometry and saved UVs. Extreme narrow-eye expressions were fitted, keyed, saved, reopened and exported; Blender independently opened the Binary FBX. The imported arms-down rig round-trip retained edited joints. No Android APK, on-device performance test or Roblox Studio import in this batch.
 
 #### 61–70 · Physics, effects and rendering
 

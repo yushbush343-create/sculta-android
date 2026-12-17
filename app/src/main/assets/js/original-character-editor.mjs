@@ -53,6 +53,7 @@ export function bindOriginalCharacter(createScene, notify) {
     display(input);
     input.addEventListener('input',()=>{display(input);if(proportions.includes(input)||input===el('hair-curl'))groom.invalidate();clearPreview();});
   }
+  el('hair-style').onchange=()=>{groom.invalidate();clearPreview();};
   for(const id of ['height','skin','iris','hair-color','hair-length','hair-density'])el(id).addEventListener('input',()=>{
     if(id==='height'||id==='hair-length')groom.invalidate();clearPreview();
   });
@@ -64,7 +65,7 @@ export function bindOriginalCharacter(createScene, notify) {
       proportions:{height:100,...Object.fromEntries(proportions.map(input=>[input.dataset.bodyProportion,input.valueAsNumber]))},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
       skinTone:el('skin').value,irisColor:el('iris').value,
-      hair:{color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
+      hair:{style:el('hair-style').value,color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
         strands:el('hair-density').valueAsNumber,curl:el('hair-curl').valueAsNumber/100,edits:groom.edits}
     };
   }

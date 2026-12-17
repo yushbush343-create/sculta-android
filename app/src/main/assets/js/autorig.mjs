@@ -182,11 +182,53 @@ function inferLoweredArms(positions, lo, hi) {
   return out;
 }
 
+// Locate the two leg columns independently under the pelvis. Keep the
+// starter's vertical joint levels; silhouettes cannot locate a covered joint.
+function inferLoweredLegs(positions,lo,hi) {
+  const h = hi[1] - lo[1], cx = (lo[0] + hi[0]) / 2;
+  const levels = [[.075,.154],[.235,.319],[.397,.473]];
+  const regions = levels.map(() => [[],[]]);
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = (positions[i] - cx) / h, y = (positions[i+1] - lo[1]) / h;
+    if (Math.abs(x) > .27) continue; // Lowered arms may reach the upper-thigh band.
+    const band = levels.findIndex(([min,max]) => y >= min && y <= max);
+    if (band !== -1) regions[band][x < 0 ? 1 : 0].push([Math.abs(x),y,positions[i+2]]);
+  }
+  const centers = regions.map(band => band.map(points => {
+    if (points.length < 8) return null;
+    const range = axis => {
+      const v = points.map(p => p[axis]).sort((a,b) => a-b);
+      const trim = Math.floor(v.length * .10);
+      return [v[trim],v[v.length-1-trim]];
+    };
+    const [min,max] = range(0), [near,far] = range(2);
+    if (min < .023 || max-min > .15 || far-near > .21*h) return null;
+    return [(min+max)/2,median(points.map(p => p[1])),(near+far)/2];
+  }));
+  if (centers.some(pair => pair.some(point => !point))) return null;
+  const out = {};
+  for (const [i,suffix] of ['.L','.R'].entries()) {
+    const [low,knee,upper] = centers.map(pair=>pair[i]);
+    if (Math.abs(knee[0]-low[0]) > .125 || Math.abs(upper[0]-knee[0]) > .125 ||
+        Math.abs(knee[2]-low[2]) > .125*h || Math.abs(upper[2]-knee[2]) > .125*h) return null;
+    const at = (a,b,y) => {
+      const t = (y-a[1])/(b[1]-a[1]);
+      return [cx + (a[0]+(b[0]-a[0])*t)*h*side(suffix),lo[1]+y*h,a[2]+(b[2]-a[2])*t];
+    };
+    out['foot'+suffix] = at(low,knee,.05);
+    out['knee'+suffix] = at(low,knee,.27);
+    out['hip'+suffix] = at(knee,upper,.5);
+    if (['foot','knee','hip'].some(part => (out[part+suffix][0]-cx)*side(suffix) < .033*h)) return null;
+  }
+  out.hips = [(out['hip.L'][0]+out['hip.R'][0])/2,lo[1]+.5*h,(out['hip.L'][2]+out['hip.R'][2])/2];
+  return out;
+}
+
 // A session keeps joints editable until bind() is called.
 export function startRigSession(positions, pose = 't') {
   if (pose !== 't' && pose !== 'a') throw new RangeError('Choose a valid starting pose.');
   let joints = pose === 't' ? inferJoints(positions) : templateJoints(positions);
-  let fit;
+  let fit, lowerFit;
   if (pose === 'a') {
     const { lo, hi } = bounds(positions), height = hi[1] - lo[1], width = hi[0] - lo[0];
     for (const suffix of ['.L', '.R']) {
@@ -200,8 +242,14 @@ export function startRigSession(positions, pose = 't') {
       joints = candidate;
       fit = 'arms-inferred';
     }
+    const legs = inferLoweredLegs(positions,lo,hi), lower = {...joints,...legs};
+    lowerFit = 'legs-template';
+    if (legs && !validateSkeleton(lower,positions).length) {
+      joints = lower;
+      lowerFit = 'legs-inferred';
+    }
   }
-  return { positions: Float32Array.from(positions), joints, bound: false, fit };
+  return { positions: Float32Array.from(positions), joints, bound: false, fit, lowerFit };
 }
 
 export function rigPositions(attribute) {

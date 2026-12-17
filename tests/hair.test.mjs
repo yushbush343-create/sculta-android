@@ -96,3 +96,13 @@ test('dragging a guide point exactly to the previous point preserves segment len
   const edited=editGuide(guide,1,[-.1,0,0],{falloff:0});
   assert.ok(Math.abs(guideLength(edited)-.4)<1e-9);
 });
+
+test('short original-character hair stays near the scalp, with meaningful style silhouettes', async () => {
+  const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+  const before=createCharacter({hair:{length:.07,strands:100,style:'sweep'}});
+  const alternative=createCharacter({hair:{length:.07,strands:100,style:'back'}});
+  assert.ok(before.groom.guides.some(g=>g.points[0][1]<before.marks.crown[1]-.015));
+  assert.ok(before.groom.guides.every(g=>g.points.at(-1)[1]<before.marks.crown[1]+.045));
+  assert.notDeepEqual(before.meshes[1].positions,alternative.meshes[1].positions);
+  assert.equal(before.meshes[1].indices.length/3<=1500,true);
+});

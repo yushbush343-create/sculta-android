@@ -26,5 +26,5 @@ cornea=bpy.data.objects['Cornea'].data.materials[0]
 alpha=next(n for n in cornea.node_tree.nodes if n.type=='BSDF_PRINCIPLED').inputs['Alpha'].default_value
 assert abs(alpha-.12)<.001, alpha
 hair=bpy.data.objects['Hair'].data.materials[0]
-assert any(n.type=='TEX_IMAGE' and n.image and tuple(n.image.size)==(32,64) for n in hair.node_tree.nodes)
+assert any(n.type=='TEX_IMAGE' and n.image and tuple(n.image.size)==(64,128) for n in hair.node_tree.nodes)
 print('PASS: head-bound face layers, translucent cornea and embedded hair-card texture')

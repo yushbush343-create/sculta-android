@@ -4,7 +4,7 @@ import { markOriginalFaceDetail } from './original-face-motion.mjs';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
 
-function surface({ positions, indices, material, uvs, name }) {
+function surface({ positions, indices, material, uvs, name, scalpBase }) {
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
   geometry.setIndex(new T.BufferAttribute(indices, 1));
@@ -17,13 +17,18 @@ function surface({ positions, indices, material, uvs, name }) {
   });
   if(name==='Hair'&&uvs&&typeof document!=='undefined'){
     const image=document.createElement('canvas');
-    image.width=32;image.height=64;
+    image.width=scalpBase?64:32;image.height=scalpBase?128:64;
     const context=image.getContext('2d'),pixels=context.createImageData(image.width,image.height);
-    for(let y=0;y<64;y++)for(let x=0;x<32;x++){
-      const t=1-y/63,edge=(x+.5)/32,grain=.47+.53*Math.sin((x+Math.sin(y*.1)*.55)*2.35)**2;
-      const fade=Math.min(1,edge*9,(1-edge)*9,(1-t)*5);
-      const i=(y*32+x)*4;
-      pixels.data.set([255,255,255,Math.round(255*grain*fade)],i);
+    for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
+      const v=1-y/(image.height-1),edge=(x+.5)/image.width;
+      const scalp=scalpBase&&v<.29;
+      const t=scalpBase?(v-.30)/.7:v;
+      const strand=Math.sin((x+Math.sin(y*.067)*.63)*2.35)**2;
+      const alpha=scalp?Math.min(1,Math.max(0,(v-.018)*72)):
+        (.45+.55*strand)*Math.max(0,Math.min(1,edge*15,(1-edge)*15,(1-t)*6));
+      const shade=!scalpBase?255:scalp?Math.round(205+strand*38):Math.round(224+strand*31);
+      const i=(y*image.width+x)*4;
+      pixels.data.set([shade,shade,shade,Math.round(255*alpha)],i);
     }
     context.putImageData(pixels,0,0);
     mat.map=new T.CanvasTexture(image);

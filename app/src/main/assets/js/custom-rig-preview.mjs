@@ -59,7 +59,9 @@ function draw() {
   const fit = draft.session.fit;
   const result = fit === 'arms-inferred' ? 'Arm positions estimated from the mesh' :
     fit === 'arms-template' ? 'Arms unclear; using a template' : '17 joints';
-  el('status').textContent = issue ?? result + ' · ready to bind. Check front and side before binding.';
+  const lower = draft.session.lowerFit === 'legs-inferred' ? ' Leg stance estimated from the mesh.' :
+    draft.session.lowerFit === 'legs-template' ? ' Leg stance uses the template.' : '';
+  el('status').textContent = issue ?? result + ' · ready to bind.' + lower + ' Check front and side before binding.';
 }
 
 export function bindCustomRigPreview(getViewport, notify, onBound) {

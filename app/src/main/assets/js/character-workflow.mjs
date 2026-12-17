@@ -5,7 +5,8 @@ import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mj
 import { applyFaceFeatures } from './facial.mjs';
 import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geometry.mjs';
 import { eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb } from './character-materials.mjs';
-import { createGuide, createStrandGroup, editGuide, generateCards, growStrands } from './hair.mjs';
+import { editGuide, generateCards, growStrands } from './hair.mjs';
+import { buildScalpBase, scalpGroom } from './original-groom.mjs';
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
 import { createRig } from './rigging-core.mjs';
 import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights.mjs';
@@ -15,7 +16,7 @@ import { exportAsciiFbx } from './fbx-export-core.mjs';
 import { buildHead } from './character-head.mjs';
 
 const FORMAT = 'sculta-character', VERSION = 1, RING = 12;
-const DEFAULT_HAIR = { strands:80, length:.22, seed:1, curl:0, color:'#6f583e' };
+const DEFAULT_HAIR = { strands:80, length:.12, seed:1, curl:0, color:'#6f583e' };
 
 // ---- create ---------------------------------------------------------------------------------------------------
 
@@ -120,8 +121,7 @@ export function createCharacter(spec = {}) {
   const built = buildBody(marks);
   const landmarks = faceLandmarks(built.head);
   const body = applyFaceFeatures(built.positions, landmarks, s.face, built.head.headH);
-  const roots = Array.from({ length: 10 }, (_, i) => [Math.cos(i * .628) * built.head.headR * .55, built.head.chinY + built.head.headH * .98, Math.sin(i * .628) * built.head.headR * .55]);
-  const group = createStrandGroup('hair', roots.map((r) => createGuide(r, [r[0], .5, r[2]], s.hair.length, { segments: 5, curl:s.hair.curl })), { width: .01 });
+  const group = scalpGroom(built.head,s.hair);
   const edits=s.hair.edits??[];
   if(!Array.isArray(edits)||edits.length>64)throw new RangeError('Use at most 64 hair-guide edits.');
   for (const {guide,point,delta} of edits) {
@@ -129,14 +129,18 @@ export function createCharacter(spec = {}) {
     group.guides[guide]=editGuide(group.guides[guide],point,delta);
   }
   const strands = growStrands(group, Math.max(1, s.hair.strands), s.hair.seed);
-  const cards = generateCards(group, strands, { budget: 1500, cardWidth: .04 });
+  const scalp=buildScalpBase(built.head,s.hair.style);
+  const cards = generateCards(group, strands, { budget: 1500-scalp.indices.length/3, cardWidth: group.width });
+  const hair=join([scalp,cards]);
+  hair.uvs=Float32Array.from([...scalp.uvs,...cards.uvs.map((v,i)=>i%2?.30+v*.70:v)]);
   const { materials, parts } = characterSurfaces(s);
   return {
+    // Saved geometry, not the procedural recipe, remains authoritative on reopen.
     spec: s, marks, anatomyIssues: problems, materials, groom:group,
     facePoints:originalFaceLandmarks(body,built.indices,landmarks,built.head.headH,s.face),
     meshes: [
       { ...parts[0], positions: body, indices: built.indices },
-      { ...parts[1], positions: cards.positions, indices: cards.indices, uvs:cards.uvs },
+      { ...parts[1], ...hair, scalpBase:true },
       ...(s.facialDetails ? buildFacialGeometry(body, built.indices, landmarks, built.head.headH, s.face, materials.eyes)
         .map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])
     ]
@@ -252,6 +256,7 @@ export function saveCharacter(character) {
   const doc = {
     format: FORMAT, version: VERSION, spec: character.spec, joints: character.joints, influences: character.influences,
     facePoints:character.facePoints,
+    hairScalpBase:character.meshes.find(m=>m.name==='Hair')?.scalpBase===true,
     clip: { name: character.clip.name, tracks: character.clip.tracks.map((t) => ({ track: t.track, curves: t.curves })) }
   };
   const project = createProject({
@@ -273,7 +278,7 @@ export function openCharacter(file) {
   if (parts.length !== json.meshes.length || parts.some((part, i) => part.name !== json.meshes[i].name)) {
     throw new Error('The saved mesh does not match its description.');
   }
-  const meshes = parts.map((part, i) => ({ ...part, ...geometry(i) }));
+  const meshes = parts.map((part, i) => ({ ...part, ...geometry(i), ...(part.name==='Hair'&&doc.hairScalpBase===true?{scalpBase:true}:{}) }));
   const tracks = doc.clip.tracks.map((t) => createEditableTrack(t.track.objectId, t.track.keyframes, t.curves));
   const bones = project.rigs.find((entry) => entry.meshObjectId === 'Body')?.bones;
   const rig = createRig(bones);

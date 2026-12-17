@@ -179,3 +179,36 @@ test('uncertain arms-down silhouette keeps an editable template instead of infer
     assert.doesNotThrow(()=>bindSkeleton(session));
   }
 });
+
+test('arms-down preview fits the separated stance instead of leaving legs at full-width template offsets', () => {
+  const { positions, height } = loweredCharacter('average',[42,42]);
+  // Arms and body keep their original width; open the stance and offset each
+  // shin differently in depth, like an imported figure standing at rest.
+  function offset(x,y) {
+    const drop = Math.max(0,.52 - y / height);
+    return [Math.sign(x) * drop * .22 * height,(x > 0 ? -.20 : .28) * drop * height];
+  }
+  for(let i=0;i<positions.length;i+=3) {
+    const [x,y,z] = positions.subarray(i,i+3);
+    if(y > height * .52 || Math.abs(x) < .015 * height || Math.abs(x) > .24*height) continue;
+    const [dx,dz] = offset(x,y);
+    positions[i] += dx; positions[i+2] += dz;
+  }
+  const session = startRigSession(positions,'a');
+  assert.equal(session.lowerFit,'legs-inferred');
+  assert.deepEqual(validateSkeleton(session.joints,positions),[]);
+  for (const suffix of ['.L','.R']) for (const [name,level] of [['knee',.28],['foot',.06]]) {
+    const x = (suffix === '.L' ? 1 : -1) * .095 * height;
+    const [dx,dz] = offset(x,height*level), p = session.joints[name+suffix];
+    assert.ok(Math.abs(p[0] - x - dx) < height*.024 && Math.abs(p[2]-dz) < height*.026,name+suffix+': '+p.join(','));
+  }
+});
+
+test('where the legs meet the centerline the lower fit keeps editable template joints', () => {
+  const { positions, height } = loweredCharacter('average',[42,42]);
+  for(let i=0;i<positions.length;i+=3) if(positions[i+1]<height*.49) positions[i]*=.22;
+  const session = startRigSession(positions,'a');
+  assert.equal(session.lowerFit,'legs-template');
+  assert.deepEqual(session.joints['knee.L'],templateJoints(positions)['knee.L']);
+  assert.ok(!session.bound);
+});

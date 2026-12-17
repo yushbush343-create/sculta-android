@@ -83,7 +83,7 @@ function fit(view,m){
   m.geometry=g;
   m.updateMorphTargets();
   m.morphTargetInfluences=weights;
-  fitOriginalFaceDetails(m,points);
+  fitOriginalFaceDetails(m,points,targets);
   view.updateSculptMaskDisplay(m);
   let shared=false;
   view.modelRoot.traverse(o=>{if(o.geometry===old) shared=true;});

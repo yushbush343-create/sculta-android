@@ -17,7 +17,11 @@ export function deltas(g,marks){
     a.name=name;
     return a;
   });
-  const size=(marks.right[0]-marks.left[0])/.7;
+  const eyeScale=(marks.right[0]-marks.left[0])/.7;
+  // Generated heads have a physical scale independent of eye spacing. Keep
+  // a bounded hint so narrowing those eyes does not shrink every feature's fit.
+  const size=Number.isFinite(marks.fitScale)&&marks.fitScale>=eyeScale*.5&&marks.fitScale<=eyeScale*2
+    ? marks.fitScale : eyeScale;
   const ranges=marks.count===p.count&&['left','right','mouth'].every(k=>{
     const r=marks.parts?.[k];
     return Array.isArray(r)&&r.length===3&&r.every(Number.isInteger)&&0<=r[0]&&r[0]<r[1]&&r[1]<r[2]&&r[2]<=p.count;

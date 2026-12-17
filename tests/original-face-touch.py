@@ -27,6 +27,10 @@ try:
         page.wait_for_selector('.scene-item')
         page.select_option('#workspace', 'animate')
         page.tap('#original-character summary')
+        page.tap('#original-appearance > summary')
+        for label, value in [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),('Nose width','-100'),('Cheek fullness','100')]:
+            page.locator('#original-face-controls label').filter(has_text=label).locator('input').fill(value)
+        page.tap('#original-appearance > summary')
         page.on("dialog", lambda dialog: dialog.accept())
         page.tap('#original-create')
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=12000)

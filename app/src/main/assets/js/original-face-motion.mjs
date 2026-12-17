@@ -1,6 +1,7 @@
 // Fitted performance shapes for the separate, head-bound facial detail meshes.
 import { Float32BufferAttribute } from '../vendor/three/build/three.module.js';
 import { labels } from './performance-face.mjs';
+import { faceDepth } from './character-face-geometry.mjs';
 
 const eyes = new Set(['Sclera', 'Iris', 'Pupil', 'Cornea']);
 const mouth = new Set(['Lips', 'Mouth', 'Teeth']);
@@ -19,7 +20,7 @@ export function eachOriginalFaceDetail(body, handle) {
   });
 }
 
-export function fitOriginalFaceDetails(body, marks) {
+export function fitOriginalFaceDetails(body, marks, blinkTargets = []) {
   // A previous Sculta version produced the same seven meshes without the tag.
   // Retrofit only the complete generated set under this original rig's head.
   if (body.userData.scultaAnimationId === 'original-character-body') {
@@ -28,6 +29,24 @@ export function fitOriginalFaceDetails(body, marks) {
       head?.children.find(part => part.isMesh && part.name === name && part.material?.name === name));
     if (oldParts.every(Boolean)) for (const part of oldParts) markOriginalFaceDetail(part, part.name);
   }
+  const scale = marks?.right?.[0] - marks?.left?.[0];
+  let skin;
+  function depth(side,x,y) {
+    if(!skin) {
+      const p=body.geometry.attributes.position;
+      const indices=body.geometry.index
+        ? Uint32Array.from({length:body.geometry.index.count},(_,i)=>body.geometry.index.getX(i))
+        : Uint32Array.from({length:p.count},(_,i)=>i);
+      skin={indices,positions:[0,1].map(side=>{
+        const target=blinkTargets[side];
+        return Float32Array.from({length:p.count*3},(_,i)=>{
+          const v=Math.floor(i/3),axis=i%3;
+          return p.getComponent(v,axis)+(target?.getComponent(v,axis)??0);
+        });
+      })};
+    }
+    return faceDepth(skin.positions[side],skin.indices,x,y);
+  }
   eachOriginalFaceDetail(body, (part, kind) => {
     const old = part.geometry, g = old.clone(), src = g.attributes.position;
     const attrs = labels.map(name => {
@@ -35,13 +54,17 @@ export function fitOriginalFaceDetails(body, marks) {
       a.name = name;
       return a;
     });
-    const scale = marks.right[0] - marks.left[0];
-    const eyeCenters = eyePatchCenters(src);
+    const eyeCenters = eyes.has(kind) ? eyePatchCenters(src) : null;
     for (let i = 0; i < src.count; i++) {
       if (eyes.has(kind)) {
         const side = src.getX(i) < eyeCenters.middle ? 0 : 1;
-        const height = src.getY(i) - eyeCenters.y[side];
-        attrs[side].setXYZ(i, 0, -.96 * height, -.20 * scale);
+        const y=src.getY(i),z=src.getZ(i),dy=-.96*(y-eyeCenters.y[side]);
+        const closedSkin=depth(side,src.getX(i),y+dy);
+        // Move all four eye layers behind the closed lid, including the cornea.
+        // Add a margin for the triangles that span more than one skin triangle.
+        const dz=Number.isFinite(closedSkin)
+          ? Math.min(-.04*scale,closedSkin-z-.15*scale) : -.25*scale;
+        attrs[side].setXYZ(i,0,dy,dz);
       } else {
         const x = src.getX(i) - marks.mouth[0], y = src.getY(i) - marks.mouth[1];
         const corner = Math.min(1, (Math.abs(x) / (.9 * scale)) ** 1.5);

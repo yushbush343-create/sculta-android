@@ -9,28 +9,28 @@ const profile = [
 
 const gauss=(x,y,sx,sy)=>Math.exp(-((x/sx)**2+(y/sy)**2));
 
-export function buildHead({chinY,headH,headR}) {
-  const positions=[],indices=[],segments=32,stations=20,scale=headR*.8;
-  let sample=1;
+export function sampleHead({chinY,headH,headR},t,theta) {
+  const sample=profile.findIndex(([height])=>height>=t);
+  const hi=profile[Math.max(1,sample)],lo=profile[Math.max(1,sample)-1];
+  const progress=(t-lo[0])/(hi[0]-lo[0]), scale=headR*.8;
+  const [width,depth,shift]=lo.slice(1).map((v,i)=>v+(hi[i+1]-v)*progress);
+  const front=Math.cos(theta),x=Math.sin(theta)*width*scale;
+  let z=(front*depth+shift)*scale;
+  if(front>0){
+    const u=x/headH;
+    const nose=.092*gauss(u,t-.421,.057,.083)+.031*gauss(u,t-.474,.038,.13);
+    const orbit=.035*gauss(Math.abs(u)-.136,t-.55,.078,.063);
+    const brow=.028*gauss(Math.abs(u)-.131,t-.65,.099,.048);
+    z+=headH*(nose-orbit+brow)*front;
+  }
+  return [x,chinY+t*headH,z];
+}
+
+export function buildHead(head) {
+  const positions=[],indices=[],segments=32,stations=20;
   for(let row=0;row<=stations;row++){
-    const t=row/stations;
-    while(profile[sample][0]<t) sample++;
-    const lo=profile[sample-1],hi=profile[sample];
-    const progress=(t-lo[0])/(hi[0]-lo[0]);
-    const [width,depth,shift]=lo.slice(1).map((v,i)=>v+(hi[i+1]-v)*progress);
     for(let col=0;col<segments;col++){
-      const theta=col/segments*Math.PI*2;
-      const front=Math.cos(theta),x=Math.sin(theta)*width*scale;
-      let z=(front*depth+shift)*scale;
-      if(front>0){
-        // Low-profile neutral nose and brow ridge, with shallow eye sockets.
-        const u=x/headH;
-        const nose=.092*gauss(u,t-.421,.057,.083)+.031*gauss(u,t-.474,.038,.13);
-        const orbit=.035*gauss(Math.abs(u)-.136,t-.55,.078,.063);
-        const brow=.028*gauss(Math.abs(u)-.131,t-.65,.099,.048);
-        z+=headH*(nose-orbit+brow)*front;
-      }
-      positions.push(x,chinY+t*headH,z);
+      positions.push(...sampleHead(head,row/stations,col/segments*Math.PI*2));
       if(row<stations){
         const a=row*segments+col,b=row*segments+(col+1)%segments;
         indices.push(a,b,a+segments,b,b+segments,a+segments);

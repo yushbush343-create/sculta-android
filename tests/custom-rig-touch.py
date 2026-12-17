@@ -54,6 +54,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.select_option('#custom-rig-pose', 'a')
         page.tap('#custom-rig-start')
         expect(status).to_contain_text('Arm positions estimated from the mesh · ready to bind')
+        expect(status).to_contain_text('Leg stance estimated from the mesh')
         expect(page.locator('#rigging-status')).to_have_text('NO RIG')
         page.tap('#custom-rig-cancel')
         expect(status).to_contain_text('No changes')
@@ -92,4 +93,4 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
             names = ['hips', 'spine', 'chest'] + [part + '.' + side for part in ('shoulder', 'elbow', 'hand')]
             assert abs(sum(by_name[name].get('translation', [0, 0, 0])[1] for name in names) - y) < 1e-6
         assert not errors, errors
-        print('PASS imported arms-down silhouette fit, invalid correction guard, mirrored bind and exact joint round-trip')
+        print('PASS imported arms-down silhouette and leg stance fit, invalid correction guard, mirrored bind and exact joint round-trip')

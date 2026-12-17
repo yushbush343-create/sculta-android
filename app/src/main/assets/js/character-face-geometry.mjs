@@ -1,6 +1,6 @@
 // Small head-bound surface meshes follow the front of the generated face.
 // These are stylized details, not replacement topology or expression controls.
-function faceDepth(positions, indices, x, y) {
+export function faceDepth(positions, indices, x, y) {
   let front = -Infinity;
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
@@ -59,7 +59,7 @@ export function originalFaceLandmarks(body,indices,{eye,mouth},headH,face){
     const z=faceDepth(body,indices,x,y);
     return [x,y,Number.isFinite(z)?z:fallback];
   };
-  return {left:at(-ex,eye[1],eye[2]),right:at(ex,eye[1],eye[2]),mouth:at(mouth[0],mouth[1],mouth[2])};
+  return {left:at(-ex,eye[1],eye[2]),right:at(ex,eye[1],eye[2]),mouth:at(mouth[0],mouth[1],mouth[2]),fitScale:headH*.44};
 }
 
 export function buildFacialGeometry(body, indices, { eye, mouth }, headH, face, eyes) {
