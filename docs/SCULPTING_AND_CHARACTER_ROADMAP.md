@@ -1,7 +1,7 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 40 release preparation merged. [Phases 41–80](#planned-phases-4180) are planned, starting with the Android stability audit. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
-**Branch:** `main`
+**Status:** Phase 40 release preparation merged. [Phases 41–50](#planned-phases-4180) have Cloud-tested changes on the feature branch. Phases 51–80 remain planned. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
+**Branch:** `feature/editor-41-50` based on `main`
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
 
@@ -527,20 +527,34 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 
 ### Planned phases 41–80
 
-All items below are open. Record test evidence and strike through completed work in this tracker. Keep earlier device checks open until verified. Evaluate proposed libraries for licensing, compatibility and performance on the Tecno Spark 10 Pro before adopting them.
+Strikethrough marks completed implementation or test work. Phone acceptance is tracked separately. Record test evidence and strike through completed work in this tracker. Keep earlier device checks open until verified. Evaluate proposed libraries for licensing, compatibility and performance on the Tecno Spark 10 Pro before adopting them.
 
 #### 41–50 · Professional modeling foundation
 
-- [ ] 41. **Android stability and tool audit** — Exercise every workspace, reproduce reported defects and add regression tests. Prioritize mask protection, import failures, undo and recovery after interrupted saves.
-- [ ] 42. **Mesh architecture and quad topology** — Preserve editable quad connectivity through editing, project reload and triangulated export.
-- [ ] 43. **Professional modeling tools** — Add quad loop cuts, edge sliding and multi-face knife strokes with preview and undo.
-- [ ] 44. **High-density sculpting and dynamic topology** — Profile adaptive subdivision and enforce memory limits while preserving masks.
-- [ ] 45. **Sculpt brushes and detailing** — Support custom brush profiles, alpha stamps and pressure curves.
-- [ ] 46. **Automatic retopology** — Generate quad layouts with density controls and inspect edge flow near joints.
-- [ ] 47. **Professional UV editing** — Visualize distortion, adjust seams and pack islands with consistent texel density.
-- [ ] 48. **Advanced texture painting** — Extend layer blending and test high-resolution and tiled texture workflows within device limits.
-- [ ] 49. **Shader nodes and procedural materials** — Build reusable node graphs with previews and project persistence.
-- [ ] 50. **High-quality texture baking** — Bake high-resolution detail onto simplified meshes and inspect seams in an independent viewer.
+Implementation [2c2ea09](https://github.com/yushbush343-create/sculta-android/commit/2c2ea09). See the [workflow guide](../README.md#phases-4150--editing-a-quad-cage-and-baking-a-material). All ten phases still need a physical Android pass.
+
+- [x] 41. ~~Exercise every workspace in Chromium and fix cancelled brush stamps.~~ Undo, project recovery, mask protection and multi-shell import workflows passed.
+  - [ ] Reproduce interrupted Android saves, native picker failures and mask painting on the Tecno. Audit individual controls beyond the automated workflows.
+- [x] 42. ~~Convert a quad cage to a new editable scene, keep triangle pairs through project reload and repeat a ring cut.~~
+  - [ ] Handle arbitrary imported triangle order and preserve quad identity across operations that reorder faces.
+- [x] 43. ~~Quad loop cuts, first-side edge slide, connected multi-face knife, count preview and undo.~~
+  - [ ] Add a geometric preview and freehand knife input. The current knife connects picked edges.
+- [x] 44. ~~Refine selected faces by edge length, sharing splits and interpolating mask and UV data.~~ Cloud Node measured 262 ms for 9,800 to 39,200 triangles with a constant mask. Peak process RSS was about 140 MiB.
+  - [ ] Profile phone memory before enabling stroke-driven dynamic topology. The current operation is explicit and capped at 40,000 triangles and 60,000 vertices.
+- [x] 45. ~~Three device-local brush slots with custom stamps, pressure curves, spacing and rotation.~~
+  - [ ] Verify physical stylus pressure, cancellation and persistence after Android restarts.
+- [x] 46. ~~Generate 40, 160 or 360 quads on suitable convex volumes, paint density bands and inspect joint strain.~~
+  - [ ] Check edge flow and deformation on a real character. Automatic layouts for branching or concave anatomy remain open.
+- [x] 47. ~~Inspect texel density by island, edit seams and balance density before packing.~~
+  - [ ] Measure within-island angle distortion and check curved seams on the phone.
+- [x] 48. ~~Five layer blend modes, quadrant painting and PNG tile export on a single atlas.~~
+  - [ ] Stress 1024 px multilayer painting under device memory pressure. Independent UDIM tiles remain unsupported.
+- [x] 49. ~~Reusable procedural material graphs with rings, numbered mix inputs, preview, presets and project restoration.~~
+  - [ ] Check saved graphs across Android restarts. Graphs generate textures and do not compile arbitrary shader code.
+- [x] 50. ~~Transfer high-poly detail, bake up to 1024 px, supersample up to 512 px and export valid tangent frames for the regression mesh.~~ Blender 4.3.2 verified 720 seam and padding samples on the box. Khronos GLB validation returned zero warnings and errors.
+  - [ ] Check visible seams on curved assets in an independent viewer and measure Android bake time, cancellation and memory.
+
+**Cloud checks** — 287 JavaScript/WASM tests, 458 Rust tests, four Android unit tests and 29 browser workflows passed. Eight affected workflows passed again after export and cage changes. Debug and release builds passed. The debug APK signature and 82 packaged assets were verified. No physical device was connected.
 
 #### 51–60 · Professional character creation
 
