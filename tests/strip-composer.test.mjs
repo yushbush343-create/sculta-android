@@ -65,3 +65,12 @@ test('restored recipes use remapped channel targets, keep snapshots separate and
   assert.ok(Number.isNaN(loaded.items[0].weight));
   assert.throws(()=>restoreStripDraft(T,metadata,[source]),/source is damaged/);
 });
+
+test('shifted, retimed stepped keys switch exactly on their baked boundary',()=>{
+  const source=new T.VectorKeyframeTrack('leg.position',[0,.01,1],[0,0,0,6,0,0,8,0,0],T.InterpolateDiscrete);
+  const baked=bakeStrips(T,'Shifted step',[{clip:clip('Step',source),start:.01,speed:1.7}]);
+  const boundary=Math.fround(.01+source.times[1]/1.7);
+  near(move(baked,boundary-.000002),0);
+  near(move(baked,boundary),6);
+  near(move(baked,boundary+.002),6);
+});

@@ -28,7 +28,7 @@ export function bakeStrips(THREE,name,strips) {
       const prior=channels.get(track.name);
       if(prior&&prior.first.length!==first.length) throw Error('Source clips disagree on channel size.');
       if(!prior) channels.set(track.name,{track,propertyName,first,values:[]});
-      tracks.set(track.name,interpolant);
+      tracks.set(track.name,{interpolant,step:track.getInterpolation()===THREE.InterpolateDiscrete});
     }
     sources.set(strip,tracks);
   }
@@ -72,12 +72,16 @@ export function bakeStrips(THREE,name,strips) {
   const samples=[...times.keys()].sort((a,b)=>a-b);
   const qa=new THREE.Quaternion(),qb=new THREE.Quaternion();
   for(const time of samples){
-    const active=strips.map(s=>[sources.get(s),sources.has(s)?stripSample(s,times.get(time)):null]).filter(([,sample])=>sample);
+    const active=strips.map(s=>[sources.get(s),sources.has(s)?stripSample(s,times.get(time)):null,s.speed??1]).filter(([,sample])=>sample);
     for(const [name,ch] of channels){
       let value=ch.first.slice();
-      for(const [tracks,sample] of active){
-        const src=tracks.get(name)?.evaluate(sample.time);
-        if(!src) continue;
+      for(const [tracks,sample,speed] of active){
+        const source=tracks.get(name);
+        if(!source) continue;
+        // Inverting a shifted/scaled time can land a few double-precision ULPs
+        // before the original Float32 key, incorrectly holding the prior value.
+        const roundoff=source.step?Math.max(times.get(time)*speed,sample.time)*Number.EPSILON*4:0;
+        const src=source.interpolant.evaluate(sample.time+roundoff);
         const w=sample.influence;
         if(ch.propertyName==='quaternion') value=qa.fromArray(value).slerp(qb.fromArray(src),w).normalize().toArray();
         else value=value.map((v,i)=>v+(src[i]-v)*w);

@@ -8,7 +8,7 @@ const axes=['x','y','z'];
 const labelOf=id=>id.replace(/[A-Z]/g,c=>' '+c.toLowerCase()).replace(/^./,c=>c.toUpperCase());
 
 export function bindOriginalCharacter(createScene, notify) {
-  let preview;
+  let preview, revision=0;
   const groom=bindOriginalGroom(spec,clearPreview);
   const body=el('body'), diagram=el('rig-diagram'), status=el('rig-status');
   const proportions=[...el('proportions').querySelectorAll('[data-body-proportion]')];
@@ -35,8 +35,9 @@ export function bindOriginalCharacter(createScene, notify) {
 
   function display(input){input.nextElementSibling.value=input.value+'%';}
   function clearPreview(){
-    if(!preview)return;
-    preview=null;diagram.hidden=true;el('rig-fields').disabled=true;
+    revision++;
+    if(!preview&&!el('show-rig').disabled)return;
+    preview=null;diagram.setAttribute('hidden','');el('rig-fields').disabled=true;
     status.textContent='Settings changed. Preview again before adjusting joints.';
   }
   function resetProportions(){
@@ -95,7 +96,7 @@ export function bindOriginalCharacter(createScene, notify) {
       nodes.push(svg('circle',{cx,cy,r:name===selected?5:3,fill:name===selected?'#ffb574':'currentColor'}));
     }
     diagram.replaceChildren(...nodes);
-    diagram.hidden=false;
+    diagram.removeAttribute('hidden');
     const bad=api.validateSkeleton(draft.joints,draft.positions);
     status.textContent=bad[0]??(joints.length+' joints · ready to bind');
   }
@@ -103,9 +104,10 @@ export function bindOriginalCharacter(createScene, notify) {
   el('show-rig').onclick=async()=>{
     const options=spec();
     if(!options)return;
-    const button=el('show-rig');button.disabled=true;
+    const button=el('show-rig'),requested=revision;button.disabled=true;
     try {
       const [workflow,api]=await Promise.all([import('./character-workflow.mjs'),import('./autorig.mjs')]);
+      if(requested!==revision) return;
       const character=workflow.createCharacter(options);
       const draft=api.startRigSession(character.meshes[0].positions);
       preview={draft,api,key:JSON.stringify(options)};
@@ -113,7 +115,7 @@ export function bindOriginalCharacter(createScene, notify) {
       el('rig-fields').disabled=false;
       updateJointFields();
       show();
-    }catch(e){status.textContent=e.message;}
+    }catch(e){if(requested===revision)status.textContent=e.message;}
     finally{button.disabled=false;}
   };
   el('joint').onchange=()=>{updateJointFields();if(preview)show();};

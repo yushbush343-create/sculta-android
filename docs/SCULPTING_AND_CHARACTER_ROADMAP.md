@@ -582,6 +582,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Expose hair color, length, density and curl, and prevent flat/zero-width cards and collapsed guide edits.~~
   - [x] ~~Brush pinned-root guides from front or side and export UV-mapped alpha hair cards.~~ Touch drag, saved UVs and embedded FBX texture were verified.
   - [x] ~~Replace the crown-only roots with scalp-fitted side sweep, brushed back and loose fringe.~~ A textured scalp base fills gaps without adding a material pass. Cards keep stable width orientation, and the whole groom still fits 1,500 triangles. Existing saved hair meshes stay unchanged.
+  - [x] ~~Discard a pending guide preview if hairstyle settings change while it loads.~~ Reopening the preview uses the new style.
   - [ ] Measure hair-card overdraw on physical Android.
 - [x] 55. ~~**Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.~~ Five fabrics, capsule-body fitting and cloth with self-collision (`clothing.mjs`).
   - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
@@ -594,6 +595,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Preview and manually correct the fit on selected imported or edited humanoid meshes before binding.~~ Front/side views show mesh vertices and the actual joint positions. A T-pose silhouette fit and an arms-down starting template are available for single Y-up bodies up to 60,000 vertices. Invalid or stale previews cannot bind.
   - [x] ~~Estimate lowered shoulder, elbow, and wrist positions for separated arms.~~ The editor reports whether it fitted the arms or used the editable fallback; the torso and legs still use the starter template.
   - [x] ~~Fit lateral and depth pivots of clearly separated legs in the arms-down preview.~~ The preview reports whether it fitted the legs or used the editable fallback. Joint heights retain the starter template.
+  - [x] ~~Show the Original Character skeleton diagram and reject pending previews when the body settings change.~~ Joint corrections require a preview of the current character.
   - [ ] Infer arbitrary non-T poses, including bent, crossed, or occluded arms.
 - [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
@@ -609,6 +611,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Compose strips on screen with overlap, speed, repeat, fades, weight and masks without replacing the sources.~~ The baked clip saves, reopens, and exports to GLB.
   - [x] ~~Persist editable strip recipes alongside baked clips.~~ Mixed native and imported source snapshots, timing, weight and masks restore in the composer. Rebaking makes an additional clip; project-only snapshots stay out of standalone exports.
   - [x] ~~Edit imported cubic-spline tangents and keep the same spline through save, reopen, and GLB export.~~ The Dope sheet edits incoming and outgoing slopes per component, previews the updated curve, and supports undo. Key times, values, and other components are unchanged.
+  - [x] ~~Keep shifted and retimed stepped keys from baking the previous pose at their boundary.~~ Continuous and cubic sources keep their existing sampling path.
 - [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
   - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
@@ -638,6 +641,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 hair, blink, and stance audit** — 441 JS/WASM checks. Phone-sized Chromium reopened and rendered all three hairstyles with distinct geometry and saved UVs. Extreme narrow-eye expressions were fitted, keyed, saved, reopened and exported; Blender independently opened the Binary FBX. The imported arms-down rig round-trip retained edited joints. No Android APK, on-device performance test or Roblox Studio import in this batch.
 
 **51–60 cloth, IK, and weights audit** — All 445 JS/WASM checks passed. Phone-sized Chromium exercised appearance, rig controls, the weight brush, cloth playback and project reopen, and animation/export. Physical Android testing, a new APK and Roblox Studio import were not performed.
+
+**51–60 preview and timing audit** — 446 JS/WASM checks. Phone-sized Chromium tested hairstyle and skeleton changes during the first preview load, joint correction, project reopen and strip composition. Blender checked the reopened workflow’s animated FBX. No new APK, physical Android test or Roblox Studio import.
 
 #### 61–70 · Physics, effects and rendering
 

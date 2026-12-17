@@ -34,6 +34,21 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,direct
         def open_project(data):
             page.evaluate("b=>window.onNativeImport('Groom.scultaproject','',b)",base64.b64encode(json.dumps(data).encode()).decode())
             expect(page.locator('#toast')).to_contain_text('Opened project')
+        # Change the style while the first (cold) groom module import is paused.
+        page.select_option('#workspace','animate')
+        page.tap('#original-character > summary')
+        page.tap('#original-appearance > summary')
+        page.get_by_text('Brush hair guides',exact=True).tap()
+        def change_during_load(route):
+            page.select_option('#original-hair-style','back')
+            route.continue_()
+        page.route('**/js/character-workflow.mjs',change_during_load,times=1)
+        page.tap('#original-groom-show')
+        expect(page.locator('#original-groom-show')).to_be_enabled()
+        expect(page.locator('#original-groom-preview')).to_be_hidden(timeout=1500)
+        page.tap('#original-groom-show')
+        expect(page.locator('#original-groom-preview')).to_be_visible()
+        expect(page.locator('#original-groom-status')).to_contain_text('gray root stays pinned')
         pictures=[]
         hair_accessors=[]
         for style,label in [('sweep','Side sweep'),('back','Brushed back'),('fringe','Loose fringe')]:

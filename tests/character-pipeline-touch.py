@@ -29,6 +29,20 @@ try:
         page.tap('#original-character summary')
         page.select_option('#original-body', 'athletic')
         page.fill('#original-height', '1.8')
+        # A cold skeleton preview must not publish editable pivots for old proportions.
+        page.tap('#original-rig-preview > summary')
+        def change_during_fit(route):
+            page.select_option('#original-body','heavy')
+            route.continue_()
+        page.route('**/js/character-workflow.mjs',change_during_fit,times=1)
+        page.tap('#original-show-rig')
+        expect(page.locator('#original-show-rig')).to_be_enabled()
+        expect(page.locator('#original-rig-diagram')).to_be_hidden(timeout=1500)
+        expect(page.locator('#original-apply-joint')).to_be_disabled(timeout=1500)
+        expect(page.locator('#original-rig-status')).to_contain_text('Settings changed')
+        page.tap('#original-rig-preview > summary')
+        page.select_option('#original-body', 'athletic')
+        page.fill('#original-height', '1.8')
         page.tap('#original-proportions summary')
         shoulder = page.locator('[data-body-proportion="shoulders"]')
         arms = page.locator('[data-body-proportion="arms"]')
@@ -70,11 +84,15 @@ try:
         page.tap('#original-rig-preview > summary')
         page.tap('#original-show-rig')
         expect(page.locator('#original-rig-status')).to_contain_text('17 joints')
+        expect(page.locator('#original-rig-diagram')).to_be_visible()
+        expect(page.locator('#original-rig-diagram circle')).to_have_count(17)
         page.select_option('#original-joint','hand.L')
         current_hand_x=float(page.locator('#original-joint-x').input_value())
         page.fill('#original-joint-x',str(round(current_hand_x-.02,4)))
         page.tap('#original-apply-joint')
         expect(page.locator('#original-rig-status')).to_contain_text('ready to bind')
+        if screenshot:=os.getenv('SCULTA_RIG_SCREENSHOT'):
+            page.locator('#original-rig-preview').screenshot(path=screenshot)
         confirmations = []
 
         def confirm(dialog):

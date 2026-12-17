@@ -3,7 +3,7 @@ import { editGuide } from './hair.mjs';
 export function bindOriginalGroom(getSpec,onEdit){
   const el=id=>document.getElementById('original-groom-'+id);
   const canvas=el('preview'), guide=el('guide'), status=el('status'),ctx=canvas.getContext('2d');
-  let guides=[],framing,stroke;
+  let guides=[],framing,stroke,revision=0;
   const edits=[];
   const axis=()=>el('view').value==='side'?2:0;
   function frame(){
@@ -29,21 +29,23 @@ export function bindOriginalGroom(getSpec,onEdit){
     });
   }
   function invalidate(){
-    edits.length=0;guides=[];stroke=null;
+    revision++;edits.length=0;guides=[];stroke=null;
     canvas.hidden=true;guide.disabled=true;el('view').disabled=true;
     status.textContent='Open a fresh preview to edit guides.';
   }
   el('show').onclick=async()=>{
     const options=getSpec();if(!options)return;
+    const requested=revision;
     el('show').disabled=true;
     try{
       const {createCharacter}=await import('./character-workflow.mjs');
+      if(requested!==revision) return;
       guides=createCharacter(options).groom.guides;
       guide.replaceChildren(...guides.map((_,i)=>new Option('Guide '+(i+1),i)));
       guide.disabled=el('view').disabled=false;canvas.hidden=false;
       status.textContent='Drag a gold point. The gray root stays pinned.';
       frame();draw();
-    }catch(e){status.textContent=e.message;}
+    }catch(e){if(requested===revision)status.textContent=e.message;}
     finally{el('show').disabled=false;}
   };
   guide.onchange=draw;
