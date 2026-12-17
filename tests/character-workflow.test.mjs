@@ -1,3 +1,5 @@
+import { sampleEditable } from '../app/src/main/assets/js/animation-editor.mjs';
+import { sampleAnimationTrack } from '../app/src/main/assets/js/animation-core.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { animateCharacter, createCharacter, exportCharacterFbx, openCharacter, poseAt, rigCharacter, saveCharacter } from '../app/src/main/assets/js/character-workflow.mjs';
@@ -95,4 +97,18 @@ test('the whole pipeline: create, rig, animate, save, reopen, export', () => {
   const fbx = exportCharacterFbx(reopened);
   assert.ok(fbx.includes(`Vertices: *${reopened.meshes[0].positions.length}`));
   assert.equal(poseAt(reopened, .5).length, 17);
+});
+
+ test('character playback respects editable curves before and after reopening', () => {
+  const c = made(), time = .125;
+  const track = c.clip.tracks[0];
+  const expected = sampleEditable(track, time);
+  const linear = sampleAnimationTrack(track.track, time);
+  assert.notDeepEqual(expected.quaternion, linear.quaternion);
+  for (const character of [c, openCharacter(saveCharacter(c))]) {
+    const pose = poseAt(character, time);
+    assert.deepEqual(pose.find(p => p.boneId === track.track.objectId).transform, expected);
+    const rest = character.rig.bones.find(b => !character.clip.tracks.some(t => t.track.objectId === b.id));
+    assert.deepEqual(pose.find(p => p.boneId === rest.id).transform, rest.restTransform);
+  }
 });
