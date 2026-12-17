@@ -1,5 +1,6 @@
 // Phase 60: adapt the saved character to the same skinned FBX writer as the editor.
 import * as T from '../vendor/three/build/three.module.js';
+import { markOriginalFaceDetail } from './original-face-motion.mjs';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
 
@@ -67,6 +68,7 @@ export function buildCharacterExport(character) {
   for (const mesh of meshes.slice(1)) {
     const part = new T.Mesh(...surface(mesh));
     part.name = mesh.name;
+    markOriginalFaceDetail(part,mesh.name);
     root.add(part);
     if (mesh.attachment || mesh.name === 'Hair') bones.get(mesh.attachment ?? 'head')?.attach(part);
   }

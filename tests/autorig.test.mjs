@@ -117,3 +117,15 @@ test('an invalid skeleton cannot be bound and the session stays editable', () =>
   moveJoint(s, 'knee.L', [.13, .5, 0]);
   assert.doesNotThrow(() => bindSkeleton(s));
 });
+
+test('arms-down starter keeps hands and elbows below shoulders and within an upright body', () => {
+  const { positions } = figure();
+  const narrow = positions.map((value, i) => i % 3 === 0 ? value * .48 + 3 : value);
+  const draft = startRigSession(narrow, 'a');
+  assert.deepEqual(validateSkeleton(draft.joints, narrow), []);
+  for (const s of ['.L', '.R']) {
+    assert.ok(draft.joints['hand' + s][1] < draft.joints['elbow' + s][1]);
+    assert.ok(draft.joints['elbow' + s][1] < draft.joints['shoulder' + s][1]);
+  }
+  assert.throws(() => startRigSession(narrow, 'bad'), /pose/i);
+});

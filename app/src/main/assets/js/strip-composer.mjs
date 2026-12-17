@@ -1,7 +1,8 @@
+import {maxStrips,stripFields as fields} from './strip-draft.mjs';
 import { checkSequence, sequenceDuration, stripLength, stripSample } from './animation-editor.mjs';
 
 const prefix='Sequence: ';
-const maxSeconds=60,maxStrips=16,maxKeys=120_000;
+const maxSeconds=60,maxKeys=120_000;
 export const isSequenceClip=clip=>clip?.name?.startsWith(prefix);
 
 export function bakeStrips(THREE,name,strips) {
@@ -104,7 +105,8 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
   status.setAttribute('role','status');
   const sources=node('select'),name=node('input'),rows=node('div');
   name.maxLength=40;
-  name.value='New sequence';
+  const initialName='New sequence';
+  name.value=initialName;
   const add=node('button','Add strip'),bake=node('button','Create sequence clip'),diagram=node('div');
   diagram.setAttribute('aria-label','Strip placement');
   function label(text,input,target=panel){const l=node('label',text);l.append(input);target.append(l);}
@@ -117,7 +119,14 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
   function refresh(){
     if(!panel.open) return;
     const view=getView();
-    if(owner!==view?.modelRoot){owner=view?.modelRoot;items=[];rows.replaceChildren();status.textContent='';clips=null;diagram.replaceChildren();}
+    if(owner!==view?.modelRoot){
+      owner=view?.modelRoot;
+      items=view?.stripDraft?.items??[];
+      name.value=view?.stripDraft?.name??initialName;
+      status.textContent='';
+      clips=null;
+      render();
+    }
     if(clips!==view?.importedClips||!sources.options.length){
       clips=view?.importedClips;
       const last=sources.value;
@@ -128,10 +137,14 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
     add.disabled=!owner||items.length>=maxStrips;
     bake.disabled=!items.length;
   }
-  const fields=[
-    ['start','Start (s)',0,0,60],['speed','Speed',1,.01,32],['repeat','Repeat',1,1,120],
-    ['blendIn','Fade in (s)',0,0,60],['blendOut','Fade out (s)',0,0,60],['weight','Weight',1,0,1]
-  ];
+  function changed(){
+    const view=getView();
+    if(!owner||owner!==view?.modelRoot) return;
+    view.stripDraft={name:name.value,items};
+    view.hasEdits=true;
+    save();
+  }
+  name.oninput=changed;
   function draw(){
     diagram.replaceChildren();
     if(!items.length||checkSequence(items).length) return;
@@ -153,8 +166,8 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
       row.append(title);
       for(const [key,text,,min,max] of fields){
         const input=node('input');
-        Object.assign(input,{type:'number',step:'any',min,max,value:item[key]});
-        input.oninput=()=>{item[key]=input.validity.valid?input.valueAsNumber:NaN;draw();};
+        Object.assign(input,{type:'number',step:'any',min,max,value:Number.isFinite(item[key])?item[key]:''});
+        input.oninput=()=>{item[key]=input.validity.valid?input.valueAsNumber:NaN;draw();changed();};
         label(text,input,row);
       }
       const targets=new Map();
@@ -164,7 +177,7 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
         .map(track=>THREE.PropertyBinding.parseTrackName(track.name).nodeName))]
         .map(id=>new Option(targets.get(id)||id,id)));
       mask.value=item.mask?.[0]??'';
-      mask.onchange=()=>{item.mask=mask.value?[mask.value]:null;};
+      mask.onchange=()=>{item.mask=mask.value?[mask.value]:null;changed();};
       label('Target mask',mask,row);
       for(const [text,delta] of [['Move up',-1],['Move down',1],['Remove',0]]){
         const button=node('button',text);
@@ -173,6 +186,7 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
           if(delta) [items[i],items[i+delta]]=[items[i+delta],items[i]];
           else items.splice(i,1);
           render();
+          changed();
         };
         row.append(button);
       }
@@ -190,12 +204,14 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
       const clip=sources.value==='native'?listNative(view)[0]:clips[Number(sources.value)];
       if(!(clip?.duration>0)) throw Error('Add timeline keys before capturing a clip.');
       const item=Object.fromEntries(fields.map(([key,,initial])=>[key,initial]));
-      item.start=checkSequence(items).length?0:sequenceDuration(items);
+      item.start=checkSequence(items).length?0:Math.min(maxSeconds,sequenceDuration(items));
       // Snapshot each source so later channel edits cannot change a pending composition.
+      item.source=sources.value==='native'?'native':'imported';
       item.clip=new THREE.AnimationClip(clip.name,clip.duration,clip.tracks.slice());
       items.push(item);
       status.textContent='Strip added. Edit its start time to overlap another strip.';
       render();
+      changed();
     }catch(error){status.textContent=error.message;}
   };
   bake.onclick=()=>{

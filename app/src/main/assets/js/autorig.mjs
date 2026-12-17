@@ -125,8 +125,31 @@ export function validateSkeleton(joints, positions) {
 }
 
 // A session keeps joints editable until bind() is called.
-export function startRigSession(positions) {
-  return { positions: Float32Array.from(positions), joints: inferJoints(positions), bound: false };
+export function startRigSession(positions, pose = 't') {
+  if (pose !== 't' && pose !== 'a') throw new RangeError('Choose a valid starting pose.');
+  const joints = pose === 't' ? inferJoints(positions) : templateJoints(positions);
+  if (pose === 'a') {
+    const { lo, hi } = bounds(positions), height = hi[1] - lo[1], width = hi[0] - lo[0];
+    for (const suffix of ['.L', '.R']) {
+      const shoulder = joints['shoulder' + suffix];
+      joints['elbow' + suffix] = [shoulder[0] + width * .145 * side(suffix), shoulder[1] - height * .13, shoulder[2]];
+      joints['hand' + suffix] = [shoulder[0] + width * .275 * side(suffix), shoulder[1] - height * .25, shoulder[2]];
+    }
+  }
+  return { positions: Float32Array.from(positions), joints, bound: false };
+}
+
+export function rigPositions(attribute) {
+  if (!attribute || attribute.count < 3 || attribute.count > 60000) {
+    throw new RangeError('Rig preview needs 3 to 60,000 vertices.');
+  }
+  const positions = new Float32Array(attribute.count * 3);
+  for (let i = 0; i < attribute.count; i++) {
+    positions[i * 3] = attribute.getX(i);
+    positions[i * 3 + 1] = attribute.getY(i);
+    positions[i * 3 + 2] = attribute.getZ(i);
+  }
+  return positions;
 }
 
 // Manual correction. `mirror` moves the opposite joint too; `children` carries the joints below it along.

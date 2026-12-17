@@ -1,3 +1,4 @@
+import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
 import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
@@ -122,6 +123,7 @@ export function createProject(input, options = {}) {
     animationTracks: validateAnimationTracks(input.animationTracks),
     ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
+    ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
     animationTime: validateAnimationTime(input.animationTime),
     rigs: validateRigs(input.rigs),
     createdAt: now,
@@ -134,8 +136,11 @@ export function updateProject(project, changes, options = {}) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     throw new TypeError('Project changes are required.');
   }
+  const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
+  delete current.stripDraft;
   return {
     ...current,
+    ...(stripDraft ? {stripDraft} : {}),
     ...workspace(changes.workspace),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
@@ -183,6 +188,7 @@ export function parseProject(source) {
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
+    ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
     rigs: value.version < 4 ? [] : validateRigs(value.rigs),
     createdAt: timestamp(value.createdAt),

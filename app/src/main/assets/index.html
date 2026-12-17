@@ -719,6 +719,31 @@
             <select id="rig-bone" aria-label="Active rig bone" disabled><option value="">No bones</option></select>
             <button id="rig-keyframe" type="button" disabled>◆ Keyframe bone</button>
           </div>
+          <details id="custom-rig-preview">
+            <summary>Preview &amp; correct humanoid rig</summary>
+            <div class="rigging-rotation">
+              <label>Starting pose <select id="custom-rig-pose"><option value="t">T-pose fit</option><option value="a">Arms-down starter</option></select></label>
+              <button id="custom-rig-start" type="button">Preview selected mesh</button>
+            </div>
+            <fieldset id="custom-rig-fields" disabled>
+              <legend>Joint placement</legend>
+              <label>View <select id="custom-rig-view"><option value="0">Front (X/Y)</option><option value="2">Side (Z/Y)</option></select></label>
+              <canvas id="custom-rig-diagram" width="420" height="250" role="img" aria-label="Selected mesh and fitted skeleton"></canvas>
+              <label>Joint <select id="custom-rig-joint"></select></label>
+              <div class="rigging-rotation">
+                <label>X<input id="custom-rig-x" type="number" step="any" inputmode="decimal"></label>
+                <label>Y<input id="custom-rig-y" type="number" step="any" inputmode="decimal"></label>
+                <label>Z<input id="custom-rig-z" type="number" step="any" inputmode="decimal"></label>
+              </div>
+              <label><input id="custom-rig-mirror" type="checkbox" checked> Mirror joint</label>
+              <div class="sculpt-actions">
+                <button id="custom-rig-apply" type="button">Apply correction</button>
+                <button id="custom-rig-bind" type="button" disabled>Bind corrected skeleton</button>
+                <button id="custom-rig-cancel" type="button">Cancel preview</button>
+              </div>
+            </fieldset>
+            <p id="custom-rig-status" role="status">Use a single unrigged, Y-up body mesh in Object mode.</p>
+          </details>
           <div class="rigging-rotation">
             <label>Rotate X°<input id="rig-rotate-x" type="number" step="5" value="0" inputmode="decimal"></label>
             <label>Rotate Y°<input id="rig-rotate-y" type="number" step="5" value="0" inputmode="decimal"></label>

@@ -48,3 +48,20 @@ test('invalid timing and unsupported channels cannot modify a source',()=>{
   assert.throws(()=>bakeStrips(T,'Empty',[{clip:a,start:0,weight:0}]),/visible animation/);
   assert.deepEqual(Array.from(a.tracks[0].values),[0,0,0,5,0,0]);
 });
+
+test('restored recipes use remapped channel targets, keep snapshots separate and preserve invalid draft fields', async()=>{
+  const {captureStripDraft,restoreStripDraft}=await import('../app/src/main/assets/js/strip-draft.mjs');
+  const source=clip('Wave',track('oldHand',5,T.InterpolateDiscrete));
+  const strip={clip:source,source:'imported',mask:['oldHand'],start:0,speed:1,repeat:1,blendIn:0,blendOut:0,weight:NaN};
+  const {metadata,clips}=captureStripDraft(T,{name:'Unfinished',items:[strip]});
+  assert.equal(source.name,'Wave');
+  assert.equal(metadata.items[0].weight,null);
+  assert.equal(clips[0].name,'Sculta draft source 1');
+  const rebound=clip(clips[0].name,track('newHand',5,T.InterpolateDiscrete));
+  const loaded=restoreStripDraft(T,metadata,[rebound]);
+  assert.deepEqual(loaded.items[0].mask,['newHand']);
+  assert.equal(loaded.items[0].clip.name,'Wave');
+  assert.equal(loaded.items[0].clip.tracks[0].getInterpolation(),T.InterpolateDiscrete);
+  assert.ok(Number.isNaN(loaded.items[0].weight));
+  assert.throws(()=>restoreStripDraft(T,metadata,[source]),/source is damaged/);
+});

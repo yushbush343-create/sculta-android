@@ -739,3 +739,8 @@ body.focus-view { overflow:hidden; }
 #original-lighting-list i { display:inline-block; width:24px; height:14px; border:1px solid #397a61; border-radius:3px; }
 
 #original-groom-preview { width:100%; max-width:420px; touch-action:none; border-radius:6px; }
+
+#custom-rig-preview { margin-top:10px; }
+#custom-rig-preview fieldset { min-width:0; border:0; padding:6px 0; }
+#custom-rig-preview canvas { display:block; width:100%; max-width:420px; height:auto; border:1px solid #397a61; border-radius:6px; }
+#custom-rig-preview button, #custom-rig-preview select, #custom-rig-preview input[type=number] { min-height:44px; }

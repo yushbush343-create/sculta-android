@@ -1,0 +1,73 @@
+"""Verify fitted face animation survives a touch project round trip and GLB export."""
+import base64
+import json
+import struct
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+from shutil import which
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=assets))
+Thread(target=server.serve_forever, daemon=True).start()
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or which('chromium'),
+                                    args=['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+        page = browser.new_page(is_mobile=True, has_touch=True, viewport={'width': 390, 'height': 844})
+        page.set_default_timeout(16000)
+        errors = []
+        page.on('pageerror', lambda err: errors.append(str(err)))
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.wait_for_selector('#run-button:enabled')
+        page.wait_for_selector('.scene-item')
+        page.select_option('#workspace', 'animate')
+        page.tap('#original-character summary')
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.tap('#original-create')
+        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=12000)
+        page.tap('#original-character summary')
+
+        page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.saved=bytes;}}")
+
+        def export(fmt):
+            page.evaluate('window.saved=null')
+            page.select_option('#export-format', fmt)
+            page.tap('#export-button')
+            for _ in range(100):
+                if data := page.evaluate('window.saved'):
+                    return data
+                page.wait_for_timeout(100)
+            raise AssertionError(page.locator('#toast').inner_text())
+
+        page.tap('#facial > summary')
+        page.tap('#acting > summary')
+        expect(page.locator('#acting-status')).to_contain_text('Landmarks available')
+        page.tap('#acting-fit')
+        expect(page.locator('#acting-status')).to_contain_text('Fitted ten shapes')
+        page.fill('#animation-time', '0')
+        page.tap('[data-face=key]')
+        page.fill('#animation-time', '0.5')
+        page.fill('#acting-weight-0', '100')
+        page.fill('#acting-weight-5', '60')
+        page.tap('[data-face=key]')
+        expect(page.locator('#face-status')).to_contain_text('2 facial keys')
+        face_project = export('scultaproject')
+        page.evaluate("async bytes => window.onNativeImport('Expressions.scultaproject','',bytes)", face_project)
+        expect(page.locator('#toast')).to_contain_text('Opened project')
+        glb = base64.b64decode(export('glb'))
+        header_size = struct.unpack_from('<I', glb, 12)[0]
+        doc = json.loads(glb[20:20 + header_size])
+        expression = next(a for a in doc['animations'] if a['name'] == 'Expression')
+        weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
+        assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Lips', 'Mouth', 'Teeth'} <= weights, weights
+        page.tap('#facial > summary')
+
+        print('PASS: face motion')
+        assert not errors, errors
+finally:
+    server.shutdown()

@@ -188,3 +188,15 @@ test('binary size check includes header and UTF-8 metadata at the exact limit', 
   assert.equal(packageSize(project,FILE_LIMIT-overhead),FILE_LIMIT);
   assert.throws(()=>packageSize(project,FILE_LIMIT-overhead+1),/25 MiB/);
 });
+
+test('strip drafts survive round trips without modifying legacy project layout', () => {
+  const stripDraft={name:'Take 1',items:[{
+    label:'Cubic wave',source:'imported',duration:1.75,maskTrack:3,
+    start:0.25,speed:1,repeat:1.5,blendIn:0,blendOut:0.25,weight:null
+  }]};
+  const project=createProject({name:'Strips',script:'box(1,1,1)',stripDraft});
+  assert.deepEqual(parseProject(serializeProject(project)).stripDraft,stripDraft);
+  assert.deepEqual(updateProject(project,{name:'Renamed'}).stripDraft,stripDraft);
+  assert.equal(updateProject(project,{stripDraft:null}).stripDraft,undefined);
+  assert.throws(()=>updateProject(project,{stripDraft:{...stripDraft,items:[{...stripDraft.items[0],speed:0}]}}),/Invalid saved strip timing/);
+});

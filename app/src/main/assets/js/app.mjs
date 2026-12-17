@@ -1,3 +1,4 @@
+import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
@@ -379,6 +380,7 @@ function renderRigPanel() {
   const state = viewport.describeRig();
   const canRig = Boolean(viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh && viewport.componentMode === 'object');
   el('rig-auto').disabled = appBusy || !canRig;
+  refreshCustomRigPreview(viewport.selectedObject, canRig && !appBusy);
   el('rig-bone').disabled = appBusy || !state.isRigged;
   el('rig-keyframe').disabled = appBusy || !state.isRigged;
   el('rig-apply-rotation').disabled = appBusy || !state.isRigged;
@@ -628,7 +630,8 @@ async function projectFile() {
 async function snapshotProject(checkpoint = false, measureOnly = false) {
   if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
   const root = viewport?.modelRoot;
-  const scene = root ? await viewport.exportEditedGlb({ project:true }) : null;
+  const draft = root ? viewport.captureStripDraft() : null;
+  const scene = root ? await viewport.exportEditedGlb({ project:true,stripSources:draft.clips }) : null;
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
   const packed = scene && (checkpoint || scene.length > 12 * 1024 * 1024);
   const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
@@ -642,6 +645,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
       render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
+    stripDraft: draft?.metadata,
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
   });
@@ -1637,6 +1641,11 @@ el('studio').addEventListener('input',event=>{
 
 import {bindCharacter,refreshCharacter} from './character-editor.mjs';
 bindCharacter(()=>viewport,notify,renderRigPanel,scheduleCheckpoint,protectScene);
+bindCustomRigPreview(()=>viewport,notify,()=>{
+  renderRigPanel();
+  renderAnimationPanelSafe();
+  scheduleCheckpoint();
+});
 
 import {bindFace,syncFace} from './face-editor.mjs';
 bindFace(()=>viewport,notify,scheduleCheckpoint);

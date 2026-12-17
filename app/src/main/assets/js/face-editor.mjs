@@ -1,3 +1,4 @@
+import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {bindActing,syncActing} from './acting.mjs';
 import {correct} from './performance-face.mjs';
 import {layersFor} from './sculpt-layers.mjs';
@@ -94,6 +95,8 @@ export function syncFace(view) {
 
 export function bindFace(getView,notify,save) {
   function changed(view) {
+    const body=view.selectedObject;
+    if(body) syncOriginalFaceDetails(body,faces.get(body)?.performance);
     view.hasEdits=true;
     view.onAnimationChange(view.describeAnimation());
     save();

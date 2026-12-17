@@ -1,3 +1,5 @@
+import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
+import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
@@ -10,6 +12,7 @@ import {organization} from './outliner.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
+import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
 import {Studio} from './studio.mjs';
@@ -142,6 +145,7 @@ export class ScultaViewport {
     this.sculptUndoHistory = [];
     this.sculptRedoHistory = [];
     this.modelRoot = null;
+    this.stripDraft = null;
     this.importedClips = [];
     this.importedClip = 0;
     this.selectedObject = null;
@@ -1240,7 +1244,11 @@ export class ScultaViewport {
       if (!node) throw Error('Missing animation target in ' + clip.name);
       track.name = node.uuid + '.' + binding.propertyName;
     }
-    this.importedClips = gltf.animations;
+    const draftCount=animation?.stripDraft?.items.length??0;
+    if(draftCount>gltf.animations.length) throw Error('A project strip source is missing.');
+    const clipCount=gltf.animations.length-draftCount;
+    this.stripDraft=restoreStripDraft(THREE,animation?.stripDraft,gltf.animations.slice(clipCount));
+    this.importedClips = gltf.animations.slice(0,clipCount);
     if (this.importedClips.length) {
       this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
       this.bindImportedClip(this.importedClips[importedClip] ? importedClip : 0);
@@ -1304,6 +1312,7 @@ export class ScultaViewport {
     this.pendingLoad = null;
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
+    this.stripDraft = null;
     this.importedClips = [];
     this.importedClip = 0;
     this.weights?.close();
@@ -2326,7 +2335,7 @@ export class ScultaViewport {
     return true;
   }
 
-  createAutoRig(boneCount = 3,kind='chain') {
+  riggableMesh() {
     requireBaked(this.selectedObject);
     if (regions.has(this.selectedObject?.geometry)) throw Error('Clear face sets before adding modifiers or a rig.');
     if (levelsFor.has(this.selectedObject)) throw Error('Export the active level as GLB and import a copy before changing topology or rigging.');
@@ -2334,6 +2343,25 @@ export class ScultaViewport {
     if (!mesh?.isMesh || this.componentMode !== 'object') throw new Error('Select a mesh in Object mode before creating a rig.');
     if (mesh.isSkinnedMesh || this.riggedMeshes.has(mesh)) throw new Error('This mesh already has a rig.');
     if(this.modifierStacks?.get(mesh.uuid)?.length) throw Error('Apply or remove modifiers before rigging.');
+    return mesh;
+  }
+
+  previewHumanoidRig(pose) {
+    const mesh = this.riggableMesh();
+    return { mesh, session: startRigSession(rigPositions(mesh.geometry.getAttribute('position')), pose) };
+  }
+
+  createAutoRig(boneCount = 3,kind='chain',draft=null) {
+    const mesh = this.riggableMesh();
+    let custom;
+    if (draft) {
+      const positions = rigPositions(mesh.geometry.getAttribute('position'));
+      if (kind !== 'human' || draft.mesh !== mesh || positions.length !== draft.session.positions.length
+          || positions.some((value, index) => value !== draft.session.positions[index])) {
+        throw new Error('The mesh changed. Preview the skeleton again before binding.');
+      }
+      custom = bindSkeleton({ ...draft.session });
+    }
     this.paint?.close();
     this.retopo?.close();
     if(this.sculptMode) this.setSculptMode(false);
@@ -2345,10 +2373,11 @@ export class ScultaViewport {
     geometry.computeBoundingBox();
     const bounds = geometry.boundingBox;
     if (!bounds) throw new Error('Could not calculate mesh bounds.');
-    const fitted=baseBinding(mesh,kind);
-    const rig = fitted?.rig ?? (kind==='chain'?createVerticalRig(bounds.min.y, bounds.max.y, boneCount):template(kind,bounds));
-    const rawInfluences = fitted?.weights ?? (kind==='chain'?buildVerticalSkinInfluences(position.array, rig):autoWeights(position,rig));
-    const influences = normalizeSkinWeights(rawInfluences, rig);
+    const fitted=custom ? null : baseBinding(mesh,kind);
+    const rig = custom?.rig ?? fitted?.rig ?? (kind==='chain'?createVerticalRig(bounds.min.y, bounds.max.y, boneCount):template(kind,bounds));
+    const influences = custom?.influences ?? normalizeSkinWeights(
+      fitted?.weights ?? (kind==='chain'?buildVerticalSkinInfluences(position.array, rig):autoWeights(position,rig)), rig);
+
     const skinIndices = new Uint16Array(position.count * 4);
     const skinWeights = new Float32Array(position.count * 4);
     influences.forEach((influence, vertexIndex) => {
@@ -2675,7 +2704,10 @@ export class ScultaViewport {
     }
     this.modelRoot?.traverse(m=>{
       const values=sampleFace(facialClip(m),time);
-      if(values) m.morphTargetInfluences=values;
+      if(values) {
+        m.morphTargetInfluences=values;
+        syncOriginalFaceDetails(m,faces.get(m)?.performance);
+      }
     });
     for (const [id, track] of this.animationTracks) {
       let object = null;
@@ -2798,7 +2830,9 @@ export class ScultaViewport {
     return task;
   }
 
-  async encodeGlb({ project = false, studio=false, selected='' } = {}) {
+  captureStripDraft() { return captureStripDraft(THREE,this.stripDraft); }
+
+  async encodeGlb({ project = false, studio=false, selected='', stripSources=[] } = {}) {
     const report=project?null:preflight(this,studio?'roblox':'glb',selected);
     if(report?.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build a model before exporting.');
@@ -2826,10 +2860,17 @@ export class ScultaViewport {
           scene.userData=root.userData;
           root=scene;
         }
-        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?this.importedClips:report.animations.filter(a=>!studio||!selected||a.name===selected) });
+        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?[...this.importedClips,...stripSources]:report.animations.filter(a=>!studio||!selected||a.name===selected) });
       });
       if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
       const bytes=new Uint8Array(result);
+      if(project&&stripSources.length) {
+        const doc=verifyBytes(bytes,'glb');
+        const snapshots=doc.animations?.slice(this.importedClips.length);
+        if(snapshots?.length!==stripSources.length||
+           snapshots.some((clip,i)=>clip.name!==stripSources[i].name||clip.channels.length!==stripSources[i].tracks.length))
+          throw Error('A strip target is missing from the scene. Remove the affected strip and save again.');
+      }
       if(!project) {
         const doc=verifyBytes(bytes,'glb');
         const expected=report.animations.filter(a=>!studio||!selected||a.name===selected);

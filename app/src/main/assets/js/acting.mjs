@@ -1,3 +1,4 @@
+import {fitOriginalFaceDetails} from './original-face-motion.mjs';
 import {baseMesh} from './bases.mjs';
 import {Vector3} from '../vendor/three/build/three.module.js';
 import {active,faces,sample} from './morph.mjs';
@@ -82,6 +83,7 @@ function fit(view,m){
   m.geometry=g;
   m.updateMorphTargets();
   m.morphTargetInfluences=weights;
+  fitOriginalFaceDetails(m,points);
   view.updateSculptMaskDisplay(m);
   let shared=false;
   view.modelRoot.traverse(o=>{if(o.geometry===old) shared=true;});

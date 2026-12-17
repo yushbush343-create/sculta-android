@@ -1,3 +1,4 @@
+import {eachOriginalFaceDetail} from './original-face-motion.mjs';
 import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
 import {volumeWeight} from './limb.mjs';
@@ -91,8 +92,13 @@ export function clips(view) {
     for(const clip of faces.get(m)?.clips||[]) {
       if(!clip.keyframes.length) continue;
       if(!groups.has(clip.name)) groups.set(clip.name,[]);
-      groups.get(clip.name).push(new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences',
-        clip.keyframes.map(k=>k.time),clip.keyframes.flatMap(k=>k.values),clip.step?T.InterpolateDiscrete:T.InterpolateLinear));
+      const key = (node, values) => groups.get(clip.name).push(new T.NumberKeyframeTrack(node.uuid+'.morphTargetInfluences',
+        clip.keyframes.map(k=>k.time),clip.keyframes.flatMap(k=>values(k.values)),clip.step?T.InterpolateDiscrete:T.InterpolateLinear));
+      key(m, values => values);
+      const performance = faces.get(m)?.performance;
+      if (performance) eachOriginalFaceDetail(m, part => {
+        if (part.morphTargetInfluences?.length === labels.length) key(part, values => values.slice(performance.start, performance.start+labels.length));
+      });
     }
   });
   for(const [id,t] of view.animationTracks) transform(objects.get(id),t);
