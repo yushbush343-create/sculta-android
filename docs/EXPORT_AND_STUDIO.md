@@ -16,6 +16,8 @@ GLB and static ASCII FBX use Y up. GLB uses meters and ASCII FBX declares centim
 
 ## Binary FBX checks
 
+On branch `51-60`, select **Animate → Original character** to create a rigged body and a two-second wave. Save a **Sculta project** to reopen it. Use **Binary FBX** to carry the rig, weights and baked wave into another app. The phone-size browser flow is tested; an Android file-picker pass and Roblox Studio import are still open.
+
 Animation selection and the optional clip name apply to this export. A single export can contain several uniquely named takes. Use a separate export for each renamed take. The output uses meters and a root transform for axis and size conversion. The scene check reports dimensions before scaling. Textures use UV0 with no transform and a maximum of 4 megapixels per image. Roughness, metalness and occlusion maps are omitted. Use GLB for these maps and for facial shape keys. Check the receiving app’s vertex color support and inspect fast rotations after sampling.
 
 Run these commands after preparing the Android assets. Set THREE_PREFIX to the temporary npm prefix containing three@0.180.0.

@@ -1,3 +1,4 @@
+import { bindSkeleton, moveJoint, startRigSession } from '../app/src/main/assets/js/autorig.mjs';
 import { sampleEditable } from '../app/src/main/assets/js/animation-editor.mjs';
 import { sampleAnimationTrack } from '../app/src/main/assets/js/animation-core.mjs';
 import test from 'node:test';
@@ -99,7 +100,7 @@ test('the whole pipeline: create, rig, animate, save, reopen, export', () => {
   assert.equal(poseAt(reopened, .5).length, 17);
 });
 
- test('character playback respects editable curves before and after reopening', () => {
+test('character playback respects editable curves before and after reopening', () => {
   const c = made(), time = .125;
   const track = c.clip.tracks[0];
   const expected = sampleEditable(track, time);
@@ -111,4 +112,18 @@ test('the whole pipeline: create, rig, animate, save, reopen, export', () => {
     const rest = character.rig.bones.find(b => !character.clip.tracks.some(t => t.track.objectId === b.id));
     assert.deepEqual(pose.find(p => p.boneId === rest.id).transform, rest.restTransform);
   }
+});
+
+test('reopening keeps a manually corrected bind pose and does not infer it again', () => {
+  const c = createCharacter(spec);
+  const session = startRigSession(c.meshes[0].positions);
+  const hand = session.joints['hand.L'].slice();
+  hand[0] -= .04;
+  moveJoint(session, 'hand.L', hand, { mirror: true });
+  const customized = animateCharacter({ ...c, ...bindSkeleton(session), joints: session.joints });
+  const stored = openCharacter(saveCharacter(customized));
+  assert.deepEqual(stored.joints, customized.joints);
+  assert.equal(stored.rig.bones[stored.rig.boneIndexById.get('hand.L')].restTransform.position[0],
+    customized.rig.bones[customized.rig.boneIndexById.get('hand.L')].restTransform.position[0]);
+  assert.deepEqual(stored.influences, customized.influences);
 });

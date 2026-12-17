@@ -6,6 +6,7 @@ import { applyFaceFeatures } from './facial.mjs';
 import { eyeMaterial, skinMaterial, hexToRgb } from './character-materials.mjs';
 import { createGuide, createStrandGroup, generateCards, growStrands } from './hair.mjs';
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
+import { createRig } from './rigging-core.mjs';
 import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights.mjs';
 import { createClip, createEditableTrack, sampleClip, setKeyCurve } from './animation-editor.mjs';
 import { createProject, packProject, unpackProject } from './project-core.mjs';
@@ -200,9 +201,12 @@ export function openCharacter(file) {
   const saved = positions(0);
   if (rebuilt.meshes[0].positions.some((v, i) => Math.abs(v - saved[i]) > 1e-4)) throw new Error('The saved mesh does not match its description.');
   const tracks = doc.clip.tracks.map((t) => createEditableTrack(t.track.objectId, t.track.keyframes, t.curves));
-  const rigged = rigCharacter(rebuilt);
-  if (doc.influences.length !== rigged.influences.length) throw new Error('Saved skin weights do not fit this mesh.');
-  return { ...rigged, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
+  const bones = project.rigs.find((entry) => entry.meshObjectId === 'Body')?.bones;
+  const rig = createRig(bones);
+  if (!Array.isArray(doc.influences) || doc.influences.length !== saved.length / 3) {
+    throw new Error('Saved skin weights do not fit this mesh.');
+  }
+  return { ...rebuilt, rig, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
 }
 
 // ---- export -----------------------------------------------------------------------------------------------------

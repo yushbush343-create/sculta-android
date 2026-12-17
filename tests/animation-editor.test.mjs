@@ -119,3 +119,10 @@ test('sequence validation reports every kind of mistake and blocks evaluation', 
   assert.throws(() => evaluateSequence([{ clip, start: -1 }], 0), RangeError);
   assert.deepEqual(checkSequence([{ clip, start: 0 }]), []);
 });
+
+test('a held segment snaps to the next key at its exact time even inside a track', () => {
+  let held = createEditableTrack('a', [kf(0, 0), kf(1, 10), kf(2, 20)]);
+  held = setKeyCurve(setKeyCurve(held, 0, 'hold'), 1, 'hold');
+  assert.equal(sampleEditable(held, .999).position[0], 0);
+  assert.equal(sampleEditable(held, 1).position[0], 10);
+});

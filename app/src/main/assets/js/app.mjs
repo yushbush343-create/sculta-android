@@ -1643,7 +1643,7 @@ bindFace(()=>viewport,notify,scheduleCheckpoint);
 import {bindVessel} from './vessel-editor.mjs';
 import {bindBases} from './base-editor.mjs';
 import {bindR15} from './r15-editor.mjs';
-async function createBase(base,animation){
+async function createBase(base,animation,clips){
   if(appBusy||!session) throw Error('Wait for the current build.');
   if((viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
   setBusy(true);
@@ -1651,15 +1651,16 @@ async function createBase(base,animation){
     await protectScene(false);
     const view=await ensureViewport();
     if(!view) throw Error('The interactive viewport is unavailable.');
-    const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true}));
+    const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true,animations:clips??[]}));
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
-    const filename=vessel||panels?base.name+'-'+base.uuid+'.glb':
+    const filename=vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
       [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
     session.tx('reset');
     editor.value=base.name+' = load("'+filename+'")\n';
+    if(clips) el('project-name').value='Original Character';
     updateLineCount();
     persistDraft();
     if(vessel||panels){
@@ -1669,6 +1670,16 @@ async function createBase(base,animation){
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
       notify(panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
+      return true;
+    }
+    if(clips){
+      view.selectObject(view.modelRoot.getObjectByName('Body').uuid);
+      buildTime.textContent='Original character · REV '+(++currentRevision);
+      inspectorOutput.textContent='Rigged body and hair · wave, 2 seconds';
+      el('original-character').open=false;
+      if(el('preflight').open) checkExport();
+      scheduleCheckpoint();
+      notify('Character ready. Play the wave, save a Sculta project, or export Binary FBX.');
       return true;
     }
     if(animation){
@@ -1691,6 +1702,24 @@ async function createBase(base,animation){
   }finally{setBusy(false);}
 }
 bindBases(createBase,notify);
+el('original-create').onclick=async()=>{
+  if(appBusy||!session) return;
+  const button=el('original-create');
+  button.disabled=true;
+  try {
+    const height=el('original-height');
+    if(!height.reportValidity()) return;
+    const {animateCharacter,createCharacter,rigCharacter}=await import('./character-workflow.mjs');
+    const {buildCharacterExport}=await import('./character-workflow-export.mjs');
+    const character=animateCharacter(rigCharacter(createCharacter({
+      name:'OriginalCharacter',bodyType:el('original-body').value,heightMeters:height.valueAsNumber
+    })));
+    const {root,clips}=buildCharacterExport(character);
+    await createBase(root,undefined,clips);
+  } catch(error) { notify(error.message,true); }
+  finally { button.disabled=false; }
+};
+
 bindVessel(()=>viewport,createBase);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);

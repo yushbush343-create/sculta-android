@@ -558,10 +558,11 @@ Implementation [2c2ea09](https://github.com/yushbush343-create/sculta-android/co
 
 #### 51–60 · Professional character creation
 
-Implementation on branch `51-60`. These ten phases are tested logic modules in `app/src/main/assets/js`. None is wired into the editor UI yet, and none has had a physical Android pass.
+Implementation on branch `51-60`. The ten logic modules are in `app/src/main/assets/js`. The original-character workflow is available in the Animate workspace; individual editing controls and physical Android verification remain listed below.
 
 - [x] 51. ~~**Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.~~ Six body types, seven proportion controls, landmark checks and retargeting (`anatomy.mjs`).
-  - [ ] Replace the base meshes in `bases.mjs`, add the proportion sliders and check the figure on the phone.
+  - [x] ~~Offer the six new body types and a height field in the original-character workflow.~~
+  - [ ] Replace the base meshes in `bases.mjs`, add the individual proportion sliders and check the figure on the phone.
 - [x] 52. ~~**Facial creation** — Refine facial topology and sculptable features while preserving expressions.~~ Ten mirrored features, expression rebasing and eyelid and lip loop checks (`facial.mjs`).
   - [ ] Connect to the face editor and test on a real head with production edge loops.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
@@ -577,11 +578,13 @@ Implementation on branch `51-60`. These ten phases are tested logic modules in `
 - [x] 58. ~~**Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.~~ Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
   - [ ] Add the on-screen brush and heat-map view. Check performance on dense meshes.
 - [x] 59. ~~**Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.~~ Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
-  - [ ] Add handle editing to the timeline. Exports sample the base interpolation, not the Bézier curves.
-- [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ Tested end to end through the real project package, GLB scene and ASCII FBX export (`character-workflow.mjs`).
-  - [ ] Run the workflow inside the Android app. FBX export carries meshes and materials only, not the skeleton or animation.
+  - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
+  - [ ] Add Bézier handle editing to the timeline.
+- [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
+  - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
+  - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
 
-**Cloud checks** — 96 new tests across the ten new modules passed. The full suite ran 308 of 319 passing. The 11 failures come from the sandbox lacking the built WASM engine and vendored libraries, and no existing file was changed.
+**Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 387 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
 
 #### 61–70 · Physics, effects and rendering
 

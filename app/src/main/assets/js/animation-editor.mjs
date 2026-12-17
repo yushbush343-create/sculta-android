@@ -67,6 +67,7 @@ export function sampleEditable(editable, time) {
   let r = 1;
   while (keys[r].time < time) r++;
   const a = keys[r - 1], b = keys[r];
+  if (time === b.time) return structuredClone(b.transform);
   const out = (editable.curves[key(a.time)] || EASES.linear).out, inn = (editable.curves[key(b.time)] || EASES.linear).in;
   if (out[0] === 0 && out[1] === 0 && inn[0] === 0 && inn[1] === 0) return structuredClone(a.transform); // hold
   const eased = bezierEase(out[0], out[1], inn[0], inn[1], (time - a.time) / (b.time - a.time));
