@@ -167,6 +167,19 @@ test('generated head, hands and shoes have faces over the exposed ends', () => {
   };
   assert.ok(cap(1,yMax),'crown');
   assert.ok(cap(0,xMax)&&cap(0,-xMax),'hands');
+  assert.ok(cap(1, marks.chin[1]+(marks.crown[1]-marks.chin[1])*.08),'upper neck');
+  for (const sign of [1,-1]) {
+    const [x,y] = marks['shoulder.L'], h = marks.height;
+    const origin=[sign*x*.70,y-h*.027,0];
+    const dx=sign*(x*.30+(y-marks['wrist.L'][1])*.52), dy=h*.027;
+    let faces=0;
+    for(let i=0;i<indices.length;i+=3){
+      if([indices[i],indices[i+1],indices[i+2]].every(v=>
+        Math.abs(pos[v*3]-origin[0])<h*.04 && Math.abs(pos[v*3+1]-origin[1])<h*.04 &&
+        Math.abs(dx*(pos[v*3]-origin[0])+dy*(pos[v*3+1]-origin[1]))<1e-6)) faces++;
+    }
+    assert.equal(faces,10,'shoulder cap has all ten triangles');
+  }
   // Use the authored heel and toe planes, not the wider torso's depth.
   const height = marks.height;
   assert.ok(cap(2,-height*.03)&&cap(2,height*.14),'heel and toe');
@@ -200,4 +213,12 @@ test('face layers track presets, survive save and keep legacy two-part saves rea
   delete legacy.spec.facialDetails; // Reproduce the metadata and mesh list stored before this feature.
   assert.deepEqual(roundTrip(legacy).meshes.map(m => m.name), ['Body', 'Hair']);
   assert.match(exportCharacterFbx(styled), /Geometry::Teeth/);
+});
+
+test('original skin swatches enter the renderer in linear light exactly once', async () => {
+  const { SKIN_TONES, hexToLinearRgb } = await import('../app/src/main/assets/js/character-materials.mjs');
+  for (const tone of ['porcelain', 'medium', 'deep']) {
+    const body = createCharacter({ skinTone: tone }).meshes[0];
+    assert.deepEqual(body.material.color, hexToLinearRgb(SKIN_TONES[tone]));
+  }
 });

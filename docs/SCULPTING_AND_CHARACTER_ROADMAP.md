@@ -563,17 +563,20 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] 51. ~~**Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.~~ Six body types, seven proportion controls, landmark checks and retargeting (`anatomy.mjs`).
   - [x] ~~Expose six body presets, exact height and individual proportion controls in Original character.~~ Shoulder, waist, hip, leg, arm and neck sliders reset to preset values. Heels meet the floor, and increasing neck length changes the mesh without changing total height. All six presets still bind at the slider limits.
   - [x] ~~Keep already-saved character meshes when the generator changes.~~ Reopening uses saved positions and triangles instead of requiring a new generator to reproduce them.
+  - [x] ~~Close the visible shoulder and upper-neck openings on new Original Characters.~~ The shoulder starts inside the torso, and both shoulder bases and the upper neck are capped. Mesh parts are not welded.
   - [ ] Assess the new proportions on the phone. The existing Scout, Pip and Reef base editor is unchanged.
 - [x] 52. ~~**Facial creation** — Refine facial topology and sculptable features while preserving expressions.~~ Ten mirrored features, expression rebasing and eyelid and lip loop checks (`facial.mjs`).
   - [x] ~~Expose the ten face controls for newly created Original Characters and reject face loops with missing or coincident vertices.~~
   - [x] ~~Give generated characters eye and mouth landmarks for Fit expressions.~~ The touch workflow fits ten shapes without tapping landmarks manually.
   - [x] ~~Animate eye and mouth details with fitted expressions and preserve their tracks in GLB.~~ The original head plus seven detail meshes carry the edited facial performance after project reopen. Re-fit expressions to upgrade earlier generated heads.
   - [x] ~~Carry animated facial blend shapes into Binary FBX.~~ The same reopened-project export preserves the 17-bone skin and position shapes on the body and detail meshes. Blender evaluated the blink and open-mouth deformation and matching weights at three frames. Shape normals are not exported.
-  - [ ] Validate connected eyelid/lip loops and deformation on a production head. The existing facial details remain separate meshes.
+  - [x] ~~Refine the procedural head and test actual eye/lip rim edges.~~ A denser tapered head gives the width controls room to deform without folding across the centerline. Rim validation checks the edges of generated triangles. Earlier saved geometry is unchanged.
+  - [ ] Weld the eyelid and lip details to a production head and validate the connected deformation. The existing facial details remain separate meshes.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
   - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
   - [x] ~~Render sclera, iris, pupil, transparent cornea, lips, mouth interior and teeth as separate head-bound meshes.~~ Iris color is editable; Blender verified facial mesh binding and cornea alpha.
-  - [ ] Add true subsurface skin rendering. The five lighting swatches remain CPU approximations.
+  - [x] ~~Use the correct linear base color and compare skin diffusion under real studio lights.~~ Studio has a direct-light skin diffusion control for original characters. The setting saves with the project; GLB and FBX keep standard materials.
+  - [ ] Add spatial or depth-aware subsurface scattering. The current shader approximates its tonal effect; it does not simulate skin thickness, and the five swatch comparisons remain CPU approximations.
 - [x] 54. ~~**Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.~~ Length-preserving guide edits, seeded strands and cards held to a triangle budget (`hair.mjs`).
   - [x] ~~Expose hair color, length, density and curl, and prevent flat/zero-width cards and collapsed guide edits.~~
   - [x] ~~Brush pinned-root guides from front or side and export UV-mapped alpha hair cards.~~ Touch drag, saved UVs and embedded FBX texture were verified.
@@ -581,6 +584,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] 55. ~~**Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.~~ Five fabrics, capsule-body fitting and cloth with self-collision (`clothing.mjs`).
   - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
   - [x] ~~Use the actual posed skinned triangles for local wardrobe contact within the mesh budget.~~ Larger, invalid or static skins use proxies, and the local projection is not a deep-penetration solver.
+  - [x] ~~Sample wind on each fixed simulation step.~~ Matching 30 Hz and 60 Hz runs on the same body now produce the same drape.
   - [ ] Measure the simulation on physical Android.
 - [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
@@ -622,6 +626,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 follow-up fixes** — 425 JS/WASM checks. Five phone-size Chromium touch tests covered the imported arms-down rig, fitted facial keys, editable sequence reopen and rebake, IK drag/cancel, and the original character save/reopen/export pipeline. Blender verified the reopened character’s skeleton, skin, eased wave, seven head-bound facial layers, cornea transparency, and embedded hair texture. No APK build, Tecno test, or Roblox Studio import was performed.
 
 **51–60 curve, rig and export checks** — Imported cubic tangents survived a phone-sized touch edit, undo, save/reopen, and exact GLB data check. The arms-down preview fitted an imported body and kept corrected joints after reopening. A Binary FBX exported from the touch workflow opened in Blender with animated facial shapes and the 17-bone skin. No Android APK, physical Android test, or Roblox Studio import was run.
+
+**51–60 head, skin and drape audit** — 437 JS/WASM checks passed. Actual Studio PNGs verified the skin control changes lighting without changing GLB base colors and restores after reopening. The new face geometry keeps animated expressions in both GLB and Binary FBX; Blender verified the latter. No Android APK, physical Android profiling, or Roblox Studio import was performed.
 
 #### 61–70 · Physics, effects and rendering
 

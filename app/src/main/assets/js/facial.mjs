@@ -56,7 +56,12 @@ export function applyFaceFeatures(positions, landmarks, settings, scale, protect
         if (f.axis === 'radial') {
           const l = len(d) || 1;
           for (let k = 0; k < 3; k++) out[i + k] += d[k] / l * move * w;
-        } else if (f.axis === 'x') out[i] += (side || Math.sign(p[0])) * move * w;
+        } else if (f.axis === 'x') {
+          // A constant +/- offset folds the dense nose and mouth rows through
+          // X=0 on negative width settings. Ease from zero at the centreline.
+          const direction=side || Math.sign(p[0])*Math.min(1,Math.abs(p[0])/(radius*.55));
+          out[i] += direction * move * w;
+        }
         else out[i + (f.axis === 'y' ? 1 : 2)] += move * w;
       }
     }
@@ -92,15 +97,32 @@ export function expressionDrift(deltaBefore, deltaAfter) {
   return a ? Math.sqrt(b / a) - 1 : 0;
 }
 
-// Checks that edge loops (eyelids, lips) are closed rings of evenly spaced vertices. Returns problem strings.
-export function checkFaceLoops(positions, loops, minimum = 8) {
-  const issues = [];
+// Check ring spacing and, when given triangles, require every step to follow an actual mesh edge.
+export function checkFaceLoops(positions, loops, minimum = 8, triangles) {
+  const issues = [], edges = triangles ? new Map() : null;
+  const key = (a,b) => a < b ? a+':'+b : b+':'+a;
+  if (edges) {
+    const count = positions.length / 3;
+    if (triangles.length % 3 || triangles.some(i => !Number.isInteger(i) || i < 0 || i >= count))
+      return ['Invalid face triangles.'];
+    for (let i=0;i<triangles.length;i+=3) {
+      const a=triangles[i],b=triangles[i+1],c=triangles[i+2];
+      if (a===b || b===c || c===a) return ['Invalid face triangle.'];
+      for (const edge of [key(a,b),key(b,c),key(c,a)]) edges.set(edge,(edges.get(edge)??0)+1);
+    }
+  }
   for (const [name, ring] of Object.entries(loops)) {
     if (!Array.isArray(ring) || ring.length < minimum) { issues.push(`${name} needs at least ${minimum} vertices.`); continue; }
     if (new Set(ring).size !== ring.length) { issues.push(`${name} repeats a vertex.`); continue; }
     if (ring.some(i=>!Number.isInteger(i)||i<0||i*3+2>=positions.length||
       ![positions[i*3],positions[i*3+1],positions[i*3+2]].every(Number.isFinite))) {
       issues.push(`${name} references a missing or invalid vertex.`); continue;
+    }
+    if (edges && ring.some((v,i) => {
+      const uses=edges.get(key(v,ring[(i+1)%ring.length]));
+      return !uses || uses>2;
+    })) {
+      issues.push(`${name} does not follow connected mesh edges.`); continue;
     }
     const gaps = ring.map((v, i) => {
       const w = ring[(i + 1) % ring.length];

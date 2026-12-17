@@ -4,7 +4,7 @@
 import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mjs';
 import { applyFaceFeatures } from './facial.mjs';
 import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geometry.mjs';
-import { eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb, hexToRgb } from './character-materials.mjs';
+import { eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb } from './character-materials.mjs';
 import { createGuide, createStrandGroup, editGuide, generateCards, growStrands } from './hair.mjs';
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
 import { createRig } from './rigging-core.mjs';
@@ -12,6 +12,7 @@ import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights
 import { createClip, createEditableTrack, sampleClip, setKeyCurve } from './animation-editor.mjs';
 import { createProject, packProject, unpackProject } from './project-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
+import { buildHead } from './character-head.mjs';
 
 const FORMAT = 'sculta-character', VERSION = 1, RING = 12;
 const DEFAULT_HAIR = { strands:80, length:.22, seed:1, curl:0, color:'#6f583e' };
@@ -63,11 +64,15 @@ export function buildBody(marks) {
   parts.push(tube([0, P('crotch.L')[1], 0], [0, P('waist.L')[1], 0], hipX * 1.15, P('waist.L')[0] * 1.1, 3));
   parts.push(tube([0, P('waist.L')[1], 0], [0, P('chest.L')[1], 0], P('waist.L')[0] * 1.1, P('chest.L')[0] * 1.2, 3));
   parts.push(tube([0, P('chest.L')[1], 0], [0, P('shoulder.L')[1], 0], P('chest.L')[0] * 1.2, P('shoulder.L')[0] * .85, 2));
-  parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1], 0], H * .04, H * .035, 2));
-  parts.push(tube([0, marks.chin[1], 0], [0, marks.crown[1], 0], headR * .8, headR * .8, 6, { capStart: true, capEnd: true }));
+  // The upper neck ends inside the capped chin rather than leaving an open collar.
+  parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1] + headH * .08, 0], H * .04, headR * .45, 3, { capEnd: true }));
+  const head = { chinY: marks.chin[1], headH, headR };
+  parts.push(buildHead(head));
   const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
   for (const s of [1, -1]) {
-    parts.push(tube([s * sx, y, 0], [s * (sx + armLen * .52), y, 0], H * .03, H * .025, 3));
+    // Begin inside the torso and cap the shoulder so side views cannot see into the arm.
+    parts.push(tube([s * sx * .70, y - H * .027, 0], [s * (sx + armLen * .52), y, 0],
+      H * .023, H * .025, 4, { capStart: true }));
     parts.push(tube([s * (sx + armLen * .52), y, 0], [s * (sx + armLen), y, 0], H * .025, H * .02, 3));
     parts.push(tube([s * (sx + armLen), y, 0], [s * (sx + armLen + H * .1), y, 0], H * .02, H * .014, 2, { capEnd: true }));
     const hx = s * hipX;
@@ -76,9 +81,7 @@ export function buildBody(marks) {
     const footCenter = H * .028; // The round heel meets the floor at Y=0.
     parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2, { capStart: true, capEnd: true }));
   }
-  const mesh = join(parts);
-  const head = { chinY: marks.chin[1], headH, headR };
-  return { ...mesh, head };
+  return { ...join(parts), head };
 }
 
 function faceLandmarks({ chinY, headH, headR }) {
@@ -94,7 +97,7 @@ function characterSurfaces(spec) {
       opacity: m.opacity ?? 1, transparent: m.transparent ?? false }
   });
   return { materials: { skin, eyes, ...(spec.facialDetails && { teeth }) }, parts: [
-    { name: 'Body', material: { name: 'Skin', color: hexToRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
+    { name: 'Body', material: { name: 'Skin', color: hexToLinearRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
     { name: 'Hair', material: { name: 'Hair', color: spec.hair?.color ? hexToLinearRgb(spec.hair.color) : [.16,.1,.06], roughness: .6, metallic: 0 } },
     ...(spec.facialDetails ? [
       surface('Sclera', eyes.sclera), surface('Iris', eyes.iris),

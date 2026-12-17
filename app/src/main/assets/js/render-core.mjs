@@ -1,9 +1,9 @@
 export const defaults={mode:'material',preset:'neutral',ground:false,shadows:false,key:2.3,fill:.75,rim:0,exposure:1.12,
-  area:0,fov:42,focus:100,blur:0,size:1024,alpha:false,fps:12};
+  area:0,skin:.65,fov:42,focus:100,blur:0,size:1024,alpha:false,fps:12};
 export function settings(input={}){
   const o={};
   for(const [key,value] of Object.entries(defaults)) o[key]=Object.hasOwn(input,key)?input[key]:value;
-  const ranges={key:[0,5],fill:[0,5],rim:[0,5],exposure:[.1,3],area:[0,15],fov:[15,90],focus:[40,160],blur:[0,8]};
+  const ranges={key:[0,5],fill:[0,5],rim:[0,5],exposure:[.1,3],area:[0,15],skin:[0,1],fov:[15,90],focus:[40,160],blur:[0,8]};
   if(!['material','solid','rendered','clay'].includes(o.mode)||!['neutral','warm','cool'].includes(o.preset)||
     ![512,1024,2048].includes(o.size)||![6,12,24].includes(o.fps)||
     [o.alpha,o.ground,o.shadows].some(v=>typeof v!=='boolean')||

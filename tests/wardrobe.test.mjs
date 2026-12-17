@@ -110,3 +110,16 @@ test('unsupported skins keep the bounded proxy preview',async()=>{
  assert.equal(state.collisionMode,'proxy');
  assert.ok(state.parts[0].points.every(v=>Number.isFinite(v.lengthSq())));
 });
+
+test('wardrobe wind advances every fixed step regardless of display frame grouping',()=>{
+ function simulate(hz){
+   const mesh=baseMesh({kind:'human'});
+   const state=fit(mesh,{...defaults,hair:'none',wind:100});
+   for(let i=0;i<hz*2;i++) advance(mesh,state,1/hz,true);
+   assert.ok(Math.abs(state.time-2)<1e-9);
+   return state.parts[0].mesh.geometry.attributes.position.array;
+ }
+ const frames60=simulate(60),frames30=simulate(30);
+ const maxDelta=frames30.reduce((max,v,i)=>Math.max(max,Math.abs(v-frames60[i])),0);
+ assert.ok(maxDelta<1e-7,`identical elapsed time produced a ${maxDelta} geometry difference`);
+});

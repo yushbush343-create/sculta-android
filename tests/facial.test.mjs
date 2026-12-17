@@ -88,3 +88,18 @@ test('eye and lip rings cannot contain missing or co-located vertices', () => {
   assert.ok(checkFaceLoops(positions,{eye:[0,1,2,3,4,5,6,8]}).length);
   assert.ok(checkFaceLoops(new Float32Array(24),{lip:[0,1,2,3,4,5,6,7]}).length);
 });
+
+test('narrowing nose and mouth does not push near-center vertices across the centerline',()=>{
+  const marks={
+    eye:[.15,.55,.3],brow:[.15,.66,.3],nose:[0,.4,.3],mouth:[0,.22,.3],
+    cheek:[.2,.36,.25],jaw:[.2,.1,.2],chin:[0,0,.3]
+  };
+  const raw=new Float32Array([-.003,.4,.3,0,.4,.3,.003,.4,.3,-.003,.22,.3,0,.22,.3,.003,.22,.3]);
+  for(const feature of ['noseWidth','mouthWidth']){
+    const result=applyFaceFeatures(raw,marks,{[feature]:-1},1);
+    for(const offset of [0,9]){
+      assert.ok(result[offset]<0&&result[offset+6]>0,feature);
+      assert.equal(result[offset+3],0);
+    }
+  }
+});

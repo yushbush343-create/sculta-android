@@ -62,6 +62,7 @@ export async function renderOutput(view,film,dialog){
   dialog.showModal();
   try{
     view.renderingFilm=true;
+    studio.skin.sync(modelRoot,o.skin);
     if(timeline.playing) view.stopAnimation();
     for(const child of scene.children){
       if(child!==modelRoot&&!child.isLight&&child!==studio.floor) hide(child);

@@ -17,12 +17,31 @@ function faceDepth(positions, indices, x, y) {
   return front;
 }
 
+// Perimeter distances rather than equal angles keep narrow lip rims from
+// clustering at the corners. Both of a patch's rings use the same samples.
+function ellipseAngles(rx,ry,segments) {
+  const steps=segments*12, turn=2*Math.PI, lengths=[0];
+  let x=rx,y=0;
+  for(let i=1;i<=steps;i++){
+    const a=i/steps*turn, nx=rx*Math.cos(a),ny=ry*Math.sin(a);
+    lengths.push(lengths.at(-1)+Math.hypot(nx-x,ny-y));
+    x=nx;y=ny;
+  }
+  let hi=1;
+  return Array.from({length:segments},(_,i)=>{
+    const distance=i/segments*lengths[steps];
+    while(lengths[hi]<distance) hi++;
+    const fraction=(distance-lengths[hi-1])/(lengths[hi]-lengths[hi-1]);
+    return (hi-1+fraction)/steps*turn;
+  });
+}
+
 function addPatch(part, x, y, rx, ry, height, segments = 24, inner = 0) {
   const base = part.positions.length / 3;
   const vertex = (dx, dy) => part.positions.push(x + dx, y + dy, height(x + dx, y + dy));
+  const perimeter=ellipseAngles(rx,ry,segments);
   for (const radius of inner ? [1, inner] : [1, .5]) {
-    for (let i = 0; i < segments; i++) {
-      const angle = 2 * Math.PI * i / segments;
+    for (const angle of perimeter) {
       vertex(rx * radius * Math.cos(angle), ry * radius * Math.sin(angle));
     }
   }

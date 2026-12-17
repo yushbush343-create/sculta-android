@@ -1,3 +1,4 @@
+import { SkinPreview } from './skin-preview.mjs';
 import {RectAreaLightUniformsLib} from '../vendor/three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {defaults} from './render-core.mjs';
 let initialized=false;
@@ -58,6 +59,7 @@ export function renderPreview(view,override) {
 export class Studio {
   constructor(view) {
     this.view=view;
+    this.skin=new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
     this.hemi=new T.HemisphereLight(0xdcecff,0x29352f,2.1);
     this.lights=[new T.DirectionalLight(),new T.DirectionalLight(),new T.DirectionalLight()];
     this.floor=new T.Mesh(new T.PlaneGeometry(),new T.MeshStandardMaterial({color:0x586064,roughness:.96}));
@@ -133,6 +135,7 @@ export class Studio {
   }
 
   render() {
+    this.skin.sync(this.view.modelRoot,this.options.skin);
     const weights=this.view.weights;
     if(weights) return weights.preview(()=>renderPreview(this.view,null));
     renderPreview(this.view,this.modes[this.options.mode]);

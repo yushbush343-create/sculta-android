@@ -77,3 +77,26 @@ test('mirror and undo keep one UV pair per vertex on textured geometry',()=>{
  view.undoEdit();
  assert.deepEqual(first.geometry.attributes.uv.array,original);
 });
+
+test('skin diffusion isolates shared materials and keeps one live uniform', async () => {
+  const { SkinPreview } = await import('../app/src/main/assets/js/skin-preview.mjs');
+  const { view, first, second } = fixture();
+  const body = new T.SkinnedMesh(first.geometry, first.material);
+  body.userData.scultaAnimationId = 'original-character-body';
+  view.modelRoot.add(body);
+  const standard = second.material;
+  const preview = new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
+  preview.sync(view.modelRoot, 1);
+  assert.equal(first.material, standard);
+  assert.equal(second.material, standard);
+  assert.notEqual(body.material, standard);
+  const shader = { uniforms: {}, fragmentShader: '#include <lights_physical_pars_fragment>' };
+  body.material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /scultaIrradiance/);
+  assert.match(shader.fragmentShader, /directSpecular \+= irradiance/);
+  const previous = body.material;
+  preview.sync(view.modelRoot, 0);
+  assert.equal(body.material, previous);
+  assert.equal(shader.uniforms.scultaSkinDiffusion.value, 0);
+  assert.equal(standard.customProgramCacheKey().includes('skin-preview'), false);
+});

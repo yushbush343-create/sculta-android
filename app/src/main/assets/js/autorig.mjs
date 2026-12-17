@@ -168,7 +168,8 @@ function inferLoweredArms(positions, lo, hi) {
   }
   if (core.length < 10) return null;
   core.sort((a,b) => a-b);
-  const shoulderX = Math.min(.135,core[Math.floor(core.length * .72)]);
+  // The shoulder pivot sits slightly outside the recovered upper torso outline.
+  const shoulderX = Math.min(.135, core[Math.floor(core.length * .72)] + .006);
   const arms = clouds.map(points => armCandidate(points, shoulderX));
   if (arms.some(arm => !arm) || Math.abs(arms[0][0][1] - arms[1][0][1]) > .07 || Math.abs(arms[0][2][1] - arms[1][2][1]) > .105) return null;
   const out = {};

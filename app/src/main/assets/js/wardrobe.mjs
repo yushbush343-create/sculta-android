@@ -218,12 +218,12 @@ export function fit(mesh,settings){
 }
 
 // Fixed-time Verlet integration with distance, bend, pin and body constraints.
-function step(p,state,surface){
+function step(p,state,surface,time){
   const {wind,stiffness}=state.settings;
   const strand=p.bone==='head',scale=state.body.width;
   const force=p.gravity.set(0,-1,0).transformDirection(p.inverse).multiplyScalar(scale*.006);
-  force.x+=scale*.00005*wind*Math.sin(state.time*4);
-  force.z-=scale*.00004*wind*(1+.4*Math.cos(state.time*7));
+  force.x+=scale*.00005*wind*Math.sin(time*4);
+  force.z-=scale*.00004*wind*(1+.4*Math.cos(time*7));
   for(let i=0;i<p.points.length;i++){
     if(p.fixed[i]) continue;
     const v=p.points[i],old=p.previous[i];
@@ -276,7 +276,8 @@ export function advance(mesh,state,elapsed,playing){
         p.toBody.copy(p.mesh.matrix);
         p.fromBody.copy(p.toBody).invert();
       }
-      for(let n=0;n<steps;n++) step(p,state,surface);
+      // Sample wind at each fixed substep, even when a display frame groups several.
+      for(let n=0;n<steps;n++) step(p,state,surface,state.time+n/60);
       write(p);
     }
     if(steps||!playing) p.last.copy(p.frame);
