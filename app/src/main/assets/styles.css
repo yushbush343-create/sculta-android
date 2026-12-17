@@ -725,3 +725,4 @@ body.focus-view { overflow:hidden; }
 }
 
 #original-height { max-width:9rem; min-height:44px; }
+#original-proportions output { min-width:40px; text-align:right; }

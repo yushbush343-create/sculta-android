@@ -83,7 +83,7 @@ export function inferJoints(positions) {
   let sum = 0, count = 0;
   for (let i = 0; i < positions.length; i += 3) if (positions[i] > cx && Math.abs(positions[i + 1] - kneeY) < .03 * H) { sum += positions[i] - cx; count++; }
   const legX = count >= 3 ? sum / count : out['knee.L'][0] - cx;
-  const chestY = armY - .06 * H, neckY = armY + .06 * H, headY = hi[1] - .11 * H;
+  const chestY = armY - .06 * H, neckY = armY + .06 * H, headY = Math.max(hi[1] - .11 * H, neckY + .035 * H);
   set('hips', [cx, hipY, cz]); set('chest', [cx, chestY, cz]); set('spine', [cx, (hipY + chestY) / 2, cz]);
   set('neck', [cx, neckY, cz]); set('head', [cx, headY, cz]);
   for (const sd of [1, -1]) {

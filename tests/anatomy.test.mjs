@@ -59,3 +59,12 @@ test('retargeting to the same landmarks is the identity', () => {
   const out = retargetBody(src, marks, marks);
   src.forEach((v, i) => assert.ok(Math.abs(v - out[i]) < 1e-5));
 });
+
+test('neck control lengthens the neck without changing total height', () => {
+  const normal = anatomyLandmarks(proportionControls('average'));
+  const long = anatomyLandmarks(proportionControls('average', { neck: 125 }));
+  assert.equal(long.crown[1], normal.crown[1]);
+  assert.equal(long['shoulder.L'][1], normal['shoulder.L'][1]);
+  assert.ok(long.chin[1] > normal.chin[1]);
+  assert.deepEqual(checkAnatomy(long), []);
+});

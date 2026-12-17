@@ -62,7 +62,8 @@ export function buildBody(marks) {
     const hx = s * hipX;
     parts.push(tube([hx, P('hip.L')[1], 0], [hx, P('knee.L')[1], 0], H * .05, H * .04, 4));
     parts.push(tube([hx, P('knee.L')[1], 0], [hx, P('ankle.L')[1], 0], H * .04, H * .028, 4));
-    parts.push(tube([hx, P('ankle.L')[1], -H * .03], [hx, P('ankle.L')[1], H * .14], H * .028, H * .025, 2));
+    const footCenter = H * .028; // The round heel meets the floor at Y=0.
+    parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2));
   }
   const mesh = join(parts);
   const head = { chinY: marks.chin[1], headH, headR };
@@ -72,6 +73,14 @@ export function buildBody(marks) {
 function faceLandmarks({ chinY, headH, headR }) {
   const z = headR * .8, at = (x, f, zf = 1) => [x * headR * .8, chinY + f * headH, z * zf];
   return { eye: at(.4, .55), brow: at(.4, .66), nose: at(0, .4), mouth: at(0, .22), cheek: at(.65, .35, .85), jaw: at(.7, .08, .6), chin: at(0, .02) };
+}
+
+function characterSurfaces(spec) {
+  const skin = skinMaterial({ tone: spec.skinTone }), eyes = eyeMaterial({ iris: spec.irisColor });
+  return { materials: { skin, eyes }, parts: [
+    { name: 'Body', material: { name: 'Skin', color: hexToRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
+    { name: 'Hair', material: { name: 'Hair', color: [.16, .1, .06], roughness: .6, metallic: 0 } }
+  ] };
 }
 
 export function createCharacter(spec = {}) {
@@ -87,14 +96,13 @@ export function createCharacter(spec = {}) {
   const group = createStrandGroup('hair', roots.map((r) => createGuide(r, [r[0], .5, r[2]], s.hair.length, { segments: 5 })), { width: .01 });
   const strands = growStrands(group, Math.max(1, s.hair.strands), s.hair.seed);
   const cards = generateCards(group, strands, { budget: 1500, cardWidth: .04 });
-  const skin = skinMaterial({ tone: s.skinTone }), eyes = eyeMaterial({ iris: s.irisColor });
+  const { materials, parts } = characterSurfaces(s);
   return {
-    spec: s, marks, anatomyIssues: problems,
+    spec: s, marks, anatomyIssues: problems, materials,
     meshes: [
-      { name: 'Body', positions: body, indices: built.indices, material: { name: 'Skin', color: hexToRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
-      { name: 'Hair', positions: cards.positions, indices: cards.indices, material: { name: 'Hair', color: [.16, .1, .06], roughness: .6, metallic: 0 } }
-    ],
-    materials: { skin, eyes }
+      { ...parts[0], positions: body, indices: built.indices },
+      { ...parts[1], positions: cards.positions, indices: cards.indices }
+    ]
   };
 }
 
@@ -170,11 +178,26 @@ function readGlb(bytes) {
   if (bytes.length < 28 || view.getUint32(0, true) !== 0x46546c67) throw new Error('Character scene is not a GLB.');
   const jsonLen = view.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen)));
   const bin = bytes.subarray(28 + jsonLen);
-  const positions = (meshIndex) => {
-    const a = json.accessors[json.meshes[meshIndex].primitives[0].attributes.POSITION], v = json.bufferViews[a.bufferView];
-    return new Float32Array(bin.slice(v.byteOffset, v.byteOffset + v.byteLength).buffer);
-  };
-  return { json, positions };
+  function attribute(index, type, layout, ArrayType) {
+    const a = json.accessors[index], v = json.bufferViews[a.bufferView];
+    const start = (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const length = a.count * (layout === 'VEC3' ? 3 : 1) * ArrayType.BYTES_PER_ELEMENT;
+    if (a.componentType !== type || a.type !== layout || v.buffer !== 0 || v.byteStride ||
+        !Number.isSafeInteger(length) || length < 0 || start < 0 || start + length > bin.length ||
+        length > v.byteLength - (a.byteOffset ?? 0)) throw new Error('Saved character geometry is invalid.');
+    return new ArrayType(bin.slice(start, start + length).buffer);
+  }
+  function geometry(meshIndex) {
+    const primitive = json.meshes[meshIndex].primitives[0];
+    const positions = attribute(primitive.attributes.POSITION, 5126, 'VEC3', Float32Array);
+    const indices = attribute(primitive.indices, 5125, 'SCALAR', Uint32Array);
+    if (!positions.length || !indices.length || indices.length % 3 ||
+        positions.some(v => !Number.isFinite(v)) || indices.some(i => i >= positions.length / 3)) {
+      throw new Error('Saved character geometry is invalid.');
+    }
+    return {positions,indices};
+  }
+  return { json, geometry };
 }
 
 export function saveCharacter(character) {
@@ -193,20 +216,23 @@ export function saveCharacter(character) {
 export function openCharacter(file) {
   const { project, bytes } = unpackProject(file);
   if (!bytes) throw new Error('This project has no character scene.');
-  const { json, positions } = readGlb(bytes), doc = json.asset?.extras;
+  const { json, geometry } = readGlb(bytes), doc = json.asset?.extras;
   if (doc?.format !== FORMAT) throw new TypeError('This project was not made by the character workflow.');
   if (doc.version !== VERSION) throw new RangeError(`Unsupported character version: ${doc.version}.`);
-  const rebuilt = createCharacter(doc.spec);
-  if (rebuilt.meshes.some((m, i) => m.positions.length !== positions(i).length)) throw new Error('The saved mesh does not match its description.');
-  const saved = positions(0);
-  if (rebuilt.meshes[0].positions.some((v, i) => Math.abs(v - saved[i]) > 1e-4)) throw new Error('The saved mesh does not match its description.');
+  const spec = doc.spec;
+  const { materials, parts } = characterSurfaces(spec);
+  const marks = anatomyLandmarks(proportionControls(spec.bodyType, spec.proportions), spec.heightMeters);
+  if (parts.length !== json.meshes.length || parts.some((part, i) => part.name !== json.meshes[i].name)) {
+    throw new Error('The saved mesh does not match its description.');
+  }
+  const meshes = parts.map((part, i) => ({ ...part, ...geometry(i) }));
   const tracks = doc.clip.tracks.map((t) => createEditableTrack(t.track.objectId, t.track.keyframes, t.curves));
   const bones = project.rigs.find((entry) => entry.meshObjectId === 'Body')?.bones;
   const rig = createRig(bones);
-  if (!Array.isArray(doc.influences) || doc.influences.length !== saved.length / 3) {
+  if (!Array.isArray(doc.influences) || doc.influences.length !== meshes[0].positions.length / 3) {
     throw new Error('Saved skin weights do not fit this mesh.');
   }
-  return { ...rebuilt, rig, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
+  return { spec, marks, anatomyIssues: checkAnatomy(marks), materials, meshes, rig, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
 }
 
 // ---- export -----------------------------------------------------------------------------------------------------

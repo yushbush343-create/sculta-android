@@ -43,7 +43,7 @@ export function anatomyLandmarks(controls = proportionControls(), heightMeters =
     let f = CANON[name];
     if (['hip', 'crotch'].includes(name)) f += legLift;
     if (['waist', 'chest', 'shoulder'].includes(name)) f += legLift * .9;
-    if (['chin', 'eye', 'crown'].includes(name)) f += legLift * .9 + neckLift * (name === 'chin' ? 0 : 1);
+    if (name === 'chin' || name === 'eye') f += legLift * .9 + neckLift;
     if (name === 'knee') f += legLift * .5;
     y[name] = Math.min(1, f);
   }

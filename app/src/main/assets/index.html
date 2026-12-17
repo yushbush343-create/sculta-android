@@ -641,6 +641,16 @@
             <p>Start with a rigged body, hair, and a two-second wave. Save your current project before replacing the scene.</p>
             <label>Body type <select id="original-body"><option value="average">Average</option><option value="slim">Slim</option><option value="athletic">Athletic</option><option value="heavy">Heavy</option><option value="petite">Petite</option><option value="child">Child</option></select></label>
             <label>Height (m) <input id="original-height" type="number" min="0.51" max="2.59" step="0.01" inputmode="decimal" value="1.75"></label>
+            <details id="original-proportions">
+              <summary>Body proportions</summary>
+              <label>Shoulder width <input data-body-proportion="shoulders" type="range" min="75" max="125" value="100"><output>100%</output></label>
+              <label>Waist width <input data-body-proportion="waist" type="range" min="75" max="125" value="100"><output>100%</output></label>
+              <label>Hip width <input data-body-proportion="hips" type="range" min="75" max="125" value="100"><output>100%</output></label>
+              <label>Leg length <input data-body-proportion="legs" type="range" min="75" max="122" value="100"><output>100%</output></label>
+              <label>Arm length <input data-body-proportion="arms" type="range" min="75" max="113" value="100"><output>100%</output></label>
+              <label>Neck length <input data-body-proportion="neck" type="range" min="75" max="125" value="100"><output>100%</output></label>
+              <button id="original-reset" type="button">Reset to body type</button>
+            </details>
             <button id="original-create" type="button">Create rigged character</button>
             <p>Use Play to preview the wave. Export as a Sculta project to reopen it, or choose Binary FBX to keep the skeleton and animation.</p>
           </details>

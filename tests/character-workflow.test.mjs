@@ -19,7 +19,11 @@ test('a character has a valid body and hair mesh in human proportions', () => {
     assert.ok(Math.max(...m.indices) < m.positions.length / 3);
     assert.equal(m.indices.length % 3, 0);
   }
-  let top = -Infinity; for (let i = 1; i < c.meshes[0].positions.length; i += 3) top = Math.max(top, c.meshes[0].positions[i]);
+  let top = -Infinity, bottom = Infinity;
+  for (let i = 1; i < c.meshes[0].positions.length; i += 3) {
+    top = Math.max(top, c.meshes[0].positions[i]); bottom = Math.min(bottom, c.meshes[0].positions[i]);
+  }
+  assert.ok(Math.abs(bottom) < 1e-6, 'heels rest on the floor');
   assert.ok(Math.abs(top - 1.75 * c.marks.crown[1] / c.marks.height) < .05, 'the figure stands as tall as asked');
 });
 
@@ -126,4 +130,24 @@ test('reopening keeps a manually corrected bind pose and does not infer it again
   assert.equal(stored.rig.bones[stored.rig.boneIndexById.get('hand.L')].restTransform.position[0],
     customized.rig.bones[customized.rig.boneIndexById.get('hand.L')].restTransform.position[0]);
   assert.deepEqual(stored.influences, customized.influences);
+});
+
+test('saved geometry stays authoritative if a character is reopened after the generator changes', () => {
+  const c = made();
+  c.meshes[0].positions[1] += .012;
+  c.meshes[1].positions[4] -= .003;
+  const restored = openCharacter(saveCharacter(c));
+  assert.deepEqual(restored.meshes[0].positions, c.meshes[0].positions);
+  assert.deepEqual(restored.meshes[1].positions, c.meshes[1].positions);
+});
+
+test('all original-character body presets still bind at the slider limits', () => {
+  for (const bodyType of ['average', 'slim', 'athletic', 'heavy', 'petite', 'child']) {
+    for (const value of [75, 125]) {
+      const proportions = { height: 100, legs: Math.min(value, 122), arms: Math.min(value, 113),
+        neck: value, shoulders: value, hips: value, waist: value };
+      const c = rigCharacter(createCharacter({ bodyType, proportions }));
+      assert.equal(c.rig.bones.length, 17, `${bodyType} at ${value}%`);
+    }
+  }
 });

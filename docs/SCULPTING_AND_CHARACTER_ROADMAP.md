@@ -561,8 +561,9 @@ Implementation [2c2ea09](https://github.com/yushbush343-create/sculta-android/co
 Implementation on branch `51-60`. The ten logic modules are in `app/src/main/assets/js`. The original-character workflow is available in the Animate workspace; individual editing controls and physical Android verification remain listed below.
 
 - [x] 51. ~~**Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.~~ Six body types, seven proportion controls, landmark checks and retargeting (`anatomy.mjs`).
-  - [x] ~~Offer the six new body types and a height field in the original-character workflow.~~
-  - [ ] Replace the base meshes in `bases.mjs`, add the individual proportion sliders and check the figure on the phone.
+  - [x] ~~Expose six body presets, exact height and individual proportion controls in Original character.~~ Shoulder, waist, hip, leg, arm and neck sliders reset to preset values. Heels meet the floor, and increasing neck length changes the mesh without changing total height. All six presets still bind at the slider limits.
+  - [x] ~~Keep already-saved character meshes when the generator changes.~~ Reopening uses saved positions and triangles instead of requiring a new generator to reproduce them.
+  - [ ] Assess the new proportions on the phone. The existing Scout, Pip and Reef base editor is unchanged.
 - [x] 52. ~~**Facial creation** — Refine facial topology and sculptable features while preserving expressions.~~ Ten mirrored features, expression rebasing and eyelid and lip loop checks (`facial.mjs`).
   - [ ] Connect to the face editor and test on a real head with production edge loops.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
@@ -584,7 +585,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
   - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
 
-**Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 387 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
+**Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 390 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
 
 #### 61–70 · Physics, effects and rendering
 

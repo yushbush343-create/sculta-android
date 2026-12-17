@@ -1,5 +1,7 @@
 """Exercise the original-character workflow in a phone-sized Chromium viewport."""
 import base64
+import json
+import struct
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -27,6 +29,16 @@ try:
         page.tap('#original-character summary')
         page.select_option('#original-body', 'athletic')
         page.fill('#original-height', '1.8')
+        page.tap('#original-proportions summary')
+        shoulder = page.locator('[data-body-proportion="shoulders"]')
+        arms = page.locator('[data-body-proportion="arms"]')
+        expect(shoulder).to_have_value('112')
+        shoulder.fill('120')
+        page.tap('#original-reset')
+        expect(shoulder).to_have_value('112')
+        shoulder.fill('120')
+        arms.fill('92')
+        expect(shoulder.locator('xpath=following-sibling::output')).to_have_text('120%')
         confirmations = []
 
         def confirm(dialog):
@@ -60,6 +72,14 @@ try:
                 page.wait_for_timeout(100)
             raise AssertionError(page.locator('#toast').inner_text())
 
+        glb = base64.b64decode(export('glb'))
+        header_size = struct.unpack_from('<I', glb, 12)[0]
+        doc = json.loads(glb[20:20 + header_size])
+        body_node = next(n for n in doc['nodes'] if n.get('name') == 'Body')
+        pos = doc['accessors'][doc['meshes'][body_node['mesh']]['primitives'][0]['attributes']['POSITION']]
+        assert abs(pos['max'][1] - 1.8) < .001 and abs(pos['min'][1]) < .001, pos
+        expected_width = 2 * (.115 * 1.20 + .44 * .92 + .1) * 1.8
+        assert abs(pos['max'][0] - pos['min'][0] - expected_width) < .002, pos
         saved = export('scultaproject')
         page.evaluate("async bytes => window.onNativeImport('Original.scultaproject','',bytes)", saved)
         expect(page.locator('#toast')).to_contain_text('Opened project', timeout=16000)
