@@ -589,6 +589,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Use the actual posed skinned triangles for local wardrobe contact within the mesh budget.~~ Larger, invalid or static skins use proxies, and the local projection is not a deep-penetration solver.
   - [x] ~~Sample wind on each fixed simulation step.~~ Matching 30 Hz and 60 Hz runs on the same body now produce the same drape.
   - [x] ~~Keep live cloth timing and attachment motion intact when saving a project or exporting GLB.~~ Projects still restore garment settings, not transient simulation state.
+  - [x] ~~Use proxy cloth collision when a posed skin has no usable triangles.~~ Surface collision resumes once a valid pose returns.
   - [ ] Measure the simulation on physical Android.
 - [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
@@ -596,6 +597,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Estimate lowered shoulder, elbow, and wrist positions for separated arms.~~ The editor reports whether it fitted the arms or used the editable fallback; the torso and legs still use the starter template.
   - [x] ~~Fit lateral and depth pivots of clearly separated legs in the arms-down preview.~~ The preview reports whether it fitted the legs or used the editable fallback. Joint heights retain the starter template.
   - [x] ~~Show the Original Character skeleton diagram and reject pending previews when the body settings change.~~ Joint corrections require a preview of the current character.
+  - [x] ~~Keep dense toe slices from placing the pelvis and knees near the floor.~~ T-pose fitting searches a plausible pelvis band and falls back on sparse silhouettes. All six Original Character presets place hips and knees at plausible heights; existing saved rigs are unchanged.
   - [ ] Infer arbitrary non-T poses, including bent, crossed, or occluded arms.
 - [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
@@ -604,6 +606,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] 58. ~~**Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.~~ Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
   - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
   - [x] ~~Allow an exact 0% brush target and keep skin weights normalized.~~ The editor uses a valid alternate influence for a fully weighted root; an edit that a one-bone rig cannot represent is a no-op.
+  - [x] ~~Preserve the pose while previewing rest-pose weight paint.~~ Leaving the tool restores the prior transforms; export ends the temporary preview rather than saving the rest pose.
   - [ ] Check stroke performance and heat-map cost on dense meshes on Android.
 - [x] 59. ~~**Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.~~ Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
   - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
@@ -643,6 +646,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 cloth, IK, and weights audit** — All 445 JS/WASM checks passed. Phone-sized Chromium exercised appearance, rig controls, the weight brush, cloth playback and project reopen, and animation/export. Physical Android testing, a new APK and Roblox Studio import were not performed.
 
 **51–60 preview and timing audit** — 446 JS/WASM checks. Phone-sized Chromium tested hairstyle and skeleton changes during the first preview load, joint correction, project reopen and strip composition. Blender checked the reopened workflow’s animated FBX. No new APK, physical Android test or Roblox Studio import.
+
+**51–60 lower-body, weight paint, and cloth audit** — 448 JS/WASM checks passed. Phone-sized Chromium verified joint placement, paint/pose return, posed export, outfit save/reopen, and import/custom-rig correction. Blender opened the animated FBX. No Android APK, on-device profiling, or Roblox Studio import was tested.
 
 #### 61–70 · Physics, effects and rendering
 

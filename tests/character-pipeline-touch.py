@@ -125,12 +125,20 @@ try:
         expect(page.locator('#limb-info')).to_contain_text('IK matched')
         page.tap('[data-joint=fk]')
         expect(page.locator('#limb-info')).to_contain_text('FK')
+        page.select_option('#rig-bone','elbow.L')
+        page.fill('#rig-rotate-z','-32')
+        page.tap('#rig-apply-rotation')
         page.tap('[data-joint=paint]')
         expect(page.locator('#joint-info')).to_contain_text('blue = zero')
+        if screenshot:=os.getenv('SCULTA_WEIGHT_SCREENSHOT'):
+            page.locator('#viewport-canvas').screenshot(path=screenshot)
         page.select_option('#joint-mode','replace')
         page.fill('#joint-strength','0')
         expect(page.locator('#joint-strength')).to_have_value('0')
         page.tap('[data-joint=paint]')
+        page.select_option('#rig-bone','hand.R')
+        page.select_option('#rig-bone','elbow.L')
+        assert abs(float(page.input_value('#rig-rotate-z')) + 32) < .01, 'Leaving weight paint lost the unkeyed elbow pose'
         page.tap('#character summary')
         page.tap('#wardrobe summary')
         page.select_option('#wear-hair','none')
@@ -161,9 +169,20 @@ try:
                 page.wait_for_timeout(100)
             raise AssertionError(page.locator('#toast').inner_text())
 
+        # Export must leave the temporary rest pose before serializing joints.
+        page.tap('#character summary')
+        page.select_option('#rig-bone','knee.L')
+        page.fill('#rig-rotate-x','23')
+        page.tap('#rig-apply-rotation')
+        page.tap('[data-joint=paint]')
         glb = base64.b64decode(export('glb'))
+        expect(page.locator('[data-joint=paint]')).to_have_text('Paint weights')
         header_size = struct.unpack_from('<I', glb, 12)[0]
         doc = json.loads(glb[20:20 + header_size])
+        knee=next(n for n in doc['nodes'] if n.get('extras',{}).get('scultaBoneId')=='knee.L')
+        from math import radians, sin
+        assert abs(knee['rotation'][0]-sin(radians(23/2))) < 1e-6,knee
+        page.tap('#character summary')
         body_node = next(n for n in doc['nodes'] if n.get('name') == 'Body')
         hair_node=next(n for n in doc['nodes'] if n.get('name')=='Hair')
         hair=doc['meshes'][hair_node['mesh']]['primitives'][0]

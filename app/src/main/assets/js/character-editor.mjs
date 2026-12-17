@@ -93,13 +93,13 @@ function snapshot(g) {
 function restore(g,data) {
   ['skinIndex','skinWeight'].forEach((k,i)=>g.attributes[k].array.set(data[i]));
 }
-function changed(view,mesh) {
+function changed(view,mesh,markDirty=true) {
   const g=mesh.geometry;
   g.attributes.skinWeight.needsUpdate=g.attributes.skinIndex.needsUpdate=true;
   mesh.computeBoundingSphere();
   mesh.computeBoundingBox();
   view.weights?.update();
-  view.hasEdits=true;
+  if(markDirty) view.hasEdits=true;
 }
 function remember(view,s,g,before) {
   view.recordAction(before);
@@ -114,6 +114,9 @@ function enablePaint(view,mesh,s,save) {
   const mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
   const abort=new AbortController(), options={capture:true,signal:abort.signal};
   const controls=view.controls.enabled;
+  const pose=s.skeleton.bones.map(b=>[b,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
+  rest(mesh,s);
+  if(mesh.boundingBox) mesh.computeBoundingBox();
   view.controls.enabled=false;
   let stroke=null;
   function update() {
@@ -136,12 +139,12 @@ function enablePaint(view,mesh,s,save) {
       g.boundingSphere.radius*Number(el('radius').value)/100,Number(el('strength').value)/100,
       el('mode').value,Number(el('max').value),fallback===bone?boneIds.findIndex((_,i)=>i!==bone):fallback);
     info(count?count+' vertices in brush · blue to red':'No weights changed. Try another bone, target or brush radius.');
-    if(count) { stroke.modified=true; changed(view,mesh); }
+    if(count) { stroke.modified=true; changed(view,mesh,false); }
   }
   function finish(cancel) {
     if(!stroke) return;
-    if(cancel) { restore(g,stroke.before); changed(view,mesh); }
-    else if(stroke.modified) { remember(view,s,g,stroke.before); save(); }
+    if(cancel && stroke.modified) { restore(g,stroke.before); changed(view,mesh,false); }
+    else if(!cancel && stroke.modified) { remember(view,s,g,stroke.before); view.hasEdits=true; save(); }
     stroke=null;
   }
   canvas.addEventListener('pointerdown',e=>{
@@ -166,6 +169,11 @@ function enablePaint(view,mesh,s,save) {
     mat.dispose();
     view.controls.enabled=controls;
     view.weights=null;
+    if(view.riggedMeshes.get(mesh)===s) {
+      for(const [bone,p,q,scale] of pose) { bone.position.copy(p); bone.quaternion.copy(q); bone.scale.copy(scale); }
+      view.updateRigPose(mesh,s);
+      if(mesh.boundingBox) mesh.computeBoundingBox();
+    }
     button.textContent='Paint weights';
   }};
   update();
@@ -250,7 +258,6 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       if(action==='inspect') return inspectPose(mesh,s);
       if(action==='paint') {
         if(view.weights) return view.weights.close();
-        rest(mesh,s);
         return enablePaint(view,mesh,s,save);
       }
       if(['edit','add','unbind','rest'].includes(action)) view.weights?.close();

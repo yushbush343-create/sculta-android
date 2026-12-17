@@ -212,3 +212,13 @@ test('where the legs meet the centerline the lower fit keeps editable template j
   assert.deepEqual(session.joints['knee.L'],templateJoints(positions)['knee.L']);
   assert.ok(!session.bound);
 });
+
+test('toe slices never stand in for the pelvis of the six original body presets',()=>{
+  for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+    const {meshes,marks}=createCharacter({bodyType});
+    const positions=meshes[0].positions,joints=inferJoints(positions);
+    assert.deepEqual(validateSkeleton(joints,positions),[],bodyType);
+    assert.ok(Math.abs(joints.hips[1]-marks['hip.L'][1])<.04*marks.height,`${bodyType}: hips landed at ${joints.hips[1]}`);
+    assert.ok(Math.abs(joints['knee.L'][1]-marks['knee.L'][1])<.025*marks.height,`${bodyType}: knee landed at ${joints['knee.L'][1]}`);
+  }
+});

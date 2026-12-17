@@ -732,6 +732,7 @@ async function exportModel() {
   try {
     let bytes;
     let checked;
+    viewport?.finishWeightPaint();
     if(['glb','fbx'].includes(format)&&viewport?.modelRoot) {
       checked=checkExport(studio||format==='fbx'||el('preflight').open);
       if(checked.errors.length) throw Error(checked.errors[0]);
@@ -1533,7 +1534,7 @@ function scheduleCheckpoint(immediate = false) {
       el('level-save').textContent='Scene changed before autosave';
       return;
     }
-    if(checkpointBusy || viewport.sculptStroke || appBusy) {
+    if(checkpointBusy || viewport.sculptStroke || viewport.weights || appBusy) {
       checkpointTimer=setTimeout(save,500);
       return;
     }
@@ -1542,7 +1543,7 @@ function scheduleCheckpoint(immediate = false) {
       const snapshot = await snapshotProject(true);
       const current = () => root === viewport.modelRoot && generation === checkpointGeneration;
       if (!current()) return;
-      if (viewport.sculptStroke) {
+      if (viewport.sculptStroke || viewport.weights) {
         checkpointTimer=setTimeout(save,500);
         return;
       }
@@ -1559,7 +1560,10 @@ function scheduleCheckpoint(immediate = false) {
 const checkpointChoice = el('checkpoint-choice');
 const checkpointDialog = el('level-dialog');
 let recovery = [];
-el('checkpoint-save').onclick = () => scheduleCheckpoint(true);
+el('checkpoint-save').onclick = () => {
+  try { viewport?.finishWeightPaint(); scheduleCheckpoint(true); }
+  catch(error) { notify(error.message,true); }
+};
 el('level-recover').onclick = async () => {
   try {
     recovery = await listCheckpoints();

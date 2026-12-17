@@ -2510,7 +2510,13 @@ export class ScultaViewport {
     this.selectionBox?.update();
   }
 
+  finishWeightPaint() {
+    if (this.weights?.drawing) throw Error('Finish the weight stroke first.');
+    this.weights?.close();
+  }
+
   setRigBoneKeyframe(time = this.animationCurrentTime) {
+    this.finishWeightPaint();
     const state = this.riggedMeshes.get(this.selectedObject);
     if (!state) throw new Error('Auto-rig a mesh before keyframing a bone.');
     const bone = state.bones.get(state.activeBoneId);
@@ -2634,6 +2640,7 @@ export class ScultaViewport {
   }
 
   selectImportedClip(index) {
+    this.finishWeightPaint();
     this.bindImportedClip(index);
     this.animationPlaying = false;
     this.seekAnimation(0);
@@ -2777,6 +2784,7 @@ export class ScultaViewport {
   }
 
   exportFbxBytes() {
+    this.finishWeightPaint();
     const report=preflight(this,'fbx');
     if(report.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build or import a model before exporting FBX.');
@@ -2833,6 +2841,7 @@ export class ScultaViewport {
   captureStripDraft() { return captureStripDraft(THREE,this.stripDraft); }
 
   async encodeGlb({ project = false, studio=false, selected='', stripSources=[] } = {}) {
+    this.finishWeightPaint();
     const report=project?null:preflight(this,studio?'roblox':'glb',selected);
     if(report?.errors.length) throw Error(report.errors.join(' '));
     if (!this.modelRoot) throw new Error('Build a model before exporting.');

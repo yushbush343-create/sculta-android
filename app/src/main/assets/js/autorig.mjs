@@ -71,10 +71,14 @@ export function inferJoints(positions) {
   const torsoHalf = median(filled.filter((r) => r.y > armY - .14 * H && r.y < armY - .07 * H).map((r) => Math.max(r.max - cx, cx - r.min)));
   const shoulderX = Number.isFinite(torsoHalf) ? torsoHalf : out['shoulder.L'][0] - cx;
   const handX = Math.max(shoulderX + .05 * H, extent - .1 * H);
-  // Legs: scanning down, the first run of slices split in two marks the crotch.
+  // Only splits near the pelvis can locate the crotch. Sparse rings may
+  // otherwise register the first complete split at the much denser feet.
   let crotchY = NaN;
-  for (let k = rows.length - 1; k >= 3; k--) {
-    if (rows[k].y < armY - .15 * H && [0, 1, 2].every((d) => rows[k - d].gap > .04 * H && rows[k - d].y < armY - .15 * H)) { crotchY = rows[k].y; break; }
+  for (let k = rows.length - 1; k >= 2; k--) {
+    const y = rows[k].y;
+    if (y < lo[1] + .34 * H) break;
+    if (y <= lo[1] + .58 * H && y < armY - .15 * H &&
+        [0, 1, 2].every((d) => rows[k - d].gap > .04 * H)) { crotchY = y; break; }
   }
   const ankleY = lo[1] + .04 * H;
   const hipY = Number.isFinite(crotchY) ? crotchY + .04 * H : out['hip.L'][1];

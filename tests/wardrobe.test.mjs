@@ -147,3 +147,20 @@ test('project encoding leaves live wardrobe substeps and attachment history inta
  assert.ok(cape.last.equals(last));
  assert.deepEqual(cape.mesh.geometry.attributes.position.array,original);
 });
+
+test('a temporarily collapsed skinned surface uses the proxy and recovers',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const geometry=new T.BoxGeometry(2,3,1),n=geometry.attributes.position.count;
+ geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(n*4),4));
+ geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(n).fill([1,0,0,0]).flat(),4));
+ const mesh=new T.SkinnedMesh(geometry),bone=new T.Bone();
+ mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));
+ const state=fit(mesh,{...defaults,hair:'none'});
+ bone.scale.set(0,0,0);
+ advance(mesh,state,1/60,true);
+ assert.equal(state.collisionMode,'proxy');
+ assert.ok(state.parts[0].points.every(p=>Number.isFinite(p.lengthSq())));
+ bone.scale.set(1,1,1);
+ advance(mesh,state,1/60,true);
+ assert.equal(state.collisionMode,'skinned');
+});

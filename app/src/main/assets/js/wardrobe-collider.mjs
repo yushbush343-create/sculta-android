@@ -38,6 +38,11 @@ export function makeWardrobeCollider(mesh){
   split(0,triangles,0);
   const triangle=new Triangle(),point=new Vector3(),closest=new Vector3(),normal=new Vector3();
   const contact=new Vector3(),surfaceNormal=new Vector3();
+  function readFace(f){
+    triangle.a.fromArray(vertices,faces[f]);
+    triangle.b.fromArray(vertices,faces[f+1]);
+    triangle.c.fromArray(vertices,faces[f+2]);
+  }
   function refresh(){
     if(mesh.geometry!==g||g.index!==index||g.attributes.position!==position||
       g.attributes.skinIndex?.count!==position.count||g.attributes.skinWeight?.count!==position.count||
@@ -53,6 +58,14 @@ export function makeWardrobeCollider(mesh){
       // An incomplete imported skin should still have a working proxy preview.
       return false;
     }
+    // A folded-to-zero imported pose can have finite coordinates but no
+    // contact surface. Keep the proxy until a real triangle reappears.
+    let hasSurface=false;
+    for(let f=0;f<faces.length;f+=3){
+      readFace(f);
+      if(triangle.getNormal(normal).lengthSq()>0){hasSurface=true;break;}
+    }
+    if(!hasSurface) return false;
     for(let i=nodes.length-1;i>=0;i--){
       const n=nodes[i];
       if(n.left!==-1){
@@ -84,9 +97,7 @@ export function makeWardrobeCollider(mesh){
       }
       for(let i=n.start;i<n.end;i++){
         const f=order[i];
-        triangle.a.fromArray(vertices,faces[f]);
-        triangle.b.fromArray(vertices,faces[f+1]);
-        triangle.c.fromArray(vertices,faces[f+2]);
+        readFace(f);
         triangle.getNormal(normal);
         if(!normal.lengthSq()) continue;
         triangle.closestPointToPoint(p,closest);
