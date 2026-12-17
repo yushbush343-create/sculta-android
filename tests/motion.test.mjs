@@ -44,3 +44,21 @@ test('retarget pose relative to rest and blend without copying source limb lengt
  assert.deepEqual(state.tracks.get('elbow.L').keyframes[0].transform.position,[3,0,0]);
  assert.throws(()=>transfer(state,[{...rows[0],id:'missing'}],1,true));
 });
+
+test('cubic tangent editing changes only the requested component and keeps the interpolant',async()=>{
+ const {cubicTangents,editCubicTangents}=await import('../app/src/main/assets/js/motion.mjs');
+ const t=new T.VectorKeyframeTrack('Box.position',[0,1],new Float32Array(18));
+ const factory=t.createInterpolant=function(){};
+ factory.isInterpolantFactoryMethodGLTFCubicSpline=true;
+ const edited=editCubicTangents(t,{key:1,component:2,incoming:3.25,outgoing:-2});
+ assert.deepEqual(cubicTangents(t,1,2),[0,0]);
+ assert.deepEqual(cubicTangents(edited,1,2),[3.25,-2]);
+ assert.equal(edited.createInterpolant,factory);
+ assert.deepEqual([...edited.times], [0,1]);
+ assert.deepEqual([...edited.values.entries()].filter(([,v])=>v!==0),[[11,3.25],[17,-2]]);
+ assert.throws(()=>cubicTangents(edited,1.5,2),/Choose/);
+ assert.throws(()=>editCubicTangents(t,{key:1,component:0,incoming:1e50,outgoing:0}),/finite/);
+ const slow=t.clone();
+ slow.times[1]=3600;
+ assert.throws(()=>editCubicTangents(slow,{key:1,component:0,incoming:1e38,outgoing:0}),/too large/);
+});

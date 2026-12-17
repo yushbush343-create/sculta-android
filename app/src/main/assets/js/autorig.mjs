@@ -1,4 +1,4 @@
-// Phase 56: automatic rigging for upright T-pose humanoids. Infers joints from a mesh, lets the caller preview
+// Phase 56: automatic rigging for upright humanoids. Infers joints from a mesh, lets the caller preview
 // and correct them, and only then binds skin weights. Pure math on flat XYZ arrays; joint names match character.mjs.
 import { createRig, normalizeSkinWeights } from './rigging-core.mjs';
 
@@ -124,10 +124,68 @@ export function validateSkeleton(joints, positions) {
   return issues;
 }
 
+// Fit a lowered, separated limb in front/side silhouette. Four bands
+// suppress individual vertex outliers; a reliable fit needs both arms.
+function armCandidate(points, shoulderX) {
+  if (points.length < 24) return null;
+  const byY = points.sort((a,b) => a[1] - b[1]);
+  const tip = byY[Math.floor(byY.length * .04)][1];
+  const top = byY[Math.floor(byY.length * .94)][1];
+  const span = top - tip;
+  if (span < .12 || span > .39 || tip < .34 || top < .62) return null;
+  const bands = Array.from({length: 4}, () => []);
+  for (const p of byY) if (p[1] >= tip && p[1] <= top)
+    bands[Math.min(3, Math.floor((p[1] - tip) / span * 4))].push(p);
+  if (bands.some(band => band.length < 4)) return null;
+  const centers = bands.map(band => [0,1,2].map(i => median(band.map(p => p[i]))));
+  const mean = [0,1,2].map(i => centers.reduce((sum,p) => sum + p[i], 0) / centers.length);
+  const variance = centers.reduce((sum,p) => sum + (p[1] - mean[1]) ** 2, 0);
+  if (variance < 1e-7) return null;
+  const slopes = [0,2].map(i => centers.reduce((sum,p) => sum + (p[1] - mean[1]) * (p[i] - mean[i]), 0) / variance);
+  if (slopes[0] < -2.2 || slopes[0] > -.22 || Math.abs(slopes[1]) > .8) return null;
+  const at = y => [mean[0] + (y - mean[1]) * slopes[0], y, mean[2] + (y - mean[1]) * slopes[1]];
+  const distance = p => {
+    const [x,,z] = at(p[1]);
+    return Math.hypot(p[0] - x, p[2] - z);
+  };
+  if (centers.some(p => distance(p) > .036) || median(byY.map(distance)) > .042) return null;
+  const shoulderY = mean[1] + (shoulderX - mean[0]) / slopes[0];
+  if (shoulderY < .72 || shoulderY > .87 || shoulderY < top - .024 || shoulderY > top + .19) return null;
+  const length = (shoulderY - tip) * Math.hypot(1,...slopes);
+  if (length < .27 || length > .61) return null;
+  // The low end includes the hand. The hand bone is at the wrist.
+  return [at(shoulderY),at(shoulderY + (tip - shoulderY) * .43),at(shoulderY + (tip - shoulderY) * .81)];
+}
+
+function inferLoweredArms(positions, lo, hi) {
+  const H = hi[1] - lo[1], cx = (hi[0] + lo[0]) / 2, cz = (hi[2] + lo[2]) / 2;
+  const core = [], clouds = [[],[]];
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = (positions[i] - cx) / H, y = (positions[i + 1] - lo[1]) / H, z = (positions[i + 2] - cz) / H;
+    const outward = Math.abs(x);
+    if (y > .70 && y < .78 && outward > .06 && outward < .14) core.push(outward);
+    if (y > .33 && y < .83 && outward > .155) clouds[x > 0 ? 0 : 1].push([outward,y,z]);
+  }
+  if (core.length < 10) return null;
+  core.sort((a,b) => a-b);
+  const shoulderX = Math.min(.135,core[Math.floor(core.length * .72)]);
+  const arms = clouds.map(points => armCandidate(points, shoulderX));
+  if (arms.some(arm => !arm) || Math.abs(arms[0][0][1] - arms[1][0][1]) > .07 || Math.abs(arms[0][2][1] - arms[1][2][1]) > .105) return null;
+  const out = {};
+  for (const [i,suffix] of ['.L','.R'].entries()) {
+    for (const [j,name] of ['shoulder','elbow','hand'].entries()) {
+      const [x,y,z] = arms[i][j];
+      out[name + suffix] = [cx + x * H * side(suffix), lo[1] + y * H, cz + z * H];
+    }
+  }
+  return out;
+}
+
 // A session keeps joints editable until bind() is called.
 export function startRigSession(positions, pose = 't') {
   if (pose !== 't' && pose !== 'a') throw new RangeError('Choose a valid starting pose.');
-  const joints = pose === 't' ? inferJoints(positions) : templateJoints(positions);
+  let joints = pose === 't' ? inferJoints(positions) : templateJoints(positions);
+  let fit;
   if (pose === 'a') {
     const { lo, hi } = bounds(positions), height = hi[1] - lo[1], width = hi[0] - lo[0];
     for (const suffix of ['.L', '.R']) {
@@ -135,8 +193,14 @@ export function startRigSession(positions, pose = 't') {
       joints['elbow' + suffix] = [shoulder[0] + width * .145 * side(suffix), shoulder[1] - height * .13, shoulder[2]];
       joints['hand' + suffix] = [shoulder[0] + width * .275 * side(suffix), shoulder[1] - height * .25, shoulder[2]];
     }
+    const arms = inferLoweredArms(positions,lo,hi), candidate = {...joints,...arms};
+    fit = 'arms-template';
+    if (arms && !validateSkeleton(candidate,positions).length) {
+      joints = candidate;
+      fit = 'arms-inferred';
+    }
   }
-  return { positions: Float32Array.from(positions), joints, bound: false };
+  return { positions: Float32Array.from(positions), joints, bound: false, fit };
 }
 
 export function rigPositions(attribute) {

@@ -568,7 +568,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Expose the ten face controls for newly created Original Characters and reject face loops with missing or coincident vertices.~~
   - [x] ~~Give generated characters eye and mouth landmarks for Fit expressions.~~ The touch workflow fits ten shapes without tapping landmarks manually.
   - [x] ~~Animate eye and mouth details with fitted expressions and preserve their tracks in GLB.~~ The original head plus seven detail meshes carry the edited facial performance after project reopen. Re-fit expressions to upgrade earlier generated heads.
-  - [ ] Validate connected eyelid/lip loops and deformation on a production head. These details remain separate meshes; Binary FBX does not carry their blend shapes.
+  - [x] ~~Carry animated facial blend shapes into Binary FBX.~~ The same reopened-project export preserves the 17-bone skin and position shapes on the body and detail meshes. Blender evaluated the blink and open-mouth deformation and matching weights at three frames. Shape normals are not exported.
+  - [ ] Validate connected eyelid/lip loops and deformation on a production head. The existing facial details remain separate meshes.
 - [x] 53. ~~**Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.~~ Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
   - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
   - [x] ~~Render sclera, iris, pupil, transparent cornea, lips, mouth interior and teeth as separate head-bound meshes.~~ Iris color is editable; Blender verified facial mesh binding and cornea alpha.
@@ -584,7 +585,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 - [x] 56. ~~**Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.~~ Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
   - [x] ~~Preview and manually correct the fit on selected imported or edited humanoid meshes before binding.~~ Front/side views show mesh vertices and the actual joint positions. A T-pose silhouette fit and an arms-down starting template are available for single Y-up bodies up to 60,000 vertices. Invalid or stale previews cannot bind.
-  - [ ] Infer arbitrary non-T-pose joints automatically. An arms-down starting template is not automatic A-pose detection.
+  - [x] ~~Estimate lowered shoulder, elbow, and wrist positions for separated arms.~~ The editor reports whether it fitted the arms or used the editable fallback; the torso and legs still use the starter template.
+  - [ ] Infer arbitrary non-T poses, including bent, crossed, or occluded arms.
 - [x] 57. ~~**IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.~~ Two-bone and chain IK, FK switching without movement, flexion and cone limits (`ik.mjs`).
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
   - [x] ~~Drag viewport target and pole handles, cancel drags without moving the pose, and keep rest-axis IK twist limits after project reopen.~~ Verified without placing handle geometry into exported scenes.
@@ -596,7 +598,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Edit and persist outgoing Bézier handles for native object/bone keys in the Dope sheet; bake the same curve on export.~~ Capturing an original character’s motion also finds its imported wave.
   - [x] ~~Compose strips on screen with overlap, speed, repeat, fades, weight and masks without replacing the sources.~~ The baked clip saves, reopens, and exports to GLB.
   - [x] ~~Persist editable strip recipes alongside baked clips.~~ Mixed native and imported source snapshots, timing, weight and masks restore in the composer. Rebaking makes an additional clip; project-only snapshots stay out of standalone exports.
-  - [ ] Edit imported cubic-spline tangents. Native authored tangents are already editable.
+  - [x] ~~Edit imported cubic-spline tangents and keep the same spline through save, reopen, and GLB export.~~ The Dope sheet edits incoming and outgoing slopes per component, previews the updated curve, and supports undo. Key times, values, and other components are unchanged.
 - [x] 60. ~~**Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.~~ The phone-size Chromium workflow creates a rigged character, previews its wave, saves and reopens a Sculta project, and exports an animated Binary FBX.
   - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
   - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified.
@@ -618,6 +620,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 remaining editor pass** — Full npm run check: 418 JS/WASM tests passed. Three Chromium touch workflows exercised a brushed groom, pre-bind correction, landmark-fitted expression setup, editable rig and weight view, a skinned cape, native Bézier keys, direct IK handle dragging/cancellation, saved twist limits, and non-destructive strip composition. Blender verified the reopened character FBX (17 bones and groups, matching wave, seven head-bound facial parts, cornea transparency, and embedded hair texture). Sequence save/reopen and GLB export passed separately. No Android APK, physical-device performance or Roblox Studio import checked.
 
 **51–60 follow-up fixes** — 425 JS/WASM checks. Five phone-size Chromium touch tests covered the imported arms-down rig, fitted facial keys, editable sequence reopen and rebake, IK drag/cancel, and the original character save/reopen/export pipeline. Blender verified the reopened character’s skeleton, skin, eased wave, seven head-bound facial layers, cornea transparency, and embedded hair texture. No APK build, Tecno test, or Roblox Studio import was performed.
+
+**51–60 curve, rig and export checks** — Imported cubic tangents survived a phone-sized touch edit, undo, save/reopen, and exact GLB data check. The arms-down preview fitted an imported body and kept corrected joints after reopening. A Binary FBX exported from the touch workflow opened in Blender with animated facial shapes and the 17-bone skin. No Android APK, physical Android test, or Roblox Studio import was run.
 
 #### 61–70 · Physics, effects and rendering
 

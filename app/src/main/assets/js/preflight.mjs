@@ -83,7 +83,7 @@ export function preflight(view,format,selected="") {
     const morph=m.morphTargetInfluences||[];
     targets+=morph.length;
     if(morph.length!==(g.morphAttributes.position?.length||0)||!finite(morph)||
-      g.morphAttributes.position?.some(a=>a.count!==p.count||!finite(a.array))) error('Shape target mismatch.');
+      g.morphAttributes.position?.some(a=>a.count!==p.count||a.itemSize!==3||!finite(a.array))) error('Shape target mismatch.');
     if(m.isSkinnedMesh) {
       const skeleton=m.skeleton, joints=skeleton?.bones||[],set=new Set(joints);
       for(const joint of joints) bones.add(joint);
@@ -124,7 +124,7 @@ export function preflight(view,format,selected="") {
     if(bones.size||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
     warnings.push('ASCII FBX · flat normals, first material, no texture images. Units are centimeters.');
   } else if(binary){
-    if(targets) errors.push('Binary FBX cannot retain shape targets. Use GLB.');
+    if(targets) warnings.push('FBX exports position blend shapes. Shape normal targets and Studio playback are not verified.');
     if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
     warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal and emissive images are embedded.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');

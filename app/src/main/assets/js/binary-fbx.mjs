@@ -72,7 +72,7 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
   const chosen=clips.filter(a=>!selected||a.name===selected);
   if(selected&&chosen.length!==1) throw Error('Choose a unique animation clip.');
   if(rename.trim()&&chosen.length!==1) throw Error('Select one clip before renaming it.');
-  const objects=[],links=[],ids=new Map(),materials=new Map(),textures=new Map();
+  const objects=[],links=[],ids=new Map(),materials=new Map(),textures=new Map(),shapeChannels=new Map();
   let serial=1000n,remaining=25*1024*1024;
   function budget(bytes){
     remaining-=bytes;
@@ -125,6 +125,49 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     return id;
   }
 
+  function shapes(obj,geo){
+    const {geometry:g,morphTargetInfluences:weights,morphTargetDictionary:dictionary}=obj;
+    const targets=g.morphAttributes.position;
+    if(!targets?.length) return;
+    const base=g.attributes.position;
+    if(targets.length!==weights?.length||targets.some(a=>a.itemSize!==3||a.count!==base.count)||
+      !weights.every(w=>Number.isFinite(Math.fround(w*100)))) throw Error('Invalid FBX shape targets.');
+    const labels=Object.keys(dictionary??{}),names=new Set();
+    let blend;
+    const result=targets.map((target,i)=>{
+      const indexes=[],vertices=[];
+      for(let j=0;j<target.count;j++){
+        const x=target.getX(j)-(g.morphTargetsRelative?0:base.getX(j));
+        const y=target.getY(j)-(g.morphTargetsRelative?0:base.getY(j));
+        const z=target.getZ(j)-(g.morphTargetsRelative?0:base.getZ(j));
+        if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)) throw Error('Invalid FBX shape deltas.');
+        if(x||y||z) {
+          budget(28);
+          indexes.push(j);vertices.push(x,y,z);
+        }
+      }
+      // Fitted face layers share weight slots even when a shape doesn't move that part.
+      // Do not emit redundant zero shapes or curves.
+      if(!indexes.length) return null;
+      if(!blend){
+        blend=add('Deformer',obj.name||'Shapes','BlendShape',[field('Version',int(100))]);
+        link(blend,geo);
+      }
+      const label=clean(target.name||labels.find(name=>dictionary[name]===i)||'Shape '+(i+1))||'Shape '+(i+1);
+      let name=label,suffix=1;
+      while(names.has(name)) name=label.slice(0,48)+' '+(++suffix);
+      names.add(name);
+      const weight=weights[i]*100;
+      const channel=add('Deformer',name,'BlendShapeChannel',[field('Version',int(100)),
+        field('DeformPercent',weight),field('FullWeights',new Float64Array([100]))],'SubDeformer');
+      const shape=add('Geometry',name,'Shape',[field('Version',int(100)),field('Indexes',new Int32Array(indexes)),
+        field('Vertices',new Float64Array(vertices))]);
+      link(channel,blend);link(shape,channel);
+      return channel;
+    });
+    shapeChannels.set(obj,result);
+  }
+
   for(const [obj,parent] of ids){
     if(!obj.isMesh) continue;
     const id=obj.isSkinnedMesh&&obj.children.some(c=>c.isBone)?add('Model',obj.name||'Surface','Mesh',model(new T.Object3D())):parent;
@@ -136,6 +179,7 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     budget(attrs.position.count*components*8+(g.index?.count??attrs.position.count)*4);
     const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length));
     link(geo,id);
+    shapes(obj,geo);
     for(const mat of [obj.material].flat()) link(material(mat),id);
     if(!obj.isSkinnedMesh) continue;
     const skin=add('Deformer','Skin','Skin',[field('Version',int(101))]);
@@ -182,15 +226,29 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     const layer=add('AnimationLayer',name,'',[props()],'AnimLayer');
     link(layer,stack);
     for(const track of clip.tracks){
-      const {nodeName,propertyName:key}=T.PropertyBinding.parseTrackName(track.name);
+      const {nodeName,propertyName:key,propertyIndex}=T.PropertyBinding.parseTrackName(track.name);
       const obj=T.PropertyBinding.findNode(root,nodeName);
-      const channel=channels[key];
-      if(!channel||!ids.has(obj)) throw Error('Unsupported FBX track '+track.name+'. Use GLB.');
-      const node=add('AnimationCurveNode',channel[4],'',[props(...Array.from('XYZ',a=>prop('d|'+a,'Number',0)))],'AnimCurveNode');
-      link(node,layer);link(node,ids.get(obj),channel);
+      const morph=key==='morphTargetInfluences',channel=channels[key];
+      if((!morph&&!channel)||!ids.has(obj)) throw Error('Unsupported FBX track '+track.name+'. Use GLB.');
+      const interp=track.createInterpolant();
+      let slots;
+      if(morph){
+        const targets=shapeChannels.get(obj);
+        if(!targets) throw Error('Missing FBX shape targets.');
+        if(propertyIndex!==undefined){
+          const index=obj.morphTargetDictionary?.[propertyIndex]??Number(propertyIndex);
+          if(!Number.isInteger(index)||index<0||index>=targets.length||interp.resultBuffer.length!==1)
+            throw Error('Invalid FBX shape animation track.');
+          slots=[targets[index]];
+        }else{
+          if(interp.resultBuffer.length!==targets.length) throw Error('Invalid FBX shape animation track.');
+          slots=targets;
+        }
+        if(!slots.some(Boolean)) continue;
+      }
       const end=track.times.at(-1);
-      const steps=Math.ceil(end*30);
-      if(!Number.isFinite(steps)||samples+steps>180000) throw Error('Shorten the animation or export one clip.');
+      const steps=Math.ceil(end*30),count=morph?slots.filter(Boolean).length:1;
+      if(!Number.isFinite(steps)||samples+steps*count>180000) throw Error('Shorten the animation or export one clip.');
       const byTick=new Map();
       // Authored keys are Float32. Use the same precision for frame samples,
       // then collapse any times that quantize to the same integer FBX tick.
@@ -199,20 +257,36 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
         byTick.set(ticks(time),time);
       }
       for(const time of track.times) byTick.set(ticks(time),time);
-      samples+=byTick.size;
+      samples+=byTick.size*count;
       if(samples>180000) throw Error('Shorten the animation or export one clip.');
       const entries=[...byTick].sort((a,b)=>a[1]-b[1]);
-      const interp=track.createInterpolant();
       const values=entries.map(([,time])=>transform(key,interp.evaluate(time)));
       const keyTime=BigInt64Array.from(entries,([tick])=>tick);
-      for(let i=0;i<3;i++){
-        const data=Float32Array.from(values,v=>v[i]);
+      const makeNode=(name,propsByChannel,parent,property)=>{
+        const node=add('AnimationCurveNode',name,'',[props(...propsByChannel)],'AnimCurveNode');
+        link(node,layer);link(node,parent,property);
+        return node;
+      };
+      const makeCurve=(node,i,property,factor=1)=>{
+        const data=Float32Array.from(values,v=>v[i]*factor);
+        if(!data.every(Number.isFinite)) throw Error('Invalid FBX animation values.');
         if(key==='quaternion') for(let j=1;j<data.length;j++) data[j]+=360*Math.round((data[j-1]-data[j])/360);
         const curve=add('AnimationCurve','','',[field('Default',data[0]),field('KeyVer',int(4008)),
           field('KeyTime',keyTime),field('KeyValueFloat',data),
           field('KeyAttrFlags',new Int32Array([track.getInterpolation()===T.InterpolateDiscrete?2:4])),
           field('KeyAttrDataFloat',new Float32Array(4)),field('KeyAttrRefCount',new Int32Array([data.length]))],'AnimCurve');
-        link(curve,node,'d|'+'XYZ'[i]);
+        link(curve,node,property);
+      };
+      if(morph){
+        slots.forEach((id,i)=>{
+          if(id===null) return;
+          const property='d|DeformPercent';
+          const node=makeNode('DeformPercent',[prop(property,'Number',values[0][i]*100)],id,'DeformPercent');
+          makeCurve(node,i,property,100);
+        });
+      }else{
+        const node=makeNode(channel[4],Array.from('XYZ',a=>prop('d|'+a,'Number',0)),ids.get(obj),channel);
+        for(let i=0;i<3;i++) makeCurve(node,i,'d|'+'XYZ'[i]);
       }
     }
   }

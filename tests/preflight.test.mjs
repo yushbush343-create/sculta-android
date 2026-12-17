@@ -36,3 +36,13 @@ test('animated FBX is blocked and truncated GLB rejected',()=>{
  assert.ok(preflight(v,'fbx').errors.length);
  assert.throws(()=>verifyBytes(new Uint8Array(20),'glb'));
 });
+
+test('position shapes pass binary FBX preflight without enabling static FBX',()=>{
+ const v=fixture(),p=v.m.geometry.attributes.position.clone();
+ p.name='Smile';p.setY(0,p.getY(0)+.2);
+ v.m.geometry.morphAttributes.position=[p];
+ v.m.updateMorphTargets();
+ assert.equal(preflight(v,'binaryfbx').errors.length,0);
+ assert.ok(preflight(v,'binaryfbx').warnings.some(s=>s.includes('position blend shapes')));
+ assert.ok(preflight(v,'fbx').errors.some(s=>s.includes('Static FBX')));
+});

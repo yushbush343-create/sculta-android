@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMANOID, bindSkeleton, inferJoints, moveJoint, previewSkeleton, startRigSession, templateJoints, validateSkeleton } from '../app/src/main/assets/js/autorig.mjs';
 
+import { createCharacter } from '../app/src/main/assets/js/character-workflow.mjs';
+
 const TRUE = {
   hips: [0, .9, 0], spine: [0, 1.08, 0], chest: [0, 1.3, 0], neck: [0, 1.53, 0], head: [0, 1.66, 0],
   'shoulder.L': [.2, 1.42, 0], 'elbow.L': [.55, 1.42, 0], 'hand.L': [.88, 1.42, 0],
@@ -128,4 +130,52 @@ test('arms-down starter keeps hands and elbows below shoulders and within an upr
     assert.ok(draft.joints['elbow' + s][1] < draft.joints['shoulder' + s][1]);
   }
   assert.throws(() => startRigSession(narrow, 'bad'), /pose/i);
+});
+
+
+function loweredCharacter(bodyType, angles, offset=[0,0,0]) {
+  const { marks, meshes } = createCharacter({ bodyType });
+  const height = marks.height, start = marks['shoulder.L'], sx = start[0], sy = start[1];
+  const convert = ([x,y,z], sd) => {
+    const angle = angles[sd === 1 ? 0 : 1] * Math.PI / 180;
+    const delta = (sd * x - sx), dy = y - sy;
+    return [sd * (sx + delta * Math.cos(angle) + dy * Math.sin(angle)), sy - delta * Math.sin(angle) + dy * Math.cos(angle), z + delta * .13];
+  };
+  const points = meshes[0].positions.slice();
+  for (let i = 0; i < points.length; i += 3) {
+    const p = Array.from(points.subarray(i,i+3));
+    const q = p[1] >= sy - height * .034 && Math.abs(p[0]) >= sx - .001 ? convert(p, Math.sign(p[0])) : p;
+    points.set(q.map((v,a)=>v+offset[a]),i);
+  }
+  const length = sy - marks['wrist.L'][1], arms = {};
+  for (const sd of [1,-1]) for (const [name,along] of [['shoulder',0],['elbow',.52],['hand',1]]) {
+    arms[name + (sd === 1 ? '.L' : '.R')] = convert([sd * (sx + along * length),sy,0],sd).map((v,a)=>v+offset[a]);
+  }
+  return { positions: points, arms, height };
+}
+
+test('detects lowered arms from the generated mesh, including depth and different side angles', () => {
+  for (const [body,angles,offset] of [['average',[38,45],[3,-2,1]],['slim',[48,54],[0,0,0]],['heavy',[42,49],[-2,4,-1]]]) {
+    const { positions, arms, height } = loweredCharacter(body,angles,offset);
+    const session = startRigSession(positions,'a');
+    assert.equal(session.fit,'arms-inferred',body);
+    assert.deepEqual(validateSkeleton(session.joints,positions),[]);
+    for(const [joint,goal] of Object.entries(arms)){
+      const point = session.joints[joint];
+      assert.ok(Math.hypot(...point.map((v,i)=>v-goal[i])) < .055 * height,
+        `${body} ${joint} expected ${goal.map(x=>x.toFixed(3))}, got ${point.map(x=>x.toFixed(3))}`);
+    }
+  }
+});
+
+test('uncertain arms-down silhouette keeps an editable template instead of inferring a false pose', () => {
+  for(const angles of [[0,0],[0,49],[82,82]]) {
+    const { positions } = loweredCharacter('average',angles);
+    const session = startRigSession(positions,'a');
+    assert.equal(session.fit,'arms-template',angles.join(', '));
+    assert.deepEqual(validateSkeleton(session.joints,positions),[]);
+    const point = session.joints['hand.R'];
+    moveJoint(session,'hand.R',[point[0],point[1]-.01,point[2]]);
+    assert.doesNotThrow(()=>bindSkeleton(session));
+  }
 });

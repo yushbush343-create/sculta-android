@@ -40,8 +40,38 @@ export function editTransform(track,change){
   return createAnimationTrack(track.objectId,keys,change.remove?track.step:change.step);
 }
 
+export const isCubicChannel = track =>
+  track?.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline === true;
+
+function tangentIndices(track,key,component){
+  if(!isCubicChannel(track)) throw Error('Select an imported cubic-spline track.');
+  const width=track.getValueSize()/3;
+  if(!Number.isInteger(width)||width<1||!Number.isInteger(key)||key<0||key>=track.times.length||
+     !Number.isInteger(component)||component<0||component>=width) throw Error('Choose a key and component.');
+  const start=key*width*3+component;
+  return [start,start+2*width];
+}
+
+export function cubicTangents(track,key,component){
+  return tangentIndices(track,key,component).map(i=>track.values[i]);
+}
+
+export function editCubicTangents(track,{key,component,incoming,outgoing}){
+  const [a,b]=tangentIndices(track,key,component);
+  if(![incoming,outgoing].every(v=>Number.isFinite(v)&&Number.isFinite(Math.fround(v))))
+    throw Error('Enter finite incoming and outgoing slopes.');
+  const before=key>0?track.times[key]-track.times[key-1]:0;
+  const after=key+1<track.times.length?track.times[key+1]-track.times[key]:0;
+  if(![incoming*before,outgoing*after].every(v=>Number.isFinite(Math.fround(v))))
+    throw Error('A slope is too large for the neighboring key interval.');
+  const next=track.clone();
+  next.values[a]=incoming;
+  next.values[b]=outgoing;
+  return next;
+}
+
 export function editChannel(track,change){
-  if(track.createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline) throw Error('Cubic spline keys are read-only.');
+  if(isCubicChannel(track)) throw Error('Use the tangent controls for imported cubic spline tracks.');
   const property=propertyOf(track),width=track.getValueSize();
   const samples=Array.from(track.times,(time,i)=>({time,transform:{
     [property]:Array.from(track.values.subarray(i*width,(i+1)*width))

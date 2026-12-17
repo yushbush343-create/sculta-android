@@ -2,7 +2,7 @@ import { mountStripComposer } from './strip-composer.mjs';
 import { clips as sceneClips } from './morph.mjs';
 import {bakeAnimationKeys,createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
-import {editChannel,editTransform,propertyOf,poseRows,importedRows,transfer} from './motion.mjs';
+import {cubicTangents,editCubicTangents,isCubicChannel,editChannel,editTransform,propertyOf,poseRows,importedRows,transfer} from './motion.mjs';
 
 const el=id=>document.getElementById('motion-'+id);
 const status=text=>el('status').textContent=text;
@@ -42,7 +42,7 @@ function channels(view){
   return result;
 }
 
-function curve(row,axis){
+function curve(row,axis,activeKey){
   const {t}=row,canvas=el('curve'),ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,640,200);
   const end=t.times.at(-1)||1;
@@ -58,8 +58,15 @@ function curve(row,axis){
   ctx.strokeStyle='#74e7c8';ctx.lineWidth=3;ctx.beginPath();
   samples.forEach((v,i)=>ctx.lineTo(8+624*i/320,y(v)));
   ctx.stroke();
-  ctx.fillStyle='#ffc168';
-  for(const time of t.times) ctx.fillRect(624*time/end+4,y(interp.evaluate(time)[axis])-4,8,8);
+  for(const [i,time] of t.times.entries()){
+    const marker=624*time/end+8, center=y(interp.evaluate(time)[axis]), radius=i===activeKey?6:4;
+    if(i===activeKey){
+      ctx.strokeStyle='#54766b';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(marker,12);ctx.lineTo(marker,188);ctx.stroke();
+    }
+    ctx.fillStyle=i===activeKey?'#ffdfac':'#ffc168';
+    ctx.fillRect(marker-radius,center-radius,radius*2,radius*2);
+  }
   el('range').textContent='0–'+end.toFixed(3)+' s · '+low.toFixed(3)+' to '+high.toFixed(3);
 }
 
@@ -100,15 +107,26 @@ export function bindMotion(getView,save){
     el('time').value=row.track?.keyframes[i].time??row.t.times[i];
     el('value').value=row.track?.keyframes[i].transform[row.property][axis.selectedIndex]??
       row.t.createInterpolant().evaluate(row.t.times[i])[axis.selectedIndex];
-    el('step').value=row.t.getInterpolation()===T.InterpolateDiscrete?'step':'linear';
+    const cubic=isCubicChannel(row.t);
+    el('step').value=cubic?'cubic':row.t.getInterpolation()===T.InterpolateDiscrete?'step':'linear';
+    if(cubic){
+      const [incoming,outgoing]=cubicTangents(row.t,i,axis.selectedIndex);
+      el('tangent-in').value=incoming;
+      el('tangent-out').value=outgoing;
+    }
     for(const [j,v] of (row.track?.keyframes[i]?.ease??[.42,0,.58,1]).entries())el('ease-'+j).value=v;
+    el('ease-fields').hidden=cubic;
     el('ease-fields').disabled=!row.track||i<0||i>=row.track.keyframes.length-1;
-    curve(row,axis.selectedIndex);
+    curve(row,axis.selectedIndex,i);
   }
   function select(index=0,component=0){
     const row=selected();
     for(const [i,b] of [...el('sheet').children].entries()) b.setAttribute('aria-pressed',i===picker.selectedIndex);
-    const cubic=row?.t.createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline;
+    const cubic=isCubicChannel(row?.t);
+    el('cubic-fields').hidden=!cubic;
+    el('key-edits').hidden=cubic;
+    el('cubic-fields').disabled=!cubic;
+    for(const id of ['time','value','step']) el(id).disabled=!row||cubic;
     for(const name of actions) button(name).disabled=!row||!!cubic;
     if(!row){
       el('time').value=el('value').value='';
@@ -124,7 +142,6 @@ export function bindMotion(getView,save){
     options(keys,Array.from(row.t.times,(t,i)=>(i+1)+' · '+t.toFixed(4)+' s'));
     keys.selectedIndex=Math.max(0,Math.min(index,row.t.times.length-1));
     showKey();
-    if(cubic) status('Cubic spline preview only. Tangents are preserved.');
   }
   function rebuild(index=picker.selectedIndex,k=keys.selectedIndex,c=axis.selectedIndex){
     const view=getView();
@@ -209,6 +226,18 @@ export function bindMotion(getView,save){
         rebuild(picker.selectedIndex,k,c);
         view.seekAnimation(view.animationCurrentTime);save();
         return status(ease?'Bézier curve applied to the next segment.':'Selected segment reset to linear.');
+      }
+      if(action==='tangents'){
+        const row=selected(),key=keys.selectedIndex,component=axis.selectedIndex;
+        if(!row?.clip) throw Error('Select an imported cubic-spline track.');
+        const next=editCubicTangents(row.t,{key,component,incoming:el('tangent-in').valueAsNumber,
+          outgoing:el('tangent-out').valueAsNumber});
+        install(view,row,next);
+        undo=()=>install(view,{...row,t:next},row.t);
+        view.hasEdits=true;
+        rebuild(picker.selectedIndex,key,component);
+        view.seekAnimation(view.animationCurrentTime);save();
+        return status('Cubic tangents updated. Key time and value are unchanged.');
       }
       if(actions.includes(action)||action==='undo'){
         const row=selected();

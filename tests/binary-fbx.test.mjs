@@ -41,3 +41,34 @@ test('binary FBX does not duplicate frame-grid keys or quantized ticks',()=>{
  }
  assert.equal(curves,3);
 });
+
+test('binary FBX writes relative and absolute blend shapes with packed or indexed keys',()=>{
+ const m=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+ for(const relative of [true,false]){
+  const g=m.geometry,p=g.attributes.position;
+  const delta=relative?new T.Float32BufferAttribute(Array(p.array.length).fill(0),3):p.clone();
+  delta.name='Jaw';delta.setY(0,delta.getY(0)+.25);
+  const empty=relative?new T.Float32BufferAttribute(Array(p.array.length).fill(0),3):p.clone();
+  empty.name='No motion';
+  g.morphAttributes.position=[delta,empty]; g.morphTargetsRelative=relative;m.updateMorphTargets();
+  const a=new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences',[0,1],[0,0, .5,0]);
+  const b=new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences[Jaw]',[0,1],[0,1],T.InterpolateDiscrete);
+  const raw=Buffer.from(binaryFbx(m,[new T.AnimationClip('Packed',1,[a]),new T.AnimationClip('Indexed',1,[b])]));
+  assert.match(raw.toString(),/Jaw\x00\x01Geometry/);
+  assert.doesNotMatch(raw.toString(),/No motion/);
+  const first=raw.indexOf('DeformPercent');
+  assert.ok(first>0);
+  const marker=raw.indexOf('FullWeights');
+  assert.equal(raw.readDoubleLE(marker+'FullWeights'.length+13),100);
+  let offset=-1;
+  for(const [weight,flag] of [[50,4],[100,2]]) {
+   offset=raw.indexOf('KeyValueFloat',offset+1);
+   const at=offset+'KeyValueFloat'.length,count=raw.readUInt32LE(at+1);
+   assert.equal(raw.readFloatLE(at+13+(count-1)*4),weight);
+   const flags=raw.indexOf('KeyAttrFlags',offset)+'KeyAttrFlags'.length;
+   assert.equal(raw.readInt32LE(flags+13),flag);
+  }
+  delta.setX(0,Infinity);
+  assert.throws(()=>binaryFbx(m,[]),/shape deltas/);
+ }
+});

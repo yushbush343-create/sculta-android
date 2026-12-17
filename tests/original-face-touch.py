@@ -1,4 +1,4 @@
-"""Verify fitted face animation survives a touch project round trip and GLB export."""
+"""Verify fitted face animation survives a touch project round trip and animated GLB / FBX export."""
 import base64
 import json
 import struct
@@ -65,9 +65,18 @@ try:
         expression = next(a for a in doc['animations'] if a['name'] == 'Expression')
         weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
         assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Lips', 'Mouth', 'Teeth'} <= weights, weights
-        page.tap('#facial > summary')
+        fbx = base64.b64decode(export('binaryfbx'))
+        assert fbx.startswith(b'Kaydara FBX Binary')
+        assert b'BlendShapeChannel' in fbx and b'd|DeformPercent' in fbx
+        if file := os.environ.get('SCULTA_TEST_FACE_FBX'):
+            Path(file).write_bytes(fbx)
 
-        print('PASS: face motion')
+        if pic := os.getenv('SCULTA_FACE_SCREENSHOT'):
+            page.fill('#animation-time', '0.5')
+            expect(page.locator('#toast')).to_have_class('toast', timeout=6000)
+            page.locator('#viewport').screenshot(path=pic)
+
+        print('PASS: touch face motion survives project reopen, GLB channels and animated binary FBX')
         assert not errors, errors
 finally:
     server.shutdown()

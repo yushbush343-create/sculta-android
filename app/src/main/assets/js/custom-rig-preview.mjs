@@ -56,7 +56,10 @@ function draw() {
   }
   const [issue] = validateSkeleton(joints, positions);
   el('bind').disabled = Boolean(issue);
-  el('status').textContent = issue ?? '17 joints · ready to bind. Check front and side before binding.';
+  const fit = draft.session.fit;
+  const result = fit === 'arms-inferred' ? 'Arm positions estimated from the mesh' :
+    fit === 'arms-template' ? 'Arms unclear; using a template' : '17 joints';
+  el('status').textContent = issue ?? result + ' · ready to bind. Check front and side before binding.';
 }
 
 export function bindCustomRigPreview(getViewport, notify, onBound) {

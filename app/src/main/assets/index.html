@@ -868,13 +868,22 @@
             <canvas id="motion-curve" width="640" height="200" aria-label="Selected component over time"></canvas>
             <output id="motion-range"></output>
             <label>Key <select id="motion-key"></select></label>
-            <label>Seconds <input type="number" id="motion-time" min="0" max="3600" step="any"></label>
-            <label>Value <input type="number" id="motion-value" step="any"></label>
-            <label>Interpolation <select id="motion-step"><option value="linear">Linear</option><option value="step">Step</option></select></label>
-            <p>Changing time moves a key. Use a new time to duplicate it. Native position, rotation and scale share times and interpolation. Rotation components are normalized quaternions.</p>
-            <button data-motion="apply">Apply key</button>
-            <button data-motion="copy">Duplicate</button>
-            <button data-motion="delete">Delete key</button>
+            <fieldset id="motion-cubic-fields" hidden disabled>
+              <legend>Imported cubic spline</legend>
+              <p>Slopes are measured in component units per second. At the ends, only the slope toward another key affects playback.</p>
+              <label>Incoming slope <input type="number" id="motion-tangent-in" step="any" inputmode="decimal"></label>
+              <label>Outgoing slope <input type="number" id="motion-tangent-out" step="any" inputmode="decimal"></label>
+              <button data-motion="tangents">Apply tangents</button>
+            </fieldset>
+            <div id="motion-key-edits">
+              <label>Seconds <input type="number" id="motion-time" min="0" max="3600" step="any"></label>
+              <label>Value <input type="number" id="motion-value" step="any"></label>
+              <label>Interpolation <select id="motion-step"><option value="linear">Linear</option><option value="step">Step</option><option value="cubic" disabled>Cubic spline</option></select></label>
+              <p>Changing time moves a key. Use a new time to duplicate it. Native position, rotation and scale share times and interpolation. Rotation components are normalized quaternions.</p>
+              <button data-motion="apply">Apply key</button>
+              <button data-motion="copy">Duplicate</button>
+              <button data-motion="delete">Delete key</button>
+            </div>
             <button data-motion="undo">Undo last edit</button>
             <fieldset id="motion-ease-fields" disabled>
               <legend>Bézier to the next key</legend>
