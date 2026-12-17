@@ -587,6 +587,14 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 
 **Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 390 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
 
+
+**51–60 regression audit**
+
+- [x] ~~Close the exposed crown, hand ends, heels and toes on new original characters.~~ Older projects keep their saved triangles and weights.
+- [x] ~~Preserve skin weights when mirroring a vertex on the centerline.~~ Reject invalid brush coordinates; bind unweighted vertices to the root on conversion instead of collapsing them.
+- [x] ~~Fix fractional-repeat endpoints, zero-weight and fully faded strips, and non-finite timeline inputs.~~ Binary FBX keeps one key per FBX tick, even when authored keys and frame samples coincide.
+- [x] ~~Re-run the original-character touch/export workflow and the regression suite.~~ All 398 checks passed. Six previously saved body presets reopened without changing their geometry or weights. Blender opened the touch export with 17 bones, 17 skin groups, and matching wave poses. No physical Android or Roblox Studio testing in this batch.
+
 #### 61–70 · Physics, effects and rendering
 
 - [ ] 61. **JoltPhysics integration** — Benchmark a prototype on Android for step time, memory and scene synchronization.

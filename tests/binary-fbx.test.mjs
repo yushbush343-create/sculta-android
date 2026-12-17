@@ -23,3 +23,21 @@ test('multiple takes survive and a renamed subset excludes other clips',()=>{
  assert.throws(()=>read({selected:'Missing'}));
  assert.throws(()=>read({rename:'Ambiguous'}));
 });
+
+test('binary FBX does not duplicate frame-grid keys or quantized ticks',()=>{
+ const m=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+ const track=new T.VectorKeyframeTrack(m.uuid+'.position',[0,1e-13,1/30,2/30],[0,0,0,0,0,0,1,0,0,2,0,0]);
+ const bytes=binaryFbx(m,[new T.AnimationClip('Motion',2/30,[track])]);
+ const raw=Buffer.from(bytes), key=Buffer.from('KeyTime');
+ let search=0, curves=0;
+ while((search=raw.indexOf(key,search))!==-1){
+  const i=search+key.length;
+  assert.equal(raw[i], 'l'.charCodeAt(0));
+  const count=raw.readUInt32LE(i+1);
+  assert.equal(count,3);
+  const ticks=Array.from({length:count},(_,n)=>raw.readBigInt64LE(i+13+n*8));
+  assert.ok(ticks.every((v,n)=>!n||v>ticks[n-1]),ticks.join(','));
+  curves++;search=i;
+ }
+ assert.equal(curves,3);
+});

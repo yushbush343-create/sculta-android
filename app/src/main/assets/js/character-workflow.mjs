@@ -16,7 +16,8 @@ const FORMAT = 'sculta-character', VERSION = 1, RING = 12;
 
 // ---- create ---------------------------------------------------------------------------------------------------
 
-function tube(a, b, ra, rb, stations = 4, ring = RING) {
+function tube(a, b, ra, rb, stations = 4, { capStart = false, capEnd = false } = {}) {
+  const ring = RING;
   const d = b.map((v, i) => v - a[i]), l = Math.hypot(...d);
   if (l < 1e-9) throw new RangeError('A body part has zero length.');
   const n = d.map((v) => v / l);
@@ -36,6 +37,14 @@ function tube(a, b, ra, rb, stations = 4, ring = RING) {
     const p = s * ring + k, q = s * ring + (k + 1) % ring;
     indices.push(p, q, p + ring, q, q + ring, p + ring);
   }
+  // Close exposed end rings without changing their vertices or the skin assignment.
+  for (let k = 1; k < ring - 1; k++) {
+    if (capStart) indices.push(0, k + 1, k);
+    if (capEnd) {
+      const end = stations * ring;
+      indices.push(end, end + k, end + k + 1);
+    }
+  }
   return { positions, indices };
 }
 
@@ -53,17 +62,17 @@ export function buildBody(marks) {
   parts.push(tube([0, P('waist.L')[1], 0], [0, P('chest.L')[1], 0], P('waist.L')[0] * 1.1, P('chest.L')[0] * 1.2, 3));
   parts.push(tube([0, P('chest.L')[1], 0], [0, P('shoulder.L')[1], 0], P('chest.L')[0] * 1.2, P('shoulder.L')[0] * .85, 2));
   parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1], 0], H * .04, H * .035, 2));
-  parts.push(tube([0, marks.chin[1], 0], [0, marks.crown[1], 0], headR * .8, headR * .8, 6, RING));
+  parts.push(tube([0, marks.chin[1], 0], [0, marks.crown[1], 0], headR * .8, headR * .8, 6, { capStart: true, capEnd: true }));
   const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
   for (const s of [1, -1]) {
     parts.push(tube([s * sx, y, 0], [s * (sx + armLen * .52), y, 0], H * .03, H * .025, 3));
     parts.push(tube([s * (sx + armLen * .52), y, 0], [s * (sx + armLen), y, 0], H * .025, H * .02, 3));
-    parts.push(tube([s * (sx + armLen), y, 0], [s * (sx + armLen + H * .1), y, 0], H * .02, H * .014, 2));
+    parts.push(tube([s * (sx + armLen), y, 0], [s * (sx + armLen + H * .1), y, 0], H * .02, H * .014, 2, { capEnd: true }));
     const hx = s * hipX;
     parts.push(tube([hx, P('hip.L')[1], 0], [hx, P('knee.L')[1], 0], H * .05, H * .04, 4));
     parts.push(tube([hx, P('knee.L')[1], 0], [hx, P('ankle.L')[1], 0], H * .04, H * .028, 4));
     const footCenter = H * .028; // The round heel meets the floor at Y=0.
-    parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2));
+    parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2, { capStart: true, capEnd: true }));
   }
   const mesh = join(parts);
   const head = { chinY: marks.chin[1], headH, headR };

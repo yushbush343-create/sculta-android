@@ -190,12 +190,21 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
       link(node,layer);link(node,ids.get(obj),channel);
       const end=track.times.at(-1);
       const steps=Math.ceil(end*30);
-      samples+=steps+1;
-      if(!Number.isFinite(steps)||samples>180000) throw Error('Shorten the animation or export one clip.');
-      const times=[...new Set([...track.times,...Array.from({length:steps},(_,i)=>i/30)])].sort((a,b)=>a-b);
+      if(!Number.isFinite(steps)||samples+steps>180000) throw Error('Shorten the animation or export one clip.');
+      const byTick=new Map();
+      // Authored keys are Float32. Use the same precision for frame samples,
+      // then collapse any times that quantize to the same integer FBX tick.
+      for(let i=0;i<steps;i++){
+        const time=Math.fround(i/30);
+        byTick.set(ticks(time),time);
+      }
+      for(const time of track.times) byTick.set(ticks(time),time);
+      samples+=byTick.size;
+      if(samples>180000) throw Error('Shorten the animation or export one clip.');
+      const entries=[...byTick].sort((a,b)=>a[1]-b[1]);
       const interp=track.createInterpolant();
-      const values=times.map(t=>transform(key,interp.evaluate(t)));
-      const keyTime=BigInt64Array.from(times,ticks);
+      const values=entries.map(([,time])=>transform(key,interp.evaluate(time)));
+      const keyTime=BigInt64Array.from(entries,([tick])=>tick);
       for(let i=0;i<3;i++){
         const data=Float32Array.from(values,v=>v[i]);
         if(key==='quaternion') for(let j=1;j<data.length;j++) data[j]+=360*Math.round((data[j-1]-data[j])/360);

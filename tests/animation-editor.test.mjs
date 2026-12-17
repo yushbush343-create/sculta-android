@@ -126,3 +126,23 @@ test('a held segment snaps to the next key at its exact time even inside a track
   assert.equal(sampleEditable(held, .999).position[0], 0);
   assert.equal(sampleEditable(held, 1).position[0], 10);
 });
+
+test('a fractional repeat ends at the matching part of the clip', () => {
+  const strip = { clip: clipOf('walk', 'a', 0, 10), start: 0, repeat: 1.5 };
+  assert.ok(Math.abs(x(evaluateSequence([strip], 1.5), 'a') - 5) < 1e-8);
+  assert.equal(x(evaluateSequence([{...strip,repeat:2}], 2), 'a'), 10);
+});
+
+test('zero-weight or fully faded-out strips never invent an unkeyed pose', () => {
+  const clip = clipOf('walk', 'a', 0, 10);
+  assert.deepEqual(evaluateSequence([{ clip, start: 0, weight: 0 }], .5), {});
+  assert.deepEqual(evaluateSequence([{ clip, start: 0, blendOut: .4 }], 1), {});
+});
+
+test('invalid strip timings and non-finite playheads are rejected', () => {
+  const strip = { clip: clipOf('walk', 'a', 0, 10), start: 0 };
+  for (const change of [{ speed: Infinity }, { repeat: Infinity }, { blendIn: -.1 }, { weight: NaN }, { start: Infinity }]) {
+    assert.ok(checkSequence([{...strip,...change}]).length > 0, JSON.stringify(change));
+  }
+  assert.throws(() => evaluateSequence([strip], NaN), /finite/);
+});

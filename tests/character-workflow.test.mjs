@@ -3,7 +3,7 @@ import { sampleEditable } from '../app/src/main/assets/js/animation-editor.mjs';
 import { sampleAnimationTrack } from '../app/src/main/assets/js/animation-core.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { animateCharacter, createCharacter, exportCharacterFbx, openCharacter, poseAt, rigCharacter, saveCharacter } from '../app/src/main/assets/js/character-workflow.mjs';
+import { animateCharacter, buildBody, createCharacter, exportCharacterFbx, openCharacter, poseAt, rigCharacter, saveCharacter } from '../app/src/main/assets/js/character-workflow.mjs';
 import { unpackProject } from '../app/src/main/assets/js/project-core.mjs';
 
 const spec = { name: 'Mira', bodyType: 'athletic', face: { eyeSize: .4, noseWidth: -.3, lipFullness: .5 }, skinTone: 'tan' };
@@ -150,4 +150,24 @@ test('all original-character body presets still bind at the slider limits', () =
       assert.equal(c.rig.bones.length, 17, `${bodyType} at ${value}%`);
     }
   }
+});
+
+test('generated head, hands and shoes have faces over the exposed ends', () => {
+  const marks = createCharacter(spec).marks, body = buildBody(marks), pos = body.positions, indices = body.indices;
+  let xMax = 0, yMax = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    xMax = Math.max(xMax, pos[i]);
+    yMax = Math.max(yMax, pos[i+1]);
+  }
+  const cap = (axis, plane) => {
+    for (let i = 0; i < indices.length; i += 3) {
+      if ([indices[i],indices[i+1],indices[i+2]].every(v=>Math.abs(pos[v*3+axis]-plane)<1e-6)) return true;
+    }
+    return false;
+  };
+  assert.ok(cap(1,yMax),'crown');
+  assert.ok(cap(0,xMax)&&cap(0,-xMax),'hands');
+  // Use the authored heel and toe planes, not the wider torso's depth.
+  const height = marks.height;
+  assert.ok(cap(2,-height*.03)&&cap(2,height*.14),'heel and toe');
 });

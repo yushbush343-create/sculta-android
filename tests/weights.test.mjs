@@ -108,3 +108,19 @@ test('a 90 degree bend with a hard seam tears, and smoothing the weights repairs
   const good = poseReport(positions, indices, soft, 2, pose);
   assert.ok(good.worstStretch < bad.worstStretch, `smoothed ${good.worstStretch} vs hard ${bad.worstStretch}`);
 });
+
+test('unweighted vertices bind to the root rather than collapsing to zero on export', () => {
+  assert.deepEqual(toInfluences(new Float32Array(2), 2), [{ boneIndices: [0,0,0,0], weights: [1,0,0,0] }]);
+});
+
+test('a centerline vertex can mirror its own sides without overwriting the source row', () => {
+  const w = new Float32Array([.75,.25]);
+  mirrorWeights(w,2,[[0,0]],[1,0]);
+  assert.deepEqual([...w],[.25,.75]);
+});
+
+test('an invalid brush center cannot poison vertex weights', () => {
+  const w = new Float32Array([.5,.5]);
+  assert.throws(() => paintWeights(w,2,[0,0,0],0,[NaN,0,0],.2,.5), /center/);
+  assert.deepEqual([...w],[.5,.5]);
+});

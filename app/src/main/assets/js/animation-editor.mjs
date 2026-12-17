@@ -113,12 +113,21 @@ export function checkSequence(strips) {
   const issues = [];
   strips.forEach((s, i) => {
     const name = `Strip ${i + 1} (${s.clip?.name ?? 'no clip'})`;
-    if (!s.clip || !(s.clip.duration > 0)) issues.push(`${name} has no animation.`);
-    if (!(s.start >= 0)) issues.push(`${name} starts before zero.`);
-    if (!((s.speed ?? 1) > 0)) issues.push(`${name} needs a positive speed.`);
-    if (!((s.repeat ?? 1) >= 1)) issues.push(`${name} must repeat at least once.`);
-    if (s.clip?.duration > 0 && (s.blendIn ?? 0) + (s.blendOut ?? 0) > stripLength(s) + 1e-9) issues.push(`${name} blends in and out for longer than it plays.`);
-    if ((s.weight ?? 1) < 0 || (s.weight ?? 1) > 1) issues.push(`${name} weight must be from 0 to 1.`);
+    const duration = s.clip?.duration, speed = s.speed ?? 1, repeat = s.repeat ?? 1;
+    const blendIn = s.blendIn ?? 0, blendOut = s.blendOut ?? 0, weight = s.weight ?? 1;
+    if (!Number.isFinite(duration) || duration <= 0) issues.push(`${name} has no animation.`);
+    if (!Number.isFinite(s.start) || s.start < 0) issues.push(`${name} needs a finite start at or after zero.`);
+    if (!Number.isFinite(speed) || speed <= 0) issues.push(`${name} needs a positive speed.`);
+    if (!Number.isFinite(repeat) || repeat < 1) issues.push(`${name} must repeat at least once.`);
+    if (![blendIn, blendOut].every(v=>Number.isFinite(v)&&v>=0)) {
+      issues.push(`${name} needs nonnegative finite fade times.`);
+    } else if (duration > 0 && blendIn + blendOut > duration * repeat / speed + 1e-9) {
+      issues.push(`${name} blends in and out for longer than it plays.`);
+    }
+    if (!Number.isFinite(weight) || weight < 0 || weight > 1) issues.push(`${name} weight must be from 0 to 1.`);
+    if (duration > 0 && repeat >= 1 && speed > 0 && !Number.isFinite(s.start + duration * repeat / speed)) {
+      issues.push(`${name} has an invalid end time.`);
+    }
   });
   return issues;
 }
@@ -134,15 +143,20 @@ const envelope = (s, local) => {
 // Strips are layered in order: each active strip is blended over what came before by its envelope.
 // `rest` is the pose a fading-in strip blends from when nothing lies beneath it.
 export function evaluateSequence(strips, time, rest = {}) {
+  if (!Number.isFinite(time)) throw new TypeError('The playhead time must be finite.');
   const bad = checkSequence(strips);
   if (bad.length) throw new RangeError(bad[0]);
   let pose = { ...rest };
   for (const s of strips) {
-    const local = time - s.start;
-    if (local < 0 || local > stripLength(s)) continue;
-    const speed = s.speed ?? 1, total = s.clip.duration, t = local * speed;
-    const clipTime = t >= total * (s.repeat ?? 1) ? total : t % total;
-    pose = blendPoses(pose, sampleClip(s.clip, clipTime), envelope(s, local), s.mask ?? null);
+    const local = time - s.start, length = stripLength(s);
+    const tolerance = Math.max(Math.abs(time), length) * Number.EPSILON * 4;
+    if (local < 0 || local > length + tolerance) continue;
+    const atEnd = local >= length - tolerance;
+    const influence = envelope(s, atEnd ? length : local);
+    if (influence <= 0) continue;
+    const repeat = s.repeat ?? 1, total = s.clip.duration;
+    const clipTime = atEnd ? total * (repeat % 1 || 1) : (local * (s.speed ?? 1)) % total;
+    pose = blendPoses(pose, sampleClip(s.clip, clipTime), influence, s.mask ?? null);
   }
   return pose;
 }

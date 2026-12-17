@@ -16,8 +16,10 @@ export function toInfluences(dense, B) {
   for (let v = 0; v < dense.length / B; v++) {
     const top = [...row(dense, B, v)].map((w, b) => [b, w]).sort((a, b) => b[1] - a[1]).slice(0, 4);
     while (top.length < 4) top.push([0, 0]);
-    const sum = top.reduce((n, [, w]) => n + w, 0) || 1;
-    out.push({ boneIndices: top.map(([b]) => b), weights: top.map(([, w]) => w / sum) });
+    const sum = top.reduce((n, [, w]) => n + w, 0);
+    out.push(sum > 0
+      ? { boneIndices: top.map(([b]) => b), weights: top.map(([, w]) => w / sum) }
+      : { boneIndices: [0, 0, 0, 0], weights: [1, 0, 0, 0] });
   }
   return out;
 }
@@ -45,7 +47,8 @@ function setWeight(r, bone, target) {
 // Brush with cosine falloff. mode: 'add' | 'subtract' | 'replace' (strength is the target weight for replace).
 export function paintWeights(dense, B, positions, bone, center, radius, strength, mode = 'add', { protect = () => false } = {}) {
   if (!Number.isInteger(bone) || bone < 0 || bone >= B) throw new RangeError('Bone index out of range.');
-  if (!(radius > 0)) throw new RangeError('Brush radius must be positive.');
+  if (center?.length !== 3 || !Array.from(center).every(Number.isFinite)) throw new RangeError('Brush center must contain three finite numbers.');
+  if (!Number.isFinite(radius) || radius <= 0) throw new RangeError('Brush radius must be positive and finite.');
   if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Strength must be from 0 to 1.');
   if (!['add', 'subtract', 'replace'].includes(mode)) throw new RangeError(`Unknown paint mode: ${mode}.`);
   let touched = 0;
@@ -89,7 +92,8 @@ export function mirrorWeights(dense, B, pairs, boneMap, from = 'left') {
   if (boneMap.length !== B) throw new RangeError('Bone map must list every bone.');
   for (const [l, r] of pairs) {
     const [src, dst] = from === 'left' ? [l, r] : [r, l];
-    for (let b = 0; b < B; b++) dense[dst * B + boneMap[b]] = dense[src * B + b];
+    const original = src === dst ? row(dense, B, src).slice() : row(dense, B, src);
+    for (let b = 0; b < B; b++) dense[dst * B + boneMap[b]] = original[b];
   }
   return dense;
 }
