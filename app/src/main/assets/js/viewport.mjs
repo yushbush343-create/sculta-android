@@ -76,7 +76,26 @@ export class ScultaViewport {
       if (/^(blob:|data:)/i.test(url)) return url;
       throw Error('Use a self-contained GLB without external files.');
     }));
-    this.gltfExporter = new GLTFExporter();
+    // Export tangent frames without adding an editable attribute or changing project snapshots.
+    this.gltfExporter = new GLTFExporter().register(writer=>({
+      writeMesh(mesh,definition){
+        const g=mesh.geometry;
+        if(!g.index||g.attributes.tangent||!g.attributes.normal||!g.attributes.uv||
+           ![mesh.material].flat().some(material=>material?.normalMap)) return;
+        const temp=new THREE.BufferGeometry();
+        temp.setIndex(g.index);
+        for(const name of ['position','normal','uv']) temp.setAttribute(name,g.attributes[name]);
+        temp.computeTangents();
+        const tangent=temp.attributes.tangent;
+        // A collapsed UV triangle has no usable frame. Leave regeneration to the viewer.
+        for(let i=0;i<tangent.count;i++){
+          const norm=Math.hypot(tangent.getX(i),tangent.getY(i),tangent.getZ(i));
+          if(!(Math.abs(norm-1)<1e-4)) return;
+        }
+        const accessor=writer.processAccessor(tangent,g);
+        for(const primitive of definition.primitives) primitive.attributes.TANGENT=accessor;
+      }
+    }));
     this.projectOutfits=new WeakMap();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode: (object, node) => {
@@ -369,7 +388,7 @@ export class ScultaViewport {
     if (!['sculpt', 'paint', 'erase'].includes(mode)) throw new TypeError('Choose Sculpt, Mask Paint, or Mask Erase mode.');
     if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) throw new TypeError('Symmetry axes must be unique X, Y, or Z values.');
     const {alpha='round',curve='linear',spacing=.12,rotation=1}={...this.sculptSettings,...changes};
-    if(!['round','ring','ridges','soft','stamp'].includes(alpha) || !['soft','linear','firm'].includes(curve) ||
+    if(!['round','ring','ridges','soft','stamp'].includes(alpha) || !['soft','linear','firm','smooth'].includes(curve) ||
        !Number.isFinite(spacing) || spacing<.05 || spacing>1 || ![-1,1].includes(rotation))
       throw Error('Invalid alpha, pressure curve, spacing or rotation.');
     this.sculptSettings = { radius, strength, falloff, brush, symmetry, mode,alpha,curve,spacing,rotation };
@@ -1692,9 +1711,9 @@ export class ScultaViewport {
        g.attributes.position.normalized || g.attributes.uv?.normalized)
       throw Error('Choose an indexed static mesh with positions, normals and optional UVs.');
     if(this.sculptMode || this.paint || this.retopo || this.weights || this.modifierStacks.get(mesh.uuid)?.length ||
-       levelsFor.has(mesh) || regions.has(g) || faces.has(mesh) || mesh.userData.scultaMask?.some(Boolean))
+       levelsFor.has(mesh) || regions.has(g) || faces.has(mesh) || (operation!=='refine' && mesh.userData.scultaMask?.some(Boolean)))
       throw Error('Finish active tools and clear modifiers, masks, levels, face sets and shape keys first.');
-    const required={loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'}[operation];
+    const required={ring:'edge',slide:'edge',refine:'face',loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'}[operation];
     if(required && mode!==required) throw Error('Switch to '+required+' mode first.');
     if(mode==='object' && operation!=='normals') throw Error('Select vertices, edges or faces first.');
     const ids=[...(this.componentSelections[mode]??[])];
@@ -1706,9 +1725,11 @@ export class ScultaViewport {
     let shared=false;
     this.modelRoot.traverse(o=>{if(o!==mesh && o.isMesh && o.geometry===g && !o.userData.componentOverlay) shared=true;});
     if(shared) throw Error('This mesh shares geometry. Use an independent copy.');
-    const result=editMesh({positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv?.array},
+    const result=editMesh({mask:mesh.userData.scultaMask,positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv?.array},
       {...options,operation,mode,ids});
+    if(options.preview) return result.topology.faceCount;
     this.recordEditHistory(mesh,'components');
+    if(result.mask) mesh.userData.scultaMask=result.mask;
     this.replaceMeshBuffers(mesh,result.positions,result.indices,result.uv);
     this.topologyByObject.set(mesh.uuid,result.topology);
     this.clearComponentSelection();

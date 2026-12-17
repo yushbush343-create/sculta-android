@@ -102,7 +102,7 @@ export function applySculptSample({
 export function pressureValue(type,pressure,curve='linear') {
   if(type!=='pen' || !Number.isFinite(pressure)) return 1;
   const p=Math.min(1,Math.max(0,pressure));
-  return curve==='soft'?Math.sqrt(p):curve==='firm'?p*p:p;
+  return curve==='smooth'?p*p*(3-2*p):curve==='soft'?Math.sqrt(p):curve==='firm'?p*p:p;
 }
 
 export function strokeDabs(start,end,step) {

@@ -32,6 +32,10 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     rect=canvas.bounding_box()
     page.touchscreen.tap(rect['x']+rect['width']/2,rect['y']+rect['height']/2)
+    page.check('#preview-mesh')
+    page.tap('[data-mesh-tool=loop]')
+    assert 'Preview' in page.inner_text('#tool-report')
+    page.uncheck('#preview-mesh')
     page.tap('[data-mesh-tool=loop]')
     print(page.inner_text('#tool-report'))
     assert 'triangles' in page.inner_text('#tool-report')
@@ -61,6 +65,25 @@ with sync_playwright() as p:
       v.componentSelections.edge.add(0);
       const snapshot=()=>JSON.stringify([mesh.geometry.index.array.join(),mesh.geometry.attributes.position.array.join(),mesh.geometry.attributes.uv.array.join()]);
       const before=snapshot();
+      v.applyModelTool('ring',{fraction:.5});
+      if(mesh.geometry.index.count!==12) throw Error('Ring failed');
+      const panelBytes=await v.exportEditedGlb({project:true});
+      v.stepHistory('undo');
+      if(snapshot()!==before) throw Error('Undo ring failed');
+      v.setComponentMode('face');
+      v.componentSelections.face.add(0);
+      mesh.userData.scultaMask=Float32Array.of(0,1,0,1);
+      v.applyModelTool('refine',{});
+      if(!mesh.userData.scultaMask.includes(.5)) throw Error('Midpoint mask missing');
+      v.stepHistory('undo');
+      if(mesh.userData.scultaMask.length!==4) throw Error('Undo mask failed');
+      v.stepHistory('redo');
+      if(mesh.userData.scultaMask.length!==7) throw Error('Redo mask failed');
+      v.stepHistory('undo');
+      delete mesh.userData.scultaMask;
+      v.updateSculptMaskDisplay(mesh);
+      v.setComponentMode('edge');
+      v.componentSelections.edge.add(0);
       v.applyModelTool('loop',{axis:1,fraction:.5});
       const cut=snapshot();
       v.stepHistory('undo');
@@ -70,6 +93,10 @@ with sync_playwright() as p:
       const bytes=await v.exportEditedGlb({project:true});
       await v.setModel(bytes,{project:true});
       const uvCount=v.selectedObject.geometry.attributes.uv.count;
+      await v.setModel(panelBytes,{project:true});
+      v.setComponentMode('edge');
+      v.componentSelections.edge.add(0);
+      if(v.applyModelTool('ring',{fraction:.5})<=4) throw Error('Reopened ring failed');
       v.dispose();container.remove();
       return {undo,redo,uvCount};
     }""")

@@ -44,6 +44,11 @@ with sync_playwright() as p:
     assert '▃' in density,density
     def click(name):
         page.tap(f'[data-cage={name}]')
+    page.select_option('#cage-resolution','2')
+    click('preview')
+    assert '40/40 quads' in page.inner_text('#cage-report')
+    click('cancel')
+    page.select_option('#cage-resolution','4')
     click('preview')
     page.tap('#cage-bent')
     print(page.inner_text('#cage-strain'))
@@ -71,4 +76,11 @@ with sync_playwright() as p:
     page.tap('#cage-toggle')
     assert '160/160 quads' in page.inner_text('#cage-report')
     assert page.inner_text('#cage-density')==density and not errors
+    page.once('dialog',lambda d:d.dismiss())
+    click('model')
+    assert '160/160 quads' in page.inner_text('#cage-report')
+    page.once('dialog',lambda d:d.accept())
+    click('model')
+    page.wait_for_function("()=>document.querySelector('#code-editor').value.startsWith('QuadCage =')")
+    assert not errors,errors
     print('PASS guided cage')

@@ -3,7 +3,7 @@ import {nodeEditor} from './material-nodes.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {stamp} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
-import {unwrap,pack,overlaps,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
+import {unwrap,pack,densities,balanceDensity,overlaps,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
 
@@ -141,6 +141,13 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     el('info').textContent='Unwrap a static mesh or use its existing UV map.';
     el('layer').replaceChildren();
 
+    el('tile').value='all';
+    function tile(){
+      const value=el('tile').value;
+      if(value==='all') return {x:0,y:0,scale:1};
+      const i=Number(value);
+      return {x:(i%2)/2,y:Math.floor(i/2)/2,scale:2};
+    }
     function draw() {
       if(!uv) return;
       composite.clearRect(0,0,size,size);
@@ -149,12 +156,16 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         composite.fillRect(0,0,size,size);
       }
       for(const l of layers) if(l.visible) {
+        composite.globalCompositeOperation=l.blend??'source-over';
         composite.globalAlpha=l.opacity;
         composite.drawImage(l.ctx.canvas,0,0);
       }
+      composite.globalCompositeOperation='source-over';
       composite.globalAlpha=1;
       texture.needsUpdate=true;
       if(abort.signal.aborted) return;
+      const crop=tile();
+      preview.setTransform(crop.scale,0,0,crop.scale,-crop.x*size*crop.scale,-crop.y*size*crop.scale);
       preview.clearRect(0,0,size,size);
       preview.drawImage(composite.canvas,0,0);
       if(el('check').checked) for(let i=0;i<256;i++) {
@@ -191,7 +202,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     function save() {
       stacks.get(channel).encoded=layers.map(l=>({
-        visible:l.visible,opacity:l.opacity,png:l.ctx.canvas.toDataURL()
+        visible:l.visible,opacity:l.opacity,blend:l.blend??'source-over',png:l.ctx.canvas.toDataURL()
       }));
       const channels={};
       for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
@@ -204,6 +215,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       el('layer').replaceChildren(...layers.map((_,i)=>new Option('Layer '+(i+1),i)));
       el('layer').value=active;
       el('visible').checked=current().visible;
+      el('blend').value=current().blend??'source-over';
       el('opacity').value=current().opacity*100;
       draw();
     }
@@ -219,7 +231,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         const image=await decodePaintLayer(l,size);
         const ctx=surface(size);
         ctx.drawImage(image,0,0);
-        return {ctx,visible:!!l.visible,opacity:l.opacity};
+        return {ctx,visible:!!l.visible,opacity:l.opacity,blend:l.blend??'source-over'};
       }));
     }
     function makeChannel(name,decoded,encoded){
@@ -350,7 +362,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         const pixels=baking?await bake(source,mesh,size,mode,fraction=>{
           check();
           el('progress').textContent='Baking '+Math.round(fraction*100)+'%';
-        }):pattern(next,size);
+        },el('supersample').checked):pattern(next,size);
         check();
         const before=snapshot();
         current().ctx.putImageData(new ImageData(pixels,size),0,0);
@@ -391,7 +403,30 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           el('scan').textContent='Overlapping triangle pairs · '+overlaps(uv);
           return;
         }
+        if(action==='balance') return install(balanceDensity(geometry,uv,charts,size));
+        if(action==='density'){
+          const values=densities(geometry,uv,charts).map(d=>d*size);
+          const avg=values.reduce((n,x)=>n+x,0)/values.length;
+          draw();
+          for(const [j,faces] of charts.entries()){
+            preview.fillStyle=values[j]<avg*.9?'#269dff99':values[j]>avg*1.1?'#ff755099':'#35e7a699';
+            for(const f of faces){
+              preview.beginPath();
+              for(let i=6*f;i<6*f+6;i+=2) preview.lineTo(uv[i]*size,uv[i+1]*size);
+              preview.fill();
+            }
+          }
+          el('scan').textContent='Pixels per local unit · '+Math.min(...values).toFixed(1)+'–'+Math.max(...values).toFixed(1)+' · blue low, green within 10% of mean, orange high';
+          return;
+        }
         if(action==='pack') return install(pack(uv,charts,size));
+        if(action==='tile'){
+          const {x,y,scale}=tile();
+          if(scale===1) throw Error('Choose an atlas quadrant.');
+          const part=surface(size/2);
+          part.drawImage(composite.canvas,-x*size,-y*size);
+          return window.NativeBridge.saveExport(channel+'-tile-'+el('tile').value+'.png','image/png',part.canvas.toDataURL().split(',')[1]);
+        }
         if(action==='png') return window.NativeBridge.saveExport(channel==='map'?'base-color.png':channel+'.png','image/png',composite.canvas.toDataURL().split(',')[1]);
         if(action==='add') {
           if(layers.length>=(size===1024?3:6)) throw Error('Layer memory limit reached at this resolution.');
@@ -421,7 +456,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         return;
       }
       if(id==='uv-layer') active=+el('layer').value;
-      if(id==='uv-opacity'||id==='uv-visible') {
+      if(id==='uv-opacity'||id==='uv-visible'||id==='uv-blend') {
+        current().blend=el('blend').value;
         current().opacity=+el('opacity').value/100;
         current().visible=el('visible').checked;
         save();
@@ -448,6 +484,11 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         hit=view.raycaster.intersectObject(mesh,false)[0];
         if(!hit?.uv) return;
         u=hit.uv.x; v=hit.uv.y;
+      }
+      if(target===map){
+        const crop=tile();
+        u=crop.x+u/crop.scale;
+        v=crop.y+v/crop.scale;
       }
       if(tool==='pick') {
         const rgb=composite.getImageData(u*size,v*size,1,1).data;

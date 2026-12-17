@@ -18,7 +18,7 @@ function spacing(weights,t) {
   return 1;
 }
 
-export function generate(geometry,axis,bands=paintBand(null,axis,0,0)) {
+export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution=4) {
   const cage={points:[],edges:[],faces:[],bands};
   inspect(cage);
   if(axis!==bands.axis) throw Error('Clear density before changing axis.');
@@ -31,8 +31,10 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0)) {
   const center=box.getCenter(new Vector3());
   const ray=new Ray(center),hit=new Vector3(),a=new Vector3(),b=new Vector3(),c=new Vector3();
   const read=(v,i)=>v.fromBufferAttribute(position,index?index.getX(i):i);
-  const steps=[4,4,4], ids=new Map();
-  steps[axis]=8;
+  if(![2,4,6].includes(resolution)) throw Error('Choose 40, 160 or 360 quads.');
+  if((10*resolution**2+2)*total>15000000) throw Error('Use fewer quads or simplify the source.');
+  const steps=Array(3).fill(resolution), ids=new Map();
+  steps[axis]=resolution*2;
   // Share integer grid keys at seams before projecting the six panels.
   function vertex(grid) {
     const key=grid.join(',');

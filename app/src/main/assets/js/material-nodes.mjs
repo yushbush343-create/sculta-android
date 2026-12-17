@@ -31,10 +31,18 @@ export function nodeEditor(saved,listen,notify){
       const row=document.createElement('div');
       const select=document.createElement('select');
       select.setAttribute('aria-label','Node '+(i+1));
-      for(const kind of kinds) select.add(new Option(kind,kind));
+      for(const kind of kinds) if(i||kind!=='mix') select.add(new Option(kind,kind));
       select.value=node.kind;
-      select.onchange=()=>{ node.kind=select.value; render(); };
+      select.onchange=()=>{ node.kind=select.value; if(node.kind==='mix') node.source=0; render(); };
       row.append(select);
+      if(node.kind==='mix'){
+        const ref=document.createElement('select');
+        ref.setAttribute('aria-label','Mix input '+(i+1));
+        for(let j=0;j<i;j++) ref.add(new Option('Node '+(j+1),j));
+        ref.value=node.source;
+        ref.onchange=()=>{node.source=+ref.value; preview();};
+        row.append(ref);
+      }
       if(node.kind!=='invert'){
         const scale=document.createElement('input');
         scale.type='range'; scale.min=1; scale.max=32; scale.value=node.scale;
@@ -51,7 +59,19 @@ export function nodeEditor(saved,listen,notify){
         const button=document.createElement('button');
         button.textContent=text; button.disabled=disabled;
         button.setAttribute('aria-label',label+' node '+(i+1));
-        button.onclick=()=>{ act(); render(); };
+        button.onclick=()=>{
+          const before=nodes.slice();
+          const inputs=before.map(item=>item.kind==='mix'?before[item.source]:null);
+          act();
+          const refs=nodes.map(item=>nodes.indexOf(inputs[before.indexOf(item)]));
+          if(nodes.some((item,j)=>item.kind==='mix'&&(refs[j]<0||refs[j]>=j))){
+            recipe.nodes=before;
+            render();
+            return notify('Change the mix input before removing or moving its source.',true);
+          }
+          nodes.forEach((item,j)=>{if(item.kind==='mix') item.source=refs[j];});
+          render();
+        };
         row.append(button);
       }
       el('chain').append(row);

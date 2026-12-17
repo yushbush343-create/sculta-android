@@ -256,6 +256,8 @@
               <label>Map size <select id="uv-size"><option>256</option><option selected>512</option><option>1024</option></select></label>
               <button data-uv="unwrap">Unwrap + pack</button>
               <button data-uv="existing">Use current UVs</button><button data-uv="pack">Pack islands</button>
+              <button data-uv="balance">Balance density + pack</button>
+              <button data-uv="density">Inspect density</button>
               <button data-uv="scan">Check overlaps</button>
             </div>
             <p id="uv-info" role="status">Unwrap a static mesh or use its existing UV map.</p>
@@ -269,8 +271,9 @@
             <small id="uv-hint"></small>
             <details id="uv-baker">
               <summary>Bake surface detail</summary>
-              <p>Align the target with the captured mesh. Use a 256 or 512 px map. Bake replaces the active layer. Add a layer first to keep existing paint.</p>
+              <p>Align the target with the captured mesh. Use 256, 512 or 1024 px. Larger bakes take longer. Bake replaces the active layer. Add a layer first to keep existing paint.</p>
               <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option></select></label>
+              <label><input type="checkbox" id="uv-supersample"> 4 samples per pixel · up to 512 px</label>
               <button data-uv="bake">Bake layer</button>
               <button id="uv-stop" hidden>Cancel bake</button>
               <p id="uv-progress" role="status"></p>
@@ -293,18 +296,20 @@
             <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
             <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
             <label><input type="checkbox" id="uv-check"> Checker</label>
+            <label>Atlas view<select id="uv-tile"><option value="all">Full map</option><option value="0">Top left</option><option value="1">Top right</option><option value="2">Bottom left</option><option value="3">Bottom right</option></select></label>
             <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
             <div class="sculpt-actions">
               <button data-uv="left">← Left</button><button data-uv="right">Right →</button>
               <button data-uv="up">↑ Up</button><button data-uv="down">↓ Down</button>
               <button data-uv="rotate">Rotate 90°</button><button data-uv="shrink">Shrink</button>
-              <button data-uv="grow">Grow</button><button data-uv="png">Save PNG</button>
+              <button data-uv="grow">Grow</button><button data-uv="png">Save PNG</button><button data-uv="tile">Save tile PNG</button>
               <label id="uv-tint">Color <input id="uv-color" type="color" value="#ed3856"></label>
               <label><input type="checkbox" id="uv-mirror"> Mirror X</label>
               <label>Radius <input id="uv-radius" type="range" min="2" max="60" value="16"></label>
               <label>Hardness <input id="uv-hard" type="range" min="0" max="100" value="65"></label>
               <label>Layer <select id="uv-layer"></select></label><button data-uv="add">Add layer</button>
               <label><input id="uv-visible" type="checkbox" checked> Visible</label>
+              <label>Layer blend<select id="uv-blend"><option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="overlay">Overlay</option><option value="soft-light">Soft light</option></select></label>
               <label>Opacity <input id="uv-opacity" type="range" min="0" max="100" value="100"></label>
               <button data-uv="undo">Undo paint</button><button data-uv="redo">Redo paint</button>
             </div>
@@ -322,6 +327,7 @@
               <button data-cage="slide">Slide 25%</button><button data-cage="relax">Relax</button>
               <button data-cage="bridge">Bridge</button><button data-cage="merge">Merge</button>
               <button data-cage="wrap">Shrinkwrap</button><button data-cage="export">Save cage OBJ</button>
+              <button data-cage="model">New scene from quads</button>
               <button data-cage="move">Move point</button><button data-cage="quad">Auto quad · Off</button>
               <button data-cage="undo">Undo cage</button><button data-cage="redo">Redo cage</button>
             </div>
@@ -330,8 +336,9 @@
             <label><input id="cage-through" type="checkbox" checked> X-ray</label>
             <p id="cage-report" role="status"></p>
             <details>
-              <summary>Guided quads · 160 faces</summary>
+              <summary>Guided quads · 40 to 360 faces</summary>
               <p>Choose the long axis of a closed, convex part. Tap the source to paint denser bands. Clear bands to switch axes.</p>
+              <label>Quad count <select id="cage-resolution"><option value="2">40</option><option value="4" selected>160</option><option value="6">360</option></select></label>
               <label>Local axis <select id="cage-axis"><option>X</option><option selected>Y</option><option>Z</option></select></label>
               <label>Tap tool <select id="cage-tool"><option>Points</option><option>Paint density</option><option>Erase density</option></select></label>
               <p id="cage-density" role="status"></p>
@@ -364,12 +371,16 @@
           </div>
           <div class="model-tools">
             <label>Brush alpha<select id="sculpt-alpha"><option value="round">Round</option><option value="soft">Soft spot</option><option value="ring">Ring</option><option value="ridges">Ridges</option><option value="stamp">Custom stamp</option></select></label>
-            <label>Pen pressure<select id="sculpt-pressure"><option value="linear">Linear</option><option value="soft">Soft</option><option value="firm">Firm</option></select></label>
+            <label>Pen pressure<select id="sculpt-pressure"><option value="linear">Linear</option><option value="soft">Soft</option><option value="firm">Firm</option><option value="smooth">S curve</option></select></label>
             <label>Spacing · radius<input id="sculpt-spacing" type="number" min="0.05" max="1" step="0.01" value="0.12"></label>
             <label>Rotation<select id="sculpt-rotation"><option value="1">Left</option><option value="-1">Right</option></select></label>
           </div>
+          <div class="model-tools">
+            <label>Local brush slot<select id="brush-slot"><option>1</option><option>2</option><option>3</option></select></label>
+            <button id="brush-save">Save brush</button><button id="brush-load">Load brush</button>
+          </div>
           <div id="stamp-tools" hidden>
-            <p class="modifier-hint">Draw inside the circle. Light areas apply the brush. The stamp lasts until you close the app.</p>
+            <p class="modifier-hint">Draw inside the circle. Light areas apply the brush. Save the brush to keep the stamp on this device.</p>
             <canvas id="stamp-map" width="32" height="32" aria-label="Draw brush alpha"></canvas>
             <button class="button button-quiet" id="stamp-clear">Clear stamp</button>
           </div>
@@ -513,6 +524,11 @@
             <label>Cut %<input id="cut-factor" type="number" min="1" max="99" value="50"></label>
             <button data-mesh-tool="loop">Loop cut</button>
             <button data-mesh-tool="knife">Knife</button>
+            <label><input type="checkbox" id="preview-mesh"> Preview counts only</label>
+            <button data-mesh-tool="ring">Quad loop cut</button>
+            <button data-mesh-tool="slide">Slide edge</button>
+            <label>Split edges longer than<input id="refine-length" type="number" value="0" min="0" step="any"></label>
+            <button data-mesh-tool="refine">Refine faces</button>
             <button data-mesh-tool="bridge">Bridge edges</button>
             <button data-mesh-tool="fill">Fill hole</button>
             <button data-mesh-tool="dissolve">Dissolve vertex</button>
@@ -522,7 +538,7 @@
             <button data-mesh-tool="snap">Snap to grid</button>
             <button data-mesh-tool="soft">Proportional move</button>
           </div>
-          <p id="tool-report" role="status">Loop cut slices the mesh through one edge. Knife connects two edges on one triangle. Cut % starts at the lower vertex ID.</p>
+          <p id="tool-report" role="status">Loop cut slices the mesh through one edge. Knife connects edges picked in sequence across triangles. Quad loop cut and Slide use an edge on paired triangles. Slide moves toward the first adjacent panel. Refine splits selected faces and interpolates masks. Cut % starts at the lower vertex ID.</p>
           <details class="tool-guide"><summary>Selection guide</summary>
             <p>Bridge two separate open edges or fill a hole from one rim edge. Dissolve one interior vertex. Multi-select toggles each tap.</p>
             <p>Distance sets the merge limit, grid spacing or falloff radius in mesh units. Proportional move uses the XYZ offsets above. Merge preserves UV seams.</p>

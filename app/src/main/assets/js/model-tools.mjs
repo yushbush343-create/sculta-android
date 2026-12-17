@@ -1,3 +1,4 @@
+import {panelEdit} from './quad-tools.mjs';
 import {Vector2,Vector3,ShapeUtils} from '../vendor/three/build/three.core.js';
 import {buildMeshTopology,selectedVerticesForComponents} from './mesh-edit-core.mjs';
 
@@ -75,6 +76,12 @@ function split(t,points,tex,edges) {
   }
   const result=[];
   for(const face of t.faces) {
+    const [u,v,w]=face;
+    const x=cuts.get(key(u,v)),y=cuts.get(key(v,w)),z=cuts.get(key(w,u));
+    if(x!==undefined&&y!==undefined&&z!==undefined){
+      result.push([u,x,z],[x,v,y],[z,y,w],[x,y,z]);
+      continue;
+    }
     let pieces=[face];
     for(let j=0;j<3;j++) {
       const a=face[j],b=face[(j+1)%3],mid=cuts.get(key(a,b));
@@ -118,7 +125,7 @@ function checkPatch(t,points,first) {
   }
 }
 
-export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',distance,delta,axis=0,fraction=.5}) {
+export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='vertex',distance,delta,axis=0,fraction=.5,minEdge=0}) {
   requireEdit(indices.length<=300000,'Use a mesh with at most 100,000 triangles.');
   const t=buildMeshTopology(positions,indices);
   requireEdit(t.edges.every(e=>e.faces.length<=2),'Non-manifold edge. Separate the surfaces first.');
@@ -131,7 +138,25 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     return directed(t.faces[e.faces[0]],e).reverse();
   };
   let faces=t.faces;
-  if(operation==='loop') {
+  let nextMask;
+  if(operation==='ring'||operation==='slide'){
+    requireEdit(ids.length===1,'Select one edge.');
+    faces=panelEdit(t,points,tex,edges[0],fraction,operation==='slide');
+  } else if(operation==='refine'){
+    requireEdit(ids.length&&ids.every(i=>t.faces[i]),'Select faces to refine.');
+    const selected=new Set(ids.flatMap(i=>t.faceEdges[i]));
+    requireEdit(Number.isFinite(minEdge)&&minEdge>=0,'Enter a nonnegative edge length.');
+    const cuts=Array.from(selected,i=>[t.edges[i],.5]).filter(([e])=>
+      points[e.a].distanceTo(points[e.b])>minEdge);
+    requireEdit(cuts.length,'No edges longer than the threshold.');
+    const count=t.faceCount+cuts.reduce((sum,[e])=>sum+e.faces.length,0);
+    requireEdit(count<=40000&&points.length+cuts.length<=60000,'Refine a smaller area. Limit 40,000 triangles and 60,000 vertices.');
+    if(mask){
+      requireEdit(mask.length===points.length,'Mask size mismatch.');
+      nextMask=Float32Array.from([...mask,...cuts.map(([e])=>(mask[e.a]+mask[e.b])/2)]);
+    }
+    faces=split(t,points,tex,cuts);
+  } else if(operation==='loop') {
     requireEdit(ids.length===1 && edges[0] && [0,1,2].includes(axis),'Choose one edge and a local axis.');
     const coord=i=>points[i].getComponent(axis);
     const {a,b}=edges[0];
@@ -145,8 +170,9 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     requireEdit(cuts.length && fraction>0 && fraction<1,'Choose a cut inside the edge.');
     faces=split(t,points,tex,cuts);
   } else if(operation==='knife') {
-    requireEdit(edges.length===2 && edges[0]!==edges[1] && edges[0]?.faces.some(i=>edges[1]?.faces.includes(i)),
-      'Pick two edges of the same triangle.');
+    requireEdit(edges.length>=2 && new Set(ids).size===ids.length &&
+      edges.every((e,i)=>e && (!i||e.faces.some(f=>edges[i-1].faces.includes(f)))),
+      'Each consecutive pair must share the same triangle.');
     faces=split(t,points,tex,edges.map(e=>[e,fraction]));
   } else if(operation==='fill') {
     requireEdit(ids.length===1,'Select one edge on the hole.');
@@ -232,5 +258,5 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     c.fromArray(result.positions,k*3);
     requireEdit(b.sub(a).cross(c.sub(a)).lengthSq()>0,'Edit would collapse a triangle.');
   }
-  return {...result,topology};
+  return {...result,topology,mask:nextMask};
 }

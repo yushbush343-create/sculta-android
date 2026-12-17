@@ -1007,7 +1007,38 @@ for(const [id,prop] of [['alpha','alpha'],['pressure','curve'],['spacing','spaci
 }
 function bindAlphaPad() {
   const pad=el('stamp-map'),ctx=pad.getContext('2d',{willReadFrequently:true});
-  let pointer=null;
+  let pointer=null,prior;
+  const slot=()=>'sculta.brush.v1.'+el('brush-slot').value;
+  el('brush-save').onclick=()=>{
+    try{
+      const {brush,radius,strength,falloff,alpha='round',curve='linear',spacing=.12,rotation=1}=viewport.sculptSettings;
+      const stamp=Array.from(viewport.alphaStamp??[]);
+      if(alpha==='stamp'&&!stamp.some(Boolean)) throw Error('Draw a stamp first.');
+      localStorage.setItem(slot(),JSON.stringify({brush,radius,strength,falloff,alpha,curve,spacing,rotation,stamp}));
+      notify('Saved brush on this device.');
+    }catch(error){notify(error.message,true);}
+  };
+  el('brush-load').onclick=()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem(slot()));
+      if(!saved) throw Error('This brush slot is empty.');
+      const {stamp,brush,radius,strength,falloff,alpha,curve,spacing,rotation}=saved;
+      if(!Array.isArray(stamp)||![0,1024].includes(stamp.length)||
+         stamp.some(v=>!Number.isInteger(v)||v<0||v>255)||(alpha==='stamp'&&!stamp.some(Boolean)))
+        throw Error('Invalid brush stamp.');
+      const values={brush,radius,strength,falloff,alpha,curve,spacing,rotation};
+      viewport.updateSculptSettings(values);
+      viewport.alphaStamp=stamp.length?Uint8Array.from(stamp):null;
+      const image=ctx.createImageData(32,32);
+      stamp.forEach((a,i)=>image.data.set([101,239,197,a],4*i));
+      ctx.putImageData(image,0,0);
+      for(const [key,value] of Object.entries(values)) el('sculpt-'+(key==='curve'?'pressure':key)).value=value;
+      for(const key of ['radius','strength']) el('sculpt-'+key+'-value').textContent=Number(values[key]).toFixed(2);
+      el('stamp-tools').hidden=alpha!=='stamp';
+      el('sculpt-preset').value='custom';
+      notify('Brush restored.');
+    }catch(error){notify(error.message,true);}
+  };
   ctx.strokeStyle='#65efc5';
   ctx.fillStyle=ctx.strokeStyle;
   ctx.lineWidth=3;
@@ -1030,12 +1061,20 @@ function bindAlphaPad() {
   }
   pad.onpointerdown=event=>{
     if(pointer!==null) return;
+    if(!viewport) return;
+    prior={image:ctx.getImageData(0,0,32,32),stamp:viewport.alphaStamp};
     pointer=event.pointerId;
     pad.setPointerCapture(pointer);
     ctx.beginPath();
     draw(event);
   };
   pad.onpointermove=draw;
+  pad.onpointercancel=event=>{
+    if(pointer!==event.pointerId) return;
+    ctx.putImageData(prior.image,0,0);
+    viewport.alphaStamp=prior.stamp;
+    pointer=null;
+  };
   pad.onlostpointercapture=event=>{if(event.pointerId===pointer) pointer=null;};
   el('stamp-clear').onclick=()=>{
     ctx.clearRect(0,0,32,32);
@@ -1198,12 +1237,19 @@ for(const button of document.querySelectorAll('[data-mesh-tool]')) {
     if(!viewport || appBusy) return;
     const report=el('tool-report');
     try {
+      const preview=el('preview-mesh').checked;
       const count=viewport.applyModelTool(button.dataset.meshTool,{
+        preview,
+        minEdge:el('refine-length').valueAsNumber,
         distance:el('mesh-distance').valueAsNumber,
         axis:Number(el('slice-axis').value),
         fraction:el('cut-factor').valueAsNumber/100,
         delta:['x','y','z'].map(axis=>el('transform-'+axis).valueAsNumber)
       });
+      if(preview){
+        report.textContent='Preview · '+count+' triangles. Clear Preview counts only to apply.';
+        return;
+      }
       currentRevision++;
       report.textContent=button.textContent+' · '+count+' triangles. Undo edit to restore.';
       notify(report.textContent);
@@ -1567,7 +1613,7 @@ startEngine();
 bindRemeshPanel(() => viewport, notify,protectScene);
 
 import {bindCage} from './cage-editor.mjs';
-bindCage(()=>viewport,notify,scheduleCheckpoint);
+bindCage(()=>viewport,notify,scheduleCheckpoint,createBase);
 
 import {bindTexture} from './texture-editor.mjs';
 bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
@@ -1607,7 +1653,8 @@ async function createBase(base,animation){
     if(!view) throw Error('The interactive viewport is unavailable.');
     const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true}));
     const vessel=base.userData.scultaLathe;
-    const filename=vessel?'Vessel-'+base.uuid+'.glb':
+    const panels=base.userData.scultaQuadPanels;
+    const filename=vessel||panels?base.name+'-'+base.uuid+'.glb':
       [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
@@ -1615,13 +1662,13 @@ async function createBase(base,animation){
     editor.value=base.name+' = load("'+filename+'")\n';
     updateLineCount();
     persistDraft();
-    if(vessel){
+    if(vessel||panels){
       view.selectObject(view.modelRoot.getObjectByName(base.name).uuid);
-      buildTime.textContent='Vessel · REV '+(++currentRevision);
+      buildTime.textContent=base.name+' · REV '+(++currentRevision);
       inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
-      notify('Vessel created. Save a project to keep the shape and recipe.');
+      notify(panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
       return true;
     }
     if(animation){

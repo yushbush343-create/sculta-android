@@ -26,7 +26,7 @@ function projector(geometry,count) {
   };
 }
 
-export function bindCage(getViewport,notify,checkpoint) {
+export function bindCage(getViewport,notify,checkpoint,create) {
   el('toggle').onclick=()=>{
     const view=getViewport(), mesh=view?.selectedObject;
     view?.paint?.close();
@@ -83,6 +83,7 @@ export function bindCage(getViewport,notify,checkpoint) {
       const display=preview??cage;
       if(cage.bands) axis.selectedIndex=cage.bands.axis;
       axis.disabled=!!cage.bands||!!preview;
+      el('resolution').disabled=!!preview;
       tool.disabled=!!preview||bent.checked;
       button('apply').disabled=button('cancel').disabled=!preview;
       const weights=cage.bands?.weights??Array(8).fill(0);
@@ -198,20 +199,35 @@ export function bindCage(getViewport,notify,checkpoint) {
       moving=false;
       draw();
     };
-    el('panel').onclick=event=>{
+    el('panel').onclick=async event=>{
       const action=event.target.dataset.cage;
       if(!action) return;
       try {
         if(action==='cancel') { preview=null; bent.checked=false; return draw(); }
         if(action==='apply'&&preview) return commit(preview);
         if(action==='preview'){
-          preview=generate(geometry,axis.selectedIndex,cage.bands);
+          preview=generate(geometry,axis.selectedIndex,cage.bands,+el('resolution').value);
           moving=auto=false;
           tool.selectedIndex=0;
           el('show').checked=true;
           return draw();
         }
         if(preview||bent.checked) throw Error('Finish preview and turn off bend first.');
+        if(action==='model'){
+          const {quads,winding}=inspect(cage);
+          if(!quads||quads!==cage.faces.length||winding)
+            throw Error('Use consistently wound quad faces. Loose guides are excluded.');
+          const geometry=new T.BufferGeometry();
+          geometry.setAttribute('position',new T.Float32BufferAttribute(cage.points.flat(),3));
+          geometry.setIndex(cage.faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
+          geometry.computeVertexNormals();
+          const base=new T.Mesh(geometry,new T.MeshStandardMaterial());
+          base.name='QuadCage';
+          base.userData.scultaQuadPanels=true;
+          try{await create(base);}
+          finally{geometry.dispose(); base.material.dispose();}
+          return;
+        }
         if(action==='resetBands') return commit({...cage,bands:undefined},ids);
         if(action==='move') {
           tool.selectedIndex=0;
