@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BODY_TYPES, anatomyLandmarks, checkAnatomy, headCount, proportionControls, retargetBody } from '../app/src/main/assets/js/anatomy.mjs';
+
+test('every body type produces mirrored landmarks that pass the anatomy check', () => {
+  for (const type of Object.keys(BODY_TYPES)) {
+    const marks = anatomyLandmarks(proportionControls(type));
+    assert.deepEqual(checkAnatomy(marks), [], type);
+  }
+});
+
+test('the average adult is eight heads tall', () => {
+  assert.ok(Math.abs(headCount(anatomyLandmarks(proportionControls('average'))) - 8) < .2);
+});
+
+test('body types change distribution, not only size', () => {
+  const avg = anatomyLandmarks(proportionControls('average'));
+  const heavy = anatomyLandmarks(proportionControls('heavy'));
+  const athletic = anatomyLandmarks(proportionControls('athletic'));
+  assert.ok(heavy['waist.L'][0] / heavy.height > avg['waist.L'][0] / avg.height);
+  assert.ok(athletic['shoulder.L'][0] / athletic['waist.L'][0] > avg['shoulder.L'][0] / avg['waist.L'][0]);
+});
+
+test('longer legs raise the crotch and keep the figure valid', () => {
+  const normal = anatomyLandmarks(proportionControls('average'));
+  const long = anatomyLandmarks(proportionControls('average', { legs: 120 }));
+  assert.ok(long['crotch.L'][1] / long.height > normal['crotch.L'][1] / normal.height);
+  assert.deepEqual(checkAnatomy(long), []);
+});
+
+test('rejects unknown types and out-of-range controls', () => {
+  assert.throws(() => proportionControls('giant'), /Unknown body type/);
+  assert.throws(() => proportionControls('average', { legs: 10 }), RangeError);
+});
+
+test('the check reports a broken pose rather than throwing', () => {
+  const marks = anatomyLandmarks(proportionControls('average'));
+  marks['knee.L'] = [marks['knee.L'][0], marks['hip.L'][1] + .1, 0];
+  assert.ok(checkAnatomy(marks).length > 0);
+});
+
+test('retargeting moves landmark heights onto the target and preserves symmetry', () => {
+  const from = anatomyLandmarks(proportionControls('average'));
+  const to = anatomyLandmarks(proportionControls('average', { legs: 115, shoulders: 118 }));
+  const pts = [];
+  for (const n of ['ankle', 'knee', 'hip', 'waist', 'chest', 'shoulder']) pts.push(...from[n + '.L'], ...from[n + '.R']);
+  const moved = retargetBody(Float32Array.from(pts), from, to);
+  const names = ['ankle', 'knee', 'hip', 'waist', 'chest', 'shoulder'];
+  names.forEach((n, i) => {
+    assert.ok(Math.abs(moved[i * 6 + 1] - to[n + '.L'][1]) < 1e-4, n);
+    assert.ok(Math.abs(moved[i * 6] + moved[i * 6 + 3]) < 1e-5, n + ' symmetry');
+  });
+  assert.ok(Math.abs(moved[5 * 6] - to['shoulder.L'][0]) < 1e-4);
+});
+
+test('retargeting to the same landmarks is the identity', () => {
+  const marks = anatomyLandmarks(proportionControls('athletic'));
+  const src = Float32Array.from([...marks['knee.L'], ...marks['chest.R'], 0, marks.crown[1], 0]);
+  const out = retargetBody(src, marks, marks);
+  src.forEach((v, i) => assert.ok(Math.abs(v - out[i]) < 1e-5));
+});
