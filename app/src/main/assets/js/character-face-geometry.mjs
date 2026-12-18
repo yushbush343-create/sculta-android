@@ -92,7 +92,7 @@ export function buildFacialGeometry(body, indices, { eye, mouth }, headH, face, 
   addPatch(interior, mouthX, mouthY, mouthW * .60, mouthH * .60, mouthSurface(.013));
   for (let i = 0; i < 6; i++) {
     const x = mouthX + ((i + .5) / 6 - .5) * mouthW * .98;
-    addPatch(teeth, x, mouthY + mouthH * .14, mouthW * .075, mouthH * .30, mouthSurface(.018), 12);
+    addPatch(teeth, x, mouthY + mouthH * .14, mouthW * .075, mouthH * .27, mouthSurface(.018), 12);
   }
   return parts.map(({positions, indices}) => ({ positions: Float32Array.from(positions), indices: Uint32Array.from(indices) }));
 }

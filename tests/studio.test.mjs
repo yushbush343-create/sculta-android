@@ -90,7 +90,7 @@ test('skin diffusion isolates shared materials and keeps one live uniform', asyn
   assert.equal(first.material, standard);
   assert.equal(second.material, standard);
   assert.notEqual(body.material, standard);
-  const shader = { uniforms: {}, fragmentShader: '#include <lights_physical_pars_fragment>' };
+  const shader = { uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <lights_physical_pars_fragment>' };
   body.material.onBeforeCompile(shader);
   assert.match(shader.fragmentShader, /scultaIrradiance/);
   assert.match(shader.fragmentShader, /directSpecular \+= irradiance/);
@@ -118,4 +118,21 @@ test('skin diffusion follows a replaced original body in the same scene root', a
   root.add(next);
   preview.sync(root,.75);
   assert.match(next.material.customProgramCacheKey(),/skin-preview/);
+});
+
+test('skin depth responds to surface thickness, without affecting stored geometry', async () => {
+  const { skinScatteringDepth } = await import('../app/src/main/assets/js/skin-preview.mjs');
+  const front=(width)=> {
+    const g=new T.BoxGeometry(1,1,width);
+    const response=skinScatteringDepth(g);
+    const normal=g.getAttribute('normal');
+    const at=Array.from({length:normal.count},(_,i)=>i).filter(i=>normal.getZ(i)>.99);
+    assert.equal(at.length,4);
+    assert.deepEqual(Object.keys(g.attributes),['position','normal','uv']);
+    return at.map(i=>response[i]);
+  };
+  const thin=front(.035), thick=front(.40);
+  assert.ok(thin.every((value,i)=>value>thick[i]+70),[thin,thick]);
+  const open=new T.PlaneGeometry(1,1);
+  assert.ok(skinScatteringDepth(open).every(value=>value===0),'Open surfaces must not brighten without an opposite surface');
 });

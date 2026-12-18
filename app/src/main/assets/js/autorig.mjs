@@ -189,7 +189,14 @@ function inferLoweredArms(positions, lo, hi) {
 // Locate the two leg columns independently under the pelvis. Keep the
 // starter's vertical joint levels; silhouettes cannot locate a covered joint.
 function inferLoweredLegs(positions,lo,hi) {
-  const h = hi[1] - lo[1], cx = (lo[0] + hi[0]) / 2;
+  const h = hi[1] - lo[1], center = (lo[0] + hi[0]) / 2;
+  const pelvis = [];
+  for (let i = 0; i < positions.length; i += 3) {
+    const y = (positions[i+1] - lo[1]) / h, x = positions[i];
+    if (y >= .51 && y <= .62 && Math.abs(x - center) <= .22*h) pelvis.push(x);
+  }
+  // Do not let an extended hand set the lower-body centerline.
+  const cx = pelvis.length >= 12 ? median(pelvis) : center;
   const levels = [[.075,.154],[.235,.319],[.397,.473]];
   const regions = levels.map(() => [[],[]]);
   for (let i = 0; i < positions.length; i += 3) {

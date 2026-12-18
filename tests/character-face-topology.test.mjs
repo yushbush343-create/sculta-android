@@ -46,3 +46,18 @@ test('the newly generated neutral head and all shape landmarks round-trip withou
   assert.deepEqual(restored.meshes.map(m=>m.indices),source.meshes.map(m=>m.indices));
   assert.deepEqual(restored.facePoints,source.facePoints);
 });
+
+test('neutral teeth stay inside the actual inner lip aperture at extreme widths and fullness', () => {
+  for (const mouthWidth of [-1,0,1]) for (const lipFullness of [-1,0,1]) {
+    const c=createCharacter({face:{mouthWidth,lipFullness}});
+    const lip=c.meshes.find(m=>m.name==='Lips').positions;
+    const row=c.meshes.find(m=>m.name==='Teeth').positions;
+    const middle=(i,j)=>(lip[i]+lip[j])/2;
+    const cx=middle(24*3,36*3), cy=middle(30*3+1,42*3+1);
+    const rx=lip[24*3]-cx, ry=lip[30*3+1]-cy;
+    for(let i=0;i<row.length;i+=3) {
+      const d=((row[i]-cx)/rx)**2+((row[i+1]-cy)/ry)**2;
+      assert.ok(d<=1+1e-5,`neutral teeth extend beyond inner lips: ${d}`);
+    }
+  }
+});

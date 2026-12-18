@@ -222,3 +222,24 @@ test('toe slices never stand in for the pelvis of the six original body presets'
     assert.ok(Math.abs(joints['knee.L'][1]-marks['knee.L'][1])<.025*marks.height,`${bodyType}: knee landed at ${joints['knee.L'][1]}`);
   }
 });
+
+test('an off-center hand does not move the pelvis centerline used for stance fitting', () => {
+  const positions=[];
+  const ring=(x,y,r)=>{
+    for(let i=0;i<16;i++) {
+      const a=i*Math.PI/8;
+      positions.push(x+r*Math.cos(a),y,r*Math.sin(a));
+    }
+  };
+  for(const y of [.03,.115,.27,.44]) for(const x of [.11,-.11]) ring(x,y,.047);
+  for(const y of [.5,.6,.72,.8]) ring(0,y,.12);
+  for(const y of [.9,.95,1]) ring(0,y,.065);
+  ring(.64,.64,.02);
+  ring(-.49,.64,.02);
+  const draft=startRigSession(positions,'a');
+  assert.equal(draft.lowerFit,'legs-inferred');
+  assert.deepEqual(validateSkeleton(draft.joints,positions),[]);
+  assert.ok(Math.abs(draft.joints.hips[0])<.001);
+  assert.ok(Math.abs(draft.joints['knee.L'][0]-.11)<.001);
+  assert.ok(Math.abs(draft.joints['knee.R'][0]+.11)<.001);
+});

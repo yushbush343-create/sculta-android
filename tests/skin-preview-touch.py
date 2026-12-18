@@ -68,6 +68,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         def base_color(raw):
             size = int.from_bytes(raw[12:16], 'little')
             doc = json.loads(raw[20:20+size])
+            assert not any('SCULTA' in attr for mesh in doc['meshes'] for primitive in mesh['primitives']
+                           for attr in primitive['attributes']), 'Preview lighting leaked into exported vertices'
             skin = next(material for material in doc['materials'] if material['name']=='Skin')
             return skin['pbrMetallicRoughness']['baseColorFactor']
 
@@ -79,6 +81,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.evaluate("b=>window.onNativeImport('Skin-study.scultaproject','',b)",base64.b64encode(data).decode())
         expect(page.locator('#toast')).to_contain_text('Opened project')
         expect(page.locator('#studio-skin')).to_have_value('1')
+        c = render(1)
+        with Image.open(BytesIO(b)) as before, Image.open(BytesIO(c)) as after:
+            drift = ImageChops.difference(before.convert('RGB'),after.convert('RGB')).convert('L')
+            assert sum(drift.histogram()[3:]) < 50, 'Reopen changed saved skin shading'
         assert not errors, errors
         if path := os.getenv('SCULTA_SKIN_PREVIEW'):
             layout = browser.new_page(viewport={'width':780,'height':550})
@@ -90,9 +96,9 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
               main{{display:flex;gap:14px}}figure{{margin:0;flex:1;overflow:hidden;border:1px solid #365049;border-radius:10px}}
               img{{display:block;width:100%;height:364px;object-fit:contain;background:#291e19}}
               figcaption{{padding:10px 12px;font-weight:650}}small{{display:block;margin-top:13px;color:#afc3b9}}
-              </style><h1>Sculta · Skin lighting</h1><p>Same character, camera, and warm studio lights.</p>
+              </style><h1>Sculta · Thickness-aware skin lighting</h1><p>Same character, camera, and warm studio lights.</p>
               <main><figure><img src="{pic(a)}"><figcaption>0% diffusion</figcaption></figure>
-              <figure><img src="{pic(b)}"><figcaption>100% diffusion</figcaption></figure></main>
-              <small>Actual studio renders from the Chromium touch test · in-app lighting, not a model export</small>''')
+              <figure><img src="{pic(b)}"><figcaption>100% depth preview</figcaption></figure></main>
+              <small>Actual Sculta Studio frames · effect depends on measured rest-shape thickness</small>''')
             layout.screenshot(path=path)
         print('PASS: skin diffusion changes real pixels, preserves standard GLB materials, and reopens at the saved setting')
