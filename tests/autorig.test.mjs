@@ -243,3 +243,33 @@ test('an off-center hand does not move the pelvis centerline used for stance fit
   assert.ok(Math.abs(draft.joints['knee.L'][0]-.11)<.001);
   assert.ok(Math.abs(draft.joints['knee.R'][0]+.11)<.001);
 });
+
+test('dense separated bent arms fit their actual elbows and wrists',()=>{
+  const positions=[];
+  const ring=(x,y,z,r)=>{
+    for(let i=0;i<24;i++){
+      const a=i*Math.PI/12;
+      positions.push(x+r*Math.cos(a),y,z+r*Math.sin(a));
+    }
+  };
+  for(const y of [.04,.11,.27,.44]){ring(.1,y,0,.045);ring(-.1,y,0,.045);}
+  for(const y of [.51,.58,.64,.71,.75,.79])ring(0,y,0,.118);
+  for(const y of [.88,.95,1])ring(0,y,0,.055);
+  for(const side of [-1,1]){
+    for(const [start,end,r] of [[[.124,.818,0],[.288,.654,.04],.018],[[.288,.654,.04],[.37,.454,.208],.016]]){
+      for(let i=0;i<=45;i++){
+        const t=i/45,q=start.map((p,j)=>p+(end[j]-p)*t);
+        ring(side*q[0],q[1],q[2],r);
+      }
+    }
+  }
+  const s=startRigSession(positions,'a');
+  assert.equal(s.fit,'arms-inferred');
+  for (const [side,suffix] of [[1,'.L'],[-1,'.R']]){
+    for (const [j,wanted,tolerance] of [['elbow',[side*.288,.654,.04],.02],['hand',[side*.347,.511,.161],.025]]){
+      const got=s.joints[j+suffix];
+      assert.ok(Math.hypot(...got.map((v,i)=>v-wanted[i]))<tolerance,`${j+suffix}: ${got}`);
+    }
+  }
+  assert.deepEqual(validateSkeleton(s.joints,positions),[]);
+});

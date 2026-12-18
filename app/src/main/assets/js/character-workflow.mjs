@@ -109,7 +109,7 @@ function characterSurfaces(spec) {
       surface('Sclera', eyes.sclera), surface('Iris', eyes.iris),
       surface('Pupil', { color: eyes.iris.extras.pupilColor, roughness: .4 }),
       surface('Cornea', eyes.cornea),
-      surface('Lips', { color: skin.extras.subsurfaceColor, roughness: .68 }),
+      ...(!spec.connectedLips ? [surface('Lips', { color: skin.extras.subsurfaceColor, roughness: .68 })] : []),
       surface('Mouth', { color: '#281716', roughness: .9 }), surface('Teeth', teeth)
     ] : [])
   ] };
@@ -138,10 +138,12 @@ export function createCharacter(spec = {}) {
   const cards = generateCards(group, strands, { budget: 1500-scalp.indices.length/3, cardWidth: group.width });
   const hair=join([scalp,cards]);
   hair.uvs=Float32Array.from([...scalp.uvs,...cards.uvs.map((v,i)=>i%2?.30+v*.70:v)]);
-  const { materials, parts } = characterSurfaces(s);
   const facePoints=originalFaceLandmarks(body,built.indices,landmarks,built.head.headH,s.face);
-  const skin=s.facialDetails ? connectMouth(body,built.indices,built.head,facePoints.mouth,s.face)
+  const skin=s.facialDetails && s.connectedLips!==false ? connectMouth(body,built.indices,built.head,facePoints.mouth,s.face,facePoints)
     : {positions:body,indices:built.indices};
+  if (skin.colors) s.connectedLips=true;
+  else delete s.connectedLips;
+  const { materials, parts } = characterSurfaces(s);
   return {
     // Saved geometry, not the procedural recipe, remains authoritative on reopen.
     spec: s, marks, anatomyIssues: problems, materials, groom:group,
@@ -150,7 +152,7 @@ export function createCharacter(spec = {}) {
       { ...parts[0], ...skin },
       { ...parts[1], ...hair, scalpBase:true },
       ...(s.facialDetails ? buildFacialGeometry(body, built.indices, landmarks, built.head.headH, s.face, materials.eyes)
-        .map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])
+        .filter((_,i)=>!s.connectedLips||i!==4).map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])
     ]
   };
 }
@@ -205,6 +207,11 @@ function glb(meshes, extras) {
     accessors.push({ bufferView: push(new Uint8Array(pos.buffer)), componentType: 5126, count: pos.length / 3, type: 'VEC3', min: lo, max: hi });
     accessors.push({ bufferView: push(new Uint8Array(idx.buffer)), componentType: 5125, count: idx.length, type: 'SCALAR' });
     const primitive={attributes:{POSITION:accessors.length-2},indices:accessors.length-1};
+    if(m.colors){
+      const colors=Float32Array.from(m.colors);
+      primitive.attributes.COLOR_0=accessors.length;
+      accessors.push({bufferView:push(new Uint8Array(colors.buffer)),componentType:5126,count:colors.length/3,type:'VEC3'});
+    }
     if(m.uvs){
       const uv=Float32Array.from(m.uvs);
       primitive.attributes.TEXCOORD_0=accessors.length;
@@ -254,7 +261,10 @@ function readGlb(bytes) {
     const uvIndex=primitive.attributes.TEXCOORD_0;
     const uvs=uvIndex==null?null:attribute(uvIndex,5126,'VEC2',Float32Array);
     if(uvs&&(uvs.length!==positions.length/3*2||uvs.some(v=>!Number.isFinite(v))))throw new Error('Saved hair UVs are invalid.');
-    return {positions,indices,...(uvs?{uvs}:{})};
+    const colorIndex=primitive.attributes.COLOR_0;
+    const colors=colorIndex==null?null:attribute(colorIndex,5126,'VEC3',Float32Array);
+    if(colors&&(colors.length!==positions.length||colors.some(v=>!Number.isFinite(v)||v<0||v>1)))throw new Error('Saved skin vertex colors are invalid.');
+    return {positions,indices,...(uvs?{uvs}:{}),...(colors?{colors}:{})};
   }
   return { json, geometry };
 }

@@ -211,3 +211,20 @@ test('cape self-contact separates folded particles without moving pinned roots',
  assert.ok(p[4]>=.0199);
  assert.deepEqual([...p.slice(0,3)],[0,0,0]);
 });
+
+test('cloth that crosses a thin limb in one step stays on its entry side',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {makeWardrobeCollider}=await import('../app/src/main/assets/js/wardrobe-collider.mjs');
+ const geometry=new T.BoxGeometry(.2,.5,.025),n=geometry.attributes.position.count;
+ geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(n*4),4));
+ geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(n).fill([1,0,0,0]).flat(),4));
+ const mesh=new T.SkinnedMesh(geometry),bone=new T.Bone();
+ mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));
+ const collider=makeWardrobeCollider(mesh);
+ assert.ok(collider.refresh());
+ const p=new T.Vector3(.02,0,.03);
+ assert.ok(collider.project(p,.005,.2,new T.Vector3(.02,0,-.03)));
+ assert.ok(p.z<-.017);
+ const missed=new T.Vector3(.14,0,.03);
+ assert.equal(collider.project(missed,.005,.2,new T.Vector3(.14,0,-.03)),false);
+});

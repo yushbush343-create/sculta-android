@@ -28,7 +28,7 @@ try:
         page.select_option('#workspace', 'animate')
         page.tap('#original-character summary')
         page.tap('#original-appearance > summary')
-        for label, value in [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),('Nose width','-100'),('Cheek fullness','100')]:
+        for label, value in ([] if os.environ.get('SCULTA_CONNECTED_LIPS') else [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),('Nose width','-100'),('Cheek fullness','100')]):
             page.locator('#original-face-controls label').filter(has_text=label).locator('input').fill(value)
         page.tap('#original-appearance > summary')
         page.on("dialog", lambda dialog: dialog.accept())
@@ -96,7 +96,14 @@ try:
         doc = json.loads(glb[20:20 + header_size])
         expression = next(a for a in doc['animations'] if a['name'] == 'Expression')
         weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
-        assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Lips', 'Mouth', 'Teeth'} <= weights, weights
+        assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth'} <= weights, weights
+        body = next(n for n in doc['nodes'] if n.get('name') == 'Body')
+        if os.environ.get('SCULTA_CONNECTED_LIPS'):
+            assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
+            assert 'Lips' not in weights
+            assert tuple(map(len, body['extras']['scultaLandmarks']['eyeRims'])) == (22, 22)
+        else:
+            assert 'Lips' in weights
         fbx = base64.b64decode(export('binaryfbx'))
         assert fbx.startswith(b'Kaydara FBX Binary')
         assert b'BlendShapeChannel' in fbx and b'd|DeformPercent' in fbx

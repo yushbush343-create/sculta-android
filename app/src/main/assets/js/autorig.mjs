@@ -161,6 +161,50 @@ function armCandidate(points, shoulderX) {
   return [at(shoulderY),at(shoulderY + (tip - shoulderY) * .43),at(shoulderY + (tip - shoulderY) * .81)];
 }
 
+// A clearly separated arm with monotonically falling shoulder, elbow and
+// wrist can use two line segments. Keep the original estimator/fallback when
+// the segments do not join or the apparent bend is only sampling noise.
+function bentArmCandidate(points, shoulderX) {
+  if(points.length<72) return null;
+  const ordered=points.slice().sort((a,b)=>a[1]-b[1]);
+  const tip=ordered[Math.floor(points.length*.04)][1],top=ordered[Math.floor(points.length*.94)][1],span=top-tip;
+  if(span<.14||span>.39||tip<.34||top<.62) return null;
+  const bands=Array.from({length:8},()=>[]);
+  for(const p of ordered) if(p[1]>=tip&&p[1]<=top) bands[Math.min(7,Math.floor((p[1]-tip)/span*8))].push(p);
+  if(bands.some(b=>b.length<5)) return null;
+  const centers=bands.map(b=>[0,1,2].map(i=>median(b.map(p=>p[i]))));
+  const fit=rows=>{
+    const mean=[0,1,2].map(i=>rows.reduce((sum,p)=>sum+p[i],0)/rows.length);
+    const variance=rows.reduce((sum,p)=>sum+(p[1]-mean[1])**2,0);
+    if(variance<1e-7) return null;
+    const slopes=[0,2].map(i=>rows.reduce((sum,p)=>sum+(p[1]-mean[1])*(p[i]-mean[i]),0)/variance);
+    return {mean,slopes,at:y=>[mean[0]+(y-mean[1])*slopes[0],y,mean[2]+(y-mean[1])*slopes[1]]};
+  };
+  const straight=fit(centers);
+  const error=(model,p)=>{const q=model.at(p[1]);return Math.hypot(p[0]-q[0],p[2]-q[2]);};
+  if(!straight) return null;
+  const linear=centers.reduce((sum,p)=>sum+error(straight,p)**2,0);
+  let best;
+  for(let cut=3;cut<=5;cut++){
+    const fore=fit(centers.slice(0,cut)),upper=fit(centers.slice(cut));
+    if(!fore||!upper||upper.slopes[0]>-.22||upper.slopes[0]<-2.2||fore.slopes[0]<-2.5||
+      fore.slopes[0]>1.2||Math.max(Math.abs(upper.slopes[1]),Math.abs(fore.slopes[1]))>2) continue;
+    const split=(centers[cut-1][1]+centers[cut][1])/2,a=fore.at(split),b=upper.at(split);
+    if(error(upper,a)>.04) continue;
+    const score=centers.reduce((sum,p,i)=>sum+error(i<cut?fore:upper,p)**2,0);
+    if(score>linear*.34||Math.sqrt(score/centers.length)>.022||(best&&score>=best.score)) continue;
+    if(median(ordered.map(p=>error(p[1]<split?fore:upper,p)))>.034) continue;
+    const shoulderY=upper.mean[1]+(shoulderX-upper.mean[0])/upper.slopes[0];
+    if(shoulderY<.72||shoulderY>.87||shoulderY<top-.024||shoulderY>top+.19) continue;
+    const length=(u,v)=>Math.hypot(...u.map((n,i)=>n-v[i]));
+    const elbow=a.map((n,i)=>(n+b[i])/2),shoulder=upper.at(shoulderY),wrist=fore.at(tip+(split-tip)*.28);
+    const lengths=[length(shoulder,elbow),length(elbow,wrist)];
+    if(lengths.some(n=>n<.11||n>.33)||Math.min(...lengths)<.55*Math.max(...lengths)) continue;
+    best={score,joints:[shoulder,elbow,wrist]};
+  }
+  return best?.joints??null;
+}
+
 function inferLoweredArms(positions, lo, hi) {
   const H = hi[1] - lo[1], cx = (hi[0] + lo[0]) / 2, cz = (hi[2] + lo[2]) / 2;
   const core = [], clouds = [[],[]];
@@ -174,7 +218,7 @@ function inferLoweredArms(positions, lo, hi) {
   core.sort((a,b) => a-b);
   // The shoulder pivot sits slightly outside the recovered upper torso outline.
   const shoulderX = Math.min(.135, core[Math.floor(core.length * .72)] + .006);
-  const arms = clouds.map(points => armCandidate(points, shoulderX));
+  const arms = clouds.map(points => bentArmCandidate(points, shoulderX) ?? armCandidate(points, shoulderX));
   if (arms.some(arm => !arm) || Math.abs(arms[0][0][1] - arms[1][0][1]) > .07 || Math.abs(arms[0][2][1] - arms[1][2][1]) > .105) return null;
   const out = {};
   for (const [i,suffix] of ['.L','.R'].entries()) {

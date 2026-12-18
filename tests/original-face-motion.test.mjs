@@ -7,7 +7,7 @@ import { buildCharacterExport } from '../app/src/main/assets/js/character-workfl
 import { clips, faces, sample } from '../app/src/main/assets/js/morph.mjs';
 
 const make = () => {
-  const character = animateCharacter(rigCharacter(createCharacter({face:{eyeSize:.8,eyeSpacing:-.8,mouthWidth:.7}})));
+  const character = animateCharacter(rigCharacter(createCharacter({connectedLips:false,face:{eyeSize:.8,eyeSpacing:-.8,mouthWidth:.7}})));
   const { root } = buildCharacterExport(character);
   const body = root.getObjectByName('Body');
   const map = name => root.getObjectByName(name);
@@ -64,7 +64,7 @@ test('objects coincidentally named Teeth are not changed by fitting', () => {
 });
 
 test('the complete face from pre-tag Sculta projects can be re-fitted', () => {
-  const character = animateCharacter(rigCharacter(createCharacter()));
+  const character = animateCharacter(rigCharacter(createCharacter({connectedLips:false})));
   const {root} = buildCharacterExport(character);
   const body = root.getObjectByName('Body');
   eachOriginalFaceDetail(body, part => { part.userData = {}; });

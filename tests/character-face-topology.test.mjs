@@ -26,7 +26,7 @@ test('neutral head is tapered, capped, and manifold by edge incidence', ()=>{
 
 test('eye and lip rims use their own connected mesh edges across face sliders', ()=>{
   for(const sign of [-1,0,1]){
-    const c=createCharacter({face:Object.fromEntries(Object.keys(FEATURES).map(name=>[name,sign]))});
+    const c=createCharacter({connectedLips:false,face:Object.fromEntries(Object.keys(FEATURES).map(name=>[name,sign]))});
     const eye=c.meshes.find(m=>m.name==='Sclera'),lip=c.meshes.find(m=>m.name==='Lips');
     const left=ids(24),right=ids(24,49),inner=ids(24,24);
     assert.deepEqual(checkFaceLoops(eye.positions,{left,right},8,eye.indices),[]);
@@ -49,7 +49,7 @@ test('the newly generated neutral head and all shape landmarks round-trip withou
 
 test('neutral teeth stay inside the actual inner lip aperture at extreme widths and fullness', () => {
   for (const mouthWidth of [-1,0,1]) for (const lipFullness of [-1,0,1]) {
-    const c=createCharacter({face:{mouthWidth,lipFullness}});
+    const c=createCharacter({connectedLips:false,face:{mouthWidth,lipFullness}});
     const lip=c.meshes.find(m=>m.name==='Lips').positions;
     const row=c.meshes.find(m=>m.name==='Teeth').positions;
     const middle=(i,j)=>(lip[i]+lip[j])/2;

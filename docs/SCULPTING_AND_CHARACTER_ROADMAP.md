@@ -575,7 +575,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Accept attached eye and lip layers when manually placing landmarks on the selected Original Character.~~ Preserve the generated head-scale hint when refitting narrow eyes.
   - [x] ~~Keep neutral teeth inside the inner lip rim at extreme mouth widths and lip fullness.~~ New characters get the corrected clearance; existing saved meshes are unchanged.
   - [x] ~~Connect a deformable mouth opening to the skin surface.~~ On supported face settings, cheek and mouth rim triangles share indices and the AA shape moves the rim. Existing saves retain their original meshes.
-  - [ ] Weld the colored lip and eyelid details into the production head. Lip color, cavity, teeth and eyelids remain separate. The generator retains the old skin when extreme combined settings invert the mouth transition.
+  - [x] ~~Connect the colored lip loops and deformable eyelid rims for supported head settings.~~ Lips carry vertex color on the same indexed skin. Two independent rims close at full blink; eyeball layers, cavity and teeth remain separate by design. Project reopen and GLB/FBX keep the connected deformation.
+  - [ ] Expand stitched coverage at extreme slider combinations. The generator falls back to the legacy face if a stitch would fold, and existing project meshes are not regenerated.
 - [ ] 53. **Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups. Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
   - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
   - [x] ~~Render sclera, iris, pupil, transparent cornea, lips, mouth interior and teeth as separate head-bound meshes.~~ Iris color is editable; Blender verified facial mesh binding and cornea alpha.
@@ -598,6 +599,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Use proxy cloth collision when a posed skin has no usable triangles.~~ Surface collision resumes once a valid pose returns.
   - [x] ~~Refresh cloth collision after a same-size edit to the triangle index buffer.~~ Invalid replacements fall back safely instead of leaving stale triangles active.
   - [x] ~~Use all five fabric presets and bounded self-contact in the live cape editor.~~ Named presets change stretch, bend, damping and posed-contact clearance. Old projects keep Legacy behavior. The editor reports when contact uses a simplified proxy.
+  - [x] ~~Catch cape particles crossing thin skinned limbs between fixed-step endpoints.~~ A bounded motion sweep detects an entry face even if the endpoint is already outside again. Near misses are unchanged.
   - [ ] Validate extreme poses and continuous triangle-level self-contact, including meshes above 12,000 triangles, 18,000 vertices or 128 bones. Measure frame times on physical Android; proxies are still intentional beyond the current budget.
 - [ ] 56. **Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding. Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
   - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
@@ -607,7 +609,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Show the Original Character skeleton diagram and reject pending previews when the body settings change.~~ Joint corrections require a preview of the current character.
   - [x] ~~Keep dense toe slices from placing the pelvis and knees near the floor.~~ T-pose fitting searches a plausible pelvis band and falls back on sparse silhouettes. All six Original Character presets place hips and knees at plausible heights; existing saved rigs are unchanged.
   - [x] ~~Keep the arms-down leg fit centered below the pelvis when hands are asymmetric.~~ The fitter uses pelvis samples instead of the full arm span, preserves editable fallback, and keeps knees aligned in the off-center hand test.
-  - [ ] Infer arbitrary non-T poses, including bent, crossed, or occluded arms.
+  - [x] ~~Infer a bend for clearly separated arms that descend from shoulder to elbow to wrist.~~ Two fitted segments must agree at the elbow and improve substantially on a straight fit; both sides must validate.
+  - [ ] Extend arbitrary non-T fitting to crossed, occluded and raised arms. Unclear silhouettes still need an explicit manual correction.
 - [ ] 57. **IK/FK and constraints** — The pole-controlled limb path and multi-joint chain controls are live. Device and broader rig cases are not signed off.
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
   - [x] ~~Drag viewport target and pole handles, cancel drags without moving the pose, and keep rest-axis IK twist limits after project reopen.~~ Verified without placing handle geometry into exported scenes.
@@ -637,7 +640,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Keep character export key times unique at Float32 precision.~~ An authored pose wins if it shares a timestamp with an automatic sample.
   - [x] ~~Save and reopen texture-heavy imported character projects without exhausting the validation stack.~~ The embedded scene keeps the existing size and padding rules. The regression covers the full 12 MiB embedded scene limit.
   - [x] ~~Remove the dope-sheet and weight-paint disclosure races in the full character flow.~~ Opening the dope sheet exposes its tracks in the same event turn. Closing the weights panel releases the temporary pose before Wardrobe can be used.
-  - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified. No GitHub Actions run on this branch was triggered; the APK workflow can run manually.
+  - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified. Use a separate QA install when signer compatibility with the existing app is unknown. No GitHub Actions run on this branch was triggered; the APK workflow can run manually.
 
 **Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 390 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
 
@@ -680,6 +683,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 skin, face and rig audit** — All 463 JS/WASM checks passed. Phone-sized Chromium verified actual Studio shading at the same camera and lights, saved/reopened the setting, and checked that the GLB base color and vertex attributes stayed standard. The thin/thick test uses equal-height blocks with different depths; an open surface does not gain diffusion. The neutral lip rim and off-center hand cases have repeatable regression fixtures, alongside the face and custom-rig touch workflows. Blender 4.3.2 verified sampled expression weights and the 17-bone skin in the exported FBX. Live Android performance, production face topology and arbitrary pose inference remain open.
 
 **51–60 audit follow-up** — 468 JS/WASM checks, three repeated phone-size character workflow passes, plus targeted wardrobe, multi-joint IK and facial export checks. Blender 4.3.2 read the animated character and facial FBX outputs. These are local browser and Blender results, not Android, Roblox Studio or GitHub Actions results.
+
+**51–60 connected-face, cloth and bent-arm audit** — 471 JS/WASM checks passed. Browser tests exercised dense bent-arm fitting, facial project reopen, and the full character workflow. Blender 4.3.2 verified the animated character and facial FBX exports. The cloth sweep regression uses a synthetic skinned limb. Physical Android performance, real file picker and Roblox Studio import remain separate acceptance checks.
 
 **51–60 capability gates (open)** — A checked item above marks an implemented milestone, not Blender parity. Use the same named inputs, actions, poses and export settings in Sculta and a pinned Blender build; record Blender results rather than assigning an assumed score. Compare the end-to-end workflow on desktop under equivalent conditions and report Tecno results separately. Record median task time, manual corrections, failed round trips and visual defects from three repeat runs; compare technical output before calling a faster workflow a win.
 

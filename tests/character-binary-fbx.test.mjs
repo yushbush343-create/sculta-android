@@ -20,7 +20,7 @@ test('the reopened character exports a named, weighted skeleton with its own ani
   assert.equal(body.skeleton.bones.length, 17);
   assert.equal(body.geometry.attributes.skinWeight.count, c.influences.length);
   assert.equal(root.getObjectByName('Hair').parent.name, 'head');
-  for (const name of ['Sclera', 'Iris', 'Pupil', 'Cornea', 'Lips', 'Mouth', 'Teeth']) {
+  for (const name of ['Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth']) {
     const feature = root.getObjectByName(name);
     assert.equal(feature.parent.name, 'head');
     assert.ok(text.includes(name + '\0\x01Geometry'), name);

@@ -4,14 +4,15 @@ import { markOriginalFaceDetail } from './original-face-motion.mjs';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
 
-function surface({ positions, indices, material, uvs, name, scalpBase }) {
+function surface({ positions, indices, material, uvs, colors, name, scalpBase }) {
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
   geometry.setIndex(new T.BufferAttribute(indices, 1));
+  if(colors)geometry.setAttribute('color',new T.BufferAttribute(colors,3));
   if(uvs)geometry.setAttribute('uv',new T.BufferAttribute(uvs,2));
   geometry.computeVertexNormals();
   const mat = new T.MeshStandardMaterial({
-    name: material.name, color: new T.Color().fromArray(material.color),
+    name: material.name, vertexColors: !!colors, color: new T.Color().fromArray(material.color),
     roughness: material.roughness, metalness: material.metallic, side: material.transparent ? T.FrontSide : T.DoubleSide,
     opacity: material.opacity ?? 1, transparent: material.transparent ?? false, depthWrite: !material.transparent
   });

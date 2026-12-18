@@ -22,9 +22,9 @@ const partTriangles=(mesh,vertices)=>Array.from({length:mesh.geometry.index.coun
   [0,1,2].map(j=>vertices[mesh.geometry.index.getX(i*3+j)]));
 
 test('closed eyes sit behind their morphed head surface across the spacing limits',()=>{
-  for(const spacing of [-1,1]) {
+  for(const spacing of [-1,0,1]) {
     const character=animateCharacter(rigCharacter(createCharacter({
-      face:{eyeSize:1,eyeSpacing:spacing,noseLength:1,noseWidth:-1,cheekFullness:1}
+      face:spacing===0?{}:{eyeSize:1,eyeSpacing:spacing,noseLength:1,noseWidth:-1,cheekFullness:1}
     })));
     const {root}=buildCharacterExport(character),body=root.getObjectByName('Body');
     const faceTargets=deltas(body.geometry,character.facePoints);

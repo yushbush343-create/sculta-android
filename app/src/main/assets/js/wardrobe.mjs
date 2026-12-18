@@ -55,7 +55,7 @@ function part(name,bone,color){
   Object.defineProperty(mesh.userData,'componentOverlay',{value:true});
   mesh.frustumCulled=false;
   return {mesh,bone,rest:[],pins:[],fixed:[],links:[],offsets:[],indices:[],colors:[],uv:[],
-    frame:new T.Matrix4(),inverse:new T.Matrix4(),last:new T.Matrix4(),motion:new T.Matrix4(),gravity:vec(),tmp:vec(),contact:vec(),toBody:new T.Matrix4(),fromBody:new T.Matrix4()};
+    frame:new T.Matrix4(),inverse:new T.Matrix4(),last:new T.Matrix4(),motion:new T.Matrix4(),gravity:vec(),tmp:vec(),contact:vec(),priorContact:vec(),toBody:new T.Matrix4(),fromBody:new T.Matrix4()};
 }
 
 function particle(p,v,pin=false){
@@ -269,7 +269,8 @@ function step(p,state,surface,time){
       const v=p.points[i];
       if(surface){
         const hit=p.contact.copy(v).applyMatrix4(p.toBody);
-        if(surface.project(hit,fabric?fabric.thickness*scale/.46:scale*.035,scale*.65)){
+        const previous=p.priorContact.copy(p.previous[i]).applyMatrix4(p.toBody);
+        if(surface.project(hit,fabric?fabric.thickness*scale/.46:scale*.035,scale*.65,previous)){
           v.copy(hit).applyMatrix4(p.fromBody);
           if(fabric) p.previous[i].lerp(v,fabric.friction);
         }

@@ -20,12 +20,43 @@ test('the generated mouth aperture shares an indexed head surface and survives s
     const c=animateCharacter(rigCharacter(createCharacter({face:{mouthWidth:size,lipFullness:size}})));
     const loop=rim(c),hits=new Map();
     assert.equal(loop.length,26);
+    assert.ok(c.spec.connectedLips);
+    assert.ok(!c.meshes.some(m=>m.name==='Lips'));
+    for(const i of loop.flat()) assert.ok(c.meshes[0].colors[i*3+1]<.5);
     for(const edge of loop) for(const i of edge) hits.set(i,(hits.get(i)??0)+1);
     assert.ok([...hits.values()].every(n=>n===2));
     const restored=openCharacter(saveCharacter(c));
     assert.deepEqual(rim(restored),loop);
+    assert.deepEqual(restored.meshes[0].colors,c.meshes[0].colors);
     const {root}=buildCharacterExport(restored);
     const body=root.getObjectByName('Body'),shape=deltas(body.geometry,c.facePoints)[5];
+    assert.equal(body.material.vertexColors,true);
     assert.ok([...hits.keys()].some(i=>shape.getY(i)<-.001),'AA moves the actual indexed mouth border');
   }
+});
+
+test('connected eyelid rims share the skin triangles and independently close in Y and Z',()=>{
+  const c=animateCharacter(rigCharacter(createCharacter()));
+  const saved=openCharacter(saveCharacter(c));
+  const {root}=buildCharacterExport(saved),body=root.getObjectByName('Body'),p=body.geometry.attributes.position;
+  const out=deltas(body.geometry,saved.facePoints);
+  const counts=new Map(),index=body.geometry.index;
+  for(let i=0;i<index.count;i+=3)for(let j=0;j<3;j++){
+    const a=index.getX(i+j),b=index.getX(i+(j+1)%3),key=[a,b].sort((a,b)=>a-b).join(':');
+    counts.set(key,(counts.get(key)??0)+1);
+  }
+  assert.equal(saved.facePoints.eyeRims.length,2);
+  for(const [side,loop] of saved.facePoints.eyeRims.entries()){
+    for(const [j,i] of loop.entries()){
+      const key=[i,loop[(j+1)%loop.length]].sort((a,b)=>a-b).join(':');
+      assert.equal(counts.get(key),1);
+      assert.equal(out[1-side].getY(i),0);
+      assert.equal(out[1-side].getZ(i),0);
+      const z=p.getZ(i)+out[side].getZ(i),y=p.getY(i)+out[side].getY(i);
+      const first=loop[0];
+      assert.ok(Math.abs(y-p.getY(first)-out[side].getY(first))<1e-7);
+      assert.ok(Math.abs(z-p.getZ(first)-out[side].getZ(first))<1e-7);
+    }
+  }
+  assert.equal(createCharacter({face:{eyeSize:1}}).facePoints.eyeRims,undefined,'invalid transition uses the legacy eyelid');
 });

@@ -1,11 +1,12 @@
+import {eyeApertures} from './character-eye-aperture.mjs';
 import {faceDepth} from './character-face-geometry.mjs';
 
 // Replace the front grid inside the mouth region, preserving the perimeter
 // vertex IDs so the socket and cheek are one indexed skin surface.
-export function connectMouth(positions,indices,head,origin,face){
+export function connectMouth(positions,indices,head,origin,face,points){
   const {firstVertex,firstIndex,segments,headH}=head;
-  const width=headH*(.108+.028*(face.mouthWidth??0))*.58;
-  const height=headH*(.018+.004*(face.lipFullness??0))*.58;
+  const width=headH*(.108+.028*(face.mouthWidth??0))*.60;
+  const height=headH*(.018+.004*(face.lipFullness??0))*.60;
   const col=x=>(x+segments)%segments, vertex=(y,x)=>firstVertex+y*segments+col(x);
   const left=-4,right=4,bottom=2,top=7;
   const perimeter=[];
@@ -19,13 +20,14 @@ export function connectMouth(positions,indices,head,origin,face){
     for(let i=0;i<6;i++) removed.add(start+i);
   }
   const [mx,my,mz]=origin;
-  const verts=Array.from(positions),triangles=Array.from(indices).filter((_,i)=>!removed.has(i));
+  const verts=Array.from(positions), bridge=[];
   const rimStart=verts.length/3;
-  for(const i of perimeter){
+  // Outer vermilion border and inner aperture are part of the same skin.
+  for(const factor of [1.62,1]) for(const i of perimeter){
     const dx=positions[i*3]-mx,dy=positions[i*3+1]-my;
-    const r=Math.hypot(dx/width,dy/height),x=mx+dx/r,y=my+dy/r;
+    const r=Math.hypot(dx/width,dy/height),x=mx+factor*dx/r,y=my+factor*dy/r;
     const z=faceDepth(positions,indices,x,y);
-    verts.push(x,y,(Number.isFinite(z)?z:mz)-headH*.005);
+    verts.push(x,y,(Number.isFinite(z)?z:mz)+headH*(factor>1?.009:.001));
   }
   const frontArea=(a,b,c)=>(verts[b*3]-verts[a*3])*(verts[c*3+1]-verts[a*3+1])-
     (verts[b*3+1]-verts[a*3+1])*(verts[c*3]-verts[a*3]);
@@ -34,14 +36,26 @@ export function connectMouth(positions,indices,head,origin,face){
     // An aggressively deformed chin can invert the transition. In that
     // case preserve the legacy closed skin rather than introducing folds.
     if(frontArea(a,b,c)<=0||frontArea(b,d,c)<=0) return {positions,indices};
-    triangles.push(a,b,c,b,d,c);
+    const e=c+perimeter.length,f=d+perimeter.length;
+    if(frontArea(c,d,e)<=0||frontArea(d,f,e)<=0) return {positions,indices};
+    bridge.push(a,b,c,b,d,c,c,d,e,d,f,e);
   }
+  const eyeStart=verts.length/3;
+  const eyes=points?eyeApertures(positions,indices,head,points,face,eyeStart):null;
+  if(eyes) {
+    verts.push(...eyes.added);
+    bridge.push(...eyes.faces);
+    for(const i of eyes.cut) removed.add(i);
+  }
+  const triangles=Array.from(indices).filter((_,i)=>!removed.has(i)).concat(bridge);
   // Omit old vertices that no longer belong to a triangle.
-  const remap=new Int32Array(verts.length/3).fill(-1),output=[];
+  const remap=new Int32Array(verts.length/3).fill(-1),output=[],colors=[];
   for(const v of triangles) remap[v]=0;
   for(let v=0;v<remap.length;v++) if(remap[v]===0){
     remap[v]=output.length/3;
     output.push(...verts.slice(v*3,v*3+3));
+    colors.push(...(v<rimStart||v>=eyeStart?[1,1,1]:v<rimStart+perimeter.length?[.93,.78,.75]:[.82,.46,.42]));
   }
-  return {positions:Float32Array.from(output),indices:Uint32Array.from(triangles,v=>remap[v])};
+  if(eyes) points.eyeRims=eyes.holes.map(ring=>ring.map(i=>remap[i]));
+  return {positions:Float32Array.from(output),colors:Float32Array.from(colors),indices:Uint32Array.from(triangles,v=>remap[v])};
 }

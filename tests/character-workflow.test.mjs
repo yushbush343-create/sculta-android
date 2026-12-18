@@ -13,7 +13,7 @@ const width = (c) => { const p = c.meshes[0].positions; let lo = Infinity, hi = 
 test('a character has a valid body and hair mesh in human proportions', () => {
   const c = createCharacter(spec);
   assert.deepEqual(c.anatomyIssues, []);
-  assert.deepEqual(c.meshes.map((m) => m.name), ['Body', 'Hair', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Lips', 'Mouth', 'Teeth']);
+  assert.deepEqual(c.meshes.map((m) => m.name), ['Body', 'Hair', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth']);
   for (const m of c.meshes) {
     assert.ok(m.positions.every(Number.isFinite));
     assert.ok(Math.max(...m.indices) < m.positions.length / 3);
@@ -205,7 +205,7 @@ test('face layers track presets, survive save and keep legacy two-part saves rea
   const part = (c, name) => c.meshes.find(m => m.name === name);
   assert.notDeepEqual(part(styled, 'Iris').material.color, part(base, 'Iris').material.color);
   assert.notDeepEqual(part(styled, 'Sclera').positions, part(base, 'Sclera').positions);
-  assert.notDeepEqual(part(styled, 'Lips').positions, part(base, 'Lips').positions);
+  assert.notDeepEqual(part(styled, 'Body').positions, part(base, 'Body').positions);
   assert.equal(part(styled, 'Cornea').material.transparent, true);
   assert.equal(part(styled, 'Cornea').material.opacity, .12);
   const roundTrip = c => openCharacter(saveCharacter(animateCharacter(rigCharacter(c))));

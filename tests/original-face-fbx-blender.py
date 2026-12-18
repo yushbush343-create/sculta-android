@@ -9,7 +9,6 @@ parts = {
     'Sclera': ('Blink L', 1),
     'Iris': ('Blink L', 1),
     'Cornea': ('Blink L', 1),
-    'Lips': ('AA', .6),
     'Mouth': ('AA', .6),
 }
 for name, (shape, maximum) in parts.items():
@@ -23,5 +22,10 @@ for name, (shape, maximum) in parts.items():
 skinned = next(o for o in scene.objects if o.type == 'MESH' and o.vertex_groups and o.data.shape_keys)
 assert len(skinned.vertex_groups) == 17
 assert 'Blink L' in skinned.data.shape_keys.key_blocks
+if 'Lips' not in bpy.data.objects:
+    assert skinned.data.color_attributes
+for frame in (0,7,15):
+    scene.frame_set(frame)
+    assert abs(skinned.data.shape_keys.key_blocks['AA'].value-.6*frame/15)<.002
 assert any(o.type == 'ARMATURE' and len(o.data.bones) == 17 for o in scene.objects)
 print('PASS: original face blend shapes and sampled expression weights on a 17-bone skin and its detail meshes')

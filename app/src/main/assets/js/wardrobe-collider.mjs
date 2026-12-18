@@ -1,4 +1,4 @@
-import {Triangle,Vector3} from '../vendor/three/build/three.module.js';
+import {Box3,Ray,Triangle,Vector3} from '../vendor/three/build/three.module.js';
 
 const MAX_TRIANGLES=12000,MAX_VERTICES=18000,MAX_BONES=128,LEAF_SIZE=8;
 
@@ -95,7 +95,38 @@ export function makeWardrobeCollider(mesh){
     return true;
   }
   const stack=new Int32Array(32);
-  function project(p,padding,range){
+  const ray=new Ray(),bounds=new Box3(),hit=new Vector3();
+  function sweep(p,previous,padding,range){
+    const travel=ray.direction.subVectors(p,previous).length();
+    if(travel<=padding*2||travel>range) return false;
+    ray.origin.copy(previous);
+    ray.direction.divideScalar(travel);
+    let top=0,best=travel,found=false;
+    stack[top++]=0;
+    while(top){
+      const n=nodes[stack[--top]];
+      if(Math.max(p.x,previous.x)<n.x0||Math.min(p.x,previous.x)>n.x1||
+         Math.max(p.y,previous.y)<n.y0||Math.min(p.y,previous.y)>n.y1||
+         Math.max(p.z,previous.z)<n.z0||Math.min(p.z,previous.z)>n.z1) continue;
+      bounds.min.set(n.x0,n.y0,n.z0);bounds.max.set(n.x1,n.y1,n.z1);
+      if(!ray.intersectsBox(bounds)) continue;
+      if(n.left!==-1){stack[top++]=n.left;stack[top++]=n.right;continue;}
+      for(let i=n.start;i<n.end;i++){
+        readFace(order[i]);
+        // Ignore exit faces. Catch the closest surface the particle entered.
+        if(!ray.intersectTriangle(triangle.a,triangle.b,triangle.c,true,hit)) continue;
+        const d=hit.distanceTo(previous);
+        if(d>=best) continue;
+        best=d;found=true;
+        contact.copy(hit);
+        triangle.getNormal(surfaceNormal);
+      }
+    }
+    if(found) p.copy(contact).addScaledVector(surfaceNormal,padding);
+    return found;
+  }
+  function project(p,padding,range,previous){
+    if(previous&&sweep(p,previous,padding,range)) return true;
     let best=range*range,top=0,found=false;
     stack[top++]=0;
     while(top){

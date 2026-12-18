@@ -25,8 +25,8 @@ export function pickLandmark(view,hit){
   if(picking.list.length<3) message(picking.list.length===1?'Tap the screen-right eye.':'Tap the mouth center.');
   else{
     const [left,right,mouth]=picking.list;
-    const fitScale=picking.mesh.userData.scultaLandmarks?.fitScale;
-    const points={left,right,mouth,...(Number.isFinite(fitScale)?{fitScale}:{})};
+    const {fitScale,eyeRims}=picking.mesh.userData.scultaLandmarks??{};
+    const points={left,right,mouth,...(Number.isFinite(fitScale)?{fitScale}:{}),...(Array.isArray(eyeRims)?{eyeRims}:{})};
     if(validPoints(points)){
       draft.set(picking.mesh,points);
       message('Three landmarks set. Tap Fit expressions.');

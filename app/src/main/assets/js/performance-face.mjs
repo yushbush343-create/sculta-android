@@ -54,6 +54,17 @@ export function deltas(g,marks){
       put(9,-.08*x*w,-.055*corner,.045*corner);
     }
   }
+  for(const [side,ring] of (Array.isArray(marks.eyeRims)?marks.eyeRims:[]).slice(0,2).entries()){
+    if(!Array.isArray(ring)||ring.length!==22||new Set(ring).size!==ring.length||
+       ring.some(i=>!Number.isInteger(i)||i<0||i>=p.count)) continue;
+    const origin=marks[side===0?'left':'right'];
+    for(const i of ring){
+      // Upper and lower rim share a common closing line in both Y and Z,
+      // so a fully closed lid does not show the back of the eyeball in profile.
+      out[side].setXYZ(i,0,origin[1]-.008*size-p.getY(i),origin[2]+.005*size-p.getZ(i));
+      out[1-side].setXYZ(i,0,0,0);
+    }
+  }
   if(out.some(t=>!t.array.some(x=>Math.abs(x)>1e-8)))
     throw Error('Some features lack vertices. Adjust landmarks or subdivide the face.');
   return out;

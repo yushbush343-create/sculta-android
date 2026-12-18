@@ -23,16 +23,40 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
         page.wait_for_selector('.scene-item')
         # Import a Y-up mesh with lowered arms, without any Sculta rig or base metadata.
-        body = page.evaluate('''async () => {
+        bent = os.getenv('SCULTA_BENT_RIG') == '1'
+        body = page.evaluate('''async bent => {
           const { createCharacter } = await import('./js/character-workflow.mjs');
           const { Mesh, MeshStandardMaterial, BufferGeometry, Float32BufferAttribute } = await import('./vendor/three/build/three.module.js');
           const { GLTFExporter } = await import('./vendor/three/examples/jsm/exporters/GLTFExporter.js');
-          const { positions, indices } = createCharacter().meshes[0];
-          for (let i = 0; i < positions.length; i += 3) {
-            const span = Math.max(0, Math.abs(positions[i]) - .21);
-            if (positions[i+1] > 1.16) {
-              positions[i+1] -= span * .65;
-              positions[i] -= Math.sign(positions[i]) * span * .30;
+          let { positions, indices } = createCharacter().meshes[0];
+          if(bent){
+            positions=[];indices=[];
+            function tube(rows,r){
+              const begin=positions.length/3,n=24;
+              rows.forEach(([x,y,z],j)=>{
+                for(let i=0;i<n;i++){
+                  const a=i*Math.PI/12,no=begin+j*n;
+                  positions.push(x+r*Math.cos(a),y,z+r*Math.sin(a));
+                  if(j){const next=(i+1)%n;indices.push(no-n+i,no-n+next,no+i,no+i,no-n+next,no+next);}
+                }
+              });
+            }
+            for(const side of [-1,1]){
+              tube([.04,.11,.27,.44].map(y=>[side*.1,y,0]),.045);
+              for(const [start,end,r] of [[[.124,.818,0],[.288,.654,.04],.018],[[.288,.654,.04],[.37,.454,.208],.016]]){
+                const rows=Array.from({length:46},(_,i)=>start.map((p,j)=>(p+(end[j]-p)*i/45)*(j===0?side:1)));
+                tube(rows,r);
+              }
+            }
+            tube([.51,.58,.64,.71,.75,.79].map(y=>[0,y,0]),.118);
+            tube([.88,.95,1].map(y=>[0,y,0]),.055);
+          }else{
+            for (let i = 0; i < positions.length; i += 3) {
+              const span = Math.max(0, Math.abs(positions[i]) - .21);
+              if (positions[i+1] > 1.16) {
+                positions[i+1] -= span * .65;
+                positions[i] -= Math.sign(positions[i]) * span * .30;
+              }
             }
           }
           const geometry = new BufferGeometry();
@@ -43,7 +67,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
           mesh.name = 'ImportedBody';
           const bytes = new Uint8Array(await new GLTFExporter().parseAsync(mesh, {binary: true}));
           return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
-        }''')
+        }''', bent)
         page.once('dialog', lambda dialog: dialog.accept())
         page.evaluate("b=>window.onNativeImport('arms-down.glb','',b)", body)
         page.tap('#run-button')
@@ -54,12 +78,19 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.select_option('#custom-rig-pose', 'a')
         page.tap('#custom-rig-start')
         expect(status).to_contain_text('Arm positions estimated from the mesh · ready to bind')
-        expect(status).to_contain_text('Leg stance estimated from the mesh')
+        expect(status).to_contain_text('Leg stance uses the template' if bent else 'Leg stance estimated from the mesh')
         expect(page.locator('#rigging-status')).to_have_text('NO RIG')
         page.tap('#custom-rig-cancel')
         expect(status).to_contain_text('No changes')
         page.tap('#custom-rig-start')
         page.select_option('#custom-rig-view', '2')
+        if bent:
+            page.select_option('#custom-rig-joint','elbow.L')
+            bounds = [(0.288,.02),(.654,.02),(.04,.02)]
+            values = [float(page.input_value('#custom-rig-'+axis)) for axis in 'xyz']
+            assert all(abs(actual-mu)<tolerance for actual,(mu,tolerance) in zip(values,bounds)),values
+            if screenshot := os.getenv('SCULTA_BENT_RIG_SCREENSHOT'):
+                page.locator('#custom-rig-preview').screenshot(path=screenshot)
         page.select_option('#custom-rig-joint', 'hand.L')
         y = float(page.input_value('#custom-rig-y'))
         page.fill('#custom-rig-y', str(y + 10000))

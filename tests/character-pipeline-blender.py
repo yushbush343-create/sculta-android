@@ -18,7 +18,7 @@ assert abs(angles[1]-.308332)<.012,angles
 assert abs(angles[2]-1.1)<.012,angles
 print('PASS: reopened touch export in Blender; 17 bones, 17 weight groups, head-bound hair, eased wave', angles)
 
-face_parts={'Sclera','Iris','Pupil','Cornea','Lips','Mouth','Teeth'}
+face_parts={'Sclera','Iris','Pupil','Cornea','Mouth','Teeth'}
 for name in face_parts:
     part=bpy.data.objects.get(name)
     assert part and part.type=='MESH' and part.parent==rig and part.parent_bone=='head', name
