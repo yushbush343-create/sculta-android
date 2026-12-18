@@ -78,6 +78,7 @@ export function emitter(input) {
   o.max = num(o.max, 'particle limit', 1, LIMITS.perEmitter);
   if (!Number.isInteger(o.max) || !Number.isInteger(o.seed) || o.seed < 0 || o.seed > 2 ** 31) throw Error('Invalid particle limit or seed.');
   if (!Array.isArray(o.bursts) || o.bursts.length > LIMITS.bursts) throw Error(`Use at most ${LIMITS.bursts} bursts.`);
+  if (o.bursts.some(b => !Number.isInteger(b.count))) throw Error('Burst count must be an integer.');
   o.bursts = o.bursts.map(b => ({ time: num(b.time, 'burst time', 0, o.duration), count: num(b.count, 'burst count', 1, LIMITS.perEmitter) }))
     .sort((a, b) => a.time - b.time);
   if (!Number.isInteger(o.trail) || o.trail < 0 || o.trail > LIMITS.trail) throw Error(`Trails use 0 to ${LIMITS.trail} segments.`);
@@ -170,15 +171,17 @@ export function createSystem(e) {
     get count() { return alive.reduce((a, b) => a + b, 0); },
     step(dt) {
       if (!(dt > 0 && dt <= .25)) throw Error('Invalid particle step.');
-      const local = cfg.loop ? time % cfg.duration : time;
-      if (cfg.loop && Math.floor(time / cfg.duration) > cycle) { cycle = Math.floor(time / cfg.duration); nextBurst = 0; }
-      if (cfg.loop || time < cfg.duration) {
-        carry += cfg.rate * dt;
-        for (; carry >= 1; carry--) spawn();
-      }
-      while (nextBurst < cfg.bursts.length && cfg.bursts[nextBurst].time <= local + dt && (cfg.loop || time < cfg.duration)) {
-        for (let k = 0; k < cfg.bursts[nextBurst].count; k++) spawn();
-        nextBurst++;
+      const end = time + dt;
+      carry += cfg.rate * (cfg.loop ? dt : Math.max(0, Math.min(dt, cfg.duration - time)));
+      for (; carry >= 1; carry--) spawn();
+      for (;;) {
+        while (nextBurst < cfg.bursts.length && cycle * cfg.duration + cfg.bursts[nextBurst].time <= end) {
+          for (let k = 0; k < cfg.bursts[nextBurst].count; k++) spawn();
+          nextBurst++;
+        }
+        if (!cfg.loop || (cycle + 1) * cfg.duration >= end) break;
+        cycle++;
+        nextBurst = 0;
       }
       const damp = Math.exp(-cfg.drag * dt);
       for (let i = 0; i < n; i++) {

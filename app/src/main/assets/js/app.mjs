@@ -1,3 +1,4 @@
+import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
@@ -642,7 +643,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
-      render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+      effects:effectsFor(viewport.modelRoot), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     stripDraft: draft?.metadata,
@@ -663,6 +664,7 @@ async function openProject(project, bytes) {
     previewImage.hidden = true;
     previewState.textContent = 'LIVE VIEWPORT';
     const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
+    loadEffects(activeViewport.modelRoot,project.workspace?.effects);
     restoreStudio(activeViewport,project.workspace?.render);
     if (project.workspace) {
       el('workspace').value=project.workspace.mode || 'all';
@@ -1722,6 +1724,9 @@ bindVessel(()=>viewport,createBase);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
+bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
+  NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
+});
 
 for(const film of [false,true]){
   el(film?'render-film':'render-still').onclick=async()=>{

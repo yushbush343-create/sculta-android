@@ -713,16 +713,26 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 
 #### 61–70 · Physics, effects and rendering
 
-- [ ] 61. **JoltPhysics integration** — Benchmark a prototype on Android for step time, memory and scene synchronization.
-- [ ] 62. **Rigid bodies and collisions** — Edit colliders, mass and constraints, then replay and reset simulations.
-- [ ] 63. **Particle editor** — Author emitters, lifetime curves and reusable presets with particle limits.
-- [ ] 64. **Advanced visual effects** — Combine timed particle bursts, trails and animated materials.
-- [ ] 65. **Fluid and smoke effects** — Test adjustable simulation resolution and lower-cost fallbacks.
-- [ ] 66. **Audio engine and timeline** — Import, arrange, mix and synchronize multiple tracks with animation.
-- [ ] 67. **Spatial audio** — Attach sources to objects and preview listener position and distance attenuation.
-- [ ] 68. **Cinematic postprocessing** — Add adjustable bloom, depth of field and color grading.
-- [ ] 69. **Lighting and shadows** — Improve shadow quality and indirect lighting within measured frame budgets.
-- [ ] 70. **Rendering and animation export** — Render frame ranges and verify timing, image quality and audio synchronization externally.
+- [ ] 61. **JoltPhysics integration** — ~~Package Jolt locally, run fixed steps in a worker and report step time and WASM heap size.~~ Measure memory and synchronization on Android.
+- [x] ~~62. **Rigid body replay** — Edit the selected mesh’s collider, mass, lift, restitution and world joint. Replay the drop against a floor and restore the original pose.~~
+- [x] ~~63. **Particle editor** — Choose four reusable presets and edit shape, scale, lifetime, end size and particle limit.~~
+- [x] ~~64. **Visual effects** — Combine timed bursts, trails and animated particle colors and glow.~~
+- [x] ~~65. **Smoke** — Choose a 32, 64 or 96 cell grid or a cheaper sprite fallback.~~
+- [x] ~~66. **Audio timeline** — Import WAV tracks and set start time, gain and pan. Mix against the selected animation range.~~
+- [x] ~~67. **Spatial sound** — Attach tracks to the chosen mesh and preview distance attenuation with the camera as listener.~~
+- [x] ~~68. **Postprocessing** — Apply bloom, grading and Studio lens blur to output.~~
+- [ ] 69. **Lighting and shadows** — ~~Adjust indirect and bounce light and adapt shadow resolution to measured render time.~~ Check thermal behavior and sustained frame costs on the target phone.
+- [x] ~~70. **Film export** — Render inclusive frame ranges to indexed MJPEG AVI with stereo PCM. Decode independently and check motion, duration and sound onset.~~
+
+**Scope and verification.** Checkmarks describe the editor workflow tested in Cloud. In Rendering, open Motion & effects. Preview renders offscreen. Replay uses the cached frames and Stop clears them. A project stores one mesh target, one main emitter and up to eight WAV tracks totaling 3 MiB. Recheck the target after changing mesh names or order. Only the chosen body collides with the floor. Smoke and particles are screen composites without depth occlusion. AVI is opaque, up to 512 pixels on the long edge, 120 frames per export, frames 0–359, and 25 MiB. Use a fixed shadow tier for consistent rerenders.
+
+Run `python tests/effects-touch.py` with prepared assets, Playwright, Chromium and FFmpeg. The test uses a simulated Android file bridge, checks project reload, cancellation, preview and replay, then exports frames 3–14 at 12 fps. It checks for 12 visible frames, motion, 24,000 stereo sample pairs and tone onset at 0.25 s within one sample.
+
+**Tecno Spark 10 Pro device checklist**
+
+- [ ] Install the debug APK. Go offline, build a mesh, enable Studio shadows and run a box drop with auto shadows. Record Jolt step time, heap capacity, process memory and frame time before and after ten previews. Check pose restoration after cancel.
+- [ ] Try sparks plus all smoke resolutions and the sprite fallback. Check direction, shadow edges and focus. Repeat a long render and check heat, memory and responsiveness.
+- [ ] Import two WAV files through Android, pan one and attach the other to the mesh. Save and reopen. Compare replay with the exported AVI in an external player and verify synchronization.
 
 #### 71–80 · Advanced creation and production
 

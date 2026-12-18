@@ -14,7 +14,7 @@ export function restoreStudio(view,options){
 }
 
 // Shift a parallel camera across a disk and offset the projection so the focal plane stays fixed.
-function capture(view,o,width,height){
+function capture(view,o,width,height,fx,index){
   const {renderer,scene,camera}=view;
   const canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
@@ -38,18 +38,19 @@ function capture(view,o,width,height){
     if(renderer.getContext().isContextLost()) throw Error('Graphics memory exhausted. Try a smaller image.');
     ctx.drawImage(renderer.domElement,0,0);
   }
+  if(fx) return fx.capture(canvas,index);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('PNG encoding failed.'))));
 }
 
-export async function renderOutput(view,film,dialog){
+export async function renderOutput(view,film,dialog,fx=null){
   if(!view?.modelRoot) throw Error('Build a scene first.');
   if(view.sculptStroke||view.weights||view.paint||view.retopo) throw Error('Finish active edits before rendering.');
   const {scene,renderer,camera,studio,modelRoot}=view;
   const o=settings(studio.options);
   const [w,h]=dimensions(film?512:o.size,camera.aspect);
   const timeline=view.describeAnimation();
-  const count=film?frames(timeline.duration,o.fps):1;
-  const encoder=film?new AnimationPNG(count,o.fps):null;
+  const count=fx?fx.last+1:film?frames(timeline.duration,o.fps):1;
+  const encoder=film&&!fx?new AnimationPNG(count,o.fps):null;
   const oldSize=renderer.getSize(new Vector2()),ratio=renderer.getPixelRatio();
   const background=scene.background,alpha=renderer.getClearAlpha();
   const hidden=[],outfits=[],poses=[];
@@ -75,6 +76,7 @@ export async function renderOutput(view,film,dialog){
     });
     if(o.alpha){hide(studio.floor);scene.background=null;renderer.setClearAlpha(0);}
     renderer.setDrawingBufferSize(w,h,1);
+    await fx?.prepare();
     let blob;
     for(let i=0;i<count;i++){
       dialog.querySelector('p').textContent='Rendering '+(i+1)+' / '+count+' · '+w+' × '+h;
@@ -90,12 +92,18 @@ export async function renderOutput(view,film,dialog){
           }
         }
       }
-      blob=await capture(view,o,w,h);
+      fx?.advance(i);
+      if(fx&&i<fx.first) continue;
+      const restore=fx?.pose(i);
+      try{blob=await capture(view,o,w,h,fx,i);}
+      finally{restore?.();}
       if(cancelled) throw Error('Render cancelled.');
-      if(film) encoder.add(new Uint8Array(await blob.arrayBuffer()));
+      if(encoder) encoder.add(new Uint8Array(await blob.arrayBuffer()));
     }
+    if(fx) return fx.finish(w,h);
     return film?encoder.finish():blob;
   }finally{
+    fx?.restore();
     dialog.close();
     view.renderingFilm=false;
     renderer.setDrawingBufferSize(oldSize.x,oldSize.y,ratio);

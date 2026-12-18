@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
+    private static final int REQUEST_AUDIO = 4118;
     private static final int REQUEST_VOICE = 4104;
     private static final int MAX_IMPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
@@ -352,12 +353,17 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void chooseVoice() {
+        public void chooseVoice() { chooseAudioFile(REQUEST_VOICE); }
+
+        @JavascriptInterface
+        public void chooseEffectsAudio() { chooseAudioFile(REQUEST_AUDIO); }
+
+        private void chooseAudioFile(int request) {
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("audio/*");
-                startActivityForResult(intent, REQUEST_VOICE);
+                startActivityForResult(intent, request);
             });
         }
 
@@ -426,17 +432,18 @@ public final class MainActivity extends Activity {
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
         else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
             importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
-        else if (requestCode == REQUEST_VOICE) new Thread(() -> {
+        else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
             try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("Could not open audio.");
                 byte[] bytes = readLimited(input, 6 * 1024 * 1024, "Choose a WAV under 6 MiB.");
                 String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
-                String script = "window.onNativeVoice && window.onNativeVoice(" + JSONObject.quote(encoded) + ")";
+                String callback = requestCode == REQUEST_AUDIO ? "onNativeEffectsAudio" : "onNativeVoice";
+                String script = "window." + callback + " && window." + callback + "(" + JSONObject.quote(encoded) + ")";
                 runOnUiThread(() -> {
                     if (webView != null) webView.evaluateJavascript(script, null);
                 });
             } catch (IOException | SecurityException error) {
-                notifyPage("onNativeVoiceError", false, error.getMessage());
+                notifyPage(requestCode == REQUEST_AUDIO ? "onNativeEffectsAudioError" : "onNativeVoiceError", false, error.getMessage());
             }
         }, "ScultaVoice").start();
     }

@@ -752,3 +752,11 @@ body.focus-view { overflow:hidden; }
 #motion-cubic-fields label { justify-content:space-between; gap:12px; }
 #motion-cubic-fields input { width:105px; flex:0 1 42%; text-align:right; padding:0 9px; }
 #motion-cubic-fields button { width:100%; margin-top:5px; }
+
+#effects fieldset { min-width:0; margin:12px 0; padding:10px; border:1px solid #364343; border-radius:10px }
+#effects legend { color:#72e4bd; font-size:13px }
+#effects label { display:grid; grid-template-columns:2fr 3fr; align-items:center; gap:6px; margin:5px 0; text-transform:capitalize }
+#effects :is(input,select,button) { min-width:0; min-height:44px; border-radius:7px; border:1px solid #364343; padding:6px; background:#172124; color:#eef7f4 }
+#effects p { font-size:13px; line-height:1.5; overflow-wrap:anywhere }
+#fx-image { width:100% }
+#fx-status { color:#72e4bd }

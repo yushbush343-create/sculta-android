@@ -220,6 +220,17 @@
           <p id="perf-warning" role="alert" hidden>Storage unavailable. Changes apply to this session only.</p>
           <button type="button" id="perf-reset">Restore defaults</button>
         </details>
+        <details class="sculpt-panel" id="effects">
+          <summary>Motion &amp; effects</summary>
+          <p>Choose a mesh for motion, particles and spatial sound. The camera is the listener. Studio controls frame rate and focus. Up to 120 frames per AVI.</p>
+          <div id="fx-fields"></div>
+          <div class="sculpt-actions">
+            <button id="fx-add">Add WAV</button><button id="fx-preview">Preview</button>
+            <button id="fx-replay" disabled>Replay</button><button id="fx-stop">Stop</button><button id="fx-export">Export AVI</button>
+          </div>
+          <p id="fx-status" role="status"></p>
+          <img id="fx-image" hidden alt="Effects playback">
+        </details>
         <details class="sculpt-panel" id="studio">
           <summary>Studio lighting &amp; preview</summary>
           <div class="material-presets">
@@ -246,7 +257,6 @@
           </div>
           <small>Focus at 100% puts the orbit target in focus. Aperture blur appears in output only. Transparent hides the ground. Animation uses 512 px and up to 120 frames.</small>
           <div class="sculpt-actions"><button id="render-still">Render PNG</button><button id="render-film">Animated PNG</button></div>
-          <dialog id="render-progress"><p role="status"></p><button>Cancel render</button></dialog>
           <small id="studio-info" role="status"></small>
         </details>
         <section class="sculpt-panel" aria-label="UV and texture paint">
@@ -975,5 +985,6 @@
   </dialog>
   <script type="module" src="./js/app.mjs"></script>
   <script type="module" src="./js/mcp-ui.mjs"></script>
+  <dialog id="render-progress"><p role="status"></p><button>Cancel render</button></dialog>
 </body>
 </html>

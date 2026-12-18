@@ -29,7 +29,7 @@ export function bindWorkspaces(view,notify) {
     ['[aria-label="UV and texture paint"]',['paint','uv']],
     ['.material-panel',['paint','render']],['.rigging-panel',['rig','animate']],
     ['#facial',['animate','rig']],['.animation-panel',['animate']],
-    ['#studio',['render','paint']],['#performance',['render']]
+    ['#effects',['render']],['#studio',['render','paint']],['#performance',['render']]
   ].map(([selector,modes])=>[document.querySelector(selector),modes]);
   for(const [panel] of panels) {
     if(panel.matches('details')) continue;

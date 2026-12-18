@@ -1,3 +1,4 @@
+import {recipe} from './effects-core.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
@@ -107,7 +108,7 @@ function workspace(value) {
       v.every(n => Number.isFinite(n) && Math.abs(n) < 1e12)) ||
       position.every((n,i) => n === target[i])) throw Error('Invalid saved camera.');
   const mode=['all','model','sculpt','uv','paint','rig','animate','render'].includes(value.mode)?{mode:value.mode}:{};
-  return { workspace: { ...mode, ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
+  return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
 }
 
 function clipIndex(value) {

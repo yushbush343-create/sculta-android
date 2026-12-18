@@ -12,7 +12,7 @@ const vec3 = (v, name) => {
   return [...v];
 };
 const id = (v, name) => {
-  if (!/^[\w .-]{1,40}$/.test(String(v))) throw Error(`${name} names use letters, digits, spaces, dots and dashes.`);
+  if (v == null || !String(v).trim() || !/^[\w .-]{1,40}$/.test(String(v))) throw Error(`${name} names use letters, digits, spaces, dots and dashes.`);
   return String(v);
 };
 
@@ -24,8 +24,9 @@ export function parseWav(bytes) {
   let fmt = null, data = null;
   for (let o = 12; o + 8 <= bytes.length;) {
     const size = v.getUint32(o + 4, true), body = o + 8;
+    if (body + size > bytes.length || (tag(o) === 'fmt ' && size < 16)) throw Error('Truncated WAV chunk.');
     if (tag(o) === 'fmt ') fmt = { format: v.getUint16(body, true), channels: v.getUint16(body + 2, true), rate: v.getUint32(body + 4, true), bits: v.getUint16(body + 14, true) };
-    if (tag(o) === 'data') data = [body, Math.min(size, bytes.length - body)];
+    if (tag(o) === 'data') data = [body, size];
     o = body + size + (size & 1);
   }
   if (!fmt || !data) throw Error('WAV file is missing its format or data.');
@@ -34,16 +35,20 @@ export function parseWav(bytes) {
   if (channels < 1 || channels > 2) throw Error('Use mono or stereo audio.');
   if (rate < LIMITS.minRate || rate > LIMITS.maxRate) throw Error('Unsupported sample rate.');
   const width = bits / 8, frames = Math.floor(data[1] / (width * channels));
+  if (data[1] % (width * channels)) throw Error("Incomplete WAV frame.");
   if (frames < 1 || frames / rate > LIMITS.seconds) throw Error(`Audio must be under ${LIMITS.seconds} seconds.`);
   const out = Array.from({ length: channels }, () => new Float32Array(frames));
   for (let i = 0; i < frames; i++) for (let c = 0; c < channels; c++) {
     const p = data[0] + (i * channels + c) * width;
     out[c][i] = bits === 8 ? (bytes[p] - 128) / 128 : bits === 16 ? v.getInt16(p, true) / 32768
       : bits === 24 ? ((bytes[p] | bytes[p + 1] << 8 | bytes[p + 2] << 16) << 8 >> 8) / 8388608 : v.getFloat32(p, true);
+    if (!Number.isFinite(out[c][i])) throw Error('Invalid WAV sample.');
   }
   return { rate, channels: out };
 }
 export function toWav(left, right, rate) {
+  if (!Number.isInteger(rate)) throw Error('Invalid sample rate.');
+  num(rate, 'sample rate', LIMITS.minRate, LIMITS.maxRate);
   if (left.length !== right.length || !left.length) throw Error('Invalid audio channels.');
   const n = left.length, bytes = new Uint8Array(44 + n * 4), v = new DataView(bytes.buffer);
   const text = (o, s) => [...s].forEach((c, i) => { bytes[o + i] = c.charCodeAt(0); });
@@ -91,10 +96,13 @@ export function timeline(input = {}, assets) {
   if (new Set(tracks.map(t => t.id)).size !== tracks.length) throw Error('Track names must be unique.');
   if (tracks.reduce((n, t) => n + t.clips.length, 0) > LIMITS.clips) throw Error(`Use at most ${LIMITS.clips} clips.`);
   const listener = input.listener ?? {};
+  const forward = vec3(listener.forward ?? [0, 0, -1], 'listener forward');
+  const up = vec3(listener.up ?? [0, 1, 0], 'listener up');
+  norm(cross(norm(forward), norm(up)));
   return {
     master: num(input.master ?? 1, 'master gain', 0, 2), tracks,
     listener: { object: listener.object == null ? null : id(listener.object, 'Listener'), position: vec3(listener.position ?? [0, 0, 0], 'listener position'),
-      forward: vec3(listener.forward ?? [0, 0, -1], 'listener forward'), up: vec3(listener.up ?? [0, 1, 0], 'listener up') }
+      forward, up }
   };
 }
 
@@ -161,6 +169,7 @@ export function mix(tl, assets, { rate = 44100, duration = null, positionAt = nu
   num(rate, 'sample rate', LIMITS.minRate, LIMITS.maxRate);
   const length = duration ?? endTime(tl, assets);
   num(length, 'mix length', .01, LIMITS.seconds);
+  if (!Number.isInteger(rate) || length * rate > 12000000) throw Error('Invalid or oversized mix.');
   const frames = Math.ceil(length * rate), L = new Float32Array(frames), R = new Float32Array(frames);
   const solo = tl.tracks.some(t => t.solo), block = 256;
   for (const tr of tl.tracks) {
@@ -179,8 +188,8 @@ export function mix(tl, assets, { rate = 44100, duration = null, positionAt = nu
         }
         let pos = c.offset * a.rate + i * step;
         if (c.loop) pos %= srcFrames;
-        const i0 = pos | 0, f = pos - i0, i1 = c.loop ? (i0 + 1) % srcFrames : i0 + 1;
-        if (i1 >= srcFrames) break; // a one-shot ends with its source; a loop wraps instead
+        const i0 = pos | 0, f = pos - i0, i1 = c.loop ? (i0 + 1) % srcFrames : Math.min(srcFrames - 1, i0 + 1);
+        if (i0 >= srcFrames) break; // a one-shot ends with its source; a loop wraps instead
         const sl = a.channels[0][i0] * (1 - f) + a.channels[0][i1] * f, sr = right[i0] * (1 - f) + right[i1] * f;
         const total = len / rate;
         let env = c.gain;

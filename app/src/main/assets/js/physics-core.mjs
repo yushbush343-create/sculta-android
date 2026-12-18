@@ -98,7 +98,7 @@ export function createWorld(J, config) {
   const motion = { static: J.EMotionType_Static, dynamic: J.EMotionType_Dynamic, kinematic: J.EMotionType_Kinematic };
   for (const b of cfg.bodies) {
     const [x, y, z] = b.size;
-    const shape = b.shape === 'box' ? new J.BoxShape(new J.Vec3(x, y, z))
+    const shape = b.shape === 'box' ? new J.BoxShape(new J.Vec3(x, y, z), Math.min(.05, x/2, y/2, z/2))
       : b.shape === 'sphere' ? new J.SphereShape(x)
       : new J.CapsuleShape(Math.max(1e-3, y), x);
     const s = new J.BodyCreationSettings(shape, new J.RVec3(...b.position), new J.Quat(...b.rotation), motion[b.motion], b.motion === 'static' ? NON : MOVING);
@@ -117,7 +117,7 @@ export function createWorld(J, config) {
   let anchor = null;
   const world = () => anchor ??= (() => {
     const a = bodies.CreateBody(new J.BodyCreationSettings(new J.SphereShape(.01), new J.RVec3(0, 0, 0), new J.Quat(0, 0, 0, 1), J.EMotionType_Static, NON));
-    bodies.AddBody(a.GetID(), J.EActivation_DontActivate);
+    // Keep the anchor out of the broad phase so it cannot collide.
     return a;
   })();
   for (const c of cfg.constraints) {
