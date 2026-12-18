@@ -114,6 +114,36 @@ export function setTarget(control, target, pole) {
   return control;
 }
 
+// A straight chain can stall, or a backward step can put two joints at
+// the same point. Choose a feasible distance to the target at each joint
+// using the reach interval of the remaining links, then intersect spheres.
+function foldChain(points, lengths, target) {
+  const result = [points[0].slice()];
+  const longest = lengths.slice();
+  for (let i = longest.length - 2; i >= 0; i--) longest[i] = Math.max(longest[i], longest[i+1]);
+  let remaining = lengths.reduce((a,b)=>a+b,0);
+  for (const [i, length] of lengths.entries()) {
+    remaining = Math.max(0, remaining-length);
+    const start = result[i], offset = sub(target,start), distance = len(offset);
+    const original = sub(points[i+1],points[i]);
+    if (distance < 1e-12) {
+      result.push(add(start,original));
+      continue;
+    }
+    const axis = mul(offset,1/distance);
+    const lower = Math.max(Math.abs(distance-length), 2*(longest[i+1]??0)-remaining);
+    const upper = Math.min(distance+length,remaining);
+    const radius = (lower+upper)/2;
+    const projection = (distance*distance+length*length-radius*radius)/(2*distance);
+    const along = Math.max(-length,Math.min(length,projection));
+    let side = sub(original,mul(axis,dot(original,axis)));
+    if (len(side)<1e-12) side=cross(axis,Math.abs(axis[1])<.9?[0,1,0]:[1,0,0]);
+    const height = Math.sqrt(Math.max(0,length*length-along*along));
+    result.push(add(add(start,mul(axis,along)),mul(unit(side),height)));
+  }
+  return result;
+}
+
 // FABRIK for longer chains (spine, tail). Keeps lengths and the root fixed; leaves the chain straight at an unreachable target.
 export function solveChain(points, target, { iterations = 24, tolerance = 1e-4 } = {}) {
   if (!Array.isArray(points) || points.length < 2) throw new RangeError('A chain needs at least two points.');
@@ -125,18 +155,33 @@ export function solveChain(points, target, { iterations = 24, tolerance = 1e-4 }
     return [root,mid,tip];
   }
   const out = points.map((p) => [...p]), root = out[0];
-  if (len(sub(target, root)) >= total) {
+  const distance=len(sub(target,root));
+  const longest=lengths.indexOf(Math.max(...lengths));
+  if(distance < 2*lengths[longest]-total){
+    const axis=distance>1e-12?unit(sub(target,root)):unit(sub(points[longest+1],points[longest]));
+    for(let i=0;i<lengths.length;i++) out[i+1]=add(out[i],mul(axis,i===longest?lengths[i]:-lengths[i]));
+    return out;
+  }
+  if (distance >= total) {
     const dir = unit(sub(target, root));
     for (let i = 1; i < out.length; i++) out[i] = add(out[i - 1], mul(dir, lengths[i - 1]));
     return out;
   }
   for (let it = 0; it < iterations && len(sub(out.at(-1), target)) > tolerance; it++) {
     out[out.length - 1] = [...target];
-    for (let i = out.length - 2; i >= 0; i--) out[i] = add(out[i + 1], mul(unit(sub(out[i], out[i + 1])), lengths[i]));
+    for (let i = out.length - 2; i >= 0; i--) {
+      const direction=sub(out[i],out[i+1]);
+      if(len(direction)<1e-12) return foldChain(points,lengths,target);
+      out[i]=add(out[i+1],mul(unit(direction),lengths[i]));
+    }
     out[0] = [...root];
-    for (let i = 1; i < out.length; i++) out[i] = add(out[i - 1], mul(unit(sub(out[i], out[i - 1])), lengths[i - 1]));
+    for (let i = 1; i < out.length; i++) {
+      const direction=sub(out[i],out[i-1]);
+      if(len(direction)<1e-12) return foldChain(points,lengths,target);
+      out[i]=add(out[i-1],mul(unit(direction),lengths[i-1]));
+    }
   }
-  return out;
+  return len(sub(out.at(-1),target))>tolerance ? foldChain(points,lengths,target) : out;
 }
 
 // Joint limits for a ball joint: the bone may not leave a cone of `maxAngle` radians around `axis`.

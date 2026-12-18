@@ -103,10 +103,6 @@ export function chainPose(chain){
 
 export function solveRigChain(chain,target,cones=[]){
   const {points,reach}=chainPose(chain),goal=V(...target);
-  const guide=goal.lengthSq()>1e-12?goal.clone():V(...points[1]);
-  // FABRIK needs a bend direction for a perfectly straight chain folding inward.
-  if(goal.length()<reach&&points.slice(1).every(p=>V(...p).cross(guide).length()<1e-6))
-    points[1]=V(...points[1]).addScaledVector(perpendicular(guide.normalize(),V(0,1,0)),reach*.001).toArray();
   const desired=solveChain(points,target,{iterations:48,tolerance:1e-6});
   const before=chain.map(b=>b.quaternion.clone()),q=new Quaternion(),p=V();
   try {

@@ -128,3 +128,18 @@ test('an exact folded IK limit cannot produce non-finite joint positions',()=>{
   close(pose.tip,[0,0,0]);
   assert.ok(Math.abs(dist(pose.root,pose.mid)-1)<1e-6);
 });
+
+test('straight chains fold onto internal joints without stretching or singularities',()=>{
+  const points=[0,1,2,3].map(y=>[0,y,0]);
+  for(const y of [0,1,1.5,2,2.95]){
+    const goal=[0,y,0];
+    const solved=solveChain(points,goal);
+    close(solved[0],points[0]);
+    close(solved.at(-1),goal,2e-4);
+    for(let i=1;i<solved.length;i++) assert.ok(Math.abs(dist(solved[i],solved[i-1])-1)<1e-6);
+  }
+});
+test('a bent chain can reach the prior penultimate joint',()=>{
+  const points=[[0,0,0],[0,1,0],[1,1,0],[2,1,0]];
+  close(solveChain(points,points[2]).at(-1),points[2],2e-4);
+});

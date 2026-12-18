@@ -188,6 +188,16 @@ export function reset(mesh,state){
   }
 }
 
+// Auto-rig moves existing garments from a static mesh to a new SkinnedMesh.
+// Keep their drape and settings but rebuild contact against the new owner.
+export function rebindOutfit(mesh){
+  const state=outfit(mesh);
+  if(!state) return;
+  state.bodyCollider=makeWardrobeCollider(mesh);
+  state.collisionMode='proxy';
+  state.onCollisionMode?.();
+}
+
 export function detach(mesh){
   for(const p of outfit(mesh)?.parts??[]){
     live.delete(p.mesh);

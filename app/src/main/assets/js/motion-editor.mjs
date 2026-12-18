@@ -1,4 +1,4 @@
-import { mountStripComposer } from './strip-composer.mjs';
+import { mountStripComposer, onPanelOpen } from './strip-composer.mjs';
 import { clips as sceneClips } from './morph.mjs';
 import {bakeAnimationKeys,createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
@@ -193,21 +193,7 @@ export function bindMotion(getView,save){
       rows.length!==(current?.tracks.length??0)+3*(view.animationTracks.size+
         [...view.riggedMeshes.values()].reduce((sum,s)=>sum+s.tracks.size,0))) rebuild();
   };
-  let observedOpen=false;
-  function syncDisclosure(){
-    if (observedOpen===panel.open) return;
-    observedOpen=panel.open;
-    if (observedOpen) { rebuild(); refreshStrips(); }
-  }
-  // A native details toggle event is deferred. Populate controls atomically
-  // with summary activation, including keyboard-generated clicks.
-  panel.querySelector(':scope > summary').addEventListener('click',event=>{
-    if (event.defaultPrevented) return;
-    event.preventDefault();
-    panel.open=!panel.open;
-    syncDisclosure();
-  });
-  panel.ontoggle=syncDisclosure;
+  onPanelOpen(panel,()=>{rebuild();refreshStrips();});
   picker.onchange=()=>select();
   axis.onchange=showKey;
   el('curve').onclick=e=>{

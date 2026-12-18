@@ -1,7 +1,7 @@
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
-import {outfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
+import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume} from './limb.mjs';
 import {baseBinding} from './bases.mjs';
@@ -2449,6 +2449,7 @@ export class ScultaViewport {
     const skeleton = new THREE.Skeleton(rig.bones.map((bone) => boneObjects.get(bone.id)));
     skinned.bind(skeleton);
     skinned.normalizeSkinWeights();
+    rebindOutfit(skinned);
     skinned.updateMatrixWorld(true);
     const helper = new THREE.SkeletonHelper(skinned);
     helper.material.depthTest = false;

@@ -35,7 +35,10 @@ try:
         page.fill('#animation-time','1')
         page.tap('#animation-keyframe')
         page.tap('#motion-panel > summary')
-        page.tap('#strip-composer > summary')
+        assert page.locator('#strip-composer > summary').evaluate('''summary=>{
+            summary.click();
+            return [...document.querySelectorAll("#strip-composer select:first-of-type option")].some(o=>o.textContent==='wave');
+        }'''), 'Strip source must be available immediately on open'
         composer = page.locator('#strip-composer')
         add = composer.get_by_role('button', name='Add strip')
         add.tap()

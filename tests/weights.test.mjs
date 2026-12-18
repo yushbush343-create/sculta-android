@@ -133,3 +133,17 @@ test('removing a sole dense weight transfers it to another bone and counts only 
   assert.equal(paintWeights(one,1,pos,0,pos,1,1,'subtract'),0);
   assert.deepEqual([...one],[1]);
 });
+
+test('a malformed root cannot drop the only influence on subtraction',()=>{
+  const w=Float32Array.of(1,0);
+  assert.equal(paintWeights(w,2,[0,0,0],0,[0,0,0],1,1,'subtract',{root:.5}),1);
+  assert.deepEqual([...w],[0,1]);
+});
+test('invalid smoothing settings leave the weights intact',()=>{
+  const w=Float32Array.of(1,0,0,1);
+  const neighbors=[new Set([1]),new Set([0])];
+  for(const options of [{factor:NaN},{iterations:1.5},{iterations:-1}]){
+    assert.throws(()=>smoothWeights(w,2,neighbors,options),RangeError);
+    assert.deepEqual([...w],[1,0,0,1]);
+  }
+});

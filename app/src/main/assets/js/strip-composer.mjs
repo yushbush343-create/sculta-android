@@ -106,6 +106,25 @@ function node(tag,text) {
   return out;
 }
 
+export function onPanelOpen(panel,refresh){
+  let observedOpen=false;
+  function syncDisclosure(){
+    if (observedOpen===panel.open) return;
+    observedOpen=panel.open;
+    if (observedOpen) refresh();
+  }
+  // A native details toggle event is deferred. Populate controls atomically
+  // with summary activation, including keyboard-generated clicks.
+  panel.querySelector(':scope > summary').addEventListener('click',event=>{
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    panel.open=!panel.open;
+    syncDisclosure();
+  });
+  panel.ontoggle=syncDisclosure;
+  syncDisclosure();
+}
+
 export function mountStripComposer(parent,getView,save,THREE,listNative) {
   const panel=node('details');
   panel.id='strip-composer';
@@ -237,6 +256,6 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
       status.textContent='Created '+clip.name+' · '+clip.duration.toFixed(2)+' s. Source clips are unchanged.';
     }catch(error){status.textContent=error.message;}
   };
-  panel.ontoggle=refresh;
+  onPanelOpen(panel,refresh);
   return refresh;
 }

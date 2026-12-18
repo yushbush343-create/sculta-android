@@ -37,7 +37,7 @@ export function normalizeRows(dense, B) {
 // Both paint paths transfer an otherwise unassigned remainder to a valid bone.
 export function fallbackWeightBone(bone, boneCount, root = 0) {
   if (boneCount < 2) return -1;
-  return root >= 0 && root < boneCount && root !== bone ? root : bone === 0 ? 1 : 0;
+  return Number.isInteger(root) && root >= 0 && root < boneCount && root !== bone ? root : bone === 0 ? 1 : 0;
 }
 
 function setWeight(r, bone, target, fallback) {
@@ -84,7 +84,8 @@ export function vertexNeighbors(indices, count) {
 
 // Blends each vertex toward the average of its neighbours. Rows stay normalized because averages of normalized rows are.
 export function smoothWeights(dense, B, neighbors, { iterations = 1, factor = .5, protect = () => false } = {}) {
-  if (factor < 0 || factor > 1) throw new RangeError('Smooth factor must be from 0 to 1.');
+  if (!Number.isSafeInteger(iterations) || iterations < 0) throw new RangeError('Smooth iterations must be a nonnegative integer.');
+  if (!Number.isFinite(factor) || factor < 0 || factor > 1) throw new RangeError('Smooth factor must be from 0 to 1.');
   for (let it = 0; it < iterations; it++) {
     const src = Float32Array.from(dense);
     for (let v = 0; v < neighbors.length; v++) {

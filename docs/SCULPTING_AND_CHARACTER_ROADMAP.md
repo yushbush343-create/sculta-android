@@ -592,6 +592,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Cancel an unfinished hair guide drag when switching guides or changing the front/side view.~~ Earlier guide edits remain in place.
   - [ ] Measure hair-card overdraw on physical Android.
 - [ ] 55. **Clothing and simulation** — Live fabric and contact behavior is browser-verified; complex contact and physical-device verification remain open.
+  - [x] ~~Rebuild garment collision against the skinned mesh when binding a previously dressed static character. Chromium verified the change from proxy to posed surface before reopening.~~
   - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
   - [x] ~~Use the actual posed skinned triangles for local wardrobe contact within the mesh budget.~~ Larger, invalid or static skins use proxies, and the local projection is not a deep-penetration solver.
   - [x] ~~Sample wind on each fixed simulation step.~~ Matching 30 Hz and 60 Hz runs on the same body now produce the same drape.
@@ -612,6 +613,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Infer a bend for clearly separated arms that descend from shoulder to elbow to wrist.~~ Two fitted segments must agree at the elbow and improve substantially on a straight fit; both sides must validate.
   - [ ] Extend arbitrary non-T fitting to crossed, occluded and raised arms. Unclear silhouettes still need an explicit manual correction.
 - [ ] 57. **IK/FK and constraints** — The pole-controlled limb path and multi-joint chain controls are live. Device and broader rig cases are not signed off.
+  - [x] ~~Handle straight chains and targets on existing joints without dividing by zero or stretching links. Keep live segment lengths unchanged during the solve.~~
   - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
   - [x] ~~Drag viewport target and pole handles, cancel drags without moving the pose, and keep rest-axis IK twist limits after project reopen.~~ Verified without placing handle geometry into exported scenes.
   - [x] ~~Cancel a viewport IK drag when its rig or chain changes before release.~~ A canceled drag does not clear unrelated edits.
@@ -619,6 +621,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Connect the chain solver and rest swing cones to the live limb editor.~~ Select two to six adjacent segments per end bone, key the whole chain and reopen the configuration. Two segments retain pole/twist handling; longer chains use an end target and shared cone.
   - [ ] Check multi-joint controls and constraints with imported rigs and extended poses on Android. Deliberate reach limits and zero/non-unit-scale rejections remain.
 - [ ] 58. **Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses. Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
+  - [x] ~~Keep weights normalized when the supplied root index is fractional. Reject invalid smoothing factors and iteration counts before editing.~~
   - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
   - [x] ~~Allow an exact 0% brush target and keep skin weights normalized.~~ The editor uses a valid alternate influence for a fully weighted root; an edit that a one-bone rig cannot represent is a no-op.
   - [x] ~~Preserve the pose while previewing rest-pose weight paint.~~ Leaving the tool restores the prior transforms; export ends the temporary preview rather than saving the rest pose.
@@ -626,6 +629,7 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
   - [x] ~~Use the same fallback bone selection in dense and live weight painting.~~ A full subtract transfers weight to a valid alternate bone and no-op vertices are not counted.
   - [ ] Check stroke performance and heat-map cost on dense meshes on Android.
 - [ ] 59. **Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing. Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
+  - [x] ~~Populate the strip source picker on activation. Both the strip picker and the motion track picker now have same-event regression checks.~~
   - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
   - [x] ~~Edit and persist outgoing Bézier handles for native object/bone keys in the Dope sheet; bake the same curve on export.~~ Capturing an original character’s motion also finds its imported wave.
   - [x] ~~Compose strips on screen with overlap, speed, repeat, fades, weight and masks without replacing the sources.~~ The baked clip saves, reopens, and exports to GLB.
@@ -687,6 +691,10 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 **51–60 connected-face, cloth and bent-arm audit** — 471 JS/WASM checks passed. Browser tests exercised dense bent-arm fitting, facial project reopen, and the full character workflow. Blender 4.3.2 verified the animated character and facial FBX exports. The cloth sweep regression uses a synthetic skinned limb. Physical Android performance, real file picker and Roblox Studio import remain separate acceptance checks.
 
 **51–60 Android QA build** — Source commit `2d151409ea1683b32482ff785be9d5536fdf06b3`; built locally with Gradle 8.9 and SDK Build Tools 35.0.0. Four Android JVM unit tests passed; the signed APK launcher manifest and all 107 bundled assets were verified. The QA application ID is `dev.sculta.mobile.qa5160` so it installs separately from the normal app. APK SHA-256: `9dc931a464811ece96cf8771ef5319ed5bc78204412b2a8527c5a524e050b824`. Tecno runtime, Android document picker and Roblox Studio import are still open.
+
+**Character integration follow-up** — The original failing character test from `7b050da` passed unchanged against this build. The current pipeline test also confirmed that Body.position is available immediately. Blender imported the character and facial animation FBX files and the wardrobe GLB.
+
+- [ ] On the Tecno, fit a cape before Auto-rig, start motion preview and check the contact label. Try a straight multi-joint chain with the target at its root and at intermediate joints. Open the motion and strip panels immediately after restoring the project. Compare the animated export in Roblox Studio.
 
 **51–60 capability gates (open)** — A checked item above marks an implemented milestone, not Blender parity. Use the same named inputs, actions, poses and export settings in Sculta and a pinned Blender build; record Blender results rather than assigning an assumed score. Compare the end-to-end workflow on desktop under equivalent conditions and report Tecno results separately. Record median task time, manual corrections, failed round trips and visual defects from three repeat runs; compare technical output before calling a faster workflow a win.
 
