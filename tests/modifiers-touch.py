@@ -73,6 +73,8 @@ with sync_playwright() as p:
     page.locator('.scene-item').filter(has_text='part').last.tap()
     assert page.locator('#mod-target option:checked').inner_text().endswith('cutter')
     add('boolean')
+    cards.first.locator('[data-modifier-action=refresh]').tap()
+    assert 'cutter' in cards.first.inner_text()
     assert cards.count()==1,page.inner_text('#toast')
     cards.first.locator('[data-modifier-prop=operation]').select_option('add')
     assert cards.first.locator('[data-modifier-prop=operation]').input_value()=='add'

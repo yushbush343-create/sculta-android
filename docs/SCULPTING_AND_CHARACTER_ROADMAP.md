@@ -859,3 +859,18 @@ right = box(2,2,2) | move(1,0,0)
 The app runs strict WASM union followed by `remesh(voxel_size=...)`. Volume compensation uniformly scales the result about the bounds center. Thin details can vanish. The selected base color transfers. From Phase 14, new vertices interpolate mask weights on the nearest source triangle. New face centers take the closest source triangle’s set ID. A single part retains isolation when the selected label survives. Fusion renumbers sets across inputs and reveals all. Thin details and small sets can vanish. UVs, textures, weights and material assignments do not transfer. Apply modifiers first. Use static, indexed, closed leaf meshes without rigs, animation or morph targets. Limits are eight parts, 40,000 input triangles, 120,000 input vertices, three million estimated scanline visits, 40,000 output triangles and a 30-second preview timeout. These limits do not guarantee a fixed peak process size.
 
 **Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
+
+## 3D modeling follow-up · gap1
+
+- [x] ~~Size a static mesh on a local axis, optionally keeping proportions or volume. Rotate about a local center or face center. Align or snap the pivot along a parent axis.~~
+- [x] ~~Create and reopen cubic Bézier and weighted NURBS surface recipes. Insert a revised copy while retaining the original.~~
+- [x] ~~Preview and apply topology cleanup with undo. Recapture a Boolean or Shrinkwrap target without rebuilding the full stack manually.~~
+- [ ] Persistent relational CAD constraints, sketch solving, arbitrary knots, trimming and joined surface continuity.
+- [ ] Live modifier dependencies, broader mesh operations and automatic repairs for self-intersections and non-manifold geometry.
+- [ ] Physical Android verification. Check numeric entry, project reload, undo and redo, large patches and repeated Boolean target edits on the Tecno.
+
+Open **Model → Precision & curved surfaces**. Dimensions are measured in local geometry coordinates including object scale, excluding parent transforms. Locks apply to the current operation. For rotation around an edge-facing side, choose a pivot face axis perpendicular to the rotation axis.
+
+Control points are rows of [x, y, z, weight]. A Bézier patch has 16 unit-weight points. Cubic NURBS accepts square grids from 4 × 4 to 10 × 10 with clamped uniform knots. Choose 2–128 segments per axis. The result is an open triangle mesh. Use Read selected recipe to retrieve the original parameters, then insert a new copy. Later vertex edits do not modify the recipe.
+
+**Clean topology** merges identical positions with matching UVs, drops duplicate and zero-area triangles and removes unused vertices. It can smooth hard edges where duplicate positions share UVs. Use Preview counts only first. For Boolean or Shrinkwrap, choose the desired Target mesh and use Recapture on the modifier card. Later target changes require another recapture.

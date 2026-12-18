@@ -71,3 +71,13 @@ test('repair outward winding of an inverted tetrahedron',()=>{
   const m=editMesh({positions:[0,0,0,1,0,0,0,1,0,0,0,1],indices:[0,3,1,1,3,2,2,3,0,0,1,2]},{operation:'normals'});
   assert.deepEqual([...m.indices],[0,1,3,1,2,3,2,0,3,0,2,1]);
 });
+
+test('cleanup removes duplicate and collapsed faces and orphan points without welding UV seams',()=>{
+ const input={positions:[...positions,0,0,0,9,9,9],indices:[...indices,2,1,0,0,0,1,4,1,2],uv:[...uv,0,0,1,1]};
+ const result=editMesh(input,{operation:'cleanup'});
+ assert.deepEqual([...result.indices],indices);
+ assert.deepEqual([...result.uv],uv);
+ assert.deepEqual([...result.positions],positions);
+ input.uv[8]=.5;
+ assert.equal(editMesh(input,{operation:'cleanup'}).positions.length,15);
+});

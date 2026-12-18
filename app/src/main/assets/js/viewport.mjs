@@ -1689,6 +1689,8 @@ export class ScultaViewport {
 
     if (this.componentMode === 'object') {
       const object = this.selectedObject;
+      if(operation==='scale'&&object.scale.clone().multiply(vector).toArray().some(x=>!Math.fround(x)||!Number.isFinite(Math.fround(x))))
+        throw Error('Scale must keep all dimensions finite and nonzero.');
       this.recordEditHistory(object, 'object');
       if (operation === 'move') object.position.add(vector);
       else if (operation === 'rotate') object.rotation.set(
@@ -1740,7 +1742,7 @@ export class ScultaViewport {
       throw Error('Finish active tools and clear modifiers, masks, levels, face sets and shape keys first.');
     const required={ring:'edge',slide:'edge',refine:'face',loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'}[operation];
     if(required && mode!==required) throw Error('Switch to '+required+' mode first.');
-    if(mode==='object' && operation!=='normals') throw Error('Select vertices, edges or faces first.');
+    if(mode==='object' && !['normals','cleanup'].includes(operation)) throw Error('Select vertices, edges or faces first.');
     const ids=[...(this.componentSelections[mode]??[])];
     if(operation==='loop' && options.axis===-1 && ids.length) {
       const edge=this.topologyByObject.get(mesh.uuid).edges[ids[0]];

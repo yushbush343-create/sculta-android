@@ -1,3 +1,4 @@
+import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
@@ -282,6 +283,12 @@ function renderModifierStack() {
       actions.append(button);
     }
     head.append(name, actions); card.append(head);
+    if(modifier.target){
+      const refresh=document.createElement('button');
+      refresh.dataset.modifierAction='refresh';
+      refresh.textContent='Recapture selected target mesh';
+      card.append(refresh);
+    }
     const addField = (labelText, prop, value, type = 'number', options = null) => {
       const label = document.createElement('label');
       label.append(document.createTextNode(labelText));
@@ -1348,6 +1355,10 @@ el('modifier-stack-list').addEventListener('click', (event) => {
     if (action === 'toggle') {
       const modifier = viewport.selectedModifierStack().find((item) => item.id === id);
       viewport.changeModifier(id, { enabled: !modifier.enabled });
+    } else if(action==='refresh'){
+      const target=viewport.captureTarget(viewport.selectedObject,el('mod-target').value);
+      viewport.changeModifier(id,{target});
+      scheduleCheckpoint();
     } else if (action === 'up') viewport.reorderModifier(id, -1);
     else if (action === 'down') viewport.reorderModifier(id, 1);
     else if (action === 'remove') viewport.deleteModifier(id);
@@ -1670,10 +1681,11 @@ async function createBase(base,animation,clips){
     const view=await ensureViewport();
     if(!view) throw Error('The interactive viewport is unavailable.');
     const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true,animations:clips??[]}));
+    const patch=base.userData.scultaSurface;
     const landscape=base.userData.scultaLandscape;
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
-    const filename=landscape||vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
+    const filename=patch||landscape||vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
       [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
@@ -1682,13 +1694,13 @@ async function createBase(base,animation,clips){
     if(clips) el('project-name').value='Original Character';
     updateLineCount();
     persistDraft();
-    if(landscape||vessel||panels){
+    if(patch||landscape||vessel||panels){
       view.selectObject(view.modelRoot.getObjectByName(base.name).uuid);
       buildTime.textContent=base.name+' · REV '+(++currentRevision);
       inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
-      notify(landscape?'Landscape ready.':panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
+      notify(patch?'Surface ready.':landscape?'Landscape ready.':panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
       return true;
     }
     if(clips){
@@ -1725,6 +1737,7 @@ bindOriginalCharacter(createBase,notify);
 
 bindVessel(()=>viewport,createBase);
 bindLandscape(()=>viewport,createBase);
+bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);

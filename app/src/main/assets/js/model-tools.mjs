@@ -127,6 +127,27 @@ function checkPatch(t,points,first) {
 
 export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='vertex',distance,delta,axis=0,fraction=.5,minEdge=0}) {
   requireEdit(indices.length<=300000,'Use a mesh with at most 100,000 triangles.');
+  if(operation==='cleanup'){
+    requireEdit(!mask?.some(Boolean)&&positions.length%3===0&&indices.length%3===0&&positions.every(Number.isFinite)&&
+      (!uv||uv.length===positions.length/3*2&&uv.every(Number.isFinite)),'Clear masks and check geometry before cleanup.');
+    const canonical=new Map(),seen=new Set(),clean=[];
+    const map=Array.from({length:positions.length/3},(_,i)=>{
+      const key=[positions[i*3],positions[i*3+1],positions[i*3+2],uv?.[2*i],uv?.[2*i+1]].join(',');
+      if(!canonical.has(key)) canonical.set(key,i);
+      return canonical.get(key);
+    });
+    for(let i=0;i<indices.length;i+=3){
+      const face=[map[indices[i]],map[indices[i+1]],map[indices[i+2]]];
+      requireEdit(!face.includes(undefined),'Invalid vertex index.');
+      const key=face.slice().sort((a,b)=>a-b).join(':');
+      if(seen.has(key)) continue;
+      const [a,b,c]=face.map(k=>new Vector3().fromArray(positions,k*3));
+      if(!b.sub(a).cross(c.sub(a)).lengthSq()) continue;
+      seen.add(key);clean.push(...face);
+    }
+    requireEdit(clean.length,'Cleanup would remove every face.');
+    indices=clean;
+  }
   const t=buildMeshTopology(positions,indices);
   requireEdit(t.edges.every(e=>e.faces.length<=2),'Non-manifold edge. Separate the surfaces first.');
   requireEdit(!uv || (uv.length===t.vertexCount*2 && uv.every(Number.isFinite)),'Invalid UV data.');
@@ -139,7 +160,7 @@ export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='ver
   };
   let faces=t.faces;
   let nextMask;
-  if(operation==='ring'||operation==='slide'){
+  if(operation==='cleanup') { /* Already cleaned before topology validation. */ } else if(operation==='ring'||operation==='slide'){
     requireEdit(ids.length===1,'Select one edge.');
     faces=panelEdit(t,points,tex,edges[0],fraction,operation==='slide');
   } else if(operation==='refine'){
@@ -240,7 +261,7 @@ export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='ver
   }
   const remap=new Map(),xyz=[],st=[];
   points.forEach((p,i)=>{
-    if(!used.has(i) && ['merge','dissolve'].includes(operation)) return;
+    if(!used.has(i) && ['merge','dissolve','cleanup'].includes(operation)) return;
     remap.set(i,xyz.length/3);
     xyz.push(p.x,p.y,p.z);
     if(tex) st.push(tex[i].x,tex[i].y);
@@ -249,7 +270,7 @@ export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='ver
     uv:tex?new Float32Array(st):undefined};
   const topology=buildMeshTopology(result.positions,result.indices);
   requireEdit(topology.edges.every(e=>e.faces.length<=2),'Edit would create a non-manifold edge.');
-  if(['merge','bridge','fill','dissolve'].includes(operation)) checkFans(topology);
+  if(['merge','bridge','fill','dissolve','cleanup'].includes(operation)) checkFans(topology);
   if(operation==='bridge' || operation==='fill') checkPatch(topology,points,t.faceCount);
   const a=new Vector3(),b=new Vector3(),c=new Vector3();
   for(const [i,j,k] of topology.faces) {

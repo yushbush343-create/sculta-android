@@ -771,12 +771,12 @@ body.focus-view { overflow:hidden; }
 #landscape #land-create { background:#72e4bd; color:#11221d; font-weight:700 }
 @media(max-width:360px) { #landscape .sculpt-actions { grid-template-columns:1fr } }
 
-#library { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
-#library label { display:block; margin-top:.65rem }
-#library :is(input,select,button) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:#edf9f5; background:#152221; border:1px solid #51766e; border-radius:.5rem; font-size:1rem }
-#library :focus-visible { outline:3px solid #72e4bd }
+:is(#library,#surface) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
+:is(#library,#surface) label { display:block; margin-top:.65rem }
+:is(#library,#surface) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:#edf9f5; background:#152221; border:1px solid #51766e; border-radius:.5rem; font-size:1rem }
+:is(#library,#surface) :focus-visible { outline:3px solid #72e4bd }
 #asset-status { color:#93eace }
 #asset-preview { width:min(100%,224px); border-radius:.5rem }
-#library #asset-use:enabled { background:#72e4bd; color:#11221d }
-#library button:disabled { opacity:.6 }
-@media(max-width:360px) { #library .sculpt-actions { grid-template-columns:1fr } }
+:is(#library,#surface) #asset-use:enabled { background:#72e4bd; color:#11221d }
+:is(#library,#surface) button:disabled { opacity:.6 }
+@media(max-width:360px) { :is(#library,#surface) .sculpt-actions { grid-template-columns:1fr } }
