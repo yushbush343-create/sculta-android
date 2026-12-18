@@ -481,10 +481,17 @@
           <small>Size and rotation use local axes. Align and snap place the pivot in parent coordinates.</small>
           <button id="patch-apply">Apply to selected mesh</button>
           <p id="patch-status" role="status"></p>
+          <label>Closed XY sketch and constraints<textarea id="patch-sketch" rows="8"></textarea></label>
+          <small>Point numbers start at 0. Rules use [“x” or “y”, point, coordinate], [“horizontal” or “vertical”, first, second] or [“distance”, first, second, length]. Use JSON quotes.</small>
+          <button id="patch-solve">Solve dimensions</button>
+          <button id="patch-extrude">Extrude as new mesh</button>
+          <button id="patch-restore">Read selected sketch</button>
           <label>Cubic patch<select id="patch-type"><option>NURBS</option><option>Bezier</option></select></label>
           <label>Segments per axis<input id="patch-steps" type="number" min="2" max="128" value="24"></label>
           <label>Control points [X, Y, Z, weight]<textarea id="patch-points" rows="7" spellcheck="false"></textarea></label>
           <small>Enter rows in order. Bézier uses 4 × 4 with unit weights. NURBS supports square grids from 4 × 4 to 10 × 10 with positive weights and clamped uniform knots.</small>
+          <label>Trim [U start, U end, V start, V end] and optional knots<textarea id="patch-domain" rows="3"></textarea></label>
+          <label><input id="patch-extend" type="checkbox"> Join a tangent extension at U end</label>
           <button id="patch-read">Read selected recipe</button>
           <button id="patch-reset">Reset recipe</button>
           <button id="patch-insert">Insert as new mesh</button>
@@ -618,6 +625,7 @@
             <button data-mesh-tool="bridge">Bridge edges</button>
             <button data-mesh-tool="fill">Fill hole</button>
             <button data-mesh-tool="dissolve">Dissolve vertex</button>
+            <button data-mesh-tool="separate">Split non-manifold junctions</button>
             <button data-mesh-tool="cleanup">Clean topology</button>
             <button data-mesh-tool="normals">Repair normals</button>
             <label>Distance<input id="mesh-distance" type="number" value="0.01" min="0" step="any"></label>

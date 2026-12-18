@@ -54,5 +54,11 @@ with sync_playwright() as p:
     page.check('#preview-mesh')
     page.tap('[data-mesh-tool=cleanup]')
     assert '512' in page.inner_text('#tool-report'),page.inner_text('#tool-report')
+    page.tap('#patch-solve')
+    page.tap('#patch-extrude')
+    assert 'extruded' in page.inner_text('#patch-status')
+    page.fill('#patch-sketch','{}')
+    page.tap('#patch-restore')
+    assert len(json.loads(page.input_value('#patch-sketch'))['rules'])==8
     assert not errors
     print('PASS')

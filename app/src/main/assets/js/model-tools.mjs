@@ -149,7 +149,7 @@ export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='ver
     indices=clean;
   }
   const t=buildMeshTopology(positions,indices);
-  requireEdit(t.edges.every(e=>e.faces.length<=2),'Non-manifold edge. Separate the surfaces first.');
+  requireEdit(operation==='separate'||t.edges.every(e=>e.faces.length<=2),'Non-manifold edge. Separate the surfaces first.');
   requireEdit(!uv || (uv.length===t.vertexCount*2 && uv.every(Number.isFinite)),'Invalid UV data.');
   const points=Array.from({length:t.vertexCount},(_,i)=>new Vector3().fromArray(positions,3*i));
   const tex=uv && points.map((_,i)=>new Vector2().fromArray(uv,2*i));
@@ -160,7 +160,34 @@ export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='ver
   };
   let faces=t.faces;
   let nextMask;
-  if(operation==='cleanup') { /* Already cleaned before topology validation. */ } else if(operation==='ring'||operation==='slide'){
+  if(operation==='separate'){
+    requireEdit(!mask?.some(Boolean),'Clear masks before separating junctions.');
+    const detached=new Set(t.edges.flatMap(e=>e.faces.slice(2)));
+    const incident=Array.from({length:t.vertexCount},()=>new Set());
+    faces=t.faces.map((f,i)=>{
+      for(const v of f) incident[v].add(i);
+      return f.slice();
+    });
+    // Keep one vertex per connected fan. Isolate excess sheets at branching edges.
+    incident.forEach((remaining,v)=>{
+      let first=true;
+      while(remaining.size){
+        const group=new Set([remaining.values().next().value]);
+        const copy=first?v:points.length;
+        if(!first){points.push(points[v].clone());if(tex) tex.push(tex[v].clone());}
+        first=false;
+        for(const i of group){
+          remaining.delete(i);
+          faces[i][t.faces[i].indexOf(v)]=copy;
+          if(detached.has(i)) continue;
+          for(const edge of t.faceEdges[i]){
+            const e=t.edges[edge];
+            if(e.a===v||e.b===v) for(const f of e.faces) if(!detached.has(f)&&remaining.has(f)) group.add(f);
+          }
+        }
+      }
+    });
+  } else if(operation==='cleanup') { /* Already cleaned before topology validation. */ } else if(operation==='ring'||operation==='slide'){
     requireEdit(ids.length===1,'Select one edge.');
     faces=panelEdit(t,points,tex,edges[0],fraction,operation==='slide');
   } else if(operation==='refine'){
@@ -270,7 +297,7 @@ export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='ver
     uv:tex?new Float32Array(st):undefined};
   const topology=buildMeshTopology(result.positions,result.indices);
   requireEdit(topology.edges.every(e=>e.faces.length<=2),'Edit would create a non-manifold edge.');
-  if(['merge','bridge','fill','dissolve','cleanup'].includes(operation)) checkFans(topology);
+  if(['merge','bridge','fill','dissolve','cleanup','separate'].includes(operation)) checkFans(topology);
   if(operation==='bridge' || operation==='fill') checkPatch(topology,points,t.faceCount);
   const a=new Vector3(),b=new Vector3(),c=new Vector3();
   for(const [i,j,k] of topology.faces) {

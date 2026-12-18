@@ -81,3 +81,10 @@ test('cleanup removes duplicate and collapsed faces and orphan points without we
  input.uv[8]=.5;
  assert.equal(editMesh(input,{operation:'cleanup'}).positions.length,15);
 });
+
+test('separate non-manifold junctions without dropping triangles',()=>{
+ const result=editMesh({positions:[...positions,0,0,1],indices:[...indices,0,2,4],uv:[...uv,1,1]},{operation:'separate'});
+ assert.equal(result.indices.length,9);
+ assert.ok(result.topology.edges.every(e=>e.faces.length<=2));
+ assert.equal(result.uv.length,result.positions.length/3*2);
+});

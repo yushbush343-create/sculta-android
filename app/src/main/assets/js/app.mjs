@@ -287,7 +287,10 @@ function renderModifierStack() {
       const refresh=document.createElement('button');
       refresh.dataset.modifierAction='refresh';
       refresh.textContent='Recapture selected target mesh';
-      card.append(refresh);
+      const link=document.createElement('button');
+      link.dataset.modifierAction='link';
+      link.textContent=modifier.live?'Freeze target':'Follow target transforms';
+      card.append(refresh,link);
     }
     const addField = (labelText, prop, value, type = 'number', options = null) => {
       const label = document.createElement('label');
@@ -1355,6 +1358,10 @@ el('modifier-stack-list').addEventListener('click', (event) => {
     if (action === 'toggle') {
       const modifier = viewport.selectedModifierStack().find((item) => item.id === id);
       viewport.changeModifier(id, { enabled: !modifier.enabled });
+    } else if(action==='link'){
+      const m=viewport.selectedModifierStack().find(item=>item.id===id);
+      viewport.changeModifier(id,{live:!m.live});
+      scheduleCheckpoint();
     } else if(action==='refresh'){
       const target=viewport.captureTarget(viewport.selectedObject,el('mod-target').value);
       viewport.changeModifier(id,{target});

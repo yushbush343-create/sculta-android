@@ -1681,6 +1681,45 @@ export class ScultaViewport {
     this.trimEditHistory();
   }
 
+  // Stage all affected evaluations before changing geometry or undo history.
+  commitPose(object,change,record=true){
+    const prior=this.captureEditHistory(object,'object');
+    const updates=[];
+    try{
+      change();
+      object.updateMatrixWorld(true);
+      const targets=new Map(),moved=new Set();
+      object.traverse(o=>moved.add(o));
+      this.modelRoot?.traverse(o=>{
+        const id=o.userData.scultaTargetId;
+        if(id) targets.set(id,targets.has(id)?null:o);
+      });
+      this.modelRoot?.traverse(mesh=>{
+        const stack=this.modifierStacks?.get(mesh.uuid);
+        if(!stack?.some(m=>m.live&&(moved.has(mesh)||moved.has(targets.get(m.target?.link))))) return;
+        const next=stack.map(m=>{
+          if(!m.live) return m;
+          const target=targets.get(m.target?.link);
+          if(!target) throw Error('Missing or ambiguous modifier target. Recapture it first.');
+          return {...m,target:this.captureTarget(mesh,target.uuid)};
+        });
+        const data=evaluateModifierStack(this.baseMeshesByObject.get(mesh.uuid),next);
+        updates.push({mesh,next,data,topology:buildMeshTopology(data.positions,data.indices)});
+      });
+    }catch(error){
+      object.position.copy(prior.position);object.scale.copy(prior.scale);object.quaternion.copy(prior.quaternion);
+      object.updateMatrixWorld(true);
+      throw error;
+    }
+    if(record){this.editHistory.push(prior);this.trimEditHistory();}
+    for(const {mesh,next,data,topology} of updates){
+      this.replaceMeshBuffers(mesh,data.positions,data.indices,data.uv);
+      this.topologyByObject.set(mesh.uuid,topology);
+      this.modifierStacks.set(mesh.uuid,next);
+    }
+    this.selectionBox?.update();
+  }
+
   applyTransform({ operation = 'move', values = [0, 0, 0] } = {}) {
     if (!this.selectedObject) throw new Error('Select a mesh in the viewport or scene hierarchy first.');
     if (!['move', 'rotate', 'scale'].includes(operation)) throw new TypeError('Transform must be move, rotate, or scale.');
@@ -1691,7 +1730,7 @@ export class ScultaViewport {
       const object = this.selectedObject;
       if(operation==='scale'&&object.scale.clone().multiply(vector).toArray().some(x=>!Math.fround(x)||!Number.isFinite(Math.fround(x))))
         throw Error('Scale must keep all dimensions finite and nonzero.');
-      this.recordEditHistory(object, 'object');
+      this.commitPose(object,()=>{
       if (operation === 'move') object.position.add(vector);
       else if (operation === 'rotate') object.rotation.set(
         object.rotation.x + THREE.MathUtils.degToRad(vector.x),
@@ -1699,8 +1738,7 @@ export class ScultaViewport {
         object.rotation.z + THREE.MathUtils.degToRad(vector.z)
       );
       else object.scale.multiply(vector);
-      object.updateMatrixWorld(true);
-      this.selectionBox?.update();
+      });
     } else {
       const mesh = this.selectedObject;
       const topology = this.topologyByObject.get(mesh.uuid);
@@ -1742,7 +1780,7 @@ export class ScultaViewport {
       throw Error('Finish active tools and clear modifiers, masks, levels, face sets and shape keys first.');
     const required={ring:'edge',slide:'edge',refine:'face',loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'}[operation];
     if(required && mode!==required) throw Error('Switch to '+required+' mode first.');
-    if(mode==='object' && !['normals','cleanup'].includes(operation)) throw Error('Select vertices, edges or faces first.');
+    if(mode==='object' && !['normals','cleanup','separate'].includes(operation)) throw Error('Select vertices, edges or faces first.');
     const ids=[...(this.componentSelections[mode]??[])];
     if(operation==='loop' && options.axis===-1 && ids.length) {
       const edge=this.topologyByObject.get(mesh.uuid).edges[ids[0]];
@@ -2035,7 +2073,8 @@ export class ScultaViewport {
       [indices[i],indices[i+1]]=[indices[i+1],indices[i]];
     const uv=[];
     if(g.attributes.uv) for(let i=0;i<g.attributes.uv.count;i++) uv.push(g.attributes.uv.getX(i),g.attributes.uv.getY(i));
-    return {positions,indices,uv:uv.length?uv:undefined,name:other.name || 'Mesh'};
+    other.userData.scultaTargetId??=other.uuid;
+    return {link:other.userData.scultaTargetId,positions,indices,uv:uv.length?uv:undefined,name:other.name || 'Mesh'};
   }
 
   addModifier(type,targetId,operation) {
@@ -2078,6 +2117,17 @@ export class ScultaViewport {
     if (!mesh?.isMesh) throw new Error('Select a mesh first.');
     const stack = this.selectedModifierStack();
     const next = updateModifier(stack, id, changes);
+    const edited=next.find(m=>m.id===id);
+    if(edited.live){
+      const matches=[];
+      this.modelRoot.traverse(o=>{if(o.userData.scultaTargetId&&o.userData.scultaTargetId===edited.target?.link) matches.push(o);});
+      if(matches.length!==1) throw Error('Recapture a unique target first.');
+      const other=matches[0];
+      if(this.modifierStacks.get(other.uuid)?.some(m=>m.live)||
+        [...this.modifierStacks.values()].some(list=>list.some(m=>m.live&&m.target?.link===mesh.userData.scultaTargetId)))
+        throw Error('Live links support one level. Freeze the other link first.');
+      edited.target=this.captureTarget(mesh,other.uuid);
+    }
     this.refreshModifierGeometry(mesh, next);
     return next;
   }
@@ -2333,10 +2383,11 @@ export class ScultaViewport {
       this.topologyByObject.set(entry.mesh.uuid, buildMeshTopology(geometry.getAttribute('position').array, geometry.index.array));
       this.refreshComponentOverlay(); this.selectionBox?.update();
     } else if (entry.kind === 'object') {
-      entry.mesh.position.copy(entry.position);
-      entry.mesh.quaternion.copy(entry.quaternion);
-      entry.mesh.scale.copy(entry.scale);
-      entry.mesh.updateMatrixWorld(true);
+      this.commitPose(entry.mesh,()=>{
+        entry.mesh.position.copy(entry.position);
+        entry.mesh.quaternion.copy(entry.quaternion);
+        entry.mesh.scale.copy(entry.scale);
+      },false);
     } else {
       const geometry = entry.mesh.geometry;
       if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;

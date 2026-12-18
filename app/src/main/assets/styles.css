@@ -780,3 +780,4 @@ body.focus-view { overflow:hidden; }
 :is(#library,#surface) #asset-use:enabled { background:#72e4bd; color:#11221d }
 :is(#library,#surface) button:disabled { opacity:.6 }
 @media(max-width:360px) { :is(#library,#surface) .sculpt-actions { grid-template-columns:1fr } }
+#surface #patch-extend { display:inline-block; width:1.3rem; min-height:1.3rem; vertical-align:middle }

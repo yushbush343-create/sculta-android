@@ -36,3 +36,23 @@ test('independent pivot, proportions and volume constraints',()=>{
  assert.equal(precision(mesh,'snap',0,'center',1).position.x,1);
  assert.equal(precision(mesh,'align',0,'max',2).position.x,1.5);
 });
+test('trim domain and custom knots survive regeneration',()=>{
+ const trim=[.25,.75,0,1],m=surface({...patch,trim});
+ assert.equal(m.geometry.attributes.position.getX(0),-.75);
+ assert.deepEqual(m.userData.scultaSurface.trim,trim);
+ assert.throws(()=>surface({...patch,knotsU:[0,1]}));
+ assert.throws(()=>surface({...patch,trim:[.8,.1,0,1]}));
+});
+test('joined continuation shares seam and matches the tangent',()=>{
+ const m=surface({...patch,extend:true});
+ const p=m.geometry.attributes.position;
+ assert.equal(p.count,49*25);
+ assert.equal(p.getX(48),4.5);
+ assert.ok(Math.abs(p.getY(12*49+23)+p.getY(12*49+25)-2*p.getY(12*49+24))<.01);
+});
+test('sketch solves linked dimensions and rejects conflicts',async()=>{
+ const {solve,example}=await import('../app/src/main/assets/js/sketch.mjs');
+ const points=solve(example);
+ assert.ok(Math.abs(points[1][0]-3)<1e-5);
+ assert.throws(()=>solve({...example,rules:[...example.rules,['x',1,5]]}));
+});

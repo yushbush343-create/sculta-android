@@ -865,12 +865,20 @@ The app runs strict WASM union followed by `remesh(voxel_size=...)`. Volume comp
 - [x] ~~Size a static mesh on a local axis, optionally keeping proportions or volume. Rotate about a local center or face center. Align or snap the pivot along a parent axis.~~
 - [x] ~~Create and reopen cubic Bézier and weighted NURBS surface recipes. Insert a revised copy while retaining the original.~~
 - [x] ~~Preview and apply topology cleanup with undo. Recapture a Boolean or Shrinkwrap target without rebuilding the full stack manually.~~
-- [ ] Persistent relational CAD constraints, sketch solving, arbitrary knots, trimming and joined surface continuity.
-- [ ] Live modifier dependencies, broader mesh operations and automatic repairs for self-intersections and non-manifold geometry.
+- [x] ~~Solve and extrude closed XY sketches with saved dimension rules. Add rectangular UV trimming, custom clamped knots and a tangent extension.~~
+- [ ] Arbitrary trim loops, joining independently authored surfaces and persistent multi-object CAD constraints.
+- [x] ~~Follow direct target transforms for Boolean and Shrinkwrap. Split branching edges and disconnected vertex fans.~~
+- [ ] Multi-level dependencies, updates after target geometry edits, general self-intersection repair and watertight reconstruction.
 - [ ] Physical Android verification. Check numeric entry, project reload, undo and redo, large patches and repeated Boolean target edits on the Tecno.
 
 Open **Model → Precision & curved surfaces**. Dimensions are measured in local geometry coordinates including object scale, excluding parent transforms. Locks apply to the current operation. For rotation around an edge-facing side, choose a pivot face axis perpendicular to the rotation axis.
 
 Control points are rows of [x, y, z, weight]. A Bézier patch has 16 unit-weight points. Cubic NURBS accepts square grids from 4 × 4 to 10 × 10 with clamped uniform knots. Choose 2–128 segments per axis. The result is an open triangle mesh. Use Read selected recipe to retrieve the original parameters, then insert a new copy. Later vertex edits do not modify the recipe.
 
-**Clean topology** merges identical positions with matching UVs, drops duplicate and zero-area triangles and removes unused vertices. It can smooth hard edges where duplicate positions share UVs. Use Preview counts only first. For Boolean or Shrinkwrap, choose the desired Target mesh and use Recapture on the modifier card. Later target changes require another recapture.
+**Clean topology** merges identical positions with matching UVs, drops duplicate and zero-area triangles and removes unused vertices. It can smooth hard edges where duplicate positions share UVs. Use Preview counts only first. For Boolean or Shrinkwrap, choose the desired Target mesh and use Recapture on the modifier card. Enable Follow target transforms for one level of object or precision transforms. Freeze target stops updates. Re-capture after mesh edits. Animation playback does not evaluate live dependencies.
+
+**Sketch workflow.** In Precision & curved surfaces, edit the XY polygon and depth. Points are numbered from zero. Use ["x",0,0] to pin the first X coordinate, ["horizontal",0,1] to match Y coordinates, or ["distance",0,1,3] for a three-unit segment. Solve dimensions updates the draft. Extrude inserts a copy with the solved points and rules. Read selected sketch retrieves them. The solver rejects conflicting or nonconverging input.
+
+**Patch bounds.** Trim values are [U start, U end, V start, V end] in the unit domain. Leave knots null for uniform spacing. For five points along an axis, a custom vector can be [0,0,0,0,0.3,1,1,1,1]. The extension shares the final U column and follows the estimated end tangent.
+
+**Topology.** Split non-manifold junctions separates excess sheets and disconnected fans without deleting faces. It can create open boundaries. Inspect the preview and use Undo if the separation is unwanted. Test on the Tecno with saved projects and recheck exports externally.
