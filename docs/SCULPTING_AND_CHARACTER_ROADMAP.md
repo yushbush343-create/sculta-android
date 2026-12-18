@@ -686,6 +686,8 @@ Implementation on branch `51-60`. The ten logic modules are in `app/src/main/ass
 
 **51–60 connected-face, cloth and bent-arm audit** — 471 JS/WASM checks passed. Browser tests exercised dense bent-arm fitting, facial project reopen, and the full character workflow. Blender 4.3.2 verified the animated character and facial FBX exports. The cloth sweep regression uses a synthetic skinned limb. Physical Android performance, real file picker and Roblox Studio import remain separate acceptance checks.
 
+**51–60 Android QA build** — Source commit `2d151409ea1683b32482ff785be9d5536fdf06b3`; built locally with Gradle 8.9 and SDK Build Tools 35.0.0. Four Android JVM unit tests passed; the signed APK launcher manifest and all 107 bundled assets were verified. The QA application ID is `dev.sculta.mobile.qa5160` so it installs separately from the normal app. APK SHA-256: `9dc931a464811ece96cf8771ef5319ed5bc78204412b2a8527c5a524e050b824`. Tecno runtime, Android document picker and Roblox Studio import are still open.
+
 **51–60 capability gates (open)** — A checked item above marks an implemented milestone, not Blender parity. Use the same named inputs, actions, poses and export settings in Sculta and a pinned Blender build; record Blender results rather than assigning an assumed score. Compare the end-to-end workflow on desktop under equivalent conditions and report Tecno results separately. Record median task time, manual corrections, failed round trips and visual defects from three repeat runs; compare technical output before calling a faster workflow a win.
 
 | Phase | Remaining gate and pass evidence |
