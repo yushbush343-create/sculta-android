@@ -73,6 +73,21 @@ test('rejects invalid or oversized scene snapshots', () => {
   assert.throws(() => createProject({ name: 'Good', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data: 'A'.repeat(16 * 1024 * 1024 + 4) } }), /size|large|limit/i);
 });
 
+test('round-trips the largest supported embedded scene without exhausting the stack', () => {
+  const data = 'A'.repeat(16 * 1024 * 1024 - 2) + '==';
+  const sceneSnapshot = { format: 'glb', data };
+  const project = createProject({ name: 'Textured character', script: 'box(1,1,1)', sceneSnapshot });
+  assert.equal(parseProject(serializeProject(project)).sceneSnapshot.data, data);
+});
+
+test('embedded scenes reject invalid alphabet, internal padding and trailing whitespace', () => {
+  for (const data of ['AA-A', 'AA_A', 'AA==AAAA', 'A===', 'AAAA\nAAA', 'AAAAAAA\n']) {
+    assert.throws(() => createProject({
+      name: 'Character', script: 'box(1,1,1)', sceneSnapshot: { format: 'glb', data }
+    }), /valid base64/);
+  }
+});
+
 test('rejects oversized project names and scripts', () => {
   assert.throws(() => createProject({ name: 'x'.repeat(121), script: 'box(1,1,1)' }), /name/i);
   assert.throws(() => createProject({ name: 'Good', script: 'x'.repeat(1_000_001) }), /script/i);

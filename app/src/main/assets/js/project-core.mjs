@@ -86,11 +86,16 @@ function validateSceneSnapshot(value) {
     throw new TypeError('Scene snapshot must use the GLB format.');
   }
   const data = value.data;
-  if (typeof data !== 'string' || !data.length || data.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) {
+  if (typeof data !== 'string' || !data.length || data.length % 4 !== 0) {
     throw new TypeError('Scene snapshot data must be valid base64.');
   }
   if (data.length > MAX_SCENE_BASE64_LENGTH) {
     throw new RangeError('Embedded scene snapshot exceeds the 12 MB mobile safety limit.');
+  }
+  // Scan the payload without a repeated group, which can exhaust the regex stack on large saves.
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  if (/[^A-Za-z0-9+/]/.test(padding ? data.slice(0, -padding) : data)) {
+    throw new TypeError('Scene snapshot data must be valid base64.');
   }
   return { format: 'glb', data };
 }
