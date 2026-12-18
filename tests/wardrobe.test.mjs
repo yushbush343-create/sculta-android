@@ -190,3 +190,24 @@ test('wardrobe collider follows topology edits to an existing index buffer',asyn
  assert.ok(surface.refresh());
  assert.ok(surface.project(new T.Vector3(4.2,.2,-.05),.01,.1));
 });
+
+test('named fabric presets affect the live cape and legacy saves retain their original behavior',()=>{
+ const mesh=baseMesh({kind:'human'}),legacy=fit(mesh,{...defaults,hair:'none'});
+ assert.equal(legacy.settings.fabric,'legacy');
+ const run=fabric=>{
+   const state=fit(mesh,{...defaults,hair:'none',fabric});
+   for(let i=0;i<60;i++) advance(mesh,state,1/60,true);
+   return state.parts[0].mesh.geometry.attributes.position.array.slice();
+ };
+ assert.notDeepEqual(run('silk'),run('leather'));
+ assert.throws(()=>fit(mesh,{...defaults,fabric:'unknown'}),/fabric/i);
+});
+
+test('cape self-contact separates folded particles without moving pinned roots',async()=>{
+ const {makeClothSelfContact}=await import('../app/src/main/assets/js/clothing.mjs');
+ const p=new Float32Array([0,0,0, 0,0,0, .5,0,0]);
+ const separate=makeClothSelfContact([],3,[0]);
+ assert.equal(separate(p,.02),1);
+ assert.ok(p[4]>=.0199);
+ assert.deepEqual([...p.slice(0,3)],[0,0,0]);
+});

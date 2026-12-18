@@ -708,12 +708,14 @@
             <label>Width <input id="wear-fit" type="range" min="80" max="140"><output></output></label>
             <label>Drop <input id="wear-drop" type="range" min="50" max="150"><output></output></label>
             <label>Stiffness <input id="wear-stiffness" type="range" min="0" max="100"><output></output></label>
+            <label>Cape fabric <select id="wear-fabric"><option value="legacy">Legacy</option><option value="cotton">Cotton</option><option value="silk">Silk</option><option value="denim">Denim</option><option value="leather">Leather</option><option value="wool">Wool</option></select></label>
             <label>Wind <input id="wear-wind" type="range" min="0" max="100"><output></output></label>
             <button data-wear="fit">Fit &amp; replace</button>
             <button data-wear="preview">Preview motion</button>
             <button data-wear="reset">Reset drape</button>
             <button data-wear="remove">Remove outfit</button>
             <p id="wear-status" role="status"></p>
+            <p id="wear-contact" aria-live="polite" hidden></p>
             <small>Fit applies the settings. Play runs the simulation. Projects keep the fit. GLB captures a static drape.</small>
           </details>
           <div class="rigging-actions">
@@ -759,6 +761,7 @@
             <details id="limb-panel">
               <summary>IK / FK limb controls</summary>
               <label>End bone <select id="limb-end"></select></label>
+              <label>Chain segments <select id="limb-segments"><option value="2">2 · pole-controlled limb</option></select></label>
               <p id="limb-chain"></p>
               <div class="sculpt-actions">
                 <button data-joint="ik">Match IK</button>
@@ -767,7 +770,7 @@
               </div>
               <fieldset id="limb-inputs" disabled>
                 <legend>IK target · % of reach from root</legend>
-                <p>Axes follow the root’s parent. The pole sets the bend direction.</p>
+                <p id="limb-target-help">Axes follow the root’s parent.</p>
                 <label>Target X <input id="limb-target-x" type="range" min="-100" max="100" step="any"><output>0</output></label>
                 <label>Target Y <input id="limb-target-y" type="range" min="-100" max="100" step="any"><output>0</output></label>
                 <label>Target Z <input id="limb-target-z" type="range" min="-100" max="100" step="any"><output>0</output></label>

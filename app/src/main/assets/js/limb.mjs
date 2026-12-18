@@ -1,5 +1,6 @@
 import {Vector3,Quaternion,Euler,MathUtils,Float32BufferAttribute} from '../vendor/three/build/three.module.js';
 import {read,write} from './character.mjs';
+import {solveChain,limitCone} from './ik.mjs';
 
 const V=(...args)=>new Vector3(...args);
 const clamp=MathUtils.clamp;
@@ -82,6 +83,68 @@ export function solve(chain,target,pole,twist=[]){
   if(second.lengthSq()>1e-16) aim(mid,end.position,second,twist[1]);
   const result=match(chain);
   return {...result,error:goal.distanceTo(V(...result.target))};
+}
+
+// Express all joint positions in the chain root's parent axes.
+export function chainPose(chain){
+  const q=new Quaternion(),p=V(),points=[[0,0,0]];
+  let reach=0;
+  for(let i=0;i<chain.length-1;i++){
+    const bone=chain[i],child=chain[i+1],len=child.position.length();
+    if(!Number.isFinite(len)||len<1e-7||child.parent!==bone||bone.scale.distanceToSquared(V(1,1,1))>1e-10)
+      throw Error('Choose adjacent, nonzero segments with unit bone scale.');
+    q.multiply(bone.quaternion);
+    p.add(child.position.clone().applyQuaternion(q));
+    points.push(p.toArray());
+    reach+=len;
+  }
+  return {points,reach,target:points.at(-1)};
+}
+
+export function solveRigChain(chain,target,cones=[]){
+  const {points,reach}=chainPose(chain),goal=V(...target);
+  const guide=goal.lengthSq()>1e-12?goal.clone():V(...points[1]);
+  // FABRIK needs a bend direction for a perfectly straight chain folding inward.
+  if(goal.length()<reach&&points.slice(1).every(p=>V(...p).cross(guide).length()<1e-6))
+    points[1]=V(...points[1]).addScaledVector(perpendicular(guide.normalize(),V(0,1,0)),reach*.001).toArray();
+  const desired=solveChain(points,target,{iterations:48,tolerance:1e-6});
+  const before=chain.map(b=>b.quaternion.clone()),q=new Quaternion(),p=V();
+  try {
+    for(let i=0;i<chain.length-1;i++){
+      const bone=chain[i],offset=chain[i+1].position,setting=cones[i];
+      const direction=V(...desired[i+1]).sub(p).applyQuaternion(q.clone().invert());
+      if(direction.lengthSq()>1e-16){
+        const rest=setting?.rest,max=setting?.max,local=offset.clone().normalize();
+        const axis=rest&&max>=0&&max<180&&local.clone().applyQuaternion(rest);
+        const radians=MathUtils.degToRad(max);
+        if(axis) direction.fromArray(limitCone(direction.toArray(),axis.toArray(),radians));
+        aim(bone,offset,direction);
+        if(axis&&local.clone().applyQuaternion(bone.quaternion).angleTo(axis)>radians+1e-7){
+          const hard=bone.userData.limit,angles=new Euler();
+          const allowed=rotation=>{
+            angles.setFromQuaternion(rotation,bone.rotation.order);
+            return (!Number.isFinite(hard)||hard<0||hard>=180||
+              Math.max(Math.abs(angles.x),Math.abs(angles.y),Math.abs(angles.z))<=MathUtils.degToRad(hard)+1e-9)&&
+              local.clone().applyQuaternion(rotation).angleTo(axis)<=radians+1e-7;
+          };
+          if(!allowed(rest)) throw Error('Rest cone conflicts with a hard joint stop. Widen the cone or joint stop.');
+          const candidate=bone.quaternion.clone(),trial=new Quaternion();
+          let lo=0,hi=1;
+          for(let j=0;j<14;j++){
+            const t=(lo+hi)/2;
+            if(allowed(trial.slerpQuaternions(rest,candidate,t))) lo=t; else hi=t;
+          }
+          bone.quaternion.slerpQuaternions(rest,candidate,lo);
+        }
+      }
+      q.multiply(bone.quaternion);
+      p.add(offset.clone().applyQuaternion(q));
+    }
+  } catch(error) {
+    chain.forEach((bone,i)=>bone.quaternion.copy(before[i]));
+    throw error;
+  }
+  return {target:p.toArray(),reach,error:p.distanceTo(goal)};
 }
 
 export function jointZone(mesh,chain){

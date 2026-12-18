@@ -1,3 +1,4 @@
+import {fabricSettings,makeClothSelfContact} from './clothing.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {makeWardrobeCollider} from './wardrobe-collider.mjs';
 
@@ -6,7 +7,7 @@ const live=new WeakMap();
 export const isFabric=mesh=>live.has(mesh);
 export const outfit=mesh=>live.get(mesh?.children?.find(isFabric));
 export const defaults={hair:'cards',cape:true,length:100,curl:25,fit:100,drop:100,wind:25,
-  stiffness:55,hairColor:'#493049',clothColor:'#266699'};
+  stiffness:55,fabric:'legacy',hairColor:'#493049',clothColor:'#266699'};
 
 function validate(o){
   if(!o||!['cards','curves','none'].includes(o.hair)||typeof o.cape!=='boolean'||
@@ -62,8 +63,8 @@ function particle(p,v,pin=false){
   p.fixed.push(pin);
   return p.rest.push(v)-1;
 }
-function link(p,i,j,weight=1){
-  p.links.push({i,j,length:p.rest[i].distanceTo(p.rest[j]),weight});
+function link(p,i,j,weight=1,bend=false){
+  p.links.push({i,j,length:p.rest[i].distanceTo(p.rest[j]),weight,bend});
 }
 function vertex(p,id,offset,u,v,shade){
   p.offsets.push({id,offset});
@@ -132,7 +133,7 @@ function garment(body,o){
       link(p,id-cols-1,id,.65);
       link(p,id-cols,id-1,.65);
     }
-    if(j>1) link(p,id-2*cols,id,.25);
+    if(j>1) link(p,id-2*cols,id,.25,true);
   }
   return p;
 }
@@ -197,10 +198,20 @@ export function detach(mesh){
 }
 
 export function fit(mesh,settings){
+  settings={...settings,fabric:settings.fabric??defaults.fabric};
   validate(settings);
+  const fabric=settings.fabric==='legacy'?null:fabricSettings(settings.fabric);
   const body=measure(mesh),parts=[];
   if(settings.hair!=='none') parts.push(hair(body,settings));
-  if(settings.cape) parts.push(garment(body,settings));
+  if(settings.cape){
+    const cape=garment(body,settings);
+    if(fabric){
+      cape.fabric=fabric;
+      cape.selfContact=makeClothSelfContact(cape.indices,cape.rest.length,cape.pins);
+      cape.contactPositions=new Float32Array(cape.rest.length*3);
+    }
+    parts.push(cape);
+  }
   const {head,r,chest,hips,width,quad:q}=body;
   const state={settings:{...settings},parts,body,playing:false,bodyCollider:makeWardrobeCollider(mesh),collisionMode:'proxy',colliders:[
     {center:head,radius:vec(1.035*r,1.17*r,r)},
@@ -226,25 +237,31 @@ export function fit(mesh,settings){
 // Fixed-time Verlet integration with distance, bend, pin and body constraints.
 function step(p,state,surface,time){
   const {wind,stiffness}=state.settings;
-  const strand=p.bone==='head',scale=state.body.width;
+  const strand=p.bone==='head',scale=state.body.width,fabric=p.fabric;
   const force=p.gravity.set(0,-1,0).transformDirection(p.inverse).multiplyScalar(scale*.006);
   force.x+=scale*.00005*wind*Math.sin(time*4);
   force.z-=scale*.00004*wind*(1+.4*Math.cos(time*7));
   for(let i=0;i<p.points.length;i++){
     if(p.fixed[i]) continue;
     const v=p.points[i],old=p.previous[i];
-    const velocity=p.tmp.subVectors(v,old).multiplyScalar(.965).clampLength(0,scale*.15);
+    const velocity=p.tmp.subVectors(v,old).multiplyScalar(fabric?1-fabric.damping:.965).clampLength(0,scale*.15);
     old.copy(v);
     v.add(velocity).add(force).lerp(p.rest[i],(strand ? .035:.003)+stiffness*(strand ? .001:.00015));
   }
   for(let pass=0;pass<4;pass++){
-    for(const {i,j,length,weight} of p.links){
+    for(const {i,j,length,weight,bend} of p.links){
       if(p.fixed[i]&&p.fixed[j]) continue;
       const a=p.points[i],b=p.points[j],d=p.tmp.subVectors(b,a),dist=d.length();
       if(dist<1e-10) continue;
-      d.multiplyScalar((1-length/dist)*weight*(p.fixed[i]||p.fixed[j]?1:.5));
+      d.multiplyScalar((1-length/dist)*weight*(fabric?(bend?fabric.bend*2:fabric.stretch):1)*(p.fixed[i]||p.fixed[j]?1:.5));
       if(!p.fixed[i]) a.add(d);
       if(!p.fixed[j]) b.sub(d);
+    }
+    if(pass===3&&p.selfContact){
+      const buffer=p.contactPositions;
+      for(let i=0;i<p.points.length;i++) p.points[i].toArray(buffer,i*3);
+      if(p.selfContact(buffer,fabric.thickness*2*scale/.46))
+        for(let i=0;i<p.points.length;i++) if(!p.fixed[i]) p.points[i].fromArray(buffer,i*3);
     }
     // One exact contact pass at the end of the constraint solve. The proxy still
     // runs its original four passes on static or over-budget bodies.
@@ -252,7 +269,10 @@ function step(p,state,surface,time){
       const v=p.points[i];
       if(surface){
         const hit=p.contact.copy(v).applyMatrix4(p.toBody);
-        if(surface.project(hit,scale*.035,scale*.65)) v.copy(hit).applyMatrix4(p.fromBody);
+        if(surface.project(hit,fabric?fabric.thickness*scale/.46:scale*.035,scale*.65)){
+          v.copy(hit).applyMatrix4(p.fromBody);
+          if(fabric) p.previous[i].lerp(v,fabric.friction);
+        }
       }else{
         for(const c of state.colliders) resolveCollision(v,c.center,c.radius);
       }
@@ -268,7 +288,8 @@ export function advance(mesh,state,elapsed,playing){
   let surface;
   if(steps){
     if(state.bodyCollider?.refresh()) surface=state.bodyCollider;
-    state.collisionMode=surface?'skinned':'proxy';
+    const mode=surface?'skinned':'proxy';
+    if(mode!==state.collisionMode){state.collisionMode=mode;state.onCollisionMode?.();}
   }
   for(const p of state.parts){
     pose(mesh,p);

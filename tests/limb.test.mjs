@@ -78,3 +78,29 @@ test('a local twist clamp never exceeds the hard Euler joint limit',()=>{
  assert.ok(Math.abs(twist)<=T.MathUtils.degToRad(8)+1e-8,twist);
  assert.ok(Number.isFinite(solved.error)&&solved.error>0);
 });
+
+test('a four-segment live chain reaches its target and respects rest swing cones',async()=>{
+ const {solveRigChain}=await import('../app/src/main/assets/js/limb.mjs');
+ const make=()=>Array.from({length:5},()=>new T.Bone()).map((bone,i,bones)=>{
+   if(i){bones[i-1].add(bone);bone.position.x=1;}
+   return bone;
+ });
+ const free=make();
+ assert.ok(solveRigChain(free,[2,1,1]).error<1e-4);
+ assert.ok(solveRigChain(make(),[2,0,0]).error<1e-4);
+ assert.ok(solveRigChain(make(),[0,0,0]).error<1e-4);
+ assert.ok(Math.abs(solveRigChain(make(),[5,0,0]).error-1)<1e-7);
+ const limited=make(),rest=new T.Quaternion();
+ const result=solveRigChain(limited,[1,3,0],limited.slice(0,-1).map(()=>({rest,max:15})));
+ assert.ok(result.error>.05);
+ for (const bone of limited.slice(0,-1)) {
+   const axis=new T.Vector3(1,0,0);
+   assert.ok(axis.clone().applyQuaternion(bone.quaternion).angleTo(axis)<=Math.PI/12+1e-6);
+ }
+ const incompatible=make();
+ incompatible[1].userData.limit=0;
+ const nonzero=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI/2);
+ const before=incompatible.map(b=>b.quaternion.clone());
+ assert.throws(()=>solveRigChain(incompatible,[1,3,0],[null,{rest:nonzero,max:5}]),/conflicts/);
+ assert.ok(incompatible.every((b,i)=>b.quaternion.equals(before[i])));
+});

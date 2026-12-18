@@ -43,7 +43,7 @@ test('subtract removes weight and replace moves toward the target', () => {
   assert.ok(w[1 * 4 * 2] < .01 && near1(w, 2));
   const sole = hard(count);
   paintWeights(sole, 2, positions, 0, [.1, 0, 0], .15, 1, 'subtract');
-  assert.deepEqual([...sole], [...hard(count)], 'a sole influence cannot be removed');
+  assert.ok(sole[1 * 4 * 2] < .3 && near1(sole), 'a sole influence transfers to another available bone');
   const r = hard(count);
   paintWeights(r, 2, positions, 1, [.2, 0, 0], .1, .5, 'replace');
   const got = r[2 * 4 * 2 + 1];
@@ -123,4 +123,13 @@ test('an invalid brush center cannot poison vertex weights', () => {
   const w = new Float32Array([.5,.5]);
   assert.throws(() => paintWeights(w,2,[0,0,0],0,[NaN,0,0],.2,.5), /center/);
   assert.deepEqual([...w],[.5,.5]);
+});
+
+test('removing a sole dense weight transfers it to another bone and counts only changed vertices',()=>{
+  const pos=[0,0,0], two=new Float32Array([1,0]), one=new Float32Array([1]);
+  assert.equal(paintWeights(two,2,pos,0,pos,1,1,'subtract'),1);
+  assert.deepEqual([...two],[0,1]);
+  assert.equal(paintWeights(two,2,pos,0,pos,1,1,'subtract'),0);
+  assert.equal(paintWeights(one,1,pos,0,pos,1,1,'subtract'),0);
+  assert.deepEqual([...one],[1]);
 });

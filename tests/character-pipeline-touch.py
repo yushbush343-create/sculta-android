@@ -171,6 +171,7 @@ try:
         expect(page.locator('#wear-status')).to_contain_text('Cape')
         page.tap('[data-wear=preview]')
         expect(page.locator('[data-wear=preview]')).to_have_text('Pause preview')
+        expect(page.locator('#wear-contact')).to_contain_text('posed mesh surface')
         if screenshot:=os.getenv('SCULTA_AUDIT_SCREENSHOT'):
             page.locator('#viewport-canvas').scroll_into_view_if_needed()
             page.screenshot(path=screenshot)
@@ -235,10 +236,14 @@ try:
         page.tap('#animation-keyframe')
         page.fill('#animation-time','1')
         page.tap('#animation-keyframe')
-        page.tap('#motion-panel summary')
-        choices=page.locator('#motion-track option').all_text_contents()
-        track=next(i for i,v in enumerate(choices) if v.startswith('Body.position'))
-        page.select_option('#motion-track',str(track))
+        # Track options should be present in the same event turn as disclosure activation.
+        assert page.locator('#motion-panel > summary').evaluate('''summary=>{
+            summary.click();
+            return [...document.querySelectorAll('#motion-track option')].some(o=>o.textContent==='Body.position');
+        }'''), 'The expanded dope sheet initially exposed no Body.position track'
+        body_track=page.locator('#motion-track option', has_text='Body.position')
+        expect(body_track).to_have_count(1)
+        page.select_option('#motion-track',label='Body.position')
         page.select_option('#motion-key','1')
         page.fill('#motion-value','0.4')
         page.tap('[data-motion=apply]')
@@ -265,7 +270,7 @@ try:
         xpos=values('output',3)[::3]
         position=xpos[min(range(len(times)),key=lambda i:abs(times[i]-.5))]
         assert 0<position<.15,position
-        page.tap('#motion-panel summary')
+        page.tap('#motion-panel > summary')
         page.tap('#facial > summary')
         page.tap('#acting > summary')
         expect(page.locator('#acting-status')).to_contain_text('Landmarks available')

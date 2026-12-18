@@ -2,7 +2,7 @@
 from pathlib import Path
 import functools
 import shutil
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import http.server, threading
 assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(assets))
@@ -46,10 +46,12 @@ with sync_playwright() as p:
         return json.loads(blob[20:20+int.from_bytes(blob[12:16],'little')])
     act('fit')
     assert 'Hair cards' in page.inner_text('#wear-status')
+    expect(page.locator('#wear-contact')).to_contain_text('simplified proxy')
     page.tap('[data-view=front]')
     shot('front')
     page.fill('#wear-wind','90')
     page.select_option('#wear-hair','curves')
+    page.select_option('#wear-fabric','leather')
     act('fit')
     page.tap('[data-view=iso]')
     before=shot('rest')
@@ -73,6 +75,7 @@ with sync_playwright() as p:
     scene.last.tap()
     assert page.input_value('#wear-hair')=='curves'
     assert page.input_value('#wear-wind')=='90'
+    assert page.input_value('#wear-fabric')=='leather'
     assert scene.count()==1
     page.fill("#animation-time","0.5")
     glb=base64.b64decode(export('glb'))

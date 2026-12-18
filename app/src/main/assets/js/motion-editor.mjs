@@ -193,7 +193,21 @@ export function bindMotion(getView,save){
       rows.length!==(current?.tracks.length??0)+3*(view.animationTracks.size+
         [...view.riggedMeshes.values()].reduce((sum,s)=>sum+s.tracks.size,0))) rebuild();
   };
-  panel.ontoggle=()=>{if(panel.open){rebuild();refreshStrips();}};
+  let observedOpen=false;
+  function syncDisclosure(){
+    if (observedOpen===panel.open) return;
+    observedOpen=panel.open;
+    if (observedOpen) { rebuild(); refreshStrips(); }
+  }
+  // A native details toggle event is deferred. Populate controls atomically
+  // with summary activation, including keyboard-generated clicks.
+  panel.querySelector(':scope > summary').addEventListener('click',event=>{
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    panel.open=!panel.open;
+    syncDisclosure();
+  });
+  panel.ontoggle=syncDisclosure;
   picker.onchange=()=>select();
   axis.onchange=showKey;
   el('curve').onclick=e=>{

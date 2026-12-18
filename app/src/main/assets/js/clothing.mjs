@@ -11,7 +11,7 @@ export const FABRICS = Object.freeze({
 
 export function fabricSettings(name = 'cotton', overrides = {}) {
   const base = FABRICS[name];
-  if (!base) throw new RangeError(`Unknown fabric: ${name}.`);
+  if (!Object.hasOwn(FABRICS,name)) throw new RangeError(`Unknown fabric: ${name}.`);
   const out = { ...base };
   for (const [k, v] of Object.entries(overrides)) {
     if (!(k in base)) throw new RangeError(`Unknown fabric setting: ${k}.`);
@@ -102,15 +102,17 @@ export function selfCollisions(positions, indices, thickness) {
   return findSelfCollisions(positions,topology(indices,positions.length/3).near,thickness);
 }
 
-function findSelfCollisions(positions,near,thickness){
+function findSelfCollisions(positions,near,thickness,budget=Infinity){
   if(!(thickness>0)) return [];
   const n=positions.length/3;
   const cell = Math.max(thickness, 1e-6), grid = new Map(), pairs = [];
   const k = (x, y, z) => `${x},${y},${z}`;
   for (let i = 0; i < n; i++) {
     const c = [0, 1, 2].map((a) => Math.floor(positions[i * 3 + a] / cell));
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+    let candidates=0;
+    neighbours: for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
       for (const j of grid.get(k(c[0] + dx, c[1] + dy, c[2] + dz)) || []) {
+        if(++candidates>budget) break neighbours;
         if (near[i].has(j) || [...near[i]].some((m) => near[m].has(j))) continue;
         if (dist([positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]], [positions[j * 3], positions[j * 3 + 1], positions[j * 3 + 2]]) < thickness) pairs.push([j, i]);
       }
@@ -120,6 +122,29 @@ function findSelfCollisions(positions,near,thickness){
     grid.get(own).push(i);
   }
   return pairs;
+}
+
+// One bounded contact pass, sharing the headless solver's neighbour exclusion
+// and spatial grid. Cache connectivity for the editor's fixed cape topology.
+export function makeClothSelfContact(indices,count,pinned){
+  const near=topology(indices,count).near,fixed=new Set(pinned);
+  return (positions,thickness)=>{
+    const pairs=findSelfCollisions(positions,near,thickness,48);
+    let corrected=0;
+    for(const [i,j] of pairs){
+      const a=i*3,b=j*3,pa=fixed.has(i),pb=fixed.has(j);
+      if(pa&&pb) continue;
+      const x=positions[b]-positions[a],y=positions[b+1]-positions[a+1],z=positions[b+2]-positions[a+2];
+      const d=Math.hypot(x,y,z);
+      if(d>=thickness) continue;
+      const k=(thickness-d)*(pa||pb?1:.5);
+      const dx=d>1e-9?x/d*k:0,dy=d>1e-9?y/d*k:k,dz=d>1e-9?z/d*k:0;
+      if(!pa){positions[a]-=dx;positions[a+1]-=dy;positions[a+2]-=dz;}
+      if(!pb){positions[b]+=dx;positions[b+1]+=dy;positions[b+2]+=dz;}
+      corrected++;
+    }
+    return corrected;
+  };
 }
 
 // Verlet cloth with edge, bend, body and self collision constraints. Mutates garment.positions and returns stats.

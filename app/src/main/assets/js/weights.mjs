@@ -34,31 +34,44 @@ export function normalizeRows(dense, B) {
   return dense;
 }
 
-// Sets one vertex's weight for `bone` to `target`, scaling the other bones to fill the remainder.
-function setWeight(r, bone, target) {
-  target = Math.min(1, Math.max(0, target));
+// Both paint paths transfer an otherwise unassigned remainder to a valid bone.
+export function fallbackWeightBone(bone, boneCount, root = 0) {
+  if (boneCount < 2) return -1;
+  return root >= 0 && root < boneCount && root !== bone ? root : bone === 0 ? 1 : 0;
+}
+
+function setWeight(r, bone, target, fallback) {
+  target = Math.fround(Math.min(1, Math.max(0, target)));
+  if (target === r[bone]) return false;
   let others = 0;
   for (let b = 0; b < r.length; b++) if (b !== bone) others += r[b];
-  if (others < 1e-9) { if (target < 1) return; r[bone] = 1; return; } // nothing to take from or give to
+  if (others < 1e-9) {
+    if (target < 1 && fallback < 0) return false;
+    r.fill(0);
+    r[bone] = target;
+    if (target < 1) r[fallback] = 1 - target;
+    return true;
+  }
   const scale = (1 - target) / others;
   for (let b = 0; b < r.length; b++) r[b] = b === bone ? target : r[b] * scale;
+  return true;
 }
 
 // Brush with cosine falloff. mode: 'add' | 'subtract' | 'replace' (strength is the target weight for replace).
-export function paintWeights(dense, B, positions, bone, center, radius, strength, mode = 'add', { protect = () => false } = {}) {
+export function paintWeights(dense, B, positions, bone, center, radius, strength, mode = 'add', { protect = () => false, root = 0 } = {}) {
   if (!Number.isInteger(bone) || bone < 0 || bone >= B) throw new RangeError('Bone index out of range.');
   if (center?.length !== 3 || !Array.from(center).every(Number.isFinite)) throw new RangeError('Brush center must contain three finite numbers.');
   if (!Number.isFinite(radius) || radius <= 0) throw new RangeError('Brush radius must be positive and finite.');
   if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Strength must be from 0 to 1.');
   if (!['add', 'subtract', 'replace'].includes(mode)) throw new RangeError(`Unknown paint mode: ${mode}.`);
   let touched = 0;
+  const fallback = fallbackWeightBone(bone, B, root);
   for (let v = 0; v < positions.length / 3; v++) {
     if (protect(v)) continue;
     const d = Math.hypot(positions[v * 3] - center[0], positions[v * 3 + 1] - center[1], positions[v * 3 + 2] - center[2]);
     if (d >= radius) continue;
     const f = .5 + .5 * Math.cos(Math.PI * d / radius), r = row(dense, B, v), cur = r[bone];
-    setWeight(r, bone, mode === 'add' ? cur + strength * f : mode === 'subtract' ? cur - strength * f : cur + (strength - cur) * f);
-    touched++;
+    if (setWeight(r, bone, mode === 'add' ? cur + strength * f : mode === 'subtract' ? cur - strength * f : cur + (strength - cur) * f, fallback)) touched++;
   }
   return touched;
 }

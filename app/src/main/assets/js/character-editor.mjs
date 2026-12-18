@@ -7,6 +7,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
 import {read,createWeightBrush,weightForBone,mirror,diagnose} from './character.mjs';
 import {cages} from './retopo.mjs';
+import {fallbackWeightBone} from './weights.mjs';
 
 const el=id=>document.getElementById('joint-'+id);
 const panel=()=>document.getElementById('character');
@@ -134,10 +135,10 @@ function enablePaint(view,mesh,s,save) {
     const hit=view.raycaster.intersectObject(mesh,false)[0];
     if(!hit) return;
     const boneIds=ids(s), bone=boneIds.indexOf(s.activeBoneId);
-    const fallback=boneIds.indexOf(s.rig.rootId);
+    const fallback=fallbackWeightBone(bone,boneIds.length,boneIds.indexOf(s.rig.rootId));
     const count=brush(bone,mesh.worldToLocal(hit.point),
       g.boundingSphere.radius*Number(el('radius').value)/100,Number(el('strength').value)/100,
-      el('mode').value,Number(el('max').value),fallback===bone?boneIds.findIndex((_,i)=>i!==bone):fallback);
+      el('mode').value,Number(el('max').value),fallback);
     info(count?count+' vertices in brush · blue to red':'No weights changed. Try another bone, target or brush radius.');
     if(count) { stroke.modified=true; changed(view,mesh,false); }
   }
@@ -197,6 +198,9 @@ function inspectPose(mesh,s) {
 
 export function bindCharacter(getView,notify,render,save,protectScene) {
   bindLimb(getView,save);
+  panel().querySelector(':scope > summary').addEventListener('click',event=>{
+    if (!event.defaultPrevented && panel().open) getView()?.weights?.close();
+  });
   panel().ontoggle=()=>{ if(!panel().open) getView()?.weights?.close(); };
   panel().onclick=async e=>{
     const action=e.target.dataset.joint;
@@ -237,20 +241,20 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
             }
           }catch(error){s.tracks=tracks;throw error;}
           finally{s.activeBoneId=active;render();}
-          status('Three bone rotations keyed at '+view.animationCurrentTime.toFixed(2)+' s.');
+          status(chain.length+' bone rotations keyed at '+view.animationCurrentTime.toFixed(2)+' s.');
         }else if(action==='blend'){
           const before=snapshot(g);
-          soften(g,jointZone(mesh,chain));
+          soften(g,jointZone(mesh,chain.slice(-3)));
           remember(view,s,g,before);
           changed(view,mesh);
           status('Hinge weights blended. Undo weights restores them.');
         }else{
           if(action==='removeVolume'&&!mesh.userData.scultaVolume) throw Error('No bend corrective to remove.');
           const amount=action==='volume'?Number(document.getElementById('limb-volume').value)/100:0;
-          setVolume(mesh,s,chain,amount);
+          setVolume(mesh,s,chain.slice(-3),amount);
           view.updateRigPose(mesh,s);
           view.hasEdits=true;
-          status(amount?'Volume follows '+chain[1].name+' through 90°.':'Corrective removed.');
+          status(amount?'Volume follows '+chain.at(-2).name+' through 90°.':'Corrective removed.');
         }
         save();
         return;

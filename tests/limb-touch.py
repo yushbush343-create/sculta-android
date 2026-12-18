@@ -3,7 +3,7 @@ from pathlib import Path
 import functools
 import os
 import shutil
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import http.server, threading
 assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(assets))
@@ -109,5 +109,28 @@ with sync_playwright() as p:
     assert any(c["target"]["path"]=="weights" for c in doc["animations"][0]["channels"])
     act('removeVolume')
     assert 'removed' in page.inner_text('#limb-info')
+    # A genuine longer chain must solve through more than the last two segments.
+    page.select_option('#limb-segments','4')
+    expect(page.locator('#limb-chain')).to_contain_text('hand')
+    assert page.locator('#limb-chain').inner_text().count('→') == 4
+    act('ik')
+    expect(page.locator('#limb-pole-y')).to_be_hidden()
+    page.fill('#limb-cone','12')
+    page.locator('#limb-cone').press('Tab')
+    page.fill('#limb-target-y','85')
+    expect(page.locator('#limb-info')).to_contain_text('Limited by reach or joint constraints')
+    page.fill('#animation-time','1.4')
+    act('keychain')
+    expect(page.locator('#limb-info')).to_contain_text('5 bone rotations keyed')
+    long_saved=export('scultaproject')
+    page.evaluate("b=>window.onNativeImport('limb-chain.scultaproject','',b)",long_saved)
+    expect(page.locator('#toast')).to_contain_text('Opened project')
+    scene.last.tap()
+    expect(page.locator('#limb-segments')).to_have_value('4')
+    expect(page.locator('#limb-cone')).to_have_value('12')
+    expect(page.locator('#limb-target-x')).to_be_enabled()
+    if screenshot := os.environ.get('SCULTA_CHAIN_SCREENSHOT'):
+        page.locator('#limb-panel').scroll_into_view_if_needed()
+        page.screenshot(path=screenshot)
     assert not errors,errors
     print('PASS IK FK, target and pole touch drags and cancellation, twist persistence, corrective, blending, animation, project and GLB')

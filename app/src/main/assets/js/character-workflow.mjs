@@ -2,6 +2,7 @@
 // createCharacter -> rigCharacter -> animateCharacter -> saveCharacter -> openCharacter -> exportCharacterFbx.
 // Everything is pure data, so it runs the same in the WebView on Android and in the Node tests.
 import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mjs';
+import { connectMouth } from './character-mouth-aperture.mjs';
 import { applyFaceFeatures } from './facial.mjs';
 import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geometry.mjs';
 import { eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb } from './character-materials.mjs';
@@ -68,7 +69,11 @@ export function buildBody(marks) {
   // The upper neck ends inside the capped chin rather than leaving an open collar.
   parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1] + headH * .08, 0], H * .04, headR * .45, 3, { capEnd: true }));
   const head = { chinY: marks.chin[1], headH, headR };
-  parts.push(buildHead(head));
+  const surface=buildHead(head);
+  head.firstVertex=parts.reduce((n,p)=>n+p.positions.length/3,0);
+  head.firstIndex=parts.reduce((n,p)=>n+p.indices.length,0);
+  head.segments=surface.segments;
+  parts.push(surface);
   const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
   for (const s of [1, -1]) {
     // Begin inside the torso and cap the shoulder so side views cannot see into the arm.
@@ -134,12 +139,15 @@ export function createCharacter(spec = {}) {
   const hair=join([scalp,cards]);
   hair.uvs=Float32Array.from([...scalp.uvs,...cards.uvs.map((v,i)=>i%2?.30+v*.70:v)]);
   const { materials, parts } = characterSurfaces(s);
+  const facePoints=originalFaceLandmarks(body,built.indices,landmarks,built.head.headH,s.face);
+  const skin=s.facialDetails ? connectMouth(body,built.indices,built.head,facePoints.mouth,s.face)
+    : {positions:body,indices:built.indices};
   return {
     // Saved geometry, not the procedural recipe, remains authoritative on reopen.
     spec: s, marks, anatomyIssues: problems, materials, groom:group,
-    facePoints:originalFaceLandmarks(body,built.indices,landmarks,built.head.headH,s.face),
+    facePoints,
     meshes: [
-      { ...parts[0], positions: body, indices: built.indices },
+      { ...parts[0], ...skin },
       { ...parts[1], ...hair, scalpBase:true },
       ...(s.facialDetails ? buildFacialGeometry(body, built.indices, landmarks, built.head.headH, s.face, materials.eyes)
         .map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])

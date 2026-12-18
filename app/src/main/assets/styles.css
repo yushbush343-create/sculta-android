@@ -651,6 +651,7 @@ body.focus-view { overflow:hidden; }
 #limb-panel summary { line-height:44px; color:#74e7c8; }
 #limb-panel fieldset { min-width:0; margin:8px 0; border:1px solid #397a61; }
 #limb-panel label { min-height:44px; display:flex; align-items:center; gap:6px; }
+#limb-panel label[hidden] { display:none; }
 #limb-panel input { flex:1; min-width:0; accent-color:#74e7c8; }
 #limb-panel output { min-width:34px; text-align:right; }
 #limb-panel select, #limb-panel button { min-height:44px; max-width:100%; border-radius:6px; color:#bcead9; background:#192321; border:1px solid #397a61; }

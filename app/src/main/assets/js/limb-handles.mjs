@@ -17,7 +17,7 @@ export function limbHandles(view,context,apply,restore,save){
   const ray=new Raycaster(),ndc=new Vector2(),point=new Vector3();
   let drag;
   const matchesDrag=state=>state&&state.mesh===drag.state.mesh&&
-    state.chain.every((bone,i)=>bone===drag.state.chain[i]);
+    state.chain.length===drag.state.chain.length&&state.chain.every((bone,i)=>bone===drag.state.chain[i]);
   function sync(state=context()){
     if(drag&&!matchesDrag(state)) finish(false);
     if(state){
@@ -26,6 +26,7 @@ export function limbHandles(view,context,apply,restore,save){
       camera.updateMatrixWorld();
       upper.parent.updateWorldMatrix(true,false);
       for(const marker of markers){
+        if(!state[marker.kind]) {marker.node.hidden=true;continue;}
         marker.world.fromArray(state[marker.kind]).multiplyScalar(marker.kind==='pole'?.75*reach:1).add(upper.position);
         upper.parent.localToWorld(marker.world);
         marker.screen.copy(marker.world).project(camera);

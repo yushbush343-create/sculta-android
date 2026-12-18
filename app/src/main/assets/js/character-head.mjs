@@ -41,5 +41,5 @@ export function buildHead(head) {
   for(let i=1;i<segments-1;i++){
     indices.push(0,i+1,i,top,top+i,top+i+1);
   }
-  return {positions,indices};
+  return {positions,indices,segments};
 }
