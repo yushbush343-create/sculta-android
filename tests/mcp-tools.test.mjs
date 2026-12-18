@@ -31,7 +31,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_preset',
     'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
     'sculta_transform', 'sculta_sculpt', 'sculta_paint', 'sculta_rig', 'sculta_pose',
-    'sculta_keyframe', 'sculta_project', 'sculta_rollback'
+    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_rollback'
   ]);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

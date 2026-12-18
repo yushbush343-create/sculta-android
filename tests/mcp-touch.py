@@ -56,6 +56,18 @@ with sync_playwright() as p:
     assert call('rollback',{},'approve')['restored']
     assert locations()==original
     assert not call('capabilities')['rollback']
+    import json
+    assert call('landscape_plan',{'changes':'{"trees":0}'})['placed']==0
+    mesh=call('scene')['items'][-1]['id']
+    call('select',{'id':mesh},'approve')
+    batch={'steps':json.dumps([args,dict(args,x=2)])}
+    assert len(call('sequence',dict(batch,previewOnly=True))['args']['steps'])==2
+    call('sequence',batch,'reject',False)
+    assert locations()==original
+    assert call('sequence',batch,'approve')['applied']==2
+    assert locations()!=original
+    assert call('rollback',{},'approve')['restored']
+    assert locations()==original
     call('set_script',{'script':'Shape = box(2,2,2)'},'disconnect',False)
     assert call('capabilities')['access']=='read'
     page.select_option('#mcp-access','review')

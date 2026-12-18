@@ -126,6 +126,14 @@ export function bindVessel(view,create){
       c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
       const context=c.getContext('2d');
       context.drawImage(img,0,0,c.width,c.height);
+      const tile=document.createElement('canvas');
+      tile.width=tile.height=16;
+      const sample=tile.getContext('2d');
+      sample.drawImage(c,0,0,16,16);
+      const pixels=sample.getImageData(0,0,16,16).data;
+      const detail=Array.from({length:256},(_,i)=>
+        (pixels[i*4]*.299+pixels[i*4+1]*.587+pixels[i*4+2]*.114)*pixels[i*4+3]/65025);
+      window.dispatchEvent(new CustomEvent('land-reference',{detail}));
       const profile=trace(context.getImageData(0,0,c.width,c.height).data,c.width,c.height);
       load({...spec,profile});
     }catch(error){report(error.message);}

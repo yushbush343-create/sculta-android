@@ -116,9 +116,11 @@ export const SCULTA_TOOLS = [
   tool('pose','Rotate one bone in degrees on the selected rig. Use scene for IDs.',{bone:id,...vector(180)}),
   tool('keyframe','Record or replace a key in seconds for the selected object or active bone.',{target:choice('object','bone'),time:number(0,30)}),
   tool('project','Read project name, workspace, playhead and current selection. Use export with scultaproject to download.'),
+  tool('landscape_plan','Inspect the scene landscape or default terrain. Optionally test JSON changes to nodes, output, seed, detail, spacing and trees. Return a pasteable graph and repair suggestions without editing.',{changes:{type:'string',minLength:2,maxLength:4096}},[]),
+  tool('sequence','Apply 1–12 transforms to the selected object in order. steps is a JSON array of sculta_transform arguments.',{steps:{type:'string',minLength:2,maxLength:2048}}),
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
-const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project']);
+const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);
 for(const entry of SCULTA_TOOLS){
   const readOnlyHint=read.has(entry.name.slice(7));
   entry.annotations={readOnlyHint,destructiveHint:!readOnlyHint};

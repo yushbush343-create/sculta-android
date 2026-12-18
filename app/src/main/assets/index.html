@@ -468,6 +468,38 @@
           </div>
           <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
         </section>
+        <details id="landscape" class="sculpt-panel">
+          <summary>Landscape · geometry nodes</summary>
+          <p>Tap the height map to sculpt. Lighter areas are higher. Green dots mark trees.</p>
+          <canvas id="land-map" width="384" height="384" aria-label="Terrain preview. Use the X and Z controls below for precise strokes."></canvas>
+          <p id="land-status" role="status"></p>
+          <div class="land-pairs">
+            <label>Seed<input id="land-seed" type="number" min="0" max="2147483647"></label>
+            <label>Grid<select id="land-detail"><option>24</option><option>48</option><option>96</option></select></label>
+            <label>Trees<input id="land-trees" type="number" min="0" max="500"></label>
+            <label>Spacing<input id="land-spacing" type="number" step=".1" min=".1" max="10"></label>
+            <label>X (%)<input id="land-x" type="number" min="0" max="100" value="50"></label>
+            <label>Z (%)<input id="land-z" type="number" min="0" max="100" value="50"></label>
+            <label>Radius (%)<input id="land-radius" type="number" value="20" min="1" max="100"></label>
+            <label>Raise / lower<input id="land-height" type="number" step=".1" value=".5" min="-3" max="3"></label>
+          </div>
+          <div class="sculpt-actions">
+            <button id="land-stamp">Apply stroke</button><button id="land-undo">Undo change</button>
+            <button id="land-reference">Use traced image</button><button id="land-read">Read scene recipe</button>
+          </div>
+          <small>Trace an image in Vessel first. Its brightness becomes an editable height layer.</small>
+          <label>Node graph (JSON)<textarea id="land-graph" rows="8" spellcheck="false"></textarea></label>
+          <small>Use noise, hill, reference, scale (input) or add (input and other). Set output to a node ID.</small>
+          <button id="land-apply">Preview graph</button>
+          <label>Author and license<input id="land-credit" maxlength="160"></label>
+          <label>Preset name<input id="land-name" maxlength="48"></label>
+          <button id="land-save">Save new preset</button>
+          <label>On this device<select id="land-library"></select></label>
+          <div class="sculpt-actions">
+            <button id="land-open">Preview preset</button><button id="land-remove">Delete preset</button>
+          </div>
+          <button id="land-create">Create landscape</button>
+        </details>
         <details id="vessel" class="sculpt-panel">
           <summary>Vessel from a silhouette</summary>
           <p>Choose a starter or a side view you have permission to use. Use a filled silhouette on a plain background, without handles or holes.</p>

@@ -736,16 +736,28 @@ Run `python tests/effects-touch.py` with prepared assets, Playwright, Chromium a
 
 #### 71–80 · Advanced creation and production
 
-- [ ] 71. **Geometry nodes** — Build editable procedural geometry graphs with parameter controls and cycle detection.
-- [ ] 72. **Procedural environments** — Generate repeatable layouts from seeds and editable placement rules.
-- [ ] 73. **Terrain and vegetation** — Sculpt terrain and scatter vegetation with density and distance controls.
-- [ ] 74. **Asset library and presets** — Organize, preview and reuse assets across projects with attribution metadata.
-- [ ] 75. **AI-assisted modeling** — Expand reference-guided creation with editable intermediate results and repair suggestions.
-- [ ] 76. **MCP automation** — Expand command coverage and verify multi-step previews, approval, cancellation and rollback.
-- [ ] 77. **Roblox Studio production pipeline** — Verify scale, weights, animation, R15 attachments and cages in Studio.
-- [ ] 78. **Large-scene performance** — Measure memory, frame time and heat with instancing, culling and adaptive detail.
-- [ ] 79. **Mobile interface overhaul** — Validate touch ergonomics, workspace navigation, large text and TalkBack across screen sizes.
-- [ ] 80. **Production validation and release** — Run the full device matrix, verify signed upgrades and project migration, and prepare distribution. Publishing requires separate approval.
+- [x] ~~71. **Terrain geometry nodes** — Edit a JSON height graph with noise, hill, reference, scale and addition nodes. Validate all links, output, bounds and cycles before preview.~~
+- [x] ~~72. **Procedural environments** — Regenerate landscapes from a seed and adjustable placement rules.~~
+- [x] ~~73. **Terrain and vegetation** — Raise or lower terrain by touch or coordinates. Scatter trees with count and spacing controls.~~
+- [ ] 74. **Asset library and presets** — ~~Preview, save and reuse attributed landscape recipes across projects on one device.~~ General mesh and material libraries remain open.
+- [x] ~~75. **AI-assisted terrain modeling** — Use a local image as an editable height layer. Let a connected assistant check a proposed graph and get repair suggestions through sculta_landscape_plan.~~
+- [x] ~~76. **MCP automation** — Preview, approve, reject or roll back a sequence of up to 12 transforms on one mesh. Restore the snapshot on failure or revoked access.~~
+- [ ] 77. **Roblox Studio production pipeline** — ~~Run R15 structural checks and independent GLB validation.~~ Verify scale, weights, animation, attachments and cages inside Studio. The starter has no cages or facial poses.
+- [ ] 78. **Large-scene performance** — ~~Benchmark instancing, culling and resolution changes in Chromium. Batch exported trees by tile.~~ Measure device memory, frame time and heat over sustained use.
+- [ ] 79. **Mobile interface** — ~~Check landscape widths at 320, 390 and 768 px, large text, coordinate controls and navigation stress.~~ Verify the whole app with Android font scaling and TalkBack.
+- [ ] 80. **Production validation** — ~~Compare debug APK signatures and version codes, run project recovery and reopen earlier version 4 samples.~~ Complete the device matrix, signed release upgrade and migration checks. Publishing requires separate approval.
+
+**Using Landscape.** Open Model → Landscape. A seed and graph define a 12 × 12 terrain surface. Tap the map or use X and Z percentages to add a stroke. Negative heights lower the ground. Undo restores the previous preview. Create landscape prompts before replacing the scene. Save a Sculta project, then use Read scene recipe to edit the original inputs. Manual mesh edits do not flow back into the graph.
+
+Trace a PNG, JPEG or WebP in Vessel, then tap Use traced image in Landscape. This replaces the draft graph with a 16 × 16 brightness layer and editable scale. Only the sampled layer is stored in a recipe. The library holds 32 named presets locally. Clearing app storage removes these presets.
+
+For a connected assistant, call `sculta_landscape_plan` with optional `changes` encoded as JSON. The tool inspects the created landscape or the default terrain. Paste its returned graph into Preview graph and set seed, grid, spacing and count separately. It cannot see unsaved form changes. For `sculta_sequence`, supply a JSON string of transform objects as `steps`. Set `previewOnly` on the outer request to inspect the ordered operations. The phone requires approval for edits. Deploy the updated relay catalogue separately if using an older hosted relay.
+
+**Device checklist**
+
+- [ ] On the Tecno, import an image, edit the graph, save a preset, create a landscape and reopen the project offline. Repeat with TalkBack and the largest font setting.
+- [ ] Compare 24 and 96 subdivisions with 500 trees. Record process memory, sustained frame times, heat and recovery after backgrounding. Test a sequence rejection and rollback on the paired phone.
+- [ ] Export the R15 fixture and check Studio import, rig playback and accessory fit. Follow the release checklist before signing or distributing a build.
 
 ### Engineering and release checklist
 

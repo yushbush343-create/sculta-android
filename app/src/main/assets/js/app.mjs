@@ -1,3 +1,4 @@
+import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
@@ -1668,9 +1669,10 @@ async function createBase(base,animation,clips){
     const view=await ensureViewport();
     if(!view) throw Error('The interactive viewport is unavailable.');
     const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true,animations:clips??[]}));
+    const landscape=base.userData.scultaLandscape;
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
-    const filename=vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
+    const filename=landscape||vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
       [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
@@ -1679,13 +1681,13 @@ async function createBase(base,animation,clips){
     if(clips) el('project-name').value='Original Character';
     updateLineCount();
     persistDraft();
-    if(vessel||panels){
+    if(landscape||vessel||panels){
       view.selectObject(view.modelRoot.getObjectByName(base.name).uuid);
       buildTime.textContent=base.name+' · REV '+(++currentRevision);
       inspectorOutput.textContent=base.name+' · '+base.geometry.index.count/3+' triangles';
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
-      notify(panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
+      notify(landscape?'Landscape ready.':panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
       return true;
     }
     if(clips){
@@ -1721,6 +1723,7 @@ bindBases(createBase,notify);
 bindOriginalCharacter(createBase,notify);
 
 bindVessel(()=>viewport,createBase);
+bindLandscape(()=>viewport,createBase);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);

@@ -760,3 +760,13 @@ body.focus-view { overflow:hidden; }
 #effects p { font-size:13px; line-height:1.5; overflow-wrap:anywhere }
 #fx-image { width:100% }
 #fx-status { color:#72e4bd }
+
+#landscape { font-size: .9375rem; line-height:1.5; overflow-wrap:anywhere }
+#landscape .land-pairs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap:.5rem }
+#landscape label { display:block; margin-top:.5rem; min-width:0 }
+#landscape :is(select,input,textarea,button) { display:block; width:100%; min-height:48px; padding:.55rem; color:#edf9f5; background:#152221; border:1px solid #51766e; border-radius:.5rem; font-size:1rem; margin:.25rem 0 }
+#landscape :focus-visible { outline:3px solid #72e4bd }
+#land-map { width:100%; height:auto; border-radius:.6rem }
+#land-status { color:#93eace }
+#landscape #land-create { background:#72e4bd; color:#11221d; font-weight:700 }
+@media(max-width:360px) { #landscape .sculpt-actions { grid-template-columns:1fr } }

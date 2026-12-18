@@ -1,3 +1,4 @@
+import {plan} from './landscape-core.mjs';
 import {createAccess} from './mcp-access.mjs';
 import {executeScultaTool} from './mcp-tools.mjs';
 
@@ -25,6 +26,7 @@ function sculpt(v,a){
 function command(v,name,a){
   if(!v?.modelRoot) throw Error('Build or import a scene first.');
   const mesh=v.selectedObject;
+  if(name==='sculta_landscape_plan') return plan(v.modelRoot.getObjectByName('Landscape')?.userData.scultaLandscape,a.changes);
   if(name==='sculta_scene'){
     const items=v.sceneItems.filter(item=>item.type==='Mesh'),start=a.offset??0;
     return {total:items.length,items:items.slice(start,start+50).map(({id,name})=>({id,name})),

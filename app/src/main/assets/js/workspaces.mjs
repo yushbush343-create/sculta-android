@@ -23,7 +23,7 @@ export function bindWorkspaces(view,notify) {
     };
   }
   const panels=[
-    ['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
+    ['#landscape',['model']],['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
     ['[aria-label="Retopology"]',['model','sculpt']],
     ['[aria-label="Sculpting tools"]',['sculpt']],
     ['[aria-label="UV and texture paint"]',['paint','uv']],

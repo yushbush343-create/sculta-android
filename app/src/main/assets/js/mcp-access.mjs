@@ -19,7 +19,7 @@ function validate(tool,args){
 
 export function createAccess(api){
   let busy=false,backup=null,generation=0;
-  const available=()=>!!backup;
+  const available=()=>backup!==null;
   async function call(name,input={},local=false){
     const tool=SCULTA_TOOLS.find(t=>t.name===name);
     if(!tool) throw Error('Unknown Sculta tool.');
@@ -31,12 +31,22 @@ export function createAccess(api){
     try{
       const {previewOnly,...args}=input;
       if(tool.annotations.readOnlyHint) return await api.run(name,args);
+      let steps;
+      if(name==='sculta_sequence'){
+        steps=JSON.parse(args.steps);
+        if(!Array.isArray(steps)||!steps.length||steps.length>12) throw Error('Use 1–12 transforms.');
+        for(const step of steps){
+          validate(SCULTA_TOOLS.find(t=>t.name==='sculta_transform'),step);
+          if(Object.hasOwn(step,'previewOnly')) throw Error('Preview the entire sequence.');
+        }
+        args.steps=steps;
+      }
       const target=api.target(),epoch=generation;
       const summary={name,description:tool.description,target,args};
       if(previewOnly) return {...summary,previewOnly:true};
       if(!local&&api.mode()!=='review') throw Error('MCP is read-only. Enable review on the phone.');
       const rollback=name==='sculta_rollback';
-      if(rollback&&!backup) throw Error('No rollback available.');
+      if(rollback&&!available()) throw Error('No rollback available.');
       if(!await api.review(summary)) throw Error('Request declined or expired.');
       function verify(){
         if(epoch!==generation||(!local&&api.mode()!=='review')||target!==api.target())
@@ -50,7 +60,19 @@ export function createAccess(api){
       }
       const before=await api.snapshot();
       verify();
-      const result=await api.run(name,args);
+      let result;
+      if(steps){
+        try{
+          for(const step of steps){
+            await api.run('sculta_transform',step);
+            if(epoch!==generation||(!local&&api.mode()!=='review')) throw Error('Access changed. Sequence cancelled.');
+          }
+          result={applied:steps.length};
+        }catch(error){
+          await api.restore(before);
+          throw error;
+        }
+      }else result=await api.run(name,args);
       backup=before;
       return result;
     }finally{
