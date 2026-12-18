@@ -917,6 +917,13 @@ export class ScultaViewport {
   discardRedo() {
     for (const entry of this.editRedoHistory || []) {
       if (entry.kind === 'remesh') disposeObject(entry.output);
+      if (entry.kind === 'insert') {
+        const id=entry.mesh.uuid;
+        this.topologyByObject.delete(id);
+        this.baseMeshesByObject.delete(id);
+        this.modifierStacks.delete(id);
+        disposeObject(entry.mesh);
+      }
     }
     this.editRedoHistory = [];
     if (this.sculptRedoHistory) this.sculptRedoHistory.length = 0;
@@ -2267,6 +2274,16 @@ export class ScultaViewport {
     if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
   }
 
+  insertLibraryMesh(mesh) {
+    this.prepareEditableMeshesFor(mesh);
+    const entry={kind:'insert',mesh,previous:this.selectedObject,hadEdits:this.hasEdits};
+    this.modelRoot.add(mesh);
+    this.editHistory.push(entry);
+    this.trimEditHistory();
+    this.hasEdits=true;
+    this.refreshRemeshSelection(mesh,false);
+  }
+
   undoEdit(direction = 'undo') {
     const undo = direction === 'undo';
     this.editRedoHistory ??= [];
@@ -2280,6 +2297,16 @@ export class ScultaViewport {
       throw Error('Undo subdivision levels before undoing this geometry edit.');
     if (!last) return false;
     const entry = last;
+    if (entry.kind === 'insert') {
+      if(undo&&entry.mesh.parent!==this.modelRoot) throw Error('Restore the inserted mesh hierarchy first.');
+      source.pop();
+      destination.push(entry);
+      if(undo) entry.mesh.removeFromParent();
+      else this.modelRoot.add(entry.mesh);
+      this.hasEdits=undo?entry.hadEdits:true;
+      this.refreshRemeshSelection(undo?entry.previous:entry.mesh,false);
+      return true;
+    }
     if (entry.kind === 'remesh') {
       source.pop();
       destination.push(entry);

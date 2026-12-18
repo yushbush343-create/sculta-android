@@ -739,13 +739,17 @@ Run `python tests/effects-touch.py` with prepared assets, Playwright, Chromium a
 - [x] ~~71. **Terrain geometry nodes** — Edit a JSON height graph with noise, hill, reference, scale and addition nodes. Validate all links, output, bounds and cycles before preview.~~
 - [x] ~~72. **Procedural environments** — Regenerate landscapes from a seed and adjustable placement rules.~~
 - [x] ~~73. **Terrain and vegetation** — Raise or lower terrain by touch or coordinates. Scatter trees with count and spacing controls.~~
-- [ ] 74. **Asset library and presets** — ~~Preview, save and reuse attributed landscape recipes across projects on one device.~~ General mesh and material libraries remain open.
+- [x] ~~74. **Asset library and presets** — Save, categorize, preview and reuse attributed static meshes, materials and landscape recipes across projects on one device.~~
 - [x] ~~75. **AI-assisted terrain modeling** — Use a local image as an editable height layer. Let a connected assistant check a proposed graph and get repair suggestions through sculta_landscape_plan.~~
 - [x] ~~76. **MCP automation** — Preview, approve, reject or roll back a sequence of up to 12 transforms on one mesh. Restore the snapshot on failure or revoked access.~~
-- [ ] 77. **Roblox Studio production pipeline** — ~~Run R15 structural checks and independent GLB validation.~~ Verify scale, weights, animation, attachments and cages inside Studio. The starter has no cages or facial poses.
-- [ ] 78. **Large-scene performance** — ~~Benchmark instancing, culling and resolution changes in Chromium. Batch exported trees by tile.~~ Measure device memory, frame time and heat over sustained use.
-- [ ] 79. **Mobile interface** — ~~Check landscape widths at 320, 390 and 768 px, large text, coordinate controls and navigation stress.~~ Verify the whole app with Android font scaling and TalkBack.
+- [ ] 77. **Roblox Studio production pipeline** — ~~Run R15 structural checks and independent GLB validation. Detect inactive or invalid facial targets and check visible outer cage vertices, indices and UVs.~~ Verify scale, weights, animation, attachments and cages inside Studio. The starter has no cages or facial poses.
+- [ ] 78. **Large-scene performance** — ~~Benchmark instancing, culling and resolution changes in Chromium. Batch exported trees by tile. Add on-demand device load readings.~~ Measure device memory, frame time and heat over sustained use.
+- [ ] 79. **Mobile interface** — ~~Check landscape widths at 320, 390 and 768 px, large text, coordinate controls and navigation stress. Associate six sliders with their labels.~~ Verify the whole app with Android font scaling and TalkBack.
 - [ ] 80. **Production validation** — ~~Compare debug APK signatures and version codes, run project recovery and reopen earlier version 4 samples.~~ Complete the device matrix, signed release upgrade and migration checks. Publishing requires separate approval.
+
+**Asset library.** In Model, Paint or Rendering, select a mesh in Object mode. Enter a unique name, category and attribution. Save mesh copies one static, single-material mesh with its local scale and textures. Save material uses a sphere preview. Search by category, name, type or credit. Insert mesh adds an independent copy at the scene origin. Apply material replaces the selected material. A textured material needs UVs. Both edits support Undo and Redo.
+
+Each entry is limited to 25 MiB and available device storage. Children, rigs, shape keys, instances, animation and procedural edit histories are outside the static mesh format. Save a project for full scene data. Clearing app storage deletes local library entries. Deleting a library entry leaves inserted copies intact.
 
 **Using Landscape.** Open Model → Landscape. A seed and graph define a 12 × 12 terrain surface. Tap the map or use X and Z percentages to add a stroke. Negative heights lower the ground. Undo restores the previous preview. Create landscape prompts before replacing the scene. Save a Sculta project, then use Read scene recipe to edit the original inputs. Manual mesh edits do not flow back into the graph.
 
@@ -755,6 +759,8 @@ For a connected assistant, call `sculta_landscape_plan` with optional `changes` 
 
 **Device checklist**
 
+- [ ] On the Tecno, save a textured mesh and material, restart, insert in another scene and reopen the saved project. Verify attribution, texture appearance and Undo.
+- [ ] In Performance tap Sample device load before and after sustained navigation. Compare the last five readings. Mean frame interval is derived from viewport FPS. App process PSS excludes separate renderer processes. Android thermal status is a severity level available from Android 10.
 - [ ] On the Tecno, import an image, edit the graph, save a preset, create a landscape and reopen the project offline. Repeat with TalkBack and the largest font setting.
 - [ ] Compare 24 and 96 subdivisions with 500 trees. Record process memory, sustained frame times, heat and recovery after backgrounding. Test a sequence rejection and rollback on the paired phone.
 - [ ] Export the R15 fixture and check Studio import, rig playback and accessory fit. Follow the release checklist before signing or distributing a build.

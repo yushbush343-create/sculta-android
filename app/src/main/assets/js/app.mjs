@@ -1,3 +1,4 @@
+import {bindLibrary} from './library.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
@@ -1724,6 +1725,7 @@ bindOriginalCharacter(createBase,notify);
 
 bindVessel(()=>viewport,createBase);
 bindLandscape(()=>viewport,createBase);
+bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);

@@ -39,3 +39,10 @@ test('scene diagnostics count instances and shared textures once per texture',as
     geometry:{index:{count:36}},material:[{map},{map}]};
   assert.deepEqual(sceneCost({traverseVisible:visit=>visit(mesh)}),{triangles:36,texture:4});
 });
+
+test('diagnostic samples distinguish process memory, thermal status and unavailable data',async()=>{
+ const {deviceSample}=await import('../app/src/main/assets/js/performance.mjs');
+ assert.match(deviceSample(50,'102400,2'),/20.0 ms.*100 MiB.*moderate/);
+ assert.match(deviceSample(0,null),/unavailable/);
+ assert.doesNotMatch(deviceSample(0,'0,-1'),/Infinity|NaN|normal/);
+});

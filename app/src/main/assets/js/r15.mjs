@@ -245,11 +245,37 @@ export function inspectR15(root){
     if(name.includes('Grip')&&Math.abs(new T.Vector3(0,1,0).transformDirection(rest).y)>.01)
       fail(name+' grip must be perpendicular to the arm');
   }
+  let outerCages=0;
+  for(const [name,m] of meshes){
+    if(!/_OuterCage$/i.test(name)) continue;
+    outerCages++;
+    const {position,uv}=m.geometry.attributes;
+    if(!position?.count||position.itemSize!==3){fail(name+' missing cage vertices');continue;}
+    if(!uv||uv.itemSize!==2||uv.count!==position.count) fail(name+' missing or mismatched UVs');
+    for(let i=0;i<position.count;i++){
+      if(![position.getX(i),position.getY(i),position.getZ(i)].every(Number.isFinite)) fail(name+' invalid vertex');
+      if(uv&&(!Number.isFinite(uv.getX(i))||!Number.isFinite(uv.getY(i)))) fail(name+' invalid UV');
+    }
+    const index=m.geometry.index;
+    if((index?.count??position.count)%3||index?.count===0) fail(name+' incomplete triangles');
+    if(index) for(let i=0;i<index.count;i++){
+      const v=index.getX(i);
+      if(!Number.isInteger(v)||v<0||v>=position.count){fail(name+' invalid vertex index');break;}
+    }
+  }
   const head=meshes.get('Head_Geo');
   const missing=required.filter(key=>{
     const i=head?.morphTargetDictionary?.[key];
     const target=head?.geometry.morphAttributes.position?.[i];
-    return !Number.isInteger(i)||!target||target.count!==head.geometry.attributes.position?.count;
+    const base=head?.geometry.attributes.position;
+    if(!Number.isInteger(i)||!target||target.itemSize!==3||target.count!==base?.count) return true;
+    let moved=false;
+    for(let v=0;v<target.count;v++) for(let c=0;c<3;c++){
+      const delta=target.getComponent(v,c)-(head.geometry.morphTargetsRelative?0:base.getComponent(v,c));
+      if(!Number.isFinite(delta)) return true;
+      if(Math.abs(delta)>1e-7) moved=true;
+    }
+    return !moved;
   });
-  return {parts:found,attachments,height:total.getSize(new T.Vector3()).y/stud,errors:[...errors],missing};
+  return {parts:found,attachments,outerCages,height:total.getSize(new T.Vector3()).y/stud,errors:[...errors],missing};
 }

@@ -1,4 +1,4 @@
-import {profile} from './performance.mjs';
+import {profile,deviceSample} from './performance.mjs';
 
 export function bindPerformance(view) {
   const key='sculta.mobile.performance.v1';
@@ -28,6 +28,18 @@ export function bindPerformance(view) {
     apply({...settings,name:'custom',[name]:value});
   };
   field('reset').onclick=()=>apply();
+  const samples=[];
+  field('sample').onclick=()=>{
+    let raw;
+    try{raw=window.NativeBridge?.sampleDeviceLoad?.();}catch{ /* Device data optional. */ }
+    samples.unshift(new Date().toLocaleTimeString()+' · '+deviceSample(view.previewFps,raw));
+    samples.length=Math.min(samples.length,5);
+    field('samples').replaceChildren(...samples.map(text=>{
+      const li=document.createElement('li');
+      li.textContent=text;
+      return li;
+    }));
+  };
   view.onDiagnostics=d=>{
     field('report').textContent=[
       (d.fps??'…')+' FPS',d.width+' × '+d.height+' px',

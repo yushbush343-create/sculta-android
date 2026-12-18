@@ -47,3 +47,13 @@ export function sceneCost(root) {
   });
   return {triangles,texture};
 }
+
+export function deviceSample(fps,raw){
+  const [pss,status]=String(raw).split(',').map(Number);
+  const level=['none','light','moderate','severe','critical','emergency','shutdown'][status];
+  return [
+    fps>0?(1000/fps).toFixed(1)+' ms mean frame interval':'Frame interval unavailable',
+    Number.isFinite(pss)&&pss>0?Math.round(pss/1024)+' MiB app process PSS':'Process memory unavailable',
+    'Thermal status '+(level??'unavailable')
+  ].join(' · ');
+}

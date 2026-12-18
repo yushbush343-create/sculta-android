@@ -217,6 +217,9 @@
           <label><input type="checkbox" id="perf-shadows"> Allow Studio shadows</label>
           <p>Above either budget, the preview lowers resolution and pauses shadows. Texture estimates use four bytes per pixel.</p>
           <p id="perf-report"></p>
+          <button type="button" id="perf-sample">Sample device load</button>
+          <p>Last five readings. App memory excludes separate WebView renderer processes. Thermal status requires Android 10 or later.</p>
+          <ol id="perf-samples" aria-live="polite"></ol>
           <p id="perf-warning" role="alert" hidden>Storage unavailable. Changes apply to this session only.</p>
           <button type="button" id="perf-reset">Restore defaults</button>
         </details>
@@ -377,8 +380,8 @@
           <div class="sculpt-settings">
             <label>Preset<select id="sculpt-preset" disabled><option value="custom">Custom</option><option value="anatomy">Anatomy blockout</option><option value="clay">Clay buildup</option><option value="smooth">Surface polish</option><option value="crease">Fine crease</option><option value="pinch">Pinch detail</option><option value="inflate">Volume inflate</option></select></label>
             <label>Brush<select id="sculpt-brush" disabled><option value="draw">Draw</option><option value="clay">Clay</option><option value="smooth">Smooth</option><option value="inflate">Inflate</option><option value="grab">Grab</option><option value="flatten">Flatten</option><option value="crease">Crease</option><option value="pinch">Pinch</option><option value="scrape">Scrape</option><option value="rotate">Rotate</option><option value="elastic">Elastic drag</option></select></label>
-            <label>Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
-            <label>Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
+            <label for="sculpt-radius">Brush radius <output id="sculpt-radius-value">0.35</output><input id="sculpt-radius" type="range" min="0.05" max="2.5" step="0.01" value="0.35" disabled></label>
+            <label for="sculpt-strength">Strength <output id="sculpt-strength-value">0.35</output><input id="sculpt-strength" type="range" min="0.01" max="1" step="0.01" value="0.35" disabled></label>
             <label>Falloff<select id="sculpt-falloff" disabled><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
           </div>
           <div class="model-tools">
@@ -468,6 +471,26 @@
           </div>
           <p id="sculpt-hint">Select a mesh, enter Sculpt Mode, then drag on its surface with one finger. Use two fingers to navigate the camera.</p>
         </section>
+        <details id="library" class="sculpt-panel">
+          <summary>Asset library</summary>
+          <p>Save the selected static mesh or its material on this device. Meshes include local scale and textures. Children and animation stay in the project.</p>
+          <label>Name<input id="asset-name" maxlength="64"></label>
+          <label>Category<input id="asset-category" maxlength="48"></label>
+          <label>Author and license<input id="asset-credit" maxlength="160"></label>
+          <div class="sculpt-actions">
+            <button id="asset-save-mesh">Save mesh</button>
+            <button id="asset-save-material">Save material</button>
+          </div>
+          <label>Search assets<input id="asset-search" type="search"></label>
+          <label>Saved assets<select id="asset-list"></select></label>
+          <img id="asset-preview" hidden alt="">
+          <p id="asset-info"></p>
+          <div class="sculpt-actions">
+            <button id="asset-use" disabled>Use asset</button>
+            <button id="asset-delete" disabled>Delete</button>
+          </div>
+          <p id="asset-status" role="status"></p>
+        </details>
         <details id="landscape" class="sculpt-panel">
           <summary>Landscape · geometry nodes</summary>
           <p>Tap the height map to sculpt. Lighter areas are higher. Green dots mark trees.</p>
@@ -628,9 +651,9 @@
             <label>Base color<input id="material-color" type="color" value="#b7c6c2" disabled></label>
           </div>
           <div class="material-range-grid">
-            <label>Metallic <output id="material-metalness-value">0.00</output><input id="material-metalness" type="range" min="0" max="1" step="0.01" value="0" disabled></label>
-            <label>Roughness <output id="material-roughness-value">0.65</output><input id="material-roughness" type="range" min="0" max="1" step="0.01" value="0.65" disabled></label>
-            <label>Opacity <output id="material-opacity-value">1.00</output><input id="material-opacity" type="range" min="0" max="1" step="0.01" value="1" disabled></label>
+            <label for="material-metalness">Metallic <output id="material-metalness-value">0.00</output><input id="material-metalness" type="range" min="0" max="1" step="0.01" value="0" disabled></label>
+            <label for="material-roughness">Roughness <output id="material-roughness-value">0.65</output><input id="material-roughness" type="range" min="0" max="1" step="0.01" value="0.65" disabled></label>
+            <label for="material-opacity">Opacity <output id="material-opacity-value">1.00</output><input id="material-opacity" type="range" min="0" max="1" step="0.01" value="1" disabled></label>
           </div>
           <div class="material-presets">
             <label>Emission<input id="material-emissive" type="color" value="#000000" disabled></label>
@@ -880,7 +903,7 @@
             <label>Custom XYZ %<input id="face-offset" value="0,5,0"></label>
             <button data-face="add">Add shape</button><button data-face="edit">Replace shape</button>
             <label>Active shape<select id="face-target"></select></label>
-            <label>Weight <output id="face-value"></output><input id="face-weight" type="range" min="0" max="100" value="0"></label>
+            <label for="face-weight">Weight <output id="face-value"></output><input id="face-weight" type="range" min="0" max="100" value="0"></label>
             <label>Clip<select id="face-clip"></select></label>
             <label>New clip name<input id="face-title" maxlength="48"></label>
             <button data-face="new">New clip</button><button data-face="copy">Copy clip</button>

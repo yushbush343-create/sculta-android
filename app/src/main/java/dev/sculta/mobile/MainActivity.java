@@ -299,6 +299,16 @@ public final class MainActivity extends Activity {
     private final class AndroidBridge {
 
         @JavascriptInterface
+        public String sampleDeviceLoad() {
+            int thermal = -1;
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+                if (power != null) thermal = power.getCurrentThermalStatus();
+            }
+            return android.os.Debug.getPss() + "," + thermal;
+        }
+
+        @JavascriptInterface
         public String getMcpSettings() {
             return mcpSettingsJson().toString();
         }
