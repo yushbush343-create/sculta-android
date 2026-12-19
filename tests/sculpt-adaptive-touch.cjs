@@ -594,6 +594,29 @@ const server=http.createServer((req,res)=>{
    },priorRadius);
    console.log('PASS localized dense mask paint with exact undo:',JSON.stringify(report));
   }
+  if(process.env.SCULTA_RAY_CACHE_MISS==='1'){
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const misses=await page.evaluate(async()=>{
+    const {SculptMaskRayCache}=await import('/js/sculpt-mask-ray.mjs');
+    const pending=[],cache=new SculptMaskRayCache(fn=>pending.push(fn)),mesh=qaView.selectedObject;
+    cache.warm(mesh);while(pending.length)pending.shift()();
+    if(!cache.entry)throw Error('Use an eligible dense test fixture.');
+    const oldCache=qaView.sculptMaskRays,native=qaView.raycaster.intersectObject;
+    let fallbacks=0;
+    qaView.sculptMaskRays=cache;
+    qaView.raycaster.intersectObject=function(...args){fallbacks++;return native.apply(this,args);};
+    const rect=qaView.canvas.getBoundingClientRect(),point={clientX:rect.left-50,clientY:rect.top-50};
+    const miss=qaView.sculptHitFromEvent(point);
+    const warmCalls=fallbacks;
+    cache.clear();
+    const cold=qaView.sculptHitFromEvent(point);
+    qaView.raycaster.intersectObject=native;qaView.sculptMaskRays=oldCache;
+    return {miss:miss===null,cold:cold===null,warmCalls,coldCalls:fallbacks-warmCalls};
+   });
+   assert.deepEqual(misses,{miss:true,cold:true,warmCalls:0,coldCalls:1});
+   console.log('PASS cached sculpt miss avoids a second full raycast');
+  }
   if(process.env.SCULTA_LOCAL_NORMALS==='1'){
    const canvas=page.locator('#viewport-canvas');
    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));

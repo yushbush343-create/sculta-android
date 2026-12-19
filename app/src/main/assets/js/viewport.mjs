@@ -834,7 +834,7 @@ export class ScultaViewport {
       hit=this.sculptMaskRays.find(mesh,this.raycaster,allowed);
       if(hit===undefined)this.sculptMaskRays.warm(mesh);
     }
-    if(hit==null)hit=this.raycaster.intersectObject(mesh,false).find(candidate=>allowed(candidate.faceIndex));
+    if(hit===undefined)hit=this.raycaster.intersectObject(mesh,false).find(candidate=>allowed(candidate.faceIndex));
     if (hit && !faceAllowed(set,hit.faceIndex)) return null;
     if (!hit?.face) return null;
     mesh.updateMatrixWorld(true);
