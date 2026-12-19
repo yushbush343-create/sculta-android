@@ -1,4 +1,5 @@
 import {regions} from './regions.mjs';
+import {layersFor,sculptLayerShapeBlock} from './sculpt-layers.mjs';
 
 const el=id=>document.getElementById(id);
 const all=selector=>document.querySelectorAll('.region-panel '+selector);
@@ -13,7 +14,11 @@ export function renderRegions(view,disabled) {
     button.disabled=blocked || (button.dataset.region==='create' ? !mesh?.userData.scultaMask : !state);
     if(button.dataset.region==='restrict') button.setAttribute('aria-pressed',String(Boolean(state?.only)));
   }
-  for(const button of all('[data-move]')) button.disabled=blocked || !state;
+  const movementBlock=sculptLayerShapeBlock(layersFor.get(mesh));
+  for(const button of all('[data-move]')) {
+    button.disabled=blocked||!state||Boolean(movementBlock);
+    button.title=movementBlock;
+  }
   select.disabled=el('region-axis').disabled=blocked || !state;
   const ids=state ? [...new Set(state.ids)].sort((a,b)=>a-b) : [];
   select.replaceChildren(...(state ? ids.map(id=>new Option((id?'Set '+id:'Unassigned')+

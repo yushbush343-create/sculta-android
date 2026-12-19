@@ -5,6 +5,13 @@ const limit=4;
 const maxComponents=3*40000;
 
 export const sculptLayerName=(item,index)=>item?.name??'Layer '+(index+1);
+export function sculptLayerShapeBlock(state){
+  const active=state?.items[state.active];
+  if(active?.locked)return 'This sculpt layer is locked. Unlock it or choose another layer.';
+  if(active&&active.opacity!==1)return 'Set the active layer to 100% to sculpt, or add a layer.';
+  return '';
+}
+
 function layerName(value){
   const name=typeof value==='string'?value.normalize('NFC').trim():'';
   if(!name||name.length>32||/[\u0000-\u001f\u007f]/.test(name))throw Error('Use a layer name from 1 to 32 characters.');

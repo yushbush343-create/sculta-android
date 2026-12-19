@@ -10,7 +10,7 @@ import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,
 import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
@@ -580,8 +580,8 @@ export class ScultaViewport {
   }
 
   moveRegion(axis,sign) {
-    const layers=layersFor.get(this.selectedObject);
-    if(layers && layers.items[layers.active].opacity!==1) throw Error('Set the active sculpt layer to 100% first.');
+    const blocked=sculptLayerShapeBlock(layersFor.get(this.selectedObject));
+    if(blocked)throw Error(blocked);
     const mesh=this.selectedObject, g=mesh.geometry;
     const state=regions.get(g);
     if(!state || !['x','y','z'].includes(axis) || ![1,-1].includes(sign)) throw Error('Choose a face set and axis.');
@@ -704,14 +704,9 @@ export class ScultaViewport {
       this.onLayerWarning?.('Draw a custom alpha first.');
       return;
     }
-    const layers=layersFor.get(found.mesh);
-    if(layers?.items[layers.active].locked&&this.sculptSettings.mode==='sculpt'){
-      this.onLayerWarning?.('This sculpt layer is locked. Unlock it or choose another layer.');
-      return;
-    }
-    if(layers && this.sculptSettings.mode==='sculpt' && layers.items[layers.active].opacity!==1) {
-      this.onLayerWarning?.('Set the active layer to 100% to sculpt, or add a layer.');
-      return;
+    if(this.sculptSettings.mode==='sculpt'){
+      const blocked=sculptLayerShapeBlock(layersFor.get(found.mesh));
+      if(blocked){this.onLayerWarning?.(blocked);return;}
     }
     this.sculptPointerId = event.pointerId;
     this.sculptStroke = beginSculptStroke(found.mesh.uuid);

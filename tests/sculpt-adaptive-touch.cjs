@@ -698,6 +698,24 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),beforeBudget);
    console.log('PASS: oversized undo entry refused before modifying 19,600-vertex geometry');
   }
+  if(process.env.SCULTA_LAYER_REGION_LOCK==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');await page.tap('#layer-add');
+   await page.evaluate(()=>qaView.replaceMask(new Float32Array(qaView.selectedObject.geometry.attributes.position.count).fill(1)));
+   await page.tap('[data-region=create]');await page.tap('#sculpt-mask-clear');await page.tap('#layer-lock');
+   const locked=await mesh();
+   const denied=await page.evaluate(()=>{
+    try{qaView.moveRegion('x',1);return 'not blocked';}catch(error){return error.message;}
+   });
+   assert.deepEqual(await mesh(),locked,'A refused face-set move must not write any positions');
+   assert.match(denied,/layer is locked/i);
+   assert.equal(await page.locator('[data-move="1"]').isDisabled(),true);
+   await page.tap('#layer-lock');
+   await page.tap('[data-move="1"]');assert.notDeepEqual(await mesh(),locked);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),locked);
+   console.log('PASS locked layer blocks face-set movement without mutation; unlock and undo work');
+  }
   if(process.env.SCULTA_NAMED_LAYERS==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
