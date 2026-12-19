@@ -155,3 +155,16 @@ test('multiple sampled dabs retain atomic mirrored edge groups and the shared ca
  assert.equal(capped.operations,2);
  assert.ok(capped.budgetLimited);
 });
+
+test('dab distance prefilter skips out-of-box edges and preserves exact sphere boundaries',()=>{
+ const mesh={
+  positions:Float32Array.from([.25,0,0,2.25,0,0,1.25,1,0,10.2,.2,0,12.2,.2,0,11.2,1.2,0]),
+  indices:Uint32Array.from([0,1,2,3,4,5]),
+ };
+ const options={center:[11,0,0],centers:[[1,0,0],[11,0,0]],radius:.25,targetLength:.9,maxOperations:1};
+ const out=runTopologyJob({mesh,options});
+ assert.equal(out.operations,1);
+ assert.deepEqual(Array.from(out.mesh.positions.slice(-3)),[1.25,0,0]);
+ assert.equal(out.candidateEdgesExamined,6);
+ assert.equal(out.candidateDistanceChecks,2,'only the exact boundary and in-box outside-sphere candidates need a sphere check');
+});

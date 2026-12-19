@@ -157,10 +157,10 @@ export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)
   throw new RangeError('Mesh already exceeds topology capacity.');
  const key=({a,b})=>a+':'+b;
- let operations=0,candidateEdgesExamined=0,budgetLimited=false;
+ let operations=0,candidateEdgesExamined=0,candidateDistanceChecks=0,budgetLimited=false;
  function refresh(vertices){
-  const {candidates,examined}=local.candidates(samples,radius,targetLength,vertices);
-  candidateEdgesExamined+=examined;
+  const {candidates,examined,distanceChecks}=local.candidates(samples,radius,targetLength,vertices);
+  candidateEdgesExamined+=examined;candidateDistanceChecks+=distanceChecks;
   for(const c of candidates)pending.set(key(c),c);
  }
  if(maxOperations)refresh();
@@ -184,7 +184,7 @@ export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,
   for(const [k,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(k);
   refresh(changed);
  }
- return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,budgetLimited};
+ return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,candidateDistanceChecks,budgetLimited};
 }
 
 // Experimental adaptive scheduler: apply the mirror orbit together or not at all.
@@ -202,9 +202,10 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
  const maps=info.map(x=>Array.from(x.partner)), count=1<<maps.length, pending=new Map();
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
  const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
- let operations=0,budgetLimited=false,candidateEdgesExamined=0;
+ let operations=0,budgetLimited=false,candidateEdgesExamined=0,candidateDistanceChecks=0;
  function refresh(vertices){
-  const r=local.candidates(samples,radius,targetLength,vertices);candidateEdgesExamined+=r.examined;
+  const r=local.candidates(samples,radius,targetLength,vertices);
+  candidateEdgesExamined+=r.examined;candidateDistanceChecks+=r.distanceChecks;
   for(const c of r.candidates)pending.set(edge(c.a,c.b),c);
  }
  if(maxOperations)refresh();
@@ -251,7 +252,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
   checkCommutingMirrorMaps(info.map(({axis,offset,tolerance})=>
    matchValidatedMirrorFaces(out.positions,topo.faces,{axis,offset,tolerance})));
  }
- return {mesh:out,operations,budgetLimited,candidateEdgesExamined,connectivityBuilds:operations?2:1};
+ return {mesh:out,operations,budgetLimited,candidateEdgesExamined,candidateDistanceChecks,connectivityBuilds:operations?2:1};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -622,7 +623,7 @@ export class SculptStableFaces {
  }
  candidates(centers,radius,targetLength,vertices){
   const p=this.#positions,candidates=[], seen=vertices?new Set():null;
-  let examined=0;
+  let examined=0,distanceChecks=0;
   for(const v of vertices??this.#incident.keys()){
    if(!this.#incident[v]||this.#mask?.[v]>0)continue;
    for(const other of this.#neighbors(v).keys()){
@@ -633,14 +634,19 @@ export class SculptStableFaces {
     const x=p[3*a], y=p[3*a+1], z=p[3*a+2], u=p[3*b], w=p[3*b+1], h=p[3*b+2];
     const px=(x+u)/2,py=(y+w)/2,pz=(z+h)/2;
     let inside=false;
-    for(const center of centers)if(Math.hypot(px-center[0],py-center[1],pz-center[2])<=radius){inside=true;break;}
+    for(const center of centers){
+     const dx=px-center[0],dy=py-center[1],dz=pz-center[2];
+     if(Math.abs(dx)>radius||Math.abs(dy)>radius||Math.abs(dz)>radius)continue;
+     distanceChecks++;
+     if(Math.hypot(dx,dy,dz)<=radius){inside=true;break;}
+    }
     if(!inside)continue;
     const length=Math.hypot(x-u,y-w,z-h);
     if(length>targetLength*4/3)candidates.push({a,b,split:true,score:length/targetLength});
     else if(length<targetLength*.6)candidates.push({a,b,split:false,score:targetLength/length});
    }
   }
-  return {candidates,examined};
+  return {candidates,examined,distanceChecks};
  }
  current(){
   const count=this.#liveCount;
