@@ -339,10 +339,17 @@ export class ScultaViewport {
 
   handlePointerMove = (event) => {
     if (!this.sculptMode) return;
-    if (this.activePointers.has(event.pointerId)) {
-      const active=this.activePointers.get(event.pointerId);
-      active.x=event.clientX;active.y=event.clientY;
+    const active=this.activePointers.get(event.pointerId);
+    if(active?.type==='pen'&&event.pointerType==='pen'&&(event.buttons&1)===0&&event.pressure===0){
+      // A hover after lost contact may arrive without pointerup/cancel.
+      // Roll back only this active pen, not unrelated hover or palm events.
+      this.handlePointerCancel(event);
+      try{if(this.canvas.hasPointerCapture(event.pointerId))this.canvas.releasePointerCapture(event.pointerId);}
+      catch{/* The platform may have released capture already. */}
+      this.sculptCursor.visible=false;
+      return;
     }
+    if(active){active.x=event.clientX;active.y=event.clientY;}
     if (this.activePointers.size > 1) {
       this.updateSculptNavigation();
       return;
