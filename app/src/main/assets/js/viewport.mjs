@@ -1053,9 +1053,12 @@ export class ScultaViewport {
 
   editLayer(action,value) {
     const mesh=this.selectedObject;
-    if(!this.sculptMode || !mesh?.isMesh || this.sculptStroke || mesh.isInstancedMesh ||
-       !mesh.geometry.index || levelsFor.has(mesh) || mesh.morphTargetInfluences?.length)
-      throw Error('Finish the stroke and select a single-resolution mesh in Sculpt mode.');
+    if(!this.sculptMode || !mesh?.isMesh || this.sculptStroke || mesh.isSkinnedMesh || mesh.isInstancedMesh ||
+       !mesh.geometry.index || mesh.morphTargetInfluences?.length)
+      throw Error('Finish the stroke and select an indexed mesh in Sculpt mode.');
+    const levelState=levelsFor.get(mesh);
+    if(levelState&&levelState.active!==levelState.levels.length-1)
+      throw Error('Choose the highest subdivision level to edit sculpt layers.');
     const before=layersFor.get(mesh);
     if(!before && action==='add') {
       let shared=false;
@@ -1063,7 +1066,7 @@ export class ScultaViewport {
         if(other!==mesh && other.isMesh && other.geometry===mesh.geometry && !other.userData.componentOverlay) shared=true;
       });
       if(shared) {
-        if(regions.has(mesh.geometry)) throw Error('Separate the shared mesh before layering face sets.');
+        if(levelState||regions.has(mesh.geometry)) throw Error('Separate the shared mesh before adding layers.');
         mesh.geometry=mesh.geometry.clone();
         this.updateSculptMaskDisplay(mesh);
       }
@@ -1107,6 +1110,7 @@ export class ScultaViewport {
     const state = levelsFor.get(mesh);
     const level = state?.levels[index];
     if (!Number.isInteger(index) || !level || this.sculptStroke) throw Error('Finish your stroke and choose a valid level.');
+    if(index!==state.active&&layersFor.has(mesh))throw Error('Bake sculpt layers before changing subdivision levels.');
     const geometry = level.geometry;
     const topology = buildMeshTopology(geometry.attributes.position.array,geometry.index.array);
     state.active = index;
@@ -1449,25 +1453,29 @@ export class ScultaViewport {
         delete mesh.userData.scultaRegions;
         if (project) restoreRegions(mesh.geometry,saved);
       }
-      if(mesh.isMesh && Object.hasOwn(mesh.userData,'scultaLayers')) {
+      if(!mesh.isMesh)return;
+      if(Object.hasOwn(mesh.userData,'scultaLevels')){
+        const saved=mesh.userData.scultaLevels;
+        delete mesh.userData.scultaLevels;
+        if(project){
+          const state=unpackLevels(saved);
+          levelTriangles+=state.levels.at(-1).geometry.index.count/3;
+          if(levelTriangles>60000)throw Error('Project exceeds the multiresolution triangle limit.');
+          levelsFor.set(mesh,state);
+          mesh.geometry.dispose();
+          mesh.geometry=state.levels[state.active].geometry;
+        }
+      }
+      if(Object.hasOwn(mesh.userData,'scultaLayers')){
         const data=mesh.userData.scultaLayers;
         delete mesh.userData.scultaLayers;
-        if(project) {
-          if(mesh.isSkinnedMesh || mesh.isInstancedMesh || modifiers.has(mesh) || mesh.morphTargetInfluences?.length ||
-             mesh.userData.scultaLevels || !mesh.geometry.index) throw Error('Incompatible sculpt layers.');
+        if(project){
+          const state=levelsFor.get(mesh);
+          if(mesh.isSkinnedMesh||mesh.isInstancedMesh||modifiers.has(mesh)||mesh.morphTargetInfluences?.length||
+             state&&state.active!==state.levels.length-1||!mesh.geometry.index)throw Error('Incompatible sculpt layers.');
           layersFor.set(mesh,restoreLayers(data,mesh.geometry.attributes.position.array));
         }
       }
-      if (!mesh.isMesh || !Object.hasOwn(mesh.userData,'scultaLevels')) return;
-      const saved = mesh.userData.scultaLevels;
-      delete mesh.userData.scultaLevels;
-      if (!project) return;
-      const state = unpackLevels(saved);
-      levelTriangles += state.levels.at(-1).geometry.index.count/3;
-      if (levelTriangles > 60000) throw Error('Project exceeds the multiresolution triangle limit.');
-      levelsFor.set(mesh,state);
-      mesh.geometry.dispose();
-      mesh.geometry = state.levels[state.active].geometry;
     });
     // Decode one image at a time to bound temporary memory on the phone.
     for (const paint of paintData) {

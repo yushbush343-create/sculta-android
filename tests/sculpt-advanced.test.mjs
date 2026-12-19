@@ -48,8 +48,9 @@ test('layer mixing, deletion, validation and persistence keep the original base'
   const saved=JSON.parse(JSON.stringify(packLayers(second)));
   const state=restoreLayers(saved,compose(second));
   assert.equal(compose(changeLayers(state,base,'remove'))[5],1);
-  saved.items[0].delta.pop();
-  assert.throws(()=>restoreLayers(saved,base));
+  assert.throws(()=>restoreLayers(saved,base),/invalid sculpt layers/i);
+  saved.items[0].delta=saved.items[0].delta.slice(0,-4);
+  assert.throws(()=>restoreLayers(saved,compose(second)),/invalid sculpt layers/i);
 });
 
 test('custom alpha samples the tangent plane with mirrored handedness',()=>{
@@ -229,7 +230,9 @@ test('named layer locks protect shape edits without changing visible composition
 test('sculpt layer names avoid duplicates and legacy unnamed layers still restore',()=>{
  const base=new Float32Array(9),legacy={active:0,base:Array.from(base),items:[{opacity:1,delta:Array.from(base)}]};
  const state=restoreLayers(legacy,base);
- assert.deepEqual(packLayers(state),legacy);
+ assert.deepEqual(compose(state),base);
+ assert.equal(packLayers(state).version,2);
+ assert.equal(restoreLayers(packLayers(state),base).items[0].name,undefined);
  const named=changeLayers(state,base,'rename','Weathering');
  const two=changeLayers(named,base,'add');
  assert.throws(()=>changeLayers(two,base,'rename','weathering'),/already.*use|duplicate/i);
@@ -270,4 +273,15 @@ test('merge down keeps the visible weighted result and refuses locked layers and
  ]};
  assert.equal(compose(unstable)[0],1);
  assert.throws(()=>changeLayers(unstable,unstable.base,'merge'),/precision/i);
+});
+
+test('layer snapshots retain signed zeros and reject malformed compact buffers',()=>{
+ const base=Float32Array.of(-0,1,0,-0,0,2);
+ const state=changeLayers(null,base,'add');
+ assert.deepEqual(compose(state),base);
+ const packed=JSON.parse(JSON.stringify(packLayers(state)));
+ assert.equal(packed.version,2);
+ assert.deepEqual(compose(restoreLayers(packed,base)),base);
+ assert.throws(()=>restoreLayers({...packed,base:'aaa'},base),/invalid sculpt layers/i);
+ assert.throws(()=>restoreLayers({...packed,version:3},base),/invalid sculpt layers/i);
 });

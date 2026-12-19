@@ -223,7 +223,9 @@ function renderSculptPanel() {
   el('layer-index').replaceChildren(...(layers?layers.items.map((entry,i)=>new Option(sculptLayerName(entry,i),i)):[new Option('Base',0)]));
   el('layer-index').value=index;
   el('layer-count').textContent=(layers?.items.length??0)+' / 4';
-  el('layer-add').disabled=busyLayer || layers?.items.length===4;
+  const layerLevel=levelsFor.get(viewport.selectedObject);
+  const lowerLevel=!!layerLevel&&layerLevel.active!==layerLevel.levels.length-1;
+  el('layer-add').disabled=busyLayer||lowerLevel||layers?.items.length===4;
   el('layer-opacity').value=opacity;
   el('layer-toggle').textContent=opacity?'Hide layer':'Show at 100%';
   for(const name of ['index','remove','opacity','toggle','bake','name','rename','lock','duplicate','merge']) el('layer-'+name).disabled=busyLayer||!layers;
@@ -235,7 +237,7 @@ function renderSculptPanel() {
   if(layers?.items.length===4)el('layer-duplicate').disabled=true;
   if(!index||locked||layers?.items[index-1]?.locked)el('layer-merge').disabled=true;
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
-  el('layer-hint').textContent=locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
+  el('layer-hint').textContent=lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
   renderRegions(viewport,appBusy || !active);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
@@ -1631,13 +1633,15 @@ function renderLevels(canSculpt) {
     for(let i=0;i<=highest;i++) select.add(new Option(i ? 'Level '+i : 'Base',String(i)));
   }
   select.value=String(index);
-  select.disabled=busy || !highest;
+  const layered=layersFor.has(mesh);
+  select.disabled=busy||!highest||layered;
   el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
   const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
-  el('level-add').disabled=busy || !triangles || index!==highest || limit;
+  el('level-add').disabled=busy||!triangles||index!==highest||limit||layered;
   el('level-method').disabled=el('level-add').disabled;
   el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
     : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
+    : layered ? 'Bake sculpt layers to change subdivision levels.'
     : index!==highest ? 'Choose the highest level to subdivide again.'
     : limit ? 'Limit reached · 5 subdivisions or 40,000 triangles per mesh.'
     : 'Next level · '+(triangles*4).toLocaleString()+' triangles of 40,000';

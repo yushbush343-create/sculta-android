@@ -779,6 +779,38 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
    console.log('PASS hidden layer duplicate, weighted merge, exact undo/redo and project reopen');
   }
+  if(process.env.SCULTA_MULTIRES_LAYERS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const coarse=await mesh();
+   await page.tap('#level-add');
+   const fine=await mesh();
+   await page.selectOption('#level-select','0');
+   assert.equal(await page.locator('#layer-add').isDisabled(),true,'Keep new layers at the highest level.');
+   await page.selectOption('#level-select','1');
+   await page.tap('#layer-add');
+   assert.equal(await page.locator('#layer-index option').textContent(),'Layer 1');
+   assert.equal(await page.locator('#level-select').isDisabled(),true);
+   await page.fill('#layer-name','Fine detail');await page.tap('#layer-rename');
+   await dab();const edited=await mesh();assert.notDeepEqual(edited,fine);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),fine);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('fine-layer.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),edited);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Fine detail']);
+   await page.tap('#sculpt-mode-toggle');
+   assert.equal(await page.locator('#level-select').isDisabled(),true);
+   await page.tap('#layer-bake');
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
+   await page.tap('#undo-button');
+   assert.deepEqual(await mesh(),edited,'Undoing Bake restores the layer on its authored level.');
+   assert.equal(await page.locator('#level-select').isDisabled(),true);
+   console.log('PASS named layers on the highest level: bake, exact reopen, undo, and guarded level changes');
+  }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'SmoothTetra'}).first().tap();

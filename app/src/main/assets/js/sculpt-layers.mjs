@@ -1,3 +1,5 @@
+import {bytesToBase64,base64ToBytes} from './core.mjs';
+
 // Layers stay attached to the original indexed mesh. History shares immutable
 // base and untouched layer buffers, copying only the layer that received a dab.
 export const layersFor=new WeakMap();
@@ -30,7 +32,7 @@ export function compose(state) {
   const result=state.base.slice();
   for(const {opacity,delta} of state.items) {
     if(!opacity) continue;
-    for(let i=0;i<result.length;i++) result[i]+=delta[i]*opacity;
+    for(let i=0;i<result.length;i++)if(delta[i]!==0)result[i]+=delta[i]*opacity;
   }
   if(!result.every(Number.isFinite)) throw Error('Invalid sculpt layer result.');
   return result;
@@ -109,19 +111,30 @@ export function recordLayerStroke(state,stroke) {
 }
 
 export function packLayers({active,base,items}) {
-  return {active,base:Array.from(base),items:items.map(({opacity,delta,name,locked})=>({
-    opacity,delta:Array.from(delta),...(name?{name}:{}),...(locked?{locked:true}:{})
+  const encode=values=>bytesToBase64(new Uint8Array(values.buffer,values.byteOffset,values.byteLength));
+  return {version:2,active,base:encode(base),items:items.map(({opacity,delta,name,locked})=>({
+    opacity,delta:encode(delta),...(name?{name}:{}),...(locked?{locked:true}:{})
   }))};
 }
 
 export function restoreLayers(data,positions) {
   const fail=()=>{throw Error('Invalid sculpt layers for this mesh.');};
-  if(!data || !Array.isArray(data.items) || !data.items.length || data.items.length>limit ||
-    !Number.isInteger(data.active) || !data.items[data.active] || positions.length>maxComponents) fail();
+  if(!data||data.version!==undefined&&data.version!==2||!Array.isArray(data.items)||!data.items.length||data.items.length>limit||
+    !Number.isInteger(data.active)||!data.items[data.active]||positions.length>maxComponents)fail();
   function buffer(values) {
-    if(!Array.isArray(values) || values.length!==positions.length || !values.every(Number.isFinite)) fail();
-    const result=new Float32Array(values);
-    if(!result.every(Number.isFinite)) fail();
+    let result;
+    if(data.version===2){
+      const size=positions.length*Float32Array.BYTES_PER_ELEMENT;
+      if(typeof values!=='string'||values.length!==4*Math.ceil(size/3))fail();
+      let bytes;
+      try{bytes=base64ToBytes(values);}catch{fail();}
+      if(bytes.length!==size)fail();
+      result=new Float32Array(bytes.buffer);
+    }else{
+      if(!Array.isArray(values)||values.length!==positions.length||!values.every(Number.isFinite))fail();
+      result=new Float32Array(values);
+    }
+    if(!result.every(Number.isFinite))fail();
     return result;
   }
   const state={base:buffer(data.base),active:data.active,items:data.items.map(item=>{
