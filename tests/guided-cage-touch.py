@@ -694,3 +694,77 @@ with sync_playwright() as p:
         expect(scene.filter(has_text='QuadCage')).to_have_count(1)
         assert not errors,errors
         print('PASS Detail grid created 676 new quads on an intact thin-limbed humanoid')
+    if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1':
+        page.wait_for_selector('#run-button:enabled')
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate('''async ()=>{
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const {createCharacter,rigCharacter,animateCharacter}=await import('/js/character-workflow.mjs');
+          const {buildCharacterExport}=await import('/js/character-workflow-export.mjs');
+          const {root,clips}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({
+            name:'RiggedDetail',bodyType:'average',facialDetails:false,hair:{strands:2}
+          }))));
+          const bytes=new Uint8Array(await new GLTFExporter().parseAsync(root,{binary:true,animations:clips}));
+          await window.onNativeImport('Rigged-Detail.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+        }''')
+        page.tap('#run-button')
+        scene.filter(has_text='Body').first.tap()
+        page.select_option('#workspace','sculpt')
+        expect(page.locator('#cage-rest-copy')).to_be_enabled()
+        page.tap('#cage-rest-copy')
+        rest=scene.filter(has_text='Body-rest-copy')
+        expect(rest).to_have_count(1)
+        rest.tap()
+        if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
+        if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
+        page.select_option('#cage-voxel-density','36')
+        click('voxel')
+        expect(page.locator('#cage-report')).to_contain_text('676/676 quads')
+        click('apply')
+        expect(page.locator('[data-cage=insert-rig]')).to_be_enabled()
+        click('insert-rig')
+        copy=scene.filter(has_text='QuadCage-rig')
+        expect(copy).to_have_count(1)
+        page.select_option('#workspace','animate')
+        copy.tap()
+        expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','scultaproject')
+        page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+        import base64,json
+        if file:=os.environ.get('SCULTA_DETAIL_RIG_PROJECT'):
+            Path(file).write_bytes(base64.b64decode(page.evaluate('window.data')))
+        page.evaluate("()=>window.onNativeImport('Rigged-Detail-Quads.scultaproject','',window.data)")
+        expect(copy).to_have_count(1)
+        copy.tap()
+        pick=page.locator('#imported-clip')
+        cage_clip=pick.locator('option').filter(has_text='wave · cage')
+        expect(cage_clip).to_have_count(1)
+        pick.select_option(cage_clip.get_attribute('value'))
+        page.select_option('#rig-bone','shoulder.L')
+        page.fill('#animation-time','0.6')
+        assert abs(float(page.locator('#rig-rotate-z').input_value()))>30
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','glb')
+        page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+        data=base64.b64decode(page.evaluate('window.data'))
+        doc=json.loads(data[20:20+int.from_bytes(data[12:16],'little')])
+        cages=next(n for n in doc['nodes'] if n.get('name')=='QuadCage-rig')
+        original=next(n for n in doc['nodes'] if n.get('name')=='Body' and 'skin' in n)
+        a=set(doc['skins'][original['skin']]['joints'])
+        b=set(doc['skins'][cages['skin']]['joints'])
+        assert len(a)==len(b)==17 and a.isdisjoint(b)
+        assert {c['target']['node'] for c in next(a for a in doc['animations'] if a['name']=='wave · cage')['channels']}<=b
+        assert {c['target']['node'] for c in next(a for a in doc['animations'] if a['name']=='wave')['channels']}<=a
+        if file:=os.environ.get('SCULTA_DETAIL_RIG_GLB'):Path(file).write_bytes(data)
+        if file:=os.environ.get('SCULTA_DETAIL_RIG_FBX'):
+            page.fill('#animation-time','0')
+            page.evaluate('window.data=null')
+            page.select_option('#export-format','binaryfbx')
+            page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+            fbx=base64.b64decode(page.evaluate('window.data'))
+            assert fbx.count(b'Skin\0\x01Deformer')==2
+            Path(file).write_bytes(fbx)
+
+        assert not errors,errors
+        print('PASS 676-quadrilateral humanoid cage retains independent 17-bone skin and a scrubbed copy of the wave')
