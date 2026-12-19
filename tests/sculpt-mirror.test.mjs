@@ -104,3 +104,35 @@ test('mirrored adaptive brush never spends a one-sided budget or changes a maske
  const out=adaptive.tessellateMirroredSculptRegion(mesh,opt);
  assert.equal(out.operations,0);assert.equal(out.mesh,mesh);
 });
+
+function quadrants(){
+ const positions=[],indices=[];
+ for(let region=0;region<4;region++){
+  const sx=region&1?-1:1,sy=region&2?-1:1,b=region*4;
+  for(const [x,y] of [[1,1],[2,1],[2,2],[1,2]])positions.push(sx*x,sy*y,0);
+  if(sx*sy===1)indices.push(b,b+1,b+2,b,b+2,b+3);
+  else indices.push(b,b+2,b+1,b,b+3,b+2);
+ }
+ return {positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+}
+const axes={axes:[{axis:'x',offset:0},{axis:'y',offset:0}]};
+test('two-axis symmetry splits or collapses all four partners without extra topology rebuilds',()=>{
+ const mesh=quadrants();
+ const split=adaptive.tessellateMirroredSculptRegion(mesh,{center:[1.5,1.5,0],radius:.3,targetLength:.42,maxOperations:4,mirror:axes});
+ assert.equal(split.operations,4);assert.equal(split.mesh.positions.length/3,20);assert.equal(split.connectivityBuilds,2);
+ assert.doesNotThrow(()=>buildAdaptiveMirror(split.mesh,{axis:'x'}));assert.doesNotThrow(()=>buildAdaptiveMirror(split.mesh,{axis:'y'}));
+ const collapse=adaptive.tessellateMirroredSculptRegion(mesh,{center:[1.5,1,0],radius:.2,targetLength:2,maxOperations:4,mirror:axes});
+ assert.equal(collapse.operations,4);assert.equal(collapse.mesh.positions.length/3,12);assert.equal(collapse.connectivityBuilds,2);
+ assert.doesNotThrow(()=>buildAdaptiveMirror(collapse.mesh,{axis:'x'}));assert.doesNotThrow(()=>buildAdaptiveMirror(collapse.mesh,{axis:'y'}));
+});
+test('two-axis scheduling refuses partial edits and protects a masked fourth partner',()=>{
+ const mesh=quadrants(), opts={center:[1.5,1.5,0],radius:.3,targetLength:.42,maxOperations:4,mirror:axes};
+ for(const cap of [{maxOperations:3},{maxVertices:19},{maxTriangles:15}]){
+  const out=adaptive.tessellateMirroredSculptRegion(mesh,{...opts,...cap});
+  assert.equal(out.operations,0);assert.equal(out.mesh,mesh);assert.equal(out.budgetLimited,true);
+ }
+ mesh.mask=new Float32Array(16);mesh.mask[12]=1;
+ const protectedMesh=adaptive.tessellateMirroredSculptRegion(mesh,opts);
+ assert.equal(protectedMesh.operations,0);assert.equal(protectedMesh.mesh,mesh);
+ assert.throws(()=>adaptive.tessellateMirroredSculptRegion(mesh,{...opts,mirror:{axes:[{axis:'x'},{axis:'x'}]}}),/distinct mirror axes/i);
+});

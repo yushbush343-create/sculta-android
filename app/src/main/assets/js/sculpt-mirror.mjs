@@ -44,3 +44,29 @@ export function matchValidatedMirrorFaces(positions,faces,{axis='x',offset=0,tol
   throw new Error('Missing mirrored face connectivity or reversed winding.');
  return {axis,offset,tolerance:limit,partner,onPlane};
 }
+
+// One or two orthogonal axes for a single adaptive operation group.
+export function adaptiveMirrorAxes(options={}){
+ if(!options||typeof options!=='object'||Array.isArray(options))throw new TypeError('Invalid mirror options.');
+ const multiple=Object.hasOwn(options,'axes');
+ if(multiple&&Object.keys(options).some(k=>k!=='axes'))throw new TypeError('Use either a single mirror axis or an axes list.');
+ const axes=multiple?options.axes:[options];
+ if(!Array.isArray(axes)||axes.length<1||axes.length>2)throw new RangeError('One or two distinct mirror axes are supported.');
+ const result=axes.map(v=>{
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['axis','offset','tolerance'].includes(k)))
+   throw new TypeError('Invalid mirror options.');
+  const {axis='x',offset=0,tolerance}=v;
+  if(!['x','y','z'].includes(axis)||!Number.isFinite(offset)||tolerance!==undefined&&(!Number.isFinite(tolerance)||tolerance<=0))
+   throw new RangeError('Invalid adaptive mirror settings.');
+  return {axis,offset,tolerance};
+ });
+ if(new Set(result.map(x=>x.axis)).size!==result.length)throw new RangeError('Use distinct mirror axes.');
+ return result;
+}
+
+export function checkCommutingMirrorMaps(info){
+ if(info.length===2){
+  const [a,b]=info.map(m=>m.partner);
+  if(a.length!==b.length||a.some((v,i)=>b[v]!==a[b[i]]))throw new Error('Mirror axes do not form consistent vertex partners.');
+ }
+}

@@ -1,4 +1,4 @@
-import { buildAdaptiveMirror, matchValidatedMirrorFaces } from './sculpt-mirror.mjs';
+import { adaptiveMirrorAxes, buildAdaptiveMirror, checkCommutingMirrorMaps, matchValidatedMirrorFaces } from './sculpt-mirror.mjs';
 import { buildSculptConnectivity } from './sculpt-connectivity.mjs';
 
 // Transactional reference implementation; only positions, indices and mask are supported.
@@ -183,7 +183,9 @@ export function tessellateMirroredSculptRegion(mesh,{center,radius,targetLength,
   throw new RangeError('Invalid mirrored tessellation settings.');
  if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
   throw new RangeError('Invalid topology capacity.');
- const local=new SculptStableFaces(mesh),info=local.matchMirror(mirror),partner=Array.from(info.partner),pending=new Map();
+ const local=new SculptStableFaces(mesh), info=adaptiveMirrorAxes(mirror).map(axis=>local.matchMirror(axis));
+ checkCommutingMirrorMaps(info);
+ const maps=info.map(x=>Array.from(x.partner)), count=1<<maps.length, pending=new Map();
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
  const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
  let operations=0,budgetLimited=false,candidateEdgesExamined=0;
@@ -196,35 +198,45 @@ export function tessellateMirroredSculptRegion(mesh,{center,radius,targetLength,
   const seen=new Set(), ordered=[...pending.values()].sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
   let changed;
   for(const {a,b,split} of ordered){
-   const c=partner[a],d=partner[b];
-   if(!Number.isInteger(c)||!Number.isInteger(d)||c<0||d<0||new Set([a,b,c,d]).size!==4)continue;
-   const own=edge(a,b),other=edge(c,d);
-   if(seen.has(own)||seen.has(other))continue;
-   seen.add(own);seen.add(other);
-   if(operations+2>maxOperations||split&&(local.vertexCount+2>maxVertices||
-      local.faceCount+local.edgeFaceCount(a,b)+local.edgeFaceCount(c,d)>maxTriangles)){
+   const edges=[[a,b]];
+   for(const partners of maps){
+    const reflected=edges.map(([x,y])=>[partners[x],partners[y]]);
+    edges.push(...reflected);
+   }
+   const vertices=edges.flat();
+   if(vertices.some(v=>!Number.isInteger(v)||v<0)||new Set(vertices).size!==vertices.length)continue;
+   const keys=edges.map(([x,y])=>edge(x,y));
+   if(keys.some(k=>seen.has(k)))continue;
+   for(const k of keys)seen.add(k);
+   if(operations+count>maxOperations||split&&(local.vertexCount+count>maxVertices||
+      local.faceCount+edges.reduce((n,[x,y])=>n+local.edgeFaceCount(x,y),0)>maxTriangles)){
     budgetLimited=true;continue;
    }
    try{
     if(split){
      const v=local.vertexSlots;
-     changed=local.splitPair(a,b,c,d);
-     partner[v]=v+1;partner[v+1]=v;
+     changed=local.splitOrbit(edges);
+     for(let axis=0;axis<maps.length;axis++)
+      for(let i=0;i<count;i++)maps[axis][v+i]=v+(i^(1<<axis));
     }else{
-     changed=local.collapsePair(a,b,c,d);
-     partner[b]=partner[d]=-1;
+     changed=local.collapseOrbit(edges);
+     for(const [,removed] of edges)for(const partners of maps)partners[removed]=-1;
     }
     break;
    }catch(error){if(!(error instanceof SculptTopologyRejected))throw error;}
   }
   if(!changed)break;
-  operations+=2;
+  operations+=count;
   if(operations===maxOperations)break;
   for(const [key,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(key);
   refresh(changed);
  }
  const out=operations?local.current():mesh;
- if(operations)buildAdaptiveMirror(out,{axis:info.axis,offset:info.offset,tolerance:info.tolerance});
+ if(operations){
+  const topo=buildSculptConnectivity(out.positions,out.indices);
+  checkCommutingMirrorMaps(info.map(({axis,offset,tolerance})=>
+   matchValidatedMirrorFaces(out.positions,topo.faces,{axis,offset,tolerance})));
+ }
  return {mesh:out,operations,budgetLimited,candidateEdgesExamined,connectivityBuilds:operations?2:1};
 }
 
@@ -428,9 +440,14 @@ export class SculptStableFaces {
  collapse(a,b,{protectMasked=false}={}){
   return this.#publishCollapses([this.#stageCollapse(a,b,protectMasked)]);
  }
- collapsePair(a,b,c,d){
-  if(new Set([a,b,c,d]).size!==4)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
-  return this.#publishCollapses([this.#stageCollapse(a,b,true),this.#stageCollapse(c,d,true)]);
+ collapsePair(a,b,c,d){return this.collapseOrbit([[a,b],[c,d]]);}
+ collapseOrbit(edges){
+  this.#checkOrbit(edges);
+  return this.#publishCollapses(edges.map(([a,b])=>this.#stageCollapse(a,b,true)));
+ }
+ #checkOrbit(edges){
+  if(!Array.isArray(edges)||![2,4].includes(edges.length)||edges.some(e=>!Array.isArray(e)||e.length!==2)||
+    new Set(edges.flat()).size!==2*edges.length)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
  }
  #stageCollapse(a,b,protectMasked){
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
@@ -484,10 +501,11 @@ export class SculptStableFaces {
  split(a,b){
   return this.#publishSplits([this.#stageSplit(a,b,this.#incident.length,false)]);
  }
- splitPair(a,b,c,d){
-  if(new Set([a,b,c,d]).size!==4)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
+ splitPair(a,b,c,d){return this.splitOrbit([[a,b],[c,d]]);}
+ splitOrbit(edges){
+  this.#checkOrbit(edges);
   const m=this.#incident.length;
-  return this.#publishSplits([this.#stageSplit(a,b,m,true),this.#stageSplit(c,d,m+1,true)]);
+  return this.#publishSplits(edges.map(([a,b],i)=>this.#stageSplit(a,b,m+i,true)));
  }
  #stageSplit(a,b,m,protectMask){
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
