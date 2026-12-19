@@ -2,6 +2,7 @@ import {inheritRegions, saveRegions, restoreRegions} from './regions.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {compose} from './sculpt-layers.mjs';
 
 // Keep live geometry out of Three.js userData and ordinary GLB exports.
 export const levelsFor = new WeakMap();
@@ -156,6 +157,38 @@ function updateLevel(state,i,capture) {
 export function commitDetail(state,level) {
   if(level) updateLevel(state,level,true);
   for(let i=level+1;i<state.levels.length;i++) updateLevel(state,i,false);
+}
+
+// Compose the new hierarchy before replacing any finer buffer. Keep the fine
+// layer deltas separate from the unlayered rest detail.
+export function rebaseCoarseLayers(state,index,layers,recordedBase){
+  const highest=state.levels.length-1,top=state.levels[highest],old=top.geometry.attributes.position.array;
+  if(index<0||index>=highest||layers.base.length!==old.length||
+     recordedBase&&recordedBase.length!==old.length)throw Error('Layered subdivision topology changed.');
+  const pending=[];
+  let source=attributeData(state.levels[index].geometry.attributes.position);
+  for(let n=index+1;n<highest;n++){
+    const level=state.levels[n],next=predictPositions(source,level.pairs,level.smooth);
+    for(let i=0;i<next.length;i++)if(level.detail[i]!==0)next[i]+=level.detail[i];
+    if(!next.every(Number.isFinite))throw Error('Invalid detail coordinates.');
+    pending.push(next);
+    source=next;
+  }
+  const predicted=predictPositions(source,top.pairs,top.smooth);
+  const base=recordedBase??Float32Array.from(predicted,(value,i)=>{
+    const unlayered=layers.base[i],previousPrediction=old[i]-top.detail[i];
+    return value===previousPrediction?unlayered:value+(unlayered-previousPrediction);
+  });
+  const result={...layers,base},composed=compose(result);
+  if(index)updateLevel(state,index,true);
+  pending.push(composed);
+  pending.forEach((points,i)=>{
+    const level=state.levels[index+1+i];
+    level.geometry.attributes.position.array.set(points);
+    refreshGeometry(level.geometry);
+  });
+  for(let i=0;i<composed.length;i++)top.detail[i]=composed[i]-predicted[i];
+  return result;
 }
 
 function encode(array) {

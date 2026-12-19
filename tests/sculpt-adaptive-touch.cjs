@@ -943,7 +943,9 @@ const server=http.createServer((req,res)=>{
        try{fn();return false;}catch(error){return /highest level/.test(error.message);}
       });
    }),[true,true,true]);
-   await dab();assert.deepEqual(await mesh(),coarse,'The lower-level view cannot change the layered model.');
+   await page.selectOption('#sculpt-mode','paint');
+   await dab();assert.deepEqual(await mesh(),coarse,'The coarse layer view still blocks mask painting.');
+   await page.selectOption('#sculpt-mode','sculpt');
    await page.tap('#undo-button');assert.deepEqual(await mesh(),fine,'Undo returns to the level owning the stroke.');
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
@@ -967,7 +969,50 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');
    assert.deepEqual(await mesh(),edited,'Undoing Bake restores the layer on its authored level.');
    assert.equal(await page.locator('#level-select').isDisabled(),false);
-   console.log('PASS named layers on the highest level: bake, exact reopen, undo, and read-only lower-level inspection');
+   console.log('PASS named layers on the highest level: bake, exact reopen, undo, and guarded lower-level inspection');
+  }
+  if(process.env.SCULTA_LAYER_REBASE==='1'){
+   await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'SmoothTetra'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const coarse=await mesh();
+   await page.selectOption('#level-method','smooth');await page.tap('#level-add');
+   await page.tap('#layer-add');
+   await page.fill('#layer-name','Authored detail');await page.tap('#layer-rename');
+   await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=1.5;
+    radius.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   await dab();const fine=await mesh();
+   const readLayer=()=>page.evaluate(async()=>{
+    const {layersFor}=await import('/js/sculpt-layers.mjs');
+    const layer=layersFor.get(qaView.selectedObject);
+    return {base:Array.from(layer.base),delta:Array.from(layer.items[0].delta)};
+   });
+   const originalLayer=await readLayer();
+   assert.ok(originalLayer.delta.some(v=>v!==0),'The fine layer must have real detail.');
+   await page.selectOption('#level-select','0');await dab();
+   const changedCoarse=await mesh();assert.notDeepEqual(changedCoarse,coarse,'Brush must edit coarse positions without baking.');
+   await page.selectOption('#level-select','1');
+   const rebased=await mesh(),rebasedLayer=await readLayer();
+   assert.notDeepEqual(rebased.p,fine.p);
+   assert.notDeepEqual(rebasedLayer.base,originalLayer.base);
+   assert.deepEqual(rebasedLayer.delta,originalLayer.delta);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),coarse);
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),fine);
+   assert.deepEqual(await readLayer(),originalLayer);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),changedCoarse);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('Coarse-Rebased.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),changedCoarse);
+   await page.tap('#sculpt-mode-toggle');
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),rebased);
+   assert.deepEqual(await readLayer(),rebasedLayer);
+   await page.tap('#layer-bake');assert.deepEqual(await mesh(),rebased);
+   await page.selectOption('#level-method','linear');
+   console.log('PASS smooth coarse stroke rebases fine layers without changing their authored displacement');
   }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');

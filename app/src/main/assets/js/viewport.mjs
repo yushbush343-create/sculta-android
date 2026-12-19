@@ -27,7 +27,7 @@ const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMa
 import {paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {cages, inspect, retargetCageClips} from './retopo.mjs';
 import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
-import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
+import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, rebaseCoarseLayers, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import { OrbitControls } from '../vendor/three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
@@ -742,7 +742,8 @@ export class ScultaViewport {
   }
 
   beginSculptPointer(event) {
-    if(this.isLayerLevelPreview()){this.onLayerWarning?.('Return to the highest level to edit this layered mesh.');return;}
+    const coarse=this.isLayerLevelPreview();
+    if(coarse&&this.sculptSettings.mode!=='sculpt'){this.onLayerWarning?.('Return to the highest level to paint masks on this layered mesh.');return;}
     this.clearAdaptiveTopology();
     const found = this.sculptHitFromEvent(event);
     if (!found) return;
@@ -751,7 +752,7 @@ export class ScultaViewport {
       return;
     }
     if(this.sculptSettings.mode==='sculpt'){
-      const blocked=sculptLayerShapeBlock(layersFor.get(found.mesh));
+      const blocked=coarse?'':sculptLayerShapeBlock(layersFor.get(found.mesh));
       if(blocked){this.onLayerWarning?.(blocked);return;}
     }
     this.sculptPointerId = event.pointerId;
@@ -936,8 +937,10 @@ export class ScultaViewport {
       this.onEditChange(this.describeEditState());
       return false;
     }
-    this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode), hadMask:stroke.hadMask });
-    if(!stroke.maskMode&&stroke.adaptiveLastCenter){
+    if(this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode), hadMask:stroke.hadMask })===false){
+      this.onEditChange(this.describeEditState());return false;
+    }
+    if(!stroke.maskMode&&!levelsFor.has(mesh)&&stroke.adaptiveLastCenter){
       const axes=this.sculptSettings.symmetry.map(axis=>({axis,offset:stroke.symmetryOrigin[['x','y','z'].indexOf(axis)]}));
       const mirror=axes.length>1?{axes}:axes[0];
       const position=stroke.adaptiveLastCenter,centers=stroke.adaptiveCenters.slice(0,MAX_ADAPTIVE_CENTERS-1);
@@ -1252,23 +1255,38 @@ export class ScultaViewport {
   recordSculptEdit(entry) {
     if(!entry.adaptiveDelta)this.clearAdaptiveTopology();
     const before=layersFor.get(entry.mesh);
+    const state=levelsFor.get(entry.mesh);
     if(before && entry.vertexIndices && !entry.maskEdit && !entry.regionEdit) {
-      const after=recordLayerStroke(before,entry);
-      this.setLayerState(entry.mesh,after);
-      entry={mesh:entry.mesh,layerEdit:true,before,after};
-      this.onLevelChange?.();
+      if(this.isLayerLevelPreview(entry.mesh)){
+        try{
+          const after=rebaseCoarseLayers(state,state.active,before);
+          layersFor.set(entry.mesh,after);
+          entry.coarseLayerBase=[before.base,after.base];
+        }catch(error){
+          const geometry=entry.mesh.geometry;
+          applySculptHistoryEntry(geometry.attributes.position.array,entry,'undo');
+          refreshGeometry(geometry);
+          this.onLayerWarning?.(error.message);
+          return false;
+        }
+      }else{
+        const after=recordLayerStroke(before,entry);
+        this.setLayerState(entry.mesh,after);
+        entry={mesh:entry.mesh,layerEdit:true,before,after};
+        this.onLevelChange?.();
+      }
     }
-    const state = levelsFor.get(entry.mesh);
     if (state) {
       entry.level = state.active;
       if (entry.maskEdit) state.levels[state.active].mask = entry.mesh.userData.scultaMask;
-      else if (!entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
+      else if (!entry.subdivision && !entry.regionEdit && !entry.coarseLayerBase) commitDetail(state,state.active);
       this.onLevelChange?.();
     }
     this.recordAction(entry);
     this.sculptUndoHistory.push(entry);
     if (this.sculptUndoHistory.length > 30) evictUndo(this,this.sculptUndoHistory);
     this.sculptRedoHistory.length = 0;
+    return true;
   }
 
   undoSculptStroke() {
@@ -1314,7 +1332,10 @@ export class ScultaViewport {
       mesh.geometry.computeBoundingSphere();
       this.selectionBox?.update();
     }
-    if (state && !entry.maskEdit && !entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
+    if(entry.coarseLayerBase){
+      const layers=layersFor.get(mesh);
+      layersFor.set(mesh,rebaseCoarseLayers(state,state.active,layers,entry.coarseLayerBase[direction==='undo'?0:1]));
+    }else if (state && !entry.maskEdit && !entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
     if (state || entry.subdivision) this.onLevelChange?.();
     destination.push(source.pop());
     this.hasEdits = true;
