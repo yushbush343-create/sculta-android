@@ -54,6 +54,21 @@ export function saveRegions(g) {
   return {version:1,ids:bytesToBase64(s.ids),selected:s.selected,hidden:[...s.hidden],only:s.only};
 }
 
+// History lives in this editor session. Share immutable face labels across
+// visibility/selection edits; project serialization still uses saveRegions.
+export function captureRegionHistory(g){
+  const state=regions.get(g);
+  if(!state)return;
+  return {ids:state.ids,selected:state.selected,hidden:new Set(state.hidden),only:state.only};
+}
+export function restoreRegionHistory(g,state){
+  if(!state)return clearRegions(g);
+  if(!(state.ids instanceof Uint8Array)||state.ids.length!==g.index?.count/3||
+     !state.ids.includes(state.selected))throw Error('Face set history no longer matches this topology.');
+  clearRegions(g);
+  regions.set(g,{...state,hidden:new Set(state.hidden)});
+}
+
 export function clearRegions(g) {
   const preview=previews.get(g);
   if(preview) {
@@ -116,7 +131,7 @@ export function changeRegion(g,operation,mask,value) {
   if(operation==='remove') return clearRegions(g);
   const old=regions.get(g);
   if(!old && operation!=='create') throw Error('Create a face set first.');
-  const ids=old?.ids.slice() || new Uint8Array(g.index.count/3);
+  const ids=old?(operation==='create'?old.ids.slice():old.ids):new Uint8Array(g.index.count/3);
   let selected=old?.selected, only=old?.only || false;
   const hidden=new Set(old?.hidden);
   if(operation==='create') {

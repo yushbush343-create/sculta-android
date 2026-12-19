@@ -1501,6 +1501,43 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS coarse masks are separate from the fine mask and authored layer after undo and reopening');
   }
+  if(process.env.SCULTA_FACE_SET_HISTORY==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,64));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.evaluate(async()=>{
+    const {regions}=await import('/js/regions.mjs');
+    const g=qaView.selectedObject.geometry,ids=Uint8Array.from({length:g.index.count/3},(_,i)=>i%2?2:1);
+    window.historyRegions=regions;window.historyIds=ids;
+    regions.set(g,{ids,selected:1,hidden:new Set(),only:false});
+    qaView.onEditChange(qaView.describeEditState());
+   });
+   const original=await mesh();
+   await page.tap('[data-region=isolate]');
+   assert.deepEqual(await mesh(),original);
+   const metrics=await page.evaluate(()=>{
+    const entry=qaView.sculptUndoHistory.at(-1),state=historyRegions.get(qaView.selectedObject.geometry);
+    return {shared:entry.before.ids===historyIds&&entry.after.ids===historyIds&&state.ids===historyIds,
+      priorEncodedChars:2*4*Math.ceil(historyIds.length/3),faceCount:historyIds.length};
+   });
+   assert.equal(metrics.shared,true);
+   await page.tap('#undo-button');
+   assert.equal(await page.evaluate(()=>historyRegions.get(qaView.selectedObject.geometry).only),false);
+   await page.tap('#redo-button');
+   const stored=()=>page.evaluate(()=>{
+    const s=historyRegions.get(qaView.selectedObject.geometry);
+    return {ids:Array.from(s.ids),selected:s.selected,hidden:[...s.hidden],only:s.only};
+   });
+   const isolated=await stored();assert.equal(isolated.only,true);assert.deepEqual(isolated.hidden,[2]);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>Boolean(window.snapshot)));
+   await page.evaluate(()=>onNativeImport('face-set-visibility-history.scultaproject','',snapshot));
+   assert.deepEqual(await stored(),isolated);
+   assert.deepEqual(await mesh(),original);
+   console.log('PASS face-set visibility history shares labels and reopens exactly',JSON.stringify(metrics));
+  }
   if(process.env.SCULTA_COARSE_FACE_SETS==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();

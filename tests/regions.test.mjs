@@ -149,3 +149,20 @@ test('nudge reduces travel before a thin boundary triangle can flip',()=>{
   const x=g.attributes.position.getX(0);
   assert.ok(x>-0.0001 && x<0.0001);
 });
+
+test('face-set visibility history shares unchanged labels and restores the exact isolation state',()=>{
+ const {view,mesh}=fixture(),ids=Uint8Array.of(1,2);
+ regions.set(mesh.geometry,{ids,selected:1,hidden:new Set(),only:false});
+ view.editRegion('isolate');
+ const entry=view.sculptUndoHistory.at(-1);
+ assert.equal(entry.before.ids,ids);
+ assert.equal(entry.after.ids,ids);
+ assert.deepEqual([...regions.get(mesh.geometry).hidden],[2]);
+ view.restoreSculptEdit('undo',view.sculptUndoHistory,view.sculptRedoHistory);
+ assert.equal(regions.get(mesh.geometry).ids,ids);
+ assert.equal(regions.get(mesh.geometry).only,false);
+ view.restoreSculptEdit('redo',view.sculptRedoHistory,view.sculptUndoHistory);
+ assert.equal(regions.get(mesh.geometry).ids,ids);
+ assert.equal(regions.get(mesh.geometry).only,true);
+ assert.deepEqual([...regions.get(mesh.geometry).hidden],[2]);
+});

@@ -32,7 +32,7 @@ import {Studio} from './studio.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 import {paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {cages, inspect, retargetCageClips} from './retopo.mjs';
-import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
+import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,captureRegionHistory,restoreRegionHistory,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
 import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, rebaseCoarseLayers, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import { OrbitControls } from '../vendor/three/examples/jsm/controls/OrbitControls.js';
@@ -651,9 +651,9 @@ export class ScultaViewport {
 
   editRegion(operation,value) {
     const mesh=this.selectedObject;
-    const before=saveRegions(mesh.geometry);
+    const before=captureRegionHistory(mesh.geometry);
     changeRegion(mesh.geometry,operation,mesh.userData.scultaMask,value);
-    this.recordSculptEdit({mesh,regionEdit:true,before,after:saveRegions(mesh.geometry)});
+    this.recordSculptEdit({mesh,regionEdit:true,before,after:captureRegionHistory(mesh.geometry)});
     this.hasEdits=true;
     this.onEditChange(this.describeEditState());
   }
@@ -1393,7 +1393,7 @@ export class ScultaViewport {
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
     else if (entry.adaptiveDelta) this.applyAdaptiveMesh(mesh,applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after'));
-    else if (entry.regionEdit) restoreRegions(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
+    else if (entry.regionEdit) restoreRegionHistory(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
     else if (entry.maskEdit) {
       if(direction==='undo'&&entry.hadMask===false)delete mesh.userData.scultaMask;
       else {
