@@ -1,4 +1,5 @@
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
+import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindLandscape} from './landscape.mjs';
@@ -1076,6 +1077,68 @@ function bindAlphaPad() {
   const pad=el('stamp-map'),ctx=pad.getContext('2d',{willReadFrequently:true});
   let pointer=null,prior;
   const slot=()=>'sculta.brush.v1.'+el('brush-slot').value;
+  function applyBrush(values,stamp){
+    viewport.updateSculptSettings(values);
+    viewport.alphaStamp=stamp.length?Uint8Array.from(stamp):null;
+    const image=ctx.createImageData(32,32);
+    stamp.forEach((a,i)=>image.data.set([101,239,197,a],4*i));
+    ctx.putImageData(image,0,0);
+    for(const [key,value] of Object.entries(values))el('sculpt-'+(key==='curve'?'pressure':key)).value=value;
+    for(const key of ['radius','strength'])el('sculpt-'+key+'-value').textContent=Number(values[key]).toFixed(2);
+    el('stamp-tools').hidden=values.alpha!=='stamp';
+    el('sculpt-preset').value='custom';
+  }
+  const pick=el('custom-brush-pick'),namedInput=el('custom-brush-name');
+  const getLibrary=()=>decodeCustomBrushes(localStorage.getItem(CUSTOM_BRUSH_STORAGE));
+  function setNamedActions(){
+    for(const action of ['use','update','delete'])el('custom-brush-'+action).disabled=!pick.value;
+  }
+  function refreshNamed(entries,key=''){
+    pick.replaceChildren(new Option('Choose a saved brush',''),...entries.map(brush=>new Option(brush.name,customBrushNameKey(brush.name))));
+    pick.value=entries.some(brush=>customBrushNameKey(brush.name)===key)?key:'';
+    setNamedActions();
+  }
+  function writeNamed(entries,key){
+    localStorage.setItem(CUSTOM_BRUSH_STORAGE,encodeCustomBrushes(entries));
+    refreshNamed(entries,key);
+  }
+  function namedAction(action){
+    try{
+      if(!viewport?.sculptMode||viewport.sculptStroke||appBusy)throw Error('Enter Sculpt Mode and finish any stroke first.');
+      const entries=getLibrary(),picked=entries.findIndex(brush=>customBrushNameKey(brush.name)===pick.value);
+      if(action==='use'){
+        if(picked<0)throw Error('Choose a saved brush.');
+        const {name,settings,stamp}=entries[picked];
+        applyBrush(settings,stamp);namedInput.value=name;
+        notify(name+' applied.');
+        return;
+      }
+      if(action==='delete'){
+        if(picked<0)throw Error('Choose a saved brush.');
+        if(!window.confirm('Remove "'+entries[picked].name+'" from this device?'))return;
+        entries.splice(picked,1);writeNamed(entries,'');namedInput.value='';
+        notify('Custom brush removed.');
+        return;
+      }
+      const brush=createCustomBrush(namedInput.value,viewport.sculptSettings,viewport.alphaStamp??[]);
+      const key=customBrushNameKey(brush.name),sameName=entries.findIndex(other=>customBrushNameKey(other.name)===key);
+      if(action==='update'&&picked<0)throw Error('Choose a saved brush to update.');
+      if(sameName>=0&&(action==='save'||sameName!==picked))
+        throw Error('That name is already saved. Use a different name or Update selected.');
+      if(action==='update')entries[picked]=brush;
+      else entries.push(brush);
+      writeNamed(entries,key);namedInput.value=brush.name;
+      notify(brush.name+' saved on this device.');
+    }catch(error){notify(error.message,true);}
+  }
+  pick.onchange=()=>{
+    const current=pick.selectedOptions[0];
+    namedInput.value=pick.value?(current?.textContent??''):'';
+    setNamedActions();
+  };
+  for(const action of ['save','use','update','delete'])el('custom-brush-'+action).onclick=()=>namedAction(action);
+  try{refreshNamed(getLibrary());}catch{refreshNamed([]);}
+
   el('brush-save').onclick=()=>{
     try{
       const {brush,radius,strength,falloff,alpha='round',curve='linear',spacing=.12,rotation=1}=viewport.sculptSettings;
@@ -1094,15 +1157,7 @@ function bindAlphaPad() {
          stamp.some(v=>!Number.isInteger(v)||v<0||v>255)||(alpha==='stamp'&&!stamp.some(Boolean)))
         throw Error('Invalid brush stamp.');
       const values={brush,radius,strength,falloff,alpha,curve,spacing,rotation};
-      viewport.updateSculptSettings(values);
-      viewport.alphaStamp=stamp.length?Uint8Array.from(stamp):null;
-      const image=ctx.createImageData(32,32);
-      stamp.forEach((a,i)=>image.data.set([101,239,197,a],4*i));
-      ctx.putImageData(image,0,0);
-      for(const [key,value] of Object.entries(values)) el('sculpt-'+(key==='curve'?'pressure':key)).value=value;
-      for(const key of ['radius','strength']) el('sculpt-'+key+'-value').textContent=Number(values[key]).toFixed(2);
-      el('stamp-tools').hidden=alpha!=='stamp';
-      el('sculpt-preset').value='custom';
+      applyBrush(values,stamp);
       notify('Brush restored.');
     }catch(error){notify(error.message,true);}
   };

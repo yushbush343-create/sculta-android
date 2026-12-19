@@ -653,8 +653,55 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),beforeBudget);
    console.log('PASS: oversized undo entry refused before modifying 19,600-vertex geometry');
   }
-  assert.deepEqual(errors,[]);
   const timings=await page.evaluate(()=>window.adaptiveTiming);
+  if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   assert.equal(await page.locator('#custom-brush-library').count(),1,'The named brush editor must be wired into Sculpt.');
+   await page.selectOption('#sculpt-brush','rake');
+   await page.selectOption('#sculpt-alpha','stamp');
+   const pad=page.locator('#stamp-map');
+   await pad.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const r=await pad.boundingBox();await page.touchscreen.tap(r.x+r.width*.4,r.y+r.height*.6);
+   await page.tap('#brush-save');
+   const legacy=await page.evaluate(()=>localStorage.getItem('sculta.brush.v1.1'));
+   assert.ok(legacy,'The existing slot must still save.');
+   await page.locator('#custom-brush-library summary').tap();
+   await page.fill('#custom-brush-name','Fine grooves');await page.tap('#custom-brush-save');
+   const recipe=await page.evaluate(()=>({
+    brush:qaView.sculptSettings.brush,alpha:qaView.sculptSettings.alpha,stamp:Array.from(qaView.alphaStamp??[])
+   }));
+   assert.equal(recipe.brush,'rake');assert.equal(recipe.alpha,'stamp');assert.ok(recipe.stamp.some(Boolean));
+   await page.selectOption('#sculpt-brush','draw');
+   await page.selectOption('#sculpt-alpha','round');
+   await page.check('#sculpt-symmetry-x');
+   await page.tap('#custom-brush-use');
+   const loaded=await page.evaluate(()=>({
+    brush:qaView.sculptSettings.brush,alpha:qaView.sculptSettings.alpha,stamp:Array.from(qaView.alphaStamp??[])
+   }));
+   assert.deepEqual(loaded,recipe);
+   assert.equal(await page.locator('#sculpt-symmetry-x').isChecked(),true);
+   await page.fill('#custom-brush-name','fine grooves');await page.tap('#custom-brush-save');
+   await page.locator('#toast').filter({hasText:/already saved/i}).waitFor();
+   await page.selectOption('#sculpt-brush','taper');await page.fill('#custom-brush-name','Detail taper');
+   await page.tap('#custom-brush-update');
+   assert.deepEqual(await page.locator('#custom-brush-pick option').allTextContents(),['Choose a saved brush','Detail taper']);
+   await page.reload();await page.locator('.scene-item').first().waitFor();
+   assert.deepEqual(await page.locator('#custom-brush-pick option').allTextContents(),['Choose a saved brush','Detail taper']);
+   await page.locator('.scene-item').first().tap();
+   await page.selectOption('#workspace','sculpt');
+   if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+   await page.locator('#custom-brush-library summary').tap();
+   await page.selectOption('#custom-brush-pick','detail taper');
+   await page.tap('#custom-brush-use');
+   assert.equal(await page.locator('#sculpt-brush').inputValue(),'taper');
+   await page.tap('#custom-brush-delete');
+   assert.deepEqual(await page.locator('#custom-brush-pick option').allTextContents(),['Choose a saved brush']);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('sculta.brush.v1.1')),legacy);
+   console.log('PASS named custom brush and stamp, edits, duplicates, reload, deletion, and legacy slot preservation');
+  }
+  assert.deepEqual(errors,[]);
   assert.ok(timings.elapsedMs>0&&timings.maxGapMs>0);
   console.log(JSON.stringify({vertices:before.p.length/3,indicesBefore:before.idx.length,indicesAfter:refined.idx.length,...timings}));
   console.log('PASS: adaptive touch refine, exact undo/redo, project reopen and interruption guards',before.idx.length,refined.idx.length);

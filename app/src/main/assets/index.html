@@ -401,6 +401,18 @@
             <label>Local brush slot<select id="brush-slot"><option>1</option><option>2</option><option>3</option></select></label>
             <button id="brush-save">Save brush</button><button id="brush-load">Load brush</button>
           </div>
+          <details id="custom-brush-library">
+            <summary>Named custom brushes</summary>
+            <div class="model-tools">
+              <label>Saved brush<select id="custom-brush-pick"></select></label>
+              <label>Brush name<input id="custom-brush-name" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Fine grooves"></label>
+              <button id="custom-brush-save" type="button">Save as new</button>
+              <button id="custom-brush-use" type="button">Use brush</button>
+              <button id="custom-brush-update" type="button">Update selected</button>
+              <button id="custom-brush-delete" type="button">Remove selected</button>
+            </div>
+            <p class="modifier-hint">Save your current brush settings and stamp on this device. The three local brush slots still work separately.</p>
+          </details>
           <div id="stamp-tools" hidden>
             <p class="modifier-hint">Draw inside the circle. Light areas apply the brush. Save the brush to keep the stamp on this device.</p>
             <canvas id="stamp-map" width="32" height="32" aria-label="Draw brush alpha"></canvas>
