@@ -1045,6 +1045,29 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await mesh(),refined);
     console.log('PASS topology undo refuses stale geometry outside its saved blocks');
    }
+   if(process.env.SCULTA_ADAPTIVE_STALE_ATTRIBUTES==='1'){
+    const failures=await page.evaluate(()=>{
+     const view=qaView,m=view.selectedObject,g=m.geometry,entry=view.sculptUndoHistory.at(-1);
+     return [['mask',m.userData.scultaMask],['uv',g.attributes.uv.array],['uv1',g.attributes.uv1.array],
+      ['colors',g.attributes.color.array]].map(([key,array])=>{
+      const delta=entry.adaptiveDelta.find(([name])=>name===key)[1];
+      const at=array.findIndex((_,i)=>!delta.runs.some(run=>i>=run.start&&i<run.start+run.after.length));
+      if(at<0)throw Error('Need an unchanged '+key+' block.');
+      const original=array[at],count=view.sculptUndoHistory.length;
+      array[at]=original>.5?0:1;const newer=array[at];let message='';
+      try{view.stepHistory('undo');}catch(error){message=error.message;}
+      const unchanged=m.geometry===g&&array[at]===newer&&view.sculptUndoHistory.length===count;
+      array[at]=original;
+      return {key,message,unchanged};
+     });
+    });
+    for(const {key,message,unchanged} of failures){
+     assert.match(message,new RegExp('no longer matches.*'+key));
+     assert.equal(unchanged,true);
+    }
+    assert.deepEqual(await mesh(),refined);
+    console.log('PASS topology history refuses changes to mask, UV0, UV1 and RGBA outside saved blocks');
+   }
    if(process.env.SCULTA_ADAPTIVE_STALE_INDEX==='1'){
     const stale=await page.evaluate(()=>{
      const view=qaView,g=view.selectedObject.geometry,idx=g.index,entry=view.sculptUndoHistory.at(-1);

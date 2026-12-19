@@ -346,7 +346,8 @@ function topologyBufferDelta(before,after,ArrayType,charge){
   if(!dirty&&start>=0){addRun(start,lo);start=-1;}
  }
  if(start>=0)addRun(start,length);
- return {ArrayType,runs,before:before?.length??null,after:after?.length??null};
+ return {ArrayType,runs,before:before?.length??null,after:after?.length??null,
+  fingerprint:{before:bufferFingerprint(a),after:bufferFingerprint(b)}};
 }
 function applyTopologyBufferDelta(source,delta,direction){
  const length=delta[direction];
@@ -357,7 +358,7 @@ function applyTopologyBufferDelta(source,delta,direction){
  return out;
 }
 
-// Detect accidental index or position changes outside saved blocks.
+// Detect accidental buffer changes outside saved blocks.
 // This is a non-cryptographic in-session consistency check.
 function bufferFingerprint(buffer){
  const words=buffer instanceof Float32Array?
@@ -376,8 +377,6 @@ export function createSculptTopologyDelta(before,after,{maxBytes=Infinity}={}){
  };
  const positions=topologyBufferDelta(before.positions,after.positions,Float32Array,charge);
  const indices=topologyBufferDelta(before.indices,after.indices,Uint32Array,charge);
- indices.fingerprint={before:bufferFingerprint(before.indices),after:bufferFingerprint(after.indices)};
- positions.fingerprint={before:bufferFingerprint(before.positions),after:bufferFingerprint(after.positions)};
  return [
   ['positions',positions],
   ['indices',indices],

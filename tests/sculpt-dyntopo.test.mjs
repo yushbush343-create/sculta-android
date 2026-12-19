@@ -580,3 +580,17 @@ test('topology undo refuses position drift outside the stored delta blocks',()=>
  assert.throws(()=>dyn.applySculptTopologyDelta(drift,delta,'before'),/no longer matches.*positions/i);
  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
 });
+
+test('topology history detects out-of-band paint, UV and label edits outside retained blocks',()=>{
+ const count=96,before={positions:new Float32Array(count*3),indices:Uint32Array.of(0,1,2),
+  mask:new Float32Array(count),colors:new Float32Array(count*4),uv:new Float32Array(count*2),
+  uv1:new Float32Array(count*2),faceIds:Uint8Array.of(1),materialIds:Uint8Array.of(0)};
+ const after={...before,positions:before.positions.slice()};after.positions[200]=.125;
+ const delta=dyn.createSculptTopologyDelta(before,after);
+ for(const key of ['mask','colors','uv','uv1','faceIds','materialIds']){
+  const values=after[key].slice();values[0]=1-values[0];
+  const drift={...after,[key]:values};
+  assert.throws(()=>dyn.applySculptTopologyDelta(drift,delta,'before'),new RegExp('no longer matches.*'+key));
+ }
+ assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+});
