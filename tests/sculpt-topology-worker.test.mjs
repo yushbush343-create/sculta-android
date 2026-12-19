@@ -232,21 +232,40 @@ test('result validation binds protected triangles to their ordered vertices and 
  }
  const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),
   faceIds:Uint8Array.from(labels),materialIds:Uint8Array.from(materials),
-  uv:Float32Array.from(uv),uv1:Float32Array.from(uv1),mask:new Float32Array(25)};
+  uv:Float32Array.from(uv),uv1:Float32Array.from(uv1),mask:new Float32Array(25),
+  colors:Float32Array.from({length:100},(_,i)=>(i%17)/17)};
  const req={...options,center:[2.5,2.5,0],radius:.5,protectedFaceIds:[9]};
  const result=runTopologyJob({mesh,options:req});
  assert.ok(result.operations>0);
  const out=result.mesh,at=out.faceIds.indexOf(9)*3,id=out.indices[at];
  const wrongOrder=out.indices.slice();
  [wrongOrder[at],wrongOrder[at+1]]=[wrongOrder[at+1],wrongOrder[at]];
- const changedUv=out.uv1.slice();changedUv[id*2]+=.25;
+ const changedPositions=out.positions.slice();changedPositions[id*3+2]=.125;
+ const changedUv=out.uv.slice();changedUv[id*2]+=.25;
+ const changedUv1=out.uv1.slice();changedUv1[id*2]+=.25;
  const changedMask=out.mask.slice();changedMask[id]=.5;
- for(const change of [{indices:wrongOrder},{uv1:changedUv},{mask:changedMask}])
-  assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...out,...change}},mesh,req),/protected triangle/i);
+ const changedColors=out.colors.slice();changedColors[id*4]+=.25;
+ const changedFaceIds=out.faceIds.slice();changedFaceIds[out.faceIds.indexOf(9)]=7;
+ const changedMaterials=out.materialIds.slice();changedMaterials[out.faceIds.indexOf(9)]=1;
+ for(const change of [{indices:wrongOrder},{positions:changedPositions},{uv:changedUv},{uv1:changedUv1},
+   {mask:changedMask},{colors:changedColors},
+   {faceIds:changedFaceIds},{materialIds:changedMaterials}])
+  assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...out,...change}},mesh,req),/protected triangle|identity changed/i);
  const cyclic=out.indices.slice();
  cyclic.set([cyclic[at+1],cyclic[at+2],cyclic[at]],at);
  assert.doesNotThrow(()=>validateTopologyWorkerResult({...result,mesh:{...out,indices:cyclic}},mesh,req));
 });
+
+test('protected triangle validation distinguishes positive and negative Float32 zero',()=>{
+ const mesh={...square(),faceIds:Uint8Array.of(9,7)},req={...options,protectedFaceIds:[9]};
+ const result=runTopologyJob({mesh,options:req}),positions=result.mesh.positions.slice();
+ assert.ok(result.operations>0);
+ assert.equal(mesh.positions[0],0);
+ positions[0]=-0;
+ assert.equal(Object.is(positions[0],-0),true);
+ assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...result.mesh,positions}},mesh,req),/protected triangle/i);
+});
+
 test('adaptive worker compacts material draw groups and keeps face set labels aligned',()=>{
  const mesh={...square(),materialIds:Uint8Array.of(1,0),faceIds:Uint8Array.of(4,9)};
  const out=runTopologyJob({mesh,options});
