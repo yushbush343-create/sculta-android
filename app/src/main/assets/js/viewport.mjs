@@ -2445,15 +2445,18 @@ export class ScultaViewport {
       if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
       if(baseTexture&&Array.isArray(mesh.material)&&mesh.material.some(material=>material?.map))
         throw Error('Sparse preview retains a base texture only on a single material.');
-      const texture=baseTexture?mesh.material?.map:null;
-      const uv=texture&&geometry.getAttribute('uv');
-      if(texture&&((texture.channel??0)!==0||uv?.itemSize!==2||uv.count!==position.count))
-        throw Error('Sparse preview needs one base texture on UV0. Use Standard if you want geometry without textures.');
+      const texture=baseTexture?mesh.material?.map:null,uvChannel=texture?(texture.channel??0):null;
+      const uv=texture&&geometry.getAttribute(uvChannel===1?'uv1':'uv');
+      const uvAlt=texture&&geometry.getAttribute(uvChannel===1?'uv':'uv1');
+      if(texture&&(![0,1].includes(uvChannel)||uv?.itemSize!==2||uv.count!==position.count))
+        throw Error('Sparse preview needs one base texture on UV0 or UV1 with matching coordinates.');
+      if(uvAlt&&(uvAlt.itemSize!==2||uvAlt.count!==position.count))
+        throw Error('The secondary UV set does not match the source mesh.');
       return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
-        matrix:mesh.matrixWorld.clone(), position, version:position.version??position.data?.version,uv,
-        index:geometry.index, indexVersion:geometry.index.version,texture,textureVersion:texture?.version};
+        matrix:mesh.matrixWorld.clone(),position,version:position.version??position.data?.version,uv,uvAlt,uvChannel,
+        index:geometry.index,indexVersion:geometry.index.version,texture,textureVersion:texture?.version};
     });
-    const parts = sources.map(({mesh,matrix,position,index,uv}) => {
+    const parts=sources.map(({mesh,matrix,position,index,uv,uvAlt})=>{
       const transform = inverse.clone().multiply(matrix);
       const positions = new Float32Array(position.count*3);
       const point = new THREE.Vector3();
@@ -2468,7 +2471,8 @@ export class ScultaViewport {
       const colors=color&&(isPackedFloat(color)?color.array.slice():packedFloatData(color));
       return {positions,indices,mask:mesh.userData.scultaMask?.slice(),
         faceIds:regions.get(mesh.geometry)?.ids.slice(),...(colors?{colors}:{}),
-        ...(uv?{uv:isPackedFloat(uv)?uv.array.slice():packedFloatData(uv)}:{})};
+        ...(uv?{uv:isPackedFloat(uv)?uv.array.slice():packedFloatData(uv)}:{}),
+        ...(uvAlt?{uvAlt:isPackedFloat(uvAlt)?uvAlt.array.slice():packedFloatData(uvAlt)}:{})};
     });
     return {sources,parts,fuse,vertexColors,baseTexture};
   }
@@ -2495,17 +2499,20 @@ export class ScultaViewport {
       if(!same(parts[i].mask,job.parts[i].mask))throw Error('Sculpt mask changed. Preview again.');
       if(!same(parts[i].faceIds,job.parts[i].faceIds))throw Error('Face sets changed. Preview again.');
       if(!same(parts[i].colors,job.parts[i].colors))throw Error('Vertex colors changed. Preview again.');
-      if(!same(parts[i].uv,job.parts[i].uv)||current[i].texture!==sources[i].texture||
-        current[i].textureVersion!==sources[i].textureVersion)throw Error('Base texture or UV0 changed. Preview again.');
+      if(!same(parts[i].uv,job.parts[i].uv)||!same(parts[i].uvAlt,job.parts[i].uvAlt)||
+         current[i].uvChannel!==sources[i].uvChannel||current[i].texture!==sources[i].texture||
+         current[i].textureVersion!==sources[i].textureVersion)throw Error('Base texture or UV0/UV1 coordinates changed. Preview again.');
     }
-    const {positions,indices,colors,uv,normals,renderBounds} = result;
+    const {positions,indices,colors,uv,uvAlt,normals,renderBounds} = result;
     const width=colors?.length/(positions.length/3);
     if(colors!==undefined&&(!(colors instanceof Float32Array)||![3,4].includes(width)||
       !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Remesh returned invalid vertex colors.');
     if(normals!==undefined&&(!(normals instanceof Float32Array)||normals.length!==positions.length||
       !normals.every(Number.isFinite)))throw Error('Remesh returned invalid normal buffers.');
-    if(uv!==undefined&&(!(uv instanceof Float32Array)||uv.length!==2*positions.length/3||!uv.every(Number.isFinite)||
-      !normals||!sources[0].texture))throw Error('Remesh returned invalid UV0 data.');
+    const validUv=buffer=>buffer instanceof Float32Array&&buffer.length===2*positions.length/3&&buffer.every(Number.isFinite);
+    if(uv!==undefined&&(!validUv(uv)||!normals||!sources[0].texture)||
+       uvAlt!==undefined&&(!uv||!validUv(uvAlt)||!sources[0].uvAlt))throw Error('Remesh returned invalid UV data.');
+    const uvChannel=sources[0].uvChannel;
     const tuple=a=>Array.isArray(a)&&a.length===3&&[a[0],a[1],a[2]].every(Number.isFinite);
     if(renderBounds!==undefined&&(!renderBounds||![renderBounds.min,renderBounds.max,renderBounds.center].every(tuple)||
       renderBounds.min.some((v,k)=>v>renderBounds.max[k])||!Number.isFinite(renderBounds.radius)||renderBounds.radius<0))
@@ -2515,7 +2522,11 @@ export class ScultaViewport {
     geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
     if(colors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     geometry.setIndex(new THREE.BufferAttribute(indices,1));
-    if(uv)geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    if(uv){
+      // glTF expects numbered texture coordinates to begin at zero.
+      geometry.setAttribute('uv',new THREE.BufferAttribute(uvChannel===1?(uvAlt??uv.slice()):uv,2));
+      if(uvChannel===1||uvAlt)geometry.setAttribute('uv1',new THREE.BufferAttribute(uvChannel===1?uv:uvAlt,2));
+    }
     if(normals)geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));
     else geometry.computeVertexNormals();
     if(renderBounds){

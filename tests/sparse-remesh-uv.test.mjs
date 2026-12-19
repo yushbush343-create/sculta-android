@@ -34,3 +34,9 @@ test('a mirrored UV face stays separate even when its shared endpoint coordinate
  assert.equal(result.chartCount,2);
  assert.deepEqual(result.triangleChart,Uint16Array.from([0,1]));
 });
+
+test('a seam on the other UV set splits charts without flattening the active texture UVs',()=>{
+ const active=twoFaces(false),alternate=twoFaces(true).uv;
+ assert.equal(charts.classifyRemeshUvCharts({...active,uvAlt:alternate}).chartCount,2);
+ assert.throws(()=>charts.classifyRemeshUvCharts({...active,uvAlt:alternate.slice(2)}),/UV/i);
+});

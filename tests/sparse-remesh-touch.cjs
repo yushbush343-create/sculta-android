@@ -21,7 +21,8 @@ const server=http.createServer((req,res)=>{
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
   const probeParallel=process.env.SCULTA_SPARSE_PARALLEL==='1',complex=probeParallel||process.env.SCULTA_SPARSE_COMPLEX==='1';
-  await page.evaluate(async subdivisions=>{
+  const secondary=process.env.SCULTA_SPARSE_UV1==='1';
+  await page.evaluate(async ({subdivisions,secondary})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -51,13 +52,14 @@ const server=http.createServer((req,res)=>{
     ctx.fillStyle='#242124';ctx.fillRect(side*8,0,3,3);
    }
    const map=new T.CanvasTexture(atlas);map.colorSpace=T.SRGBColorSpace;
-   const uv=g.attributes.uv;
+   const uv=secondary?g.attributes.uv.clone():g.attributes.uv;
+   if(secondary){g.setAttribute('uv1',uv);map.channel=1;}
    for(let i=0;i<uv.count;i++)uv.setX(i,(Math.floor(i/(subdivisions+1)**2)+.08+.84*uv.getX(i))/6);
    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:'#746c58',vertexColors:true,transparent:true,map}));
    mesh.name='SparseBox';
    const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
    await onNativeImport('Sparse-box.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
-  },complex?4:1);
+  },{subdivisions:complex?4:1,secondary});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'SparseBox'}).first().tap();
   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
@@ -71,7 +73,9 @@ const server=http.createServer((req,res)=>{
    return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),
     mask:Array.from(m.userData.scultaMask??[]),color:m.material.color.getHexString(),colors:Array.from(g.attributes.color?.array??[]),
     channels:g.attributes.color?.itemSize??0,vertexColors:m.material.vertexColors,transparent:m.material.transparent,
-    textured:!!m.material.map,uv:Array.from(g.attributes.uv?.array??[])};
+    textured:!!m.material.map,channel:m.material.map?.channel??null,
+    uv:Array.from(g.attributes[m.material.map?.channel===1?'uv1':'uv']?.array??[]),
+    otherUv:Array.from(g.attributes[m.material.map?.channel===1?'uv':'uv1']?.array??[])};
 
   });
   const original=await read();
@@ -92,16 +96,21 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('#remesh-method').count(),1,'Sparse remesh must be an explicit preview option.');
   assert.equal(await page.locator('#remesh-method').inputValue(),'standard');
   await page.selectOption('#remesh-method','sparse');
-  await page.evaluate(()=>{
-   qaView.selectedObject.material.map.channel=1;
-   document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
-  });
-  await page.locator('#remesh-result').filter({hasText:/base texture on UV0/i}).waitFor();
-  assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
-  await page.evaluate(()=>{
-   qaView.selectedObject.material.map.channel=0;
-   document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
-  });
+  if(!secondary){
+   await page.evaluate(()=>{
+    qaView.selectedObject.material.map.channel=2;
+    document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   await page.locator('#remesh-result').filter({hasText:/base texture on UV0/i}).waitFor();
+   assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
+   await page.evaluate(()=>{
+    qaView.selectedObject.material.map.channel=0;
+    document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
+   });
+  }else{
+   assert.equal(original.channel,1);
+   assert.equal(await page.locator('#remesh-preview').isDisabled(),false,'Sparse preview must accept a base texture using UV1.');
+  }
   await page.selectOption('#remesh-scope','all');
   await page.locator('#remesh-result').filter({hasText:/one closed mesh.*fusion/i}).waitFor();
   assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
@@ -199,16 +208,25 @@ const server=http.createServer((req,res)=>{
   await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   await page.evaluate(()=>{
-   const uv=qaView.selectedObject.geometry.attributes.uv;
+   const m=qaView.selectedObject,uv=m.geometry.attributes[m.material.map.channel===1?'uv1':'uv'];
    uv.setX(0,.125);uv.needsUpdate=true;
   });
   await page.tap('#remesh-apply');
-  await page.locator('#remesh-result').filter({hasText:/UV0 changed.*preview again/i}).waitFor();
+  await page.locator('#remesh-result').filter({hasText:/UV[01].*changed.*preview again/i}).waitFor();
   assert.deepEqual(await read(),{...original,uv:original.uv.map((x,i)=>i===0?.125:x)});
   await page.evaluate(u=>{
-   const uv=qaView.selectedObject.geometry.attributes.uv;
+   const m=qaView.selectedObject,uv=m.geometry.attributes[m.material.map.channel===1?'uv1':'uv'];
    uv.setX(0,u);uv.needsUpdate=true;
   },original.uv[0]);
+  if(secondary){
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
+   await page.evaluate(()=>{const attr=qaView.selectedObject.geometry.attributes.uv;attr.setY(0,.0625);attr.needsUpdate=true;});
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-result').filter({hasText:/UV[01].*changed.*preview again/i}).waitFor();
+   assert.deepEqual(await read(),{...original,otherUv:original.otherUv.map((x,i)=>i===1?.0625:x)});
+   await page.evaluate(y=>{const attr=qaView.selectedObject.geometry.attributes.uv;attr.setY(0,y);attr.needsUpdate=true;},original.otherUv[1]);
+  }
   await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   await page.tap('#remesh-apply');
@@ -222,6 +240,11 @@ const server=http.createServer((req,res)=>{
   assert.equal(result.channels,4);assert.ok(result.vertexColors&&result.transparent);
   assert.ok(result.textured,'Sparse preview must retain an eligible base texture.');
   assert.equal(result.uv.length,result.p.length/3*2);
+  assert.equal(result.channel,secondary?1:0);
+  if(secondary){
+   assert.equal(result.otherUv.length,result.uv.length);
+   assert.ok(result.otherUv.some((v,i)=>Math.abs(v-result.uv[i])>.05));
+  }
   assert.ok(result.p.length/3>1538,'Hard UV island boundaries should split render vertices.');
   assert.equal(result.colors.length,result.p.length/3*4);
   assert.ok(result.colors.every((v,i)=>{
@@ -245,7 +268,9 @@ const server=http.createServer((req,res)=>{
   assert.equal(gltf.materials[primitive.material].alphaMode,'BLEND');
   assert.ok(primitive.attributes.TEXCOORD_0>=0);
   const tex=gltf.materials[primitive.material].pbrMetallicRoughness.baseColorTexture;
-  assert.equal(tex.texCoord??0,0);assert.ok(gltf.images[0].bufferView>=0);
+  assert.equal(tex.texCoord??0,secondary?1:0);
+  if(secondary)assert.ok(primitive.attributes.TEXCOORD_1>=0);
+  assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
   assert.deepEqual(errors,[]);
   console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask/color/UV refusal, RGBA and textured UV projection, undo/redo, and project reopening');

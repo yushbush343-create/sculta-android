@@ -1,12 +1,14 @@
-// Identify UV0 chart boundaries on the source mesh before reprojection.
+// Identify UV chart boundaries on the source mesh before reprojection.
 // Geometry edges can be shared through duplicate positional vertices.
 const MAX_CHARTS=512,UV_EPS=1e-6;
 
-export function classifyRemeshUvCharts({positions,indices,uv}={}, {maxCharts=MAX_CHARTS}={}){
+export function classifyRemeshUvCharts({positions,indices,uv,uvAlt}={}, {maxCharts=MAX_CHARTS}={}){
  if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
    !(indices instanceof Uint32Array)||!indices.length||indices.length%3||indices.length>120000||
    !(uv instanceof Float32Array)||uv.length!==positions.length/3*2||!uv.every(Number.isFinite))
   throw new TypeError('Expected indexed positions and one finite UV pair per vertex.');
+ if(uvAlt!==undefined&&(!(uvAlt instanceof Float32Array)||uvAlt.length!==uv.length||!uvAlt.every(Number.isFinite)))
+  throw new TypeError('Expected a finite secondary UV pair per vertex.');
  if(!Number.isInteger(maxCharts)||maxCharts<1||maxCharts>MAX_CHARTS)throw new RangeError('Invalid UV chart budget.');
  const count=positions.length/3,n=indices.length/3,labels=new Uint32Array(count),byPosition=new Map();
  for(let i=0;i<count;i++){
@@ -24,22 +26,24 @@ export function classifyRemeshUvCharts({positions,indices,uv}={}, {maxCharts=MAX
   }
   return face;
  }
- const equals=(a,b)=>Math.abs(uv[a*2]-uv[b*2])<=UV_EPS&&Math.abs(uv[a*2+1]-uv[b*2+1])<=UV_EPS;
+ const matches=(set,a,b)=>Math.abs(set[a*2]-set[b*2])<=UV_EPS&&Math.abs(set[a*2+1]-set[b*2+1])<=UV_EPS;
+ const equals=(a,b)=>matches(uv,a,b)&&(!uvAlt||matches(uvAlt,a,b));
+ const areaFor=(set,a,b,c)=>(set[b*2]-set[a*2])*(set[c*2+1]-set[a*2+1])-(set[c*2]-set[a*2])*(set[b*2+1]-set[a*2+1]);
  for(let f=0;f<n;f++){
   const a=indices[f*3],b=indices[f*3+1],c=indices[f*3+2];
   if(a>=count||b>=count||c>=count)throw new Error('Invalid triangle index for UV charts.');
-  const area=(uv[b*2]-uv[a*2])*(uv[c*2+1]-uv[a*2+1])-(uv[c*2]-uv[a*2])*(uv[b*2+1]-uv[a*2+1]);
+  const area=areaFor(uv,a,b,c);
   if(!area)throw new Error('Collapsed UV triangle cannot be projected safely.');
-  const orientation=Math.sign(area),face=[a,b,c];
+  const orientation=Math.sign(area),orientationAlt=uvAlt?Math.sign(areaFor(uvAlt,a,b,c)):0,face=[a,b,c];
   for(let k=0;k<3;k++){
    let first=face[k],second=face[(k+1)%3];
    if(labels[first]===labels[second])throw new Error('Collapsed geometric edge for UV charts.');
    if(labels[first]>labels[second])[first,second]=[second,first];
    const id=labels[first]+':'+labels[second],previous=edges.get(id);
    if(previous===null)throw new Error('Non-manifold source edge for UV charts.');
-   if(!previous){edges.set(id,{first,second,orientation,f});continue;}
+   if(!previous){edges.set(id,{first,second,orientation,orientationAlt,f});continue;}
    edges.set(id,null);
-   if(orientation===previous.orientation&&equals(first,previous.first)&&equals(second,previous.second)){
+   if(orientation===previous.orientation&&orientationAlt===previous.orientationAlt&&equals(first,previous.first)&&equals(second,previous.second)){
     const p=root(f),q=root(previous.f);
     if(p!==q)parent[Math.max(p,q)]=Math.min(p,q);
    }

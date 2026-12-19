@@ -49,6 +49,7 @@ self.onmessage = async ({data}) => {
     const transfer=[result.positions.buffer,result.indices.buffer,normals.buffer];
     if(result.colors)transfer.push(result.colors.buffer);
     if(result.uv)transfer.push(result.uv.buffer);
+    if(result.uvAlt)transfer.push(result.uvAlt.buffer);
     self.postMessage(result,transfer);
   } catch (error) {
     self.postMessage({error:error.message || String(error)});

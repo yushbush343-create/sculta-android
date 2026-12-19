@@ -149,7 +149,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount}){
   g.setIndex(new BufferAttribute(indices,1));g.computeVertexNormals();
   const normal=g.attributes.normal.array;
   const center=new Vector3(),point=new Vector3(),bary=new Vector3();
-  const remap=new Map(),newPositions=[],newNormals=[],newUv=[],newColors=[],newMask=[];
+  const remap=new Map(),newPositions=[],newNormals=[],newUv=[],newUvAlt=[],newColors=[],newMask=[];
   const newIndices=new Uint32Array(indices.length);
   try{
     for(let slot=0;slot<indices.length;slot+=3){
@@ -166,6 +166,8 @@ export function transferSparseUv(part,output,{triangleChart,chartCount}){
           if(!face.triangle.getBarycoord(nearest,bary))throw Error('Sparse remesh could not project a UV corner.');
           const [a,b,c]=face.vertices,src=part.uv;
           for(let k=0;k<2;k++)newUv.push(bary.x*src[2*a+k]+bary.y*src[2*b+k]+bary.z*src[2*c+k]);
+          if(part.uvAlt)for(let k=0;k<2;k++)newUvAlt.push(
+            bary.x*part.uvAlt[2*a+k]+bary.y*part.uvAlt[2*b+k]+bary.z*part.uvAlt[2*c+k]);
           for(let k=0;k<3;k++){newPositions.push(positions[3*vertex+k]);newNormals.push(normal[3*vertex+k]);}
           if(colors)for(let k=0;k<width;k++)newColors.push(colors[vertex*width+k]);
           if(mask)newMask.push(mask[vertex]);
@@ -178,6 +180,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount}){
   output.positions=Float32Array.from(newPositions);
   output.normals=Float32Array.from(newNormals);
   output.uv=Float32Array.from(newUv);
+  if(part.uvAlt)output.uvAlt=Float32Array.from(newUvAlt);
   output.indices=newIndices;
   if(colors)output.colors=Float32Array.from(newColors);
   if(mask)output.mask=Float32Array.from(newMask);
