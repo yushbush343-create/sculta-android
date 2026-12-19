@@ -72,7 +72,10 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Byte-bounded topology delta history: store changed typed-array blocks only, with exact undo/redo across changed index lengths and mask creation; preserve the legacy snapshot implementation for current callers.~~
 - [x] ~~Bounded background topology worker and single-job client: transfer owned copies, reject oversized jobs, cancel and isolate stale results.~~
 - [x] ~~Experimental Sculpt action: refine around the last stroke in a worker, use delta undo/redo, and preserve the mask and mesh on saved project reopen. Verified in Chromium with touch, cancel and a UV rejection.~~
-- [ ] Profile face allocations and frame budgets; extend support beyond indexed, untextured static meshes without symmetry.
+- [x] ~~Defer rebuilding component adjacency after adaptive geometry changes until a dependent tool requests it; test the rebuilt face count.~~
+- [x] ~~Run larger Chromium touch cases (5,041 and 9,409 vertices): four collapses, mask preserved, exact undo/redo, cancel and save/reopen.~~
+- [ ] Profile the remaining stalls before broader rollout. On the Colab Chromium/software-rendering fixture, 5,041 vertices measured 289 ms median click-to-result and 199 ms median worst frame gap across three runs (prior: 290/208 ms). This does not establish a meaningful speedup or Tecno performance. At 9,409 vertices, one run measured 414/244 ms. Keep the opt-in and vertex limit.
+- [ ] Extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.

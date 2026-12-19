@@ -2,6 +2,8 @@
 const assert=require('node:assert/strict'), http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
 const assets=path.resolve(__dirname,'../app/src/main/assets');
+const segments=Number(process.env.SCULTA_ADAPTIVE_SEGMENTS??4);
+assert.ok(Number.isInteger(segments)&&segments>=4&&segments<=100);
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{
  const p=path.join(assets,req.url==='/'?'index.html':req.url);
@@ -19,21 +21,21 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async()=>{
+  await page.evaluate(async segments=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
    const set=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return set.apply(this,a);};
-   window.loadAdaptiveFixture=async withUV=>{
-    const g=new T.PlaneGeometry(2,2,4,4);if(!withUV)g.deleteAttribute('uv');
+   window.loadAdaptiveFixture=async (withUV,n=4)=>{
+    const g=new T.PlaneGeometry(2,2,n,n);if(!withUV)g.deleteAttribute('uv');
     const mesh=new T.Mesh(g,new T.MeshStandardMaterial({side:T.DoubleSide}));mesh.name='Adaptive fixture';
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
     const ascii=Array.from(bytes,x=>String.fromCharCode(x)).join('');
     await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
    };
-   await loadAdaptiveFixture(false);
-  });
+   await loadAdaptiveFixture(false,segments);
+  },segments);
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -55,9 +57,32 @@ const server=http.createServer((req,res)=>{
   });
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
+  await page.evaluate(()=>{
+   const btn=document.querySelector('#sculpt-adaptive'), status=document.querySelector('#sculpt-adaptive-status');
+   btn.addEventListener('click',()=>{
+    const start=performance.now(), gaps=[];let last=start,id;
+    const frame=()=>{const t=performance.now();gaps.push(t-last);last=t;id=requestAnimationFrame(frame);};
+    id=requestAnimationFrame(frame);
+    const observer=new MutationObserver(()=>{
+     if(!status.textContent.startsWith('Applied'))return;
+     const end=performance.now();cancelAnimationFrame(id);observer.disconnect();gaps.push(end-last);
+     window.adaptiveTiming={elapsedMs:end-start,maxGapMs:Math.max(...gaps),frameCallbacks:gaps.length-1};
+    });
+    observer.observe(status,{childList:true,subtree:true,characterData:true});
+   },{capture:true,once:true});
+  });
   await page.tap('#sculpt-adaptive');
   await page.locator('#sculpt-adaptive-status').filter({hasText:'Applied'}).waitFor();
-  const refined=await mesh();assert.ok(refined.idx.length>before.idx.length);
+  assert.equal(await page.evaluate(()=>qaView.topologyByObject.has(qaView.selectedObject.uuid)),false,
+   'adaptive apply must defer rebuilding component adjacency');
+  const counts=await page.evaluate(()=>{
+   const m=qaView.selectedObject, t=qaView.getEditableTopology(m);
+   return [t.faceCount,qaView.topologyByObject.has(m.uuid),m.geometry.index.count/3];
+  });
+  assert.equal(counts[0],counts[2]);assert.equal(counts[1],true);
+  const refined=await mesh();assert.notEqual(refined.idx.length,before.idx.length);
+  if(segments===4)assert.ok(refined.idx.length>before.idx.length);
+  else if(segments>=48)assert.ok(refined.idx.length<before.idx.length);
   assert.equal(refined.mask[0],1);assert.deepEqual(refined.p.slice(0,3),before.p.slice(0,3));
   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
@@ -82,6 +107,9 @@ const server=http.createServer((req,res)=>{
   await page.locator('#sculpt-adaptive-status').filter({hasText:'untextured static mesh'}).waitFor();
   assert.deepEqual(await mesh(),beforeGuard);
   assert.deepEqual(errors,[]);
+  const timings=await page.evaluate(()=>window.adaptiveTiming);
+  assert.ok(timings.elapsedMs>0&&timings.maxGapMs>0);
+  console.log(JSON.stringify({vertices:before.p.length/3,indicesBefore:before.idx.length,indicesAfter:refined.idx.length,...timings}));
   console.log('PASS: touching a brush on an untextured mesh, worker refine, exact undo/redo, project reopen',before.idx.length,refined.idx.length);
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

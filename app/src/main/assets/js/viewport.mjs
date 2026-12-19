@@ -665,7 +665,7 @@ export class ScultaViewport {
     this.sculptStroke.lastDabCenter = null;
     found.mesh.geometry.computeBoundingBox();
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
-    const topology = this.topologyByObject.get(found.mesh.uuid);
+    const topology = this.sculptSettings.brush==='smooth'?this.getEditableTopology(found.mesh):null;
     const geometry = found.mesh.geometry;
     const vertexCount = geometry.getAttribute('position').count;
     // Reuse the active attribute only while its buffer and version remain current.
@@ -825,13 +825,23 @@ export class ScultaViewport {
     if(this.sculptSettings.symmetry.length)throw new Error('Turn off symmetry for this experimental topology pass.');
   }
 
+  getEditableTopology(mesh){
+    const cached=this.topologyByObject.get(mesh.uuid);
+    if(cached||!this.adaptiveDirtyTopology?.has(mesh))return cached;
+    const g=mesh.geometry, topology=buildMeshTopology(g.attributes.position.array,g.index.array);
+    this.topologyByObject.set(mesh.uuid,topology);
+    this.adaptiveDirtyTopology.delete(mesh);
+    return topology;
+  }
+
   applyAdaptiveMesh(mesh,data){
     const topology=buildMeshTopology(data.positions,data.indices);
     this.replaceMeshBuffers(mesh,data.positions,data.indices);
     if(data.mask)mesh.userData.scultaMask=data.mask;
     else delete mesh.userData.scultaMask;
     this.updateSculptMaskDisplay(mesh);
-    this.topologyByObject.set(mesh.uuid,topology);
+    this.topologyByObject.delete(mesh.uuid);
+    (this.adaptiveDirtyTopology??=new WeakSet()).add(mesh);
     this.sculptSpatialCache?.clear();
     this.selectionBox?.update();
   }
@@ -1620,7 +1630,7 @@ export class ScultaViewport {
 
   selectComponentFromHit(hit, event) {
     const mesh = hit.object;
-    const topology = this.topologyByObject.get(mesh.uuid);
+    const topology = this.getEditableTopology(mesh);
     if (!topology || !Number.isInteger(hit.faceIndex) || !topology.faces[hit.faceIndex]) return;
     if (this.selectedObject !== mesh) this.setSelection(mesh);
     const mode = this.componentMode;
@@ -1674,8 +1684,9 @@ export class ScultaViewport {
       this.componentOverlay = null;
     }
     const mesh = this.selectedObject;
-    const topology = mesh && this.topologyByObject.get(mesh.uuid);
-    if (!mesh?.isMesh || !topology || this.componentMode === 'object') return;
+    if (!mesh?.isMesh || this.componentMode === 'object') return;
+    const topology = this.getEditableTopology(mesh);
+    if(!topology)return;
 
     const geometry = mesh.geometry;
     const positions = geometry.getAttribute('position').array;
@@ -1823,7 +1834,7 @@ export class ScultaViewport {
       });
     } else {
       const mesh = this.selectedObject;
-      const topology = this.topologyByObject.get(mesh.uuid);
+      const topology = this.getEditableTopology(mesh);
       const selection = this.componentSelections[this.componentMode];
       if (!topology || !selection.size) throw new Error(`Select at least one ${this.componentMode} before transforming.`);
       const vertexIds = selectedVerticesForComponents(topology, this.componentMode, selection);
@@ -1865,7 +1876,7 @@ export class ScultaViewport {
     if(mode==='object' && !['normals','cleanup','separate'].includes(operation)) throw Error('Select vertices, edges or faces first.');
     const ids=[...(this.componentSelections[mode]??[])];
     if(operation==='loop' && options.axis===-1 && ids.length) {
-      const edge=this.topologyByObject.get(mesh.uuid).edges[ids[0]];
+      const edge=this.getEditableTopology(mesh).edges[ids[0]];
       const diff=[0,1,2].map(i=>Math.abs(g.attributes.position.array[3*edge.a+i]-g.attributes.position.array[3*edge.b+i]));
       options={...options,axis:diff.indexOf(Math.max(...diff))};
     }
@@ -1890,7 +1901,7 @@ export class ScultaViewport {
   applyFaceOperation(operation, distance) {
     if (this.componentMode !== 'face') throw new Error('Switch to Face mode and select one or more faces first.');
     const mesh = this.selectedObject;
-    const topology = mesh && this.topologyByObject.get(mesh.uuid);
+    const topology = mesh && this.getEditableTopology(mesh);
     const selectedFaces = this.componentSelections.face;
     if (!mesh?.isMesh || !topology || !selectedFaces.size) throw new Error('Select one or more triangular faces first.');
     if (!['extrude', 'inset'].includes(operation)) throw new TypeError('Face operation must be extrude or inset.');
@@ -1923,7 +1934,7 @@ export class ScultaViewport {
   applyEdgeBevel(width) {
     if (this.componentMode !== 'edge') throw new Error('Switch to Edge mode and select one or more edges first.');
     const mesh = this.selectedObject;
-    const topology = mesh && this.topologyByObject.get(mesh.uuid);
+    const topology = mesh && this.getEditableTopology(mesh);
     const selectedEdges = this.componentSelections.edge;
     if (!mesh?.isMesh || !topology || !selectedEdges.size) throw new Error('Select one or more edges first.');
 
