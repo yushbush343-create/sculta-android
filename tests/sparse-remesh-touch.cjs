@@ -27,6 +27,20 @@ const server=http.createServer((req,res)=>{
    const {ScultaViewport}=await import('/js/viewport.mjs');
    const old=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
+   const apply=ScultaViewport.prototype.applyRemesh;
+   ScultaViewport.prototype.applyRemesh=function(job,result){
+    const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
+     workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
+    const names=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
+    const old=names.map(name=>T.BufferGeometry.prototype[name]);
+    names.forEach((name,i)=>{
+     T.BufferGeometry.prototype[name]=function(...args){
+      if(this.attributes.position?.array===result.positions)telem.mainCalls++;
+      return old[i].apply(this,args);
+     };
+    });
+    try{return apply.call(this,job,result);}finally{names.forEach((name,i)=>T.BufferGeometry.prototype[name]=old[i]);}
+   };
    const g=new T.BoxGeometry(2,2,2,subdivisions,subdivisions,subdivisions),p=g.attributes.position, colors=new Float32Array(p.count*4);
    for(let i=0;i<p.count;i++)colors.set([(p.getX(i)+1)/2,(p.getY(i)+1)/2,.25,.25+.25*(p.getZ(i)+1)],4*i);
    g.setAttribute('color',new T.BufferAttribute(colors,4));
@@ -201,6 +215,8 @@ const server=http.createServer((req,res)=>{
   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
   const result=await read();
   assert.ok(result.idx.length>original.idx.length);assert.equal(result.color,original.color);
+  const renderWork=await page.evaluate(()=>({...remeshRenderWork,gpuIndex:qaView.selectedObject.geometry.index.array.constructor.name}));
+  assert.deepEqual(renderWork,{workerIndex:'Uint16Array',workerNormals:true,workerBounds:true,mainCalls:0,gpuIndex:'Uint16Array'});
   assert.equal(result.mask.length,result.p.length/3);
   assert.ok(result.mask.every((m,i)=>Math.abs(m-(result.p[i*3]+1)/2)<.001));
   assert.equal(result.channels,4);assert.ok(result.vertexColors&&result.transparent);
@@ -225,6 +241,7 @@ const server=http.createServer((req,res)=>{
   const gltf=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
   const primitive=gltf.meshes[0].primitives[0],accessor=gltf.accessors[primitive.attributes.COLOR_0];
   assert.equal(accessor.type,'VEC4');assert.equal(accessor.count,result.p.length/3);
+  assert.equal(gltf.accessors[primitive.indices].componentType,5123);
   assert.equal(gltf.materials[primitive.material].alphaMode,'BLEND');
   assert.ok(primitive.attributes.TEXCOORD_0>=0);
   const tex=gltf.materials[primitive.material].pbrMetallicRoughness.baseColorTexture;

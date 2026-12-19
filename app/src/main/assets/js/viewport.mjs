@@ -2462,22 +2462,33 @@ export class ScultaViewport {
       if(!same(parts[i].uv,job.parts[i].uv)||current[i].texture!==sources[i].texture||
         current[i].textureVersion!==sources[i].textureVersion)throw Error('Base texture or UV0 changed. Preview again.');
     }
-    const {positions,indices,colors,uv,normals} = result;
+    const {positions,indices,colors,uv,normals,renderBounds} = result;
     const width=colors?.length/(positions.length/3);
     if(colors!==undefined&&(!(colors instanceof Float32Array)||![3,4].includes(width)||
       !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Remesh returned invalid vertex colors.');
+    if(normals!==undefined&&(!(normals instanceof Float32Array)||normals.length!==positions.length||
+      !normals.every(Number.isFinite)))throw Error('Remesh returned invalid normal buffers.');
     if(uv!==undefined&&(!(uv instanceof Float32Array)||uv.length!==2*positions.length/3||!uv.every(Number.isFinite)||
-      !(normals instanceof Float32Array)||normals.length!==positions.length||!normals.every(Number.isFinite)||
-      !sources[0].texture))throw Error('Remesh returned invalid UV0 or normal buffers.');
+      !normals||!sources[0].texture))throw Error('Remesh returned invalid UV0 data.');
+    const tuple=a=>Array.isArray(a)&&a.length===3&&[a[0],a[1],a[2]].every(Number.isFinite);
+    if(renderBounds!==undefined&&(!renderBounds||![renderBounds.min,renderBounds.max,renderBounds.center].every(tuple)||
+      renderBounds.min.some((v,k)=>v>renderBounds.max[k])||!Number.isFinite(renderBounds.radius)||renderBounds.radius<0))
+      throw Error('Remesh returned invalid render bounds.');
     const topology = buildMeshTopology(positions,indices);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
     if(colors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     geometry.setIndex(new THREE.BufferAttribute(indices,1));
-    if(uv){geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));}
+    if(uv)geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    if(normals)geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));
     else geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    if(renderBounds){
+      geometry.boundingBox=new THREE.Box3(new THREE.Vector3(...renderBounds.min),new THREE.Vector3(...renderBounds.max));
+      geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(...renderBounds.center),renderBounds.radius);
+    }else{
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+    }
     const first = sources[0].mesh;
     const material = Array.isArray(first.material) ? first.material[0] : first.material;
     const map=uv?sources[0].texture.clone():null;

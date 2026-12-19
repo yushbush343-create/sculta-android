@@ -1,6 +1,7 @@
 import {loadSculta} from '../engine/sculta-edge.mjs';
 import {runRemesh} from './remesh-core.mjs';
 import {runSparsePreviewInWorker} from './sparse-remesh.mjs';
+import {prepareMeshRenderData,packMeshRenderIndices} from './mesh-render-data.mjs';
 
 // The editor owns sibling workers and terminates them with the preview.
 // Do not spawn nested workers from a WebView remesh worker.
@@ -41,9 +42,13 @@ self.onmessage = async ({data}) => {
       if(!response.ok)throw Error('Local WASM engine unavailable.');
       result=runRemesh(await loadSculta(response),parts,resolution,budget,preserve);
     }else throw Error('Choose a remesh method.');
-    const transfer=[result.positions.buffer,result.indices.buffer];
+    const {normals,...renderBounds}=prepareMeshRenderData(result);
+    result.normals=normals;
+    result.renderBounds=renderBounds;
+    result.indices=packMeshRenderIndices(result.indices,result.positions.length/3);
+    const transfer=[result.positions.buffer,result.indices.buffer,normals.buffer];
     if(result.colors)transfer.push(result.colors.buffer);
-    if(result.uv)transfer.push(result.uv.buffer,result.normals.buffer);
+    if(result.uv)transfer.push(result.uv.buffer);
     self.postMessage(result,transfer);
   } catch (error) {
     self.postMessage({error:error.message || String(error)});

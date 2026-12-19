@@ -74,6 +74,9 @@ test('volume compensation and exact scene undo after fusion',()=>{
   assert.throws(()=>view.applyRemesh(job,result),/face set.*changed.*preview/i);
   assert.deepEqual(root.children,[a,b]);
   ids[0]=1;
+  assert.throws(()=>view.applyRemesh(job,{...result,normals:new Float32Array(9)}),/invalid normal buffers/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,renderBounds:{min:[0,0,0],max:[1,1,1],center:[0,NaN,0],radius:1}}),/invalid render bounds/i);
+  assert.deepEqual(root.children,[a,b]);
   view.applyRemesh(job,result);
   assert.equal(root.children.length,1);
   assert.equal(view.selectedObject.position.x,2);
