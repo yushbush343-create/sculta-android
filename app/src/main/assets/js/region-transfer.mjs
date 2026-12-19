@@ -16,7 +16,7 @@ function tree(faces) {
 function buildSurface(parts) {
   const faces=[];
   let nextId=1;
-  for(const {positions,indices,mask,faceIds} of parts) {
+  for(const {positions,indices,mask,faceIds,colors} of parts) {
     const ids=new Map([[0,0]]);
     const point=i=>new Vector3().fromArray(positions,i*3);
     for(let i=0;i<indices.length;i+=3) {
@@ -27,7 +27,7 @@ function buildSurface(parts) {
       if(!ids.has(label)) ids.set(label,parts.length===1?label:nextId++);
       if(nextId>256) throw Error('Too many face sets for fusion.');
       faces.push({triangle,center:triangle.getMidpoint(new Vector3()),id:ids.get(label),
-        weights:mask && new Vector3(mask[a],mask[b],mask[c])});
+        weights:mask && new Vector3(mask[a],mask[b],mask[c]),color:colors&&{data:colors,vertices:[a,b,c]}});
     }
   }
   if(!faces.length) throw Error('No surface for mask transfer.');
@@ -61,16 +61,23 @@ function closest(root,point) {
 export function transferRegions(parts,output) {
   const masks=parts.some(part=>part.mask);
   const sets=parts.some(part=>part.faceIds);
-  if(!masks && !sets) return;
+  const colored=parts.length===1&&parts[0].colors;
+  const width=colored?colored.length/(parts[0].positions.length/3):0;
+  if(!masks&&!sets&&!colored)return;
   const root=buildSurface(parts);
-  const {positions,indices}=output;
+  const {positions,indices}=output, count=positions.length/3;
   const p=new Vector3(), weights=new Vector3();
-  if(masks) {
-    output.mask=new Float32Array(positions.length/3);
-    for(let i=0;i<output.mask.length;i++) {
-      const {face,nearest}=closest(root,p.fromArray(positions,3*i));
-      if(face.weights && face.triangle.getBarycoord(nearest,weights))
-        output.mask[i]=Math.max(0,Math.min(1,weights.dot(face.weights)));
+  const clamp=v=>Math.max(0,Math.min(1,v));
+  if(masks)output.mask=new Float32Array(count);
+  if(colored)output.colors=new Float32Array(count*width);
+  if(masks||colored)for(let i=0;i<count;i++){
+    const {face,nearest}=closest(root,p.fromArray(positions,3*i));
+    if(!face.triangle.getBarycoord(nearest,weights))continue;
+    if(masks&&face.weights)output.mask[i]=clamp(weights.dot(face.weights));
+    if(colored){
+      const {data,vertices:[a,b,c]}=face.color;
+      for(let k=0;k<width;k++)output.colors[i*width+k]=clamp(
+        weights.x*data[a*width+k]+weights.y*data[b*width+k]+weights.z*data[c*width+k]);
     }
   }
   if(sets) {

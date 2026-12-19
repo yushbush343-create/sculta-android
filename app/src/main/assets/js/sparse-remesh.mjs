@@ -32,7 +32,10 @@ function getVolume(positions,indices,center){
 
 export function runSparseRemesh(parts,resolution,budget,preserve=false){
  if(!Array.isArray(parts)||parts.length!==1)throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
- const plan=planRemesh(parts,resolution,budget),source=weldPositions(parts[0]);
+ const plan=planRemesh(parts,resolution,budget),part=parts[0];
+ if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
+   !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
+ const source=weldPositions(part);
  const band=voxelizeSparseMesh(source,{origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024});
  const {positions,indices}=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:budget});
  const originalVolume=getVolume(source.positions,source.indices,plan.center);

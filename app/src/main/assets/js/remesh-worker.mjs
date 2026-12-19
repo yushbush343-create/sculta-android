@@ -12,7 +12,9 @@ self.onmessage = async ({data}) => {
       if(!response.ok)throw Error('Local WASM engine unavailable.');
       result=runRemesh(await loadSculta(response),parts,resolution,budget,preserve);
     }else throw Error('Choose a remesh method.');
-    self.postMessage(result,[result.positions.buffer,result.indices.buffer]);
+    const transfer=[result.positions.buffer,result.indices.buffer];
+    if(result.colors)transfer.push(result.colors.buffer);
+    self.postMessage(result,transfer);
   } catch (error) {
     self.postMessage({error:error.message || String(error)});
   }

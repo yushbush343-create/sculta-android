@@ -22,14 +22,14 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('plan').textContent = '';
     const method=el('method').value, sparse=method==='sparse';
     el('warning').textContent=sparse
-      ? 'Experimental: use one closed mesh. Dense or thin features may exceed the preview limits. Masks and face sets may shift. UVs, textures, weights and extra materials are not retained.'
+      ? 'Experimental: use one closed mesh. Dense or thin features may exceed the preview limits. Masks, face sets and vertex colors are projected and may shift. UVs, textures, weights and extra materials are not retained.'
       : standardWarning;
     try {
       const view = getView();
       if(sparse&&el('scope').value==='all')throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
       const resolution = Number(el('density').value);
       const budget = el('budget').valueAsNumber;
-      const job = view.captureRemesh(el('scope').value === 'all');
+      const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse});
       const plan = planRemesh(job.parts,resolution,budget);
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
