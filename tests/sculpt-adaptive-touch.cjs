@@ -164,6 +164,23 @@ const server=http.createServer((req,res)=>{
    }
   }
   assert.equal(refined.mask[0],1);assert.deepEqual(refined.p.slice(0,3),before.p.slice(0,3));
+  if(process.env.SCULTA_ADAPTIVE_STALE_UNDO==='1'){
+   const rejected=await page.evaluate(()=>{
+    const view=qaView,p=view.selectedObject.geometry.attributes.position,at=p.count*3-1;
+    const original=p.array[at], entry=view.sculptUndoHistory.at(-1), count=view.sculptUndoHistory.length;
+    p.array[at]+=1;p.needsUpdate=true;
+    const newer=p.array[at];let message='';
+    try{view.stepHistory('undo');}catch(error){message=error.message;}
+    const unchanged=view.selectedObject.geometry.attributes.position===p&&p.array[at]===newer;
+    const retained=view.sculptUndoHistory.length===count&&view.sculptUndoHistory.at(-1)===entry&&view.sculptRedoHistory.length===0;
+    p.array[at]=original;p.needsUpdate=true;
+    return {message,unchanged,retained};
+   });
+   assert.match(rejected.message,/no longer matches/i);
+   assert.ok(rejected.unchanged&&rejected.retained);
+   assert.deepEqual(await mesh(),refined);
+   console.log('PASS stale topology undo refused without consuming history');
+  }
   if(process.env.SCULTA_ADAPTIVE_MIXED==='1'){
    await dab();
    const brushed=await mesh();assert.notDeepEqual(brushed.p,refined.p);assert.deepEqual(brushed.idx,refined.idx);

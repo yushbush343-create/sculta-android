@@ -102,6 +102,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Verify one chronological undo/redo sequence across refine, another brush stroke, mask inversion, and an Object-mode move. Chromium restored exact geometry, UVs, RGBA, masks and transform order on 25- and 5,041-vertex meshes. Repro: `SCULTA_ADAPTIVE_MIXED=1`.~~
 - [x] ~~Add session-only opt-in refine after a completed brush stroke. Default stays manual; automatic jobs use the same worker, mask and stale-result checks but skip above 2,000 vertices or 4,000 triangles. Unchecking cancels pending automatic work without discarding the stroke or interrupting manual jobs. Chromium verified cancellation, separate brush/refine undo entries, and skipping the 19,600-vertex case without disabling manual refine.~~
 - [x] ~~Restore an actually absent sculpt mask when undoing or cancelling its first edit; ignore Clear on an unmasked mesh. Chromium verified brush paint, invert, touch cancellation, and exact refine/mask undo and redo in order. Repro: `SCULTA_ADAPTIVE_FIRST_MASK=1`.~~
+- [x] ~~Check the source buffer type/length and both directions of changed blocks before applying a topology history delta. Chromium verified that stale undo does not change geometry or consume history, and normal undo/redo and reopen still work with UV0/UV1 and RGBA. Repro: `SCULTA_ADAPTIVE_STALE_UNDO=1`.~~
 - [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
@@ -118,5 +119,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Package updated QA build from `50fbedd5fe04506e6c7fe48bde5ff0cc21485c50` (versionCode 8).~~ Same side-by-side app ID and signer as the previous QA build; label, version and app ID are QA-only overrides. APK SHA-256 `07a665258a30e87ab85ab44f433e54fa12fb622ac6a08e4c879cd05b070e7fdd`. Verify four Android JVM tests, signature, alignment and all 132 packaged assets. A 100-vertex saved fixture with UV1 texture and RGBA passed two-axis refine, exact undo/redo and reopening in Chromium.
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 632/632 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 633/633 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

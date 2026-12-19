@@ -328,6 +328,16 @@ export function createSculptTopologyDelta(before,after,{maxBytes=Infinity}={}){
 }
 export function applySculptTopologyDelta(mesh,fields,direction){
  if(direction!=='before'&&direction!=='after')throw new RangeError('Invalid topology delta direction.');
+ const from=direction==='before'?'after':'before';
+ for(const [key,delta] of fields){
+  const source=mesh[key],expectedLength=delta[from];
+  const stale=()=>new Error('Mesh '+key+' no longer matches this topology edit.');
+  if(expectedLength===null){if(source!=null)throw stale();continue;}
+  if(!(source instanceof delta.ArrayType)||source.length!==expectedLength)throw stale();
+  for(const run of delta.runs)for(let i=0;i<run[from].length;i++){
+   if(!Object.is(source[run.start+i],run[from][i]))throw stale();
+  }
+ }
  const result={};
  for(const [key,delta] of fields){
   const value=applyTopologyBufferDelta(mesh[key],delta,direction);

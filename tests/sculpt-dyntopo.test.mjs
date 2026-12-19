@@ -366,6 +366,22 @@ test('topology delta budget is shared across geometry, mask, RGB and UV fields',
  assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:-1}),/invalid topology delta budget/i);
 });
 
+test('topology undo and redo refuse source buffer drift without mutating the mesh',()=>{
+ const before=square(), after=splitSculptEdge(before,0,2);
+ const delta=dyn.createSculptTopologyDelta(before,after);
+ const wrongUndo={...after,positions:after.positions.slice()};
+ wrongUndo.positions[0]=.25;
+ const original=wrongUndo.positions.slice();
+ assert.throws(()=>dyn.applySculptTopologyDelta(wrongUndo,delta,'before'),/no longer matches/i);
+ assert.deepEqual(wrongUndo.positions,original);
+ const wrongRedo={...before,indices:before.indices.slice()};
+ wrongRedo.indices.reverse();
+ assert.throws(()=>dyn.applySculptTopologyDelta(wrongRedo,delta,'after'),/no longer matches/i);
+ assert.throws(()=>dyn.applySculptTopologyDelta({...before,mask:new Float32Array(4)},delta,'after'),/no longer matches/i);
+ assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+ assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+});
+
 test('adaptive dual UV sets interpolate separately and protect orientation in both',()=>{
  const base=uvGrid(),mesh={...base,uv1:base.uv.map((v,i)=>i%2?1+v:1-v)};
  const opt={center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
