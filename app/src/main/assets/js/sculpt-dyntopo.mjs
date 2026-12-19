@@ -357,11 +357,13 @@ function applyTopologyBufferDelta(source,delta,direction){
  return out;
 }
 
-// Detect accidental index-layout changes in unchanged blocks without storing full
-// index buffers. This is an in-session consistency fingerprint, not authentication.
-function indexFingerprint(indices){
+// Detect accidental index or position changes outside saved blocks.
+// This is a non-cryptographic in-session consistency check.
+function bufferFingerprint(buffer){
+ const words=buffer instanceof Float32Array?
+   new Uint32Array(buffer.buffer,buffer.byteOffset,buffer.length):buffer;
  let value=2166136261;
- for(let i=0;i<indices.length;i++)value=Math.imul(value^indices[i],16777619);
+ for(let i=0;i<words.length;i++)value=Math.imul(value^words[i],16777619);
  return value;
 }
 
@@ -374,7 +376,8 @@ export function createSculptTopologyDelta(before,after,{maxBytes=Infinity}={}){
  };
  const positions=topologyBufferDelta(before.positions,after.positions,Float32Array,charge);
  const indices=topologyBufferDelta(before.indices,after.indices,Uint32Array,charge);
- indices.fingerprint={before:indexFingerprint(before.indices),after:indexFingerprint(after.indices)};
+ indices.fingerprint={before:bufferFingerprint(before.indices),after:bufferFingerprint(after.indices)};
+ positions.fingerprint={before:bufferFingerprint(before.positions),after:bufferFingerprint(after.positions)};
  return [
   ['positions',positions],
   ['indices',indices],
@@ -394,7 +397,7 @@ export function applySculptTopologyDelta(mesh,fields,direction){
   const stale=()=>new Error('The mesh no longer matches this topology edit ('+key+').');
   if(expectedLength===null){if(source!=null)throw stale();continue;}
   if(!(source instanceof delta.ArrayType)||source.length!==expectedLength)throw stale();
-  if(delta.fingerprint&&indexFingerprint(source)!==delta.fingerprint[from])throw stale();
+  if(delta.fingerprint&&bufferFingerprint(source)!==delta.fingerprint[from])throw stale();
   for(const run of delta.runs)for(let i=0;i<run[from].length;i++){
    if(!Object.is(source[run.start+i],run[from][i]))throw stale();
   }

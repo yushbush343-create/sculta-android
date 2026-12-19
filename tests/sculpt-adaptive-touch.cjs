@@ -1025,6 +1025,26 @@ const server=http.createServer((req,res)=>{
    assert.match(rejected.message,/no longer matches/i);
    assert.ok(rejected.unchanged&&rejected.retained);
    assert.deepEqual(await mesh(),refined);
+   if(process.env.SCULTA_ADAPTIVE_STALE_OUTSIDE==='1'){
+    const stale=await page.evaluate(()=>{
+     const view=qaView,g=view.selectedObject.geometry,p=g.attributes.position;
+     const entry=view.sculptUndoHistory.at(-1),delta=entry.adaptiveDelta.find(([key])=>key==='positions')[1];
+     const at=p.array.findIndex((_,i)=>!delta.runs.some(run=>i>=run.start&&i<run.start+run.after.length));
+     if(at<0)throw Error('Need a vertex outside saved position blocks.');
+     const original=p.array[at],count=view.sculptUndoHistory.length;
+     p.array[at]=original+.125;p.needsUpdate=true;
+     const newer=p.array[at];let message='';
+     try{view.stepHistory('undo');}catch(error){message=error.message;}
+     const retained=view.sculptUndoHistory.length===count&&view.sculptUndoHistory.at(-1)===entry;
+     const unchanged=g.attributes.position===p&&p.array[at]===newer;
+     p.array[at]=original;p.needsUpdate=true;
+     return {message,retained,unchanged};
+    });
+    assert.match(stale.message,/no longer matches.*positions/i);
+    assert.ok(stale.retained&&stale.unchanged);
+    assert.deepEqual(await mesh(),refined);
+    console.log('PASS topology undo refuses stale geometry outside its saved blocks');
+   }
    if(process.env.SCULTA_ADAPTIVE_STALE_INDEX==='1'){
     const stale=await page.evaluate(()=>{
      const view=qaView,g=view.selectedObject.geometry,idx=g.index,entry=view.sculptUndoHistory.at(-1);

@@ -566,3 +566,17 @@ test('candidate enumeration visits each edge once without building per-vertex ne
  assert.equal(incremental.examined,5);
  assert.deepEqual(incremental.candidates.map(v=>[v.a,v.b]).sort(),[[0,1],[0,2],[0,3],[1,2],[2,3]]);
 });
+
+test('topology undo refuses position drift outside the stored delta blocks',()=>{
+ const positions=[],indices=[];
+ for(let i=0;i<24;i++){
+  const v=positions.length/3,x=i*3;
+  positions.push(x,0,0,x+1,0,0,x,1,0);indices.push(v,v+1,v+2);
+ }
+ const before={positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+ const after=splitSculptEdge(before,69,70),delta=dyn.createSculptTopologyDelta(before,after);
+ const drift={...after,positions:after.positions.slice()};
+ drift.positions[0]+=.125;
+ assert.throws(()=>dyn.applySculptTopologyDelta(drift,delta,'before'),/no longer matches.*positions/i);
+ assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+});
