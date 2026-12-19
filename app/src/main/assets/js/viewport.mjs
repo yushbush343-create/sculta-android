@@ -39,6 +39,16 @@ import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSki
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, resolveSculptBrushPreset, resolveSculptBrushRadius, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
+function packedFloatData(attribute){
+  const values=new Float32Array(attribute.count*attribute.itemSize);
+  for(let i=0;i<attribute.count;i++)for(let c=0;c<attribute.itemSize;c++)
+    values[i*attribute.itemSize+c]=attribute.getComponent(i,c);
+  return values;
+}
+function isPackedFloat(attribute){
+  return attribute?.array instanceof Float32Array&&!attribute.isInterleavedBufferAttribute&&!attribute.normalized;
+}
+
 function disposeObject(root) {
   if (!root) return;
   root.traverse((object) => {
@@ -369,6 +379,7 @@ export class ScultaViewport {
     }
     if (this.sculptStroke) this.cancelActiveSculptStroke();
     this.cancelShape();
+    if(next)this.prepareSculptAttributes(this.selectedObject);
     this.sculptMode = next;
     if (!next) {this.sculptSpatialCache?.clear();this.clearAdaptiveTopology();}
     this.controls.enabled = !next;
@@ -376,6 +387,25 @@ export class ScultaViewport {
     this.activePointers.clear();
     this.sculptGesture = null;
     return this.sculptMode;
+  }
+
+  prepareSculptAttributes(mesh){
+    const g=mesh.geometry,{position,normal}=g.attributes;
+    if(position?.itemSize!==3||normal&&(normal.itemSize!==3||normal.count!==position.count))
+      throw new Error('Sculpt needs matching three-component position and normal attributes.');
+    // The brush writes a contiguous position array and reads vertex normals by index.
+    // Preserve other channels in shared interleaved GLB buffers.
+    const needsPosition=!isPackedFloat(position),needsNormal=normal&&!isPackedFloat(normal);
+    if(!needsPosition&&!needsNormal)return;
+    const p=needsPosition?new THREE.BufferAttribute(packedFloatData(position),3):position;
+    const n=needsNormal?new THREE.BufferAttribute(packedFloatData(normal),3):normal;
+    if(needsPosition){
+      g.setAttribute('position',p);
+      this.topologyByObject.delete(mesh.uuid);
+      this.sculptSpatialCache?.clear();
+      this.updateSculptMaskDisplay(mesh);
+    }
+    if(needsNormal)g.setAttribute('normal',n);
   }
 
   applySculptPreset(name) {
@@ -840,17 +870,7 @@ export class ScultaViewport {
     for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
       const input=g.attributes[attribute];
       if(!input)continue;
-      if(!input.isInterleavedBufferAttribute&&!input.normalized&&input.array instanceof Float32Array){
-        data[key]=input.array;
-        continue;
-      }
-      const width=input.itemSize,values=new Float32Array(input.count*width);
-      for(let i=0;i<input.count;i++){
-        values[i*width]=input.getX(i);values[i*width+1]=input.getY(i);
-        if(width>=3)values[i*width+2]=input.getZ(i);
-        if(width===4)values[i*width+3]=input.getW(i);
-      }
-      data[key]=values;
+      data[key]=isPackedFloat(input)?input.array:packedFloatData(input);
     }
     return data;
   }
@@ -858,7 +878,7 @@ export class ScultaViewport {
   requireAdaptiveMesh(mesh){
     const g=mesh?.geometry;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
-      !(g.attributes.position?.array instanceof Float32Array)||
+      !isPackedFloat(g.attributes.position)||g.attributes.position.itemSize!==3||
       Object.keys(g.attributes).some(k=>!['position','normal','color','uv','uv1'].includes(k))||
       g.attributes.color&&(![3,4].includes(g.attributes.color.itemSize)||g.attributes.color.count!==g.attributes.position.count)||
       [g.attributes.uv,g.attributes.uv1].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||

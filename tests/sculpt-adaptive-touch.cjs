@@ -95,6 +95,34 @@ const server=http.createServer((req,res)=>{
     const ascii=Array.from(bytes,x=>String.fromCharCode(x)).join('');
     await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
    };
+   window.loadAdaptiveInterleavedFixture=async()=>{
+    const g=new T.PlaneGeometry(2,2,4,4),n=g.attributes.position.count;
+    const floats=new Float32Array(n*8);
+    for(let i=0;i<n;i++){
+     const p=g.attributes.position,q=g.attributes.normal,u=g.attributes.uv;
+     floats.set([p.getX(i),p.getY(i),p.getZ(i),q.getX(i),q.getY(i),q.getZ(i),u.getX(i),u.getY(i)],8*i);
+    }
+    const idx=g.index.array,total=floats.byteLength+idx.byteLength;
+    const json={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'Adaptive interleaved'}],
+     meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1,TEXCOORD_0:2},indices:3}]}],
+     buffers:[{byteLength:total}],bufferViews:[
+      {buffer:0,byteOffset:0,byteLength:floats.byteLength,byteStride:32,target:34962},
+      {buffer:0,byteOffset:floats.byteLength,byteLength:idx.byteLength,target:34963}],
+     accessors:[
+      {bufferView:0,byteOffset:0,componentType:5126,count:n,type:'VEC3',min:[-1,-1,0],max:[1,1,0]},
+      {bufferView:0,byteOffset:12,componentType:5126,count:n,type:'VEC3'},
+      {bufferView:0,byteOffset:24,componentType:5126,count:n,type:'VEC2'},
+      {bufferView:1,byteOffset:0,componentType:5123,count:idx.length,type:'SCALAR'}]};
+    const encoded=new TextEncoder().encode(JSON.stringify(json));
+    const textBytes=Math.ceil(encoded.length/4)*4,binBytes=Math.ceil(total/4)*4;
+    const bytes=new Uint8Array(28+textBytes+binBytes),view=new DataView(bytes.buffer);
+    for(const [offset,value] of [[0,0x46546c67],[4,2],[8,bytes.length],[12,textBytes],[16,0x4e4f534a],
+     [20+textBytes,binBytes],[24+textBytes,0x004e4942]])view.setUint32(offset,value,true);
+    bytes.fill(32,20,20+textBytes);bytes.set(encoded,20);
+    bytes.set(new Uint8Array(floats.buffer),28+textBytes);
+    bytes.set(new Uint8Array(idx.buffer,idx.byteOffset,idx.byteLength),28+textBytes+floats.byteLength);
+    await window.onNativeImport('Adaptive-interleaved.glb','model/gltf-binary',btoa(String.fromCharCode(...bytes)));
+   };
    await loadAdaptiveFixture(uv1?'secondary':textured?'texture':false,segments,rgb);
   },{segments,profile,rgb,textured,width,uv1});
   await page.tap('#run-button');
@@ -344,6 +372,43 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),unmasked,'Cancelling the first mask stroke must not create a mask.');
    await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS first-mask undo/redo and cancelled mask preserve exact state around topology edits');
+  }
+  if(process.env.SCULTA_ADAPTIVE_INTERLEAVED==='1'){
+   await page.evaluate(()=>loadAdaptiveInterleavedFixture());
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:/Adaptive.interleaved/}).first().tap();
+   const raw=await page.evaluate(()=>{
+    const {position,normal,uv}=qaView.selectedObject.geometry.attributes;
+    window.importedStride=position.data?.array;
+    window.importedStrideBefore=importedStride?.slice();
+    const read=(a,i)=>[a.getX(i),a.getY(i),a.getZ(i)];
+    return {shared:position.data===normal.data&&position.data===uv.data&&!!position.data,
+      p:Array.from({length:position.count},(_,i)=>read(position,i)).flat(),
+      uv:Array.from({length:uv.count},(_,i)=>[uv.getX(i),uv.getY(i)]).flat()};
+   });
+   assert.ok(raw.shared,'GLB must reach the viewport with interleaved attributes.');
+   await page.tap('#sculpt-mode-toggle');
+   const packed=await mesh();assert.deepEqual(packed.p,raw.p);
+   assert.equal(await page.evaluate(()=>!!qaView.selectedObject.geometry.attributes.position.isInterleavedBufferAttribute),false);
+   await dab();
+   const painted=await page.evaluate(()=>{
+    const g=qaView.selectedObject.geometry,{position,uv}=g.attributes;
+    return {p:Array.from(position.array),uv:Array.from({length:uv.count},(_,i)=>[uv.getX(i),uv.getY(i)]).flat(),indices:g.index.count};
+   });
+   assert.notDeepEqual(painted.p,raw.p);assert.deepEqual(painted.uv,raw.uv);
+   assert.equal(await page.evaluate(()=>importedStride.every((v,i)=>Object.is(v,importedStrideBefore[i]))),true);
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:'Applied'}).waitFor();
+   const refined=await mesh();assert.notEqual(refined.idx.length,painted.indices);
+   await page.tap('#undo-button');
+   const restored=await mesh();assert.deepEqual(restored.p,painted.p);assert.deepEqual(restored.uv,painted.uv);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('interleaved-refined.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),refined);
+   console.log('PASS imported interleaved GLB sculpt, UV preservation, adaptive refine and exact undo/redo/reopen');
   }
   if(process.env.SCULTA_ADAPTIVE_DEFECTS==='1'){
    for(const [defect,diagnosis] of [['duplicate',/Duplicate face/i],['winding',/Inconsistent face winding/i],

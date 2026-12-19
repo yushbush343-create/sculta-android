@@ -105,9 +105,9 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Check the source buffer type/length and both directions of changed blocks before applying a topology history delta. Chromium verified that stale undo does not change geometry or consume history, and normal undo/redo and reopen still work with UV0/UV1 and RGBA. Repro: `SCULTA_ADAPTIVE_STALE_UNDO=1`.~~
 - [x] ~~Exercise live worker validation on imported duplicate faces, inconsistent winding, a non-manifold edge, and a disconnected fan. Phone-size Chromium matched each distinct diagnosis, preserved the brush result, added no bogus refine history, and undid the brush normally. Repro: `SCULTA_ADAPTIVE_DEFECTS=1`.~~
 - [x] ~~Borrow packed UV/color and 32-bit index arrays during viewport capture; the worker still transfers only owned copies. Preserve unpacking of normalized/interleaved inputs. At 19,600 vertices, Cloud CPU capture removed 1,090,904 bytes of redundant copies and measured about 0.40 ms → below 0.01 ms per capture; this is not whole refine or an Android benchmark. Repro: `node scripts/profile-adaptive-capture.mjs`. Textured 5,041-vertex Chromium refine, undo/redo and reopen passed.~~
+- [x] ~~Pack shared interleaved GLB positions/normals on Sculpt entry without modifying source UVs or shared bytes. Chromium imported a real strided GLB and verified a brush stroke, UV-preserving refinement, exact undo/redo and project reopening. Repro: `SCULTA_ADAPTIVE_INTERLEAVED=1`.~~
 - [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
-- [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
-- [ ] Extend attribute support and integrate dynamic topology into viewport.
+- [ ] Extend viewport refinement beyond the supported indexed static meshes, up to two UV sets, and supported one/two-axis symmetry; keep unverified attribute and animation combinations guarded.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
 - [ ] Advanced brushes and custom brush creation.
