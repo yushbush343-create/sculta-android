@@ -1892,13 +1892,22 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),authored);
    await waitSave('scultaproject');
    const saved=await page.evaluate(()=>snapshot);
+   if(process.env.SCULTA_COMPACT_MULTIRES==='1'){
+    const sizes=await page.evaluate(async()=>{
+     const {packLevels,levelsFor}=await import('/js/multires.mjs');
+     const state=levelsFor.get(qaView.selectedObject),sparse=packLevels(state,{compactDetail:true});
+     return {dense:JSON.stringify(packLevels(state)).length,compact:JSON.stringify(sparse).length,version:sparse.version};
+    });
+    assert.equal(sizes.version,5);assert.ok(sizes.compact<sizes.dense);
+    console.log('PASS compact multires detail metadata',JSON.stringify(sizes));
+   }
    const tampered=await page.evaluate(async(encoded)=>{
     const {packProject,unpackProject}=await import('/js/project-core.mjs');
     const {base64ToBytes,bytesToBase64}=await import('/js/core.mjs');
     const file=unpackProject(base64ToBytes(encoded)),{project}=file;
     const bytes=file.bytes??base64ToBytes(project.sceneSnapshot.data),head=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     const oldLength=head.getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+oldLength)));
-    const node=doc.nodes.find(n=>n.extras?.scultaLevels?.version===4);
+    const node=doc.nodes.find(n=>n.extras?.scultaLevels?.groups);
     for(const group of node.extras.scultaLevels.groups)group[2]=1-group[2];
     const json=new TextEncoder().encode(JSON.stringify(doc)),length=(json.length+3)&~3;
     const output=new Uint8Array(bytes.length-oldLength+length),view=new DataView(output.buffer);
@@ -1927,6 +1936,8 @@ const server=http.createServer((req,res)=>{
    const withLayer=await mesh();assert.notDeepEqual(withLayer.p,authored.p);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
    await waitSave('scultaproject');
+   if(process.env.SCULTA_COMPACT_MULTIRES_PROJECT)
+    fs.writeFileSync(process.env.SCULTA_COMPACT_MULTIRES_PROJECT,Buffer.from(await page.evaluate(()=>snapshot),'base64'));
    await page.evaluate(()=>onNativeImport('coarse-layered-material-levels.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');

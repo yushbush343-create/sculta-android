@@ -208,7 +208,21 @@ function encode(array) {
   return bytesToBase64(new Uint8Array(array.buffer,array.byteOffset,array.byteLength));
 }
 
-export function packLevels(state) {
+function compactLevelDetail(detail){
+  if(!detail)return;
+  const changed=v=>v!==0||Object.is(v,-0);
+  let count=0;
+  for(const v of detail){
+    if(changed(v)&&++count*12+64>=detail.byteLength)return;
+  }
+  const indices=new Uint32Array(count),values=new Float64Array(count);
+  for(let i=0,j=0;i<detail.length;i++){
+    if(changed(detail[i])){indices[j]=i;values[j++]=detail[i];}
+  }
+  return {indices:encode(indices),values:encode(values)};
+}
+
+export function packLevels(state,{compactDetail=false}={}) {
   const base=state.levels[0].geometry;
   const attributes={};
   for(const name of LEVEL_ATTRIBUTES) {
@@ -217,12 +231,13 @@ export function packLevels(state) {
   }
   const {materialCount}=state,groups=materialCount?readGroups(base):null;
   if(groups)requireLevelGroups(groups,base.index.count,materialCount);
-  const version=groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
+  const patches=compactDetail?state.levels.map(level=>compactLevelDetail(level.detail)):[];
+  const version=patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
   return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
     ...(groups?{groups,materialCount}:{}),
-    levels:state.levels.map(({geometry,detail,mask,method})=>({
+    levels:state.levels.map(({geometry,detail,mask,method},i)=>({
       regions:saveRegions(geometry),...(method==='smooth'?{method}:{}),
-      detail:detail && encode(detail),mask:mask && encode(mask)
+      ...(patches[i]?{detailSparse:patches[i]}:{detail:detail && encode(detail)}),mask:mask && encode(mask)
     }))};
 }
 
@@ -235,8 +250,21 @@ function decode(data,Type,max) {
   return array;
 }
 
+function unpackCompactDetail(patch,size){
+  const fail=()=>{throw Error('Invalid sparse subdivision detail.');};
+  if(!patch||typeof patch.indices!=='string'||typeof patch.values!=='string')fail();
+  const detail=new Float64Array(size);
+  if(patch.indices===''&&patch.values==='')return detail;
+  let indices,values;
+  try{indices=decode(patch.indices,Uint32Array,size);values=decode(patch.values,Float64Array,indices.length);}
+  catch{fail();}
+  if(indices.length!==values.length||indices.some((v,i)=>v>=size||i>0&&v<=indices[i-1]))fail();
+  for(let i=0;i<indices.length;i++)detail[indices[i]]=values[i];
+  return detail;
+}
+
 export function unpackLevels(data,{materialCount=0}={}) {
-  if(![1,2,3,4].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
+  if(![1,2,3,4,5].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
   if(data.version<3&&(data.version===2)!==Boolean(data.attributes?.uv1))
@@ -252,7 +280,7 @@ export function unpackLevels(data,{materialCount=0}={}) {
     geometry.setAttribute(name,new THREE.BufferAttribute(array,attr.width));
   }
   geometry.setIndex(new THREE.BufferAttribute(decode(data.indices,Uint32Array,MAX_TRIANGLES*3/4),1));
-  if(data.version===4){
+  if(data.version===4||data.version===5&&materialCount){
     if(data.materialCount!==materialCount)throw Error('Subdivision material groups do not match the mesh.');
     requireLevelGroups(data.groups,geometry.index.count,materialCount);
     for(const [start,count,slot] of data.groups)geometry.addGroup(start,count,slot);
@@ -265,8 +293,11 @@ export function unpackLevels(data,{materialCount=0}={}) {
     if(saved.method!=null&&(i===0||data.version<3))throw Error('Invalid saved subdivision method.');
     if(i)subdivide(state,saved.method??'linear');
     const level=state.levels[i], count=level.geometry.attributes.position.count;
+    const sparse=saved.detailSparse!==undefined;
+    if(sparse&&(data.version!==5||!i||Object.hasOwn(saved,'detail')))
+      throw Error('Invalid sparse subdivision detail.');
     if(i) {
-      level.detail=decode(saved.detail,Float64Array,count*3);
+      level.detail=sparse?unpackCompactDetail(saved.detailSparse,count*3):decode(saved.detail,Float64Array,count*3);
       if(level.detail.length!==count*3) throw Error('Incomplete sculpt detail.');
       updateLevel(state,i,false);
     }

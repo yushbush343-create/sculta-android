@@ -186,7 +186,7 @@ export class ScultaViewport {
         if(layersFor.has(object)) node.extras={...node.extras,scultaLayers:packLayers(layersFor.get(object))};
         const state = levelsFor.get(object);
         if (state) {
-          const saved=packLevels(state);
+          const saved=packLevels(state,{compactDetail:true});
           if(this.isCoarseLayerLevel(object)){
             saved.layerPreview=state.active;
             saved.active=state.levels.length-1; // Older readers reopen the authored level.

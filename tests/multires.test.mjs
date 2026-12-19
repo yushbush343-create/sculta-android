@@ -243,3 +243,47 @@ test('ordered material groups follow child triangles through mixed subdivision a
   assert.throws(()=>subdivide(read),/material groups/i);
   assert.equal(read.levels.length,3);
 });
+
+test('optional compact multires snapshots retain exact sparse detail and reject malformed component patches',()=>{
+  const g=new T.PlaneGeometry(2,2,20,20),state=startLevels(g);
+  subdivide(state,'smooth');
+  const fine=state.levels[1].geometry.attributes.position;
+  fine.setY(15,fine.getY(15)+.000123);
+  fine.setZ(6,.375);
+  commitDetail(state,1);
+  const dense=packLevels(state),compact=packLevels(state,{compactDetail:true});
+  assert.equal(dense.version,3);
+  assert.equal(compact.version,5);
+  assert.equal(compact.levels[1].detail,undefined);
+  assert.ok(JSON.stringify(dense).length>JSON.stringify(compact).length*1.8);
+  const after=unpackLevels(JSON.parse(JSON.stringify(compact)));
+  assert.deepEqual(after.levels[1].detail,state.levels[1].detail);
+  assert.deepEqual(after.levels[1].geometry.attributes.position.array,fine.array);
+  const corrupted=structuredClone(compact);
+  corrupted.levels[1].detailSparse.indices=Buffer.from(new Uint32Array([18,18]).buffer).toString('base64');
+  assert.throws(()=>unpackLevels(corrupted),/sparse subdivision detail/i);
+  corrupted.levels[1].detailSparse.indices=Buffer.from(new Uint32Array([18,fine.array.length]).buffer).toString('base64');
+  assert.throws(()=>unpackLevels(corrupted),/sparse subdivision detail/i);
+  corrupted.levels[1].detailSparse.indices=compact.levels[1].detailSparse.indices;
+  corrupted.levels[1].detailSparse.values='';
+  assert.throws(()=>unpackLevels(corrupted),/sparse subdivision detail/i);
+  corrupted.levels[1].detailSparse.values=compact.levels[1].detailSparse.values;
+  corrupted.levels[1].detail=dense.levels[1].detail;
+  assert.throws(()=>unpackLevels(corrupted),/sparse subdivision detail/i);
+});
+
+test('clean levels can omit zero detail while dense authored levels keep the reference encoding',()=>{
+  const state=startLevels(plane());
+  subdivide(state);
+  const clean=packLevels(state,{compactDetail:true});
+  assert.equal(clean.version,5);
+  assert.deepEqual(clean.levels[1].detailSparse,{indices:'',values:''});
+  assert.deepEqual(unpackLevels(clean).levels[1].detail,state.levels[1].detail);
+  const dense=state.levels[1].geometry.attributes.position;
+  for(let i=0;i<dense.count;i++)dense.setXYZ(i,dense.getX(i)+.2,dense.getY(i)+.3,.5);
+  commitDetail(state,1);
+  const saved=packLevels(state,{compactDetail:true});
+  assert.equal(saved.version,1);
+  assert.equal(saved.levels[1].detailSparse,undefined);
+  assert.deepEqual(unpackLevels(saved).levels[1].detail,state.levels[1].detail);
+});
