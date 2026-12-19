@@ -57,6 +57,39 @@ function sampleValue(chunk,i){
  return bits&flag?chunk.packed[chunk.offsets[word]+bitCount(bits&(flag-1))]:undefined;
 }
 
+// Reconstruction needs only membership for previously visited cells, not a
+// distance or a string key per cell. Allocate 64 bytes per occupied 8³ block.
+export class SparseCellVisits {
+ #blocks=new Map();
+ #count=0;
+ #lastKey;
+ #lastBlock;
+ #limit;
+ #limitMessage;
+ constructor(limit,limitMessage){
+  this.#limit=limit;this.#limitMessage=limitMessage;
+ }
+ get size(){return this.#count;}
+ get stats(){
+  return {cells:this.#count,blocks:this.#blocks.size,allocatedBytes:this.#blocks.size*CELLS/8};
+ }
+ mark(x,y,z){
+  coordinateCheck(x,y,z);
+  const cx=x>>3,cy=y>>3,cz=z>>3,base=131072,bias=65536;
+  const within=v=>v>=-bias&&v<bias;
+  const key=within(cx)&&within(cy)&&within(cz)?
+   ((cx+bias)*base+cy+bias)*base+cz+bias:cx+':'+cy+':'+cz;
+  const i=(x&7)+8*(y&7)+64*(z&7),word=i>>>5,flag=1<<(i&31);
+  let block=key===this.#lastKey?this.#lastBlock:this.#blocks.get(key);
+  if(block&&(block[word]&flag))return false;
+  if(this.#count>=this.#limit)throw new SparseCapacityError(this.#limitMessage);
+  if(!block){block=new Uint32Array(CELLS/32);this.#blocks.set(key,block);}
+  this.#lastKey=key;this.#lastBlock=block;
+  block[word]|=flag;this.#count++;
+  return true;
+ }
+}
+
 export class SparseSculptVolume {
  #chunks=new Map();
  #size=0;

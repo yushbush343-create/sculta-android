@@ -114,3 +114,21 @@ test('mixed-size surface cells coarsen flats while retaining detail on one close
  assert.ok(result.sampleDeviation<=.22);
  assert.deepEqual(surface.reconstructSparseMixedCells(field),result);
 });
+
+test('sparse reconstruction marks one bit per cell across block boundaries and distant coordinates',async()=>{
+ const {SparseCellVisits}=await import('../app/src/main/assets/js/sparse-sculpt-volume.mjs');
+ const marks=new SparseCellVisits(515,'Test cell budget exceeded.');
+ for(let z=-8;z<0;z++)for(let y=-8;y<0;y++)for(let x=-8;x<0;x++)assert.equal(marks.mark(x,y,z),true);
+ assert.equal(marks.mark(-1,-1,-1),false);
+ assert.deepEqual(marks.stats,{cells:512,blocks:1,allocatedBytes:64});
+ for(const x of [0,524288,-524289])assert.equal(marks.mark(x,-1,-1),true);
+ assert.equal(marks.mark(524288,-1,-1),false);
+ assert.throws(()=>marks.mark(1,1,1),/test cell budget/i);
+ assert.deepEqual(marks.stats,{cells:515,blocks:4,allocatedBytes:256},'Over-budget marking must not mutate storage.');
+});
+
+test('explicit triangle and quad cell lists still reject a duplicate in a negative block',()=>{
+ const field=volume(box),candidateCells=[[-1,-1,-1],[-1,-1,-1]];
+ assert.throws(()=>surface.reconstructSparseSurface(field,{candidateCells}),/duplicate sparse candidate cell/i);
+ assert.throws(()=>surface.reconstructSparseQuads(field,{candidateCells}),/duplicate voxel quad candidate cell/i);
+});

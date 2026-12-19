@@ -1,7 +1,7 @@
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {closedShellSignature} from './sparse-adaptive-density.mjs';
 import {validateSurfaceDeviation} from './region-transfer.mjs';
-import {SparseSculptVolume,SparseCapacityError} from './sparse-sculpt-volume.mjs';
+import {SparseSculptVolume,SparseCapacityError,SparseCellVisits} from './sparse-sculpt-volume.mjs';
 
 // Six tetrahedra around the 0-to-7 diagonal, sharing the same face
 // diagonals in neighboring cells. Reference: Doi and Koide, IEICE 1991.
@@ -49,7 +49,8 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
  for(const [value,limit,name] of [[maxCells,MAX_CELLS,'cell'],[maxVertices,MAX_VERTICES,'vertex'],[maxTriangles,MAX_TRIANGLES,'triangle']]){
   if(!Number.isInteger(value)||value<1||value>limit)throw new RangeError('Invalid sparse surface '+name+' budget.');
  }
- const cells=new Set(),vertices=[],faces=[],edgeVertices=new Map(),faceKeys=new Set();
+ const cells=new SparseCellVisits(maxCells,'Sparse surface cell budget exceeded.');
+ const vertices=[],faces=[],edgeVertices=new Map(),faceKeys=new Set();
  const attachedZeros=zerosAttachedToInterior(field,maxCells);
  const isInside=(p,d)=>d<0||d===0&&attachedZeros.has(key(p));
  let mixedCells=0;
@@ -90,9 +91,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   const u=at(a,c),v=at(b,c),w=at(b,e),q=at(a,e);
   emit(u,v,w,outward);emit(u,w,q,outward);
  }
- function visitCell(base,id){
-  if(cells.size>=maxCells)throw new SparseCapacityError('Sparse surface cell budget exceeded.');
-  cells.add(id);
+ function visitCell(base){
   const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k])),d=points.map(p=>field.get(...p));
   const interior=d.map((v,i)=>isInside(points[i],v));
   if(!d.some((v,i)=>v!==undefined&&!interior[i]))return;
@@ -108,16 +107,15 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
    if(!Array.isArray(base)||base.length!==3||!Array.from(base).every(Number.isInteger))
     throw Error('Invalid sparse candidate cell.');
    gridCheck(base);
-   const id=key(base);
-   if(cells.has(id))throw Error('Duplicate sparse candidate cell.');
-   visitCell(base,id);
+   if(!cells.mark(...base))throw Error('Duplicate sparse candidate cell.');
+   visitCell(base);
   }
  }else for(const [x,y,z,value] of field.samples()){
   if(!isInside([x,y,z],value))continue;
   gridCheck([x,y,z]);
   for(const [dx,dy,dz] of OFFSETS){
-   const base=[x-dx,y-dy,z-dz],id=key(base);
-   if(!cells.has(id))visitCell(base,id);
+   const a=x-dx,b=y-dy,c=z-dz;
+   if(cells.mark(a,b,c))visitCell([a,b,c]);
   }
  }
  if(!faces.length)throw new Error('No closed sparse surface at this voxel size.');
@@ -155,12 +153,11 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
     throw new RangeError('Invalid voxel quad grid transform.');
   if(!Number.isInteger(maxCells)||maxCells<1||maxCells>MAX_CELLS||!Number.isInteger(maxQuads)||
      maxQuads<1||maxQuads>10000)throw new RangeError('Invalid voxel quad work limits.');
-  const zeros=zerosAttachedToInterior(field,maxCells),cells=new Map(),points=[],cuts=new Map(),faces=[];
+  const zeros=zerosAttachedToInterior(field,maxCells),cellVertices=new Map(),points=[],cuts=new Map(),faces=[];
+  const cells=new SparseCellVisits(maxCells,'Voxel quad cell budget exceeded.');
   const inside=(p,d)=>d<0||d===0&&zeros.has(key(p));
-  function visitCell(base,id){
+  function visitCell(base){
     gridCheck(base);
-    if(cells.size>=maxCells)throw new SparseCapacityError('Voxel quad cell budget exceeded.');
-    cells.set(id,-1);
     const corners=OFFSETS.map(offset=>offset.map((v,k)=>v+base[k]));
     const values=corners.map(p=>field.get(...p)),signs=values.map((v,i)=>inside(corners[i],v));
     if(!values.some((v,i)=>v!==undefined&&!signs[i]))return;
@@ -169,7 +166,7 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
     if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
       throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cell. Try a different grid density.');
     if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
-    cells.set(id,points.length);
+    cellVertices.set(key(base),points.length);
     onCell?.(base);
     const mean=[0,0,0];let count=0;
     for(const [a,b] of CELL_EDGES){
@@ -190,24 +187,24 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
     for(const base of candidateCells){
       if(!Array.isArray(base)||base.length!==3||!Array.from(base).every(Number.isInteger))
         throw Error('Invalid voxel quad candidate cell.');
-      const id=key(base);
-      if(cells.has(id))throw Error('Duplicate voxel quad candidate cell.');
-      visitCell(base,id);
+      gridCheck(base);
+      if(!cells.mark(...base))throw Error('Duplicate voxel quad candidate cell.');
+      visitCell(base);
     }
   }else for(const [x,y,z,d] of field.samples()){
     if(!inside([x,y,z],d))continue;
     for(const [a,b,c] of OFFSETS){
-      const base=[x-a,y-b,z-c],id=key(base);
-      if(!cells.has(id))visitCell(base,id);
+      const i=x-a,j=y-b,k=z-c;
+      if(cells.mark(i,j,k))visitCell([i,j,k]);
     }
   }
   for(const {p,axis,outward} of cuts.values()){
     const u=(axis+1)%3,v=(axis+2)%3;
     const face=[[1,1],[0,1],[0,0],[1,0]].map(([a,b])=>{
       const base=p.slice();base[u]-=a;base[v]-=b;
-      return cells.get(key(base));
+      return cellVertices.get(key(base));
     });
-    if(face.some(id=>id===undefined||id<0))throw Error('Voxel quads did not close around a grid edge.');
+    if(face.some(id=>id===undefined))throw Error('Voxel quads did not close around a grid edge.');
     if(faces.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
     faces.push(outward?face:face.reverse());
   }
