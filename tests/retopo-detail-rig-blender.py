@@ -10,7 +10,7 @@ else:
     bpy.ops.import_scene.gltf(filepath=path)
 scene=bpy.context.scene
 args=sys.argv[sys.argv.index('--')+1:]
-cage_triangles=4624 if '--high' in args else 1352 if '--legacy' in args else 1372
+cage_triangles=4396 if '--thumbs' in args else 4624 if '--high' in args else 1352 if '--legacy' in args else 1372
 skins={('QuadCage-rig' if len(o.data.polygons)==cage_triangles else 'Body'):o
        for o in scene.objects if o.type=='MESH' and o.vertex_groups}
 assert set(skins)=={'Body','QuadCage-rig'}
@@ -40,5 +40,18 @@ for name,clip in (('Body','wave'),('QuadCage-rig','wave · cage')):
         return result
     a=points(0);b=points(round(scene.render.fps*.6))
     assert sum((p-q).length>.003 for p,q in zip(a,b))>=24,(name,action.name)
+    if '--thumbs' in args:
+        world=[body.matrix_world@p for p in a]
+        low=[min(p[k] for p in world) for k in range(3)]
+        high=[max(p[k] for p in world) for k in range(3)]
+        width=high[0]-low[0]
+        height=high[2]-low[2]
+        middle=(high[0]+low[0])*.5
+        regions=[[i for i,p in enumerate(world) if (p.x-middle)*side>.40*width and
+                  p.z>low[2]+.55*height and p.y<-.029*height] for side in (-1,1)]
+        assert all(len(ids)>=4 for ids in regions),(name,low,high,list(map(len,regions)))
+        moved=[sum((a[i]-b[i]).length>.003 for i in ids) for ids in regions]
+        assert max(moved)>=4,(name,list(map(len,regions)),moved)
+        print('PASS Blender: modeled thumb moves during',action.name,'on',name,tuple(moved))
 assert len(owners)==2
 print('PASS Blender: two independent 17-bone skins and actual deformation from each wave clip')
