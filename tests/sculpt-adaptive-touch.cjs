@@ -688,6 +688,34 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),sculpted);
    console.log('PASS named layer lock, project reopen, authorized edits and exact undo');
   }
+  if(process.env.SCULTA_LAYER_OPS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-add');
+   const plain=await mesh();await dab();const sculpted=await mesh();
+   assert.notDeepEqual(sculpted,plain);
+   assert.equal(await page.locator('#layer-duplicate').count(),1,'A sculpt layer can be duplicated.');
+   await page.tap('#layer-duplicate');
+   assert.deepEqual(await mesh(),sculpted);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 copy']);
+   await page.fill('#layer-opacity','0.5');await page.locator('#layer-opacity').press('Tab');
+   const weighted=await mesh();assert.notDeepEqual(weighted,sculpted);
+   await page.tap('#layer-merge');
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
+   const merged=await mesh();
+   assert.ok(merged.p.every((v,i)=>Math.abs(v-weighted.p[i])<=2e-7*Math.max(1e-20,Math.abs(weighted.p[i]))));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),weighted);
+   assert.equal(await page.locator('#layer-index option').count(),2);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),merged);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('merged-layer.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),merged);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
+   console.log('PASS hidden layer duplicate, weighted merge, exact undo/redo and project reopen');
+  }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'SmoothTetra'}).first().tap();

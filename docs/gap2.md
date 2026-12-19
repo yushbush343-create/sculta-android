@@ -137,6 +137,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Add opt-in Smooth multires with [Loop interior weights](https://www.microsoft.com/en-us/research/publication/smooth-subdivision-surfaces-based-on-triangles/) and pinned open borders. Store each level method for redo and rebase the fine displacement against the same prediction. Chromium verified real subdivision and exact project reopening. New v3 multires snapshots retain the method; older v1/v2 projects still reopen and Linear stays the default. Repro: `SCULTA_MULTIRES_SMOOTH=1`.~~
 - [ ] Sculpt layers and multiresolution.
 - [x] ~~Name and lock nondestructive layers with unique names, protected geometry, and backward-compatible persistence. Chromium verified locking, reopening, unlocking, sculpting, and exact undo. Repro: `SCULTA_NAMED_LAYERS=1`.~~
+- [x] ~~Duplicate layers as hidden independent copies and merge adjacent unlocked layers at their current opacities. Refuse merges that lose precision. Chromium verified shape preservation, exact undo/redo, and project reopening. Repro: `SCULTA_LAYER_OPS=1`.~~
 - [ ] Anatomy tools.
 - [ ] Automatic retopology and animation validation.
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
@@ -149,5 +150,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v11 from `83bdff045a28af029c6fbe27cad8e357193dc956` with 30 built-in brushes and UV0-preserving Sparse preview.~~ Fresh four Android JVM tests passed; previous QA signer, alignment, launcher and 142 bundled assets verified. APK SHA-256: `40fd41ee78ce0890f166fd3c9589aa8c99b76330330d22314ece320f277e5cb4`. The browser-verified textured source project is a separate QA fixture.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 696/696 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 698/698 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

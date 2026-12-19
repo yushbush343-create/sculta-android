@@ -19,7 +19,6 @@ function checkLayerNames(items){
   }
 }
 
-
 export function compose(state) {
   const result=state.base.slice();
   for(const {opacity,delta} of state.items) {
@@ -49,6 +48,36 @@ export function changeLayers(state,positions,action,value) {
     if(items[active].locked)throw Error('Unlock this sculpt layer before removing it.');
     nameItems();items.splice(active,1);
     active=Math.max(0,Math.min(items.length-1,active));
+  } else if(action==='duplicate'){
+    if(items.length>=limit)throw Error('Bake layers before adding more than four.');
+    nameItems();
+    const source=items[active],names=new Set(items.map(item=>item.name.toLowerCase()));
+    for(let n=1;;n++){
+      const suffix=n===1?' copy':' copy '+n;
+      // Match the editor's UTF-16 limit without cutting a surrogate pair in half.
+      let prefix='';
+      for(const letter of source.name){
+        if(prefix.length+letter.length+suffix.length>32)break;
+        prefix+=letter;
+      }
+      const name=prefix.trimEnd()+suffix;
+      if(names.has(name.toLowerCase()))continue;
+      active=items.length;
+      items.push({name,opacity:0,delta:source.delta});
+      break;
+    }
+  } else if(action==='merge'){
+    if(active<1)throw Error('Choose a sculpt layer with a layer below it.');
+    if(items[active].locked||items[active-1].locked)throw Error('Unlock both sculpt layers before merging.');
+    nameItems();
+    const bottom=items[active-1];
+    const prefix=compose({...state,items:items.slice(0,active-1)});
+    const pair=compose({base:prefix,items:items.slice(active-1,active+1)});
+    const delta=pair.map((v,i)=>v-prefix[i]);
+    items.splice(active-1,2,{name:bottom.name,opacity:1,delta});active--;
+    const original=compose(state),merged=compose({...state,items});
+    if(merged.some((v,i)=>Math.abs(v-original[i])>2e-7*Math.max(1e-20,Math.abs(original[i]))))
+      throw Error('Cannot merge these layers without losing precision.');
   } else if(action==='rename'){
     nameItems();items[active]={...items[active],name:layerName(value)};
     checkLayerNames(items);

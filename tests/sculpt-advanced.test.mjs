@@ -234,3 +234,40 @@ test('sculpt layer names avoid duplicates and legacy unnamed layers still restor
  const two=changeLayers(named,base,'add');
  assert.throws(()=>changeLayers(two,base,'rename','weathering'),/already.*use|duplicate/i);
 });
+
+test('duplicate layer starts hidden and unlocked, and later dabs do not mutate its source',()=>{
+ const base=new Float32Array(9);
+ let state=changeLayers(null,base,'add');
+ state=recordLayerStroke(state,{vertexIndices:[0],before:[0,0,0],after:[0,0,1]});
+ state=changeLayers(state,base,'rename','A very long sculpt detail name!!');
+ state=changeLayers(state,base,'lock',true);
+ const copy=changeLayers(state,base,'duplicate');
+ assert.deepEqual(compose(copy),compose(state));
+ assert.equal(copy.active,1);assert.equal(copy.items[1].opacity,0);
+ assert.ok(!copy.items[1].locked&&copy.items[1].name!==copy.items[0].name&&copy.items[1].name.length<=32);
+ let edit=changeLayers(copy,base,'opacity',1);
+ edit=recordLayerStroke(edit,{vertexIndices:[0],before:[0,0,2],after:[0,0,3]});
+ assert.equal(edit.items[0].delta[2],1);assert.equal(edit.items[1].delta[2],2);
+ assert.deepEqual(packLayers(restoreLayers(packLayers(copy),compose(copy))),packLayers(copy));
+});
+
+test('merge down keeps the visible weighted result and refuses locked layers and unstable cancellation',()=>{
+ const base=new Float32Array([1,2,3]), stroke=(n)=>({vertexIndices:[0],before:[0,0,0],after:[0,0,n]});
+ let state=changeLayers(null,base,'add');
+ state=recordLayerStroke(state,stroke(2));
+ state=changeLayers(state,base,'opacity',.5);
+ state=changeLayers(state,base,'add');
+ state=recordLayerStroke(state,stroke(-1));
+ state=changeLayers(state,base,'opacity',.25);
+ const merged=changeLayers(state,base,'merge');
+ assert.deepEqual(compose(merged),compose(state));assert.equal(merged.active,0);
+ assert.deepEqual(merged.items.map(x=>[x.name,x.opacity]),[['Layer 1',1]]);
+ assert.throws(()=>changeLayers(merged,base,'merge'),/layer below/i);
+ assert.throws(()=>changeLayers(changeLayers(state,base,'lock',true),base,'merge'),/unlock/i);
+ const unstable={base:new Float32Array([1e12]),active:1,items:[
+   {name:'Base correction',opacity:1,delta:new Float32Array([-1e12])},
+   {name:'Small detail',opacity:1,delta:new Float32Array([1])},
+ ]};
+ assert.equal(compose(unstable)[0],1);
+ assert.throws(()=>changeLayers(unstable,unstable.base,'merge'),/precision/i);
+});
