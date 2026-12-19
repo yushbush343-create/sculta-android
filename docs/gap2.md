@@ -92,7 +92,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Route explicit one-axis mirror jobs through the adaptive worker and preserve combined operation/mesh caps and render buffers.~~
 - [x] ~~Expose one-axis adaptive symmetry in Sculpt for validated symmetric meshes. The worker uses the brush’s local mirror plane. Chromium touch verified paired geometry, exact undo/redo and project reopen, and refused asymmetric geometry and multiple axes.~~
 - [x] ~~Separate edge density from brush footprint: offer Fine, Balanced and Coarse targets, preserve the existing default, and distinguish a blocked capacity from no safe edits. Chromium verified Fine enables a paired edit without changing brush radius.~~
-- [ ] Measure larger symmetric meshes, verify native Android behavior, and expand multi-UV or multi-axis support only with safety coverage.
+- [x] ~~Reuse the validated stable topology for input mirror pairing, keeping strict final validation after edits. Chromium verified 5,202- and 9,522-vertex mirrored cases with exact undo/reopen. Repro: `SCULTA_MIRROR_SEGMENTS=69` on the mirror touch script. Median click-to-result over three software-renderer runs fell from 635 ms to 506 ms, with four vertices removed in both. This is not a Tecno measurement.~~
+- [ ] Verify native Android behavior and expand multi-UV or multi-axis support only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.

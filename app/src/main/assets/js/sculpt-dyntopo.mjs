@@ -1,4 +1,4 @@
-import { buildAdaptiveMirror } from './sculpt-mirror.mjs';
+import { buildAdaptiveMirror, matchValidatedMirrorFaces } from './sculpt-mirror.mjs';
 import { buildSculptConnectivity } from './sculpt-connectivity.mjs';
 
 // Transactional reference implementation; only positions, indices and mask are supported.
@@ -183,8 +183,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,radius,targetLength,
   throw new RangeError('Invalid mirrored tessellation settings.');
  if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
   throw new RangeError('Invalid topology capacity.');
- const info=buildAdaptiveMirror(mesh,mirror), partner=Array.from(info.partner),
-  local=new SculptStableFaces(mesh), pending=new Map();
+ const local=new SculptStableFaces(mesh),info=local.matchMirror(mirror),partner=Array.from(info.partner),pending=new Map();
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
  const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
  let operations=0,budgetLimited=false,candidateEdgesExamined=0;
@@ -226,7 +225,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,radius,targetLength,
  }
  const out=operations?local.current():mesh;
  if(operations)buildAdaptiveMirror(out,{axis:info.axis,offset:info.offset,tolerance:info.tolerance});
- return {mesh:out,operations,budgetLimited,candidateEdgesExamined,connectivityBuilds:operations?3:2};
+ return {mesh:out,operations,budgetLimited,candidateEdgesExamined,connectivityBuilds:operations?2:1};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -407,6 +406,10 @@ export class SculptStableFaces {
   this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
   this.#liveCount=this.#incident.length;
   for(const face of t.faces)this.#insert(face);
+ }
+ matchMirror(options){
+  if(this.#liveCount!==this.#incident.length)throw new RangeError('Mirror pairing needs a compact topology.');
+  return matchValidatedMirrorFaces(this.#positions.subarray(0,this.#liveCount*3),this.#faces.values(),options);
  }
  get vertexCount(){return this.#liveCount;}
  get vertexSlots(){return this.#incident.length;}

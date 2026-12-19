@@ -1,6 +1,8 @@
 // Supply playwright-core and CHROMIUM_EXECUTABLE_PATH outside the repository.
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
+const segments=Number(process.env.SCULTA_MIRROR_SEGMENTS??5);
+assert.ok(Number.isInteger(segments)&&segments>=5&&segments<=100);
 const assets=path.resolve(__dirname,'../app/src/main/assets'), mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{
  const p=path.join(assets,req.url==='/'?'index.html':req.url);
@@ -15,15 +17,15 @@ const server=http.createServer((req,res)=>{
   page.setDefaultTimeout(12000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async()=>{
+  await page.evaluate(async n=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
    const set=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaMirrorView=this;return set.apply(this,a);};
-   const n=5,p=[],i=[];
+   const p=[],i=[];
    for(let side=0;side<2;side++)for(let y=0;y<n;y++)for(let x=0;x<n;x++)
-    p.push((side?-1:1)*(.5+x*.25),(y-2)*.25,0);
+    p.push((side?-1:1)*(.5+x/(n-1)),y/(n-1)-.5,0);
    for(let side=0;side<2;side++)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
     const a=side*n*n+y*n+x,b=a+1,c=a+n+1,d=a+n;
     if(side)i.push(a,c,b,a,d,c);else i.push(a,b,c,a,c,d);
@@ -40,7 +42,7 @@ const server=http.createServer((req,res)=>{
     const v=qaMirrorView,m=v.selectedObject,g=m.geometry,{buildAdaptiveMirror}=await import('/js/sculpt-mirror.mjs');
     return buildAdaptiveMirror({positions:g.attributes.position.array,indices:new Uint32Array(g.index.array)}).partner.length;
    };
-  });
+  },segments);
   await page.tap('#run-button');await page.locator('.scene-item').filter({hasText:'Mirror'}).first().tap();
   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
   await page.check('#sculpt-symmetry-x');
@@ -58,8 +60,22 @@ const server=http.createServer((req,res)=>{
   const radius=await page.locator('#sculpt-radius').inputValue();
   const rest=await read();await dab();const before=await read();
   assert.notDeepEqual(before.p,rest.p);
-  assert.equal(await page.evaluate(()=>mirrorCheck()),50);
+  assert.equal(await page.evaluate(()=>mirrorCheck()),2*segments*segments);
   assert.equal(await page.locator('#sculpt-adaptive').isEnabled(),true,'One mirror axis should allow paired refine.');
+  await page.evaluate(()=>{
+   const button=document.querySelector('#sculpt-adaptive'), status=document.querySelector('#sculpt-adaptive-status');
+   button.addEventListener('click',()=>{
+    const started=performance.now(), gaps=[];let previous=started,id;
+    const frame=()=>{const t=performance.now();gaps.push(t-previous);previous=t;id=requestAnimationFrame(frame);};
+    id=requestAnimationFrame(frame);
+    const observer=new MutationObserver(()=>{
+     if(status.textContent.startsWith('Refining'))return;
+     const t=performance.now();observer.disconnect();cancelAnimationFrame(id);gaps.push(t-previous);
+     window.mirrorTiming={elapsedMs:t-started,maxFrameGapMs:Math.max(...gaps),frameCallbacks:gaps.length-1};
+    });
+    observer.observe(status,{childList:true,subtree:true,characterData:true});
+   },{capture:true,once:true});
+  });
   await page.tap('#sculpt-adaptive');
   const status=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|No safe|mirror|budget/i});
   await status.waitFor();assert.match(await status.textContent(),/Applied/);
@@ -84,6 +100,9 @@ const server=http.createServer((req,res)=>{
   await page.check('#sculpt-symmetry-y');await dab();
   assert.equal(await page.locator('#sculpt-adaptive').isEnabled(),false);
   assert.deepEqual(errors,[]);
+  const time=await page.evaluate(()=>window.mirrorTiming);
+  assert.ok(time?.elapsedMs>0);
+  console.log(JSON.stringify({vertices:before.p.length/3,outputVertices:edited.p.length/3,...time}));
   console.log('PASS: live single-axis mirror refine, exact undo/redo and reopen, asymmetric and multi-axis guards');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
