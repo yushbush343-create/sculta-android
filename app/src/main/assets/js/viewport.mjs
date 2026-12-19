@@ -1296,6 +1296,8 @@ export class ScultaViewport {
       } else {
         cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke, this.sculptStroke.spatialIndex);
         mesh.geometry.getAttribute('position').needsUpdate = true;
+        if(this.sculptMaskRays?.entry?.mesh===mesh)
+          this.sculptMaskRays.refit(mesh,new Set(this.sculptStroke.before.keys()));
         this.sculptSpatialCache?.markCurrent(mesh.geometry.getAttribute('position'),this.sculptStroke.spatialIndex);
         mesh.geometry.computeVertexNormals();
       }
@@ -1318,6 +1320,7 @@ export class ScultaViewport {
           composeLayerVertices(pos,state,vertices);
           const geometry=mesh.geometry,position=geometry.attributes.position,moved=new Set(vertices);
           position.needsUpdate=true;
+          this.sculptMaskRays?.refit(mesh,moved);
           this.sculptUploads ??= new SculptUploadQueue();
           this.sculptUploads.mark(position,moved);
           this.sculptNormalCache ??= new SculptNormalCache();
@@ -1567,6 +1570,8 @@ export class ScultaViewport {
       const position = mesh.geometry.getAttribute('position');
       applySculptHistoryEntry(position.array, entry, direction);
       position.needsUpdate = true;
+      if(this.sculptMaskRays?.entry?.mesh===mesh)
+        this.sculptMaskRays.refit(mesh,new Set(entry.vertexIndices));
       mesh.geometry.computeVertexNormals();
       mesh.geometry.computeBoundingBox();
       mesh.geometry.computeBoundingSphere();

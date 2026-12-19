@@ -635,6 +635,7 @@ const server=http.createServer((req,res)=>{
    });
    const trackRefit=process.env.SCULTA_SCULPT_RAY_REFIT==='1';
    if(trackRefit){
+    await page.evaluate(()=>qaView.sculptMaskRays.warm(qaView.selectedObject));
     const ready=()=>page.evaluate(()=>qaView.sculptMaskRays?.entry?.mesh===qaView.selectedObject);
     for(let attempt=0;attempt<150&&!await ready();attempt++)await page.waitForTimeout(50);
     assert.ok(await ready());
@@ -711,6 +712,20 @@ const server=http.createServer((req,res)=>{
    await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
    await page.tap('#undo-button');
    assert.deepEqual(await mesh(),prior);
+   if(process.env.SCULTA_RAY_AFTER_HISTORY==='1'){
+    const valid=()=>page.evaluate(()=>{
+     const {canvas,selectedObject,raycaster,sculptMaskRays}=qaView,rect=canvas.getBoundingClientRect();
+     const event={clientX:rect.left+rect.width*.55,clientY:rect.top+rect.height*.52};
+     const chosen=qaView.sculptHitFromEvent(event);
+     const indexed=sculptMaskRays.find(selectedObject,raycaster,()=>true);
+     const exact=raycaster.intersectObject(selectedObject,false)[0];
+     return !!chosen&&!!indexed&&indexed.faceIndex===exact.faceIndex&&indexed.point.distanceTo(exact.point)<1e-6;
+    });
+    assert.equal(await valid(),true,'The warm sculpt index must survive undo with the exact pick.');
+    await page.tap('#redo-button');assert.equal(await valid(),true);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),prior);
+    console.log('PASS warm sculpt ray index survives exact undo and redo');
+   }
    await page.evaluate(previous=>{
     normalWork.g.computeVertexNormals=normalWork.full;
     const radius=document.querySelector('#sculpt-radius');
