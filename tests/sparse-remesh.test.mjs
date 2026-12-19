@@ -189,8 +189,40 @@ test('separate sparse grids can reduce surface detail within one shared budget',
  const topology=buildSculptConnectivity(output.positions,output.indices);
  assert.equal(topology.boundaryCount,0);
  assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,4);
- const charts=Float32Array.of(...new T.BoxGeometry(2,2,2).attributes.uv.array,...new T.BoxGeometry(.25,.25,.25).attributes.uv.array);
- await assert.rejects(sparse.runSparsePreviewInWorker([{...part,uv:charts}],16,2400,true,{localShells:true,adaptiveDensity:true}),/untextured source/i);
+});
+
+test('separate grid detail reduction retains the UV charts of both detached solids',async()=>{
+ const part=pairedBoxes(.25,3);
+ part.uv=Float32Array.of(...new T.BoxGeometry(2,2,2).attributes.uv.array,...new T.BoxGeometry(.25,.25,.25).attributes.uv.array);
+ part.uvAlt=Float32Array.from(part.uv,(value,i)=>i%2?value:(Math.floor(i/8)+.08+.84*value)/12);
+ const options={localShells:true};
+ const dense=await sparse.runSparsePreviewInWorker([part],16,8000,true,options);
+ const compact=await sparse.runSparsePreviewInWorker([part],16,2600,true,{...options,adaptiveDensity:true});
+ assert.ok(compact.indices.length<dense.indices.length&&compact.indices.length/3<=2600);
+ assert.deepEqual(compact.shellVoxels,[.125,.015625]);
+ function seams({positions,indices,uvAlt}){
+  const edges=new Map(),seenCharts=new Set();
+  for(let i=0;i<indices.length;i+=3){
+   const ids=indices.subarray(i,i+3),chart=Math.floor(uvAlt[2*ids[0]]*12);
+   seenCharts.add(chart);
+   for(const id of ids){
+    assert.equal(Math.floor(uvAlt[2*id]*12),chart);
+    assert.equal(positions[3*id]>2,chart>=6);
+   }
+   for(let j=0;j<3;j++){
+    const edge=[ids[j],ids[(j+1)%3]].map(v=>positions.subarray(3*v,3*v+3).join(',')).sort().join('|');
+    if(!edges.has(edge))edges.set(edge,[]);
+    edges.get(edge).push(chart);
+   }
+  }
+  assert.equal(seenCharts.size,12);
+  assert.ok([...edges.values()].every(pair=>pair.length===2));
+  return [...edges].filter(([,pair])=>pair[0]!==pair[1]).map(([edge,pair])=>edge+':'+pair.sort().join(',')).sort();
+ }
+ assert.deepEqual(seams(compact),seams(dense));
+ const tight=await sparse.runSparsePreviewInWorker([part],16,1000,true,{...options,adaptiveDensity:true});
+ assert.ok(tight.indices.length/3<=1000);
+ assert.deepEqual(seams(tight),seams(dense));
 });
 
 test('textured detail reduction keeps the exact geometry and labels along projected UV seams',async()=>{

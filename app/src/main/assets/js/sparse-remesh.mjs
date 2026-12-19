@@ -243,8 +243,16 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
   options.onProgress({stage:'surface',completed:1,total:1});
  }
  const targets=divideShellBudget(raw.map(surface=>surface.indices.length/3),job.budget);
+ if(adaptiveDensity&&job.uvCharts)job.projection=createSurfaceProjection(job.parts,job.projectionBudget);
  for(const [i,{mesh,plan,euler}] of shells.entries()){
-  const output=adaptiveDensity?await fitSparseTriangleBudget(raw[i],targets[i],plan.voxel):raw[i];
+  let output=raw[i];
+  if(adaptiveDensity){
+   if(job.uvCharts){
+    const {triangleChart,chartCount}=job.uvCharts;
+    const labels=sampleSparseUvCharts(job.parts[0],output,triangleChart,job.projection);
+    output=await fitChartedSparseBudget(output,targets[i],plan.voxel,labels,chartCount);
+   }else output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
+  }
   const size=volumeAndScale(mesh,output,plan.center,preserve),bounds=shellBounds(output.positions);
   if(shellGroups(output).groups.length!==1||new Set(output.indices).size-output.indices.length/6!==euler)
    throw new SparseCapacityError('Separate grids changed a shell topology. Adjust the resolution or triangle budget.');
@@ -254,13 +262,15 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
   sampleDeviation=Math.max(sampleDeviation,output.sampleDeviation??0);
  }
  const positions=new Float32Array(vertices*3),indices=new Uint32Array(count*3);
+ const retainedCharts=adaptiveDensity&&job.uvCharts?new Uint16Array(count):undefined;
  let vertex=0,slot=0;
  for(const output of outputs){
   positions.set(output.positions,vertex*3);
+  retainedCharts?.set(output.charts,slot/3);
   for(const id of output.indices)indices[slot++]=id+vertex;
   vertex+=output.positions.length/3;
  }
- return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress),
+ return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress,retainedCharts),
   shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode:hierarchicalField?'scanline':signMode,
   ...(hierarchicalField?{hierarchicalStats}:{}),
   ...(adaptiveDensity||mixedCells?{rawTriangles,sampleDeviation}:{}),...(mixedCells?{mixedCells:mixedStats}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
@@ -293,7 +303,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     throw Error('Mixed-size cells support no other density mode.');
    if(mixedCells&&!localShells&&shellGroups(job.source).groups.length!==1)
     throw Error('Mixed-size cells require one connected closed shell.');
-   if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
+   if(adaptiveDensity&&localShells&&job.uvCharts?.internalSeams)
+    throw Error('Textured reduction with separate grids does not support wrapped UV seams.');
    if(adaptiveDensity&&job.uvCharts?.internalSeams&&job.uvCharts.chartCount!==1)throw Error('Textured reduction needs a single chart when the source has wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});

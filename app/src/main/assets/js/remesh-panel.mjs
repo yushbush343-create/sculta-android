@@ -48,7 +48,6 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       if(hierarchicalField&&(adaptiveDensity||el('parallel').checked))
         throw Error('Hierarchical sampling cannot combine with flat-detail reduction or parallel signing.');
       if(mixedCells&&adaptiveDensity)throw Error('Choose mixed-size cells or flat-detail reduction, not both.');
-      if(adaptiveDensity&&localShells&&job.parts.some(part=>part.uv))throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
       const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
       const grid=hierarchicalField&&localShells?'Sample each separated solid independently, using fine samples only near its surface.':hierarchicalField?(mixedCells?'Sample the surface adaptively, then coarsen supported flat patches.':'Check coarse blocks first; use fine cells only near the surface.'):mixedCells&&localShells?'Each separate solid gets its own grid, with larger cells on flat patches.':mixedCells?'Flat patches may use 2× cells; curved areas stay at the chosen density.':localShells?'One grid per solid (2–8 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
