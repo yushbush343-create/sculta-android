@@ -209,3 +209,19 @@ test('two greedy pairs can be replaced by three valid quads along a five-edge st
  assert.equal(inspect(pairSourceTriangles(seamed,{keepRenderSeams:true})).quads,2);
  assert.equal(inspect(pairSourceTriangles(seamed)).quads,3);
 });
+
+test('quad pairing preserves face-set borders and emits exact labels in packed render order',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles}=await import('../app/src/main/assets/js/retopo.mjs');
+ const g=new T.PlaneGeometry(2,1,2,1);
+ const labeled=pairSourceTriangles(g,{faceIds:Uint8Array.of(3,3,7,7)});
+ assert.equal(inspect(labeled).quads,2);
+ assert.deepEqual(labeled.renderFaceIds,Uint8Array.of(3,3,7,7));
+ const {projectGuidedMesh}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ assert.deepEqual(projectGuidedMesh({positions:g.attributes.position.array,indices:Uint32Array.from(g.index.array),
+  strategy:'pairing',faceIds:Uint8Array.of(3,3,7,7)}),labeled);
+ const interrupted=pairSourceTriangles(g,{faceIds:Uint8Array.of(3,7,7,7)});
+ assert.ok(inspect(interrupted).quads<2);
+ assert.equal(interrupted.renderIndices,undefined);
+ assert.throws(()=>pairSourceTriangles(g,{faceIds:Uint8Array.of(3)}),/face sets/i);
+});

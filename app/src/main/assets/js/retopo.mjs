@@ -86,11 +86,12 @@ export function inspect({points,edges,faces,bands}) {
 
 // Pair adjacent compatible triangles; this preserves the existing positions
 // and surfaces. Unlike guided projection, holes or concavities need no rays.
-export function pairSourceTriangles(geometry,{keepRenderSeams=false}={}){
+export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds}={}){
   const index=geometry?.index,position=geometry?.attributes.position;
   const total=index?.count??position?.count??0;
   check(position?.itemSize===3&&total>=3&&total%3===0&&total<=30000,
     'Pairing needs a triangle mesh with up to 10,000 faces.');
+  check(faceIds===undefined||faceIds instanceof Uint8Array&&faceIds.length===total/3,'Invalid source face sets.');
   const points=[],byPosition=new Map(),remap=new Map(),indices=new Uint32Array(total),sourceIndices=new Uint32Array(total);
   for(let i=0;i<total;i++){
     const id=index?index.getX(i):i;
@@ -117,7 +118,7 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false}={}){
     const mate=twin[h];
     if(mate<=h)continue;
     const aFace=Math.floor(h/3),bFace=Math.floor(mate/3),dot=normals[aFace].dot(normals[bFace]);
-    if(dot<.72)continue;
+    if(dot<.72||faceIds&&faceIds[aFace]!==faceIds[bFace])continue;
     const a=origin[h],b=origin[next[h]],c=origin[next[next[h]]],d=origin[next[next[mate]]];
     if(new Set([a,b,c,d]).size!==4)continue;
     const rawA=sourceIndices[h],rawB=sourceIndices[next[h]];
@@ -183,12 +184,14 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false}={}){
   const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i).corners]:used.has(i)?[]:[f])};
   inspect(draft);
   if(used.size===faces.length&&[...selected.values()].every(choice=>choice.original)){
-    const packed=[];
+    const packed=[],labels=faceIds?new Uint8Array(faces.length):null;
     for(let i=0;i<faces.length;i++)if(selected.has(i)){
-      const [a,b,c,d]=selected.get(i).original;
+      const pair=selected.get(i),[a,b,c,d]=pair.original;
+      if(labels){labels[packed.length/3]=faceIds[pair.bFace];labels[packed.length/3+1]=faceIds[pair.aFace];}
       packed.push(a,b,c,a,c,d);
     }
     draft.renderIndices=Uint32Array.from(packed);
+    if(labels)draft.renderFaceIds=labels;
   }
   return draft;
 }

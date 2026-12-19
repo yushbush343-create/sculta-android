@@ -2966,7 +2966,7 @@ export class ScultaViewport {
     return copy;
   }
 
-  makePairedSurface(source,indices){
+  makePairedSurface(source,indices,faceIds){
     if(!source?.isMesh||source.isSkinnedMesh||source.morphTargetInfluences?.length||Array.isArray(source.material))
       throw Error('Adding paired UVs needs a single static source material without shape keys.');
     const original=source.geometry,count=original.attributes.position.count,sourceCount=original.index?.count??count;
@@ -2974,6 +2974,9 @@ export class ScultaViewport {
       throw Error('Apply the source draw range before reordering triangles.');
     if(!(indices instanceof Uint32Array)||indices.length!==sourceCount||indices.length%6||
        !indices.every(i=>i<count))throw Error('Pairing does not cover the original render triangles without crossing a surface seam.');
+    const region=regions.get(original);
+    if(Boolean(region)!==Boolean(faceIds)||faceIds&&(!(faceIds instanceof Uint8Array)||faceIds.length!==sourceCount/3))
+      throw Error('Pairing does not cover the original face sets.');
     const geometry=original.clone();
     geometry.setIndex(new THREE.BufferAttribute(indices.slice(),1));
     const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
@@ -2981,6 +2984,9 @@ export class ScultaViewport {
     copy.name=stem;
     for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;
     copy.userData.scultaQuadPanels=true;
+    if(region)regions.set(geometry,{ids:faceIds.slice(),selected:region.selected,hidden:new Set(),only:false});
+    const mask=source.userData.scultaMask;
+    if(mask?.length===count){copy.userData.scultaMask=mask.slice();this.updateSculptMaskDisplay(copy);}
     try{this.placeRetopoCopy(source,copy);}
     catch(error){disposeObject(copy);throw error;}
     return copy;

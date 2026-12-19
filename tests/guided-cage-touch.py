@@ -442,6 +442,27 @@ with sync_playwright() as p:
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         with_uv=os.environ.get('SCULTA_RETOPO_PAIR_UV')=='1'
+        with_sets=os.environ.get('SCULTA_RETOPO_PAIR_SETS')=='1'
+        if with_sets:
+            page.evaluate("""async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const {regions}=await import('/js/regions.mjs');
+              const select=ScultaViewport.prototype.setSelection;
+              window.pairRegions=regions;
+              ScultaViewport.prototype.setSelection=function(object,...args){
+                window.pairView=this;
+                if(object?.name==='TorusQA'&&!window.pairInjected){
+                  window.pairInjected=true;
+                  const g=object.geometry;
+                  const ids=Uint8Array.from({length:g.index.count/3},(_,i)=>3+((i>>1)%2)*4);
+                  const mask=Float32Array.from({length:g.attributes.position.count},(_,i)=>Math.abs(g.attributes.position.getX(i))/3);
+                  regions.set(g,{ids,selected:3,only:false,hidden:new Set()});
+                  object.userData.scultaMask=mask;
+                  this.updateSculptMaskDisplay(object);
+                }
+                return select.call(this,object,...args);
+              };
+            }""")
         page.evaluate('''async withUv=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
@@ -618,6 +639,13 @@ with sync_playwright() as p:
             click('pair')
             expect(page.locator('#cage-report')).to_contain_text('192/192 quads')
             if with_uv:
+                if with_sets:
+                    page.evaluate("()=>pairRegions.get(pairView.selectedObject.geometry).ids[0]=7")
+                    click('pair-textured')
+                    expect(page.locator('#toast')).to_contain_text('Source face sets changed')
+                    expect(scene.filter(has_text='TorusQA-paired')).to_have_count(0)
+                    page.evaluate("()=>pairRegions.get(pairView.selectedObject.geometry).ids[0]=3")
+                    click('pair')
                 click('pair-textured')
                 paired=scene.filter(has_text='TorusQA-paired')
                 expect(paired).to_have_count(1)
@@ -632,6 +660,21 @@ with sync_playwright() as p:
                 page.wait_for_function('()=>!!window.data')
                 page.evaluate("()=>window.onNativeImport('Paired-UV.scultaproject','',window.data)")
                 expect(paired).to_have_count(1)
+                if with_sets:
+                    assert page.evaluate('''()=>{
+                      const a=pairView.modelRoot.getObjectByName('TorusQA'),b=pairView.modelRoot.getObjectByName('TorusQA-paired');
+                      const src=pairRegions.get(a.geometry)?.ids,dst=pairRegions.get(b.geometry)?.ids;
+                      if(!src||!dst||src.length!==384||dst.length!==384||new Set(dst).size!==2)return false;
+                      const key=(g,i)=>Array.from({length:3},(_,k)=>{
+                        const idx=g.index.getX(i*3+k),p=g.attributes.position;
+                        return [p.getX(idx),p.getY(idx),p.getZ(idx)].join(',');
+                      }).sort().join(';');
+                      const labels=new Map(Array.from(src,(id,i)=>[key(a.geometry,i),id]));
+                      return dst.every((id,i)=>id===labels.get(key(b.geometry,i)))&&
+                        a.userData.scultaMask?.length===b.userData.scultaMask?.length&&
+                        b.userData.scultaMask?.every((w,i)=>w===a.userData.scultaMask[i]);
+                    }'''), 'The paired copy lost or reassigned authored masks/face sets.'
+                    print('PASS paired copy preserves exact authored face sets and masks, including after reopen')
                 page.evaluate('window.data=null')
                 page.select_option('#export-format','glb')
                 page.tap('#export-button')

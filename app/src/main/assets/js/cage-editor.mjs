@@ -1,3 +1,4 @@
+import {regions} from './regions.mjs';
 import {generate,paintBand,bend} from './guided.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
@@ -181,11 +182,15 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       guideJob.terminate();
       guideJob=null;
     }
-    function showPreview(result){
-      const {renderIndices,relaxed,fittedFeatures,...cage}=result;
+    function sameFaceIds(saved){
+      const live=regions.get(geometry)?.ids;
+      return live?.length===saved?.length&&(!saved||saved.every((id,i)=>id===live[i]));
+    }
+    function showPreview(result,sourceFaceIds){
+      const {renderIndices,renderFaceIds,relaxed,fittedFeatures,...cage}=result;
       inspect(cage);
       paired=renderIndices&&!Array.isArray(mesh.material)&&!mesh.morphTargetInfluences?.length
-        ?{indices:renderIndices,position:geometry.attributes.position,index:geometry.index,
+        ?{indices:renderIndices,renderFaceIds,sourceFaceIds,position:geometry.attributes.position,index:geometry.index,
           pv:geometry.attributes.position.version,iv:geometry.index?.version}:null;
       preview=cage;
       moving=auto=false;
@@ -199,19 +204,21 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const position=geometry.attributes.position,index=geometry.index;
       const count=index?.count??position.count;
       const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
+      const faceIds=strategy==='pairing'?regions.get(geometry)?.ids.slice():undefined;
       if(strategy==='voxel'&&typeof Worker!=='function')throw Error('Voxel quads need workers in this WebView.');
       if(strategy!=='voxel'&&(count<24000||typeof Worker!=='function'))
-        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams}):generate(geometry,axis.selectedIndex,cage.bands,resolution));
+        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds}):generate(geometry,axis.selectedIndex,cage.bands,resolution),faceIds);
       if(strategy==='voxel'&&(count>30000||position.count>30000))throw Error('Voxel quads support a source with up to 10,000 triangles.');
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
       const positions=new Float32Array(position.count*3),indices=index?Uint32Array.from(index.array):null;
       for(let i=0;i<position.count;i++){
         positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
       }
-      return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,
+      return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,
         voxelCells:+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
         voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked},
-        indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage));
+        indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage,faceIds),
+        ()=>strategy!=='pairing'||sameFaceIds(faceIds));
     }
 
     function runCageWorker(message,transfer,apply,stillCurrent=()=>true){
@@ -316,10 +323,14 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       try {
         if(action==='cancel'){stopGuide();preview=null;paired=null;bent.checked=false;return draw();}
         if(action==='pair-textured'&&paired){
-          const {position,index,pv,iv,indices}=paired;
+          const {position,index,pv,iv,indices,renderFaceIds,sourceFaceIds}=paired;
           if(!view.retopo?.valid()||geometry.attributes.position!==position||position.version!==pv||
              geometry.index!==index||index?.version!==iv)throw Error('Source geometry changed. Pair it again.');
-          const copy=view.makePairedSurface(mesh,indices);
+          if(!sameFaceIds(sourceFaceIds)){
+            paired=null;preview=null;draw();
+            throw Error('Source face sets changed. Pair it again.');
+          }
+          const copy=view.makePairedSurface(mesh,indices,renderFaceIds);
           close();
           view.insertLibraryMesh(copy);
           checkpoint();
