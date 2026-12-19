@@ -1352,11 +1352,21 @@ const server=http.createServer((req,res)=>{
    console.log('PASS hidden mirrored layer, exact reflected displacement, undo/redo and project reopening');
   }
   if(process.env.SCULTA_LAYER_STACK_EXPORT==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture(false,8));
+   const grouped=process.env.SCULTA_LAYER_STACK_MATERIALS==='1';
+   const texture=process.env.SCULTA_LAYER_STACK_TEXTURES==='1';
+   await page.evaluate(texture=>loadAdaptiveFixture(texture?'secondary':false,8),texture);
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('[data-view=front]');
    await page.tap('#sculpt-mode-toggle');
+   if(grouped)await page.evaluate(()=>{
+    const m=qaView.selectedObject,g=m.geometry,top=m.material,bottom=top.clone();
+    top.name='Pine cloth';bottom.name='Copper dye';
+    top.color.set('#487745');bottom.color.set('#dc844d');
+    if(bottom.map){bottom.map=bottom.map.clone();bottom.map.channel=0;}
+    m.material=[top,bottom];g.clearGroups();
+    g.addGroup(0,g.index.count/2,0);g.addGroup(g.index.count/2,g.index.count/2,1);
+   });
    for(const axis of ['x','y','z'])await page.uncheck('#sculpt-symmetry-'+axis);
    await page.tap('#layer-add');
    await dab();
@@ -1381,10 +1391,25 @@ const server=http.createServer((req,res)=>{
     return Buffer.from(await page.evaluate(()=>snapshot),'base64');
    };
    assert.equal(await page.locator('#layer-shape-scope').count(),1,'Offer a scope for exporting independent sculpt layers.');
+   assert.equal(await page.locator('#layer-shape-scope').isEnabled(),true,'Valid grouped static sculpts can export independent layers.');
+   if(grouped){
+    const rejectsGap=await page.evaluate(()=>{
+     const group=qaView.selectedObject.geometry.groups[0],before=group.count;
+     group.count-=3;
+     try{return !qaView.canExportSculptLayerShape();}
+     finally{group.count=before;}
+    });
+    assert.equal(rejectsGap,true,'Incomplete material groups must not be silently flattened.');
+   }
    await page.selectOption('#layer-shape-scope','all');
    const data=await save('#layer-shape-export'),length=data.readUInt32LE(12);
    const doc=JSON.parse(data.toString('utf8',20,20+length)),m=doc.meshes[0];
-   assert.equal(m.primitives[0].targets.length,2);
+   assert.equal(m.primitives.length,grouped?2:1);
+   assert.ok(m.primitives.every(p=>p.targets.length===2));
+   if(grouped){
+    assert.deepEqual(m.primitives.map(p=>doc.materials[p.material].name),['Pine cloth','Copper dye']);
+    if(texture)assert.deepEqual(m.primitives.map(p=>doc.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord),[1,0]);
+   }
    assert.deepEqual(m.extras.targetNames,['Layer 1','Layer 2']);
    assert.deepEqual(m.weights,[0,0]);
    const anim=doc.animations[0],track=anim.channels.find(c=>c.target.path==='weights');
@@ -1392,15 +1417,23 @@ const server=http.createServer((req,res)=>{
    const offset=28+length+(view.byteOffset??0)+(access.byteOffset??0);
    assert.deepEqual(Array.from({length:access.count},(_,i)=>data.readFloatLE(offset+4*i)),[0,0,1,0,0,0,0,1,0,0]);
    assert.deepEqual(await mesh(),stable);
-   const fbx=await save('#layer-shape-fbx');
-   assert.match(fbx.subarray(0,21).toString(),/^Kaydara FBX Binary/);
-   assert.ok(fbx.includes(Buffer.from('Layer 1'))&&fbx.includes(Buffer.from('Layer 2')));
+   if(texture){
+    assert.equal(await page.locator('#layer-shape-fbx').isDisabled(),true,'FBX may not silently export UV1 maps using UV0.');
+    assert.match(await page.locator('#layer-hint').textContent(),/Use GLB for textures on UV1/);
+    await assert.rejects(page.evaluate(()=>qaView.exportSculptLayerShape('fbx','all')),/Use GLB for sculpt shapes with textures on UV1/);
+    assert.deepEqual(await mesh(),stable);
+    if(process.env.SCULTA_LAYER_STACK_GLB)fs.writeFileSync(process.env.SCULTA_LAYER_STACK_GLB,data);
+   }else{
+    const fbx=await save('#layer-shape-fbx');
+    assert.match(fbx.subarray(0,21).toString(),/^Kaydara FBX Binary/);
+    assert.ok(fbx.includes(Buffer.from('Layer 1'))&&fbx.includes(Buffer.from('Layer 2')));
+    if(process.env.SCULTA_LAYER_STACK_GLB)fs.writeFileSync(process.env.SCULTA_LAYER_STACK_GLB,data);
+    if(process.env.SCULTA_LAYER_STACK_FBX)fs.writeFileSync(process.env.SCULTA_LAYER_STACK_FBX,fbx);
+   }
    assert.deepEqual(await mesh(),stable);
    assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),history);
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 2','Layer 3']);
-   if(process.env.SCULTA_LAYER_STACK_GLB)fs.writeFileSync(process.env.SCULTA_LAYER_STACK_GLB,data);
-   if(process.env.SCULTA_LAYER_STACK_FBX)fs.writeFileSync(process.env.SCULTA_LAYER_STACK_FBX,fbx);
-   console.log('PASS independent GLB and binary FBX sculpt layer targets, including hidden detail, without edits');
+   console.log('PASS independent '+(texture?'textured grouped GLB':'GLB and binary FBX')+' sculpt layer targets, including hidden detail, without edits');
   }
   if(process.env.SCULTA_LAYER_OPS==='1'){
    const waitLayerSnapshot=async()=>{

@@ -1,5 +1,6 @@
 """Verify that the two sculpt targets from Sculta's browser animate independently."""
 import bpy
+import os
 import sys
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -42,4 +43,18 @@ for result in (middle, final):
 assert distance(a[0], one[0]) > .002
 assert distance(a[0], two[0]) > .002
 assert distance(one[0], two[0]) > .002
+if os.environ.get('SCULTA_LAYER_STACK_MATERIALS') == '1':
+    materials = {m.name: m for m in obj.data.materials}
+    assert set(materials) == {'Pine cloth', 'Copper dye'}
+    for name, material in materials.items():
+        actual = sum(obj.data.materials[p.material_index] == material for p in obj.data.polygons)
+        assert actual == 64, (name, actual)
+    if os.environ.get('SCULTA_LAYER_STACK_TEXTURES') == '1':
+        assert len(obj.data.uv_layers) == 2
+        for name, material in materials.items():
+            nodes = material.node_tree.nodes
+            assert any(n.type == 'TEX_IMAGE' for n in nodes), name
+            uv_names = {n.uv_map for n in nodes if n.type == 'UVMAP'}
+            actual = obj.data.uv_layers[1 if name == 'Pine cloth' else 0].name
+            assert uv_names == {actual} or name == 'Copper dye' and not uv_names, (name, uv_names)
 print('PASS Blender: two independent sculpt peaks and exact neutral returns')

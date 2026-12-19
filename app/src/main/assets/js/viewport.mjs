@@ -3122,17 +3122,23 @@ export class ScultaViewport {
     return copy;
   }
 
-  canExportSculptLayerShape(){
+  canExportSculptLayerShape(format='glb'){
     const source=this.selectedObject;
-    return this.canCopyVisibleSculpt()&&!this.isCoarseLayerLevel(source)&&
-      !Array.isArray(source.material)&&!!layersFor.get(source);
+    if(!this.canCopyVisibleSculpt()||this.isCoarseLayerLevel(source)||!layersFor.has(source))return false;
+    const materials=Array.isArray(source.material)?source.material:[source.material];
+    if(materials.some(material=>!material?.isMaterial)||
+       Array.isArray(source.material)&&!captureProjectMaterialGroups(source))return false;
+    return format!=='fbx'||materials.every(material=>
+      Object.values(material).every(value=>!value?.isTexture||(value.channel??0)===0));
   }
 
   async exportSculptLayerShape(format='glb',scope='active'){
     if(!['glb','fbx'].includes(format))throw Error('Sculpt shapes export as GLB or FBX.');
     if(!['active','all'].includes(scope))throw Error('Choose active layer or all sculpted layers.');
     if(!this.canExportSculptLayerShape())
-      throw Error('Choose a sculpt layer at its authored level on a single-material mesh.');
+      throw Error('Choose a sculpt layer at its authored level on a static mesh with complete material groups.');
+    if(!this.canExportSculptLayerShape(format))
+      throw Error('Use GLB for sculpt shapes with textures on UV1 or later.');
     const source=this.selectedObject,layerState=layersFor.get(source),all=scope==='all';
     const single=all?null:sculptLayerShape(layerState);
     const {base,targets}=all?sculptLayerTargetSet(layerState):{base:single.base,targets:[single]};

@@ -242,8 +242,12 @@ function renderSculptPanel() {
   if(!layers||index>=layers.items.length-1)el('layer-later').disabled=true;
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
   el('layer-static-copy').disabled=appBusy||!viewport.canCopyVisibleSculpt();
-  el('layer-shape-scope').disabled=el('layer-shape-export').disabled=el('layer-shape-fbx').disabled=appBusy||!viewport.canExportSculptLayerShape();
+  const canExportLayerShape=viewport.canExportSculptLayerShape(),canExportLayerFbx=viewport.canExportSculptLayerShape('fbx');
+  el('layer-shape-scope').disabled=el('layer-shape-export').disabled=appBusy||!canExportLayerShape;
+  el('layer-shape-fbx').disabled=appBusy||!canExportLayerFbx;
+  el('layer-shape-fbx').title=canExportLayerShape&&!canExportLayerFbx?'Use GLB for textures on UV1 or later.':'';
   el('layer-hint').textContent=levelPreview?'Fine layers are unchanged by coarse sculpting. Return to the highest level to edit them.':lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
+  if(canExportLayerShape&&!canExportLayerFbx)el('layer-hint').textContent+=' Use GLB for textures on UV1 or later.';
   renderLevels(canSculpt);
   renderRegions(viewport,appBusy || !active);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
@@ -1348,7 +1352,7 @@ el('layer-static-copy').onclick=()=>{
   }catch(error){notify(error.message,true);}
 };
 async function saveSculptLayerShape(format){
-  if(appBusy||el('layer-shape-export').disabled)return;
+  if(appBusy||el(format==='fbx'?'layer-shape-fbx':'layer-shape-export').disabled)return;
   const scope=el('layer-shape-scope').value;
   el('layer-shape-scope').disabled=el('layer-shape-export').disabled=el('layer-shape-fbx').disabled=true;
   try{
