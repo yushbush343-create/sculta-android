@@ -2784,7 +2784,7 @@ export class ScultaViewport {
     if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
   }
 
-  placeRetopoCopy(source,copy){
+  placeRetopoCopy(source,copy,reuseBounds=false){
     const root=this.modelRoot;
     if(!root)throw Error('Build or open a scene first.');
     root.updateWorldMatrix(true,true);
@@ -2796,7 +2796,7 @@ export class ScultaViewport {
        Math.abs(value-transform.matrix.elements[i])>1e-5*Math.max(1,Math.abs(value)))||
        transform.scale.toArray().some(value=>!Number.isFinite(value)||Math.abs(value)<1e-10))
       throw Error('Apply sheared or collapsed transforms before copying this mesh.');
-    copy.geometry.computeBoundingBox();
+    if(!reuseBounds||!copy.geometry.boundingBox)copy.geometry.computeBoundingBox();
     const extent=copy.geometry.boundingBox.clone().applyMatrix4(local).getSize(new THREE.Vector3());
     copy.position.copy(transform.position);copy.position.x+=Math.max(.02,extent.x*1.2);
     copy.quaternion.copy(transform.quaternion);copy.scale.copy(transform.scale);
@@ -2890,6 +2890,11 @@ export class ScultaViewport {
     if(data.uvAlt)geometry.setAttribute('uv1',new THREE.BufferAttribute(data.uvAlt,2));
     geometry.setIndex(new THREE.BufferAttribute(data.indices,1));
     if(!data.normals)geometry.computeVertexNormals();
+    if(data.renderBounds){
+      const {min,max,center,radius}=data.renderBounds;
+      geometry.boundingBox=new THREE.Box3(new THREE.Vector3(...min),new THREE.Vector3(...max));
+      geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(...center),radius);
+    }
     const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
     copy.userData.scultaQuadPanels=true;
     if(data.mask)copy.userData.scultaMask=data.mask;
@@ -2900,7 +2905,7 @@ export class ScultaViewport {
     const stem=(source.name||'Mesh').slice(0,76)+(textured?'-textured-quads':'-painted-quads');
     copy.name=stem;
     for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;
-    try{this.placeRetopoCopy(source,copy);}
+    try{this.placeRetopoCopy(source,copy,!!data.renderBounds);}
     catch(error){disposeObject(copy);throw error;}
     return copy;
   }

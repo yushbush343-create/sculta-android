@@ -664,6 +664,28 @@ with sync_playwright() as p:
         with_rgba=os.environ.get('SCULTA_CAGE_VERTEX_COLORS')=='1'
         with_mask=os.environ.get('SCULTA_CAGE_PROJECT_MASK')=='1'
         with_sets=os.environ.get('SCULTA_CAGE_PROJECT_SETS')=='1'
+        render_packet=os.environ.get('SCULTA_CAGE_RENDER_PACKET')=='1'
+        if render_packet:
+            page.evaluate('''async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const {BufferGeometry}=await import('/vendor/three/build/three.module.js');
+              const make=ScultaViewport.prototype.makeProjectedQuadCage;
+              ScultaViewport.prototype.makeProjectedQuadCage=function(source,data,...args){
+                const methods=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
+                const old=methods.map(name=>BufferGeometry.prototype[name]);
+                let mainCalls=0;
+                methods.forEach((name,i)=>BufferGeometry.prototype[name]=function(...params){
+                  if(this.attributes.position?.array===data.positions)mainCalls++;
+                  return old[i].apply(this,params);
+                });
+                try{
+                  const mesh=make.call(this,source,data,...args),geom=mesh.geometry;
+                  window.cageRenderPacket={mainCalls,index:geom.index.array.constructor.name,
+                    normals:geom.attributes.normal.array===data.normals,hasBounds:!!geom.boundingBox&&!!geom.boundingSphere};
+                  return mesh;
+                }finally{methods.forEach((name,i)=>BufferGeometry.prototype[name]=old[i]);}
+              };
+            }''')
         if with_mask or with_sets:
             page.evaluate('''async({withMask,withSets,paintOnly,newName})=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -722,6 +744,10 @@ with sync_playwright() as p:
         page.evaluate('window.qaCageStale=null')
         click(project_action)
         expect(new).to_have_count(1)
+        if render_packet:
+            packet=page.evaluate('window.cageRenderPacket')
+            assert packet=={'mainCalls':0,'index':'Uint16Array','normals':True,'hasBounds':True},packet
+            print('PASS projected cage uses worker normals, bounds and compact indices without a main-thread geometry pass')
         expect(scene.filter(has_text='UVAtlasBox')).to_have_count(2)
         page.tap('#undo-button');expect(new).to_have_count(0)
         page.tap('#redo-button');expect(new).to_have_count(1)

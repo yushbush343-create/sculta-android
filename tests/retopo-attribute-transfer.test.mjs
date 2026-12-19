@@ -19,3 +19,17 @@ test('untextured quad cages can retain masks, RGBA paint and intact face-set pan
  assert.throws(()=>transfer.transferQuadCagePaint({...source,indices:source.indices.slice(1)},target,.05),/invalid.*projection/i);
  assert.throws(()=>transfer.transferQuadCagePaint(source,{...target,positions:target.positions.map((v,i)=>i%3===2?.2:v)},.05),/too far/i);
 });
+
+test('projected cage worker prepares compact render indices, normals and bounds off the editor thread',async()=>{
+ const {projectCageAttributes}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const plane=new PlaneGeometry(2,2),source={positions:plane.attributes.position.array,indices:Uint32Array.from(plane.index.array),
+  colors:new Float32Array(12).fill(.5)};
+ const target={positions:Float32Array.of(-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0),indices:Uint32Array.of(0,1,2,0,2,3)};
+ const result=projectCageAttributes({source,target,maxDistance:.05,paintOnly:true});
+ assert.ok(result.indices instanceof Uint16Array);
+ assert.ok(target.indices instanceof Uint32Array);
+ assert.deepEqual(result.normals,Float32Array.of(0,0,1,0,0,1,0,0,1,0,0,1));
+ assert.deepEqual(result.renderBounds.min,[-.5,-.5,0]);
+ assert.deepEqual(result.renderBounds.max,[.5,.5,0]);
+ assert.equal(result.renderBounds.radius,Math.SQRT1_2);
+});
