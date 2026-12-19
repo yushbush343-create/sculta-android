@@ -188,3 +188,24 @@ test('voxel cage can keep exact X, Y and Z mirrors without guessing an asymmetri
  assert.throws(()=>voxelQuadCage(shifted,{mirrorAxes:['x','y']}),/centered on local Y=0/i);
  assert.throws(()=>voxelQuadCage(source,{mirrorAxes:['a']}),/invalid voxel mirror axis/i);
 });
+
+test('two greedy pairs can be replaced by three valid quads along a five-edge strip',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles}=await import('../app/src/main/assets/js/retopo.mjs');
+ let x=0;const p=[];
+ for(const [i,gap] of [0,1,1,2,1,2,1,1].entries()){x+=gap;p.push(x,i%2,0);}
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ g.setIndex(Array.from({length:6},(_,i)=>i%2?[i,i+1,i+2]:[i+1,i,i+2]).flat());
+ const result=pairSourceTriangles(g,{keepRenderSeams:true});
+ assert.equal(inspect(result).quads,3);
+ assert.equal(result.renderIndices.length,18);
+ assert.deepEqual(pairSourceTriangles(g,{keepRenderSeams:true}),result);
+ // Split the render vertices across one needed join: pairing may not cross it.
+ const seamed=g.clone(),indices=Array.from(g.index.array);
+ const points=p.slice(),offset=p.length/3;
+ for(let i=0;i<3;i++){points.push(...p.slice(indices[i]*3,indices[i]*3+3));indices[i]=offset+i;}
+ seamed.setAttribute('position',new T.Float32BufferAttribute(points,3));seamed.setIndex(indices);
+ assert.equal(inspect(pairSourceTriangles(seamed,{keepRenderSeams:true})).quads,2);
+ assert.equal(inspect(pairSourceTriangles(seamed)).quads,3);
+});

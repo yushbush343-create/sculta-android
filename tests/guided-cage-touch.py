@@ -671,22 +671,30 @@ with sync_playwright() as p:
                 previous='658/658 quads' if os.environ.get('SCULTA_RETOPO_VOXEL')=='1' else '0/0 quads'
                 expect(page.locator('#cage-report')).to_contain_text(previous)
                 print('PASS paired a non-convex torus into quads without filling its hole')
-    if os.environ.get('SCULTA_RETOPO_PAIR_RECLAIM')=='1':
+    pair_five=os.environ.get('SCULTA_RETOPO_PAIR_FIVE')=='1'
+    if os.environ.get('SCULTA_RETOPO_PAIR_RECLAIM')=='1' or pair_five:
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate('''async ()=>{
+        page.evaluate('''async (five)=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
           const geometry=new T.BufferGeometry();
+          if(five){
+           let x=0;const p=[];
+           for(const [i,gap] of [0,1,1,2,1,2,1,1].entries()){x+=gap;p.push(x,i%2,0);}
+           geometry.setAttribute('position',new T.Float32BufferAttribute(p,3));
+           geometry.setIndex(Array.from({length:6},(_,i)=>i%2?[i,i+1,i+2]:[i+1,i,i+2]).flat());
+          }else{
           geometry.setAttribute('position',new T.Float32BufferAttribute([
             .89,.46,0,-.06,1,0,-.72,.7,0,-.92,-.38,0,.03,-1,0,.88,-.48,0
           ],3));
           geometry.setIndex([0,1,2,0,2,3,0,3,4,0,4,5]);
+          }
           const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({side:T.DoubleSide}));
           mesh.name='PatchQA';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
           await window.onNativeImport('PatchQA.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-        }''')
+        }''',pair_five)
         page.tap('#run-button')
         scene.filter(has_text='PatchQA').first.tap()
         if not page.locator('#cage-panel').is_visible():
@@ -694,13 +702,16 @@ with sync_playwright() as p:
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
             page.tap('#cage-panel details > summary')
         click('pair')
-        expect(page.locator('#cage-report')).to_contain_text('2/2 quads')
+        count=3 if pair_five else 2
+        expect(page.locator('#cage-report')).to_contain_text(f'{count}/{count} quads')
         click('apply');click('export')
-        assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==2
+        assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==count
+        if file:=os.environ.get('SCULTA_PAIRED_PATCH_OBJ'):
+            Path(file).write_text(page.evaluate('atob(window.data)'))
         click('undo')
         expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
         assert not errors,errors
-        print('PASS paired all four triangles via one local reassignment')
+        print(f'PASS paired {count*2} triangles into {count} quads via local reassignment')
     if os.environ.get('SCULTA_TEXTURED_VOXEL_CAGE')=='1' or os.environ.get('SCULTA_UNTEXTURED_CAGE_PAINT')=='1':
         paint_only=os.environ.get('SCULTA_UNTEXTURED_CAGE_PAINT')=='1'
         new_name='UVAtlasBox-painted-quads' if paint_only else 'UVAtlasBox-textured-quads'

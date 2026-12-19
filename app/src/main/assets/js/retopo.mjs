@@ -146,23 +146,32 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false}={}){
     adjacent[aFace].push(choice);adjacent[bFace].push(choice);
     if(!matched[aFace]&&!matched[bFace])assign(choice);
   }
-  // Reclaim two unmatched ends by replacing one greedy pair with two valid pairs.
-  // Every triangle has at most three edge neighbors, so this pass stays linear.
-  for(let face=0;face<faces.length;face++){
+  // Reclaim unmatched ends along three or five compatible edges. Each
+  // triangle has at most three neighbors, so the bounded search stays linear.
+  // Run short paths first; every accepted path adds exactly one more quad.
+  for(const swaps of [1,2])for(let face=0;face<faces.length;face++){
     if(matched[face])continue;
     let best=null;
-    for(const first of adjacent[face]){
-      const near=other(first,face),middle=matched[near];
-      if(!middle)continue;
-      const far=other(middle,near);
-      for(const last of adjacent[far]){
-        const end=other(last,far);
-        if(end===face||matched[end])continue;
-        const score=first.score+last.score-middle.score;
-        if(!best||score>best.score)best={first,last,score};
+    const path=[],visited=[face];
+    function walk(current,left,score){
+      for(const choice of adjacent[current]){
+        const joined=other(choice,current);
+        if(visited.includes(joined))continue;
+        const old=matched[joined],nextScore=score+choice.score;
+        if(!left){
+          if(!old&&(!best||nextScore>best.score))best={choices:[...path,choice],score:nextScore};
+          continue;
+        }
+        if(!old)continue;
+        const far=other(old,joined);
+        if(visited.includes(far))continue;
+        path.push(choice);visited.push(joined,far);
+        walk(far,left-1,nextScore-old.score);
+        path.pop();visited.length-=2;
       }
     }
-    if(best){assign(best.first);assign(best.last);}
+    walk(face,swaps,0);
+    if(best)for(const choice of best.choices)assign(choice);
   }
   const used=new Set(),selected=new Map();
   for(let face=0;face<faces.length;face++){
