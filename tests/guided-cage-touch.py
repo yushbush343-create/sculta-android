@@ -1036,7 +1036,9 @@ with sync_playwright() as p:
         expect(scene.filter(has_text='QuadCage')).to_have_count(1)
         assert not errors,errors
         print(f'PASS {density}-cell grid created {quad_count} editable quads on an intact thin-limbed humanoid')
-    if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1':
+    high_rig=os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG')=='1'
+    if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1' or high_rig:
+        density,quad_count=('64',2312) if high_rig else ('36',686)
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         page.evaluate('''async ()=>{
@@ -1059,9 +1061,9 @@ with sync_playwright() as p:
         rest.tap()
         if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
-        page.select_option('#cage-voxel-density','36')
+        page.select_option('#cage-voxel-density',density)
         click('voxel')
-        expect(page.locator('#cage-report')).to_contain_text('686/686 quads')
+        expect(page.locator('#cage-report')).to_contain_text(f'{quad_count}/{quad_count} quads')
         click('apply')
         expect(page.locator('[data-cage=insert-rig]')).to_be_enabled()
         click('insert-rig')
@@ -1092,6 +1094,7 @@ with sync_playwright() as p:
         data=base64.b64decode(page.evaluate('window.data'))
         doc=json.loads(data[20:20+int.from_bytes(data[12:16],'little')])
         cages=next(n for n in doc['nodes'] if n.get('name')=='QuadCage-rig')
+        assert sum(doc['accessors'][p['indices']]['count'] for p in doc['meshes'][cages['mesh']]['primitives'])==quad_count*6
         original=next(n for n in doc['nodes'] if n.get('name')=='Body' and 'skin' in n)
         a=set(doc['skins'][original['skin']]['joints'])
         b=set(doc['skins'][cages['skin']]['joints'])
@@ -1109,4 +1112,4 @@ with sync_playwright() as p:
             Path(file).write_bytes(fbx)
 
         assert not errors,errors
-        print('PASS 686-quadrilateral humanoid cage retains independent 17-bone skin and a scrubbed copy of the wave')
+        print(f'PASS {quad_count}-quadrilateral humanoid cage retains independent 17-bone skin and a scrubbed copy of the wave')

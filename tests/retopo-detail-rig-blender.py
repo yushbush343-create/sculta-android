@@ -9,7 +9,8 @@ if path.endswith('.fbx'):
 else:
     bpy.ops.import_scene.gltf(filepath=path)
 scene=bpy.context.scene
-cage_triangles=1352 if '--legacy' in sys.argv[sys.argv.index('--')+1:] else 1372
+args=sys.argv[sys.argv.index('--')+1:]
+cage_triangles=4624 if '--high' in args else 1352 if '--legacy' in args else 1372
 skins={('QuadCage-rig' if len(o.data.polygons)==cage_triangles else 'Body'):o
        for o in scene.objects if o.type=='MESH' and o.vertex_groups}
 assert set(skins)=={'Body','QuadCage-rig'}
