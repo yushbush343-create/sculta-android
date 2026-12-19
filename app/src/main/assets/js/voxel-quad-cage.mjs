@@ -5,6 +5,7 @@ import {voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {AmbiguousVoxelQuadCellError,reconstructSparseQuads} from './sparse-sculpt-surface.mjs';
 import {validateSurfaceDeviation,createSurfaceProjection,nearestSurfacePlane} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 const reflected=(p,axis,shift=0)=>p.map((value,k)=>k===axis?-value-shift:value);
 function alignMirrorField(field,axes){
@@ -183,7 +184,7 @@ function fitVoxelCageFeatures(cage,source,owners,origin,voxelSize,axes){
 // Generate a new quad cage rather than pairing the existing triangles.
 // Basic Surface Nets reference: https://merl.com/publications/TR99-24
 export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false}={}){
-  if(![12,16,24,36].includes(cells))throw Error('Choose 12, 16, 24 or 36 cells for voxel quads.');
+  if(![12,16,24,36,64].includes(cells))throw Error('Choose 12, 16, 24, 36 or 64 cells for voxel quads.');
   if(!Array.isArray(mirrorAxes)||mirrorAxes.length>3||!Array.from(mirrorAxes).every(axis=>['x','y','z'].includes(axis)))
     throw Error('Invalid voxel mirror axis.');
   if(relax&&featureFit)throw Error('Choose either sharp features or voxel relaxation.');
@@ -201,29 +202,33 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
   }
   const source=auditClosedSource(position,index,count,center,span);
   const voxelSize=1/cells,shifts=[[.21,.29,.37],[.05,.07,.11],[.25,.5,.75]];
-  let cage,owners,gridOrigin;
+  if(cells===64)shifts.push([.48,.21,.69],[.67,.41,.17],[.15,.65,.55],[.77,.17,.53]);
+  let cage,owners,gridOrigin,topo,rawError,lastError;
   for(const shift of shifts){
     const origin=shift.map((n,i)=>axes.includes(i)?0:n*voxelSize);
     const {field}=voxelizeSparseMesh(source,{origin,voxelSize,signMode:'scanline'});
     const occupied=[];
     if(axes.length)alignMirrorField(field,axes);
     try{
-      cage=reconstructSparseQuads(field,{origin,voxelSize,maxQuads:2500,onCell:(axes.length||relax||featureFit)?p=>occupied.push(p):undefined});
-      if(axes.length)alignMirrorCage(cage,occupied,voxelSize,axes);
-      owners=occupied;gridOrigin=origin;break;
+      const candidate=reconstructSparseQuads(field,{origin,voxelSize,maxQuads:2500,onCell:(axes.length||relax||featureFit)?p=>occupied.push(p):undefined});
+      if(axes.length)alignMirrorCage(candidate,occupied,voxelSize,axes);
+      const stats=inspect(candidate),connected=new Set([0]),queue=[0];
+      for(let i=0;i<queue.length;i++)for(const neighbor of stats.neighbors[queue[i]])if(!connected.has(neighbor)){
+        connected.add(neighbor);queue.push(neighbor);
+      }
+      if(connected.size!==candidate.points.length||stats.winding||stats.pinched.length||
+         candidate.points.length-stats.links.size+candidate.faces.length!==source.euler)
+        throw new AmbiguousVoxelQuadCellError('Voxel quads changed the source topology. Use Pair existing triangles.');
+      rawError=validateSurfaceDeviation(source,{positions:Float32Array.from(candidate.points.flat()),indices:Uint32Array.from(quadPanels(candidate))},voxelSize*.95);
+      cage=candidate;topo=stats;owners=occupied;gridOrigin=origin;break;
+    }catch(error){
+      if(!(error instanceof AmbiguousVoxelQuadCellError)&&
+         !(error instanceof SparseCapacityError&&error.message.includes('deviation exceeds the detail tolerance')))throw error;
+      lastError=error;
+      if(axes.length===3)break; // All mirror axes fix the grid origin.
     }
-    catch(error){if(!(error instanceof AmbiguousVoxelQuadCellError))throw error;}
   }
-  if(!cage)throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cells remain. Try a different grid density.');
-  const topo=inspect(cage);
-  const connected=new Set([0]),queue=[0];
-  for(let i=0;i<queue.length;i++)for(const neighbor of topo.neighbors[queue[i]])if(!connected.has(neighbor)){
-    connected.add(neighbor);queue.push(neighbor);
-  }
-  if(connected.size!==cage.points.length||topo.winding||topo.pinched.length||
-     cage.points.length-topo.links.size+cage.faces.length!==source.euler)
-    throw Error('Voxel quads changed the source topology. Use Pair existing triangles.');
-  const rawError=validateSurfaceDeviation(source,{positions:Float32Array.from(cage.points.flat()),indices:Uint32Array.from(quadPanels(cage))},voxelSize*.95);
+  if(!cage)throw lastError??new AmbiguousVoxelQuadCellError('Ambiguous voxel cells remain. Try a different grid density.');
   if(featureFit)cage=fitVoxelCageFeatures(cage,source,owners,gridOrigin,voxelSize,axes);
   if(relax)cage=regularizeVoxelCage(cage,topo,source,owners,gridOrigin,voxelSize,axes,rawError);
   const start=center.toArray();

@@ -990,7 +990,9 @@ with sync_playwright() as p:
         assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')&&s.split(' ').length===5).length")==1536
         assert not errors,errors
         print('PASS '+('untextured paint' if paint_only else 'projected UV1 atlas')+' on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')
-    if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1':
+    high_detail=os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY')=='1'
+    if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1' or high_detail:
+        density,quad_count=('64',2312) if high_detail else ('36',686)
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         page.evaluate('''async ()=>{
@@ -1010,15 +1012,15 @@ with sync_playwright() as p:
         scene.filter(has_text='DetailHumanoid').first.tap()
         if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
-        page.select_option('#cage-voxel-density','36')
+        page.select_option('#cage-voxel-density',density)
         click('voxel')
-        expect(page.locator('#cage-report')).to_contain_text('686/686 quads')
+        expect(page.locator('#cage-report')).to_contain_text(f'{quad_count}/{quad_count} quads')
         if file:=os.environ.get('SCULTA_DETAIL_BODY_SCREENSHOT'):
             page.tap('[data-view=front]')
             page.locator('#viewport-canvas').screenshot(path=file)
         click('apply');click('export')
         data=page.evaluate('atob(window.data)')
-        assert len([line for line in data.splitlines() if line.startswith('f ')])==686
+        assert len([line for line in data.splitlines() if line.startswith('f ')])==quad_count
         if file:=os.environ.get('SCULTA_DETAIL_BODY_OBJ'):
             Path(file).write_text(data)
         click('insert')
@@ -1033,7 +1035,7 @@ with sync_playwright() as p:
         page.evaluate("()=>window.onNativeImport('Detail-Body-Quads.scultaproject','',window.data)")
         expect(scene.filter(has_text='QuadCage')).to_have_count(1)
         assert not errors,errors
-        print('PASS Detail grid created 686 new quads on an intact thin-limbed humanoid')
+        print(f'PASS {density}-cell grid created {quad_count} editable quads on an intact thin-limbed humanoid')
     if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())

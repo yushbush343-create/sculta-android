@@ -121,7 +121,7 @@ test('voxel quad density changes cage resolution while rejecting grids over the 
  const g=new TorusGeometry(2,.6,12,16);
  const counts=[12,16,24].map(cells=>voxelQuadCage(g,{cells}).faces.length);
  assert.deepEqual(counts,[302,658,1346]);
- assert.throws(()=>voxelQuadCage(g,{cells:17}),/12, 16, 24 or 36 cells/i);
+ assert.throws(()=>voxelQuadCage(g,{cells:17}),/12, 16, 24, 36 or 64 cells/i);
  assert.throws(()=>voxelQuadCage(new BoxGeometry(2,2,2),{cells:24}),/quad budget/i);
 });
 
@@ -237,4 +237,32 @@ test('quad pairs stay inside material slots and report the reordered triangle ma
  assert.ok(inspect(cut).quads<2);
  assert.equal(cut.renderIndices,undefined);
  assert.throws(()=>pairSourceTriangles(g,{materialIds:Uint8Array.of(0)}),/material/i);
+});
+
+test('high-detail voxel grids preserve supported humanoids without raising the triangle budget',async()=>{
+ const {BufferGeometry,BufferAttribute,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ for(const [bodyType,quads] of [['average',2312],['petite',2396]]){
+  const source=createCharacter({bodyType,facialDetails:false,hair:{strands:1}});
+  const b=source.meshes[0],g=new BufferGeometry();
+  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
+  const current=voxelQuadCage(g,{cells:64}),stats=inspect(current);
+  assert.equal(current.points.length-stats.links.size+current.faces.length,2);
+  assert.equal(stats.winding,0);
+  assert.equal(current.faces.length,quads);
+ }
+ assert.throws(()=>voxelQuadCage(new BoxGeometry(2,1,.7),{cells:64}),/quad budget/i);
+});
+
+test('even at high detail, unsafe modeled-thumb reconstruction never replaces the exact source',async()=>{
+ const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const b=createCharacter({bodyType:'average',detailHands:true,facialDetails:false,hair:{strands:1}}).meshes[0];
+ const g=new BufferGeometry(),positions=b.positions.slice(),indices=b.indices.slice();
+ g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
+ assert.throws(()=>voxelQuadCage(g,{cells:64}),/changed the source topology|detail tolerance|ambiguous voxel/i);
+ assert.deepEqual(g.attributes.position.array,positions);
+ assert.deepEqual(g.index.array,indices);
 });

@@ -10,7 +10,8 @@ mesh=obj.data
 bm=bmesh.new()
 try:
     bm.from_mesh(mesh)
-    expected=676 if '--legacy' in sys.argv[sys.argv.index('--')+1:] else 686
+    args=sys.argv[sys.argv.index('--')+1:]
+    expected=2312 if '--high' in args else 676 if '--legacy' in args else 686
     assert len(bm.faces)==expected and all(len(f.verts)==4 for f in bm.faces)
     assert all(e.is_manifold for e in bm.edges)
     assert len(bm.verts)-len(bm.edges)+len(bm.faces)==2
