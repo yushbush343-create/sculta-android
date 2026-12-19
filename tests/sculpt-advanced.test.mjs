@@ -474,3 +474,16 @@ test('indexed neighbor brushes stage changes while reading the same pre-dab mesh
  assert.deepEqual(staged.before,original.before);
  assert.deepEqual(callbacks,writes);
 });
+
+test('a viewport-prepared protection mask is checked once per stroke and invalidated on buffer replacement',async()=>{
+ const {prepareStrokeProtection}=await import('../app/src/main/assets/js/sculpt-core.mjs');
+ const positions=Float32Array.of(-1,0,0,0,0,0,1,0,0),mask=Float32Array.of(1,0,0);
+ const stroke=beginSculptStroke('prepared');
+ let scans=0;
+ Object.defineProperty(mask,'some',{value(fn){scans++;return Float32Array.prototype.some.call(this,fn);}});
+ prepareStrokeProtection(stroke,mask,3);
+ const dab={positions,stroke,vertexMask:mask,center:[0,0,0],normal:[0,0,1],radius:.3};
+ applySculptBrushSample(dab);applySculptBrushSample(dab);
+ assert.equal(scans,1);
+ assert.throws(()=>applySculptBrushSample({...dab,vertexMask:Float32Array.of(NaN,0,0)}),/finite 0–1/);
+});

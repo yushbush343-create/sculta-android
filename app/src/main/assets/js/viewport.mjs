@@ -19,7 +19,7 @@ import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
-import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
+import {pressureValue,strokeDabs,sculptPointerSamples,prepareStrokeProtection} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
 import {visibleBounds} from './visible-bounds.mjs';
@@ -679,6 +679,7 @@ export class ScultaViewport {
   }
 
   filterSculptMask(operation) {
+    if(this.sculptStroke||this.shapeDrag)this.handleSculptInterrupted();
     const mesh=this.selectedObject;
     if(!mesh?.geometry?.index) throw Error('Select an indexed mesh.');
     const mask=mesh.userData.scultaMask || new Float32Array(mesh.geometry.attributes.position.count);
@@ -850,20 +851,27 @@ export class ScultaViewport {
       const blocked=coarse?'':sculptLayerShapeBlock(layersFor.get(found.mesh));
       if(blocked){this.onLayerWarning?.(blocked);return;}
     }
-    this.sculptPointerId = event.pointerId;
-    this.sculptStroke = beginSculptStroke(found.mesh.uuid);
+    const stroke = beginSculptStroke(found.mesh.uuid);
     const locked=lockedVertices(found.mesh.geometry);
     if (locked) {
-      this.sculptStroke.locked=locked;
-      this.sculptStroke.protection=Float32Array.from(locked,(value,i)=>value || found.mesh.userData.scultaMask?.[i] || 0);
+      stroke.locked=locked;
+      stroke.protection=Float32Array.from(locked,(value,i)=>value || found.mesh.userData.scultaMask?.[i] || 0);
     }
     if (this.sculptSettings.mode !== 'sculpt') {
       const count = found.mesh.geometry.getAttribute('position').count;
       const mask=found.mesh.userData.scultaMask;
-      this.sculptStroke.hadMask=mask instanceof Float32Array && mask.length===count;
-      if(!this.sculptStroke.hadMask)found.mesh.userData.scultaMask=new Float32Array(count);
-      this.sculptStroke.maskMode = this.sculptSettings.mode;
+      stroke.hadMask=mask instanceof Float32Array && mask.length===count;
+      if(!stroke.hadMask)found.mesh.userData.scultaMask=new Float32Array(count);
+      stroke.maskMode = this.sculptSettings.mode;
+    } else {
+      const mask=stroke.protection??found.mesh.userData.scultaMask?.slice();
+      if(mask){
+        prepareStrokeProtection(stroke,mask,found.mesh.geometry.attributes.position.count);
+        stroke.protection=mask;
+      }
     }
+    this.sculptPointerId = event.pointerId;
+    this.sculptStroke = stroke;
     if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
     const geometryRadius = found.mesh.geometry.boundingSphere?.radius || 0;
     this.sculptStroke.geometryRadius = geometryRadius;

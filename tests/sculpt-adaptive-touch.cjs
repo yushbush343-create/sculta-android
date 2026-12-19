@@ -304,6 +304,17 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#sculpt-mode','sculpt');
     console.log('PASS fast mask stroke fills the middle with one undo entry');
    }
+   if(process.env.SCULTA_MASK_FILTER_INTERRUPT==='1'){
+    await contact('pointerdown','pen',61,1);
+    assert.notDeepEqual(await mesh(),plain);
+    await page.tap('#sculpt-mask-invert');
+    await contact('pointerup','pen',61,0);
+    const filtered=await mesh();
+    assert.deepEqual(filtered.p,plain.p);
+    assert.deepEqual(filtered.mask,plain.mask.map(v=>1-v));
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    console.log('PASS mask filter cancels pending sculpt stroke before replacing protection');
+   }
    if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){
     await contact('pointerdown','pen',33,1);
     assert.notDeepEqual(await mesh(),plain);

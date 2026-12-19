@@ -178,6 +178,19 @@ function mirroredVector(value, axis, origin = [0, 0, 0]) {
   return result;
 }
 
+const preparedProtection=new WeakMap();
+function validateVertexProtection(mask,count){
+  if(mask!=null&&(!(mask instanceof Float32Array||mask instanceof Float64Array)||
+    mask.length!==count||mask.some(v=>!Number.isFinite(v)||v<0||v>1)))
+    throw new TypeError('Vertex mask must contain one finite 0–1 value per vertex.');
+}
+// The viewport passes a private, unchanged stroke snapshot. Public direct
+// calls still validate their arrays unless explicitly prepared.
+export function prepareStrokeProtection(stroke,mask,count){
+  validateVertexProtection(mask,count);
+  preparedProtection.set(stroke,mask);
+}
+
 export function applySculptBrushSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
   falloff = 'smooth', brush = 'draw', alpha='round', stamp=null, rotation=1, symmetry = [], vertexMask = null, geometryRadius = null,
@@ -203,10 +216,8 @@ export function applySculptBrushSample({
     throw new TypeError('Symmetry must contain unique x, y, or z axes.');
   }
   const vertexCount = positions.length / 3;
-  if (vertexMask != null && (!(vertexMask instanceof Float32Array || vertexMask instanceof Float64Array) ||
-      vertexMask.length !== vertexCount || vertexMask.some((value) => !Number.isFinite(value) || value < 0 || value > 1))) {
-    throw new TypeError('Vertex mask must contain one finite 0–1 value per vertex.');
-  }
+  if(vertexMask!=null&&(vertexMask!==preparedProtection.get(stroke)||vertexMask.length!==vertexCount))
+    validateVertexProtection(vertexMask,vertexCount);
   if (vertexNormals != null && (!(vertexNormals instanceof Float32Array || vertexNormals instanceof Float64Array) || vertexNormals.length !== positions.length)) {
     throw new TypeError('Vertex normals must match the position array.');
   }
