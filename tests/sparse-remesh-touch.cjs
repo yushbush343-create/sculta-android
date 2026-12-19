@@ -529,6 +529,35 @@ const server=http.createServer((req,res)=>{
   }
   assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
+  if(process.env.SCULTA_SPARSE_ROUNDED_BOX==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const mesh=new T.Mesh(new T.BoxGeometry(2,1.6,1.5,8,8,8),new T.MeshStandardMaterial());
+    mesh.name='RoundedBox';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('RoundedBox.glb','',btoa(Array.from(bytes,x=>String.fromCharCode(x)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'RoundedBox'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const before=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','40');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.fill('#remesh-budget','40000');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/Watertight/i}).waitFor();
+   assert.deepEqual(await read(),before);
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const after=await read();
+   assert.notDeepEqual(after.idx,before.idx);
+   await page.tap('#undo-button');assert.deepEqual(await read(),before);
+   await page.tap('#redo-button');assert.deepEqual(await read(),after);
+   console.log('PASS 40-cell rectangular scanline remesh applies with exact undo and redo');
+  }
   if(process.env.SCULTA_SPARSE_TINY_SHELL==='1'){
    await page.evaluate(async()=>{
     const T=await import('/vendor/three/build/three.module.js');

@@ -148,14 +148,23 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   }
  }
  if(!faces.length)throw new Error('No closed sparse surface at this voxel size.');
- // Exact-zero cases can create unused vertices while dropping empty triangles.
- const used=new Uint8Array(vertices.length),remap=new Uint32Array(vertices.length),positions=[];
+ // Distinct lattice crossings can round to the same exported Float32 point.
+ // Weld only those exact matches and drop collapsed faces before strict
+ // connectivity validation. The caller still verifies the source shell shape.
+ const used=new Uint8Array(vertices.length),remap=new Uint32Array(vertices.length),positions=[],byPoint=new Map();
  for(const i of faces)used[i]=1;
  for(let i=0;i<vertices.length;i++)if(used[i]){
-  remap[i]=positions.length/3;
-  for(let k=0;k<3;k++)positions.push(origin[k]+voxelSize*vertices[i][k]);
+  const point=vertices[i].map((value,k)=>Math.fround(origin[k]+voxelSize*value));
+  const id=key(point);
+  if(!byPoint.has(id)){byPoint.set(id,positions.length/3);positions.push(...point);}
+  remap[i]=byPoint.get(id);
  }
- const p=Float32Array.from(positions),indices=Uint32Array.from(faces,i=>remap[i]);
+ const packed=[];
+ for(let i=0;i<faces.length;i+=3){
+  const a=remap[faces[i]],b=remap[faces[i+1]],c=remap[faces[i+2]];
+  if(a!==b&&a!==c&&b!==c)packed.push(a,b,c);
+ }
+ const p=Float32Array.from(positions),indices=Uint32Array.from(packed);
  const topology=buildSculptConnectivity(p,indices);
  if(topology.boundaryCount)throw new Error('Sparse reconstruction produced an open surface. Increase the band or resolution.');
  return {positions:p,indices,mixedCells,visitedCells:cells.size};

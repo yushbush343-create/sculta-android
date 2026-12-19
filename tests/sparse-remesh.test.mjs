@@ -450,3 +450,12 @@ test('separate shell grids preserve five closed solids under one bounded triangl
  await assert.rejects(sparse.runSparsePreviewInWorker([make(9)],16,35000,true,
   {signMode:'scanline',localShells:true}),/two to eight/);
 });
+
+test('fine scanline remesh keeps a subdivided rectangular solid closed after Float32 rounding',async()=>{
+ const g=new T.BoxGeometry(2,1.6,1.5,8,8,8);
+ const input={positions:g.attributes.position.array,indices:g.index.array};
+ const out=await sparse.runSparsePreviewInWorker([input],40,40000,false,{signMode:'scanline'});
+ assert.equal(out.resolution,40);
+ assert.equal(closedShellSignature(out.positions,out.indices),'2:1');
+ assert.ok(Math.abs(out.volume-4.8)/4.8<.01);
+});
