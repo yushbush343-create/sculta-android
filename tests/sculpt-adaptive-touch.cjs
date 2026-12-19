@@ -280,10 +280,58 @@ const server=http.createServer((req,res)=>{
   const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
   await page.locator('#sculpt-adaptive-status').filter({hasText:/untextured static mesh|UV set|UV coordinate set/}).waitFor();
   assert.deepEqual(await mesh(),beforeGuard);
+  if(process.env.SCULTA_ADAPTIVE_AUTO==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   assert.equal(await page.locator('#sculpt-adaptive-auto').count(),1,'Auto-refine must be explicitly selectable.');
+   assert.equal(await page.locator('#sculpt-adaptive-auto').isChecked(),false);
+   const plain=await mesh();await dab();
+   const manualStroke=await mesh();assert.deepEqual(manualStroke.idx,plain.idx);
+   await page.check('#sculpt-adaptive-auto');await dab();
+   await page.locator('#sculpt-adaptive-status').filter({hasText:'Applied'}).waitFor();
+   const auto=await mesh();assert.notEqual(auto.idx.length,plain.idx.length);
+   await page.tap('#undo-button');
+   const preAuto=await mesh();assert.deepEqual(preAuto.idx,plain.idx);assert.notDeepEqual(preAuto.p,manualStroke.p);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),manualStroke);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),preAuto);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),auto);
+   await page.uncheck('#sculpt-adaptive-auto');
+   await page.evaluate(()=>{
+    qaView.adaptiveWorker?.dispose();
+    let rejectJob;
+    qaView.adaptiveWorker={
+     run(){return new Promise((_,reject)=>{rejectJob=reject;});},
+     cancel(){rejectJob?.(new DOMException('Cancelled','AbortError'));},
+     dispose(){this.cancel();}
+    };
+   });
+   await page.check('#sculpt-adaptive-auto');await dab();
+   assert.equal(await page.evaluate(()=>Boolean(qaView.adaptiveJob)),true);
+   const beforeOptOut=await mesh();
+   await page.uncheck('#sculpt-adaptive-auto');
+   assert.equal(await page.evaluate(()=>Boolean(qaView.adaptiveJob)),false,'Opting out must cancel a pending automatic job.');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:'cancelled'}).waitFor();
+   assert.deepEqual(await mesh(),beforeOptOut);
+   assert.equal(await page.evaluate(()=>Boolean(qaView.adaptiveAnchor)),true,'Opting out keeps the last stroke available for manual refine.');
+   await page.check('#sculpt-adaptive-auto');await page.tap('#sculpt-adaptive');
+   assert.equal(await page.evaluate(()=>Boolean(qaView.adaptiveJob)),true);
+   await page.uncheck('#sculpt-adaptive-auto');
+   assert.equal(await page.evaluate(()=>Boolean(qaView.adaptiveJob)),true,'Opting out must not cancel a manually started job.');
+   await page.tap('#sculpt-adaptive-cancel');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:'cancelled'}).waitFor();
+   await page.evaluate(()=>{qaView.adaptiveWorker=null;});
+   console.log('PASS opt-in refine after release, independent brush/refine undo, and pending auto cancellation');
+  }
   if(process.env.SCULTA_ADAPTIVE_BUDGET==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false,139));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
-   await page.tap('#sculpt-mode-toggle');await dab();
+   await page.tap('#sculpt-mode-toggle');
+   if(process.env.SCULTA_ADAPTIVE_AUTO==='1'){
+    await page.check('#sculpt-adaptive-auto');await dab();
+    await page.locator('#sculpt-adaptive-status').filter({hasText:/auto-refine limit/i}).waitFor();
+    await page.uncheck('#sculpt-adaptive-auto');
+   }else await dab();
    const beforeBudget=await mesh();assert.equal(beforeBudget.p.length/3,19600);
    await page.evaluate(()=>{
     // A valid but intentionally nonlocal edit: move every position and reverse

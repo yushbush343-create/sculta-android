@@ -238,6 +238,7 @@ function renderSculptPanel() {
     viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>2;
   el('sculpt-adaptive-cancel').disabled=!viewport.adaptiveJob;
   el('sculpt-adaptive-detail').disabled=appBusy||!active||!!viewport.adaptiveJob;
+  el('sculpt-adaptive-auto').disabled=appBusy||!active||viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>2;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
     ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'
@@ -462,6 +463,7 @@ async function ensureViewport() {
     viewport.onLevelChange = scheduleCheckpoint;
     viewport.onLayerWarning=message=>notify(message,true);
     viewport.onHistoryChange = updateHistoryButtons;
+    viewport.onAdaptiveStrokeReady = maybeAutoRefine;
     return viewport;
   } catch (error) {
     viewportLoadError = error;
@@ -1007,18 +1009,41 @@ el('sculpt-mode-toggle').addEventListener('click', () => {
     notify(active ? 'Sculpt Mode enabled. Drag on the selected mesh.' : 'Sculpt Mode disabled.');
   } catch (error) { notify(error.message || String(error), true); }
 });
-el('sculpt-adaptive').addEventListener('click',async()=>{
-  const status=el('sculpt-adaptive-status');
+let adaptiveRequest=0, adaptiveAutomatic=false;
+function maybeAutoRefine(){
+  const control=el('sculpt-adaptive-auto');
+  if(!control.checked||control.disabled||!viewport?.adaptiveAnchor||viewport.adaptiveJob)return;
+  const g=viewport.selectedObject?.geometry;
+  if(!g?.index||g.attributes.position.count>2000||g.index.count>12000){
+    el('sculpt-adaptive-status').textContent='Auto-refine limit: 2,000 vertices and 4,000 triangles. Manual refine is still available on supported meshes.';
+    return;
+  }
+  void performAdaptiveRefine(true);
+}
+async function performAdaptiveRefine(automatic=false){
+  const status=el('sculpt-adaptive-status'), request=++adaptiveRequest;
+  adaptiveAutomatic=automatic;
   status.textContent='Refining around the last stroke…';
   try{
     const pending=viewport.refineLastSculptStroke(el('sculpt-adaptive-detail').value);renderSculptPanel();
     const {operations,budgetLimited}=await pending;
+    if(request!==adaptiveRequest)return;
     status.textContent=operations?'Applied '+operations+' local topology edits. Undo restores the prior mesh.':
       budgetLimited?'Mesh limit reached. Try a coarser detail setting or a smaller mesh.':
       'No safe local topology edits at this detail setting.';
     if(operations)scheduleCheckpoint();
-  }catch(error){status.textContent=error.name==='AbortError'?'Refine cancelled.':error.message;}
-  finally{renderSculptPanel();}
+  }catch(error){
+    if(request===adaptiveRequest)status.textContent=error.name==='AbortError'?'Refine cancelled.':error.message;
+  }finally{
+    if(request===adaptiveRequest)adaptiveAutomatic=false;
+    renderSculptPanel();
+  }
+}
+el('sculpt-adaptive').addEventListener('click',()=>performAdaptiveRefine());
+el('sculpt-adaptive-auto').addEventListener('change',({target})=>{
+  if(!target.checked&&adaptiveAutomatic&&viewport?.adaptiveJob){
+    viewport.cancelAdaptiveRefine();renderSculptPanel();
+  }
 });
 el('sculpt-adaptive-cancel').addEventListener('click',()=>{
   viewport?.clearAdaptiveTopology();renderSculptPanel();

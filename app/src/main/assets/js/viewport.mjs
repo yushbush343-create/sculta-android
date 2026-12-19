@@ -807,11 +807,16 @@ export class ScultaViewport {
     }
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
+    if(!stroke.maskMode&&this.adaptiveAnchor)this.onAdaptiveStrokeReady?.();
     return true;
   }
 
   clearAdaptiveTopology(){
     this.adaptiveAnchor=null;
+    this.cancelAdaptiveRefine();
+  }
+
+  cancelAdaptiveRefine(){
     if(this.adaptiveJob){this.adaptiveJob=null;this.adaptiveWorker?.cancel();}
   }
 
