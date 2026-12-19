@@ -42,9 +42,9 @@ test('indexed undo and redo keep query results current',()=>{
 });
 
 import { readFileSync } from 'node:fs';
-test('viewport creates a stroke-local index and passes it to brush and cancellation',()=>{
+test('viewport acquires a cached index and passes it to brush and cancellation',()=>{
  const source=readFileSync(new URL('../app/src/main/assets/js/viewport.mjs',import.meta.url),'utf8');
- assert.match(source,/this\.sculptStroke\.spatialIndex = new SculptSpatialIndex/);
+ assert.match(source,/this\.sculptStroke\.spatialIndex = this\.sculptSpatialCache\.acquire/);
  assert.match(source,/spatialIndex: this\.sculptStroke\.spatialIndex/);
  assert.match(source,/cancelSculptStroke\(mesh\.geometry\.getAttribute\('position'\)\.array, this\.sculptStroke, this\.sculptStroke\.spatialIndex\)/);
 });
@@ -53,4 +53,13 @@ test('construction avoids the dirty-update staging path',()=>{
  class Index extends SculptSpatialIndex { update(){throw Error('constructor must not stage every vertex');} }
  const index=new Index(new Float32Array([0,0,0,1,0,0]),1);
  assert.deepEqual(index.query([0,0,0],2),[0,1]);
+});
+
+import { SculptSpatialCache } from '../app/src/main/assets/js/sculpt-spatial.mjs';
+test('cache reuses unchanged buffers and rebuilds after external version or buffer changes',()=>{
+ const cache=new SculptSpatialCache(), attr={array:new Float32Array([0,0,0,2,0,0]),version:0};
+ const first=cache.acquire(attr,1); assert.equal(cache.acquire(attr,1),first);
+ attr.array[3]=.2; attr.version++; const second=cache.acquire(attr,1); assert.notEqual(second,first); assert.deepEqual(second.query([0,0,0],1),[0,1]);
+ attr.array[3]=2; second.update([1]); attr.version++; cache.markCurrent(attr,second); assert.equal(cache.acquire(attr,1),second);
+ attr.array=attr.array.slice(); assert.notEqual(cache.acquire(attr,1),second);
 });

@@ -1,4 +1,4 @@
-import { SculptSpatialIndex } from './sculpt-spatial.mjs';
+import { SculptSpatialCache } from './sculpt-spatial.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
@@ -664,9 +664,10 @@ export class ScultaViewport {
     const topology = this.topologyByObject.get(found.mesh.uuid);
     const geometry = found.mesh.geometry;
     const vertexCount = geometry.getAttribute('position').count;
-    // Stroke-local ownership avoids stale indices after undo, layers or remeshing.
+    // Reuse the active attribute only while its buffer and version remain current.
     if (!this.sculptStroke.maskMode && vertexCount >= 4096) {
-      this.sculptStroke.spatialIndex = new SculptSpatialIndex(geometry.getAttribute('position').array, this.sculptStroke.brushRadius);
+      this.sculptSpatialCache ??= new SculptSpatialCache();
+      this.sculptStroke.spatialIndex = this.sculptSpatialCache.acquire(geometry.getAttribute('position'), this.sculptStroke.brushRadius);
     }
     if(this.sculptSettings.brush==='smooth') {
       const neighbors = Array.from({ length: vertexCount }, () => new Set());
@@ -760,6 +761,7 @@ export class ScultaViewport {
     }
     this.sculptStroke.lastDabCenter=last;
     position.needsUpdate = true;
+    this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
     found.mesh.geometry.computeVertexNormals();
     found.mesh.geometry.computeBoundingBox();
     found.mesh.geometry.computeBoundingSphere();
@@ -811,6 +813,7 @@ export class ScultaViewport {
       } else {
         cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke, this.sculptStroke.spatialIndex);
         mesh.geometry.getAttribute('position').needsUpdate = true;
+        this.sculptSpatialCache?.markCurrent(mesh.geometry.getAttribute('position'),this.sculptStroke.spatialIndex);
         mesh.geometry.computeVertexNormals();
       }
       mesh.geometry.computeBoundingBox();
