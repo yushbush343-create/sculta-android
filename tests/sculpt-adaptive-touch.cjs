@@ -2233,6 +2233,61 @@ const server=http.createServer((req,res)=>{
    await page.tap('#cage-toggle');
    console.log('PASS moving a cage point rejects the face flip and commits a safe drag normally');
   }
+  if(process.env.SCULTA_CAGE_DENSE_WRAP==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const source=new T.Mesh(new T.SphereGeometry(1,112,96),new T.MeshStandardMaterial());
+    source.name='ShrinkwrapQA';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(source,{binary:true}));
+    await onNativeImport('ShrinkwrapQA.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'ShrinkwrapQA'}).first().tap();
+   await page.selectOption('#workspace','all');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const {generate}=await import('/js/guided.mjs');
+    const {SphereGeometry}=await import('/vendor/three/build/three.module.js');
+    const cage=generate(new SphereGeometry(1,32,24),1,undefined,4);
+    cage.points=cage.points.map(p=>p.map(v=>v*1.04));
+    cages.set(qaView.selectedObject,cage);
+    window.denseWrapJobs=0;window.holdWrap=true;
+    const post=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(payload,...args){
+     if(payload?.wrap){denseWrapJobs++;if(holdWrap)return;}
+     return post.call(this,payload,...args);
+    };
+   });
+   await page.tap('#cage-toggle');
+   const read=()=>page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const m=qaView.selectedObject;
+    return {cage:cages.get(m),source:Array.from(m.geometry.attributes.position.array)};
+   });
+   const start=await read(),report=page.locator('#cage-report');
+   await page.tap('[data-cage=wrap]');
+   assert.equal(await page.evaluate(()=>denseWrapJobs),1,'Use the worker for dense shrinkwrap.');
+   assert.match(await report.textContent(),/Shrinkwrapping cage/);
+   const details=page.locator('#cage-panel details').first();
+   if(!await details.evaluate(e=>e.open))await page.tap('#cage-panel details > summary');
+   await page.tap('[data-cage=cancel]');
+   assert.deepEqual(await read(),start);
+   assert.equal(await page.locator('[data-cage=undo]').isDisabled(),true);
+   await page.evaluate(()=>{holdWrap=false;});
+   await page.tap('[data-cage=wrap]');
+   for(let i=0;i<160&&await page.locator('[data-cage=undo]').isDisabled();i++)await page.waitForTimeout(50);
+   assert.equal(await page.evaluate(()=>denseWrapJobs),2);
+   const result=await read();
+   assert.deepEqual(result.source,start.source);
+   assert.deepEqual(result.cage.faces,start.cage.faces);
+   assert.ok(result.cage.points.every(p=>Math.abs(Math.hypot(...p)-1)<.002));
+   assert.ok(start.cage.points.every(p=>Math.hypot(...p)>1.03));
+   await page.tap('[data-cage=undo]');assert.deepEqual(await read(),start);
+   await page.tap('[data-cage=redo]');assert.deepEqual(await read(),result);
+   await page.tap('#cage-toggle');
+   console.log('PASS dense worker shrinkwrap preserves the source, cancels safely and undoes exactly');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

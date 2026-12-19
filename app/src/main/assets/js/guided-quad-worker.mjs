@@ -1,8 +1,8 @@
 import {BufferGeometry,BufferAttribute} from '../vendor/three/build/three.module.js';
 import {generate} from './guided.mjs';
-import {pairSourceTriangles} from './retopo.mjs';
+import {edit,pairSourceTriangles} from './retopo.mjs';
 import {voxelQuadCage} from './voxel-quad-cage.mjs';
-import {transferQuadCageUvs,transferQuadCagePaint,transferSkinWeights} from './region-transfer.mjs';
+import {createSurfaceProjection,nearestStableCagePoint,transferQuadCageUvs,transferQuadCagePaint,transferSkinWeights} from './region-transfer.mjs';
 import {prepareMeshRenderData,packMeshRenderIndices} from './mesh-render-data.mjs';
 
 export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,faceIds,materialIds,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false},onProgress){
@@ -19,6 +19,20 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
     return strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds}):generate(geometry,axis,bands,resolution);
   }
   finally{geometry.dispose();}
+}
+
+export function projectCageShrinkwrap({positions,indices,cage,ids}){
+  if(!(positions instanceof Float32Array)||positions.length<9||positions.length%3||
+     positions.length>270000||!positions.every(Number.isFinite))throw Error('Invalid shrinkwrap mesh.');
+  const vertices=positions.length/3;
+  const ix=indices??Uint32Array.from({length:vertices},(_,i)=>i);
+  if(!(ix instanceof Uint16Array)&&!(ix instanceof Uint32Array)||ix.length<3||
+     ix.length%3||ix.length>90000||ix.some(i=>i>=vertices))throw Error('Invalid shrinkwrap mesh.');
+  if(!Array.isArray(cage?.points)||!Array.isArray(ids)||new Set(ids).size!==ids.length||
+     ids.some(i=>!Number.isInteger(i)||i<0||i>=cage.points.length))throw Error('Invalid shrinkwrap selection.');
+  const projection=createSurfaceProjection([{positions,indices:ix}]);
+  const wrapped=edit(cage,'wrap',ids,point=>nearestStableCagePoint(projection,point));
+  return {cage:wrapped,triangleChecks:projection.stats().triangleChecks};
 }
 
 // Group whole panels by slot off-thread. Keep face-set IDs aligned with
@@ -53,7 +67,9 @@ export function projectCageAttributes({source,target,maxDistance,paintOnly}){
 if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalScope)
   globalThis.addEventListener('message',event=>{
     try{
-      if(event.data?.skin){
+      if(event.data?.wrap){
+        globalThis.postMessage({wrap:projectCageShrinkwrap(event.data.wrap)});
+      }else if(event.data?.skin){
         const {source,target,maxDistance,normals}=event.data.skin;
         const result=transferSkinWeights(source,target,maxDistance,{normals});
         globalThis.postMessage({skin:result},[result.skinIndices.buffer,result.skinWeights.buffer]);

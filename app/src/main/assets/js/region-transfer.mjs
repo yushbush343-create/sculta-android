@@ -86,6 +86,32 @@ export function nearestSurfacePlane(context,point,limit){
   return {point:nearest.toArray(),normal:face.triangle.getNormal(new Vector3()).toArray()};
 }
 
+// Cage snapping retains the old scan's exact tie-break: the first
+// source triangle wins when two distinct points are equidistant.
+export function nearestStableCagePoint(context,coords){
+  const point=new Vector3(...coords),temp=new Vector3(),nearest=new Vector3();
+  let best=Infinity,first=Infinity;
+  const lower=node=>node.bounds.clampPoint(point,temp).distanceToSquared(point);
+  function visit(node){
+    if(node.faces){
+      for(const item of node.faces){
+        context.visit();
+        const d=item.triangle.closestPointToPoint(point,temp).distanceToSquared(point);
+        if(d<best||d===best&&item.sourceFace<first){
+          best=d;first=item.sourceFace;nearest.copy(temp);
+        }
+      }
+      return;
+    }
+    const a=lower(node.left),b=lower(node.right);
+    if(Math.min(a,b)<=best)visit(a<=b?node.left:node.right);
+    if(Math.max(a,b)<=best)visit(a<=b?node.right:node.left);
+  }
+  visit(context.root);
+  if(!Number.isFinite(best))throw Error('No safe source surface for shrinkwrap.');
+  return nearest.toArray();
+}
+
 export function nearestSurfaceDistance(context,point){
   return closest(context.root,new Vector3(...point),context.visit).distance;
 }

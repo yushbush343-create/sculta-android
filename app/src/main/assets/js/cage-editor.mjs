@@ -43,7 +43,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     const previous=view.closedCage;
     const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
     view.closedCage=null;
-    let moving=false, auto=false, preview=null, paired=null, guideJob=null,guideCleanup=null,stressFrame=0;
+    let moving=false, auto=false, preview=null, paired=null, guideJob=null,guideCleanup=null,guideLabel='',stressFrame=0;
     const axis=el('axis'),tool=el('tool'),bent=el('bent');
     axis.selectedIndex=cage.bands?.axis??1;
     tool.selectedIndex=0;
@@ -162,7 +162,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         dots.renderOrder=active?102:101;
         overlay.add(dots);
       }
-      el('report').textContent=[guideJob?'Projecting quads…':preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
+      el('report').textContent=[guideJob?guideLabel:preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
         info.quads+'/'+display.faces.length+' quads',...(display.voxelDensity?['Auto used '+display.voxelDensity+' cells']:[]),
         info.poles+' poles',info.stretched+' stretched',info.winding+' winding conflicts',info.pinched.length+' pinched vertices',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
       for(const [name,stack] of [['undo',undo],['redo',redo]])
@@ -240,6 +240,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const version=revision(position),indexVersion=revision(index),posArray=position.array,indexArray=index?.array;
       const worker=new Worker(new URL('./guided-quad-worker.mjs',import.meta.url),{type:'module'});
       guideJob=worker;guideCleanup=onAbandon;
+      guideLabel=message.wrap?'Shrinkwrapping cage…':'Projecting quads…';
       const finish=({data})=>{
         if(guideJob!==worker)return;
         stopGuide(false);
@@ -423,6 +424,13 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         } else if(action==='undo'||action==='redo') {
           return view.stepHistory(action,'cage');
         } else {
+          const count=geometry.index?.count??geometry.attributes.position.count;
+          if(action==='wrap'&&typeof Worker==='function'&&count*(ids.length||cage.points.length)>500000){
+            const {positions,indices}=captureGuidedGeometry(geometry),draft=cage;
+            const transfer=[positions.buffer];if(indices)transfer.push(indices.buffer);
+            return runCageWorker({wrap:{positions,indices,cage:draft,ids}},transfer,
+              data=>commit(data.wrap.cage),()=>cage===draft);
+          }
           const snap=['wrap','slide','relax'].includes(action)?projector(mesh.geometry,ids.length||cage.points.length):undefined;
           return commit(edit(cage,action,ids,snap));
         }

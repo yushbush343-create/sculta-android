@@ -112,3 +112,18 @@ test('guided capture reads interleaved positions independently of the extra sour
   new T.InterleavedBuffer(Float32Array.from([99,0,0,0,7, 99,1,0,0,7, 99,0,1,0,7]),5),3,1));
  assert.deepEqual(captureGuidedGeometry(g),{positions:Float32Array.from([0,0,0,1,0,0,0,1,0]),indices:null});
 });
+
+test('worker shrinkwrap resolves exact nearest ties in source triangle order without changing live buffers',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {projectCageShrinkwrap}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const {captureGuidedGeometry}=await import('../app/src/main/assets/js/guided.mjs');
+ const source=new T.BoxGeometry(2,2,2),buffers=captureGuidedGeometry(source);
+ const cage={points:[[0,0,0],[0,0,2]],edges:[],faces:[]};
+ const snapshot=structuredClone(cage);
+ const result=projectCageShrinkwrap({...buffers,cage,ids:[]});
+ assert.deepEqual(result.cage.points,[[1,0,0],[0,0,1]]);
+ assert.deepEqual(cage,snapshot);
+ assert.deepEqual(buffers.indices,source.index.array);
+ assert.ok(result.triangleChecks>0&&result.triangleChecks<=2*source.index.count/3);
+ assert.throws(()=>projectCageShrinkwrap({...buffers,indices:Uint16Array.of(0,1,999),cage,ids:[]}),/invalid shrinkwrap mesh/i);
+});
