@@ -282,6 +282,9 @@ export class ScultaViewport {
     this.resizeObserver?.observe(container);
     this.handleResize = () => this.resize();
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('blur',this.handleSculptInterrupted);
+    window.addEventListener('sculta-native-pause',this.handleSculptInterrupted);
+    document.addEventListener('visibilitychange',this.handleSculptVisibility);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
@@ -345,6 +348,25 @@ export class ScultaViewport {
     if (this.shapeDrag?.id === event.pointerId) return this.traceShape(event);
     if (this.sculptStroke && this.sculptPointerId === event.pointerId)
       for(const sample of sculptPointerSamples(event))this.applySculptPointer(sample);
+  };
+
+  handleSculptVisibility = () => {
+    if(document.hidden)this.handleSculptInterrupted();
+  };
+
+  handleSculptInterrupted = () => {
+    if(this.disposed||!this.sculptMode)return;
+    const pointers=[...this.activePointers.keys()];
+    this.activePointers.clear();
+    this.sculptGesture=null;
+    this.pointerStart=null;
+    this.cancelShape();
+    this.cancelActiveSculptStroke();
+    for(const id of pointers){
+      try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}
+      catch{/* A platform cancel may have released the capture already. */}
+    }
+    this.sculptCursor.visible=false;
   };
 
   handleSculptCaptureLost = (event) => {
@@ -4005,6 +4027,9 @@ export class ScultaViewport {
     this.limbHandles?.dispose();
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('blur',this.handleSculptInterrupted);
+    window.removeEventListener('sculta-native-pause',this.handleSculptInterrupted);
+    document.removeEventListener('visibilitychange',this.handleSculptVisibility);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.sculptMaskRays?.clear();
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);

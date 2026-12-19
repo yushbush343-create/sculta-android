@@ -234,6 +234,44 @@ const server=http.createServer((req,res)=>{
     await contact('pointermove','pen',33,1,20);
     assert.deepEqual(await mesh(),plain,'Stale pen samples after capture loss must be ignored.');
    }
+   if(process.env.SCULTA_SCULPT_BACKGROUND==='1'){
+    const interrupt=async(kind)=>page.evaluate(kind=>{
+     if(kind!=='hidden'){window.dispatchEvent(new Event(kind));return;}
+     Object.defineProperty(document,'hidden',{value:true,configurable:true});
+     try{document.dispatchEvent(new Event('visibilitychange'));}
+     finally{delete document.hidden;}
+    },kind);
+    const history=()=>page.evaluate(()=>qaView.sculptUndoHistory.length);
+    const count=await history();
+    for(const [pointer,kind] of [[71,'blur'],[72,'hidden'],[75,'sculta-native-pause']]){
+     await contact('pointerdown','pen',pointer,1);
+     assert.notDeepEqual(await mesh(),plain);
+     await interrupt(kind);
+     assert.deepEqual(await mesh(),plain,'Backgrounding must roll back an unfinished pen stroke.');
+     await contact('pointermove','pen',pointer,1,25);
+     await contact('pointerup','pen',pointer,0,25);
+     assert.deepEqual(await mesh(),plain,'Stale samples cannot revive an interrupted gesture.');
+     assert.equal(await history(),count);
+    }
+    await page.selectOption('#sculpt-mode','paint');
+    await contact('pointerdown','pen',73,1);
+    assert.notDeepEqual(await mesh(),plain);
+    await interrupt('hidden');
+    assert.deepEqual(await mesh(),plain,'Backgrounding must restore the exact prior mask.');
+    await contact('pointerup','pen',73,0);
+    assert.equal(await history(),count);
+    await page.selectOption('#mask-shape','box');
+    await contact('pointerdown','pen',74,1);
+    assert.equal(await page.locator('.mask-outline').count(),1);
+    await interrupt('blur');
+    assert.equal(await page.locator('.mask-outline').count(),0);
+    await contact('pointerup','pen',74,0,35);
+    assert.equal(await history(),count);
+    assert.deepEqual(await mesh(),plain);
+    await page.selectOption('#mask-shape','brush');
+    await page.selectOption('#sculpt-mode','sculpt');
+    console.log('PASS focus/visibility loss restores unfinished pen and mask edits without adding history');
+   }
    await dab();assert.notDeepEqual(await mesh(),plain,'A fresh finger works again after pen cancellation');
    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
    console.log('PASS simulated pen pressure, palm-first takeover, palm rejection, and finger recovery');

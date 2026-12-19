@@ -564,6 +564,16 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (webView != null) {
+            // Some WebViews do not forward a pointer cancel when their host
+            // activity pauses. Release unfinished sculpt edits in the editor.
+            webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-pause'))", null);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         stopMcpTunnelInternal();
         for (CompletableFuture<String> future : pendingMcpRequests.values()) future.completeExceptionally(new IllegalStateException("Sculta activity closed."));
