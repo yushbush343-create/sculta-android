@@ -218,17 +218,20 @@ function pelvisCenter(positions,lo,hi){
 
 function inferLoweredArms(positions, lo, hi) {
   const H = hi[1] - lo[1], cx = pelvisCenter(positions,lo,hi), cz = (hi[2] + lo[2]) / 2;
-  const core = [], clouds = [[],[]];
+  const core = [], chest = [], clouds = [[],[]];
   for (let i = 0; i < positions.length; i += 3) {
     const x = (positions[i] - cx) / H, y = (positions[i + 1] - lo[1]) / H, z = (positions[i + 2] - cz) / H;
     const outward = Math.abs(x);
-    if (y > .70 && y < .78 && outward > .06 && outward < .14) core.push(outward);
+    if (y > .70 && y < .78 && outward > .06 && outward < .14) {
+      core.push(outward);
+      if(y<.755)chest.push(outward);
+    }
     if (y > .33 && y < .83 && outward > .155) clouds[x > 0 ? 0 : 1].push([outward,y,z]);
   }
   if (core.length < 10) return null;
-  core.sort((a,b) => a-b);
-  // The shoulder pivot sits slightly outside the recovered upper torso outline.
-  const shoulderX = Math.min(.135, core[Math.floor(core.length * .72)] + .006);
+  // Use a central chest width rather than outer shoulder/sleeve samples.
+  // Fall back to the wider band if a sparse mesh has too few chest samples.
+  const shoulderX = Math.min(.135, median(chest.length>=10?chest:core) + .006);
   const arms = clouds.map(points => bentArmCandidate(points, shoulderX) ?? armCandidate(points, shoulderX));
   if (arms.some(arm => !arm) || Math.abs(arms[0][0][1] - arms[1][0][1]) > .07 || Math.abs(arms[0][2][1] - arms[1][2][1]) > .105) return null;
   const out = {};

@@ -290,6 +290,8 @@ try:
         page.tap('[data-motion=ease]')
         expect(page.locator('#motion-status')).to_contain_text('Bézier curve applied')
         curved=export('scultaproject')
+        if file:=os.getenv('SCULTA_CHARACTER_PROJECT'):
+            Path(file).write_bytes(base64.b64decode(curved))
         payload=json.loads(base64.b64decode(curved))
         assert payload['animationTracks'][0]['keyframes'][0]['ease'][0]==.75
         page.evaluate("async bytes => window.onNativeImport('Curved.scultaproject','',bytes)",curved)
@@ -362,6 +364,10 @@ try:
                         stack.append(neighbor)
                 assert all(any(abs(xyz[3*v+1])<1e-6 and xyz[3*v]*sign>0 for v in visited) for sign in [-1,1])
                 print('PASS both soles are part of the same reopened skin as the head',flush=True)
+                if os.environ.get('SCULTA_CONNECTED_SHOULDERS')=='1':
+                    assert max(neighbors,key=lambda v:xyz[3*v]) in visited
+                    assert min(neighbors,key=lambda v:xyz[3*v]) in visited
+                    print('PASS both hands are part of the same reopened skin as the head and soles',flush=True)
             print('PASS body stations use shared edges in the reopened editor GLB',flush=True)
         timeline=next(a for a in doc['animations'] if a['name']=='Timeline')
         sampler=timeline['samplers'][next(c for c in timeline['channels'] if c['target']['path']=='translation')['sampler']]

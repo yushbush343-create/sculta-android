@@ -21,7 +21,7 @@ const DEFAULT_HAIR = { strands:80, length:.12, seed:1, curl:0, color:'#6f583e' }
 
 // ---- create ---------------------------------------------------------------------------------------------------
 
-function loft(points,radii,spans,{capStart=false,capEnd=false}={}){
+function loft(points,radii,spans,{capEnd=false,omit=null}={}){
   const ring=RING, positions=[],indices=[];
   const stations=spans.reduce((a,b)=>a+b,0);
   for(let span=0;span<spans.length;span++){
@@ -45,11 +45,11 @@ function loft(points,radii,spans,{capStart=false,capEnd=false}={}){
     }
   }
   for(let s=0;s<stations;s++)for(let k=0;k<ring;k++){
+    if(omit?.(s,k))continue;
     const p=s*ring+k,q=s*ring+(k+1)%ring;
     indices.push(p,q,p+ring,q,q+ring,p+ring);
   }
   for(let k=1;k<ring-1;k++){
-    if(capStart)indices.push(0,k+1,k);
     if(capEnd){
       const end=stations*ring;
       indices.push(end,end+k,end+k+1);
@@ -105,11 +105,14 @@ export function buildBody(marks) {
   const shoulderY=P('shoulder.L')[1],chinY=marks.chin[1],neckR=H*.04;
   const collarY=shoulderY+Math.min(H*.024,(chinY-shoulderY)*.45);
   const neckTop=chinY-Math.min(headH*.17,(chinY-collarY)*.5);
-  // Taper the shoulder into a shared collar, then leave the top ring for the jaw bridge.
+  // Taper the shoulder into a shared collar, leaving two side sockets.
+  const bodySteps=[3,3,2,2,3],socketRow=bodySteps[0]+bodySteps[1]+bodySteps[2]-1;
+  const socketCols=[7,1];
   parts.push(loft([...['crotch','waist','chest','shoulder'].map(id=>[0,P(id+'.L')[1],0]),
     [0,collarY,0],[0,neckTop,0]],
     [...widths.map((width,i)=>[width*[.73,.64,.72,.58][i],width]),
-      [neckR*.86,neckR],headR*.45],[3,3,2,2,3]));
+      [neckR*.86,neckR],headR*.45],bodySteps,
+    {omit:(row,k)=>row===socketRow&&socketCols.some(col=>k>=col&&k<col+4)}));
   const head = { chinY, headH, headR, neckTop };
   const surface=buildHead(head,{capBottom:false});
   head.firstVertex=parts.reduce((n,p)=>n+p.positions.length/3,0);
@@ -118,12 +121,14 @@ export function buildBody(marks) {
   head.vertexCount=surface.positions.length/3;
   parts.push(surface);
   const armLen=P('shoulder.L')[1]-P('wrist.L')[1],sx=P('shoulder.L')[0],y=P('shoulder.L')[1];
-  const crotch=P('crotch.L')[1],thighTop=crotch-H*.028,legStarts=[];
+  const crotch=P('crotch.L')[1],thighTop=crotch-H*.028,legStarts=[],armStarts=[];
   for (const s of [1, -1]) {
-    // Begin inside the torso and cap the shoulder so side views cannot see into the arm.
-    parts.push(loft([[s*sx*.70,y-H*.027,0],[s*(sx+armLen*.52),y,0],
+    // Each arm starts beyond the chest and joins the open torso rim.
+    armStarts.push(parts.reduce((n,p)=>n+p.positions.length/3,0));
+    const shoulderX=Math.max(sx*.94,widths[2]+H*.01);
+    parts.push(loft([[s*shoulderX,y-H*.004,0],[s*(sx+armLen*.52),y,0],
       [s*(sx+armLen),y,0],[s*(sx+armLen+H*.1),y,0]],
-    [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capStart:true,capEnd:true}));
+    [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capEnd:true}));
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
     const leg=loft([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
@@ -139,6 +144,11 @@ export function buildBody(marks) {
   // One shared front-to-back crotch seam splits the torso rim into two thigh sockets.
   bridge.push(...stitchRings([0,11,10,9,8,7,6,center],ringIds(legStarts[0],RING,6),ticks),
     ...stitchRings([6,5,4,3,2,1,0,center],ringIds(legStarts[1],RING),ticks));
+  for(const [i,col] of socketCols.entries()){
+    const low=socketRow*RING+col,high=(socketRow+1)*RING+col;
+    const socket=[low,low+1,low+2,low+3,low+4,high+4,high+3,high+2,high+1,high];
+    bridge.push(...stitchRings(socket,ringIds(armStarts[i],RING,1),[0,1,2,3,4,6,7,8,9,10,12]));
+  }
   const skin=new Uint32Array(indices.length+bridge.length);
   skin.set(indices);skin.set(bridge,indices.length);
   return {positions,indices:skin,head};

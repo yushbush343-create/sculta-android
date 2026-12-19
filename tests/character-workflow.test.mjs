@@ -168,18 +168,6 @@ test('generated head, hands and shoes have faces over the exposed ends', () => {
   assert.ok(cap(1,yMax),'crown');
   assert.ok(cap(0,xMax)&&cap(0,-xMax),'hands');
   assert.ok(!cap(1,body.head.neckTop),'the connected neck has no internal cap');
-  for (const sign of [1,-1]) {
-    const [x,y] = marks['shoulder.L'], h = marks.height;
-    const origin=[sign*x*.70,y-h*.027,0];
-    const dx=sign*(x*.30+(y-marks['wrist.L'][1])*.52), dy=h*.027;
-    let faces=0;
-    for(let i=0;i<indices.length;i+=3){
-      if([indices[i],indices[i+1],indices[i+2]].every(v=>
-        Math.abs(pos[v*3]-origin[0])<h*.04 && Math.abs(pos[v*3+1]-origin[1])<h*.04 &&
-        Math.abs(dx*(pos[v*3]-origin[0])+dy*(pos[v*3+1]-origin[1]))<1e-6)) faces++;
-    }
-    assert.equal(faces,10,'shoulder cap has all ten triangles');
-  }
   assert.ok(cap(1,0),'flat soles');
 });
 
@@ -355,5 +343,20 @@ test('the neutral pelvis joins both legs to one closed head-torso skin component
   }
   assert.ok([...ids].some(id=>positions[id*3+1]===0&&positions[id*3]>0));
   assert.ok([...ids].some(id=>positions[id*3+1]===0&&positions[id*3]<0));
+ }
+});
+
+test('the six templates have one closed neutral skin through both shoulders',async()=>{
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const {marks}=createCharacter({bodyType,hair:{strands:2}}),{positions,indices,head}=buildBody(marks);
+  const topology=buildSculptConnectivity(positions,indices);
+  assert.equal(topology.boundaryCount,0);
+  const start=topology.vertexFaces[head.firstVertex][0],visited=new Set([start]),queue=[start];
+  for(let i=0;i<queue.length;i++)for(let j=0;j<3;j++){
+   const neighbor=Math.floor(topology.twin[queue[i]*3+j]/3);
+   if(!visited.has(neighbor)){visited.add(neighbor);queue.push(neighbor);}
+  }
+  assert.equal(visited.size,topology.faces.length,bodyType+' both arms must share the torso skin');
  }
 });
