@@ -881,7 +881,7 @@ export class ScultaViewport {
     this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode), hadMask:stroke.hadMask });
     if(!stroke.maskMode&&stroke.adaptiveLastCenter){
       const axes=this.sculptSettings.symmetry.map(axis=>({axis,offset:stroke.symmetryOrigin[['x','y','z'].indexOf(axis)]}));
-      const mirror=axes.length===2?{axes}:axes[0];
+      const mirror=axes.length>1?{axes}:axes[0];
       const position=stroke.adaptiveLastCenter,centers=stroke.adaptiveCenters.slice(0,MAX_ADAPTIVE_CENTERS-1);
       if(centers.at(-1)!==position)centers.push(position);
       this.adaptiveAnchor={mesh,position,centers,radius:stroke.brushRadius,mirror};
@@ -931,7 +931,6 @@ export class ScultaViewport {
     const channels=[g.attributes.uv,g.attributes.uv1];
     if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&!channels[value.channel??0]))
       throw new Error('Adaptive refine supports textures on UV sets 0 and 1 only.');
-    if(this.sculptSettings.symmetry.length>2)throw new Error('Adaptive refine supports up to two mirror axes.');
   }
 
   getEditableTopology(mesh){
@@ -985,7 +984,7 @@ export class ScultaViewport {
     try{
       const options={center:anchor.position,radius:anchor.radius,
         ...(anchor.centers?.length>1?{centers:anchor.centers}:{}),
-        targetLength:anchor.radius*ratio,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})};
+        targetLength:anchor.radius*ratio,maxOperations:axes.length===3?8:4,...(anchor.mirror?{mirror:anchor.mirror}:{})};
       const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||

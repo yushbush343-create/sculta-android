@@ -82,13 +82,13 @@ export function matchValidatedMirrorFaces(positions,faces,{axis='x',offset=0,tol
  return {axis,offset,tolerance:limit,partner,onPlane};
 }
 
-// One or two orthogonal axes for a single adaptive operation group.
+// Up to three orthogonal mirror axes for a single adaptive operation group.
 export function adaptiveMirrorAxes(options={}){
  if(!options||typeof options!=='object'||Array.isArray(options))throw new TypeError('Invalid mirror options.');
  const multiple=Object.hasOwn(options,'axes');
  if(multiple&&Object.keys(options).some(k=>k!=='axes'))throw new TypeError('Use either a single mirror axis or an axes list.');
  const axes=multiple?options.axes:[options];
- if(!Array.isArray(axes)||axes.length<1||axes.length>2)throw new RangeError('One or two distinct mirror axes are supported.');
+ if(!Array.isArray(axes)||axes.length<1||axes.length>3)throw new RangeError('Use one to three distinct mirror axes.');
  const result=axes.map(v=>{
   if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['axis','offset','tolerance'].includes(k)))
    throw new TypeError('Invalid mirror options.');
@@ -102,8 +102,9 @@ export function adaptiveMirrorAxes(options={}){
 }
 
 export function checkCommutingMirrorMaps(info){
- if(info.length===2){
-  const [a,b]=info.map(m=>m.partner);
-  if(a.length!==b.length||a.some((v,i)=>b[v]!==a[b[i]]))throw new Error('Mirror axes do not form consistent vertex partners.');
+ for(let i=0;i<info.length;i++)for(let j=i+1;j<info.length;j++){
+  const a=info[i].partner,b=info[j].partner;
+  if(a.length!==b.length||a.some((v,k)=>b[v]!==a[b[k]]))
+   throw new Error('Mirror axes do not form consistent vertex partners.');
  }
 }

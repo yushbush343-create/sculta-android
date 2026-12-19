@@ -490,7 +490,7 @@ export class SculptStableFaces {
   return this.#publishCollapses(edges.map(([a,b])=>this.#stageCollapse(a,b,true)));
  }
  #checkOrbit(edges){
-  if(!Array.isArray(edges)||![2,4].includes(edges.length)||edges.some(e=>!Array.isArray(e)||e.length!==2)||
+  if(!Array.isArray(edges)||![2,4,8].includes(edges.length)||edges.some(e=>!Array.isArray(e)||e.length!==2)||
     new Set(edges.flat()).size!==2*edges.length)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
  }
  #stageCollapse(a,b,protectMasked){

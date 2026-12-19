@@ -86,7 +86,7 @@ test('worker mirror jobs prepare symmetric output with shared caps and reject ma
  assert.equal(out.render.normals.length,30);
  assert.equal(runTopologyJob({mesh,options:{...options,maxVertices:9}}).budgetLimited,true);
  assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:true}}),/mirror options/i);
- assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:{axes:[{axis:'x'},{axis:'y'},{axis:'z'}]}}}),/one or two distinct mirror axes/i);
+ assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:{axes:[{axis:'x'},{axis:'y'},{axis:'z'},{axis:'x'}]}}}),/one to three distinct mirror axes/i);
 });
 
 test('worker preserves UV0 and UV1 buffers without neutering either source',async()=>{

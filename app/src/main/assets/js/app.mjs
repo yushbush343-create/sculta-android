@@ -250,10 +250,10 @@ function renderSculptPanel() {
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob||
-    viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>2;
+    viewport.sculptSettings.mode!=='sculpt';
   el('sculpt-adaptive-cancel').disabled=!viewport.adaptiveJob;
   el('sculpt-adaptive-detail').disabled=appBusy||!active||!!viewport.adaptiveJob;
-  el('sculpt-adaptive-auto').disabled=appBusy||!active||viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>2;
+  el('sculpt-adaptive-auto').disabled=appBusy||!active||viewport.sculptSettings.mode!=='sculpt';
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
     ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'

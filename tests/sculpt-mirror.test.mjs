@@ -153,3 +153,22 @@ test('mirror pairs coincident seam vertices only when their oriented face neighb
 test('indistinguishable overlapping mirror charts remain blocked',()=>{
  assert.throws(()=>buildAdaptiveMirror(chartSeam(true)),/ambiguous mirrored vertex/i);
 });
+
+test('three-axis symmetry edits a complete eight-sided orbit or leaves the mesh alone',()=>{
+ const base=quadrants(),n=base.positions.length/3;
+ const mesh={positions:Float32Array.from([
+  ...base.positions.map((v,i)=>i%3===2?.65:v),
+  ...base.positions.map((v,i)=>i%3===2?-.65:v)
+ ]),indices:Uint32Array.from([...base.indices,...base.indices.map((v,i)=>n+base.indices[i%3===0?i:i%3===1?i+1:i-1])])};
+ const configuration={axes:[{axis:'x'},{axis:'y'},{axis:'z'}]};
+ const opts={center:[1.5,1.5,.65],radius:.3,targetLength:.42,maxOperations:8,mirror:configuration};
+ const before=adaptive.tessellateMirroredSculptRegion(mesh,{...opts,maxOperations:7});
+ assert.equal(before.operations,0);assert.equal(before.mesh,mesh);assert.equal(before.budgetLimited,true);
+ const split=adaptive.tessellateMirroredSculptRegion(mesh,opts);
+ assert.equal(split.operations,8);assert.equal(split.mesh.positions.length/3,n*2+8);
+ assert.equal(split.connectivityBuilds,2);
+ for(const {axis} of configuration.axes)assert.doesNotThrow(()=>buildAdaptiveMirror(split.mesh,{axis}));
+ const mask=new Float32Array(n*2);mask[n*2-4]=1;
+ const protectedResult=adaptive.tessellateMirroredSculptRegion({...mesh,mask},opts);
+ assert.equal(protectedResult.operations,0);
+});
