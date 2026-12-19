@@ -18,8 +18,13 @@ function same(a,b){
   a.indices===b.indices&&a.pVersion===b.pVersion&&a.iVersion===b.iVersion;
 }
 
+function padBox(box){
+ box.expandByScalar(1e-9*Math.max(1,Math.abs(box.min.x),Math.abs(box.min.y),Math.abs(box.min.z),
+  Math.abs(box.max.x),Math.abs(box.max.y),Math.abs(box.max.z)));
+}
+
 function* build({positions:p,indices}){
- const faces=[],lower=new Vector3(),upper=new Vector3();
+ const faces=[],leaves=[],faceLeaf=new Uint32Array(indices.length/3),lower=new Vector3(),upper=new Vector3();
  for(let i=0;i<indices.length;i+=3){
   const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
   if(a+2>=p.length||b+2>=p.length||c+2>=p.length)return null;
@@ -29,8 +34,8 @@ function* build({positions:p,indices}){
   faces.push({id:i/3,low,high,mid:low.map((v,k)=>(v+high[k])*.5)});
   if(faces.length%1024===0)yield;
  }
- function* tree(list){
-  const box=new Box3();
+ function* tree(list,parent=null,depth=0){
+  const box=new Box3(),node={box,parent,depth};
   let counted=0;
   for(const {low,high} of list){
    box.expandByPoint(lower.fromArray(low));
@@ -39,17 +44,28 @@ function* build({positions:p,indices}){
   }
   // Flat boxes need a small guard band for rays that hit shared triangle
   // edges, where local matrix roundoff can otherwise skip a valid leaf.
-  box.expandByScalar(1e-9*Math.max(1,Math.abs(box.min.x),Math.abs(box.min.y),Math.abs(box.min.z),
-    Math.abs(box.max.x),Math.abs(box.max.y),Math.abs(box.max.z)));
-  if(list.length<=8)return {box,faces:list.map(f=>f.id)};
+  padBox(box);
+  if(list.length<=8){
+   node.faces=list.map(f=>f.id);
+   for(const id of node.faces)faceLeaf[id]=leaves.length;
+   leaves.push(node);
+   return node;
+  }
   const size=box.getSize(lower).toArray(),axis=size.indexOf(Math.max(...size));
   list.sort((a,b)=>a.mid[axis]-b.mid[axis]||a.id-b.id);
   const mid=list.length>>>1;
   if(list.length>2048)yield;
-  const left=yield* tree(list.slice(0,mid)),right=yield* tree(list.slice(mid));
-  return {box,left,right};
+  node.left=yield* tree(list.slice(0,mid),node,depth+1);
+  node.right=yield* tree(list.slice(mid),node,depth+1);
+  return node;
  }
- return yield* tree(faces);
+ const root=yield* tree(faces);
+ const offsets=new Uint32Array(p.length/3+1),incidence=new Uint32Array(indices.length);
+ for(let i=0;i<indices.length;i++){offsets[indices[i]+1]++;if(i%4096===4095)yield;}
+ for(let i=1;i<offsets.length;i++)offsets[i]+=offsets[i-1];
+ const ends=offsets.slice(0,-1);
+ for(let i=0;i<indices.length;i++){incidence[ends[indices[i]]++]=faceLeaf[Math.floor(i/3)];if(i%4096===4095)yield;}
+ return {tree:root,leaves,offsets,incidence};
 }
 
 const idle=fn=>typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(fn,{timeout:200}):setTimeout(fn,0);
@@ -67,16 +83,42 @@ export class SculptMaskRayCache {
    if(this.pending!==expected)return;
    if(!supported(mesh)||!same(expected,signature(mesh))){this.pending=null;return;}
    do{
-    const {value:tree,done}=iterator.next();
+    const {value:state,done}=iterator.next();
     if(done){
      this.pending=null;
-     if(tree)this.entry={...expected,tree};
+     if(state)this.entry={...expected,...state};
      return;
     }
    }while(deadline?.timeRemaining()>2);
    this.schedule(step);
   };
   this.schedule(step);
+ }
+ refit(mesh,moved){
+  this.refittedLeaves=0;
+  const entry=this.entry;
+  if(entry?.mesh!==mesh||!supported(mesh)||!moved?.size)return false;
+  const current=signature(mesh);
+  if(current.pVersion!==entry.pVersion+1||!same({...entry,pVersion:current.pVersion},current)||
+     moved.size>current.p.count/8){this.entry=null;return false;}
+  const {leaves,offsets,incidence,indices,positions}=entry,dirty=new Set();
+  for(const id of moved){
+   if(!Number.isInteger(id)||id<0||id>=current.p.count){this.entry=null;return false;}
+   for(let i=offsets[id];i<offsets[id+1];i++)dirty.add(leaves[incidence[i]]);
+   if(dirty.size>leaves.length/3){this.entry=null;return false;}
+  }
+  const ancestors=new Set(),point=new Vector3();
+  for(const leaf of dirty){
+   leaf.box.makeEmpty();
+   for(const face of leaf.faces)for(let k=0;k<3;k++)
+    leaf.box.expandByPoint(point.fromArray(positions,3*indices[3*face+k]));
+   padBox(leaf.box);
+   for(let box=leaf.parent;box&&!ancestors.has(box);box=box.parent)ancestors.add(box);
+  }
+  for(const node of [...ancestors].sort((a,b)=>b.depth-a.depth))node.box.copy(node.left.box).union(node.right.box);
+  entry.pVersion=current.pVersion;
+  this.refittedLeaves=dirty.size;
+  return true;
  }
  find(mesh,raycaster,allowed=()=>true){
   if(!supported(mesh)||!same(this.entry,signature(mesh)))return undefined;

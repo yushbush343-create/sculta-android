@@ -325,6 +325,30 @@ const server=http.createServer((req,res)=>{
     function assertFixture(ok){if(!ok)throw Error('Use a dense indexed sculpt fixture');}
     return previous;
    });
+   const trackRefit=process.env.SCULTA_SCULPT_RAY_REFIT==='1';
+   if(trackRefit){
+    const ready=()=>page.evaluate(()=>qaView.sculptMaskRays?.entry?.mesh===qaView.selectedObject);
+    for(let attempt=0;attempt<150&&!await ready();attempt++)await page.waitForTimeout(50);
+    assert.ok(await ready());
+    await page.evaluate(()=>{
+     const cache=qaView.sculptMaskRays,find=cache.find,refit=cache.refit;
+     window.shapePickChecks={picks:[],refits:[]};
+     cache.find=function(mesh,ray,allowed){
+      const result=find.call(this,mesh,ray,allowed);
+      if(result!==undefined){
+       const reference=ray.intersectObject(mesh,false).find(hit=>allowed(hit.faceIndex));
+       shapePickChecks.picks.push({matches:result?.faceIndex===reference?.faceIndex&&
+        (!result||result.point.distanceTo(reference.point)<1e-6),triangles:cache.triangleTests});
+      }
+      return result;
+     };
+     cache.refit=function(mesh,moved){
+      const result=refit.call(this,mesh,moved);
+      shapePickChecks.refits.push({result,leaves:cache.refittedLeaves});
+      return result;
+     };
+    });
+   }
    const trackUploads=process.env.SCULTA_SCULPT_UPLOADS==='1';
    if(trackUploads)await page.evaluate(()=>{
     const {g}=normalWork,context=qaView.renderer.getContext(),original=context.bufferSubData,records=[];
@@ -361,6 +385,12 @@ const server=http.createServer((req,res)=>{
     }
     assert.ok(warmed.length>=2,JSON.stringify({frames,records}));
     console.log('Warm GPU upload totals:',JSON.stringify(warmed));
+   }
+   if(trackRefit){
+    const checks=await page.evaluate(()=>shapePickChecks);
+    assert.ok(checks.picks.length>=4&&checks.picks.every(p=>p.matches&&p.triangles<150),JSON.stringify(checks));
+    assert.ok(checks.refits.length>=4&&checks.refits.every(r=>r.result&&r.leaves>0&&r.leaves<1000),JSON.stringify(checks));
+    console.log('PASS dense sculpt ray queries and leaf refits:',JSON.stringify(checks));
    }
    assert.notDeepEqual(await mesh(),prior);
    const result=await page.evaluate(()=>{

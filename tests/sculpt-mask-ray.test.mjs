@@ -52,3 +52,23 @@ test('warm planar picks agree at an almost exact shared grid edge',()=>{
  assert.equal(hit.faceIndex,native.faceIndex);
  assert.ok(hit.point.distanceTo(native.point)<1e-10);
 });
+
+test('refitting moved sculpt vertices updates the next pick and rejects an unrelated version jump',()=>{
+ const mesh=new T.Mesh(new T.PlaneGeometry(2,2,80,80),new T.MeshStandardMaterial({side:T.DoubleSide}));
+ mesh.updateMatrixWorld();
+ const pending=[],cache=new picking.SculptMaskRayCache(fn=>pending.push(fn));
+ cache.warm(mesh);while(pending.length)pending.shift()();
+ const ray=new T.Raycaster(new T.Vector3(.006,.008,2),new T.Vector3(0,0,-1));
+ assert.equal(cache.find(mesh,ray).point.z,0);
+ const p=mesh.geometry.attributes.position,center=40*81+40;
+ p.setZ(center,.42);p.needsUpdate=true;
+ assert.equal(cache.refit(mesh,new Set([center])),true);
+ const picked=cache.find(mesh,ray),reference=ray.intersectObject(mesh)[0];
+ assert.ok(picked.point.z>.1);
+ assert.equal(picked.faceIndex,reference.faceIndex);
+ assert.ok(picked.point.distanceTo(reference.point)<1e-9);
+ assert.ok(cache.refittedLeaves>0&&cache.refittedLeaves<12);
+ p.setZ(center,.25);p.needsUpdate=true;p.needsUpdate=true;
+ assert.equal(cache.refit(mesh,new Set([center])),false);
+ assert.equal(cache.find(mesh,ray),undefined);
+});

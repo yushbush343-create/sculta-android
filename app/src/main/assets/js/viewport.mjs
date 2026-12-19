@@ -439,7 +439,13 @@ export class ScultaViewport {
     this.cancelShape();
     if(next)this.prepareSculptAttributes(this.selectedObject);
     this.sculptMode = next;
-    if (!next) {this.sculptSpatialCache?.clear();this.sculptNormalCache=null;this.clearAdaptiveTopology();}
+    if(next){
+      this.sculptMaskRays ??= new SculptMaskRayCache();
+      this.sculptMaskRays.warm(this.selectedObject);
+    }else{
+      this.sculptMaskRays?.clear();
+      this.sculptSpatialCache?.clear();this.sculptNormalCache=null;this.clearAdaptiveTopology();
+    }
     this.controls.enabled = !next;
     this.sculptCursor.visible = false;
     this.activePointers.clear();
@@ -747,7 +753,7 @@ export class ScultaViewport {
     this.raycaster.setFromCamera(pointer, this.camera);
     const set = regions.get(mesh.geometry),allowed=index=>!set?.hidden.has(set.ids[index]);
     let hit;
-    if(this.sculptMode&&this.sculptSettings.mode!=='sculpt'){
+    if(this.sculptMode){
       this.sculptMaskRays ??= new SculptMaskRayCache();
       mesh.updateWorldMatrix(true,false);
       hit=this.sculptMaskRays.find(mesh,this.raycaster,allowed);
@@ -918,6 +924,7 @@ export class ScultaViewport {
     this.sculptStroke.lastDabCenter=last;
     if(changed){
       position.needsUpdate = true;
+      this.sculptMaskRays?.refit(found.mesh,moved);
       this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
       this.sculptUploads ??= new SculptUploadQueue();
       this.sculptUploads.mark(position,moved);
