@@ -2234,6 +2234,9 @@ const server=http.createServer((req,res)=>{
    if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1')await page.evaluate(()=>{
     const input=document.querySelector('#sculpt-radius');input.value=.1;input.dispatchEvent(new Event('input',{bubbles:true}));
    });
+   if(process.env.SCULTA_LAYER_DENSE_OPACITY==='1')await page.evaluate(()=>{
+    const input=document.querySelector('#sculpt-radius');input.value=2.5;input.dispatchEvent(new Event('input',{bubbles:true}));
+   });
    for(let i=0;i<8;i++){await page.tap('#layer-add');await dab();}
    assert.equal(await page.locator('#layer-count').textContent(),'8 / 8');
    assert.equal(await page.locator('#layer-add').isDisabled(),true);
@@ -2250,6 +2253,25 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#layer-index','6');
     await page.fill('#layer-name','Edge wear');
     await page.tap('#layer-rename');
+    if(process.env.SCULTA_LAYER_DENSE_OPACITY==='1'){
+     const before=await mesh(),normalCount=await page.evaluate(()=>layerMetadataNormals);
+     await page.fill('#layer-opacity','0.35');await page.locator('#layer-opacity').press('Tab');
+     const edited=await mesh();assert.notDeepEqual(edited,before);
+     const changed=edited.p.reduce((n,v,i)=>n+Number(v!==before.p[i]),0);
+     assert.ok(changed>edited.p.length/24,'Fixture must take the dense fallback.');
+     assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.at(-1).layerVertices===undefined),true);
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+     await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+     assert.equal(await page.evaluate(()=>layerMetadataNormals),normalCount+3);
+     await page.evaluate(()=>{window.snapshot=null;});
+     await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+     await page.waitForFunction(()=>Boolean(window.snapshot));
+     await page.evaluate(()=>onNativeImport('dense-opacity.scultaproject','',snapshot));
+     assert.deepEqual(await mesh(),edited);
+     assert.equal(await page.locator('#layer-opacity').inputValue(),'0.35');
+     console.log('PASS dense opacity fallback, exact undo/redo and project reopening',changed);
+     return;
+    }
     if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1'){
      await page.selectOption('#layer-index','6');
      const before=await mesh(),count=await page.evaluate(()=>layerMetadataNormals);
@@ -2269,6 +2291,12 @@ const server=http.createServer((req,res)=>{
       return {exact,touched:entry.layerVertices.length,vertices:g.attributes.position.count};
      });
      assert.ok(checked.exact&&checked.touched<checked.vertices/8,JSON.stringify(checked));
+     await page.evaluate(()=>{window.snapshot=null;});
+     await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+     await page.waitForFunction(()=>Boolean(window.snapshot));
+     await page.evaluate(()=>onNativeImport('localized-opacity.scultaproject','',snapshot));
+     assert.deepEqual(await mesh(),edited);
+     assert.equal(await page.locator('#layer-opacity').inputValue(),'0.35');
      console.log('Layer opacity changes',JSON.stringify(checked));
      console.log('PASS localized layer opacity and exact history avoid full surface rebuild');
      return;
@@ -2495,6 +2523,24 @@ const server=http.createServer((req,res)=>{
    await dab();const edited=await mesh();assert.notDeepEqual(edited,fine);
    await page.tap('#undo-button');assert.deepEqual(await mesh(),fine);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+   if(process.env.SCULTA_MULTIRES_OPACITY==='1'){
+    await page.fill('#layer-opacity','0.35');await page.locator('#layer-opacity').press('Tab');
+    const faded=await mesh();assert.notDeepEqual(faded,edited);
+    assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.at(-1).layerVertices===undefined),true);
+    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),edited);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),faded);
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.waitForFunction(()=>Boolean(window.snapshot));
+    await page.evaluate(()=>onNativeImport('multires-opacity.scultaproject','',snapshot));
+    assert.deepEqual(await mesh(),faded);
+    assert.equal(await page.locator('#layer-opacity').inputValue(),'0.35');
+    await page.tap('#sculpt-mode-toggle');
+    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
+    console.log('PASS multires opacity retains fine and base through history and project reopening');
+    return;
+   }
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
    assert.equal(await page.locator('#layer-bake').isDisabled(),true);
    await page.tap('#undo-button');assert.deepEqual(await mesh(),fine,'Undo returns to the level owning the stroke.');
