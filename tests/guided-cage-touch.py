@@ -730,10 +730,26 @@ with sync_playwright() as p:
                     page.tap('#export-button');page.wait_for_function('()=>!!window.data')
                     lines=page.evaluate('atob(window.data)').splitlines()
                     uv=[float(line.split()[1]) for line in lines if line.startswith('vt ')]
-                    assert abs(min(uv)-.28)<1e-6 and abs(max(uv)-.72)<1e-6
                     faces=[line for line in lines if line.startswith('f ')]
                     assert len(faces)==192 and all(len(f.split())==5 and f.count('/')==4 for f in faces)
-                    print('PASS Quad OBJ exports UV1 when it is the base texture coordinate set')
+                    if with_materials:
+                        vertex_count=sum(line.startswith('v ') for line in lines)
+                        assert len(uv)==vertex_count*2
+                        assert abs(min(uv[:vertex_count])-.28)<1e-6 and abs(max(uv[:vertex_count])-.72)<1e-6
+                        assert min(uv[vertex_count:])==0 and max(uv[vertex_count:])==1
+                        slot=None
+                        for line in lines:
+                            if line.startswith('usemtl '):
+                                slot=line.split()[-1]
+                                assert slot in ('Sculta_Material_1','Sculta_Material_2')
+                            if line.startswith('f '):
+                                assert slot
+                                assert all((int(c.split('/')[-1])<=vertex_count)==(slot=='Sculta_Material_1') for c in line.split()[1:])
+                        if file:=os.environ.get('SCULTA_PAIRED_MATERIAL_OBJ'):Path(file).write_text('\n'.join(lines)+'\n')
+                        print('PASS grouped Quad OBJ uses UV0 and UV1 on the correct named material slots')
+                    else:
+                        assert abs(min(uv)-.28)<1e-6 and abs(max(uv)-.72)<1e-6
+                        print('PASS Quad OBJ exports UV1 when it is the base texture coordinate set')
 
             else:
                 click('apply');click('export')

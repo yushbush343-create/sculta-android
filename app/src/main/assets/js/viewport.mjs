@@ -1,4 +1,4 @@
-import {captureProjectMaterialGroups,restoreProjectMaterialGroups} from './project-material-groups.mjs';
+import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
 import {packMeshRenderIndices} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
@@ -2865,13 +2865,19 @@ export class ScultaViewport {
   exportSelectedQuadObj(){
     const mesh=this.selectedObject;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.length||
-       Array.isArray(mesh.material)||!mesh.userData.scultaQuadPanels||!mesh.geometry.index)
+       !mesh.userData.scultaQuadPanels||!mesh.geometry.index)
       throw Error('Select a static mesh made from a quad cage. Quad OBJ exports just that mesh.');
-    const {position}=mesh.geometry.attributes,channel=mesh.material?.map?.channel??0;
-    if(![0,1].includes(channel))throw Error('Quad OBJ can read only UV0 or UV1.');
-    const tex=mesh.geometry.attributes[channel===1?'uv1':'uv'];
-    if(mesh.material?.map&&!tex)throw Error('The selected base texture is missing its UV map.');
-    if(tex&&(tex.itemSize!==2||tex.count!==position?.count))throw Error('The selected OBJ UV map is invalid.');
+    const {position}=mesh.geometry.attributes,materialIds=projectMaterialIds(mesh);
+    const channels=new Map();
+    const uvMap=material=>{
+      const channel=material?.map?.channel??0;
+      if(![0,1].includes(channel))throw Error('Quad OBJ can read only UV0 or UV1.');
+      const tex=mesh.geometry.attributes[channel===1?'uv1':'uv'];
+      if(material?.map&&!tex)throw Error('The selected base texture is missing its UV map.');
+      if(tex&&(tex.itemSize!==2||tex.count!==position?.count))throw Error('The selected OBJ UV map is invalid.');
+      if(!channels.has(channel))channels.set(channel,tex?packedFloatData(tex):undefined);
+      return channels.get(channel);
+    };
     mesh.updateWorldMatrix(true,false);
     const m=mesh.matrixWorld,det=m.determinant();
     if(!Number.isFinite(det)||Math.abs(det)<1e-20)throw Error('A collapsed transform cannot be exported as quads.');
@@ -2879,8 +2885,8 @@ export class ScultaViewport {
       throw Error('Quad OBJ exceeds the mobile export limit.');
     const positions=new Float32Array(position.count*3),p=new THREE.Vector3();
     for(let i=0;i<position.count;i++)p.fromBufferAttribute(position,i).applyMatrix4(m).toArray(positions,3*i);
-    const uv=tex?packedFloatData(tex):undefined;
-    return new TextEncoder().encode(quadMeshObj({positions,indices:Uint32Array.from(mesh.geometry.index.array),uv,reverse:det<0}));
+    const uvs=materialIds?{materialIds,uvSlots:mesh.material.map(uvMap)}:{uv:uvMap(mesh.material)};
+    return new TextEncoder().encode(quadMeshObj({positions,indices:Uint32Array.from(mesh.geometry.index.array),...uvs,reverse:det<0}));
   }
 
   canProjectCageTexture(source) {

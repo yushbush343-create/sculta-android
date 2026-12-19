@@ -75,22 +75,34 @@ export function panelEdit(topology,points,tex,edge,fraction,slide){
 }
 
 // Exact panel export; a stale panel tag must not produce guessed polygons.
-export function quadMeshObj({positions,indices,uv,reverse=false}){
+export function quadMeshObj({positions,indices,uv,uvSlots,materialIds,reverse=false}){
   const count=positions?.length/3;
   if(!(positions instanceof Float32Array)||!count||count%1||count>90000||!positions.every(Number.isFinite)||
      !(indices instanceof Uint32Array)||!indices.length||indices.length%6||indices.length>240000)
     throw Error('Expected a bounded indexed quad-panel mesh.');
-  if(uv!==undefined&&(!(uv instanceof Float32Array)||uv.length!==count*2||!uv.every(Number.isFinite)))
-    throw Error('The selected OBJ UV map is invalid.');
-  const lines=['o ScultaQuadMesh'];
+  const grouped=materialIds!==undefined;
+  if(grouped&&(!(materialIds instanceof Uint8Array)||materialIds.length!==indices.length/3||
+    !Array.isArray(uvSlots)||!uvSlots.length||uvSlots.length>8||materialIds.some(id=>id>=uvSlots.length)))
+    throw Error('The OBJ material groups are invalid.');
+  const maps=grouped?uvSlots:[uv],offsets=new Map(),lines=['o ScultaQuadMesh'];
   for(let i=0;i<positions.length;i+=3)lines.push(`v ${positions[i]} ${positions[i+1]} ${positions[i+2]}`);
-  for(let i=0;i<(uv?.length??0);i+=2)lines.push(`vt ${uv[i]} ${uv[i+1]}`);
+  let nextUv=0,previousSlot=-1;
+  for(const map of maps){
+    if(map===undefined||offsets.has(map))continue;
+    if(!(map instanceof Float32Array)||map.length!==count*2||!map.every(Number.isFinite))
+      throw Error('The selected OBJ UV map is invalid.');
+    offsets.set(map,nextUv);nextUv+=count;
+    for(let i=0;i<map.length;i+=2)lines.push(`vt ${map[i]} ${map[i+1]}`);
+  }
   for(let i=0;i<indices.length;i+=6){
     const a=indices[i],b=indices[i+1],c=indices[i+2],d=indices[i+5],quad=[a,b,c,d];
     if(a!==indices[i+3]||c!==indices[i+4]||new Set(quad).size!==4||quad.some(v=>v>=count))
       throw Error('Mesh no longer has intact paired quad panels. Export the cage or use GLB.');
+    const slot=grouped?materialIds[i/3]:0,map=maps[slot];
+    if(grouped&&slot!==materialIds[i/3+1])throw Error('A quad crosses a material boundary. Re-pair it inside one material slot.');
+    if(grouped&&slot!==previousSlot){lines.push('usemtl Sculta_Material_'+(slot+1));previousSlot=slot;}
     if(reverse)quad.reverse();
-    lines.push('f '+quad.map(v=>uv?`${v+1}/${v+1}`:String(v+1)).join(' '));
+    lines.push('f '+quad.map(v=>map?`${v+1}/${offsets.get(map)+v+1}`:String(v+1)).join(' '));
   }
   return lines.join('\n')+'\n';
 }
