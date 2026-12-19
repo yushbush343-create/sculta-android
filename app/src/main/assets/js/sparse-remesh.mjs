@@ -113,6 +113,9 @@ function projectAttributes({parts,uvCharts,resolution,projectionBudget,projectio
 function finish(job,band,preserve,emit,prepared){
  if(!prepared)emit({stage:'surface',completed:0,total:1});
  const {positions,indices}=prepared??reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:job.budget});
+ const sourceShape=job.sourceShape??closedShellSignature(job.source.positions,job.source.indices);
+ if(closedShellSignature(positions,indices)!==sourceShape)
+  throw new SparseCapacityError('Sparse preview would change the closed shell topology. Try a finer grid.');
  const volume=volumeAndScale(job.source,{positions,indices},job.plan.center,preserve);
  emit({stage:'surface',completed:1,total:1});
  return projectAttributes(job,{positions,indices,...volume},emit,prepared?.charts,prepared?.rejectCollapsedUv);

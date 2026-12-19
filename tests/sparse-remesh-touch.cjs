@@ -529,6 +529,33 @@ const server=http.createServer((req,res)=>{
   }
   assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
+  if(process.env.SCULTA_SPARSE_TINY_SHELL==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.04,.04,.04);
+    small.translate(1.27,.217,.387);
+    const g=new T.BufferGeometry(),p=big.attributes.position;
+    g.setAttribute('position',new T.Float32BufferAttribute([...p.array,...small.attributes.position.array],3));
+    g.setIndex([...big.index.array,...Array.from(small.index.array,i=>i+p.count)]);
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial());mesh.name='TinyShell';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('TinyShell.glb','',btoa(Array.from(bytes,x=>String.fromCharCode(x)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'TinyShell'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const before=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','16');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/would change the closed shell topology.*Original scene unchanged/i}).waitFor();
+   assert.equal(await page.locator('#remesh-apply').isHidden(),true);
+   assert.deepEqual(await read(),before);
+   console.log('PASS tiny-shell preview refuses a closed mesh with the wrong topology');
+  }
   if(process.env.SCULTA_SPARSE_CURVED_MATCH==='1'){
    const shape=process.env.SCULTA_CURVED_SPHERE==='1'?'sphere':process.env.SCULTA_CURVED_CAPSULE==='1'?'capsule':'torus';
    const source=await page.evaluate(async shape=>{
