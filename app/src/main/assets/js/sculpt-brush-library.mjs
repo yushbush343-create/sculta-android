@@ -20,9 +20,14 @@ const entries=[
  ['relax','Tangent relax','neighbors',1,undefined,{tangential:true}],
  ['layer','Height layer','layer'],
  ['fold','Fold','fold'],
+ ['chisel','Bevel chisel','chisel'],
+ ['bulge','Radial bulge','radial'],
+ ['dimple','Dimple and rim','dimple'],
+ ['snake-hook','Snake hook','snake'],
+ ['sharpen','Sharpen detail','neighbors',-1,undefined,{neighborCap:.2}],
 ];
 export const SCULPT_BRUSH_LIBRARY=Object.freeze(entries.map(([id,label,kind,scale=1,side,extra])=>Object.freeze({
- id,label,kind,scale,side,needsNeighbors:kind==='neighbors',needsDrag:kind==='grab'||kind==='elastic'||kind==='nudge',...extra
+ id,label,kind,scale,side,needsNeighbors:kind==='neighbors',needsDrag:kind==='grab'||kind==='elastic'||kind==='nudge'||kind==='snake',...extra
 })));
 const catalog=new Map(SCULPT_BRUSH_LIBRARY.map(entry=>[entry.id,entry]));
 export const sculptBrushDefinition=id=>catalog.get(id);

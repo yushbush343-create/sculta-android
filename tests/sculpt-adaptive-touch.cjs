@@ -386,6 +386,14 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await mesh(),after);
     await page.tap('#redo-button');assert.deepEqual(await mesh(),folded);
    }
+   if(process.env.SCULTA_SCULPT_DIMPLE==='1'){
+    await page.selectOption('#sculpt-brush','dimple');await dab();
+    const dimpled=await mesh();
+    const depth=dimpled.p.filter((_,i)=>i%3===2);
+    assert.ok(depth.some(x=>x>1e-5)&&depth.some(x=>x<-1e-5));
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),after);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),dimpled);
+   }
    await page.selectOption('#sculpt-brush','draw');
    await page.evaluate(()=>{
     const radius=document.querySelector('#sculpt-radius');radius.value=.35;

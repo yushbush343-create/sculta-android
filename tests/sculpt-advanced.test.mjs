@@ -157,3 +157,25 @@ test('layer caps repeated buildup within one stroke while fold raises and lowers
  const fold=form('fold',[0,.35,0,0,-.35,0,0,0,0],{grabDelta:[.2,0,0]});
  assert.ok(fold[2]>0&&fold[5]<0);assert.equal(fold[8],0);
 });
+
+test('bevel chisel follows a sloped cutting plane and radial bulge expands across axes',()=>{
+ const points=[-.4,0,.3,.4,0,.3,0,0,-.2];
+ const chisel=form('chisel',points,{grabDelta:[.2,0,0]});
+ assert.ok(chisel[2]<chisel[5]&&chisel[5]<.3);
+ assert.equal(chisel[8],Math.fround(-.2));
+ const bulge=form('bulge',points);
+ assert.ok(bulge[0]<-.4&&bulge[3]>.4&&bulge[2]>.3);
+});
+
+test('dimple lowers its center and raises a rim, without touching the far ring',()=>{
+ const dimple=form('dimple',[0,0,0,.58,0,0,.95,0,0]);
+ assert.ok(dimple[2]<0&&dimple[5]>0);assert.equal(dimple[8],0);
+});
+
+test('snake hook stretches the leading side and detail sharpening is bounded',()=>{
+ const points=[-.4,0,0,.4,0,0,0,.6,0];
+ const hook=form('snake-hook',points,{grabDelta:[.3,0,0]});
+ assert.ok(hook[3]-.4>hook[0]+.4);
+ const sharpen=form('sharpen',[0,0,.25,.5,0,0,0,.5,0],{neighbors:[[1,2],[],[]]});
+ assert.ok(sharpen[2]>.25&&sharpen[2]<.45);
+});
