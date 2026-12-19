@@ -5,7 +5,8 @@ import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow
 import {prepareSkinnedPoseInspection} from '../app/src/main/assets/js/skinned-pose-diagnostic.mjs';
 
 import {setVolume,driveVolume} from '../app/src/main/assets/js/limb.mjs';
-const compare=process.argv.includes('--corrective');
+const sweep=process.argv.includes('--sweep');
+const compare=sweep||process.argv.includes('--corrective');
 
 for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({
@@ -33,8 +34,13 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
    try{
     setVolume(mesh,state,chain,1);driveVolume(mesh,state);
     const corrected=inspect(true);
-    actions.at(-1).corrected={collapsed:corrected.collapsedFaces,compressed:corrected.compressedFaces,
-     overlong:corrected.stretchedEdges,tiny:corrected.compressedEdges};
+    const metrics=report=>({collapsed:report.collapsedFaces,compressed:report.compressedFaces,
+     overlong:report.stretchedEdges,tiny:report.compressedEdges});
+    actions.at(-1).corrected=metrics(corrected);
+    if(sweep)actions.at(-1).sweep=[.25,.5,.75,1].map(amount=>{
+     mesh.userData.scultaVolume.amount=amount;driveVolume(mesh,state);
+     return {amount,...metrics(inspect(false))};
+    });
    }catch(error){actions.at(-1).correctiveUnavailable=error.message;}
    if(mesh.userData.scultaVolume)setVolume(mesh,state,chain,0);
   }
