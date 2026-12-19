@@ -65,13 +65,23 @@ function classifyCell(field,base,zeros,distances,interior){
  return flags;
 }
 
+// Count extracted candidates, not a guessed percentage for final weld and
+// topology validation. Keep cross-thread progress bounded at any grid size.
+function candidateProgress(candidates,onProgress){
+ if(!onProgress||!candidates)return;
+ const total=candidates.length,step=Math.max(256,Math.ceil(total/8));
+ return processed=>{
+   if(processed<total&&processed%step===0)onProgress(processed,total);
+ };
+}
+
 const MAX_CELLS=200000,MAX_VERTICES=20000,MAX_TRIANGLES=40000;
 const subtract=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
- maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES,candidateCells,includeShellSignature=false}={}){
+ maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES,candidateCells,onCandidateProgress,includeShellSignature=false}={}){
  if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
  if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||
    ![origin[0],origin[1],origin[2]].every(Number.isFinite))throw new RangeError('Invalid sparse surface grid transform.');
@@ -133,12 +143,14 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   for(const tet of TETS)sliceTet(tet,points,d,interior);
  }
  if(candidateCells!==undefined){
+  const progress=candidateProgress(candidateCells,onCandidateProgress);
   for(const base of candidateCells){
    if(!Array.isArray(base)||base.length!==3||!Array.from(base).every(Number.isInteger))
     throw Error('Invalid sparse candidate cell.');
    gridCheck(base);
    if(!cells.mark(...base))throw Error('Duplicate sparse candidate cell.');
    visitCell(base);
+   progress?.(cells.size);
   }
  }else for(const [x,y,z,value] of field.samples()){
   if(!isInside([x,y,z],value))continue;
@@ -187,7 +199,7 @@ function connectedSigns(signs,inside){
 
 export class AmbiguousVoxelQuadCellError extends Error {}
 
-export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000,onCell,candidateCells}={}){
+export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000,onCell,candidateCells,onCandidateProgress}={}){
   if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
   if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite))
     throw new RangeError('Invalid voxel quad grid transform.');
@@ -227,12 +239,14 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
     points.push(mean.map((v,k)=>Math.fround(origin[k]+voxelSize*(.99*v/count+.01*(base[k]+.5)))));
   }
   if(candidateCells!==undefined){
+    const progress=candidateProgress(candidateCells,onCandidateProgress);
     for(const base of candidateCells){
       if(!Array.isArray(base)||base.length!==3||!Array.from(base).every(Number.isInteger))
         throw Error('Invalid voxel quad candidate cell.');
       gridCheck(base);
       if(!cells.mark(...base))throw Error('Duplicate voxel quad candidate cell.');
       visitCell(base);
+      progress?.(cells.size);
     }
   }else for(const [x,y,z,d] of field.samples()){
     if(!inside([x,y,z],d))continue;

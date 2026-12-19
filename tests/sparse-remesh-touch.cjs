@@ -399,6 +399,11 @@ const server=http.createServer((req,res)=>{
    return;
   }
   if(process.env.SCULTA_SPARSE_MIXED_CELLS==='1'||process.env.SCULTA_SPARSE_HIERARCHICAL==='1'){
+   if(process.env.SCULTA_SPARSE_RECON_PROGRESS==='1')await page.evaluate(()=>{
+    window.reconProgressLabels=[];
+    const element=document.querySelector('#remesh-result');
+    new MutationObserver(()=>reconProgressLabels.push(element.textContent)).observe(element,{childList:true,subtree:true,characterData:true});
+   });
    if(process.env.SCULTA_SPARSE_HIER_PROGRESS==='1')await page.evaluate(()=>{
     window.hierProgressLabels=[];
     const element=document.querySelector('#remesh-result');
@@ -419,28 +424,32 @@ const server=http.createServer((req,res)=>{
    await page.check('#remesh-adaptive');
    await page.locator('#remesh-result').filter({hasText:/not a combination|cannot combine/i}).waitFor();
    await page.uncheck('#remesh-adaptive');
-   if(process.env.SCULTA_SPARSE_HIER_CANCEL==='1'){
+   const cancelDuringReconstruction=process.env.SCULTA_SPARSE_RECON_CANCEL==='1';
+   if(process.env.SCULTA_SPARSE_HIER_CANCEL==='1'||cancelDuringReconstruction){
     assert.equal(hierarchical,true,'Cancellation fixture requires hierarchical sampling.');
     const history=await page.evaluate(()=>qaView.editHistory.length);
-    await page.evaluate(()=>{
+    await page.evaluate(reconstruction=>{
      window.hierCancelLabel=null;
      const element=document.querySelector('#remesh-result');
+     const expected=reconstruction?/Building surface.*grid cells processed/:/[1-9]\d* blocks checked/;
      const observe=new MutationObserver(()=>{
-      if(!/[1-9]\d* blocks checked/.test(element.textContent))return;
+      if(!expected.test(element.textContent))return;
       window.hierCancelLabel=element.textContent;
       observe.disconnect();document.querySelector('#remesh-cancel').click();
      });
      observe.observe(element,{childList:true,subtree:true,characterData:true});
      document.querySelector('#remesh-preview').click();
-    });
+    },cancelDuringReconstruction);
     await page.locator('#remesh-dialog').waitFor({state:'hidden'});
-    assert.match(await page.evaluate(()=>hierCancelLabel),/Sampling triangles.*blocks checked/);
+    assert.match(await page.evaluate(()=>hierCancelLabel),
+     cancelDuringReconstruction?/Building surface.*grid cells processed/:/Sampling triangles.*blocks checked/);
     assert.deepEqual(await read(),original);
     assert.equal(await page.evaluate(()=>qaView.editHistory.length),history);
     await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
     await page.selectOption('#remesh-density','16');await page.check(toggle);
     if(combined)await page.check('#remesh-mixed-cells');
-    console.log('PASS cancelled a real hierarchical worker during block traversal without touching the scene');
+    if(cancelDuringReconstruction)await page.evaluate(()=>{window.reconProgressLabels=[];});
+    console.log('PASS cancelled a real hierarchical worker during '+(cancelDuringReconstruction?'surface extraction':'block traversal')+' without touching the scene');
    }
    await page.tap('#remesh-preview');
    const preview=page.locator('#remesh-result').filter({hasText:hierarchical?/Hierarchical field: [1-9]\d* signed samples.*Watertight/:/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*Watertight.*reduced from/});
@@ -450,6 +459,14 @@ const server=http.createServer((req,res)=>{
     assert.ok(updates.some(label=>/[1-9]\d* blocks checked/.test(label)),JSON.stringify(updates));
     assert.ok(updates.length<66);
     console.log('PASS hierarchical worker reports bounded traversal progress',updates.length);
+   }
+   if(process.env.SCULTA_SPARSE_RECON_PROGRESS==='1'){
+    const labels=await page.evaluate(()=>reconProgressLabels);
+    const steps=labels.map(label=>label.match(/Building surface.*?([0-9,]+)\/([0-9,]+) grid cells processed/)).filter(Boolean);
+    const numeric=value=>Number(value.replaceAll(',',''));
+    assert.ok(steps.length>=2&&steps.length<=8,JSON.stringify(labels));
+    assert.ok(steps.every((entry,i)=>numeric(entry[1])>(i?numeric(steps[i-1][1]):0)&&numeric(entry[1])<numeric(entry[2])));
+    console.log('PASS bounded hierarchical reconstruction progress',steps.length,steps.at(-1)[0]);
    }
    const previewText=await preview.textContent();
    if(combined)assert.match(previewText,/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*reduced from/);

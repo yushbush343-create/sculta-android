@@ -275,7 +275,8 @@ function hierarchicalGrid(mesh,plan,cells,budget,mixedCells,onProgress,sampleReg
  const band=sampleAdaptiveMesh(mesh,{origin:plan.center,size,voxelSize:plan.voxel,maxChunks:1024,
   certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true,packCells:true,onProgress});
  onProgress({stage:'surface',completed:0,total:1});
- const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true,sampleRegion};
+ const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true,sampleRegion,
+  onCandidateProgress:(processedCells,totalCells)=>onProgress({stage:'surface',completed:0,total:1,processedCells,totalCells})};
  const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);
  if(surface.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
  if(surface.shellSignature!==shape)

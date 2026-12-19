@@ -617,3 +617,20 @@ test('shared hierarchical field supports eight detached solids and refuses a nin
  inward.indices.subarray(36).reverse();
  await assert.rejects(preview(inward),/outward/);
 });
+
+test('hierarchical reconstructions report bounded processed-cell progress for each extraction mode',async()=>{
+ const part=box();
+ for(const mixedCells of [false,true]){
+  const options={hierarchicalField:true,mixedCells};
+  const snapshot=await sparse.runSparsePreviewInWorker([part],16,10000,true,options);
+  const events=[];
+  const reported=await sparse.runSparsePreviewInWorker([part],16,10000,true,{...options,onProgress:event=>events.push(event)});
+  assert.deepEqual(reported,snapshot);
+  const candidateCells=reported.hierarchicalStats.candidateCells;
+  const steps=events.filter(event=>event.stage==='surface'&&Number.isInteger(event.processedCells));
+  assert.ok(steps.length>=2&&steps.length<=8);
+  assert.ok(steps.every((event,i)=>event.totalCells===candidateCells&&
+   event.processedCells>(steps[i-1]?.processedCells??0)&&event.processedCells<event.totalCells));
+  assert.ok(events.findIndex(event=>event.stage==='surface'&&event.completed===1)>events.indexOf(steps.at(-1)));
+ }
+});
