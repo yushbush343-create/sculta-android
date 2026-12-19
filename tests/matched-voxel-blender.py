@@ -5,8 +5,9 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
 source, result, *options = sys.argv[sys.argv.index('--')+1:]
-curved = options == ['--curved']
-assert not options or curved
+mode = options[0] if options else ''
+assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed')
+curved=bool(mode)
 
 def model(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -66,7 +67,7 @@ reference_uv=[{layer.name:[Vector((layer.data[i].uv.x,layer.data[i].uv.y,0)) for
 base=BVHTree.FromPolygons(pts,tris,all_triangles=True)
 if curved:samples=pts+[sum((pts[i] for i in t),Vector())/3 for t in tris]
 before=capture(obj,base)
-obj.data.remesh_voxel_size=2/24 if curved else .125
+obj.data.remesh_voxel_size=2/24 if curved and mode!='--curved-coarse' else .125
 obj.data.use_remesh_preserve_volume=True
 obj.data.use_remesh_preserve_attributes=True
 status=bpy.ops.object.voxel_remesh()
@@ -75,18 +76,23 @@ blender=capture(obj,base)
 sculta=capture(model(result),base)
 assert before['triangles']==(672 if curved else 12) and len(before['uvLayers'])==2
 assert before['overOneTexel']==0
-assert blender['triangles']!=before['triangles'] and sculta['triangles']==(9784 if curved else 3072)
+expected_faces={'':3072,'--curved':9784,'--curved-coarse':4464,'--curved-mixed':3328}
+assert blender['triangles']!=before['triangles'] and sculta['triangles']==expected_faces[mode]
 assert blender['closedWelded'] and sculta['closedWelded']
 assert abs(sculta['volume']-before['volume'])<1e-4
-assert abs(blender['volume']-before['volume'])<(0.02 if curved else 1e-4)
+assert abs(blender['volume']-before['volume'])<(.08 if mode=='--curved-coarse' else .02 if curved else 1e-4)
 assert blender['maxOutToSource']<1e-5 and sculta['maxOutToSource']<(.02 if curved else 1e-5)
-assert blender['maxSourceSampleToOut']<(.02 if curved else 1e-5)
+assert blender['maxSourceSampleToOut']<(.08 if mode=='--curved-coarse' else .02 if curved else 1e-5)
 assert sculta['maxSourceSampleToOut']<(.02 if curved else 1e-5)
 assert before['uvLayers']==sculta['uvLayers']==blender['uvLayers']
 assert before['images']==sculta['images']==blender['images']
 assert sculta['samples']==2*sculta['triangles']
 assert blender['samples']==2*blender['triangles']
-if curved:
+if mode=='--curved-coarse':
+    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.005
+elif mode=='--curved-mixed':
+    assert sculta['overOneTexel']>100 # Evidence of a seam fidelity regression at ultra-low triangle count.
+elif curved:
     assert sculta['overOneTexel']<=20 # Regression against hundreds of seam outliers.
     assert sculta['overOneTexel']/sculta['samples'] < blender['overOneTexel']/blender['samples']
 else:

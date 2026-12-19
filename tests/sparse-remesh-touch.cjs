@@ -559,8 +559,10 @@ const server=http.createServer((req,res)=>{
    const before=await read();
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
-   await page.selectOption('#remesh-density','24');
+   const curvedDensity=process.env.SCULTA_CURVED_DENSITY??'24';
+   await page.selectOption('#remesh-density',curvedDensity);
    await page.selectOption('#remesh-sign-mode','scanline');
+   if(process.env.SCULTA_CURVED_MIXED==='1')await page.check('#remesh-mixed-cells');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/Watertight/i}).waitFor().catch(async error=>{
     throw Error(await page.locator('#remesh-result').textContent(),{cause:error});
@@ -577,7 +579,7 @@ const server=http.createServer((req,res)=>{
    const result=await waitSnapshot();
    if(process.env.SCULTA_CURVED_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_CURVED_SOURCE_PATH,Buffer.from(source,'base64'));
    if(process.env.SCULTA_CURVED_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_CURVED_EXPORT_PATH,Buffer.from(result,'base64'));
-   console.log('PASS curved textured torus remesh and exact editor undo/redo');
+   console.log('PASS curved textured torus remesh and exact editor undo/redo',curvedDensity,after.idx.length/3);
   }
   if(process.env.SCULTA_SPARSE_DENSITY==='1'){
    const texturedDensity=process.env.SCULTA_SPARSE_TEXTURED_DENSITY==='1';
