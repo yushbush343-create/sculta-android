@@ -116,6 +116,40 @@ with sync_playwright() as p:
     page.wait_for_function("()=>document.querySelector('#code-editor').value.startsWith('QuadCage =')")
     assert not errors,errors
     print('PASS guided cage')
+    if os.environ.get('SCULTA_RETOPO_RIG')=='1':
+        page.select_option('#workspace','animate')
+        scene.filter(has_text='QuadCage').first.tap()
+        page.select_option('#rig-kind','chain')
+        page.tap('#rig-auto')
+        expect(page.locator('#rigging-status')).to_contain_text('3 BONES')
+        page.select_option('#rig-bone','bone-2')
+        page.tap('#rig-keyframe')
+        page.fill('#animation-time','1')
+        page.fill('#rig-rotate-z','32')
+        page.tap('#rig-apply-rotation')
+        page.tap('#rig-keyframe')
+        for format_name in ['scultaproject','binaryfbx','glb']:
+            page.evaluate('window.data=null')
+            page.select_option('#export-format',format_name)
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.data')
+            if format_name=='scultaproject':
+                page.evaluate("()=>window.onNativeImport('Rigged-QuadCage.scultaproject','',window.data)")
+                scene.filter(has_text='QuadCage').first.tap()
+                expect(page.locator('#rigging-status')).to_contain_text('3 BONES')
+            elif format_name=='binaryfbx':
+                import base64
+                data=base64.b64decode(page.evaluate('window.data'))
+                assert b'Skin\0\x01Deformer' in data and b'Timeline\0\x01AnimStack' in data
+                Path('/tmp/Sculta-Rigged-QuadCage.fbx').write_bytes(data)
+            else:
+                import base64,json
+                data=base64.b64decode(page.evaluate('window.data'))
+                doc=json.loads(data[20:20+int.from_bytes(data[12:16],'little')])
+                assert len(doc['skins'][0]['joints'])==3
+                assert any(c['target']['path']=='rotation' for a in doc['animations'] for c in a['channels'])
+        assert not errors,errors
+        print('PASS retopo cage promoted, rigged, keyed, reopened, and exported to animated FBX and GLB')
 
     if os.environ.get('SCULTA_RETOPO_BOUNDARY')=='1' or os.environ.get('SCULTA_RETOPO_DENSE')=='1':
         await_load = '''async dense=>{
