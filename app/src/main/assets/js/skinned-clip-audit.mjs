@@ -139,19 +139,48 @@ export async function auditNativeRigKeys(root,mesh,state,options={}){
   return scanPoses(shadow.target,sampleTimes(native.duration,native.authored),native.apply,options);
 }
 
+function objectSampler({copies},objectTracks){
+  const tracks=[],authored=[];
+  let duration=0;
+  for(const [source,track] of objectTracks??[]){
+    const target=copies.get(source);
+    if(!target||!track.keyframes?.length)continue;
+    if(authored.length+track.keyframes.length>4096)throw Error('Object-key check supports up to 4,096 matching keys.');
+    for(const key of track.keyframes){authored.push(key.time);duration=Math.max(duration,key.time);}
+    tracks.push({target,track});
+  }
+  return {count:tracks.length,duration,authored,apply(time){
+    for(const {target,track} of tracks){
+      const pose=sampleAnimationTrack(track,time);
+      if(!pose)continue;
+      target.position.fromArray(pose.position);
+      target.quaternion.fromArray(pose.quaternion);
+      target.scale.fromArray(pose.scale);
+    }
+  }};
+}
+
 export async function auditRigTimeline(root,mesh,state,clip,options={}){
   checkScope(root,mesh,options);
   const shadow=rigShadow(root,mesh);
-  const native=state?.tracks&&state.bones&&!isSequenceClip(clip)?nativeSampler(shadow,state):null;
+  const standalone=isSequenceClip(clip);
+  const native=state?.tracks&&state.bones&&!standalone?nativeSampler(shadow,state):null;
+  const objects=options.objectTracks&&!standalone?objectSampler(shadow,options.objectTracks):null;
   const imported=Number.isFinite(clip?.duration)&&clip.duration>0?importedSampler(root,shadow,mesh,clip):null;
   try{
-    const duration=Math.max(native?.duration??0,imported?.duration??0);
+    const duration=Math.max(native?.duration??0,objects?.duration??0,imported?.duration??0);
     if(!Number.isFinite(duration)||duration<=0)
-      throw Error('Add rig keys or choose an imported clip that animates the selected rig.');
-    const authored=(function*(){if(imported)yield* imported.authored();if(native)yield* native.authored;})();
-    return await scanPoses(shadow.target,sampleTimes(duration,authored),time=>{
+      throw Error('Add rig or object keys, or choose an imported clip that animates the selected rig.');
+    const authored=(function*(){
+      if(imported)yield* imported.authored();
+      if(objects)yield* objects.authored;
+      if(native)yield* native.authored;
+    })();
+    const summary=await scanPoses(shadow.target,sampleTimes(duration,authored),time=>{
       imported?.apply(time);
+      objects?.apply(time);
       native?.apply(time);
     },options);
+    return {...summary,objectTrackCount:objects?.count??0};
   }finally{imported?.dispose();}
 }

@@ -226,6 +226,33 @@ try:
                 observed=page.evaluate('floorAuditView.modelRoot.position.y')
                 assert abs((pose[1]-observed)-.75)<1e-5
                 expect(page.locator('#joint-info')).to_contain_text('stretched edges')
+            if os.environ.get('SCULTA_COMBINED_OBJECT_AUDIT')=='1':
+                page.evaluate('''async()=>{
+                  const {createAnimationTrack}=await import('/js/animation-core.mjs');
+                  const view=floorAuditView,root=view.modelRoot;
+                  view.seekAnimation(0);
+                  const position=root.position.toArray(),quaternion=root.quaternion.toArray(),scale=root.scale.toArray();
+                  const existingId=root.userData.scultaAnimationId,id=view.animationObjectId(root,true);
+                  const previous=view.animationTracks.get(id);
+                  const key=(time,y)=>({time,transform:{position:[position[0],y,position[2]],quaternion,scale}});
+                  view.animationTracks.set(id,createAnimationTrack(id,[key(0,position[1]),key(.45,position[1]-.5),key(1,position[1])],true));
+                  view.seekAnimation(.1);
+                  window.restoreObjectAudit=()=>{
+                    if(previous)view.animationTracks.set(id,previous);else view.animationTracks.delete(id);
+                    if(!existingId)delete root.userData.scultaAnimationId;
+                    view.seekAnimation(0);
+                  };
+                }''')
+                before=page.input_value('#animation-time')
+                page.tap('[data-joint=scan-combined]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.500 units at 0.450 s',timeout=5000)
+                expect(page.locator('#joint-scan-info')).to_contain_text('object keys')
+                assert page.input_value('#animation-time')==before
+                page.tap('[data-joint=scan-floor]')
+                assert abs(float(page.input_value('#animation-time'))-.45)<.012
+                assert abs((pose[1]-page.evaluate('floorAuditView.modelRoot.position.y'))-.5)<1e-5
+                page.evaluate('restoreObjectAudit()')
+                print('PASS combined scan matches editable object keys overriding imported root motion',flush=True)
             page.evaluate('restoreFloorClip()')
             page.select_option('#rig-bone','elbow.L')
             if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':

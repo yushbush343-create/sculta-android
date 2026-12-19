@@ -101,3 +101,35 @@ test('a whole-rig rise has no downward drift from the clip start',async()=>{
  assert.equal(out.worldFloorDrop,0);
  assert.equal(out.worldFloorTime,0);
 });
+
+test('combined audit applies editor object keys after imported root motion',async()=>{
+ const {scene,mesh,b1}=fixture();
+ const {auditRigTimeline}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ scene.position.y=2;
+ const imported=new T.AnimationClip('Imported drop',1,[new T.VectorKeyframeTrack(scene.uuid+'.position',
+   [0,.3,1],[0,2,0,0,1.2,0,0,2,0],T.InterpolateDiscrete)]);
+ const key=(time,y)=>({time,transform:{position:[0,y,0],quaternion:[0,0,0,1],scale:[1,1,1]}});
+ const track={objectId:'Root edit',step:true,keyframes:[key(0,2),key(.45,1.5),key(1,2)]};
+ const unrelated=new T.Group();scene.add(unrelated);
+ const out=await auditRigTimeline(scene,mesh,null,imported,{objectTracks:new Map([[scene,track],
+   [unrelated,{...track,keyframes:[key(0,2),key(9,-20)]}]])});
+ assert.equal(out.objectTrackCount,1);
+ assert.equal(out.risky,0);
+ assert.ok(Math.abs(out.worldFloorDrop-.5)<1e-8);
+ assert.equal(out.worldFloorTime,.45);
+ assert.equal(scene.position.y,2);
+ assert.equal(b1.position.x,1);
+});
+
+test('object-only combined audit ignores animation tracks on unrelated siblings',async()=>{
+ const {scene,mesh}=fixture();
+ const {auditRigTimeline}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ const sibling=new T.Group();scene.add(sibling);
+ const track={objectId:'unrelated',keyframes:[0,1].map(time=>({time,
+   transform:{position:[0,time,0],quaternion:[0,0,0,1],scale:[1,1,1]}}))};
+ await assert.rejects(auditRigTimeline(scene,mesh,null,null,{objectTracks:new Map([[sibling,track]])}),/add .*key|choose .*clip/i);
+ const result=await auditRigTimeline(scene,mesh,null,null,{objectTracks:new Map([[scene,track]])});
+ assert.equal(result.objectTrackCount,1);
+ assert.equal(result.worldFloorDrop,0);
+ assert.equal(scene.position.y,0);
+});

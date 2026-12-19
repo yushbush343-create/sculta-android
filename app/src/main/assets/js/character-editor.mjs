@@ -22,7 +22,7 @@ const floorButton=()=>panel().querySelector('[data-joint=scan-floor]');
 function currentPeak(view,peak){
   return !!peak&&peak.mesh===view.selectedObject&&peak.root===view.modelRoot&&
     (!peak.native||view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks())&&
-    (!peak.imported||peak.clip===view.importedAction?.getClip());
+    (!peak.imported||peak.clip===view.importedAction?.getClip())&&(!peak.sameObjects||peak.sameObjects());
 }
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
@@ -256,7 +256,15 @@ async function checkClip(view,mesh,button,state,mode){
   }
   const tracked=native?[...state.tracks]:null;
   const sameTracks=()=>state.tracks.size===tracked.length&&tracked.every(([id,track])=>state.tracks.get(id)===track);
-  const scope={mesh,clip,root,native,imported,state,sameTracks};
+  const trackedObjects=combined?[...view.animationTracks]:null;
+  const sameObjects=trackedObjects?()=>view.animationTracks.size===trackedObjects.length&&
+    trackedObjects.every(([id,track])=>view.animationTracks.get(id)===track):null;
+  const objectTracks=new Map();
+  if(trackedObjects?.length)root.traverse(node=>{
+    const track=view.animationTracks.get(view.animationObjectId(node,false));
+    if(track?.keyframes.length)objectTracks.set(node,track);
+  });
+  const scope={mesh,clip,root,native,imported,state,sameTracks,sameObjects};
   clipPeaks.delete(view);peakButton().hidden=floorButton().hidden=true;
   const token=clipCheck={button,label:button.textContent},unchanged=poseSnapshot(mesh);
   const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
@@ -266,8 +274,8 @@ async function checkClip(view,mesh,button,state,mode){
     native?'Checking authored rig keys on a separate rig copy…':'Checking imported channels on a separate rig copy…';
   try{
     const {auditImportedPoseClip,auditNativeRigKeys,auditRigTimeline}=await import('./skinned-clip-audit.mjs');
-    const options={active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))};
-    const {peak,peakTime,samples,risky,worldFloorDrop,worldFloorTime}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
+    const options={active,objectTracks,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))};
+    const {peak,peakTime,samples,risky,worldFloorDrop,worldFloorTime,objectTrackCount}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
       native?auditNativeRigKeys(root,mesh,state,options):auditImportedPoseClip(root,mesh,clip,options));
     if(!active())throw Error('Clip check canceled.');
     const floorTime=worldFloorDrop>=.001?worldFloorTime:null;
@@ -275,7 +283,7 @@ async function checkClip(view,mesh,button,state,mode){
     peakButton().hidden=false;floorButton().hidden=floorTime===null;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
-      ' collapsed. '+(combined?'Imported and authored rig motion':native?
+      ' collapsed. '+(combined?'Imported and authored rig motion'+(objectTrackCount?' plus object keys':''):native?
       (mesh.userData.scultaVolume?'Authored bone keys and bend corrective':'Authored bone keys only'):'Imported channels only')+
       '; no edits made.'+(worldFloorDrop>=.001?' Lowest point dropped '+worldFloorDrop.toFixed(3)+
         ' units at '+worldFloorTime.toFixed(3)+' s relative to the clip start.':'');
