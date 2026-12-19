@@ -13,10 +13,10 @@ if(!ref||!Number.isInteger(segments)||segments<4||segments>140)
  throw Error('Usage: node tests/sculpt-connectivity-bench.mjs REFERENCE_GIT_REV [SEGMENTS=96]');
 const temp=await mkdtemp(join(tmpdir(),'sculta-connectivity-bench-'));
 try{
- for(const name of ['sculpt-connectivity.mjs','sculpt-dyntopo.mjs','sculpt-topology-worker.mjs']){
+ for(const name of ['sculpt-connectivity.mjs','sculpt-dyntopo.mjs','sculpt-topology-worker.mjs','mesh-edit-core.mjs']){
   const code=execFileSync('git',['show',ref+':'+sourceDir+name],{encoding:'utf8'});
   const local=code.replace(/from '\.\/([^']+)'/g,(match,dep)=>
-    ['sculpt-connectivity.mjs','sculpt-dyntopo.mjs'].includes(dep)?match:
+    ['sculpt-connectivity.mjs','sculpt-dyntopo.mjs','mesh-edit-core.mjs'].includes(dep)?match:
       "from '"+new URL('../'+sourceDir+dep,import.meta.url).href+"'");
   await writeFile(join(temp,name),local);
  }
