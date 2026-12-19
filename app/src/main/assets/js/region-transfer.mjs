@@ -256,7 +256,7 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart,proj
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection}={}){
+export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials,internalSeams=0},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection}={}){
   const {positions,indices,colors,mask}=output,count=positions.length/3;
   const sourceColors=copySourceColors?part.colors:undefined,sourceMask=copySourceMask?part.mask:undefined;
   const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
@@ -268,27 +268,54 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
   g.setAttribute('position',new BufferAttribute(positions,3));
   g.setIndex(new BufferAttribute(indices,1));g.computeVertexNormals();
   const normal=g.attributes.normal.array;
-  const center=new Vector3(),point=new Vector3(),bary=new Vector3();
+  const center=new Vector3(),point=new Vector3(),bary=new Vector3(),inside=new Vector3(),sidePoint=new Vector3(),priorBary=new Vector3();
+  const uvAt=(face,weights,uv,k)=>{
+    const [a,b,c]=face.vertices;
+    return weights.x*uv[2*a+k]+weights.y*uv[2*b+k]+weights.z*uv[2*c+k];
+  };
+  const crosses=(oldFace,oldWeights,newFace,newWeights,uv)=>uv&&(
+    Math.abs(uvAt(oldFace,oldWeights,uv,0)-uvAt(newFace,newWeights,uv,0))>.5||
+    Math.abs(uvAt(oldFace,oldWeights,uv,1)-uvAt(newFace,newWeights,uv,1))>.5);
   const remap=new Map(),newPositions=[],newNormals=[],newUv=[],newUvAlt=[],newColors=[],newMask=[];
   const newIndices=new Uint32Array(indices.length);
   const materialIds=chartMaterials&&new Uint8Array(indices.length/3);
   try{
     for(let slot=0;slot<indices.length;slot+=3){
       let chart;
-      if(retainedCharts)chart=retainedCharts[slot/3];
-      else{
+      if(internalSeams||!retainedCharts){
         center.set(0,0,0);
         for(let j=0;j<3;j++)center.add(point.fromArray(positions,3*indices[slot+j]));
-        chart=triangleChart[closest(all,center.multiplyScalar(1/3),visit).face.sourceFace];
+        center.multiplyScalar(1/3);
       }
+      if(retainedCharts)chart=retainedCharts[slot/3];
+      else chart=triangleChart[closest(all,center,visit).face.sourceFace];
       if(materialIds)materialIds[slot/3]=chartMaterials[chart];
       for(let j=0;j<3;j++){
-        const vertex=indices[slot+j],key=vertex+':'+chart;
+        const vertex=indices[slot+j],target=point.fromArray(positions,3*vertex);
+        let key=vertex+':'+chart,hit;
+        if(internalSeams){
+          hit=closest(chartTrees[chart],target,visit);
+          const side=closest(chartTrees[chart],inside.copy(target).lerp(center,.32),visit).face;
+          if(side!==hit.face){
+            side.triangle.closestPointToPoint(target,sidePoint);
+            const previous=hit.face.triangle.getBarycoord(hit.nearest,priorBary);
+            const preferred=side.triangle.getBarycoord(sidePoint,bary);
+            // Probe toward the target face interior to keep corners on
+            // this side of a seam, not whichever copy is globally nearest.
+            const crossed=previous&&preferred&&(
+              crosses(hit.face,previous,side,preferred,part.uv)||crosses(hit.face,previous,side,preferred,part.uvAlt));
+            if(crossed){
+              const distance=sidePoint.distanceTo(target);
+              hit={face:side,nearest:sidePoint,distance};
+              key+=':'+side.sourceFace;
+            }
+          }
+        }
         let out=remap.get(key);
         if(out===undefined){
           out=newPositions.length/3;
           if(out>=20000)throw new SparseCapacityError('Sparse remesh UV seams exceed the vertex budget.');
-          const {face,nearest,distance}=closest(chartTrees[chart],point.fromArray(positions,3*vertex),visit);
+          const {face,nearest,distance}=hit??closest(chartTrees[chart],target,visit);
           if(distance>maxDistance)throw Error('A cage corner is too far from its source UV island. Move that panel closer.');
           if(!face.triangle.getBarycoord(nearest,bary))throw Error('Sparse remesh could not project a UV corner.');
           const [a,b,c]=face.vertices,src=part.uv;

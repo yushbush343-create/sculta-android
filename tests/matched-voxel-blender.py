@@ -87,7 +87,7 @@ assert before['images']==sculta['images']==blender['images']
 assert sculta['samples']==2*sculta['triangles']
 assert blender['samples']==2*blender['triangles']
 if curved:
-    assert sculta['overOneTexel']>0 # Wrapped seams are not yet exact.
+    assert sculta['overOneTexel']<=20 # Regression against hundreds of seam outliers.
     assert sculta['overOneTexel']/sculta['samples'] < blender['overOneTexel']/blender['samples']
 else:
     assert sculta['overOneTexel']==0

@@ -344,3 +344,18 @@ test('the hierarchical and mixed-cell path retains the hole in a curved torus wi
  assert.equal(topology.boundaryCount,0);
  assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,0);
 });
+
+test('wrapped UV charts project shared corners on the side selected by each face',async()=>{
+ const {transferSparseUv}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const positions=Float32Array.of(0,0,0, 1,0,0, 0,1,0, 0,0,0, 0,1,0, -1,0,0);
+ const part={positions,indices:Uint32Array.of(0,1,2,3,4,5),
+   uv:Float32Array.of(0,0, .2,0, 0,1, 1,0, 1,1, .8,0),
+   uvAlt:Float32Array.of(1,0, .8,0, 1,1, 0,0, 0,1, .2,0)};
+ const output={positions:Float32Array.of(0,0,0, 1,0,0, 0,1,0, -1,0,0),indices:Uint32Array.of(0,1,2,0,2,3)};
+ transferSparseUv(part,output,{triangleChart:Uint16Array.of(0,0),chartCount:1,internalSeams:1});
+ assert.equal(output.positions.length/3,6);
+ const out=Array.from(output.indices,i=>output.uv[2*i]);
+ assert.deepEqual(out,[0,Math.fround(.2),0,1,1,Math.fround(.8)]);
+ assert.equal(output.uvAlt[output.indices[0]*2],1);
+ assert.equal(output.uvAlt[output.indices[3]*2],0);
+});
