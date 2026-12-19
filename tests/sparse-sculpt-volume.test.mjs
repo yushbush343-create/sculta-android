@@ -65,3 +65,19 @@ test('sparse chunks expose sorted isolated snapshots for bounded block processin
  blocks[0].values[511]=1;
  assert.equal(volume.get(-1,-1,-1),-.25);
 });
+
+test('sign-only block commits cannot change magnitudes, occupancy or neighboring samples',()=>{
+ const field=new storage.SparseSculptVolume();
+ field.set(0,0,0,.25);field.set(1,0,0,.5);field.set(8,0,0,1);
+ const first=[...field.chunks()][0];
+ first.values[0]=-.25;first.values[1]=.75;
+ assert.throws(()=>field.applyBlockSigns(first),/sample magnitude/i);
+ assert.equal(field.get(0,0,0),.25,'invalid block must commit nothing');
+ first.values[1]=.5;first.values[2]=0;
+ assert.throws(()=>field.applyBlockSigns(first),/sample occupancy/i);
+ first.values[2]=NaN;
+ field.applyBlockSigns(first);
+ assert.equal(field.get(0,0,0),-.25);
+ assert.equal(field.get(1,0,0),.5);assert.equal(field.get(8,0,0),1);
+ assert.equal(field.stats.samples,3);
+});

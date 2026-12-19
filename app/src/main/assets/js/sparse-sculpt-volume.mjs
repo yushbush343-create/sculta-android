@@ -81,6 +81,19 @@ export class SparseSculptVolume {
   if(!chunk.count)this.#chunks.delete(key);
   return true;
  }
+ applyBlockSigns({origin,side,values,count}={}){
+  if(!Array.isArray(origin)||origin.length!==3||!origin.every(v=>gridCoordinate(v)&&v%SIDE===0)||
+    side!==SIDE||!(values instanceof Float32Array)||values.length!==CELLS||shared(values))
+   throw new TypeError('Invalid signed sparse block.');
+  const {key}=address(...origin),chunk=this.#chunks.get(key);
+  if(!chunk||count!==chunk.count)throw new Error('Signed sparse block has different sample occupancy.');
+  for(let i=0;i<CELLS;i++){
+   const before=chunk.values[i],after=values[i];
+   if(Number.isNaN(before)!==Number.isNaN(after))throw new Error('Signed sparse block changed sample occupancy.');
+   if(!Number.isNaN(before)&&Math.abs(before)!==Math.abs(after))throw new Error('Signed sparse block changed a sample magnitude.');
+  }
+  chunk.values.set(values);
+ }
  #orderedChunks(){
   return [...this.#chunks.values()].sort((a,b)=>a.cz-b.cz||a.cy-b.cy||a.cx-b.cx);
  }

@@ -86,3 +86,17 @@ test('bounded sparse signing reports completed blocks with deterministic field o
  assert.ok(sampling.length<=33&&signing.length<=33);
  assert.ok(updates.findIndex(p=>p.stage==='sign')>updates.findLastIndex(p=>p.stage==='sample'));
 });
+
+test('isolated sparse sign tasks can complete out of order without changing field results',()=>{
+ const mesh=cube(2.5),reference=meshField.voxelizeSparseMesh(mesh,{band:2});
+ const plan=meshField.prepareSparseField(mesh,{band:2});
+ const tasks=[...plan.field.chunks()].reverse();
+ let evaluations=0;
+ for(const task of tasks){
+  const signed=meshField.signSparseBlock(task,plan.signTriangles);
+  plan.field.applyBlockSigns(signed);
+  evaluations+=signed.windingEvaluations;
+ }
+ assert.equal(evaluations,reference.windingEvaluations);
+ assert.deepEqual([...plan.field.samples()],[...reference.field.samples()]);
+});
