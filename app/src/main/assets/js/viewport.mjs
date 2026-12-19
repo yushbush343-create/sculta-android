@@ -1027,8 +1027,9 @@ export class ScultaViewport {
     // Borrow standard render buffers for synchronous reads. The worker client
     // makes its own transfer copies; version checks guard the eventual apply.
     const indices=g.index.array;
+    const faceIds=regions.get(g)?.ids;
     const data={positions:g.attributes.position.array,
-      indices:indices instanceof Uint32Array?indices:new Uint32Array(indices),...(mask?{mask}:{})};
+      indices:indices instanceof Uint32Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),...(faceIds?{faceIds}:{})};
     for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
       const input=g.attributes[attribute];
       if(!input)continue;
@@ -1047,8 +1048,10 @@ export class ScultaViewport {
       g.attributes.uv1&&!g.attributes.uv||
       Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
-      levelsFor.has(mesh)||regions.has(g))
-      throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no layers, face groups or modifiers.');
+      levelsFor.has(mesh))
+      throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no layers or modifiers.');
+    const region=regions.get(g);
+    if(region&&(region.only||region.hidden.size))throw Error('Show all face sets and turn off editing restrictions before adaptive refine.');
     const channels=[g.attributes.uv,g.attributes.uv1];
     if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&!channels[value.channel??0]))
       throw new Error('Adaptive refine supports textures on UV sets 0 and 1 only.');
@@ -1069,7 +1072,12 @@ export class ScultaViewport {
     const {uv,uv1}=data;
     if([uv,uv1].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2)))
       throw new TypeError('Invalid adaptive UV buffers.');
+    const region=regions.get(mesh.geometry),faceIds=data.faceIds;
+    if(faceIds&&(!(faceIds instanceof Uint8Array)||faceIds.length!==data.indices.length/3||
+      region&&!faceIds.includes(region.selected)))throw new Error('Invalid face sets for adaptive refine.');
+    if(region)clearRegions(mesh.geometry);
     this.replaceMeshBuffers(mesh,data.positions,packMeshRenderIndices(data.indices,data.positions.length/3),uv,prepared,{adaptive:true});
+    if(faceIds)regions.set(mesh.geometry,{ids:faceIds,selected:region?.selected??faceIds[0],hidden:new Set(),only:false});
     if(!uv)mesh.geometry.deleteAttribute('uv');
     if(uv1)mesh.geometry.setAttribute('uv1',new THREE.BufferAttribute(uv1,2));
     else mesh.geometry.deleteAttribute('uv1');
@@ -1100,7 +1108,9 @@ export class ScultaViewport {
     const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1;
     const version=attr=>attr?.version??attr?.data?.version;
     const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
-    const source=this.adaptiveMeshData(mesh), mask=source.mask?.slice();
+    const source=this.adaptiveMeshData(mesh),mask=source.mask?.slice(),region=regions.get(g);
+    const faceIds=source.faceIds?.slice();
+    if(faceIds)source.faceIds=faceIds;
     const job={};this.adaptiveJob=job;
     this.adaptiveWorker??=new SculptTopologyWorker();
     try{
@@ -1115,6 +1125,9 @@ export class ScultaViewport {
       const liveMask=mesh.userData.scultaMask;
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
         throw new DOMException('Mask changed.','AbortError');
+      const liveRegion=regions.get(g);
+      if(liveRegion!==region||faceIds&&faceIds.some((id,j)=>id!==liveRegion.ids[j]))
+        throw new DOMException('Face sets changed.','AbortError');
       this.requireAdaptiveMesh(mesh);
       validateTopologyWorkerResult(result,source,options);
       const outcome={operations:result.operations,budgetLimited:result.budgetLimited};

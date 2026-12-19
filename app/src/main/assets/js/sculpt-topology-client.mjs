@@ -30,6 +30,7 @@ export class SculptTopologyWorker {
   if(mesh.colors)copy.colors=mesh.colors.slice();
   if(mesh.uv)copy.uv=mesh.uv.slice();
   if(mesh.uv1)copy.uv1=mesh.uv1.slice();
+  if(mesh.faceIds)copy.faceIds=mesh.faceIds.slice();
   const transfer=Object.values(copy).map(a=>a.buffer), id=++this.#next;
   const port=this.#worker??(this.#worker=this.#connect());
   return new Promise((resolve,reject)=>{

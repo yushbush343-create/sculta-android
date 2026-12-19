@@ -5,10 +5,11 @@ import { tessellateSculptRegion, tessellateMirroredSculptRegion, validateAdaptiv
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
 export function checkTopologyWorkerInputs(mesh,options){
- if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1'].includes(k))||
+ if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','faceIds'].includes(k))||
    !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array)||
-   mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array))throw new TypeError('Unsupported topology worker buffers.');
+   mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||
+   mesh.faceIds!==undefined&&(!(mesh.faceIds instanceof Uint8Array)||mesh.faceIds.length!==mesh.indices.length/3))throw new TypeError('Unsupported topology worker buffers.');
  if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES||mesh.uv1?.length>2*MAX_VERTICES)
   throw new RangeError('Topology worker mesh limit is 20,000 vertices or 40,000 triangles.');
  for(const [key,maximum] of [['maxVertices',MAX_VERTICES],['maxTriangles',MAX_TRIANGLES]]){
@@ -60,6 +61,13 @@ export function validateTopologyWorkerResult(result,input,options){
      !values.every(v=>Number.isFinite(v)&&(!normalized||v>=0&&v<=1)))
    throw new Error('Missing or invalid '+key+' from the topology worker.');
  }
+ if(Boolean(input.faceIds)!==Boolean(mesh.faceIds))
+  throw new Error('Missing or unexpected face sets from the topology worker.');
+ if(mesh.faceIds){
+  const before=new Set(input.faceIds),after=new Set(mesh.faceIds);
+  if(before.size!==after.size||[...after].some(id=>!before.has(id)))
+   throw new Error('Face set identity changed in the topology worker.');
+ }
  const data=result.render, tuple=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
  if(!(data?.normals instanceof Float32Array)||data.normals.length!==positions.length||!data.normals.every(Number.isFinite)||
    ![data.min,data.max,data.center].every(tuple)||data.min.some((v,k)=>v>data.max[k])||
@@ -72,12 +80,13 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
   const id=data?.id;
   if(!Number.isSafeInteger(id)||id<1)return;
   try{
-   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1}=result.mesh;
+   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,faceIds}=result.mesh;
    const transfer=[positions.buffer,indices.buffer];
    if(mask)transfer.push(mask.buffer);
    if(colors)transfer.push(colors.buffer);
    if(uv)transfer.push(uv.buffer);
    if(uv1)transfer.push(uv1.buffer);
+   if(faceIds)transfer.push(faceIds.buffer);
    if(result.render)transfer.push(result.render.normals.buffer);
    globalThis.postMessage({id,result},transfer);
   }catch(error){globalThis.postMessage({id,error:error instanceof Error?error.message:'Topology job failed.'});}

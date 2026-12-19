@@ -181,3 +181,22 @@ test('dab distance prefilter skips out-of-box edges and preserves exact sphere b
  assert.equal(out.candidateEdgesExamined,6);
  assert.equal(out.candidateDistanceChecks,2,'only the exact boundary and in-box outside-sphere candidates need a sphere check');
 });
+
+test('face-set buffers transfer privately, survive history, and cannot be relabeled in a worker reply',async()=>{
+ const {validateTopologyWorkerResult}=await import('../app/src/main/assets/js/sculpt-topology-worker.mjs');
+ const {createSculptTopologyDelta,applySculptTopologyDelta}=await import('../app/src/main/assets/js/sculpt-dyntopo.mjs');
+ const input={...square(),faceIds:Uint8Array.of(7,9)},port=new TestWorker(),client=new SculptTopologyWorker(()=>port);
+ const result=client.run(input,options);
+ assert.deepEqual(port.packet.mesh.faceIds,input.faceIds);
+ const output=runTopologyJob(port.packet);
+ port.answer({id:port.packet.id,result:output});
+ assert.deepEqual(await result,output);
+ assert.deepEqual(new Set(output.mesh.faceIds),new Set(input.faceIds));
+ assert.deepEqual(input.faceIds,Uint8Array.of(7,9));
+ validateTopologyWorkerResult(output,input,options);
+ assert.throws(()=>validateTopologyWorkerResult({...output,mesh:{...output.mesh,faceIds:output.mesh.faceIds.map(()=>7)}},input,options),/face set identity/i);
+ const delta=createSculptTopologyDelta(input,output.mesh);
+ assert.deepEqual(applySculptTopologyDelta(output.mesh,delta,'before'),input);
+ assert.deepEqual(applySculptTopologyDelta(input,delta,'after'),output.mesh);
+ client.dispose();
+});

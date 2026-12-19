@@ -1136,6 +1136,46 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 mask']);
    console.log('PASS split by mask, exact shape and undo/redo, independent visibility, and reopening');
   }
+  if(process.env.SCULTA_ADAPTIVE_FACE_SETS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('[data-view=front]');
+   await page.tap('#sculpt-mode-toggle');
+   await page.evaluate(async()=>{
+    const {regions}=await import('/js/regions.mjs');window.adaptiveFaceSets=regions;
+    const g=qaView.selectedObject.geometry,p=g.attributes.position,index=g.index.array;
+    const ids=Uint8Array.from({length:g.index.count/3},(_,i)=>
+      p.getX(index[i*3])+p.getX(index[i*3+1])+p.getX(index[i*3+2])<0?1:2);
+    regions.set(g,{ids,selected:2,hidden:new Set(),only:false});
+   });
+   const sets=()=>page.evaluate(()=>{
+    const s=adaptiveFaceSets.get(qaView.selectedObject.geometry);
+    return {ids:Array.from(s.ids),selected:s.selected,hidden:[...s.hidden],only:s.only};
+   });
+   await dab();
+   const before=await mesh(),labels=await sets();
+   await page.evaluate(()=>adaptiveFaceSets.get(qaView.selectedObject.geometry).hidden.add(1));
+   await page.selectOption('#sculpt-adaptive-detail','fine');
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/Show all face sets/}).waitFor();
+   assert.deepEqual(await mesh(),before);
+   await page.evaluate(()=>adaptiveFaceSets.get(qaView.selectedObject.geometry).hidden.clear());
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor();
+   const result=await mesh(),output=await sets();
+   assert.ok(result.idx.length>before.idx.length);
+   assert.equal(output.ids.length,result.idx.length/3);
+   assert.deepEqual(new Set(output.ids),new Set([1,2]));
+   assert.equal(output.selected,2);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);assert.deepEqual(await sets(),labels);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('adaptive-face-sets.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
+   console.log('PASS adaptive face sets survive splits, history and reopening; hidden sets are guarded');
+  }
   if(process.env.SCULTA_LAYER_MIRROR==='1'){
    await page.evaluate(async()=>{
     const T=await import('/vendor/three/build/three.module.js');

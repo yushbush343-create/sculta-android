@@ -11,8 +11,10 @@ function validateMesh(mesh) {
 }
 // Keep legacy reference operations strict; only stable adaptive edits carry attributes.
 function validateAdaptiveMesh(mesh){
- if(!mesh||(!Object.hasOwn(mesh,'colors')&&!Object.hasOwn(mesh,'uv')&&!Object.hasOwn(mesh,'uv1')))return validateMesh(mesh);
- const {colors,uv,uv1,...base}=mesh;
+ if(!mesh||(!Object.hasOwn(mesh,'colors')&&!Object.hasOwn(mesh,'uv')&&!Object.hasOwn(mesh,'uv1')&&!Object.hasOwn(mesh,'faceIds')))return validateMesh(mesh);
+ const {colors,uv,uv1,faceIds,...base}=mesh;
+ if(Object.hasOwn(mesh,'faceIds')&&(!(faceIds instanceof Uint8Array)||faceIds.length!==base.indices?.length/3))
+  throw new TypeError('Invalid face sets for adaptive topology.');
  const colorWidth=colors?.length/(base.positions?.length/3);
  if(Object.hasOwn(mesh,'colors')&&(!(colors instanceof Float32Array)||![3,4].includes(colorWidth)||
    !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw new TypeError('Invalid normalized RGB colors or RGBA colors.');
@@ -297,8 +299,8 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
 }
 
 // Reference snapshot history; bounded by entry count and retained typed-array bytes.
-const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0)+(mesh.colors?.byteLength??0)+(mesh.uv?.byteLength??0)+(mesh.uv1?.byteLength??0);
-function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();if(mesh.colors)out.colors=mesh.colors.slice();if(mesh.uv)out.uv=mesh.uv.slice();if(mesh.uv1)out.uv1=mesh.uv1.slice();return out;}
+const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0)+(mesh.colors?.byteLength??0)+(mesh.uv?.byteLength??0)+(mesh.uv1?.byteLength??0)+(mesh.faceIds?.byteLength??0);
+function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();if(mesh.colors)out.colors=mesh.colors.slice();if(mesh.uv)out.uv=mesh.uv.slice();if(mesh.uv1)out.uv1=mesh.uv1.slice();if(mesh.faceIds)out.faceIds=mesh.faceIds.slice();return out;}
 export class SculptTopologyHistory {
  #past=[]; #future=[]; #mesh; #limit; #maxBytes;
  constructor(mesh,limit=8,maxBytes=64*1024*1024){if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new RangeError('Invalid history byte limit.');if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');validateMesh(mesh);if(topologyBytes(mesh)>maxBytes)throw new RangeError('Mesh exceeds history byte limit.');this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;this.#maxBytes=maxBytes;}
@@ -363,6 +365,7 @@ export function createSculptTopologyDelta(before,after,{maxBytes=Infinity}={}){
   ['colors',topologyBufferDelta(before.colors,after.colors,Float32Array,charge)],
   ['uv',topologyBufferDelta(before.uv,after.uv,Float32Array,charge)],
   ['uv1',topologyBufferDelta(before.uv1,after.uv1,Float32Array,charge)],
+  ['faceIds',topologyBufferDelta(before.faceIds,after.faceIds,Uint8Array,charge)],
  ];
 }
 export function applySculptTopologyDelta(mesh,fields,direction){
@@ -471,7 +474,7 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #uv1; #liveCount;
+ #faces=new Map(); #labels; #labelCounts; #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #uv1; #liveCount;
  constructor(mesh){
   const t=validateAdaptiveMesh(mesh);
   this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#colorWidth=mesh.colors?mesh.colors.length/(mesh.positions.length/3):3;this.#uv=mesh.uv?.slice();this.#uv1=mesh.uv1?.slice();
@@ -479,6 +482,11 @@ export class SculptStableFaces {
   this.#liveCount=this.#incident.length;
   this.#faces=new Map(t.faces.entries());
   this.#next=t.faceCount;
+  if(mesh.faceIds){
+   this.#labels=new Map(mesh.faceIds.entries());
+   this.#labelCounts=new Uint32Array(256);
+   for(const id of mesh.faceIds)this.#labelCounts[id]++;
+  }
  }
  matchMirror(options){
   if(this.#liveCount!==this.#incident.length)throw new RangeError('Mirror pairing needs a compact topology.');
@@ -514,6 +522,9 @@ export class SculptStableFaces {
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const na=this.#neighbors(a), nb=this.#neighbors(b), count=na.get(b);
+  const affected=[...new Set([...this.#incident[a],...this.#incident[b]])];
+  if(this.#labels&&new Set(affected.map(id=>this.#labels.get(id))).size>1)
+   throw new SculptTopologyRejected('Collapse touches a face set boundary.');
   if(protectMasked&&this.#mask&&[...this.#incident[a],...this.#incident[b]].some(id=>this.#faces.get(id).some(v=>this.#mask[v]>0)))
    throw new SculptTopologyRejected('Collapse touches a masked face.');
   if(!count)throw new RangeError('Edge does not exist.');
@@ -524,7 +535,7 @@ export class SculptStableFaces {
   for(const id of removed)for(const v of this.#faces.get(id))
    if(v!==a&&v!==b&&[...this.#incident[v]].every(face=>removed.has(face)))throw new SculptTopologyRejected('Collapse would orphan a vertex.');
   const p=this.#positions, midpoint=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
-  const affected=[...new Set([...this.#incident[a],...this.#incident[b]])], replacement=[], uvMid=this.#uvMidpoint(a,b);
+  const replacement=[],labels=[],uvMid=this.#uvMidpoint(a,b);
   for(const id of affected)if(!removed.has(id)){
    const oldFace=this.#faces.get(id), newFace=oldFace.map(v=>v===b?a:v);
    const n=faceNormal(p,...oldFace);
@@ -533,13 +544,14 @@ export class SculptStableFaces {
    if(!(n.reduce((sum,x,k)=>sum+x*m[k],0)>1e-8*Math.hypot(...n)**2))throw new SculptTopologyRejected('Collapse would invert or degenerate a face.');
    this.#checkUvChange(oldFace,newFace,a,uvMid);
    replacement.push(newFace);
+   if(this.#labels)labels.push(this.#labels.get(id));
   }
   if(this.#faces.size===removed.size)throw new SculptTopologyRejected('Collapse removes entire surface.');
   const changed=new Set(affected.flatMap(id=>this.#faces.get(id)));
-  return {a,b,midpoint,affected,replacement,uvMid,changed};
+  return {a,b,midpoint,affected,replacement,labels,uvMid,changed};
  }
  #publishCollapses(plans){
-  const changed=new Set(),affected=[],replacement=[];
+  const changed=new Set(),affected=[],replacement=[],labels=[];
   for(const p of plans){
    for(const v of p.changed){
     if(changed.has(v))throw new SculptTopologyRejected('Mirrored collapse patches overlap.');
@@ -547,9 +559,10 @@ export class SculptStableFaces {
    }
    for(const id of p.affected)affected.push(id);
    for(const face of p.replacement)replacement.push(face);
+   labels.push(...p.labels);
   }
   if(this.#faces.size-affected.length+replacement.length<=0)throw new SculptTopologyRejected('Collapse removes entire surface.');
-  this.replace(affected,replacement);
+  this.replace(affected,replacement,labels);
   for(const {a,b,midpoint,uvMid} of plans){
    this.#positions.set(midpoint,3*a);
    if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
@@ -579,7 +592,7 @@ export class SculptStableFaces {
   const p=this.#positions;
   const mid=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
   const point=v=>v===m?mid:Array.from(p.subarray(3*v,3*v+3)),uvMid=this.#uvMidpoint(a,b);
-  const replacements=[];
+  const replacements=[],labels=[];
   for(const id of faces){
    const face=this.#faces.get(id), i=face.findIndex((v,k)=>v===a&&face[(k+1)%3]===b||v===b&&face[(k+1)%3]===a);
    const x=face[i],y=face[(i+1)%3],z=face[(i+2)%3], oldNormal=faceNormal(p,...face);
@@ -588,9 +601,10 @@ export class SculptStableFaces {
     if(!(n.reduce((sum,v,k)=>sum+v*oldNormal[k],0)>0))throw new SculptTopologyRejected('Split would invert or degenerate a face.');
     this.#checkUvChange(face,triangle,m,uvMid);
     replacements.push(triangle);
+    if(this.#labels)labels.push(this.#labels.get(id));
    }
   }
-  return {a,b,m,mid,uvMid,faces,replacements};
+  return {a,b,m,mid,uvMid,faces,replacements,labels};
  }
  #publishSplits(plans){
   const faces=plans.flatMap(plan=>plan.faces), replacements=plans.flatMap(plan=>plan.replacements);
@@ -606,7 +620,7 @@ export class SculptStableFaces {
   }
   const originalLength=this.#incident.length;
   for(const _ of plans)this.#incident.push(new Set());
-  try{this.replace(faces,replacements);}catch(error){this.#incident.length=originalLength;throw error;}
+  try{this.replace(faces,replacements,plans.flatMap(plan=>plan.labels));}catch(error){this.#incident.length=originalLength;throw error;}
   this.#liveCount+=plans.length;
   for(const {a,b,m,mid,uvMid} of plans){
    this.#positions.set(mid,3*m);
@@ -686,15 +700,29 @@ export class SculptStableFaces {
    to++;
   }
   let at=0;
-  for(const face of this.#faces.values())for(const v of face)indices[at++]=remap[v];
-  return {positions,indices,...(mask?{mask}:{}),...(colors?{colors}:{}),...(uv?{uv}:{}),...(uv1?{uv1}:{})};
+  const faceIds=this.#labels?new Uint8Array(this.#faces.size):null;
+  for(const [id,face] of this.#faces){
+   if(faceIds)faceIds[at/3]=this.#labels.get(id);
+   for(const v of face)indices[at++]=remap[v];
+  }
+  return {positions,indices,...(mask?{mask}:{}),...(colors?{colors}:{}),...(uv?{uv}:{}),...(uv1?{uv1}:{}),...(faceIds?{faceIds}:{})};
  }
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}
  incident(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');return [...this.#incident[v]].sort((a,b)=>a-b);}
  retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new SculptTopologyRejected('Vertex is still referenced.');this.#incident[v]=null;this.#liveCount--;}
- replace(remove,add){
+ replace(remove,add,labels=[]){
   if(!Array.isArray(remove)||!Array.isArray(add)||new Set(remove).size!==remove.length||remove.some(id=>!this.#faces.has(id)))throw new RangeError('Invalid face removal.');
+  let counts;
+  if(this.#labels){
+   if(!Array.isArray(labels)||labels.length!==add.length||labels.some(id=>!Number.isInteger(id)||id<0||id>255))
+    throw new RangeError('Invalid face sets in topology patch.');
+   counts=this.#labelCounts.slice();
+   for(const id of remove)counts[this.#labels.get(id)]--;
+   for(const label of labels)counts[label]++;
+   if(counts.some((count,i)=>!count&&this.#labelCounts[i]))
+    throw new SculptTopologyRejected('Topology edit would remove a face set.');
+  }
   const staged=add.map(face=>{
    if(!Array.isArray(face)||face.length!==3||new Set(face).size!==3||face.some(v=>!Number.isInteger(v)||!this.#incident[v]))throw new RangeError('Invalid face vertices.');
    return face.slice();
@@ -742,8 +770,13 @@ export class SculptStableFaces {
   }
   for(const id of remove){
    for(const v of this.#faces.get(id))this.#incident[v].delete(id);
-   this.#faces.delete(id);
+   this.#faces.delete(id);this.#labels?.delete(id);
   }
-  return staged.map(face=>this.#insert(face));
+  const added=staged.map(face=>this.#insert(face));
+  if(counts){
+   for(let i=0;i<added.length;i++)this.#labels.set(added[i],labels[i]);
+   this.#labelCounts=counts;
+  }
+  return added;
  }
 }

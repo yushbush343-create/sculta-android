@@ -471,3 +471,18 @@ test('seeded textured brush sequences keep valid topology and rewind every retai
   assert.equal(history.redo(),null);
  }
 });
+
+test('stable adaptive topology inherits face sets on splits and rejects a collapse that moves a set boundary',()=>{
+ const input={...square(),faceIds:Uint8Array.of(7,3)};
+ const local=new SculptStableFaces(input);
+ assert.throws(()=>local.collapse(0,1),/face set boundary/i);
+ assert.deepEqual(local.current(),input);
+ local.split(0,2);
+ const result=local.current();
+ assert.deepEqual(result.faceIds,Uint8Array.of(7,7,3,3));
+ assert.equal(buildSculptConnectivity(result.positions,result.indices).boundaryCount,4);
+ const single=new SculptStableFaces({...square(),faceIds:Uint8Array.of(7,7)});
+ single.collapse(0,1);
+ assert.deepEqual(single.current().faceIds,Uint8Array.of(7));
+ assert.throws(()=>new SculptStableFaces({...input,faceIds:Uint8Array.of(3)}),/face sets/i);
+});
