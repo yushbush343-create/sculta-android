@@ -6,13 +6,16 @@ import sys
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=sys.argv[-1])
 (mesh,)=(obj.data for obj in bpy.context.scene.objects if obj.type=='MESH')
-assert len(mesh.uv_layers)==2
-material=mesh.materials[0]
-base=next(link.from_node for link in material.node_tree.links
-          if link.to_socket.name=='Base Color' and link.from_node.type=='TEX_IMAGE')
-assert tuple(base.image.size)==(8,8)
-uv=base.inputs['Vector'].links[0].from_node
-assert uv.type=='UVMAP' and uv.uv_map==mesh.uv_layers[1].name
+if not sys.argv[-2]=='--budget':
+    assert len(mesh.uv_layers)==2
+    material=mesh.materials[0]
+    base=next(link.from_node for link in material.node_tree.links
+              if link.to_socket.name=='Base Color' and link.from_node.type=='TEX_IMAGE')
+    assert tuple(base.image.size)==(8,8)
+    uv=base.inputs['Vector'].links[0].from_node
+    assert uv.type=='UVMAP' and uv.uv_map==mesh.uv_layers[1].name
+else:
+    assert len(mesh.polygons)<=2400,'Shared triangle budget'
 
 bm=bmesh.new()
 try:
@@ -47,6 +50,6 @@ try:
     assert len(result)==2
     small,big=sorted(result)
     assert abs(big-8)<1e-4 and abs(small-.25**3)<1e-5,result
-    print('PASS Blender: exactly two closed manifold shells, original per-shell volumes, retained UV1 texture')
+    print('PASS Blender: exactly two closed manifold shells with their original volumes')
 finally:
     bm.free()

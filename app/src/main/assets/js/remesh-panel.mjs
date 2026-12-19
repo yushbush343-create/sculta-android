@@ -42,7 +42,6 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       const budget = el('budget').valueAsNumber;
       const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
       const adaptiveDensity=sparse&&el('adaptive').checked,localShells=sparse&&el('local-shells').checked;
-      if(adaptiveDensity&&localShells)throw Error('Choose separate shell grids or detail-aware reduction, not both.');
       if(adaptiveDensity&&job.parts.some(part=>part.uv))throw Error('Detail-aware output currently needs an untextured source.');
       const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';

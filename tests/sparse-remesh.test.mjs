@@ -161,3 +161,17 @@ test('local shell grids refuse overlapping or nested bounds rather than filling 
  await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,0)],16,8000,false,{localShells:true}),/separated|overlap|nested/i);
  await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,1.2)],16,8000,false,{localShells:true}),/separated|overlap|nested/i);
 });
+
+test('separate sparse grids can reduce surface detail within one shared budget',async()=>{
+ const part=pairedBoxes(.25,3);
+ const output=await sparse.runSparsePreviewInWorker([part],16,2400,true,{localShells:true,adaptiveDensity:true});
+ assert.deepEqual(output.shellVoxels,[.125,.015625]);
+ assert.equal(output.rawTriangles,6144);
+ assert.ok(output.indices.length/3<=2400&&Number.isFinite(output.sampleDeviation));
+ assert.ok(Math.abs(output.volume-(8+.25**3))<1e-5);
+ const topology=buildSculptConnectivity(output.positions,output.indices);
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,4);
+ const charts=Float32Array.of(...new T.BoxGeometry(2,2,2).attributes.uv.array,...new T.BoxGeometry(.25,.25,.25).attributes.uv.array);
+ await assert.rejects(sparse.runSparsePreviewInWorker([{...part,uv:charts}],16,2400,true,{localShells:true,adaptiveDensity:true}),/untextured source/i);
+});

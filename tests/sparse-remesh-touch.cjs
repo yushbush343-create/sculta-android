@@ -385,8 +385,9 @@ const server=http.createServer((req,res)=>{
   }
 
   if(process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
+   const reduce=process.env.SCULTA_SPARSE_SHELL_BUDGET==='1';
    console.log('Checking separate shell grids in the touch editor');
-   await page.evaluate(async()=>{
+   await page.evaluate(async reduce=>{
     const T=await import('/vendor/three/build/three.module.js');
     const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
     const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.25,.25,.25).translate(3,0,0);
@@ -401,28 +402,39 @@ const server=http.createServer((req,res)=>{
     g.computeVertexNormals();
     const atlas=document.createElement('canvas');atlas.width=atlas.height=8;
     const ctx=atlas.getContext('2d');ctx.fillStyle='#a2d9aa';ctx.fillRect(0,0,8,8);
-    material.map=new T.CanvasTexture(atlas);material.map.channel=1;
+    if(!reduce){material.map=new T.CanvasTexture(atlas);material.map.channel=1;}
     const mesh=new T.Mesh(g,material);mesh.name='SeparateShells';
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
-    await onNativeImport('SeparateShells.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-   });
+    window.shellSource=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
+    await onNativeImport('SeparateShells.glb','model/gltf-binary',shellSource);
+   },reduce);
+   if(process.env.SCULTA_SHELL_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_SOURCE_PATH,Buffer.from(await page.evaluate(()=>shellSource),'base64'));
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'SeparateShells'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
+   await page.evaluate(()=>{
+    const g=qaView.selectedObject.geometry;
+    qaView.replaceMask(Float32Array.from({length:g.attributes.position.count},(_,i)=>g.attributes.position.getX(i)>2?.9:.1));
+   });
    const base=await read();
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-density','16');
-   await page.fill('#remesh-budget','8000');
+   const budget=reduce?2400:8000;
+   await page.fill('#remesh-budget',String(budget));
    await page.check('#remesh-local-shells');
+   if(reduce)await page.check('#remesh-adaptive');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/}).waitFor();
    assert.match(await page.locator('#remesh-result').textContent(),/0\.125.*0\.0156/);
    assert.deepEqual(await read(),base);
-   console.log(await page.locator('#remesh-result').textContent());
+   const report=await page.locator('#remesh-result').textContent();
+   if(reduce)assert.match(report,/reduced from 6144 triangles.*sampled deviation/);
+   console.log(report);
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
-   const result=await read();assert.ok(result.idx.length/3<=8000);
+   const result=await read();assert.ok(result.idx.length/3<=budget);
+   assert.ok(result.mask.some(m=>Math.abs(m-.9)<1e-6)&&result.mask.some(m=>Math.abs(m-.1)<1e-6));
    assert.ok(result.p.some((v,i)=>i%3===0&&v>3),'The smaller solid survives.');
    await page.tap('#undo-button');assert.deepEqual(await read(),base);
    await page.tap('#redo-button');assert.equal(JSON.stringify(await read())===JSON.stringify(result),true,'Restored separate shell buffers must be exact.');
@@ -435,10 +447,12 @@ const server=http.createServer((req,res)=>{
    const glb=Buffer.from(await waitSnapshot(),'base64');
    const gltf=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
    const prim=gltf.meshes[0].primitives[0];
-   assert.ok(prim.attributes.TEXCOORD_0>=0&&prim.attributes.TEXCOORD_1>=0);
-   assert.equal(gltf.materials[prim.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
+   if(!reduce){
+    assert.ok(prim.attributes.TEXCOORD_0>=0&&prim.attributes.TEXCOORD_1>=0);
+    assert.equal(gltf.materials[prim.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
+   }
    if(process.env.SCULTA_SHELL_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_EXPORT_PATH,glb);
-   console.log('PASS separate sparse grids keep both solids, UV1 material, exact history and reopen');
+   console.log('PASS separate sparse grids keep both solids, exact history and reopen'+(reduce?' under a shared tight budget':' with UV1 material'));
   }
 
   assert.deepEqual(errors,[]);

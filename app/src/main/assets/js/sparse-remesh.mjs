@@ -132,29 +132,50 @@ function splitShells(source,resolution,budget){
  return shells;
 }
 
-async function previewShells(job,preserve,{onProgress,runShard,signMode}){
+function divideShellBudget(counts,budget){
+ const total=counts.reduce((sum,n)=>sum+n,0),minimum=4*counts.length;
+ if(total<=budget)return counts;
+ const shares=counts.map((n,i)=>{
+  const ideal=(n-4)*(budget-minimum)/(total-minimum);
+  return {i,triangles:4+Math.floor(ideal),left:ideal%1,max:n};
+ });
+ let extra=budget-shares.reduce((sum,share)=>sum+share.triangles,0);
+ for(const share of [...shares].sort((a,b)=>b.left-a.left||a.i-b.i)){
+  if(extra>0&&share.triangles<share.max){share.triangles++;extra--;}
+ }
+ return shares.map(share=>share.triangles);
+}
+
+async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}){
  const shells=splitShells(job.source,job.resolution,job.budget);
- const outputs=[];
- let count=0,vertices=0,originalVolume=0,volume=0,signingWorkers=1,windingEvaluations=0,rayTriangleTests=0,parallelFallbackReason;
- for(const [i,{mesh,plan,euler}] of shells.entries()){
+ const raw=[],outputs=[],rawLimit=adaptiveDensity?40000:job.budget;
+ let count=0,vertices=0,rawTriangles=0,rawVertices=0,originalVolume=0,volume=0,sampleDeviation=0;
+ let signingWorkers=1,windingEvaluations=0,rayTriangleTests=0,parallelFallbackReason;
+ for(const [i,{mesh,plan}] of shells.entries()){
   const emit=event=>onProgress?.({...event,shell:i+1,shellCount:shells.length});
   const options={...samplingOptions({...job,plan},emit),signMode};
-  if(job.budget-count<4)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
+  if(rawLimit-rawTriangles<4)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
   const band=await signSparseField(prepareSparseField(mesh,options),{...options,runShard,createWorker:null});
   options.onProgress({stage:'surface',completed:0,total:1});
-  const output=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:job.budget-count});
-  const size=volumeAndScale(mesh,output,plan.center,preserve),bounds=shellBounds(output.positions);
-  if(shellGroups(output).groups.length!==1||new Set(output.indices).size-output.indices.length/6!==euler)
-   throw new SparseCapacityError('Separate grids changed a shell topology. Try a finer setting.');
-  if(outputs.some(other=>separation(bounds,other.bounds)<=0))throw Error('Reconstructed shell bounds overlap. Use a single grid.');
-  outputs.push({...output,bounds});count+=output.indices.length/3;vertices+=output.positions.length/3;
-  if(vertices>20000)throw new SparseCapacityError('Separate shell grids exceed the vertex budget.');
-  originalVolume+=size.originalVolume;volume+=size.volume;
+  const surface=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:rawLimit-rawTriangles});
+  raw.push(surface);rawTriangles+=surface.indices.length/3;rawVertices+=surface.positions.length/3;
+  if(rawVertices>20000)throw new SparseCapacityError('Separate shell grids exceed the vertex budget.');
   signingWorkers=Math.max(signingWorkers,band.signingWorkers);
   windingEvaluations+=band.windingEvaluations;
   rayTriangleTests+=band.rayTriangleTests??0;
   parallelFallbackReason??=band.parallelFallbackReason;
   options.onProgress({stage:'surface',completed:1,total:1});
+ }
+ const targets=divideShellBudget(raw.map(surface=>surface.indices.length/3),job.budget);
+ for(const [i,{mesh,plan,euler}] of shells.entries()){
+  const output=adaptiveDensity?await fitSparseTriangleBudget(raw[i],targets[i],plan.voxel):raw[i];
+  const size=volumeAndScale(mesh,output,plan.center,preserve),bounds=shellBounds(output.positions);
+  if(shellGroups(output).groups.length!==1||new Set(output.indices).size-output.indices.length/6!==euler)
+   throw new SparseCapacityError('Separate grids changed a shell topology. Adjust the resolution or triangle budget.');
+  if(outputs.some(other=>separation(bounds,other.bounds)<=0))throw Error('Reconstructed shell bounds overlap. Use a single grid.');
+  outputs.push({...output,bounds});count+=output.indices.length/3;vertices+=output.positions.length/3;
+  originalVolume+=size.originalVolume;volume+=size.volume;
+  sampleDeviation=Math.max(sampleDeviation,output.sampleDeviation??0);
  }
  const positions=new Float32Array(vertices*3),indices=new Uint32Array(count*3);
  let vertex=0,slot=0;
@@ -165,7 +186,7 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode}){
  }
  return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress),
   shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode,
-  parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
+  ...(adaptiveDensity?{rawTriangles,sampleDeviation}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
 }
 
 
@@ -180,11 +201,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
   attemptedResolutions.push(cells);
   try{
    const job=prepare(parts,cells,budget),options={...samplingOptions(job,onProgress),signMode};
-   if(localShells){
-    if(adaptiveDensity)throw Error('Choose separate shell grids or detail-aware reduction, not both.');
-    return {...await previewShells(job,preserve,{onProgress,runShard,signMode}),attemptedResolutions};
-   }
    if(adaptiveDensity&&job.uvCharts)throw Error('Detail-aware output currently needs an untextured source.');
+   if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    let prepared,rawTriangles;
    if(adaptiveDensity){
