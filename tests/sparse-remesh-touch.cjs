@@ -40,7 +40,7 @@ const server=http.createServer((req,res)=>{
   const probeParallel=process.env.SCULTA_SPARSE_PARALLEL==='1',complex=probeParallel||process.env.SCULTA_SPARSE_COMPLEX==='1';
   const secondary=process.env.SCULTA_SPARSE_UV1==='1',pbr=process.env.SCULTA_SPARSE_PBR==='1';
   const scanline=process.env.SCULTA_SPARSE_SCANLINE==='1';
-  await page.evaluate(async ({subdivisions,secondary,pbr})=>{
+  await page.evaluate(async ({subdivisions,secondary,pbr,saveSource})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -92,8 +92,12 @@ const server=http.createServer((req,res)=>{
    const mesh=new T.Mesh(g,new T.MeshStandardMaterial(surface));
    mesh.name='SparseBox';
    const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
-   await onNativeImport('Sparse-box.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
-  },{subdivisions:complex?4:1,secondary,pbr});
+   const base64=btoa(String.fromCharCode(...data));
+   if(saveSource)window.sparseSourceGlb=base64;
+   await onNativeImport('Sparse-box.glb','model/gltf-binary',base64);
+  },{subdivisions:complex?4:1,secondary,pbr,saveSource:!!process.env.SCULTA_SPARSE_SOURCE_PATH});
+  if(process.env.SCULTA_SPARSE_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_SOURCE_PATH,
+   Buffer.from(await page.evaluate(()=>window.sparseSourceGlb),'base64'));
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'SparseBox'}).first().tap();
   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');

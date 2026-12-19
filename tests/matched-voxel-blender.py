@@ -1,0 +1,83 @@
+"""Compare source-matched voxel edits by geometry and UV values, not just layer presence."""
+import bpy, bmesh, json, sys
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
+
+source, result = sys.argv[sys.argv.index('--')+1:]
+
+def model(path):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=path)
+    obj = next(obj for obj in bpy.context.scene.objects if obj.type=='MESH')
+    bpy.context.view_layer.objects.active=obj
+    obj.select_set(True)
+    bpy.ops.object.transform_apply(location=False,rotation=True,scale=True)
+    return obj
+
+def capture(obj, reference):
+    mesh=obj.data
+    mesh.calc_loop_triangles()
+    bm=bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=1e-6)
+    manifold=all(edge.is_manifold and edge.is_contiguous for edge in bm.edges)
+    volume=abs(bm.calc_volume(signed=True))
+    distances=[reference.find_nearest(obj.matrix_world@v.co)[3] for v in bm.verts]
+    bvhtree=BVHTree.FromPolygons([obj.matrix_world @ v.co for v in mesh.vertices],[p.vertices for p in mesh.polygons])
+    originals=[tuple(bvhtree.find_nearest(Vector(v))[0]) for v in samples]
+    reverse=[(Vector(a)-Vector(b)).length for a,b in zip(originals,samples)]
+    bm.free()
+    uv_error=[]
+    if mesh.uv_layers:
+        for t in mesh.loop_triangles:
+            point=sum((obj.matrix_world@mesh.vertices[i].co for i in t.vertices),Vector())/3
+            near,_,tri_id,_=reference.find_nearest(point)
+            a,b,c=reference_pos[tri_id]
+            for layer in mesh.uv_layers:
+                if layer.name not in reference_uv[tri_id]:continue
+                expect=barycentric_transform(near,a,b,c,*reference_uv[tri_id][layer.name])
+                actual=sum((Vector((layer.data[i].uv.x,layer.data[i].uv.y,0)) for i in t.loops),Vector())/3
+                uv_error.append((actual-expect).length)
+    slots=[node.image.size[:] for material in mesh.materials if material and material.use_nodes
+      for node in material.node_tree.nodes if node.type=='TEX_IMAGE' and node.image]
+    return {'verts':len(mesh.vertices),'triangles':len(mesh.loop_triangles),'closedWelded':manifold,'volume':volume,
+        'uvLayers':[layer.name for layer in mesh.uv_layers],'colorLayers':len(mesh.color_attributes),'images':slots,'maxOutToSource':max(distances),
+        'maxSourceSampleToOut':max(reverse),'maxUvError':max(uv_error,default=None),'overOneTexel':sum(e>1/48 for e in uv_error),'samples':len(uv_error)}
+
+obj=model(source)
+samples=[]
+for axis in range(3):
+    for side in [-1,1]:
+        for i in range(17):
+            for j in range(17):
+                p=[0.,0.,0.];p[axis]=side;p[(axis+1)%3]=i/8-1;p[(axis+2)%3]=j/8-1
+                samples.append(p)
+mesh=obj.data
+mesh.calc_loop_triangles()
+pts=[obj.matrix_world @ v.co for v in mesh.vertices]
+tris=[tuple(t.vertices) for t in mesh.loop_triangles]
+reference_pos=[[pts[i] for i in vertices] for vertices in tris]
+reference_uv=[{layer.name:[Vector((layer.data[i].uv.x,layer.data[i].uv.y,0)) for i in t.loops] for layer in mesh.uv_layers} for t in mesh.loop_triangles]
+base=BVHTree.FromPolygons(pts,tris,all_triangles=True)
+before=capture(obj,base)
+obj.data.remesh_voxel_size=.125
+obj.data.use_remesh_preserve_volume=True
+obj.data.use_remesh_preserve_attributes=True
+status=bpy.ops.object.voxel_remesh()
+assert 'FINISHED' in status,status
+blender=capture(obj,base)
+sculta=capture(model(result),base)
+assert before['triangles']==12 and len(before['uvLayers'])==2
+assert before['overOneTexel']==0
+assert blender['triangles']!=before['triangles'] and sculta['triangles']==3072
+assert blender['closedWelded'] and sculta['closedWelded']
+assert abs(blender['volume']-8)<1e-4 and abs(sculta['volume']-8)<1e-4
+assert blender['maxOutToSource']<1e-5 and sculta['maxOutToSource']<1e-5
+assert blender['maxSourceSampleToOut']<1e-5 and sculta['maxSourceSampleToOut']<1e-5
+assert before['uvLayers']==sculta['uvLayers']==blender['uvLayers']
+assert before['images']==sculta['images']==blender['images']
+assert sculta['samples']==2*sculta['triangles'] and sculta['overOneTexel']==0
+assert blender['samples']==2*blender['triangles']
+print('MATCHED_VOXEL',json.dumps({'version':bpy.app.version_string,'source':before,'Sculta':sculta,
+      'Blender':blender},sort_keys=True))
