@@ -1940,7 +1940,8 @@ const server=http.createServer((req,res)=>{
    console.log('PASS split by mask, exact shape and undo/redo, independent visibility, and reopening');
   }
   if(process.env.SCULTA_ADAPTIVE_LAYERS==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture(false,8));
+   const dense=process.env.SCULTA_ADAPTIVE_DENSE_LAYERS==='1';
+   await page.evaluate(dense=>loadAdaptiveFixture(false,dense?80:8),dense);
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('[data-view=front]');
@@ -1952,6 +1953,13 @@ const server=http.createServer((req,res)=>{
    await page.tap('#layer-lock');
    await page.tap('#layer-add');
    await dab();
+   if(dense){
+    for(let i=2;i<7;i++){await page.tap('#layer-add');await dab();}
+    await page.evaluate(()=>{
+     const radius=document.querySelector('#sculpt-radius');radius.value='.05';radius.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await page.tap('#layer-add');await dab();
+   }
    const readLayers=()=>page.evaluate(async()=>{
     const {layersFor}=await import('/js/sculpt-layers.mjs');
     const {base,items,active}=layersFor.get(qaView.selectedObject);
@@ -1963,8 +1971,9 @@ const server=http.createServer((req,res)=>{
    assert.ok(before.items.every(i=>i.delta.some(Boolean)));
    await page.selectOption('#sculpt-adaptive-detail','fine');
    await page.tap('#sculpt-adaptive');
-   await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor();
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor().catch(async cause=>{throw Error(await page.locator('#sculpt-adaptive-status').textContent(),{cause});});
    const after=await mesh(),updated=await readLayers();
+   if(dense){assert.equal(original.p.length/3,6561);assert.equal(updated.items.length,8);}
    assert.ok(after.idx.length>original.idx.length);
    assert.deepEqual(after.p.slice(0,original.p.length),original.p);
    assert.deepEqual(updated.base.slice(0,before.base.length),before.base);
