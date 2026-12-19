@@ -142,6 +142,8 @@ const server=http.createServer((req,res)=>{
    await preview.waitFor();
    const previewText=await preview.textContent();
    if(combined)assert.match(previewText,/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*reduced from/);
+   if(process.env.SCULTA_REQUIRE_CERTIFIED_PLANES==='1')
+    assert.ok(Number(previewText.match(/(\d+) from certified planes/)?.[1])>=500,previewText);
    console.log(previewText);
    assert.deepEqual(await read(),original);
    await page.tap('#remesh-apply');

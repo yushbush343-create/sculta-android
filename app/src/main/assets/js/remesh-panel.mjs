@@ -132,7 +132,8 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':'')+(data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
         const gridLabel=data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
-        const fieldLabel=data.hierarchicalStats?` · Hierarchical field: ${data.hierarchicalStats.samples} signed samples`:'';
+        const fieldLabel=data.hierarchicalStats?` · Hierarchical field: ${data.hierarchicalStats.samples} signed samples`+
+          (data.hierarchicalStats.analyticSamples?` (${data.hierarchicalStats.analyticSamples} from certified planes)`:''):'';
         const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
         report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%`);
