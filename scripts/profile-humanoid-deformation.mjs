@@ -4,12 +4,16 @@ import {createCharacter,rigCharacter,animateCharacter} from '../app/src/main/ass
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 import {prepareSkinnedPoseInspection} from '../app/src/main/assets/js/skinned-pose-diagnostic.mjs';
 
+import {setVolume,driveVolume} from '../app/src/main/assets/js/limb.mjs';
+const compare=process.argv.includes('--corrective');
+
 for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({
   name:'Bend audit',bodyType,facialDetails:false,hair:{strands:2}
  }))));
  const mesh=root.getObjectByName('Body'),inspect=prepareSkinnedPoseInspection(mesh),neutral=inspect(true);
- const actions=[];
+ const actions=[],bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+ const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}};
  for(const [joint,degree] of [['elbow.L',60],['elbow.L',100],['knee.L',60],['knee.L',100]]){
   const bone=mesh.skeleton.bones.find(b=>b.userData.scultaBoneId===joint||b.name===joint);
   assert.ok(bone,joint);
@@ -22,6 +26,18 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
   assert.ok(moved>8);
   actions.push({joint,degree,moved,collapsed:pose.collapsedFaces,compressed:pose.compressedFaces,
    overlong:pose.stretchedEdges,tiny:pose.compressedEdges});
+  if(compare&&degree===100){
+   const parent=joint.startsWith('elbow')?'shoulder.L':'hip.L';
+   const end=joint.startsWith('elbow')?'hand.L':'foot.L';
+   const chain=[bones.get(parent),bone,bones.get(end)];
+   try{
+    setVolume(mesh,state,chain,1);driveVolume(mesh,state);
+    const corrected=inspect(true);
+    actions.at(-1).corrected={collapsed:corrected.collapsedFaces,compressed:corrected.compressedFaces,
+     overlong:corrected.stretchedEdges,tiny:corrected.compressedEdges};
+   }catch(error){actions.at(-1).correctiveUnavailable=error.message;}
+   if(mesh.userData.scultaVolume)setVolume(mesh,state,chain,0);
+  }
   bone.quaternion.copy(rest);
   assert.deepEqual(inspect(true).positions,neutral.positions);
  }
