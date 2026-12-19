@@ -48,3 +48,9 @@ test('viewport creates a stroke-local index and passes it to brush and cancellat
  assert.match(source,/spatialIndex: this\.sculptStroke\.spatialIndex/);
  assert.match(source,/cancelSculptStroke\(mesh\.geometry\.getAttribute\('position'\)\.array, this\.sculptStroke, this\.sculptStroke\.spatialIndex\)/);
 });
+
+test('construction avoids the dirty-update staging path',()=>{
+ class Index extends SculptSpatialIndex { update(){throw Error('constructor must not stage every vertex');} }
+ const index=new Index(new Float32Array([0,0,0,1,0,0]),1);
+ assert.deepEqual(index.query([0,0,0],2),[0,1]);
+});

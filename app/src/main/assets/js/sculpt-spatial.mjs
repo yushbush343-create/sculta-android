@@ -3,21 +3,29 @@ export class SculptSpatialIndex {
   constructor(positions, cellSize) {
     if (!(positions instanceof Float32Array || positions instanceof Float64Array) || positions.length%3 || !Number.isFinite(cellSize) || cellSize<=0) throw new TypeError('Invalid spatial index inputs.');
     this.positions=positions; this.cellSize=cellSize; this.cells=new Map(); this.keys=[];
-    this.update(Array.from({length:positions.length/3},(_,i)=>i));
+    for(let id=0;id<positions.length/3;id++) this.insert(id,this.keyFor(id));
+  }
+  keyFor(id) {
+    const p=this.positions, i=id*3, size=this.cellSize;
+    const x=Math.floor(p[i]/size), y=Math.floor(p[i+1]/size), z=Math.floor(p[i+2]/size);
+    if(!Number.isSafeInteger(x)||!Number.isSafeInteger(y)||!Number.isSafeInteger(z)) throw new RangeError('Invalid vertex cell.');
+    return `${x}:${y}:${z}`;
+  }
+  insert(id,key) {
+    let bucket=this.cells.get(key);
+    if(!bucket) {bucket=new Set();this.cells.set(key,bucket);}
+    bucket.add(id);this.keys[id]=key;
   }
   update(ids) {
     const changes=[];
     for(const id of new Set(ids)) {
       if(!Number.isInteger(id)||id<0||id>=this.positions.length/3) throw new RangeError('Invalid vertex ID.');
-      const coords=Array.from(this.positions.subarray(id*3,id*3+3),v=>Math.floor(v/this.cellSize));
-      if(!coords.every(Number.isSafeInteger)) throw new RangeError('Invalid vertex cell.');
-      changes.push([id,coords.join(':')]);
+      changes.push([id,this.keyFor(id)]);
     }
     for(const [id,key] of changes) {
       const old=this.keys[id]; if(old===key) continue;
       if(old!==undefined) {const bucket=this.cells.get(old); bucket.delete(id); if(!bucket.size) this.cells.delete(old);}
-      if(!this.cells.has(key)) this.cells.set(key,new Set());
-      this.cells.get(key).add(id); this.keys[id]=key;
+      this.insert(id,key);
     }
   }
   query(center,radius) {

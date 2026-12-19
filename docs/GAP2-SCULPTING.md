@@ -11,7 +11,8 @@ Base: 691b725. Colab local development; push only after completion.
 - [x] Optional spatial grid in brush core, cancellation and history.
 - [x] Wire stroke-local index into viewport (>=4096 vertices); avoid full position copy for indexed non-smooth Float32 brushes.
 - [x] Initial CPU benchmark: 30 dabs at 50k/250k/1m vertices, identical results. Scan 145/509/2331 ms, indexed 5.12/4.14/3.24 ms, setup 76/338/1190 ms.
-- [ ] Reduce index setup latency; verify viewport frame time and touch on Android.
+- [x] Reduce index construction allocation: direct insertion, no full dirty-update staging. CPU setup 25/99/407 ms at 50k/250k/1m vertices.
+- [ ] Further reduce stroke-start latency and verify viewport frame time and touch on Android.
 - [ ] Edge split, collapse, flip, relaxation, adaptive tessellation and topology undo.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -22,4 +23,4 @@ Base: 691b725. Colab local development; push only after completion.
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 554/554 Node tests; connectivity is a standalone foundation, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 555/555 Node tests; connectivity is a standalone foundation, not yet wired into viewport. Generated assets excluded from commits.
