@@ -258,6 +258,26 @@ const server=http.createServer((req,res)=>{
     await page.uncheck('#sculpt-symmetry-x');
     console.log('PASS mode and symmetry edits cancel uncommitted pen dabs');
    }
+   if(process.env.SCULTA_MASK_SHAPE_INTERRUPT==='1'){
+    const history=()=>page.evaluate(()=>qaView.sculptUndoHistory.length);
+    const count=await history();
+    await page.selectOption('#mask-shape','box');
+    await contact('pointerdown','pen',56,1,-30);
+    await contact('pointermove','pen',56,1,30);
+    assert.equal(await page.locator('.mask-outline').count(),1);
+    await page.selectOption('#mask-shape','lasso');
+    assert.equal(await page.locator('.mask-outline').count(),0,'Selecting lasso must cancel the previous box.');
+    await contact('pointerup','pen',56,0,45);
+    assert.deepEqual(await mesh(),plain);
+    assert.equal(await history(),count);
+    await contact('pointerdown','pen',57,1,-20);
+    assert.equal(await page.evaluate(()=>qaView.shapeDrag.shape),'lasso');
+    await contact('pointercancel','pen',57,0);
+    assert.equal(await page.locator('.mask-outline').count(),0);
+    await page.selectOption('#mask-shape','brush');
+    await page.selectOption('#sculpt-mode','sculpt');
+    console.log('PASS switching mask shapes clears stale outlines and does not add undo');
+   }
    if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){
     await contact('pointerdown','pen',33,1);
     assert.notDeepEqual(await mesh(),plain);

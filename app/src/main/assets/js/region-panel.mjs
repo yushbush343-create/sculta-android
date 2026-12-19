@@ -39,6 +39,7 @@ export function bindRegions(getView,notify,refresh) {
     refresh();
   }
   el('mask-shape').onchange=event=>edit(view=>{
+    if(view.maskShape!==event.target.value&&view.shapeDrag)view.handleSculptInterrupted();
     view.maskShape=event.target.value;
     if(view.sculptSettings.mode==='sculpt') {
       view.updateSculptSettings({mode:'paint'});
