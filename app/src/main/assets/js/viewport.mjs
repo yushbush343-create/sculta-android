@@ -1282,9 +1282,18 @@ export class ScultaViewport {
     if(state) {
       if(state.base.length!==pos.length) throw Error('Sculpt layer topology changed.');
       if(!metadataOnly){
-        if(vertices)composeLayerVertices(pos,state,vertices);
-        else pos.set(compose(state));
-        refreshGeometry(mesh.geometry);
+        if(vertices){
+          composeLayerVertices(pos,state,vertices);
+          const geometry=mesh.geometry,position=geometry.attributes.position,moved=new Set(vertices);
+          position.needsUpdate=true;
+          this.sculptUploads ??= new SculptUploadQueue();
+          this.sculptUploads.mark(position,moved);
+          this.sculptNormalCache ??= new SculptNormalCache();
+          this.sculptNormalCache.update(geometry,moved,this.sculptUploads);
+          geometry.computeBoundingBox();geometry.computeBoundingSphere();
+        }else{
+          pos.set(compose(state));refreshGeometry(mesh.geometry);
+        }
         this.selectionBox?.update();
       }
     }

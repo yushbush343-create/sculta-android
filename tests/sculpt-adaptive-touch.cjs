@@ -1630,6 +1630,10 @@ const server=http.createServer((req,res)=>{
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    await page.tap('#layer-add');
+   if(process.env.SCULTA_LAYER_LOCAL_NORMALS==='1')await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius');window.layerPriorRadius=radius.value;
+    radius.value=.10;radius.dispatchEvent(new Event('input',{bubbles:true}));
+   });
    const plain=await mesh();await dab();const sculpted=await mesh();
    assert.notDeepEqual(sculpted,plain);
    if(process.env.SCULTA_LAYER_HISTORY_MEMORY==='1'){
@@ -1639,8 +1643,25 @@ const server=http.createServer((req,res)=>{
       snapshots:qaView.selectedObject.geometry.attributes.position.array.byteLength*2};
     });
     assert.ok(memory&&memory.patch<memory.snapshots/4,JSON.stringify(memory));
+    if(process.env.SCULTA_LAYER_LOCAL_NORMALS==='1')await page.evaluate(()=>{
+     const g=qaView.selectedObject.geometry,full=g.computeVertexNormals;
+     window.layerNormalRuns=0;
+     g.computeVertexNormals=function(...args){window.layerNormalRuns++;return full.apply(this,args);};
+    });
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
     await page.tap('#redo-button');assert.deepEqual(await mesh(),sculpted);
+    if(process.env.SCULTA_LAYER_LOCAL_NORMALS==='1'){
+     assert.equal(await page.evaluate(()=>layerNormalRuns),0,'Warm local layer history must not rebuild every normal.');
+     assert.equal(await page.evaluate(()=>{
+      const g=qaView.selectedObject.geometry,expected=g.clone();expected.computeVertexNormals();
+      const a=g.attributes.normal.array,b=expected.attributes.normal.array;
+      const equal=a.every((v,i)=>Object.is(v,b[i]));expected.dispose();return equal;
+     }),true);
+    }
+    if(process.env.SCULTA_LAYER_LOCAL_NORMALS==='1')await page.evaluate(()=>{
+     const radius=document.querySelector('#sculpt-radius');radius.value=layerPriorRadius;
+     radius.dispatchEvent(new Event('input',{bubbles:true}));
+    });
     console.log('PASS sparse authored layer stroke history',JSON.stringify(memory));
    }
    assert.equal(await page.locator('#layer-duplicate').count(),1,'A sculpt layer can be duplicated.');
