@@ -18,7 +18,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,recordLayerStroke,captureLayerDab,applyLayerDab,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
@@ -1349,9 +1349,9 @@ export class ScultaViewport {
           return false;
         }
       }else{
-        const after=recordLayerStroke(before,entry);
+        const after=recordLayerStroke(before,entry),layerDab=captureLayerDab(before,after,entry.vertexIndices);
         this.setLayerState(entry.mesh,after);
-        entry={mesh:entry.mesh,layerEdit:true,before,after};
+        entry=layerDab?{mesh:entry.mesh,layerDab}:{mesh:entry.mesh,layerEdit:true,before,after};
         this.onLevelChange?.();
       }
     }
@@ -1384,10 +1384,11 @@ export class ScultaViewport {
     if (this.sculptStroke) return false;
     const { mesh } = entry;
     const state = levelsFor.get(mesh);
+    const restoredLayer=entry.layerDab?applyLayerDab(layersFor.get(mesh),entry.layerDab,direction):null;
     if (!entry.subdivision && state && state.active !== entry.level)
       this.showSculptLevel(mesh,entry.level ?? 0);
-    if(entry.layerEdit) {
-      this.setLayerState(mesh,direction==='undo'?entry.before:entry.after);
+    if(entry.layerEdit||entry.layerDab) {
+      this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after));
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
     else if (entry.adaptiveDelta) this.applyAdaptiveMesh(mesh,applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after'));

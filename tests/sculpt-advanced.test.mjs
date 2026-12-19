@@ -401,3 +401,16 @@ test('a sculpt layer can be exported as a neutral base plus one relative shape w
  ]};
  assert.throws(()=>sculptLayerShape(unstable),/precision/i);
 });
+
+test('layer stroke patches retain only touched deltas and replay exact state in both directions',async()=>{
+ const {captureLayerDab,applyLayerDab}=await import('../app/src/main/assets/js/sculpt-layers.mjs');
+ const base=new Float32Array(120000),before=changeLayers(null,base,'add');
+ const stroke={vertexIndices:Uint32Array.of(3,21),before:[0,0,0,0,0,0],after:[.12,0,.2,0,0,-.4]};
+ const after=recordLayerStroke(before,stroke),patch=captureLayerDab(before,after,stroke.vertexIndices);
+ assert.equal(patch.vertices.byteLength+patch.before.byteLength+patch.after.byteLength,56);
+ assert.deepEqual(applyLayerDab(after,patch,'undo'),before);
+ assert.deepEqual(applyLayerDab(before,patch,'redo'),after);
+ const stale=recordLayerStroke(after,{vertexIndices:[3],before:[.12,0,.2],after:[.3,0,.5]});
+ assert.throws(()=>applyLayerDab(stale,patch,'undo'),/no longer matches/i);
+ assert.notDeepEqual(stale.items[0].delta,after.items[0].delta);
+});

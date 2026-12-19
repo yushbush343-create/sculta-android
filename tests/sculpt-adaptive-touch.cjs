@@ -1240,12 +1240,30 @@ const server=http.createServer((req,res)=>{
    console.log('PASS hidden mirrored layer, exact reflected displacement, undo/redo and project reopening');
   }
   if(process.env.SCULTA_LAYER_OPS==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   const waitLayerSnapshot=async()=>{
+    for(let i=0;i<120;i++){
+     if(await page.evaluate(()=>Boolean(window.snapshot)))return;
+     await page.waitForTimeout(50);
+    }
+    throw Error(await page.locator('#toast').textContent());
+   };
+   await page.evaluate((dense)=>loadAdaptiveFixture(false,dense?64:4),process.env.SCULTA_LAYER_HISTORY_MEMORY==='1');await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    await page.tap('#layer-add');
    const plain=await mesh();await dab();const sculpted=await mesh();
    assert.notDeepEqual(sculpted,plain);
+   if(process.env.SCULTA_LAYER_HISTORY_MEMORY==='1'){
+    const memory=await page.evaluate(()=>{
+     const patch=qaView.sculptUndoHistory.at(-1)?.layerDab;
+     return patch&&{patch:patch.vertices.byteLength+patch.before.byteLength+patch.after.byteLength,
+      snapshots:qaView.selectedObject.geometry.attributes.position.array.byteLength*2};
+    });
+    assert.ok(memory&&memory.patch<memory.snapshots/4,JSON.stringify(memory));
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),sculpted);
+    console.log('PASS sparse authored layer stroke history',JSON.stringify(memory));
+   }
    assert.equal(await page.locator('#layer-duplicate').count(),1,'A sculpt layer can be duplicated.');
    await page.tap('#layer-duplicate');
    assert.deepEqual(await mesh(),sculpted);
@@ -1263,7 +1281,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#redo-button');assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
     await page.evaluate(()=>{window.snapshot=null;});
     await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-    await page.waitForFunction(()=>Boolean(window.snapshot));
+    await waitLayerSnapshot();
     await page.evaluate(()=>onNativeImport('ordered-sculpt-layers.scultaproject','',snapshot));
     assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
     assert.equal(await page.locator('#layer-lock').getAttribute('aria-pressed'),'true');
@@ -1284,7 +1302,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),merged);
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await waitLayerSnapshot();
    await page.evaluate(()=>onNativeImport('merged-layer.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),merged);
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
@@ -1293,7 +1311,7 @@ const server=http.createServer((req,res)=>{
     if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
     await page.evaluate(()=>{window.snapshot=null;});
     await page.tap('#layer-shape-export');
-    await page.waitForFunction(()=>Boolean(window.snapshot));
+    await waitLayerSnapshot();
     const data=Buffer.from(await page.evaluate(()=>snapshot),'base64'),length=data.readUInt32LE(12);
     const doc=JSON.parse(data.toString('utf8',20,20+length)),primitive=doc.meshes[0].primitives[0];
     assert.equal(primitive.targets.length,1);
@@ -1308,7 +1326,7 @@ const server=http.createServer((req,res)=>{
     if(process.env.SCULTA_LAYER_SHAPE_FBX){
      await page.evaluate(()=>{window.snapshot=null;});
      await page.tap('#layer-shape-fbx');
-     await page.waitForFunction(()=>Boolean(window.snapshot));
+     await waitLayerSnapshot();
      const fbx=Buffer.from(await page.evaluate(()=>snapshot),'base64');
      assert.match(fbx.subarray(0,21).toString(),/^Kaydara FBX Binary/);
      assert.ok(fbx.includes(Buffer.from('BlendShapeChannel')));
@@ -1349,7 +1367,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#redo-button');assert.deepEqual(await readCopies(),copy);
     await page.evaluate(()=>{window.snapshot=null;});
     await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-    await page.waitForFunction(()=>Boolean(window.snapshot));
+    await waitLayerSnapshot();
     await page.evaluate(()=>onNativeImport('static-sculpt-copy.scultaproject','',snapshot));
     assert.deepEqual(await readCopies(),copy);
     console.log('PASS static sculpt copy keeps visible positions and masks without baking the original layer stack');

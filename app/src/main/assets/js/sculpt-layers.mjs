@@ -213,3 +213,32 @@ export function sculptLayerShape(state){
     throw Error('Cannot export this sculpt shape without losing precision.');
   return {name:sculptLayerName(layer,state.active),base,delta:layer.delta.slice()};
 }
+
+// Dense layers stay immutable; keep only touched authored deltas in stroke
+// history when that is smaller than retaining both whole-layer snapshots.
+export function captureLayerDab(before,after,vertices){
+  const index=before.active,from=before.items[index].delta,to=after.items[index].delta;
+  if(vertices.length*28>=from.byteLength+to.byteLength)return null;
+  const beforeDelta=new Float32Array(vertices.length*3),afterDelta=new Float32Array(vertices.length*3);
+  for(let i=0;i<vertices.length;i++){
+    const at=vertices[i]*3;
+    beforeDelta.set(from.subarray(at,at+3),i*3);
+    afterDelta.set(to.subarray(at,at+3),i*3);
+  }
+  return {index,name:sculptLayerName(before.items[index],index),length:from.length,
+    vertices:Uint32Array.from(vertices),before:beforeDelta,after:afterDelta};
+}
+
+export function applyLayerDab(state,patch,direction){
+  if(!['undo','redo'].includes(direction))throw Error('Invalid layer history direction.');
+  const {index,name,length,vertices,before,after}=patch,item=state?.items[index];
+  const expected=direction==='undo'?after:before,target=direction==='undo'?before:after;
+  const stale=()=>new Error('The sculpt layer no longer matches this stroke.');
+  if(!item||sculptLayerName(item,index)!==name||item.delta.length!==length)throw stale();
+  for(let i=0;i<vertices.length;i++)for(let k=0;k<3;k++)
+    if(!Object.is(item.delta[vertices[i]*3+k],expected[i*3+k]))throw stale();
+  const delta=item.delta.slice();
+  for(let i=0;i<vertices.length;i++)delta.set(target.subarray(i*3,i*3+3),vertices[i]*3);
+  const items=state.items.slice();items[index]={...item,delta};
+  return {...state,items,active:index};
+}
