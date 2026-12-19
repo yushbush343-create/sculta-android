@@ -57,7 +57,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Reuse validated connectivity across adaptive split/collapse/flip candidates; one initial build plus one per accepted operation (additional builds possible for rejected outputs).~~
 - [x] ~~Local half-edge flip cache foundation: six affected half-edges and adjacent twins updated without full rebuild; equivalence and rejection tested.~~
 - [x] ~~Integrate local flip cache into adaptive quality pass: one initial full connectivity build across multiple accepted flips; reference equivalence tested.~~
-- [ ] Incremental split/collapse, local candidate scheduling, delta history and viewport integration.
+- [x] ~~Incremental edge split cache foundation: boundary/interior patches, midpoint mask interpolation and half-edge equivalence.~~
+- [ ] Integrate incremental splits, incremental collapse, local candidate scheduling, delta history and viewport integration.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -68,5 +69,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 578/578 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 579/579 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
 

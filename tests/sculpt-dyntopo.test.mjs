@@ -96,3 +96,7 @@ test('local flip connectivity matches full rebuild and rejects invalid flips ato
 test('adaptive quality pass flips two disconnected patches with one connectivity build',()=>{
  const a=square();a.positions.set([2,1,0],6);const p=new Float32Array([...a.positions,...Array.from(a.positions,(x,i)=>i%3===0?x+4:x)]);const mesh={positions:p,indices:new Uint32Array([...a.indices,...Array.from(a.indices,x=>x+4)])};const out=improveSculptEdges(mesh,{center:[3,0,0],radius:10,maxOperations:4});assert.equal(out.operations,2);assert.equal(out.connectivityBuilds,1);assert.deepEqual(out.mesh.indices,flipSculptEdge(flipSculptEdge(mesh,0,2),4,6).indices);assert.deepEqual(mesh.indices,new Uint32Array([0,1,2,0,2,3,4,5,6,4,6,7]));
 });
+
+test('local split updates boundary and interior connectivity with interpolated masks',()=>{
+ const mesh=square();mesh.mask=new Float32Array([0,.5,1,0]);const local=new SculptFlipConnectivity(mesh);local.split(0,2);local.split(0,1);const out=local.current(),ref=splitSculptEdge(splitSculptEdge(mesh,0,2),0,1);assert.deepEqual(out.positions,ref.positions);assert.deepEqual(out.mask,ref.mask);const t=buildSculptConnectivity(out.positions,out.indices);assert.deepEqual(local.halfEdges().twin,t.twin);assert.deepEqual(local.halfEdges().origin,t.origin);const canonical=m=>Array.from({length:m.indices.length/3},(_,i)=>Array.from(m.indices.slice(i*3,i*3+3)).sort().join(':')).sort();assert.deepEqual(canonical(out),canonical(ref));assert.throws(()=>local.split(0,99));assert.deepEqual(local.current(),out);
+});

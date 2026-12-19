@@ -156,13 +156,33 @@ export class SculptTopologyHistory {
  redo(){if(!this.#future.length)return null;this.#past.push(this.#mesh);this.#mesh=this.#future.pop();return this.current();}
 }
 
-// Mutable half-edge cache for fixed-vertex, fixed-face-count flips only.
+// Mutable half-edge cache for flips and append-only edge splits.
 export class SculptFlipConnectivity {
  #mesh; #origin; #next; #twin; #directed=new Map();
  constructor(mesh){const t=validateMesh(mesh);this.#mesh=cloneTopologyMesh(mesh);this.#origin=t.origin;this.#next=t.next;this.#twin=t.twin;for(let h=0;h<t.origin.length;h++)this.#directed.set(this.#key(h),h);}
  #key(h){return `${this.#origin[h]}:${this.#origin[this.#next[h]]}`;}
  current(){return cloneTopologyMesh(this.#mesh);}
  halfEdges(){return {origin:this.#origin.slice(),next:this.#next.slice(),twin:this.#twin.slice()};}
+ split(a,b){
+  const h=this.#directed.get(`${a}:${b}`)??this.#directed.get(`${b}:${a}`);if(h===undefined)throw new RangeError('Edge does not exist.');
+  const j=this.#twin[h],patch=j<0?[h]:[h,j],p=this.#mesh.positions,m=p.length/3,mid=[0,1,2].map(k=>Math.fround((p[3*a+k]+p[3*b+k])/2));
+  const positions=new Float32Array(p.length+3);positions.set(p);positions.set(mid,p.length);
+  const oldLength=this.#origin.length,newLength=oldLength+3*patch.length,indices=new Uint32Array(newLength);indices.set(this.#mesh.indices);
+  const replacements=[],affected=[];
+  for(let q=0;q<patch.length;q++){const e=patch[q],x=this.#origin[e],y=this.#origin[this.#next[e]],z=this.#origin[this.#next[this.#next[e]]],base=3*Math.floor(e/3),extra=oldLength+3*q;
+   for(const face of [[x,m,z],[m,y,z]]){const n=faceNormal(positions,...face);if(!Number.isFinite(Math.hypot(...n))||Math.hypot(...n)===0)throw new Error('Split would degenerate a face.');}
+   replacements.push([base,[x,m,z]],[extra,[m,y,z]]);affected.push(base,base+1,base+2);
+  }
+  const origin=new Uint32Array(newLength),next=new Int32Array(newLength),twin=new Int32Array(newLength).fill(-1);origin.set(this.#origin);next.set(this.#next);twin.set(this.#twin);
+  let mask;if(this.#mesh.mask){mask=new Float32Array(m+1);mask.set(this.#mesh.mask);mask[m]=(mask[a]+mask[b])/2;}
+  for(const e of affected){this.#directed.delete(this.#key(e));if(twin[e]>=0)twin[twin[e]]=-1;twin[e]=-1;}
+  this.#origin=origin;this.#next=next;this.#twin=twin;
+  for(const [base,face] of replacements){origin.set(face,base);indices.set(face,base);for(let k=0;k<3;k++)next[base+k]=base+(k+1)%3;}
+  const changed=replacements.flatMap(([base])=>[base,base+1,base+2]);
+  for(const e of changed)this.#directed.set(this.#key(e),e);
+  for(const e of changed){const other=this.#directed.get(`${origin[next[e]]}:${origin[e]}`);if(other!==undefined){twin[e]=other;twin[other]=e;}}
+  this.#mesh={positions,indices};if(mask)this.#mesh.mask=mask;
+ }
  flip(a,b){
   const h=this.#directed.get(`${a}:${b}`),j=h===undefined?-1:this.#twin[h];if(j<0)throw new Error('Flip requires an interior edge.');
   const c=this.#origin[this.#next[this.#next[h]]],d=this.#origin[this.#next[this.#next[j]]];
