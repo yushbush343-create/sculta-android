@@ -332,3 +332,16 @@ test('adaptive UV refine preserves both sides of a coincident seam between tiled
  }
  assert.equal(buildSculptConnectivity(out.mesh.positions,out.mesh.indices).boundaryCount,32);
 });
+
+test('adaptive RGBA interpolation preserves alpha during split, collapse and history',()=>{
+ const mesh={...square(),colors:Float32Array.from([1,0,0,.25,0,1,0,.5,0,0,1,.75,1,1,1,1])};
+ const opt={center:[.5,.5,0],radius:.15,targetLength:.4,maxOperations:1};
+ const out=tessellateSculptRegion(mesh,opt);
+ assert.equal(out.operations,1);
+ assert.deepEqual(Array.from(out.mesh.colors.slice(-4)),[.5,0,.5,.5]);
+ const local=new SculptStableFaces(mesh);local.collapse(0,1);
+ assert.deepEqual(Array.from(local.current().colors.slice(0,4)),[.5,.5,0,.375]);
+ const history=new dyn.SculptTopologyDeltaHistory(mesh);history.commit(out.mesh);
+ assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),out.mesh);
+ assert.throws(()=>new SculptStableFaces({...mesh,colors:Float32Array.from([...mesh.colors.slice(0,15),1.5])}),/RGBA/);
+});

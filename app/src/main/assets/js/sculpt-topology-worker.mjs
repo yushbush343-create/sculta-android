@@ -7,7 +7,7 @@ export function checkTopologyWorkerInputs(mesh,options){
    !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array)||
    mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array))throw new TypeError('Unsupported topology worker buffers.');
- if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>3*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES)
+ if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES)
   throw new RangeError('Topology worker mesh limit is 20,000 vertices or 40,000 triangles.');
  for(const [key,maximum] of [['maxVertices',MAX_VERTICES],['maxTriangles',MAX_TRIANGLES]]){
   const value=options?.[key]??maximum;

@@ -10,7 +10,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 4. Spatial acceleration — Android validation pending
 - [x] 5. ~~Reference edge split and collapse~~
 - [x] 6. ~~Reference edge flip and relaxation~~
-- [ ] 7. Brush-local adaptive tessellation — reference selection done; incremental processing and integration pending
+- [ ] 7. Brush-local adaptive tessellation — experimental worker and editor path verified; broader compatibility, performance and device gates remain open
 - [ ] 8. Topology validation, undo and redo
 - [ ] 9. Sparse volumetric representation
 - [ ] 10. Surface reconstruction
@@ -84,7 +84,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Expose normalized RGB preservation in Sculpt for indexed vertex-painted meshes. Chromium checks masks and RGB across refine, exact undo/redo and project reopen; stale worker output cannot overwrite a newer color version.~~
 - [x] ~~Stable topology UV foundation: interpolate chart interiors, protect open/seam vertices, refuse inverted or degenerate UV triangles, and preserve UVs in worker buffers and history. Test two coincident chart boundaries with mirrored UVs.~~
 - [x] ~~Expose single-chart-set UV0 refinement for static textured meshes. Chromium verified protected open chart boundaries and exact undo/redo/reopen on textured fixtures. Blender reopened a Sculta export with 40 faces, UV0, RGB and an embedded base color texture.~~
-- [ ] Multi-UV, RGBA and symmetry remain unsupported.
+- [x] ~~Preserve vertex RGBA and interpolate alpha through split and collapse, worker transfer, viewport history and saved projects. Chromium verified 25- and 5,041-vertex textured RGBA fixtures; the exported GLB retained float alpha 0.25–0.75 exactly, and Blender reopened UV0 and alpha within its byte-color precision.~~
+- [ ] Multi-UV and symmetry remain unsupported.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
@@ -99,5 +100,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Check browser regression workflows for surface modeling, masked sculpt layers, project save/reopen, rigging and animated FBX; independently reopen the FBX in Blender and verify 17 bones and animation.~~
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 608/608 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 609/609 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

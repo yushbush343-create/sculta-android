@@ -813,13 +813,14 @@ export class ScultaViewport {
   adaptiveMeshData(mesh){
     const g=mesh.geometry, mask=mesh.userData.scultaMask;
     const data={positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
-    for(const [attribute,key,width] of [['color','colors',3],['uv','uv',2]]){
+    for(const [attribute,key] of [['color','colors'],['uv','uv']]){
       const input=g.attributes[attribute];
       if(!input)continue;
-      const values=new Float32Array(input.count*width);
+      const width=input.itemSize,values=new Float32Array(input.count*width);
       for(let i=0;i<input.count;i++){
         values[i*width]=input.getX(i);values[i*width+1]=input.getY(i);
-        if(width===3)values[i*width+2]=input.getZ(i);
+        if(width>=3)values[i*width+2]=input.getZ(i);
+        if(width===4)values[i*width+3]=input.getW(i);
       }
       data[key]=values;
     }
@@ -831,7 +832,7 @@ export class ScultaViewport {
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
       !(g.attributes.position?.array instanceof Float32Array)||
       Object.keys(g.attributes).some(k=>!['position','normal','color','uv'].includes(k))||
-      g.attributes.color&&(g.attributes.color.itemSize!==3||g.attributes.color.count!==g.attributes.position.count)||
+      g.attributes.color&&(![3,4].includes(g.attributes.color.itemSize)||g.attributes.color.count!==g.attributes.position.count)||
       g.attributes.uv&&(g.attributes.uv.itemSize!==2||g.attributes.uv.count!==g.attributes.position.count)||
       Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
@@ -852,13 +853,13 @@ export class ScultaViewport {
   }
 
   applyAdaptiveMesh(mesh,data,prepared){
-    const colors=data.colors;
-    if(colors&&(!(colors instanceof Float32Array)||colors.length!==data.positions.length))throw new TypeError('Invalid adaptive RGB buffers.');
+    const colors=data.colors,width=colors?.length/(data.positions.length/3);
+    if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)))throw new TypeError('Invalid adaptive color buffers.');
     const uv=data.uv;
     if(uv&&(!(uv instanceof Float32Array)||uv.length!==data.positions.length/3*2))throw new TypeError('Invalid adaptive UV buffers.');
     this.replaceMeshBuffers(mesh,data.positions,data.indices,uv,prepared);
     if(!uv)mesh.geometry.deleteAttribute('uv');
-    if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     else mesh.geometry.deleteAttribute('color');
     if(data.mask)mesh.userData.scultaMask=data.mask;
     else delete mesh.userData.scultaMask;

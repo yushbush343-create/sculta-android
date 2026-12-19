@@ -3,7 +3,9 @@ const assert=require('node:assert/strict'), http=require('node:http'),fs=require
 const {chromium}=require('playwright-core');
 const assets=path.resolve(__dirname,'../app/src/main/assets');
 const textured=process.env.SCULTA_ADAPTIVE_UV==="1";
-const rgb=process.env.SCULTA_ADAPTIVE_RGB==="1";
+const rgba=process.env.SCULTA_ADAPTIVE_RGBA==="1";
+const rgb=rgba||process.env.SCULTA_ADAPTIVE_RGB==="1";
+const width=rgba?4:3;
 const profile=process.env.SCULTA_ADAPTIVE_PROFILE==="1";
 const segments=Number(process.env.SCULTA_ADAPTIVE_SEGMENTS??4);
 assert.ok(Number.isInteger(segments)&&segments>=4&&segments<=100);
@@ -24,7 +26,7 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({segments,profile,rgb,textured})=>{
+  await page.evaluate(async ({segments,profile,rgb,textured,width})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -51,14 +53,15 @@ const server=http.createServer((req,res)=>{
    window.loadAdaptiveFixture=async (withUV,n=4,painted=false)=>{
     const g=new T.PlaneGeometry(2,2,n,n);if(!withUV)g.deleteAttribute('uv');
     if(painted){
-     const color=new Float32Array(g.attributes.position.count*3);
+     const color=new Float32Array(g.attributes.position.count*width);
      for(let i=0;i<g.attributes.position.count;i++){
-      color[i*3]=(g.attributes.position.getX(i)+1)/2;
-      color[i*3+1]=(g.attributes.position.getY(i)+1)/2; color[i*3+2]=.25;
+      color[i*width]=(g.attributes.position.getX(i)+1)/2;
+      color[i*width+1]=(g.attributes.position.getY(i)+1)/2; color[i*width+2]=.25;
+      if(width===4)color[i*width+3]=.25+.5*color[i*width];
      }
-     g.setAttribute('color',new T.BufferAttribute(color,3));
+     g.setAttribute('color',new T.BufferAttribute(color,width));
     }
-    const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:painted});
+    const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:painted,transparent:painted&&width===4});
     if(withUV==='texture'||withUV==='secondary'){
      const image=document.createElement('canvas');image.width=image.height=8;
      const ctx=image.getContext('2d');ctx.fillStyle='#6ac8af';ctx.fillRect(0,0,8,8);
@@ -72,7 +75,7 @@ const server=http.createServer((req,res)=>{
     await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
    };
    await loadAdaptiveFixture(textured?'texture':false,segments,rgb);
-  },{segments,profile,rgb,textured});
+  },{segments,profile,rgb,textured,width});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -111,7 +114,7 @@ const server=http.createServer((req,res)=>{
    },{capture:true,once:true});
   });
   await page.tap('#sculpt-adaptive');
-  const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|untextured static mesh/});
+  const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|indexed static mesh/});
   await result.waitFor();
   assert.match(await result.textContent(),/Applied/);
   assert.equal(await page.evaluate(()=>qaView.topologyByObject.has(qaView.selectedObject.uuid)),false,
@@ -137,9 +140,10 @@ const server=http.createServer((req,res)=>{
   const refined=await mesh();assert.notEqual(refined.idx.length,before.idx.length);
   if(rgb){
    assert.ok(before.colorMaterial&&refined.colorMaterial);
-   assert.equal(refined.colors.length,refined.p.length);
-   assert.deepEqual(refined.colors.slice(0,3),before.colors.slice(0,3));
-   assert.ok(refined.colors.every((value,i)=>i%3!==2||value===.25));
+   assert.equal(refined.colors.length,refined.p.length/3*width);
+   assert.deepEqual(refined.colors.slice(0,width),before.colors.slice(0,width));
+   assert.ok(refined.colors.every((value,i)=>i%width!==2||value===.25));
+   if(rgba)assert.ok(refined.colors.every((value,i)=>i%width!==3||value>=.25&&value<=.75));
   }
   if(segments===4)assert.ok(refined.idx.length>before.idx.length);
   else if(segments>=48)assert.ok(refined.idx.length<before.idx.length);
@@ -168,7 +172,7 @@ const server=http.createServer((req,res)=>{
    const json=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
    const primitive=json.meshes[0].primitives[0];
    assert.ok(primitive.attributes.TEXCOORD_0>=0);
-   if(rgb)assert.ok(primitive.attributes.COLOR_0>=0);
+   if(rgb)assert.equal(json.accessors[primitive.attributes.COLOR_0].type,rgba?"VEC4":"VEC3");
    assert.ok(json.materials[primitive.material].pbrMetallicRoughness.baseColorTexture.index>=0);
    assert.ok(json.images[0].bufferView>=0);
    if(process.env.SCULTA_ADAPTIVE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_ADAPTIVE_EXPORT_PATH,file);

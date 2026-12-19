@@ -12,8 +12,9 @@ function validateMesh(mesh) {
 function validateAdaptiveMesh(mesh){
  if(!mesh||(!Object.hasOwn(mesh,'colors')&&!Object.hasOwn(mesh,'uv')))return validateMesh(mesh);
  const {colors,uv,...base}=mesh;
- if(Object.hasOwn(mesh,'colors')&&(!(colors instanceof Float32Array)||colors.length!==base.positions?.length||
-   !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw new TypeError('Invalid normalized RGB colors.');
+ const colorWidth=colors?.length/(base.positions?.length/3);
+ if(Object.hasOwn(mesh,'colors')&&(!(colors instanceof Float32Array)||![3,4].includes(colorWidth)||
+   !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw new TypeError('Invalid normalized RGB colors or RGBA colors.');
  if(Object.hasOwn(mesh,'uv')&&(!(uv instanceof Float32Array)||uv.length!==base.positions?.length/3*2||
    !uv.every(Number.isFinite)))throw new TypeError('Invalid UV coordinates.');
  return validateMesh(base);
@@ -316,10 +317,10 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #incident; #next=0; #positions; #mask; #colors; #uv; #liveCount;
+ #faces=new Map(); #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #liveCount;
  constructor(mesh){
   const t=validateAdaptiveMesh(mesh);
-  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#uv=mesh.uv?.slice();
+  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#colorWidth=mesh.colors?mesh.colors.length/(mesh.positions.length/3):3;this.#uv=mesh.uv?.slice();
   this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
   this.#liveCount=this.#incident.length;
   for(const face of t.faces)this.#insert(face);
@@ -395,7 +396,7 @@ export class SculptStableFaces {
    const capacity=Math.max(m+1,Math.ceil(m*1.5));
    this.#positions=new Float32Array(3*capacity);this.#positions.set(p);
    if(this.#mask){const prev=this.#mask;this.#mask=new Float32Array(capacity);this.#mask.set(prev);}
-   if(this.#colors){const prev=this.#colors;this.#colors=new Float32Array(capacity*3);this.#colors.set(prev);}
+   if(this.#colors){const prev=this.#colors;this.#colors=new Float32Array(capacity*this.#colorWidth);this.#colors.set(prev);}
    if(this.#uv){const prev=this.#uv;this.#uv=new Float32Array(capacity*2);this.#uv.set(prev);}
   }
   this.#incident.push(new Set());
@@ -427,7 +428,8 @@ export class SculptStableFaces {
    throw new SculptTopologyRejected('Flipped or degenerate UV triangle.');
  }
  #blendColor(a,b,target){
-  if(this.#colors)for(let k=0;k<3;k++)this.#colors[target*3+k]=(this.#colors[a*3+k]+this.#colors[b*3+k])/2;
+  const w=this.#colorWidth;
+  if(this.#colors)for(let k=0;k<w;k++)this.#colors[target*w+k]=(this.#colors[a*w+k]+this.#colors[b*w+k])/2;
  }
  candidates(center,radius,targetLength,vertices){
   const p=this.#positions,candidates=[], seen=vertices?new Set():null;
@@ -451,12 +453,12 @@ export class SculptStableFaces {
  current(){
   const count=this.#liveCount;
   const positions=new Float32Array(count*3), indices=new Uint32Array(this.#faces.size*3), remap=new Int32Array(this.#incident.length);
-  const mask=this.#mask?new Float32Array(count):null, colors=this.#colors?new Float32Array(count*3):null, uv=this.#uv?new Float32Array(count*2):null;
+  const mask=this.#mask?new Float32Array(count):null, colors=this.#colors?new Float32Array(count*this.#colorWidth):null, uv=this.#uv?new Float32Array(count*2):null;
   let to=0;
   for(let v=0;v<this.#incident.length;v++)if(this.#incident[v]){
    remap[v]=to;positions.set(this.#positions.subarray(3*v,3*v+3),3*to);
    if(mask)mask[to]=this.#mask[v];
-   if(colors)colors.set(this.#colors.subarray(3*v,3*v+3),3*to);
+   if(colors){const w=this.#colorWidth;colors.set(this.#colors.subarray(w*v,w*(v+1)),w*to);}
    if(uv)uv.set(this.#uv.subarray(2*v,2*v+2),2*to);
    to++;
   }
