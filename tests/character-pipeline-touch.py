@@ -177,7 +177,14 @@ try:
             expect(scan).to_have_text('Check imported clip')
             assert page.input_value('#animation-time')==playhead
             assert page.input_value('#rig-rotate-z')==rotation
-            print('PASS imported Wave clip strain audit without moving the playhead or changing the rig',flush=True)
+            peak=float(re.search(r'Peak at ([0-9.]+) s',page.locator('#joint-scan-info').text_content())[1])
+            old=.5 if abs(peak-.25)<.02 else .25
+            page.locator('#animation-time').fill(str(old))
+            page.locator('[data-joint=scan-peak]').tap()
+            assert abs(float(page.input_value('#animation-time'))-peak)<.012
+            expect(page.locator('#joint-info')).to_contain_text('stretched edges')
+            page.locator('#animation-time').fill(playhead)
+            print('PASS imported Wave audit leaves the playhead unchanged until jumping to its sampled pose',flush=True)
         if os.environ.get('SCULTA_POSE_MARKS')=='1':
             await_capture = """async () => {
                 const T=await import('/vendor/three/build/three.module.js');

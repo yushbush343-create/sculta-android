@@ -16,9 +16,13 @@ const info=text=>el('info').textContent=text;
 const axes=['x','y','z'];
 const ids=s=>s.skeleton.bones.map(b=>b.userData.scultaBoneId);
 let shown, pendingUnbind, clipCheck;
+const clipPeaks=new WeakMap();
+const peakButton=()=>panel().querySelector('[data-joint=scan-peak]');
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
   panel().hidden=!s;
+  const peak=clipPeaks.get(view);
+  peakButton().hidden=!s||!peak||peak.mesh!==view.selectedObject||peak.clip!==view.importedAction?.getClip();
   if(s) refreshLimb(view,s);
   const bone=s?.bones.get(s.activeBoneId);
   if(shown===bone) return;
@@ -242,6 +246,7 @@ async function checkClip(view,mesh,button){
     output.textContent='Choose an imported or generated clip, pause, and finish weight painting first.';
     return;
   }
+  clipPeaks.delete(view);peakButton().hidden=true;
   const token=clipCheck={},unchanged=poseSnapshot(mesh);
   const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
     view.selectedObject===mesh&&view.modelRoot===root&&view.importedAction?.getClip()===clip&&unchanged();
@@ -253,6 +258,7 @@ async function checkClip(view,mesh,button){
       active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))
     });
     if(!active())throw Error('Clip check canceled.');
+    clipPeaks.set(view,{mesh,clip,root,time:peakTime});peakButton().hidden=false;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
       ' collapsed. Imported channels only; no edits made.';
@@ -328,6 +334,15 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       }
       if(action==='inspect') return inspectPose(view,mesh,s);
       if(action==='scan') return checkClip(view,mesh,e.target);
+      if(action==='scan-peak'){
+        const peak=clipPeaks.get(view);
+        if(!peak||peak.mesh!==mesh||peak.root!==view.modelRoot||peak.clip!==view.importedAction?.getClip()){
+          peakButton().hidden=true;throw Error('Check the current clip before jumping to its peak.');
+        }
+        if(view.animationPlaying||view.weights)throw Error('Pause and finish weight painting before checking a sampled pose.');
+        view.seekAnimation(peak.time);
+        return inspectPose(view,mesh,s);
+      }
       if(action==='paint') {
         if(view.weights) return view.weights.close();
         return enablePaint(view,mesh,s,save);
