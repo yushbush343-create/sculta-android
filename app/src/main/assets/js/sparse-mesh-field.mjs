@@ -32,9 +32,10 @@ function progressReporter(onProgress,stage,total){
 }
 
 export function prepareSparseField(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxChunks=512,
- maxTriangleVisits=MAX_VISITS,maxWindingEvaluations=MAX_WINDING,signMode='winding',scanAxis='auto',onProgress}={}){
+ maxTriangleVisits=MAX_VISITS,maxWindingEvaluations=MAX_WINDING,signMode='winding',scanAxis='auto',scanAlternate=true,onProgress}={}){
  if(!['winding','scanline'].includes(signMode))throw new RangeError('Unknown sparse signing method.');
  if(!['auto','x','y','z'].includes(scanAxis))throw new RangeError('Unknown sparse scanline axis.');
+ if(typeof scanAlternate!=='boolean')throw new TypeError('Invalid alternate scanline setting.');
  if(!Number.isFinite(voxelSize)||voxelSize<=0)throw new RangeError('Voxel size must be finite and positive.');
  if(!Array.isArray(origin)||origin.length!==3||![origin[0],origin[1],origin[2]].every(Number.isFinite))
   throw new RangeError('Expected a finite voxel grid origin.');
@@ -85,12 +86,12 @@ export function prepareSparseField(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
   const {a,b,c}=triangles[i];
   signTriangles.set(a,i*9);signTriangles.set(b,i*9+3);signTriangles.set(c,i*9+6);
  }
- return {field,voxelSize,origin:origin.slice(),band,triangleVisits,signTriangles,signMode,scanAxis,maxWindingEvaluations};
+ return {field,voxelSize,origin:origin.slice(),band,triangleVisits,signTriangles,signMode,scanAxis,scanAlternate,maxWindingEvaluations};
 }
 
 export function finishSparseField(plan,options={}){
  const {signTriangles,...result}=plan,{field}=result;
- const scanner=result.signMode==='scanline'?createScanlineSigner(signTriangles,result.maxWindingEvaluations,result.scanAxis):null;
+ const scanner=result.signMode==='scanline'?createScanlineSigner(signTriangles,result.maxWindingEvaluations,result.scanAxis,result.scanAlternate):null;
  const signProgress=progressReporter(options.onProgress,'sign',field.stats.chunks);
  let windingEvaluations=0,signedBlocks=0;signProgress(signedBlocks);
  for(const block of field.chunks()){
@@ -99,7 +100,7 @@ export function finishSparseField(plan,options={}){
   windingEvaluations+=signed.windingEvaluations;
   signProgress(++signedBlocks);
  }
- return {...result,scanAxis:scanner?.scanAxis,windingEvaluations,rayTriangleTests:scanner?.rayTriangleTests??0};
+ return {...result,scanAxis:scanner?.scanAxis,windingEvaluations,rayTriangleTests:scanner?.rayTriangleTests??0,alternateQueries:scanner?.alternateQueries??0};
 }
 
 export function voxelizeSparseMesh(mesh,options={}){

@@ -216,7 +216,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    }
    return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
-    signMode:band.signMode,scanAxis:band.scanAxis,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations};
+    signMode:band.signMode,scanAxis:band.scanAxis,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations,alternateQueries:band.alternateQueries};
   }catch(error){
    if(!auto||!(error instanceof SparseCapacityError))throw error;
   }

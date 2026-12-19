@@ -37,16 +37,17 @@ const range=(triangles,i,axis,shift)=>[
  Math.floor(Math.max(triangles[i+axis],triangles[i+3+axis],triangles[i+6+axis])-shift)
 ];
 
-function cheapestScanAxis(triangles){
+function cheapestScanAxis(triangles,excluded){
  const cost=[0,0,0];
  for(let i=0;i<triangles.length;i+=9)for(let axis=0;axis<3;axis++){
   const [a,b]=range(triangles,i,(axis+1)%3,shiftY),[c,d]=range(triangles,i,(axis+2)%3,shiftZ);
   cost[axis]+=Math.max(0,b-a+1)*Math.max(0,d-c+1);
  }
+ if(excluded!==undefined)cost[excluded]=Infinity;
  return cost.indexOf(Math.min(...cost));
 }
 
-export function createScanlineSigner(source,maxWindingEvaluations,requested='auto'){
+export function createScanlineSigner(source,maxWindingEvaluations,requested='auto',allowAlternate=true){
  const axis=requested==='auto'?cheapestScanAxis(source):axisNames.indexOf(requested);
  if(axis<0)throw new RangeError('Unknown sparse scanline axis.');
  // Cyclic permutation preserves normals and winding orientation.
@@ -91,40 +92,57 @@ export function createScanlineSigner(source,maxWindingEvaluations,requested='aut
   if(suffix[0]!==0)uncertain=true;
   const result={hits,suffix,uncertain};rows.set(rowKey,result);return result;
  }
+ function classifyPoint(qx,qy,qz){
+  const px=axis===0?qx:axis===1?qy:qz,py=axis===0?qy:axis===1?qz:qx,pz=axis===0?qz:axis===1?qx:qy;
+  const row=getCrossings(py,pz);
+  if(!row)return false;
+  if(row.uncertain)return null;
+  let lo=0,hi=row.hits.length;
+  while(lo<hi){
+   const mid=(lo+hi)>>1;
+   if(row.hits[mid][0]<px)lo=mid+1;else hi=mid;
+  }
+  const nearest=Math.min(Math.abs((row.hits[lo]?.[0]??Infinity)-px),
+    Math.abs((row.hits[lo-1]?.[0]??-Infinity)-px));
+  return nearest<=1e-10?null:row.suffix[lo]!==0;
+ }
  function fallback(x,y,z){
-  windingEvaluations+=triangles.length/9;
+  windingEvaluations+=source.length/9;
   if(windingEvaluations>maxWindingEvaluations)
    throw new SparseCapacityError('Sparse fallback winding budget exceeded. Use a coarser voxel size.');
-  return isInside(x,y,z,triangles);
+  return isInside(x,y,z,source);
+ }
+ let alternate,alternateQueries=0,triedAlternate=false;
+ function retry(x,y,z){
+  if(!allowAlternate)return null;
+  if(!triedAlternate){
+   triedAlternate=true;
+   try{alternate=createScanlineSigner(source,maxWindingEvaluations,axisNames[cheapestScanAxis(source,axis)],false);}
+   catch(error){if(!(error instanceof SparseCapacityError))throw error;}
+  }
+  if(!alternate)return null;
+  alternateQueries++;
+  return alternate.classifyPoint(x,y,z);
  }
  return {
+  classifyPoint,
   signBlock(block){
    const {origin:[x,y,z],side,values}=block;
    const before=windingEvaluations;
    for(let i=0;i<values.length;i++){
     const d=Math.abs(values[i]);
     if(d===0||Number.isNaN(d))continue;
-    const qx=x+i%side,qy=y+Math.floor(i/side)%side,qz=z+Math.floor(i/(side*side));
-    const px=axis===0?qx:axis===1?qy:qz,py=axis===0?qy:axis===1?qz:qx,pz=axis===0?qz:axis===1?qx:qy;
-    const row=getCrossings(py,pz);
-    let inside;
-    if(d<=threshold||row?.uncertain)inside=fallback(px,py,pz);
-    else if(!row)inside=false;
-    else{
-     let lo=0,hi=row.hits.length;
-     while(lo<hi){
-      const mid=(lo+hi)>>1;
-      if(row.hits[mid][0]<px)lo=mid+1;else hi=mid;
-     }
-     const nearest=Math.min(Math.abs((row.hits[lo]?.[0]??Infinity)-px),
-       Math.abs((row.hits[lo-1]?.[0]??-Infinity)-px));
-     inside=nearest<=1e-10?fallback(px,py,pz):row.suffix[lo]!==0;
-    }
+    const px=x+i%side,py=y+Math.floor(i/side)%side,pz=z+Math.floor(i/(side*side));
+    // Near-surface samples still use exact winding; only an ambiguous ray
+    // away from the boundary may be retried on one other axis.
+    const inside=d<=threshold?fallback(px,py,pz):
+      (classifyPoint(px,py,pz)??retry(px,py,pz)??fallback(px,py,pz));
     values[i]=inside?-d:d;
    }
    return {...block,windingEvaluations:windingEvaluations-before};
   },
   scanAxis:axisNames[axis],
-  get rayTriangleTests(){return rayTriangleTests;}
+  get alternateQueries(){return alternateQueries;},
+  get rayTriangleTests(){return rayTriangleTests+(alternate?.rayTriangleTests??0);}
  };
 }

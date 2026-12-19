@@ -141,3 +141,16 @@ test('scanline signing picks the cheapest axis for a long thin solid without cha
  assert.ok(auto.rayTriangleTests<fixed.rayTriangleTests*.45);
  assert.throws(()=>meshField.voxelizeSparseMesh(source,{...opts,signMode:'scanline',scanAxis:'bad'}),/scanline axis/i);
 });
+
+test('a second scan direction resolves ambiguous rays without changing the signed field',()=>{
+ const source=cube(1.53),voxelSize=.25,s=2**-17;
+ const opts={voxelSize,origin:[0,-s*voxelSize,-s*Math.SQRT2*voxelSize],band:2};
+ const winding=meshField.voxelizeSparseMesh(source,opts);
+ const single=meshField.voxelizeSparseMesh(source,{...opts,signMode:'scanline',scanAxis:'x',scanAlternate:false});
+ const retried=meshField.voxelizeSparseMesh(source,{...opts,signMode:'scanline',scanAxis:'x'});
+ assert.ok(single.windingEvaluations>1000);
+ assert.ok(retried.alternateQueries>0);
+ assert.equal(retried.windingEvaluations,0);
+ assert.deepEqual([...retried.field.samples()],[...single.field.samples()]);
+ assert.deepEqual([...retried.field.samples()],[...winding.field.samples()]);
+});

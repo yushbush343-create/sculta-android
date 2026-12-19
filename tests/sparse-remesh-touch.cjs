@@ -48,7 +48,7 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
    const apply=ScultaViewport.prototype.applyRemesh;
    ScultaViewport.prototype.applyRemesh=function(job,result){
-    window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations};
+    window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations,alternate:result.alternateQueries};
     const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
      workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
     const names=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
@@ -514,6 +514,41 @@ const server=http.createServer((req,res)=>{
    const data=Buffer.from(await waitSnapshot(),'base64');
    if(process.env.SCULTA_AXIS_GLB)fs.writeFileSync(process.env.SCULTA_AXIS_GLB,data);
    console.log('PASS auto scanline axis on a long solid',JSON.stringify(work));
+  }
+
+  if(process.env.SCULTA_SPARSE_ALTERNATE==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const base=new T.BoxGeometry(4,2,2),geometry=new T.BufferGeometry(),s=2**-17*.25;
+    const corners=base.attributes.position.count;
+    geometry.setAttribute('position',new T.Float32BufferAttribute([...base.attributes.position.array,2,s,s*Math.SQRT2],3));
+    geometry.setIndex([0,2,corners,2,3,corners,3,1,corners,1,0,corners,...base.index.array.slice(6)]);
+    geometry.computeVertexNormals();
+    const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial());mesh.name='CrossingRayBox';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('CrossingRayBox.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'CrossingRayBox'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const old=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.selectOption('#remesh-density','16');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/Scanline signing \(X\).*Watertight/}).waitFor();
+   assert.deepEqual(await read(),old);
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const work=await page.evaluate(()=>remeshSigning);
+   assert.ok(work.alternate>0&&work.winding===0);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   const data=Buffer.from(await waitSnapshot(),'base64');
+   if(process.env.SCULTA_ALTERNATE_GLB)fs.writeFileSync(process.env.SCULTA_ALTERNATE_GLB,data);
+   console.log('PASS ambiguous worker scanline retried a second direction',JSON.stringify(work));
   }
 
   assert.deepEqual(errors,[]);
