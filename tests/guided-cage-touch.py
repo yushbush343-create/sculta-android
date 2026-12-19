@@ -426,6 +426,19 @@ with sync_playwright() as p:
                 expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
                 page.select_option('#cage-voxel-density','16')
                 print('PASS 12, 16 and 24 cell cages, including safe grid alignment retry without lowering density')
+            if os.environ.get('SCULTA_RETOPO_VOXEL_MIRROR')=='1':
+                page.check('#cage-voxel-mirror')
+                click('voxel')
+                expect(page.locator('#cage-report')).to_contain_text('650/650 quads')
+                expect(page.locator('#cage-report')).to_contain_text('0 unmatched X')
+                click('apply');click('export')
+                if file:=os.environ.get('SCULTA_MIRRORED_VOXEL_OBJ'):
+                    Path(file).write_text(page.evaluate('atob(window.data)'))
+                click('undo')
+                expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                page.uncheck('#cage-voxel-mirror')
+                print('PASS exact reflected voxel cage from the touch editor')
+
 
         if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
             click('preview')

@@ -124,3 +124,21 @@ test('voxel quad density changes cage resolution while rejecting grids over the 
  assert.throws(()=>voxelQuadCage(g,{cells:17}),/12, 16 or 24 cells/i);
  assert.throws(()=>voxelQuadCage(new BoxGeometry(2,2,2),{cells:24}),/quad budget/i);
 });
+
+test('mirror X voxel quads preserve exact reflected vertices and reject an asymmetric source',async()=>{
+ const {BoxGeometry,TorusGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const torus=new TorusGeometry(2,.6,12,16);
+ const mirrored=voxelQuadCage(torus,{mirrorX:true});
+ assert.equal(inspect(mirrored).asymmetric,0);
+ const lookup=new Map(mirrored.points.map((p,i)=>[p.join(','),i]));
+ const faces=new Set(mirrored.faces.map(f=>[...f].sort((a,b)=>a-b).join(',')));
+ for(const f of mirrored.faces)assert.ok(faces.has(f.map(i=>{
+  const [x,y,z]=mirrored.points[i];return lookup.get([-x,y,z].join(','));
+ }).sort((a,b)=>a-b).join(',')));
+ const uneven=new BoxGeometry(2,2,2),p=uneven.attributes.position;
+ for(let i=0;i<p.count;i++)if(p.getX(i)>0&&p.getY(i)>0)p.setZ(i,p.getZ(i)+.2);
+ const prior=p.array.slice();
+ assert.throws(()=>voxelQuadCage(uneven,{mirrorX:true}),/mirror|symmetric/i);
+ assert.deepEqual(p.array,prior);
+});
