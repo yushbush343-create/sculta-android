@@ -334,11 +334,22 @@ export class SculptTopologyHistory {
 function topologyBufferDelta(before,after,ArrayType,charge){
  const a=before??new ArrayType(), b=after??new ArrayType(), runs=[];
  const length=Math.max(a.length,b.length), BLOCK=32;
- let start=-1;
+ let start=-1,tail=0;
  function addRun(from,to){
-  const count=x=>Math.max(0,Math.min(to,x.length)-from);
-  charge((count(a)+count(b))*ArrayType.BYTES_PER_ELEMENT);
-  runs.push({start:from,before:a.slice(from,to),after:b.slice(from,to)});
+  // A collapse shifts the remaining vertices. Copy the common suffix from
+  // the live buffer on replay instead of saving both shifted copies.
+  if(to>=length&&a.length!==b.length){
+   const limit=Math.min(a.length,b.length)-from;
+   while(tail<limit&&Object.is(a[a.length-1-tail],b[b.length-1-tail]))tail++;
+  }
+  const left=a.subarray(from,Math.min(to,a.length-tail));
+  const right=b.subarray(from,Math.min(to,b.length-tail));
+  // Keep the original ArrayType for replay and fingerprints. Only the
+  // retained chunks can narrow, after checking both directions.
+  const fits=v=>v<=65535;
+  const Stored=ArrayType===Uint32Array&&left.every(fits)&&right.every(fits)?Uint16Array:ArrayType;
+  charge((left.length+right.length)*Stored.BYTES_PER_ELEMENT);
+  runs.push({start:from,before:new Stored(left),after:new Stored(right)});
  }
  for(let lo=0;lo<=length;lo+=BLOCK){
   const hi=Math.min(lo+BLOCK,length);
@@ -348,14 +359,15 @@ function topologyBufferDelta(before,after,ArrayType,charge){
   if(!dirty&&start>=0){addRun(start,lo);start=-1;}
  }
  if(start>=0)addRun(start,length);
- return {ArrayType,runs,before:before?.length??null,after:after?.length??null,
+ return {ArrayType,runs,tail,before:before?.length??null,after:after?.length??null,
   fingerprint:{before:bufferFingerprint(a),after:bufferFingerprint(b)}};
 }
 function applyTopologyBufferDelta(source,delta,direction){
  const length=delta[direction];
  if(length===null)return null;
  const out=new delta.ArrayType(length);
- if(source)out.set(source.subarray(0,length));
+ if(source)out.set(source.subarray(0,length-(delta.tail??0)));
+ if(delta.tail)out.set(source.subarray(source.length-delta.tail),length-delta.tail);
  for(const run of delta.runs)if(run[direction].length)out.set(run[direction],run.start);
  return out;
 }

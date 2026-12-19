@@ -41,8 +41,9 @@ sculta=capture(model(refined))
 assert len(original['uvs'])==uv_count and sculta['uvs']==original['uvs']
 assert sculta['colors']==original['colors'] and sculta['colors']
 assert sculta['alphaRange']==original['alphaRange']
-assert original['faces']==3200 and sculta['faces']==3192
-assert original['vertices']==1681 and sculta['vertices']==1677
+segments = int(args[3]) if len(args) > 3 else 40
+assert original['faces']==2*segments**2 and sculta['faces']==original['faces']-8
+assert original['vertices']==(segments+1)**2 and sculta['vertices']==original['vertices']-4
 assert original['faces']==blender['faces'] # Toggling did not apply a mesh edit.
 assert sculta['imageBindings']==original['imageBindings']
 print('MATCHED_REFINE',json.dumps({'blenderVersion':bpy.app.version_string,'source':original,'blenderDyntopoToggled':blender,'scultaLocalRefine':sculta},sort_keys=True))

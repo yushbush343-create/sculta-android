@@ -157,3 +157,22 @@ for(const direction of ['undo','redo']){
   assert.equal(to.length,0);
  });
 }
+
+import {applySculptTopologyDelta} from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+
+test('near-limit four-UV collapse fits one undo entry with exact shifted attributes',()=>{
+ const g=new T.PlaneGeometry(2,2,140,140);
+ const positions=g.attributes.position.array,indices=Uint32Array.from(g.index.array);
+ const n=positions.length/3;
+ const before={positions,indices,mask:new Float32Array(n),
+  colors:Float32Array.from({length:n*4},(_,i)=>i/(4*n))};
+ for(const key of ['uv','uv1','uv2','uv3'])before[key]=g.attributes.uv.array.slice();
+ const {mesh:after,operations}=runTopologyJob({mesh:before,options:{
+  center:[0,0,0],radius:.15,targetLength:.08,maxOperations:4}});
+ assert.ok(operations>0&&after.positions.length<positions.length);
+ const delta=createSculptTopologyDelta(before,after,{maxBytes:1024*1024});
+ assert.deepEqual(applySculptTopologyDelta(after,delta,'before'),before);
+ assert.deepEqual(applySculptTopologyDelta(before,delta,'after'),after);
+ after.uv3[after.uv3.length-1]=.125;
+ assert.throws(()=>applySculptTopologyDelta(after,delta,'before'),/no longer matches.*uv3/);
+});

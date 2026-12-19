@@ -13,7 +13,7 @@ const width=rgba?4:3;
 const profile=process.env.SCULTA_ADAPTIVE_PROFILE==="1";
 const trackWorkerWarm=process.env.SCULTA_TOPOLOGY_PREWARM==="1";
 const segments=Number(process.env.SCULTA_ADAPTIVE_SEGMENTS??4);
-assert.ok(Number.isInteger(segments)&&segments>=4&&segments<=100);
+assert.ok(Number.isInteger(segments)&&segments>=4&&segments<=140);
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{
  const p=path.join(assets,req.url==='/'?'index.html':req.url);
@@ -1177,7 +1177,7 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.evaluate(()=>topologyPrewarm),{created:1,packets:0});
   }
   await page.tap('#sculpt-adaptive');
-  const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|indexed static mesh/});
+  const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|indexed static mesh|undo budget|timed out/});
   await result.waitFor();
   assert.match(await result.textContent(),/Applied/,JSON.stringify(await page.evaluate(()=>{
    const m=qaView.selectedObject,g=m.geometry;return {attributes:Object.fromEntries(Object.entries(g.attributes).map(([k,a])=>[k,[a.itemSize,a.count,a.array?.constructor?.name]])),index:!!g.index,morph:Object.keys(g.morphAttributes),stack:qaView.modifierStacks.get(m.uuid)?.length,faces:qaView.constructor.name};
@@ -1763,7 +1763,7 @@ const server=http.createServer((req,res)=>{
    console.log('PASS opt-in refine after release, independent brush/refine undo, and pending auto cancellation');
   }
   if(process.env.SCULTA_ADAPTIVE_BUDGET==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture(false,139));await page.tap('#run-button');
+   await page.evaluate(()=>loadAdaptiveFixture(false,139,true));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    if(process.env.SCULTA_ADAPTIVE_AUTO==='1'){
@@ -1773,13 +1773,13 @@ const server=http.createServer((req,res)=>{
    }else await dab();
    const beforeBudget=await mesh();assert.equal(beforeBudget.p.length/3,19600);
    await page.evaluate(()=>{
-    // A valid but intentionally nonlocal edit: move every position and reverse
+    // A valid but intentionally nonlocal edit: change every color, move every position and reverse
     // triangle ordering without changing winding. The undo budget must block it.
     const view=qaView;view.adaptiveWorker?.dispose();
     view.adaptiveWorker={async run(source){
      const indices=new Uint32Array(source.indices.length);
      for(let i=0;i<indices.length;i+=3)indices.set(source.indices.subarray(indices.length-i-3,indices.length-i),i);
-     return {operations:1,mesh:{...source,positions:source.positions.map(x=>x+5),indices},
+     return {operations:1,input:structuredClone(source),mesh:{...source,colors:source.colors.map(x=>x>.5?0:1),positions:source.positions.map(x=>x+5),indices},
       render:{normals:new Float32Array(source.positions.length),min:[4,4,4],max:[6,6,6],center:[5,5,5],radius:3}};
     },cancel(){},dispose(){}};
    });

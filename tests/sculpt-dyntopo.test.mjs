@@ -615,3 +615,32 @@ test('topology history detects out-of-band paint, UV and label edits outside ret
  }
  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
 });
+
+test('shifted history tails round-trip in either direction across block boundaries',()=>{
+ for(const at of [0,1,31,32,33,64,95,96]){
+  const a=Float32Array.from({length:96},(_,i)=>i===80?-0:i);
+  const b=Float32Array.from([...a.slice(0,at),-.5,...a.slice(at)]);
+  for(const [from,to] of [[a,b],[b,a]]){
+   const before={...square(),mask:from},after={...square(),mask:to};
+   const delta=dyn.createSculptTopologyDelta(before,after);
+   const bytes=delta.flatMap(([,field])=>field.runs).reduce((total,run)=>
+    total+run.before.byteLength+run.after.byteLength,0);
+   assert.ok(bytes<=4*63);
+   assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:bytes-1}),/undo budget/);
+   assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+   assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+  }
+ }
+});
+
+test('small index values pack into unsigned shorts without truncating larger mesh history',()=>{
+ for(const max of [65535,65536]){
+  const before=square(),after=square();
+  after.indices[0]=max;
+  const delta=dyn.createSculptTopologyDelta(before,after);
+  const run=delta.find(([key])=>key==='indices')[1].runs[0];
+  assert.equal(run.after.BYTES_PER_ELEMENT,max===65535?2:4);
+  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+ }
+});

@@ -13,7 +13,7 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 5. ~~Reference edge split and collapse~~
 - [x] 6. ~~Reference edge flip and relaxation~~
 - [ ] 7. Brush-local adaptive tessellation — adaptive UV0–UV3 interpolation, channel-3 texture handling, and a live UV3 touch/refine workflow verified; broader compatibility and performance remain open
-- [ ] 8. Topology validation, undo and redo — unit and live Chromium UV3 undo/redo, project reopen and GLB export verified; stale/malformed geometry and eviction gates remain supported; broader integration pending
+- [x] 8. ~~Topology validation, undo and redo~~ — verified on supported indexed static meshes through mixed editor history, eviction, malformed and stale replies, and near-limit four-UV refinement.
 - [ ] 9. Sparse volumetric representation — bounded storage, signed-field worker and experimental hierarchical sampling verified; support beyond one closed shell remains open
 - [ ] 10. Surface reconstruction — independent output and opt-in editor worker verified; broader production acceptance pending
 - [ ] 11. Adaptive resolution and attribute reprojection — masks, face sets, RGB/RGBA and up to eight material slots with supported UV0/UV1 maps in sparse remesh; adaptive brush topology separately supports up to four consecutive UV sets (UV0–UV3) with unit coverage. Budget-based global grids and separate-shell resolution verified, connected-solid mixed-size output and hierarchical field sampling feeds mixed coarse/fine output with supported textures on closed solids; broader surface transition coverage remains open
@@ -36,6 +36,10 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 
 Base: 691b725. Colab local development; synchronize every verified commit to gap2 only.
 
+- [x] ~~Keep local dense collapses within the existing 1 MiB adaptive undo entry.~~ Reproduced budget failures on 100- and 140-segment four-UV RGBA grids. Replay unchanged shifted tails from the fingerprint-checked live arrays and retain index runs in 16 bits only when both directions fit. A matched Node PlaneGeometry(2,2,140,140) center pass (radius .15, target .08, four operations, ramp RGBA, four UVs) retained 288,720 typed-array bytes versus 1,904,672 on 5f6b44d. Counts exclude runtime object overhead.
+- [x] ~~Verify near-limit and mixed topology history in the editor.~~ Chromium SCULTA_ADAPTIVE_SEGMENTS=140 with UV3, RGBA, PACKED_WIRE and STALE_UNDO passed exact undo/redo, project reopen, stale edit refusal and textured GLB export. Blender 4.3.2 imported 19,881 → 19,877 vertices and 39,200 → 39,192 triangles with matching UV and color names, alpha ranges and image sizes. Dyntopo toggle only. A concurrent-load Chromium run took 1,267 ms with an 827.7 ms worst frame gap. Phase 7 latency remains open. Separate runs verified mixed transform/brush/mask/refine undo and redo, byte and count eviction, bad indices and bounds, and rejection of an oversized nonlocal 19,600-vertex edit before mutation.
+- [x] ~~Verify dense history integration build.~~ 967/967 JavaScript tests passed on the final run. A prior concurrent run missed the fluid timing threshold. Six JVM tests passed, debug and release assembled offline, and debug APK signature v2 and 156 asset files verified. Physical testing deferred.
+
 - [x] ~~Verify adaptive edit safeguards in the Android integration build.~~ 964 JavaScript tests and six JVM tests passed. Debug and release assembled offline. Verified debug v2 signature and all 156 asset files. Chromium also passed interleaved GLB sculpt, refine, undo/redo, project reopen and rejection of invalid indices and bounds. No device run.
 - [x] ~~Preserve unversioned edits while adaptive refinement is running.~~ Return the worker's private input buffers by transfer and compare live positions, indices, colors and UV0–UV3 before committing. Regression tests reproduced overwritten position, index, UV3 and normalized color writes. Chromium verified that a UV3 write during a real worker job survives without consuming history on both 25-vertex and 1,681-vertex fixtures. The comparison adds a linear scan on successful edits. Large-mesh latency remains open.
 - [x] ~~Recheck static mesh eligibility before adaptive undo and redo.~~ Regression tests cover newly attached morph targets in both directions. Chromium verified refused undo followed by a successful retry after removal. Reject invalid colors, mask values and missing intermediate UV channels before replacing buffers.
@@ -51,7 +55,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Establish baseline: 543/543 tests.~~
 - [x] ~~Add initial connectivity regression tests (5).~~
 - [x] ~~Implement initial strict directed-edge connectivity and validation.~~
-- [ ] Integrate connectivity with dynamic topology operations and validate large meshes.
+- [x] ~~Integrate connectivity with dynamic topology operations and validate large meshes.~~ Stable face edits use validated incidence. The 19,881-vertex Chromium case checked rebuilt editable adjacency against the result and replayed both history directions.
 - [x] ~~Initial spatial grid and dirty vertex relocation (standalone).~~
 - [x] ~~Optional spatial grid in brush core, cancellation and history.~~
 - [x] ~~Wire stroke-local index into viewport (>=4096 vertices); avoid full position copy for indexed non-smooth Float32 brushes.~~
