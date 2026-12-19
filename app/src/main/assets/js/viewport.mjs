@@ -367,6 +367,7 @@ export class ScultaViewport {
     if (this.sculptStroke) this.cancelActiveSculptStroke();
     this.cancelShape();
     this.sculptMode = next;
+    if (!next) this.sculptSpatialCache?.clear();
     this.controls.enabled = !next;
     this.sculptCursor.visible = false;
     this.activePointers.clear();

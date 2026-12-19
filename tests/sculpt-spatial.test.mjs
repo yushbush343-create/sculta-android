@@ -63,3 +63,10 @@ test('cache reuses unchanged buffers and rebuilds after external version or buff
  attr.array[3]=2; second.update([1]); attr.version++; cache.markCurrent(attr,second); assert.equal(cache.acquire(attr,1),second);
  attr.array=attr.array.slice(); assert.notEqual(cache.acquire(attr,1),second);
 });
+
+test('cache releases old geometry and refuses to bless multiple unseen version changes',()=>{
+ const cache=new SculptSpatialCache(), a={array:new Float32Array([0,0,0,2,0,0]),version:0};
+ const first=cache.acquire(a,1); a.array[3]=.2; a.version+=2; cache.markCurrent(a,first);
+ const second=cache.acquire(a,1); assert.notEqual(second,first); assert.deepEqual(second.query([0,0,0],1),[0,1]);
+ cache.clear(); assert.notEqual(cache.acquire(a,1),second);
+});

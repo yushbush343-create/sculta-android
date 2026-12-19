@@ -45,6 +45,7 @@ export class SculptSpatialIndex {
 
 // Single active attribute cache. Version changes invalidate external edits.
 export class SculptSpatialCache {
+  clear() { this.entry=null; }
   acquire(attribute,cellSize) {
     const e=this.entry;
     if(e && e.attribute===attribute && e.version===attribute.version && e.index.positions===attribute.array && cellSize>=e.index.cellSize/2 && cellSize<=e.index.cellSize*2) return e.index;
@@ -53,6 +54,6 @@ export class SculptSpatialCache {
   }
   markCurrent(attribute,index) {
     const e=this.entry;
-    if(e?.attribute===attribute && e.index===index && index.positions===attribute.array) e.version=attribute.version;
+    if(e?.attribute===attribute && e.index===index && index.positions===attribute.array && attribute.version===e.version+1) e.version=attribute.version;
   }
 }

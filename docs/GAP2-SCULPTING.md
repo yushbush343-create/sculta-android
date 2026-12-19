@@ -13,7 +13,8 @@ Base: 691b725. Colab local development; push only after completion.
 - [x] Initial CPU benchmark: 30 dabs at 50k/250k/1m vertices, identical results. Scan 145/509/2331 ms, indexed 5.12/4.14/3.24 ms, setup 76/338/1190 ms.
 - [x] Reduce index construction allocation: direct insertion, no full dirty-update staging. CPU setup 25/99/407 ms at 50k/250k/1m vertices.
 - [x] Reuse active spatial index across strokes with attribute version and buffer invalidation. 1m vertex synthetic cache: 426 ms cold, 0.25 ms for 1000 cache acquisitions.
-- [ ] Audit all external position mutation paths; verify viewport frame time and touch on Android.
+- [x] Audit direct viewport position writes, component transforms, history, layers, multires and wardrobe: observed writes mark position versions or replace attributes. Clear cache on sculpt exit; reject multiple unseen version increments.
+- [ ] Verify viewport frame time and touch on Android (device acceptance remains open).
 - [ ] Edge split, collapse, flip, relaxation, adaptive tessellation and topology undo.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -24,4 +25,4 @@ Base: 691b725. Colab local development; push only after completion.
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 556/556 Node tests; connectivity is a standalone foundation, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 557/557 Node tests; connectivity is a standalone foundation, not yet wired into viewport. Generated assets excluded from commits.
