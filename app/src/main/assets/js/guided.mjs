@@ -2,6 +2,19 @@ import {Box3,Ray,Vector3} from '../vendor/three/build/three.module.js';
 import {inspect} from './retopo.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 
+// Transfer only owned copies. Keep the source index width when possible.
+export function captureGuidedGeometry(geometry){
+  const position=geometry.attributes.position,index=geometry.index?.array;
+  const packed=!position.isInterleavedBufferAttribute&&!position.normalized&&
+    position.itemSize===3&&position.array instanceof Float32Array;
+  const positions=packed?position.array.slice():new Float32Array(position.count*3);
+  if(!packed)for(let i=0;i<position.count;i++){
+    positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
+  }
+  const indices=!index?null:index instanceof Uint16Array||index instanceof Uint32Array?index.slice():Uint32Array.from(index);
+  return {positions,indices};
+}
+
 export function paintBand(previous,axis,t,step) {
   const weights=previous?.axis===axis?[...previous.weights]:Array(8).fill(0);
   const i=Math.max(0,Math.min(7,Math.floor(t*8)));

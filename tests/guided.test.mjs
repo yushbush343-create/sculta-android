@@ -87,3 +87,28 @@ test('guided projection worker accepts packed snapshots without changing caller 
  assert.throws(()=>projectGuidedMesh({...input,positions:new Float32Array(270003)}),/invalid guided projection mesh/i);
  assert.throws(()=>projectGuidedMesh({...input,indices:Uint32Array.of(0,1,999)}),/triangular source|source triangle index/i);
 });
+
+test('guided worker capture keeps small indices and never transfers live render buffers',async()=>{
+ const {captureGuidedGeometry}=await import('../app/src/main/assets/js/guided.mjs');
+ const {projectGuidedMesh}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const source=new SphereGeometry(1,24,16);
+ const snapshot=captureGuidedGeometry(source);
+ assert.ok(snapshot.indices instanceof Uint16Array);
+ assert.deepEqual(snapshot.positions,source.attributes.position.array);
+ assert.notEqual(snapshot.positions.buffer,source.attributes.position.array.buffer);
+ assert.notEqual(snapshot.indices.buffer,source.index.array.buffer);
+ const delivered=structuredClone(snapshot,{transfer:[snapshot.positions.buffer,snapshot.indices.buffer]});
+ assert.ok(source.attributes.position.array.byteLength>0&&source.index.array.byteLength>0);
+ assert.deepEqual(projectGuidedMesh({...delivered,axis:1,resolution:2}),generate(source,1,undefined,2));
+ assert.deepEqual(projectGuidedMesh({...delivered,indices:Uint32Array.from(delivered.indices),axis:1,resolution:2}),
+  projectGuidedMesh({...delivered,axis:1,resolution:2}));
+});
+
+test('guided capture reads interleaved positions independently of the extra source attributes',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {captureGuidedGeometry}=await import('../app/src/main/assets/js/guided.mjs');
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.InterleavedBufferAttribute(
+  new T.InterleavedBuffer(Float32Array.from([99,0,0,0,7, 99,1,0,0,7, 99,0,1,0,7]),5),3,1));
+ assert.deepEqual(captureGuidedGeometry(g),{positions:Float32Array.from([0,0,0,1,0,0,0,1,0]),indices:null});
+});

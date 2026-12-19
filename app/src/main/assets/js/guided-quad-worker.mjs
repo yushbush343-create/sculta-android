@@ -9,7 +9,7 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   if(!['guided','pairing','voxel'].includes(strategy))throw Error('Unknown quad preview method.');
   if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
      positions.length>270000||!positions.every(Number.isFinite)||
-     indices!==null&&(!(indices instanceof Uint32Array)||indices.length>90000))
+     indices!==null&&(!(indices instanceof Uint16Array)&&!(indices instanceof Uint32Array)||indices.length>90000))
     throw Error('Invalid guided projection mesh.');
   const geometry=new BufferGeometry();
   geometry.setAttribute('position',new BufferAttribute(positions,3));

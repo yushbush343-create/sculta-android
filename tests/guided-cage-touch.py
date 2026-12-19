@@ -15,7 +15,7 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
     if os.environ.get('SCULTA_RETOPO_WORKER')=='1':
-        page.add_init_script('''window.guideWorkerStarts=0;
+        page.add_init_script('''window.guideWorkerStarts=0;window.guideWorkerPackets=[];
           const NativeWorker=window.Worker;
           window.Worker=class extends NativeWorker {
             constructor(url,opts){
@@ -26,6 +26,10 @@ with sync_playwright() as p:
               if(this.guided&&window.pauseGuideWorker){
                 window.emitCancelledGuide=()=>this.dispatchEvent(new MessageEvent('message',{data:{error:'Stale worker result'}}));
                 return;
+              }
+              if(this.guided&&args[0]?.positions){
+                const {positions,indices}=args[0];
+                window.guideWorkerPackets.push({positionBytes:positions.byteLength,indexBytes:indices?.byteLength,indexType:indices?.constructor.name});
               }
               return super.postMessage(...args);
             }
@@ -390,6 +394,10 @@ with sync_playwright() as p:
             expect(page.locator('#cage-report')).to_contain_text('360/360 quads')
             if os.environ.get('SCULTA_RETOPO_WORKER')=='1':
                 assert page.evaluate('window.guideWorkerStarts')>0,'Dense guided projection must run in its own worker'
+                if os.environ.get('SCULTA_RETOPO_GUIDED_PACKED')=='1':
+                    packet=page.evaluate('guideWorkerPackets.at(-1)')
+                    assert packet['indexType']=='Uint16Array' and packet['indexBytes']==127680,packet
+                    print('PASS dense guided worker keeps the owned 16-bit index transfer')
 
             click('cancel')
             print('PASS dense source yields a guided 360-quad preview in the editor')

@@ -1,6 +1,6 @@
 import {projectMaterialIds} from './project-material-groups.mjs';
 import {regions} from './regions.mjs';
-import {generate,paintBand,bend} from './guided.mjs';
+import {generate,paintBand,bend,captureGuidedGeometry} from './guided.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
@@ -226,10 +226,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds}):generate(geometry,axis.selectedIndex,cage.bands,resolution),faceIds,materialIds);
       if(strategy==='voxel'&&(count>30000||position.count>30000))throw Error('Voxel quads support a source with up to 10,000 triangles.');
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
-      const positions=new Float32Array(position.count*3),indices=index?Uint32Array.from(index.array):null;
-      for(let i=0;i<position.count;i++){
-        positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
-      }
+      const {positions,indices}=captureGuidedGeometry(geometry);
       return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,materialIds,
         voxelCells:el('voxel-density').value==='auto'?'auto':+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
         voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked},
