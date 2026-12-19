@@ -6,6 +6,7 @@ import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTE
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
 import { SculptNormalCache } from './sculpt-normals.mjs';
 import { SculptUploadQueue } from './sculpt-upload-queue.mjs';
+import { SculptMaskRayCache } from './sculpt-mask-ray.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
@@ -491,6 +492,10 @@ export class ScultaViewport {
     const previousSymmetry=this.sculptSettings.symmetry;
     if(mode!==this.sculptSettings.mode||symmetry.length!==previousSymmetry.length||
       symmetry.some(axis=>!previousSymmetry.includes(axis)))this.clearAdaptiveTopology();
+    if(mode!=='sculpt'&&mode!==this.sculptSettings.mode&&this.sculptMode){
+      this.sculptMaskRays ??= new SculptMaskRayCache();
+      this.sculptMaskRays.warm(this.selectedObject);
+    }
     this.sculptSettings = { radius, strength, falloff, brush, symmetry, mode,alpha,curve,spacing,rotation };
     return { ...this.sculptSettings };
   }
@@ -740,8 +745,15 @@ export class ScultaViewport {
       -((event.clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(pointer, this.camera);
-    const set = regions.get(mesh.geometry);
-    const hit = this.raycaster.intersectObject(mesh, false).find(hit=>!set?.hidden.has(set.ids[hit.faceIndex]));
+    const set = regions.get(mesh.geometry),allowed=index=>!set?.hidden.has(set.ids[index]);
+    let hit;
+    if(this.sculptMode&&this.sculptSettings.mode!=='sculpt'){
+      this.sculptMaskRays ??= new SculptMaskRayCache();
+      mesh.updateWorldMatrix(true,false);
+      hit=this.sculptMaskRays.find(mesh,this.raycaster,allowed);
+      if(hit===undefined)this.sculptMaskRays.warm(mesh);
+    }
+    if(hit==null)hit=this.raycaster.intersectObject(mesh,false).find(candidate=>allowed(candidate.faceIndex));
     if (hit && !faceAllowed(set,hit.faceIndex)) return null;
     if (!hit?.face) return null;
     mesh.updateMatrixWorld(true);
@@ -3771,6 +3783,7 @@ export class ScultaViewport {
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.sculptMaskRays?.clear();
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
     this.canvas.removeEventListener('pointercancel', this.handlePointerCancel);

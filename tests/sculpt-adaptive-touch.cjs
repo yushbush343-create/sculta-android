@@ -240,6 +240,28 @@ const server=http.createServer((req,res)=>{
   }
   if(process.env.SCULTA_LOCAL_MASK_UPLOADS==='1'){
    await page.selectOption('#sculpt-mode','paint');
+   const trackRay=process.env.SCULTA_MASK_RAY_INDEX==='1';
+   if(trackRay){
+    const ready=()=>page.evaluate(()=>qaView.sculptMaskRays?.entry?.mesh===qaView.selectedObject);
+    for(let attempt=0;attempt<150&&!await ready();attempt++)await page.waitForTimeout(50);
+    assert.ok(await ready(),'The dense mask ray cache must warm while the editor is idle.');
+    await page.evaluate(()=>{
+     const cache=qaView.sculptMaskRays,find=cache.find;
+     window.maskRayChecks=[];
+     cache.find=function(mesh,ray,allowed){
+      const result=find.call(this,mesh,ray,allowed);
+      if(result!==undefined){
+       const reference=ray.intersectObject(mesh,false).find(hit=>allowed(hit.faceIndex));
+       window.maskRayChecks.push({matches:result?.faceIndex===reference?.faceIndex&&
+        (!result||result.point.distanceTo(reference.point)<1e-6),triangles:cache.triangleTests,
+        result:result?.faceIndex,reference:reference?.faceIndex,
+        position:result?.point?.toArray(),target:reference?.point?.toArray(),
+        near:ray.near,far:Number.isFinite(ray.far)?ray.far:null,side:mesh.material.side});
+      }
+      return result;
+     };
+    });
+   }
    const canvas=page.locator('#viewport-canvas');
    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
    const box=await canvas.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
@@ -271,8 +293,14 @@ const server=http.createServer((req,res)=>{
     const {records,frames,total,restore}=localMaskUploads;restore();
     return {total,updates:frames.slice(1).map((end,i)=>records.slice(frames[i],end).reduce((a,b)=>a+b,0))};
    });
-   assert.ok(report.updates.filter(bytes=>bytes>0&&bytes<report.total*.25).length>=2,JSON.stringify(report));
+   assert.ok(report.updates.filter(bytes=>bytes>0&&bytes<report.total*.25).length>=2,
+    JSON.stringify({report,checks:await page.evaluate(()=>window.maskRayChecks),changed:(await mesh()).mask.filter((v,i)=>v!==original.mask[i]).length,errors}));
    assert.notDeepEqual((await mesh()).mask,original.mask);
+   if(trackRay){
+    const checks=await page.evaluate(()=>maskRayChecks);
+    assert.ok(checks.length>=4&&checks.every(c=>c.matches&&c.triangles<150),JSON.stringify(checks));
+    console.log('PASS warm mask ray checks:',JSON.stringify(checks));
+   }
    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
    await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
    await page.selectOption('#sculpt-mode','sculpt');

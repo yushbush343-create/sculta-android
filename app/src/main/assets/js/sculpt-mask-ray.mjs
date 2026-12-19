@@ -1,0 +1,121 @@
+import {BackSide,DoubleSide,FrontSide,Box3,Matrix4,Mesh,Ray,Triangle,Vector3} from '../vendor/three/build/three.module.js';
+
+function supported(mesh){
+ const g=mesh?.geometry,p=g?.attributes?.position,idx=g?.index;
+ return mesh?.isMesh&&!mesh.isSkinnedMesh&&!mesh.isInstancedMesh&&!mesh.morphTargetInfluences?.length&&
+  mesh.raycast===Mesh.prototype.raycast&&!Array.isArray(mesh.material)&&p?.array instanceof Float32Array&&
+  p.count>=4096&&p.count<=50000&&p.itemSize===3&&!p.normalized&&!p.isInterleavedBufferAttribute&&
+  !idx?.normalized&&!idx?.isInterleavedBufferAttribute&&
+  (idx?.array instanceof Uint16Array||idx?.array instanceof Uint32Array||idx?.array instanceof Uint8Array)&&idx.count>0&&idx.count%3===0&&idx.count<=120000&&g.drawRange.start===0&&g.drawRange.count>=idx.count;
+}
+
+function signature(mesh){
+ const g=mesh.geometry,p=g.attributes.position,i=g.index;
+ return {mesh,g,p,i,positions:p.array,indices:i.array,pVersion:p.version,iVersion:i.version};
+}
+function same(a,b){
+ return a?.mesh===b.mesh&&a.g===b.g&&a.p===b.p&&a.i===b.i&&a.positions===b.positions&&
+  a.indices===b.indices&&a.pVersion===b.pVersion&&a.iVersion===b.iVersion;
+}
+
+function* build({positions:p,indices}){
+ const faces=[],lower=new Vector3(),upper=new Vector3();
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+  if(a+2>=p.length||b+2>=p.length||c+2>=p.length)return null;
+  const low=[0,1,2].map(k=>Math.min(p[a+k],p[b+k],p[c+k]));
+  const high=[0,1,2].map(k=>Math.max(p[a+k],p[b+k],p[c+k]));
+  if(!low.every(Number.isFinite)||!high.every(Number.isFinite))return null;
+  faces.push({id:i/3,low,high,mid:low.map((v,k)=>(v+high[k])*.5)});
+  if(faces.length%1024===0)yield;
+ }
+ function* tree(list){
+  const box=new Box3();
+  let counted=0;
+  for(const {low,high} of list){
+   box.expandByPoint(lower.fromArray(low));
+   box.expandByPoint(upper.fromArray(high));
+   if(++counted%2048===0)yield;
+  }
+  // Flat boxes need a small guard band for rays that hit shared triangle
+  // edges, where local matrix roundoff can otherwise skip a valid leaf.
+  box.expandByScalar(1e-9*Math.max(1,Math.abs(box.min.x),Math.abs(box.min.y),Math.abs(box.min.z),
+    Math.abs(box.max.x),Math.abs(box.max.y),Math.abs(box.max.z)));
+  if(list.length<=8)return {box,faces:list.map(f=>f.id)};
+  const size=box.getSize(lower).toArray(),axis=size.indexOf(Math.max(...size));
+  list.sort((a,b)=>a.mid[axis]-b.mid[axis]||a.id-b.id);
+  const mid=list.length>>>1;
+  if(list.length>2048)yield;
+  const left=yield* tree(list.slice(0,mid)),right=yield* tree(list.slice(mid));
+  return {box,left,right};
+ }
+ return yield* tree(faces);
+}
+
+const idle=fn=>typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(fn,{timeout:200}):setTimeout(fn,0);
+
+export class SculptMaskRayCache {
+ constructor(schedule=idle){this.schedule=schedule;}
+ clear(){this.pending=this.entry=null;}
+ warm(mesh){
+  if(!supported(mesh))return;
+  const expected=signature(mesh);
+  if(same(this.entry,expected)||same(this.pending,expected))return;
+  this.pending=expected;
+  const iterator=build(expected);
+  const step=deadline=>{
+   if(this.pending!==expected)return;
+   if(!supported(mesh)||!same(expected,signature(mesh))){this.pending=null;return;}
+   do{
+    const {value:tree,done}=iterator.next();
+    if(done){
+     this.pending=null;
+     if(tree)this.entry={...expected,tree};
+     return;
+    }
+   }while(deadline?.timeRemaining()>2);
+   this.schedule(step);
+  };
+  this.schedule(step);
+ }
+ find(mesh,raycaster,allowed=()=>true){
+  if(!supported(mesh)||!same(this.entry,signature(mesh)))return undefined;
+  this.triangleTests=0;
+  if(!mesh.layers.test(raycaster.layers)||!mesh.matrixWorld.determinant())return null;
+  const side=mesh.material?.side;
+  if(![FrontSide,BackSide,DoubleSide].includes(side))return undefined;
+  const {tree,positions,indices}=this.entry;
+  const local=new Ray().copy(raycaster.ray).applyMatrix4(new Matrix4().copy(mesh.matrixWorld).invert());
+  const a=new Vector3(),b=new Vector3(),c=new Vector3(),hit=new Vector3(),world=new Vector3(),boxHit=new Vector3();
+  let nearest=Infinity,best=null;
+  const distance=box=>{
+   if(box.containsPoint(local.origin))return 0;
+   return local.intersectBox(box,boxHit)?local.origin.distanceToSquared(boxHit):Infinity;
+  };
+  const visit=(node,dist)=>{
+   if(!Number.isFinite(dist)||dist>nearest*(1+1e-12)+1e-12)return;
+   if(!node.faces){
+    const left=distance(node.left.box),right=distance(node.right.box);
+    if(left<=right){visit(node.left,left);visit(node.right,right);}else{visit(node.right,right);visit(node.left,left);}
+    return;
+   }
+   for(const id of node.faces){
+    if(!allowed(id))continue;
+    this.triangleTests++;
+    const [ia,ib,ic]=indices.subarray(3*id,3*id+3);
+    a.fromArray(positions,3*ia);b.fromArray(positions,3*ib);c.fromArray(positions,3*ic);
+    const p=side===BackSide?local.intersectTriangle(c,b,a,true,hit):local.intersectTriangle(a,b,c,side!==DoubleSide,hit);
+    if(!p)continue;
+    const metric=local.origin.distanceToSquared(p);
+    if(metric>nearest||metric===nearest&&best&&id>=best.faceIndex)continue;
+    world.copy(p).applyMatrix4(mesh.matrixWorld);
+    const d=world.distanceTo(raycaster.ray.origin);
+    if(d<raycaster.near||d>raycaster.far)continue;
+    nearest=metric;
+    best={point:world.clone(),distance:d,faceIndex:id,face:{a:ia,b:ib,c:ic,normal:Triangle.getNormal(a,b,c,new Vector3())}};
+   }
+  };
+  visit(tree,distance(tree.box));
+  return best;
+ }
+}
