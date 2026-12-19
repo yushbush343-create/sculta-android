@@ -178,3 +178,17 @@ test('reconstruction can return a shell signature from its strict validation pas
  assert.equal(shellSignature,'2:-1,2:1');
  assert.equal(shellSignature,closedShellSignature(mesh.positions,mesh.indices));
 });
+
+test('mixed reconstruction reports the validated final signature with and without merges',()=>{
+ const fixtures=[
+  [volume((x,y,z)=>Math.hypot(x-.17,y+.23,z-.31)-2.52),false],
+  [volume((x,y,z)=>Math.max(Math.abs(x)-4.15,Math.abs(y)-4.23,Math.abs(z)-4.31),7),true]
+ ];
+ for(const [field,merges] of fixtures){
+  const baseline=surface.reconstructSparseMixedCells(field);
+  const {shellSignature,...mesh}=surface.reconstructSparseMixedCells(field,{includeShellSignature:true});
+  assert.equal(mesh.coarseCells>0,merges);
+  assert.deepEqual(mesh,baseline);
+  assert.equal(shellSignature,closedShellSignature(mesh.positions,mesh.indices));
+ }
+});

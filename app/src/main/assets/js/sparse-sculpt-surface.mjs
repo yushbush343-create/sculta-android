@@ -260,7 +260,7 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
 // One conservative 2:1 surface level. The field remains uniformly sampled:
 // merge dual cells only on near-planar patches, not across creases or voids.
 export function reconstructSparseMixedCells(field,options={}){
- const {voxelSize=1}=options,owners=[];
+ const {voxelSize=1,includeShellSignature=false}=options,owners=[];
  const raw=reconstructSparseQuads(field,{...options,onCell:base=>owners.push(base)});
  const {points,faces}=raw;
  const baseline={
@@ -294,7 +294,8 @@ export function reconstructSparseMixedCells(field,options={}){
   cluster.forEach(i=>{alias[i]=cluster[0];});
   coarseCells++;fineCells-=4;
  }
- if(!coarseCells)return {...baseline,coarseCells,fineCells,sampleDeviation:0,rawTriangles:baseline.indices.length/3};
+ if(!coarseCells)return {...baseline,coarseCells,fineCells,sampleDeviation:0,rawTriangles:baseline.indices.length/3,
+  ...(includeShellSignature?{shellSignature:closedShellSignature(baseline.positions,baseline.indices)}:{})};
  const ids=new Map(),position=[],indices=[];
  for(const face of faces){
   const loop=[];
@@ -317,8 +318,10 @@ export function reconstructSparseMixedCells(field,options={}){
   }
  }
  const result={positions:Float32Array.from(position),indices:Uint32Array.from(indices)};
- if(closedShellSignature(result.positions,result.indices)!==closedShellSignature(baseline.positions,baseline.indices))
+ const shellSignature=closedShellSignature(result.positions,result.indices);
+ if(shellSignature!==closedShellSignature(baseline.positions,baseline.indices))
   throw Error('Mixed cells would change the closed shell topology.');
  const sampleDeviation=validateSurfaceDeviation(baseline,result,voxelSize*.22);
- return {...result,coarseCells,fineCells,sampleDeviation,rawTriangles:baseline.indices.length/3};
+ return {...result,coarseCells,fineCells,sampleDeviation,rawTriangles:baseline.indices.length/3,
+  ...(includeShellSignature?{shellSignature}:{})};
 }

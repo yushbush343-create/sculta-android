@@ -200,12 +200,12 @@ function hierarchicalGrid(mesh,plan,cells,budget,mixedCells,onProgress){
   certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true});
  onProgress({stage:'sample',completed:1,total:1});
  onProgress({stage:'surface',completed:0,total:1});
- const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget};
+ const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true};
  const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);
  if(surface.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
- if(closedShellSignature(surface.positions,surface.indices)!==shape)
+ if(surface.shellSignature!==shape)
   throw new SparseCapacityError('Hierarchical sampling would change the closed shell topology. Try a finer grid.');
- return {band,surface};
+ return {band,surface,sourceShape:shape};
 }
 
 async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}){
@@ -283,8 +283,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    if(hierarchicalField&&!localShells){
     if(shellGroups(job.source).groups.length!==1)
      throw Error('Hierarchical sampling requires one connected closed shell.');
-    const {band,surface:prepared}=hierarchicalGrid(job.source,job.plan,cells,budget,mixedCells,options.onProgress);
-    return {...finish(job,band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
+    const {band,surface:prepared,sourceShape}=hierarchicalGrid(job.source,job.plan,cells,budget,mixedCells,options.onProgress);
+    return {...finish({...job,sourceShape},band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
      ...(mixedCells?{mixedCells:{coarseCells:prepared.coarseCells,fineCells:prepared.fineCells},rawTriangles:prepared.rawTriangles,
        sampleDeviation:prepared.sampleDeviation}:{}),
      signingWorkers:1,attemptedResolutions,signMode:'scanline'};
@@ -300,7 +300,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    let prepared,rawTriangles,mixedStats;
    if(mixedCells){
     options.onProgress({stage:'surface',completed:0,total:1});
-    prepared=reconstructSparseMixedCells(band.field,{origin:band.origin,voxelSize:band.voxelSize});
+    prepared=reconstructSparseMixedCells(band.field,{origin:band.origin,voxelSize:band.voxelSize,includeShellSignature:true});
     if(prepared.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
     const {coarseCells,fineCells}=prepared;
     mixedStats={coarseCells,fineCells};
