@@ -47,10 +47,8 @@ self.onmessage = async ({data}) => {
     result.renderBounds=renderBounds;
     result.indices=packMeshRenderIndices(result.indices,result.positions.length/3);
     const transfer=[result.positions.buffer,result.indices.buffer,normals.buffer];
-    if(result.colors)transfer.push(result.colors.buffer);
-    if(result.materialIds)transfer.push(result.materialIds.buffer);
-    if(result.uv)transfer.push(result.uv.buffer);
-    if(result.uvAlt)transfer.push(result.uvAlt.buffer);
+    for(const name of ['mask','faceIds','colors','materialIds','uv','uvAlt'])
+      if(result[name])transfer.push(result[name].buffer);
     self.postMessage(result,transfer);
   } catch (error) {
     self.postMessage({error:error.message || String(error)});
