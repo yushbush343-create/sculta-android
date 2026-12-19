@@ -653,6 +653,37 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),beforeBudget);
    console.log('PASS: oversized undo entry refused before modifying 19,600-vertex geometry');
   }
+  if(process.env.SCULTA_MULTIRES_UV1==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture('secondary'));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const base=await mesh();assert.ok(base.textured&&base.channel===1&&base.uv1.length>0);
+   await page.tap('#level-add');
+   assert.equal(await page.locator('#level-select').inputValue(),'1');
+   const subdivided=await mesh();assert.equal(subdivided.idx.length,base.idx.length*4);
+   assert.equal(subdivided.uv1.length,subdivided.p.length/3*2);
+   assert.deepEqual(subdivided.uv1.slice(0,base.uv1.length),base.uv1);
+   await dab();const fine=await mesh();assert.notDeepEqual(fine.p,subdivided.p);
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),base);
+   // Undo while viewing the base must still restore the authored fine level.
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),subdivided);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),fine);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>window.snapshot));
+   await page.evaluate(()=>onNativeImport('dual-uv-level.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),fine);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   const glb=Buffer.from(await page.evaluate(()=>window.snapshot),'base64');
+   const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12))),p=json.meshes[0].primitives[0];
+   assert.ok(p.attributes.TEXCOORD_0>=0&&p.attributes.TEXCOORD_1>=0);
+   assert.equal(json.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
+   console.log('PASS multires UV0/UV1 texture, authored-level undo/redo, project reopen and GLB');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

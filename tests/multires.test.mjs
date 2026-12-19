@@ -130,3 +130,44 @@ test('touch sculpting at the base preserves authored fine detail through undo, r
   const restored=unpackLevels(packLevels(levelsFor.get(mesh)));
   assert.ok(Math.abs(restored.levels[1].geometry.attributes.position.getZ(0)-base-fine)<1e-6);
 });
+
+test('multires preserves a second UV set at every level and versions the richer snapshot',()=>{
+ const mesh=plane(),base=mesh.attributes.uv;
+ const storage=new Float32Array(base.count*3);
+ for(let i=0;i<base.count;i++)storage.set([9,1-base.getX(i),base.getY(i)],3*i);
+ mesh.setAttribute('uv1',new T.InterleavedBufferAttribute(new T.InterleavedBuffer(storage,3),2,1));
+ const state=startLevels(mesh);subdivide(state);subdivide(state);
+ for(let l=1;l<state.levels.length;l++){
+  const parent=state.levels[l-1].geometry.attributes.uv1,{geometry,pairs}=state.levels[l];
+  const child=geometry.attributes.uv1;
+  assert.equal(child.count,geometry.attributes.position.count);
+  for(let i=0;i<pairs.length;i+=2){
+   const at=parent.count+i/2,a=pairs[i],b=pairs[i+1];
+   assert.equal(child.getX(at),(parent.getX(a)+parent.getX(b))/2);
+   assert.equal(child.getY(at),(parent.getY(a)+parent.getY(b))/2);
+  }
+ }
+ const saved=packLevels(state),restored=unpackLevels(saved);
+ assert.equal(saved.version,2);
+ assert.deepEqual(packLevels(restored),saved);
+ assert.deepEqual(restored.levels[2].geometry.attributes.uv1.array,state.levels[2].geometry.attributes.uv1.array);
+ assert.throws(()=>unpackLevels({...saved,version:1}),/version|UV1/i);
+ const legacy=startLevels(plane());subdivide(legacy);
+ assert.equal(packLevels(legacy).version,1);
+ assert.deepEqual(packLevels(unpackLevels(packLevels(legacy))),packLevels(legacy));
+});
+
+test('multires rejects malformed UV1 buffers instead of constructing bad levels',()=>{
+ const wrong=plane();wrong.setAttribute('uv1',new T.Float32BufferAttribute([0,0],2));
+ assert.throws(()=>startLevels(wrong),/UV1.*(size|count|vertices)/i);
+ const only=plane();only.setAttribute('uv1',only.attributes.uv.clone());only.deleteAttribute('uv');
+ assert.throws(()=>startLevels(only),/UV1.*UV0/i);
+});
+
+test('rebuilding a zero-detail level retains signed zeros from the parent prediction',()=>{
+ const g=plane();g.attributes.position.setZ(0,-0);
+ const state=startLevels(g);subdivide(state);
+ assert.ok(Object.is(state.levels[1].geometry.attributes.position.getZ(0),-0));
+ const restored=unpackLevels(packLevels(state));
+ assert.ok(Object.is(restored.levels[1].geometry.attributes.position.getZ(0),-0));
+});

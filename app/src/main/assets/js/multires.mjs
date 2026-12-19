@@ -7,6 +7,7 @@ export const levelsFor = new WeakMap();
 export const MAX_TRIANGLES = 40000;
 export const MAX_LEVEL = 5;
 const MAX_VERTICES = 60000;
+const LEVEL_ATTRIBUTES=['position','uv','uv1','color'];
 
 export function startLevels(geometry,mask) {
   const position=geometry.attributes.position;
@@ -14,8 +15,14 @@ export function startLevels(geometry,mask) {
       position.itemSize!==3 || position.count>MAX_VERTICES ||
       !geometry.index.array.every(i=>i<position.count))
     throw Error('Select an indexed triangle mesh within the vertex limit.');
-  if (Object.keys(geometry.attributes).some(name=>!['position','normal','uv','color'].includes(name)))
+  if (Object.keys(geometry.attributes).some(name=>name!=='normal'&&!LEVEL_ATTRIBUTES.includes(name)))
     throw Error('This mesh has unsupported vertex attributes. Export a simplified copy first.');
+  const {uv,uv1,color}=geometry.attributes;
+  if(uv1&&!uv)throw Error('UV1 support requires UV0 on the base mesh.');
+  for(const [name,attr,widths] of [['UV0',uv,[2]],['UV1',uv1,[2]],['Color',color,[3,4]]]){
+    if(attr&&(!widths.includes(attr.itemSize)||attr.count!==position.count))
+      throw Error(name+' vertex count or item size does not match mesh positions.');
+  }
   return {active:0,levels:[{geometry,mask}]};
 }
 
@@ -71,7 +78,7 @@ export function subdivide(state) {
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setIndex(new THREE.BufferAttribute(triangles,1));
-  for(const name of ['position','uv','color']) {
+  for(const name of LEVEL_ATTRIBUTES) {
     const attr=source.attributes[name];
     if(attr) geometry.setAttribute(name,new THREE.BufferAttribute(interpolate(attributeData(attr),attr.itemSize,pairs),attr.itemSize));
   }
@@ -90,7 +97,7 @@ function updateLevel(state,i,capture) {
   const position=level.geometry.attributes.position.array;
   for(let j=0;j<position.length;j++) {
     if(capture) level.detail[j]=position[j]-predicted[j];
-    else position[j]=predicted[j]+level.detail[j];
+    else position[j]=level.detail[j]===0?predicted[j]:predicted[j]+level.detail[j];
   }
   if(!capture) {
     if(!position.every(Number.isFinite)) throw Error('Invalid detail coordinates.');
@@ -110,11 +117,11 @@ function encode(array) {
 export function packLevels(state) {
   const base=state.levels[0].geometry;
   const attributes={};
-  for(const name of ['position','uv','color']) {
+  for(const name of LEVEL_ATTRIBUTES) {
     const attr=base.attributes[name];
     if(attr) attributes[name]={width:attr.itemSize,data:encode(attributeData(attr))};
   }
-  return {version:1,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
+  return {version:attributes.uv1?2:1,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
     levels:state.levels.map(({geometry,detail,mask})=>({
       regions:saveRegions(geometry),
       detail:detail && encode(detail),mask:mask && encode(mask)
@@ -131,14 +138,16 @@ function decode(data,Type,max) {
 }
 
 export function unpackLevels(data) {
-  if(data?.version!==1 || !Array.isArray(data.levels) || data.levels.length<2 ||
+  if(![1,2].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
+  if((data.version===2)!==Boolean(data.attributes?.uv1))
+    throw Error('Invalid UV1 multiresolution snapshot version.');
   const geometry=new THREE.BufferGeometry();
-  for(const name of ['position','uv','color']) {
+  for(const name of LEVEL_ATTRIBUTES) {
     const attr=data.attributes[name];
     if(!attr && name!=='position') continue;
-    if(!(name==='color'?[3,4]:[name==='uv'?2:3]).includes(attr.width)) throw Error('Invalid level attribute.');
+    if(!(name==='color'?[3,4]:[name==='position'?3:2]).includes(attr.width)) throw Error('Invalid level attribute.');
     const array=decode(attr.data,Float32Array,MAX_VERTICES*attr.width);
     if(array.length%attr.width || (name!=='position' && array.length/attr.width!==geometry.attributes.position.count))
       throw Error('Inconsistent level attributes.');
