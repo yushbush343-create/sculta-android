@@ -357,13 +357,21 @@ with sync_playwright() as p:
     if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate('''async()=>{
+        with_uv=os.environ.get('SCULTA_RETOPO_PAIR_UV')=='1'
+        page.evaluate('''async withUv=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
-          const mesh=new T.Mesh(new T.TorusGeometry(2,.6,12,16),new T.MeshStandardMaterial());mesh.name='TorusQA';
+          const geometry=new T.TorusGeometry(2,.6,12,16),material=new T.MeshStandardMaterial();
+          if(withUv){
+            const atlas=document.createElement('canvas');atlas.width=atlas.height=8;
+            const ctx=atlas.getContext('2d');ctx.fillStyle='#9b66c7';ctx.fillRect(0,0,8,8);
+            material.map=new T.CanvasTexture(atlas);material.map.channel=1;
+            geometry.setAttribute('uv1',geometry.attributes.uv.clone());
+          }
+          const mesh=new T.Mesh(geometry,material);mesh.name='TorusQA';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
           await window.onNativeImport('TorusQA.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-        }''')
+        }''',with_uv)
         page.tap('#run-button')
         scene.filter(has_text='TorusQA').first.tap()
         if not page.locator('#cage-panel').is_visible():
@@ -374,10 +382,44 @@ with sync_playwright() as p:
         expect(page.locator('#toast')).to_contain_text('Multiple surfaces')
         click('pair')
         expect(page.locator('#cage-report')).to_contain_text('192/192 quads')
-        click('apply');click('export')
-        assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==192
-        if file:=os.environ.get('SCULTA_PAIRED_OBJ'):
-            Path(file).write_text(page.evaluate('atob(window.data)'))
-        click('undo')
-        expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
-        print('PASS paired a non-convex torus into quads without filling its hole')
+        if with_uv:
+            click('pair-textured')
+            paired=scene.filter(has_text='TorusQA-paired')
+            expect(paired).to_have_count(1)
+            page.tap('#undo-button')
+            expect(paired).to_have_count(0)
+            expect(scene.filter(has_text='TorusQA')).to_have_count(1)
+            page.tap('#redo-button')
+            expect(paired).to_have_count(1)
+            page.evaluate('window.data=null')
+            page.select_option('#export-format','scultaproject')
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.data')
+            page.evaluate("()=>window.onNativeImport('Paired-UV.scultaproject','',window.data)")
+            expect(paired).to_have_count(1)
+            page.evaluate('window.data=null')
+            page.select_option('#export-format','glb')
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.data')
+            import base64,json
+            raw=base64.b64decode(page.evaluate('window.data'))
+            doc=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
+            src=next(n for n in doc['nodes'] if n.get('name')=='TorusQA')
+            dst=next(n for n in doc['nodes'] if n.get('name')=='TorusQA-paired')
+            for node in (src,dst):
+                prim=doc['meshes'][node['mesh']]['primitives'][0]
+                assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
+                assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
+                assert doc['accessors'][prim['indices']]['count']==192*6
+            if file:=os.environ.get('SCULTA_PAIRED_GLB'):
+                Path(file).write_bytes(raw)
+            assert not errors,errors
+            print('PASS paired torus retains both UV sets and UV1 material without touching the source')
+        else:
+            click('apply');click('export')
+            assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==192
+            if file:=os.environ.get('SCULTA_PAIRED_OBJ'):
+                Path(file).write_text(page.evaluate('atob(window.data)'))
+            click('undo')
+            expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
+            print('PASS paired a non-convex torus into quads without filling its hole')

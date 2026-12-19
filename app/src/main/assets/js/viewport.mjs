@@ -64,6 +64,19 @@ function rememberAdaptiveDab(stroke,center){
   stroke.adaptiveCenters.push(center);
 }
 
+function copyRetopoMaterials(material){
+  const textures=new Map();
+  const clone=source=>{
+    const copy=source.clone();
+    for(const [slot,texture] of Object.entries(source))if(texture?.isTexture){
+      if(!textures.has(texture))textures.set(texture,texture.clone());
+      copy[slot]=textures.get(texture);
+    }
+    return copy;
+  };
+  return Array.isArray(material)?material.map(clone):clone(material);
+}
+
 function disposeObject(root) {
   if (!root) return;
   root.traverse((object) => {
@@ -2697,6 +2710,26 @@ export class ScultaViewport {
     copy.quaternion.copy(transform.quaternion);copy.scale.copy(transform.scale);
   }
 
+  makePairedSurface(source,indices){
+    if(!source?.isMesh||source.isSkinnedMesh||source.morphTargetInfluences?.length||Array.isArray(source.material))
+      throw Error('Adding paired UVs needs a single static source material without shape keys.');
+    const original=source.geometry,count=original.attributes.position.count,sourceCount=original.index?.count??count;
+    if(original.drawRange.start!==0||original.drawRange.count<sourceCount)
+      throw Error('Apply the source draw range before reordering triangles.');
+    if(!(indices instanceof Uint32Array)||indices.length!==sourceCount||indices.length%6||
+       !indices.every(i=>i<count))throw Error('Pairing does not cover the original render triangles without crossing a surface seam.');
+    const geometry=original.clone();
+    geometry.setIndex(new THREE.BufferAttribute(indices.slice(),1));
+    const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
+    const stem=(source.name||'Mesh').slice(0,80)+'-paired';
+    copy.name=stem;
+    for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;
+    copy.userData.scultaQuadPanels=true;
+    try{this.placeRetopoCopy(source,copy);}
+    catch(error){disposeObject(copy);throw error;}
+    return copy;
+  }
+
   makeRetopoRestCopy(){
     const source=this.selectedObject,root=this.modelRoot;
     if(!source?.isSkinnedMesh||!root||this.componentMode!=='object'||this.sculptMode||this.retopo)
@@ -2711,16 +2744,7 @@ export class ScultaViewport {
     for(const group of original.groups)geometry.addGroup(group.start,group.count,group.materialIndex);
     geometry.setDrawRange(original.drawRange.start,original.drawRange.count);
     geometry.computeBoundingBox();geometry.computeBoundingSphere();
-    const textures=new Map();
-    const cloneMaterial=material=>{
-      const copy=material.clone();
-      for(const [slot,texture] of Object.entries(material))if(texture?.isTexture){
-        if(!textures.has(texture))textures.set(texture,texture.clone());
-        copy[slot]=textures.get(texture);
-      }
-      return copy;
-    };
-    const copy=new THREE.Mesh(geometry,Array.isArray(source.material)?source.material.map(cloneMaterial):cloneMaterial(source.material));
+    const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
     copy.name=(source.name||'Character').slice(0,80)+'-rest-copy';
     if(this.riggedMeshes.has(source))copy.userData.scultaRetopoRigSource=this.animationObjectId(source,true);
     try{this.placeRetopoCopy(source,copy);this.insertLibraryMesh(copy);}

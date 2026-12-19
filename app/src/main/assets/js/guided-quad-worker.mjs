@@ -2,7 +2,7 @@ import {BufferGeometry,BufferAttribute} from '../vendor/three/build/three.module
 import {generate} from './guided.mjs';
 import {pairSourceTriangles} from './retopo.mjs';
 
-export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided'}){
+export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false}){
   if(!['guided','pairing'].includes(strategy))throw Error('Unknown quad preview method.');
   if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
      positions.length>270000||!positions.every(Number.isFinite)||
@@ -11,7 +11,7 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   const geometry=new BufferGeometry();
   geometry.setAttribute('position',new BufferAttribute(positions,3));
   if(indices)geometry.setIndex(new BufferAttribute(indices,1));
-  try{return strategy==='pairing'?pairSourceTriangles(geometry):generate(geometry,axis,bands,resolution);}
+  try{return strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams}):generate(geometry,axis,bands,resolution);}
   finally{geometry.dispose();}
 }
 

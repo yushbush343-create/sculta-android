@@ -86,12 +86,12 @@ export function inspect({points,edges,faces,bands}) {
 
 // Pair adjacent compatible triangles; this preserves the existing positions
 // and surfaces. Unlike guided projection, holes or concavities need no rays.
-export function pairSourceTriangles(geometry){
+export function pairSourceTriangles(geometry,{keepRenderSeams=false}={}){
   const index=geometry?.index,position=geometry?.attributes.position;
   const total=index?.count??position?.count??0;
   check(position?.itemSize===3&&total>=3&&total%3===0&&total<=30000,
     'Pairing needs a triangle mesh with up to 10,000 faces.');
-  const points=[],byPosition=new Map(),remap=new Map(),indices=new Uint32Array(total);
+  const points=[],byPosition=new Map(),remap=new Map(),indices=new Uint32Array(total),sourceIndices=new Uint32Array(total);
   for(let i=0;i<total;i++){
     const id=index?index.getX(i):i;
     check(Number.isInteger(id)&&id>=0&&id<position.count,'Invalid source triangle index.');
@@ -107,7 +107,7 @@ export function pairSourceTriangles(geometry){
       }
       remap.set(id,next);
     }
-    indices[i]=next;
+    indices[i]=next;sourceIndices[i]=id;
   }
   const {faces,twin,next,origin}=buildSculptConnectivity(Float32Array.from(points.flat()),indices);
   const vectors=points.map(vector),candidates=[];
@@ -120,6 +120,10 @@ export function pairSourceTriangles(geometry){
     if(dot<.72)continue;
     const a=origin[h],b=origin[next[h]],c=origin[next[next[h]]],d=origin[next[next[mate]]];
     if(new Set([a,b,c,d]).size!==4)continue;
+    const rawA=sourceIndices[h],rawB=sourceIndices[next[h]];
+    const sharesRenderEdge=rawA===sourceIndices[next[mate]]&&rawB===sourceIndices[mate];
+    if(keepRenderSeams&&!sharesRenderEdge)continue;
+    const original=sharesRenderEdge?[rawA,sourceIndices[next[next[mate]]],rawB,sourceIndices[next[next[h]]]]:null;
     const corners=[a,d,b,c],p=corners.map(id=>vectors[id]);
     normal.copy(normals[aFace]).add(normals[bFace]);
     let min=Infinity,max=0,perimeter=0,convex=true;
@@ -127,20 +131,28 @@ export function pairSourceTriangles(geometry){
       edgeA.subVectors(p[(i+1)%4],p[i]);edgeB.subVectors(p[(i+2)%4],p[(i+1)%4]);
       const length=edgeA.length();
       min=Math.min(min,length);max=Math.max(max,length);perimeter+=length;
-      if(turn.crossVectors(edgeA,edgeB).dot(normal)<=1e-12){convex=false;break;}
+      if(turn.crossVectors(edgeA,edgeB).dot(normal)<=length*edgeB.length()*1e-8){convex=false;break;}
     }
     if(!convex||max>4*min)continue;
     const diagonal=vectors[a].distanceTo(vectors[b]);
-    candidates.push({aFace,bFace,corners,score:dot+diagonal/perimeter});
+    candidates.push({aFace,bFace,corners,original,score:dot+diagonal/perimeter});
   }
   candidates.sort((a,b)=>b.score-a.score||a.aFace-b.aFace||a.bFace-b.bFace);
   const selected=new Map(),used=new Set();
-  for(const {aFace,bFace,corners} of candidates){
+  for(const {aFace,bFace,corners,original} of candidates){
     if(used.has(aFace)||used.has(bFace))continue;
-    used.add(aFace);used.add(bFace);selected.set(aFace,corners);
+    used.add(aFace);used.add(bFace);selected.set(aFace,{corners,original});
   }
-  const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i)]:used.has(i)?[]:[f])};
+  const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i).corners]:used.has(i)?[]:[f])};
   inspect(draft);
+  if(used.size===faces.length&&[...selected.values()].every(choice=>choice.original)){
+    const packed=[];
+    for(let i=0;i<faces.length;i++)if(selected.has(i)){
+      const [a,b,c,d]=selected.get(i).original;
+      packed.push(a,b,c,a,c,d);
+    }
+    draft.renderIndices=Uint32Array.from(packed);
+  }
   return draft;
 }
 

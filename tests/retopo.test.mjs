@@ -70,3 +70,21 @@ test('triangle pairing does not make a quad across a hard corner',async()=>{
  const draft=pairSourceTriangles(geometry);
  assert.equal(inspect(draft).quads,0);assert.equal(draft.faces.length,2);
 });
+
+test('a split render seam is not paired when preserving the original UV charts',async()=>{
+ const {BufferGeometry,Float32BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles}=await import('../app/src/main/assets/js/retopo.mjs');
+ const geometry=new BufferGeometry();
+ geometry.setAttribute('position',new Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,0,0,1,1,0,0,1,0],3));
+ assert.equal(inspect(pairSourceTriangles(geometry)).quads,1);
+ const protectedDraft=pairSourceTriangles(geometry,{keepRenderSeams:true});
+ assert.equal(inspect(protectedDraft).quads,0);
+ assert.equal(protectedDraft.renderIndices,undefined);
+ geometry.setIndex([0,1,2,0,2,5]);
+ const paired=pairSourceTriangles(geometry,{keepRenderSeams:true});
+ const orient=indices=>Array.from({length:indices.length/3},(_,i)=>{
+   const t=Array.from(indices.slice(3*i,3*i+3)),first=t.indexOf(Math.min(...t));
+   return [...t.slice(first),...t.slice(0,first)].join(',');
+ }).sort();
+ assert.deepEqual(orient(paired.renderIndices),orient(geometry.index.array));
+});

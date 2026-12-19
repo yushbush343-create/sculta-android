@@ -41,7 +41,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     const previous=view.closedCage;
     const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
     view.closedCage=null;
-    let moving=false, auto=false, preview=null, guideJob=null;
+    let moving=false, auto=false, preview=null, paired=null, guideJob=null;
     const axis=el('axis'),tool=el('tool'),bent=el('bent');
     axis.selectedIndex=cage.bands?.axis??1;
     tool.selectedIndex=0;
@@ -90,6 +90,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('cancel').disabled=!preview&&!guideJob;
       button('preview').disabled=!!guideJob;
       button('pair').disabled=!!guideJob||!!preview;
+      button('pair-textured').hidden=!paired;
+      button('pair-textured').disabled=!paired;
       const copiedRig=button('insert-rig');
       copiedRig.hidden=!view.retopoRigSource(mesh);
       copiedRig.disabled=copiedRig.hidden||!!guideJob||!!preview||!cage.faces.length;
@@ -141,7 +143,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     }
     function commit(next,selection=[],history=true) {
       inspect(next);
-      preview=null;
+      preview=null;paired=null;
       if(view.retopo?.history.apply===replay) bent.checked=false;
       if(history) { view.recordAction(cage); undo.push(cage); if(undo.length>30) evictUndo(view,undo); redo.length=0; }
       cage=next;
@@ -164,8 +166,12 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       guideJob.terminate();
       guideJob=null;
     }
-    function showPreview(cage){
+    function showPreview(result){
+      const {renderIndices,...cage}=result;
       inspect(cage);
+      paired=renderIndices&&!Array.isArray(mesh.material)&&!mesh.morphTargetInfluences?.length
+        ?{indices:renderIndices,position:geometry.attributes.position,index:geometry.index,
+          pv:geometry.attributes.position.version,iv:geometry.index?.version}:null;
       preview=cage;
       moving=auto=false;
       tool.selectedIndex=0;
@@ -175,8 +181,9 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     function requestPreview(resolution,strategy='guided'){
       const position=geometry.attributes.position,index=geometry.index;
       const count=index?.count??position.count;
+      const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
       if(count<24000||typeof Worker!=='function')
-        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry):generate(geometry,axis.selectedIndex,cage.bands,resolution));
+        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams}):generate(geometry,axis.selectedIndex,cage.bands,resolution));
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
       const positions=new Float32Array(position.count*3),indices=index?Uint32Array.from(index.array):null;
       for(let i=0;i<position.count;i++){
@@ -197,7 +204,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       };
       worker.onmessage=finish;
       worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Guided projection could not finish.'}});
-      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy},
+      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams},
         indices?[positions.buffer,indices.buffer]:[positions.buffer]);}
       catch(error){stopGuide();throw error;}
       draw();
@@ -253,7 +260,18 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const action=event.target.dataset.cage;
       if(!action) return;
       try {
-        if(action==='cancel') { stopGuide();preview=null;bent.checked=false;return draw(); }
+        if(action==='cancel'){stopGuide();preview=null;paired=null;bent.checked=false;return draw();}
+        if(action==='pair-textured'&&paired){
+          const {position,index,pv,iv,indices}=paired;
+          if(!view.retopo?.valid()||geometry.attributes.position!==position||position.version!==pv||
+             geometry.index!==index||index?.version!==iv)throw Error('Source geometry changed. Pair it again.');
+          const copy=view.makePairedSurface(mesh,indices);
+          close();
+          view.insertLibraryMesh(copy);
+          checkpoint();
+          notify('Added paired quads with the original material and UVs. Save a project to keep both meshes.');
+          return;
+        }
         if(action==='apply'&&preview) return commit(preview);
         if(action==='preview'&&!guideJob)return requestPreview(+el('resolution').value);
         if(action==='pair'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'pairing');
