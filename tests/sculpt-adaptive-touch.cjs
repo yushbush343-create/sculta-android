@@ -2252,10 +2252,11 @@ const server=http.createServer((req,res)=>{
     const cage=generate(new SphereGeometry(1,32,24),1,undefined,4);
     cage.points=cage.points.map(p=>p.map(v=>v*1.04));
     cages.set(qaView.selectedObject,cage);
-    window.denseWrapJobs=0;window.holdWrap=true;
+    window.denseWrapJobs=0;window.denseRelaxJobs=0;window.holdWrap=true;
     const post=Worker.prototype.postMessage;
     Worker.prototype.postMessage=function(payload,...args){
-     if(payload?.wrap){denseWrapJobs++;if(holdWrap)return;}
+     if(payload?.wrap?.action==='relax')denseRelaxJobs++;
+     else if(payload?.wrap){denseWrapJobs++;if(holdWrap)return;}
      return post.call(this,payload,...args);
     };
    });
@@ -2266,6 +2267,13 @@ const server=http.createServer((req,res)=>{
     return {cage:cages.get(m),source:Array.from(m.geometry.attributes.position.array)};
    });
    const start=await read(),report=page.locator('#cage-report');
+   if(process.env.SCULTA_CAGE_DENSE_SURFACE_PROJECT){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
+    fs.writeFileSync(process.env.SCULTA_CAGE_DENSE_SURFACE_PROJECT,Buffer.from(await page.evaluate(()=>snapshot),'base64'));
+   }
    await page.tap('[data-cage=wrap]');
    assert.equal(await page.evaluate(()=>denseWrapJobs),1,'Use the worker for dense shrinkwrap.');
    assert.match(await report.textContent(),/Shrinkwrapping cage/);
@@ -2285,6 +2293,19 @@ const server=http.createServer((req,res)=>{
    assert.ok(start.cage.points.every(p=>Math.hypot(...p)>1.03));
    await page.tap('[data-cage=undo]');assert.deepEqual(await read(),start);
    await page.tap('[data-cage=redo]');assert.deepEqual(await read(),result);
+   if(process.env.SCULTA_CAGE_DENSE_RELAX==='1'){
+    await page.tap('[data-cage=relax]');
+    assert.equal(await page.evaluate(()=>denseRelaxJobs),1,'Use the worker for dense cage relaxation.');
+    for(let i=0;i<160&&(await report.textContent()).includes('Relaxing');i++)await page.waitForTimeout(50);
+    const smooth=await read();
+    assert.deepEqual(smooth.source,result.source);
+    assert.deepEqual(smooth.cage.faces,result.cage.faces);
+    assert.notDeepEqual(smooth.cage.points,result.cage.points);
+    assert.ok(smooth.cage.points.every(p=>Math.abs(Math.hypot(...p)-1)<.002));
+    await page.tap('[data-cage=undo]');assert.deepEqual(await read(),result);
+    await page.tap('[data-cage=redo]');assert.deepEqual(await read(),smooth);
+    console.log('PASS dense cage relaxation uses the worker and preserves an exact undo/redo entry');
+   }
    await page.tap('#cage-toggle');
    console.log('PASS dense worker shrinkwrap preserves the source, cancels safely and undoes exactly');
   }

@@ -21,7 +21,8 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   finally{geometry.dispose();}
 }
 
-export function projectCageShrinkwrap({positions,indices,cage,ids}){
+export function projectCageShrinkwrap({positions,indices,cage,ids,action='wrap'}){
+  if(!['wrap','relax'].includes(action))throw Error('Invalid cage surface operation.');
   if(!(positions instanceof Float32Array)||positions.length<9||positions.length%3||
      positions.length>270000||!positions.every(Number.isFinite))throw Error('Invalid shrinkwrap mesh.');
   const vertices=positions.length/3;
@@ -31,7 +32,7 @@ export function projectCageShrinkwrap({positions,indices,cage,ids}){
   if(!Array.isArray(cage?.points)||!Array.isArray(ids)||new Set(ids).size!==ids.length||
      ids.some(i=>!Number.isInteger(i)||i<0||i>=cage.points.length))throw Error('Invalid shrinkwrap selection.');
   const projection=createSurfaceProjection([{positions,indices:ix}]);
-  const wrapped=edit(cage,'wrap',ids,point=>nearestStableCagePoint(projection,point));
+  const wrapped=edit(cage,action,ids,point=>nearestStableCagePoint(projection,point));
   return {cage:wrapped,triangleChecks:projection.stats().triangleChecks};
 }
 

@@ -127,3 +127,26 @@ test('worker shrinkwrap resolves exact nearest ties in source triangle order wit
  assert.ok(result.triangleChecks>0&&result.triangleChecks<=2*source.index.count/3);
  assert.throws(()=>projectCageShrinkwrap({...buffers,indices:Uint16Array.of(0,1,999),cage,ids:[]}),/invalid shrinkwrap mesh/i);
 });
+
+test('worker relaxation applies the same local averaging and surface snap as the editor',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {projectCageShrinkwrap}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const {captureGuidedGeometry}=await import('../app/src/main/assets/js/guided.mjs');
+ const cage={points:[[-.6,-.6,1.1],[.6,-.6,1.1],[.6,.6,1.1],[-.6,.6,1.1]],edges:[],faces:[[0,1,2,3]]};
+ const source=captureGuidedGeometry(new T.BoxGeometry(2,2,2));
+ const expected=edit(cage,'relax',[1],coords=>{
+  const triangle=new T.Triangle(),p=new T.Vector3(...coords),hit=new T.Vector3(),nearest=new T.Vector3();
+  let best=Infinity;
+  for(let i=0;i<source.indices.length;i+=3){
+   triangle.a.fromArray(source.positions,source.indices[i]*3);
+   triangle.b.fromArray(source.positions,source.indices[i+1]*3);
+   triangle.c.fromArray(source.positions,source.indices[i+2]*3);
+   const d=triangle.closestPointToPoint(p,hit).distanceToSquared(p);
+   if(d<best){best=d;nearest.copy(hit);}
+  }
+  return nearest.toArray();
+ });
+ const output=projectCageShrinkwrap({...source,cage,ids:[1],action:'relax'});
+ assert.deepEqual(output.cage,expected);
+ assert.deepEqual(cage.points[1],[.6,-.6,1.1]);
+});

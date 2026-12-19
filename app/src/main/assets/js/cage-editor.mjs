@@ -240,7 +240,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const version=revision(position),indexVersion=revision(index),posArray=position.array,indexArray=index?.array;
       const worker=new Worker(new URL('./guided-quad-worker.mjs',import.meta.url),{type:'module'});
       guideJob=worker;guideCleanup=onAbandon;
-      guideLabel=message.wrap?'Shrinkwrapping cage…':'Projecting quads…';
+      guideLabel=message.wrap?.action==='relax'?'Relaxing cage…':message.wrap?'Shrinkwrapping cage…':'Projecting quads…';
       const finish=({data})=>{
         if(guideJob!==worker)return;
         stopGuide(false);
@@ -425,10 +425,10 @@ export function bindCage(getViewport,notify,checkpoint,create) {
           return view.stepHistory(action,'cage');
         } else {
           const count=geometry.index?.count??geometry.attributes.position.count;
-          if(action==='wrap'&&typeof Worker==='function'&&count*(ids.length||cage.points.length)>500000){
+          if(['wrap','relax'].includes(action)&&typeof Worker==='function'&&count*(ids.length||cage.points.length)>500000){
             const {positions,indices}=captureGuidedGeometry(geometry),draft=cage;
             const transfer=[positions.buffer];if(indices)transfer.push(indices.buffer);
-            return runCageWorker({wrap:{positions,indices,cage:draft,ids}},transfer,
+            return runCageWorker({wrap:{positions,indices,cage:draft,ids,action}},transfer,
               data=>commit(data.wrap.cage),()=>cage===draft);
           }
           const snap=['wrap','slide','relax'].includes(action)?projector(mesh.geometry,ids.length||cage.points.length):undefined;
