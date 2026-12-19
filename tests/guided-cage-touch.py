@@ -672,13 +672,13 @@ with sync_playwright() as p:
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
         page.select_option('#cage-voxel-density','36')
         click('voxel')
-        expect(page.locator('#cage-report')).to_contain_text('676/676 quads')
+        expect(page.locator('#cage-report')).to_contain_text('686/686 quads')
         if file:=os.environ.get('SCULTA_DETAIL_BODY_SCREENSHOT'):
             page.tap('[data-view=front]')
             page.locator('#viewport-canvas').screenshot(path=file)
         click('apply');click('export')
         data=page.evaluate('atob(window.data)')
-        assert len([line for line in data.splitlines() if line.startswith('f ')])==676
+        assert len([line for line in data.splitlines() if line.startswith('f ')])==686
         if file:=os.environ.get('SCULTA_DETAIL_BODY_OBJ'):
             Path(file).write_text(data)
         click('insert')
@@ -693,7 +693,7 @@ with sync_playwright() as p:
         page.evaluate("()=>window.onNativeImport('Detail-Body-Quads.scultaproject','',window.data)")
         expect(scene.filter(has_text='QuadCage')).to_have_count(1)
         assert not errors,errors
-        print('PASS Detail grid created 676 new quads on an intact thin-limbed humanoid')
+        print('PASS Detail grid created 686 new quads on an intact thin-limbed humanoid')
     if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
@@ -719,7 +719,7 @@ with sync_playwright() as p:
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
         page.select_option('#cage-voxel-density','36')
         click('voxel')
-        expect(page.locator('#cage-report')).to_contain_text('676/676 quads')
+        expect(page.locator('#cage-report')).to_contain_text('686/686 quads')
         click('apply')
         expect(page.locator('[data-cage=insert-rig]')).to_be_enabled()
         click('insert-rig')
@@ -767,4 +767,4 @@ with sync_playwright() as p:
             Path(file).write_bytes(fbx)
 
         assert not errors,errors
-        print('PASS 676-quadrilateral humanoid cage retains independent 17-bone skin and a scrubbed copy of the wave')
+        print('PASS 686-quadrilateral humanoid cage retains independent 17-bone skin and a scrubbed copy of the wave')

@@ -33,3 +33,24 @@ p,q=positions(0),positions(15)
 assert sum((a-b).length>.015 for a,b in zip(p,q) if .08*height<abs(a.x)<.23*height and a.z>low+.73*height)>=12
 assert len(rig.data.bones)==17
 print(f'PASS Blender: {checks} neutral shoulder-region faces had no non-neighbor crossings; the wave deformed the joined arm')
+
+if "--profiled-hands" in sys.argv[sys.argv.index("--") + 1:]:
+    inspected=0
+    for sign in (-1,1):
+        tip=max(sign*point.x for point in points)
+        def extents(offset):
+            band=[point for point in points if abs(sign*point.x-(tip-offset*height))<height*.003]
+            assert len(band)==12,(offset,sign,len(band))
+            return max(v.z for v in band)-min(v.z for v in band),max(v.y for v in band)-min(v.y for v in band)
+        palm=extents(.068)
+        wrist=extents(.1)
+        end=extents(0)
+        assert palm[0]>wrist[0] and palm[0]>palm[1]*1.7 and end[0]<palm[0],(palm,wrist,end)
+        hand=[tuple(f.vertices) for f in body.data.polygons if len(f.vertices)==3
+              and all(sign*points[i].x>=tip-.105*height for i in f.vertices)]
+        assert len(hand)>50
+        tree=BVHTree.FromPolygons(points,hand,all_triangles=True)
+        crossings=[(a,b) for a,b in tree.overlap(tree) if a<b and set(hand[a]).isdisjoint(hand[b])]
+        assert not crossings,(sign,len(crossings))
+        inspected+=len(hand)
+    print(f'PASS Blender: two tapered wrists and flattened palms; {inspected} hand faces without neutral non-neighbor crossings')

@@ -10,7 +10,8 @@ mesh=obj.data
 bm=bmesh.new()
 try:
     bm.from_mesh(mesh)
-    assert len(bm.faces)==676 and all(len(f.verts)==4 for f in bm.faces)
+    expected=676 if '--legacy' in sys.argv[sys.argv.index('--')+1:] else 686
+    assert len(bm.faces)==expected and all(len(f.verts)==4 for f in bm.faces)
     assert all(e.is_manifold for e in bm.edges)
     assert len(bm.verts)-len(bm.edges)+len(bm.faces)==2
     first=next(iter(bm.verts))
@@ -27,4 +28,4 @@ try:
     assert max(v.z for v in world)>1.68 and min(v.z for v in world)<.05
 finally:
     bm.free()
-print('PASS Blender: 676 connected manifold humanoid quads include both hands and the head-to-floor span')
+print(f'PASS Blender: {expected} connected manifold humanoid quads include both hands and the head-to-floor span')

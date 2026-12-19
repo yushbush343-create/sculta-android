@@ -9,13 +9,14 @@ if path.endswith('.fbx'):
 else:
     bpy.ops.import_scene.gltf(filepath=path)
 scene=bpy.context.scene
-skins={('QuadCage-rig' if len(o.data.polygons)==1352 else 'Body'):o
+cage_triangles=1352 if '--legacy' in sys.argv[sys.argv.index('--')+1:] else 1372
+skins={('QuadCage-rig' if len(o.data.polygons)==cage_triangles else 'Body'):o
        for o in scene.objects if o.type=='MESH' and o.vertex_groups}
 assert set(skins)=={'Body','QuadCage-rig'}
 owners=set()
 for name,clip in (('Body','wave'),('QuadCage-rig','wave · cage')):
     body=skins[name]
-    if name=='QuadCage-rig':assert len(body.data.polygons)==1352
+    if name=='QuadCage-rig':assert len(body.data.polygons)==cage_triangles
     rig=next(m.object for m in body.modifiers if m.type=='ARMATURE')
     owners.add(rig.name)
     assert len(rig.data.bones)==len(body.vertex_groups)==17

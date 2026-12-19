@@ -360,3 +360,27 @@ test('the six templates have one closed neutral skin through both shoulders',asy
   assert.equal(visited.size,topology.faces.length,bodyType+' both arms must share the torso skin');
  }
 });
+
+test('the six body templates taper the forearm into a broad thin palm and rounded hand tip',async()=>{
+ const {anatomyLandmarks,proportionControls,BODY_TYPES}=await import('../app/src/main/assets/js/anatomy.mjs');
+ const {buildBody}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ for(const type of Object.keys(BODY_TYPES)){
+  const m=anatomyLandmarks(proportionControls(type)),{height:h}=m;
+  const {positions}=buildBody(m),[shoulder,y]=m['shoulder.L'],length=y-m['wrist.L'][1];
+  const size=(x,sign)=>{
+   const yz=[];
+   for(let i=0;i<positions.length;i+=3)if(Math.abs(positions[i]-sign*x)<1e-6)yz.push([positions[i+1],positions[i+2]]);
+   assert.equal(yz.length,12,type+' arm station at '+x);
+   const extent=k=>Math.max(...yz.map(p=>p[k]))-Math.min(...yz.map(p=>p[k]));
+   return [extent(0),extent(1)];
+  };
+  for(const sign of [1,-1]){
+   const elbow=size(shoulder+length*.52,sign),forearm=size(shoulder+length*.65,sign);
+   const wrist=size(shoulder+length,sign),palm=size(shoulder+length+h*.032,sign);
+   const tip=size(shoulder+length+h*.10,sign);
+   assert.ok(forearm[0]>elbow[0]&&forearm[0]>wrist[0]*1.2);
+   assert.ok(palm[0]>wrist[0]&&palm[0]>palm[1]*1.7);
+   assert.ok(tip[0]<palm[0]&&tip[1]<palm[1]);
+  }
+ }
+});

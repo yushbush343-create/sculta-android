@@ -126,9 +126,13 @@ export function buildBody(marks) {
     // Each arm starts beyond the chest and joins the open torso rim.
     armStarts.push(parts.reduce((n,p)=>n+p.positions.length/3,0));
     const shoulderX=Math.max(sx*.94,widths[2]+H*.01);
-    parts.push(loft([[s*shoulderX,y-H*.004,0],[s*(sx+armLen*.52),y,0],
-      [s*(sx+armLen),y,0],[s*(sx+armLen+H*.1),y,0]],
-    [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capEnd:true}));
+    const armAt=f=>[s*(sx+armLen*f),y,0],handAt=f=>[s*(sx+armLen+H*f),y,0];
+    // Keep the original joint positions, but model distinct biceps, elbows,
+    // forearm bellies, narrow wrists, palms and rounded closed hand ends.
+    const armProfile=[[.023,.023],[.027,.029],[.020,.0215],[.024,.026],[.015,.020],
+      [.012,.023],[.010,.021],[.006,.015]].map(pair=>pair.map(radius=>radius*H));
+    parts.push(loft([[s*shoulderX,y-H*.004,0],armAt(.20),armAt(.52),armAt(.65),armAt(1),
+      handAt(.032),handAt(.066),handAt(.10)],armProfile,[2,2,2,2,1,2,2],{capEnd:true}));
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
     const leg=loft([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],

@@ -166,7 +166,7 @@ test('Detail voxel grid preserves a thin-limbed generated humanoid as one closed
  const b=createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}}).meshes[0],g=new BufferGeometry();
  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
  const detail=voxelQuadCage(g,{cells:36}),topology=inspect(detail);
- assert.equal(detail.faces.length,676);
+ assert.equal(detail.faces.length,686);
  assert.equal(detail.points.length-topology.links.size+detail.faces.length,2);
  assert.ok(Math.abs(Math.max(...detail.points.map(p=>p[0]))-Math.max(...b.positions.filter((_,i)=>i%3===0)))<.06);
  assert.ok(Math.min(...detail.points.map(p=>p[1]))<.04);
