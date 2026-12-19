@@ -1,3 +1,4 @@
+import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
 import {packMeshRenderIndices} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
@@ -3061,7 +3062,8 @@ export class ScultaViewport {
       !Array.isArray(source.material)&&!!layersFor.get(source);
   }
 
-  async exportSculptLayerShape(){
+  async exportSculptLayerShape(format='glb'){
+    if(!['glb','fbx'].includes(format))throw Error('Sculpt shapes export as GLB or FBX.');
     if(!this.canExportSculptLayerShape())
       throw Error('Choose a sculpt layer at its authored level on a single-material mesh.');
     const source=this.selectedObject,{name,base,delta}=sculptLayerShape(layersFor.get(source));
@@ -3082,9 +3084,9 @@ export class ScultaViewport {
         throw Error('Apply sheared or collapsed transforms before exporting a shape.');
       const track=new THREE.NumberKeyframeTrack(result.uuid+'.morphTargetInfluences',[0,.5,1],[0,1,0]);
       const clip=new THREE.AnimationClip(name+' preview',1,[track]);
-      const buffer=await new GLTFExporter().parseAsync(result,{binary:true,animations:[clip]});
-      if(buffer.byteLength>25*1024*1024)throw Error('Shape preview exceeds the mobile export limit.');
-      return {name,bytes:new Uint8Array(buffer)};
+      const bytes=format==='fbx'?binaryFbx(result,[clip]):new Uint8Array(await new GLTFExporter().parseAsync(result,{binary:true,animations:[clip]}));
+      if(bytes.byteLength>25*1024*1024)throw Error('Shape preview exceeds the mobile export limit.');
+      return {name,bytes};
     }finally{disposeObject(result);}
   }
 

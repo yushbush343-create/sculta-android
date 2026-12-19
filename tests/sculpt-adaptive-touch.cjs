@@ -1305,6 +1305,17 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual([0,1,2].map(i=>data.readFloatLE(start+4*i)),[0,1,0]);
     assert.deepEqual(await mesh(),merged);
     if(process.env.SCULTA_LAYER_SHAPE_GLB)fs.writeFileSync(process.env.SCULTA_LAYER_SHAPE_GLB,data);
+    if(process.env.SCULTA_LAYER_SHAPE_FBX){
+     await page.evaluate(()=>{window.snapshot=null;});
+     await page.tap('#layer-shape-fbx');
+     await page.waitForFunction(()=>Boolean(window.snapshot));
+     const fbx=Buffer.from(await page.evaluate(()=>snapshot),'base64');
+     assert.match(fbx.subarray(0,21).toString(),/^Kaydara FBX Binary/);
+     assert.ok(fbx.includes(Buffer.from('BlendShapeChannel')));
+     assert.deepEqual(await mesh(),merged);
+     if(process.env.SCULTA_LAYER_SHAPE_FBX_PATH)fs.writeFileSync(process.env.SCULTA_LAYER_SHAPE_FBX_PATH,fbx);
+     console.log('PASS animated sculpt shape also exports as binary FBX without changing the mesh');
+    }
     console.log('PASS exported a standalone sculpt shape and preview animation without editing the source layers');
    }
    if(process.env.SCULTA_SCULPT_STATIC_COPY==='1'){

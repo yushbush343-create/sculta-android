@@ -242,7 +242,7 @@ function renderSculptPanel() {
   if(!layers||index>=layers.items.length-1)el('layer-later').disabled=true;
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
   el('layer-static-copy').disabled=appBusy||!viewport.canCopyVisibleSculpt();
-  el('layer-shape-export').disabled=appBusy||!viewport.canExportSculptLayerShape();
+  el('layer-shape-export').disabled=el('layer-shape-fbx').disabled=appBusy||!viewport.canExportSculptLayerShape();
   el('layer-hint').textContent=levelPreview?'Fine layers are unchanged by coarse sculpting. Return to the highest level to edit them.':lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
   renderRegions(viewport,appBusy || !active);
@@ -1347,24 +1347,26 @@ el('layer-static-copy').onclick=()=>{
     notify('Added '+name+'. The original layers and levels are unchanged.');
   }catch(error){notify(error.message,true);}
 };
-el('layer-shape-export').onclick=async()=>{
-  const button=el('layer-shape-export');
-  if(appBusy)return;
-  button.disabled=true;
+async function saveSculptLayerShape(format){
+  if(appBusy||el('layer-shape-export').disabled)return;
+  el('layer-shape-export').disabled=el('layer-shape-fbx').disabled=true;
   try{
-    const {name,bytes}=await viewport.exportSculptLayerShape();
-    const filename=safeFilename(name,'sculpt-shape')+'-shape.glb';
+    const {name,bytes}=await viewport.exportSculptLayerShape(format);
+    const filename=safeFilename(name,'sculpt-shape')+'-shape.'+format;
+    const type=format==='glb'?'model/gltf-binary':'application/octet-stream';
     if(globalThis.NativeBridge?.saveExport){
-      NativeBridge.saveExport(filename,'model/gltf-binary',bytesToBase64(bytes));
+      NativeBridge.saveExport(filename,type,bytesToBase64(bytes));
     }else{
-      const url=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));
+      const url=URL.createObjectURL(new Blob([bytes],{type}));
       const link=document.createElement('a');link.href=url;link.download=filename;link.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     }
-    notify('Exported '+name+' as a GLB shape with a preview animation.');
+    notify('Exported '+name+' as a '+format.toUpperCase()+' shape with a preview animation.');
   }catch(error){notify(error.message,true);}
   finally{renderSculptPanel();}
-};
+}
+el('layer-shape-export').onclick=()=>saveSculptLayerShape('glb');
+el('layer-shape-fbx').onclick=()=>saveSculptLayerShape('fbx');
 el('sculpt-preset').addEventListener('change', (event) => {
   if (!viewport || event.target.value === 'custom') return;
   try {

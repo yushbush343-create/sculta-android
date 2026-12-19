@@ -3,7 +3,11 @@ import bpy
 import sys
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=sys.argv[-1])
+path=sys.argv[-1]
+if path.endswith('.fbx'):
+    bpy.ops.import_scene.fbx(filepath=path,use_image_search=False,anim_offset=0)
+else:
+    bpy.ops.import_scene.gltf(filepath=path)
 scene=bpy.context.scene
 (obj,)=(o for o in scene.objects if o.type=='MESH')
 keys=obj.data.shape_keys
