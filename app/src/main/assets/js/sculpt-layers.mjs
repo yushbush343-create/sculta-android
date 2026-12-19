@@ -83,7 +83,7 @@ export function changeLayers(state,positions,action,value) {
     nameItems();
     const source=items[active],name=variantLayerName(items,source.name,'copy');
     active=items.length;
-    items.push({name,opacity:0,delta:source.delta});
+    items.push({name,opacity:0,delta:source.delta,hiddenOpacity:source.opacity||source.hiddenOpacity||1});
   } else if(action==='splitMask'){
     if(items.length>=limit)throw Error('Bake layers before adding more than four.');
     if(items[active].locked)throw Error('Unlock this sculpt layer before splitting it.');
@@ -98,7 +98,7 @@ export function changeLayers(state,positions,action,value) {
     }
     if(!masked.some(Boolean)||!rest.some(Boolean))throw Error('Mask part of the layer detail so both parts contain sculpt changes.');
     const name=variantLayerName(items,source.name,'mask');
-    items.splice(active,1,{...source,delta:rest},{name,opacity:source.opacity,delta:masked});
+    items.splice(active,1,{...source,delta:rest},{...source,name,delta:masked});
     active++;
     verifyShapePrecision(state,items,'split');
   } else if(action==='merge'){
@@ -116,8 +116,11 @@ export function changeLayers(state,positions,action,value) {
     checkLayerNames(items);
   } else if(action==='lock'&&typeof value==='boolean'){
     items[active]={...items[active],locked:value};
-  } else if(action==='opacity' && Number.isFinite(value) && value>=0 && value<=1) {
-    items[active]={...items[active],opacity:value};
+  } else if(action==='toggleVisibility'||action==='opacity'&&Number.isFinite(value)&&value>=0&&value<=1){
+    const {opacity,hiddenOpacity,...item}=items[active];
+    const previous=opacity||hiddenOpacity||1;
+    const next=action==='toggleVisibility'?(opacity?0:previous):value;
+    items[active]={...item,opacity:next,...(!next?{hiddenOpacity:previous}:{})};
   } else throw Error('Invalid layer action.');
   return {base:state?.base??positions.slice(),items,active};
 }
@@ -136,8 +139,8 @@ export function recordLayerStroke(state,stroke) {
 
 export function packLayers({active,base,items}) {
   const encode=values=>bytesToBase64(new Uint8Array(values.buffer,values.byteOffset,values.byteLength));
-  return {version:2,active,base:encode(base),items:items.map(({opacity,delta,name,locked})=>({
-    opacity,delta:encode(delta),...(name?{name}:{}),...(locked?{locked:true}:{})
+  return {version:2,active,base:encode(base),items:items.map(({opacity,delta,name,locked,hiddenOpacity})=>({
+    opacity,delta:encode(delta),...(name?{name}:{}),...(locked?{locked:true}:{}),...(hiddenOpacity!==undefined?{hiddenOpacity}:{})
   }))};
 }
 
@@ -163,9 +166,10 @@ export function restoreLayers(data,positions) {
   }
   const state={base:buffer(data.base),active:data.active,items:data.items.map(item=>{
     if(!Number.isFinite(item?.opacity) || item.opacity<0 || item.opacity>1 ||
-      item.locked!==undefined&&typeof item.locked!=='boolean') fail();
+      item.locked!==undefined&&typeof item.locked!=='boolean'||
+      item.hiddenOpacity!==undefined&&(item.opacity!==0||!Number.isFinite(item.hiddenOpacity)||item.hiddenOpacity<=0||item.hiddenOpacity>1)) fail();
     return {opacity:item.opacity,delta:buffer(item.delta),...(item.name!==undefined?{name:layerName(item.name)}:{}),
-      ...(item.locked?{locked:true}:{})};
+      ...(item.locked?{locked:true}:{}),...(item.hiddenOpacity!==undefined?{hiddenOpacity:item.hiddenOpacity}:{})};
   })};
   checkLayerNames(state.items);
   if(compose(state).some((v,i)=>Math.abs(v-positions[i])>1e-5*Math.max(1,Math.abs(v)))) fail();

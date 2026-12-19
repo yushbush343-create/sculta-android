@@ -228,7 +228,7 @@ function renderSculptPanel() {
   const lowerLevel=!!layerLevel&&layerLevel.active!==layerLevel.levels.length-1;
   el('layer-add').disabled=busyLayer||lowerLevel||layers?.items.length===4;
   el('layer-opacity').value=opacity;
-  el('layer-toggle').textContent=opacity?'Hide layer':'Show at 100%';
+  el('layer-toggle').textContent=opacity?'Hide layer':'Show layer';
   for(const name of ['index','remove','opacity','toggle','bake','name','rename','lock','duplicate','merge','split-mask']) el('layer-'+name).disabled=busyLayer||!layers;
   for(const name of ['alpha','pressure','spacing','rotation']) el('sculpt-'+name).disabled=busyLayer;
   if(document.activeElement!==el('layer-name'))el('layer-name').value=item?sculptLayerName(item,index):'';
@@ -1271,7 +1271,7 @@ el('layer-lock').onclick=()=>{
   if(layer)editLayer('lock',!layer.items[layer.active].locked);
 };
 el('layer-opacity').onchange=e=>editLayer('opacity',e.target.valueAsNumber);
-el('layer-toggle').onclick=()=>editLayer('opacity',el('layer-opacity').valueAsNumber?0:1);
+el('layer-toggle').onclick=()=>editLayer('toggleVisibility');
 el('sculpt-preset').addEventListener('change', (event) => {
   if (!viewport || event.target.value === 'custom') return;
   try {

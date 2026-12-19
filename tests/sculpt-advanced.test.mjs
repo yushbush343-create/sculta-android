@@ -313,3 +313,21 @@ test('splitting a sculpt layer by mask keeps its visible shape and creates edita
  assert.throws(()=>changeLayers(state,old,'splitMask',Float32Array.of(0,NaN,1)),/valid.*mask/i);
  assert.throws(()=>changeLayers(changeLayers(state,old,'lock',true),old,'splitMask',mask),/unlock/i);
 });
+
+test('muting sculpt layers restores prior opacity after reopening without affecting locked edits',()=>{
+ const base=Float32Array.of(1,2,3);
+ const state={base,active:0,items:[{opacity:.35,locked:true,name:'Edge detail',delta:Float32Array.of(0,0,2)}]};
+ const before=compose(state);
+ const hidden=changeLayers(state,before,'toggleVisibility');
+ assert.deepEqual(compose(hidden),base);
+ const reopened=restoreLayers(packLayers(hidden),base);
+ const shown=changeLayers(reopened,base,'toggleVisibility');
+ assert.deepEqual(compose(shown),before);
+ assert.equal(shown.items[0].opacity,.35);
+ assert.equal(shown.items[0].locked,true);
+ const custom=changeLayers(hidden,base,'opacity',.2);
+ assert.equal(changeLayers(changeLayers(custom,base,'toggleVisibility'),base,'toggleVisibility').items[0].opacity,.2);
+ const another=changeLayers(state,before,'duplicate');
+ assert.deepEqual(compose(another),before);
+ assert.equal(changeLayers(another,before,'toggleVisibility').items[1].opacity,.35);
+});

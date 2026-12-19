@@ -888,6 +888,30 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),sculpted);
    console.log('PASS named layer lock, project reopen, authorized edits and exact undo');
   }
+  if(process.env.SCULTA_LAYER_VISIBILITY==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-add');const base=await mesh();await dab();
+   await page.fill('#layer-opacity','0.35');await page.locator('#layer-opacity').press('Tab');
+   const blended=await mesh();assert.notDeepEqual(blended.p,base.p);
+   await page.tap('#layer-lock');
+   await page.tap('#layer-toggle');assert.deepEqual(await mesh(),base);
+   assert.equal(await page.locator('#layer-toggle').textContent(),'Show layer');
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),blended);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),base);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('muted-layer.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),base);
+   await page.tap('#sculpt-mode-toggle');
+   assert.equal(await page.locator('#layer-lock').textContent(),'Unlock layer');
+   await page.tap('#layer-toggle');
+   assert.equal(await page.locator('#layer-opacity').inputValue(),'0.35');
+   assert.deepEqual(await mesh(),blended);
+   console.log('PASS muted locked layer restores authored opacity and geometry after project reopen');
+  }
   if(process.env.SCULTA_LAYER_MASK_SPLIT==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
