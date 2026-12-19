@@ -325,6 +325,42 @@ const server=http.createServer((req,res)=>{
     await page.uncheck('#sculpt-symmetry-x');
     console.log('PASS mode and symmetry edits cancel uncommitted pen dabs');
    }
+   if(process.env.SCULTA_SHAPE_PRESSURE_BRIDGE==='1'){
+    assert.ok(segments>=32,'Use a dense mesh to measure the pressure ramp.');
+    await page.tap('[data-view=front]');
+    const settings=await page.evaluate(()=>{
+     const {radius,spacing}=qaView.sculptSettings;
+     qaView.updateSculptSettings({radius:.16,spacing:.7});
+     return {radius,spacing};
+    });
+    async function travel(id,pressure) {
+     await contact('pointerdown','pen',id,pressure,-32);
+     await contact('pointermove','pen',id,1,32);
+     await contact('pointerup','pen',id,0,32);
+     const result=await mesh();
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+     return result;
+    }
+    const ramp=await travel(74,.1),flat=await travel(75,1);
+    const delta=(x,m)=>Math.max(...m.p.map((v,i)=>i%3===2&&Math.abs(plain.p[i-2]-x)<.031
+      ?Math.abs(v-plain.p[i]):0));
+    const early=delta(-.1875,ramp)/delta(-.1875,flat);
+    const late=delta(.1875,ramp)/delta(.1875,flat);
+    assert.ok(early>.1&&early<.65&&late>early+.15&&late<=1,JSON.stringify({early,late}));
+    await page.evaluate(()=>{
+     const hit=qaView.sculptHitFromEvent;
+     window.qaRestorePressureHit=()=>{qaView.sculptHitFromEvent=hit;};
+     qaView.sculptHitFromEvent=e=>e instanceof PointerEvent?hit.call(qaView,e):null;
+    });
+    const separatedRamp=await travel(76,.1),separatedFlat=await travel(77,1);
+    assert.ok(delta(-.375,separatedRamp)<delta(-.375,separatedFlat));
+    assert.ok(delta(.375,separatedRamp)>0);
+    assert.equal(delta(.375,separatedRamp),delta(.375,separatedFlat),'A gap must not weaken the real endpoint.');
+    assert.equal(delta(0,separatedRamp),0,'No bridge may be painted across a missed hit.');
+    await page.evaluate(()=>qaRestorePressureHit());
+    await page.evaluate(settings=>qaView.updateSculptSettings(settings),settings);
+    console.log('PASS live Draw interpolates pressure between pen hits',JSON.stringify({early,late}));
+   }
    if(process.env.SCULTA_BRUSH_SWITCH_INTERRUPT==='1'){
     const count=await page.evaluate(()=>qaView.sculptUndoHistory.length);
     await contact('pointerdown','pen',71,1);

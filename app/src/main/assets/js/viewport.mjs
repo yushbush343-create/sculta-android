@@ -948,6 +948,7 @@ export class ScultaViewport {
         this.sculptStroke.lastDabCenter=null;
         this.sculptStroke.lastMaskScreen=null;
         this.sculptStroke.lastShapeScreen=null;
+        this.sculptStroke.lastShapePressure=null;
       }
     }
   }
@@ -1014,10 +1015,10 @@ export class ScultaViewport {
       if(distance2>sphere.radius*sphere.radius)sphere.radius=Math.sqrt(distance2);
     };
     const screen=[event.clientX,event.clientY],priorScreen=this.sculptStroke.lastShapeScreen;
-    this.sculptStroke.lastShapeScreen=screen;
-    let dabs=strokeDabs(previousCenter,center,step),last=previousCenter,changed=false,breakAt=-1;
+    const priorPressure=this.sculptStroke.lastShapePressure??pressure;
+    const distance=previousCenter?Math.hypot(...center.map((v,i)=>v-previousCenter[i])):0;
+    let dabs=strokeDabs(previousCenter,center,step),last=previousCenter,changed=false,breakAt=-1,lastT=1;
     if(priorScreen&&previousCenter){
-      const distance=Math.hypot(...center.map((v,i)=>v-previousCenter[i]));
       if(distance>8*step){dabs=[center];breakAt=0;}
       else for(let i=0;i<dabs.length;i++){
         const t=(i+1)*step/distance;
@@ -1033,6 +1034,10 @@ export class ScultaViewport {
     }
     for(const [i,center] of dabs.entries()) {
       if(i===breakAt)last=null;
+      // Only real endpoints apply after a gap; a continuous bridge eases
+      // between the last applied pressure and the new input.
+      lastT=last&&distance?Math.min(1,(i+1)*step/distance):1;
+      const dabPressure=priorPressure+(pressure-priorPressure)*lastT;
       const grabDelta = last ? center.map((value, axis) => value - last[axis]) : [0, 0, 0];
       const {changedCount}=applySculptBrushSample({
         positions: position.array,
@@ -1042,7 +1047,7 @@ export class ScultaViewport {
         radius: localBrushRadius,
         strength: this.sculptStroke.brushStrength,
         geometryRadius: this.sculptStroke.geometryRadius,
-        pressure,
+        pressure:dabPressure,
         falloff: this.sculptSettings.falloff,
         brush: this.sculptSettings.brush,
         alpha:this.sculptSettings.alpha,stamp:this.alphaStamp,rotation:this.sculptSettings.rotation,
@@ -1058,6 +1063,10 @@ export class ScultaViewport {
       last=center;
     }
     this.sculptStroke.lastDabCenter=last;
+    this.sculptStroke.lastShapePressure=priorPressure+(pressure-priorPressure)*lastT;
+    this.sculptStroke.lastShapeScreen=priorScreen&&lastT<1?[
+      priorScreen[0]+(screen[0]-priorScreen[0])*lastT,priorScreen[1]+(screen[1]-priorScreen[1])*lastT
+    ]:screen;
     if(changed){
       position.needsUpdate = true;
       this.sculptMaskRays?.refit(found.mesh,moved);
