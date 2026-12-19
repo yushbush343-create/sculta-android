@@ -399,6 +399,24 @@ test('adaptive dual UV sets interpolate separately and protect orientation in bo
  assert.throws(()=>new SculptStableFaces(withoutBase),/UV set 0/i);
 });
 
+test('adaptive third UV set interpolates, validates orientation, and survives delta undo/redo',()=>{
+ const base=uvGrid(),mesh={...base,uv1:base.uv.map((v,i)=>i%2?1+v:1-v),
+  uv2:base.uv.map(v=>.25+.5*v)};
+ const options={center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
+ const split=tessellateSculptRegion(mesh,options);
+ assert.equal(split.operations,1);
+ assert.deepEqual(Array.from(split.mesh.uv2.slice(-2)),[.4375,.4375]);
+ const history=new dyn.SculptTopologyDeltaHistory(mesh);
+ history.commit(split.mesh);assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),split.mesh);
+ const local=new SculptStableFaces(mesh);local.collapse(6,7);
+ assert.deepEqual(Array.from(local.current().uv2.slice(12,14)),[.4375,.375]);
+ const flat={...mesh,uv2:new Float32Array(mesh.uv2.length)};
+ assert.throws(()=>new SculptStableFaces(flat).split(6,12),/degenerate UV/i);
+ assert.throws(()=>new SculptStableFaces({...mesh,uv2:new Float32Array(49)}),/UV coordinates/i);
+ const {uv1,...missingSecondSet}=mesh;
+ assert.throws(()=>new SculptStableFaces(missingSecondSet),/UV set 1/i);
+});
+
 test('topology history refuses changed indices outside every saved delta block',()=>{
  const positions=[],indices=[];
  for(let i=0;i<24;i++){

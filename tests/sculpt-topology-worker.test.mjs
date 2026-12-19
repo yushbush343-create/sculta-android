@@ -89,14 +89,15 @@ test('worker mirror jobs prepare symmetric output with shared caps and reject ma
  assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:{axes:[{axis:'x'},{axis:'y'},{axis:'z'},{axis:'x'}]}}}),/one to three distinct mirror axes/i);
 });
 
-test('worker preserves UV0 and UV1 buffers without neutering either source',async()=>{
- const mesh={...square(),uv:Float32Array.from([0,0,1,0,1,1,0,1]),uv1:Float32Array.from([1,0,0,0,0,1,1,1])};
+test('worker preserves UV0, UV1, and UV2 buffers without neutering any source',async()=>{
+ const mesh={...square(),uv:Float32Array.from([0,0,1,0,1,1,0,1]),uv1:Float32Array.from([1,0,0,0,0,1,1,1]),
+  uv2:Float32Array.from([.25,.25,.75,.25,.75,.75,.25,.75])};
  const port=new TestWorker(),client=new SculptTopologyWorker(()=>port),pending=client.run(mesh,options);
- assert.notEqual(port.packet.mesh.uv1,mesh.uv1);
+ assert.notEqual(port.packet.mesh.uv1,mesh.uv1);assert.notEqual(port.packet.mesh.uv2,mesh.uv2);
  port.answer({id:port.packet.id,result:runTopologyJob(port.packet)});
  const out=await pending;assert.equal(out.operations,0);
- assert.deepEqual(out.mesh.uv,mesh.uv);assert.deepEqual(out.mesh.uv1,mesh.uv1);
- assert.equal(mesh.uv1.byteLength,32);client.dispose();
+ assert.deepEqual(out.mesh.uv,mesh.uv);assert.deepEqual(out.mesh.uv1,mesh.uv1);assert.deepEqual(out.mesh.uv2,mesh.uv2);
+ assert.equal(mesh.uv1.byteLength,32);assert.equal(mesh.uv2.byteLength,32);client.dispose();
 });
 
 import * as protocol from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
@@ -223,16 +224,16 @@ test('adaptive worker restricts refinement to non-protected labels and refuses u
 });
 
 test('result validation binds protected triangles to their ordered vertices and complete attributes',()=>{
- const positions=[],indices=[],labels=[],materials=[],uv=[],uv1=[];
+ const positions=[],indices=[],labels=[],materials=[],uv=[],uv1=[],uv2=[];
  for(let y=0;y<5;y++)for(let x=0;x<5;x++){
-  positions.push(x,y,0);uv.push(x/4,y/4);uv1.push(1-x/4,y/4);
+  positions.push(x,y,0);uv.push(x/4,y/4);uv1.push(1-x/4,y/4);uv2.push(.1+x/8,.1+y/8);
   if(x===4||y===4)continue;
   const i=y*5+x;indices.push(i,i+1,i+6,i,i+6,i+5);
   const hidden=x===0;labels.push(hidden?9:7,hidden?9:7);materials.push(hidden?0:1,hidden?0:1);
  }
  const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),
   faceIds:Uint8Array.from(labels),materialIds:Uint8Array.from(materials),
-  uv:Float32Array.from(uv),uv1:Float32Array.from(uv1),mask:new Float32Array(25),
+  uv:Float32Array.from(uv),uv1:Float32Array.from(uv1),uv2:Float32Array.from(uv2),mask:new Float32Array(25),
   colors:Float32Array.from({length:100},(_,i)=>(i%17)/17)};
  const req={...options,center:[2.5,2.5,0],radius:.5,protectedFaceIds:[9]};
  const result=runTopologyJob({mesh,options:req});
@@ -243,17 +244,35 @@ test('result validation binds protected triangles to their ordered vertices and 
  const changedPositions=out.positions.slice();changedPositions[id*3+2]=.125;
  const changedUv=out.uv.slice();changedUv[id*2]+=.25;
  const changedUv1=out.uv1.slice();changedUv1[id*2]+=.25;
+ const changedUv2=out.uv2.slice();changedUv2[id*2]+=.25;
  const changedMask=out.mask.slice();changedMask[id]=.5;
  const changedColors=out.colors.slice();changedColors[id*4]+=.25;
  const changedFaceIds=out.faceIds.slice();changedFaceIds[out.faceIds.indexOf(9)]=7;
  const changedMaterials=out.materialIds.slice();changedMaterials[out.faceIds.indexOf(9)]=1;
- for(const change of [{indices:wrongOrder},{positions:changedPositions},{uv:changedUv},{uv1:changedUv1},
+ for(const change of [{indices:wrongOrder},{positions:changedPositions},{uv:changedUv},{uv1:changedUv1},{uv2:changedUv2},
    {mask:changedMask},{colors:changedColors},
    {faceIds:changedFaceIds},{materialIds:changedMaterials}])
   assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...out,...change}},mesh,req),/protected triangle|identity changed/i);
  const cyclic=out.indices.slice();
  cyclic.set([cyclic[at+1],cyclic[at+2],cyclic[at]],at);
  assert.doesNotThrow(()=>validateTopologyWorkerResult({...result,mesh:{...out,indices:cyclic}},mesh,req));
+});
+
+test('adaptive worker transfers, validates, and preserves a third UV set',async()=>{
+ const positions=[],uv=[],indices=[];
+ for(let y=0;y<5;y++)for(let x=0;x<5;x++){positions.push(x,y,0);uv.push(x/4,y/4);}
+ for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*5+x;indices.push(i,i+1,i+6,i,i+6,i+5);}
+ const baseUv=Float32Array.from(uv);
+ const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),uv:baseUv,
+  uv1:Float32Array.from(uv,v=>.2+.5*v),uv2:Float32Array.from(uv,v=>.25+.5*v)};
+ const req={...options,center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
+ assert.doesNotThrow(()=>checkTopologyWorkerInputs(mesh,req));
+ const result=runTopologyJob({mesh,options:req});
+ assert.ok(result.operations>0);
+ validateTopologyWorkerResult(result,mesh,req);
+ assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...result.mesh,uv2:new Float32Array(2)}},mesh,req),/UV2/i);
+ const history=new (await import('../app/src/main/assets/js/sculpt-dyntopo.mjs')).SculptTopologyDeltaHistory(mesh);
+ history.commit(result.mesh);assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),result.mesh);
 });
 
 test('protected triangle validation distinguishes positive and negative Float32 zero',()=>{
