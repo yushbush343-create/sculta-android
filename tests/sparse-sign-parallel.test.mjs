@@ -55,3 +55,35 @@ test('small or low-core jobs do not create extra workers',async()=>{
  }});
  assert.equal(completed.signingWorkers,1);
 });
+
+test('parallel scanlines keep each primary ray with one worker and match serial signs',async()=>{
+ const source=mesh(),opts={voxelSize:.12,origin:[.019,-.033,.043],signMode:'scanline',scanAxis:'x'};
+ const plan=prepareSparseField(source,opts),serial=voxelizeSparseMesh(source,opts),shards=[];
+ const {signSparseBatch}=await import('../app/src/main/assets/js/sparse-sign-core.mjs');
+ const result=await parallel.signSparseField(plan,{hardwareConcurrency:8,minScanSamples:0,
+  runShard(blocks,triangles,settings){
+   assert.equal(settings.signMode,'scanline');assert.equal(settings.scanAxis,'x');
+   shards.push(new Set(blocks.map(({origin:p})=>p[1]+':'+p[2])));
+   return {promise:Promise.resolve(signSparseBatch(blocks,triangles,settings)),close(){}};
+  }
+ });
+ assert.equal(result.signingWorkers,2);
+ assert.equal(shards.length,2);
+ assert.ok([...shards[0]].every(tile=>!shards[1].has(tile)));
+ assert.deepEqual([...result.field.samples()],[...serial.field.samples()]);
+ assert.equal(result.rayTriangleTests,serial.rayTriangleTests);
+ assert.equal(result.windingEvaluations,serial.windingEvaluations);
+});
+
+test('a failed scanline shard falls back to the same serial reference',async()=>{
+ const source=mesh(),opts={voxelSize:.12,signMode:'scanline'};
+ const plan=prepareSparseField(source,opts),serial=voxelizeSparseMesh(source,opts);
+ let starts=0,closed=0;
+ const result=await parallel.signSparseField(plan,{hardwareConcurrency:8,minScanSamples:0,runShard(){
+  starts++;return {promise:Promise.reject(Error('Scanline task failed')),close(){closed++;}};
+ }});
+ assert.equal(starts,2);assert.ok(closed>=2);
+ assert.equal(result.parallelFallback,true);
+ assert.equal(result.signingWorkers,1);
+ assert.deepEqual([...result.field.samples()],[...serial.field.samples()]);
+});

@@ -47,7 +47,9 @@ function cheapestScanAxis(triangles,excluded){
  return cost.indexOf(Math.min(...cost));
 }
 
-export function createScanlineSigner(source,maxWindingEvaluations,requested='auto',allowAlternate=true){
+export const estimateScanlineAxis=triangles=>axisNames[cheapestScanAxis(triangles)];
+
+export function createScanlineSigner(source,maxWindingEvaluations,requested='auto',allowAlternate=true,rowTiles){
  const axis=requested==='auto'?cheapestScanAxis(source):axisNames.indexOf(requested);
  if(axis<0)throw new RangeError('Unknown sparse scanline axis.');
  // Cyclic permutation preserves normals and winding orientation.
@@ -60,6 +62,7 @@ export function createScanlineSigner(source,maxWindingEvaluations,requested='aut
   visits+=Math.max(0,y1-y0+1)*Math.max(0,z1-z0+1);
   if(visits>MAX_ROW_VISITS)throw new SparseCapacityError('Sparse scanline visit budget exceeded. Use a coarser voxel size.');
   for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){
+   if(rowTiles&&!rowTiles[axis].has(key(Math.floor(y/8)*8,Math.floor(z/8)*8)))continue;
    const row=key(y,z),existing=rows.get(row);
    if(existing)existing.candidates.push(i);
    else rows.set(row,{candidates:[i]});
@@ -117,7 +120,7 @@ export function createScanlineSigner(source,maxWindingEvaluations,requested='aut
   if(!allowAlternate)return null;
   if(!triedAlternate){
    triedAlternate=true;
-   try{alternate=createScanlineSigner(source,maxWindingEvaluations,axisNames[cheapestScanAxis(source,axis)],false);}
+   try{alternate=createScanlineSigner(source,maxWindingEvaluations,axisNames[cheapestScanAxis(source,axis)],false,rowTiles);}
    catch(error){if(!(error instanceof SparseCapacityError))throw error;}
   }
   if(!alternate)return null;
@@ -145,4 +148,17 @@ export function createScanlineSigner(source,maxWindingEvaluations,requested='aut
   get alternateQueries(){return alternateQueries;},
   get rayTriangleTests(){return rayTriangleTests+(alternate?.rayTriangleTests??0);}
  };
+}
+
+
+export function signSparseBatch(blocks,triangles,{signMode='winding',scanAxis='auto',scanAlternate=true,maxWindingEvaluations=2000000}={}){
+ if(signMode==='winding')return blocks.map(block=>signSparseBlock(block,triangles));
+ if(signMode!=='scanline'||blocks.some(block=>block.side!==8))throw Error('Invalid sparse sign worker mode or block size.');
+ const tiles=[new Set(),new Set(),new Set()];
+ for(const {origin:p} of blocks)for(let axis=0;axis<3;axis++)tiles[axis].add(p[(axis+1)%3]+':'+p[(axis+2)%3]);
+ const scanner=createScanlineSigner(triangles,maxWindingEvaluations,scanAxis,scanAlternate,tiles);
+ return blocks.map(block=>{
+  const rays=scanner.rayTriangleTests,queries=scanner.alternateQueries;
+  return {...scanner.signBlock(block),rayTriangleTests:scanner.rayTriangleTests-rays,alternateQueries:scanner.alternateQueries-queries};
+ });
 }

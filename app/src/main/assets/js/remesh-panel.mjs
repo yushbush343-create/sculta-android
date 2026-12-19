@@ -28,7 +28,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('sign-row').hidden=!sparse;
     el('adaptive-row').hidden=!sparse;
     el('local-shells-row').hidden=!sparse;
-    el('parallel-row').hidden=!sparse||signMode==='scanline';
+    el('parallel-row').hidden=!sparse;
     el('warning').textContent=sparse
       ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and supported textures on UV0/UV1 are projected and may shift. Multiple material slots and skin weights are not retained. Thin features can disappear.'
       : standardWarning;
@@ -49,7 +49,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
-      return {job,resolution,budget,method,preserve:el('volume').checked,signMode,adaptiveDensity,localShells,parallel:sparse&&signMode==='winding'&&el('parallel').checked};
+      return {job,resolution,budget,method,preserve:el('volume').checked,signMode,adaptiveDensity,localShells,parallel:sparse&&el('parallel').checked};
     } catch(error) { report(error.message,true); }
   }
   function fail(message) {
@@ -90,7 +90,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
           return;
         }
         if(data.signRequest){
-          const {id,blocks,triangles}=data.signRequest;
+          const {id,blocks,triangles,settings}=data.signRequest;
           const send=(reply,transfer=[])=>{if(worker===task)task.postMessage({signReply:{id,...reply}},transfer);};
           if(!parallel||signing.size>=2){send({error:'Parallel signing is unavailable.'});return;}
           let signer;
@@ -103,7 +103,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
             signer.onmessage=({data:reply})=>done(reply,reply.blocks?.map(block=>block.values.buffer));
             signer.onerror=()=>done({error:'Sparse sign worker failed.'});
             signer.onmessageerror=()=>done({error:'Sparse sign worker data could not be read.'});
-            signer.postMessage({blocks,triangles},[triangles.buffer,...blocks.map(block=>block.values.buffer)]);
+            signer.postMessage({blocks,triangles,settings},[triangles.buffer,...blocks.map(block=>block.values.buffer)]);
           }catch(error){
             if(signer){signing.delete(id);signer.terminate();}
             send({error:error.message});
@@ -121,7 +121,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
+        const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':'')+(data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
         const gridLabel=data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';

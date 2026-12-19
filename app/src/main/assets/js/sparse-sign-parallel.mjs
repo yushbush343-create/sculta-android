@@ -1,9 +1,10 @@
 import {finishSparseField} from './sparse-mesh-field.mjs';
+import {estimateScanlineAxis} from './sparse-sign-core.mjs';
 
-const MAX_BLOCKS=192,MAX_TRIANGLES=2048,DEFAULT_MIN_WINDING=750000;
+const MAX_BLOCKS=192,MAX_TRIANGLES=2048,DEFAULT_MIN_WINDING=750000,MIN_SCAN_SAMPLES=12000;
 const blockKey=block=>block.origin.join(':');
 
-function sendShard(port,blocks,triangles){
+function sendShard(port,blocks,triangles,settings){
  const ids=new Set(blocks.map(blockKey));
  let rejectTask;
  const promise=new Promise((resolve,reject)=>{
@@ -20,7 +21,7 @@ function sendShard(port,blocks,triangles){
   },{once:true});
   port.addEventListener('error',()=>reject(Error('Sparse sign worker failed.')),{once:true});
   port.addEventListener('messageerror',()=>reject(Error('Sparse sign worker data could not be read.')),{once:true});
-  try{port.postMessage({triangles,blocks},blocks.map(b=>b.values.buffer));}
+  try{port.postMessage({triangles,blocks,settings},blocks.map(b=>b.values.buffer));}
   catch(error){reject(error);}
  });
  const timer=setTimeout(()=>rejectTask(Error('Sparse sign worker timed out.')),4000);
@@ -32,22 +33,38 @@ function sendShard(port,blocks,triangles){
 }
 
 export async function signSparseField(plan,{hardwareConcurrency=globalThis.navigator?.hardwareConcurrency??0,
- minWinding=DEFAULT_MIN_WINDING,onProgress,runShard,createWorker=null}={}){
+ minWinding=DEFAULT_MIN_WINDING,minScanSamples=MIN_SCAN_SAMPLES,onProgress,runShard,createWorker=null}={}){
  const {field,signTriangles,...meta}=plan,{chunks,samples}=field.stats,triangles=signTriangles.length/9;
  const serial=(parallelFallback=false)=>({...finishSparseField(plan,{onProgress}),signingWorkers:1,parallelFallback});
- if(meta.signMode==='scanline'||(!createWorker&&!runShard)||hardwareConcurrency<4||chunks<2||chunks>MAX_BLOCKS||triangles>MAX_TRIANGLES||samples*triangles<minWinding)
-  return serial();
+ const scanline=meta.signMode==='scanline';
+ if((!createWorker&&!runShard)||hardwareConcurrency<4||chunks<2||chunks>MAX_BLOCKS||triangles>MAX_TRIANGLES||
+    (scanline?samples<minScanSamples:samples*triangles<minWinding))return serial();
  const shards=[[],[]],weights=[0,0],tasks=[];
- for(const block of field.chunks()){
+ const scanAxis=scanline?(meta.scanAxis==='auto'?estimateScanlineAxis(signTriangles):meta.scanAxis):undefined;
+ const settings={signMode:meta.signMode,scanAxis,scanAlternate:meta.scanAlternate,maxWindingEvaluations:meta.maxWindingEvaluations};
+ let groups;
+ if(scanline){
+  // Keep the full primary ray in one shard, regardless of how many
+  // chunks it crosses. Its crossing list is never recomputed by its peer.
+  const axis='xyz'.indexOf(scanAxis),tiles=new Map();
+  for(const block of field.chunks()){
+   const p=block.origin,key=p[(axis+1)%3]+':'+p[(axis+2)%3];
+   if(!tiles.has(key))tiles.set(key,{blocks:[],count:0});
+   const tile=tiles.get(key);tile.blocks.push(block);tile.count+=block.count;
+  }
+  groups=[...tiles.values()].sort((a,b)=>b.count-a.count);
+ }else groups=Array.from(field.chunks(),block=>({blocks:[block],count:block.count}));
+ if(groups.length<2)return serial();
+ for(const group of groups){
   const i=weights[0]<=weights[1]?0:1;
-  weights[i]+=block.count;shards[i].push(block);
+  weights[i]+=group.count;shards[i].push(...group.blocks);
  }
  const close=()=>{for(const task of tasks){task.promise.catch(()=>{});task.close();}};
  let completed=0;
  const progress=()=>onProgress?.({stage:'sign',completed,total:chunks});
  progress();
  try{
-  for(const blocks of shards)tasks.push(runShard?runShard(blocks,signTriangles):sendShard(createWorker(),blocks,signTriangles));
+  for(const blocks of shards)tasks.push(runShard?runShard(blocks,signTriangles,settings):sendShard(createWorker(),blocks,signTriangles,settings));
   const results=await Promise.all(tasks.map((task,i)=>task.promise.then(blocks=>{
    const expected=new Set(shards[i].map(blockKey));
    if(!Array.isArray(blocks)||blocks.length!==expected.size||blocks.some(block=>!Array.isArray(block?.origin)||
@@ -55,13 +72,19 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
     throw Error('Sparse sign worker returned the wrong blocks.');
    completed+=blocks.length;progress();return blocks;
   })));
-  let windingEvaluations=0;
-  for(const blocks of results)for(const block of blocks){
-   field.applyBlockSigns(block);
-   windingEvaluations+=block.windingEvaluations;
+  let windingEvaluations=0,rayTriangleTests=0,alternateQueries=0;
+  const blocks=results.flat();
+  for(const block of blocks){
+   const rays=block.rayTriangleTests??0,alternate=block.alternateQueries??0;
+   if(!Number.isSafeInteger(rays)||rays<0||!Number.isSafeInteger(alternate)||alternate<0)
+    throw Error('Invalid sparse sign worker ray counts.');
+   windingEvaluations+=block.windingEvaluations;rayTriangleTests+=rays;alternateQueries+=alternate;
   }
-  if(windingEvaluations>samples*triangles)throw Error('Invalid sparse sign worker evaluation count.');
-  return {field,...meta,windingEvaluations,signingWorkers:2,parallelFallback:false};
+  if(windingEvaluations>Math.min(samples*triangles,meta.maxWindingEvaluations)||
+     rayTriangleTests>2000000||alternateQueries>samples)
+   throw Error('Invalid sparse sign worker evaluation count.');
+  for(const block of blocks)field.applyBlockSigns(block);
+  return {field,...meta,scanAxis,windingEvaluations,rayTriangleTests,alternateQueries,signingWorkers:2,parallelFallback:false};
  }catch(error){
   // A failed attempt can only have changed signs. Serial signing can safely
   // recompute every block from the retained unsigned magnitudes.

@@ -551,6 +551,50 @@ const server=http.createServer((req,res)=>{
    console.log('PASS ambiguous worker scanline retried a second direction',JSON.stringify(work));
   }
 
+  if(process.env.SCULTA_SPARSE_PARALLEL_SCANLINE==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const mesh=new T.Mesh(new T.BoxGeometry(2,2,2,6,6,6),new T.MeshStandardMaterial());
+    mesh.name='ParallelScanSolid';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('ParallelScanSolid.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'ParallelScanSolid'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const old=await read();
+   let serial,serialWork;
+   const times=[];
+   for(const parallel of [false,true]){
+    await page.tap('#remesh-open');
+    await page.selectOption('#remesh-method','sparse');
+    await page.selectOption('#remesh-sign-mode','scanline');
+    await page.selectOption('#remesh-density','24');
+    if(parallel)await page.check('#remesh-parallel');
+    const start=performance.now();
+    await page.tap('#remesh-preview');
+    await page.locator('#remesh-result').filter({hasText:parallel?/Scanline signing.*2 signing workers.*Watertight/:/Scanline signing.*Watertight/}).waitFor();
+    times.push(Math.round(performance.now()-start));
+    await page.tap('#remesh-apply');
+    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+    const result=await read(),work=await page.evaluate(()=>remeshSigning);
+    if(parallel){
+     assert.equal(JSON.stringify(result)===JSON.stringify(serial),true,'Parallel scanline mesh must match serial exactly.');
+     assert.deepEqual(work,serialWork);
+    }else{
+     serial=result;serialWork=work;
+     await page.tap('#undo-button');assert.deepEqual(await read(),old);
+    }
+   }
+   if(process.env.SCULTA_PARALLEL_GLB){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','glb');await page.tap('#export-button');
+    fs.writeFileSync(process.env.SCULTA_PARALLEL_GLB,Buffer.from(await waitSnapshot(),'base64'));
+   }
+   console.log('PASS both scanline workers match serial without repeating primary ray tests',JSON.stringify({serialWork,times}));
+  }
+
   assert.deepEqual(errors,[]);
   console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask/color/UV refusal, RGBA and textured UV projection, undo/redo, and project reopening');
  }finally{await b.close();server.close();}

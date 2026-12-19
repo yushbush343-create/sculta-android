@@ -25,7 +25,8 @@ try:
             if key in seen:splits[v]=seen[key]
             else:seen[key]=v
         bmesh.ops.weld_verts(bm,targetmap=splits)
-    assert 4 <= len(bm.faces) <= (1300 if textured else 1000)
+    cap=12000 if sys.argv[-2]=='--full-grid' else 1300 if textured else 1000
+    assert 4 <= len(bm.faces) <= cap
     assert bm.edges and all(e.is_manifold for e in bm.edges)
     assert abs(bm.calc_volume()-8)<1e-4
     for axis in range(3):
