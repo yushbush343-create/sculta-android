@@ -368,7 +368,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
     for(let i=0;i<newIndices.length;i+=3){
       const a=newIndices[i],b=newIndices[i+1],c=newIndices[i+2];
       if(collapsed(newUv,a,b,c)||newUvAlt.length&&collapsed(newUvAlt,a,b,c))
-        throw new SparseCapacityError('This budget produced collapsed UV triangles. Raise the triangle budget or turn off detail reduction.');
+        throw new SparseCapacityError('This budget produced collapsed UV triangles. Try a different triangle budget or turn off detail reduction.');
     }
   }
   output.positions=Float32Array.from(newPositions);
