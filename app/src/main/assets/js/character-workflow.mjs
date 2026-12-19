@@ -21,37 +21,41 @@ const DEFAULT_HAIR = { strands:80, length:.12, seed:1, curl:0, color:'#6f583e' }
 
 // ---- create ---------------------------------------------------------------------------------------------------
 
-function tube(a, b, ra, rb, stations = 4, { capStart = false, capEnd = false } = {}) {
-  const ring = RING;
-  const d = b.map((v, i) => v - a[i]), l = Math.hypot(...d);
-  if (l < 1e-9) throw new RangeError('A body part has zero length.');
-  const n = d.map((v) => v / l);
-  const seed = Math.abs(n[1]) < .9 ? [0, 1, 0] : [1, 0, 0];
-  const u = [n[1] * seed[2] - n[2] * seed[1], n[2] * seed[0] - n[0] * seed[2], n[0] * seed[1] - n[1] * seed[0]];
-  const ul = Math.hypot(...u), U = u.map((v) => v / ul);
-  const V = [n[1] * U[2] - n[2] * U[1], n[2] * U[0] - n[0] * U[2], n[0] * U[1] - n[1] * U[0]];
-  const positions = [], indices = [];
-  for (let s = 0; s <= stations; s++) {
-    const t = s / stations, r = ra + (rb - ra) * t;
-    for (let k = 0; k < ring; k++) {
-      const ang = k / ring * Math.PI * 2;
-      for (let i = 0; i < 3; i++) positions.push(a[i] + d[i] * t + (U[i] * Math.cos(ang) + V[i] * Math.sin(ang)) * r);
+function loft(points,radii,spans,{capStart=false,capEnd=false}={}){
+  const ring=RING, positions=[],indices=[];
+  const stations=spans.reduce((a,b)=>a+b,0);
+  for(let span=0;span<spans.length;span++){
+    const a=points[span],b=points[span+1],ra=radii[span],rb=radii[span+1],steps=spans[span];
+    const d=b.map((v,i)=>v-a[i]),length=Math.hypot(...d);
+    if(length<1e-9)throw new RangeError('A body part has zero length.');
+    const n=d.map(v=>v/length), seed=Math.abs(n[1])<.9?[0,1,0]:[1,0,0];
+    const u=[n[1]*seed[2]-n[2]*seed[1],n[2]*seed[0]-n[0]*seed[2],n[0]*seed[1]-n[1]*seed[0]];
+    const ul=Math.hypot(...u),U=u.map(v=>v/ul);
+    const V=[n[1]*U[2]-n[2]*U[1],n[2]*U[0]-n[0]*U[2],n[0]*U[1]-n[1]*U[0]];
+    // The next span supplies the shared ring and its orientation at an internal joint.
+    const count=steps+(span===spans.length-1?1:0);
+    for(let step=0;step<count;step++){
+      const t=step/steps,r=ra+(rb-ra)*t;
+      for(let k=0;k<ring;k++){
+        const ang=k/ring*Math.PI*2;
+        for(let i=0;i<3;i++)positions.push(a[i]+d[i]*t+(U[i]*Math.cos(ang)+V[i]*Math.sin(ang))*r);
+      }
     }
   }
-  for (let s = 0; s < stations; s++) for (let k = 0; k < ring; k++) {
-    const p = s * ring + k, q = s * ring + (k + 1) % ring;
-    indices.push(p, q, p + ring, q, q + ring, p + ring);
+  for(let s=0;s<stations;s++)for(let k=0;k<ring;k++){
+    const p=s*ring+k,q=s*ring+(k+1)%ring;
+    indices.push(p,q,p+ring,q,q+ring,p+ring);
   }
-  // Close exposed end rings without changing their vertices or the skin assignment.
-  for (let k = 1; k < ring - 1; k++) {
-    if (capStart) indices.push(0, k + 1, k);
-    if (capEnd) {
-      const end = stations * ring;
-      indices.push(end, end + k, end + k + 1);
+  for(let k=1;k<ring-1;k++){
+    if(capStart)indices.push(0,k+1,k);
+    if(capEnd){
+      const end=stations*ring;
+      indices.push(end,end+k,end+k+1);
     }
   }
-  return { positions, indices };
+  return {positions,indices};
 }
+const tube=(a,b,ra,rb,stations,options)=>loft([a,b],[ra,rb],[stations],options);
 
 function join(parts) {
   const positions = [], indices = [];
@@ -63,9 +67,8 @@ function join(parts) {
 export function buildBody(marks) {
   const H = marks.height, P = (n) => marks[n];
   const parts = [], headH = marks.crown[1] - marks.chin[1], headR = headH * .42, hipX = P('hip.L')[0];
-  parts.push(tube([0, P('crotch.L')[1], 0], [0, P('waist.L')[1], 0], hipX * 1.15, P('waist.L')[0] * 1.1, 3));
-  parts.push(tube([0, P('waist.L')[1], 0], [0, P('chest.L')[1], 0], P('waist.L')[0] * 1.1, P('chest.L')[0] * 1.2, 3));
-  parts.push(tube([0, P('chest.L')[1], 0], [0, P('shoulder.L')[1], 0], P('chest.L')[0] * 1.2, P('shoulder.L')[0] * .85, 2));
+  parts.push(loft(['crotch','waist','chest','shoulder'].map(id=>[0,P(id+'.L')[1],0]),
+    [hipX*1.15,P('waist.L')[0]*1.1,P('chest.L')[0]*1.2,P('shoulder.L')[0]*.85],[3,3,2]));
   // The upper neck ends inside the capped chin rather than leaving an open collar.
   parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1] + headH * .08, 0], H * .04, headR * .45, 3, { capEnd: true }));
   const head = { chinY: marks.chin[1], headH, headR };
@@ -77,13 +80,12 @@ export function buildBody(marks) {
   const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
   for (const s of [1, -1]) {
     // Begin inside the torso and cap the shoulder so side views cannot see into the arm.
-    parts.push(tube([s * sx * .70, y - H * .027, 0], [s * (sx + armLen * .52), y, 0],
-      H * .023, H * .025, 4, { capStart: true }));
-    parts.push(tube([s * (sx + armLen * .52), y, 0], [s * (sx + armLen), y, 0], H * .025, H * .02, 3));
-    parts.push(tube([s * (sx + armLen), y, 0], [s * (sx + armLen + H * .1), y, 0], H * .02, H * .014, 2, { capEnd: true }));
+    parts.push(loft([[s*sx*.70,y-H*.027,0],[s*(sx+armLen*.52),y,0],
+      [s*(sx+armLen),y,0],[s*(sx+armLen+H*.1),y,0]],
+    [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capStart:true,capEnd:true}));
     const hx = s * hipX;
-    parts.push(tube([hx, P('hip.L')[1], 0], [hx, P('knee.L')[1], 0], H * .05, H * .04, 4));
-    parts.push(tube([hx, P('knee.L')[1], 0], [hx, P('ankle.L')[1], 0], H * .04, H * .028, 4));
+    parts.push(loft(['hip','knee','ankle'].map(id=>[hx,P(id+'.L')[1],0]),
+      [H*.05,H*.04,H*.028],[4,4]));
     const footCenter = H * .028; // The round heel meets the floor at Y=0.
     parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2, { capStart: true, capEnd: true }));
   }

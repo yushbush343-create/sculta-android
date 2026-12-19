@@ -280,6 +280,31 @@ try:
         glb=base64.b64decode(export('glb'))
         header_size=struct.unpack_from('<I',glb,12)[0]
         doc=json.loads(glb[20:20+header_size])
+        if os.environ.get('SCULTA_CONTINUOUS_BODY') == '1':
+            body=next(n for n in doc['nodes'] if n.get('name')=='Body')
+            primitive=doc['meshes'][body['mesh']]['primitives'][0]
+            def getter(index,fmt,width):
+                acc=doc['accessors'][index]
+                view=doc['bufferViews'][acc['bufferView']]
+                offset=28+header_size+view.get('byteOffset',0)+acc.get('byteOffset',0)
+                fmt=fmt or {5123:'H',5125:'I'}[acc['componentType']]
+                return struct.unpack_from('<'+fmt*(acc['count']*width),glb,offset)
+            xyz=getter(primitive['attributes']['POSITION'],'f',3)
+            idx=getter(primitive['indices'],None,1)
+            incidence={}
+            for a,b,c in zip(idx[::3],idx[1::3],idx[2::3]):
+                for u,v in [(a,b),(b,c),(c,a)]:
+                    key=tuple(sorted((u,v)))
+                    incidence[key]=incidence.get(key,0)+1
+            # Inputs were 1.8 m, athletic legs (101%), shoulders 120% and arms 92%.
+            height=1.8
+            waist=height*(.625+(.01*.08*.9))
+            knee=height*(.28+(.01*.08*.5))
+            elbow=height*(.115*1.2+.44*.92*.52)
+            for axis,where in [(1,waist),(1,knee),(0,elbow),(0,-elbow)]:
+                ring=[n for (a,b),n in incidence.items() if abs(xyz[3*a+axis]-where)<1e-6 and abs(xyz[3*b+axis]-where)<1e-6]
+                assert len(ring)>=12 and all(n==2 for n in ring),(axis,where,ring)
+            print('PASS waist, knees and elbows use shared edges in the reopened editor GLB',flush=True)
         timeline=next(a for a in doc['animations'] if a['name']=='Timeline')
         sampler=timeline['samplers'][next(c for c in timeline['channels'] if c['target']['path']=='translation')['sampler']]
         def values(key,width):

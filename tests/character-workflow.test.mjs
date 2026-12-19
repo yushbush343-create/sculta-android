@@ -223,3 +223,34 @@ test('original skin swatches enter the renderer in linear light exactly once', a
     assert.deepEqual(body.material.color, hexToLinearRgb(SKIN_TONES[tone]));
   }
 });
+
+test('generated torso and limb stations meet at shared manifold rings',()=>{
+ for(const bodyType of ['average','heavy','petite']){
+  const {marks}=createCharacter({bodyType,hair:{strands:2}});
+  const {positions,indices}=buildBody(marks),edges=new Map();
+  for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+   const a=indices[i+j],b=indices[i+(j+1)%3],k=[Math.min(a,b),Math.max(a,b)].join(',');
+   const uses=edges.get(k)??[];uses.push([a,b]);edges.set(k,uses);
+  }
+  assert.ok([...edges.values()].every(e=>e.length<3&&
+    (e.length===1||e[0][0]===e[1][1]&&e[0][1]===e[1][0])),bodyType+' edge orientation and incidence');
+  const check=(axis,where,label,include=()=>true)=>{
+   let n=0;
+   for(const uses of edges.values()){
+    const [a,b]=uses[0],range=v=>Math.abs(positions[v*3+axis]-where)<1e-6&&include(v);
+    if(!range(a)||!range(b))continue;
+    n++;
+    assert.equal(uses.length,2,bodyType+' '+label+' seam has an open edge');
+   }
+   assert.ok(n>=12,bodyType+' '+label+' needs a real 12-edge ring');
+  };
+  check(1,marks['waist.L'][1],'waist');
+  check(1,marks['chest.L'][1],'chest');
+  check(1,marks['knee.L'][1],'knees');
+  const [shoulder,y]=marks['shoulder.L'],arm=y-marks['wrist.L'][1];
+  for(const sign of [1,-1]){
+   check(0,sign*(shoulder+arm*.52),'elbow');
+   check(0,sign*(shoulder+arm),'wrist');
+  }
+ }
+});
