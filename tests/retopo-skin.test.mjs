@@ -40,3 +40,19 @@ test('barycentric weight transfers retain only the four greatest influences',asy
  assert.ok(Math.abs(skinWeights.reduce((a,b)=>a+b)-1)<1e-6);
  assert.ok(skinWeights.every((w,i)=>w>0&&(!i||w<=skinWeights[i-1])));
 });
+
+test('imported rig clips remap only skeletal tracks and keep source clips immutable',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {retargetCageClips}=await import('../app/src/main/assets/js/retopo.mjs');
+ const root=new T.Bone(),newRoot=new T.Bone(),head=new T.Object3D();
+ const translation=new T.VectorKeyframeTrack(root.uuid+'.position',[0,.8],[0,1,2,3,4,5]);
+ const face=new T.NumberKeyframeTrack(head.uuid+'.morphTargetInfluences',[0,.8],[0,1]);
+ const initial=new T.AnimationClip('Walk',1.5,[translation,face]);
+ const [result]=retargetCageClips([initial],new Map([[root.uuid,newRoot.uuid]]));
+ assert.equal(result.name,'Walk · cage');assert.equal(result.duration,1.5);
+ assert.equal(result.tracks.length,1);
+ assert.equal(result.tracks[0].name,newRoot.uuid+'.position');
+ assert.deepEqual(result.tracks[0].values,translation.values);
+ assert.notEqual(result.tracks[0].values,translation.values);
+ assert.equal(initial.tracks[0].name,root.uuid+'.position');
+});

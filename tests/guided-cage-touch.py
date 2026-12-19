@@ -2,6 +2,7 @@
 from pathlib import Path
 import functools
 import os
+import struct
 import shutil
 from playwright.sync_api import expect, sync_playwright
 import http.server, threading
@@ -162,6 +163,7 @@ with sync_playwright() as p:
             page.tap('#export-button')
             page.wait_for_function('()=>!!window.data')
             if format_name=='scultaproject':
+                rigged_project=page.evaluate('window.data')
                 page.evaluate("()=>window.onNativeImport('Rigged-QuadCage.scultaproject','',window.data)")
                 scene.filter(has_text='QuadCage').first.tap()
                 expect(page.locator('#rigging-status')).to_contain_text('3 BONES')
@@ -178,6 +180,20 @@ with sync_playwright() as p:
                 assert any(c['target']['path']=='rotation' for a in doc['animations'] for c in a['channels'])
         assert not errors,errors
         print('PASS retopo cage promoted, rigged, keyed, reopened, and exported to animated FBX and GLB')
+        if os.environ.get('SCULTA_RETOPO_IMPORTED')=='1':
+            # Include an authored GLB animation in the project scene alongside its editable rig state.
+            original_length=int.from_bytes(data[12:16],'little')
+            doc['animations'][0]['name']='Imported bend'
+            header=json.dumps(doc,separators=(',',':')).encode()
+            header+=b' '*((-len(header))%4)
+            tail=data[20+original_length:]
+            animated=struct.pack('<IIIII',0x46546C67,2,20+len(header)+len(tail),len(header),0x4E4F534A)+header+tail
+            packed=json.loads(base64.b64decode(rigged_project))
+            packed['sceneSnapshot']['data']=base64.b64encode(animated).decode()
+            for rig in packed['rigs']: rig['tracks']=[]
+            hybrid=base64.b64encode(json.dumps(packed,separators=(',',':')).encode()).decode()
+            page.evaluate("data=>window.onNativeImport('Imported-Bend.scultaproject','',data)",hybrid)
+            expect(page.locator('#imported-clip')).to_contain_text('Imported bend')
         if os.environ.get('SCULTA_RETOPO_REST_COPY')=='1':
             page.select_option('#workspace','sculpt')
             scene.filter(has_text='QuadCage').first.tap()
@@ -247,6 +263,15 @@ with sync_playwright() as p:
                             Path(sample).write_bytes(base64.b64decode(page.evaluate('window.data')))
                         page.evaluate("()=>window.onNativeImport('CopiedRig.scultaproject','',window.data)")
                         expect(weighted).to_have_count(1)
+                        if os.environ.get('SCULTA_RETOPO_IMPORTED')=='1':
+                            pick=page.locator('#imported-clip')
+                            cage_clip=pick.locator('option').filter(has_text='Imported bend · cage')
+                            expect(cage_clip).to_have_count(1)
+                            pick.select_option(cage_clip.get_attribute('value'))
+                            weighted.tap()
+                            page.select_option('#rig-bone','bone-2')
+                            page.fill('#animation-time','0.75')
+                            assert abs(float(page.locator('#rig-rotate-z').input_value()))>15
                         continue
                     if f=='binaryfbx':
                         data=base64.b64decode(page.evaluate('window.data'))
@@ -262,6 +287,14 @@ with sync_playwright() as p:
                     assert len(clone_bones)==len(old_bones)==3 and clone_bones.isdisjoint(old_bones)
                     keyed={c['target']['node'] for a in gltf['animations'] for c in a['channels'] if c['target']['path']=='rotation'}
                     assert keyed.intersection(clone_bones) and keyed.intersection(old_bones)
+                    if os.environ.get('SCULTA_RETOPO_IMPORTED')=='1':
+                        clips={a['name']:a for a in gltf['animations']}
+                        original={c['target']['node'] for c in clips['Imported bend']['channels']}
+                        clone={c['target']['node'] for c in clips['Imported bend · cage']['channels']}
+                        assert original and original.issubset(old_bones)
+                        assert clone and clone.issubset(clone_bones)
+                        assert len(clips['Imported bend']['samplers'])==len(clips['Imported bend · cage']['samplers'])
+                        print('PASS imported clip retains its original tracks and gets a selectable copied-rig clip')
                     prim=gltf['meshes'][copied['mesh']]['primitives'][0]
                     acc=gltf['accessors'][prim['attributes']['WEIGHTS_0']]
                     assert acc['count']==42,'40 quads have 42 shared vertices'

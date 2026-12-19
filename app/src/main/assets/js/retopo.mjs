@@ -1,4 +1,4 @@
-import {Vector3, Triangle} from '../vendor/three/build/three.module.js';
+import {AnimationClip,Vector3,Triangle} from '../vendor/three/build/three.module.js';
 
 export const cages = new WeakMap();
 const key = (a,b) => a<b ? a+','+b : b+','+a;
@@ -176,4 +176,22 @@ export function obj(cage) {
   inspect(cage);
   return [ ...cage.points.map(p=>'v '+p.join(' ')), ...cage.edges.map(e=>'l '+e.map(i=>i+1).join(' ')),
     ...cage.faces.map(f=>'f '+f.map(i=>i+1).join(' ')),'' ].join('\n');
+}
+
+
+// Imported tracks are bound to node UUIDs when a scene is opened.
+export function retargetCageClips(clips,bones){
+  const copies=[];
+  for(const clip of clips){
+    const tracks=[];
+    for(const track of clip.tracks){
+      const name=track.name,last=name.lastIndexOf('.');
+      const node=bones.get(name.slice(0,last)),property=name.slice(last+1);
+      if(node&&['position','quaternion','scale'].includes(property)){
+        const copy=track.clone();copy.name=node+'.'+property;tracks.push(copy);
+      }
+    }
+    if(tracks.length)copies.push(new AnimationClip(clip.name+' · cage',clip.duration,tracks,clip.blendMode));
+  }
+  return copies;
 }

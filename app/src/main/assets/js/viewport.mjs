@@ -24,7 +24,7 @@ import {template,autoWeights} from './character.mjs';
 import {Studio} from './studio.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 import {paintings,validatePaint,decodePaintLayer} from './uv.mjs';
-import {cages, inspect} from './retopo.mjs';
+import {cages, inspect, retargetCageClips} from './retopo.mjs';
 import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
 import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
@@ -2744,7 +2744,28 @@ export class ScultaViewport {
     geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(joints,4));
     geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
     const tracks=new Map([...state.tracks].map(([id,track])=>[id,structuredClone(track)]));
-    return skinned=>this.buildRigForMesh(skinned,rig,tracks);
+    return skinned=>{
+      const copy=this.buildRigForMesh(skinned,rig,tracks);
+      const nodeIds=new Map(rig.bones.map(({id})=>[state.bones.get(id).uuid,copy.bones.get(id).uuid]));
+      copy.retopoClips=retargetCageClips(this.importedClips,nodeIds);
+      return copy;
+    };
+  }
+
+  setRetopoClips(state,attach){
+    const clips=state.retopoClips;
+    if(!clips?.length)return;
+    if(attach){
+      this.importedMixer??=new THREE.AnimationMixer(this.modelRoot);
+      this.importedClips=[...this.importedClips,...clips];
+      return;
+    }
+    const selected=this.importedClips[this.importedClip],remove=new Set(clips);
+    if(remove.has(selected)){this.importedAction?.stop();this.importedAction=null;}
+    for(const clip of clips)this.importedMixer?.uncacheClip(clip);
+    this.importedClips=this.importedClips.filter(clip=>!remove.has(clip));
+    if(remove.has(selected)&&this.importedClips.length)this.bindImportedClip(0);
+    else this.importedClip=Math.max(0,this.importedClips.indexOf(selected));
   }
 
   insertLibraryMesh(mesh,prepareRig) {
@@ -2753,7 +2774,7 @@ export class ScultaViewport {
     this.modelRoot.add(mesh);
     try{if(prepareRig)entry.rig=prepareRig(mesh);}
     catch(error){mesh.removeFromParent();throw error;}
-    if(entry.rig){this.riggedMeshes.set(mesh,entry.rig);this.scene.add(entry.rig.helper);}
+    if(entry.rig){this.riggedMeshes.set(mesh,entry.rig);this.scene.add(entry.rig.helper);this.setRetopoClips(entry.rig,true);}
     this.editHistory.push(entry);
     this.trimEditHistory();
     this.hasEdits=true;
@@ -2781,10 +2802,10 @@ export class ScultaViewport {
       destination.push(entry);
       if(undo){
         entry.mesh.removeFromParent();
-        if(entry.rig){this.riggedMeshes.delete(entry.mesh);entry.rig.helper.removeFromParent();}
+        if(entry.rig){this.riggedMeshes.delete(entry.mesh);entry.rig.helper.removeFromParent();this.setRetopoClips(entry.rig,false);}
       }else{
         this.modelRoot.add(entry.mesh);
-        if(entry.rig){this.riggedMeshes.set(entry.mesh,entry.rig);this.scene.add(entry.rig.helper);}
+        if(entry.rig){this.riggedMeshes.set(entry.mesh,entry.rig);this.scene.add(entry.rig.helper);this.setRetopoClips(entry.rig,true);}
       }
       this.hasEdits=undo?entry.hadEdits:true;
       this.refreshRemeshSelection(undo?entry.previous:entry.mesh,false);
