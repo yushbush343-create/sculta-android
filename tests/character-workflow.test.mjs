@@ -423,3 +423,30 @@ test('generated soles follow only their own foot joints while ankles blend into 
   }
  }
 });
+
+test('optional modeled thumbs branch from both palms and remain on the 17-bone hand rig',async()=>{
+ const {createCharacter,rigCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const options={bodyType,facialDetails:false,hair:{strands:1}};
+  const base=createCharacter(options),character=createCharacter({...options,detailHands:true});
+  const {positions,indices}=character.meshes[0],h=character.marks.height;
+  assert.ok(positions.length>base.meshes[0].positions.length,bodyType);
+  const t=buildSculptConnectivity(positions,indices);
+  assert.equal(t.boundaryCount,0);
+  assert.ok(t.vertexFaces.every(ids=>ids.length),bodyType+' orphan');
+  const r=rigCharacter(character);
+  assert.equal(r.rig.bones.length,17);
+  const wrist=base.marks['shoulder.L'][0]+base.marks['shoulder.L'][1]-base.marks['wrist.L'][1];
+  for(const sign of [-1,1]){
+   const thumb=[];
+   for(let i=0;i<positions.length;i+=3)if(sign*positions[i]>wrist+.025*h&&positions[i+2]>.032*h)thumb.push(i);
+   assert.ok(thumb.length>=10,bodyType+' thumb silhouette');
+   const hand=r.rig.boneIndexById.get(sign>0?'hand.L':'hand.R');
+   assert.ok(thumb.every(i=>{
+    const influence=r.influences[i/3];
+    return influence.weights[influence.boneIndices.indexOf(hand)]===1;
+   }),bodyType+' thumb hand binding');
+  }
+ }
+});

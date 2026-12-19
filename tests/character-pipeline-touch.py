@@ -30,6 +30,8 @@ try:
         page.tap('#original-character summary')
         page.select_option('#original-body', 'athletic')
         page.fill('#original-height', '1.8')
+        if os.environ.get('SCULTA_HAND_THUMBS')=='1':
+            page.locator('#original-thumbs').check()
         if os.environ.get('SCULTA_ANATOMY_GUIDE') == '1':
             page.tap('#original-proportions > summary')
             page.tap('#original-anatomy-guide > summary')
@@ -344,6 +346,14 @@ try:
         assert abs(pos['max'][1] - 1.8) < .001 and abs(pos['min'][1]) < .001, pos
         expected_width = 2 * (.115 * 1.20 + .44 * .92 + .1) * 1.8
         assert abs(pos['max'][0] - pos['min'][0] - expected_width) < .002, pos
+        if os.environ.get('SCULTA_HAND_THUMBS')=='1':
+            view=doc['bufferViews'][pos['bufferView']]
+            offset=28+header_size+view.get('byteOffset',0)+pos.get('byteOffset',0)
+            points=struct.unpack_from('<'+'f'*(pos['count']*3),glb,offset)
+            for side in (-1,1):
+                tip=pos['max'][0] if side>0 else -pos['min'][0]
+                assert sum(side*points[i]>tip-.077*1.8 and abs(points[i+2])>.032*1.8 for i in range(0,len(points),3))>=10
+
         saved = export('scultaproject')
         page.evaluate("async bytes => window.onNativeImport('Original.scultaproject','',bytes)", saved)
         expect(page.locator('#toast')).to_contain_text('Opened project', timeout=16000)
@@ -481,6 +491,8 @@ try:
         page.locator('.scene-item').filter(has_text='Body').first.tap()
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=10000)
         assert not errors, errors
+        if os.environ.get('SCULTA_HAND_THUMBS')=='1':
+            print('PASS modeled thumbs survive the original-character workflow, project reopen and animated FBX',flush=True)
         if file := os.environ.get('SCULTA_TEST_FBX'):
             Path(file).write_bytes(fbx)
         print('PASS: touch appearance, pre-bind correction, editable rig, IK/FK, heat-map, playback, project reopen, rebuild and animated FBX')

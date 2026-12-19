@@ -89,14 +89,14 @@ export function bindOriginalCharacter(createScene, notify) {
     input.addEventListener('input',()=>{display(input);if(proportions.includes(input)||input===el('hair-curl'))groom.invalidate();clearPreview();});
   }
   el('hair-style').onchange=()=>{groom.invalidate();clearPreview();};
-  for(const id of ['height','skin','iris','hair-color','hair-length','hair-density'])el(id).addEventListener('input',()=>{
+  for(const id of ['height','skin','iris','hair-color','hair-length','hair-density','thumbs'])el(id).addEventListener('input',()=>{
     if(id==='height'||id==='hair-length')groom.invalidate();clearPreview();
   });
 
   function spec(){
     if(!['height','hair-length','hair-density'].every(id=>el(id).reportValidity()))return null;
     return {
-      name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,
+      name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,detailHands:el('thumbs').checked,
       proportions:{height:100,...bodyOverrides()},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
       skinTone:el('skin').value,irisColor:el('iris').value,

@@ -67,3 +67,18 @@ if "--rigid-palms" in sys.argv[sys.argv.index("--") + 1:]:
     assert any((p[i]-q[i]).length>.02*height for i in palm)
     assert max(abs((p[i]-p[anchor]).length-(q[i]-q[anchor]).length) for i in palm)<1e-5*height
     print(f'PASS Blender: {len(palm)} palm vertices retain their pairwise distances while the animated arm moves')
+
+if "--thumbs" in sys.argv[sys.argv.index("--") + 1:]:
+    for sign in (-1,1):
+        tip=max(sign*point.x for point in points)
+        thumb=[i for i,v in enumerate(points) if sign*v.x>=tip-.077*height and abs(v.y)>.032*height]
+        assert len(thumb)>=10,(sign,len(thumb))
+        hand=[tuple(f.vertices) for f in body.data.polygons if len(f.vertices)==3
+              and all(sign*points[i].x>=tip-.105*height for i in f.vertices)]
+        assert len(hand)>90
+        tree=BVHTree.FromPolygons(points,hand,all_triangles=True)
+        intersections=[(a,b) for a,b in tree.overlap(tree) if a<b and set(hand[a]).isdisjoint(hand[b])]
+        assert not intersections,(sign,len(intersections))
+        anchor=thumb[0]
+        assert max(abs((p[i]-p[anchor]).length-(q[i]-q[anchor]).length) for i in thumb)<1e-5*height
+    print('PASS Blender: attached thumbs have no neutral hand crossings and stay rigid during the wave')

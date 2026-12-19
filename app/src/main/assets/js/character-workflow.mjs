@@ -57,6 +57,35 @@ function loft(points,radii,spans,{capEnd=false,omit=null}={}){
   }
   return {positions,indices};
 }
+function extendThumb(arm,side,height,row,col){
+  // The front of a palm is a ten-edge socket shared with its skin. Round the
+  // thumb as it leaves that rim, rather than overlapping a separate mesh.
+  const rim=[];
+  for(let i=0;i<=4;i++)rim.push(row*RING+(col+i)%RING);
+  for(let i=4;i>=0;i--)rim.push((row+1)*RING+(col+i)%RING);
+  const center=[0,1,2].map(axis=>rim.reduce((sum,id)=>sum+arm.positions[id*3+axis],0)/rim.length);
+  let previous=rim;
+  for(const [dx,dy,dz,rx,ry] of [[.004,-.003,.012,.009,.010],[.011,-.006,.025,.007,.008],[.016,-.008,.033,.004,.005]]){
+    const start=arm.positions.length/3,ring=[];
+    for(const id of rim){
+      const u=(arm.positions[id*3]-center[0])/(height*.009),v=(arm.positions[id*3+1]-center[1])/(height*.012);
+      const length=Math.hypot(u,v);
+      ring.push(arm.positions.length/3);
+      arm.positions.push(center[0]+height*(side*dx+rx*u/length),
+        center[1]+height*(dy+ry*v/length),center[2]+dz*height);
+    }
+    for(let k=0;k<ring.length;k++){
+      const next=(k+1)%ring.length;
+      arm.indices.push(previous[k],previous[next],start+k,previous[next],start+next,start+k);
+    }
+    previous=ring;
+  }
+  const tip=arm.positions.length/3;
+  arm.positions.push(center[0]+side*.017*height,center[1]-.009*height,center[2]+.035*height);
+  for(let k=0;k<previous.length;k++)arm.indices.push(previous[k],previous[(k+1)%previous.length],tip);
+  return arm;
+}
+
 function extendFoot(leg,x,ankle,height){
   // Shared downward-facing ankle ring, then an instep and a beveled flat sole.
   // The forefoot extends forward without tilting the ring through the floor.
@@ -97,7 +126,7 @@ function stitchRings(lower,upper,ticks=Array.from({length:lower.length+1},(_,i)=
 }
 
 // A T-pose body built from the anatomy landmarks. Heads carry the face, so they get the extra detail.
-export function buildBody(marks) {
+export function buildBody(marks,{detailHands=false}={}) {
   const H = marks.height, P = (n) => marks[n];
   const parts = [], headH = marks.crown[1] - marks.chin[1], headR = headH * .42, hipX = P('hip.L')[0];
   // Shallower front-to-back cross sections preserve front-view width and joint landmarks.
@@ -131,8 +160,11 @@ export function buildBody(marks) {
     // forearm bellies, narrow wrists, palms and rounded closed hand ends.
     const armProfile=[[.023,.023],[.027,.029],[.020,.0215],[.024,.026],[.015,.020],
       [.012,.023],[.010,.021],[.006,.015]].map(pair=>pair.map(radius=>radius*H));
-    parts.push(loft([[s*shoulderX,y-H*.004,0],armAt(.20),armAt(.52),armAt(.65),armAt(1),
-      handAt(.032),handAt(.066),handAt(.10)],armProfile,[2,2,2,2,1,2,2],{capEnd:true}));
+    const thumbRow=9,thumbCol=s>0?10:4;
+    const arm=loft([[s*shoulderX,y-H*.004,0],armAt(.20),armAt(.52),armAt(.65),armAt(1),
+      handAt(.032),handAt(.066),handAt(.10)],armProfile,[2,2,2,2,1,2,2],{capEnd:true,
+        omit:detailHands?(row,k)=>row===thumbRow&&(k-thumbCol+RING)%RING<4:null});
+    parts.push(detailHands?extendThumb(arm,s,H,thumbRow,thumbCol):arm);
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
     const leg=loft([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
@@ -191,7 +223,7 @@ export function createCharacter(spec = {}) {
   const controls = proportionControls(s.bodyType, s.proportions), marks = anatomyLandmarks(controls, s.heightMeters);
   const problems = checkAnatomy(marks);
   if (problems.length) throw new RangeError(`These proportions are not human: ${problems[0]}`);
-  const built = buildBody(marks);
+  const built = buildBody(marks,{detailHands:s.detailHands===true});
   const landmarks = faceLandmarks(built.head);
   const {firstVertex,vertexCount,neckTop,chinY,headH}=built.head;
   const body=applyFaceFeatures(built.positions,landmarks,s.face,headH,id=>id<firstVertex||id>=firstVertex+vertexCount);
@@ -256,7 +288,8 @@ function stabilizeTemplatePalms(character,joints,dense,rig){
     for(let v=0;v<p.length/3;v++){
       const x=side*p[3*v];
       if(x<=from)continue;
-      blendLocalRigWeight(dense,width,v,hand,Math.min(1,(x-from)/(to-from)));
+      const thumb=character.spec.detailHands===true&&x>templateWrist+.023*h&&p[3*v+2]>.027*h;
+      blendLocalRigWeight(dense,width,v,hand,thumb?1:Math.min(1,(x-from)/(to-from)));
     }
   }
 }
