@@ -1852,6 +1852,89 @@ const server=http.createServer((req,res)=>{
    assert.equal(json.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
    console.log('PASS multires UV0/UV1 texture, authored-level undo/redo, project reopen and GLB');
   }
+  if(process.env.SCULTA_MULTIRES_GROUPS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture('secondary',4,true));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('[data-view=front]');
+   await page.tap('#sculpt-mode-toggle');
+   await page.evaluate(()=>{
+    const m=qaView.selectedObject,g=m.geometry,a=m.material,b=a.clone();
+    a.name='Pine cloth';b.name='Copper dye';b.color.set('#e18256');
+    b.map=b.map.clone();b.map.channel=0;
+    m.material=[a,b];g.clearGroups();
+    g.addGroup(0,g.index.count/2,1);g.addGroup(g.index.count/2,g.index.count/2,0);
+    qaView.replaceMask(Float32Array.from({length:g.attributes.position.count},(_,i)=>i%13===0?.4:0));
+   });
+   const groups=()=>page.evaluate(()=>{
+    const m=qaView.selectedObject;
+    return {slots:m.material.map(t=>[t.name,t.map.channel]),ranges:m.geometry.groups.map(g=>[g.start,g.count,g.materialIndex])};
+   });
+   const waitSave=async(format)=>{
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format',format);await page.tap('#export-button');
+    for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
+   };
+   const before=await mesh(),base=await groups();
+   await page.selectOption('#level-method','smooth');
+   await page.tap('#level-add');
+   assert.equal(await page.locator('#level-select').inputValue(),'1','Grouped subdivision should create a level.');
+   const next=await mesh(),fineGroups=await groups();
+   assert.deepEqual(fineGroups.slots,base.slots);
+   assert.deepEqual(fineGroups.ranges,base.ranges.map(([start,count,slot])=>[start*4,count*4,slot]));
+   assert.equal(next.idx.length,before.idx.length*4);
+   assert.equal(next.mask.length,next.p.length/3);
+   assert.equal(next.uv1.length,next.p.length/3*2);
+   await dab();const authored=await mesh();assert.notDeepEqual(authored.p,next.p);
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),next);assert.deepEqual(await groups(),fineGroups);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),authored);
+   await waitSave('scultaproject');
+   const saved=await page.evaluate(()=>snapshot);
+   const tampered=await page.evaluate(async(encoded)=>{
+    const {packProject,unpackProject}=await import('/js/project-core.mjs');
+    const {base64ToBytes,bytesToBase64}=await import('/js/core.mjs');
+    const file=unpackProject(base64ToBytes(encoded)),{project}=file;
+    const bytes=file.bytes??base64ToBytes(project.sceneSnapshot.data),head=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const oldLength=head.getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+oldLength)));
+    const node=doc.nodes.find(n=>n.extras?.scultaLevels?.version===4);
+    for(const group of node.extras.scultaLevels.groups)group[2]=1-group[2];
+    const json=new TextEncoder().encode(JSON.stringify(doc)),length=(json.length+3)&~3;
+    const output=new Uint8Array(bytes.length-oldLength+length),view=new DataView(output.buffer);
+    output.set(bytes.subarray(0,20));output.fill(32,20,20+length);output.set(json,20);
+    output.set(bytes.subarray(20+oldLength),20+length);
+    view.setUint32(8,output.length,true);view.setUint32(12,length,true);
+    return bytesToBase64(packProject(project,output));
+   },saved);
+   await page.evaluate(encoded=>onNativeImport('bad-material-levels.scultaproject','',encoded),tampered);
+   assert.match(await page.locator('#toast').textContent(),/material groups do not match the displayed mesh/i);
+   assert.deepEqual(await mesh(),authored);assert.deepEqual(await groups(),fineGroups);
+   await page.evaluate(encoded=>onNativeImport('ordered-material-levels.scultaproject','',encoded),saved);
+   assert.deepEqual(await mesh(),authored);assert.deepEqual(await groups(),fineGroups);
+   if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),authored);assert.deepEqual(await groups(),fineGroups);
+   await waitSave('glb');
+   const glb=Buffer.from(await page.evaluate(()=>snapshot),'base64');
+   const doc=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12))),parts=doc.meshes[0].primitives;
+   assert.equal(parts.length,2);
+   assert.deepEqual(parts.map(p=>doc.materials[p.material].name),['Copper dye','Pine cloth']);
+   assert.deepEqual(parts.map(p=>doc.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord),[0,1]);
+   assert.deepEqual(parts.map(p=>doc.accessors[p.indices].count),fineGroups.ranges.map(([,count])=>count));
+   if(process.env.SCULTA_MULTIRES_GROUPS_GLB)fs.writeFileSync(process.env.SCULTA_MULTIRES_GROUPS_GLB,glb);
+   await page.tap('#layer-add');await dab();
+   const withLayer=await mesh();assert.notDeepEqual(withLayer.p,authored.p);
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
+   await waitSave('scultaproject');
+   await page.evaluate(()=>onNativeImport('coarse-layered-material-levels.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
+   if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+   await page.selectOption('#level-select','1');
+   assert.deepEqual(await mesh(),withLayer);assert.deepEqual(await groups(),fineGroups);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
+   console.log('PASS grouped smooth multires, authored layers, texture UVs, exact history, project reopen and GLB');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

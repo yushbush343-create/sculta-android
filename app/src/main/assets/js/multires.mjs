@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three/build/three.module.js';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {compose} from './sculpt-layers.mjs';
+import {validOrderedMaterialGroups} from './project-material-groups.mjs';
 
 // Keep live geometry out of Three.js userData and ordinary GLB exports.
 export const levelsFor = new WeakMap();
@@ -11,7 +12,14 @@ export const MAX_LEVEL = 5;
 const MAX_VERTICES = 60000;
 const LEVEL_ATTRIBUTES=['position','uv','uv1','color'];
 
-export function startLevels(geometry,mask) {
+const readGroups=geometry=>geometry.groups.map(({start,count,materialIndex})=>[start,count,materialIndex]);
+function requireLevelGroups(groups,count,materialCount){
+  if(!Array.isArray(groups)||groups.some(g=>!Array.isArray(g)||g.length!==3)||
+     !validOrderedMaterialGroups(groups,count,materialCount))
+    throw Error('Invalid subdivision material groups.');
+}
+
+export function startLevels(geometry,mask,{materialCount=0}={}) {
   const position=geometry.attributes.position;
   if (!geometry.index || !position || !geometry.index.count || geometry.index.count%3 ||
       position.itemSize!==3 || position.count>MAX_VERTICES ||
@@ -25,7 +33,8 @@ export function startLevels(geometry,mask) {
     if(attr&&(!widths.includes(attr.itemSize)||attr.count!==position.count))
       throw Error(name+' vertex count or item size does not match mesh positions.');
   }
-  return {active:0,levels:[{geometry,mask}]};
+  if(materialCount)requireLevelGroups(readGroups(geometry),geometry.index.count,materialCount);
+  return {active:0,levels:[{geometry,mask}],...(materialCount?{materialCount}:{})};
 }
 
 export function refreshGeometry(geometry) {
@@ -102,6 +111,8 @@ export function subdivide(state,method='linear') {
   if(active!==levels.length-1) throw Error('Switch to the highest level before subdividing.');
   const parent=levels[active], source=parent.geometry;
   const index=source.index.array, n=source.attributes.position.count;
+  const groups=state.materialCount?readGroups(source):null;
+  if(groups)requireLevelGroups(groups,index.length,state.materialCount);
   if(active>=MAX_LEVEL || index.length*4>MAX_TRIANGLES*3)
     throw Error('Mobile limit reached. Use at most 5 subdivisions and 40,000 triangles.');
   const edges=new Map(), pairs=[];
@@ -126,6 +137,8 @@ export function subdivide(state,method='linear') {
   if(smooth)buildSculptConnectivity(positions,triangles);
   const geometry=new THREE.BufferGeometry();
   geometry.setIndex(new THREE.BufferAttribute(triangles,1));
+  // Each parent triangle emits four contiguous children in the same slot.
+  if(groups)for(const [start,count,slot] of groups)geometry.addGroup(start*4,count*4,slot);
   geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
   for(const name of LEVEL_ATTRIBUTES) {
     const attr=source.attributes[name];
@@ -202,8 +215,11 @@ export function packLevels(state) {
     const attr=base.attributes[name];
     if(attr) attributes[name]={width:attr.itemSize,data:encode(attributeData(attr))};
   }
-  const version=state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
+  const {materialCount}=state,groups=materialCount?readGroups(base):null;
+  if(groups)requireLevelGroups(groups,base.index.count,materialCount);
+  const version=groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
   return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
+    ...(groups?{groups,materialCount}:{}),
     levels:state.levels.map(({geometry,detail,mask,method})=>({
       regions:saveRegions(geometry),...(method==='smooth'?{method}:{}),
       detail:detail && encode(detail),mask:mask && encode(mask)
@@ -219,8 +235,8 @@ function decode(data,Type,max) {
   return array;
 }
 
-export function unpackLevels(data) {
-  if(![1,2,3].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
+export function unpackLevels(data,{materialCount=0}={}) {
+  if(![1,2,3,4].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
   if(data.version<3&&(data.version===2)!==Boolean(data.attributes?.uv1))
@@ -236,7 +252,14 @@ export function unpackLevels(data) {
     geometry.setAttribute(name,new THREE.BufferAttribute(array,attr.width));
   }
   geometry.setIndex(new THREE.BufferAttribute(decode(data.indices,Uint32Array,MAX_TRIANGLES*3/4),1));
-  const state=startLevels(geometry);
+  if(data.version===4){
+    if(data.materialCount!==materialCount)throw Error('Subdivision material groups do not match the mesh.');
+    requireLevelGroups(data.groups,geometry.index.count,materialCount);
+    for(const [start,count,slot] of data.groups)geometry.addGroup(start,count,slot);
+  }else if(materialCount||data.groups!==undefined||data.materialCount!==undefined){
+    throw Error('Missing or unexpected subdivision material groups.');
+  }
+  const state=startLevels(geometry,undefined,{materialCount});
   refreshGeometry(geometry);
   data.levels.forEach((saved,i)=>{
     if(saved.method!=null&&(i===0||data.version<3))throw Error('Invalid saved subdivision method.');

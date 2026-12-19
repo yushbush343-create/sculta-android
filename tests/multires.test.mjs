@@ -217,3 +217,29 @@ test('multires redo rebuilds a smooth level rather than substituting the current
  assert.deepEqual(mesh.geometry.attributes.position.array,p);
  assert.equal(levelsFor.get(mesh).levels[1].method,'smooth');
 });
+
+test('ordered material groups follow child triangles through mixed subdivision and strict snapshots',()=>{
+  const original=plane();
+  original.addGroup(0,3,1);
+  original.addGroup(3,3,0);
+  const state=startLevels(original,Float32Array.of(0,.5,1,.25),{materialCount:2});
+  subdivide(state,'linear');
+  subdivide(state,'smooth');
+  const groups=geometry=>geometry.groups.map(({start,count,materialIndex})=>[start,count,materialIndex]);
+  assert.deepEqual(state.levels.map(l=>groups(l.geometry)),[
+    [[0,3,1],[3,3,0]], [[0,12,1],[12,12,0]], [[0,48,1],[48,48,0]]]);
+  const data=packLevels(state);
+  assert.equal(data.version,4);
+  assert.deepEqual(data.groups,groups(original));
+  const read=unpackLevels(data,{materialCount:2});
+  assert.deepEqual(read.levels.map(l=>groups(l.geometry)),state.levels.map(l=>groups(l.geometry)));
+  assert.deepEqual(packLevels(read),data);
+  assert.throws(()=>unpackLevels(data,{materialCount:1}),/material groups/i);
+  assert.throws(()=>unpackLevels({...data,groups:[[0,3,0],[4,3,1]]},{materialCount:2}),/material groups/i);
+  assert.throws(()=>unpackLevels({...data,groups:[[0,3,0],[3,3,0]]},{materialCount:2}),/material groups/i);
+  assert.throws(()=>unpackLevels({...data,version:3},{materialCount:2}),/material groups/i);
+  const geometry=read.levels[2].geometry;
+  geometry.groups[0].count-=3;
+  assert.throws(()=>subdivide(read),/material groups/i);
+  assert.equal(read.levels.length,3);
+});

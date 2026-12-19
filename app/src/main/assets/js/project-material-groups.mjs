@@ -1,7 +1,7 @@
 import * as T from '../vendor/three/build/three.module.js';
 
 const marker='scultaMaterialGroups';
-function validGroups(groups,indexCount,materialCount){
+export function validOrderedMaterialGroups(groups,indexCount,materialCount){
  if(!Array.isArray(groups)||groups.length<2||groups.length>256||
    !Number.isInteger(materialCount)||materialCount<1||materialCount>8)return false;
  const slots=new Set();
@@ -20,7 +20,7 @@ export function captureProjectMaterialGroups(mesh){
     !index||!Array.isArray(materials)||g.drawRange.start!==0||g.drawRange.count<index.count||
     index.count>300000||g.attributes.position.count>100000)return;
  const groups=g.groups.map(({start,count,materialIndex})=>[start,count,materialIndex]);
- if(validGroups(groups,index.count,materials.length))return {version:1,groups,materialCount:materials.length};
+ if(validOrderedMaterialGroups(groups,index.count,materials.length))return {version:1,groups,materialCount:materials.length};
 }
 
 export function projectMaterialIds(mesh){
@@ -58,7 +58,7 @@ export function restoreProjectMaterialGroups(scene,associations,project){
   const first=parts[0],firstGeometry=first?.geometry,vertexCount=firstGeometry?.attributes.position?.count;
   const count=groups.reduce((n,g)=>n+(Number.isSafeInteger(g[1])?g[1]:NaN),0);
   if(!Number.isInteger(vertexCount)||vertexCount<1||vertexCount>100000||
-    !Number.isInteger(count)||count>300000||!validGroups(groups,count,materialCount))
+    !Number.isInteger(count)||count>300000||!validOrderedMaterialGroups(groups,count,materialCount))
    throw error();
   const attributes=Object.entries(firstGeometry.attributes),indices=new Uint32Array(count);
   const materials=new Array(materialCount),geometry=new T.BufferGeometry();

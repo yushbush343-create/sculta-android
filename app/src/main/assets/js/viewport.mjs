@@ -1282,10 +1282,15 @@ export class ScultaViewport {
   addSculptLevel(mesh = this.selectedObject, record = true, method='linear') {
     requireBaked(mesh);
     if (!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
-        Array.isArray(mesh.material) || this.riggedMeshes.has(mesh.uuid) || this.componentMode !== 'object' ||
+        this.riggedMeshes.has(mesh.uuid) || this.componentMode !== 'object' ||
         this.modifierStacks.get(mesh.uuid)?.length || this.sculptStroke)
-      throw Error('Finish the stroke and use an unrigged, single-material mesh without modifiers.');
-    const state = levelsFor.get(mesh) || startLevels(mesh.geometry,mesh.userData.scultaMask);
+      throw Error('Finish the stroke and use an unrigged static mesh without modifiers.');
+    const materialCount=Array.isArray(mesh.material)?mesh.material.length:0;
+    if(Array.isArray(mesh.material)&&!captureProjectMaterialGroups(mesh))
+      throw Error('Subdivision needs complete ordered material groups across at most eight slots.');
+    const state = levelsFor.get(mesh) || startLevels(mesh.geometry,mesh.userData.scultaMask,{materialCount});
+    if((state.materialCount??0)!==materialCount)
+      throw Error('Subdivision material groups do not match the existing levels.');
     const next = mesh.geometry.index.count/3*4;
     let total = next;
     this.modelRoot.traverse(object => {
@@ -1694,12 +1699,18 @@ export class ScultaViewport {
         const saved=mesh.userData.scultaLevels;
         delete mesh.userData.scultaLevels;
         if(project){
-          const state=unpackLevels(saved);
+          const state=unpackLevels(saved,{materialCount:Array.isArray(mesh.material)?mesh.material.length:0});
           if(Object.hasOwn(saved,'layerPreview')){
             layerPreview=saved.layerPreview;
             if(!Object.hasOwn(mesh.userData,'scultaLayers')||!Number.isInteger(layerPreview)||
                layerPreview<0||layerPreview>=state.levels.length-1||state.active!==state.levels.length-1)
               throw Error('Invalid sculpt layer preview level.');
+          }
+          if(state.materialCount){
+            const expected=state.levels[layerPreview??state.active].geometry.groups,actual=mesh.geometry.groups;
+            if(expected.length!==actual.length||expected.some((group,i)=>group.start!==actual[i].start||
+               group.count!==actual[i].count||group.materialIndex!==actual[i].materialIndex))
+              throw Error('Subdivision material groups do not match the displayed mesh.');
           }
           levelTriangles+=state.levels.at(-1).geometry.index.count/3;
           if(levelTriangles>60000)throw Error('Project exceeds the multiresolution triangle limit.');
