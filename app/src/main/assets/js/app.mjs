@@ -1,3 +1,4 @@
+import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindLandscape} from './landscape.mjs';
@@ -1183,6 +1184,7 @@ el('sculpt-mask-clear').addEventListener('click', () => {
   try { viewport?.clearSculptMask(); renderSculptPanel(); notify('Mask cleared.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
+el('sculpt-brush').replaceChildren(...SCULPT_BRUSH_LIBRARY.map(({id,label})=>new Option(label,id)));
 el('sculpt-brush').addEventListener('change', (event) => {
   try { viewport?.updateSculptSettings({ brush: event.target.value }); }
   catch (error) { notify(error.message || String(error), true); }

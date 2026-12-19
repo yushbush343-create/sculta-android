@@ -359,6 +359,32 @@ const server=http.createServer((req,res)=>{
   const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
   await page.locator('#sculpt-adaptive-status').filter({hasText:/untextured static mesh|UV set|UV coordinate set/}).waitFor();
   assert.deepEqual(await mesh(),beforeGuard);
+  if(process.env.SCULTA_SCULPT_BRUSH_LIBRARY==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const listed=await page.locator('#sculpt-brush option').evaluateAll(options=>options.map(o=>o.value));
+   const library=await page.evaluate(async()=>(await import('/js/sculpt-brush-library.mjs')).SCULPT_BRUSH_LIBRARY.map(x=>x.id));
+   assert.deepEqual(listed,library);
+   await page.selectOption('#sculpt-brush','spread');
+   await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=1;
+    radius.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   const before=await mesh();await dab();
+   const after=await mesh();
+   assert.deepEqual(after.idx,before.idx);
+   assert.ok(after.p.some((v,i)=>i%3===0&&v>before.p[i]+1e-5));
+   assert.ok(after.p.every((v,i)=>i%3!==2||v===before.p[i]));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),after);
+   await page.selectOption('#sculpt-brush','draw');
+   await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=.35;
+    radius.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   console.log('PASS shared brush library and live Spread shape with exact undo/redo');
+  }
   if(process.env.SCULTA_ADAPTIVE_FIRST_MASK==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();

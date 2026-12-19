@@ -1,3 +1,5 @@
+import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
+
 function vector3(value, label) {
   if (!Array.isArray(value) || value.length !== 3 || value.some((item) => !Number.isFinite(Number(item)))) {
     throw new TypeError(`${label} must contain three finite numbers.`);
@@ -122,8 +124,6 @@ function alphaWeight(alpha,r) {
   return 1;
 }
 
-const SCULPT_BRUSHES = new Set(['scrape','rotate','elastic','draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch']);
-
 function normalizedVector(value, label) {
   const vector = vector3(value, label);
   const length = Math.hypot(...vector);
@@ -145,7 +145,9 @@ export function applySculptBrushSample({
 } = {}) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
-  if (!SCULPT_BRUSHES.has(brush)) throw new TypeError(`Unsupported sculpt brush: ${String(brush)}.`);
+  const definition=sculptBrushDefinition(brush);
+  if(!definition)throw new TypeError(`Unsupported sculpt brush: ${String(brush)}.`);
+  const {kind,scale,side,needsDrag,needsNeighbors}=definition;
   if(![-1,1].includes(rotation)) throw Error('Invalid brush rotation direction.');
   if(!['round','ring','soft','ridges','stamp'].includes(alpha)) throw Error('Invalid brush alpha.');
   const origin = vector3(center, 'Brush center');
@@ -168,10 +170,10 @@ export function applySculptBrushSample({
   if (vertexNormals != null && (!(vertexNormals instanceof Float32Array || vertexNormals instanceof Float64Array) || vertexNormals.length !== positions.length)) {
     throw new TypeError('Vertex normals must match the position array.');
   }
-  if (brush === 'smooth' && (!Array.isArray(neighbors) || neighbors.length !== vertexCount)) {
+  if (needsNeighbors && (!Array.isArray(neighbors) || neighbors.length !== vertexCount)) {
     throw new TypeError('Smooth brush requires one neighbor list per vertex.');
   }
-  const drag = ['grab','elastic'].includes(brush) ? vector3(grabDelta, 'Grab delta') : null;
+  const drag = needsDrag ? vector3(grabDelta, 'Grab delta') : null;
   const mirrorOrigin = vector3(symmetryOrigin, 'Symmetry origin');
   const centers = [{ center: origin, normal: direction, drag, parity:1, signs:[1,1,1] }];
   let stampWeight;
@@ -204,7 +206,7 @@ export function applySculptBrushSample({
   if (spatialIndex && spatialIndex.positions !== positions) throw new TypeError('Spatial index must match positions.');
   const candidates = spatialIndex ? [...new Set(centers.flatMap(sample=>spatialIndex.query(sample.center,brushRadius)))].sort((a,b)=>a-b) : null;
   const dirty = [];
-  const original = spatialIndex && brush !== 'smooth' && positions instanceof Float32Array ? positions : new Float32Array(positions);
+  const original = spatialIndex && !needsNeighbors && positions instanceof Float32Array ? positions : new Float32Array(positions);
   const radiusSquared = brushRadius * brushRadius;
   let changedCount = 0;
   for (let i = 0; i < (candidates?.length ?? vertexCount); i += 1) {
@@ -230,44 +232,42 @@ export function applySculptBrushSample({
     const amount = brushStrength * influence;
     if (amount <= 1e-8) continue;
     let delta = [0, 0, 0];
-    if (brush === 'draw' || brush === 'clay' || brush === 'crease') {
-      const sign = brush === 'crease' ? -1 : 1;
-      const clayScale = brush === 'clay' ? 0.65 : 1;
-      delta = best.normal.map((value) => value * displacement * influence * sign * clayScale);
-    } else if (brush === 'rotate') {
+    if (kind==='height') {
+      delta = best.normal.map((value) => value * displacement * influence * scale);
+    } else if (kind==='rotate') {
       // Rodrigues rotation about the hit normal, reversing handedness under reflection.
       const [x,y,z]=point.map((v,i)=>v-best.center[i]);
       const [a,b,c]=best.normal;
       const dot=x*a+y*b+z*c, angle=amount*rotation*best.parity;
       const cross=[b*z-c*y,c*x-a*z,a*y-b*x];
       delta=[x,y,z].map((v,i)=>(v-dot*best.normal[i])*(Math.cos(angle)-1)+cross[i]*Math.sin(angle));
-    } else if (brush === 'elastic') {
+    } else if (kind==='elastic') {
       const r=point.map((x,i)=>(x-best.center[i])/brushRadius);
       const d2=r.reduce((sum,x)=>sum+x*x,0);
       const projection=r.reduce((sum,x,i)=>sum+x*best.drag[i],0);
       const decay=amount/Math.sqrt(1+4*d2);
       delta=best.drag.map((x,i)=>decay*(x+r[i]*projection/(.25+d2)));
-    } else if (brush === 'flatten' || brush === 'scrape') {
+    } else if (kind==='plane') {
       const signedDistance = (point[0] - best.center[0]) * best.normal[0] +
         (point[1] - best.center[1]) * best.normal[1] +
         (point[2] - best.center[2]) * best.normal[2];
-      if(brush==='scrape' && signedDistance<=0) continue;
+      if(side==='above'&&signedDistance<=0||side==='below'&&signedDistance>=0)continue;
       delta = best.normal.map((value) => -value * signedDistance * amount);
-    } else if (brush === 'grab') {
+    } else if (kind==='grab') {
       delta = best.drag.map((value) => value * amount);
-    } else if (brush === 'pinch') {
+    } else if (kind==='tangent') {
       const toward = best.center.map((value, axis) => value - point[axis]);
       const alongNormal = toward.reduce((sum, value, axis) => sum + value * best.normal[axis], 0);
       const tangent = toward.map((value, axis) => value - best.normal[axis] * alongNormal);
-      delta = tangent.map((value) => value * amount);
-    } else if (brush === 'inflate') {
+      delta = tangent.map((value) => value * amount * scale);
+    } else if (kind==='normal') {
       const candidate = vertexNormals
         ? Array.from(vertexNormals.subarray(offset, offset + 3))
         : point.map((value, axis) => value - best.center[axis]);
       const vertexNormal = Math.hypot(...candidate) < 1e-8
         ? best.normal : normalizedVector(candidate, `Vertex ${vertex} normal`);
-      delta = vertexNormal.map((value) => value * displacement * influence);
-    } else if (brush === 'smooth') {
+      delta = vertexNormal.map((value) => value * displacement * influence * scale);
+    } else if (kind==='neighbors') {
       const adjacent = neighbors[vertex];
       if (!Array.isArray(adjacent) || !adjacent.length || adjacent.some((id) => !Number.isInteger(id) || id < 0 || id >= vertexCount)) continue;
       const average = [0, 0, 0];

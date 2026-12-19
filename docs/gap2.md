@@ -18,8 +18,8 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 12. Chunk processing — bounded signed blocks and live progress verified; broader streaming pending
 - [ ] 13. Parallel operations — opt-in two-worker sparse signing and serial fallback verified in Chromium; native performance and broader parallel paths pending
 - [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; GPU/native memory profiling pending
-- [ ] 15. Unified advanced brush engine
-- [ ] 16. 30-brush library
+- [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior and native acceptance pending
+- [ ] 16. 30-brush library — 14 selectable brushes
 - [ ] 17. Custom brush editor
 - [ ] 18. Multires subdivision
 - [ ] 19. Nondestructive sculpt layers
@@ -126,6 +126,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [x] ~~Move remesh normal/bounds preparation off the UI thread and transfer 16-bit render indices when the vertex count fits. Chromium observed no main-thread normal or bound calculation during Apply and exported 16-bit GLB indices. The 3,072-triangle fixture saves 18,432 bytes of index data in transfer and in the render index buffer. Boundary index 65,535 and wider fallback are unit-covered.~~
 - [ ] High-resolution sculpting and memory benchmarks.
+- [x] ~~Use one brush library for editor choices, stroke routing, and required drag/neighbor inputs. Keep existing brush IDs and add distinct Fill dents, Deflate, and Spread effects (14 brushes total). Chromium verified a live Spread stroke and exact undo/redo; unit tests verify all three shape behaviors and mask protection. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1`.~~
 - [ ] Advanced brushes and custom brush creation.
 - [ ] Sculpt layers and multiresolution.
 - [ ] Anatomy tools.
@@ -139,5 +140,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v10 from `66070b5067336f0503ba9742da18dd02597aa934` with Sparse preview, safe Apply and RGBA transfer.~~ Fresh four Android JVM tests passed; v9-compatible signer, alignment, launcher and all 136 assets verified. APK SHA-256: `aac76f148e63f13940190bf91e87502bad0a0bcecdfa961154fb77ebadb2bcb7`. Side-by-side app ID; source color fixture verified in Chromium.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 673/673 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 675/675 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

@@ -1,3 +1,4 @@
+import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
 import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
 import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
@@ -437,7 +438,7 @@ export class ScultaViewport {
     if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
     if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
     if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
-    if (!['draw', 'clay', 'smooth', 'inflate', 'grab', 'flatten', 'crease', 'pinch','scrape','rotate','elastic'].includes(brush)) throw new TypeError('Choose a supported sculpt brush.');
+    if(!sculptBrushDefinition(brush))throw new TypeError('Choose a supported sculpt brush.');
     if (!['sculpt', 'paint', 'erase'].includes(mode)) throw new TypeError('Choose Sculpt, Mask Paint, or Mask Erase mode.');
     if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) throw new TypeError('Symmetry axes must be unique X, Y, or Z values.');
     const {alpha='round',curve='linear',spacing=.12,rotation=1}={...this.sculptSettings,...changes};
@@ -715,7 +716,8 @@ export class ScultaViewport {
     this.sculptStroke.lastDabCenter = null;
     found.mesh.geometry.computeBoundingBox();
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
-    const topology = this.sculptSettings.brush==='smooth'?this.getEditableTopology(found.mesh):null;
+    const needsNeighbors=sculptBrushDefinition(this.sculptSettings.brush)?.needsNeighbors;
+    const topology = needsNeighbors?this.getEditableTopology(found.mesh):null;
     const geometry = found.mesh.geometry;
     const vertexCount = geometry.getAttribute('position').count;
     // Reuse the active attribute only while its buffer and version remain current.
@@ -723,7 +725,7 @@ export class ScultaViewport {
       this.sculptSpatialCache ??= new SculptSpatialCache();
       this.sculptStroke.spatialIndex = this.sculptSpatialCache.acquire(geometry.getAttribute('position'), this.sculptStroke.brushRadius);
     }
-    if(this.sculptSettings.brush==='smooth') {
+    if(needsNeighbors) {
       const neighbors = Array.from({ length: vertexCount }, () => new Set());
       const edgePairs = topology
         ? topology.edges.map((edge) => [edge.a, edge.b])

@@ -92,3 +92,29 @@ test('reflected rotation reverses handedness, and cancellation restores both sid
 test('invalid rotation settings cannot corrupt vertices',()=>{
   assert.throws(()=>sample('rotate',{rotation:NaN}),/rotation/);
 });
+
+test('fill raises dents without lowering peaks, deflate moves inward, and spread preserves depth',()=>{
+ const fill=sample('fill');
+ assert.equal(fill[2],Math.fround(.2));
+ assert.ok(fill[8]>-.1&&fill[8]<0);
+ const normals=new Float32Array([0,0,1,0,0,1,0,0,1]);
+ const deflate=sample('deflate',{vertexNormals:normals});
+ assert.ok(deflate[2]<.2&&deflate[8]<-.1);
+ const spread=sample('spread');
+ assert.ok(spread[0]>.25);
+ assert.equal(spread[2],Math.fround(.2));assert.equal(spread[8],Math.fround(-.1));
+});
+
+test('one brush library supplies labels and execution capabilities',async()=>{
+ const {SCULPT_BRUSH_LIBRARY,sculptBrushDefinition}=await import('../app/src/main/assets/js/sculpt-brush-library.mjs');
+ const ids=SCULPT_BRUSH_LIBRARY.map(x=>x.id);
+ assert.equal(new Set(ids).size,ids.length);
+ assert.deepEqual(ids.slice(0,5),['draw','clay','smooth','inflate','grab']);
+ for(const id of ['fill','deflate','spread']){
+  assert.ok(ids.includes(id));
+  assert.match(sculptBrushDefinition(id).label,/^[A-Z]/);
+ }
+ assert.equal(sculptBrushDefinition('smooth').needsNeighbors,true);
+ assert.equal(sculptBrushDefinition('elastic').needsDrag,true);
+ assert.equal(sculptBrushDefinition('draw').needsDrag,false);
+});
