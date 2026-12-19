@@ -891,6 +891,37 @@ const server=http.createServer((req,res)=>{
     observer.observe(status,{childList:true,subtree:true,characterData:true});
    },{capture:true,once:true});
   });
+  if(process.env.SCULTA_TOPOLOGY_COLD_WARM==='1'){
+   const counts=trackWorkerWarm?await page.evaluate(()=>({...topologyPrewarm})):null;
+   const summary=await page.evaluate(async ()=>{
+    const {SculptTopologyWorker}=await import('/js/sculpt-topology-client.mjs');
+    const mesh=qaView.adaptiveMeshData(qaView.selectedObject,{packed:true});
+    const anchor=qaView.adaptiveAnchor;
+    const options={center:anchor.position,radius:anchor.radius,targetLength:anchor.radius*.55,maxOperations:4};
+    const times=[[],[]],out=[];
+    for(let i=-1;i<7;i++)for(const warm of (i%2?[1,0]:[0,1])){
+     const worker=new SculptTopologyWorker();
+     if(warm){
+      worker.prewarm();
+      await new Promise(done=>setTimeout(done,350));
+     }
+     const start=performance.now();
+     try{out[warm]=await worker.run(mesh,options);}
+     finally{worker.dispose();}
+     if(i>=0)times[warm].push(performance.now()-start);
+    }
+    function identical(a,b){
+     if(ArrayBuffer.isView(a))return a.constructor===b?.constructor&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
+     if(a===null||typeof a!=='object')return Object.is(a,b);
+     return b&&typeof b==='object'&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>identical(a[k],b[k]));
+    }
+    return {exact:identical(out[0],out[1]),operations:out[1].operations,
+     medianMs:times.map(values=>+values.sort((a,b)=>a-b)[3].toFixed(2))};
+   });
+   assert.ok(summary.exact&&summary.operations>0,JSON.stringify(summary));
+   if(counts)await page.evaluate(saved=>Object.assign(topologyPrewarm,saved),counts);
+   console.log('PASS paired cold/prestarted topology worker',JSON.stringify(summary));
+  }
   if(trackWorkerWarm){
    for(let i=0;i<80&&!await page.evaluate(()=>topologyPrewarm.created);i++)await page.waitForTimeout(25);
    assert.deepEqual(await page.evaluate(()=>topologyPrewarm),{created:1,packets:0});
