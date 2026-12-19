@@ -97,12 +97,12 @@ export function relaxSculptMesh(mesh,strength=.5) {
 
 // Bounded reference pass. Midpoint locality and conservative mask protection.
 export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8}={}) {
- let connectivityBuilds=0;const check=m=>{connectivityBuilds++;return validateMesh(m);};let t=check(mesh);
+ let connectivityBuilds=1,local=new SculptFlipConnectivity(mesh);
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
  let current=mesh,operations=0;
  while(operations<maxOperations){
   const p=current.positions,candidates=[];
-  for(const {a,b} of t.edges){
+  for(const {a,b} of local.edges()){
    if((current.mask?.[a]??0)>0||(current.mask?.[b]??0)>0)continue;
    const midpoint=[0,1,2].map(k=>(p[3*a+k]+p[3*b+k])/2);
    if(Math.hypot(...midpoint.map((x,k)=>x-center[k]))>radius)continue;
@@ -112,7 +112,7 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
   }
   candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
   let next=null;
-  for(const c of candidates){try{next=c.split?splitValidated(current,c.a,c.b,t,m=>{t=check(m);}):collapseValidated(current,c.a,c.b,t,m=>{t=check(m);});break;}catch(e){if(!(e instanceof Error))throw e;}}
+  for(const c of candidates){try{if(c.split){local.split(c.a,c.b);next=local.current();}else{connectivityBuilds++;const t=validateMesh(current);next=collapseValidated(current,c.a,c.b,t,m=>{connectivityBuilds++;local=new SculptFlipConnectivity(m);});}break;}catch(e){if(!(e instanceof Error))throw e;}}
   if(!next)break;current=next;operations++;
  }
  return {mesh:current,operations,connectivityBuilds};
@@ -163,6 +163,7 @@ export class SculptFlipConnectivity {
  #key(h){return `${this.#origin[h]}:${this.#origin[this.#next[h]]}`;}
  current(){return cloneTopologyMesh(this.#mesh);}
  halfEdges(){return {origin:this.#origin.slice(),next:this.#next.slice(),twin:this.#twin.slice()};}
+ *edges(){for(let h=0;h<this.#origin.length;h++){if(this.#twin[h]>=0&&this.#twin[h]<h)continue;const x=this.#origin[h],y=this.#origin[this.#next[h]];yield {a:Math.min(x,y),b:Math.max(x,y)};}}
  split(a,b){
   const h=this.#directed.get(`${a}:${b}`)??this.#directed.get(`${b}:${a}`);if(h===undefined)throw new RangeError('Edge does not exist.');
   const j=this.#twin[h],patch=j<0?[h]:[h,j],p=this.#mesh.positions,m=p.length/3,mid=[0,1,2].map(k=>Math.fround((p[3*a+k]+p[3*b+k])/2));

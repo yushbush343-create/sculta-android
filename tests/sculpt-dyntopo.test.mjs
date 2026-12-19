@@ -84,7 +84,7 @@ test('history byte budget evicts oldest snapshots and rejects oversized current 
 });
 
 test('adaptive pass reports connectivity builds and reuses validated candidate topology',()=>{
- const out=tessellateSculptRegion(square(),{center:[.5,.5,0],radius:.3,targetLength:.6,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.connectivityBuilds,2);
+ const out=tessellateSculptRegion(square(),{center:[.5,.5,0],radius:.3,targetLength:.6,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.connectivityBuilds,1);
  const mesh=square();mesh.positions.set([2,1,0],6);const flip=improveSculptEdges(mesh,{center:[.5,.5,0],radius:3,maxOperations:2});assert.equal(flip.operations,1);assert.equal(flip.connectivityBuilds,1);
 });
 
@@ -99,4 +99,8 @@ test('adaptive quality pass flips two disconnected patches with one connectivity
 
 test('local split updates boundary and interior connectivity with interpolated masks',()=>{
  const mesh=square();mesh.mask=new Float32Array([0,.5,1,0]);const local=new SculptFlipConnectivity(mesh);local.split(0,2);local.split(0,1);const out=local.current(),ref=splitSculptEdge(splitSculptEdge(mesh,0,2),0,1);assert.deepEqual(out.positions,ref.positions);assert.deepEqual(out.mask,ref.mask);const t=buildSculptConnectivity(out.positions,out.indices);assert.deepEqual(local.halfEdges().twin,t.twin);assert.deepEqual(local.halfEdges().origin,t.origin);const canonical=m=>Array.from({length:m.indices.length/3},(_,i)=>Array.from(m.indices.slice(i*3,i*3+3)).sort().join(':')).sort();assert.deepEqual(canonical(out),canonical(ref));assert.throws(()=>local.split(0,99));assert.deepEqual(local.current(),out);
+});
+
+test('adaptive split batch uses one connectivity build and preserves valid topology',()=>{
+ const mesh=square(),out=tessellateSculptRegion(mesh,{center:[.5,.5,0],radius:2,targetLength:.2,maxOperations:6});assert.equal(out.operations,6);assert.equal(out.connectivityBuilds,1);assert.equal(out.mesh.positions.length,30);assert.doesNotThrow(()=>buildSculptConnectivity(out.mesh.positions,out.mesh.indices));assert.equal(mesh.positions.length,12);
 });
