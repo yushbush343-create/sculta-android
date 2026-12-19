@@ -87,10 +87,12 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       worker = task;
       el('preview').disabled = true;
       report('Building surface… Cancel to stop.');
-      timer = setTimeout(() => fail('Timed out. Try a coarser grid.'),30000);
+      timer = setTimeout(() => { if(worker===task)fail('Timed out. Try a coarser grid.'); },30000);
       task.onerror = () => { if (worker===task) fail('Worker failed. Try a smaller mesh.'); };
+      task.addEventListener('messageerror', () => { if(worker===task)fail('Remesh worker data could not be read.'); });
       task.onmessage = ({data}) => {
         if (worker!==task) return;
+        if (!data||typeof data!=='object')return fail('Remesh worker data could not be read.');
         if (data.error) return fail(data.error);
         if(Number.isInteger(data.signCancel)){
           signing.get(data.signCancel)?.terminate();signing.delete(data.signCancel);
@@ -105,6 +107,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
             signer=new Worker(new URL('./sparse-sign-worker.mjs',import.meta.url),{type:'module'});
             signing.set(id,signer);
             const done=(reply,transfer)=>{
+              if(worker!==task||signing.get(id)!==signer)return;
               signing.delete(id);signer.terminate();send(reply,transfer);
             };
             signer.onmessage=({data:reply})=>done(reply,reply.blocks?.map(block=>block.values.buffer));

@@ -33,6 +33,18 @@ const server=http.createServer((req,res)=>{
     }
    };
   });
+  if(process.env.SCULTA_SPARSE_MESSAGE_ERROR==='1')await page.addInitScript(()=>{
+   const Native=window.Worker;
+   window.Worker=class extends Native{
+    constructor(url,options){
+     super(url,options);
+     if(String(url).endsWith('/remesh-worker.mjs')){
+      (window.qaPreviewWorkers??=[]).push(this);
+     }
+    }
+    terminate(){this.qaTerminated=true;super.terminate();}
+   };
+  });
   if(process.env.SCULTA_PARALLEL_DEBUG)page.on('console',message=>console.log(message.text()));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
@@ -127,6 +139,31 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_SPARSE_MESSAGE_ERROR==='1'){
+   const original=await read(),history=await page.evaluate(()=>qaView.editHistory.length);
+   await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');await page.selectOption('#remesh-density','16');
+   await page.evaluate(()=>{
+    document.querySelector('#remesh-preview').click();
+    const task=qaPreviewWorkers.at(-1);task.dispatchEvent(new MessageEvent('messageerror'));
+   });
+   await page.locator('#remesh-result').filter({hasText:/worker data could not be read.*unchanged/i}).waitFor({timeout:2000});
+   assert.deepEqual(await read(),original);
+   assert.equal(await page.evaluate(()=>qaView.editHistory.length),history);
+   assert.equal(await page.evaluate(()=>qaPreviewWorkers[0].qaTerminated),true);
+   await page.evaluate(()=>{
+    document.querySelector('#remesh-preview').click();
+    qaPreviewWorkers[0].dispatchEvent(new MessageEvent('messageerror'));
+    qaPreviewWorkers[0].dispatchEvent(new MessageEvent('message',{data:{error:'Stale worker'}}));
+   });
+   await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   assert.notDeepEqual(await read(),original);
+   await page.tap('#undo-button');assert.deepEqual(await read(),original);
+   assert.deepEqual(errors,[]);
+   console.log('PASS unreadable preview terminates immediately, ignores stale events, and clean retry undoes');
+   return;
+  }
   if(process.env.SCULTA_SPARSE_BAD_RENDER_BOUNDS==='1'||process.env.SCULTA_SPARSE_BAD_MASK==='1'){
    const badMask=process.env.SCULTA_SPARSE_BAD_MASK==='1';
    const original=await read();
