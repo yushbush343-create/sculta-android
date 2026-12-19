@@ -66,7 +66,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Validate staged face patches locally, rejecting duplicate faces, winding conflicts, non-manifold edges and disconnected vertex fans before changing stable IDs.~~
 - [x] ~~Stable vertex retirement: reject referenced or already retired vertices; prevent retired IDs from entering new faces.~~
 - [x] ~~Stable local edge collapse: preserves unaffected IDs, retires only the removed vertex, matches reference output and rejects unsafe edits atomically.~~
-- [ ] Integrate stable collapse into the adaptive pass, local candidate scheduling, buffer growth, delta history and viewport integration.
+- [x] ~~Use one stable topology for mixed adaptive split/collapse batches and grow vertex storage geometrically; verify equivalence to reference, mask protection and one initial build.~~
+- [ ] Add local candidate scheduling, face allocation profiling, delta history and viewport integration.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -77,5 +78,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 590/590 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 591/591 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
 

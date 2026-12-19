@@ -126,7 +126,7 @@ test('rejected masked collapse candidates reuse one validation and leave the mes
  const before={positions:mesh.positions.slice(),indices:mesh.indices.slice(),mask:mesh.mask.slice()};
  const out=tessellateSculptRegion(mesh,{center:[1.55,0,0],radius:2,targetLength:1,maxOperations:1});
  assert.equal(out.operations,0);assert.equal(out.mesh,mesh);assert.deepEqual(mesh,before);
- assert.equal(out.connectivityBuilds,2);
+ assert.equal(out.connectivityBuilds,1);
 });
 
 const squareWithIsland=()=>({positions:Float32Array.from([...square().positions,3,0,0,4,0,0,3,1,0]),indices:Uint32Array.from([...square().indices,4,5,6])});
@@ -171,4 +171,15 @@ test('incremental stable collapse refuses unsafe bridge and orphan without chang
  assert.throws(()=>local.collapse(4,5),/would orphan a vertex/i);
  assert.deepEqual(local.current(),mesh);
  assert.deepEqual(local.face(2),[4,5,6]);
+});
+
+test('adaptive batch mixes collapse and split without rebuilding connectivity',()=>{
+ const mesh={positions:Float32Array.from([0,0,0,.1,0,0,1,1,0,0,1,0,4,0,0,6,0,0,5,1,0]),
+  indices:Uint32Array.from([0,1,2,0,2,3,4,5,6]),mask:new Float32Array(7)};
+ const out=tessellateSculptRegion(mesh,{center:[2.5,.5,0],radius:6,targetLength:1,maxOperations:2});
+ const expected=splitSculptEdge(collapseSculptEdge(mesh,0,1),3,4);
+ assert.equal(out.operations,2);assert.equal(out.connectivityBuilds,1);
+ assert.deepEqual(out.mesh.positions,expected.positions);assert.deepEqual(out.mesh.mask,expected.mask);
+ assert.deepEqual(unorderedTriangles(out.mesh),unorderedTriangles(expected));
+ buildSculptConnectivity(out.mesh.positions,out.mesh.indices);
 });

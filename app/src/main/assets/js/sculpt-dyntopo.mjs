@@ -98,25 +98,25 @@ export function relaxSculptMesh(mesh,strength=.5) {
 
 // Bounded reference pass. Midpoint locality and conservative mask protection.
 export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8}={}) {
- let connectivityBuilds=1,local=new SculptFlipConnectivity(mesh);
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
- let current=mesh,operations=0;
+ const local=new SculptStableFaces(mesh);
+ let operations=0;
  while(operations<maxOperations){
-  const p=current.positions,candidates=[];
-  for(const {a,b} of local.edges()){
-   if((current.mask?.[a]??0)>0||(current.mask?.[b]??0)>0)continue;
-   const midpoint=[0,1,2].map(k=>(p[3*a+k]+p[3*b+k])/2);
-   if(Math.hypot(...midpoint.map((x,k)=>x-center[k]))>radius)continue;
-   const length=Math.hypot(...[0,1,2].map(k=>p[3*a+k]-p[3*b+k]));
-   if(length>targetLength*4/3)candidates.push({a,b,length,split:true,score:length/targetLength});
-   else if(length<targetLength*0.6)candidates.push({a,b,length,split:false,score:targetLength/length});
+  const candidates=local.candidates(center,radius,targetLength);
+  let edited=false;
+  for(const {a,b,split} of candidates){
+   try{
+    if(split)local.split(a,b);
+    else local.collapse(a,b,{protectMasked:true});
+    edited=true;break;
+   }catch(error){
+    if(!(error instanceof SculptTopologyRejected))throw error;
+   }
   }
-  candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
-  let next=null, collapseTopology=null;
-  for(const c of candidates){try{if(c.split){local.split(c.a,c.b);next=local.current();}else{if(!collapseTopology){connectivityBuilds++;collapseTopology=validateMesh(current);}const t=collapseTopology;if(current.mask&&[...t.vertexFaces[c.a],...t.vertexFaces[c.b]].some(i=>t.faces[i].some(v=>current.mask[v]>0)))continue;next=collapseValidated(current,c.a,c.b,t,m=>{connectivityBuilds++;local=new SculptFlipConnectivity(m);});}break;}catch(e){if(!(e instanceof Error))throw e;}}
-  if(!next)break;current=next;operations++;
+  if(!edited)break;
+  operations++;
  }
- return {mesh:current,operations,connectivityBuilds};
+ return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -200,6 +200,8 @@ export class SculptFlipConnectivity {
 }
 
 // Stable face storage primitive. Patch callers must validate geometric/manifold constraints separately.
+class SculptTopologyRejected extends Error {}
+
 export class SculptStableFaces {
  #faces=new Map(); #incident; #next=0; #positions; #mask;
  constructor(mesh){
@@ -214,16 +216,18 @@ export class SculptStableFaces {
    if(other!==v)edges.set(other,(edges.get(other)??0)+1);
   return edges;
  }
- collapse(a,b){
+ collapse(a,b,{protectMasked=false}={}){
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const na=this.#neighbors(a), nb=this.#neighbors(b), count=na.get(b);
+  if(protectMasked&&this.#mask&&[...this.#incident[a],...this.#incident[b]].some(id=>this.#faces.get(id).some(v=>this.#mask[v]>0)))
+   throw new SculptTopologyRejected('Collapse touches a masked face.');
   if(!count)throw new RangeError('Edge does not exist.');
-  if(count===2&&([ ...na.values(), ...nb.values() ].includes(1)))throw new Error('Interior collapse touches boundary.');
-  if([...na.keys()].filter(v=>nb.has(v)).length!==count)throw new Error('Collapse violates link condition.');
+  if(count===2&&([ ...na.values(), ...nb.values() ].includes(1)))throw new SculptTopologyRejected('Interior collapse touches boundary.');
+  if([...na.keys()].filter(v=>nb.has(v)).length!==count)throw new SculptTopologyRejected('Collapse violates link condition.');
   const removed=new Set([...this.#incident[a]].filter(id=>this.#incident[b].has(id)));
   for(const id of removed)for(const v of this.#faces.get(id))
-   if(v!==a&&v!==b&&[...this.#incident[v]].every(face=>removed.has(face)))throw new Error('Collapse would orphan a vertex.');
+   if(v!==a&&v!==b&&[...this.#incident[v]].every(face=>removed.has(face)))throw new SculptTopologyRejected('Collapse would orphan a vertex.');
   const p=this.#positions, midpoint=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
   const affected=[...new Set([...this.#incident[a],...this.#incident[b]])], replacement=[];
   for(const id of affected)if(!removed.has(id)){
@@ -231,14 +235,57 @@ export class SculptStableFaces {
    const n=faceNormal(p,...oldFace);
    const changed=newFace.flatMap(v=>v===a?midpoint:Array.from(p.subarray(3*v,3*v+3)));
    const m=faceNormal(changed,0,1,2);
-   if(!(n.reduce((sum,x,k)=>sum+x*m[k],0)>1e-8*Math.hypot(...n)**2))throw new Error('Collapse would invert or degenerate a face.');
+   if(!(n.reduce((sum,x,k)=>sum+x*m[k],0)>1e-8*Math.hypot(...n)**2))throw new SculptTopologyRejected('Collapse would invert or degenerate a face.');
    replacement.push(newFace);
   }
-  if(this.#faces.size===removed.size)throw new Error('Collapse removes entire surface.');
+  if(this.#faces.size===removed.size)throw new SculptTopologyRejected('Collapse removes entire surface.');
   this.replace(affected,replacement);
   p.set(midpoint,3*a);
   if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
   this.retireVertex(b);
+ }
+ split(a,b){
+  const valid=v=>Number.isInteger(v)&&this.#incident[v];
+  if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
+  const faces=[...this.#incident[a]].filter(id=>this.#incident[b].has(id));
+  if(!faces.length)throw new RangeError('Edge does not exist.');
+  const m=this.#incident.length,p=this.#positions;
+  const mid=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
+  const point=v=>v===m?mid:Array.from(p.subarray(3*v,3*v+3));
+  const replacements=[];
+  for(const id of faces){
+   const face=this.#faces.get(id), i=face.findIndex((v,k)=>v===a&&face[(k+1)%3]===b||v===b&&face[(k+1)%3]===a);
+   const x=face[i],y=face[(i+1)%3],z=face[(i+2)%3], oldNormal=faceNormal(p,...face);
+   for(const triangle of [[x,m,z],[m,y,z]]){
+    const n=faceNormal(triangle.flatMap(point),0,1,2);
+    if(!(n.reduce((sum,v,k)=>sum+v*oldNormal[k],0)>0))throw new SculptTopologyRejected('Split would invert or degenerate a face.');
+    replacements.push(triangle);
+   }
+  }
+  if(3*m>=p.length){
+   const capacity=Math.max(m+1,Math.ceil(m*1.5));
+   this.#positions=new Float32Array(3*capacity);this.#positions.set(p);
+   if(this.#mask){const prev=this.#mask;this.#mask=new Float32Array(capacity);this.#mask.set(prev);}
+  }
+  this.#incident.push(new Set());
+  try{this.replace(faces,replacements);}catch(error){this.#incident.pop();throw error;}
+  this.#positions.set(mid,3*m);
+  if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
+ }
+ candidates(center,radius,targetLength){
+  const p=this.#positions, candidates=[];
+  for(let a=0;a<this.#incident.length;a++){
+   if(!this.#incident[a]||this.#mask?.[a]>0)continue;
+   for(const b of this.#neighbors(a).keys()){
+    if(b<=a||this.#mask?.[b]>0)continue;
+    const x=p[3*a], y=p[3*a+1], z=p[3*a+2], u=p[3*b], v=p[3*b+1], w=p[3*b+2];
+    if(Math.hypot((x+u)/2-center[0],(y+v)/2-center[1],(z+w)/2-center[2])>radius)continue;
+    const length=Math.hypot(x-u,y-v,z-w);
+    if(length>targetLength*4/3)candidates.push({a,b,split:true,score:length/targetLength});
+    else if(length<targetLength*.6)candidates.push({a,b,split:false,score:targetLength/length});
+   }
+  }
+  return candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
  }
  current(){
   const count=this.#incident.reduce((n,x)=>n+Number(x!==null),0);
@@ -256,7 +303,7 @@ export class SculptStableFaces {
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}
  incident(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');return [...this.#incident[v]].sort((a,b)=>a-b);}
- retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new Error('Vertex is still referenced.');this.#incident[v]=null;}
+ retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new SculptTopologyRejected('Vertex is still referenced.');this.#incident[v]=null;}
  replace(remove,add){
   if(!Array.isArray(remove)||!Array.isArray(add)||new Set(remove).size!==remove.length||remove.some(id=>!this.#faces.has(id)))throw new RangeError('Invalid face removal.');
   const staged=add.map(face=>{
@@ -279,7 +326,7 @@ export class SculptStableFaces {
   // Only a new face can introduce a duplicate into a previously valid patch.
   for(const face of staged){
    const key=sortedKey(face);
-   if(virtualFaces(face[0]).some(other=>other!==face&&sortedKey(other)===key))throw new Error('Duplicate face in topology patch.');
+   if(virtualFaces(face[0]).some(other=>other!==face&&sortedKey(other)===key))throw new SculptTopologyRejected('Duplicate face in topology patch.');
   }
   // Removing a face can split a fan even when no new face touches that vertex.
   for(const v of affected){
@@ -290,18 +337,18 @@ export class SculptStableFaces {
      let uses=edges.get(other);
      if(!uses){uses=[];edges.set(other,uses);}
      uses.push([i,sign]);
-     if(uses.length>2)throw new Error('Non-manifold edge in topology patch.');
+     if(uses.length>2)throw new SculptTopologyRejected('Non-manifold edge in topology patch.');
     }
    }
    for(const uses of edges.values())if(uses.length===2){
     const [[a,sa],[b,sb]]=uses;
-    if(sa===sb)throw new Error('Inconsistent winding in topology patch.');
+    if(sa===sb)throw new SculptTopologyRejected('Inconsistent winding in topology patch.');
     links[a].push(b);links[b].push(a);
    }
    if(faces.length>1){
     const seen=new Set([0]), stack=[0];
     while(stack.length)for(const other of links[stack.pop()])if(!seen.has(other)){seen.add(other);stack.push(other);}
-    if(seen.size!==faces.length)throw new Error('Disconnected vertex fan in topology patch.');
+    if(seen.size!==faces.length)throw new SculptTopologyRejected('Disconnected vertex fan in topology patch.');
    }
   }
   for(const id of remove){
