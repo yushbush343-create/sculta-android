@@ -85,7 +85,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Stable topology UV foundation: interpolate chart interiors, protect open/seam vertices, refuse inverted or degenerate UV triangles, and preserve UVs in worker buffers and history. Test two coincident chart boundaries with mirrored UVs.~~
 - [x] ~~Expose single-chart-set UV0 refinement for static textured meshes. Chromium verified protected open chart boundaries and exact undo/redo/reopen on textured fixtures. Blender reopened a Sculta export with 40 faces, UV0, RGB and an embedded base color texture.~~
 - [x] ~~Preserve vertex RGBA and interpolate alpha through split and collapse, worker transfer, viewport history and saved projects. Chromium verified 25- and 5,041-vertex textured RGBA fixtures; the exported GLB retained float alpha 0.25–0.75 exactly, and Blender reopened UV0 and alpha within its byte-color precision.~~
-- [ ] Multi-UV and symmetry remain unsupported.
+- [x] ~~Validate one-axis mirror correspondence by position, involution, and reflection-corrected face winding; reject missing/ambiguous counterparts and asymmetric triangulation rather than choosing a side.~~
+- [ ] Add transactional mirrored edits and expose them only after pairing, masks, undo and live tests. Multi-UV remains unsupported.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
@@ -100,5 +101,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Check browser regression workflows for surface modeling, masked sculpt layers, project save/reopen, rigging and animated FBX; independently reopen the FBX in Blender and verify 17 bones and animation.~~
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 609/609 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 613/613 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 
