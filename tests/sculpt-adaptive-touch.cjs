@@ -124,6 +124,7 @@ const server=http.createServer((req,res)=>{
     }
     const mesh=new T.Mesh(g,material);mesh.name='Adaptive fixture';
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    if(packedWire)window.adaptiveSourceGlb=Array.from(bytes);
     const ascii=Array.from(bytes,x=>String.fromCharCode(x)).join('');
     await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
    };
@@ -640,6 +641,8 @@ const server=http.createServer((req,res)=>{
   await result.waitFor();
   assert.match(await result.textContent(),/Applied/);
   if(process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'){
+   if(process.env.SCULTA_ADAPTIVE_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_ADAPTIVE_SOURCE_PATH,
+     Buffer.from(await page.evaluate(()=>window.adaptiveSourceGlb)));
    const wire=await page.evaluate(()=>window.adaptiveWire);
    assert.deepEqual(wire,{bytes:before.idx.length*2,length:before.idx.length,owned:true});
    console.log('PASS packed adaptive worker request bytes',wire.bytes);
