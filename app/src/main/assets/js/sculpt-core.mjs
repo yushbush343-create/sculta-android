@@ -493,10 +493,11 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
   const queryRadius=brushRadius*(1+8*Number.EPSILON);
   const distance2=(i,p)=>(positions[i]-p[0])**2+(positions[i+1]-p[1])**2+(positions[i+2]-p[2])**2;
   // If a tiny dab misses all original vertices, paint the hit face and its exact reflected corners.
+  const localCandidates=spatialIndex?.query(origin,queryRadius);
   let fallback=null;
   if(face){
     let covered=false;
-    if(spatialIndex)covered=spatialIndex.query(origin,queryRadius).some(i=>distance2(3*i,origin)<limit);
+    if(localCandidates)covered=localCandidates.some(i=>distance2(3*i,origin)<limit);
     else for(let i=0;i<positions.length;i+=3)if(distance2(i,origin)<limit){covered=true;break;}
     if(!covered){
       fallback=new Set();
@@ -508,7 +509,8 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
       }
     }
   }
-  const candidates=spatialIndex&&!fallback?[...new Set(centers.flatMap(p=>spatialIndex.query(p,queryRadius)))].sort((x,y)=>x-y):null;
+  const candidates=localCandidates&&!fallback?(centers.length===1?localCandidates:
+    [...new Set([...localCandidates,...centers.slice(1).flatMap(p=>spatialIndex.query(p,queryRadius))])].sort((x,y)=>x-y)):null;
   const visitedCandidates=candidates?.length??vertexCount;
   for(let j=0;j<visitedCandidates;j++){
     const vertex=candidates?candidates[j]:j,i=3*vertex;
