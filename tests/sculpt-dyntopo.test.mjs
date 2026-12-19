@@ -146,3 +146,29 @@ for(const [name,face,reason] of [
   assert.deepEqual(slots.incident(4),[2]);
  });
 }
+
+function unorderedTriangles(mesh){
+ return Array.from({length:mesh.indices.length/3},(_,i)=>Array.from(mesh.indices.slice(3*i,3*i+3)).sort((a,b)=>a-b).join(':')).sort();
+}
+test('incremental stable collapse matches reference geometry and mask through consecutive edits',()=>{
+ const mesh=square();mesh.mask=Float32Array.from([.2,.6,.4,.9]);
+ mesh.positions=Float32Array.from([...mesh.positions,3,0,0,4,0,0,4,1,0,3,1,0]);
+ mesh.indices=Uint32Array.from([...mesh.indices,4,5,6,4,6,7]);
+ mesh.mask=Float32Array.from([...mesh.mask,.8,.2,.1,1]);
+ const local=new SculptStableFaces(mesh);
+ local.collapse(0,1);assert.deepEqual(local.face(2),[4,5,6]);assert.throws(()=>local.incident(1),/invalid vertex/i);
+ local.collapse(4,5);
+ const actual=local.current(), expected=collapseSculptEdge(collapseSculptEdge(mesh,0,1),3,4);
+ assert.deepEqual(actual.positions,expected.positions);
+ assert.deepEqual(actual.mask,expected.mask);
+ assert.deepEqual(unorderedTriangles(actual),unorderedTriangles(expected));
+ buildSculptConnectivity(actual.positions,actual.indices);
+ assert.equal(mesh.positions[0],0);
+});
+test('incremental stable collapse refuses unsafe bridge and orphan without changing face IDs or geometry',()=>{
+ const mesh=squareWithIsland(),local=new SculptStableFaces(mesh);
+ assert.throws(()=>local.collapse(0,2),/interior collapse touches boundary/i);
+ assert.throws(()=>local.collapse(4,5),/would orphan a vertex/i);
+ assert.deepEqual(local.current(),mesh);
+ assert.deepEqual(local.face(2),[4,5,6]);
+});

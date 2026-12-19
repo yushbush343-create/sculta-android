@@ -201,8 +201,58 @@ export class SculptFlipConnectivity {
 
 // Stable face storage primitive. Patch callers must validate geometric/manifold constraints separately.
 export class SculptStableFaces {
- #faces=new Map(); #incident; #next=0;
- constructor(mesh){const t=validateMesh(mesh);this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());for(const face of t.faces)this.#insert(face);}
+ #faces=new Map(); #incident; #next=0; #positions; #mask;
+ constructor(mesh){
+  const t=validateMesh(mesh);
+  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();
+  this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
+  for(const face of t.faces)this.#insert(face);
+ }
+ #neighbors(v){
+  const edges=new Map();
+  for(const id of this.#incident[v])for(const other of this.#faces.get(id))
+   if(other!==v)edges.set(other,(edges.get(other)??0)+1);
+  return edges;
+ }
+ collapse(a,b){
+  const valid=v=>Number.isInteger(v)&&this.#incident[v];
+  if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
+  const na=this.#neighbors(a), nb=this.#neighbors(b), count=na.get(b);
+  if(!count)throw new RangeError('Edge does not exist.');
+  if(count===2&&([ ...na.values(), ...nb.values() ].includes(1)))throw new Error('Interior collapse touches boundary.');
+  if([...na.keys()].filter(v=>nb.has(v)).length!==count)throw new Error('Collapse violates link condition.');
+  const removed=new Set([...this.#incident[a]].filter(id=>this.#incident[b].has(id)));
+  for(const id of removed)for(const v of this.#faces.get(id))
+   if(v!==a&&v!==b&&[...this.#incident[v]].every(face=>removed.has(face)))throw new Error('Collapse would orphan a vertex.');
+  const p=this.#positions, midpoint=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
+  const affected=[...new Set([...this.#incident[a],...this.#incident[b]])], replacement=[];
+  for(const id of affected)if(!removed.has(id)){
+   const oldFace=this.#faces.get(id), newFace=oldFace.map(v=>v===b?a:v);
+   const n=faceNormal(p,...oldFace);
+   const changed=newFace.flatMap(v=>v===a?midpoint:Array.from(p.subarray(3*v,3*v+3)));
+   const m=faceNormal(changed,0,1,2);
+   if(!(n.reduce((sum,x,k)=>sum+x*m[k],0)>1e-8*Math.hypot(...n)**2))throw new Error('Collapse would invert or degenerate a face.');
+   replacement.push(newFace);
+  }
+  if(this.#faces.size===removed.size)throw new Error('Collapse removes entire surface.');
+  this.replace(affected,replacement);
+  p.set(midpoint,3*a);
+  if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
+  this.retireVertex(b);
+ }
+ current(){
+  const count=this.#incident.reduce((n,x)=>n+Number(x!==null),0);
+  const positions=new Float32Array(count*3), indices=new Uint32Array(this.#faces.size*3), remap=new Int32Array(this.#incident.length);
+  const mask=this.#mask?new Float32Array(count):null;
+  let to=0;
+  for(let v=0;v<this.#incident.length;v++)if(this.#incident[v]){
+   remap[v]=to;positions.set(this.#positions.subarray(3*v,3*v+3),3*to);
+   if(mask)mask[to]=this.#mask[v];to++;
+  }
+  let at=0;
+  for(const face of this.#faces.values())for(const v of face)indices[at++]=remap[v];
+  return mask?{positions,indices,mask}:{positions,indices};
+ }
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}
  incident(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');return [...this.#incident[v]].sort((a,b)=>a-b);}
