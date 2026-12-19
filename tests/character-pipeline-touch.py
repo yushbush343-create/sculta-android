@@ -217,6 +217,27 @@ try:
             expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s',timeout=5000)
             assert page.input_value('#animation-time')==playhead
             assert page.evaluate('floorAuditView.modelRoot.position.toArray()')==pose
+            if os.environ.get('SCULTA_CLIP_STALE_WORLD')=='1':
+                page.evaluate("""() => {
+                  const root=floorAuditView.modelRoot,status=document.querySelector('#joint-scan-info');
+                  const before=root.rotation.z;
+                  const observer=new MutationObserver(()=>{
+                    if(!status.textContent.startsWith('Checking'))return;
+                    observer.disconnect();
+                    root.rotation.z+=.25;
+                    window.restoreScanRotation=()=>root.rotation.z=before;
+                  });
+                  observer.observe(status,{childList:true});
+                }""")
+                page.tap('[data-joint=scan]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('Clip check canceled: the rig changed.')
+                expect(page.locator('[data-joint=scan-floor]')).to_be_hidden()
+                expect(page.locator('[data-joint=scan-peak]')).to_be_hidden()
+                assert page.input_value('#animation-time')==playhead
+                page.evaluate('restoreScanRotation()')
+                page.tap('[data-joint=scan]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
+                print('PASS a world transform edit cancels the scan and the fresh scan succeeds',flush=True)
             if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':
                 low=page.locator('[data-joint=scan-floor]')
                 assert low.count()==1,'Expose a jump to the lowest sampled point.'

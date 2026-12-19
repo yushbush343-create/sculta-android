@@ -54,18 +54,35 @@ export function inspectSkinnedPose(mesh){
   return prepareSkinnedPoseInspection(mesh)(true);
 }
 
-export function poseSnapshot(mesh){
+export function poseSnapshot(mesh,{world=false}={}){
   const attributes=[mesh.geometry.index,mesh.geometry.attributes.position,
     mesh.geometry.attributes.skinIndex,mesh.geometry.attributes.skinWeight,
     ...(mesh.geometry.morphAttributes.position??[])];
   const versions=attributes.map(attr=>attr?.version??attr?.data?.version);
   const rig=mesh.skeleton, bones=rig.bones.slice(), morphs=(mesh.morphTargetInfluences??[]).slice();
   const pose=bones.map(b=>[b.parent,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
+  const nodes=new Map();
+  if(world)for(const source of [mesh,...bones]){
+    for(let node=source;node&&!nodes.has(node);node=node.parent){
+      const {parent,matrixAutoUpdate,position,quaternion,scale,matrix}=node;
+      nodes.set(node,{parent,matrixAutoUpdate,position:position.clone(),quaternion:quaternion.clone(),
+        scale:scale.clone(),matrix:matrixAutoUpdate?null:matrix.clone()});
+    }
+  }
+  function sameWorld(){
+    for(const [node,saved] of nodes){
+      if(node.parent!==saved.parent||node.matrixAutoUpdate!==saved.matrixAutoUpdate||
+        (saved.matrix?!node.matrix.equals(saved.matrix):
+          !node.position.equals(saved.position)||!node.quaternion.equals(saved.quaternion)||!node.scale.equals(saved.scale)))
+        return false;
+    }
+    return true;
+  }
   return ()=>{
     const g=mesh.geometry,live=[g.index,g.attributes.position,g.attributes.skinIndex,
       g.attributes.skinWeight,...(g.morphAttributes.position??[])];
     const m=mesh.morphTargetInfluences??[];
-    return mesh.skeleton===rig&&rig.bones.length===bones.length&&
+    return mesh.skeleton===rig&&rig.bones.length===bones.length&&sameWorld()&&
       live.length===attributes.length&&live.every((a,i)=>a===attributes[i]&&(a?.version??a?.data?.version)===versions[i])&&
       m.length===morphs.length&&m.every((w,i)=>w===morphs[i])&&
       bones.every((b,i)=>b===rig.bones[i]&&b.parent===pose[i][0]&&b.position.equals(pose[i][1])&&

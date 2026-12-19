@@ -65,3 +65,20 @@ test('pose inspection reuses one matrix per bone and matches Three exactly with 
   assert.equal(products,2);
  }finally{T.Matrix4.prototype.multiplyMatrices=multiply;}
 });
+
+test('clip snapshot detects transformed ancestors and manual matrices while local markers follow the rig',()=>{
+ const scene=new T.Group(),container=new T.Group(),mesh=new T.SkinnedMesh(new T.BoxGeometry()),bone=new T.Bone();
+ scene.add(container);container.add(mesh);mesh.add(bone);mesh.bind(new T.Skeleton([bone]));
+ const local=diagnosis.poseSnapshot(mesh),scan=diagnosis.poseSnapshot(mesh,{world:true});
+ container.rotation.z=.7;
+ assert.equal(local(),true);
+ assert.equal(scan(),false);
+ container.matrixAutoUpdate=false;
+ const manual=diagnosis.poseSnapshot(mesh,{world:true});
+ container.matrix.elements[13]-=.3;
+ assert.equal(manual(),false);
+ const reparented=diagnosis.poseSnapshot(mesh,{world:true});
+ scene.add(mesh);
+ assert.equal(reparented(),false);
+ assert.equal(local(),true);
+});

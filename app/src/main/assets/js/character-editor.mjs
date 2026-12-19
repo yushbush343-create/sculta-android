@@ -275,7 +275,7 @@ async function checkClip(view,mesh,button,state,mode){
     })):null;
   const scope={mesh,clip,root,native,imported,state,sameTracks,sameObjects,sameFace};
   clipPeaks.delete(view);peakButton().hidden=floorButton().hidden=true;
-  const token=clipCheck={button,label:button.textContent},unchanged=poseSnapshot(mesh);
+  const token=clipCheck={button,label:button.textContent},unchanged=poseSnapshot(mesh,{world:true});
   const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
     currentPeak(view,scope)&&unchanged();
   button.textContent='Cancel clip check';
@@ -298,7 +298,9 @@ async function checkClip(view,mesh,button,state,mode){
       '; no edits made.'+(worldFloorDrop>=.001?' Lowest point dropped '+worldFloorDrop.toFixed(3)+
         ' units at '+worldFloorTime.toFixed(3)+' s relative to the clip start.':'');
   }catch(error){
-    if(clipCheck===token)output.textContent=error.message;
+    if(clipCheck===token)output.textContent=!unchanged()
+      ?'Clip check canceled: the rig changed. Run it again.'
+      :error.message;
   }finally{
     if(clipCheck===token){clipCheck=null;button.textContent=token.label;}
   }
