@@ -51,8 +51,23 @@ const server=http.createServer((req,res)=>{
    };
    const set=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return set.apply(this,a);};
-   window.loadAdaptiveFixture=async (withUV,n=4,painted=false)=>{
+   window.loadAdaptiveFixture=async (withUV,n=4,painted=false,defect)=>{
     const g=new T.PlaneGeometry(2,2,n,n);if(!withUV)g.deleteAttribute('uv');
+    if(defect){
+     const indices=Array.from(g.index.array),positions=Array.from(g.attributes.position.array);
+     if(defect==='winding')[indices[0],indices[1]]=[indices[1],indices[0]];
+     if(defect==='edge')indices.push(...indices.slice(0,3));
+     if(defect==='duplicate'||defect==='fan'){
+      const base=positions.length/3;
+      positions.push(-1.1,1,0,-1.15,.8,0);
+      if(defect==='duplicate'){
+       positions.push(-1.2,1.1,0);
+       indices.push(base,base+1,base+2,base,base+1,base+2);
+      }else indices.push(0,base,base+1);
+      g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+     }
+     g.setIndex(indices);g.deleteAttribute('normal');g.computeVertexNormals();
+    }
     if(painted){
      const color=new Float32Array(g.attributes.position.count*width);
      for(let i=0;i<g.attributes.position.count;i++){
@@ -329,6 +344,38 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),unmasked,'Cancelling the first mask stroke must not create a mask.');
    await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS first-mask undo/redo and cancelled mask preserve exact state around topology edits');
+  }
+  if(process.env.SCULTA_ADAPTIVE_DEFECTS==='1'){
+   for(const [defect,diagnosis] of [['duplicate',/Duplicate face/i],['winding',/Inconsistent face winding/i],
+     ['edge',/Non-manifold edge/i],['fan',/Disconnected vertex fan/i]]){
+    await page.evaluate(defect=>loadAdaptiveFixture(false,4,false,defect),defect);
+    await page.tap('#run-button');await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+    if(!await page.evaluate(()=>qaView.sculptMode))await page.tap('#sculpt-mode-toggle');
+    await page.selectOption('#sculpt-mode','sculpt');
+    await page.evaluate(()=>{
+     const radius=document.querySelector('#sculpt-radius');radius.value=.5;
+     radius.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    const starting=await mesh();
+    const target=await page.locator('#viewport-canvas').evaluate(c=>{
+     c.scrollIntoView({block:'center',behavior:'instant'});
+     const r=c.getBoundingClientRect(),v=qaView;
+     const p=v.selectedObject.position.clone().set(.25,.25,0);
+     v.selectedObject.localToWorld(p);p.project(v.camera);
+     return [r.x+(p.x+1)*r.width/2,r.y+(1-p.y)*r.height/2];
+    });
+    await page.touchscreen.tap(...target);
+    const brushed=await mesh();assert.notDeepEqual(brushed.p,starting.p,defect+' needs a valid brush stroke');
+    const depth=await page.evaluate(()=>qaView.sculptUndoHistory.length);
+    await page.tap('#sculpt-adaptive');
+    const status=page.locator('#sculpt-adaptive-status');
+    await status.filter({hasNotText:/Refining around/}).waitFor();
+    assert.match(await status.textContent(),diagnosis,defect);
+    assert.deepEqual(await mesh(),brushed);
+    assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),depth);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),starting);
+   }
+   console.log('PASS live refine diagnoses duplicate faces, winding conflicts, non-manifold edges and disconnected fans without edits');
   }
   if(process.env.SCULTA_ADAPTIVE_AUTO==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
