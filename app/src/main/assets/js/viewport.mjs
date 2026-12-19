@@ -3041,7 +3041,15 @@ export class ScultaViewport {
         s.index !== old.index || s.indexVersion !== old.indexVersion;
     })) throw Error('Scene changed. Preview again.');
     const same=(a,b)=>a?.length===b?.length&&(!a||a.every((value,i)=>value===b[i]));
+    const snapshots=result.previewInputs??job.parts;
+    if(!Array.isArray(snapshots)||snapshots.length!==parts.length)
+      throw Error('Remesh returned invalid source snapshots.');
     for(let i=0;i<parts.length;i++){
+      const original=snapshots[i];
+      if(!(original?.positions instanceof Float32Array)||!same(parts[i].positions,original.positions))
+        throw Error('Source positions changed. Preview again.');
+      if(!(original?.indices instanceof Uint32Array)||!same(parts[i].indices,original.indices))
+        throw Error('Source triangle indices changed. Preview again.');
       if(!same(parts[i].mask,job.parts[i].mask))throw Error('Sculpt mask changed. Preview again.');
       if(!same(parts[i].faceIds,job.parts[i].faceIds))throw Error('Face sets changed. Preview again.');
       if(!same(parts[i].colors,job.parts[i].colors))throw Error('Vertex colors changed. Preview again.');

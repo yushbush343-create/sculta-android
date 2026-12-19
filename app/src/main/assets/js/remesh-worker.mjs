@@ -46,7 +46,11 @@ self.onmessage = async ({data}) => {
     result.normals=normals;
     result.renderBounds=renderBounds;
     result.indices=packMeshRenderIndices(result.indices,result.positions.length/3);
-    const transfer=[result.positions.buffer,result.indices.buffer,normals.buffer];
+    // Return the unchanged transferred geometry snapshot so Apply can
+    // check exact values, even when an in-place edit didn't bump a version.
+    result.previewInputs=parts.map(({positions,indices})=>({positions,indices}));
+    const transfer=[result.positions.buffer,result.indices.buffer,normals.buffer,
+      ...result.previewInputs.flatMap(({positions,indices})=>[positions.buffer,indices.buffer])];
     for(const name of ['mask','faceIds','colors','materialIds','uv','uvAlt'])
       if(result[name])transfer.push(result[name].buffer);
     self.postMessage(result,transfer);

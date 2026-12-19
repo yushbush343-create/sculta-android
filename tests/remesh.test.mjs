@@ -65,6 +65,14 @@ test('volume compensation and exact scene undo after fusion',()=>{
   regions.set(a.geometry,{ids,selected:1,hidden:new Set(),only:false});
   const job=view.captureRemesh(true);
   const result=runRemesh(engine,job.parts,16,20000,true);
+  const livePosition=a.geometry.attributes.position.array;
+  const savedX=livePosition[0];livePosition[0]=savedX+.02;
+  assert.throws(()=>view.applyRemesh(job,result),/positions.*changed.*preview/i);
+  assert.equal(livePosition[0],Math.fround(savedX+.02));
+  assert.deepEqual(root.children,[a,b]);livePosition[0]=savedX;
+  const liveIndex=a.geometry.index.array,savedIndex=liveIndex[0];liveIndex[0]=liveIndex[1];
+  assert.throws(()=>view.applyRemesh(job,result),/triangle indices.*changed.*preview/i);
+  assert.deepEqual(root.children,[a,b]);liveIndex[0]=savedIndex;
   assert.ok(Math.abs(result.volume-1.5)<1e-5);
   a.userData.scultaMask[0]=.25;
   assert.throws(()=>view.applyRemesh(job,result),/mask.*changed.*preview/i);

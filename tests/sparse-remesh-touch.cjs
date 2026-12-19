@@ -163,6 +163,38 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_REMESH_STALE_GEOMETRY==='1'){
+   const baseline=await read(),history=await page.evaluate(()=>qaView.editHistory.length);
+   await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');await page.selectOption('#remesh-density','16');
+   const preview=page.locator('#remesh-result').filter({hasText:/Watertight/});
+   for(const field of ['positions','indices']){
+    await page.tap('#remesh-preview');await preview.waitFor();
+    const version=await page.evaluate(field=>{
+     const g=qaView.selectedObject.geometry,attr=field==='positions'?g.attributes.position:g.index;
+     const value=attr.array[0],version=attr.version;
+     window.qaUndoRawRemeshEdit=()=>{attr.array[0]=value;};
+     attr.array[0]=field==='positions'?value+.02:attr.array[1];
+     return {before:version,after:attr.version};
+    },field);
+    assert.equal(version.before,version.after);
+    const edited=await read();assert.notDeepEqual(edited,baseline);
+    await page.tap('#remesh-apply');
+    const error=field==='positions'?/positions changed.*unchanged/i:/triangle indices changed.*unchanged/i;
+    await page.locator('#remesh-result').filter({hasText:error}).waitFor();
+    assert.deepEqual(await read(),edited);
+    assert.equal(await page.evaluate(()=>qaView.editHistory.length),history);
+    await page.evaluate(()=>qaUndoRawRemeshEdit());
+    assert.deepEqual(await read(),baseline);
+   }
+   await page.tap('#remesh-preview');await preview.waitFor();
+   await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   assert.notDeepEqual(await read(),baseline);
+   await page.tap('#undo-button');assert.deepEqual(await read(),baseline);
+   assert.deepEqual(errors,[]);
+   console.log('PASS transferred remesh snapshots refuse unversioned position and index edits before Apply');
+   return;
+  }
   if(process.env.SCULTA_SPARSE_UNTEXTURED_PBR==='1'){
    await page.evaluate(()=>{
     const m=qaView.selectedObject.material;
