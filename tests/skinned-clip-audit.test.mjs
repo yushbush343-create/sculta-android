@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {auditImportedPoseClip} from '../app/src/main/assets/js/skinned-clip-audit.mjs';
+
+function fixture(){
+ const scene=new T.Group(),g=new T.PlaneGeometry(1,1),b0=new T.Bone(),b1=new T.Bone();
+ b1.name='elbow';b1.position.x=1;b0.add(b1);
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],4));
+ const mesh=new T.SkinnedMesh(g);scene.add(mesh);mesh.add(b0);
+ scene.updateMatrixWorld(true);mesh.bind(new T.Skeleton([b0,b1]));
+ const clip=new T.AnimationClip('Strain spike',1,[
+   new T.VectorKeyframeTrack(b1.uuid+'.position',[0,.137,1],[1,0,0,4,0,0,1,0,0],T.InterpolateDiscrete),
+   new T.VectorKeyframeTrack(b0.uuid+'.scale',[0,1],[1,1,1,1,1,1])]);
+ return {scene,mesh,b0,b1,clip};
+}
+
+test('bounded clip audit catches a risky authored key on an isolated copy and leaves the live rig untouched',async()=>{
+ const {scene,mesh,b1,clip}=fixture(),before=mesh.geometry.attributes.position.array.slice();
+ b1.position.y=.33;
+ const out=await auditImportedPoseClip(scene,mesh,clip,{yieldFrame:async()=>{}});
+ assert.equal(out.peakTime,clip.tracks[0].times[1]);
+ assert.ok(out.peak.stretchedEdges>0);
+ assert.ok(out.samples>=3&&out.samples<=24);
+ assert.deepEqual(b1.position.toArray(),[1,.33,0]);
+ assert.deepEqual(mesh.geometry.attributes.position.array,before);
+});
+test('no relevant clip channels and canceled audits fail without editing the source',async()=>{
+ const {scene,mesh,b1,clip}=fixture();
+ const unrelated=new T.AnimationClip('No rig motion',1,[new T.VectorKeyframeTrack('unknown.position',[0,1],[0,0,0,0,0,0])]);
+ await assert.rejects(auditImportedPoseClip(scene,mesh,unrelated),/no supported motion/i);
+ await assert.rejects(auditImportedPoseClip(scene,mesh,clip,{active:()=>false}),/canceled/i);
+ assert.equal(b1.position.x,1);
+});

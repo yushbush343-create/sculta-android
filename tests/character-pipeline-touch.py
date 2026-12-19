@@ -168,6 +168,16 @@ try:
         page.tap('#character summary')
         page.select_option('#rig-bone','elbow.L')
         expect(page.locator('#joint-name')).to_have_value('elbow.L')
+        if os.environ.get('SCULTA_CLIP_AUDIT')=='1':
+            playhead=page.input_value('#animation-time')
+            rotation=page.input_value('#rig-rotate-z')
+            scan=page.locator('[data-joint=scan]')
+            scan.tap()
+            expect(page.locator('#joint-scan-info')).to_have_text(re.compile(r'\d+ of \d+ sampled poses.*Peak at.*no edits made'))
+            expect(scan).to_have_text('Check imported clip')
+            assert page.input_value('#animation-time')==playhead
+            assert page.input_value('#rig-rotate-z')==rotation
+            print('PASS imported Wave clip strain audit without moving the playhead or changing the rig',flush=True)
         if os.environ.get('SCULTA_POSE_MARKS')=='1':
             await_capture = """async () => {
                 const T=await import('/vendor/three/build/three.module.js');

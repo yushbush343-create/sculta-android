@@ -15,7 +15,7 @@ const panel=()=>document.getElementById('character');
 const info=text=>el('info').textContent=text;
 const axes=['x','y','z'];
 const ids=s=>s.skeleton.bones.map(b=>b.userData.scultaBoneId);
-let shown, pendingUnbind;
+let shown, pendingUnbind, clipCheck;
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
   panel().hidden=!s;
@@ -229,6 +229,40 @@ function inspectPose(view,mesh,s) {
     report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad])+' · '+marked+' marked vertices');
 }
 
+async function checkClip(view,mesh,button){
+  const output=el('scan-info');
+  if(clipCheck){
+    clipCheck=null;
+    button.textContent='Check imported clip';
+    output.textContent='Clip check canceled.';
+    return;
+  }
+  const clip=view.importedAction?.getClip(),root=view.modelRoot;
+  if(!clip||view.animationPlaying||view.weights){
+    output.textContent='Choose an imported or generated clip, pause, and finish weight painting first.';
+    return;
+  }
+  const token=clipCheck={},unchanged=poseSnapshot(mesh);
+  const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
+    view.selectedObject===mesh&&view.modelRoot===root&&view.importedAction?.getClip()===clip&&unchanged();
+  button.textContent='Cancel clip check';
+  output.textContent='Checking imported channels on a separate rig copy…';
+  try{
+    const {auditImportedPoseClip}=await import('./skinned-clip-audit.mjs');
+    const {peak,peakTime,samples,risky}=await auditImportedPoseClip(root,mesh,clip,{
+      active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))
+    });
+    if(!active())throw Error('Clip check canceled.');
+    output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
+      ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
+      ' collapsed. Imported channels only; no edits made.';
+  }catch(error){
+    if(clipCheck===token)output.textContent=error.message;
+  }finally{
+    if(clipCheck===token){clipCheck=null;button.textContent='Check imported clip';}
+  }
+}
+
 export function bindCharacter(getView,notify,render,save,protectScene) {
   bindLimb(getView,save);
   panel().querySelector(':scope > summary').addEventListener('click',event=>{
@@ -293,6 +327,7 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         return;
       }
       if(action==='inspect') return inspectPose(view,mesh,s);
+      if(action==='scan') return checkClip(view,mesh,e.target);
       if(action==='paint') {
         if(view.weights) return view.weights.close();
         return enablePaint(view,mesh,s,save);
