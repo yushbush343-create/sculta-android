@@ -111,6 +111,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build debug APK from `993dcd03d69ea97ff0369602c4d60c39484f083c` with Gradle 8.9, JDK 17 and SDK/Build Tools 35. Verify 4 Android JVM tests, signature, alignment, launcher and all 131 bundled assets.~~
 - [x] ~~Keep a side-by-side QA APK with the same assets and application ID `dev.sculta.mobile.gap2qa`.~~ APK SHA-256: `4ae0ce38b6c17f18fdf156aea528ccf5147810c05dce159456cec45dfcd2258e`; QA-only label and app ID are not repo modifications.
 - [x] ~~Check browser regression workflows for surface modeling, masked sculpt layers, project save/reopen, rigging and animated FBX; independently reopen the FBX in Blender and verify 17 bones and animation.~~
+- [x] ~~Package updated QA build from `50fbedd5fe04506e6c7fe48bde5ff0cc21485c50` (versionCode 8).~~ Same side-by-side app ID and signer as the previous QA build; label, version and app ID are QA-only overrides. APK SHA-256 `07a665258a30e87ab85ab44f433e54fa12fb622ac6a08e4c879cd05b070e7fdd`. Verify four Android JVM tests, signature, alignment and all 132 packaged assets. A 100-vertex saved fixture with UV1 texture and RGBA passed two-axis refine, exact undo/redo and reopening in Chromium.
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
 Current verification: 629/629 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
