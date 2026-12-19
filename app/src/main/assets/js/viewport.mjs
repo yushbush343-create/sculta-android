@@ -5,6 +5,7 @@ import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
 import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
 import { SculptNormalCache } from './sculpt-normals.mjs';
+import { SculptUploadQueue } from './sculpt-upload-queue.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
@@ -892,8 +893,10 @@ export class ScultaViewport {
     if(changed){
       position.needsUpdate = true;
       this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
+      this.sculptUploads ??= new SculptUploadQueue();
+      this.sculptUploads.mark(position,moved);
       this.sculptNormalCache ??= new SculptNormalCache();
-      this.sculptNormalCache.update(geometry,moved);
+      this.sculptNormalCache.update(geometry,moved,this.sculptUploads);
       this.sculptStroke.boundsDirty=true;
       found.mesh.updateMatrixWorld(true);
       this.selectionBox?.update();
@@ -1389,11 +1392,14 @@ export class ScultaViewport {
     this.updateVertexMarkerSizes();
     const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
     if(this.performanceProfile) this.updatePerformance(now,navigating);
-    if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
-      renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
-    } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
-      renderCoarse(this.selectedObject, () => this.studio.render());
-    } else this.studio.render();
+    const clearUploads=this.sculptUploads?.begin();
+    try{
+      if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
+        renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
+      } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
+        renderCoarse(this.selectedObject, () => this.studio.render());
+      } else this.studio.render();
+    }finally{clearUploads?.();}
   };
 
   updateVertexMarkerSizes() {

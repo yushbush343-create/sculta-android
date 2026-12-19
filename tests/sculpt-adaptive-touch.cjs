@@ -254,9 +254,43 @@ const server=http.createServer((req,res)=>{
     function assertFixture(ok){if(!ok)throw Error('Use a dense indexed sculpt fixture');}
     return previous;
    });
+   const trackUploads=process.env.SCULTA_SCULPT_UPLOADS==='1';
+   if(trackUploads)await page.evaluate(()=>{
+    const {g}=normalWork,context=qaView.renderer.getContext(),original=context.bufferSubData,records=[];
+    context.bufferSubData=function(...args){
+     const view=args[2],attrs=g.attributes;
+     const kind=view===attrs.position.array?'position':view===attrs.normal.array?'normal':null;
+     if(kind)records.push({kind,total:view.byteLength,bytes:(args[4]??view.length)*view.BYTES_PER_ELEMENT});
+     return original.apply(this,args);
+    };
+    window.localSculptUpload={records,frames:[],restore:()=>{context.bufferSubData=original;}};
+   });
    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-   for(const shift of [7,14,21,28,35])
+   for(const shift of [7,14,21,28,35]){
      await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+shift,y}]});
+     if(trackUploads)await page.evaluate(async()=>{
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      localSculptUpload.frames.push(localSculptUpload.records.length);
+     });
+   }
+   if(trackUploads){
+    const {records,frames}=await page.evaluate(()=>{
+     localSculptUpload.restore();return localSculptUpload;
+    });
+    const warmed=[];
+    for(let i=1;i<frames.length;i++){
+     const frame=records.slice(frames[i-1],frames[i]);
+     const positions=frame.filter(r=>r.kind==='position'),normals=frame.filter(r=>r.kind==='normal');
+     if(positions.length&&normals.length){
+      const sum=items=>items.reduce((s,r)=>s+r.bytes,0);
+      const full=positions[0].total+normals[0].total;
+      const bytes=sum(positions)+sum(normals);
+      if(bytes<full*.5)warmed.push({bytes,full});
+     }
+    }
+    assert.ok(warmed.length>=2,JSON.stringify({frames,records}));
+    console.log('Warm GPU upload totals:',JSON.stringify(warmed));
+   }
    assert.notDeepEqual(await mesh(),prior);
    const result=await page.evaluate(()=>{
     const {g,full,calls}=normalWork;

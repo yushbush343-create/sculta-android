@@ -36,11 +36,11 @@ function refresh(positions,indices,normals,{offsets,triangles},moved,count){
     const inv=1/(Math.sqrt(x*x+y*y+z*z)||1);
     normals[3*v]=x*inv;normals[3*v+1]=y*inv;normals[3*v+2]=z*inv;
   }
-  return true;
+  return affected;
 }
 
 export class SculptNormalCache {
-  update(geometry,moved){
+  update(geometry,moved,uploads){
     const {position}=geometry.attributes,index=geometry.index;
     let normal=geometry.attributes.normal,e=this.entry;
     if(!eligible(position,3,Float32Array)||position.count<4096||position.count>100000||
@@ -53,7 +53,7 @@ export class SculptNormalCache {
     const local=topology&&same&&e.position===position&&e.positionData===position.array&&
       e.positionVersion+1===position.version&&e.normal===normal&&e.normalData===normal.array&&
       e.normalVersion===normal.version&&refresh(position.array,index.array,normal.array,topology,moved,position.count);
-    if(local)normal.needsUpdate=true;
+    if(local){normal.needsUpdate=true;uploads?.mark(normal,local);}
     else{geometry.computeVertexNormals();normal=geometry.attributes.normal;}
     this.entry=eligible(normal,3,Float32Array)&&normal.count===position.count?
       {index,indexData:index.array,indexVersion:index.version,topology,count:position.count,
