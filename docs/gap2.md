@@ -54,7 +54,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Reference quality-driven local flips: improve minimum normalized triangle quality, preserve masks and region bounds.~~
 - [x] ~~Reference topology snapshot history: atomic validation, exact undo/redo, isolated buffers and bounded entry count.~~
 - [x] ~~Byte-bounded reference history: 64 MiB default retained typed-array budget, oldest snapshot eviction and atomic oversized-mesh rejection.~~
-- [ ] Incremental connectivity, delta history and viewport integration.
+- [x] ~~Reuse validated connectivity across adaptive split/collapse/flip candidates; one initial build plus one per accepted operation (additional builds possible for rejected outputs).~~
+- [ ] True incremental local connectivity, delta history and viewport integration.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -65,5 +66,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 575/575 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 576/576 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
 

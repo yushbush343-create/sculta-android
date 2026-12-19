@@ -82,3 +82,8 @@ test('invalid topology commit is atomic and history is bounded',()=>{
 test('history byte budget evicts oldest snapshots and rejects oversized current mesh atomically',()=>{
  const mesh=square(), split=splitSculptEdge(mesh,0,2),h=new SculptTopologyHistory(mesh,8,179);h.commit(split);assert.equal(h.undo(),null);assert.equal(h.retainedBytes,108);assert.equal(h.current().positions.length,15);const larger=splitSculptEdge(split,0,1);const tiny=new SculptTopologyHistory(mesh,8,80);assert.throws(()=>tiny.commit(larger));assert.deepEqual(tiny.current().indices,mesh.indices);
 });
+
+test('adaptive pass reports connectivity builds and reuses validated candidate topology',()=>{
+ const out=tessellateSculptRegion(square(),{center:[.5,.5,0],radius:.3,targetLength:.6,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.connectivityBuilds,2);
+ const mesh=square();mesh.positions.set([2,1,0],6);const flip=improveSculptEdges(mesh,{center:[.5,.5,0],radius:3,maxOperations:2});assert.equal(flip.operations,1);assert.equal(flip.connectivityBuilds,2);
+});

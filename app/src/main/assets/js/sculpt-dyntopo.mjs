@@ -8,8 +8,9 @@ function validateMesh(mesh) {
   if(mask!=null && (!(mask instanceof Float32Array)||mask.length!==positions.length/3||!mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1))) throw new TypeError('Invalid mask.');
   return buildSculptConnectivity(positions,indices);
 }
-export function splitSculptEdge(mesh,a,b) {
-  const topology=validateMesh(mesh), {positions,indices,mask}=mesh;
+export function splitSculptEdge(mesh,a,b) { return splitValidated(mesh,a,b,validateMesh(mesh),validateMesh); }
+function splitValidated(mesh,a,b,validated,check) {
+  const topology=validated, {positions,indices,mask}=mesh;
   if(!Number.isInteger(a)||!Number.isInteger(b)||a===b||!topology.edges.some(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a))) throw new RangeError('Edge does not exist.');
   const m=positions.length/3, nextPositions=new Float32Array(positions.length+3);
   nextPositions.set(positions);
@@ -23,15 +24,16 @@ export function splitSculptEdge(mesh,a,b) {
   }
   const result={positions:nextPositions,indices:Uint32Array.from(faces)};
   if(mask) {result.mask=new Float32Array(m+1);result.mask.set(mask);result.mask[m]=(mask[a]+mask[b])/2;}
-  validateMesh(result); return result;
+  check(result); return result;
 }
 
 function faceNormal(p,a,b,c) {
  const u=[0,1,2].map(k=>p[3*b+k]-p[3*a+k]),v=[0,1,2].map(k=>p[3*c+k]-p[3*a+k]);
  return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
 }
-export function collapseSculptEdge(mesh,a,b) {
- const topology=validateMesh(mesh),{positions,indices,mask}=mesh;
+export function collapseSculptEdge(mesh,a,b) { return collapseValidated(mesh,a,b,validateMesh(mesh),validateMesh); }
+function collapseValidated(mesh,a,b,validated,check) {
+ const topology=validated,{positions,indices,mask}=mesh;
  const edge=topology.edges.find(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a));
  if(!Number.isInteger(a)||!Number.isInteger(b)||!edge) throw new RangeError('Edge does not exist.');
  const boundary=new Set(); for(const e of topology.edges) if(e.faces.length===1){boundary.add(e.a);boundary.add(e.b);}
@@ -54,11 +56,12 @@ export function collapseSculptEdge(mesh,a,b) {
  const result={positions:new Float32Array(p.length-3),indices:Uint32Array.from(faces)};
  result.positions.set(p.subarray(0,3*b));result.positions.set(p.subarray(3*b+3),3*b);
  if(mask){const weights=mask.slice();weights[a]=(mask[a]+mask[b])/2;result.mask=new Float32Array(mask.length-1);result.mask.set(weights.subarray(0,b));result.mask.set(weights.subarray(b+1),b);}
- validateMesh(result);return result;
+ check(result);return result;
 }
 
-export function flipSculptEdge(mesh,a,b) {
- const t=validateMesh(mesh),{positions:p,indices,mask}=mesh;
+export function flipSculptEdge(mesh,a,b) { return flipValidated(mesh,a,b,validateMesh(mesh),validateMesh); }
+function flipValidated(mesh,a,b,validated,check) {
+ const t=validated,{positions:p,indices,mask}=mesh;
  const edge=t.edges.find(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a));
  if(!edge||edge.faces.length!==2) throw new Error('Flip requires an interior edge.');
  const h=Array.from(t.origin).findIndex((x,i)=>x===a&&t.origin[t.next[i]]===b),j=t.twin[h];
@@ -68,7 +71,7 @@ export function flipSculptEdge(mesh,a,b) {
  const dot=(x,y)=>x.reduce((s,z,k)=>s+z*y[k],0);
  for(const old of [n,m]) for(const next of [u,v]) if(!(dot(old,next)>1e-8*Math.hypot(...old)**2)) throw new Error('Flip would invert or degenerate a face.');
  const out={positions:p.slice(),indices:indices.slice()};
- out.indices.set([c,d,b],3*Math.floor(h/3));out.indices.set([d,c,a],3*Math.floor(j/3));if(mask)out.mask=mask.slice();validateMesh(out);return out;
+ out.indices.set([c,d,b],3*Math.floor(h/3));out.indices.set([d,c,a],3*Math.floor(j/3));if(mask)out.mask=mask.slice();check(out);return out;
 }
 
 export function relaxSculptMesh(mesh,strength=.5) {
@@ -94,11 +97,11 @@ export function relaxSculptMesh(mesh,strength=.5) {
 
 // Bounded reference pass. Midpoint locality and conservative mask protection.
 export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8}={}) {
- validateMesh(mesh);
+ let connectivityBuilds=0;const check=m=>{connectivityBuilds++;return validateMesh(m);};let t=check(mesh);
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
  let current=mesh,operations=0;
  while(operations<maxOperations){
-  const t=validateMesh(current),p=current.positions,candidates=[];
+  const p=current.positions,candidates=[];
   for(const {a,b} of t.edges){
    if((current.mask?.[a]??0)>0||(current.mask?.[b]??0)>0)continue;
    const midpoint=[0,1,2].map(k=>(p[3*a+k]+p[3*b+k])/2);
@@ -109,10 +112,10 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
   }
   candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
   let next=null;
-  for(const c of candidates){try{next=c.split?splitSculptEdge(current,c.a,c.b):collapseSculptEdge(current,c.a,c.b);break;}catch(e){if(!(e instanceof Error))throw e;}}
+  for(const c of candidates){try{next=c.split?splitValidated(current,c.a,c.b,t,m=>{t=check(m);}):collapseValidated(current,c.a,c.b,t,m=>{t=check(m);});break;}catch(e){if(!(e instanceof Error))throw e;}}
   if(!next)break;current=next;operations++;
  }
- return {mesh:current,operations};
+ return {mesh:current,operations,connectivityBuilds};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -121,11 +124,11 @@ function triangleQuality(p,a,b,c){
  return 2*Math.sqrt(3)*Math.hypot(...faceNormal(p,a,b,c))/sum;
 }
 export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
- validateMesh(mesh);
+ let connectivityBuilds=0;const check=m=>{connectivityBuilds++;return validateMesh(m);};let t=check(mesh);
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128)throw new RangeError('Invalid quality pass settings.');
  let current=mesh,operations=0;
  while(operations<maxOperations){
-  const t=validateMesh(current),p=current.positions,candidates=[];
+  const p=current.positions,candidates=[];
   for(let h=0;h<t.origin.length;h++){
    const j=t.twin[h];if(j<h)continue;
    const a=t.origin[h],b=t.origin[t.next[h]],c=t.origin[t.next[t.next[h]]],d=t.origin[t.next[t.next[j]]];
@@ -134,10 +137,10 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
    if(gain>1e-5)candidates.push({a,b,gain});
   }
   candidates.sort((a,b)=>b.gain-a.gain||a.a-b.a||a.b-b.b);
-  let next=null;for(const c of candidates){try{next=flipSculptEdge(current,c.a,c.b);break;}catch(e){if(!(e instanceof Error))throw e;}}
+  let next=null;for(const c of candidates){try{next=flipValidated(current,c.a,c.b,t,m=>{t=check(m);});break;}catch(e){if(!(e instanceof Error))throw e;}}
   if(!next)break;current=next;operations++;
  }
- return {mesh:current,operations};
+ return {mesh:current,operations,connectivityBuilds};
 }
 
 // Reference snapshot history; bounded by entry count and retained typed-array bytes.
