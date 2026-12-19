@@ -173,8 +173,7 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
  return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,budgetLimited};
 }
 
-// Paired experimental scheduler. The UI continues to reject adaptive symmetry
-// until this path has a worker, undo, and browser acceptance run.
+// Experimental adaptive scheduler: apply the mirror orbit together or not at all.
 export function tessellateMirroredSculptRegion(mesh,{center,radius,targetLength,maxOperations=8,
  maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,mirror}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||

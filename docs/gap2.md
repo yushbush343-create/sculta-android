@@ -94,7 +94,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Separate edge density from brush footprint: offer Fine, Balanced and Coarse targets, preserve the existing default, and distinguish a blocked capacity from no safe edits. Chromium verified Fine enables a paired edit without changing brush radius.~~
 - [x] ~~Reuse the validated stable topology for input mirror pairing, keeping strict final validation after edits. Chromium verified 5,202- and 9,522-vertex mirrored cases with exact undo/reopen. Repro: `SCULTA_MIRROR_SEGMENTS=69` on the mirror touch script. Median click-to-result over three software-renderer runs fell from 635 ms to 506 ms, with four vertices removed in both. This is not a Tecno measurement.~~
 - [x] ~~Require two-axis mirror maps to commute; schedule a four-edge orbit atomically without raising the budget. Test four matching splits/collapses, masked fourth partner, and insufficient operation/mesh caps.~~
-- [ ] Wire the two-axis orbit into the worker and viewport with real touch/undo/reopen checks before enabling it.
+- [x] ~~Expose two-axis adaptive refine without raising the four-operation cap. Chromium verified paired splits/collapses on 100- and 4,900-vertex fixtures with exact undo/redo and reopen. Three axes and asymmetric geometry are rejected without changing the mesh.~~
 - [ ] Verify native Android behavior and expand multi-UV or multi-axis support only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.

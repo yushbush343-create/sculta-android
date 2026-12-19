@@ -1,3 +1,4 @@
+import { adaptiveMirrorAxes } from './sculpt-mirror.mjs';
 import { tessellateSculptRegion, tessellateMirroredSculptRegion } from './sculpt-dyntopo.mjs';
 
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
@@ -13,9 +14,7 @@ export function checkTopologyWorkerInputs(mesh,options){
   const value=options?.[key]??maximum;
   if(!Number.isSafeInteger(value)||value<1||value>maximum)throw new RangeError('Topology worker capacity limit.');
  }
- const mirror=options?.mirror;
- if(mirror!==undefined&&(!mirror||typeof mirror!=='object'||Array.isArray(mirror)||
-   Object.keys(mirror).some(k=>!['axis','offset','tolerance'].includes(k))))throw new TypeError('Invalid topology worker mirror options.');
+ if(options?.mirror!==undefined)adaptiveMirrorAxes(options.mirror);
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }

@@ -800,8 +800,8 @@ export class ScultaViewport {
     if (!entry) { this.onEditChange(this.describeEditState()); return false; }
     this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode) });
     if(!stroke.maskMode&&stroke.lastDabCenter){
-      const axes=this.sculptSettings.symmetry,axis=axes[0];
-      const mirror=axes.length===1?{axis,offset:stroke.symmetryOrigin[['x','y','z'].indexOf(axis)]}:undefined;
+      const axes=this.sculptSettings.symmetry.map(axis=>({axis,offset:stroke.symmetryOrigin[['x','y','z'].indexOf(axis)]}));
+      const mirror=axes.length===2?{axes}:axes[0];
       this.adaptiveAnchor={mesh,position:stroke.lastDabCenter.slice(),radius:stroke.brushRadius,mirror};
     }
     this.hasEdits = true;
@@ -844,7 +844,7 @@ export class ScultaViewport {
       throw new Error('Adaptive refine needs an indexed static mesh with at most one UV set and no layers, face groups or modifiers.');
     if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&(!g.attributes.uv||(value.channel??0)!==0)))
       throw new Error('Adaptive refine supports textures on UV set 0 only.');
-    if(this.sculptSettings.symmetry.length>1)throw new Error('Adaptive refine supports one mirror axis at a time.');
+    if(this.sculptSettings.symmetry.length>2)throw new Error('Adaptive refine supports up to two mirror axes.');
   }
 
   getEditableTopology(mesh){
@@ -883,8 +883,9 @@ export class ScultaViewport {
       throw new Error('Finish a brush stroke on the selected mesh first.');
     if(this.adaptiveJob)throw new Error('A topology job is already running.');
     this.requireAdaptiveMesh(mesh);
-    const axis=this.sculptSettings.symmetry[0];
-    if(axis!==anchor.mirror?.axis)throw new Error('Make a new stroke with the current mirror axis first.');
+    const axes=this.sculptSettings.symmetry, captured=anchor.mirror?.axes??(anchor.mirror?[anchor.mirror]:[]);
+    if(axes.length!==captured.length||captured.some(({axis})=>!axes.includes(axis)))
+      throw new Error('Make a new stroke with the current mirror settings first.');
     const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv;
     const version=attr=>attr?.version??attr?.data?.version;
     const pv=p.version,iv=i.version,cv=version(c),uv=version(u);
