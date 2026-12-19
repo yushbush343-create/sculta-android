@@ -2,7 +2,7 @@ import {generate,paintBand,bend} from './guided.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
-import {cages,inspect,edit,trace,obj,quadPanels} from './retopo.mjs';
+import {cages,inspect,edit,trace,obj,quadPanels,pairSourceTriangles} from './retopo.mjs';
 
 const el=id=>document.getElementById('cage-'+id);
 
@@ -89,6 +89,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('apply').disabled=!preview;
       button('cancel').disabled=!preview&&!guideJob;
       button('preview').disabled=!!guideJob;
+      button('pair').disabled=!!guideJob||!!preview;
       const copiedRig=button('insert-rig');
       copiedRig.hidden=!view.retopoRigSource(mesh);
       copiedRig.disabled=copiedRig.hidden||!!guideJob||!!preview||!cage.faces.length;
@@ -171,11 +172,11 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       el('show').checked=true;
       draw();
     }
-    function requestPreview(resolution){
+    function requestPreview(resolution,strategy='guided'){
       const position=geometry.attributes.position,index=geometry.index;
       const count=index?.count??position.count;
       if(count<24000||typeof Worker!=='function')
-        return showPreview(generate(geometry,axis.selectedIndex,cage.bands,resolution));
+        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry):generate(geometry,axis.selectedIndex,cage.bands,resolution));
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
       const positions=new Float32Array(position.count*3),indices=index?Uint32Array.from(index.array):null;
       for(let i=0;i<position.count;i++){
@@ -196,7 +197,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       };
       worker.onmessage=finish;
       worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Guided projection could not finish.'}});
-      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution},
+      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy},
         indices?[positions.buffer,indices.buffer]:[positions.buffer]);}
       catch(error){stopGuide();throw error;}
       draw();
@@ -255,6 +256,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='cancel') { stopGuide();preview=null;bent.checked=false;return draw(); }
         if(action==='apply'&&preview) return commit(preview);
         if(action==='preview'&&!guideJob)return requestPreview(+el('resolution').value);
+        if(action==='pair'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'pairing');
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
         if(action==='model'||action==='insert'||action==='insert-rig'){
           const indices=quadPanels(cage);

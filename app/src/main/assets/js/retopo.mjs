@@ -1,4 +1,5 @@
 import {AnimationClip,Vector3,Triangle} from '../vendor/three/build/three.module.js';
+import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 
 export const cages = new WeakMap();
 const key = (a,b) => a<b ? a+','+b : b+','+a;
@@ -81,6 +82,66 @@ export function inspect({points,edges,faces,bands}) {
     if(reached.size!==list.length)pinched.push(vertex);
   }
   return {lines,links,neighbors,stretched,quads,poles,asymmetric,winding,pinched,density:area?faces.length/area:0};
+}
+
+// Pair adjacent compatible triangles; this preserves the existing positions
+// and surfaces. Unlike guided projection, holes or concavities need no rays.
+export function pairSourceTriangles(geometry){
+  const index=geometry?.index,position=geometry?.attributes.position;
+  const total=index?.count??position?.count??0;
+  check(position?.itemSize===3&&total>=3&&total%3===0&&total<=30000,
+    'Pairing needs a triangle mesh with up to 10,000 faces.');
+  const points=[],byPosition=new Map(),remap=new Map(),indices=new Uint32Array(total);
+  for(let i=0;i<total;i++){
+    const id=index?index.getX(i):i;
+    check(Number.isInteger(id)&&id>=0&&id<position.count,'Invalid source triangle index.');
+    let next=remap.get(id);
+    if(next===undefined){
+      const p=[position.getX(id),position.getY(id),position.getZ(id)];
+      check(p.every(Number.isFinite),'Invalid source position.');
+      const code=coord(p);
+      next=byPosition.get(code);
+      if(next===undefined){
+        check(points.length<10000,'Pairing supports at most 10,000 distinct source points.');
+        next=points.push(p)-1;byPosition.set(code,next);
+      }
+      remap.set(id,next);
+    }
+    indices[i]=next;
+  }
+  const {faces,twin,next,origin}=buildSculptConnectivity(Float32Array.from(points.flat()),indices);
+  const vectors=points.map(vector),candidates=[];
+  const normals=faces.map(([a,b,c])=>new Triangle(vectors[a],vectors[b],vectors[c]).getNormal(new Vector3()));
+  const edgeA=new Vector3(),edgeB=new Vector3(),turn=new Vector3(),normal=new Vector3();
+  for(let h=0;h<twin.length;h++){
+    const mate=twin[h];
+    if(mate<=h)continue;
+    const aFace=Math.floor(h/3),bFace=Math.floor(mate/3),dot=normals[aFace].dot(normals[bFace]);
+    if(dot<.72)continue;
+    const a=origin[h],b=origin[next[h]],c=origin[next[next[h]]],d=origin[next[next[mate]]];
+    if(new Set([a,b,c,d]).size!==4)continue;
+    const corners=[a,d,b,c],p=corners.map(id=>vectors[id]);
+    normal.copy(normals[aFace]).add(normals[bFace]);
+    let min=Infinity,max=0,perimeter=0,convex=true;
+    for(let i=0;i<4;i++){
+      edgeA.subVectors(p[(i+1)%4],p[i]);edgeB.subVectors(p[(i+2)%4],p[(i+1)%4]);
+      const length=edgeA.length();
+      min=Math.min(min,length);max=Math.max(max,length);perimeter+=length;
+      if(turn.crossVectors(edgeA,edgeB).dot(normal)<=1e-12){convex=false;break;}
+    }
+    if(!convex||max>4*min)continue;
+    const diagonal=vectors[a].distanceTo(vectors[b]);
+    candidates.push({aFace,bFace,corners,score:dot+diagonal/perimeter});
+  }
+  candidates.sort((a,b)=>b.score-a.score||a.aFace-b.aFace||a.bFace-b.bFace);
+  const selected=new Map(),used=new Set();
+  for(const {aFace,bFace,corners} of candidates){
+    if(used.has(aFace)||used.has(bFace))continue;
+    used.add(aFace);used.add(bFace);selected.set(aFace,corners);
+  }
+  const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i)]:used.has(i)?[]:[f])};
+  inspect(draft);
+  return draft;
 }
 
 export function quadPanels(cage){

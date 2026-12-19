@@ -45,3 +45,28 @@ test('pinched cage vertex is diagnosed without rejecting an editable draft',asyn
  assert.deepEqual(inspect(fixed).pinched,[]);
  assert.equal(quadPanels(fixed).length,18);
 });
+
+test('topology-based pairing converts a non-convex torus without projecting through its hole',async()=>{
+ const {TorusGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles,quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
+ const geometry=new TorusGeometry(2,.6,12,16);
+ const paired=pairSourceTriangles(geometry);
+ const info=inspect(paired);
+ assert.equal(info.quads,192);
+ assert.equal(info.winding,0);assert.deepEqual(info.pinched,[]);
+ const positions=Float32Array.from(paired.points.flat());
+ const topo=buildSculptConnectivity(positions,Uint32Array.from(quadPanels(paired)));
+ assert.equal(topo.boundaryCount,0);
+ assert.equal(topo.vertexCount-topo.edges.length+topo.faces.length,0);
+});
+
+test('triangle pairing does not make a quad across a hard corner',async()=>{
+ const {BufferGeometry,Float32BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles}=await import('../app/src/main/assets/js/retopo.mjs');
+ const geometry=new BufferGeometry();
+ geometry.setAttribute('position',new Float32BufferAttribute([0,0,0,1,0,0,0,1,0,0,0,1],3));
+ geometry.setIndex([0,1,2,1,0,3]);
+ const draft=pairSourceTriangles(geometry);
+ assert.equal(inspect(draft).quads,0);assert.equal(draft.faces.length,2);
+});

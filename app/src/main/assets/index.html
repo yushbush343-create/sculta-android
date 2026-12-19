@@ -356,6 +356,7 @@
             <details>
               <summary>Guided quads · 40 to 360 faces</summary>
               <p>Choose the long axis of a closed, convex part. Tap the source to paint denser bands. Clear bands to switch axes.</p>
+              <p>Pairing also works on concave parts. The preview does not replace your cage until you apply it.</p>
               <label>Quad count <select id="cage-resolution"><option value="2">40</option><option value="4" selected>160</option><option value="6">360</option></select></label>
               <label>Local axis <select id="cage-axis"><option>X</option><option selected>Y</option><option>Z</option></select></label>
               <label>Tap tool <select id="cage-tool"><option>Points</option><option>Paint density</option><option>Erase density</option></select></label>
@@ -363,6 +364,7 @@
               <div class="sculpt-actions">
                 <button data-cage="resetBands">Clear bands</button>
                 <button data-cage="preview">Preview quads</button>
+                <button data-cage="pair" type="button" title="Pair smooth adjacent triangles without changing the source shape">Pair existing triangles</button>
                 <button data-cage="apply">Replace cage</button>
                 <button data-cage="cancel">Discard preview</button>
               </div>

@@ -353,3 +353,31 @@ with sync_playwright() as p:
             print('PASS guided preview rejects a hole between rays without changing the cage')
         assert page.inner_text('#cage-report')==before,(before,page.inner_text('#cage-report'))
         assert not errors,errors
+
+    if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
+        page.wait_for_selector('#run-button:enabled')
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate('''async()=>{
+          const T=await import('/vendor/three/build/three.module.js');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const mesh=new T.Mesh(new T.TorusGeometry(2,.6,12,16),new T.MeshStandardMaterial());mesh.name='TorusQA';
+          const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+          await window.onNativeImport('TorusQA.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+        }''')
+        page.tap('#run-button')
+        scene.filter(has_text='TorusQA').first.tap()
+        if not page.locator('#cage-panel').is_visible():
+            page.tap('#cage-toggle')
+        if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
+            page.tap('#cage-panel details > summary')
+        click('preview')
+        expect(page.locator('#toast')).to_contain_text('Multiple surfaces')
+        click('pair')
+        expect(page.locator('#cage-report')).to_contain_text('192/192 quads')
+        click('apply');click('export')
+        assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==192
+        if file:=os.environ.get('SCULTA_PAIRED_OBJ'):
+            Path(file).write_text(page.evaluate('atob(window.data)'))
+        click('undo')
+        expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
+        print('PASS paired a non-convex torus into quads without filling its hole')
