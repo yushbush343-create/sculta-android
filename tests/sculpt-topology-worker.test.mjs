@@ -111,6 +111,17 @@ test('viewport result validation refuses bad indices, missing paint or UVs and i
  assert.throws(()=>protocol.validateTopologyWorkerResult({...result,render:{...result.render,radius:NaN}},mesh,options),/invalid render data/i);
  assert.throws(()=>protocol.validateTopologyWorkerResult({...result,operations:3},mesh,options),/invalid operation count/i);
 });
+test('topology reply bounds must enclose the edited mesh before the viewport installs them',()=>{
+ const mesh=square(),result=runTopologyJob({mesh,options});
+ assert.ok(result.operations>0);
+ const render=result.render;
+ for(const bad of [
+  {...render,min:[0,0,0],max:[0,0,0]},
+  {...render,center:[100,0,0]},
+  {...render,radius:render.radius*.5}
+ ])assert.throws(()=>validateTopologyWorkerResult({...result,render:bad},mesh,options),/render bounds/i);
+ assert.doesNotThrow(()=>validateTopologyWorkerResult(result,mesh,options));
+});
 test('viewport result validation refuses partial mirror groups',()=>{
  const mesh=square(),result=runTopologyJob({mesh,options});
  assert.throws(()=>protocol.validateTopologyWorkerResult({...result,operations:1},mesh,{...options,mirror:{axis:'x'}}),/invalid operation count/i);

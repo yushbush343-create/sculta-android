@@ -1362,6 +1362,26 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>{qaView.adaptiveWorker=null;});
    console.log('PASS: malformed worker result refused before changing geometry');
   }
+  if(process.env.SCULTA_ADAPTIVE_BAD_BOUNDS==='1'){
+   await dab();
+   const beforeBounds=await mesh(),history=await page.evaluate(()=>qaView.sculptUndoHistory.length);
+   await page.evaluate(async()=>{
+    const {runTopologyJob}=await import('/js/sculpt-topology-worker.mjs'),view=qaView;
+    view.adaptiveWorker?.dispose();
+    view.adaptiveWorker={async run(source,options){
+     const result=runTopologyJob({mesh:source,options});
+     if(!result.operations)throw Error('The bounds fixture needs a real topology change.');
+     result.render.radius=0;
+     return result;
+    },cancel(){},dispose(){}};
+   });
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/invalid render bounds/i}).waitFor();
+   assert.deepEqual(await mesh(),beforeBounds);
+   assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),history);
+   await page.evaluate(()=>{qaView.adaptiveWorker=null;});
+   console.log('PASS finite but undersized worker bounds rejected before mesh or history changes');
+  }
   await page.evaluate(()=>loadAdaptiveFixture('tertiary'));await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.tap('#sculpt-mode-toggle');await dab();
