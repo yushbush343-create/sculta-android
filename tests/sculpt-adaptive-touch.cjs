@@ -3,7 +3,9 @@ const assert=require('node:assert/strict'), http=require('node:http'),fs=require
 const {chromium}=require('playwright-core');
 const assets=path.resolve(__dirname,'../app/src/main/assets');
 const uv1=process.env.SCULTA_ADAPTIVE_UV1==="1";
-const textured=uv1||process.env.SCULTA_ADAPTIVE_UV==="1";
+const uv2=process.env.SCULTA_ADAPTIVE_UV2==="1";
+assert.ok(!(uv1&&uv2),'Choose one adaptive UV texture channel per browser fixture.');
+const textured=uv1||uv2||process.env.SCULTA_ADAPTIVE_UV==="1";
 const rgba=process.env.SCULTA_ADAPTIVE_RGBA==="1";
 const rgb=rgba||process.env.SCULTA_ADAPTIVE_RGB==="1";
 const width=rgba?4:3;
@@ -28,7 +30,7 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({segments,profile,trackWorkerWarm,rgb,textured,width,uv1,packedWire})=>{
+  await page.evaluate(async ({segments,profile,trackWorkerWarm,rgb,textured,width,uv1,uv2,packedWire})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -140,15 +142,16 @@ const server=http.createServer((req,res)=>{
      g.setAttribute('color',new T.BufferAttribute(color,width));
     }
     const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:painted,transparent:painted&&width===4});
-    if(withUV==='texture'||withUV==='secondary'||withUV==='tertiary'){
+     if(withUV==='texture'||withUV==='secondary'||withUV==='tertiary'||withUV==='quaternary'){
      const image=document.createElement('canvas');image.width=image.height=8;
      const ctx=image.getContext('2d');ctx.fillStyle='#6ac8af';ctx.fillRect(0,0,8,8);
      ctx.fillStyle='#294471';ctx.fillRect(0,0,4,4);ctx.fillRect(4,4,4,4);
      material.map=new T.CanvasTexture(image);material.map.colorSpace=T.SRGBColorSpace;
-     if(withUV==='secondary'||withUV==='tertiary'){
+     if(withUV==='secondary'||withUV==='tertiary'||withUV==='quaternary'){
       const extra=g.attributes.uv.clone();
       for(let i=0;i<extra.count;i++)extra.setXY(i,1-extra.getX(i),extra.getY(i));
-      const channel=withUV==='secondary'?1:2;
+      const channel=withUV==='secondary'?1:withUV==='tertiary'?2:3;
+      if(channel===2)g.setAttribute('uv1',g.attributes.uv.clone());
       g.setAttribute('uv'+channel,extra);material.map.channel=channel;
      }
     }
@@ -194,8 +197,8 @@ const server=http.createServer((req,res)=>{
     const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
     await onNativeImport('Smooth-tetra.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
    };
-   await loadAdaptiveFixture(uv1?'secondary':textured?'texture':false,segments,rgb);
-  },{segments,profile,trackWorkerWarm,rgb,textured,width,uv1,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
+   await loadAdaptiveFixture(uv2?'tertiary':uv1?'secondary':textured?'texture':false,segments,rgb);
+  },{segments,profile,trackWorkerWarm,rgb,textured,width,uv1,uv2,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -209,7 +212,7 @@ const server=http.createServer((req,res)=>{
   const mesh=()=>page.evaluate(()=>{
    const m=qaView.selectedObject,g=m.geometry;
    return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),mask:Array.from(m.userData.scultaMask??[]),
-    colors:Array.from(g.attributes.color?.array??[]),colorMaterial:m.material.vertexColors,uv:Array.from(g.attributes.uv?.array??[]),uv1:Array.from(g.attributes.uv1?.array??[]),textured:!!m.material.map,channel:m.material.map?.channel??null};
+    colors:Array.from(g.attributes.color?.array??[]),colorMaterial:m.material.vertexColors,uv:Array.from(g.attributes.uv?.array??[]),uv1:Array.from(g.attributes.uv1?.array??[]),uv2:Array.from(g.attributes.uv2?.array??[]),textured:!!m.material.map,channel:m.material.map?.channel??null};
   });
   await page.evaluate(()=>{
    const selected=qaView.selectedObject;
@@ -1114,7 +1117,9 @@ const server=http.createServer((req,res)=>{
   await page.tap('#sculpt-adaptive');
   const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|indexed static mesh/});
   await result.waitFor();
-  assert.match(await result.textContent(),/Applied/);
+  assert.match(await result.textContent(),/Applied/,JSON.stringify(await page.evaluate(()=>{
+   const m=qaView.selectedObject,g=m.geometry;return {attributes:Object.fromEntries(Object.entries(g.attributes).map(([k,a])=>[k,[a.itemSize,a.count,a.array?.constructor?.name]])),index:!!g.index,morph:Object.keys(g.morphAttributes),stack:qaView.modifierStacks.get(m.uuid)?.length,faces:qaView.constructor.name};
+  })));
   if(trackWorkerWarm){
    assert.deepEqual(await page.evaluate(()=>topologyPrewarm),{created:1,packets:1});
    console.log('PASS topology worker prewarms without sending mesh data before refine');
@@ -1166,9 +1171,11 @@ const server=http.createServer((req,res)=>{
    assert.ok(before.textured&&refined.textured);
    assert.equal(refined.uv.length,refined.p.length/3*2);
    if(uv1){assert.equal(refined.uv1.length,refined.uv.length);assert.equal(refined.channel,1);}
+   if(uv2){assert.equal(refined.uv1.length,refined.uv.length);assert.equal(refined.uv2.length,refined.uv.length);assert.equal(refined.channel,2);}
    if(segments===4)for(let i=0;i<25;i++)if(i<5||i>=20||i%5===0||i%5===4){
     assert.deepEqual(refined.uv.slice(i*2,i*2+2),before.uv.slice(i*2,i*2+2));
     if(uv1)assert.deepEqual(refined.uv1.slice(i*2,i*2+2),before.uv1.slice(i*2,i*2+2));
+    if(uv2){assert.deepEqual(refined.uv1.slice(i*2,i*2+2),before.uv1.slice(i*2,i*2+2));assert.deepEqual(refined.uv2.slice(i*2,i*2+2),before.uv2.slice(i*2,i*2+2));}
     assert.deepEqual(refined.p.slice(i*3,i*3+3),before.p.slice(i*3,i*3+3));
    }
   }
@@ -1293,8 +1300,9 @@ const server=http.createServer((req,res)=>{
    assert.ok(primitive.attributes.TEXCOORD_0>=0);
    if(rgb)assert.equal(json.accessors[primitive.attributes.COLOR_0].type,rgba?"VEC4":"VEC3");
    const tex=json.materials[primitive.material].pbrMetallicRoughness.baseColorTexture;
-   assert.ok(tex.index>=0);assert.equal(tex.texCoord??0,uv1?1:0);
+   assert.ok(tex.index>=0);assert.equal(tex.texCoord??0,uv2?2:uv1?1:0);
    if(uv1)assert.ok(primitive.attributes.TEXCOORD_1>=0);
+   if(uv2)assert.ok(primitive.attributes.TEXCOORD_1>=0&&primitive.attributes.TEXCOORD_2>=0);
    assert.ok(json.images[0].bufferView>=0);
    if(process.env.SCULTA_ADAPTIVE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_ADAPTIVE_EXPORT_PATH,file);
   }
@@ -1382,7 +1390,7 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>{qaView.adaptiveWorker=null;});
    console.log('PASS finite but undersized worker bounds rejected before mesh or history changes');
   }
-  await page.evaluate(()=>loadAdaptiveFixture('tertiary'));await page.tap('#run-button');
+  await page.evaluate(()=>loadAdaptiveFixture('quaternary'));await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.tap('#sculpt-mode-toggle');await dab();
   const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
