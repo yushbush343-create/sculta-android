@@ -8,12 +8,31 @@ mesh=next(o.data for o in bpy.context.scene.objects if o.type=='MESH')
 textured=sys.argv[-2]=='--uv1'
 if textured:
     assert len(mesh.uv_layers)==2
-    links=mesh.materials[0].node_tree.links
-    tex=next(link.from_node for link in links if link.to_socket.name=='Base Color'
-             and link.from_node.type=='TEX_IMAGE')
+    shader=next(n for n in mesh.materials[0].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    queue=[shader.inputs['Base Color']]
+    seen=set()
+    textures=set()
+    for socket in queue:
+        for link in socket.links:
+            node=link.from_node
+            if node in seen:continue
+            seen.add(node)
+            if node.type=='TEX_IMAGE':textures.add(node)
+            else:queue.extend(node.inputs)
+    assert len(textures)==1
+    tex=textures.pop()
     assert tuple(tex.image.size)==(48,8)
     uv=tex.inputs['Vector'].links[0].from_node
     assert uv.type=='UVMAP' and uv.uv_map==mesh.uv_layers[1].name
+    atlas=mesh.uv_layers[1].data
+    charts=set()
+    for p in mesh.polygons:
+        a,b,c=(atlas[i].uv for i in p.loop_indices)
+        picked={int(6*v.x) for v in (a,b,c)}
+        assert len(picked)==1
+        charts.update(picked)
+        assert abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>1e-8
+    assert charts==set(range(6))
 bm=bmesh.new()
 try:
     bm.from_mesh(mesh)

@@ -45,10 +45,9 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
       const adaptiveDensity=sparse&&el('adaptive').checked,localShells=sparse&&el('local-shells').checked;
       const mixedCells=sparse&&el('mixed-cells').checked,hierarchicalField=sparse&&el('hierarchical').checked;
-      if(hierarchicalField&&(adaptiveDensity||localShells||el('parallel').checked||job.parts.some(part=>part.uv)))
-        throw Error('Hierarchical sampling needs one untextured solid and cannot combine with the other preview options.');
+      if(hierarchicalField&&(adaptiveDensity||localShells||el('parallel').checked))
+        throw Error('Hierarchical sampling needs one solid and cannot combine with flat-detail reduction, separate grids, or parallel signing.');
       if(mixedCells&&(adaptiveDensity||localShells))throw Error('Choose mixed-size cells, flat-detail reduction, or separate grids, not a combination.');
-      if(mixedCells&&job.parts.some(part=>part.uv))throw Error('Experimental mixed-size cells require an untextured source.');
       if(adaptiveDensity&&localShells&&job.parts.some(part=>part.uv))throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
       const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';

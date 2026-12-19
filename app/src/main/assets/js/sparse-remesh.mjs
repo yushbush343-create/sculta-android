@@ -209,8 +209,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
   try{
    const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
    if(hierarchicalField){
-    if(adaptiveDensity||localShells||runShard||job.uvCharts)
-     throw Error('Hierarchical sampling needs one untextured solid and cannot combine with the other preview options.');
+    if(adaptiveDensity||localShells||runShard)
+     throw Error('Hierarchical sampling needs one solid and cannot combine with flat-detail reduction, separate grids, or parallel signing.');
     if(shellGroups(job.source).groups.length!==1)
      throw Error('Hierarchical sampling requires one connected closed shell.');
     const size=2**Math.ceil(Math.log2(cells+4));
@@ -229,8 +229,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
        sampleDeviation:prepared.sampleDeviation}:{}),
      signingWorkers:1,attemptedResolutions,signMode:'scanline'};
    }
-   if(mixedCells&&(adaptiveDensity||localShells||job.uvCharts))
-    throw Error('Mixed-size cells require one untextured solid and no other density mode.');
+   if(mixedCells&&(adaptiveDensity||localShells))
+    throw Error('Mixed-size cells require one solid and no other density mode.');
    if(mixedCells&&shellGroups(job.source).groups.length!==1)
     throw Error('Mixed-size cells require one connected closed shell.');
    if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');

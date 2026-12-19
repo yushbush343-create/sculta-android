@@ -125,7 +125,8 @@ const server=http.createServer((req,res)=>{
    const hierarchical=process.env.SCULTA_SPARSE_HIERARCHICAL==='1';
    const combined=hierarchical&&process.env.SCULTA_SPARSE_MIXED_CELLS==='1';
    const toggle=hierarchical?'#remesh-hierarchical':'#remesh-mixed-cells';
-   await page.evaluate(()=>{qaView.selectedObject.material.map=null;qaView.selectedObject.material.needsUpdate=true;});
+   const keepTexture=process.env.SCULTA_SPARSE_HIERARCHICAL_TEXTURE==='1';
+   if(!keepTexture)await page.evaluate(()=>{qaView.selectedObject.material.map=null;qaView.selectedObject.material.needsUpdate=true;});
    const original=await read();
    await page.tap('#remesh-open');
    assert.equal(await page.locator(toggle+'-row').isVisible(),false);
@@ -150,6 +151,12 @@ const server=http.createServer((req,res)=>{
    if(hierarchical)assert.equal(result.idx.length/3,combined?1164:3072);
    assert.ok(result.mask.length===result.p.length/3&&result.channels===4);
    assert.ok(result.mask.every((m,i)=>Math.abs(m-(result.p[3*i]+1)/2)<.01));
+   if(keepTexture){
+    assert.ok(result.textured&&result.channel===1&&result.normalChannel===0);
+    assert.equal(result.uv.length,result.p.length/3*2);
+    assert.equal(result.otherUv.length,result.uv.length);
+    assert.equal(result.emissiveChannel,original.emissiveChannel);
+   }
    await page.tap('#undo-button');assert.deepEqual(await read(),original);
    await page.tap('#redo-button');assert.deepEqual(await read(),result);
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
