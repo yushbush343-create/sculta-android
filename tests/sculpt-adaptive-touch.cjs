@@ -331,6 +331,27 @@ const server=http.createServer((req,res)=>{
     await page.uncheck('#sculpt-symmetry-x');
     console.log('PASS mode and symmetry edits cancel uncommitted pen dabs');
    }
+   if(process.env.SCULTA_DENSE_IDLE_BRUSH==='1'){
+    const info=await page.evaluate(async()=>{
+     const {SculptSpatialIndex}=await import('/js/sculpt-spatial.mjs');
+     const query=SculptSpatialIndex.prototype.query,strength=qaView.sculptSettings.strength;
+     window.qaIdleQueries=0;
+     SculptSpatialIndex.prototype.query=function(...args){qaIdleQueries++;return query.apply(this,args);};
+     window.qaRestoreIdle=()=>{SculptSpatialIndex.prototype.query=query;qaView.updateSculptSettings({strength});};
+     qaView.updateSculptSettings({strength:0});
+     return {count:qaView.selectedObject.geometry.attributes.position.count,history:qaView.sculptUndoHistory.length};
+    });
+    assert.ok(info.count>=4096);
+    await contact('pointerdown','pen',79,1);
+    await contact('pointermove','pen',79,1,25);
+    await contact('pointerup','pen',79,0,25);
+    assert.deepEqual(await mesh(),plain);
+    const stats=await page.evaluate(()=>{
+     qaRestoreIdle();return {queries:qaIdleQueries,history:qaView.sculptUndoHistory.length};
+    });
+    assert.deepEqual(stats,{queries:0,history:info.history});
+    console.log('PASS dense zero-strength stroke performs no candidate queries or edits');
+   }
    if(process.env.SCULTA_GRAB_MIRROR_SEAM==='1'){
     await page.tap('[data-view=front]');
     await page.check('#sculpt-symmetry-x');

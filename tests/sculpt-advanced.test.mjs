@@ -116,6 +116,21 @@ test('mirrored brush pins exactly stored coordinates on a fractional plane, not 
  assert.ok(positions[1]>0);
  assert.ok(positions[3]>near);
 });
+test('inactive shape dabs validate their inputs but do not query or update dense brush candidates',()=>{
+ const positions=new Float32Array(12),stroke=beginSculptStroke('inactive');
+ let queries=0,updates=0;
+ const spatialIndex={positions,query(){queries++;return [0,1];},update(){updates++;}};
+ const base={positions,stroke,spatialIndex,center:[0,0,0],normal:[0,0,1],radius:1};
+ assert.deepEqual(applySculptBrushSample({...base,pressure:0}),{changedCount:0,touchedVertexCount:0});
+ assert.deepEqual(applySculptBrushSample({...base,strength:0}),{changedCount:0,touchedVertexCount:0});
+ assert.equal(stroke.sampleCount,2);
+ assert.equal(queries,0);
+ assert.equal(updates,0);
+ assert.throws(()=>applySculptBrushSample({...base,pressure:0,alpha:'stamp'}),/draw a custom alpha/i);
+ assert.throws(()=>applySculptBrushSample({...base,strength:0,spatialIndex:{positions:positions.slice()}}),
+  /spatial index must match/i);
+ assert.throws(()=>applySculptBrushSample({...base,pressure:0,brush:'smooth'}),/neighbor list/i);
+});
 test('invalid rotation settings cannot corrupt vertices',()=>{
   assert.throws(()=>sample('rotate',{rotation:NaN}),/rotation/);
 });
