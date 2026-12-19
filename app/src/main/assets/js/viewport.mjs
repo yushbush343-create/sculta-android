@@ -1467,6 +1467,7 @@ export class ScultaViewport {
           composeLayerVertices(pos,state,vertices);
           const geometry=mesh.geometry,position=geometry.attributes.position,moved=new Set(vertices);
           position.needsUpdate=true;
+          this.sculptSpatialCache?.refit(position,moved);
           this.sculptMaskRays?.refit(mesh,moved);
           this.sculptUploads ??= new SculptUploadQueue();
           this.sculptUploads.mark(position,moved);

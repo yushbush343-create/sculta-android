@@ -52,6 +52,17 @@ export class SculptSpatialCache {
     const index=new SculptSpatialIndex(attribute.array,cellSize);
     this.entry={attribute,version:attribute.version,index}; return index;
   }
+  refit(attribute,ids) {
+    const e=this.entry;
+    if(e?.attribute!==attribute || e.index.positions!==attribute.array || attribute.version!==e.version+1) return;
+    try { e.index.update(ids); }
+    catch(error) {
+      if(!(error instanceof RangeError))throw error;
+      // A finite edit can still exceed the index's integer cell range.
+      this.clear(); return;
+    }
+    this.markCurrent(attribute,e.index);
+  }
   markCurrent(attribute,index) {
     const e=this.entry;
     if(e?.attribute===attribute && e.index===index && index.positions===attribute.array && attribute.version===e.version+1) e.version=attribute.version;

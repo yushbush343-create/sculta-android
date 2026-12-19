@@ -2274,6 +2274,7 @@ const server=http.createServer((req,res)=>{
     }
     if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1'){
      await page.selectOption('#layer-index','6');
+     if(process.env.SCULTA_LAYER_OPACITY_CACHE==='1')await page.evaluate(()=>{window.layerOpacityCache=qaView.sculptSpatialCache.entry;});
      const before=await mesh(),count=await page.evaluate(()=>layerMetadataNormals);
      await page.evaluate(()=>{
       const el=document.querySelector('#layer-opacity');
@@ -2291,6 +2292,18 @@ const server=http.createServer((req,res)=>{
       return {exact,touched:entry.layerVertices.length,vertices:g.attributes.position.count};
      });
      assert.ok(checked.exact&&checked.touched<checked.vertices/8,JSON.stringify(checked));
+     if(process.env.SCULTA_LAYER_OPACITY_CACHE==='1')assert.equal(await page.evaluate(async()=>{
+      const {SculptSpatialIndex}=await import('/js/sculpt-spatial.mjs');
+      const v=qaView,p=v.selectedObject.geometry.attributes.position,entry=layerOpacityCache;
+      const actual=v.sculptSpatialCache.acquire(p,entry.index.cellSize);
+      if(actual!==entry.index)return false;
+      const rebuilt=new SculptSpatialIndex(p.array,entry.index.cellSize);
+      for(let i=0;i<p.count;i+=11){
+       const x=[p.getX(i),p.getY(i),p.getZ(i)],radius=entry.index.cellSize;
+       if(actual.query(x,radius).join(',')!==rebuilt.query(x,radius).join(','))return false;
+      }
+      return true;
+     }),true,'The brush index should remain warm and exact after opacity undo and redo.');
      await page.evaluate(()=>{window.snapshot=null;});
      await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
      await page.waitForFunction(()=>Boolean(window.snapshot));

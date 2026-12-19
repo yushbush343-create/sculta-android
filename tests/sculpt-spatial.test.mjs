@@ -82,3 +82,16 @@ test('cache releases old geometry and refuses to bless multiple unseen version c
  const second=cache.acquire(a,1); assert.notEqual(second,first); assert.deepEqual(second.query([0,0,0],1),[0,1]);
  cache.clear(); assert.notEqual(cache.acquire(a,1),second);
 });
+
+test('local layer refit keeps a current brush index and never blesses skipped edits',()=>{
+ const cache=new SculptSpatialCache(),attr={array:new Float32Array([0,0,0,3,0,0]),version:0};
+ const first=cache.acquire(attr,1);
+ attr.array[0]=2; attr.version++;
+ cache.refit(attr,[0]);
+ assert.equal(cache.acquire(attr,1),first);
+ assert.deepEqual(first.query([2,0,0],.2),[0]);
+ attr.array[3]=4;attr.version+=2;
+ cache.refit(attr,[0]);
+ assert.notEqual(cache.acquire(attr,1),first);
+ assert.deepEqual(cache.entry.index.query([4,0,0],.2),[1]);
+});
