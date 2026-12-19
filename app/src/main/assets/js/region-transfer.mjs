@@ -256,7 +256,7 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart,proj
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials,internalSeams=0,seamPairs},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection,rejectCollapsedUv=false}={}){
+export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials,internalSeams=0,seamPairs,poleVertices},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection,rejectCollapsedUv=false}={}){
   const {positions,indices,colors,mask}=output,count=positions.length/3;
   const sourceColors=copySourceColors?part.colors:undefined,sourceMask=copySourceMask?part.mask:undefined;
   const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
@@ -270,7 +270,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
   const normal=g.attributes.normal.array;
   const sourceFaces=triangleChart.length;
   const seamKey=(a,b)=>Math.min(a,b)*sourceFaces+Math.max(a,b);
-  const wrappedNeighbors=new Set();
+  const wrappedNeighbors=new Set(),poles=new Set(poleVertices);
   if(seamPairs)for(let i=0;i<seamPairs.length;i+=2)wrappedNeighbors.add(seamKey(seamPairs[i],seamPairs[i+1]));
   const center=new Vector3(),point=new Vector3(),bary=new Vector3(),inside=new Vector3(),sidePoint=new Vector3(),priorBary=new Vector3(),searchPoint=new Vector3();
   const uvAt=(face,weights,uv,k)=>{
@@ -301,7 +301,10 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
         if(internalSeams){
           hit=closest(chartTrees[chart],target,visit);
           const side=closest(chartTrees[chart],inside.copy(target).lerp(center,.32),visit).face;
-          const sideCandidates=side===centerHit.face?[side]:[side,centerHit.face];
+          const cornerWeights=hit.face.triangle.getBarycoord(hit.nearest,bary);
+          const atPole=cornerWeights&&hit.face.vertices.some((v,i)=>poles.has(v)&&cornerWeights.getComponent(i)>.999);
+          const sideCandidates=atPole&&side!==centerHit.face?[centerHit.face,side]:
+            side===centerHit.face?[side]:[side,centerHit.face];
           for(const side of sideCandidates){
             if(side===hit.face||triangleChart[side.sourceFace]!==chart)continue;
             side.triangle.closestPointToPoint(target,sidePoint);
@@ -309,7 +312,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
             const preferred=side.triangle.getBarycoord(sidePoint,bary);
             // Probe toward the target face interior to keep corners on
             // this side of a seam, not whichever copy is globally nearest.
-            const crossed=previous&&preferred&&(
+            const crossed=previous&&preferred&&(atPole||
               wrappedNeighbors.has(seamKey(hit.face.sourceFace,side.sourceFace))||
               crosses(hit.face,previous,side,preferred,part.uv)||crosses(hit.face,previous,side,preferred,part.uvAlt));
             if(crossed){

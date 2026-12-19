@@ -20,6 +20,24 @@ export function classifyRemeshUvCharts({positions,indices,uv,uvAlt,materialIds}=
   if(!byPosition.has(key))byPosition.set(key,byPosition.size);
   labels[i]=byPosition.get(key);
  }
+ // A pole fan may assign a different UV to the same geometric tip
+ // for each wedge. Only track points with broad per-corner UV variation.
+ const first=new Int32Array(byPosition.size).fill(-1),wrappedPoles=new Set();
+ for(const id of indices){
+  const vertex=labels[id],prior=first[vertex];
+  if(prior<0)first[vertex]=id;
+  else if([uv,uvAlt].some(values=>values&&(
+    Math.abs(values[2*id]-values[2*prior])>.1||Math.abs(values[2*id+1]-values[2*prior+1])>.1)))
+    wrappedPoles.add(vertex);
+ }
+ const poleVertices=[];
+ // Require more than the usual two corner UVs of a single cut edge.
+ if(wrappedPoles.size){
+  const samples=new Map([...wrappedPoles].map(id=>[id,new Set()]));
+  for(const id of indices)samples.get(labels[id])?.add(uv[2*id]+':'+uv[2*id+1]+':'+
+    (uvAlt?uvAlt[2*id]+':'+uvAlt[2*id+1]:''));
+  for(let i=0;i<count;i++)if(samples.get(labels[i])?.size>2)poleVertices.push(i);
+ }
  const parent=Uint32Array.from({length:n},(_,i)=>i),edges=new Map(),cuts=[];
  function root(face){
   while(parent[face]!==face){
@@ -65,5 +83,5 @@ export function classifyRemeshUvCharts({positions,indices,uv,uvAlt,materialIds}=
  const internalSeams=wrapped.length/2;
  const chartMaterials=materialIds&&new Uint8Array(compact.size);
  if(chartMaterials)for(let f=0;f<n;f++)chartMaterials[triangleChart[f]]=materialIds[f];
- return {triangleChart,chartCount:compact.size,internalSeams,...(internalSeams?{seamPairs:Uint32Array.from(wrapped)}:{}),...(chartMaterials?{chartMaterials}:{})};
+ return {triangleChart,chartCount:compact.size,internalSeams,...(internalSeams?{seamPairs:Uint32Array.from(wrapped)}:{}),...(chartMaterials?{chartMaterials}:{}),...(poleVertices.length?{poleVertices:Uint32Array.from(poleVertices)}:{})};
 }

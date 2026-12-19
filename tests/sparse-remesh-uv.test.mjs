@@ -144,3 +144,13 @@ test('quad face-set projection labels both halves of an intact panel as one scul
  assert.ok([1,2].includes(out.faceIds[2]));
  assert.throws(()=>transferQuadCageUvs({...source,faceIds:faceIds.slice(1)},target,.05),/invalid face sets/i);
 });
+
+test('a radial UV pole is distinguished from the two values across an ordinary wrapped seam',async()=>{
+ const {SphereGeometry,CylinderGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ for(const [mesh,expected] of [[new SphereGeometry(1,12,6),true],[new CylinderGeometry(1,1,2,12,1,true),false]]){
+  const {position,uv}=mesh.attributes;
+  const p=Float32Array.from(position.array,v=>Math.abs(v)<1e-7?0:v);
+  const result=charts.classifyRemeshUvCharts({positions:p,indices:Uint32Array.from(mesh.index.array),uv:uv.array});
+  assert.equal(Boolean(result.poleVertices?.length),expected);
+ }
+});
