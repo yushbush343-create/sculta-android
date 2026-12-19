@@ -86,6 +86,10 @@ export function nearestSurfacePlane(context,point,limit){
   return {point:nearest.toArray(),normal:face.triangle.getNormal(new Vector3()).toArray()};
 }
 
+export function nearestSurfaceDistance(context,point){
+  return closest(context.root,new Vector3(...point),context.visit).distance;
+}
+
 // Sample both meshes rather than treating simplifier error as a surface-distance guarantee.
 export function validateSurfaceDeviation(before,after,limit){
   if(!Number.isFinite(limit)||limit<=0)throw new RangeError('Invalid sparse deviation limit.');

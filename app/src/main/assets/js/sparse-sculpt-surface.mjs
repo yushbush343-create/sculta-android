@@ -42,7 +42,7 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
- maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES}={}){
+ maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES,candidateCells}={}){
  if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
  if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||
    ![origin[0],origin[1],origin[2]].every(Number.isFinite))throw new RangeError('Invalid sparse surface grid transform.');
@@ -90,20 +90,34 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   const u=at(a,c),v=at(b,c),w=at(b,e),q=at(a,e);
   emit(u,v,w,outward);emit(u,w,q,outward);
  }
- for(const [x,y,z,value] of field.samples()){
+ function visitCell(base,id){
+  if(cells.size>=maxCells)throw new SparseCapacityError('Sparse surface cell budget exceeded.');
+  cells.add(id);
+  const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k])),d=points.map(p=>field.get(...p));
+  const interior=d.map((v,i)=>isInside(points[i],v));
+  if(!d.some((v,i)=>v!==undefined&&!interior[i]))return;
+  if(d.includes(undefined))throw new Error('Incomplete sparse band across the surface. Increase the band width.');
+  if(!interior.some(Boolean))return;
+  mixedCells++;
+  for(const tet of TETS)sliceTet(tet,points,d,interior);
+ }
+ if(candidateCells!==undefined){
+  if(!Array.isArray(candidateCells)||candidateCells.length>maxCells)
+   throw new SparseCapacityError('Sparse candidate cell budget exceeded.');
+  for(const base of candidateCells){
+   if(!Array.isArray(base)||base.length!==3||!Array.from(base).every(Number.isInteger))
+    throw Error('Invalid sparse candidate cell.');
+   gridCheck(base);
+   const id=key(base);
+   if(cells.has(id))throw Error('Duplicate sparse candidate cell.');
+   visitCell(base,id);
+  }
+ }else for(const [x,y,z,value] of field.samples()){
   if(!isInside([x,y,z],value))continue;
   gridCheck([x,y,z]);
   for(const [dx,dy,dz] of OFFSETS){
    const base=[x-dx,y-dy,z-dz],id=key(base);
-   if(cells.has(id))continue;
-   if(cells.size>=maxCells)throw new SparseCapacityError('Sparse surface cell budget exceeded.');
-   cells.add(id);
-   const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k])),d=points.map(p=>field.get(...p));
-   const interior=d.map((v,i)=>isInside(points[i],v));
-   if(!d.some((v,i)=>v!==undefined&&!interior[i]))continue;
-   if(d.includes(undefined))throw new Error('Incomplete sparse band across the surface. Increase the band width.');
-   mixedCells++;
-   for(const tet of TETS)sliceTet(tet,points,d,interior);
+   if(!cells.has(id))visitCell(base,id);
   }
  }
  if(!faces.length)throw new Error('No closed sparse surface at this voxel size.');

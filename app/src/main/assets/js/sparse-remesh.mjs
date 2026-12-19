@@ -4,9 +4,10 @@ import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface,reconstructSparseMixedCells} from './sparse-sculpt-surface.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
-import {fitSparseTriangleBudget,fitChartedSparseBudget} from './sparse-adaptive-density.mjs';
+import {fitSparseTriangleBudget,fitChartedSparseBudget,closedShellSignature} from './sparse-adaptive-density.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 import {signSparseField} from './sparse-sign-parallel.mjs';
+import {sampleAdaptiveMesh} from './adaptive-field-sampling.mjs';
 
 // Split normals and UV charts often duplicate positions at exact seams. Weld
 // only equal positions in the temporary sampling mesh; keep the source intact
@@ -201,12 +202,30 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgre
  return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
 }
 
-export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false,mixedCells=false,projectionBudget}={}){
+export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false,mixedCells=false,hierarchicalField=false,projectionBudget}={}){
  const auto=resolution==='auto',attemptedResolutions=[];
  for(const cells of auto?[40,24,16]:[resolution]){
   attemptedResolutions.push(cells);
   try{
    const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
+   if(hierarchicalField){
+    if(adaptiveDensity||localShells||mixedCells||runShard||job.uvCharts)
+     throw Error('Hierarchical sampling needs one untextured solid and cannot combine with the other preview options.');
+    if(shellGroups(job.source).groups.length!==1)
+     throw Error('Hierarchical sampling requires one connected closed shell.');
+    const size=2**Math.ceil(Math.log2(cells+4));
+    const shape=closedShellSignature(job.source.positions,job.source.indices);
+    options.onProgress({stage:'sample',completed:0,total:1});
+    const band=sampleAdaptiveMesh(job.source,{origin:job.plan.center,size,voxelSize:job.plan.voxel,maxChunks:1024});
+    options.onProgress({stage:'sample',completed:1,total:1});
+    options.onProgress({stage:'surface',completed:0,total:1});
+    const prepared=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,
+     candidateCells:band.cells,maxTriangles:budget});
+    if(closedShellSignature(prepared.positions,prepared.indices)!==shape)
+     throw new SparseCapacityError('Hierarchical sampling would change the closed shell topology. Try a finer grid.');
+    return {...finish(job,band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
+     signingWorkers:1,attemptedResolutions,signMode:'scanline'};
+   }
    if(mixedCells&&(adaptiveDensity||localShells||job.uvCharts))
     throw Error('Mixed-size cells require one untextured solid and no other density mode.');
    if(mixedCells&&shellGroups(job.source).groups.length!==1)

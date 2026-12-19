@@ -269,3 +269,20 @@ test('the mixed-cell preview honors its final mesh budget and rejects incompatib
   await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true,...other}),/no other density mode/i);
  }
 });
+
+test('hierarchical sampling previews one closed solid and keeps its simplification modes separate',async()=>{
+ const part=box();
+ const result=await sparse.runSparsePreviewInWorker([part],16,10000,true,{hierarchicalField:true});
+ assert.ok(result.hierarchicalStats?.prunedExterior>0&&result.hierarchicalStats?.prunedInterior>0);
+ assert.ok(result.hierarchicalStats.samples<33**3/2);
+ const ordinary=sparse.runSparseRemesh([part],16,10000,true);
+ const pointSet=mesh=>new Set(Array.from({length:mesh.positions.length/3},(_,i)=>
+  [...mesh.positions.subarray(3*i,3*i+3)].map(v=>v.toFixed(6)).join(',')));
+ assert.equal(result.indices.length,ordinary.indices.length);
+ assert.deepEqual(pointSet(result),pointSet(ordinary));
+ assert.equal(result.signMode,'scanline');
+ assert.equal(result.signingWorkers,1);
+ assert.equal(buildSculptConnectivity(result.positions,result.indices).boundaryCount,0);
+ assert.ok(Math.abs(result.volume-8)<1e-5);
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,10000,true,{hierarchicalField:true,mixedCells:true}),/choose one|no other|cannot combine/i);
+});

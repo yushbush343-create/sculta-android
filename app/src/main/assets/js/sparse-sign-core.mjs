@@ -127,8 +127,15 @@ export function createScanlineSigner(source,maxWindingEvaluations,requested='aut
   alternateQueries++;
   return alternate.classifyPoint(x,y,z);
  }
+ function signPoint(x,y,z,d){
+  if(d===0)return 0;
+  const inside=d<=threshold?fallback(x,y,z):
+    (classifyPoint(x,y,z)??retry(x,y,z)??fallback(x,y,z));
+  return inside?-d:d;
+ }
  return {
-  classifyPoint,
+  classifyPoint,signPoint,
+  get windingEvaluations(){return windingEvaluations;},
   signBlock(block){
    const {origin:[x,y,z],side,values}=block;
    const before=windingEvaluations;
@@ -136,11 +143,8 @@ export function createScanlineSigner(source,maxWindingEvaluations,requested='aut
     const d=Math.abs(values[i]);
     if(d===0||Number.isNaN(d))continue;
     const px=x+i%side,py=y+Math.floor(i/side)%side,pz=z+Math.floor(i/(side*side));
-    // Near-surface samples still use exact winding; only an ambiguous ray
-    // away from the boundary may be retried on one other axis.
-    const inside=d<=threshold?fallback(px,py,pz):
-      (classifyPoint(px,py,pz)??retry(px,py,pz)??fallback(px,py,pz));
-    values[i]=inside?-d:d;
+    // Near-surface samples still use exact winding.
+    values[i]=signPoint(px,py,pz,d);
    }
    return {...block,windingEvaluations:windingEvaluations-before};
   },
