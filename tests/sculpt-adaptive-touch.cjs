@@ -352,6 +352,36 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(stats,{queries:0,history:info.history});
     console.log('PASS dense zero-strength stroke performs no candidate queries or edits');
    }
+   if(process.env.SCULTA_COINCIDENT_BRUSH_CENTERS==='1'){
+    await page.tap('[data-view=front]');
+    await page.check('#sculpt-symmetry-x');
+    await page.check('#sculpt-symmetry-y');
+    await page.evaluate(async()=>{
+     const {SculptSpatialIndex}=await import('/js/sculpt-spatial.mjs'),view=qaView;
+     const query=SculptSpatialIndex.prototype.query,hit=view.sculptHitFromEvent;
+     window.qaCoincidentQueries=0;
+     SculptSpatialIndex.prototype.query=function(...args){qaCoincidentQueries++;return query.apply(this,args);};
+     // Use the exact symmetry intersection; screen projection can land a few
+     // ulps off-axis in the synthetic input fixture.
+     view.sculptHitFromEvent=e=>{
+      const sample=hit.call(view,e);
+      if(sample)sample.localPoint.set(0,0,0);
+      return sample;
+     };
+     window.qaRestoreCoincident=()=>{SculptSpatialIndex.prototype.query=query;view.sculptHitFromEvent=hit;};
+    });
+    await contact('pointerdown','pen',80,1);
+    await contact('pointerup','pen',80,0);
+    const raised=await mesh();
+    assert.notDeepEqual(raised,plain);
+    assert.equal(await page.evaluate(()=>{qaRestoreCoincident();return qaCoincidentQueries;}),1);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),raised);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.uncheck('#sculpt-symmetry-x');
+    await page.uncheck('#sculpt-symmetry-y');
+    console.log('PASS coincident mirror stamps share one active dense query and exact history');
+   }
    if(process.env.SCULTA_GRAB_MIRROR_SEAM==='1'){
     await page.tap('[data-view=front]');
     await page.check('#sculpt-symmetry-x');

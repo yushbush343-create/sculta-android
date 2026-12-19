@@ -32,6 +32,18 @@ test('indexed brush matches exhaustive symmetry strokes and relocates dirty vert
  assert.ok(queries>=6); cancelSculptStroke(b,sb,index); assert.deepEqual(index.query([3,2,1],5),new SculptSpatialIndex(b,.5).query([3,2,1],5));
 });
 
+test('centers that coincide on enabled symmetry planes share candidate lookup but keep their brush frames',()=>{
+ const a=Float32Array.from([-.3,.2,0,.3,.2,0,0,.4,0,-.3,-.2,0,.3,-.2,0,0,0,0]);
+ const b=a.slice(),index=new SculptSpatialIndex(b,.4);
+ let queries=0;const query=index.query.bind(index);
+ index.query=(...args)=>{queries++;return query(...args);};
+ const config={center:[0,0,0],normal:[0,0,1],symmetry:['x','y'],brush:'rake',
+  radius:.8,strength:.35,grabDelta:[.05,.24,0]};
+ applySculptBrushSample({...config,positions:a,stroke:beginSculptStroke('reference')});
+ applySculptBrushSample({...config,positions:b,stroke:beginSculptStroke('indexed'),spatialIndex:index});
+ assert.deepEqual(a,b);
+ assert.equal(queries,1);
+});
 import { commitSculptStroke, applySculptHistoryEntry } from '../app/src/main/assets/js/sculpt-core.mjs';
 test('indexed undo and redo keep query results current',()=>{
  const p=new Float32Array([0,0,0, 1,0,0, 2,0,0]); const index=new SculptSpatialIndex(p,.1), stroke=beginSculptStroke('mesh');

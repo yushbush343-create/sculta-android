@@ -268,7 +268,19 @@ export function applySculptBrushSample({
     stroke.sampleCount++;
     return {changedCount:0,touchedVertexCount:stroke.before.size};
   }
-  const candidates = spatialIndex ? [...new Set(centers.flatMap(sample=>spatialIndex.query(sample.center,brushRadius)))].sort((a,b)=>a-b) : null;
+  let candidates=null;
+  if(spatialIndex&&centers.length===1)candidates=spatialIndex.query(origin,brushRadius);
+  else if(spatialIndex){
+    const seen=new Set(),rows=[];
+    for(const {center} of centers){
+      const key=center.join(':');
+      if(seen.has(key))continue;
+      seen.add(key);
+      rows.push(spatialIndex.query(center,brushRadius));
+    }
+    // The grid already returns sorted, unique IDs for one query.
+    candidates=rows.length===1?rows[0]:[...new Set(rows.flat())].sort((a,b)=>a-b);
+  }
   const dirty = [],staged=spatialIndex&&needsNeighbors&&positions instanceof Float32Array?[]:null;
   const original = spatialIndex && (!needsNeighbors||staged) && positions instanceof Float32Array ? positions : new Float32Array(positions);
   function write(vertex,delta){
