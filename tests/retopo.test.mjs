@@ -447,3 +447,18 @@ test('Relax can pin the open border without preventing interior point movement',
  assert.notDeepEqual(edit(source,'relax',[]).points[0],source.points[0]);
  assert.throws(()=>edit(source,'relax',[0],p=>p,{pinBoundary:true}),/no unpinned points moved/i);
 });
+
+test('three Relax passes equal three individual passes as one bounded edit',()=>{
+ const source={
+  points:[-.65,0,.65].flatMap(y=>[-.65,0,.65].map(x=>[x,y,0])),
+  edges:[],faces:[[0,1,4,3],[1,2,5,4],[3,4,7,6],[4,5,8,7]]
+ };
+ source.points[4]=[-.21,.17,0];
+ const before=structuredClone(source);
+ const apply=cage=>edit(cage,'relax',[],p=>p,{pinBoundary:true});
+ const repeated=apply(apply(apply(source)));
+ const batched=edit(source,'relax',[],p=>p,{pinBoundary:true,passes:3});
+ assert.deepEqual(batched,repeated);
+ assert.deepEqual(source,before);
+ for(const invalid of [0,2.5,6])assert.throws(()=>edit(source,'relax',[],p=>p,{passes:invalid}),/one to five relax passes/i);
+});

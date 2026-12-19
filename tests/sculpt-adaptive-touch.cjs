@@ -2255,7 +2255,7 @@ const server=http.createServer((req,res)=>{
     window.denseWrapJobs=0;window.denseRelaxJobs=0;window.holdWrap=true;
     const post=Worker.prototype.postMessage;
     Worker.prototype.postMessage=function(payload,...args){
-     if(payload?.wrap?.action==='relax')denseRelaxJobs++;
+     if(payload?.wrap?.action==='relax'){denseRelaxJobs++;window.denseRelaxPasses=payload.wrap.passes;}
      else if(payload?.wrap){denseWrapJobs++;if(holdWrap)return;}
      return post.call(this,payload,...args);
     };
@@ -2294,8 +2294,11 @@ const server=http.createServer((req,res)=>{
    await page.tap('[data-cage=undo]');assert.deepEqual(await read(),start);
    await page.tap('[data-cage=redo]');assert.deepEqual(await read(),result);
    if(process.env.SCULTA_CAGE_DENSE_RELAX==='1'){
+    const passes=process.env.SCULTA_CAGE_RELAX_PASSES==='1'?3:1;
+    await page.selectOption('#cage-relax-passes',String(passes));
     await page.tap('[data-cage=relax]');
-    assert.equal(await page.evaluate(()=>denseRelaxJobs),1,'Use the worker for dense cage relaxation.');
+    assert.equal(await page.evaluate(()=>denseRelaxJobs),1,'Use one worker job for all dense cage passes.');
+    assert.equal(await page.evaluate(()=>denseRelaxPasses),passes);
     for(let i=0;i<160&&(await report.textContent()).includes('Relaxing');i++)await page.waitForTimeout(50);
     const smooth=await read();
     assert.deepEqual(smooth.source,result.source);
@@ -2328,6 +2331,7 @@ const server=http.createServer((req,res)=>{
     const {cages}=await import('/js/retopo.mjs');return cages.get(qaView.selectedObject);
    });
    const before=await view();
+   await page.selectOption('#cage-relax-passes','1');
    await pin.check();
    await page.tap('[data-cage=relax]');
    const pinned=await view();
@@ -2336,6 +2340,19 @@ const server=http.createServer((req,res)=>{
    await page.tap('[data-cage=undo]');assert.deepEqual(await view(),before);
    await page.tap('[data-cage=redo]');assert.deepEqual(await view(),pinned);
    await page.tap('[data-cage=undo]');
+   if(process.env.SCULTA_CAGE_RELAX_PASSES==='1'){
+    assert.equal(await page.locator('#cage-relax-passes').count(),1,'Expose a bounded Relax pass count.');
+    await page.selectOption('#cage-relax-passes','3');
+    await page.tap('[data-cage=relax]');
+    const repeated=await view();
+    assert.deepEqual(repeated.points.filter((_,i)=>i!==4),before.points.filter((_,i)=>i!==4));
+    assert.ok(Math.hypot(...repeated.points[4])<Math.hypot(...pinned.points[4]),JSON.stringify({before:before.points[4],pinned:pinned.points[4],repeated:repeated.points[4],passCount:await page.locator('#cage-relax-passes').inputValue(),status:await page.locator('#toast').textContent()}));
+    await page.tap('[data-cage=undo]');assert.deepEqual(await view(),before);
+    await page.tap('[data-cage=redo]');assert.deepEqual(await view(),repeated);
+    await page.tap('[data-cage=undo]');
+    await page.selectOption('#cage-relax-passes','1');
+    console.log('PASS three pinned Relax passes form one exact undoable edit');
+   }
    await pin.uncheck();
    await page.tap('[data-cage=relax]');
    assert.notDeepEqual((await view()).points[0],before.points[0]);

@@ -332,7 +332,8 @@ function checkCageMotion(before,after,faces){
   }
 }
 
-export function edit(cage,action,ids,snap=p=>p,{pinBoundary=false}={}) {
+export function edit(cage,action,ids,snap=p=>p,{pinBoundary=false,passes=1}={}) {
+  if(action==='relax')check(Number.isInteger(passes)&&passes>=1&&passes<=5,'Choose one to five Relax passes.');
   const {links,neighbors,boundary}=inspect(cage);
   let {points,edges,faces}=JSON.parse(JSON.stringify(cage));
   const [a,b,c,d]=ids;
@@ -401,23 +402,32 @@ export function edit(cage,action,ids,snap=p=>p,{pinBoundary=false}={}) {
     const slide=action==='slide';
     if (slide) check(ids.length===3&&links.has(key(a,b))&&links.get(key(a,b)).some(f=>f.length===4&&f.includes(c)),'Pick an edge then a third corner of the adjacent quad');
     else check(['relax','wrap'].includes(action));
-    for (const i of slide?[a,b]:ids.length?ids:points.keys()) {
-      if(action==='relax'&&pinBoundary&&boundary.has(i))continue;
-      const targets=[...neighbors[i]].filter(j=>!slide||(![a,b].includes(j)&&links.get(key(a,b)).some(f=>f.includes(c)&&f.includes(j))));
-      if (!targets.length && action!=='wrap') continue;
-      const p=vector(points[i]);
-      if (action!=='wrap') {
-        const avg=targets.reduce((v,j)=>v.add(vector(cage.points[j])),new Vector3()).divideScalar(targets.length);
-        p.lerp(avg,slide?0.25:0.35);
+    for(let pass=0;pass<(action==='relax'?passes:1);pass++){
+      const next=points.slice(),previous=pass===0?cage.points:points;
+      for (const i of slide?[a,b]:ids.length?ids:points.keys()) {
+        if(action==='relax'&&pinBoundary&&boundary.has(i))continue;
+        const targets=[...neighbors[i]].filter(j=>!slide||(![a,b].includes(j)&&links.get(key(a,b)).some(f=>f.includes(c)&&f.includes(j))));
+        if (!targets.length && action!=='wrap') continue;
+        const p=vector(points[i]);
+        if (action!=='wrap') {
+          const avg=targets.reduce((v,j)=>v.add(vector(previous[j])),new Vector3()).divideScalar(targets.length);
+          p.lerp(avg,slide?0.25:0.35);
+        }
+        next[i]=snap(p.toArray());
       }
-      points[i]=snap(p.toArray());
+      if(action==='relax'&&passes>1){
+        if(!next.some((p,i)=>p!==points[i]&&p.some((v,k)=>v!==points[i][k])))break;
+        inspect({...cage,points:next,edges,faces});
+        checkCageMotion(points,next,faces);
+      }
+      points=next;
     }
   }
   const out={...cage,points,edges,faces};
   inspect(out);
   if(action==='relax'&&pinBoundary)check(points.some((p,i)=>p.some((v,k)=>v!==cage.points[i][k])),
     'No unpinned points moved. Select an interior point or unpin the border.');
-  if(['move','slide','relax','wrap'].includes(action))checkCageMotion(cage.points,points,faces);
+  if(['move','slide','relax','wrap'].includes(action)&&(action!=='relax'||passes===1))checkCageMotion(cage.points,points,faces);
   return out;
 }
 
