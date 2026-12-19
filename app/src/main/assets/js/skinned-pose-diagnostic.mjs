@@ -11,15 +11,37 @@ export function prepareSkinnedPoseInspection(mesh){
   const rest=new Float64Array(p.count*3),positions=new Float64Array(p.count*3),v=new T.Vector3();
   for(let i=0;i<p.count;i++)v.fromBufferAttribute(p,i).toArray(rest,i*3);
   const indices=g.index?.array??Uint32Array.from({length:p.count},(_,i)=>i);
-  const measure=preparePoseGeometry(rest,indices);
+  const measure=preparePoseGeometry(rest,indices),originalRig=mesh.skeleton;
+  const stock=mesh.getVertexPosition===T.SkinnedMesh.prototype.getVertexPosition&&
+    mesh.applyBoneTransform===T.SkinnedMesh.prototype.applyBoneTransform;
+  const palette=stock?originalRig.bones.map(()=>new T.Matrix4()):null;
+  const boneIds=new T.Vector4(),weights=new T.Vector4(),base=new T.Vector3(),scratch=new T.Vector3();
+  function readWithPalette(i,skinIndex,skinWeight){
+    // Keep Three's morph evaluation and the same influence order and matrix
+    // operations. Only the bone-world × inverse-bind product moves out.
+    T.Mesh.prototype.getVertexPosition.call(mesh,i,v);
+    boneIds.fromBufferAttribute(skinIndex,i);weights.fromBufferAttribute(skinWeight,i);
+    base.copy(v).applyMatrix4(mesh.bindMatrix);
+    v.set(0,0,0);
+    for(let j=0;j<4;j++){
+      const weight=weights.getComponent(j);
+      if(weight!==0)v.addScaledVector(scratch.copy(base).applyMatrix4(palette[boneIds.getComponent(j)]),weight);
+    }
+    return v.applyMatrix4(mesh.bindMatrixInverse);
+  }
   return (includePositions=false,includeWorldFloor=false)=>{
     mesh.parent?.updateWorldMatrix(true,false);
     mesh.updateMatrixWorld(true);
-    for(const bone of mesh.skeleton.bones)bone.updateWorldMatrix(true,false);
+    const rig=mesh.skeleton,{skinIndex,skinWeight}=g.attributes;
+    for(const bone of rig.bones)bone.updateWorldMatrix(true,false);
+    const fast=palette&&rig===originalRig&&palette.length===rig.bones.length&&skinIndex&&skinWeight&&
+      mesh.getVertexPosition===T.SkinnedMesh.prototype.getVertexPosition&&
+      mesh.applyBoneTransform===T.SkinnedMesh.prototype.applyBoneTransform;
+    if(fast)for(let i=0;i<palette.length;i++)palette[i].multiplyMatrices(rig.bones[i].matrixWorld,rig.boneInverses[i]);
     const world=includeWorldFloor?mesh.matrixWorld.elements:null;
     let worldLowestY=Infinity;
     for(let i=0;i<p.count;i++){
-      mesh.getVertexPosition(i,v).toArray(positions,i*3);
+      (fast?readWithPalette(i,skinIndex,skinWeight):mesh.getVertexPosition(i,v)).toArray(positions,i*3);
       if(world)worldLowestY=Math.min(worldLowestY,world[1]*v.x+world[5]*v.y+world[9]*v.z+world[13]);
     }
     if(world&&!Number.isFinite(worldLowestY))throw Error('Invalid world height on the sampled rig.');

@@ -37,3 +37,31 @@ test('snapshot clears after a real pose edit or weight attribute update but surv
  mesh.geometry.attributes.skinWeight.needsUpdate=true;
  assert.equal(again(),false);
 });
+
+test('pose inspection reuses one matrix per bone and matches Three exactly with morphs and packed weights',()=>{
+ const g=new T.PlaneGeometry(2,2,12,12),count=g.attributes.position.count;
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute(Uint16Array.from({length:count*4},(_,i)=>i%4===1?1:0),4));
+ g.setAttribute('skinWeight',new T.Uint8BufferAttribute(Uint8Array.from({length:count*4},(_,i)=>[96,159,0,0][i%4]),4,true));
+ g.morphTargetsRelative=true;
+ g.morphAttributes.position=[new T.Float32BufferAttribute(Float32Array.from({length:count*3},(_,i)=>i%13*.002),3)];
+ const mesh=new T.SkinnedMesh(g),root=new T.Bone(),tip=new T.Bone();
+ root.add(tip);mesh.add(root);tip.position.y=.4;
+ mesh.updateMatrixWorld(true);
+ mesh.bind(new T.Skeleton([root,tip]));
+ mesh.morphTargetInfluences[0]=.37;
+ root.rotation.z=.42;tip.rotation.x=-.65;tip.scale.set(1.1,.8,1.05);
+ mesh.updateMatrixWorld(true);
+ const expected=new Float64Array(count*3),v=new T.Vector3();
+ for(let i=0;i<count;i++)mesh.getVertexPosition(i,v).toArray(expected,i*3);
+ let products=0;
+ const multiply=T.Matrix4.prototype.multiplyMatrices;
+ T.Matrix4.prototype.multiplyMatrices=function(a,b){
+  if(mesh.skeleton.boneInverses.includes(b))products++;
+  return multiply.call(this,a,b);
+ };
+ try{
+  const result=diagnosis.inspectSkinnedPose(mesh);
+  assert.deepEqual(result.positions,expected);
+  assert.equal(products,2);
+ }finally{T.Matrix4.prototype.multiplyMatrices=multiply;}
+});

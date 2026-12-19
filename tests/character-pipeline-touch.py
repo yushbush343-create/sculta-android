@@ -333,18 +333,20 @@ try:
             print('PASS authored rig key audit finds the exact off-grid pose and inspects it after explicit seek',flush=True)
         if os.environ.get('SCULTA_POSE_MARKS')=='1':
             await_capture = """async () => {
-                const T=await import('/vendor/three/build/three.module.js');
-                const original=T.SkinnedMesh.prototype.getVertexPosition;
-                T.SkinnedMesh.prototype.getVertexPosition=function(index,target){
-                    const elbow=this.skeleton?.bones.find(b=>b.userData.scultaBoneId==='elbow.L'||b.name==='elbow.L');
+                const {ScultaViewport}=await import('/js/viewport.mjs');
+                const describe=ScultaViewport.prototype.describeRig;
+                ScultaViewport.prototype.describeRig=function(...args){
+                    const elbow=this.selectedObject?.skeleton?.bones.find(b=>b.userData.scultaBoneId==='elbow.L'||b.name==='elbow.L');
                     if(elbow){
                         window.scultaTestElbow=elbow;
-                        T.SkinnedMesh.prototype.getVertexPosition=original;
+                        ScultaViewport.prototype.describeRig=describe;
                     }
-                    return original.call(this,index,target);
+                    return describe.apply(this,args);
                 };
             }"""
             page.evaluate(await_capture)
+            page.select_option('#rig-bone','elbow.R')
+            page.select_option('#rig-bone','elbow.L')
             page.tap('[data-joint=inspect]')
             expect(page.locator('#joint-info')).to_contain_text('marked vertices')
             page.evaluate("""() => {
