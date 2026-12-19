@@ -159,6 +159,11 @@ try:
         expect(page.locator('#imported-clip')).to_contain_text('wave', timeout=16000)
         assert len(confirmations) == 2
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=3000)
+        if screenshot:=os.environ.get('SCULTA_BODY_PROFILE_SCREENSHOT'):
+            page.tap('[data-view=iso]')
+            expect(page.locator('#toast')).to_have_css('opacity','0')
+            page.locator('#viewport-canvas').screenshot(path=screenshot)
+
         page.tap('#character summary')
         page.select_option('#rig-bone','elbow.L')
         expect(page.locator('#joint-name')).to_have_value('elbow.L')

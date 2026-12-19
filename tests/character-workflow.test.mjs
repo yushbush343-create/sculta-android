@@ -254,3 +254,21 @@ test('generated torso and limb stations meet at shared manifold rings',()=>{
   }
  }
 });
+
+test('body templates have a shallower torso and a tapered calf instead of round pipes',()=>{
+ const c=createCharacter({...spec,hair:{strands:2}}), {marks}=c,p=buildBody(marks).positions;
+ const section=(height,side=0)=>{
+  const points=[];
+  for(let i=0;i<p.length;i+=3)if(Math.abs(p[i+1]-height)<1e-6&&(!side||Math.sign(p[i])===side))
+    points.push([p[i],p[i+2]]);
+  assert.ok(points.length>=12);
+  return [0,1].map(k=>Math.max(...points.map(v=>v[k]))-Math.min(...points.map(v=>v[k])));
+ };
+ for(const part of ['waist','chest']){
+  const [width,depth]=section(marks[part+'.L'][1]);
+  assert.ok(depth<width*.82&&depth>width*.51,part+' should be shallower than it is wide');
+ }
+ const knee=marks['knee.L'][1],ankle=marks['ankle.L'][1];
+ const calf=section(knee+(ankle-knee)*.25,1),nearAnkle=section(ankle,1);
+ assert.ok(calf[1]>nearAnkle[1]*1.4,'calf profile should broaden above the ankle');
+});

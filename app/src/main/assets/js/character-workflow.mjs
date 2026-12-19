@@ -26,6 +26,8 @@ function loft(points,radii,spans,{capStart=false,capEnd=false}={}){
   const stations=spans.reduce((a,b)=>a+b,0);
   for(let span=0;span<spans.length;span++){
     const a=points[span],b=points[span+1],ra=radii[span],rb=radii[span+1],steps=spans[span];
+    const [au,av]=Array.isArray(ra)?ra:[ra,ra];
+    const [bu,bv]=Array.isArray(rb)?rb:[rb,rb];
     const d=b.map((v,i)=>v-a[i]),length=Math.hypot(...d);
     if(length<1e-9)throw new RangeError('A body part has zero length.');
     const n=d.map(v=>v/length), seed=Math.abs(n[1])<.9?[0,1,0]:[1,0,0];
@@ -35,10 +37,10 @@ function loft(points,radii,spans,{capStart=false,capEnd=false}={}){
     // The next span supplies the shared ring and its orientation at an internal joint.
     const count=steps+(span===spans.length-1?1:0);
     for(let step=0;step<count;step++){
-      const t=step/steps,r=ra+(rb-ra)*t;
+      const t=step/steps,ru=au+(bu-au)*t,rv=av+(bv-av)*t;
       for(let k=0;k<ring;k++){
-        const ang=k/ring*Math.PI*2;
-        for(let i=0;i<3;i++)positions.push(a[i]+d[i]*t+(U[i]*Math.cos(ang)+V[i]*Math.sin(ang))*r);
+        const ang=k/ring*Math.PI*2,cu=Math.cos(ang)*ru,sv=Math.sin(ang)*rv;
+        for(let i=0;i<3;i++)positions.push(a[i]+d[i]*t+U[i]*cu+V[i]*sv);
       }
     }
   }
@@ -67,8 +69,10 @@ function join(parts) {
 export function buildBody(marks) {
   const H = marks.height, P = (n) => marks[n];
   const parts = [], headH = marks.crown[1] - marks.chin[1], headR = headH * .42, hipX = P('hip.L')[0];
+  // Shallower front-to-back cross sections preserve front-view width and joint landmarks.
+  const widths=[hipX*1.15,P('waist.L')[0]*1.1,P('chest.L')[0]*1.2,P('shoulder.L')[0]*.85];
   parts.push(loft(['crotch','waist','chest','shoulder'].map(id=>[0,P(id+'.L')[1],0]),
-    [hipX*1.15,P('waist.L')[0]*1.1,P('chest.L')[0]*1.2,P('shoulder.L')[0]*.85],[3,3,2]));
+    widths.map((width,i)=>[width*[.73,.64,.72,.58][i],width]),[3,3,2]));
   // The upper neck ends inside the capped chin rather than leaving an open collar.
   parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1] + headH * .08, 0], H * .04, headR * .45, 3, { capEnd: true }));
   const head = { chinY: marks.chin[1], headH, headR };
@@ -83,9 +87,10 @@ export function buildBody(marks) {
     parts.push(loft([[s*sx*.70,y-H*.027,0],[s*(sx+armLen*.52),y,0],
       [s*(sx+armLen),y,0],[s*(sx+armLen+H*.1),y,0]],
     [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capStart:true,capEnd:true}));
-    const hx = s * hipX;
-    parts.push(loft(['hip','knee','ankle'].map(id=>[hx,P(id+'.L')[1],0]),
-      [H*.05,H*.04,H*.028],[4,4]));
+    const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
+    const calf=knee+(ankle-knee)*.25;
+    parts.push(loft([[hx,P('hip.L')[1],0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
+      [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3]));
     const footCenter = H * .028; // The round heel meets the floor at Y=0.
     parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2, { capStart: true, capEnd: true }));
   }
