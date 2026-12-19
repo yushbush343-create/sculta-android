@@ -26,7 +26,7 @@ export function sampleHead({chinY,headH,headR},t,theta) {
   return [x,chinY+t*headH,z];
 }
 
-export function buildHead(head) {
+export function buildHead(head,{capBottom=true}={}) {
   const positions=[],indices=[],segments=32,stations=20;
   for(let row=0;row<=stations;row++){
     for(let col=0;col<segments;col++){
@@ -39,7 +39,8 @@ export function buildHead(head) {
   }
   const top=stations*segments;
   for(let i=1;i<segments-1;i++){
-    indices.push(0,i+1,i,top,top+i,top+i+1);
+    if(capBottom)indices.push(0,i+1,i);
+    indices.push(top,top+i,top+i+1);
   }
   return {positions,indices,segments};
 }

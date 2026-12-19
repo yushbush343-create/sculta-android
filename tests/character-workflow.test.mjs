@@ -167,7 +167,7 @@ test('generated head, hands and shoes have faces over the exposed ends', () => {
   };
   assert.ok(cap(1,yMax),'crown');
   assert.ok(cap(0,xMax)&&cap(0,-xMax),'hands');
-  assert.ok(cap(1, marks.chin[1]+(marks.crown[1]-marks.chin[1])*.08),'upper neck');
+  assert.ok(!cap(1,body.head.neckTop),'the connected neck has no internal cap');
   for (const sign of [1,-1]) {
     const [x,y] = marks['shoulder.L'], h = marks.height;
     const origin=[sign*x*.70,y-h*.027,0];
@@ -272,4 +272,45 @@ test('body templates have a shallower torso and a tapered calf instead of round 
  const knee=marks['knee.L'][1],ankle=marks['ankle.L'][1];
  const calf=section(knee+(ankle-knee)*.25,1),nearAnkle=section(ankle,1);
  assert.ok(calf[1]>nearAnkle[1]*1.4,'calf profile should broaden above the ankle');
+});
+
+test('each jaw rim edge shares skin with the neck below rather than an internal cap',()=>{
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const {marks}=createCharacter({bodyType,hair:{strands:2}});
+  const {head,positions,indices}=buildBody(marks);
+  const rim=new Map();
+  for(let k=0;k<head.segments;k++){
+   const a=head.firstVertex+k,b=head.firstVertex+(k+1)%head.segments;
+   rim.set(Math.min(a,b)+':'+Math.max(a,b),[]);
+  }
+  for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+   const a=indices[i+j],b=indices[i+(j+1)%3],c=indices[i+(j+2)%3];
+   rim.get(Math.min(a,b)+':'+Math.max(a,b))?.push({direction:Math.sign(b-a),height:positions[c*3+1]});
+  }
+  for(const pair of rim.values()){
+   assert.equal(pair.length,2);
+   assert.equal(pair[0].direction,-pair[1].direction);
+   assert.ok(pair.some(face=>face.height<head.chinY-1e-5),bodyType+' jaw rim needs a skin face below it');
+   assert.ok(pair.some(face=>face.height>head.chinY+1e-5),bodyType+' jaw rim needs a skin face above it');
+  }
+ }
+});
+
+test('extreme face sliders do not move the neck ring or collapse its jaw bridge',()=>{
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const character=createCharacter({bodyType,hair:{strands:2},facialDetails:false,
+   face:{chinLength:-1,jawWidth:-1,cheekFullness:1,mouthWidth:-1,lipFullness:1}});
+  const raw=buildBody(character.marks),body=character.meshes[0];
+  const {firstVertex,segments,neckTop}=raw.head;
+  for(let i=firstVertex-12;i<firstVertex;i++)
+   assert.deepEqual(body.positions.slice(3*i,3*i+3),raw.positions.slice(3*i,3*i+3));
+  for(let i=firstVertex;i<firstVertex+segments;i++)
+   assert.ok(body.positions[3*i+1]>neckTop,bodyType+' chin must remain above the neck ring');
+  for(let slot=body.indices.length-3*(12+segments);slot<body.indices.length;slot+=3){
+   const [a,b,c]=Array.from(body.indices.slice(slot,slot+3),id=>body.positions.slice(3*id,3*id+3));
+   const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);
+   const area=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
+   assert.ok(area>1e-8,bodyType+' bridge triangles must retain nonzero area');
+  }
+ }
 });

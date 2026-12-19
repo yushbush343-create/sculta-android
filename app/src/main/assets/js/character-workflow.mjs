@@ -65,25 +65,36 @@ function join(parts) {
   return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
 }
 
+// Bridge two ordered, concentric rings without adding disconnected vertices.
+function stitchRings(lower,loCount,upper,hiCount){
+  const indices=[],lo=i=>lower+i%loCount,hi=i=>upper+(i+hiCount/2)%hiCount;
+  for(let a=0,b=0;a<loCount||b<hiCount;){
+    if((a+1)*hiCount<=(b+1)*loCount){indices.push(lo(a),lo(a+1),hi(b));a++;}
+    else {indices.push(lo(a),hi(b+1),hi(b));b++;}
+  }
+  return indices;
+}
+
 // A T-pose body built from the anatomy landmarks. Heads carry the face, so they get the extra detail.
 export function buildBody(marks) {
   const H = marks.height, P = (n) => marks[n];
   const parts = [], headH = marks.crown[1] - marks.chin[1], headR = headH * .42, hipX = P('hip.L')[0];
   // Shallower front-to-back cross sections preserve front-view width and joint landmarks.
   const widths=[hipX*1.15,P('waist.L')[0]*1.1,P('chest.L')[0]*1.2,P('shoulder.L')[0]*.85];
-  const shoulderY=P('shoulder.L')[1],neckTop=marks.chin[1]+headH*.08,neckR=H*.04;
-  const collarY=shoulderY+Math.min(H*.024,(neckTop-shoulderY)*.45);
-  // Taper the shoulder into a shared collar ring before the capped neck.
-  // The chest and neck stay one surface; the detailed head is still separate.
+  const shoulderY=P('shoulder.L')[1],chinY=marks.chin[1],neckR=H*.04;
+  const collarY=shoulderY+Math.min(H*.024,(chinY-shoulderY)*.45);
+  const neckTop=chinY-Math.min(headH*.17,(chinY-collarY)*.5);
+  // Taper the shoulder into a shared collar, then leave the top ring for the jaw bridge.
   parts.push(loft([...['crotch','waist','chest','shoulder'].map(id=>[0,P(id+'.L')[1],0]),
     [0,collarY,0],[0,neckTop,0]],
     [...widths.map((width,i)=>[width*[.73,.64,.72,.58][i],width]),
-      [neckR*.86,neckR],headR*.45],[3,3,2,2,3],{capEnd:true}));
-  const head = { chinY: marks.chin[1], headH, headR };
-  const surface=buildHead(head);
+      [neckR*.86,neckR],headR*.45],[3,3,2,2,3]));
+  const head = { chinY, headH, headR, neckTop };
+  const surface=buildHead(head,{capBottom:false});
   head.firstVertex=parts.reduce((n,p)=>n+p.positions.length/3,0);
   head.firstIndex=parts.reduce((n,p)=>n+p.indices.length,0);
   head.segments=surface.segments;
+  head.vertexCount=surface.positions.length/3;
   parts.push(surface);
   const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
   for (const s of [1, -1]) {
@@ -98,7 +109,11 @@ export function buildBody(marks) {
     const footCenter = H * .028; // The round heel meets the floor at Y=0.
     parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2, { capStart: true, capEnd: true }));
   }
-  return { ...join(parts), head };
+  const {positions,indices}=join(parts);
+  const bridge=stitchRings(head.firstVertex-RING,RING,head.firstVertex,head.segments);
+  const skin=new Uint32Array(indices.length+bridge.length);
+  skin.set(indices);skin.set(bridge,indices.length);
+  return {positions,indices:skin,head};
 }
 
 function faceLandmarks({ chinY, headH, headR }) {
@@ -136,7 +151,14 @@ export function createCharacter(spec = {}) {
   if (problems.length) throw new RangeError(`These proportions are not human: ${problems[0]}`);
   const built = buildBody(marks);
   const landmarks = faceLandmarks(built.head);
-  const body = applyFaceFeatures(built.positions, landmarks, s.face, built.head.headH);
+  const {firstVertex,vertexCount,neckTop,chinY,headH}=built.head;
+  const body=applyFaceFeatures(built.positions,landmarks,s.face,headH,id=>id<firstVertex||id>=firstVertex+vertexCount);
+  // A shortened chin may approach the collar, but it must not turn the connecting strip over.
+  const floor=neckTop+(chinY-neckTop)*.3;
+  for(let id=firstVertex;id<firstVertex+vertexCount;id++){
+    const y=3*id+1,limit=floor+.25*Math.max(0,built.positions[y]-chinY);
+    body[y]=Math.max(body[y],limit);
+  }
   const group = scalpGroom(built.head,s.hair);
   const edits=s.hair.edits??[];
   if(!Array.isArray(edits)||edits.length>64)throw new RangeError('Use at most 64 hair-guide edits.');

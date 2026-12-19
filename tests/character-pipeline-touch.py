@@ -325,6 +325,20 @@ try:
             for axis,where in rings:
                 ring=[n for (a,b),n in incidence.items() if abs(xyz[3*a+axis]-where)<1e-6 and abs(xyz[3*b+axis]-where)<1e-6]
                 assert len(ring)>=12 and all(n==2 for n in ring),(axis,where,ring)
+            if os.environ.get('SCULTA_CONNECTED_JAW')=='1':
+                chin=page.evaluate('''async()=>{
+                  const {anatomyLandmarks,proportionControls}=await import('/js/anatomy.mjs');
+                  return anatomyLandmarks(proportionControls('athletic',{height:100,shoulders:120,arms:92}),1.8).chin[1];
+                }''')
+                shared={}
+                # A genuine jaw rim edge has incident triangle tips above and below the chin plane.
+                for a,b,c in zip(idx[::3],idx[1::3],idx[2::3]):
+                    for u,v,w in ((a,b,c),(b,c,a),(c,a,b)):
+                        if abs(xyz[3*u+1]-chin)<1e-6 and abs(xyz[3*v+1]-chin)<1e-6:
+                            shared.setdefault(tuple(sorted((u,v))),[]).append(xyz[3*w+1])
+                assert len(shared)==32 and all(len(heights)==2 and min(heights)<chin<max(heights)
+                                               for heights in shared.values()), (chin,len(shared))
+                print('PASS all 32 jaw rim edges connect the visible head to skin below',flush=True)
             print('PASS body stations use shared edges in the reopened editor GLB',flush=True)
         timeline=next(a for a in doc['animations'] if a['name']=='Timeline')
         sampler=timeline['samplers'][next(c for c in timeline['channels'] if c['target']['path']=='translation')['sampler']]
