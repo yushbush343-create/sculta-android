@@ -206,5 +206,6 @@ export class SculptStableFaces {
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}
  incident(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');return [...this.#incident[v]].sort((a,b)=>a-b);}
+ retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new Error('Vertex is still referenced.');this.#incident[v]=null;}
  replace(remove,add){if(!Array.isArray(remove)||!Array.isArray(add)||new Set(remove).size!==remove.length||remove.some(id=>!this.#faces.has(id)))throw new RangeError('Invalid face removal.');const staged=add.map(face=>{if(!Array.isArray(face)||face.length!==3||new Set(face).size!==3||face.some(v=>!Number.isInteger(v)||!this.#incident[v]))throw new RangeError('Invalid face vertices.');return face.slice();});for(const id of remove){for(const v of this.#faces.get(id))this.#incident[v].delete(id);this.#faces.delete(id);}return staged.map(face=>this.#insert(face));}
 }

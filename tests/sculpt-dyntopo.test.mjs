@@ -113,3 +113,7 @@ import { SculptStableFaces } from '../app/src/main/assets/js/sculpt-dyntopo.mjs'
 test('stable face slots preserve unaffected IDs and update vertex incidence',()=>{
  const slots=new SculptStableFaces(square());slots.replace([0],[[0,1,2],[1,2,3]]);assert.deepEqual(slots.face(1),[0,2,3]);assert.deepEqual(slots.incident(1),[2,3]);assert.equal(slots.face(0),null);assert.throws(()=>slots.replace([99],[]));assert.deepEqual(slots.incident(1),[2,3]);
 });
+
+test('stable vertex retirement rejects referenced vertices and preserves other IDs',()=>{
+ const slots=new SculptStableFaces(square());assert.throws(()=>slots.retireVertex(1));slots.replace([0],[]);slots.retireVertex(1);assert.throws(()=>slots.incident(1));assert.throws(()=>slots.replace([],[[0,1,3]]));assert.deepEqual(slots.face(1),[0,2,3]);assert.deepEqual(slots.incident(2),[1]);assert.throws(()=>slots.retireVertex(1));
+});
