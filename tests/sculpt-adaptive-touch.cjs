@@ -190,14 +190,14 @@ const server=http.createServer((req,res)=>{
    const c=page.locator('#viewport-canvas');
    await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
    const plain=await mesh();
-   const contact=async (type,pointerType,pointerId,pressure,x=0,buttons)=>c.evaluate((el,args)=>{
-    const [type,pointerType,pointerId,pressure,x,buttons]=args,box=el.getBoundingClientRect();
-    const event=new PointerEvent(type,{pointerType,pointerId,pressure,isPrimary:true,button:0,
+   const contact=async (type,pointerType,pointerId,pressure,x=0,buttons,primary=true)=>c.evaluate((el,args)=>{
+    const [type,pointerType,pointerId,pressure,x,buttons,primary]=args,box=el.getBoundingClientRect();
+    const event=new PointerEvent(type,{pointerType,pointerId,pressure,isPrimary:primary,button:0,
      buttons:buttons??(type==='pointerup'||type==='pointercancel'?0:1),bubbles:true,clientX:box.x+box.width/2+x,clientY:box.y+box.height/2});
     // Untrusted pointer IDs have no browser capture for OrbitControls to release.
     if(type==='pointercancel')qaView.handlePointerCancel(event);
     else el.dispatchEvent(event);
-   },[type,pointerType,pointerId,pressure,x,buttons]);
+   },[type,pointerType,pointerId,pressure,x,buttons,primary]);
    await contact('pointerdown','pen',31,0);
    assert.deepEqual(await mesh(),plain,'Zero pressure must leave geometry unchanged');
    await contact('pointermove','pen',31,.35);
@@ -245,6 +245,21 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#mask-shape','brush');
     await page.selectOption('#sculpt-mode','sculpt');
     console.log('PASS pen hover without pointerup rolls back sculpt and box mask');
+   }
+   if(process.env.SCULTA_PEN_AFTER_PINCH==='1'){
+    const count=await page.evaluate(()=>qaView.sculptUndoHistory.length);
+    await contact('pointerdown','touch',66,1,-20);
+    await contact('pointerdown','touch',67,1,20,undefined,false);
+    await contact('pointermove','touch',67,1,34,undefined,false);
+    assert.deepEqual(await mesh(),plain,'Starting a pinch rolls back the first finger dab.');
+    await contact('pointerdown','pen',68,.6,0,1,false);
+    assert.notDeepEqual(await mesh(),plain,'A contacting non-primary pen takes over after the pinch.');
+    await contact('pointerup','touch',66,0,-20);
+    await contact('pointerup','touch',67,0,34,undefined,false);
+    await contact('pointerup','pen',68,0,0,0,false);
+    assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),count+1);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    console.log('PASS non-primary pen takes over pinch with one undoable stroke');
    }
    if(process.env.SCULTA_PEN_COALESCED==='1'){
     await contact('pointerdown','pen',39,0);

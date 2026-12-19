@@ -327,7 +327,7 @@ export class ScultaViewport {
         this.sculptGesture = this.measureSculptGesture();
         return;
       }
-      if (event.isPrimary !== false) {
+      if (event.pointerType==='pen'||event.isPrimary !== false) {
         if (this.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(this.maskShape)) this.startShape(event);
         else this.beginSculptPointer(event);
       }
