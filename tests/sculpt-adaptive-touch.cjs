@@ -109,6 +109,12 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return set.apply(this,a);};
    window.loadAdaptiveFixture=async (withUV,n=4,painted=false,defect)=>{
     const g=new T.PlaneGeometry(2,2,n,n);if(!withUV)g.deleteAttribute('uv');
+    if(defect==='curved'){
+     const p=g.attributes.position;
+     for(let i=0;i<p.count;i++)p.setZ(i,.62*(1-Math.abs(p.getX(i))));
+     g.computeVertexNormals();
+    }
+
     if(defect){
      const indices=Array.from(g.index.array),positions=Array.from(g.attributes.position.array);
      if(defect==='winding')[indices[0],indices[1]]=[indices[1],indices[0]];
@@ -3070,6 +3076,48 @@ const server=http.createServer((req,res)=>{
    }
    assert.equal(await page.evaluate(()=>localStorage.getItem('sculta.brush.v1.1')),legacy);
    console.log('PASS named custom brush and stamp, edits, duplicates, reload, deletion, and legacy slot preservation');
+  }
+  if(process.env.SCULTA_CURVED_SHAPE_BRIDGE==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,64,false,'curved'));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');await page.tap('[data-view=front]');
+   await page.selectOption('#sculpt-brush','draw');
+   const original=await mesh();
+   const c=page.locator('#viewport-canvas');
+   await c.evaluate(e=>{
+    e.scrollIntoView({block:'center',behavior:'instant'});
+    qaView.updateSculptSettings({radius:.13,spacing:.9,strength:.4,symmetry:[],mode:'sculpt'});
+   });
+   await c.evaluate(el=>{
+    const view=qaView,r=el.getBoundingClientRect(),selected=view.selectedObject;
+    const position=x=>{
+     const p=selected.position.clone().set(x,0,.62*(1-Math.abs(x)));
+     selected.localToWorld(p);p.project(view.camera);
+     return [r.x+(p.x+1)*r.width/2,r.y+(1-p.y)*r.height/2];
+    };
+    const send=(type,x)=>{
+     const [clientX,clientY]=position(x);
+     el.dispatchEvent(new PointerEvent(type,{pointerType:'pen',pointerId:94,
+      pressure:type==='pointerup'?0:1,buttons:type==='pointerup'?0:1,
+      isPrimary:true,button:0,bubbles:true,clientX,clientY}));
+    };
+    send('pointerdown',-.42);send('pointermove',.42);send('pointerup',.42);
+   });
+   const drawn=await mesh(),dx=(lo,hi)=>{
+    const values=[];
+    for(let i=0;i<original.p.length;i+=3){
+     if(original.p[i]>=lo&&original.p[i]<=hi&&Math.abs(original.p[i+1])<.09)
+      values.push(drawn.p[i]-original.p[i]);
+    }
+    return values;
+   };
+   const left=dx(-.24,-.12),right=dx(.12,.24);
+   assert.ok(Math.min(...left)<-.001&&Math.max(...left)<=1e-6&&
+      Math.max(...right)>.001&&Math.min(...right)>=-1e-6,
+      JSON.stringify({left:[Math.min(...left),Math.max(...left)],right:[Math.min(...right),Math.max(...right)]}));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),drawn);
+   console.log('PASS interpolated Draw dabs follow both sides of a folded surface');
   }
   assert.deepEqual(errors,[]);
   assert.ok(timings.elapsedMs>0&&timings.maxGapMs>0);

@@ -1018,6 +1018,7 @@ export class ScultaViewport {
     const priorPressure=this.sculptStroke.lastShapePressure??pressure;
     const distance=previousCenter?Math.hypot(...center.map((v,i)=>v-previousCenter[i])):0;
     let dabs=strokeDabs(previousCenter,center,step),last=previousCenter,changed=false,breakAt=-1,lastT=1;
+    const intermediateHits=[];
     if(priorScreen&&previousCenter){
       if(distance>8*step){dabs=[center];breakAt=0;}
       else for(let i=0;i<dabs.length;i++){
@@ -1030,10 +1031,13 @@ export class ScultaViewport {
           // A missed or unrelated ray breaks the bridge, not the real input.
           dabs=dabs.slice(0,i).concat([center]);breakAt=i;break;
         }
+        intermediateHits.push(hit);
       }
     }
-    for(const [i,center] of dabs.entries()) {
+    for(const [i,point] of dabs.entries()) {
       if(i===breakAt)last=null;
+      const hit=intermediateHits[i]??found;
+      const center=intermediateHits[i]?hit.localPoint.toArray():point;
       // Only real endpoints apply after a gap; a continuous bridge eases
       // between the last applied pressure and the new input.
       lastT=last&&distance?Math.min(1,(i+1)*step/distance):1;
@@ -1043,7 +1047,7 @@ export class ScultaViewport {
         positions: position.array,
         stroke: this.sculptStroke,
         center,
-        normal: found.localNormal.toArray(),
+        normal: hit.localNormal.toArray(),
         radius: localBrushRadius,
         strength: this.sculptStroke.brushStrength,
         geometryRadius: this.sculptStroke.geometryRadius,
