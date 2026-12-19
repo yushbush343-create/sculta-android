@@ -2,6 +2,8 @@ import {Box3, BufferAttribute, BufferGeometry, Triangle, Vector3} from '../vendo
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
 
+export class CollapsedSparseUvError extends SparseCapacityError {}
+
 // Nearest surface queries run in the cancellable remesh worker. Split along
 // the longest bounding-box axis and prune boxes beyond the best distance.
 function tree(faces) {
@@ -371,7 +373,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
     for(let i=0;i<newIndices.length;i+=3){
       const a=newIndices[i],b=newIndices[i+1],c=newIndices[i+2];
       if(collapsed(newUv,a,b,c)||newUvAlt.length&&collapsed(newUvAlt,a,b,c))
-        throw new SparseCapacityError('This budget produced collapsed UV triangles. Try a different triangle budget or turn off detail reduction.');
+        throw new CollapsedSparseUvError('This budget produced collapsed UV triangles. Try a different triangle budget or turn off detail reduction.');
     }
   }
   output.positions=Float32Array.from(newPositions);

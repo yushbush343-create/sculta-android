@@ -1,5 +1,5 @@
 import {planRemesh} from './remesh-core.mjs';
-import {transferRegions,transferSparseUv,sampleSparseUvCharts,createSurfaceProjection} from './region-transfer.mjs';
+import {transferRegions,transferSparseUv,sampleSparseUvCharts,createSurfaceProjection,CollapsedSparseUvError} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface,reconstructSparseMixedCells} from './sparse-sculpt-surface.mjs';
@@ -210,8 +210,8 @@ function hierarchicalGrid(mesh,plan,cells,budget,mixedCells,onProgress){
 
 async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}){
  const shells=splitShells(job.source,job.resolution,job.budget);
- const raw=[],outputs=[],rawLimit=adaptiveDensity?40000:job.budget;
- let count=0,vertices=0,rawTriangles=0,rawVertices=0,reconstructionTriangles=0,originalVolume=0,volume=0,sampleDeviation=0;
+ const raw=[],rawLimit=adaptiveDensity?40000:job.budget;
+ let rawTriangles=0,rawVertices=0,reconstructionTriangles=0;
  const mixedStats={coarseCells:0,fineCells:0},hierarchicalStats={};
  let signingWorkers=1,windingEvaluations=0,rayTriangleTests=0,parallelFallbackReason;
  for(const [i,{mesh,plan}] of shells.entries()){
@@ -242,48 +242,65 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
   parallelFallbackReason??=band.parallelFallbackReason;
   options.onProgress({stage:'surface',completed:1,total:1});
  }
- const targets=divideShellBudget(raw.map(surface=>surface.indices.length/3),job.budget);
+ const sourceCounts=raw.map(surface=>surface.indices.length/3);
  const wrappedCharts=new Set();
  const {seamPairs,triangleChart}=job.uvCharts??{};
  if(adaptiveDensity&&seamPairs)for(const face of seamPairs)wrappedCharts.add(triangleChart[face]);
- let rejectCollapsedUv=false;
- if(adaptiveDensity&&job.uvCharts)job.projection=createSurfaceProjection(job.parts,job.projectionBudget);
- for(const [i,{mesh,plan,euler,sourceFaces}] of shells.entries()){
-  let output=raw[i];
-  if(adaptiveDensity){
-   if(job.uvCharts){
-    const {chartCount}=job.uvCharts;
-    const labels=sampleSparseUvCharts(job.parts[0],output,triangleChart,job.projection);
-    const charts=new Set(sourceFaces.map(face=>triangleChart[face]));
-    if([...charts].some(chart=>wrappedCharts.has(chart))&&output.indices.length/3>targets[i]){
-     if(charts.size!==1)throw Error('Separate grid reduction needs one chart on each solid with wrapped UV seams.');
-     output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
-     output.charts=new Uint16Array(output.indices.length/3).fill(charts.values().next().value);
-     rejectCollapsedUv=true;
-    }else output=await fitChartedSparseBudget(output,targets[i],plan.voxel,labels,chartCount);
-   }else output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
+ const assemble=async budget=>{
+  const targets=divideShellBudget(sourceCounts,budget),outputs=[];
+  let count=0,vertices=0,originalVolume=0,volume=0,sampleDeviation=0,rejectCollapsedUv=false;
+  if(adaptiveDensity&&job.uvCharts)job.projection=createSurfaceProjection(job.parts,job.projectionBudget);
+  for(const [i,{mesh,plan,euler,sourceFaces}] of shells.entries()){
+   let output=raw[i];
+   if(adaptiveDensity){
+    if(job.uvCharts){
+     const {chartCount}=job.uvCharts;
+     const labels=sampleSparseUvCharts(job.parts[0],output,triangleChart,job.projection);
+     const charts=new Set(sourceFaces.map(face=>triangleChart[face]));
+     if([...charts].some(chart=>wrappedCharts.has(chart))&&output.indices.length/3>targets[i]){
+      if(charts.size!==1)throw Error('Separate grid reduction needs one chart on each solid with wrapped UV seams.');
+      output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
+      output.charts=new Uint16Array(output.indices.length/3).fill(charts.values().next().value);
+      rejectCollapsedUv=true;
+     }else output=await fitChartedSparseBudget(output,targets[i],plan.voxel,labels,chartCount);
+    }else output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
+   }
+   if(preserve&&output.positions===raw[i].positions)output={...output,positions:output.positions.slice()};
+   const size=volumeAndScale(mesh,output,plan.center,preserve),bounds=shellBounds(output.positions);
+   if(shellGroups(output).groups.length!==1||new Set(output.indices).size-output.indices.length/6!==euler)
+    throw new SparseCapacityError('Separate grids changed a shell topology. Adjust the resolution or triangle budget.');
+   if(outputs.some(other=>separation(bounds,other.bounds)<=0))throw Error('Reconstructed shell bounds overlap. Use a single grid.');
+   outputs.push({...output,bounds});count+=output.indices.length/3;vertices+=output.positions.length/3;
+   originalVolume+=size.originalVolume;volume+=size.volume;
+   sampleDeviation=Math.max(sampleDeviation,output.sampleDeviation??0);
   }
-  const size=volumeAndScale(mesh,output,plan.center,preserve),bounds=shellBounds(output.positions);
-  if(shellGroups(output).groups.length!==1||new Set(output.indices).size-output.indices.length/6!==euler)
-   throw new SparseCapacityError('Separate grids changed a shell topology. Adjust the resolution or triangle budget.');
-  if(outputs.some(other=>separation(bounds,other.bounds)<=0))throw Error('Reconstructed shell bounds overlap. Use a single grid.');
-  outputs.push({...output,bounds});count+=output.indices.length/3;vertices+=output.positions.length/3;
-  originalVolume+=size.originalVolume;volume+=size.volume;
-  sampleDeviation=Math.max(sampleDeviation,output.sampleDeviation??0);
+  const positions=new Float32Array(vertices*3),indices=new Uint32Array(count*3);
+  const retainedCharts=adaptiveDensity&&job.uvCharts?new Uint16Array(count):undefined;
+  let vertex=0,slot=0;
+  for(const output of outputs){
+   positions.set(output.positions,vertex*3);
+   retainedCharts?.set(output.charts,slot/3);
+   for(const id of output.indices)indices[slot++]=id+vertex;
+   vertex+=output.positions.length/3;
+  }
+  return {...projectAttributes(job,{positions,indices,originalVolume,volume},
+   samplingOptions(job,onProgress).onProgress,retainedCharts,rejectCollapsedUv),sampleDeviation};
+ };
+ let result,uvBudgetRetried;
+ try{result=await assemble(job.budget);}
+ catch(error){
+  if(!(error instanceof CollapsedSparseUvError))throw error;
+  // The simplifier is non-monotonic near wraps. Try one slightly smaller
+  // target on the already built grids; never exceed the requested budget.
+  const alternate=Math.floor(job.budget*.95/4)*4;
+  if(alternate<1000)throw error;
+  try{result=await assemble(alternate);uvBudgetRetried=alternate;}
+  catch(retryError){if(retryError instanceof SparseCapacityError)throw error;throw retryError;}
  }
- const positions=new Float32Array(vertices*3),indices=new Uint32Array(count*3);
- const retainedCharts=adaptiveDensity&&job.uvCharts?new Uint16Array(count):undefined;
- let vertex=0,slot=0;
- for(const output of outputs){
-  positions.set(output.positions,vertex*3);
-  retainedCharts?.set(output.charts,slot/3);
-  for(const id of output.indices)indices[slot++]=id+vertex;
-  vertex+=output.positions.length/3;
- }
- return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress,retainedCharts,rejectCollapsedUv),
+ return {...result,...(uvBudgetRetried?{uvBudgetRetried}:{}),
   shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode:hierarchicalField?'scanline':signMode,
   ...(hierarchicalField?{hierarchicalStats}:{}),
-  ...(adaptiveDensity||mixedCells?{rawTriangles,sampleDeviation}:{}),...(mixedCells?{mixedCells:mixedStats}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
+  ...(adaptiveDensity||mixedCells?{rawTriangles}:{}),...(mixedCells?{mixedCells:mixedStats}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
 }
 
 

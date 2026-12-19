@@ -136,6 +136,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
           (data.hierarchicalStats.compactedBlocks?` · ${data.hierarchicalStats.compactedBlocks} compact field blocks`:''):'';
         const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
+        const uvRetry=data.uvBudgetRetried?' · Used a '+data.uvBudgetRetried+'-triangle target to avoid collapsed UVs.':'';
         const uvNotice=data.wrappedUvSeams
           ? ' · Wrapped UV seams detected. '+(data.wrappedUvStretchFaces>0
             ? data.wrappedUvStretchFaces+' faces span over half a UV unit. ' : '')+(data.mixedCells
@@ -143,7 +144,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
             : adaptiveDensity?'Detail reduction can shift the seam; check the texture before applying.'
               :'Check texture alignment before applying.')
           : '';
-        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvNotice}`);
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvRetry}${uvNotice}`);
       };
       // The preview snapshots own these arrays. Apply checks the live geometry versions,
       // while retaining the attribute snapshots to detect in-place paint and UV changes.

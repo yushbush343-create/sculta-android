@@ -830,6 +830,7 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await read(),base);
    const report=await page.locator('#remesh-result').textContent();
    if(reduce)assert.match(report,wrapped?/reduced from.*sampled deviation/:/reduced from 6144 triangles.*sampled deviation/);
+   if(wrapped&&process.env.SCULTA_WRAPPED_SHELL_RETRY==='1')assert.match(report,/Used a 3220-triangle target to avoid collapsed UVs/);
    if(mixed)assert.match(report,/768 coarse cells.*400 fine cells.*reduced from 6936 triangles/);
    if(hierarchical)assert.match(report,/Hierarchical field: 18358 signed samples/);
    console.log(report);

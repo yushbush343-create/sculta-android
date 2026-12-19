@@ -511,4 +511,9 @@ test('independent wrapped torus shells reduce without losing either hole or coll
  });
  assert.equal(closedShellSignature(Float32Array.from(coords),triangles),'0:1,0:1');
  assert.equal(out.uv.length,out.uvAlt.length);
+ const recovered=await sparse.runSparsePreviewInWorker([input],16,3392,true,
+   {localShells:true,adaptiveDensity:true,signMode:'scanline'});
+ assert.ok(recovered.indices.length/3<=3392);
+ assert.deepEqual(recovered.shellVoxels,out.shellVoxels);
+ assert.ok(recovered.uvBudgetRetried>0);
 });
