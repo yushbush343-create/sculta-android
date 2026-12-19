@@ -83,6 +83,17 @@ function copyRetopoMaterials(material){
   return Array.isArray(material)?material.map(clone):clone(material);
 }
 
+function quadMaterialGroups(geometry,ids,materials){
+  if(!Array.isArray(materials)||!(ids instanceof Uint8Array)||ids.length!==geometry.index.count/3||
+    ids.some((id,i)=>id>=materials.length||id!==ids[i^1]))
+    throw Error('Quad material groups do not match intact panels.');
+  geometry.clearGroups();
+  for(let start=0,i=1;i<=ids.length;i++){
+    if(i!==ids.length&&ids[i]===ids[start])continue;
+    geometry.addGroup(start*3,(i-start)*3,ids[start]);start=i;
+  }
+}
+
 function disposeObject(root) {
   if (!root) return;
   root.traverse((object) => {
@@ -2896,8 +2907,12 @@ export class ScultaViewport {
   }
 
   canProjectCagePaint(source){
-    if(!source?.isMesh||source.isSkinnedMesh||source.isInstancedMesh||source.morphTargetInfluences?.length||
-       !source.material?.isMaterial||Object.values(source.material).some(v=>v?.isTexture))return false;
+    if(!source?.isMesh||source.isSkinnedMesh||source.isInstancedMesh||source.morphTargetInfluences?.length)return false;
+    const materials=Array.isArray(source.material)?source.material:[source.material];
+    if(!materials.every(m=>m?.isMaterial&&!Object.values(m).some(v=>v?.isTexture)))return false;
+    if(Array.isArray(source.material)){
+      try{return !!projectMaterialIds(source);}catch{return false;}
+    }
     return !!(source.material.vertexColors&&source.geometry.attributes.color||source.userData.scultaMask||regions.has(source.geometry));
   }
 
@@ -2907,7 +2922,7 @@ export class ScultaViewport {
   }
 
   captureQuadCagePaint(mesh,target){
-    if(!this.canProjectCagePaint(mesh))throw Error('Select a static untextured mesh with sculpt paint, masks or face sets.');
+    if(!this.canProjectCagePaint(mesh))throw Error('Select a static untextured mesh with paint, masks, face sets or grouped materials.');
     return this.captureQuadCageProjection(mesh,target,false);
   }
 
@@ -2916,7 +2931,9 @@ export class ScultaViewport {
     const index=g.index,count=index?.count??position.count;
     if(position.count>9000||count>24000||target.positions.length>12000||target.indices.length>24000)
       throw Error('Use a smaller source mesh or a coarser quad cage for texture projection.');
-    const hadVertexColors=material.vertexColors;
+    const materials=Array.isArray(material)?[...material]:[material];
+    const colorsEnabled=materials.map(m=>m.vertexColors),hadVertexColors=colorsEnabled.some(Boolean);
+    const materialIds=!textured?projectMaterialIds(mesh):undefined;
     if(color&&hadVertexColors&&(![3,4].includes(color.itemSize)||color.count!==position.count))
       throw Error('Cage projection needs RGB or RGBA vertex colors.');
     if(g.drawRange.start!==0||g.drawRange.count<count)throw Error('Apply the source draw range before transferring textures.');
@@ -2932,14 +2949,18 @@ export class ScultaViewport {
     const mask=mesh.userData.scultaMask?.slice(),faceIds=regions.get(g)?.ids.slice();
     const source={positions:packedFloatData(position),indices:index?Uint32Array.from(index.array):
       Uint32Array.from({length:count},(_,i)=>i),uv:textured?packedFloatData(uv):undefined,uvAlt:textured&&uv1?packedFloatData(uv1):undefined,
-      colors:hadVertexColors&&color?packedFloatData(color):undefined,mask,faceIds};
+      colors:hadVertexColors&&color?packedFloatData(color):undefined,mask,faceIds,materialIds};
     g.computeBoundingBox();
     const maxDistance=Math.max(...g.boundingBox.getSize(new THREE.Vector3()).toArray())*.075;
     const matches=(snapshot,live)=>snapshot?.length===live?.length&&(!snapshot||snapshot.every((value,i)=>value===live[i]));
-    const stillCurrent=()=>matches(mask,mesh.userData.scultaMask)&&matches(faceIds,regions.get(g)?.ids)&&
+    const materialsCurrent=()=>{
+      try{return matches(materialIds,projectMaterialIds(mesh))&&materials.every((m,i)=>m===(Array.isArray(mesh.material)?mesh.material[i]:mesh.material)&&m.vertexColors===colorsEnabled[i]);}
+      catch{return false;}
+    };
+    const stillCurrent=()=>matches(mask,mesh.userData.scultaMask)&&matches(faceIds,regions.get(g)?.ids)&&materialsCurrent()&&
       mesh.material===material&&g.attributes.uv===uv&&uv?.array===uvArray&&version(uv)===pv&&
       g.attributes.uv1===uv1&&uv1?.array===altArray&&version(uv1)===pvAlt&&
-      material.vertexColors===hadVertexColors&&g.attributes.color===color&&color?.array===colorArray&&version(color)===colorVersion&&
+      g.attributes.color===color&&color?.array===colorArray&&version(color)===colorVersion&&
       Object.values(material).filter(value=>value?.isTexture).length===textures.length&&
       textures.every(([key,texture],i)=>material[key]===texture&&texture.channel===channels[i]);
     return {payload:{source,target,maxDistance,paintOnly:!textured},stillCurrent};
@@ -2955,6 +2976,7 @@ export class ScultaViewport {
     if(data.colors)geometry.setAttribute('color',new THREE.BufferAttribute(data.colors,data.colors.length/(data.positions.length/3)));
     if(data.uvAlt)geometry.setAttribute('uv1',new THREE.BufferAttribute(data.uvAlt,2));
     geometry.setIndex(new THREE.BufferAttribute(data.indices,1));
+    if(Array.isArray(source.material))quadMaterialGroups(geometry,data.materialIds,source.material);
     if(!data.normals)geometry.computeVertexNormals();
     if(data.renderBounds){
       const {min,max,center,radius}=data.renderBounds;
@@ -2993,13 +3015,7 @@ export class ScultaViewport {
       throw Error('Pairing does not preserve the original material groups.');
     const geometry=original.clone();
     geometry.setIndex(new THREE.BufferAttribute(indices.slice(),1));
-    if(materialIds){
-      geometry.clearGroups();
-      for(let start=0,i=1;i<=materialIds.length;i++){
-        if(i!==materialIds.length&&materialIds[i]===materialIds[start])continue;
-        geometry.addGroup(start*3,(i-start)*3,materialIds[start]);start=i;
-      }
-    }
+    if(materialIds)quadMaterialGroups(geometry,materialIds,materials);
     const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
     const stem=(source.name||'Mesh').slice(0,80)+'-paired';
     copy.name=stem;

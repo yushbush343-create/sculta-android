@@ -21,8 +21,31 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   finally{geometry.dispose();}
 }
 
+// Group whole panels by slot off-thread. Keep face-set IDs aligned with
+// their triangles and avoid hundreds of tiny draw groups in a saved cage.
+function groupProjectedPanels(result){
+  const {materialIds:slots,indices,faceIds}=result;
+  if(!slots)return;
+  const starts=new Uint32Array(8),grouped=new Uint32Array(indices.length);
+  for(let i=0;i<slots.length;i+=2)starts[slots[i]]+=2;
+  for(let i=0,offset=0;i<starts.length;i++){
+    const count=starts[i];starts[i]=offset;offset+=count;
+  }
+  const materials=new Uint8Array(slots.length),sets=faceIds&&new Uint8Array(faceIds.length);
+  for(let i=0;i<slots.length;i+=2){
+    const slot=slots[i],at=starts[slot];starts[slot]+=2;
+    grouped.set(indices.subarray(i*3,i*3+6),at*3);
+    materials[at]=materials[at+1]=slot;
+    if(sets){sets[at]=faceIds[i];sets[at+1]=faceIds[i+1];}
+  }
+  result.indices=grouped;
+  result.materialIds=materials;
+  if(sets)result.faceIds=sets;
+}
+
 export function projectCageAttributes({source,target,maxDistance,paintOnly}){
   const result=(paintOnly?transferQuadCagePaint:transferQuadCageUvs)(source,target,maxDistance);
+  groupProjectedPanels(result);
   const {normals,...renderBounds}=prepareMeshRenderData(result);
   return {...result,normals,renderBounds,indices:packMeshRenderIndices(result.indices,result.positions.length/3)};
 }
@@ -39,6 +62,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
         if(result.colors)transfer.push(result.colors.buffer);
         if(result.mask)transfer.push(result.mask.buffer);
         if(result.faceIds)transfer.push(result.faceIds.buffer);
+        if(result.materialIds)transfer.push(result.materialIds.buffer);
         globalThis.postMessage({texture:result},transfer);
       }else globalThis.postMessage({cage:projectGuidedMesh(event.data)});
     }

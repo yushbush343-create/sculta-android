@@ -33,3 +33,21 @@ test('projected cage worker prepares compact render indices, normals and bounds 
  assert.deepEqual(result.renderBounds.max,[.5,.5,0]);
  assert.equal(result.renderBounds.radius,Math.SQRT1_2);
 });
+
+test('fresh untextured cage panels can receive material slots without splitting their diagonals',async()=>{
+ const g=new PlaneGeometry(2,1,2,1);
+ const source={positions:g.attributes.position.array,indices:Uint32Array.from(g.index.array),materialIds:Uint8Array.of(0,0,1,1)};
+ const target={positions:Float32Array.of(-1,-.5,0,0,-.5,0,1,-.5,0,-1,.5,0,0,.5,0,1,.5,0),
+  indices:Uint32Array.of(0,1,4,0,4,3,1,2,5,1,5,4)};
+ const out=transfer.transferQuadCagePaint(source,target,.02);
+ assert.deepEqual(out.materialIds,Uint8Array.of(0,0,1,1));
+ assert.deepEqual(out.indices,target.indices);
+ const partial={...target,indices:target.indices.slice(0,6)};
+ assert.throws(()=>transfer.transferQuadCagePaint(source,partial,.02),/lost.*material/i);
+ const {projectCageAttributes}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const grouped=projectCageAttributes({source:{...source,materialIds:Uint8Array.of(1,1,0,0),faceIds:Uint8Array.of(5,5,8,8)},
+  target,maxDistance:.02,paintOnly:true});
+ assert.deepEqual(grouped.materialIds,Uint8Array.of(0,0,1,1));
+ assert.deepEqual(grouped.faceIds,Uint8Array.of(8,8,5,5));
+ assert.deepEqual(Array.from(grouped.indices),[...target.indices.subarray(6),...target.indices.subarray(0,6)]);
+});

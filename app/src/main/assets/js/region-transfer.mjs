@@ -312,12 +312,15 @@ function validateQuadProjection(part,target,maxDistance){
      !part.mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid sculpt mask for cage projection.');
   if(part.faceIds!==undefined&&(!(part.faceIds instanceof Uint8Array)||part.faceIds.length!==part.indices.length/3))
     throw Error('Invalid face sets for cage projection.');
+  if(part.materialIds!==undefined&&(!(part.materialIds instanceof Uint8Array)||part.materialIds.length!==part.indices.length/3||
+     part.materialIds.some(id=>id>=8)))throw Error('Invalid material groups for cage projection.');
 }
 
 function quadPanelLabels(part,target,projection,maxDistance,chartInfo){
   const source=projection.root,center=new Vector3(),point=new Vector3();
   const length=target.indices.length/3;
   const charts=chartInfo&&new Uint16Array(length),faceIds=part.faceIds&&new Uint8Array(length);
+  const materialIds=part.materialIds&&new Uint8Array(length);
   for(let i=0;i<target.indices.length;i+=6){
     const [a,b,c,x,y,d]=target.indices.subarray(i,i+6);
     if(a!==x||c!==y||new Set([a,b,c,d]).size!==4)throw Error('Expected intact quad panels for projection.');
@@ -327,18 +330,23 @@ function quadPanelLabels(part,target,projection,maxDistance,chartInfo){
     if(!face)throw Error('A quad panel is too far from the source.');
     if(charts)charts[i/3]=charts[i/3+1]=chartInfo.triangleChart[face.sourceFace];
     if(faceIds)faceIds[i/3]=faceIds[i/3+1]=face.id;
+    if(materialIds)materialIds[i/3]=materialIds[i/3+1]=part.materialIds[face.sourceFace];
   }
-  return {charts,faceIds};
+  return {charts,faceIds,materialIds};
 }
 
 export function transferQuadCagePaint(part,target,maxDistance){
   validateQuadProjection(part,target,maxDistance);
-  if(!part.colors&&!part.mask&&!part.faceIds)throw Error('Paint the source mesh before projecting cage attributes.');
+  if(!part.colors&&!part.mask&&!part.faceIds&&!part.materialIds)throw Error('Paint the source mesh or assign material groups before projecting cage attributes.');
   const output={...target},projection=createSurfaceProjection([part],1500000);
-  const {faceIds}=quadPanelLabels(part,target,projection,maxDistance);
+  const {faceIds,materialIds}=quadPanelLabels(part,target,projection,maxDistance);
   if(faceIds)output.faceIds=faceIds;
+  if(materialIds){
+    if(new Set(materialIds).size!==new Set(part.materialIds).size)throw Error('Cage projection lost a source material. Try a finer cage.');
+    output.materialIds=materialIds;
+  }
   // Set labels per panel while sampling continuous attributes per vertex.
-  if(part.colors||part.mask)transferRegions([{...part,faceIds:undefined}],output,projection,maxDistance);
+  if(part.colors||part.mask)transferRegions([{...part,faceIds:undefined,materialIds:undefined}],output,projection,maxDistance);
   else{
     const p=new Vector3(),root=projection.root;
     for(let i=0;i<target.positions.length;i+=3)

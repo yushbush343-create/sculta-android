@@ -263,7 +263,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         close();
         view.insertLibraryMesh(copy);
         checkpoint();
-        notify(textured?'Added quads with projected UVs and source attributes.':'Added quads with projected paint, masks and face sets.');
+        notify(textured?'Added quads with projected UVs and source attributes.':'Added quads with projected surface attributes.');
       },stillCurrent);
     }
 

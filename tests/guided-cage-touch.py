@@ -810,6 +810,7 @@ with sync_playwright() as p:
         with_mask=os.environ.get('SCULTA_CAGE_PROJECT_MASK')=='1'
         with_sets=os.environ.get('SCULTA_CAGE_PROJECT_SETS')=='1'
         render_packet=os.environ.get('SCULTA_CAGE_RENDER_PACKET')=='1'
+        project_materials=os.environ.get('SCULTA_CAGE_PROJECT_MATERIALS')=='1'
         if render_packet:
             page.evaluate('''async()=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -831,8 +832,8 @@ with sync_playwright() as p:
                 }finally{methods.forEach((name,i)=>BufferGeometry.prototype[name]=old[i]);}
               };
             }''')
-        if with_mask or with_sets:
-            page.evaluate('''async({withMask,withSets,paintOnly,newName})=>{
+        if with_mask or with_sets or project_materials:
+            page.evaluate('''async({withMask,withSets,paintOnly,newName,projectMaterials})=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');
               const {regions}=await import('/js/regions.mjs');
               window.qaCageRegions=regions;
@@ -842,15 +843,24 @@ with sync_playwright() as p:
               ScultaViewport.prototype[method]=function(mesh,...args){
                 window.qaCageView=this;
                 const p=mesh.geometry.attributes.position;
+                if(projectMaterials){
+                  if(!Array.isArray(mesh.material)){
+                    const alternate=mesh.material.clone();alternate.color.set('#57a090');
+                    mesh.material.color.set('#c87d42');mesh.material=[mesh.material,alternate];
+                  }
+                  const g=mesh.geometry;g.clearGroups();
+                  g.addGroup(0,g.index.count/2,0);g.addGroup(g.index.count/2,g.index.count/2,1);
+                }
                 if(withMask)mesh.userData.scultaMask=Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2);
                 if(withSets)regions.set(mesh.geometry,{ids:Uint8Array.from({length:mesh.geometry.index.count/3},(_,i)=>1+Math.floor(i/2)),
                   selected:2,hidden:new Set([6]),only:false});
                 const captured=original.call(this,mesh,...args);
                 if(window.qaCageStale==='mask')mesh.userData.scultaMask[0]=.123;
                 if(window.qaCageStale==='sets')regions.get(mesh.geometry).ids[0]=42;
+                if(window.qaCageStale==='materials')mesh.geometry.groups.forEach(g=>g.materialIndex=1-g.materialIndex);
                 return captured;
               };
-            }''',{'withMask':with_mask,'withSets':with_sets,'paintOnly':paint_only,'newName':new_name})
+            }''',{'withMask':with_mask,'withSets':with_sets,'paintOnly':paint_only,'newName':new_name,'projectMaterials':project_materials})
         page.evaluate('''async({rgba,paintOnly})=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
@@ -881,7 +891,7 @@ with sync_playwright() as p:
         click('apply')
         new=scene.filter(has_text=new_name)
         project_action='paint' if paint_only else 'texture'
-        for stale in (['mask'] if with_mask else [])+(['sets'] if with_sets else []):
+        for stale in (['mask'] if with_mask else [])+(['sets'] if with_sets else [])+(['materials'] if project_materials else []):
             page.evaluate('stale=>window.qaCageStale=stale',stale)
             click(project_action)
             expect(page.locator('#toast')).to_contain_text('Source attributes changed')
@@ -922,11 +932,25 @@ with sync_playwright() as p:
             assert error<.076,error # Projection is onto the source, not the rounded cage coordinate.
             assert sum(abs(x-y)<.005 for x,y in zip(masks['mask'],masks['expected']))>1000
             if with_rgba:assert masks['mask']==masks['projectedColor']
+        if project_materials:
+            read_projected_materials="""()=>{
+              const m=qaCageView.modelRoot.getObjectByName(window.qaCageProjectionName);
+              return {materials:m.material.map(x=>x.color.getHexString()),groups:m.geometry.groups,
+                indices:Array.from(m.geometry.index.array)};
+            }"""
+            projected_materials=page.evaluate(read_projected_materials)
+            assert projected_materials['materials']==['c87d42','57a090']
+            assert [g['materialIndex'] for g in projected_materials['groups']]==[0,1]
+            assert sum(g['count'] for g in projected_materials['groups'])==1536*6
+            assert all(g['count']%6==0 for g in projected_materials['groups'])
         page.evaluate('window.data=null')
         page.select_option('#export-format','scultaproject')
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')
         page.evaluate("()=>window.onNativeImport('Textured-Quad-Box.scultaproject','',window.data)")
         expect(new).to_have_count(1)
+        if project_materials:
+            assert page.evaluate(read_projected_materials)==projected_materials
+            print('PASS projected cage keeps two whole-panel materials and exact project reopening')
         if with_sets:
             assert page.evaluate(read_sets)==face_sets
             print('PASS cage face sets retain whole quad labels, reject stale labels, and reopen exactly')
@@ -940,14 +964,16 @@ with sync_playwright() as p:
         raw=base64.b64decode(page.evaluate('window.data'))
         doc=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
         dst=next(n for n in doc['nodes'] if n.get('name')==new_name)
-        prim=doc['meshes'][dst['mesh']]['primitives'][0]
+        primitives=doc['meshes'][dst['mesh']]['primitives']
+        assert len(primitives)==(2 if project_materials else 1)
+        prim=primitives[0]
         if paint_only:
             assert not any(key.startswith('TEXCOORD') for key in prim['attributes'])
             assert 'baseColorTexture' not in doc['materials'][prim['material']]['pbrMetallicRoughness']
         else:
             assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
             assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
-        assert doc['accessors'][prim['indices']]['count']==1536*6
+        assert sum(doc['accessors'][p['indices']]['count'] for p in primitives)==1536*6
         if with_rgba:
             assert doc['accessors'][prim['attributes']['COLOR_0']]['type']=='VEC4'
             assert doc['materials'][prim['material']]['alphaMode']=='BLEND'
