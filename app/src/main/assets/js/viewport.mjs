@@ -1,3 +1,4 @@
+import {packMeshRenderIndices} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
@@ -1042,7 +1043,7 @@ export class ScultaViewport {
     const {uv,uv1}=data;
     if([uv,uv1].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2)))
       throw new TypeError('Invalid adaptive UV buffers.');
-    this.replaceMeshBuffers(mesh,data.positions,data.indices,uv,prepared);
+    this.replaceMeshBuffers(mesh,data.positions,packMeshRenderIndices(data.indices,data.positions.length/3),uv,prepared,{adaptive:true});
     if(!uv)mesh.geometry.deleteAttribute('uv');
     if(uv1)mesh.geometry.setAttribute('uv1',new THREE.BufferAttribute(uv1,2));
     else mesh.geometry.deleteAttribute('uv1');
@@ -2016,13 +2017,16 @@ export class ScultaViewport {
     this.componentOverlay = overlay;
   }
 
-  replaceMeshBuffers(mesh, positions, indices, uv, prepared) {
+  replaceMeshBuffers(mesh, positions, indices, uv, prepared, {adaptive=false}={}) {
     const geometry = mesh.geometry;
     const count = positions.length / 3;
     if(prepared&&(!(prepared.normals instanceof Float32Array)||prepared.normals.length!==positions.length||
       ![prepared.min,prepared.max,prepared.center].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
       !Number.isFinite(prepared.radius)||prepared.radius<0))throw new TypeError('Invalid worker render buffers.');
-    if(uv) geometry.setAttribute('uv',prepared?new THREE.BufferAttribute(uv,2):new THREE.Float32BufferAttribute(uv,2));
+    // WebGL frees the attributes currently attached at disposal. Release the
+    // previous topology before detaching its buffers (including normals/UVs).
+    if(adaptive)geometry.dispose();
+    if(uv) geometry.setAttribute('uv',prepared||adaptive?new THREE.BufferAttribute(uv,2):new THREE.Float32BufferAttribute(uv,2));
     else if(geometry.attributes.uv?.count!==count) geometry.deleteAttribute('uv');
     if (geometry.getAttribute('position').count !== count || geometry.index?.count !== indices?.length) {
       // Three.js reuses an existing normal buffer even when its size is stale.
@@ -2030,9 +2034,9 @@ export class ScultaViewport {
       // Earlier strokes are reachable only after their original topology is restored.
       if (mesh.userData.scultaMask?.length !== count) delete mesh.userData.scultaMask;
     }
-    geometry.setAttribute('position', prepared?new THREE.BufferAttribute(positions,3):new THREE.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('position', prepared||adaptive?new THREE.BufferAttribute(positions,3):new THREE.Float32BufferAttribute(positions,3));
     geometry.setIndex(indices ? new THREE.BufferAttribute(indices, 1) : null);
-    this.updateSculptMaskDisplay(mesh);
+    if(!adaptive)this.updateSculptMaskDisplay(mesh);
     if(prepared){
       geometry.setAttribute('normal',new THREE.BufferAttribute(prepared.normals,3));
       geometry.boundingBox=new THREE.Box3(new THREE.Vector3(...prepared.min),new THREE.Vector3(...prepared.max));

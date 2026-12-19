@@ -41,6 +41,24 @@ const server=http.createServer((req,res)=>{
      };
     }
    }
+   const applyAdaptive=ScultaViewport.prototype.applyAdaptiveMesh;
+   ScultaViewport.prototype.applyAdaptiveMesh=function(mesh,...args){
+    if(!args[1])return applyAdaptive.call(this,mesh,...args);
+    const original=this.updateSculptMaskDisplay;
+    const geometry=mesh.geometry,context=this.renderer.getContext(),originalDelete=context.deleteBuffer;
+    const stats={maskRefreshes:0,disposed:0,gpuDeletes:0};
+    const recordDispose=()=>stats.disposed++;
+    geometry.addEventListener('dispose',recordDispose);
+    this.updateSculptMaskDisplay=function(...a){stats.maskRefreshes++;return original.apply(this,a);};
+    context.deleteBuffer=function(...a){stats.gpuDeletes++;return originalDelete.apply(this,a);};
+    try{return applyAdaptive.call(this,mesh,...args);}
+    finally{
+     stats.indexBytes=geometry.index.array.BYTES_PER_ELEMENT;
+     this.updateSculptMaskDisplay=original;context.deleteBuffer=originalDelete;
+     geometry.removeEventListener('dispose',recordDispose);
+     window.adaptiveGpuSwap=stats;
+    }
+   };
    const replace=ScultaViewport.prototype.replaceMeshBuffers;
    ScultaViewport.prototype.replaceMeshBuffers=function(...a){
     if(!a[4])return replace.apply(this,a);
@@ -528,6 +546,11 @@ const server=http.createServer((req,res)=>{
   });
   assert.equal(prepared.used,true,'Viewport must use the worker render buffers.');
   assert.equal(prepared.recomputed,0);
+  const gpuSwap=await page.evaluate(()=>window.adaptiveGpuSwap);
+  assert.equal(gpuSwap.maskRefreshes,1,JSON.stringify(gpuSwap));
+  assert.equal(gpuSwap.disposed,1,JSON.stringify(gpuSwap));
+  assert.ok(gpuSwap.gpuDeletes>=4,JSON.stringify(gpuSwap));
+  assert.equal(gpuSwap.indexBytes,2,JSON.stringify(gpuSwap));
   assert.ok(prepared.normalDiff<1e-6&&prepared.min&&prepared.max&&Math.abs(prepared.radius-prepared.referenceRadius)<1e-8,JSON.stringify(prepared));
   const refined=await mesh();assert.notEqual(refined.idx.length,before.idx.length);
   if(rgb){
@@ -1419,7 +1442,7 @@ const server=http.createServer((req,res)=>{
   }
   assert.deepEqual(errors,[]);
   assert.ok(timings.elapsedMs>0&&timings.maxGapMs>0);
-  console.log(JSON.stringify({vertices:before.p.length/3,indicesBefore:before.idx.length,indicesAfter:refined.idx.length,...timings}));
+  console.log(JSON.stringify({vertices:before.p.length/3,indicesBefore:before.idx.length,indicesAfter:refined.idx.length,gpuSwap,...timings}));
   console.log('PASS: adaptive touch refine, exact undo/redo, project reopen and interruption guards',before.idx.length,refined.idx.length);
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
