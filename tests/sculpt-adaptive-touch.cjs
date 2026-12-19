@@ -325,6 +325,33 @@ const server=http.createServer((req,res)=>{
     await page.uncheck('#sculpt-symmetry-x');
     console.log('PASS mode and symmetry edits cancel uncommitted pen dabs');
    }
+   if(process.env.SCULTA_BRUSH_SWITCH_INTERRUPT==='1'){
+    const count=await page.evaluate(()=>qaView.sculptUndoHistory.length);
+    await contact('pointerdown','pen',71,1);
+    assert.notDeepEqual(await mesh(),plain,'The first draw dab must change the mesh.');
+    await page.selectOption('#sculpt-brush','smooth');
+    assert.deepEqual(await mesh(),plain,'Switching kernels must roll back the interrupted stroke.');
+    await contact('pointermove','pen',71,1,20);
+    await contact('pointerup','pen',71,0,20);
+    assert.deepEqual(await mesh(),plain);
+    assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),count);
+    await page.selectOption('#sculpt-brush','draw');
+    await contact('pointerdown','pen',72,1);
+    await contact('pointerup','pen',72,0);
+    const drawn=await mesh();
+    assert.notDeepEqual(drawn,plain);
+    await page.selectOption('#sculpt-brush','smooth');
+    await contact('pointerdown','pen',73,1);
+    await contact('pointerup','pen',73,0);
+    const smoothed=await mesh();
+    assert.notDeepEqual(smoothed,drawn,'A fresh Smooth stroke must use prepared neighbors.');
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),drawn);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),smoothed);
+    await page.tap('#undo-button');await page.tap('#undo-button');
+    assert.deepEqual(await mesh(),plain);
+    await page.selectOption('#sculpt-brush','draw');
+    console.log('PASS changing sculpt kernels cancels stale contact; fresh Smooth has exact history');
+   }
    if(process.env.SCULTA_MASK_SHAPE_INTERRUPT==='1'){
     const history=()=>page.evaluate(()=>qaView.sculptUndoHistory.length);
     const count=await history();

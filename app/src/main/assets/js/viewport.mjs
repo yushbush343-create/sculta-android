@@ -554,6 +554,9 @@ export class ScultaViewport {
       symmetry.some(axis=>!previousSymmetry.includes(axis))){
       if(this.sculptStroke||this.shapeDrag)this.handleSculptInterrupted();
       this.clearAdaptiveTopology();
+    }else if(brush!==this.sculptSettings.brush&&this.sculptStroke&&!this.sculptStroke.maskMode){
+      // Neighbor data and other brush inputs were prepared at pointerdown.
+      this.handleSculptInterrupted();
     }
     if(mode!=='sculpt'&&mode!==this.sculptSettings.mode&&this.sculptMode){
       this.sculptMaskRays ??= new SculptMaskRayCache();
