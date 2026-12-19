@@ -220,6 +220,43 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(mask=>qaView.replaceMask(Float32Array.from(mask)),originalMask);
    console.log('PASS fully protected dab performs no normal, sphere or position-buffer updates');
   }
+  if(process.env.SCULTA_LOCAL_NORMALS==='1'){
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const rect=await canvas.boundingBox(),x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+   const session=await page.context().newCDPSession(page);
+   const prior=await mesh();
+   const previous=await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius'),previous=radius.value;
+    radius.value=.15;radius.dispatchEvent(new Event('input',{bubbles:true}));
+    const g=qaView.selectedObject.geometry;
+    assertFixture(g.attributes.position.count>=4096&&g.index);
+    window.normalWork={g,full:g.computeVertexNormals,calls:0};
+    g.computeVertexNormals=function(...a){normalWork.calls++;return normalWork.full.apply(this,a);};
+    function assertFixture(ok){if(!ok)throw Error('Use a dense indexed sculpt fixture');}
+    return previous;
+   });
+   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+   for(const shift of [7,14,21,28,35])
+     await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+shift,y}]});
+   assert.notDeepEqual(await mesh(),prior);
+   const result=await page.evaluate(()=>{
+    const {g,full,calls}=normalWork;
+    const reference=g.clone();full.call(reference);
+    const exact=g.attributes.normal.array.every((v,i)=>Math.abs(v-reference.attributes.normal.array[i])<2e-7);
+    reference.dispose();return {calls,exact};
+   });
+   assert.deepEqual(result,{calls:1,exact:true},'Only the cold dab may use a full rebuild; local normals match Three.js.');
+   await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await page.tap('#undo-button');
+   assert.deepEqual(await mesh(),prior);
+   await page.evaluate(previous=>{
+    normalWork.g.computeVertexNormals=normalWork.full;
+    const radius=document.querySelector('#sculpt-radius');
+    radius.value=previous;radius.dispatchEvent(new Event('input',{bubbles:true}));
+   },previous);
+   console.log('PASS dense touch stroke uses local normals equivalent to a whole mesh rebuild');
+  }
   if(process.env.SCULTA_SCULPT_BOUNDS==='1'){
    const canvas=page.locator('#viewport-canvas');
    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));

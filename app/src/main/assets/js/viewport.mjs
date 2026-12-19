@@ -3,6 +3,7 @@ import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
 import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
 import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
+import { SculptNormalCache } from './sculpt-normals.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
@@ -429,7 +430,7 @@ export class ScultaViewport {
     this.cancelShape();
     if(next)this.prepareSculptAttributes(this.selectedObject);
     this.sculptMode = next;
-    if (!next) {this.sculptSpatialCache?.clear();this.clearAdaptiveTopology();}
+    if (!next) {this.sculptSpatialCache?.clear();this.sculptNormalCache=null;this.clearAdaptiveTopology();}
     this.controls.enabled = !next;
     this.sculptCursor.visible = false;
     this.activePointers.clear();
@@ -844,8 +845,10 @@ export class ScultaViewport {
     }
     const geometry=found.mesh.geometry,normalAttribute=geometry.getAttribute('normal');
     const boundsPoint=new THREE.Vector3(),box=geometry.boundingBox,sphere=geometry.boundingSphere;
+    const moved=new Set();
     // Ray picking and culling need containment during a drag, not a tight full-mesh scan per dab.
     const expandBounds=vertex=>{
+      moved.add(vertex);
       boundsPoint.fromBufferAttribute(position,vertex);
       box.expandByPoint(boundsPoint);
       const distance2=sphere.center.distanceToSquared(boundsPoint);
@@ -881,7 +884,8 @@ export class ScultaViewport {
     if(changed){
       position.needsUpdate = true;
       this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
-      geometry.computeVertexNormals();
+      this.sculptNormalCache ??= new SculptNormalCache();
+      this.sculptNormalCache.update(geometry,moved);
       this.sculptStroke.boundsDirty=true;
       found.mesh.updateMatrixWorld(true);
       this.selectionBox?.update();
@@ -1004,6 +1008,7 @@ export class ScultaViewport {
     this.topologyByObject.delete(mesh.uuid);
     (this.adaptiveDirtyTopology??=new WeakSet()).add(mesh);
     this.sculptSpatialCache?.clear();
+    this.sculptNormalCache=null;
     this.selectionBox?.update();
   }
 
