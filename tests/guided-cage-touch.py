@@ -219,6 +219,57 @@ with sync_playwright() as p:
 
             assert doc['animations'] and original.get('translation')!=copy.get('translation')
             print('PASS rest copy is independently retopology-ready; original rig and action survive')
+            if os.environ.get('SCULTA_RETOPO_SKIN')=='1':
+                rest.tap()
+                page.tap('#cage-toggle')
+                if not page.locator('#cage-panel details').first.evaluate('element=>element.open'):
+                    page.tap('#cage-panel details > summary')
+                page.select_option('#cage-resolution','2')
+                click('preview');click('apply')
+                expect(page.locator('[data-cage=insert-rig]')).to_be_enabled(timeout=2000)
+                click('insert-rig')
+                weighted=scene.filter(has_text='QuadCage-rig')
+                expect(weighted).to_have_count(1)
+                page.tap('#undo-button')
+                expect(weighted).to_have_count(0)
+                page.tap('#redo-button')
+                expect(weighted).to_have_count(1)
+                page.select_option('#workspace','animate')
+                weighted.tap()
+                expect(page.locator('#rigging-status')).to_contain_text('3 BONES')
+                for f in ('scultaproject','binaryfbx','glb'):
+                    page.evaluate('window.data=null')
+                    page.select_option('#export-format',f)
+                    page.tap('#export-button')
+                    page.wait_for_function('()=>!!window.data')
+                    if f=='scultaproject':
+                        page.evaluate("()=>window.onNativeImport('CopiedRig.scultaproject','',window.data)")
+                        expect(weighted).to_have_count(1)
+                        continue
+                    if f=='binaryfbx':
+                        data=base64.b64decode(page.evaluate('window.data'))
+                        assert data.count(b'Skin\0\x01Deformer')==2
+                        Path('/tmp/Sculta-Transferred-QuadCage.fbx').write_bytes(data)
+                        continue
+                    glb=base64.b64decode(page.evaluate('window.data'))
+                    gltf=json.loads(glb[20:20+int.from_bytes(glb[12:16],'little')])
+                    copied=next(n for n in gltf['nodes'] if n.get('name')=='QuadCage-rig')
+                    source_node=next(n for n in gltf['nodes'] if n.get('name')=='QuadCage' and 'skin' in n)
+                    clone_bones=set(gltf['skins'][copied['skin']]['joints'])
+                    old_bones=set(gltf['skins'][source_node['skin']]['joints'])
+                    assert len(clone_bones)==len(old_bones)==3 and clone_bones.isdisjoint(old_bones)
+                    keyed={c['target']['node'] for a in gltf['animations'] for c in a['channels'] if c['target']['path']=='rotation'}
+                    assert keyed.intersection(clone_bones) and keyed.intersection(old_bones)
+                    prim=gltf['meshes'][copied['mesh']]['primitives'][0]
+                    acc=gltf['accessors'][prim['attributes']['WEIGHTS_0']]
+                    assert acc['count']==42,'40 quads have 42 shared vertices'
+                    view=gltf['bufferViews'][acc['bufferView']]
+                    offset=28+int.from_bytes(glb[12:16],'little')+view.get('byteOffset',0)+acc.get('byteOffset',0)
+                    weight_data=struct.unpack_from('<'+'f'*(acc['count']*4),glb,offset)
+                    assert all(abs(sum(weight_data[x:x+4])-1)<1e-5 for x in range(0,len(weight_data),4))
+                assert not errors,errors
+                print('PASS transferred cage uses normalized weights, independent bones and copied editable keys')
+
 
     if os.environ.get('SCULTA_RETOPO_BOUNDARY')=='1' or os.environ.get('SCULTA_RETOPO_DENSE')=='1':
         await_load = '''async dense=>{

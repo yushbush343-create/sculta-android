@@ -9,6 +9,7 @@ import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
+import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs} from './sculpt-core.mjs';
@@ -1144,6 +1145,7 @@ export class ScultaViewport {
         this.topologyByObject.delete(id);
         this.baseMeshesByObject.delete(id);
         this.modifierStacks.delete(id);
+        if(entry.rig){disposeObject(entry.rig.helper);entry.rig.skeleton.dispose();}
         disposeObject(entry.mesh);
       }
     }
@@ -2652,18 +2654,60 @@ export class ScultaViewport {
     };
     const copy=new THREE.Mesh(geometry,Array.isArray(source.material)?source.material.map(cloneMaterial):cloneMaterial(source.material));
     copy.name=(source.name||'Character').slice(0,80)+'-rest-copy';
+    if(this.riggedMeshes.has(source))copy.userData.scultaRetopoRigSource=this.animationObjectId(source,true);
     try{this.placeRetopoCopy(source,copy);this.insertLibraryMesh(copy);}
     catch(error){if(!copy.parent)disposeObject(copy);throw error;}
   }
 
-  insertLibraryMesh(mesh) {
+  retopoRigSource(mesh){
+    const link=mesh?.userData.scultaRetopoRigSource;
+    if(typeof link!=='string'||!link)return null;
+    const matches=[...this.riggedMeshes].filter(([source])=>source.parent&&this.animationObjectId(source)===link);
+    return matches.length===1?matches[0]:null;
+  }
+
+  prepareRetopoRig(mesh,geometry){
+    const found=this.retopoRigSource(mesh);
+    if(!found)throw Error('Make a rest-pose copy from a character with an editable rig first.');
+    const [source,state]=found, rig=createRig(state.rig.bones);
+    const original=source.geometry,{position,skinWeight,skinIndex}=original.attributes;
+    if(!position?.count||position.count>90000||!skinWeight||!skinIndex||
+       skinWeight.itemSize!==4||skinIndex.itemSize!==4||
+       skinWeight.count!==position.count||skinIndex.count!==position.count)
+      throw Error('Use a rigged source with valid skin attributes and up to 90,000 vertices.');
+    const indexCount=original.index?.count??position.count;
+    if(indexCount>90000)throw Error('Use a rigged source with up to 30,000 triangles.');
+    const positions=rigPositions(position),indices=original.index?Uint32Array.from(original.index.array):
+      Uint32Array.from({length:position.count},(_,i)=>i);
+    const skinIndices=new Uint16Array(position.count*4),skinWeights=new Float32Array(skinIndices.length);
+    const idForBone=new Map([...state.bones].map(([id,bone])=>[bone,id]));
+    const order=source.skeleton.bones.map(bone=>rig.boneIndexById.get(idForBone.get(bone)));
+    for(let i=0;i<position.count;i++)for(let k=0;k<4;k++){
+      const weight=skinWeight.getComponent(i,k),id=order[skinIndex.getComponent(i,k)];
+      if(weight>0&&!Number.isInteger(id))throw Error('A weighted joint has no matching editable bone.');
+      skinIndices[4*i+k]=id??0;skinWeights[4*i+k]=weight;
+    }
+    const size=new THREE.Box3().setFromBufferAttribute(position).getSize(new THREE.Vector3());
+    const {skinIndices:joints,skinWeights:weights}=transferSkinWeights({positions,indices,skinIndices,skinWeights,
+      boneCount:rig.bones.length},rigPositions(geometry.attributes.position),Math.max(size.x,size.y,size.z)*.12);
+    geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(joints,4));
+    geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+    const tracks=new Map([...state.tracks].map(([id,track])=>[id,structuredClone(track)]));
+    return skinned=>this.buildRigForMesh(skinned,rig,tracks);
+  }
+
+  insertLibraryMesh(mesh,prepareRig) {
     this.prepareEditableMeshesFor(mesh);
     const entry={kind:'insert',mesh,previous:this.selectedObject,hadEdits:this.hasEdits};
     this.modelRoot.add(mesh);
+    try{if(prepareRig)entry.rig=prepareRig(mesh);}
+    catch(error){mesh.removeFromParent();throw error;}
+    if(entry.rig){this.riggedMeshes.set(mesh,entry.rig);this.scene.add(entry.rig.helper);}
     this.editHistory.push(entry);
     this.trimEditHistory();
     this.hasEdits=true;
     this.refreshRemeshSelection(mesh,false);
+    if(entry.rig){this.applyAnimationPose(this.animationCurrentTime);this.onAnimationChange(this.describeAnimation());}
   }
 
   undoEdit(direction = 'undo') {
@@ -2684,10 +2728,16 @@ export class ScultaViewport {
       if(undo&&entry.mesh.parent!==this.modelRoot) throw Error('Restore the inserted mesh hierarchy first.');
       source.pop();
       destination.push(entry);
-      if(undo) entry.mesh.removeFromParent();
-      else this.modelRoot.add(entry.mesh);
+      if(undo){
+        entry.mesh.removeFromParent();
+        if(entry.rig){this.riggedMeshes.delete(entry.mesh);entry.rig.helper.removeFromParent();}
+      }else{
+        this.modelRoot.add(entry.mesh);
+        if(entry.rig){this.riggedMeshes.set(entry.mesh,entry.rig);this.scene.add(entry.rig.helper);}
+      }
       this.hasEdits=undo?entry.hadEdits:true;
       this.refreshRemeshSelection(undo?entry.previous:entry.mesh,false);
+      if(entry.rig){this.applyAnimationPose(this.animationCurrentTime);this.onAnimationChange(this.describeAnimation());}
       return true;
     }
     if (entry.kind === 'remesh') {
@@ -2760,6 +2810,30 @@ export class ScultaViewport {
   previewHumanoidRig(pose) {
     const mesh = this.riggableMesh();
     return { mesh, session: startRigSession(rigPositions(mesh.geometry.getAttribute('position')), pose) };
+  }
+
+  buildRigForMesh(skinned,rig,tracks=new Map()){
+    const boneObjects = new Map();
+    for (const definition of rig.bones) {
+      const bone = new THREE.Bone();
+      bone.name = definition.name;
+      bone.userData.scultaBoneId = definition.id;
+      bone.position.fromArray(definition.restTransform.position);
+      bone.quaternion.fromArray(definition.restTransform.quaternion);
+      bone.scale.fromArray(definition.restTransform.scale);
+      const parentBone = definition.parentId ? boneObjects.get(definition.parentId) : null;
+      (parentBone || skinned).add(bone);
+      boneObjects.set(definition.id, bone);
+    }
+    skinned.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(rig.bones.map((bone) => boneObjects.get(bone.id)));
+    skinned.bind(skeleton);
+    skinned.normalizeSkinWeights();
+    skinned.updateMatrixWorld(true);
+    const helper = new THREE.SkeletonHelper(skinned);
+    helper.material.depthTest = false;
+    helper.renderOrder = 30;
+    return {rig,bones:boneObjects,skeleton,helper,tracks,activeBoneId:rig.rootId};
   }
 
   createAutoRig(boneCount = 3,kind='chain',draft=null) {
@@ -2844,29 +2918,9 @@ export class ScultaViewport {
     this.sculptUndoHistory=this.sculptUndoHistory.filter(entry=>entry.mesh!==mesh);
     this.sculptRedoHistory=this.sculptRedoHistory.filter(entry=>entry.mesh!==mesh);
 
-    const boneObjects = new Map();
-    for (const definition of rig.bones) {
-      const bone = new THREE.Bone();
-      bone.name = definition.name;
-      bone.userData.scultaBoneId = definition.id;
-      bone.position.fromArray(definition.restTransform.position);
-      bone.quaternion.fromArray(definition.restTransform.quaternion);
-      bone.scale.fromArray(definition.restTransform.scale);
-      const parentBone = definition.parentId ? boneObjects.get(definition.parentId) : null;
-      (parentBone || skinned).add(bone);
-      boneObjects.set(definition.id, bone);
-    }
-    skinned.updateMatrixWorld(true);
-    const skeleton = new THREE.Skeleton(rig.bones.map((bone) => boneObjects.get(bone.id)));
-    skinned.bind(skeleton);
-    skinned.normalizeSkinWeights();
+    const rigState=this.buildRigForMesh(skinned,rig);
     rebindOutfit(skinned);
-    skinned.updateMatrixWorld(true);
-    const helper = new THREE.SkeletonHelper(skinned);
-    helper.material.depthTest = false;
-    helper.renderOrder = 30;
-    this.scene.add(helper);
-    const rigState = { rig, bones: boneObjects, skeleton, helper, tracks: new Map(), activeBoneId: rig.rootId };
+    this.scene.add(rigState.helper);
     this.riggedMeshes.set(skinned, rigState);
     this.hasEdits=true;
     this.sceneItems=collectSceneItems(this.modelRoot);

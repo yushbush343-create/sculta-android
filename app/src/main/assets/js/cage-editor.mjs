@@ -89,6 +89,9 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('apply').disabled=!preview;
       button('cancel').disabled=!preview&&!guideJob;
       button('preview').disabled=!!guideJob;
+      const copiedRig=button('insert-rig');
+      copiedRig.hidden=!view.retopoRigSource(mesh);
+      copiedRig.disabled=copiedRig.hidden||!!guideJob||!!preview||!cage.faces.length;
       const weights=cage.bands?.weights??Array(8).fill(0);
       el('density').textContent='−'+'XYZ'[axis.selectedIndex]+'  '+weights.map(w=>'▁▃▅█'[w]).join(' ')+'  +'+'XYZ'[axis.selectedIndex];
       if(tool.selectedIndex && !tool.disabled && cage.bands){
@@ -253,23 +256,27 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='apply'&&preview) return commit(preview);
         if(action==='preview'&&!guideJob)return requestPreview(+el('resolution').value);
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
-        if(action==='model'||action==='insert'){
+        if(action==='model'||action==='insert'||action==='insert-rig'){
           const indices=quadPanels(cage);
           const geometry=new T.BufferGeometry();
           geometry.setAttribute('position',new T.Float32BufferAttribute(cage.points.flat(),3));
           geometry.setIndex(indices);
           geometry.computeVertexNormals();
-          const base=new T.Mesh(geometry,new T.MeshStandardMaterial());
-          base.name='QuadCage';
+          const withRig=action==='insert-rig';
+          const base=withRig?new T.SkinnedMesh(geometry,new T.MeshStandardMaterial()):new T.Mesh(geometry,new T.MeshStandardMaterial());
+          base.name=withRig?'QuadCage-rig':'QuadCage';
           base.userData.scultaQuadPanels=true;
-          if(action==='insert'){
+          if(action==='insert'||withRig){
             try{
+              const prepareRig=withRig?view.prepareRetopoRig(mesh,geometry):undefined;
               view.placeRetopoCopy(mesh,base);
-              for(let i=2;view.modelRoot.getObjectByName(base.name);i++)base.name='QuadCage-'+i;
+              const stem=base.name;
+              for(let i=2;view.modelRoot.getObjectByName(base.name);i++)base.name=stem+'-'+i;
+              if(withRig)view.animationObjectId(base,true);
               close();
-              view.insertLibraryMesh(base);
+              view.insertLibraryMesh(base,prepareRig);
               checkpoint();
-              notify('Added quads beside the source. Save a project to keep both.');
+              notify(withRig?'Added quads with copied weights and editable bone keys.':'Added quads beside the source. Save a project to keep both.');
             }catch(error){
               if(!base.parent){geometry.dispose();base.material.dispose();}
               throw error;

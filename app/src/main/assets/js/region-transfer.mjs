@@ -56,7 +56,52 @@ function closest(root,point) {
     if(Math.max(a,b)<distance) visit(a<=b?node.right:node.left);
   }
   visit(root);
-  return {face,nearest};
+  return {face,nearest,distance};
+}
+
+// Retopology vertices share the source bind-space coordinates, not posed world positions.
+export function transferSkinWeights(source,target,maxDistance){
+  const {positions,indices,skinIndices,skinWeights,boneCount}=source,count=positions?.length/3;
+  if(!(positions instanceof Float32Array)||!count||!Number.isInteger(count)||count>90000||
+     !(indices instanceof Uint32Array)||indices.length<3||indices.length%3||indices.length>90000||
+     !indices.every(i=>i<count)||!positions.every(Number.isFinite)||
+     !(target instanceof Float32Array)||!target.length||target.length%3||target.length>12000||
+     !target.every(Number.isFinite)||!Number.isFinite(maxDistance)||maxDistance<=0)
+    throw Error('Invalid or oversized skin projection mesh.');
+  if(!(skinIndices instanceof Uint16Array)||!(skinWeights instanceof Float32Array)||skinIndices.length!==count*4||
+     skinWeights.length!==count*4||!Number.isInteger(boneCount)||boneCount<1||boneCount>256)
+    throw Error('Invalid source skin attributes.');
+  for(let i=0;i<skinWeights.length;i+=4){
+    let total=0;
+    for(let k=0;k<4;k++){
+      const value=skinWeights[i+k];
+      if(!Number.isFinite(value)||value<0||value>1||value>0&&skinIndices[i+k]>=boneCount)
+        throw Error('Invalid source skin weight.');
+      total+=value;
+    }
+    if(Math.abs(total-1)>1e-3)throw Error('Invalid source skin normalization.');
+  }
+  const root=tree(collectSurface([{positions,indices}]));
+  const joints=new Uint16Array(target.length/3*4),weights=new Float32Array(joints.length);
+  const p=new Vector3(),barycentric=new Vector3();
+  for(let i=0;i<target.length/3;i++){
+    const {face,nearest,distance}=closest(root,p.fromArray(target,3*i));
+    if(!face||distance>maxDistance)throw Error('A cage point is too far from the source skin. Shrinkwrap it before transferring.');
+    if(!face.triangle.getBarycoord(nearest,barycentric))throw Error('Cannot determine source skin coordinates.');
+    const row=new Map();
+    face.vertices.forEach((vertex,corner)=>{
+      const fraction=Math.max(0,Math.min(1,barycentric.getComponent(corner)));
+      for(let k=0;k<4;k++){
+        const weight=fraction*skinWeights[4*vertex+k],id=skinIndices[4*vertex+k];
+        if(weight>0)row.set(id,(row.get(id)??0)+weight);
+      }
+    });
+    const best=[...row].sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,4);
+    const sum=best.reduce((a,b)=>a+b[1],0);
+    if(!(sum>0))throw Error('Invalid interpolated skin weights.');
+    best.forEach(([id,weight],slot)=>{joints[4*i+slot]=id;weights[4*i+slot]=weight/sum;});
+  }
+  return {skinIndices:joints,skinWeights:weights};
 }
 
 export function transferRegions(parts,output) {
