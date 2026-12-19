@@ -322,6 +322,29 @@ const server=http.createServer((req,res)=>{
    await page.check('#remesh-adaptive');
    await page.locator('#remesh-result').filter({hasText:/not a combination|cannot combine/i}).waitFor();
    await page.uncheck('#remesh-adaptive');
+   if(process.env.SCULTA_SPARSE_HIER_CANCEL==='1'){
+    assert.equal(hierarchical,true,'Cancellation fixture requires hierarchical sampling.');
+    const history=await page.evaluate(()=>qaView.editHistory.length);
+    await page.evaluate(()=>{
+     window.hierCancelLabel=null;
+     const element=document.querySelector('#remesh-result');
+     const observe=new MutationObserver(()=>{
+      if(!/[1-9]\d* blocks checked/.test(element.textContent))return;
+      window.hierCancelLabel=element.textContent;
+      observe.disconnect();document.querySelector('#remesh-cancel').click();
+     });
+     observe.observe(element,{childList:true,subtree:true,characterData:true});
+     document.querySelector('#remesh-preview').click();
+    });
+    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+    assert.match(await page.evaluate(()=>hierCancelLabel),/Sampling triangles.*blocks checked/);
+    assert.deepEqual(await read(),original);
+    assert.equal(await page.evaluate(()=>qaView.editHistory.length),history);
+    await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+    await page.selectOption('#remesh-density','16');await page.check(toggle);
+    if(combined)await page.check('#remesh-mixed-cells');
+    console.log('PASS cancelled a real hierarchical worker during block traversal without touching the scene');
+   }
    await page.tap('#remesh-preview');
    const preview=page.locator('#remesh-result').filter({hasText:hierarchical?/Hierarchical field: [1-9]\d* signed samples.*Watertight/:/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*Watertight.*reduced from/});
    await preview.waitFor();
