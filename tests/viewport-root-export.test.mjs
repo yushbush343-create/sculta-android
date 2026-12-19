@@ -38,3 +38,22 @@ test('project snapshots include hidden source nodes while model export only incl
  assert.equal(root.visible,false);
  assert.equal(mesh.parent,root);
 });
+
+test('viewport framing ignores hidden references and gizmos but keeps visible nested transforms',()=>{
+ const root=new T.Group(),visible=new T.Mesh(new T.BoxGeometry(2,2,2)),hidden=new T.Group(),overlay=new T.Mesh(new T.BoxGeometry(100,100,100));
+ const far=new T.Mesh(new T.BoxGeometry(10,10,10));
+ root.add(visible,hidden,overlay);
+ visible.position.x=3;
+ hidden.position.x=-1000;hidden.visible=false;hidden.add(far);
+ overlay.userData.componentOverlay=true;
+ const view=Object.assign(Object.create(ScultaViewport.prototype),{
+   modelRoot:root,camera:new T.PerspectiveCamera(45,1,.001,5000),
+   controls:{target:new T.Vector3(),update(){}}
+ });
+ view.fit();
+ assert.deepEqual(view.controls.target.toArray(),[3,0,0]);
+ visible.visible=false;
+ const camera=view.camera.position.clone();
+ view.fit();
+ assert.ok(view.camera.position.equals(camera));
+});

@@ -22,6 +22,7 @@ import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,ch
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
+import {visibleBounds} from './visible-bounds.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
@@ -1890,6 +1891,7 @@ export class ScultaViewport {
 
   applyObjectVisibility(object,visible,dirty){
     object.visible=visible;
+    this.studio?.update({});
     for(const [mesh,state] of this.riggedMeshes)state.helper.visible=visibleInScene(mesh);
     this.hasEdits=dirty;
     if(!visibleInScene(this.selectedObject))this.setSelection(null);
@@ -4035,7 +4037,7 @@ export class ScultaViewport {
   fit() {
     this.studio?.update({});
     if (!this.modelRoot) return;
-    const bounds = new THREE.Box3().setFromObject(this.modelRoot);
+    const bounds = visibleBounds(this.modelRoot);
     if (bounds.isEmpty()) return;
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());
     const radius = Math.max(sphere.radius, 0.01);
@@ -4053,7 +4055,7 @@ export class ScultaViewport {
 
   setView(view) {
     if (!this.modelRoot) return;
-    const bounds = new THREE.Box3().setFromObject(this.modelRoot);
+    const bounds = visibleBounds(this.modelRoot);
     if (bounds.isEmpty()) return;
     const center = bounds.getCenter(new THREE.Vector3());
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());

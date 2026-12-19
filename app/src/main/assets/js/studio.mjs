@@ -1,6 +1,7 @@
 import { SkinPreview } from './skin-preview.mjs';
 import {RectAreaLightUniformsLib} from '../vendor/three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {defaults} from './render-core.mjs';
+import {visibleBounds} from './visible-bounds.mjs';
 let initialized=false;
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -90,8 +91,7 @@ export class Studio {
       this.envName=o.preset;
       scene.environment=this.env=environment(o.preset);
     }
-    const box=new T.Box3();
-    if(modelRoot) box.setFromObject(modelRoot);
+    const box=visibleBounds(modelRoot);
     const sphere=box.getBoundingSphere(new T.Sphere());
     const r=Math.max(sphere.radius,.01), center=sphere.center;
     this.floor.visible=o.ground&&!box.isEmpty();

@@ -665,15 +665,25 @@ try:
             expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
             print('PASS project preserves top-level animation and its exact sampled drop',flush=True)
         if os.environ.get('SCULTA_CLIP_FLOOR_AUDIT')=='1' and os.environ.get('SCULTA_PROJECT_HIDDEN')=='1':
+            if os.environ.get('SCULTA_VISIBLE_BOUNDS')=='1':
+                page.tap('[data-view=fit]')
+                bounds_before=page.evaluate('floorAuditView.controls.target.toArray()')
             page.evaluate('''async()=>{
                 const T=await import('/vendor/three/build/three.module.js');
                 const root=floorAuditView.modelRoot,group=new T.Group(),m=new T.Mesh(new T.BoxGeometry());
                 group.name='QA-Hidden-Source';
+                group.position.set(1000,-100,0);
                 m.name='QA-Source-Mesh';
                 group.add(m);
                 root.add(group);
                 group.visible=false;
             }''')
+            if os.environ.get('SCULTA_VISIBLE_BOUNDS')=='1':
+                page.tap('[data-view=fit]')
+                current=page.evaluate('floorAuditView.controls.target.toArray()')
+                assert all(abs(a-b)<1e-6 for a,b in zip(bounds_before,current)),(bounds_before,current)
+                assert page.evaluate('floorAuditView.studio.floor.position.y')>-.5
+                print('PASS Fit and studio floor disregard a far hidden reference',flush=True)
             def decode_glb(raw):
                 n=struct.unpack_from('<I',raw,12)[0]
                 return json.loads(raw[20:20+n])
