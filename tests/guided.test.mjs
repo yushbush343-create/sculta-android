@@ -76,3 +76,14 @@ test('360-quad preview supports a dense source without an exhaustive ray-by-tria
  assert.ok(cage.points.every(p=>Math.abs(Math.hypot(...p)-1)<.002));
  assert.ok(metrics.triangleTests<250000,JSON.stringify(metrics));
 });
+
+test('guided projection worker accepts packed snapshots without changing caller buffers',async()=>{
+ const {projectGuidedMesh}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const positions=box.attributes.position.array.slice(),indices=Uint32Array.from(box.index.array);
+ const input={positions,indices,axis:1,resolution:2};
+ const before=structuredClone(input);
+ assert.deepEqual(projectGuidedMesh(input),generate(box,1,undefined,2));
+ assert.deepEqual(input,before);
+ assert.throws(()=>projectGuidedMesh({...input,positions:new Float32Array(270003)}),/invalid guided projection mesh/i);
+ assert.throws(()=>projectGuidedMesh({...input,indices:Uint32Array.of(0,1,999)}),/triangular source|source triangle index/i);
+});

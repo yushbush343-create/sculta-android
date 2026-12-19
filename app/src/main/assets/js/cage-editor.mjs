@@ -41,7 +41,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     const previous=view.closedCage;
     const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
     view.closedCage=null;
-    let moving=false, auto=false, preview=null;
+    let moving=false, auto=false, preview=null, guideJob=null;
     const axis=el('axis'),tool=el('tool'),bent=el('bent');
     axis.selectedIndex=cage.bands?.axis??1;
     tool.selectedIndex=0;
@@ -63,6 +63,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       overlay.clear();
     }
     function close() {
+      stopGuide();
       mesh.layers.mask=layers;
       dispose();
       overlay.removeFromParent();
@@ -82,10 +83,12 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('quad').textContent=auto?'Auto quad · On':'Auto quad · Off';
       const display=preview??cage;
       if(cage.bands) axis.selectedIndex=cage.bands.axis;
-      axis.disabled=!!cage.bands||!!preview;
-      el('resolution').disabled=!!preview;
-      tool.disabled=!!preview||bent.checked;
-      button('apply').disabled=button('cancel').disabled=!preview;
+      axis.disabled=!!cage.bands||!!preview||!!guideJob;
+      el('resolution').disabled=!!preview||!!guideJob;
+      tool.disabled=!!preview||bent.checked||!!guideJob;
+      button('apply').disabled=!preview;
+      button('cancel').disabled=!preview&&!guideJob;
+      button('preview').disabled=!!guideJob;
       const weights=cage.bands?.weights??Array(8).fill(0);
       el('density').textContent='−'+'XYZ'[axis.selectedIndex]+'  '+weights.map(w=>'▁▃▅█'[w]).join(' ')+'  +'+'XYZ'[axis.selectedIndex];
       if(tool.selectedIndex && !tool.disabled && cage.bands){
@@ -126,7 +129,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         dots.renderOrder=active?102:101;
         overlay.add(dots);
       }
-      el('report').textContent=[preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
+      el('report').textContent=[guideJob?'Projecting quads…':preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
         info.quads+'/'+display.faces.length+' quads',info.poles+' poles',info.stretched+' stretched',
         info.winding+' winding conflicts',info.pinched.length+' pinched vertices',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
       for(const [name,stack] of [['undo',undo],['redo',redo]])
@@ -152,11 +155,54 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       commit(from.pop(),[],false);
       return true;
     }
+    function stopGuide(){
+      if(!guideJob)return;
+      guideJob.terminate();
+      guideJob=null;
+    }
+    function showPreview(cage){
+      inspect(cage);
+      preview=cage;
+      moving=auto=false;
+      tool.selectedIndex=0;
+      el('show').checked=true;
+      draw();
+    }
+    function requestPreview(resolution){
+      const position=geometry.attributes.position,index=geometry.index;
+      const count=index?.count??position.count;
+      if(count<24000||typeof Worker!=='function')
+        return showPreview(generate(geometry,axis.selectedIndex,cage.bands,resolution));
+      if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
+      const positions=new Float32Array(position.count*3),indices=index?Uint32Array.from(index.array):null;
+      for(let i=0;i<position.count;i++){
+        positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
+      }
+      const version=position.version,indexVersion=index?.version;
+      const worker=new Worker(new URL('./guided-quad-worker.mjs',import.meta.url),{type:'module'});
+      guideJob=worker;
+      const finish=({data})=>{
+        if(guideJob!==worker)return;
+        stopGuide();
+        if(view.retopo?.mesh!==mesh||mesh.geometry!==geometry||geometry.attributes.position!==position||
+           position.version!==version||geometry.index!==index||index?.version!==indexVersion)return draw();
+        try{
+          if(data?.error)throw Error(data.error);
+          showPreview(data?.cage);
+        }catch(error){draw();notify(error.message,true);}
+      };
+      worker.onmessage=finish;
+      worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Guided projection could not finish.'}});
+      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution},
+        indices?[positions.buffer,indices.buffer]:[positions.buffer]);}
+      catch(error){stopGuide();throw error;}
+      draw();
+    }
     function tap(pointer,rect) {
       if(!el('show').checked) return notify('Show the cage to edit it.',true);
       try {
         const hit=view.raycaster.intersectObject(mesh,false)[0];
-        if(preview||bent.checked) throw Error('Finish preview and turn off bend to edit.');
+        if(guideJob||preview||bent.checked) throw Error('Finish preview and turn off bend to edit.');
         if(tool.selectedIndex){
           if(!hit) throw Error('Tap the visible source.');
           const i=axis.selectedIndex;
@@ -203,16 +249,10 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const action=event.target.dataset.cage;
       if(!action) return;
       try {
-        if(action==='cancel') { preview=null; bent.checked=false; return draw(); }
+        if(action==='cancel') { stopGuide();preview=null;bent.checked=false;return draw(); }
         if(action==='apply'&&preview) return commit(preview);
-        if(action==='preview'){
-          preview=generate(geometry,axis.selectedIndex,cage.bands,+el('resolution').value);
-          moving=auto=false;
-          tool.selectedIndex=0;
-          el('show').checked=true;
-          return draw();
-        }
-        if(preview||bent.checked) throw Error('Finish preview and turn off bend first.');
+        if(action==='preview'&&!guideJob)return requestPreview(+el('resolution').value);
+        if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
         if(action==='model'){
           const indices=quadPanels(cage);
           const geometry=new T.BufferGeometry();

@@ -12,6 +12,22 @@ threading.Thread(target=s.serve_forever,daemon=True).start()
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
+    if os.environ.get('SCULTA_RETOPO_WORKER')=='1':
+        page.add_init_script('''window.guideWorkerStarts=0;
+          const NativeWorker=window.Worker;
+          window.Worker=class extends NativeWorker {
+            constructor(url,opts){
+              super(url,opts);this.guided=String(url).includes('guided-quad-worker');
+              if(this.guided)window.guideWorkerStarts++;
+            }
+            postMessage(...args){
+              if(this.guided&&window.pauseGuideWorker){
+                window.emitCancelledGuide=()=>this.dispatchEvent(new MessageEvent('message',{data:{error:'Stale worker result'}}));
+                return;
+              }
+              return super.postMessage(...args);
+            }
+          };''')
     page.set_default_timeout(18000)
     errors=[]
     page.on('pageerror',lambda e: (print('ERROR',e),errors.append(str(e))))
@@ -125,9 +141,21 @@ with sync_playwright() as p:
             page.tap('#cage-panel details > summary')
         page.select_option('#cage-resolution','6' if dense else '2')
         before=page.inner_text('#cage-report')
+        if dense and os.environ.get('SCULTA_RETOPO_WORKER')=='1':
+            page.evaluate('window.pauseGuideWorker=true')
+            click('preview')
+            expect(page.locator('#cage-report')).to_contain_text('Projecting quads')
+            click('cancel')
+            page.evaluate('window.emitCancelledGuide()')
+            assert page.inner_text('#cage-report')==before
+            expect(page.locator('#toast')).not_to_contain_text('Stale worker result')
+            page.evaluate('window.pauseGuideWorker=false')
         click('preview')
         if dense:
             expect(page.locator('#cage-report')).to_contain_text('360/360 quads')
+            if os.environ.get('SCULTA_RETOPO_WORKER')=='1':
+                assert page.evaluate('window.guideWorkerStarts')>0,'Dense guided projection must run in its own worker'
+
             click('cancel')
             print('PASS dense source yields a guided 360-quad preview in the editor')
         else:
