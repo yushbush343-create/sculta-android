@@ -18,11 +18,15 @@ const ids=s=>s.skeleton.bones.map(b=>b.userData.scultaBoneId);
 let shown, pendingUnbind, clipCheck;
 const clipPeaks=new WeakMap();
 const peakButton=()=>panel().querySelector('[data-joint=scan-peak]');
+function currentPeak(view,peak){
+  return !!peak&&peak.mesh===view.selectedObject&&peak.root===view.modelRoot&&
+    (peak.native?view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks():
+      peak.clip===view.importedAction?.getClip());
+}
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
   panel().hidden=!s;
-  const peak=clipPeaks.get(view);
-  peakButton().hidden=!s||!peak||peak.mesh!==view.selectedObject||peak.clip!==view.importedAction?.getClip();
+  peakButton().hidden=!s||!currentPeak(view,clipPeaks.get(view));
   if(s) refreshLimb(view,s);
   const bone=s?.bones.get(s.activeBoneId);
   if(shown===bone) return;
@@ -233,39 +237,43 @@ function inspectPose(view,mesh,s) {
     report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad])+' · '+marked+' marked vertices');
 }
 
-async function checkClip(view,mesh,button){
+async function checkClip(view,mesh,button,state,native=false){
   const output=el('scan-info');
   if(clipCheck){
+    Object.assign(clipCheck.button,{textContent:clipCheck.label});
     clipCheck=null;
-    button.textContent='Check imported clip';
     output.textContent='Clip check canceled.';
     return;
   }
   const clip=view.importedAction?.getClip(),root=view.modelRoot;
-  if(!clip||view.animationPlaying||view.weights){
-    output.textContent='Choose an imported or generated clip, pause, and finish weight painting first.';
+  if(!native&&!clip||view.animationPlaying||view.weights){
+    output.textContent='Choose a clip or rig keys, pause, and finish weight painting first.';
     return;
   }
+  const tracked=native?[...state.tracks]:null;
+  const sameTracks=()=>state.tracks.size===tracked.length&&tracked.every(([id,track])=>state.tracks.get(id)===track);
+  const scope={mesh,clip,root,native,state,sameTracks};
   clipPeaks.delete(view);peakButton().hidden=true;
-  const token=clipCheck={},unchanged=poseSnapshot(mesh);
+  const token=clipCheck={button,label:button.textContent},unchanged=poseSnapshot(mesh);
   const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
-    view.selectedObject===mesh&&view.modelRoot===root&&view.importedAction?.getClip()===clip&&unchanged();
+    currentPeak(view,scope)&&unchanged();
   button.textContent='Cancel clip check';
-  output.textContent='Checking imported channels on a separate rig copy…';
+  output.textContent=native?'Checking authored rig keys on a separate rig copy…':
+    'Checking imported channels on a separate rig copy…';
   try{
-    const {auditImportedPoseClip}=await import('./skinned-clip-audit.mjs');
-    const {peak,peakTime,samples,risky}=await auditImportedPoseClip(root,mesh,clip,{
-      active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))
-    });
+    const {auditImportedPoseClip,auditNativeRigKeys}=await import('./skinned-clip-audit.mjs');
+    const options={active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))};
+    const {peak,peakTime,samples,risky}=await (native?auditNativeRigKeys(root,mesh,state,options):
+      auditImportedPoseClip(root,mesh,clip,options));
     if(!active())throw Error('Clip check canceled.');
-    clipPeaks.set(view,{mesh,clip,root,time:peakTime});peakButton().hidden=false;
+    clipPeaks.set(view,{...scope,time:peakTime});peakButton().hidden=false;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
-      ' collapsed. Imported channels only; no edits made.';
+      ' collapsed. '+(native?'Authored bone keys only':'Imported channels only')+'; no edits made.';
   }catch(error){
     if(clipCheck===token)output.textContent=error.message;
   }finally{
-    if(clipCheck===token){clipCheck=null;button.textContent='Check imported clip';}
+    if(clipCheck===token){clipCheck=null;button.textContent=token.label;}
   }
 }
 
@@ -333,11 +341,11 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         return;
       }
       if(action==='inspect') return inspectPose(view,mesh,s);
-      if(action==='scan') return checkClip(view,mesh,e.target);
+      if(action==='scan'||action==='scan-rig') return checkClip(view,mesh,e.target,s,action==='scan-rig');
       if(action==='scan-peak'){
         const peak=clipPeaks.get(view);
-        if(!peak||peak.mesh!==mesh||peak.root!==view.modelRoot||peak.clip!==view.importedAction?.getClip()){
-          peakButton().hidden=true;throw Error('Check the current clip before jumping to its peak.');
+        if(!currentPeak(view,peak)){
+          peakButton().hidden=true;throw Error('Check the current rig or clip before jumping to its peak.');
         }
         if(view.animationPlaying||view.weights)throw Error('Pause and finish weight painting before checking a sampled pose.');
         view.seekAnimation(peak.time);

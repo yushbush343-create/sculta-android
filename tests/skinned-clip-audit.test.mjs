@@ -33,3 +33,16 @@ test('no relevant clip channels and canceled audits fail without editing the sou
  await assert.rejects(auditImportedPoseClip(scene,mesh,clip,{active:()=>false}),/canceled/i);
  assert.equal(b1.position.x,1);
 });
+
+test('native rig audit detects a stepped keyed pose at its exact authored time without moving live bones',async()=>{
+ const {scene,mesh,b1}=fixture();
+ const {auditNativeRigKeys}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ const key=(time,x)=>({time,transform:{position:[x,0,0],quaternion:[0,0,0,1],scale:[1,1,1]}});
+ const state={bones:new Map([['elbow',b1]]),tracks:new Map([['elbow',{objectId:'elbow',
+   step:true,keyframes:[key(0,1),key(.137,4),key(1,1)]}]])};
+ const data=await auditNativeRigKeys(scene,mesh,state);
+ assert.equal(data.peakTime,.137);
+ assert.ok(data.peak.stretchedEdges>0);
+ assert.deepEqual(b1.position.toArray(),[1,0,0]);
+ assert.equal(state.tracks.get('elbow').keyframes.length,3);
+});

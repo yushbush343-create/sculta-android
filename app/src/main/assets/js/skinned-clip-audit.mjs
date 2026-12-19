@@ -1,5 +1,6 @@
 import * as T from '../vendor/three/build/three.module.js';
 import {inspectSkinnedPose} from './skinned-pose-diagnostic.mjs';
+import {sampleAnimationTrack} from './animation-core.mjs';
 
 function rigShadow(root,mesh){
   const copies=new Map();
@@ -19,24 +20,42 @@ function rigShadow(root,mesh){
   return {copies,target,rootCopy:copies.get(root)};
 }
 
-function sampleTimes(clip,tracks){
-  const keys=new Set([0,clip.duration]);
-  for(const track of tracks)for(const time of track.times)
-    if(time>0&&time<clip.duration)keys.add(time);
+function sampleTimes(duration,authored){
+  const keys=new Set([0,duration]);
+  for(const time of authored)if(time>0&&time<duration)keys.add(time);
   const unique=[...keys].sort((a,b)=>a-b),count=Math.min(unique.length,12);
   const samples=new Set();
   for(let i=0;i<count;i++)samples.add(unique[Math.round(i*(unique.length-1)/(count-1))]);
-  for(let i=0;i<12;i++)samples.add(i*clip.duration/11);
+  for(let i=0;i<12;i++)samples.add(i*duration/11);
   return [...samples].sort((a,b)=>a-b);
 }
 
-export async function auditImportedPoseClip(root,mesh,clip,{active=()=>true,yieldFrame=()=>Promise.resolve()}={}){
-  if(!root||!mesh?.skeleton||!Number.isFinite(clip?.duration)||clip.duration<=0)
-    throw Error('Choose a rigged mesh and an imported or generated animation clip.');
+function checkBudget(mesh){
   const g=mesh.geometry,p=g.attributes.position;
   if(p.count>15000||(g.index?.count??p.count)/3>30000||mesh.skeleton.bones.length>128)
     throw Error('Clip check supports up to 15,000 vertices, 30,000 triangles and 128 bones.');
-  if(!active())throw Error('Clip check canceled.');
+}
+const severity=r=>r.stretchedEdges+r.compressedEdges+r.collapsedFaces;
+async function scanPoses(target,times,apply,{active=()=>true,yieldFrame=()=>Promise.resolve()}){
+  let peak,peakTime,risky=0;
+  for(const time of times){
+    await yieldFrame();
+    if(!active())throw Error('Clip check canceled.');
+    apply(time);
+    const {positions,riskVertices,...report}=inspectSkinnedPose(target);
+    if(severity(report))risky++;
+    if(!peak||severity(report)>severity(peak)||severity(report)===severity(peak)&&report.floorDrop>peak.floorDrop){
+      peak=report;peakTime=time;
+    }
+  }
+  return {peak,peakTime,samples:times.length,risky};
+}
+
+export async function auditImportedPoseClip(root,mesh,clip,options={}){
+  if(!root||!mesh?.skeleton||!Number.isFinite(clip?.duration)||clip.duration<=0)
+    throw Error('Choose a rigged mesh and an imported or generated animation clip.');
+  checkBudget(mesh);
+  if(options.active?.()===false)throw Error('Clip check canceled.');
   const {copies,target,rootCopy}=rigShadow(root,mesh),tracks=[];
   const supported=new Set(['position','quaternion','scale','morphTargetInfluences']);
   let keys=0;
@@ -58,20 +77,39 @@ export async function auditImportedPoseClip(root,mesh,clip,{active=()=>true,yiel
   const mixer=new T.AnimationMixer(rootCopy);
   const action=mixer.clipAction(new T.AnimationClip('Pose check',clip.duration,tracks)).setLoop(T.LoopOnce,1);
   action.clampWhenFinished=true;
-  const times=sampleTimes(clip,tracks),severity=r=>r.stretchedEdges+r.compressedEdges+r.collapsedFaces;
-  let peak,peakTime,risky=0;
+  const times=sampleTimes(clip.duration,(function*(){for(const t of tracks)yield* t.times;})());
   try{
-    for(const time of times){
-      await yieldFrame();
-      if(!active())throw Error('Clip check canceled.');
-      action.reset().play();
-      mixer.setTime(time);
-      const {positions,riskVertices,...report}=inspectSkinnedPose(target);
-      if(severity(report))risky++;
-      if(!peak||severity(report)>severity(peak)||severity(report)===severity(peak)&&report.floorDrop>peak.floorDrop){
-        peak=report;peakTime=time;
-      }
-    }
+    return await scanPoses(target,times,time=>{action.reset().play();mixer.setTime(time);},options);
   }finally{mixer.stopAllAction();mixer.uncacheRoot(rootCopy);}
-  return {peak,peakTime,samples:times.length,risky};
+}
+
+export async function auditNativeRigKeys(root,mesh,state,options={}){
+  if(!root||!mesh?.skeleton||!state?.tracks||!state.bones)
+    throw Error('Select a mesh with authored rig keys.');
+  checkBudget(mesh);
+  if(options.active?.()===false)throw Error('Clip check canceled.');
+  const {copies,target}=rigShadow(root,mesh),tracks=[],authored=[];
+  let duration=0;
+  for(const [id,track] of state.tracks){
+    const source=state.bones.get(id),bone=copies.get(source);
+    if(!bone||!track.keyframes.length)continue;
+    if(authored.length+track.keyframes.length>4096)throw Error('Rig-key check supports up to 4,096 keys.');
+    for(const key of track.keyframes){authored.push(key.time);duration=Math.max(duration,key.time);}
+    tracks.push({track,bone,limit:source.userData.limit});
+  }
+  if(!Number.isFinite(duration)||duration<=0)
+    throw Error('Add a rig key after time zero before checking the timeline.');
+  const times=sampleTimes(duration,authored);
+  return scanPoses(target,times,time=>{
+    for(const {track,bone,limit} of tracks){
+      const pose=sampleAnimationTrack(track,time);
+      bone.position.fromArray(pose.position);
+      bone.quaternion.fromArray(pose.quaternion);
+      if(Number.isFinite(limit)){
+        const max=T.MathUtils.degToRad(limit),e=bone.rotation;
+        e.set(...[e.x,e.y,e.z].map(v=>T.MathUtils.clamp(v,-max,max)));
+      }
+      bone.scale.fromArray(pose.scale);
+    }
+  },options);
 }

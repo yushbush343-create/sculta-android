@@ -185,6 +185,40 @@ try:
             expect(page.locator('#joint-info')).to_contain_text('stretched edges')
             page.locator('#animation-time').fill(playhead)
             print('PASS imported Wave audit leaves the playhead unchanged until jumping to its sampled pose',flush=True)
+        if os.environ.get('SCULTA_NATIVE_RIG_AUDIT')=='1':
+            page.evaluate("""async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const {createAnimationTrack}=await import('/js/animation-core.mjs');
+              const describe=ScultaViewport.prototype.describeRig;
+              ScultaViewport.prototype.describeRig=function(...args){
+                const s=this.riggedMeshes.get(this.selectedObject);
+                if(s?.bones.has('elbow.L')){
+                  ScultaViewport.prototype.describeRig=describe;
+                  const bone=s.bones.get('elbow.L'),track=s.tracks.get('elbow.L');
+                  const position=bone.position.toArray(),quaternion=bone.quaternion.toArray(),scale=bone.scale.toArray();
+                  const key=(time,x)=>({time,transform:{position:[position[0]+x,position[1],position[2]],quaternion,scale}});
+                  s.tracks.set('elbow.L',createAnimationTrack('elbow.L',[key(0,0),key(.4,1.6),key(.8,0)],true));
+                  window.restoreAuditRig=()=>{
+                    if(track)s.tracks.set('elbow.L',track);else s.tracks.delete('elbow.L');
+                    bone.position.fromArray(position);bone.quaternion.fromArray(quaternion);bone.scale.fromArray(scale);
+                    this.seekAnimation(0);
+                  };
+                }
+                return describe.apply(this,args);
+              };
+            }""")
+            page.select_option('#rig-bone','hand.L')
+            page.select_option('#rig-bone','elbow.L')
+            playhead=page.input_value('#animation-time')
+            scan=page.locator('[data-joint=scan-rig]')
+            scan.tap()
+            expect(page.locator('#joint-scan-info')).to_have_text(re.compile(r'Peak at 0\.400 s: [1-9]\d* stretched.*Authored bone keys only'))
+            assert page.input_value('#animation-time')==playhead
+            page.tap('[data-joint=scan-peak]')
+            assert abs(float(page.input_value('#animation-time'))-.4)<.012
+            expect(page.locator('#joint-info')).to_have_text(re.compile(r'[1-9]\d* stretched edges'))
+            page.evaluate('()=>restoreAuditRig()')
+            print('PASS authored rig key audit finds the exact off-grid pose and inspects it after explicit seek',flush=True)
         if os.environ.get('SCULTA_POSE_MARKS')=='1':
             await_capture = """async () => {
                 const T=await import('/vendor/three/build/three.module.js');
