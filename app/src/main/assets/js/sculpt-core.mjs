@@ -252,8 +252,14 @@ export function applySculptBrushSample({
     : resolveSculptBrushStrength(brushStrength, geometryRadius);
   if (spatialIndex && spatialIndex.positions !== positions) throw new TypeError('Spatial index must match positions.');
   const candidates = spatialIndex ? [...new Set(centers.flatMap(sample=>spatialIndex.query(sample.center,brushRadius)))].sort((a,b)=>a-b) : null;
-  const dirty = [];
-  const original = spatialIndex && !needsNeighbors && positions instanceof Float32Array ? positions : new Float32Array(positions);
+  const dirty = [],staged=spatialIndex&&needsNeighbors&&positions instanceof Float32Array?[]:null;
+  const original = spatialIndex && (!needsNeighbors||staged) && positions instanceof Float32Array ? positions : new Float32Array(positions);
+  function write(vertex,delta){
+    const offset=vertex*3;
+    positions[offset]+=delta[0];positions[offset+1]+=delta[1];positions[offset+2]+=delta[2];
+    if(spatialIndex)dirty.push(vertex);
+    onVertexMoved?.(vertex);
+  }
   const radiusSquared = brushRadius * brushRadius;
   let changedCount = 0;
   for (let i = 0; i < (candidates?.length ?? vertexCount); i += 1) {
@@ -391,13 +397,12 @@ export function applySculptBrushSample({
     }
     if (delta.every((value) => Math.abs(value) <= 1e-8)) continue;
     if (!stroke.before.has(vertex)) stroke.before.set(vertex, point);
-    positions[offset] += delta[0];
-    positions[offset + 1] += delta[1];
-    positions[offset + 2] += delta[2];
-    if (spatialIndex) dirty.push(vertex);
-    onVertexMoved?.(vertex);
+    if(staged)staged.push(vertex,delta);
+    else write(vertex,delta);
     changedCount += 1;
   }
+  // Neighbor calculations all read the pre-dab buffer. Only changed vertices are staged.
+  if(staged)for(let i=0;i<staged.length;i+=2)write(staged[i],staged[i+1]);
   if (spatialIndex) spatialIndex.update(dirty);
   stroke.sampleCount += 1;
   return { changedCount, touchedVertexCount: stroke.before.size };

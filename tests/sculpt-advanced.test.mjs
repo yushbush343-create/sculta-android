@@ -458,3 +458,19 @@ test('bounded coalesced pen sampling reserves its middle slot for an off-center 
  assert.ok(sculptPointerSamples(move).length<=4);
  assert.ok(reads<=36,`Sample reads: ${reads}`);
 });
+
+test('indexed neighbor brushes stage changes while reading the same pre-dab mesh',()=>{
+ const p=new Float32Array([0,0,0,.3,0,.3,.7,0,0, 1,0,.2, 2,0,1]);
+ const clone=p.slice(),rows=[[1],[0,2],[1,3],[2,4],[3]];
+ const callbacks=[],writes=[];
+ const grid={positions:p,query:()=>[0,1,2,3],update(ids){writes.push(...ids);}};
+ const config={brush:'smooth',center:[.4,0,0],normal:[0,0,1],radius:.9,strength:.65,neighbors:rows};
+ const original=beginSculptStroke('slow'),staged=beginSculptStroke('staged');
+ const expected=applySculptBrushSample({...config,positions:clone,stroke:original});
+ const actual=applySculptBrushSample({...config,positions:p,stroke:staged,spatialIndex:grid,
+   onVertexMoved:id=>callbacks.push(id)});
+ assert.deepEqual(p,clone);
+ assert.deepEqual(actual,expected);
+ assert.deepEqual(staged.before,original.before);
+ assert.deepEqual(callbacks,writes);
+});

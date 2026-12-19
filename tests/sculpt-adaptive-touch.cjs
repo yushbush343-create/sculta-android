@@ -586,6 +586,22 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),prior);
    console.log('PASS local stroke bounds contain moved vertices and settle exactly once on release');
   }
+  if(process.env.SCULTA_NEIGHBOR_STAGE==='1'){
+   const base=await mesh();
+   await page.selectOption('#sculpt-brush','draw');
+   await dab();
+   const bumped=await mesh();
+   assert.notDeepEqual(bumped.p,base.p);
+   await page.selectOption('#sculpt-brush','smooth');
+   await dab();
+   const smooth=await mesh();
+   assert.notDeepEqual(smooth.p,bumped.p);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),bumped);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),smooth);
+   await page.tap('#undo-button');await page.tap('#undo-button');assert.deepEqual(await mesh(),base);
+   await page.selectOption('#sculpt-brush','draw');
+   console.log('PASS dense indexed Smooth commits and undoes exactly');
+  }
   if(process.env.SCULTA_MIRROR_MASK_SHAPE==='1'){
    await page.tap('[data-view=front]');
    await page.check('#sculpt-symmetry-x');
