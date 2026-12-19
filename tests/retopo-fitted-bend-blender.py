@@ -4,7 +4,9 @@ import json
 import math
 import sys
 
-path=sys.argv[-1]
+args=sys.argv[sys.argv.index('--')+1:]
+path=args[-1]
+label='rawCage' if '--raw' in args else 'fittedCage'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 if path.endswith('.fbx'):
     bpy.ops.import_scene.fbx(filepath=path,use_image_search=False,anim_offset=0)
@@ -54,8 +56,8 @@ for mesh,other in [(source,cage),(cage,source)]:
     elbow.rotation_mode='XYZ'
     elbow.rotation_euler.z=math.radians(100)
     bpy.context.view_layer.update()
-    result['source' if mesh==source else 'fittedCage']=summary(mesh,neutral,points(mesh))
+    result['source' if mesh==source else label]=summary(mesh,neutral,points(mesh))
     assert max((a-b).length for a,b in zip(points(other),other_neutral))<1e-7
     elbow.rotation_euler.z=0;bpy.context.view_layer.update()
     assert max((a-b).length for a,b in zip(points(mesh),neutral))<1e-7
-print('PASS fitted cage 100-degree bend',json.dumps(result))
+print('PASS '+label+' 100-degree bend',json.dumps(result))
