@@ -23,6 +23,15 @@ export function captureProjectMaterialGroups(mesh){
  if(validGroups(groups,index.count,materials.length))return {version:1,groups,materialCount:materials.length};
 }
 
+export function projectMaterialIds(mesh){
+ if(!Array.isArray(mesh.material))return;
+ const captured=captureProjectMaterialGroups(mesh);
+ if(!captured)throw Error('Paired materials need a static indexed mesh with complete, ordered groups across at most eight slots.');
+ const ids=new Uint8Array(mesh.geometry.index.count/3);
+ for(const [start,count,slot] of captured.groups)ids.fill(slot,start/3,(start+count)/3);
+ return ids;
+}
+
 export function restoreProjectMaterialGroups(scene,associations,project){
  const nodes=[];
  scene.traverse(node=>{

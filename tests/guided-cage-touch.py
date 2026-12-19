@@ -443,8 +443,9 @@ with sync_playwright() as p:
         page.once('dialog',lambda d:d.accept())
         with_uv=os.environ.get('SCULTA_RETOPO_PAIR_UV')=='1'
         with_sets=os.environ.get('SCULTA_RETOPO_PAIR_SETS')=='1'
-        if with_sets:
-            page.evaluate("""async()=>{
+        with_materials=os.environ.get('SCULTA_RETOPO_PAIR_MATERIALS')=='1'
+        if with_sets or with_materials:
+            page.evaluate("""async({withSets,withMaterials})=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');
               const {regions}=await import('/js/regions.mjs');
               const select=ScultaViewport.prototype.setSelection;
@@ -454,15 +455,26 @@ with sync_playwright() as p:
                 if(object?.name==='TorusQA'&&!window.pairInjected){
                   window.pairInjected=true;
                   const g=object.geometry;
+                  if(withMaterials){
+                    const alternate=object.material.clone();
+                    alternate.color.set('#74d0ab');
+                    alternate.map=object.material.map.clone();
+                    alternate.map.channel=0;
+                    object.material=[object.material,alternate];
+                    g.clearGroups();g.addGroup(0,g.index.count/2,0);
+                    g.addGroup(g.index.count/2,g.index.count/2,1);
+                  }
+                  if(withSets){
                   const ids=Uint8Array.from({length:g.index.count/3},(_,i)=>3+((i>>1)%2)*4);
                   const mask=Float32Array.from({length:g.attributes.position.count},(_,i)=>Math.abs(g.attributes.position.getX(i))/3);
                   regions.set(g,{ids,selected:3,only:false,hidden:new Set()});
                   object.userData.scultaMask=mask;
                   this.updateSculptMaskDisplay(object);
+                  }
                 }
                 return select.call(this,object,...args);
               };
-            }""")
+            }""",{'withSets':with_sets,'withMaterials':with_materials})
         page.evaluate('''async withUv=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
@@ -646,6 +658,12 @@ with sync_playwright() as p:
                     expect(scene.filter(has_text='TorusQA-paired')).to_have_count(0)
                     page.evaluate("()=>pairRegions.get(pairView.selectedObject.geometry).ids[0]=3")
                     click('pair')
+                if with_materials:
+                    page.evaluate("()=>pairView.selectedObject.geometry.groups.forEach(g=>g.materialIndex=1-g.materialIndex)")
+                    click('pair-textured')
+                    expect(page.locator('#toast')).to_contain_text('Source material groups changed')
+                    page.evaluate("()=>pairView.selectedObject.geometry.groups.forEach(g=>g.materialIndex=1-g.materialIndex)")
+                    click('pair')
                 click('pair-textured')
                 paired=scene.filter(has_text='TorusQA-paired')
                 expect(paired).to_have_count(1)
@@ -685,10 +703,22 @@ with sync_playwright() as p:
                 src=next(n for n in doc['nodes'] if n.get('name')=='TorusQA')
                 dst=next(n for n in doc['nodes'] if n.get('name')=='TorusQA-paired')
                 for node in (src,dst):
-                    prim=doc['meshes'][node['mesh']]['primitives'][0]
-                    assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
-                    assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
-                    assert doc['accessors'][prim['indices']]['count']==192*6
+                    prims=doc['meshes'][node['mesh']]['primitives']
+                    assert len(prims)==(2 if with_materials else 1)
+                    assert sum(doc['accessors'][prim['indices']]['count'] for prim in prims)==192*6
+                    for prim,channel in zip(prims,[1,0] if with_materials else [1]):
+                        assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
+                        tex=doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']
+                        assert tex.get('texCoord',0)==channel
+                if with_materials:
+                    assert page.evaluate("""()=>{
+                      const a=pairView.modelRoot.getObjectByName('TorusQA'),b=pairView.modelRoot.getObjectByName('TorusQA-paired');
+                      const mats=m=>m.material.map(x=>[x.color.getHexString(),x.map.channel]);
+                      const groups=m=>m.geometry.groups.map(g=>[g.start,g.count,g.materialIndex]);
+                      return a.isMesh&&b.isMesh&&JSON.stringify(mats(a))===JSON.stringify(mats(b))&&
+                        JSON.stringify(groups(a))===JSON.stringify(groups(b));
+                    }""")
+                    print('PASS two material slots and both UV sets survive paired copy, editing history and project reopen')
                 if file:=os.environ.get('SCULTA_PAIRED_GLB'):
                     Path(file).write_bytes(raw)
                 assert not errors,errors

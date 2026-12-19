@@ -225,3 +225,16 @@ test('quad pairing preserves face-set borders and emits exact labels in packed r
  assert.equal(interrupted.renderIndices,undefined);
  assert.throws(()=>pairSourceTriangles(g,{faceIds:Uint8Array.of(3)}),/face sets/i);
 });
+
+test('quad pairs stay inside material slots and report the reordered triangle materials',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles}=await import('../app/src/main/assets/js/retopo.mjs');
+ const g=new T.PlaneGeometry(2,1,2,1);
+ const paired=pairSourceTriangles(g,{materialIds:Uint8Array.of(1,1,0,0)});
+ assert.equal(inspect(paired).quads,2);
+ assert.deepEqual(paired.renderMaterialIds,Uint8Array.of(1,1,0,0));
+ const cut=pairSourceTriangles(g,{materialIds:Uint8Array.of(1,0,0,0)});
+ assert.ok(inspect(cut).quads<2);
+ assert.equal(cut.renderIndices,undefined);
+ assert.throws(()=>pairSourceTriangles(g,{materialIds:Uint8Array.of(0)}),/material/i);
+});

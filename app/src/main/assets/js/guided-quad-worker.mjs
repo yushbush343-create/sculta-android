@@ -5,7 +5,7 @@ import {voxelQuadCage} from './voxel-quad-cage.mjs';
 import {transferQuadCageUvs,transferQuadCagePaint} from './region-transfer.mjs';
 import {prepareMeshRenderData,packMeshRenderIndices} from './mesh-render-data.mjs';
 
-export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,faceIds,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false}){
+export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,faceIds,materialIds,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false}){
   if(!['guided','pairing','voxel'].includes(strategy))throw Error('Unknown quad preview method.');
   if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
      positions.length>270000||!positions.every(Number.isFinite)||
@@ -16,7 +16,7 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   if(indices)geometry.setIndex(new BufferAttribute(indices,1));
   try{
     if(strategy==='voxel')return voxelQuadCage(geometry,{cells:voxelCells,mirrorX:voxelMirrorX,mirrorAxes:voxelMirrorAxes,relax:voxelRelax,featureFit:voxelFeatureFit});
-    return strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds}):generate(geometry,axis,bands,resolution);
+    return strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds}):generate(geometry,axis,bands,resolution);
   }
   finally{geometry.dispose();}
 }

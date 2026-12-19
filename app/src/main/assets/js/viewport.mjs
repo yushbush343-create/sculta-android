@@ -2970,9 +2970,9 @@ export class ScultaViewport {
     return copy;
   }
 
-  makePairedSurface(source,indices,faceIds){
-    if(!source?.isMesh||source.isSkinnedMesh||source.morphTargetInfluences?.length||Array.isArray(source.material))
-      throw Error('Adding paired UVs needs a single static source material without shape keys.');
+  makePairedSurface(source,indices,faceIds,materialIds){
+    if(!source?.isMesh||source.isSkinnedMesh||source.morphTargetInfluences?.length)
+      throw Error('Adding paired UVs needs a static source without shape keys.');
     const original=source.geometry,count=original.attributes.position.count,sourceCount=original.index?.count??count;
     if(original.drawRange.start!==0||original.drawRange.count<sourceCount)
       throw Error('Apply the source draw range before reordering triangles.');
@@ -2981,8 +2981,19 @@ export class ScultaViewport {
     const region=regions.get(original);
     if(Boolean(region)!==Boolean(faceIds)||faceIds&&(!(faceIds instanceof Uint8Array)||faceIds.length!==sourceCount/3))
       throw Error('Pairing does not cover the original face sets.');
+    const materials=Array.isArray(source.material)?source.material:null;
+    if(Boolean(materials)!==Boolean(materialIds)||materialIds&&(!(materialIds instanceof Uint8Array)||
+      materialIds.length!==indices.length/3||materialIds.some((id,i)=>id>=materials.length||id!==materialIds[i^1])))
+      throw Error('Pairing does not preserve the original material groups.');
     const geometry=original.clone();
     geometry.setIndex(new THREE.BufferAttribute(indices.slice(),1));
+    if(materialIds){
+      geometry.clearGroups();
+      for(let start=0,i=1;i<=materialIds.length;i++){
+        if(i!==materialIds.length&&materialIds[i]===materialIds[start])continue;
+        geometry.addGroup(start*3,(i-start)*3,materialIds[start]);start=i;
+      }
+    }
     const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
     const stem=(source.name||'Mesh').slice(0,80)+'-paired';
     copy.name=stem;
