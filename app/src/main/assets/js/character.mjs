@@ -156,3 +156,39 @@ export function diagnose(g,ids) {
   }
   return {invalid,counts};
 }
+
+// Local bind-space diagnostics; the bind floor is not a world collision plane.
+export function measurePoseGeometry(rest,posed,indices){
+  const valid=values=>(values instanceof Float32Array||values instanceof Float64Array)&&values.every(Number.isFinite);
+  if(!valid(rest)||!valid(posed)||rest.length!==posed.length||!rest.length||rest.length%3||
+     !Number.isInteger(indices?.length)||indices.length%3)
+    throw Error('Invalid pose geometry.');
+  const count=rest.length/3,seen=new Set(),risk=new Set();
+  let restFloor=Infinity,poseFloor=Infinity,collapsedFaces=0,stretchedEdges=0,compressedEdges=0;
+  for(let i=1;i<rest.length;i+=3){restFloor=Math.min(restFloor,rest[i]);poseFloor=Math.min(poseFloor,posed[i]);}
+  const distance2=(p,a,b)=>(p[3*a]-p[3*b])**2+(p[3*a+1]-p[3*b+1])**2+(p[3*a+2]-p[3*b+2])**2;
+  function area2(p,a,b,c){
+    const x=p[3*b]-p[3*a],y=p[3*b+1]-p[3*a+1],z=p[3*b+2]-p[3*a+2];
+    const u=p[3*c]-p[3*a],v=p[3*c+1]-p[3*a+1],w=p[3*c+2]-p[3*a+2];
+    return (y*w-z*v)**2+(z*u-x*w)**2+(x*v-y*u)**2;
+  }
+  function edge(a,b){
+    const key=Math.min(a,b)*count+Math.max(a,b);
+    if(seen.has(key))return;
+    seen.add(key);
+    const base=distance2(rest,a,b);
+    if(!(base>0))return;
+    const current=distance2(posed,a,b);
+    if(current>base*4){stretchedEdges++;risk.add(a);risk.add(b);}
+    else if(current<base/16){compressedEdges++;risk.add(a);risk.add(b);}
+  }
+  for(let i=0;i<indices.length;i+=3){
+    const a=indices[i],b=indices[i+1],c=indices[i+2];
+    for(const v of [a,b,c])if(!Number.isInteger(v)||v<0||v>=count)throw Error('Invalid pose triangle index.');
+    edge(a,b);edge(b,c);edge(c,a);
+    const base=area2(rest,a,b,c);
+    if(base>0&&area2(posed,a,b,c)<base*.0025){collapsedFaces++;risk.add(a);risk.add(b);risk.add(c);}
+  }
+  return {floorDrop:Math.max(0,restFloor-poseFloor),collapsedFaces,stretchedEdges,compressedEdges,
+    riskVertices:[...risk].sort((a,b)=>a-b)};
+}

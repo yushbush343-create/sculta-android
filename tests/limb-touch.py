@@ -117,6 +117,11 @@ with sync_playwright() as p:
     assert any(c["target"]["path"]=="weights" for c in doc["animations"][0]["channels"])
     act('removeVolume')
     assert 'removed' in page.inner_text('#limb-info')
+    if os.environ.get('SCULTA_POSE_REPORT')=='1':
+        page.tap('[data-joint=inspect]')
+        for label in ('stretched edges','collapsed faces','below rest floor'):
+            expect(page.locator('#joint-info')).to_contain_text(label)
+        print('PASS visible pose report separates stretch, collapse and rest-floor drift')
     # A genuine longer chain must solve through more than the last two segments.
     page.select_option('#limb-segments','4')
     expect(page.locator('#limb-chain')).to_contain_text('hand')

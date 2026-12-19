@@ -5,7 +5,7 @@ import {stamp,evictUndo} from './history.mjs';
 import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
-import {read,createWeightBrush,weightForBone,mirror,diagnose} from './character.mjs';
+import {read,createWeightBrush,weightForBone,mirror,diagnose,measurePoseGeometry} from './character.mjs';
 import {cages} from './retopo.mjs';
 import {fallbackWeightBone} from './weights.mjs';
 
@@ -183,17 +183,19 @@ function enablePaint(view,mesh,s,save) {
 
 function inspectPose(mesh,s) {
   const g=mesh.geometry, names=ids(s), {invalid,counts}=diagnose(g,names);
-  const points=[],p=g.attributes.position;
-  for(let i=0;i<p.count;i++) points.push(mesh.getVertexPosition(i,new T.Vector3()));
-  const bad=new Set();
-  for(let k=0;k<(g.index?.count??p.count);k+=3) for(let j=0;j<3;j++) {
-    const a=k+j,b=k+(j+1)%3,i=g.index?g.index.getX(a):a,t=g.index?g.index.getX(b):b;
-    const length=new T.Vector3().fromBufferAttribute(p,i).distanceTo(new T.Vector3().fromBufferAttribute(p,t));
-    const posed=points[i].distanceTo(points[t]);
-    if(length && (posed>2*length||posed<.25*length)) for(const n of read(g,i).keys()) bad.add(names[n]);
+  const p=g.attributes.position,rest=new Float64Array(p.count*3),posed=new Float64Array(p.count*3),point=new T.Vector3();
+  mesh.updateWorldMatrix(true,true);
+  for(let i=0;i<p.count;i++){
+    point.fromBufferAttribute(p,i).toArray(rest,i*3);
+    mesh.getVertexPosition(i,point).toArray(posed,i*3);
   }
-  const labels=items=>items.map(id=>s.bones.get(id).name).join(', ')||'none';
-  info(invalid+' invalid weights · unused bones '+labels(names.filter((_,i)=>!counts[i]))+' · stretched or collapsed edges near '+labels([...bad]));
+  const indices=g.index?.array??Uint32Array.from({length:p.count},(_,i)=>i);
+  const report=measurePoseGeometry(rest,posed,indices),bad=new Set();
+  for(const i of report.riskVertices)for(const bone of read(g,i).keys())if(names[bone])bad.add(names[bone]);
+  const labels=items=>items.map(id=>s.bones.get(id)?.name??id).join(', ')||'none';
+  info(invalid+' invalid weights · unused bones '+labels(names.filter((_,i)=>!counts[i]))+
+    ' · '+report.stretchedEdges+' stretched edges · '+report.compressedEdges+' compressed edges · '+
+    report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad]));
 }
 
 export function bindCharacter(getView,notify,render,save,protectScene) {
