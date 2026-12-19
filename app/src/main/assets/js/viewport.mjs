@@ -3941,16 +3941,21 @@ export class ScultaViewport {
       const result = await new Promise((resolve, reject) => {
         const exporter = project ? this.projectExporter : this.gltfExporter;
         let root=this.modelRoot;
-        // GLTFLoader returns a Group. Skip only its identity scene wrapper.
+        const animations=project?[...this.importedClips,...stripSources]:report.animations.filter(a=>!studio||!selected||a.name===selected);
+        // Flatten an identity loader wrapper only if no animation binds to it.
+        // Otherwise the wrapper must be an actual GLB node, even at its rest pose.
         if(root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
-           !root.userData.scultaAnimationId) {
+           !root.userData.scultaAnimationId&&!animations.some(clip=>clip.tracks.some(track=>{
+             const binding=THREE.PropertyBinding.parseTrackName(track.name);
+             return THREE.PropertyBinding.findNode(root,binding.nodeName)===root;
+           }))) {
           const scene=new THREE.Scene();
           scene.children=root.children.slice();
           scene.name=root.name;
           scene.userData=root.userData;
           root=scene;
         }
-        exporter.parse(root, resolve, reject, { binary:true, onlyVisible:true, trs:true, animations:project?[...this.importedClips,...stripSources]:report.animations.filter(a=>!studio||!selected||a.name===selected) });
+        exporter.parse(root, resolve, reject, {binary:true,onlyVisible:true,trs:true,animations});
       });
       if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
       const bytes=new Uint8Array(result);

@@ -257,6 +257,18 @@ try:
                 page.tap('[data-joint=scan]')
                 expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
                 print('PASS nested parent scale and rotation change the world-space floor reading',flush=True)
+            if os.environ.get('SCULTA_CLIP_ROOT_SAVE')=='1':
+                page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.rootDipSaved=bytes;}}")
+                page.select_option('#export-format','scultaproject')
+                page.tap('#export-button')
+                page.wait_for_function('()=>window.rootDipSaved')
+                root_dip_project=page.evaluate('window.rootDipSaved')
+                scene=json.loads(base64.b64decode(root_dip_project))['sceneSnapshot']
+                snapshot=base64.b64decode(scene['data'])
+                length=struct.unpack_from('<I',snapshot,12)[0]
+                doc=json.loads(snapshot[20:20+length])
+                dip=next(clip for clip in doc['animations'] if clip['name']=='QA root dip')
+                assert len(dip['channels'])==1,'Save must preserve animation bound to the top-level group'
             if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':
                 low=page.locator('[data-joint=scan-floor]')
                 assert low.count()==1,'Expose a jump to the lowest sampled point.'
@@ -642,6 +654,16 @@ try:
             print('PASS modeled thumbs survive the original-character workflow, project reopen and animated FBX',flush=True)
         if file := os.environ.get('SCULTA_TEST_FBX'):
             Path(file).write_bytes(fbx)
+        if os.environ.get('SCULTA_CLIP_FLOOR_AUDIT')=='1' and os.environ.get('SCULTA_CLIP_ROOT_SAVE')=='1':
+            page.evaluate("async bytes=>window.onNativeImport('Root-Clip.scultaproject','',bytes)",root_dip_project)
+            expect(page.locator('#toast')).to_contain_text('Opened project')
+            assert 'QA root dip' in page.locator('#imported-clip option[value="1"]').inner_text()
+            page.select_option('#imported-clip',value='1')
+            if not page.locator('#character').evaluate('(panel)=>panel.open'):
+                page.tap('#character summary')
+            page.tap('[data-joint=scan]')
+            expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
+            print('PASS project preserves top-level animation and its exact sampled drop',flush=True)
         print('PASS: touch appearance, pre-bind correction, editable rig, IK/FK, heat-map, playback, project reopen, rebuild and animated FBX')
         browser.close()
 finally:
