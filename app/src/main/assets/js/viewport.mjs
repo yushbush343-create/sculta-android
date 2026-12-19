@@ -791,7 +791,7 @@ export class ScultaViewport {
     if (!shouldApplySculptDab(previousCenter,center,step)) return;
     this.sculptStroke.lastDabCenter=center;
     if (this.sculptStroke.maskMode) {
-      applySculptMaskSample({
+      const {changedCount}=applySculptMaskSample({
         mask: found.mesh.userData.scultaMask,
         face: found.hit.face,
         locked: this.sculptStroke.locked,
@@ -805,7 +805,7 @@ export class ScultaViewport {
         falloff: this.sculptSettings.falloff,
         mode: this.sculptStroke.maskMode
       });
-      this.updateSculptMaskDisplay(found.mesh);
+      if(changedCount)this.updateSculptMaskDisplay(found.mesh);
       this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
       this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
       this.sculptCursor.scale.setScalar(localBrushRadius * Math.max(...found.mesh.getWorldScale(new THREE.Vector3()).toArray()));
@@ -813,7 +813,7 @@ export class ScultaViewport {
       return;
     }
     const normalAttribute = found.mesh.geometry.getAttribute('normal');
-    let last=previousCenter;
+    let last=previousCenter,changed=false;
     for(const center of strokeDabs(previousCenter,found.localPoint.toArray(),step)) {
       const grabDelta = last ? center.map((value, axis) => value - last[axis]) : [0, 0, 0];
       const {changedCount}=applySculptBrushSample({
@@ -836,17 +836,19 @@ export class ScultaViewport {
         grabDelta,
         spatialIndex: this.sculptStroke.spatialIndex
       });
-      if(changedCount)rememberAdaptiveDab(this.sculptStroke,center);
+      if(changedCount){changed=true;rememberAdaptiveDab(this.sculptStroke,center);}
       last=center;
     }
     this.sculptStroke.lastDabCenter=last;
-    position.needsUpdate = true;
-    this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
-    found.mesh.geometry.computeVertexNormals();
-    found.mesh.geometry.computeBoundingBox();
-    found.mesh.geometry.computeBoundingSphere();
-    found.mesh.updateMatrixWorld(true);
-    this.selectionBox?.update();
+    if(changed){
+      position.needsUpdate = true;
+      this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
+      found.mesh.geometry.computeVertexNormals();
+      found.mesh.geometry.computeBoundingBox();
+      found.mesh.geometry.computeBoundingSphere();
+      found.mesh.updateMatrixWorld(true);
+      this.selectionBox?.update();
+    }
     this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
     this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
     const worldScale = found.mesh.getWorldScale(new THREE.Vector3());

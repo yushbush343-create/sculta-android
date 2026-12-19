@@ -198,6 +198,28 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
    console.log('PASS simulated pen pressure, palm-first takeover, palm rejection, and finger recovery');
   }
+  if(process.env.SCULTA_MASK_NOOP==='1'){
+   const originalMask=await page.evaluate(()=>{
+    const view=qaView,m=view.selectedObject,g=m.geometry,attr=g.attributes.position;
+    const before=Array.from(m.userData.scultaMask);
+    view.replaceMask(new Float32Array(attr.count).fill(1));
+    window.noop={geometry:g,normal:g.computeVertexNormals,bounds:g.computeBoundingSphere,
+      normalCalls:0,boundsCalls:0,version:attr.version};
+    g.computeVertexNormals=function(...args){noop.normalCalls++;return noop.normal.apply(this,args);};
+    g.computeBoundingSphere=function(...args){noop.boundsCalls++;return noop.bounds.apply(this,args);};
+    return before;
+   });
+   const covered=await mesh();await dab();
+   assert.deepEqual(await mesh(),covered);
+   const work=await page.evaluate(()=>{
+    const {geometry:g,normal,bounds,normalCalls,boundsCalls,version}=noop;
+    g.computeVertexNormals=normal;g.computeBoundingSphere=bounds;
+    return {normalCalls,boundsCalls,positionWrites:g.attributes.position.version-version};
+   });
+   assert.deepEqual(work,{normalCalls:0,boundsCalls:0,positionWrites:0},'A fully masked dab must not rebuild normals, bounds or GPU positions.');
+   await page.evaluate(mask=>qaView.replaceMask(Float32Array.from(mask)),originalMask);
+   console.log('PASS fully protected dab performs no normal, sphere or position-buffer updates');
+  }
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
   await page.evaluate(()=>{
