@@ -1,3 +1,4 @@
+import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
 import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
 import { createSculptTopologyDelta, applySculptTopologyDelta } from './sculpt-dyntopo.mjs';
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
@@ -898,8 +899,9 @@ export class ScultaViewport {
     const job={};this.adaptiveJob=job;
     this.adaptiveWorker??=new SculptTopologyWorker();
     try{
-      const result=await this.adaptiveWorker.run(source,{center:anchor.position,radius:anchor.radius,
-        targetLength:anchor.radius*ratio,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})});
+      const options={center:anchor.position,radius:anchor.radius,
+        targetLength:anchor.radius*ratio,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})};
+      const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
         g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv||g.attributes.uv1!==u1||version(u1)!==uv1)
@@ -908,6 +910,7 @@ export class ScultaViewport {
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
         throw new DOMException('Mask changed.','AbortError');
       this.requireAdaptiveMesh(mesh);
+      validateTopologyWorkerResult(result,source,options);
       const outcome={operations:result.operations,budgetLimited:result.budgetLimited};
       if(!result.operations)return outcome;
       // Up to 30 sculpt history entries may be retained. Refuse an adaptive

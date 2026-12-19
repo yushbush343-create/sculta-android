@@ -55,6 +55,38 @@ export function runTopologyJob({mesh,options}){
  return result;
 }
 
+// A bounded, linear protocol check. The worker is still responsible for
+// manifold validation; the viewport must not trust buffer shapes blindly.
+export function validateTopologyWorkerResult(result,input,options){
+ const operations=result?.operations, orbit=options?.mirror?1<<adaptiveMirrorAxes(options.mirror).length:1;
+ if(!Number.isInteger(operations)||operations<0||operations>(options?.maxOperations??8)||operations%orbit)
+  throw new Error('Invalid operation count from the topology worker.');
+ if(!operations)return;
+ const mesh=result.mesh;
+ checkTopologyWorkerInputs(mesh,options);
+ const {positions,indices}=mesh, vertices=positions.length/3;
+ if(!Number.isInteger(vertices)||vertices<3||vertices>(options?.maxVertices??MAX_VERTICES)||
+   indices.length<3||indices.length%3||indices.length/3>(options?.maxTriangles??MAX_TRIANGLES)||
+   !positions.every(Number.isFinite))throw new Error('Invalid mesh size or coordinates from the topology worker.');
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2];
+  if(a>=vertices||b>=vertices||c>=vertices||a===b||b===c||c===a)throw new Error('Invalid triangle index from the topology worker.');
+ }
+ for(const [key,width] of [['mask',1],['colors',input.colors?.length/(input.positions.length/3)],['uv',2],['uv1',2]]){
+  const source=input[key], values=mesh[key];
+  if(!source&&!values)continue;
+  const normalized=key==='mask'||key==='colors';
+  if(!source||!(values instanceof Float32Array)||values.length!==vertices*width||
+     !values.every(v=>Number.isFinite(v)&&(!normalized||v>=0&&v<=1)))
+   throw new Error('Missing or invalid '+key+' from the topology worker.');
+ }
+ const data=result.render, tuple=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+ if(!(data?.normals instanceof Float32Array)||data.normals.length!==positions.length||!data.normals.every(Number.isFinite)||
+   ![data.min,data.max,data.center].every(tuple)||data.min.some((v,k)=>v>data.max[k])||
+   !Number.isFinite(data.radius)||data.radius<0)
+  throw new Error('Invalid render data from the topology worker.');
+}
+
 if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalScope){
  globalThis.addEventListener('message',({data})=>{
   const id=data?.id;

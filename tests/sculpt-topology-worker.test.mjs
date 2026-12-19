@@ -98,3 +98,20 @@ test('worker preserves UV0 and UV1 buffers without neutering either source',asyn
  assert.deepEqual(out.mesh.uv,mesh.uv);assert.deepEqual(out.mesh.uv1,mesh.uv1);
  assert.equal(mesh.uv1.byteLength,32);client.dispose();
 });
+
+import * as protocol from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
+test('viewport result validation refuses bad indices, missing paint or UVs and invalid render data',()=>{
+ const mesh={...square(),colors:new Float32Array(16).fill(.5)};
+ const result=runTopologyJob({mesh,options});
+ assert.doesNotThrow(()=>protocol.validateTopologyWorkerResult(result,mesh,options));
+ const wrongIndices=result.mesh.indices.slice();wrongIndices[0]=9999;
+ assert.throws(()=>protocol.validateTopologyWorkerResult({...result,mesh:{...result.mesh,indices:wrongIndices}},mesh,options),/invalid triangle index/i);
+ const {colors,...missingPaint}=result.mesh;
+ assert.throws(()=>protocol.validateTopologyWorkerResult({...result,mesh:missingPaint},mesh,options),/missing or invalid colors/i);
+ assert.throws(()=>protocol.validateTopologyWorkerResult({...result,render:{...result.render,radius:NaN}},mesh,options),/invalid render data/i);
+ assert.throws(()=>protocol.validateTopologyWorkerResult({...result,operations:3},mesh,options),/invalid operation count/i);
+});
+test('viewport result validation refuses partial mirror groups',()=>{
+ const mesh=square(),result=runTopologyJob({mesh,options});
+ assert.throws(()=>protocol.validateTopologyWorkerResult({...result,operations:1},mesh,{...options,mirror:{axis:'x'}}),/invalid operation count/i);
+});

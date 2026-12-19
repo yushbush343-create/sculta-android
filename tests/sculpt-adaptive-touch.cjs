@@ -235,6 +235,22 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(afterPaintedEdit.idx,beforePaintedEdit.idx);
    assert.deepEqual(afterPaintedEdit.colors.slice(0,3),[.125,.25,.5]);
   }
+  if(process.env.SCULTA_ADAPTIVE_INVALID==='1'){
+   await dab();
+   const beforeInvalid=await mesh();
+   await page.evaluate(()=>{
+    const view=qaView;view.adaptiveWorker?.dispose();
+    view.adaptiveWorker={async run(source){
+     const indices=source.indices.slice();indices[0]=999999;
+     return {operations:1,mesh:{...source,indices}};
+    },cancel(){},dispose(){}};
+   });
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/invalid triangle index/i}).waitFor();
+   assert.deepEqual(await mesh(),beforeInvalid);
+   await page.evaluate(()=>{qaView.adaptiveWorker=null;});
+   console.log('PASS: malformed worker result refused before changing geometry');
+  }
   await page.evaluate(()=>loadAdaptiveFixture('tertiary'));await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.tap('#sculpt-mode-toggle');await dab();
@@ -253,7 +269,8 @@ const server=http.createServer((req,res)=>{
     view.adaptiveWorker={async run(source){
      const indices=new Uint32Array(source.indices.length);
      for(let i=0;i<indices.length;i+=3)indices.set(source.indices.subarray(indices.length-i-3,indices.length-i),i);
-     return {operations:1,mesh:{...source,positions:source.positions.map(x=>x+5),indices}};
+     return {operations:1,mesh:{...source,positions:source.positions.map(x=>x+5),indices},
+      render:{normals:new Float32Array(source.positions.length),min:[4,4,4],max:[6,6,6],center:[5,5,5],radius:3}};
     },cancel(){},dispose(){}};
    });
    await page.tap('#sculpt-adaptive');
