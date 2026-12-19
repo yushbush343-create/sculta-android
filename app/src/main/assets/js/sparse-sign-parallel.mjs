@@ -21,7 +21,7 @@ function sendShard(port,blocks,triangles,settings){
   },{once:true});
   port.addEventListener('error',()=>reject(Error('Sparse sign worker failed.')),{once:true});
   port.addEventListener('messageerror',()=>reject(Error('Sparse sign worker data could not be read.')),{once:true});
-  try{port.postMessage({triangles,blocks,settings},blocks.map(b=>b.values.buffer));}
+  try{port.postMessage({triangles,blocks,settings},[triangles.buffer,...blocks.map(b=>b.values.buffer)]);}
   catch(error){reject(error);}
  });
  const timer=setTimeout(()=>rejectTask(Error('Sparse sign worker timed out.')),4000);
@@ -66,7 +66,12 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
  const progress=()=>onProgress?.({stage:'sign',completed,total:chunks});
  progress();
  try{
-  for(const blocks of shards)tasks.push(runShard?runShard(blocks,signTriangles,settings):sendShard(createWorker(),blocks,signTriangles,settings));
+  // Each transfer owns its triangle copy. Keep the plan's source intact
+  // for serial fallback instead of cloning once per worker hop.
+  for(const blocks of shards){
+   const triangles=signTriangles.slice();
+   tasks.push(runShard?runShard(blocks,triangles,settings):sendShard(createWorker(),blocks,triangles,settings));
+  }
   const results=await Promise.all(tasks.map((task,i)=>task.promise.then(blocks=>{
    const expected=new Set(shards[i].map(blockKey));
    if(!Array.isArray(blocks)||blocks.length!==expected.size||blocks.some(block=>!Array.isArray(block?.origin)||

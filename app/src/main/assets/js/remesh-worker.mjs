@@ -13,7 +13,7 @@ function requestSignShard(blocks,triangles,settings){
   const promise=new Promise((resolve,reject)=>{
     rejectTask=reject;signReplies.set(id,{resolve,reject});
     timer=setTimeout(()=>reject(Error('Sparse sign worker timed out.')),4000);
-    try{self.postMessage({signRequest:{id,blocks,triangles,settings}},blocks.map(block=>block.values.buffer));}
+    try{self.postMessage({signRequest:{id,blocks,triangles,settings}},[triangles.buffer,...blocks.map(block=>block.values.buffer)]);}
     catch(error){reject(error);}
   });
   return {promise,close(){

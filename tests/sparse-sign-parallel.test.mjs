@@ -38,6 +38,24 @@ test('parallel block signing transfers owned arrays and matches the serial field
  assert.equal(ports.length,2);assert.ok(ports.every(p=>p.closed&&p.sent.blocks[0].values.byteLength===0));
 });
 
+test('parallel sign scheduling sends an independently owned triangle buffer to each shard',async()=>{
+ const input=mesh(),options={voxelSize:.125,signMode:'scanline'};
+ const expected=voxelizeSparseMesh(input,options),plan=prepareSparseField(input,options),buffers=[];
+ const {signSparseBatch}=await import('../app/src/main/assets/js/sparse-sign-core.mjs');
+ const result=await parallel.signSparseField(plan,{hardwareConcurrency:8,minScanSamples:0,
+  runShard(blocks,triangles,settings){
+   buffers.push(triangles.buffer);
+   const data=structuredClone({blocks,triangles},{transfer:[triangles.buffer,...blocks.map(b=>b.values.buffer)]});
+   return {promise:Promise.resolve(signSparseBatch(data.blocks,data.triangles,settings)),close(){}};
+  }
+ });
+ assert.equal(result.signingWorkers,2);
+ assert.equal(new Set(buffers).size,2);
+ assert.ok(buffers.every(b=>b.byteLength===0));
+ assert.ok(plan.signTriangles.byteLength>0,'Serial fallback retains its own source triangles.');
+ assert.deepEqual([...result.field.samples()],[...expected.field.samples()]);
+});
+
 test('bad parallel magnitudes fall back atomically to serial signing',async()=>{
  const source=mesh(),opts={voxelSize:.24,origin:[.019,-.033,.043]},plan=prepareSparseField(source,opts),serial=voxelizeSparseMesh(source,opts),ports=[];
  const unsigned=[...plan.field.samples()];

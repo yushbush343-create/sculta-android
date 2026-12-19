@@ -33,6 +33,24 @@ const server=http.createServer((req,res)=>{
     }
    };
   });
+  if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1')await page.addInitScript(()=>{
+   const Native=window.Worker;window.qaShardTransfers=[];
+   window.Worker=class extends Native{
+    constructor(url,options){
+     super(url,options);
+     this.qaSign=String(url).endsWith('/sparse-sign-worker.mjs');
+    }
+    postMessage(data,transfer){
+     if(this.qaSign){
+      const size=data.triangles.byteLength,owned=transfer.includes(data.triangles.buffer);
+      const result=super.postMessage(data,transfer);
+      qaShardTransfers.push({size,owned,detached:data.triangles.byteLength===0});
+      return result;
+     }
+     return super.postMessage(data,transfer);
+    }
+   };
+  });
   if(process.env.SCULTA_SPARSE_MESSAGE_ERROR==='1')await page.addInitScript(()=>{
    const Native=window.Worker;
    window.Worker=class extends Native{
@@ -1158,6 +1176,7 @@ const server=http.createServer((req,res)=>{
    await page.locator('.scene-item').filter({hasText:'ParallelScanSolid'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    const old=await read();
+   if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1')await page.evaluate(()=>{qaShardTransfers.length=0;});
    let serial,serialWork;
    const times=[];
    for(const parallel of [false,true]){
@@ -1185,6 +1204,12 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{window.snapshot=null;});
     await page.selectOption('#export-format','glb');await page.tap('#export-button');
     fs.writeFileSync(process.env.SCULTA_PARALLEL_GLB,Buffer.from(await waitSnapshot(),'base64'));
+   }
+   if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1'){
+    const transferred=await page.evaluate(()=>qaShardTransfers);
+    assert.equal(transferred.length,2);
+    assert.ok(transferred.every(t=>t.size>0&&t.owned&&t.detached),JSON.stringify(transferred));
+    console.log('PASS owned triangle buffers transferred to sibling signing workers',JSON.stringify(transferred));
    }
    console.log('PASS both scanline workers match serial without repeating primary ray tests',JSON.stringify({serialWork,times}));
   }
