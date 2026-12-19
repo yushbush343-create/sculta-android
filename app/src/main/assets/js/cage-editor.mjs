@@ -81,6 +81,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       sync();
       button('move').textContent=moving?'Tap surface · Cancel':'Move point';
       button('insert-loop').disabled=!!preview||!!guideJob||bent.checked||ids.length!==2;
+      el('loop-position').disabled=!!preview||!!guideJob||bent.checked;
       button('quad').textContent=auto?'Auto quad · On':'Auto quad · Off';
       const display=preview??cage;
       if(cage.bands) axis.selectedIndex=cage.bands.axis;
@@ -364,7 +365,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         else if(action==='clear') ids=[];
         else if(['loop','ring'].includes(action)) ids=trace(cage,ids,action);
         else if(action==='insert-loop'){
-          const start=cage.points.length,next=insertQuadLoop(cage,ids);
+          const start=cage.points.length,next=insertQuadLoop(cage,ids,+el('loop-position').value);
           commit(next,Array.from({length:next.points.length-start},(_,i)=>start+i));
           return;
         }

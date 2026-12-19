@@ -216,15 +216,20 @@ export function trace(cage,ids,mode) {
 
 // Walk the opposite edges of one strip. Splitting every crossed face in
 // the same edit avoids a T-junction on the far side of a shared edge.
-export function insertQuadLoop(cage,ids){
+export function insertQuadLoop(cage,ids,fraction=.5){
   const {links,winding,pinched}=inspect(cage);
   check(ids.length===2&&links.get(key(...ids))?.length,'Pick both ends of an edge on the cage.');
-  check(!winding&&!pinched.length,'Fix folded winding or pinched vertices before inserting a loop.');
-  const pending=[ids],seen=new Set(),split=new Map(),midpoints=new Map();
+  check(!winding&&!pinched.length,'Fix winding conflicts or pinched vertices before inserting a loop.');
+  check(Number.isFinite(fraction)&&fraction>=.1&&fraction<=.9,'Loop placement must be between 10% and 90%.');
+  const pending=[ids],directions=new Map(),split=new Map(),midpoints=new Map();
   for(let cursor=0;cursor<pending.length;cursor++){
     const [a,b]=pending[cursor],id=key(a,b);
-    if(seen.has(id))continue;
-    seen.add(id);
+    const ordered=directions.get(id);
+    if(ordered){
+      check(fraction===.5||ordered[0]===a,'This loop reverses sides. Use centered placement.');
+      continue;
+    }
+    directions.set(id,[a,b]);
     for(const face of links.get(id)){
       check(face.length===4,'A loop cannot enter a triangle. Use a continuous quad strip.');
       const edge=pairs(face).findIndex(([u,v])=>key(u,v)===id);
@@ -235,14 +240,15 @@ export function insertQuadLoop(cage,ids){
       }
       check(split.size<512,'This strip exceeds the 512-quad loop limit.');
       split.set(face,edge);
-      pending.push([face[(edge+2)%4],face[(edge+3)%4]]);
+      const opposite=[face[(edge+3)%4],face[(edge+2)%4]];
+      pending.push(face[edge]===a?opposite:opposite.reverse());
     }
   }
   const points=cage.points.slice(),mid=(a,b)=>{
     const id=key(a,b),saved=midpoints.get(id);
     if(saved!==undefined)return saved;
-    const p=points[a],q=points[b],next=points.length;
-    points.push(p.map((v,k)=>(v+q[k])*.5));
+    const [u,v]=directions.get(id),p=points[u],q=points[v],next=points.length;
+    points.push(p.map((value,k)=>fraction===.5?(value+q[k])*.5:value+(q[k]-value)*fraction));
     midpoints.set(id,next);return next;
   };
   const faces=cage.faces.flatMap(face=>{

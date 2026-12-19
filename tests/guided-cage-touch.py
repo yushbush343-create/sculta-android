@@ -53,6 +53,8 @@ with sync_playwright() as p:
     page.tap('[data-cage=face]')
     assert '1/1 quads' in page.inner_text('#cage-report')
     if os.environ.get('SCULTA_CAGE_INSERT_LOOP')=='1':
+        off_center=os.environ.get('SCULTA_CAGE_LOOP_PLACEMENT')=='1'
+        if off_center:page.select_option('#cage-loop-position','.25')
         page.tap('[data-cage=clear]')
         canvas.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
         box=canvas.bounding_box()
@@ -65,6 +67,14 @@ with sync_playwright() as p:
         page.evaluate('window.NativeBridge={saveExport:(n,m,b)=>window.data=b}')
         page.tap('[data-cage=export]')
         split_obj=page.evaluate('atob(window.data)')
+        if off_center:
+            from math import dist
+            v=[tuple(map(float,line.split()[1:])) for line in split_obj.splitlines() if line.startswith('v ')]
+            assert len(v)==6
+            expected=[tuple(v[a][k]+.25*(v[b][k]-v[a][k]) for k in range(3)) for a,b in [(0,1),(3,2)]]
+            assert all(min(dist(p,q) for q in v[4:])<2e-6 for p in expected),(v,expected)
+            page.select_option('#cage-loop-position','.5')
+            print('PASS ordered touch selection places the entire loop at 25%')
         if file:=os.environ.get('SCULTA_CAGE_INSERT_LOOP_OBJ'):Path(file).write_text(split_obj)
         page.tap('[data-cage=undo]');expect(page.locator('#cage-report')).to_contain_text('1/1 quads')
         page.tap('[data-cage=redo]');expect(page.locator('#cage-report')).to_contain_text('2/2 quads')

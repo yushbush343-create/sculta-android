@@ -27,3 +27,15 @@ test('inserting a loop around a closed cuboid stays manifold and stops before tr
  const triangle={...strip,faces:[strip.faces[0],[1,2,4],[2,5,4]]};
  assert.throws(()=>retopo.insertQuadLoop(triangle,[0,3]),/triangle/i);
 });
+
+test('off-center loop insertion follows selected edge direction consistently across all crossed quads',()=>{
+ const a=retopo.insertQuadLoop(strip,[0,3],.25),b=retopo.insertQuadLoop(strip,[3,0],.25);
+ for(const [cage,y] of [[a,.25],[b,.75]]){
+  const inserted=cage.points.slice(strip.points.length);
+  assert.equal(inserted.length,3);
+  assert.ok(inserted.every(point=>point[1]===y));
+  assert.deepEqual(new Set(inserted.map(point=>point[0])),new Set([0,1,2]));
+  assert.equal(retopo.inspect(cage).winding,0);
+ }
+ assert.throws(()=>retopo.insertQuadLoop(strip,[0,3],1),/placement|between/i);
+});
