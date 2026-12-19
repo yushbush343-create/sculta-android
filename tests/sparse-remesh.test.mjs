@@ -359,3 +359,16 @@ test('wrapped UV charts project shared corners on the side selected by each face
  assert.equal(output.uvAlt[output.indices[0]*2],1);
  assert.equal(output.uvAlt[output.indices[3]*2],0);
 });
+
+test('wrapped source neighbors preserve a seam jump smaller than half a UV unit',async()=>{
+ const {transferSparseUv}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const positions=Float32Array.of(0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,-1,0,0);
+ const part={positions,indices:Uint32Array.of(0,1,2,3,4,5),
+   uv:Float32Array.of(.1,0,.2,0,.1,1,.4,0,.4,1,.3,0)};
+ const output={positions:Float32Array.of(0,0,0,1,0,0,0,1,0,-1,0,0),indices:Uint32Array.of(0,1,2,0,2,3)};
+ const info={triangleChart:Uint16Array.of(0,0),chartCount:1,internalSeams:1,seamPairs:Uint32Array.of(0,1)};
+ transferSparseUv(part,output,info);
+ assert.equal(output.positions.length/3,6);
+ assert.equal(output.uv[output.indices[0]*2],Math.fround(.1));
+ assert.equal(output.uv[output.indices[3]*2],Math.fround(.4));
+});

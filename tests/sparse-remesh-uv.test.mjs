@@ -48,6 +48,7 @@ test('a wrapped UV seam within one connected island is flagged separately',async
  const result=charts.classifyRemeshUvCharts({positions:p.array,indices:Uint32Array.from(mesh.index.array),uv:mesh.attributes.uv.array});
  assert.equal(result.chartCount,1);
  assert.equal(result.internalSeams,1);
+ assert.deepEqual(result.seamPairs,Uint32Array.of(0,15));
 });
 
 test('new quad cages reproject both UV sets without splitting the diagonal of a panel',async()=>{

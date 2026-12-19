@@ -60,9 +60,10 @@ export function classifyRemeshUvCharts({positions,indices,uv,uvAlt,materialIds}=
   }
   triangleChart[f]=compact.get(label);
  }
- let internalSeams=0;
- for(let i=0;i<cuts.length;i+=2)if(triangleChart[cuts[i]]===triangleChart[cuts[i+1]])internalSeams++;
+ const wrapped=[];
+ for(let i=0;i<cuts.length;i+=2)if(triangleChart[cuts[i]]===triangleChart[cuts[i+1]])wrapped.push(cuts[i],cuts[i+1]);
+ const internalSeams=wrapped.length/2;
  const chartMaterials=materialIds&&new Uint8Array(compact.size);
  if(chartMaterials)for(let f=0;f<n;f++)chartMaterials[triangleChart[f]]=materialIds[f];
- return {triangleChart,chartCount:compact.size,internalSeams,...(chartMaterials?{chartMaterials}:{})};
+ return {triangleChart,chartCount:compact.size,internalSeams,...(internalSeams?{seamPairs:Uint32Array.from(wrapped)}:{}),...(chartMaterials?{chartMaterials}:{})};
 }
