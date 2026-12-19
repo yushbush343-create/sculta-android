@@ -72,3 +72,18 @@ test('refitting moved sculpt vertices updates the next pick and rejects an unrel
  assert.equal(cache.refit(mesh,new Set([center])),false);
  assert.equal(cache.find(mesh,ray),undefined);
 });
+
+test('cold ray index construction keeps all leaf faces and does not copy child triangle partitions',()=>{
+ const mesh=fixture(),pending=[],cache=new picking.SculptMaskRayCache(fn=>pending.push(fn));
+ const slice=Array.prototype.slice;
+ const sizes=[];
+ Array.prototype.slice=function(start,end){
+  if(this[0]?.mid&&this.length>8)sizes.push(this.length);
+  return slice.call(this,start,end);
+ };
+ try{cache.warm(mesh);while(pending.length)pending.shift()();}
+ finally{Array.prototype.slice=slice;}
+ assert.deepEqual(sizes,[]);
+ const faces=cache.entry.leaves.flatMap(leaf=>leaf.faces);
+ assert.deepEqual(faces.slice().sort((a,b)=>a-b),Array.from({length:mesh.geometry.index.count/3},(_,i)=>i));
+});

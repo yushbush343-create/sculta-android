@@ -34,32 +34,53 @@ function* build({positions:p,indices}){
   faces.push({id:i/3,low,high,mid:low.map((v,k)=>(v+high[k])*.5)});
   if(faces.length%1024===0)yield;
  }
- function* tree(list,parent=null,depth=0){
+ // Partition one shared face array in place. Deterministic face IDs break
+ // centroid ties, while median selection guarantees balanced child sizes.
+ function* partition(start,end,mid,axis){
+  const less=(a,b)=>a.mid[axis]===b.mid[axis]?a.id<b.id:a.mid[axis]<b.mid[axis];
+  let work=0;
+  while(end-start>1){
+   const pivot=faces[(start+end)>>>1];
+   let left=start,right=end-1;
+   while(left<=right){
+    while(less(faces[left],pivot)){left++;if(++work%2048===0)yield;}
+    while(less(pivot,faces[right])){right--;if(++work%2048===0)yield;}
+    if(left<=right){
+     const item=faces[left];faces[left++]=faces[right];faces[right--]=item;
+     if(++work%2048===0)yield;
+    }
+   }
+   if(mid<=right)end=right+1;
+   else if(mid>=left)start=left;
+   else return;
+  }
+ }
+ function* tree(start,end,parent=null,depth=0){
   const box=new Box3(),node={box,parent,depth};
-  let counted=0;
-  for(const {low,high} of list){
+  for(let i=start;i<end;i++){
+   const {low,high}=faces[i];
    box.expandByPoint(lower.fromArray(low));
    box.expandByPoint(upper.fromArray(high));
-   if(++counted%2048===0)yield;
+   if((i-start+1)%2048===0)yield;
   }
   // Flat boxes need a small guard band for rays that hit shared triangle
   // edges, where local matrix roundoff can otherwise skip a valid leaf.
   padBox(box);
-  if(list.length<=8){
-   node.faces=list.map(f=>f.id);
-   for(const id of node.faces)faceLeaf[id]=leaves.length;
+  if(end-start<=8){
+   node.faces=[];
+   for(let i=start;i<end;i++){
+    const id=faces[i].id;node.faces.push(id);faceLeaf[id]=leaves.length;
+   }
    leaves.push(node);
    return node;
   }
-  const size=box.getSize(lower).toArray(),axis=size.indexOf(Math.max(...size));
-  list.sort((a,b)=>a.mid[axis]-b.mid[axis]||a.id-b.id);
-  const mid=list.length>>>1;
-  if(list.length>2048)yield;
-  node.left=yield* tree(list.slice(0,mid),node,depth+1);
-  node.right=yield* tree(list.slice(mid),node,depth+1);
+  const size=box.getSize(lower).toArray(),axis=size.indexOf(Math.max(...size)),mid=(start+end)>>>1;
+  yield* partition(start,end,mid,axis);
+  node.left=yield* tree(start,mid,node,depth+1);
+  node.right=yield* tree(mid,end,node,depth+1);
   return node;
  }
- const root=yield* tree(faces);
+ const root=yield* tree(0,faces.length);
  const offsets=new Uint32Array(p.length/3+1),incidence=new Uint32Array(indices.length);
  for(let i=0;i<indices.length;i++){offsets[indices[i]+1]++;if(i%4096===4095)yield;}
  for(let i=1;i<offsets.length;i++)offsets[i]+=offsets[i-1];

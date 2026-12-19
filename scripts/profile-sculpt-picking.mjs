@@ -1,15 +1,34 @@
 // CPU-only: warmed exact face/point comparisons on dense sculpt geometry.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {SculptMaskRayCache} from '../app/src/main/assets/js/sculpt-mask-ray.mjs';
+
+const reference=process.argv[2];
+const file='app/src/main/assets/js/sculpt-mask-ray.mjs';
+const input=new URL('../'+file,import.meta.url);
+let Previous;
+if(reference){
+ const source=execFileSync('git',['show',reference+':'+file],{encoding:'utf8'}).replace(
+  /from '(\.\.\/vendor\/three\/build\/three.module.js)'/,(_,path)=>"from '"+new URL(path,input).href+"'");
+ Previous=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).SculptMaskRayCache;
+}
 
 function profile(geometry,name){
  const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({side:T.DoubleSide}));
  mesh.rotation.set(.12,-.14,.08);mesh.scale.set(1.07,.94,1.13);mesh.updateMatrixWorld();
- const pending=[],cache=new SculptMaskRayCache(fn=>pending.push(fn));
- const start=performance.now();cache.warm(mesh);
- for(let i=0;pending.length;i++){assert.ok(i<4000);pending.shift()();}
- const build=performance.now()-start;
+ const create=Type=>{
+  const pending=[],cache=new Type(fn=>pending.push(fn)),start=performance.now();
+  cache.warm(mesh);
+  for(let i=0;pending.length;i++){assert.ok(i<4000);pending.shift()();}
+  return {cache,ms:performance.now()-start};
+ };
+ const {cache,ms:build}=create(SculptMaskRayCache);
+ const builds=[[],[]];
+ if(Previous)for(let i=-2;i<7;i++)for(const k of (i%2?[1,0]:[0,1])){
+  const {ms}=create(k?SculptMaskRayCache:Previous);
+  if(i>=0)builds[k].push(ms);
+ }
  assert.ok(cache.entry);
  const rays=Array.from({length:64},(_,i)=>{
   const x=((i*23)%64+.39)/63*2.6-1.3,y=((i*41)%64+.27)/63*2.6-1.3;
@@ -32,7 +51,8 @@ function profile(geometry,name){
   if(i>=0)timings[k].push(performance.now()-begin);
  }
  console.log(JSON.stringify({name,vertices:geometry.attributes.position.count,triangles:geometry.index.count/3,
-  hits,misses:rays.length-hits,buildMs:+build.toFixed(2),maxTriangles,exact:true,
+  hits,misses:rays.length-hits,buildMs:+build.toFixed(2),
+  ...(Previous?{medianBuildMs:builds.map(a=>+a.sort((x,y)=>x-y)[3].toFixed(2))}:{}),maxTriangles,exact:true,
   median64RaysMs:timings.map(a=>+a.sort((x,y)=>x-y)[4].toFixed(2))}));
  mesh.material.dispose();geometry.dispose();
 }
