@@ -31,10 +31,10 @@ self.onmessage = async ({data}) => {
     return;
   }
   try {
-    const {parts,resolution,budget,preserve,method='standard',parallel=false,signMode='winding'}=data;
+    const {parts,resolution,budget,preserve,method='standard',parallel=false,signMode='winding',adaptiveDensity=false}=data;
     let result;
     if(method==='sparse'){
-      const report={onProgress:progress=>self.postMessage({progress}),runShard:parallel?requestSignShard:undefined,signMode};
+      const report={onProgress:progress=>self.postMessage({progress}),runShard:parallel?requestSignShard:undefined,signMode,adaptiveDensity};
       result=await runSparsePreviewInWorker(parts,resolution,budget,preserve,report);
     }
     else if(method==='standard'){

@@ -4,6 +4,7 @@ import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
+import {fitSparseTriangleBudget} from './sparse-adaptive-density.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 import {signSparseField} from './sparse-sign-parallel.mjs';
 
@@ -46,9 +47,9 @@ function samplingOptions({plan,resolution},onProgress){
  return {origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,
   onProgress:event=>onProgress?.({...event,resolution})};
 }
-function finish({plan,source,uvCharts,parts,resolution,budget},band,preserve,emit){
- emit({stage:'surface',completed:0,total:1});
- const {positions,indices}=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:budget});
+function finish({plan,source,uvCharts,parts,resolution,budget},band,preserve,emit,prepared){
+ if(!prepared)emit({stage:'surface',completed:0,total:1});
+ const {positions,indices}=prepared??reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:budget});
  const originalVolume=getVolume(source.positions,source.indices,plan.center);
  let volume=getVolume(positions,indices,plan.center);
  if(!(originalVolume>0)||!(volume>0)||!Number.isFinite(originalVolume)||!Number.isFinite(volume))
@@ -78,14 +79,22 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgre
  return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
 }
 
-export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding'}={}){
+export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false}={}){
  const auto=resolution==='auto',attemptedResolutions=[];
  for(const cells of auto?[40,24,16]:[resolution]){
   attemptedResolutions.push(cells);
   try{
    const job=prepare(parts,cells,budget),options={...samplingOptions(job,onProgress),signMode};
+   if(adaptiveDensity&&job.uvCharts)throw Error('Detail-aware output currently needs an untextured source.');
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
-   return {...finish(job,band,preserve,options.onProgress),signingWorkers:band.signingWorkers,
+   let prepared,rawTriangles;
+   if(adaptiveDensity){
+    options.onProgress({stage:'surface',completed:0,total:1});
+    const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
+    rawTriangles=raw.indices.length/3;
+    prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
+   }
+   return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
     signMode:band.signMode,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations};
   }catch(error){

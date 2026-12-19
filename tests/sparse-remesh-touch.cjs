@@ -344,6 +344,45 @@ const server=http.createServer((req,res)=>{
   }
   assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
+  if(process.env.SCULTA_SPARSE_DENSITY==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const box=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshStandardMaterial());box.name='DensityTest';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(box,{binary:true}));
+    await onNativeImport('DensityTest.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'DensityTest'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const base=await read();
+   if(process.env.SCULTA_DENSITY_PROJECT_PATH){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    fs.writeFileSync(process.env.SCULTA_DENSITY_PROJECT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+   }
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','16');
+   await page.fill('#remesh-budget','1000');
+   await page.check('#remesh-adaptive');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/Watertight.*reduced from/}).waitFor();
+   assert.deepEqual(await read(),base);
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const compact=await read();
+   assert.ok(compact.idx.length/3<=1000);
+   await page.tap('#undo-button');assert.deepEqual(await read(),base);
+   await page.tap('#redo-button');assert.deepEqual(await read(),compact);
+   if(process.env.SCULTA_DENSITY_EXPORT_PATH){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','glb');await page.tap('#export-button');
+    fs.writeFileSync(process.env.SCULTA_DENSITY_EXPORT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+   }
+   console.log('PASS detail-aware Sparse output stays watertight inside a budget the original reconstruction exceeds');
+  }
+
   assert.deepEqual(errors,[]);
   console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask/color/UV refusal, RGBA and textured UV projection, undo/redo, and project reopening');
  }finally{await b.close();server.close();}

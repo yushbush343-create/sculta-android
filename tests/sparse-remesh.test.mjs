@@ -88,3 +88,42 @@ test('auto sparse resolution selects the finest fixed grid that fits the actual 
  assert.throws(()=>sparse.runSparseAutoRemesh([input],1000),/no sparse grid fits/i);
  assert.throws(()=>sparse.runSparseAutoRemesh([{...input,indices:input.indices.slice(0,-3)}],4000),/closed.*mesh/i);
 });
+
+test('detail-aware sparse output fits a tight budget on flat areas while preserving volume and mask',async()=>{
+ const input=box();
+ input.mask=Float32Array.from({length:input.positions.length/3},(_,i)=>(input.positions[i*3]+1)/2);
+ await assert.rejects(sparse.runSparsePreviewInWorker([input],16,1000,true),/triangle budget/i);
+ const out=await sparse.runSparsePreviewInWorker([input],16,1000,true,{adaptiveDensity:true});
+ assert.ok(out.rawTriangles>1000&&out.indices.length/3<=1000);
+ assert.equal(buildSculptConnectivity(out.positions,out.indices).boundaryCount,0);
+ assert.ok(Math.abs(out.volume-8)<1e-5);
+ assert.ok(out.mask.every((v,i)=>Math.abs(v-(out.positions[3*i]+1)/2)<1e-4));
+});
+
+test('detail-aware output keeps a hollow shell closed and refuses textured sources',async()=>{
+ const shell=box(),inside=box();
+ const inner=Float32Array.from(inside.positions,p=>p*.45);
+ const joined=Float32Array.from([...shell.positions,...inner]);
+ const offset=shell.positions.length/3;
+ const idx=Uint32Array.from([...shell.indices,...inside.indices.map((i,k)=>offset+inside.indices[k%3===0?k:k%3===1?k+1:k-1])]);
+ const hollow={positions:joined,indices:idx};
+ const out=await sparse.runSparsePreviewInWorker([hollow],16,1000,true,{adaptiveDensity:true,signMode:'scanline'});
+ const topo=buildSculptConnectivity(out.positions,out.indices);
+ assert.equal(topo.boundaryCount,0);
+ assert.ok(out.rawTriangles>out.indices.length/3);
+ let shells=0;
+ const visited=new Set();
+ for(let i=0;i<topo.faces.length;i++){
+  if(visited.has(i))continue;
+  shells++;visited.add(i);
+  const queue=[i];
+  for(let j=0;j<queue.length;j++)for(let k=0;k<3;k++){
+   const f=Math.floor(topo.twin[3*queue[j]+k]/3);
+   if(!visited.has(f)){visited.add(f);queue.push(f);}
+  }
+ }
+ assert.equal(shells,2);
+ assert.ok(Math.abs(out.volume-(8-.9**3))<1e-5);
+ const textured=new T.BoxGeometry(2,2,2);
+ await assert.rejects(sparse.runSparsePreviewInWorker([{...shell,uv:textured.attributes.uv.array}],16,1000,false,{adaptiveDensity:true}),/untextured source/i);
+});
