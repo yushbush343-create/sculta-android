@@ -313,3 +313,16 @@ test('bridge rows refuses a winding contradiction atomically',()=>{
  assert.throws(()=>edit(source,'bridge-rows',[3,4,5,6,7,8]),/bridge.*winding/i);
  assert.deepEqual(source,before);
 });
+
+test('reverse a selected draft face by unordered corners and repair a conflicting bridge',()=>{
+ const source=bridgeGap();
+ source.faces[1].reverse();
+ const before=structuredClone(source);
+ const fixed=edit(source,'reverse-face',[6,4,7,5]);
+ assert.deepEqual(fixed.faces[0],source.faces[0]);
+ assert.deepEqual(fixed.faces[1],[7,4,5,6],'The original first corner and diagonal must stay fixed.');
+ const bridged=edit(fixed,'bridge',[1,2,7,4]);
+ assert.equal(inspect(bridged).winding,0);
+ assert.deepEqual(source,before);
+ assert.throws(()=>edit(source,'reverse-face',[3,4,7]),/select the corners of one existing face/i);
+});

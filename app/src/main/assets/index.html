@@ -339,6 +339,7 @@
             <p>Tap the surface to add points. Tap a point to select or release it. Pick corners in perimeter order, then make a face. Drag to orbit.</p>
             <div class="sculpt-actions">
               <button data-cage="edge">Edge</button><button data-cage="face">Make face</button>
+              <button data-cage="reverse-face" aria-describedby="cage-reverse-face-help">Reverse face</button>
               <button data-cage="clear">Deselect</button><button data-cage="mirror">Mirror X</button>
               <button data-cage="loop">Loop</button><button data-cage="ring">Ring</button><button data-cage="insert-loop">Insert loop</button>
               <button data-cage="slide">Slide 25%</button><button data-cage="relax">Relax</button>
@@ -352,6 +353,7 @@
               <button data-cage="move">Move point</button><button data-cage="quad">Auto quad · Off</button>
               <button data-cage="undo">Undo cage</button><button data-cage="redo">Redo cage</button>
             </div>
+            <p class="modifier-hint" id="cage-reverse-face-help">Reverse face: select all corners of one existing face.</p>
             <p class="modifier-hint" id="cage-bridge-rows-help">Bridge rows: tap 3–32 points along one open edge row, then the same number along the other row in the same direction.</p>
             <label title="Tap the first and second point in order">Insert loop position
               <select id="cage-loop-position"><option value=".25">25% from first point</option><option value=".5" selected>Centered</option><option value=".75">75% from first point</option></select>

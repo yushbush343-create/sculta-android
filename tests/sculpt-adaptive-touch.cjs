@@ -2030,6 +2030,40 @@ const server=http.createServer((req,res)=>{
    await page.tap('[data-cage=bridge]');
    assert.match(await page.locator('#toast').textContent(),/Bridge winding conflicts/);
    assert.match(await report.textContent(),/2\/2 quads.*0 winding conflicts/);
+   if(process.env.SCULTA_CAGE_REVERSE_FACE==='1'){
+    const reverse=page.locator('[data-cage=reverse-face]');
+    assert.equal(await reverse.count(),1,'Expose a face winding correction in the cage editor.');
+    await page.tap('[data-cage=clear]');
+    assert.equal(await reverse.isDisabled(),true);
+    const snap=async ids=>page.evaluate(async ids=>{
+     const {cages}=await import('/js/retopo.mjs');
+     const {Vector3}=await import('/vendor/three/build/three.module.js');
+     const view=qaView,m=view.selectedObject,box=view.canvas.getBoundingClientRect();
+     return ids.map(i=>{
+      const p=new Vector3(...cages.get(m).points[i]).applyMatrix4(m.matrixWorld).project(view.camera);
+      return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+     });
+    },ids);
+    await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+    for(const point of await snap([6,4,7,5]))await page.touchscreen.tap(...point);
+    assert.ok(await reverse.isEnabled());
+    await reverse.tap();
+    const right=()=>page.evaluate(async()=>{
+     const {cages}=await import('/js/retopo.mjs');
+     return Array.from(cages.get(qaView.selectedObject).faces[1]);
+    });
+    assert.deepEqual(await right(),[7,4,5,6]);
+    await page.tap('[data-cage=undo]');assert.deepEqual(await right(),[7,6,5,4]);
+    await page.tap('[data-cage=redo]');assert.deepEqual(await right(),[7,4,5,6]);
+    await page.tap('[data-cage=clear]');
+    await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+    for(const point of await snap([1,2,7,4]))await page.touchscreen.tap(...point);
+    await page.tap('[data-cage=bridge]');
+    assert.match(await report.textContent(),/3[/]3 quads.*0 winding conflicts/);
+    await page.tap('[data-cage=export]');
+    if(process.env.SCULTA_CAGE_REVERSE_OBJ)fs.writeFileSync(process.env.SCULTA_CAGE_REVERSE_OBJ,await page.evaluate(()=>atob(snapshot)));
+    console.log('PASS reverse face repairs the blocked bridge with exact undo/redo');
+   }
    await page.tap('#cage-toggle');
    console.log('PASS correctly wound cage bridge from ordered touch, export and exact undo/redo');
   }

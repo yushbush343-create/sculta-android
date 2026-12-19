@@ -4,6 +4,7 @@ import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 export const cages = new WeakMap();
 const key = (a,b) => a<b ? a+','+b : b+','+a;
 const pairs = face => face.map((a,i)=>[a,face[(i+1)%face.length]]);
+const reverseFace = ([first,...rest]) => [first,...rest.reverse()];
 const reflect = ([x,y,z]) => [-x,y,z];
 const coord = p => p.map(v=>Math.round(v*1e6)).join(',');
 const vector = p => new Vector3(...p);
@@ -294,14 +295,20 @@ function orientBridge(faces,links){
     reverse=same;
   }
   // Keep each first corner and its original diagonal when reversing the strip.
-  return reverse?faces.map(([a,b,c,d])=>[a,d,c,b]):faces;
+  return reverse?faces.map(reverseFace):faces;
 }
 
 export function edit(cage,action,ids,snap=p=>p) {
   const {links,neighbors}=inspect(cage);
   let {points,edges,faces}=JSON.parse(JSON.stringify(cage));
   const [a,b,c,d]=ids;
-  if (action==='move') {
+  if(action==='reverse-face'){
+    const selected=new Set(ids);
+    const face=faces.findIndex(face=>face.length===ids.length&&face.every(i=>selected.has(i)));
+    check((ids.length===3||ids.length===4)&&selected.size===ids.length&&face>=0,
+      'Select the corners of one existing face.');
+    faces[face]=reverseFace(faces[face]);
+  } else if (action==='move') {
     check(ids.length===1,'Select one point');
     points[a]=snap(points[a]);
   } else if (action==='mirror') {
