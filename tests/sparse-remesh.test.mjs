@@ -417,7 +417,7 @@ test('sparse preview refuses a closed result that silently drops a detached tiny
  const p=big.attributes.position,positions=Float32Array.of(...p.array,...small.attributes.position.array);
  const indices=Uint32Array.of(...big.index.array,...Array.from(small.index.array,i=>i+p.count)),before=indices.slice();
  await assert.rejects(sparse.runSparsePreviewInWorker([{positions,indices}],16,12000,false,{signMode:'scanline'}),
-  /would change the closed shell topology/i);
+  /would change the closed shell topology.*Try Separate shell grids/i);
  assert.deepEqual(indices,before);
  const result=await sparse.runSparsePreviewInWorker([{positions,indices}],16,12000,false,{signMode:'scanline',localShells:true});
  assert.equal(closedShellSignature(result.positions,result.indices),'2:1,2:1');

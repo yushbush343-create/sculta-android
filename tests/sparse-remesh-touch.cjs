@@ -554,6 +554,7 @@ const server=http.createServer((req,res)=>{
    await page.locator('#remesh-result').filter({hasText:/would change the closed shell topology.*Original scene unchanged/i}).waitFor();
    assert.equal(await page.locator('#remesh-apply').isHidden(),true);
    assert.deepEqual(await read(),before);
+   assert.match(await page.locator('#remesh-result').textContent(),/Try Separate shell grids/);
    await page.check('#remesh-local-shells');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/i}).waitFor();
