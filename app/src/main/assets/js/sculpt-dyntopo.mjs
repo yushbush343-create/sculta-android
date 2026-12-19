@@ -150,12 +150,12 @@ export function validateAdaptiveCenters(centers){
 }
 
 // Bounded reference pass. Midpoint locality and conservative mask protection.
-export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,maxOperations=8,maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER}={}) {
+export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,maxOperations=8,maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,protectedFaceIds}={}) {
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
  if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
   throw new RangeError('Invalid topology capacity.');
  const samples=centers===undefined?[center]:validateAdaptiveCenters(centers);
- const local=new SculptStableFaces(mesh), pending=new Map();
+ const local=new SculptStableFaces(mesh,{protectedFaceIds}), pending=new Map();
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)
   throw new RangeError('Mesh already exceeds topology capacity.');
  const key=({a,b})=>a+':'+b;
@@ -191,7 +191,7 @@ export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,
 
 // Experimental adaptive scheduler: apply the mirror orbit together or not at all.
 export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targetLength,maxOperations=8,
- maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,mirror}={}){
+ maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,mirror,protectedFaceIds}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||
    !Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||
    !Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128)
@@ -199,7 +199,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
  if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
   throw new RangeError('Invalid topology capacity.');
  const samples=centers===undefined?[center]:validateAdaptiveCenters(centers);
- const local=new SculptStableFaces(mesh), info=adaptiveMirrorAxes(mirror).map(axis=>local.matchMirror(axis));
+ const local=new SculptStableFaces(mesh,{protectedFaceIds}), info=adaptiveMirrorAxes(mirror).map(axis=>local.matchMirror(axis));
  checkCommutingMirrorMaps(info);
  const maps=info.map(x=>Array.from(x.partner)), pending=new Map(),groupSizes=[];
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
@@ -474,8 +474,8 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #labels; #labelCounts; #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #uv1; #liveCount;
- constructor(mesh){
+ #faces=new Map(); #labels; #labelCounts; #protected; #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #uv1; #liveCount;
+ constructor(mesh,{protectedFaceIds}={}){
   const t=validateAdaptiveMesh(mesh);
   this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#colorWidth=mesh.colors?mesh.colors.length/(mesh.positions.length/3):3;this.#uv=mesh.uv?.slice();this.#uv1=mesh.uv1?.slice();
   this.#incident=t.vertexFaces.map(ids=>new Set(ids));
@@ -486,6 +486,13 @@ export class SculptStableFaces {
    this.#labels=new Map(mesh.faceIds.entries());
    this.#labelCounts=new Uint32Array(256);
    for(const id of mesh.faceIds)this.#labelCounts[id]++;
+  }
+  if(protectedFaceIds!==undefined){
+   if(!Array.isArray(protectedFaceIds)||protectedFaceIds.length>256||
+      new Set(protectedFaceIds).size!==protectedFaceIds.length||
+      protectedFaceIds.some(id=>!Number.isInteger(id)||!this.#labelCounts?.[id]))
+    throw new RangeError('Invalid protected face sets.');
+   if(protectedFaceIds.length)this.#protected=new Set(protectedFaceIds);
   }
  }
  matchMirror(options){
@@ -523,6 +530,7 @@ export class SculptStableFaces {
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const na=this.#neighbors(a), nb=this.#neighbors(b), count=na.get(b);
   const affected=[...new Set([...this.#incident[a],...this.#incident[b]])];
+  this.#protectFaces(affected);
   if(this.#labels&&new Set(affected.map(id=>this.#labels.get(id))).size>1)
    throw new SculptTopologyRejected('Collapse touches a face set boundary.');
   if(protectMasked&&this.#mask&&[...this.#incident[a],...this.#incident[b]].some(id=>this.#faces.get(id).some(v=>this.#mask[v]>0)))
@@ -586,6 +594,7 @@ export class SculptStableFaces {
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const faces=[...this.#incident[a]].filter(id=>this.#incident[b].has(id));
   if(!faces.length)throw new RangeError('Edge does not exist.');
+  this.#protectFaces(faces);
   if(protectMask&&this.#mask&&faces.some(id=>this.#faces.get(id).some(v=>this.#mask[v]>0)))
    throw new SculptTopologyRejected('Mirrored split touches a masked face.');
   if(this.#uv)this.#protectUvBoundary(this.#neighbors(a),this.#neighbors(b));
@@ -629,6 +638,10 @@ export class SculptStableFaces {
    this.#writeUv(m,uvMid);
   }
   return new Set(replacements.flat());
+ }
+ #protectFaces(faces){
+  if(this.#protected&&faces.some(id=>this.#protected.has(this.#labels.get(id))))
+   throw new SculptTopologyRejected('Refine touches a protected face set.');
  }
  #protectUvBoundary(a,b){
   // Indexed copies on different UV charts usually form open boundaries. Never

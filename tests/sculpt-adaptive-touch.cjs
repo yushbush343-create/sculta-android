@@ -1152,14 +1152,22 @@ const server=http.createServer((req,res)=>{
     const s=adaptiveFaceSets.get(qaView.selectedObject.geometry);
     return {ids:Array.from(s.ids),selected:s.selected,hidden:[...s.hidden],only:s.only};
    });
-   await dab();
+   await page.evaluate(()=>qaView.editRegion('isolate'));
+   const c=page.locator('#viewport-canvas');await c.scrollIntoViewIfNeeded();
+   const point=await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const box=qaView.canvas.getBoundingClientRect();
+    const p=new T.Vector3(.65,.1,0).applyMatrix4(qaView.selectedObject.matrixWorld).project(qaView.camera);
+    return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+   });
+   await page.touchscreen.tap(...point);
    const before=await mesh(),labels=await sets();
-   await page.evaluate(()=>adaptiveFaceSets.get(qaView.selectedObject.geometry).hidden.add(1));
+   assert.deepEqual(labels.hidden,[1]);assert.equal(labels.only,true);
+   function protectedFaces(m,state){
+    return state.ids.flatMap((id,i)=>id!==1?[]:[m.idx.slice(i*3,i*3+3).map(v=>m.p.slice(v*3,v*3+3).join(',')).join(';')]).sort();
+   }
+   const guarded=protectedFaces(before,labels);
    await page.selectOption('#sculpt-adaptive-detail','fine');
-   await page.tap('#sculpt-adaptive');
-   await page.locator('#sculpt-adaptive-status').filter({hasText:/Show all face sets/}).waitFor();
-   assert.deepEqual(await mesh(),before);
-   await page.evaluate(()=>adaptiveFaceSets.get(qaView.selectedObject.geometry).hidden.clear());
    await page.tap('#sculpt-adaptive');
    await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor();
    const result=await mesh(),output=await sets();
@@ -1167,6 +1175,8 @@ const server=http.createServer((req,res)=>{
    assert.equal(output.ids.length,result.idx.length/3);
    assert.deepEqual(new Set(output.ids),new Set([1,2]));
    assert.equal(output.selected,2);
+   assert.deepEqual(output.hidden,[1]);assert.equal(output.only,true);
+   assert.deepEqual(protectedFaces(result,output),guarded);
    await page.tap('#undo-button');assert.deepEqual(await mesh(),before);assert.deepEqual(await sets(),labels);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
    await page.evaluate(()=>{window.snapshot=null;});
@@ -1174,7 +1184,7 @@ const server=http.createServer((req,res)=>{
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('adaptive-face-sets.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
-   console.log('PASS adaptive face sets survive splits, history and reopening; hidden sets are guarded');
+   console.log('PASS adaptive refine edits the solo set and leaves every hidden triangle exact through history and reopening');
   }
   if(process.env.SCULTA_LAYER_MIRROR==='1'){
    await page.evaluate(async()=>{

@@ -200,3 +200,13 @@ test('face-set buffers transfer privately, survive history, and cannot be relabe
  assert.deepEqual(applySculptTopologyDelta(input,delta,'after'),output.mesh);
  client.dispose();
 });
+
+test('adaptive worker restricts refinement to non-protected labels and refuses unknown labels',()=>{
+ const mesh={...square(),faceIds:Uint8Array.of(7,9)};
+ assert.throws(()=>checkTopologyWorkerInputs(mesh,{...options,protectedFaceIds:[42]}),/protected face sets/i);
+ const output=runTopologyJob({mesh,options:{...options,protectedFaceIds:[9]}});
+ assert.ok(output.operations>0);
+ assert.equal(output.mesh.faceIds.filter(id=>id===9).length,1);
+ const idx=output.mesh.faceIds.indexOf(9),points=(m,ids)=>Array.from(ids,v=>Array.from(m.positions.subarray(v*3,v*3+3)));
+ assert.deepEqual(points(output.mesh,output.mesh.indices.subarray(idx*3,idx*3+3)),points(mesh,mesh.indices.subarray(3)));
+});

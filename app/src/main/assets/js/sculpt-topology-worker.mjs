@@ -16,6 +16,13 @@ export function checkTopologyWorkerInputs(mesh,options){
   const value=options?.[key]??maximum;
   if(!Number.isSafeInteger(value)||value<1||value>maximum)throw new RangeError('Topology worker capacity limit.');
  }
+ const protectedIds=options?.protectedFaceIds;
+ if(protectedIds!==undefined){
+  if(!Array.isArray(protectedIds)||protectedIds.length>256||new Set(protectedIds).size!==protectedIds.length)
+   throw new RangeError('Invalid protected face sets.');
+  const available=new Set(mesh.faceIds);
+  if(protectedIds.some(id=>!available.has(id)))throw new RangeError('Invalid protected face sets.');
+ }
  if(options?.mirror!==undefined)adaptiveMirrorAxes(options.mirror);
  if(options?.centers!==undefined)validateAdaptiveCenters(options.centers);
  const limit=options?.maxOperations??8;

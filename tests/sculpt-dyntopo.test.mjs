@@ -486,3 +486,16 @@ test('stable adaptive topology inherits face sets on splits and rejects a collap
  assert.deepEqual(single.current().faceIds,Uint8Array.of(7));
  assert.throws(()=>new SculptStableFaces({...input,faceIds:Uint8Array.of(3)}),/face sets/i);
 });
+
+test('restricted face sets keep their exact triangles while nearby visible edges refine',()=>{
+ const input={...square(),faceIds:Uint8Array.of(7,3)};
+ const guarded=new SculptStableFaces(input,{protectedFaceIds:[3]});
+ assert.throws(()=>guarded.split(0,2),/protected face set/i);
+ assert.deepEqual(guarded.current(),input);
+ guarded.split(0,1);
+ const out=guarded.current(),protectedFace=Array.from(out.faceIds).indexOf(3);
+ assert.equal(out.faceIds.filter(id=>id===3).length,1);
+ assert.deepEqual(out.indices.slice(protectedFace*3,protectedFace*3+3),input.indices.slice(3));
+ assert.deepEqual(out.positions.slice(0,12),input.positions);
+ assert.throws(()=>new SculptStableFaces(input,{protectedFaceIds:[99]}),/protected face set/i);
+});

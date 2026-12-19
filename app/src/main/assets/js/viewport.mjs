@@ -1050,8 +1050,6 @@ export class ScultaViewport {
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
       levelsFor.has(mesh))
       throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no layers or modifiers.');
-    const region=regions.get(g);
-    if(region&&(region.only||region.hidden.size))throw Error('Show all face sets and turn off editing restrictions before adaptive refine.');
     const channels=[g.attributes.uv,g.attributes.uv1];
     if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&!channels[value.channel??0]))
       throw new Error('Adaptive refine supports textures on UV sets 0 and 1 only.');
@@ -1077,7 +1075,8 @@ export class ScultaViewport {
       region&&!faceIds.includes(region.selected)))throw new Error('Invalid face sets for adaptive refine.');
     if(region)clearRegions(mesh.geometry);
     this.replaceMeshBuffers(mesh,data.positions,packMeshRenderIndices(data.indices,data.positions.length/3),uv,prepared,{adaptive:true});
-    if(faceIds)regions.set(mesh.geometry,{ids:faceIds,selected:region?.selected??faceIds[0],hidden:new Set(),only:false});
+    if(faceIds)regions.set(mesh.geometry,{ids:faceIds,selected:region?.selected??faceIds[0],
+      hidden:new Set(region?.hidden),only:region?.only??false});
     if(!uv)mesh.geometry.deleteAttribute('uv');
     if(uv1)mesh.geometry.setAttribute('uv1',new THREE.BufferAttribute(uv1,2));
     else mesh.geometry.deleteAttribute('uv1');
@@ -1109,14 +1108,17 @@ export class ScultaViewport {
     const version=attr=>attr?.version??attr?.data?.version;
     const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
     const source=this.adaptiveMeshData(mesh),mask=source.mask?.slice(),region=regions.get(g);
-    const faceIds=source.faceIds?.slice();
+    const faceIds=source.faceIds?.slice(),hidden=region?[...region.hidden]:[];
+    const selected=region?.selected,only=region?.only;
+    const protectedFaceIds=faceIds?[...new Set(faceIds)].filter(id=>hidden.includes(id)||only&&id!==selected):[];
     if(faceIds)source.faceIds=faceIds;
     const job={};this.adaptiveJob=job;
     this.adaptiveWorker??=new SculptTopologyWorker();
     try{
       const options={center:anchor.position,radius:anchor.radius,
         ...(anchor.centers?.length>1?{centers:anchor.centers}:{}),
-        targetLength:anchor.radius*ratio,maxOperations:axes.length===3?8:4,...(anchor.mirror?{mirror:anchor.mirror}:{})};
+        targetLength:anchor.radius*ratio,maxOperations:axes.length===3?8:4,
+        ...(protectedFaceIds.length?{protectedFaceIds}:{}),...(anchor.mirror?{mirror:anchor.mirror}:{})};
       const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
@@ -1126,7 +1128,8 @@ export class ScultaViewport {
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
         throw new DOMException('Mask changed.','AbortError');
       const liveRegion=regions.get(g);
-      if(liveRegion!==region||faceIds&&faceIds.some((id,j)=>id!==liveRegion.ids[j]))
+      if(liveRegion!==region||faceIds&&(faceIds.length!==liveRegion.ids.length||faceIds.some((id,j)=>id!==liveRegion.ids[j])||
+        liveRegion.selected!==selected||liveRegion.only!==only||liveRegion.hidden.size!==hidden.length||hidden.some(id=>!liveRegion.hidden.has(id))))
         throw new DOMException('Face sets changed.','AbortError');
       this.requireAdaptiveMesh(mesh);
       validateTopologyWorkerResult(result,source,options);
