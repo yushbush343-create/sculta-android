@@ -523,3 +523,27 @@ test('verify rounded layer midpoints cannot flatten or reverse a split triangle'
  q[7]=1.999999881;
  assert.throws(()=>validateSculptPositionWinding(p,q,i,1),/flatten or reverse/);
 });
+
+test('mesh packing keeps ordered attribute spans around nonadjacent retired slots',()=>{
+ const mesh={
+  positions:new Float32Array([0,0,0,9,9,9,1,0,0,1,1,0,8,8,8,0,1,0]),
+  indices:new Uint32Array([0,2,3,0,3,5]),
+  uv:new Float32Array([0,0,.1,.2,1,0,1,1,.3,.4,0,1]),
+  uv1:new Float32Array([0,0,.1,.2,2,0,2,2,.3,.4,0,2]),
+  mask:Float32Array.from([0,.5,.25,.5,.25,1]),
+  colors:Float32Array.from({length:24},(_,i)=>i/32),
+  faceIds:Uint8Array.of(3,14),materialIds:Uint8Array.of(1,4)
+ };
+ const local=new SculptStableFaces(mesh);
+ assert.deepEqual(local.current(),mesh);
+ local.retireVertex(1);local.retireVertex(4);
+ const output=local.current();
+ for(const [key,width] of [['positions',3],['uv',2],['uv1',2],['mask',1],['colors',4]])
+  assert.deepEqual(output[key],Float32Array.from([0,2,3,5].flatMap(i=>Array.from(mesh[key].subarray(i*width,(i+1)*width)))));
+ assert.deepEqual(output.indices,square().indices);
+ assert.deepEqual(output.faceIds,mesh.faceIds);
+ assert.deepEqual(output.materialIds,mesh.materialIds);
+ output.positions.fill(-1);output.colors.fill(-1);output.uv1.fill(-1);
+ assert.deepEqual(local.current().positions,square().positions);
+ assert.ok(local.current().colors.every(v=>v>=0)&&local.current().uv1.every(v=>v>=0));
+});

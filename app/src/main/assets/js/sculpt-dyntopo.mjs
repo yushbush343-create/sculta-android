@@ -730,25 +730,44 @@ export class SculptStableFaces {
   return {candidates,examined,distanceChecks};
  }
  current(){
-  const count=this.#liveCount;
-  const positions=new Float32Array(count*3), indices=new Uint32Array(this.#faces.size*3), remap=new Int32Array(this.#incident.length);
-  const mask=this.#mask?new Float32Array(count):null, colors=this.#colors?new Float32Array(count*this.#colorWidth):null, uv=this.#uv?new Float32Array(count*2):null,uv1=this.#uv1?new Float32Array(count*2):null;
-  let to=0;
-  for(let v=0;v<this.#incident.length;v++)if(this.#incident[v]){
-   remap[v]=to;positions.set(this.#positions.subarray(3*v,3*v+3),3*to);
-   if(mask)mask[to]=this.#mask[v];
-   if(colors){const w=this.#colorWidth;colors.set(this.#colors.subarray(w*v,w*(v+1)),w*to);}
-   if(uv)uv.set(this.#uv.subarray(2*v,2*v+2),2*to);
-   if(uv1)uv1.set(this.#uv1.subarray(2*v,2*v+2),2*to);
-   to++;
+  const count=this.#liveCount,slots=this.#incident.length;
+  const indices=new Uint32Array(this.#faces.size*3),remap=count===slots?null:new Uint32Array(slots);
+  const spans=[];
+  if(remap){
+   let to=0;
+   for(let v=0;v<slots;){
+    if(!this.#incident[v]){v++;continue;}
+    const from=v,at=to;
+    while(v<slots&&this.#incident[v])remap[v++]=to++;
+    spans.push([from,at,v-from]);
+   }
   }
+  // With no retired vertices, each buffer is a single transfer-sized copy.
+  // Otherwise bulk-copy contiguous runs rather than creating views per vertex.
+  const pack=(values,width)=>{
+   if(!values)return null;
+   if(!remap)return values.slice(0,count*width);
+   const dest=new Float32Array(count*width);
+   for(const [from,to,length] of spans)
+    dest.set(values.subarray(from*width,(from+length)*width),to*width);
+   return dest;
+  };
+  const positions=pack(this.#positions,3),mask=pack(this.#mask,1),colors=pack(this.#colors,this.#colorWidth);
+  const uv=pack(this.#uv,2),uv1=pack(this.#uv1,2);
   let at=0;
   const faceIds=this.#hasFaceSets?new Uint8Array(this.#faces.size):null;
   const materialIds=this.#hasMaterials?new Uint8Array(this.#faces.size):null;
   for(const [id,face] of this.#faces){
-   if(faceIds)faceIds[at/3]=materialIds?this.#labels.get(id)>>3:this.#labels.get(id);
-   if(materialIds)materialIds[at/3]=this.#labels.get(id)%8;
-   for(const v of face)indices[at++]=remap[v];
+   if(this.#labels){
+    const tag=this.#labels.get(id);
+    if(faceIds)faceIds[at/3]=materialIds?tag>>3:tag;
+    if(materialIds)materialIds[at/3]=tag%8;
+   }
+   if(remap){
+    indices[at++]=remap[face[0]];indices[at++]=remap[face[1]];indices[at++]=remap[face[2]];
+   }else{
+    indices[at++]=face[0];indices[at++]=face[1];indices[at++]=face[2];
+   }
   }
   return {positions,indices,...(mask?{mask}:{}),...(colors?{colors}:{}),...(uv?{uv}:{}),...(uv1?{uv1}:{}),
    ...(faceIds?{faceIds}:{}),...(materialIds?{materialIds}:{})};
