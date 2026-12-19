@@ -280,6 +280,39 @@ const server=http.createServer((req,res)=>{
   const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
   await page.locator('#sculpt-adaptive-status').filter({hasText:/untextured static mesh|UV set|UV coordinate set/}).waitFor();
   assert.deepEqual(await mesh(),beforeGuard);
+  if(process.env.SCULTA_ADAPTIVE_FIRST_MASK==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');await dab();
+   const preRefine=await mesh();assert.deepEqual(preRefine.mask,[]);
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:'Applied'}).waitFor();
+   const unmasked=await mesh();assert.deepEqual(unmasked.mask,[]);
+   await page.tap('#sculpt-mask-invert');
+   const masked=await mesh();assert.ok(masked.mask.length>0&&masked.mask.every(v=>v===1));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),unmasked,'Undo first mask must restore an unmasked mesh.');
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),preRefine);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),unmasked);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),masked);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),unmasked);
+   await page.selectOption('#sculpt-mode','paint');await dab();
+   const painted=await mesh();assert.ok(painted.mask.some(v=>v>0));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),unmasked);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),painted);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),unmasked);
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const r=await canvas.boundingBox(),cdp=await page.context().newCDPSession(page);
+   try{
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x+r.width*.5,y:r.y+r.height*.5}]});
+    assert.equal(await page.evaluate(()=>Boolean(qaView.sculptStroke)),true);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+    await page.waitForFunction(()=>!qaView.sculptStroke);
+   }finally{await cdp.detach();}
+   assert.deepEqual(await mesh(),unmasked,'Cancelling the first mask stroke must not create a mask.');
+   await page.selectOption('#sculpt-mode','sculpt');
+   console.log('PASS first-mask undo/redo and cancelled mask preserve exact state around topology edits');
+  }
   if(process.env.SCULTA_ADAPTIVE_AUTO==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();

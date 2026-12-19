@@ -184,7 +184,7 @@ test('global history follows mask, move and sculpt order and discards a redo bra
   assert.equal(view.stepHistory('undo'),'viewport');
   assert.equal(mesh.position.x,0);
   assert.equal(view.stepHistory('undo'),'sculpt');
-  assert.equal(mesh.userData.scultaMask[0],0);
+  assert.equal(mesh.userData.scultaMask,undefined);
   assert.equal(view.stepHistory('redo'),'sculpt');
   assert.equal(view.stepHistory('redo'),'viewport');
   assert.equal(mesh.position.x,2);
@@ -213,7 +213,14 @@ test('history traverses a topology change before accessing the old vertex indice
   assert.equal(view.stepHistory('undo'),'sculpt');
   assert.notDeepEqual(mesh.geometry.attributes.position.array,sculpted);
   assert.equal(view.stepHistory('undo'),'sculpt');
-  assert.equal(mesh.userData.scultaMask[0],0);
+  assert.equal(mesh.userData.scultaMask,undefined);
   for (const kind of ['sculpt','sculpt','viewport']) assert.equal(view.stepHistory('redo'),kind);
   assert.deepEqual(mesh.geometry.attributes.position.array,mirrored);
+});
+
+test('clearing an absent sculpt mask leaves the mesh and history untouched',()=>{
+ const {view,mesh}=fixture();
+ assert.equal(view.clearSculptMask(),false);
+ assert.equal(mesh.userData.scultaMask,undefined);
+ assert.equal(view.sculptUndoHistory.length,0);
 });

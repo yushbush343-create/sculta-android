@@ -487,13 +487,14 @@ export class ScultaViewport {
 
   replaceMask(next) {
     const mesh=this.selectedObject;
+    const hadMask=Boolean(mesh.userData.scultaMask);
     const before=mesh.userData.scultaMask?.slice() || new Float32Array(next.length);
     const locked=lockedVertices(mesh.geometry);
     for(let i=0;i<next.length;i++) if(locked?.[i]) next[i]=before[i];
-    if(next.every((value,i)=>value===before[i]) && mesh.userData.scultaMask) return false;
+    if(next.every((value,i)=>value===before[i])) return false;
     mesh.userData.scultaMask=next;
     this.updateSculptMaskDisplay(mesh);
-    this.recordSculptEdit({mesh,maskEdit:true,before,after:next.slice(),
+    this.recordSculptEdit({mesh,maskEdit:true,hadMask,before,after:next.slice(),
       vertexIndices:Uint32Array.from({length:next.length},(_,i)=>i)});
     this.hasEdits=true;
     this.onEditChange(this.describeEditState());
@@ -658,7 +659,9 @@ export class ScultaViewport {
     }
     if (this.sculptSettings.mode !== 'sculpt') {
       const count = found.mesh.geometry.getAttribute('position').count;
-      if (!(found.mesh.userData.scultaMask instanceof Float32Array) || found.mesh.userData.scultaMask.length !== count) found.mesh.userData.scultaMask = new Float32Array(count);
+      const mask=found.mesh.userData.scultaMask;
+      this.sculptStroke.hadMask=mask instanceof Float32Array && mask.length===count;
+      if(!this.sculptStroke.hadMask)found.mesh.userData.scultaMask=new Float32Array(count);
       this.sculptStroke.maskMode = this.sculptSettings.mode;
     }
     if (!found.mesh.geometry.boundingSphere) found.mesh.geometry.computeBoundingSphere();
@@ -798,8 +801,15 @@ export class ScultaViewport {
     const entry = stroke.maskMode
       ? commitSculptMaskStroke(stroke, mesh.userData.scultaMask)
       : commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
-    if (!entry) { this.onEditChange(this.describeEditState()); return false; }
-    this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode) });
+    if (!entry) {
+      if(stroke.maskMode&&!stroke.hadMask){
+        delete mesh.userData.scultaMask;
+        this.updateSculptMaskDisplay(mesh);
+      }
+      this.onEditChange(this.describeEditState());
+      return false;
+    }
+    this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode), hadMask:stroke.hadMask });
     if(!stroke.maskMode&&stroke.lastDabCenter){
       const axes=this.sculptSettings.symmetry.map(axis=>({axis,offset:stroke.symmetryOrigin[['x','y','z'].indexOf(axis)]}));
       const mirror=axes.length===2?{axes}:axes[0];
@@ -940,7 +950,8 @@ export class ScultaViewport {
     const mesh = this.findMeshById(this.sculptStroke.meshId);
     if (mesh?.geometry?.getAttribute('position')) {
       if (this.sculptStroke.maskMode) {
-        for (const [vertex, value] of this.sculptStroke.before) mesh.userData.scultaMask[vertex] = value;
+        if(!this.sculptStroke.hadMask)delete mesh.userData.scultaMask;
+        else for (const [vertex, value] of this.sculptStroke.before) mesh.userData.scultaMask[vertex] = value;
         this.updateSculptMaskDisplay(mesh);
       } else {
         cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke, this.sculptStroke.spatialIndex);
@@ -1145,11 +1156,13 @@ export class ScultaViewport {
     else if (entry.adaptiveDelta) this.applyAdaptiveMesh(mesh,applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after'));
     else if (entry.regionEdit) restoreRegions(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
     else if (entry.maskEdit) {
-      // Redo can recreate a level that had no mask before its first stroke.
-      if (!mesh.userData.scultaMask) {
-        mesh.userData.scultaMask = new Float32Array(mesh.geometry.attributes.position.count);
+      if(direction==='undo'&&entry.hadMask===false)delete mesh.userData.scultaMask;
+      else {
+        // Redo can recreate a level that had no mask before its first stroke.
+        if(!mesh.userData.scultaMask)
+          mesh.userData.scultaMask=new Float32Array(mesh.geometry.attributes.position.count);
+        applySculptMaskHistory(mesh.userData.scultaMask,entry,direction);
       }
-      applySculptMaskHistory(mesh.userData.scultaMask, entry, direction);
       if (state) state.levels[state.active].mask = mesh.userData.scultaMask;
       this.updateSculptMaskDisplay(mesh);
     } else {
