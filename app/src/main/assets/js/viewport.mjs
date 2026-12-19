@@ -124,6 +124,10 @@ function disposeObject(root) {
 
 const maskPreviews = new WeakMap();
 
+const MAX_ADAPTIVE_HISTORY_BYTES=8*1024*1024;
+const adaptiveHistoryBytes=entry=>entry.adaptiveDelta?.reduce((bytes,[,field])=>
+  bytes+field.runs.reduce((total,run)=>total+run.before.byteLength+run.after.byteLength,0),0)??0;
+
 export class ScultaViewport {
   constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {}, onEditChange = () => {}, onAnimationChange = () => {} }) {
     if (!container || !canvas) throw new TypeError('A viewport container and canvas are required.');
@@ -1530,7 +1534,10 @@ export class ScultaViewport {
     }
     this.recordAction(entry);
     this.sculptUndoHistory.push(entry);
-    if (this.sculptUndoHistory.length > 30) evictUndo(this,this.sculptUndoHistory);
+    let adaptiveBytes=this.sculptUndoHistory.reduce((bytes,saved)=>bytes+adaptiveHistoryBytes(saved),0);
+    while(this.sculptUndoHistory.length>30||adaptiveBytes>MAX_ADAPTIVE_HISTORY_BYTES){
+      adaptiveBytes-=adaptiveHistoryBytes(evictUndo(this,this.sculptUndoHistory));
+    }
     this.sculptRedoHistory.length = 0;
     return true;
   }

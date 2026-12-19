@@ -48,3 +48,12 @@ test('neighbor data are reused through position edits but invalidated after inde
  g.setIndex([0,2,3,0,3,1]);
  assert.notEqual(view.getSculptNeighbors(mesh),second);
 });
+
+test('viewport adaptive history evicts oldest entries at an 8 MiB aggregate payload',()=>{
+ const state={sculptUndoHistory:[],sculptRedoHistory:[],clearAdaptiveTopology(){},recordAction(){}};
+ for(let i=0;i<10;i++){
+  const run={before:new Uint8Array(512*1024),after:new Uint8Array(512*1024)};
+  ScultaViewport.prototype.recordSculptEdit.call(state,{id:i,mesh:{},adaptiveDelta:[['fixture',{runs:[run]}]]});
+ }
+ assert.deepEqual(state.sculptUndoHistory.map(entry=>entry.id),[2,3,4,5,6,7,8,9]);
+});

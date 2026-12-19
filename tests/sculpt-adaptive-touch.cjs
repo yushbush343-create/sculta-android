@@ -874,6 +874,29 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#mask-shape','brush');await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS mirrored box mask and lasso erase on both sides');
   }
+  if(process.env.SCULTA_ADAPTIVE_HISTORY_BYTE_CAP==='1'){
+   await page.evaluate(async()=>{window.qaHistoryTools=await import('/js/history.mjs');});
+   const preserved=await mesh();
+   const report=await page.evaluate(()=>{
+    const view=qaView,saved=view.sculptUndoHistory,redo=view.sculptRedoHistory;
+    const {resetUndoFloor,canUndoEntry}=window.qaHistoryTools;
+    view.sculptUndoHistory=[];view.sculptRedoHistory=[];
+    try{
+     const first={mesh:qaView.selectedObject,id:0,adaptiveDelta:[['sample',{runs:[{
+      before:new Uint8Array(512*1024),after:new Uint8Array(512*1024)
+     }]}]]};
+     view.recordSculptEdit(first);
+     for(let id=1;id<10;id++){
+      const run={before:new Uint8Array(512*1024),after:new Uint8Array(512*1024)};
+      view.recordSculptEdit({mesh:qaView.selectedObject,id,adaptiveDelta:[['sample',{runs:[run]}]]});
+     }
+     return {ids:view.sculptUndoHistory.map(entry=>entry.id),expired:!canUndoEntry(view,first)};
+    }finally{view.sculptUndoHistory=saved;view.sculptRedoHistory=redo;resetUndoFloor(view);view.onHistoryChange?.();}
+   });
+   assert.deepEqual(report,{ids:[2,3,4,5,6,7,8,9],expired:true});
+   assert.deepEqual(await mesh(),preserved);
+   console.log('PASS adaptive byte cap evicts old history and leaves current geometry alone');
+  }
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
   if(process.env.SCULTA_TOPOLOGY_TIMEOUT==='1'){
