@@ -567,6 +567,16 @@ const server=http.createServer((req,res)=>{
     await page.fill('#remesh-budget',process.env.SCULTA_CURVED_BUDGET);
     await page.check('#remesh-adaptive');
    }
+   if(process.env.SCULTA_CURVED_REJECT_UV==='1'){
+    await page.fill('#remesh-budget','1800');
+    await page.check('#remesh-adaptive');
+    await page.tap('#remesh-preview');
+    await page.locator('#remesh-result').filter({hasText:/collapsed UV triangles.*Original scene unchanged/i}).waitFor();
+    assert.equal(await page.locator('#remesh-apply').isHidden(),true);
+    assert.deepEqual(await read(),before);
+    await page.fill('#remesh-budget',process.env.SCULTA_CURVED_BUDGET??'3000');
+    console.log('PASS 1800-triangle budget refuses collapsed UVs without changing the source');
+   }
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/Watertight/i}).waitFor().catch(async error=>{
     throw Error(await page.locator('#remesh-result').textContent(),{cause:error});

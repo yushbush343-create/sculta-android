@@ -393,4 +393,8 @@ test('wrapped-chart reduction can reach a tighter budget without changing closed
  const topology=buildSculptConnectivity(Float32Array.from(positions),indices);
  assert.equal(topology.boundaryCount,0);
  assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,0);
+ const input={positions:p,indices:Uint32Array.from(g.index.array),uv,uvAlt};
+ await assert.rejects(sparse.runSparsePreviewInWorker([input],16,1800,true,
+   {signMode:'scanline',adaptiveDensity:true}),/collapsed UV triangles/i);
+
 });

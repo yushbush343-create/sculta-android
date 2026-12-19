@@ -70,13 +70,13 @@ function volumeAndScale(source,{positions,indices},center,preserve){
  return {originalVolume,volume};
 }
 
-function projectAttributes({parts,uvCharts,resolution,projectionBudget,projection},surface,emit,retainedCharts){
+function projectAttributes({parts,uvCharts,resolution,projectionBudget,projection},surface,emit,retainedCharts,rejectCollapsedUv=false){
  emit({stage:'attributes',completed:0,total:1});
  const output={...surface,resolution};
  const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds||p.materialIds)?createSurfaceProjection(parts,projectionBudget):undefined);
  transferRegions(parts,output,context);
  if(uvCharts){
-  transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds});
+  transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds,rejectCollapsedUv});
   if(uvCharts.internalSeams)output.wrappedUvSeams=uvCharts.internalSeams;
  }
  if(context)output.projectionStats=context.stats();
@@ -89,7 +89,7 @@ function finish(job,band,preserve,emit,prepared){
  const {positions,indices}=prepared??reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:job.budget});
  const volume=volumeAndScale(job.source,{positions,indices},job.plan.center,preserve);
  emit({stage:'surface',completed:1,total:1});
- return projectAttributes(job,{positions,indices,...volume},emit,prepared?.charts);
+ return projectAttributes(job,{positions,indices,...volume},emit,prepared?.charts,prepared?.rejectCollapsedUv);
 }
 
 function shellBounds(positions){
@@ -274,7 +274,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
     rawTriangles=raw.indices.length/3;
     if(job.uvCharts?.internalSeams){
-     prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
+     prepared={...await fitSparseTriangleBudget(raw,budget,band.voxelSize),rejectCollapsedUv:rawTriangles>budget};
     }else if(job.uvCharts){
      job.projection=createSurfaceProjection(parts,projectionBudget);
      prepared=await fitChartedSparseBudget(raw,budget,band.voxelSize,

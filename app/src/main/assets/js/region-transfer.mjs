@@ -256,7 +256,7 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart,proj
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials,internalSeams=0,seamPairs},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection}={}){
+export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials,internalSeams=0,seamPairs},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection,rejectCollapsedUv=false}={}){
   const {positions,indices,colors,mask}=output,count=positions.length/3;
   const sourceColors=copySourceColors?part.colors:undefined,sourceMask=copySourceMask?part.mask:undefined;
   const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
@@ -362,6 +362,15 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
       }
     }
   }finally{g.dispose();}
+  if(rejectCollapsedUv){
+    const collapsed=(uv,a,b,c)=>Math.abs((uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-
+      (uv[2*b+1]-uv[2*a+1])*(uv[2*c]-uv[2*a]))<1e-10;
+    for(let i=0;i<newIndices.length;i+=3){
+      const a=newIndices[i],b=newIndices[i+1],c=newIndices[i+2];
+      if(collapsed(newUv,a,b,c)||newUvAlt.length&&collapsed(newUvAlt,a,b,c))
+        throw new SparseCapacityError('This budget produced collapsed UV triangles. Raise the triangle budget or turn off detail reduction.');
+    }
+  }
   output.positions=Float32Array.from(newPositions);
   output.normals=Float32Array.from(newNormals);
   output.uv=Float32Array.from(newUv);
