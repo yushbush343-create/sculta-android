@@ -186,6 +186,14 @@ const server=http.createServer((req,res)=>{
    await contact('pointercancel','pen',32,0);
    await contact('pointerup','touch',44,0);
    assert.deepEqual(await mesh(),plain);
+   if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){
+    await contact('pointerdown','pen',33,1);
+    assert.notDeepEqual(await mesh(),plain);
+    await contact('lostpointercapture','pen',33,0);
+    assert.deepEqual(await mesh(),plain,'Losing pen capture must roll back an uncommitted stroke.');
+    await contact('pointermove','pen',33,1,20);
+    assert.deepEqual(await mesh(),plain,'Stale pen samples after capture loss must be ignored.');
+   }
    await dab();assert.notDeepEqual(await mesh(),plain,'A fresh finger works again after pen cancellation');
    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
    console.log('PASS simulated pen pressure, palm-first takeover, palm rejection, and finger recovery');

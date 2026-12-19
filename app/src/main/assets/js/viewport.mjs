@@ -244,6 +244,7 @@ export class ScultaViewport {
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
     this.canvas.addEventListener('pointercancel', this.handlePointerCancel);
+    this.canvas.addEventListener('lostpointercapture',this.handleSculptCaptureLost);
 
     this.frameId = 0;
     this.animate();
@@ -301,6 +302,10 @@ export class ScultaViewport {
     }
     if (this.shapeDrag?.id === event.pointerId) return this.traceShape(event);
     if (this.sculptStroke && this.sculptPointerId === event.pointerId) this.applySculptPointer(event);
+  };
+
+  handleSculptCaptureLost = (event) => {
+    if(this.sculptMode&&this.activePointers.has(event.pointerId))this.handlePointerCancel(event);
   };
 
   handlePointerCancel = (event) => {
@@ -3334,6 +3339,7 @@ export class ScultaViewport {
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
     this.canvas.removeEventListener('pointercancel', this.handlePointerCancel);
+    this.canvas.removeEventListener('lostpointercapture',this.handleSculptCaptureLost);
     this.controls.dispose();
     this.clearModel();
     this.scene.remove(this.sculptCursor);
