@@ -29,3 +29,33 @@ test('mirrored vertices alone cannot approve a mesh with a different mirrored di
  assert.throws(()=>buildAdaptiveMirror({...mesh,indices:Uint32Array.from([...left,4,7,5,5,7,6])}),/mirrored face connectivity/i);
  assert.throws(()=>buildAdaptiveMirror({...mesh,indices:Uint32Array.from([...left,4,5,6,4,6,7])}),/mirrored face connectivity/i);
 });
+
+import * as adaptive from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('one mirrored edit inserts both split vertices and preserves mirrored winding and attributes',()=>{
+ const mesh=fixture();
+ mesh.mask=new Float32Array(8);
+ mesh.colors=Float32Array.from(Array.from({length:32},(_,i)=>i%4===3?.5:(i%4===0?1:0)));
+ const out=adaptive.splitMirroredSculptEdge(mesh,0,2);
+ assert.equal(out.positions.length/3,10);assert.equal(out.indices.length/3,8);
+ const reflected=buildAdaptiveMirror(out);
+ assert.equal(reflected.partner[8],9);assert.equal(reflected.partner[9],8);
+ assert.deepEqual(Array.from(out.colors.slice(-8)),[1,0,0,.5,1,0,0,.5]);
+ assert.deepEqual(out.positions.slice(0,24),mesh.positions);
+ assert.equal(mesh.indices.length,12);
+});
+
+test('two-sided split with a masked counterpart leaves stable face IDs and both sides unchanged',()=>{
+ const mesh={...fixture(),mask:Float32Array.from([0,0,0,0,0,0,0,1])};
+ const local=new adaptive.SculptStableFaces(mesh);
+ assert.throws(()=>local.splitPair(0,2,4,6),/masked face/i);
+ assert.deepEqual(local.current(),mesh);
+ assert.deepEqual(local.face(0),[0,1,2]);assert.deepEqual(local.face(3),[4,7,6]);
+ assert.throws(()=>adaptive.splitMirroredSculptEdge(mesh,0,2),/masked face/i);
+ assert.deepEqual(mesh.positions,fixture().positions);
+});
+
+test('paired splitting deliberately refuses edges sharing the mirror plane',()=>{
+ const mesh={positions:Float32Array.from([0,0,0,1,0,0,0,1,0,-1,0,0]),indices:Uint32Array.from([0,1,2,0,2,3])};
+ assert.throws(()=>adaptive.splitMirroredSculptEdge(mesh,0,1),/mirror plane/i);
+ assert.equal(mesh.indices.length,6);
+});

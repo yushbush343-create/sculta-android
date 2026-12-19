@@ -1,3 +1,4 @@
+import { buildAdaptiveMirror } from './sculpt-mirror.mjs';
 import { buildSculptConnectivity } from './sculpt-connectivity.mjs';
 
 // Transactional reference implementation; only positions, indices and mask are supported.
@@ -84,6 +85,22 @@ function flipValidated(mesh,a,b,validated,check) {
  for(const old of [n,m]) for(const next of [u,v]) if(!(dot(old,next)>1e-8*Math.hypot(...old)**2)) throw new Error('Flip would invert or degenerate a face.');
  const out={positions:p.slice(),indices:indices.slice()};
  out.indices.set([c,d,b],3*Math.floor(h/3));out.indices.set([d,c,a],3*Math.floor(j/3));if(mask)out.mask=mask.slice();check(out);return out;
+}
+
+// Reference entry point for an atomic pair of off-plane splits. Not used
+// by the live sculpt panel until mirrored collapse and batch scheduling exist.
+export function splitMirroredSculptEdge(mesh,a,b,options){
+ const mirror=buildAdaptiveMirror(mesh,options);
+ if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<0||
+   a>=mirror.partner.length||b>=mirror.partner.length||a===b)throw new RangeError('Invalid mirrored edge.');
+ const c=mirror.partner[a], d=mirror.partner[b];
+ if(mirror.onPlane[a]||mirror.onPlane[b]||new Set([a,b,c,d]).size!==4)
+  throw new SculptTopologyRejected('Cannot pair an edge intersecting the mirror plane.');
+ const local=new SculptStableFaces(mesh);
+ local.splitPair(a,b,c,d);
+ const out=local.current();
+ buildAdaptiveMirror(out,options);
+ return out;
 }
 
 export function relaxSculptMesh(mesh,strength=.5) {
@@ -373,12 +390,22 @@ export class SculptStableFaces {
   return changed;
  }
  split(a,b){
+  return this.#publishSplits([this.#stageSplit(a,b,this.#incident.length,false)]);
+ }
+ splitPair(a,b,c,d){
+  if(new Set([a,b,c,d]).size!==4)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
+  const m=this.#incident.length;
+  return this.#publishSplits([this.#stageSplit(a,b,m,true),this.#stageSplit(c,d,m+1,true)]);
+ }
+ #stageSplit(a,b,m,protectMask){
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const faces=[...this.#incident[a]].filter(id=>this.#incident[b].has(id));
   if(!faces.length)throw new RangeError('Edge does not exist.');
+  if(protectMask&&this.#mask&&faces.some(id=>this.#faces.get(id).some(v=>this.#mask[v]>0)))
+   throw new SculptTopologyRejected('Mirrored split touches a masked face.');
   if(this.#uv)this.#protectUvBoundary(this.#neighbors(a),this.#neighbors(b));
-  const m=this.#incident.length,p=this.#positions;
+  const p=this.#positions;
   const mid=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
   const point=v=>v===m?mid:Array.from(p.subarray(3*v,3*v+3)),uvMid=this.#uvMidpoint(a,b);
   const replacements=[];
@@ -392,20 +419,29 @@ export class SculptStableFaces {
     replacements.push(triangle);
    }
   }
-  if(3*m>=p.length){
-   const capacity=Math.max(m+1,Math.ceil(m*1.5));
+  return {a,b,m,mid,uvMid,faces,replacements};
+ }
+ #publishSplits(plans){
+  const faces=plans.flatMap(plan=>plan.faces), replacements=plans.flatMap(plan=>plan.replacements);
+  if(new Set(faces).size!==faces.length)throw new SculptTopologyRejected('Mirrored edges share an incident face.');
+  const required=this.#incident.length+plans.length,p=this.#positions;
+  if(3*required>p.length){
+   const capacity=Math.max(required,Math.ceil(this.#incident.length*1.5));
    this.#positions=new Float32Array(3*capacity);this.#positions.set(p);
    if(this.#mask){const prev=this.#mask;this.#mask=new Float32Array(capacity);this.#mask.set(prev);}
    if(this.#colors){const prev=this.#colors;this.#colors=new Float32Array(capacity*this.#colorWidth);this.#colors.set(prev);}
    if(this.#uv){const prev=this.#uv;this.#uv=new Float32Array(capacity*2);this.#uv.set(prev);}
   }
-  this.#incident.push(new Set());
-  try{this.replace(faces,replacements);}catch(error){this.#incident.pop();throw error;}
-  this.#liveCount++;
-  this.#positions.set(mid,3*m);
-  if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
-  this.#blendColor(a,b,m);
-  if(uvMid)this.#uv.set(uvMid,m*2);
+  const originalLength=this.#incident.length;
+  for(const _ of plans)this.#incident.push(new Set());
+  try{this.replace(faces,replacements);}catch(error){this.#incident.length=originalLength;throw error;}
+  this.#liveCount+=plans.length;
+  for(const {a,b,m,mid,uvMid} of plans){
+   this.#positions.set(mid,3*m);
+   if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
+   this.#blendColor(a,b,m);
+   if(uvMid)this.#uv.set(uvMid,m*2);
+  }
   return new Set(replacements.flat());
  }
  #protectUvBoundary(a,b){
