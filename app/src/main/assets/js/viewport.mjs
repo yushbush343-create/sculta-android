@@ -716,9 +716,11 @@ export class ScultaViewport {
     this.sculptStroke.lastDabCenter = null;
     found.mesh.geometry.computeBoundingBox();
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
-    const needsNeighbors=sculptBrushDefinition(this.sculptSettings.brush)?.needsNeighbors;
+    const brushDefinition=sculptBrushDefinition(this.sculptSettings.brush);
+    const needsNeighbors=brushDefinition?.needsNeighbors;
     const topology = needsNeighbors?this.getEditableTopology(found.mesh):null;
     const geometry = found.mesh.geometry;
+    if(brushDefinition?.featureAware&&!geometry.attributes.normal)geometry.computeVertexNormals();
     const vertexCount = geometry.getAttribute('position').count;
     // Reuse the active attribute only while its buffer and version remain current.
     if (!this.sculptStroke.maskMode && vertexCount >= 4096) {

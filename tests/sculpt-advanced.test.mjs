@@ -179,3 +179,32 @@ test('snake hook stretches the leading side and detail sharpening is bounded',()
  const sharpen=form('sharpen',[0,0,.25,.5,0,0,0,.5,0],{neighbors:[[1,2],[],[]]});
  assert.ok(sharpen[2]>.25&&sharpen[2]<.45);
 });
+
+test('taper narrows raised forms while plateau pushes vertices toward a higher plane',()=>{
+ const points=[.4,0,.45,.4,0,-.25,0,0,0];
+ const taper=form('taper',points);
+ assert.ok(taper[0]<.4);assert.equal(taper[2],Math.fround(.45));
+ assert.equal(taper[3],Math.fround(.4));
+ const plateau=form('plateau',[0,0,0,.2,0,.3,0,.4,.16]);
+ assert.ok(plateau[2]>0&&plateau[2]<.16&&plateau[5]<.3&&plateau[5]>.16);
+ assert.equal(plateau[8],Math.fround(.16));
+});
+
+test('rake alternates raised and cut grooves, curl rotates and lifts one side',()=>{
+ const rake=form('rake',[0,0,0,0,.15,0,.6,0,0],{grabDelta:[.2,0,0]});
+ assert.ok(rake[2]>0&&rake[5]<0&&rake[8]>0);
+ const curl=form('curl',[0,.35,0,0,-.35,0,0,0,0],{grabDelta:[.2,0,0]});
+ assert.notEqual(curl[0],0);assert.notEqual(curl[3],0);
+ assert.ok(curl[2]>0);assert.equal(curl[5],0);
+});
+
+test('feature polish does not average across a ninety degree normal break',async()=>{
+ const positions=[0,0,0,.5,0,0,0,.5,0],neighbors=[[1,2],[],[]];
+ const vertexNormals=new Float32Array([0,0,1,0,0,1,0,1,0]);
+ const polish=form('polish',positions,{neighbors,vertexNormals});
+ assert.ok(polish[0]>0);assert.equal(polish[1],0);
+ assert.throws(()=>form('polish',positions,{neighbors}),/vertex normals/i);
+ const {SCULPT_BRUSH_LIBRARY}=await import('../app/src/main/assets/js/sculpt-brush-library.mjs');
+ assert.equal(SCULPT_BRUSH_LIBRARY.length,30);
+ assert.equal(new Set(SCULPT_BRUSH_LIBRARY.map(x=>x.id)).size,30);
+});

@@ -19,7 +19,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 13. Parallel operations — opt-in two-worker sparse signing and serial fallback verified in Chromium; native performance and broader parallel paths pending
 - [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; GPU/native memory profiling pending
 - [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior and native acceptance pending
-- [ ] 16. 30-brush library — 25 selectable brushes
+- [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; native device verification remains in Phase 25
 - [ ] 17. Custom brush editor
 - [ ] 18. Multires subdivision
 - [ ] 19. Nondestructive sculpt layers
@@ -129,6 +129,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Use one brush library for editor choices, stroke routing, and required drag/neighbor inputs. Keep existing brush IDs and add distinct Fill dents, Deflate, and Spread effects (14 brushes total). Chromium verified a live Spread stroke and exact undo/redo; unit tests verify all three shape behaviors and mask protection. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1`.~~
 - [x] ~~Add Draw sharp, directional Clay strip, Tangent nudge, Tangent relax, Height layer, and Fold through the shared brush engine (20 total). Verify directional footprints, capped buildup, protected masks, and tangent-only behavior. Chromium verified a Fold stroke raises and lowers opposite sides and undoes exactly. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1 SCULTA_SCULPT_FOLD=1`.~~
 - [x] ~~Add Bevel chisel, Radial bulge, Dimple and rim, Snake hook, and Sharpen detail (25 brushes total). Unit checks compare each deformation with its intended geometry; Chromium verified Dimple raises a surrounding rim, depresses the center, and restores exactly on undo/redo. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1 SCULTA_SCULPT_DIMPLE=1`.~~
+- [x] ~~Reach 30 selectable built-in brushes with Taper, Raised plateau, Rake grooves, Lift and curl, and Feature polish. Unit tests cover distinct deformation, pressure/normal constraints, and the exact catalog count. Chromium verified live Rake makes both ridges and grooves on a sufficiently tessellated mesh, with exact undo/redo. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1 SCULTA_SCULPT_RAKE=1`.~~
 - [ ] Advanced brushes and custom brush creation.
 - [ ] Sculpt layers and multiresolution.
 - [ ] Anatomy tools.
@@ -142,5 +143,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v10 from `66070b5067336f0503ba9742da18dd02597aa934` with Sparse preview, safe Apply and RGBA transfer.~~ Fresh four Android JVM tests passed; v9-compatible signer, alignment, launcher and all 136 assets verified. APK SHA-256: `aac76f148e63f13940190bf91e87502bad0a0bcecdfa961154fb77ebadb2bcb7`. Side-by-side app ID; source color fixture verified in Chromium.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 681/681 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 684/684 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

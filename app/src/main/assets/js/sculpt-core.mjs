@@ -159,7 +159,7 @@ export function applySculptBrushSample({
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
   const definition=sculptBrushDefinition(brush);
   if(!definition)throw new TypeError(`Unsupported sculpt brush: ${String(brush)}.`);
-  const {kind,scale,side,needsDrag,needsNeighbors,footprint,weightPower,tangential,neighborCap}=definition;
+  const {kind,scale,side,needsDrag,needsNeighbors,footprint,weightPower,tangential,neighborCap,featureAware}=definition;
   if(![-1,1].includes(rotation)) throw Error('Invalid brush rotation direction.');
   if(!['round','ring','soft','ridges','stamp'].includes(alpha)) throw Error('Invalid brush alpha.');
   const origin = vector3(center, 'Brush center');
@@ -182,11 +182,12 @@ export function applySculptBrushSample({
   if (vertexNormals != null && (!(vertexNormals instanceof Float32Array || vertexNormals instanceof Float64Array) || vertexNormals.length !== positions.length)) {
     throw new TypeError('Vertex normals must match the position array.');
   }
+  if(featureAware&&!vertexNormals)throw new TypeError('Feature polish requires vertex normals.');
   if (needsNeighbors && (!Array.isArray(neighbors) || neighbors.length !== vertexCount)) {
     throw new TypeError('Smooth brush requires one neighbor list per vertex.');
   }
   const drag = needsDrag ? vector3(grabDelta, 'Grab delta') : null;
-  const frameSide=footprint==='strip'||kind==='fold'||kind==='chisel'?brushSide(direction,grabDelta):null;
+  const frameSide=footprint==='strip'||['fold','chisel','rake','curl'].includes(kind)?brushSide(direction,grabDelta):null;
   const frameForward=kind==='chisel'&&frameSide?[
     frameSide[1]*direction[2]-frameSide[2]*direction[1],
     frameSide[2]*direction[0]-frameSide[0]*direction[2],
@@ -256,13 +257,17 @@ export function applySculptBrushSample({
     let delta = [0, 0, 0];
     if (kind==='height') {
       delta = best.normal.map((value) => value * displacement * influence * scale);
-    } else if (kind==='rotate') {
+    } else if (kind==='rotate'||kind==='curl') {
       // Rodrigues rotation about the hit normal, reversing handedness under reflection.
       const [x,y,z]=point.map((v,i)=>v-best.center[i]);
       const [a,b,c]=best.normal;
       const dot=x*a+y*b+z*c, angle=amount*rotation*best.parity;
       const cross=[b*z-c*y,c*x-a*z,a*y-b*x];
       delta=[x,y,z].map((v,i)=>(v-dot*best.normal[i])*(Math.cos(angle)-1)+cross[i]*Math.sin(angle));
+      if(kind==='curl'){
+        const lift=Math.max(0,best.across/brushRadius)*displacement*influence*.6;
+        delta=delta.map((v,i)=>v+best.normal[i]*lift);
+      }
     } else if (kind==='elastic') {
       const r=point.map((x,i)=>(x-best.center[i])/brushRadius);
       const d2=r.reduce((sum,x)=>sum+x*x,0);
@@ -306,6 +311,17 @@ export function applySculptBrushSample({
       const offset=point.map((v,i)=>v-best.center[i]);
       const lead=Math.max(0,dot3(offset,best.drag)/(length*brushRadius));
       delta=best.drag.map(v=>v*amount*(1+.85*lead));
+    } else if(kind==='taper'){
+      const offset=point.map((v,i)=>v-best.center[i]);
+      const height=Math.max(0,dot3(offset,best.normal)/brushRadius);
+      delta=tangentOf(offset,best.normal).map(v=>-v*height*amount);
+    } else if(kind==='plateau'){
+      const offset=point.map((v,i)=>v-best.center[i]);
+      const distance=brushRadius*.16-dot3(offset,best.normal);
+      delta=best.normal.map(v=>v*distance*amount);
+    } else if(kind==='rake'){
+      const grooves=Math.cos(7*Math.PI*best.across/brushRadius);
+      delta=best.normal.map(v=>v*displacement*influence*grooves*.55);
     } else if (kind==='tangent') {
       const toward = best.center.map((value, axis) => value - point[axis]);
       const alongNormal = toward.reduce((sum, value, axis) => sum + value * best.normal[axis], 0);
@@ -322,7 +338,20 @@ export function applySculptBrushSample({
       const adjacent = neighbors[vertex];
       if (!Array.isArray(adjacent) || !adjacent.length || adjacent.some((id) => !Number.isInteger(id) || id < 0 || id >= vertexCount)) continue;
       const average = [0, 0, 0];
-      for (const neighbor of adjacent) {
+      if(featureAware){
+        const basis=vertexNormals.subarray(offset,offset+3),basisLength=Math.hypot(...basis);
+        let total=0;
+        for(const neighbor of adjacent){
+          const k=neighbor*3,n=vertexNormals.subarray(k,k+3),den=basisLength*Math.hypot(...n);
+          const similarity=den>1e-8?dot3(basis,n)/den:0;
+          const weight=Math.max(0,(similarity-.6)/.4)**2;
+          if(weight<=0)continue;
+          total+=weight;
+          for(let axis=0;axis<3;axis++)average[axis]+=original[k+axis]*weight;
+        }
+        if(total<=1e-8)continue;
+        for(let axis=0;axis<3;axis++)average[axis]/=total;
+      }else for (const neighbor of adjacent) {
         for (let axis = 0; axis < 3; axis += 1) average[axis] += original[neighbor * 3 + axis] / adjacent.length;
       }
       delta = average.map((value, axis) => (value - point[axis]) * amount * scale);

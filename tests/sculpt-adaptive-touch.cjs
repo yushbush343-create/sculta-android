@@ -394,6 +394,29 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await mesh(),after);
     await page.tap('#redo-button');assert.deepEqual(await mesh(),dimpled);
    }
+   if(process.env.SCULTA_SCULPT_RAKE==='1'){
+    // Use enough vertices to sample both sides of a groove instead of aliasing the rake pattern.
+    await page.evaluate(()=>loadAdaptiveFixture(false,8));await page.tap('#run-button');
+    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+    await page.tap('#sculpt-mode-toggle');await page.selectOption('#sculpt-brush','rake');
+    await page.evaluate(()=>{
+     const radius=document.querySelector('#sculpt-radius');radius.value=.9;
+     radius.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    const beforeRake=await mesh();
+    const spot=await page.locator('#viewport-canvas').evaluate(c=>{
+     c.scrollIntoView({block:'center',behavior:'instant'});
+     const b=c.getBoundingClientRect(),v=qaView,p=v.selectedObject.position.clone().set(0,0,0);
+     v.selectedObject.localToWorld(p);p.project(v.camera);
+     return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+    });
+    await page.touchscreen.tap(...spot);
+    const raked=await mesh(),depth=raked.p.filter((_,i)=>i%3===2);
+    assert.ok(Math.max(...depth)>1e-5&&Math.min(...depth)<-1e-5,JSON.stringify({max:Math.max(...depth),min:Math.min(...depth)}));
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),beforeRake);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),raked);
+    console.log('PASS live Rake produces both ridges and grooves');
+   }
    await page.selectOption('#sculpt-brush','draw');
    await page.evaluate(()=>{
     const radius=document.querySelector('#sculpt-radius');radius.value=.35;
