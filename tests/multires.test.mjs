@@ -287,3 +287,15 @@ test('clean levels can omit zero detail while dense authored levels keep the ref
   assert.equal(saved.levels[1].detailSparse,undefined);
   assert.deepEqual(unpackLevels(saved).levels[1].detail,state.levels[1].detail);
 });
+
+test('project reopening does not invent a fine-level mask after painting the base',()=>{
+  const state=startLevels(plane());
+  subdivide(state);
+  state.levels[0].mask=Float32Array.of(1,0,.5,0);
+  assert.equal(state.levels[1].mask,undefined);
+  for(const compactDetail of [false,true]){
+    const restored=unpackLevels(JSON.parse(JSON.stringify(packLevels(state,{compactDetail}))));
+    assert.deepEqual(restored.levels[0].mask,state.levels[0].mask);
+    assert.equal(restored.levels[1].mask,undefined);
+  }
+});

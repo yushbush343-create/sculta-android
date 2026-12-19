@@ -302,9 +302,13 @@ export function unpackLevels(data,{materialCount=0}={}) {
       updateLevel(state,i,false);
     }
     restoreRegions(level.geometry,saved.regions);
-    if(saved.mask) {
+    if(saved.mask!=null) {
       level.mask=decode(saved.mask,Float32Array,count);
       if(level.mask.length!==count || !level.mask.every(v=>v>=0 && v<=1)) throw Error('Invalid level mask.');
+    }else{
+      // Subdivision can inherit a parent's mask, but a saved level is the
+      // authority on its own mask, including when it was never painted.
+      delete level.mask;
     }
   });
   state.active=data.active;

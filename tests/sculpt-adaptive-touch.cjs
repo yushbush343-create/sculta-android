@@ -1851,6 +1851,25 @@ const server=http.createServer((req,res)=>{
    assert.ok(p.attributes.TEXCOORD_0>=0&&p.attributes.TEXCOORD_1>=0);
    assert.equal(json.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
    console.log('PASS multires UV0/UV1 texture, authored-level undo/redo, project reopen and GLB');
+   if(process.env.SCULTA_MULTIRES_MASK_ABSENCE==='1'){
+    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+    await page.selectOption('#level-select','0');
+    await page.tap('#sculpt-mask-invert');
+    const painted=await mesh();
+    assert.ok(painted.mask.length&&painted.mask.every(value=>value===1));
+    await page.selectOption('#level-select','1');
+    const before=await mesh();
+    assert.deepEqual(before.mask,[]);
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
+    await page.evaluate(()=>onNativeImport('independent-level-masks.scultaproject','',snapshot));
+    assert.deepEqual(await mesh(),before,'Reopening must not copy the base mask onto the untouched fine level.');
+    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),painted);
+    console.log('PASS reopening keeps an unmasked fine level independent of its painted base');
+   }
   }
   if(process.env.SCULTA_MULTIRES_GROUPS==='1'){
    await page.evaluate(()=>loadAdaptiveFixture('secondary',4,true));
