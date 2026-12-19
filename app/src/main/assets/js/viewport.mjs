@@ -1,6 +1,6 @@
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
-import {packMeshRenderIndices,prepareMeshRenderData} from './mesh-render-data.mjs';
+import {packMeshRenderIndices,prepareMeshRenderData,enclosesMeshPositions} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
@@ -3065,9 +3065,7 @@ export class ScultaViewport {
     if(uv!==undefined&&(!validUv(uv)||!normals||!sources[0].texture)||
        uvAlt!==undefined&&(!uv||!validUv(uvAlt)||!sources[0].uvAlt))throw Error('Remesh returned invalid UV data.');
     const uvChannel=sources[0].uvChannel;
-    const tuple=a=>Array.isArray(a)&&a.length===3&&[a[0],a[1],a[2]].every(Number.isFinite);
-    if(renderBounds!==undefined&&(!renderBounds||![renderBounds.min,renderBounds.max,renderBounds.center].every(tuple)||
-      renderBounds.min.some((v,k)=>v>renderBounds.max[k])||!Number.isFinite(renderBounds.radius)||renderBounds.radius<0))
+    if(renderBounds!==undefined&&!enclosesMeshPositions(renderBounds,positions))
       throw Error('Remesh returned invalid render bounds.');
     const {materials}=sources[0],groups=[];
     if(materials||materialIds){

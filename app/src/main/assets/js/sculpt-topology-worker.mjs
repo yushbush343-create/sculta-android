@@ -1,5 +1,5 @@
 import { adaptiveMirrorAxes } from './sculpt-mirror.mjs';
-import { prepareMeshRenderData } from './mesh-render-data.mjs';
+import { prepareMeshRenderData,enclosesMeshPositions } from './mesh-render-data.mjs';
 import { tessellateSculptRegion, tessellateMirroredSculptRegion, validateAdaptiveCenters } from './sculpt-dyntopo.mjs';
 
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
@@ -206,17 +206,7 @@ export function validateTopologyWorkerResult(result,input,options){
    ![data.min,data.max,data.center].every(tuple)||data.min.some((v,k)=>v>data.max[k])||
    !Number.isFinite(data.radius)||data.radius<0)
   throw new Error('Invalid render data from the topology worker.');
- const [minX,minY,minZ]=data.min,[maxX,maxY,maxZ]=data.max,[cx,cy,cz]=data.center;
- // Worker bounds are installed directly for raycasting and frustum culling.
- // Match the ordering of the worker's arithmetic and allow its sqrt rounding.
- const radiusSquared=data.radius*data.radius*(1+4*Number.EPSILON);
- for(let i=0;i<positions.length;i+=3){
-  const x=positions[i],y=positions[i+1],z=positions[i+2],dx=x-cx,dy=y-cy,dz=z-cz;
-  const distanceSquared=dx*dx+dy*dy+dz*dz;
-  if(x<minX||x>maxX||y<minY||y>maxY||z<minZ||z>maxZ||
-     !Number.isFinite(distanceSquared)||distanceSquared>radiusSquared)
-   throw new Error('Invalid render bounds from the topology worker.');
- }
+ if(!enclosesMeshPositions(data,positions))throw new Error('Invalid render bounds from the topology worker.');
 }
 
 if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalScope){

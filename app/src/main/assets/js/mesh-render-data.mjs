@@ -32,3 +32,20 @@ export function prepareMeshRenderData({positions:p,indices,normals:preparedNorma
 export function packMeshRenderIndices(indices,vertexCount){
  return vertexCount<=65536&&!(indices instanceof Uint16Array)?Uint16Array.from(indices):indices;
 }
+
+
+// Worker-supplied render bounds must not cull any emitted vertex.
+export function enclosesMeshPositions(data,positions){
+ const tuple=v=>Array.isArray(v)&&v.length===3&&[v[0],v[1],v[2]].every(Number.isFinite);
+ if(!data||![data.min,data.max,data.center].every(tuple)||
+    data.min.some((v,k)=>v>data.max[k])||!Number.isFinite(data.radius)||data.radius<0)return false;
+ const [minX,minY,minZ]=data.min,[maxX,maxY,maxZ]=data.max,[cx,cy,cz]=data.center;
+ const radiusSquared=data.radius*data.radius*(1+4*Number.EPSILON);
+ for(let i=0;i<positions.length;i+=3){
+  const x=positions[i],y=positions[i+1],z=positions[i+2],dx=x-cx,dy=y-cy,dz=z-cz;
+  const distanceSquared=dx*dx+dy*dy+dz*dz;
+  if(x<minX||x>maxX||y<minY||y>maxY||z<minZ||z>maxZ||
+     !Number.isFinite(distanceSquared)||distanceSquared>radiusSquared)return false;
+ }
+ return true;
+}
