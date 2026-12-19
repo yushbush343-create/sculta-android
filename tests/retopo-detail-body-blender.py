@@ -12,7 +12,7 @@ bm=bmesh.new()
 try:
     bm.from_mesh(mesh)
     args=sys.argv[sys.argv.index('--')+1:]
-    expected=2198 if '--thumbs' in args else 2312 if '--high' in args else 676 if '--legacy' in args else 686
+    expected=(2406 if '--heavy' in args else 2198) if '--thumbs' in args else 2312 if '--high' in args else 676 if '--legacy' in args else 686
     assert len(bm.faces)==expected and all(len(f.verts)==4 for f in bm.faces)
     assert all(e.is_manifold for e in bm.edges)
     assert len(bm.verts)-len(bm.edges)+len(bm.faces)==2

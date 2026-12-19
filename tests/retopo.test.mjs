@@ -383,3 +383,25 @@ test('shrinkwrap must not turn an entire quad backwards while retaining its wind
  assert.deepEqual(edit(source,'wrap',[],([x,y,z])=>[x,y,z+.1]).faces,source.faces);
  assert.deepEqual(source,cage);
 });
+
+test('bounded high-detail origins support the heavy thumb preset while still rejecting over-budget child topology',async()=>{
+ const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const {quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
+ function geometry(bodyType){
+  const body=createCharacter({bodyType,detailHands:true,facialDetails:false,hair:{strands:1}}).meshes[0];
+  const g=new BufferGeometry();
+  g.setAttribute('position',new BufferAttribute(body.positions,3));g.setIndex(new BufferAttribute(body.indices,1));
+  return g;
+ }
+ const child=geometry('child'),source=child.attributes.position.array.slice();
+ assert.throws(()=>voxelQuadCage(child,{cells:64}),/voxel quad budget exceeded/i);
+ assert.deepEqual(child.attributes.position.array,source);
+ const result=voxelQuadCage(geometry('heavy'),{cells:64});
+ assert.equal(result.faces.length,2406);
+ const topology=buildSculptConnectivity(Float32Array.from(result.points.flat()),Uint32Array.from(quadPanels(result)));
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);
+});

@@ -992,16 +992,17 @@ with sync_playwright() as p:
         assert not errors,errors
         print('PASS '+('untextured paint' if paint_only else 'projected UV1 atlas')+' on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')
     thumbs=os.environ.get('SCULTA_RETOPO_THUMB_DETAIL')=='1'
+    heavy=thumbs and os.environ.get('SCULTA_RETOPO_THUMB_HEAVY')=='1'
     high_detail=thumbs or os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY')=='1'
     if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1' or high_detail:
-        density,quad_count=('64',2198) if thumbs else ('64',2312) if high_detail else ('36',686)
+        density,quad_count=('64',2406 if heavy else 2198) if thumbs else ('64',2312) if high_detail else ('36',686)
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate('''async (thumbs)=>{
+        page.evaluate('''async ({thumbs,bodyType})=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
           const {createCharacter}=await import('/js/character-workflow.mjs');
-          const b=createCharacter({bodyType:'average',detailHands:thumbs,facialDetails:false,hair:{strands:2}}).meshes[0];
+          const b=createCharacter({bodyType,detailHands:thumbs,facialDetails:false,hair:{strands:2}}).meshes[0];
           const geometry=new T.BufferGeometry();
           geometry.setAttribute('position',new T.BufferAttribute(b.positions,3));
           geometry.setIndex(new T.BufferAttribute(b.indices,1));
@@ -1011,7 +1012,7 @@ with sync_playwright() as p:
           const encoded=btoa(Array.from(data,b=>String.fromCharCode(b)).join(''));
           if(thumbs)window.thumbSource=encoded;
           await window.onNativeImport('DetailHumanoid.glb','model/gltf-binary',encoded);
-        }''',thumbs)
+        }''',{'thumbs':thumbs,'bodyType':'heavy' if heavy else 'average'})
         if thumbs and (file:=os.environ.get('SCULTA_RETOPO_THUMB_SOURCE')):
             Path(file).write_bytes(base64.b64decode(page.evaluate('window.thumbSource')))
         page.tap('#run-button')
