@@ -208,3 +208,29 @@ test('feature polish does not average across a ninety degree normal break',async
  assert.equal(SCULPT_BRUSH_LIBRARY.length,30);
  assert.equal(new Set(SCULPT_BRUSH_LIBRARY.map(x=>x.id)).size,30);
 });
+
+test('named layer locks protect shape edits without changing visible composition or opacity control',()=>{
+ const base=new Float32Array(9);
+ let state=changeLayers(null,base,'add');
+ state=recordLayerStroke(state,{vertexIndices:[1],before:[0,0,0],after:[0,0,1]});
+ const named=changeLayers(state,base,'rename','Edge wear');
+ const locked=changeLayers(named,base,'lock',true);
+ assert.equal(locked.items[0].name,'Edge wear');assert.equal(locked.items[0].locked,true);
+ assert.deepEqual(compose(locked),compose(named));
+ assert.throws(()=>recordLayerStroke(locked,{vertexIndices:[1],before:[0,0,1],after:[0,0,2]}),/locked/i);
+ assert.throws(()=>changeLayers(locked,base,'remove'),/unlock/i);
+ const half=changeLayers(locked,base,'opacity',.5);
+ assert.equal(compose(half)[5],.5);
+ const saved=packLayers(half);
+ assert.deepEqual(packLayers(restoreLayers(saved,compose(half))),saved);
+ assert.throws(()=>restoreLayers({...saved,items:[{...saved.items[0],locked:'yes'}]},compose(half)),/invalid sculpt layers/i);
+});
+
+test('sculpt layer names avoid duplicates and legacy unnamed layers still restore',()=>{
+ const base=new Float32Array(9),legacy={active:0,base:Array.from(base),items:[{opacity:1,delta:Array.from(base)}]};
+ const state=restoreLayers(legacy,base);
+ assert.deepEqual(packLayers(state),legacy);
+ const named=changeLayers(state,base,'rename','Weathering');
+ const two=changeLayers(named,base,'add');
+ assert.throws(()=>changeLayers(two,base,'rename','weathering'),/already.*use|duplicate/i);
+});

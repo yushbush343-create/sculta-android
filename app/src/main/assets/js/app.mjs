@@ -9,7 +9,7 @@ import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
-import {layersFor} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerName} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
@@ -215,17 +215,22 @@ function renderSculptPanel() {
   const active = Boolean(viewport.sculptMode);
   const layers=layersFor.get(viewport.selectedObject);
   const index=layers?.active??0;
-  const opacity=layers?.items[index]?.opacity??1;
+  const item=layers?.items[index],opacity=item?.opacity??1,locked=!!item?.locked;
   const busyLayer=appBusy || !active || !!viewport.sculptStroke;
-  el('layer-index').replaceChildren(...(layers?layers.items.map((item,i)=>new Option('Layer '+(i+1),i)):[new Option('Base',0)]));
+  el('layer-index').replaceChildren(...(layers?layers.items.map((entry,i)=>new Option(sculptLayerName(entry,i),i)):[new Option('Base',0)]));
   el('layer-index').value=index;
   el('layer-count').textContent=(layers?.items.length??0)+' / 4';
   el('layer-add').disabled=busyLayer || layers?.items.length===4;
   el('layer-opacity').value=opacity;
   el('layer-toggle').textContent=opacity?'Hide layer':'Show at 100%';
-  for(const name of ['index','remove','opacity','toggle','bake']) el('layer-'+name).disabled=busyLayer||!layers;
+  for(const name of ['index','remove','opacity','toggle','bake','name','rename','lock']) el('layer-'+name).disabled=busyLayer||!layers;
   for(const name of ['alpha','pressure','spacing','rotation']) el('sculpt-'+name).disabled=busyLayer;
-  el('layer-hint').textContent=opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
+  if(document.activeElement!==el('layer-name'))el('layer-name').value=item?sculptLayerName(item,index):'';
+  el('layer-lock').textContent=locked?'Unlock layer':'Lock layer';
+  el('layer-lock').setAttribute('aria-pressed',String(locked));
+  if(locked)el('layer-remove').disabled=true;
+  if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
+  el('layer-hint').textContent=locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
   renderRegions(viewport,appBusy || !active);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
@@ -1242,6 +1247,11 @@ function editLayer(action,value) {
 }
 for(const action of ['add','remove','bake']) el('layer-'+action).onclick=()=>editLayer(action);
 el('layer-index').onchange=e=>editLayer('select',Number(e.target.value));
+el('layer-rename').onclick=()=>editLayer('rename',el('layer-name').value);
+el('layer-lock').onclick=()=>{
+  const layer=layersFor.get(viewport?.selectedObject);
+  if(layer)editLayer('lock',!layer.items[layer.active].locked);
+};
 el('layer-opacity').onchange=e=>editLayer('opacity',e.target.valueAsNumber);
 el('layer-toggle').onclick=()=>editLayer('opacity',el('layer-opacity').valueAsNumber?0:1);
 el('sculpt-preset').addEventListener('change', (event) => {

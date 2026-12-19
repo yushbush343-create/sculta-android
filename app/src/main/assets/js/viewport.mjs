@@ -690,6 +690,10 @@ export class ScultaViewport {
       return;
     }
     const layers=layersFor.get(found.mesh);
+    if(layers?.items[layers.active].locked&&this.sculptSettings.mode==='sculpt'){
+      this.onLayerWarning?.('This sculpt layer is locked. Unlock it or choose another layer.');
+      return;
+    }
     if(layers && this.sculptSettings.mode==='sculpt' && layers.items[layers.active].opacity!==1) {
       this.onLayerWarning?.('Set the active layer to 100% to sculpt, or add a layer.');
       return;
@@ -1048,6 +1052,7 @@ export class ScultaViewport {
       }
     }
     if(action==='bake' && !before) throw Error('No layers to bake.');
+    if(action==='bake'&&before.items.some(item=>item.locked))throw Error('Unlock sculpt layers before baking them.');
     const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,value);
     this.setLayerState(mesh,after);
     if(action!=='select') {

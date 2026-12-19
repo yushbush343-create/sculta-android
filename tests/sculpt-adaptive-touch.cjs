@@ -661,6 +661,33 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),beforeBudget);
    console.log('PASS: oversized undo entry refused before modifying 19,600-vertex geometry');
   }
+  if(process.env.SCULTA_NAMED_LAYERS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-add');
+   assert.equal(await page.locator('#layer-name').count(),1,'Sculpt layer naming must be available in the editor.');
+   await page.fill('#layer-name','Edge wear');await page.tap('#layer-rename');
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Edge wear']);
+   const plain=await mesh();await dab();const sculpted=await mesh();assert.notDeepEqual(sculpted.p,plain.p);
+   await page.tap('#layer-lock');
+   assert.equal(await page.locator('#layer-remove').isDisabled(),true);
+   await dab();assert.deepEqual(await mesh(),sculpted);
+   await page.locator('#toast').filter({hasText:/layer is locked/i}).waitFor();
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>window.snapshot));
+   await page.evaluate(()=>onNativeImport('locked-layer.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),sculpted);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Edge wear']);
+   assert.match(await page.locator('#layer-lock').textContent(),/Unlock/);
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-lock');await dab();
+   assert.notDeepEqual((await mesh()).p,sculpted.p);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),sculpted);
+   console.log('PASS named layer lock, project reopen, authorized edits and exact undo');
+  }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'SmoothTetra'}).first().tap();
