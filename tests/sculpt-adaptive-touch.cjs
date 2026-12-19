@@ -1505,15 +1505,39 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>loadAdaptiveFixture(false,64));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
-   await page.evaluate(async()=>{
+   const materialPreview=process.env.SCULTA_REGION_RENDER_MATERIALS==='1';
+   await page.evaluate(async(grouped)=>{
     const {regions}=await import('/js/regions.mjs');
-    const g=qaView.selectedObject.geometry,ids=Uint8Array.from({length:g.index.count/3},(_,i)=>i%2?2:1);
+    const mesh=qaView.selectedObject,g=mesh.geometry;
+    const ids=Uint8Array.from({length:g.index.count/3},(_,i)=>grouped?(i<g.index.count/6?1:2):i%2?2:1);
     window.historyRegions=regions;window.historyIds=ids;
     regions.set(g,{ids,selected:1,hidden:new Set(),only:false});
+    if(grouped){
+     const original=mesh.material,next=original.clone();next.color.set('#f06b55');
+     mesh.material=[original,next];g.clearGroups();g.addGroup(0,g.index.count/2,0);g.addGroup(g.index.count/2,g.index.count/2,1);
+     const draw=qaView.studio.render.bind(qaView.studio);
+     qaView.studio.render=()=>{
+      window.regionDraw={original:mesh.geometry===g,slots:mesh.geometry.groups.map(x=>x.materialIndex),count:mesh.geometry.index.count};
+      return draw();
+     };
+    }
     qaView.onEditChange(qaView.describeEditState());
-   });
+   },materialPreview);
+   async function renderState(check){
+    for(let i=0;i<100;i++){
+     const result=await page.evaluate(()=>window.regionDraw);
+     if(result&&check(result))return result;
+     await page.waitForTimeout(30);
+    }
+    throw Error('Did not see the expected face-set render');
+   }
+   if(materialPreview)await renderState(r=>r.original&&r.slots.join(',')==='0,1'&&r.count===24576);
    const original=await mesh();
    await page.tap('[data-region=isolate]');
+   if(materialPreview){
+    await renderState(r=>!r.original&&r.slots.join(',')==='0'&&r.count===12288);
+    console.log('PASS the live renderer keeps original groups and draws the isolated material');
+   }
    assert.deepEqual(await mesh(),original);
    const metrics=await page.evaluate(()=>{
     const entry=qaView.sculptUndoHistory.at(-1),state=historyRegions.get(qaView.selectedObject.geometry);
