@@ -215,3 +215,17 @@ test('strip drafts survive round trips without modifying legacy project layout',
   assert.equal(updateProject(project,{stripDraft:null}).stripDraft,undefined);
   assert.throws(()=>updateProject(project,{stripDraft:{...stripDraft,items:[{...stripDraft.items[0],speed:0}]}}),/Invalid saved strip timing/);
 });
+
+test('an explicitly carried custom brush round-trips without carrying the rest of the local library',()=>{
+ const recipe={name:'Project grooves',settings:{brush:'rake',radius:.75,strength:.45,falloff:'linear',
+  alpha:'stamp',curve:'soft',spacing:.14,rotation:-1},stamp:Array.from({length:1024},(_,i)=>i===12?255:0)};
+ const project=createProject({name:'Sculpt study',script:'box(1,1,1)',sculptBrush:recipe,customBrushes:[{name:'Private draft'}]});
+ assert.deepEqual(project.sculptBrush,recipe);
+ assert.ok(!('customBrushes' in project));
+ assert.deepEqual(parseProject(serializeProject(project)).sculptBrush,recipe);
+ assert.deepEqual(updateProject(project,{name:'Study copy'}).sculptBrush,recipe);
+ assert.ok(!('sculptBrush' in updateProject(project,{sculptBrush:null})));
+ assert.throws(()=>parseProject({...project,sculptBrush:{...recipe,stamp:[500]}}),/brush stamp/i);
+ recipe.stamp[12]=0;
+ assert.equal(project.sculptBrush.stamp[12],255);
+});

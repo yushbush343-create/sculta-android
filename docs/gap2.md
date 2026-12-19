@@ -20,7 +20,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; GPU/native memory profiling pending
 - [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior and native acceptance pending
 - [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; native device verification remains in Phase 25
-- [ ] 17. Custom brush editor — named settings/stamps locally verified; portable project support pending
+- [x] 17. ~~Named custom brush settings/stamps and explicit per-project brush portability~~ — uses built-in kernels; native acceptance remains in Phase 25
 - [ ] 18. Multires subdivision
 - [ ] 19. Nondestructive sculpt layers
 - [ ] 20. Anatomical templates and guides
@@ -131,6 +131,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Add Bevel chisel, Radial bulge, Dimple and rim, Snake hook, and Sharpen detail (25 brushes total). Unit checks compare each deformation with its intended geometry; Chromium verified Dimple raises a surrounding rim, depresses the center, and restores exactly on undo/redo. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1 SCULTA_SCULPT_DIMPLE=1`.~~
 - [x] ~~Reach 30 selectable built-in brushes with Taper, Raised plateau, Rake grooves, Lift and curl, and Feature polish. Unit tests cover distinct deformation, pressure/normal constraints, and the exact catalog count. Chromium verified live Rake makes both ridges and grooves on a sufficiently tessellated mesh, with exact undo/redo. Repro: `SCULTA_SCULPT_BRUSH_LIBRARY=1 SCULTA_SCULPT_RAKE=1`.~~
 - [x] ~~Add an on-device named custom brush editor: save, use, update/rename, and remove up to 32 data-only recipes with optional drawn alpha stamps. Chromium verified a restored stamp, duplicate-name refusal, update, refresh, removal, and unchanged legacy slots. Repro: `SCULTA_CUSTOM_BRUSH=1`. Named brushes are local in this milestone.~~
+- [x] ~~Let a project explicitly carry one snapshot of a custom brush and its alpha stamp. Project save/reopen applies that recipe without importing, overwriting, or revealing the local brush library. Chromium verified the carried brush and unchanged local presets. Repro: `SCULTA_CUSTOM_BRUSH=1 SCULTA_CUSTOM_BRUSH_PROJECT=1`.~~
 - [ ] Advanced brushes and custom brush creation.
 - [ ] Sculpt layers and multiresolution.
 - [ ] Anatomy tools.
@@ -145,5 +146,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v11 from `83bdff045a28af029c6fbe27cad8e357193dc956` with 30 built-in brushes and UV0-preserving Sparse preview.~~ Fresh four Android JVM tests passed; previous QA signer, alignment, launcher and 142 bundled assets verified. APK SHA-256: `40fd41ee78ce0890f166fd3c9589aa8c99b76330330d22314ece320f277e5cb4`. The browser-verified textured source project is a separate QA fixture.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 687/687 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 688/688 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

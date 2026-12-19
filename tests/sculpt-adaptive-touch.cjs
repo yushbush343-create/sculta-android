@@ -682,6 +682,27 @@ const server=http.createServer((req,res)=>{
    }));
    assert.deepEqual(loaded,recipe);
    assert.equal(await page.locator('#sculpt-symmetry-x').isChecked(),true);
+   if(process.env.SCULTA_CUSTOM_BRUSH_PROJECT==='1'){
+    assert.equal(await page.locator('#custom-brush-project-use').count(),1,'Project carry must be explicit.');
+    const localBefore=await page.evaluate(()=>localStorage.getItem('sculta.brush.library.v1'));
+    await page.tap('#custom-brush-project-use');
+    await page.locator('#custom-brush-project-status').filter({hasText:'Fine grooves'}).waitFor();
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+    assert.ok(await page.evaluate(()=>window.snapshot));
+    await page.tap('#custom-brush-project-remove');
+    await page.selectOption('#sculpt-brush','taper');await page.selectOption('#sculpt-alpha','round');
+    await page.evaluate(()=>onNativeImport('custom-brush-project.scultaproject','',snapshot));
+    const restored=await page.evaluate(()=>({
+     brush:qaView.sculptSettings.brush,alpha:qaView.sculptSettings.alpha,stamp:Array.from(qaView.alphaStamp??[])
+    }));
+    assert.deepEqual(restored,recipe);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('sculta.brush.library.v1')),localBefore);
+    await page.locator('#custom-brush-project-status').filter({hasText:'Fine grooves'}).waitFor();
+    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+    console.log('PASS one carried project brush restores without changing the local library');
+   }
    await page.fill('#custom-brush-name','fine grooves');await page.tap('#custom-brush-save');
    await page.locator('#toast').filter({hasText:/already saved/i}).waitFor();
    await page.selectOption('#sculpt-brush','taper');await page.fill('#custom-brush-name','Detail taper');

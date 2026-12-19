@@ -1,4 +1,5 @@
 import {recipe} from './effects-core.mjs';
+import {createCustomBrush} from './custom-sculpt-brush.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
@@ -115,6 +116,10 @@ function clipIndex(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
+function projectBrush(value){
+  return value==null?null:createCustomBrush(value.name,value.settings,value.stamp);
+}
+
 export function createProject(input, options = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Project data is required.');
   const now = timestamp(options.now);
@@ -130,6 +135,7 @@ export function createProject(input, options = {}) {
     ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
     ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
+    ...(input.sculptBrush==null?{}:{sculptBrush:projectBrush(input.sculptBrush)}),
     animationTime: validateAnimationTime(input.animationTime),
     rigs: validateRigs(input.rigs),
     createdAt: now,
@@ -143,10 +149,13 @@ export function updateProject(project, changes, options = {}) {
     throw new TypeError('Project changes are required.');
   }
   const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
+  const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
   delete current.stripDraft;
+  delete current.sculptBrush;
   return {
     ...current,
     ...(stripDraft ? {stripDraft} : {}),
+    ...(sculptBrush?{sculptBrush}:{}),
     ...workspace(changes.workspace),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
@@ -195,6 +204,7 @@ export function parseProject(source) {
     ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
+    ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
     rigs: value.version < 4 ? [] : validateRigs(value.rigs),
     createdAt: timestamp(value.createdAt),

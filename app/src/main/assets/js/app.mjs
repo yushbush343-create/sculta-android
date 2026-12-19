@@ -81,6 +81,7 @@ let currentRevision = 0;
 let appBusy = false;
 let pendingReset;
 let assetDbPromise = null;
+let carriedBrush=null,showCarriedBrush=()=>{},applyCarriedBrush=()=>{};
 
 function openAssetStore() {
   if (assetDbPromise) return assetDbPromise;
@@ -466,6 +467,7 @@ async function ensureViewport() {
     viewport.onLayerWarning=message=>notify(message,true);
     viewport.onHistoryChange = updateHistoryButtons;
     viewport.onAdaptiveStrokeReady = maybeAutoRefine;
+    applyCarriedBrush();
     return viewport;
   } catch (error) {
     viewportLoadError = error;
@@ -595,6 +597,7 @@ async function resetModel() {
   try {
     await protectScene();
     session.tx('reset');
+    carriedBrush=null;showCarriedBrush();
     editor.value = '';
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* Reset still succeeds without storage. */ }
     updateLineCount();
@@ -651,7 +654,7 @@ async function projectFile() {
 
 async function snapshotProject(checkpoint = false, measureOnly = false) {
   if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
-  const root = viewport?.modelRoot;
+  const root = viewport?.modelRoot, sculptBrush=carriedBrush;
   const draft = root ? viewport.captureStripDraft() : null;
   const scene = root ? await viewport.exportEditedGlb({ project:true,stripSources:draft.clips }) : null;
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
@@ -668,6 +671,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     stripDraft: draft?.metadata,
+    sculptBrush,
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
   });
@@ -699,6 +703,7 @@ async function openProject(project, bytes) {
     viewport?.clearModel();
     notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
   }
+  carriedBrush=project.sculptBrush??null;showCarriedBrush();applyCarriedBrush();
   editor.value = project.script;
   el('project-name').value = project.name;
   updateLineCount();
@@ -1089,6 +1094,31 @@ function bindAlphaPad() {
     el('sculpt-preset').value='custom';
   }
   const pick=el('custom-brush-pick'),namedInput=el('custom-brush-name');
+  showCarriedBrush=()=>{
+    el('custom-brush-project-status').textContent=carriedBrush
+      ?'Project carries a snapshot of '+carriedBrush.name+'. Your other saved brushes stay on this device.'
+      :'No brush carried in this project.';
+    el('custom-brush-project-remove').disabled=!carriedBrush;
+  };
+  applyCarriedBrush=()=>{
+    if(!carriedBrush||!viewport)return;
+    applyBrush(carriedBrush.settings,carriedBrush.stamp);
+    namedInput.value=carriedBrush.name;
+  };
+  el('custom-brush-project-use').onclick=()=>{
+    try{
+      if(!viewport?.sculptMode||viewport.sculptStroke||appBusy)throw Error('Enter Sculpt Mode and finish any stroke first.');
+      carriedBrush=createCustomBrush(namedInput.value.trim()||'Project brush',viewport.sculptSettings,viewport.alphaStamp??[]);
+      showCarriedBrush();viewport.hasEdits=true;scheduleCheckpoint();
+      notify(carriedBrush.name+' will travel with this project.');
+    }catch(error){notify(error.message,true);}
+  };
+  el('custom-brush-project-remove').onclick=()=>{
+    if(viewport?.sculptStroke||appBusy){notify('Finish the current edit first.',true);return;}
+    carriedBrush=null;showCarriedBrush();
+    if(viewport)viewport.hasEdits=true;
+    scheduleCheckpoint();notify('Brush removed from this project, not the local library.');
+  };
   const getLibrary=()=>decodeCustomBrushes(localStorage.getItem(CUSTOM_BRUSH_STORAGE));
   function setNamedActions(){
     for(const action of ['use','update','delete'])el('custom-brush-'+action).disabled=!pick.value;
