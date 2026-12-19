@@ -347,6 +347,21 @@ try:
                 assert len(shared)==32 and all(len(heights)==2 and min(heights)<chin<max(heights)
                                                for heights in shared.values()), (chin,len(shared))
                 print('PASS all 32 jaw rim edges connect the visible head to skin below',flush=True)
+            if os.environ.get('SCULTA_CONNECTED_PELVIS')=='1':
+                neighbors={}
+                for a,b,c in zip(idx[::3],idx[1::3],idx[2::3]):
+                    for u,v in ((a,b),(b,c),(c,a)):
+                        neighbors.setdefault(u,set()).add(v)
+                        neighbors.setdefault(v,set()).add(u)
+                root=max(neighbors,key=lambda v:xyz[3*v+1])
+                visited={root}
+                stack=[root]
+                while stack:
+                    for neighbor in neighbors[stack.pop()]-visited:
+                        visited.add(neighbor)
+                        stack.append(neighbor)
+                assert all(any(abs(xyz[3*v+1])<1e-6 and xyz[3*v]*sign>0 for v in visited) for sign in [-1,1])
+                print('PASS both soles are part of the same reopened skin as the head',flush=True)
             print('PASS body stations use shared edges in the reopened editor GLB',flush=True)
         timeline=next(a for a in doc['animations'] if a['name']=='Timeline')
         sampler=timeline['samplers'][next(c for c in timeline['channels'] if c['target']['path']=='translation')['sampler']]

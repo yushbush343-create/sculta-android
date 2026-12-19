@@ -305,8 +305,10 @@ test('extreme face sliders do not move the neck ring or collapse its jaw bridge'
    assert.deepEqual(body.positions.slice(3*i,3*i+3),raw.positions.slice(3*i,3*i+3));
   for(let i=firstVertex;i<firstVertex+segments;i++)
    assert.ok(body.positions[3*i+1]>neckTop,bodyType+' chin must remain above the neck ring');
-  for(let slot=body.indices.length-3*(12+segments);slot<body.indices.length;slot+=3){
-   const [a,b,c]=Array.from(body.indices.slice(slot,slot+3),id=>body.positions.slice(3*id,3*id+3));
+  for(let slot=0;slot<body.indices.length;slot+=3){
+   const corners=Array.from(body.indices.slice(slot,slot+3));
+   if(!corners.some(id=>id>=firstVertex-12&&id<firstVertex)||!corners.some(id=>id>=firstVertex&&id<firstVertex+segments))continue;
+   const [a,b,c]=corners.map(id=>body.positions.slice(3*id,3*id+3));
    const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);
    const area=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
    assert.ok(area>1e-8,bodyType+' bridge triangles must retain nonzero area');
@@ -335,5 +337,23 @@ test('both generated feet rest on connected flat soles without overrunning the l
   }
   assert.deepEqual(soles,[10,10],bodyType+' two closed polygonal soles');
   assert.ok(zBounds[0]<=-.029*marks.height&&zBounds[1]>=.139*marks.height);
+ }
+});
+
+test('the neutral pelvis joins both legs to one closed head-torso skin component',async()=>{
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const {marks}=createCharacter({bodyType,hair:{strands:2}}),{positions,indices,head}=buildBody(marks);
+  const topo=buildSculptConnectivity(positions,indices);
+  assert.equal(topo.boundaryCount,0,bodyType+' pelvis must not leave torso or thigh holes');
+  const root=topo.faces.findIndex(f=>f.includes(head.firstVertex));
+  const visited=new Set([root]),ids=new Set(),queue=[root];
+  for(let i=0;i<queue.length;i++)for(let j=0;j<3;j++){
+   ids.add(topo.faces[queue[i]][j]);
+   const neighbor=Math.floor(topo.twin[queue[i]*3+j]/3);
+   if(!visited.has(neighbor)){visited.add(neighbor);queue.push(neighbor);}
+  }
+  assert.ok([...ids].some(id=>positions[id*3+1]===0&&positions[id*3]>0));
+  assert.ok([...ids].some(id=>positions[id*3+1]===0&&positions[id*3]<0));
  }
 });

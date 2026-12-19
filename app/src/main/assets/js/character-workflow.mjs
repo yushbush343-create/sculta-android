@@ -81,12 +81,17 @@ function join(parts) {
   return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
 }
 
-// Bridge two ordered, concentric rings without adding disconnected vertices.
-function stitchRings(lower,loCount,upper,hiCount){
-  const indices=[],lo=i=>lower+i%loCount,hi=i=>upper+(i+hiCount/2)%hiCount;
+const ringIds=(start,count,offset=0)=>Array.from({length:count},(_,i)=>start+(i+offset)%count);
+
+// Bridge ordered rim edges. Nonuniform lower ticks align the inner thigh
+// edges with the shorter crotch seam rather than twisting the whole ring.
+function stitchRings(lower,upper,ticks=Array.from({length:lower.length+1},(_,i)=>i)){
+  const indices=[],loCount=lower.length,hiCount=upper.length,span=ticks[loCount];
+  const lo=i=>lower[i%loCount],hi=i=>upper[i%hiCount];
   for(let a=0,b=0;a<loCount||b<hiCount;){
-    if((a+1)*hiCount<=(b+1)*loCount){indices.push(lo(a),lo(a+1),hi(b));a++;}
-    else {indices.push(lo(a),hi(b+1),hi(b));b++;}
+    if(a<loCount&&(b===hiCount||ticks[a+1]*hiCount<=(b+1)*span)){
+      indices.push(lo(a),lo(a+1),hi(b));a++;
+    }else {indices.push(lo(a),hi(b+1),hi(b));b++;}
   }
   return indices;
 }
@@ -112,7 +117,8 @@ export function buildBody(marks) {
   head.segments=surface.segments;
   head.vertexCount=surface.positions.length/3;
   parts.push(surface);
-  const armLen = P('shoulder.L')[1] - P('wrist.L')[1], sx = P('shoulder.L')[0], y = P('shoulder.L')[1];
+  const armLen=P('shoulder.L')[1]-P('wrist.L')[1],sx=P('shoulder.L')[0],y=P('shoulder.L')[1];
+  const crotch=P('crotch.L')[1],thighTop=crotch-H*.028,legStarts=[];
   for (const s of [1, -1]) {
     // Begin inside the torso and cap the shoulder so side views cannot see into the arm.
     parts.push(loft([[s*sx*.70,y-H*.027,0],[s*(sx+armLen*.52),y,0],
@@ -120,12 +126,19 @@ export function buildBody(marks) {
     [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capStart:true,capEnd:true}));
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
-    const leg=loft([[hx,P('hip.L')[1],0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
+    const leg=loft([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
       [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3]);
+    legStarts.push(parts.reduce((n,p)=>n+p.positions.length/3,0));
     parts.push(extendFoot(leg,hx,ankle,H));
   }
+  const center=parts.reduce((n,p)=>n+p.positions.length/3,0);
+  parts.push({positions:[0,thighTop+H*.009,0],indices:[]});
   const {positions,indices}=join(parts);
-  const bridge=stitchRings(head.firstVertex-RING,RING,head.firstVertex,head.segments);
+  const bridge=stitchRings(ringIds(head.firstVertex-RING,RING),ringIds(head.firstVertex,head.segments,head.segments/2));
+  const ticks=[0,1,2,3,4,5,6,9,12];
+  // One shared front-to-back crotch seam splits the torso rim into two thigh sockets.
+  bridge.push(...stitchRings([0,11,10,9,8,7,6,center],ringIds(legStarts[0],RING,6),ticks),
+    ...stitchRings([6,5,4,3,2,1,0,center],ringIds(legStarts[1],RING),ticks));
   const skin=new Uint32Array(indices.length+bridge.length);
   skin.set(indices);skin.set(bridge,indices.length);
   return {positions,indices:skin,head};
