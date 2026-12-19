@@ -1,5 +1,6 @@
 import {Ray,Vector3} from '../vendor/three/build/three.module.js';
 import {inspect} from './retopo.mjs';
+import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 
 export function paintBand(previous,axis,t,step) {
   const weights=previous?.axis===axis?[...previous.weights]:Array(8).fill(0);
@@ -18,6 +19,38 @@ function spacing(weights,t) {
   return 1;
 }
 
+// A finite set of rays can miss a hole. Audit a temporary welded source;
+// UV/normal seams do not warrant editing or replacing the original mesh.
+function assertClosedSource(position,index,total,center,extent){
+  if(total<12||total%3)throw Error('Guided quads require a closed triangular source.');
+  const welded=[],indices=new Uint32Array(total),vertices=new Map(),remap=new Map();
+  const origin=center.toArray();
+  for(let i=0;i<total;i++){
+    const source=index?index.getX(i):i;
+    if(!Number.isInteger(source)||source<0||source>=position.count)throw Error('Invalid source triangle index.');
+    let id=remap.get(source);
+    if(id===undefined){
+      const p=[position.getX(source),position.getY(source),position.getZ(source)].map((v,k)=>(v-origin[k])/extent);
+      if(!p.every(Number.isFinite))throw Error('Invalid source vertex.');
+      // Scale-relative weld for imported chart seams and roundoff at sphere poles.
+      const key=p.map(v=>Math.round(v*1e7)).join(',');
+      id=vertices.get(key);
+      if(id===undefined){id=welded.length/3;vertices.set(key,id);welded.push(...p);}
+      remap.set(source,id);
+    }
+    indices[i]=id;
+  }
+  const {boundaryCount,twin}=buildSculptConnectivity(welded,indices);
+  if(boundaryCount)throw Error('Guided quads need a closed source without boundary edges.');
+  const count=total/3,visited=new Uint8Array(count);
+  const queue=[0];visited[0]=1;
+  for(let i=0;i<queue.length;i++)for(let k=0;k<3;k++){
+    const face=Math.floor(twin[queue[i]*3+k]/3);
+    if(!visited[face]){visited[face]=1;queue.push(face);}
+  }
+  if(queue.length!==count)throw Error('Guided quads need a single connected source volume.');
+}
+
 export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution=4) {
   const cage={points:[],edges:[],faces:[],bands};
   inspect(cage);
@@ -33,6 +66,7 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
   const read=(v,i)=>v.fromBufferAttribute(position,index?index.getX(i):i);
   if(![2,4,6].includes(resolution)) throw Error('Choose 40, 160 or 360 quads.');
   if((10*resolution**2+2)*total>15000000) throw Error('Use fewer quads or simplify the source.');
+  assertClosedSource(position,index,total,center,Math.max(...size));
   const steps=Array(3).fill(resolution), ids=new Map();
   steps[axis]=resolution*2;
   // Share integer grid keys at seams before projecting the six panels.

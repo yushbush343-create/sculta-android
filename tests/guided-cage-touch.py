@@ -1,15 +1,16 @@
 """Run with Python Playwright and Chromium after preparing Android assets."""
 from pathlib import Path
 import functools
+import os
 import shutil
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import http.server, threading
 assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(assets))
 s=http.server.ThreadingHTTPServer(('127.0.0.1',0),handler)
 threading.Thread(target=s.serve_forever,daemon=True).start()
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
     page.set_default_timeout(18000)
     errors=[]
@@ -84,3 +85,33 @@ with sync_playwright() as p:
     page.wait_for_function("()=>document.querySelector('#code-editor').value.startsWith('QuadCage =')")
     assert not errors,errors
     print('PASS guided cage')
+
+    if os.environ.get('SCULTA_RETOPO_BOUNDARY')=='1':
+        await_load = '''async ()=>{
+          const T=await import('/vendor/three/build/three.module.js');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const geometry=new T.SphereGeometry(1,32,24);
+          const indices=Array.from(geometry.index.array);indices.splice(17*3,3);geometry.setIndex(indices);
+          const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial());mesh.name='CageHole';
+          const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+          await window.onNativeImport('CageHole.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+        }'''
+        page.wait_for_selector('#run-button:enabled')
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate(await_load)
+        expect(page.locator('#code-editor')).to_have_value('CageHole = load("CageHole.glb")\n')
+        page.tap('#run-button')
+        scene.filter(has_text='CageHole').first.tap()
+        if not page.locator('#cage-panel').is_visible():
+            page.tap('#cage-toggle')
+        expect(page.locator('#cage-panel')).to_be_visible()
+        if not page.locator('#cage-panel details').first.evaluate('element=>element.open'):
+            page.tap('#cage-panel details > summary')
+        page.select_option('#cage-resolution','2')
+        before=page.inner_text('#cage-report')
+        click('preview')
+        expect(page.locator('#toast')).to_contain_text('closed source without boundary edges')
+        expect(page.locator('[data-cage=apply]')).to_be_disabled()
+        assert page.inner_text('#cage-report')==before,(before,page.inner_text('#cage-report'))
+        assert not errors,errors
+        print('PASS guided preview rejects a hole between rays without changing the cage')

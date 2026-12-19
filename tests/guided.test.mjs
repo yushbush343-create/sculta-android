@@ -44,3 +44,23 @@ test('compare a hand-authored box cage and guided cage on the same 60 degree hin
   assert.ok(guided.hot.length>0);
   console.log('Peak strain manual / guided',coarse.peak,guided.peak);
 });
+
+test('guided retopology rejects an open hole that falls between projection rays',()=>{
+ const source=new SphereGeometry(1,32,24),indices=Array.from(source.index.array);
+ indices.splice(17*3,3);
+ source.setIndex(indices);
+ assert.throws(()=>generate(source,1,undefined,2),/closed.*boundary|boundary.*closed/i);
+ assert.equal(source.index.count,indices.length);
+});
+
+test('guided retopology rejects duplicate faces and disconnected solid components before projecting',()=>{
+ const source=new BoxGeometry(2,4,2);
+ const index=Array.from(source.index.array);
+ source.setIndex([...index,...index.slice(0,3)]);
+ assert.throws(()=>generate(source,1),/duplicate face|non-manifold edge/i);
+ const first=new BoxGeometry(1,1,1).translate(-.52,0,0),second=new BoxGeometry(1,1,1).translate(.52,0,0);
+ first.setAttribute('position',new first.attributes.position.constructor(
+   [...first.attributes.position.array,...second.attributes.position.array],3));
+ first.setIndex([...first.index.array,...second.index.array.map(i=>i+24)]);
+ assert.throws(()=>generate(first,1),/single connected/i);
+});
