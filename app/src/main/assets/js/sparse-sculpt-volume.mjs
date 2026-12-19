@@ -235,10 +235,21 @@ export class SparseSculptVolume {
   }
   return count;
  }
- *chunks(){
+ // Default snapshots are independently owned (needed for worker transfer).
+ // A serial consumer may supply one scratch block; it is valid until next().
+ *chunks({scratch}={}){
+  if(scratch!==undefined&&(!(scratch instanceof Float32Array)||scratch.length!==CELLS||shared(scratch)))
+   throw new TypeError('Chunk scratch must be one private Float32 block.');
   for(const chunk of this.#orderedChunks()){
    const {cx,cy,cz,count}=chunk;
-   yield {origin:[cx*SIDE,cy*SIDE,cz*SIDE],side:SIDE,count,values:denseValues(chunk)};
+   let values=scratch;
+   if(!values)values=denseValues(chunk);
+   else if(chunk.values)values.set(chunk.values);
+   else{
+    values.fill(NaN);
+    packedEntries(chunk,(index,slot)=>{values[index]=chunk.packed[slot];});
+   }
+   yield {origin:[cx*SIDE,cy*SIDE,cz*SIDE],side:SIDE,count,values};
   }
  }
  *samples(){

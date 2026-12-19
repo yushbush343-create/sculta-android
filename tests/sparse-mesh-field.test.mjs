@@ -98,6 +98,20 @@ test('packed signed field preserves every value with fewer retained bytes for re
  assert.deepEqual(reconstructSparseSurface(compact.field,compact),reconstructSparseSurface(dense.field,dense));
 });
 
+test('serial signing streams copied chunks through a single staging buffer',async()=>{
+ const input=cube(1.5),options={voxelSize:.1875,signMode:'scanline'};
+ const baseline=meshField.voxelizeSparseMesh(input,options),plan=meshField.prepareSparseField(input,options);
+ const original=plan.field.chunks.bind(plan.field),buffers=new Set();
+ plan.field.chunks=function*(...args){
+  for(const block of original(...args)){buffers.add(block.values.buffer);yield block;}
+ };
+ const result=meshField.finishSparseField(plan);
+ assert.equal(buffers.size,1);
+ assert.deepEqual([...result.field.samples()],[...baseline.field.samples()]);
+ const independent=[...result.field.chunks()];
+ assert.equal(new Set(independent.map(block=>block.values.buffer)).size,independent.length);
+});
+
 test('isolated sparse sign tasks can complete out of order without changing field results',()=>{
  const mesh=cube(2.5),reference=meshField.voxelizeSparseMesh(mesh,{band:2});
  const plan=meshField.prepareSparseField(mesh,{band:2});

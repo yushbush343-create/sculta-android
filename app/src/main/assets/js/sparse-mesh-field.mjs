@@ -95,7 +95,9 @@ export function finishSparseField(plan,options={}){
  const scanner=result.signMode==='scanline'?createScanlineSigner(signTriangles,result.maxWindingEvaluations,result.scanAxis,result.scanAlternate):null;
  const signProgress=progressReporter(options.onProgress,'sign',field.stats.chunks);
  let windingEvaluations=0,signedBlocks=0;signProgress(signedBlocks);
- for(const block of field.chunks()){
+ // A private staging block is committed before advancing the iterator.
+ const scratch=new Float32Array(8**3);
+ for(const block of field.chunks({scratch})){
   const signed=scanner?scanner.signBlock(block):signSparseBlock(block,signTriangles);
   field.applyBlockSigns(signed);
   windingEvaluations+=signed.windingEvaluations;
