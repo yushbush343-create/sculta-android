@@ -163,11 +163,20 @@ export function transferRegions(parts,output) {
 
 // Assign each target face to a source chart first. Corners on a chart boundary
 // get distinct render vertices but use the same normals of the welded surface.
-export function transferSparseUv(part,output,{triangleChart,chartCount}){
+export function sampleSparseUvCharts(part,{positions,indices},triangleChart){
+  const all=tree(collectSurface([part])),center=new Vector3(),point=new Vector3();
+  return Uint16Array.from({length:indices.length/3},(_,face)=>{
+    center.set(0,0,0);
+    for(let i=0;i<3;i++)center.add(point.fromArray(positions,3*indices[3*face+i]));
+    return triangleChart[closest(all,center.multiplyScalar(1/3)).face.sourceFace];
+  });
+}
+
+export function transferSparseUv(part,output,{triangleChart,chartCount},retainedCharts){
   const {positions,indices,colors,mask}=output,count=positions.length/3,width=colors?.length/count;
   const charts=Array.from({length:chartCount},()=>[]),faces=collectSurface([part]);
   for(const source of faces)charts[triangleChart[source.sourceFace]].push(source);
-  const all=tree(faces),chartTrees=charts.map(tree);
+  const all=retainedCharts?null:tree(faces),chartTrees=charts.map(tree);
   const g=new BufferGeometry();
   g.setAttribute('position',new BufferAttribute(positions,3));
   g.setIndex(new BufferAttribute(indices,1));g.computeVertexNormals();
@@ -177,9 +186,13 @@ export function transferSparseUv(part,output,{triangleChart,chartCount}){
   const newIndices=new Uint32Array(indices.length);
   try{
     for(let slot=0;slot<indices.length;slot+=3){
-      center.set(0,0,0);
-      for(let j=0;j<3;j++)center.add(point.fromArray(positions,3*indices[slot+j]));
-      const chart=triangleChart[closest(all,center.multiplyScalar(1/3)).face.sourceFace];
+      let chart;
+      if(retainedCharts)chart=retainedCharts[slot/3];
+      else{
+        center.set(0,0,0);
+        for(let j=0;j<3;j++)center.add(point.fromArray(positions,3*indices[slot+j]));
+        chart=triangleChart[closest(all,center.multiplyScalar(1/3)).face.sourceFace];
+      }
       for(let j=0;j<3;j++){
         const vertex=indices[slot+j],key=vertex+':'+chart;
         let out=remap.get(key);

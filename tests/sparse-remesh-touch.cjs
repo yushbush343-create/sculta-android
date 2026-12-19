@@ -345,13 +345,25 @@ const server=http.createServer((req,res)=>{
   assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
   if(process.env.SCULTA_SPARSE_DENSITY==='1'){
-   await page.evaluate(async()=>{
+   const texturedDensity=process.env.SCULTA_SPARSE_TEXTURED_DENSITY==='1';
+   await page.evaluate(async textured=>{
     const T=await import('/vendor/three/build/three.module.js');
     const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
     const box=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshStandardMaterial());box.name='DensityTest';
+    if(textured){
+     const atlas=document.createElement('canvas');atlas.width=48;atlas.height=8;
+     const ctx=atlas.getContext('2d');
+     const uv=box.geometry.attributes.uv.clone();
+     for(let i=0;i<24;i++)uv.setX(i,(Math.floor(i/4)+.08+.84*uv.getX(i))/6);
+     box.geometry.setAttribute('uv1',uv);
+     for(const [i,color] of ['#aa4747','#b8ad53','#44745c','#435494','#604182','#b77844'].entries()){
+      ctx.fillStyle=color;ctx.fillRect(8*i,0,8,8);
+     }
+     box.material.map=new T.CanvasTexture(atlas);box.material.map.channel=1;
+    }
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(box,{binary:true}));
     await onNativeImport('DensityTest.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-   });
+   },texturedDensity);
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'DensityTest'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
@@ -364,7 +376,8 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-density','16');
-   await page.fill('#remesh-budget','1000');
+   const budget=texturedDensity?1300:1000;
+   await page.fill('#remesh-budget',String(budget));
    await page.check('#remesh-adaptive');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/Watertight.*reduced from/}).waitFor();
@@ -373,13 +386,26 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const compact=await read();
-   assert.ok(compact.idx.length/3<=1000);
+   assert.ok(compact.idx.length/3<=budget);
    await page.tap('#undo-button');assert.deepEqual(await read(),base);
    await page.tap('#redo-button');assert.deepEqual(await read(),compact);
+   if(texturedDensity){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+    await page.evaluate(()=>onNativeImport('Textured-density.scultaproject','',snapshot));
+    assert.deepEqual(await read(),compact);
+   }
    if(process.env.SCULTA_DENSITY_EXPORT_PATH){
     await page.evaluate(()=>{window.snapshot=null;});
     await page.selectOption('#export-format','glb');await page.tap('#export-button');
-    fs.writeFileSync(process.env.SCULTA_DENSITY_EXPORT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+    const data=Buffer.from(await waitSnapshot(),'base64');
+    if(texturedDensity){
+     const json=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)));
+     const primitive=json.meshes[0].primitives[0];
+     assert.ok(primitive.attributes.TEXCOORD_0>=0&&primitive.attributes.TEXCOORD_1>=0);
+     assert.equal(json.materials[primitive.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
+    }
+    fs.writeFileSync(process.env.SCULTA_DENSITY_EXPORT_PATH,data);
    }
    console.log('PASS detail-aware Sparse output stays watertight inside a budget the original reconstruction exceeds');
   }

@@ -18,7 +18,7 @@ export function classifyRemeshUvCharts({positions,indices,uv,uvAlt}={}, {maxChar
   if(!byPosition.has(key))byPosition.set(key,byPosition.size);
   labels[i]=byPosition.get(key);
  }
- const parent=Uint32Array.from({length:n},(_,i)=>i),edges=new Map();
+ const parent=Uint32Array.from({length:n},(_,i)=>i),edges=new Map(),cuts=[];
  function root(face){
   while(parent[face]!==face){
    parent[face]=parent[parent[face]];
@@ -46,7 +46,7 @@ export function classifyRemeshUvCharts({positions,indices,uv,uvAlt}={}, {maxChar
    if(orientation===previous.orientation&&orientationAlt===previous.orientationAlt&&equals(first,previous.first)&&equals(second,previous.second)){
     const p=root(f),q=root(previous.f);
     if(p!==q)parent[Math.max(p,q)]=Math.min(p,q);
-   }
+   }else cuts.push(previous.f,f);
   }
  }
  const compact=new Map(),triangleChart=new Uint16Array(n);
@@ -58,5 +58,7 @@ export function classifyRemeshUvCharts({positions,indices,uv,uvAlt}={}, {maxChar
   }
   triangleChart[f]=compact.get(label);
  }
- return {triangleChart,chartCount:compact.size};
+ let internalSeams=0;
+ for(let i=0;i<cuts.length;i+=2)if(triangleChart[cuts[i]]===triangleChart[cuts[i+1]])internalSeams++;
+ return {triangleChart,chartCount:compact.size,internalSeams};
 }

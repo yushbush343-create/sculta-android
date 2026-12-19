@@ -1,10 +1,10 @@
 import {planRemesh} from './remesh-core.mjs';
-import {transferRegions,transferSparseUv} from './region-transfer.mjs';
+import {transferRegions,transferSparseUv,sampleSparseUvCharts} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
-import {fitSparseTriangleBudget} from './sparse-adaptive-density.mjs';
+import {fitSparseTriangleBudget,fitChartedSparseBudget} from './sparse-adaptive-density.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 import {signSparseField} from './sparse-sign-parallel.mjs';
 
@@ -65,11 +65,11 @@ function volumeAndScale(source,{positions,indices},center,preserve){
  return {originalVolume,volume};
 }
 
-function projectAttributes({parts,uvCharts,resolution},surface,emit){
+function projectAttributes({parts,uvCharts,resolution},surface,emit,retainedCharts){
  emit({stage:'attributes',completed:0,total:1});
  const output={...surface,resolution};
  transferRegions(parts,output);
- if(uvCharts)transferSparseUv(parts[0],output,uvCharts);
+ if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts);
  emit({stage:'attributes',completed:1,total:1});
  return output;
 }
@@ -79,7 +79,7 @@ function finish(job,band,preserve,emit,prepared){
  const {positions,indices}=prepared??reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:job.budget});
  const volume=volumeAndScale(job.source,{positions,indices},job.plan.center,preserve);
  emit({stage:'surface',completed:1,total:1});
- return projectAttributes(job,{positions,indices,...volume},emit);
+ return projectAttributes(job,{positions,indices,...volume},emit,prepared?.charts);
 }
 
 function shellBounds(positions){
@@ -201,7 +201,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
   attemptedResolutions.push(cells);
   try{
    const job=prepare(parts,cells,budget),options={...samplingOptions(job,onProgress),signMode};
-   if(adaptiveDensity&&job.uvCharts)throw Error('Detail-aware output currently needs an untextured source.');
+   if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
+   if(adaptiveDensity&&job.uvCharts?.internalSeams)throw Error('Textured reduction needs seams that separate UV islands. Turn it off for wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    let prepared,rawTriangles;
@@ -209,7 +210,9 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     options.onProgress({stage:'surface',completed:0,total:1});
     const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
     rawTriangles=raw.indices.length/3;
-    prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
+    prepared=job.uvCharts?await fitChartedSparseBudget(raw,budget,band.voxelSize,
+      sampleSparseUvCharts(parts[0],raw,job.uvCharts.triangleChart),job.uvCharts.chartCount)
+      :await fitSparseTriangleBudget(raw,budget,band.voxelSize);
    }
    return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,

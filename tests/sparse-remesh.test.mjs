@@ -100,7 +100,7 @@ test('detail-aware sparse output fits a tight budget on flat areas while preserv
  assert.ok(out.mask.every((v,i)=>Math.abs(v-(out.positions[3*i]+1)/2)<1e-4));
 });
 
-test('detail-aware output keeps a hollow shell closed and refuses textured sources',async()=>{
+test('detail-aware output keeps a hollow shell closed',async()=>{
  const shell=box(),inside=box();
  const inner=Float32Array.from(inside.positions,p=>p*.45);
  const joined=Float32Array.from([...shell.positions,...inner]);
@@ -124,8 +124,6 @@ test('detail-aware output keeps a hollow shell closed and refuses textured sourc
  }
  assert.equal(shells,2);
  assert.ok(Math.abs(out.volume-(8-.9**3))<1e-5);
- const textured=new T.BoxGeometry(2,2,2);
- await assert.rejects(sparse.runSparsePreviewInWorker([{...shell,uv:textured.attributes.uv.array}],16,1000,false,{adaptiveDensity:true}),/untextured source/i);
 });
 
 test('surface deviation checks sampled geometry rather than relying only on simplifier error',async()=>{
@@ -174,4 +172,41 @@ test('separate sparse grids can reduce surface detail within one shared budget',
  assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,4);
  const charts=Float32Array.of(...new T.BoxGeometry(2,2,2).attributes.uv.array,...new T.BoxGeometry(.25,.25,.25).attributes.uv.array);
  await assert.rejects(sparse.runSparsePreviewInWorker([{...part,uv:charts}],16,2400,true,{localShells:true,adaptiveDensity:true}),/untextured source/i);
+});
+
+test('textured detail reduction keeps the exact geometry and labels along projected UV seams',async()=>{
+ const part=box(),g=new T.BoxGeometry(2,2,2);
+ part.uv=g.attributes.uv.array;
+ part.uvAlt=Float32Array.from(part.uv,(v,i)=>i%2?v:(Math.floor(i/8)+.08+.84*v)/6);
+ const dense=await sparse.runSparsePreviewInWorker([part],16,8000);
+ const out=await sparse.runSparsePreviewInWorker([part],16,1300,false,{adaptiveDensity:true});
+ assert.ok(out.indices.length/3<=1300);
+ assert.equal(out.rawTriangles,3072);
+ assert.equal(out.uvAlt.length,out.uv.length);
+ function seams(surface){
+  const labels=new Map();
+  for(let i=0;i<surface.indices.length;i+=3){
+   const vertices=surface.indices.subarray(i,i+3);
+   const chart=Math.floor(surface.uvAlt[vertices[0]*2]*6);
+   for(const v of vertices)assert.equal(Math.floor(surface.uvAlt[v*2]*6),chart);
+   for(let j=0;j<3;j++){
+    const a=vertices[j],b=vertices[(j+1)%3];
+    const edge=[a,b].map(id=>Array.from(surface.positions.subarray(3*id,3*id+3)).join(',')).sort().join('|');
+    if(!labels.has(edge))labels.set(edge,[]);
+    labels.get(edge).push(chart);
+   }
+  }
+  assert.ok([...labels.values()].every(chart=>chart.length===2));
+  return [...labels].filter(([,labels])=>labels[0]!==labels[1]).map(([edge,ids])=>edge+':'+ids.sort().join(',')).sort();
+ }
+ assert.ok(seams(dense).length>0);
+ assert.deepEqual(seams(out),seams(dense));
+});
+
+test('textured detail reduction refuses a wrapped seam it cannot preserve',async()=>{
+ const mesh=new T.CylinderGeometry(1,1,2,8);
+ const p=mesh.attributes.position.array;
+ for(let i=0;i<p.length;i++)if(Math.abs(p[i])<1e-7)p[i]=0;
+ const part={positions:p,indices:mesh.index.array,uv:mesh.attributes.uv.array};
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,false,{adaptiveDensity:true}),/wrapped seams/i);
 });

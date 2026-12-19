@@ -42,7 +42,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       const budget = el('budget').valueAsNumber;
       const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
       const adaptiveDensity=sparse&&el('adaptive').checked,localShells=sparse&&el('local-shells').checked;
-      if(adaptiveDensity&&job.parts.some(part=>part.uv))throw Error('Detail-aware output currently needs an untextured source.');
+      if(adaptiveDensity&&localShells&&job.parts.some(part=>part.uv))throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
       const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
       const grid=localShells?'One grid per solid (2–4 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;

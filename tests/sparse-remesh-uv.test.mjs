@@ -40,3 +40,12 @@ test('a seam on the other UV set splits charts without flattening the active tex
  assert.equal(charts.classifyRemeshUvCharts({...active,uvAlt:alternate}).chartCount,2);
  assert.throws(()=>charts.classifyRemeshUvCharts({...active,uvAlt:alternate.slice(2)}),/UV/i);
 });
+
+test('a wrapped UV seam within one connected island is flagged separately',async()=>{
+ const {CylinderGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const mesh=new CylinderGeometry(1,1,2,8,1,true),p=mesh.attributes.position;
+ for(const start of [0,9])p.setXYZ(start+8,p.getX(start),p.getY(start),p.getZ(start));
+ const result=charts.classifyRemeshUvCharts({positions:p.array,indices:Uint32Array.from(mesh.index.array),uv:mesh.attributes.uv.array});
+ assert.equal(result.chartCount,1);
+ assert.equal(result.internalSeams,1);
+});
