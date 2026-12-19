@@ -401,3 +401,24 @@ test('a missing topology reply times out, ignores late data, and allows a fresh 
   assert.deepEqual(mesh,square());
  }finally{client.dispose();}
 });
+
+test('adaptive worker transfers, validates, and preserves a fourth UV set',async()=>{
+ const positions=[],uv=[],indices=[];
+ for(let y=0;y<5;y++)for(let x=0;x<5;x++){positions.push(x,y,0);uv.push(x/4,y/4);}
+ for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*5+x;indices.push(i,i+1,i+6,i,i+6,i+5);}
+ const baseUv=Float32Array.from(uv);
+ const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),uv:baseUv,
+  uv1:Float32Array.from(uv,v=>.2+.5*v),uv2:baseUv.slice(),uv3:Float32Array.from(uv,v=>.25+.5*v)};
+ const req={...options,center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
+ assert.doesNotThrow(()=>checkTopologyWorkerInputs(mesh,req));
+ const result=runTopologyJob({mesh,options:req});
+ assert.ok(result.operations>0);
+ assert.equal(result.mesh.uv3.length,result.mesh.uv.length);
+ const missing={...mesh};delete missing.uv2;
+ assert.throws(()=>checkTopologyWorkerInputs(missing,req));
+ assert.throws(()=>checkTopologyWorkerInputs({...mesh,uv4:baseUv},req));
+ validateTopologyWorkerResult(result,mesh,req);
+ assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...result.mesh,uv3:new Float32Array(2)}},mesh,req),/UV3/i);
+ const history=new (await import('../app/src/main/assets/js/sculpt-dyntopo.mjs')).SculptTopologyDeltaHistory(mesh);
+ history.commit(result.mesh);assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),result.mesh);
+});

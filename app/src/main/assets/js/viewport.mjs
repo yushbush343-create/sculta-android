@@ -1167,7 +1167,7 @@ export class ScultaViewport {
     const data={positions:g.attributes.position.array,
       indices:indices instanceof Uint32Array||packed&&indices instanceof Uint16Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),
       ...(faceIds?{faceIds}:{}),...(materialIds?{materialIds}:{})};
-    for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1'],['uv2','uv2']]){
+    for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1'],['uv2','uv2'],['uv3','uv3']]){
       const input=g.attributes[attribute];
       if(!input)continue;
       data[key]=isPackedFloat(input)?input.array:packedFloatData(input);
@@ -1179,21 +1179,21 @@ export class ScultaViewport {
     const g=mesh?.geometry;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
       !isPackedFloat(g.attributes.position)||g.attributes.position.itemSize!==3||
-      Object.keys(g.attributes).some(k=>!['position','normal','color','uv','uv1','uv2'].includes(k))||
+      Object.keys(g.attributes).some(k=>!['position','normal','color','uv','uv1','uv2','uv3'].includes(k))||
       g.attributes.color&&(![3,4].includes(g.attributes.color.itemSize)||g.attributes.color.count!==g.attributes.position.count)||
-      [g.attributes.uv,g.attributes.uv1,g.attributes.uv2].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
-      g.attributes.uv1&&!g.attributes.uv||g.attributes.uv2&&!g.attributes.uv1||
+      [g.attributes.uv,g.attributes.uv1,g.attributes.uv2,g.attributes.uv3].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
+      g.attributes.uv1&&!g.attributes.uv||g.attributes.uv2&&!g.attributes.uv1||g.attributes.uv3&&!g.attributes.uv2||
       Object.keys(g.morphAttributes).length||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||
       levelsFor.has(mesh))
-      throw new Error('Adaptive refine needs an indexed static mesh with up to three consecutive UV sets and no subdivision levels or modifiers.');
+      throw new Error('Adaptive refine needs an indexed static mesh with up to four consecutive UV sets and no subdivision levels or modifiers.');
     const blocked=sculptLayerShapeBlock(layersFor.get(mesh));
     if(blocked)throw new Error(blocked);
     projectMaterialIds(mesh);
-    const channels=[g.attributes.uv,g.attributes.uv1,g.attributes.uv2];
+    const channels=[g.attributes.uv,g.attributes.uv1,g.attributes.uv2,g.attributes.uv3];
     const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
-    if(materials.some(material=>Object.values(material??{}).some(value=>value?.isTexture&&(!Number.isInteger(value.channel??0)||(value.channel??0)<0||(value.channel??0)>2||!channels[value.channel??0]))))
-      throw new Error('Adaptive refine supports textures on available UV sets 0 through 2 only.');
+    if(materials.some(material=>Object.values(material??{}).some(value=>value?.isTexture&&(!Number.isInteger(value.channel??0)||(value.channel??0)<0||(value.channel??0)>3||!channels[value.channel??0]))))
+      throw new Error('Adaptive refine supports textures on available UV sets 0 through 3 only.');
   }
 
   getEditableTopology(mesh){
@@ -1208,8 +1208,8 @@ export class ScultaViewport {
   applyAdaptiveMesh(mesh,data,prepared){
     const colors=data.colors,width=colors?.length/(data.positions.length/3);
     if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)))throw new TypeError('Invalid adaptive color buffers.');
-    const {uv,uv1,uv2}=data;
-    if([uv,uv1,uv2].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2||!v.every(Number.isFinite))))
+    const {uv,uv1,uv2,uv3}=data;
+    if([uv,uv1,uv2,uv3].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2||!v.every(Number.isFinite))))
       throw new TypeError('Invalid adaptive UV buffers.');
     const region=regions.get(mesh.geometry),faceIds=data.faceIds,materialIds=data.materialIds;
     const grouped=Array.isArray(mesh.material);
@@ -1228,6 +1228,8 @@ export class ScultaViewport {
     else mesh.geometry.deleteAttribute('uv1');
     if(uv2)mesh.geometry.setAttribute('uv2',new THREE.BufferAttribute(uv2,2));
     else mesh.geometry.deleteAttribute('uv2');
+    if(uv3)mesh.geometry.setAttribute('uv3',new THREE.BufferAttribute(uv3,2));
+    else mesh.geometry.deleteAttribute('uv3');
     if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     else mesh.geometry.deleteAttribute('color');
     if(data.mask)mesh.userData.scultaMask=data.mask;
@@ -1252,9 +1254,9 @@ export class ScultaViewport {
     const axes=this.sculptSettings.symmetry, captured=anchor.mirror?.axes??(anchor.mirror?[anchor.mirror]:[]);
     if(axes.length!==captured.length||captured.some(({axis})=>!axes.includes(axis)))
       throw new Error('Make a new stroke with the current mirror settings first.');
-    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1,u2=g.attributes.uv2;
+    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1,u2=g.attributes.uv2,u3=g.attributes.uv3;
     const version=attr=>attr?.version??attr?.data?.version;
-    const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1),uv2=version(u2);
+    const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1),uv2=version(u2),uv3=version(u3);
     const source=this.adaptiveMeshData(mesh,{packed:true}),mask=source.mask?.slice(),region=regions.get(g);
     const sourceMaterials=Array.isArray(mesh.material)?mesh.material.slice():null,layerState=layersFor.get(mesh);
     const faceIds=source.faceIds?.slice(),hidden=region?[...region.hidden]:[];
@@ -1271,7 +1273,7 @@ export class ScultaViewport {
       const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
-        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv||g.attributes.uv1!==u1||version(u1)!==uv1||g.attributes.uv2!==u2||version(u2)!==uv2)
+        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv||g.attributes.uv1!==u1||version(u1)!==uv1||g.attributes.uv2!==u2||version(u2)!==uv2||g.attributes.uv3!==u3||version(u3)!==uv3)
         throw new DOMException('Sculpting state changed.','AbortError');
       const liveMask=mesh.userData.scultaMask;
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))

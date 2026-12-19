@@ -5,14 +5,14 @@ import { tessellateSculptRegion, tessellateMirroredSculptRegion, validateAdaptiv
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
 export function checkTopologyWorkerInputs(mesh,options){
- if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','uv2','faceIds','materialIds'].includes(k))||
+ if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','uv2','uv3','faceIds','materialIds'].includes(k))||
    !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array||mesh.indices instanceof Uint16Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array)||
-   mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||mesh.uv2!==undefined&&!(mesh.uv2 instanceof Float32Array)||
+   mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||mesh.uv2!==undefined&&!(mesh.uv2 instanceof Float32Array)||mesh.uv3!==undefined&&!(mesh.uv3 instanceof Float32Array)||
    mesh.faceIds!==undefined&&(!(mesh.faceIds instanceof Uint8Array)||mesh.faceIds.length!==mesh.indices.length/3))throw new TypeError('Unsupported topology worker buffers.');
- if(mesh.uv1!==undefined&&mesh.uv===undefined||mesh.uv2!==undefined&&mesh.uv1===undefined)
+ if(mesh.uv1!==undefined&&mesh.uv===undefined||mesh.uv2!==undefined&&mesh.uv1===undefined||mesh.uv3!==undefined&&mesh.uv2===undefined)
   throw new TypeError('UV sets must be consecutive from set 0.');
- if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES||mesh.uv1?.length>2*MAX_VERTICES||mesh.uv2?.length>2*MAX_VERTICES)
+ if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES||mesh.uv1?.length>2*MAX_VERTICES||mesh.uv2?.length>2*MAX_VERTICES||mesh.uv3?.length>2*MAX_VERTICES)
   throw new RangeError('Topology worker mesh limit is 20,000 vertices or 40,000 triangles.');
  if(mesh.materialIds!==undefined&&(!(mesh.materialIds instanceof Uint8Array)||mesh.materialIds.length!==mesh.indices.length/3||mesh.materialIds.some(id=>id>7)))
   throw new Error('Invalid adaptive material groups.');
@@ -70,7 +70,7 @@ function validateProtectedTriangles(input,output,labels){
  if(!labels?.length)return;
  const protectedIds=new Uint8Array(256),counts=new Map(),cornerHeads=new Map();
  for(const label of labels)protectedIds[label]=1;
- const fields=['positions','mask','colors','uv','uv1','uv2'];
+ const fields=['positions','mask','colors','uv','uv1','uv2','uv3'];
  // Hashes only narrow the candidate set; exact word comparison below makes
  // collisions harmless and keeps signed zero distinct.
  function wordFields(mesh){
@@ -177,7 +177,7 @@ export function validateTopologyWorkerResult(result,input,options){
   const a=indices[i],b=indices[i+1],c=indices[i+2];
   if(a>=vertices||b>=vertices||c>=vertices||a===b||b===c||c===a)throw new Error('Invalid triangle index from the topology worker.');
  }
- for(const [key,width] of [['mask',1],['colors',input.colors?.length/(input.positions.length/3)],['uv',2],['uv1',2],['uv2',2]]){
+ for(const [key,width] of [['mask',1],['colors',input.colors?.length/(input.positions.length/3)],['uv',2],['uv1',2],['uv2',2],['uv3',2]]){
   const source=input[key], values=mesh[key];
   if(!source&&!values)continue;
   const normalized=key==='mask'||key==='colors';
@@ -224,13 +224,14 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
   const id=data?.id;
   if(!Number.isSafeInteger(id)||id<1)return;
   try{
-   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,uv2,faceIds,materialIds}=result.mesh;
+   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,uv2,uv3,faceIds,materialIds}=result.mesh;
    const transfer=[positions.buffer,indices.buffer];
    if(mask)transfer.push(mask.buffer);
    if(colors)transfer.push(colors.buffer);
    if(uv)transfer.push(uv.buffer);
    if(uv1)transfer.push(uv1.buffer);
    if(uv2)transfer.push(uv2.buffer);
+   if(uv3)transfer.push(uv3.buffer);
    if(faceIds)transfer.push(faceIds.buffer);
    if(materialIds)transfer.push(materialIds.buffer);
    if(result.render)transfer.push(result.render.normals.buffer);
