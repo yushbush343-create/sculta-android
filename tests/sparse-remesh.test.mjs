@@ -382,6 +382,9 @@ test('wrapped-chart reduction can reach a tighter budget without changing closed
  assert.equal(out.indices.length/3,3000);
  assert.equal(out.uv.length,out.uvAlt.length);
  assert.ok(out.wrappedUvSeams>0);
+ assert.ok(Number.isInteger(out.wrappedUvStretchFaces));
+ assert.ok(out.wrappedUvStretchFaces>=0&&out.wrappedUvStretchFaces<out.indices.length/3);
+
  const positions=[],ids=new Map(),indices=Uint32Array.from(out.indices,i=>{
   const point=out.positions.slice(3*i,3*i+3),key=point.join(',');
   if(!ids.has(key)){ids.set(key,ids.size);positions.push(...point);}

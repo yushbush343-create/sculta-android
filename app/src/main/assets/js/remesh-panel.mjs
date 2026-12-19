@@ -138,7 +138,8 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
         const uvNotice=data.wrappedUvSeams
-          ? ' · Wrapped UV seams detected. '+(data.mixedCells
+          ? ' · Wrapped UV seams detected. '+(data.wrappedUvStretchFaces>0
+            ? data.wrappedUvStretchFaces+' faces span over half a UV unit. ' : '')+(data.mixedCells
             ? 'Mixed cells can shift textures; compare with Mixed-size surface cells off.'
             : adaptiveDensity?'Detail reduction can shift the seam; check the texture before applying.'
               :'Check texture alignment before applying.')

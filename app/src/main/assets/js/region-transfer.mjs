@@ -348,6 +348,18 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
       throw new SparseCapacityError('Sparse remesh lost a material region. Use a finer mesh.');
     output.materialIds=materialIds;
   }
+  if(internalSeams){
+    let stretched=0;
+    for(let slot=0;slot<newIndices.length;slot+=3){
+      const [a,b,c]=newIndices.subarray(slot,slot+3);
+      const jump=uv=>[0,1].some(k=>{
+        const x=uv[2*a+k],y=uv[2*b+k],z=uv[2*c+k];
+        return Math.max(x,y,z)-Math.min(x,y,z)>.5;
+      });
+      if(jump(newUv)||newUvAlt.length&&jump(newUvAlt))stretched++;
+    }
+    output.wrappedUvStretchFaces=stretched;
+  }
   output.indices=newIndices;
   if(width)output.colors=Float32Array.from(newColors);
   if(mask||sourceMask)output.mask=Float32Array.from(newMask);
