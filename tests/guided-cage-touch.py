@@ -150,6 +150,47 @@ with sync_playwright() as p:
                 assert any(c['target']['path']=='rotation' for a in doc['animations'] for c in a['channels'])
         assert not errors,errors
         print('PASS retopo cage promoted, rigged, keyed, reopened, and exported to animated FBX and GLB')
+        if os.environ.get('SCULTA_RETOPO_REST_COPY')=='1':
+            page.select_option('#workspace','sculpt')
+            scene.filter(has_text='QuadCage').first.tap()
+            expect(page.locator('#cage-rest-copy')).to_be_enabled(timeout=2000)
+            page.tap('#cage-rest-copy')
+            rest=scene.filter(has_text='QuadCage-rest-copy')
+            expect(rest).to_have_count(1)
+            page.tap('#undo-button')
+            expect(rest).to_have_count(0)
+            page.tap('#redo-button')
+            expect(rest).to_have_count(1)
+            page.tap('#cage-toggle')
+            expect(page.locator('#cage-panel')).to_be_visible()
+            page.tap('#cage-toggle')
+            page.evaluate('window.data=null')
+            page.select_option('#export-format','scultaproject')
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.data')
+            page.evaluate("()=>window.onNativeImport('Rest-Cage.scultaproject','',window.data)")
+            expect(rest).to_have_count(1)
+            page.evaluate('window.data=null')
+            page.select_option('#export-format','glb')
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.data')
+            data=base64.b64decode(page.evaluate('window.data'))
+            doc=json.loads(data[20:20+int.from_bytes(data[12:16],'little')])
+            original=next(n for n in doc['nodes'] if n.get('name')=='QuadCage' and 'skin' in n)
+            copy=next(n for n in doc['nodes'] if n.get('name')=='QuadCage-rest-copy')
+            a=doc['meshes'][original['mesh']]['primitives'][0]
+            b=doc['meshes'][copy['mesh']]['primitives'][0]
+            assert 'skin' not in copy and 'JOINTS_0' not in b['attributes'] and 'targets' not in b
+            import struct
+            def read_positions(accessor_id):
+                acc=doc['accessors'][accessor_id]
+                view=doc['bufferViews'][acc['bufferView']]
+                offset=28+int.from_bytes(data[12:16],'little')+view.get('byteOffset',0)+acc.get('byteOffset',0)
+                return struct.unpack_from('<'+'f'*(acc['count']*3), data, offset)
+            assert read_positions(a['attributes']['POSITION'])==read_positions(b['attributes']['POSITION'])
+
+            assert doc['animations'] and original.get('translation')!=copy.get('translation')
+            print('PASS rest copy is independently retopology-ready; original rig and action survive')
 
     if os.environ.get('SCULTA_RETOPO_BOUNDARY')=='1' or os.environ.get('SCULTA_RETOPO_DENSE')=='1':
         await_load = '''async dense=>{

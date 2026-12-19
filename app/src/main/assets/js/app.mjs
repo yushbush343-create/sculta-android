@@ -213,6 +213,9 @@ function renderSculptPanel() {
   const hasModifiers = mesh && (viewport.modifierStacks.get(viewport.selectedObject.uuid) || []).length > 0;
   const canSculpt = Boolean(mesh && viewport.componentMode === 'object' && !hasModifiers);
   const active = Boolean(viewport.sculptMode);
+  const restCopy=el('cage-rest-copy');
+  restCopy.hidden=!viewport.selectedObject?.isSkinnedMesh;
+  restCopy.disabled=restCopy.hidden||appBusy||active||viewport.componentMode!=='object';
   const layers=layersFor.get(viewport.selectedObject);
   const index=layers?.active??0;
   const item=layers?.items[index],opacity=item?.opacity??1,locked=!!item?.locked;
@@ -1791,6 +1794,14 @@ bindRemeshPanel(() => viewport, notify,protectScene);
 
 import {bindCage} from './cage-editor.mjs';
 bindCage(()=>viewport,notify,scheduleCheckpoint,createBase);
+el('cage-rest-copy').onclick=()=>{
+  if(appBusy||!viewport)return;
+  try{
+    viewport.makeRetopoRestCopy();
+    renderSculptPanel();scheduleCheckpoint();
+    notify('Rest-pose copy added beside the rig. Select Build cage to retopologize it.');
+  }catch(error){notify(error.message,true);}
+};
 
 import {bindTexture} from './texture-editor.mjs';
 bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
