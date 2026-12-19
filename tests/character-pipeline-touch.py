@@ -664,6 +664,31 @@ try:
             page.tap('[data-joint=scan]')
             expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
             print('PASS project preserves top-level animation and its exact sampled drop',flush=True)
+        if os.environ.get('SCULTA_CLIP_FLOOR_AUDIT')=='1' and os.environ.get('SCULTA_PROJECT_HIDDEN')=='1':
+            page.evaluate('''async()=>{
+                const T=await import('/vendor/three/build/three.module.js');
+                const root=floorAuditView.modelRoot,group=new T.Group(),m=new T.Mesh(new T.BoxGeometry());
+                group.name='QA-Hidden-Source';
+                m.name='QA-Source-Mesh';
+                group.add(m);
+                root.add(group);
+                group.visible=false;
+            }''')
+            def decode_glb(raw):
+                n=struct.unpack_from('<I',raw,12)[0]
+                return json.loads(raw[20:20+n])
+            payload=export('scultaproject')
+            doc=decode_glb(base64.b64decode(json.loads(base64.b64decode(payload))['sceneSnapshot']['data']))
+            hidden=next(n for n in doc['nodes'] if n.get('name')=='QA-Hidden-Source')
+            assert hidden['extras']['scultaHidden'] is True
+            assert any(n.get('name')=='QA-Source-Mesh' for n in doc['nodes'])
+            page.evaluate("async bytes => window.onNativeImport('Hidden.scultaproject','',bytes)",payload)
+            expect(page.locator('#toast')).to_contain_text('Opened project')
+            assert page.evaluate('floorAuditView.modelRoot.getObjectByName("QA-Hidden-Source").visible') is False
+            plain=decode_glb(base64.b64decode(export('glb')))
+            assert not any('QA-Hidden-Source'==n.get('name') or 'QA-Source-Mesh'==n.get('name') or
+                'scultaHidden' in n.get('extras',{}) for n in plain['nodes'])
+            print('PASS hidden source stays in a reopened project but not in an ordinary GLB',flush=True)
         print('PASS: touch appearance, pre-bind correction, editable rig, IK/FK, heat-map, playback, project reopen, rebuild and animated FBX')
         browser.close()
 finally:

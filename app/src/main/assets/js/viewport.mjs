@@ -166,6 +166,7 @@ export class ScultaViewport {
     this.projectOutfits=new WeakMap();
     this.projectExporter = new GLTFExporter().register(() => ({
       writeNode: (object, node) => {
+        if(!object.visible)node.extras={...node.extras,scultaHidden:true};
         const wardrobe=this.projectOutfits.get(object);
         if(wardrobe) node.extras={...node.extras,scultaWardrobe:wardrobe.settings};
         if(organization.has(object)) node.extras={...node.extras,scultaOrganization:organization.get(object)};
@@ -1634,6 +1635,8 @@ export class ScultaViewport {
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      if(project&&mesh.userData.scultaHidden===true)mesh.visible=false;
+      delete mesh.userData.scultaHidden;
       const originalRig=mesh.userData.scultaOriginalRig;
       delete mesh.userData.scultaOriginalRig;
       if(imported&&!animation&&mesh.isSkinnedMesh&&mesh.userData.scultaAnimationId==='original-character-body'&&
@@ -3944,7 +3947,7 @@ export class ScultaViewport {
         const animations=project?[...this.importedClips,...stripSources]:report.animations.filter(a=>!studio||!selected||a.name===selected);
         // Flatten an identity loader wrapper only if no animation binds to it.
         // Otherwise the wrapper must be an actual GLB node, even at its rest pose.
-        if(root.isGroup && root.matrix.equals(new THREE.Matrix4()) &&
+        if(root.isGroup && root.visible && root.matrix.equals(new THREE.Matrix4()) &&
            !root.userData.scultaAnimationId&&!animations.some(clip=>clip.tracks.some(track=>{
              const binding=THREE.PropertyBinding.parseTrackName(track.name);
              return THREE.PropertyBinding.findNode(root,binding.nodeName)===root;
@@ -3955,7 +3958,7 @@ export class ScultaViewport {
           scene.userData=root.userData;
           root=scene;
         }
-        exporter.parse(root, resolve, reject, {binary:true,onlyVisible:true,trs:true,animations});
+        exporter.parse(root, resolve, reject, {binary:true,onlyVisible:!project,trs:true,animations});
       });
       if (!(result instanceof ArrayBuffer)) throw new Error('The edited GLB export did not produce binary data.');
       const bytes=new Uint8Array(result);
