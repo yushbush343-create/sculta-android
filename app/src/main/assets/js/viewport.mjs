@@ -940,6 +940,7 @@ export class ScultaViewport {
       if(this.sculptStroke){
         this.sculptStroke.lastDabCenter=null;
         this.sculptStroke.lastMaskScreen=null;
+        this.sculptStroke.lastShapeScreen=null;
       }
     }
   }
@@ -1005,8 +1006,26 @@ export class ScultaViewport {
       const distance2=sphere.center.distanceToSquared(boundsPoint);
       if(distance2>sphere.radius*sphere.radius)sphere.radius=Math.sqrt(distance2);
     };
-    let last=previousCenter,changed=false;
-    for(const center of strokeDabs(previousCenter,found.localPoint.toArray(),step)) {
+    const screen=[event.clientX,event.clientY],priorScreen=this.sculptStroke.lastShapeScreen;
+    this.sculptStroke.lastShapeScreen=screen;
+    let dabs=strokeDabs(previousCenter,center,step),last=previousCenter,changed=false,breakAt=-1;
+    if(priorScreen&&previousCenter){
+      const distance=Math.hypot(...center.map((v,i)=>v-previousCenter[i]));
+      if(distance>8*step){dabs=[center];breakAt=0;}
+      else for(let i=0;i<dabs.length;i++){
+        const t=(i+1)*step/distance;
+        if(t>=1-1e-8)break;
+        const hit=this.sculptHitFromEvent({clientX:priorScreen[0]+(screen[0]-priorScreen[0])*t,
+          clientY:priorScreen[1]+(screen[1]-priorScreen[1])*t});
+        if(!hit||hit.mesh!==found.mesh||Math.hypot(hit.localPoint.x-dabs[i][0],
+           hit.localPoint.y-dabs[i][1],hit.localPoint.z-dabs[i][2])>localBrushRadius*2){
+          // A missed or unrelated ray breaks the bridge, not the real input.
+          dabs=dabs.slice(0,i).concat([center]);breakAt=i;break;
+        }
+      }
+    }
+    for(const [i,center] of dabs.entries()) {
+      if(i===breakAt)last=null;
       const grabDelta = last ? center.map((value, axis) => value - last[axis]) : [0, 0, 0];
       const {changedCount}=applySculptBrushSample({
         positions: position.array,

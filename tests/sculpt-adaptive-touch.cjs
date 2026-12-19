@@ -321,6 +321,40 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#sculpt-mode','sculpt');
     console.log('PASS switching mask shapes clears stale outlines and does not add undo');
    }
+   if(process.env.SCULTA_SCULPT_RAY_GAP==='1'){
+    await page.tap('[data-view=front]');
+    await page.evaluate(()=>{
+     const radius=document.querySelector('#sculpt-radius');
+     window.qaOldRayRadius=radius.value;radius.value='.16';
+     window.qaOldShapeSpacing=qaView.sculptSettings.spacing;qaView.updateSculptSettings({spacing:.7});
+     radius.dispatchEvent(new Event('input',{bubbles:true}));
+     const hit=qaView.sculptHitFromEvent.bind(qaView);
+     window.qaShapeGap=false;
+     qaView.sculptHitFromEvent=(e)=>qaShapeGap&&!(e instanceof PointerEvent)?null:hit(e);
+    });
+    const center=plain.p.findIndex((v,i)=>i%3===0&&Math.abs(v)<.001&&Math.abs(plain.p[i+1])<.001);
+    assert.ok(center>=0);
+    await contact('pointerdown','pen',60,1,-35);
+    await contact('pointermove','pen',60,1,35);
+    await contact('pointerup','pen',60,0,35);
+    assert.notEqual((await mesh()).p[center+2],plain.p[center+2],'A continuous sculpt stroke should fill the center.');
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.evaluate(()=>{qaShapeGap=true;});
+    await contact('pointerdown','pen',60,1,-35);
+    await contact('pointermove','pen',60,1,35);
+    await contact('pointerup','pen',60,0,35);
+    const after=await mesh();
+    assert.equal(after.p[center+2],plain.p[center+2],'A shape stroke must not bridge a missed ray.');
+    assert.notDeepEqual(after,plain,'Both real pointer dabs still apply.');
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.evaluate(()=>{
+     qaShapeGap=false;
+     qaView.updateSculptSettings({spacing:qaOldShapeSpacing});
+     const radius=document.querySelector('#sculpt-radius');radius.value=qaOldRayRadius;
+     radius.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    console.log('PASS shape stroke bridges continuous surface but not a missed intermediate ray');
+   }
    if(process.env.SCULTA_MASK_STROKE_GAP==='1'){
     await page.tap('[data-view=front]');
     await page.selectOption('#sculpt-mode','paint');
