@@ -236,7 +236,13 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
    if(materialIds)transfer.push(materialIds.buffer);
    if(result.render)transfer.push(result.render.normals.buffer);
    if(result.splitParents)transfer.push(result.splitParents.buffer);
-   globalThis.postMessage({id,result},transfer);
+   // Send the private input back for an exact pre-commit comparison.
+   // No-op jobs need no comparison and may already reuse the input.
+   if(result.operations){
+    result.input=data.mesh;
+    for(const buffer of Object.values(data.mesh))transfer.push(buffer.buffer);
+   }
+   globalThis.postMessage({id,result},[...new Set(transfer)]);
   }catch(error){globalThis.postMessage({id,error:error instanceof Error?error.message:'Topology job failed.'});}
  });
 }

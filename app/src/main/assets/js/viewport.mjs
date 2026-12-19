@@ -1207,9 +1207,13 @@ export class ScultaViewport {
 
   applyAdaptiveMesh(mesh,data,prepared){
     const colors=data.colors,width=colors?.length/(data.positions.length/3);
-    if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)))throw new TypeError('Invalid adaptive color buffers.');
+    const normalized=v=>Number.isFinite(v)&&v>=0&&v<=1;
+    if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)||!colors.every(normalized)))
+      throw new TypeError('Invalid adaptive color buffers.');
+    if(data.mask&&(!(data.mask instanceof Float32Array)||data.mask.length!==data.positions.length/3||!data.mask.every(normalized)))
+      throw new TypeError('Invalid adaptive mask buffers.');
     const {uv,uv1,uv2,uv3}=data;
-    if([uv,uv1,uv2,uv3].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2||!v.every(Number.isFinite))))
+    if(uv1&&!uv||uv2&&!uv1||uv3&&!uv2||[uv,uv1,uv2,uv3].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2||!v.every(Number.isFinite))))
       throw new TypeError('Invalid adaptive UV buffers.');
     const region=regions.get(mesh.geometry),faceIds=data.faceIds,materialIds=data.materialIds;
     const grouped=Array.isArray(mesh.material);
@@ -1292,6 +1296,19 @@ export class ScultaViewport {
       validateTopologyWorkerResult(result,source,options);
       const outcome={operations:result.operations,budgetLimited:result.budgetLimited,splitOnly:!!layerState};
       if(!result.operations)return outcome;
+      // Attribute versions only track edits that set needsUpdate. Re-read
+      // normalized/interleaved channels as well as borrowed render buffers.
+      const live=this.adaptiveMeshData(mesh,{packed:true});
+      for(const key of ['positions','indices','colors','uv','uv1','uv2','uv3']){
+        const expected=result.input?.[key],current=live[key];
+        if(!expected&&!current)continue;
+        if(!expected||!current||expected.length!==current.length)
+          throw new DOMException('Sculpt buffers changed.','AbortError');
+        for(let j=0;j<expected.length;j++){
+          if(!Object.is(expected[j],current[j]))
+            throw new DOMException('Sculpt buffers changed.','AbortError');
+        }
+      }
       // Up to 30 sculpt history entries may be retained. Refuse an adaptive
       // edit that cannot keep a bounded undo entry before touching the mesh.
       let data=result.mesh,prepared=result.render,nextLayers;
@@ -1577,6 +1594,7 @@ export class ScultaViewport {
     if (!entry) return false;
     if (this.sculptStroke) return false;
     const { mesh } = entry;
+    if(entry.adaptiveDelta)this.requireAdaptiveMesh(mesh);
     const state = levelsFor.get(mesh);
     const restoredLayer=entry.layerDab?applyLayerDab(layersFor.get(mesh),entry.layerDab,direction):null;
     const restoredBase=entry.coarseLayerBase?applyLayerBasePatch(layersFor.get(mesh)?.base,entry.coarseLayerBase,direction):null;

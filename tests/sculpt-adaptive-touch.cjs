@@ -1245,6 +1245,19 @@ const server=http.createServer((req,res)=>{
   }
   assert.equal(refined.mask[0],1);assert.deepEqual(refined.p.slice(0,3),before.p.slice(0,3));
   if(process.env.SCULTA_ADAPTIVE_STALE_UNDO==='1'){
+   const blocked=await page.evaluate(()=>{
+    const view=qaView,g=view.selectedObject.geometry,p=g.attributes.position;
+    const last=view.sculptUndoHistory.at(-1),count=view.sculptUndoHistory.length;
+    g.morphAttributes.position=[p.clone()];
+    let message='';
+    try{view.stepHistory('undo');}catch(error){message=error.message;}
+    finally{delete g.morphAttributes.position;}
+    return {message,retained:view.sculptUndoHistory.length===count&&view.sculptUndoHistory.at(-1)===last,
+     unchanged:g.attributes.position===p};
+   });
+   assert.match(blocked.message,/indexed static mesh/);
+   assert.ok(blocked.retained&&blocked.unchanged);
+   console.log('PASS adaptive undo preserved a new morph target and history');
    const rejected=await page.evaluate(()=>{
     const view=qaView,p=view.selectedObject.geometry.attributes.position,at=p.count*3-1;
     const original=p.array[at], entry=view.sculptUndoHistory.at(-1), count=view.sculptUndoHistory.length;
@@ -1373,6 +1386,25 @@ const server=http.createServer((req,res)=>{
    if(process.env.SCULTA_ADAPTIVE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_ADAPTIVE_EXPORT_PATH,file);
   }
   await page.tap('#sculpt-mode-toggle');await dab();
+  if(uv3){
+   const beforeRace=await mesh();
+   const race=await page.evaluate(async()=>{
+    const view=qaView,g=view.selectedObject.geometry,attr=g.attributes.uv3;
+    const history=view.sculptUndoHistory.length,original=attr.array[0];
+    const pending=view.refineLastSculptStroke();
+    const started=!!view.adaptiveJob;
+    attr.array[0]=original===0?1:0;
+    const newer=attr.array[0];
+    let error;
+    try{await pending;}catch(e){error=e.name;}
+    const preserved=g.attributes.uv3===attr&&attr.array[0]===newer;
+    attr.array[0]=original;
+    return {started,error,preserved,retained:history===view.sculptUndoHistory.length};
+   });
+   assert.deepEqual(race,{started:true,error:'AbortError',preserved:true,retained:true});
+   assert.deepEqual(await mesh(),beforeRace);
+   console.log('PASS concurrent UV3 write survived pending worker without a version bump');
+  }
   const beforeCancel=await mesh();
   await page.evaluate(()=>{
    document.querySelector('#sculpt-adaptive').click();

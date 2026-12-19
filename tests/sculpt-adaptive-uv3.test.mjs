@@ -96,3 +96,64 @@ test('viewport refuses a texture channel without a matching consecutive UV attri
  invalid.mesh.geometry.deleteAttribute('uv1');
  assert.throws(()=>invalid.view.requireAdaptiveMesh(invalid.mesh),/indexed static mesh/i);
 });
+
+import {runTopologyJob} from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
+
+for(const key of ['position','index','uv3','normalized color']){
+ test('adaptive refine preserves a concurrent unversioned edit to '+key,async()=>{
+  const {view,mesh}=fixture();
+  const g=mesh.geometry=new T.PlaneGeometry(2,2,4,4);
+  for(const name of ["uv1","uv2"])g.setAttribute(name,g.attributes.uv.clone());
+  g.setAttribute('uv3',g.attributes.uv2.clone());
+  g.setAttribute('color',new T.Uint8BufferAttribute(new Uint8Array(g.attributes.position.count*4).fill(255),4,true));
+  const attr=key==='index'?g.index:g.attributes[key==='normalized color'?'color':key];
+  const value=key==='normalized color'?128:key==='index'?2:.125;
+  Object.assign(view,{recordSculptEdit(){},onEditChange(){},describeEditState(){},selectedObject:mesh,sculptMode:true,sculptSettings:{mode:'sculpt',symmetry:[]},
+   adaptiveAnchor:{mesh,position:[0,0,0],radius:.6},
+   adaptiveWorker:{async run(source,options){
+    const input=structuredClone(source);
+    const result=runTopologyJob({mesh:input,options});
+    assert.ok(result.operations);
+    attr.array[0]=value;
+    return {...result,input};
+   }}});
+  const before=g.index;
+  await assert.rejects(view.refineLastSculptStroke(),{name:'AbortError'});
+  assert.equal(g.index,before);
+  assert.equal(attr.array[0],value);
+  assert.equal(view.adaptiveJob,null);
+ });
+}
+
+for(const [field,corrupt] of [
+ ['color',data=>{data.colors=new Float32Array(12);data.colors[2]=NaN;}],
+ ['mask',data=>{data.mask=Float32Array.of(0,0,0,1.1);}],
+ ['UV',data=>{delete data.uv1;}],
+]){
+ test('reject malformed adaptive '+field+' before replacing geometry',()=>{
+  const {view,mesh}=fixture(),position=mesh.geometry.attributes.position;
+  const data=view.adaptiveMeshData(mesh);
+  corrupt(data);
+  assert.throws(()=>view.applyAdaptiveMesh(mesh,data),new RegExp('Invalid adaptive '+field));
+  assert.equal(mesh.geometry.attributes.position,position);
+ });
+}
+
+import {createSculptTopologyDelta} from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+
+for(const direction of ['undo','redo']){
+ test('adaptive '+direction+' leaves newly added morph targets and history untouched',()=>{
+  const {view,mesh}=fixture(),g=mesh.geometry;
+  const live=view.adaptiveMeshData(mesh),other=structuredClone(live);
+  other.positions[0]=.125;
+  const delta=direction==='undo'?createSculptTopologyDelta(other,live):createSculptTopologyDelta(live,other);
+  const entry={mesh,adaptiveDelta:delta},from=[entry],to=[];
+  Object.assign(view,{onEditChange(){},describeEditState(){}});
+  const attr=g.attributes.position;
+  g.morphAttributes.position=[attr.clone()];
+  assert.throws(()=>view.restoreSculptEdit(direction,from,to),/indexed static mesh/);
+  assert.equal(g.attributes.position,attr);
+  assert.equal(from[0],entry);
+  assert.equal(to.length,0);
+ });
+}
