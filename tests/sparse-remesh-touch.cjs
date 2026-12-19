@@ -315,11 +315,16 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-sign-mode','scanline');
    await page.selectOption('#remesh-density','16');await page.check('#remesh-mixed-cells');
+   if(process.env.SCULTA_SPARSE_UV_ISLAND_HIERARCHICAL==='1')await page.check('#remesh-hierarchical');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/kept near attribute boundaries.*Watertight/}).waitFor();
    await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const result=await read();
    assert.ok(result.idx.length/3<3072);
+   if(process.env.SCULTA_SPARSE_UV_ISLAND_HIERARCHICAL==='1'){
+    const stats=await page.evaluate(()=>remeshHierarchy);
+    assert.ok(stats?.candidateCells>0&&stats.candidateCellBytes>0,JSON.stringify(stats));
+   }
    assert.ok(result.otherUv.some((v,i)=>i%2===0&&v>1.5)&&result.uv.some((v,i)=>i%2===0&&v<-.5));
    await page.tap('#undo-button');assert.deepEqual(await read(),original);
    await page.tap('#redo-button');assert.deepEqual(await read(),result);
