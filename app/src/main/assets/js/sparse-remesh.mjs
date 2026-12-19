@@ -43,7 +43,6 @@ function prepare(parts,resolution,budget,projectionBudget){
    !Number.isInteger(part.materialCount)||part.materialCount<2||part.materialCount>8||
    part.materialIds.length!==part.indices.length/3||!part.materialIds.every(id=>id<part.materialCount)))
   throw Error('Invalid sparse material slots.');
- if(part.materialIds&&part.uv!==undefined)throw Error('Sparse preview retains texture maps only on a single material.');
  const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
  const source=weldPositions(part);
  return {source,plan,uvCharts,parts,resolution,budget,projectionBudget};
@@ -75,7 +74,7 @@ function projectAttributes({parts,uvCharts,resolution,projectionBudget,projectio
  const output={...surface,resolution};
  const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds||p.materialIds)?createSurfaceProjection(parts,projectionBudget):undefined);
  transferRegions(parts,output,context);
- if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context});
+ if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds});
  if(context)output.projectionStats=context.stats();
  emit({stage:'attributes',completed:1,total:1});
  return output;

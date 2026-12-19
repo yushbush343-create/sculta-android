@@ -122,18 +122,31 @@ const server=http.createServer((req,res)=>{
    throw Error('No export snapshot arrived.');
   };
   if(process.env.SCULTA_SPARSE_MATERIALS==='1'){
-   await page.evaluate(async()=>{
-    const {MeshStandardMaterial}=await import('/vendor/three/build/three.module.js');
+   const textured=process.env.SCULTA_SPARSE_MATERIAL_TEXTURES==='1';
+   await page.evaluate(async(textured)=>{
+    const {MeshStandardMaterial,CanvasTexture,SRGBColorSpace}=await import('/vendor/three/build/three.module.js');
     const m=qaView.selectedObject;
     m.material=[new MeshStandardMaterial({color:'#b23949',roughness:.67}),new MeshStandardMaterial({color:'#279ba8',roughness:.26,metalness:.53})];
     m.geometry.clearGroups();
     m.geometry.addGroup(0,6,0);
     m.geometry.addGroup(6,m.geometry.index.count-6,1);
-   });
+    if(textured){
+     const g=m.geometry,uv1=g.attributes.uv.clone();
+     for(let i=0;i<uv1.count;i++)uv1.setXY(i,.15+.7*uv1.getX(i),.15+.7*uv1.getY(i));
+     g.setAttribute('uv1',uv1);
+     const map=(color,channel)=>{
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=8;
+      const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,8,8);
+      ctx.fillStyle='#111111';ctx.fillRect(0,0,2,2);
+      const t=new CanvasTexture(canvas);t.channel=channel;t.colorSpace=SRGBColorSpace;return t;
+     };
+     m.material[0].map=map('#fff08a',0);m.material[1].map=map('#83aecc',1);
+    }
+   },textured);
    const readMaterials=()=>page.evaluate(()=>{
     const m=qaView.selectedObject,g=m.geometry;
     return {groups:g.groups,index:Array.from(g.index.array),positions:Array.from(g.attributes.position.array),
-     materials:m.material.map(x=>[x.color.getHexString(),x.roughness,x.metalness])};
+     materials:m.material.map(x=>[x.color.getHexString(),x.roughness,x.metalness,x.map?.channel??null])};
    });
    const original=await readMaterials();
    await page.tap('#remesh-open');
@@ -156,6 +169,14 @@ const server=http.createServer((req,res)=>{
    await page.locator('#remesh-result').filter({hasText:/Material slots or groups changed/i}).waitFor();
    await page.evaluate(()=>qaView.selectedObject.geometry.groups.forEach(g=>{g.materialIndex=1-g.materialIndex;}));
    assert.deepEqual(await readMaterials(),original);
+   if(textured){
+    await preview();
+    await page.evaluate(()=>{qaView.selectedObject.material[1].map.channel=0;});
+    await page.tap('#remesh-apply');
+    await page.locator('#remesh-result').filter({hasText:/material maps.*changed/i}).waitFor();
+    await page.evaluate(()=>{qaView.selectedObject.material[1].map.channel=1;});
+    assert.deepEqual(await readMaterials(),original);
+   }
    await preview();
    await page.tap('#remesh-apply');
    try{await page.locator('#remesh-dialog').waitFor({state:'hidden',timeout:3000});}
@@ -173,18 +194,22 @@ const server=http.createServer((req,res)=>{
    if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
    const gltf=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());
    assert.equal(new Set(gltf.meshes.flatMap(m=>m.primitives.map(p=>p.material))).size,2);
+   if(textured){
+    assert.deepEqual(gltf.materials.map(m=>m.pbrMetallicRoughness.baseColorTexture.texCoord??0),[0,1]);
+    assert.equal(new Set(gltf.materials.map(m=>m.pbrMetallicRoughness.baseColorTexture.index)).size,2);
+   }
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
    await page.evaluate(()=>onNativeImport('Sparse-materials.scultaproject','',snapshot));
    const reopened=await page.evaluate(()=>{
     const surfaces=[];qaView.modelRoot.traverse(m=>{
-     if(m.isMesh&&!m.userData.componentOverlay)surfaces.push(...(Array.isArray(m.material)?m.material:[m.material]).map(x=>x.color.getHexString()));
+     if(m.isMesh&&!m.userData.componentOverlay)surfaces.push(...(Array.isArray(m.material)?m.material:[m.material]).map(x=>x.color.getHexString()+':'+(x.map?.channel??null)));
     });
     return [...new Set(surfaces)].sort();
    });
-   assert.deepEqual(reopened,result.materials.map(x=>x[0]).sort());
+   assert.deepEqual(reopened,result.materials.map(x=>x[0]+':'+x[3]).sort());
    assert.deepEqual(errors,[]);
-   console.log('PASS sparse untextured material assignment, stale-group refusal, exact undo/redo, project reopen, and two GLB materials');
+   console.log('PASS sparse '+(textured?'dual-UV textured':'untextured')+' material assignment, stale-group refusal, exact undo/redo, project reopen, and two GLB materials');
    return;
   }
   const original=await read();

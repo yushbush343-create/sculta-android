@@ -30,7 +30,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('local-shells-row').hidden=!sparse;
     el('parallel-row').hidden=!sparse;
     el('warning').textContent=sparse
-      ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and supported textures on UV0/UV1 are projected and may shift. Retains up to eight untextured material slots; skin weights are not retained. Thin features can disappear.'
+      ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and supported textures on UV0/UV1 are projected and may shift. Retains up to eight material slots with supported maps; skin weights are not retained. Thin features can disappear.'
       : standardWarning;
     try {
       const view = getView();

@@ -242,3 +242,18 @@ test('sparse remesh labels each face with the nearest source material without ch
   assert.throws(()=>sparse.runSparseRemesh([{...part,materialIds:invalid,materialCount:3}],16,8000),/invalid sparse material/i);
  }
 });
+
+test('multi-material sparse UV transfer keeps each face in its material chart',()=>{
+ const part=box(),g=new T.BoxGeometry(2,2,2);
+ part.materialIds=Uint8Array.from({length:part.indices.length/3},(_,i)=>Math.floor(i/2)%2);
+ part.materialCount=2;
+ part.uv=Float32Array.from(g.attributes.uv.array,(v,i)=>i%2?v:((Math.floor(i/8)%2)+.05+.9*v)/2);
+ part.uvAlt=Float32Array.from(part.uv,v=>v*.8+.1);
+ const result=sparse.runSparseRemesh([part],16,8000);
+ assert.equal(new Set(result.materialIds).size,2);
+ assert.equal(result.uvAlt.length,result.uv.length);
+ for(let i=0;i<result.indices.length;i++){
+  const u=result.uv[result.indices[i]*2];
+  assert.equal(Math.floor(u*2),result.materialIds[Math.floor(i/3)]);
+ }
+});

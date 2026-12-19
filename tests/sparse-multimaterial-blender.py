@@ -16,6 +16,29 @@ assert set(counts) == {0, 1} and 2 < counts[0] < counts[1], counts
 roughness = [m.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value for m in mesh.materials]
 assert all(abs(a - b) < 1e-5 for a, b in zip(roughness, (.67, .26))), roughness
 
+if "--textured" in sys.argv[sys.argv.index("--") + 1:]:
+    assert len(mesh.uv_layers) >= 2
+    maps = []
+    for material in mesh.materials:
+        shader = material.node_tree.nodes.get("Principled BSDF")
+        stack = [shader.inputs["Base Color"]]
+        found = {}
+        while stack:
+            socket = stack.pop()
+            for link in socket.links:
+                node = link.from_node
+                if node.type == "TEX_IMAGE":
+                    found[node.name] = node
+                else:
+                    stack.extend(node.inputs)
+        assert len(found) == 1, list(found)
+        tex_node = next(iter(found.values()))
+        assert tex_node.image.size[0] == 8, tuple(tex_node.image.size)
+        maps.append(tex_node)
+    assert maps[0].image != maps[1].image
+    uv1 = maps[1].inputs["Vector"].links[0].from_node
+    assert uv1.type == "UVMAP" and uv1.uv_map == mesh.uv_layers[1].name
+
 # Weld only exact render splits on the material boundary to test solid topology.
 def point(i):
     return tuple(mesh.vertices[i].co)

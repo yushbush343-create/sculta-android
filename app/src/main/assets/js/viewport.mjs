@@ -2541,8 +2541,8 @@ export class ScultaViewport {
         materials=mesh.material.slice();
         if(materials.length<2||materials.length>8||materials.some(m=>!m?.isMaterial))
           throw Error('Sparse preview supports two to eight untextured material slots.');
-        if(materials.some(m=>Object.values(m).some(value=>value?.isTexture)))
-          throw Error('Sparse preview retains texture maps only on a single material.');
+        if(materials.some(m=>Object.entries(m).some(([name,value])=>value?.isTexture&&!slots.includes(name))))
+          throw Error('A material slot uses an unsupported texture map.');
         materialIds=new Uint8Array(geometry.index.count/3).fill(255);
         for(const {start,count,materialIndex} of geometry.groups){
           if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||start%3||count%3||
@@ -2555,10 +2555,10 @@ export class ScultaViewport {
         }
         if(materialIds.includes(255))throw Error('Source material groups must cover every face.');
       }
-      const textures=baseTexture&&!materials?slots.flatMap(slot=>{
-        const texture=mesh.material?.[slot];
-        return texture?[{slot,texture,channel:texture.channel??0,version:texture.version}]:[];
-      }):[];
+      const textures=baseTexture?(materials??[mesh.material]).flatMap((material,slotIndex)=>slots.flatMap(slot=>{
+        const texture=material?.[slot];
+        return texture?[{slot,slotIndex,texture,channel:texture.channel??0,version:texture.version}]:[];
+      })):[];
       const primary=textures[0],texture=primary?.texture??null,uvChannel=primary?.channel??null;
       const uv=texture&&geometry.getAttribute(uvChannel===1?'uv1':'uv');
       const uvAlt=texture&&geometry.getAttribute(uvChannel===1?'uv':'uv1');
@@ -2622,7 +2622,7 @@ export class ScultaViewport {
       if(!same(parts[i].uv,job.parts[i].uv)||!same(parts[i].uvAlt,job.parts[i].uvAlt)||
          next.length!==previous.length||next.some((entry,j)=>{
            const old=previous[j];
-           return entry.slot!==old.slot||entry.texture!==old.texture||entry.channel!==old.channel||entry.version!==old.version;
+           return entry.slot!==old.slot||entry.slotIndex!==old.slotIndex||entry.texture!==old.texture||entry.channel!==old.channel||entry.version!==old.version;
          }))throw Error('Base texture, material maps or UV0/UV1 coordinates changed. Preview again.');
     }
     const {positions,colors,uv,uvAlt,normals,renderBounds,materialIds} = result;
@@ -2682,13 +2682,13 @@ export class ScultaViewport {
     }
     const first = sources[0].mesh;
     const material = Array.isArray(first.material) ? first.material[0] : first.material;
-    const textures={},copies=new Map();
-    if(uv)for(const {slot,texture} of sources[0].textures){
+    const textures=Array.from({length:materials?.length??1},()=>({})),copies=new Map();
+    if(uv)for(const {slot,slotIndex,texture} of sources[0].textures){
       if(!copies.has(texture))copies.set(texture,texture.clone());
-      textures[slot]=copies.get(texture);
+      textures[slotIndex][slot]=copies.get(texture);
     }
-    const output=new THREE.Mesh(geometry,materials?materials.map(m=>m.clone()):new THREE.MeshStandardMaterial({
-      color:material?.color??0xb8c8c4,vertexColors:!!colors,...textures,
+    const output=new THREE.Mesh(geometry,materials?materials.map((m,i)=>Object.assign(m.clone(),textures[i])):new THREE.MeshStandardMaterial({
+      color:material?.color??0xb8c8c4,vertexColors:!!colors,...textures[0],
       ...(colors||uv?{transparent:material?.transparent??false,opacity:material?.opacity??1,
         alphaTest:material?.alphaTest??0,side:material?.side??THREE.FrontSide}:{}),
       ...(uv?{roughness:material?.roughness??1,metalness:material?.metalness??0,

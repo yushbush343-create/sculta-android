@@ -171,7 +171,7 @@ export function transferRegions(parts,output,projection) {
   const sets=parts.some(part=>part.faceIds);
   const colored=parts.length===1&&parts[0].colors;
   const width=colored?colored.length/(parts[0].positions.length/3):0;
-  const materialIds=parts.length===1?parts[0].materialIds:undefined;
+  const materialIds=parts.length===1&&!parts[0].uv?parts[0].materialIds:undefined;
   if(!masks&&!sets&&!colored&&!materialIds)return;
   const context=projection??createSurfaceProjection(parts),root=context.root;
   const {positions,indices}=output, count=positions.length/3;
@@ -217,7 +217,7 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart,proj
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,projection}={}){
+export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,projection}={}){
   const {positions,indices,colors,mask}=output,count=positions.length/3;
   const sourceColors=copySourceColors?part.colors:undefined;
   const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
@@ -232,6 +232,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
   const center=new Vector3(),point=new Vector3(),bary=new Vector3();
   const remap=new Map(),newPositions=[],newNormals=[],newUv=[],newUvAlt=[],newColors=[],newMask=[];
   const newIndices=new Uint32Array(indices.length);
+  const materialIds=chartMaterials&&new Uint8Array(indices.length/3);
   try{
     for(let slot=0;slot<indices.length;slot+=3){
       let chart;
@@ -241,6 +242,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
         for(let j=0;j<3;j++)center.add(point.fromArray(positions,3*indices[slot+j]));
         chart=triangleChart[closest(all,center.multiplyScalar(1/3),visit).face.sourceFace];
       }
+      if(materialIds)materialIds[slot/3]=chartMaterials[chart];
       for(let j=0;j<3;j++){
         const vertex=indices[slot+j],key=vertex+':'+chart;
         let out=remap.get(key);
@@ -269,6 +271,11 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
   output.normals=Float32Array.from(newNormals);
   output.uv=Float32Array.from(newUv);
   if(part.uvAlt)output.uvAlt=Float32Array.from(newUvAlt);
+  if(materialIds){
+    if(new Set(materialIds).size!==new Set(chartMaterials).size)
+      throw new SparseCapacityError('Sparse remesh lost a material region. Use a finer mesh.');
+    output.materialIds=materialIds;
+  }
   output.indices=newIndices;
   if(width)output.colors=Float32Array.from(newColors);
   if(mask)output.mask=Float32Array.from(newMask);

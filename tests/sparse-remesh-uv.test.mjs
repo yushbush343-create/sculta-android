@@ -100,3 +100,12 @@ test('quad projection samples all RGBA channels from the source surface along wi
  }
  assert.throws(()=>transferQuadCageUvs({...source,colors:new Float32Array(3)},target,.05),/color/i);
 });
+
+test('continuous UVs still keep faces in distinct material charts',()=>{
+ const input=twoFaces(false);
+ const result=charts.classifyRemeshUvCharts({...input,materialIds:Uint8Array.of(3,1)});
+ assert.equal(result.chartCount,2);
+ assert.equal(result.internalSeams,0);
+ assert.deepEqual(result.triangleChart,Uint16Array.of(0,1));
+ assert.deepEqual(result.chartMaterials,Uint8Array.of(3,1));
+});
