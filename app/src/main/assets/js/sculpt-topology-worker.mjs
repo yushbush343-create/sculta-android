@@ -66,32 +66,37 @@ export function runTopologyJob({mesh,options}){
 // Compare the protected triangle multiset by oriented corner payload instead.
 function validateProtectedTriangles(input,output,labels){
  if(!labels?.length)return;
- const protectedIds=new Set(labels),counts=new Map(),cornerKeys=new Map();
+ const protectedIds=new Uint8Array(256),counts=new Map(),cornerKeys=new Map();
+ for(const label of labels)protectedIds[label]=1;
+ const value=new Float32Array(1),bits=new Uint16Array(value.buffer);
+ const before=(x,y,z,w)=>x<z||x===z&&y<=w;
  function scan(mesh,increment){
   const {positions,indices,faceIds,materialIds,mask,colors,uv,uv1}=mesh;
-  const width=colors?.length/(positions.length/3),corners=new Map();
-  const number=v=>Object.is(v,-0)?'-0':String(v);
+  const width=colors?.length/(positions.length/3),corners=new Uint32Array(positions.length/3);
+  // Encode exact Float32 words rather than allocating decimal strings for
+  // every coordinate. Two UTF-16 units per number preserve signed zero.
+  function word(v){value[0]=v;return String.fromCharCode(bits[0],bits[1]);}
   function corner(id){
-   let key=corners.get(id);
-   if(key===undefined){
-    const xyz=id*3,xy=id*2,values=[positions[xyz],positions[xyz+1],positions[xyz+2]];
-    if(mask)values.push(mask[id]);
-    if(colors)for(let c=0;c<width;c++)values.push(colors[id*width+c]);
-    if(uv)values.push(uv[xy],uv[xy+1]);
-    if(uv1)values.push(uv1[xy],uv1[xy+1]);
-    const payload=values.map(number).join(',');
+   let key=corners[id];
+   if(key===0){
+    const xyz=id*3,xy=id*2;
+    let payload=word(positions[xyz])+word(positions[xyz+1])+word(positions[xyz+2]);
+    if(mask)payload+=word(mask[id]);
+    if(colors)for(let c=0;c<width;c++)payload+=word(colors[id*width+c]);
+    if(uv)payload+=word(uv[xy])+word(uv[xy+1]);
+    if(uv1)payload+=word(uv1[xy])+word(uv1[xy+1]);
     key=cornerKeys.get(payload);
-    if(key===undefined){key=cornerKeys.size;cornerKeys.set(payload,key);}
-    corners.set(id,key);
+    if(key===undefined){key=cornerKeys.size+1;cornerKeys.set(payload,key);}
+    corners[id]=key;
    }
    return key;
   }
   for(let face=0;face<faceIds.length;face++){
-   if(!protectedIds.has(faceIds[face]))continue;
+   if(!protectedIds[faceIds[face]])continue;
    const i=face*3,a=corner(indices[i]),b=corner(indices[i+1]),c=corner(indices[i+2]);
-   const before=(x,y,z,w)=>x<z||x===z&&y<=w;
-   const oriented=before(a,b,b,c)&&before(a,b,c,a)?[a,b,c]:before(b,c,c,a)?[b,c,a]:[c,a,b];
-   const key=faceIds[face]+':'+(materialIds?.[face]??0)+':'+oriented.join(',');
+   const set=faceIds[face],slot=materialIds?.[face]??0;
+   const key=before(a,b,b,c)&&before(a,b,c,a)?String.fromCharCode(set,slot,a,b,c):
+     before(b,c,c,a)?String.fromCharCode(set,slot,b,c,a):String.fromCharCode(set,slot,c,a,b);
    const count=(counts.get(key)??0)+increment;
    if(count<0)throw new Error('A protected triangle changed in the topology worker.');
    if(count===0)counts.delete(key);else counts.set(key,count);
