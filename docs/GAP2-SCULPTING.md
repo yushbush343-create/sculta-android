@@ -16,7 +16,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] Audit direct viewport position writes, component transforms, history, layers, multires and wardrobe: observed writes mark position versions or replace attributes. Clear cache on sculpt exit; reject multiple unseen version increments.
 - [ ] Verify viewport frame time and touch on Android (device acceptance remains open).
 - [x] Transactional reference edge split: interior/boundary, winding, mask interpolation and strict connectivity validation.
-- [ ] Edge collapse, flip, relaxation, adaptive tessellation and topology undo.
+- [x] Transactional reference edge collapse: link condition, conservative boundary protection, face normal checks, compaction and mask interpolation.
+- [ ] Edge flip, relaxation, adaptive tessellation and topology undo.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -27,4 +28,4 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 560/560 Node tests; connectivity is used by reference edge splitting, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 564/564 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
