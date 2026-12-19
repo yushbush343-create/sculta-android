@@ -547,3 +547,22 @@ test('mesh packing keeps ordered attribute spans around nonadjacent retired slot
  assert.deepEqual(local.current().positions,square().positions);
  assert.ok(local.current().colors.every(v=>v>=0)&&local.current().uv1.every(v=>v>=0));
 });
+
+test('candidate enumeration visits each edge once without building per-vertex neighbor maps',()=>{
+ const mesh=square(),local=new SculptStableFaces(mesh);
+ const original=Map.prototype.set;
+ let neighborWrites=0;
+ Map.prototype.set=function(key,value){
+  if(Number.isInteger(key)&&Number.isInteger(value))neighborWrites++;
+  return original.call(this,key,value);
+ };
+ let full,incremental;
+ try{
+  full=local.candidates([[.5,.5,0]],2,.3);
+  incremental=local.candidates([[.5,.5,0]],2,.3,new Set([0,2]));
+ }finally{Map.prototype.set=original;}
+ assert.equal(neighborWrites,0);
+ assert.equal(full.examined,5);
+ assert.equal(incremental.examined,5);
+ assert.deepEqual(incremental.candidates.map(v=>[v.a,v.b]).sort(),[[0,1],[0,2],[0,3],[1,2],[2,3]]);
+});

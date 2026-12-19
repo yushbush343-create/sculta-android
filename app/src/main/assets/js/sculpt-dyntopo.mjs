@@ -703,14 +703,20 @@ export class SculptStableFaces {
   if(this.#colors)for(let k=0;k<w;k++)this.#colors[target*w+k]=(this.#colors[a*w+k]+this.#colors[b*w+k])/2;
  }
  candidates(centers,radius,targetLength,vertices){
-  const p=this.#positions,candidates=[], seen=vertices?new Set():null;
+  const p=this.#positions,candidates=[],seen=vertices?new Set():null;
+  const stride=this.#incident.length,numeric=Number.isSafeInteger(stride*stride);
+  const visited=new Uint32Array(stride);
+  let stamp=0;
   let examined=0,distanceChecks=0;
   for(const v of vertices??this.#incident.keys()){
    if(!this.#incident[v]||this.#mask?.[v]>0)continue;
-   for(const other of this.#neighbors(v).keys()){
+   stamp++;
+   for(const face of this.#incident[v])for(const other of this.#faces.get(face)){
+    if(other===v||visited[other]===stamp)continue;
+    visited[other]=stamp;
     if(this.#mask?.[other]>0||!seen&&other<=v)continue;
     const a=Math.min(v,other), b=Math.max(v,other);
-    if(seen){const key=a+':'+b;if(seen.has(key))continue;seen.add(key);}
+    if(seen){const key=numeric?a*stride+b:a+':'+b;if(seen.has(key))continue;seen.add(key);}
     examined++;
     const x=p[3*a], y=p[3*a+1], z=p[3*a+2], u=p[3*b], w=p[3*b+1], h=p[3*b+2];
     const px=(x+u)/2,py=(y+w)/2,pz=(z+h)/2;
