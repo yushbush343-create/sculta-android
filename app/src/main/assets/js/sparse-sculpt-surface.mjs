@@ -199,7 +199,7 @@ function connectedSigns(signs,inside){
 
 export class AmbiguousVoxelQuadCellError extends Error {}
 
-export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000,onCell,candidateCells,onCandidateProgress}={}){
+function buildSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000,onCell,candidateCells,onCandidateProgress}={}){
   if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
   if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite))
     throw new RangeError('Invalid voxel quad grid transform.');
@@ -270,19 +270,22 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
   const indices=Uint32Array.from(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
   const topology=buildSculptConnectivity(positions,indices);
   if(topology.boundaryCount)throw Error('Voxel quads produced an open surface.');
-  return {points,edges:[],faces};
+  return {points,faces,baseline:{positions,indices},topology};
+}
+
+export function reconstructSparseQuads(field,options){
+ const {points,faces}=buildSparseQuads(field,options);
+ return {points,edges:[],faces};
 }
 
 // One conservative 2:1 surface level. The field remains uniformly sampled:
 // merge dual cells only on near-planar patches, not across creases or voids.
 export function reconstructSparseMixedCells(field,options={}){
  const {voxelSize=1,includeShellSignature=false,sampleRegion}=options,owners=[];
- const raw=reconstructSparseQuads(field,{...options,onCell:base=>owners.push(base)});
- const {points,faces}=raw;
- const baseline={
-  positions:Float32Array.from(points.flat()),
-  indices:Uint32Array.from(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]))
- };
+ const {points,faces,baseline,baseSignature}=(()=>{
+  const {points,faces,baseline,topology}=buildSparseQuads(field,{...options,onCell:base=>owners.push(base)});
+  return {points,faces,baseline,baseSignature:signatureFromClosedConnectivity(baseline.positions,topology)};
+ })();
  const candidates=new Map(),faceNormals=points.map(()=>[]);
  const regionMarks=sampleRegion?new Int32Array(points.length).fill(-1):null;
  const centerOf=(a,b,c)=>[0,1,2].map(k=>(points[a][k]+points[b][k]+points[c][k])/3);
@@ -350,7 +353,7 @@ export function reconstructSparseMixedCells(field,options={}){
  }
  const result={positions:Float32Array.from(position),indices:Uint32Array.from(indices)};
  const shellSignature=closedShellSignature(result.positions,result.indices);
- if(shellSignature!==closedShellSignature(baseline.positions,baseline.indices))
+ if(shellSignature!==baseSignature)
   throw Error('Mixed cells would change the closed shell topology.');
  const sampleDeviation=validateSurfaceDeviation(baseline,result,voxelSize*.22);
  return {...result,coarseCells,fineCells,protectedCells,sampleDeviation,rawTriangles:baseline.indices.length/3,
