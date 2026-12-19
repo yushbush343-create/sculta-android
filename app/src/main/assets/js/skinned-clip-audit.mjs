@@ -20,7 +20,21 @@ function rigShadow(root,mesh){
   }
   const target=copy(mesh),bones=mesh.skeleton.bones.map(copy);
   target.skeleton=new T.Skeleton(bones,mesh.skeleton.boneInverses.map(m=>m.clone()));
-  return {copies,target,rootCopy:copies.get(root)};
+  const rootCopy=copies.get(root);
+  if(root.parent){
+    // Freeze the ancestor basis without updating or reparenting live nodes.
+    const outer=new T.Object3D(),local=new T.Matrix4();
+    const parents=[];
+    for(let node=root.parent;node;node=node.parent)parents.push(node);
+    for(const node of parents.reverse()){
+      if(!node.matrixWorldAutoUpdate)outer.matrix.copy(node.matrixWorld);
+      else outer.matrix.multiply(node.matrixAutoUpdate
+        ?local.compose(node.position,node.quaternion,node.scale):node.matrix);
+    }
+    outer.matrixAutoUpdate=false;
+    outer.add(rootCopy);
+  }
+  return {copies,target,rootCopy};
 }
 
 function sampleTimes(duration,authored){

@@ -238,6 +238,25 @@ try:
                 page.tap('[data-joint=scan]')
                 expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
                 print('PASS a world transform edit cancels the scan and the fresh scan succeeds',flush=True)
+            if os.environ.get('SCULTA_CLIP_FLOOR_PARENT')=='1':
+                page.evaluate("""async()=>{
+                    const T=await import('/vendor/three/build/three.module.js');
+                    const root=floorAuditView.modelRoot,previous=root.parent,group=new T.Group();
+                    previous.add(group);group.add(root);group.scale.y=2;
+                    window.restoreFloorParent=()=>{previous.add(root);group.removeFromParent();};
+                    window.floorAuditParent=group;
+                }""")
+                page.tap('[data-joint=scan]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 1.500 units at 0.400 s')
+                assert page.input_value('#animation-time')==playhead
+                page.evaluate('floorAuditParent.rotation.z=Math.PI/2')
+                page.tap('[data-joint=scan]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('no edits made.')
+                expect(page.locator('[data-joint=scan-floor]')).to_be_hidden()
+                page.evaluate('restoreFloorParent()')
+                page.tap('[data-joint=scan]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s')
+                print('PASS nested parent scale and rotation change the world-space floor reading',flush=True)
             if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':
                 low=page.locator('[data-joint=scan-floor]')
                 assert low.count()==1,'Expose a jump to the lowest sampled point.'

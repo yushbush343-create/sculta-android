@@ -154,3 +154,18 @@ test('combined audit reads the selected mesh’s authored facial keys before che
  await assert.rejects(auditRigTimeline(scene,mesh,null,imported,{facialClip:malformed}),/invalid facial pose keys/i);
  assert.deepEqual(mesh.morphTargetInfluences,[0]);
 });
+
+test('world floor sampling honors rotated and scaled ancestors above the clip root',async()=>{
+ const {scene,mesh}=fixture(),container=new T.Group();
+ container.add(scene);
+ container.scale.y=2;
+ const clip=new T.AnimationClip('Dip in a transformed group',1,[new T.VectorKeyframeTrack(scene.uuid+'.position',
+   [0,.4,1],[0,0,0,0,-.75,0,0,0,0],T.InterpolateDiscrete)]);
+ let report=await auditImportedPoseClip(scene,mesh,clip);
+ assert.equal(report.worldFloorDrop,1.5);
+ assert.equal(report.worldFloorTime,clip.tracks[0].times[1]);
+ container.rotation.z=Math.PI/2;
+ report=await auditImportedPoseClip(scene,mesh,clip);
+ assert.ok(report.worldFloorDrop<1e-12);
+ assert.equal(scene.position.y,0);
+});
