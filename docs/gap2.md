@@ -14,7 +14,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 8. Topology validation, undo and redo — verified supported editor history, stale/malformed geometry and eviction gates; broader integration/device acceptance pending
 - [ ] 9. Sparse volumetric representation — bounded storage and closed-mesh reference sampling verified; accelerated sampling and editor integration pending
 - [ ] 10. Surface reconstruction — independent output and opt-in editor worker verified; native device and broader production acceptance pending
-- [ ] 11. Adaptive resolution and attribute reprojection — masks, face sets, and sparse RGB/RGBA verified; UV/material and adaptive resolution pending
+- [ ] 11. Adaptive resolution and attribute reprojection — masks, face sets, RGB/RGBA and one UV0 base texture verified; broader materials and adaptive resolution pending
 - [ ] 12. Chunk processing
 - [ ] 13. Parallel operations
 - [ ] 14. Memory and GPU buffers
@@ -118,6 +118,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Add an explicit Sparse preview method in Voxel remesh with Standard still the default. For one closed mesh, the worker welds exact temporary seams, projects masks and face sets, and optionally compensates volume. Chromium verified cancellation, budget refusal before mutation, apply, exact undo/redo, and project reopening. Repro: `node tests/sparse-remesh-touch.cjs` with Playwright. UVs, textures, weights and extra materials are not retained; native Android remains open.~~
 - [x] ~~Reject remesh Apply if masks or face-set IDs changed after capture. Chromium verified a stale mask preview cannot overwrite the newer mask; a fresh preview still applies, undoes, redoes, and reopens. The Standard fusion regression also verifies changed face-set IDs are refused.~~
 - [x] ~~Reproject sparse-preview RGB/RGBA and masks in the same nearest-triangle pass. Chromium verified all four channels through apply, stale-color refusal, exact undo/redo, reopening, and GLB VEC4 export. Blender reopened the 3,072-triangle GLB and recovered alpha 0.251–0.749 within byte-color precision. UV/material reprojection is not included.~~
+- [x] ~~Retain one eligible UV0 base texture in Sparse preview with chart-aware corner projection, separate render vertices at UV seams, and shared welded-surface normals. Chromium verified UV0 texture retention, stale UV refusal and project/GLB reopening. Blender validated an embedded 48×8 atlas, 1,734 render vertices and a watertight 1,538-vertex welded mesh. UV1 textures, extra maps and arbitrary material layouts remain unsupported.~~
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
 - [ ] Advanced brushes and custom brush creation.
@@ -133,5 +134,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v10 from `66070b5067336f0503ba9742da18dd02597aa934` with Sparse preview, safe Apply and RGBA transfer.~~ Fresh four Android JVM tests passed; v9-compatible signer, alignment, launcher and all 136 assets verified. APK SHA-256: `aac76f148e63f13940190bf91e87502bad0a0bcecdfa961154fb77ebadb2bcb7`. Side-by-side app ID; source color fixture verified in Chromium.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 658/658 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 663/663 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

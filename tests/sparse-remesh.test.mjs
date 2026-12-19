@@ -48,3 +48,32 @@ test('sparse remesh reprojects all four vertex color channels onto the new surfa
  }
  assert.throws(()=>sparse.runSparseRemesh([{...input,colors:new Float32Array(3)}],16,20000),/vertex color/i);
 });
+
+test('sparse remesh preserves separate UV0 box islands and shares normals across their geometric seams',()=>{
+ const g=new T.BoxGeometry(2,2,2),positions=g.attributes.position.array;
+ const uv=Float32Array.from(g.attributes.uv.array,(v,i)=>i%2?v:(Math.floor(i/8)+.08+.84*v)/6);
+ const part={positions,indices:g.index.array,uv,
+  mask:Float32Array.from({length:g.attributes.position.count},(_,i)=>(positions[i*3]+1)/2)};
+ const plain=sparse.runSparseRemesh([{...part,uv:undefined}],16,20000);
+ const result=sparse.runSparseRemesh([part],16,20000);
+ assert.equal(result.indices.length,plain.indices.length);
+ assert.ok(result.positions.length>plain.positions.length,'UV seams must split render vertices.');
+ assert.equal(result.uv.length,result.positions.length/3*2);
+ assert.equal(result.normals.length,result.positions.length);
+ assert.equal(result.mask.length,result.positions.length/3);
+ const chartOf=(x,y,z)=>x===1?0:x===-1?1:y===1?2:y===-1?3:z===1?4:5;
+ for(let i=0;i<result.indices.length;i+=3){
+  const corner=[result.indices[i],result.indices[i+1],result.indices[i+2]];
+  const center=[0,1,2].map(k=>corner.reduce((v,id)=>v+result.positions[id*3+k],0)/3);
+  const chart=chartOf(...center);
+  for(const id of corner)assert.ok(result.uv[id*2]>=chart/6&&result.uv[id*2]<=(chart+1)/6,JSON.stringify({center,chart,uv:result.uv[id*2]}));
+ }
+ const byPoint=new Map();let seam=0;
+ for(let i=0;i<result.positions.length/3;i++){
+  const p=result.positions.slice(i*3,i*3+3),n=result.normals.slice(i*3,i*3+3),key=p.join(':');
+  if(byPoint.has(key)){assert.deepEqual(n,byPoint.get(key));seam++;}else byPoint.set(key,n);
+  assert.ok(Math.abs(result.mask[i]-(p[0]+1)/2)<1e-5);
+ }
+ assert.ok(seam>0);
+ assert.throws(()=>sparse.runSparseRemesh([{...part,uv:new Float32Array(4)}],16,20000),/UV/i);
+});

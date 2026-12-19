@@ -14,6 +14,7 @@ self.onmessage = async ({data}) => {
     }else throw Error('Choose a remesh method.');
     const transfer=[result.positions.buffer,result.indices.buffer];
     if(result.colors)transfer.push(result.colors.buffer);
+    if(result.uv)transfer.push(result.uv.buffer,result.normals.buffer);
     self.postMessage(result,transfer);
   } catch (error) {
     self.postMessage({error:error.message || String(error)});

@@ -1,8 +1,9 @@
 import {planRemesh} from './remesh-core.mjs';
-import {transferRegions} from './region-transfer.mjs';
+import {transferRegions,transferSparseUv} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
+import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
 
 // Split normals and UV charts often duplicate positions at exact seams. Weld
 // only equal positions in the temporary sampling mesh; keep the source intact
@@ -35,6 +36,7 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false){
  const plan=planRemesh(parts,resolution,budget),part=parts[0];
  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
    !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
+ const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
  const source=weldPositions(part);
  const band=voxelizeSparseMesh(source,{origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024});
  const {positions,indices}=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:budget});
@@ -54,5 +56,6 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false){
  }
  const output={positions,indices,volume,originalVolume};
  transferRegions(parts,output);
+ if(uvCharts)transferSparseUv(part,output,uvCharts);
  return output;
 }

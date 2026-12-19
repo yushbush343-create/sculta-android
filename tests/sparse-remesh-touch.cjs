@@ -28,7 +28,16 @@ const server=http.createServer((req,res)=>{
    const g=new T.BoxGeometry(2,2,2),p=g.attributes.position, colors=new Float32Array(p.count*4);
    for(let i=0;i<p.count;i++)colors.set([(p.getX(i)+1)/2,(p.getY(i)+1)/2,.25,.25+.25*(p.getZ(i)+1)],4*i);
    g.setAttribute('color',new T.BufferAttribute(colors,4));
-   const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:'#746c58',vertexColors:true,transparent:true}));
+   const atlas=document.createElement('canvas');atlas.width=48;atlas.height=8;
+   const ctx=atlas.getContext('2d'),hues=['#ee546e','#ad82ff','#528af2','#2da587','#f0bd3b','#fb8d45'];
+   for(let side=0;side<6;side++){
+    ctx.fillStyle=hues[side];ctx.fillRect(side*8,0,8,8);
+    ctx.fillStyle='#242124';ctx.fillRect(side*8,0,3,3);
+   }
+   const map=new T.CanvasTexture(atlas);map.colorSpace=T.SRGBColorSpace;
+   const uv=g.attributes.uv;
+   for(let i=0;i<uv.count;i++)uv.setX(i,(Math.floor(i/4)+.08+.84*uv.getX(i))/6);
+   const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:'#746c58',vertexColors:true,transparent:true,map}));
    mesh.name='SparseBox';
    const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
    await onNativeImport('Sparse-box.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
@@ -45,19 +54,38 @@ const server=http.createServer((req,res)=>{
    const m=qaView.selectedObject,g=m.geometry;
    return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),
     mask:Array.from(m.userData.scultaMask??[]),color:m.material.color.getHexString(),colors:Array.from(g.attributes.color?.array??[]),
-    channels:g.attributes.color?.itemSize??0,vertexColors:m.material.vertexColors,transparent:m.material.transparent};
+    channels:g.attributes.color?.itemSize??0,vertexColors:m.material.vertexColors,transparent:m.material.transparent,
+    textured:!!m.material.map,uv:Array.from(g.attributes.uv?.array??[])};
+
   });
   const original=await read();
+  const waitSnapshot=async()=>{
+   for(let i=0;i<100;i++){
+    const bytes=await page.evaluate(()=>window.snapshot??null);
+    if(bytes)return bytes;
+    await new Promise(r=>setTimeout(r,50));
+   }
+   throw Error('No export snapshot arrived.');
+  };
   if(process.env.SCULTA_SPARSE_PROJECT_PATH){
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-   await page.waitForFunction(()=>Boolean(window.snapshot));
-   fs.writeFileSync(process.env.SCULTA_SPARSE_PROJECT_PATH,Buffer.from(await page.evaluate(()=>window.snapshot),'base64'));
+   fs.writeFileSync(process.env.SCULTA_SPARSE_PROJECT_PATH,Buffer.from(await waitSnapshot(),'base64'));
    await page.evaluate(()=>{window.snapshot=null;});
   }
   await page.tap('#remesh-open');
   assert.equal(await page.locator('#remesh-method').count(),1,'Sparse remesh must be an explicit preview option.');
   assert.equal(await page.locator('#remesh-method').inputValue(),'standard');
   await page.selectOption('#remesh-method','sparse');
+  await page.evaluate(()=>{
+   qaView.selectedObject.material.map.channel=1;
+   document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.locator('#remesh-result').filter({hasText:/base texture on UV0/i}).waitFor();
+  assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
+  await page.evaluate(()=>{
+   qaView.selectedObject.material.map.channel=0;
+   document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
+  });
   await page.selectOption('#remesh-scope','all');
   await page.locator('#remesh-result').filter({hasText:/one closed mesh.*fusion/i}).waitFor();
   assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
@@ -102,12 +130,29 @@ const server=http.createServer((req,res)=>{
   },original.colors[3]);
   await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
+  await page.evaluate(()=>{
+   const uv=qaView.selectedObject.geometry.attributes.uv;
+   uv.setX(0,.125);uv.needsUpdate=true;
+  });
   await page.tap('#remesh-apply');
+  await page.locator('#remesh-result').filter({hasText:/UV0 changed.*preview again/i}).waitFor();
+  assert.deepEqual(await read(),{...original,uv:original.uv.map((x,i)=>i===0?.125:x)});
+  await page.evaluate(u=>{
+   const uv=qaView.selectedObject.geometry.attributes.uv;
+   uv.setX(0,u);uv.needsUpdate=true;
+  },original.uv[0]);
+  await page.tap('#remesh-preview');
+  await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
+  await page.tap('#remesh-apply');
+  await page.locator('#remesh-dialog').waitFor({state:'hidden'});
   const result=await read();
   assert.ok(result.idx.length>original.idx.length);assert.equal(result.color,original.color);
   assert.equal(result.mask.length,result.p.length/3);
   assert.ok(result.mask.every((m,i)=>Math.abs(m-(result.p[i*3]+1)/2)<.001));
   assert.equal(result.channels,4);assert.ok(result.vertexColors&&result.transparent);
+  assert.ok(result.textured,'Sparse preview must retain an eligible base texture.');
+  assert.equal(result.uv.length,result.p.length/3*2);
+  assert.ok(result.p.length/3>1538,'Hard UV island boundaries should split render vertices.');
   assert.equal(result.colors.length,result.p.length/3*4);
   assert.ok(result.colors.every((v,i)=>{
    const j=Math.floor(i/4)*3,k=i%4;
@@ -117,19 +162,21 @@ const server=http.createServer((req,res)=>{
   await page.tap('#undo-button');assert.deepEqual(await read(),original);
   await page.tap('#redo-button');assert.deepEqual(await read(),result);
   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-  await page.waitForFunction(()=>Boolean(window.snapshot));
+  await waitSnapshot();
   await page.evaluate(()=>onNativeImport('sparse-roundtrip.scultaproject','',snapshot));
   assert.deepEqual(await read(),result);
   await page.evaluate(()=>{window.snapshot=null;});
   await page.selectOption('#export-format','glb');await page.tap('#export-button');
-  await page.waitForFunction(()=>Boolean(window.snapshot));
-  const glb=Buffer.from(await page.evaluate(()=>window.snapshot),'base64');
+  const glb=Buffer.from(await waitSnapshot(),'base64');
   const gltf=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
   const primitive=gltf.meshes[0].primitives[0],accessor=gltf.accessors[primitive.attributes.COLOR_0];
   assert.equal(accessor.type,'VEC4');assert.equal(accessor.count,result.p.length/3);
   assert.equal(gltf.materials[primitive.material].alphaMode,'BLEND');
+  assert.ok(primitive.attributes.TEXCOORD_0>=0);
+  const tex=gltf.materials[primitive.material].pbrMetallicRoughness.baseColorTexture;
+  assert.equal(tex.texCoord??0,0);assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
   assert.deepEqual(errors,[]);
-  console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask/color refusal, mask and RGBA projection, undo/redo, and project reopening');
+  console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask/color/UV refusal, RGBA and textured UV projection, undo/redo, and project reopening');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

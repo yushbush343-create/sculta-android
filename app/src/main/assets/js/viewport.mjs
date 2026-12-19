@@ -2379,7 +2379,7 @@ export class ScultaViewport {
     return stack;
   }
 
-  captureRemesh(fuse = false, {vertexColors=false}={}) {
+  captureRemesh(fuse = false, {vertexColors=false,baseTexture=false}={}) {
     const selected = this.selectedObject;
     if (!this.modelRoot || !selected?.isMesh || this.componentMode !== 'object' || this.sculptStroke)
       throw Error('Select a mesh in Object mode and finish any stroke.');
@@ -2407,11 +2407,17 @@ export class ScultaViewport {
       triangles += geometry.index.count/3;
       vertices += position.count;
       if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
+      if(baseTexture&&Array.isArray(mesh.material)&&mesh.material.some(material=>material?.map))
+        throw Error('Sparse preview retains a base texture only on a single material.');
+      const texture=baseTexture?mesh.material?.map:null;
+      const uv=texture&&geometry.getAttribute('uv');
+      if(texture&&((texture.channel??0)!==0||uv?.itemSize!==2||uv.count!==position.count))
+        throw Error('Sparse preview needs one base texture on UV0. Use Standard if you want geometry without textures.');
       return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
-        matrix:mesh.matrixWorld.clone(), position, version:position.version??position.data?.version,
-        index:geometry.index, indexVersion:geometry.index.version};
+        matrix:mesh.matrixWorld.clone(), position, version:position.version??position.data?.version,uv,
+        index:geometry.index, indexVersion:geometry.index.version,texture,textureVersion:texture?.version};
     });
-    const parts = sources.map(({mesh,matrix,position,index}) => {
+    const parts = sources.map(({mesh,matrix,position,index,uv}) => {
       const transform = inverse.clone().multiply(matrix);
       const positions = new Float32Array(position.count*3);
       const point = new THREE.Vector3();
@@ -2425,9 +2431,10 @@ export class ScultaViewport {
         throw Error('Sparse preview needs a valid RGB or RGBA vertex color buffer.');
       const colors=color&&(isPackedFloat(color)?color.array.slice():packedFloatData(color));
       return {positions,indices,mask:mesh.userData.scultaMask?.slice(),
-        faceIds:regions.get(mesh.geometry)?.ids.slice(),...(colors?{colors}:{})};
+        faceIds:regions.get(mesh.geometry)?.ids.slice(),...(colors?{colors}:{}),
+        ...(uv?{uv:isPackedFloat(uv)?uv.array.slice():packedFloatData(uv)}:{})};
     });
-    return {sources,parts,fuse,vertexColors};
+    return {sources,parts,fuse,vertexColors,baseTexture};
   }
 
   refreshRemeshSelection(mesh, sculpt) {
@@ -2440,7 +2447,7 @@ export class ScultaViewport {
 
   applyRemesh(job, result) {
     const {sources} = job;
-    const {sources:current,parts}=this.captureRemesh(job.fuse,{vertexColors:job.vertexColors});
+    const {sources:current,parts}=this.captureRemesh(job.fuse,{vertexColors:job.vertexColors,baseTexture:job.baseTexture});
     if (current.length !== sources.length || current.some((s,i) => {
       const old = sources[i];
       return s.mesh !== old.mesh || s.parent !== old.parent || s.order !== old.order ||
@@ -2452,24 +2459,33 @@ export class ScultaViewport {
       if(!same(parts[i].mask,job.parts[i].mask))throw Error('Sculpt mask changed. Preview again.');
       if(!same(parts[i].faceIds,job.parts[i].faceIds))throw Error('Face sets changed. Preview again.');
       if(!same(parts[i].colors,job.parts[i].colors))throw Error('Vertex colors changed. Preview again.');
+      if(!same(parts[i].uv,job.parts[i].uv)||current[i].texture!==sources[i].texture||
+        current[i].textureVersion!==sources[i].textureVersion)throw Error('Base texture or UV0 changed. Preview again.');
     }
-    const {positions,indices,colors} = result;
+    const {positions,indices,colors,uv,normals} = result;
     const width=colors?.length/(positions.length/3);
     if(colors!==undefined&&(!(colors instanceof Float32Array)||![3,4].includes(width)||
       !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Remesh returned invalid vertex colors.');
+    if(uv!==undefined&&(!(uv instanceof Float32Array)||uv.length!==2*positions.length/3||!uv.every(Number.isFinite)||
+      !(normals instanceof Float32Array)||normals.length!==positions.length||!normals.every(Number.isFinite)||
+      !sources[0].texture))throw Error('Remesh returned invalid UV0 or normal buffers.');
     const topology = buildMeshTopology(positions,indices);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
     if(colors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     geometry.setIndex(new THREE.BufferAttribute(indices,1));
-    geometry.computeVertexNormals();
+    if(uv){geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));}
+    else geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     const first = sources[0].mesh;
     const material = Array.isArray(first.material) ? first.material[0] : first.material;
+    const map=uv?sources[0].texture.clone():null;
+    if(map)map.needsUpdate=true;
     const output = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:material?.color ?? 0xb8c8c4,
-      ...(colors?{vertexColors:true,transparent:material?.transparent??false,opacity:material?.opacity??1,
-        alphaTest:material?.alphaTest??0}:{})}));
+      map,vertexColors:!!colors,
+      ...(colors||map?{transparent:material?.transparent??false,opacity:material?.opacity??1,
+        alphaTest:material?.alphaTest??0,side:material?.side??THREE.FrontSide}:{})}));
     output.name = first.name || 'Remeshed surface';
     if (result.mask) {
       output.userData.scultaMask=result.mask;

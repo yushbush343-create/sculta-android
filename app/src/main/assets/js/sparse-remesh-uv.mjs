@@ -1,0 +1,58 @@
+// Identify UV0 chart boundaries on the source mesh before reprojection.
+// Geometry edges can be shared through duplicate positional vertices.
+const MAX_CHARTS=512,UV_EPS=1e-6;
+
+export function classifyRemeshUvCharts({positions,indices,uv}={}, {maxCharts=MAX_CHARTS}={}){
+ if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
+   !(indices instanceof Uint32Array)||!indices.length||indices.length%3||indices.length>120000||
+   !(uv instanceof Float32Array)||uv.length!==positions.length/3*2||!uv.every(Number.isFinite))
+  throw new TypeError('Expected indexed positions and one finite UV pair per vertex.');
+ if(!Number.isInteger(maxCharts)||maxCharts<1||maxCharts>MAX_CHARTS)throw new RangeError('Invalid UV chart budget.');
+ const count=positions.length/3,n=indices.length/3,labels=new Uint32Array(count),byPosition=new Map();
+ for(let i=0;i<count;i++){
+  const x=positions[i*3],y=positions[i*3+1],z=positions[i*3+2];
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z))throw new Error('Invalid position for UV charts.');
+  const key=x+':'+y+':'+z;
+  if(!byPosition.has(key))byPosition.set(key,byPosition.size);
+  labels[i]=byPosition.get(key);
+ }
+ const parent=Uint32Array.from({length:n},(_,i)=>i),edges=new Map();
+ function root(face){
+  while(parent[face]!==face){
+   parent[face]=parent[parent[face]];
+   face=parent[face];
+  }
+  return face;
+ }
+ const equals=(a,b)=>Math.abs(uv[a*2]-uv[b*2])<=UV_EPS&&Math.abs(uv[a*2+1]-uv[b*2+1])<=UV_EPS;
+ for(let f=0;f<n;f++){
+  const a=indices[f*3],b=indices[f*3+1],c=indices[f*3+2];
+  if(a>=count||b>=count||c>=count)throw new Error('Invalid triangle index for UV charts.');
+  const area=(uv[b*2]-uv[a*2])*(uv[c*2+1]-uv[a*2+1])-(uv[c*2]-uv[a*2])*(uv[b*2+1]-uv[a*2+1]);
+  if(!area)throw new Error('Collapsed UV triangle cannot be projected safely.');
+  const orientation=Math.sign(area),face=[a,b,c];
+  for(let k=0;k<3;k++){
+   let first=face[k],second=face[(k+1)%3];
+   if(labels[first]===labels[second])throw new Error('Collapsed geometric edge for UV charts.');
+   if(labels[first]>labels[second])[first,second]=[second,first];
+   const id=labels[first]+':'+labels[second],previous=edges.get(id);
+   if(previous===null)throw new Error('Non-manifold source edge for UV charts.');
+   if(!previous){edges.set(id,{first,second,orientation,f});continue;}
+   edges.set(id,null);
+   if(orientation===previous.orientation&&equals(first,previous.first)&&equals(second,previous.second)){
+    const p=root(f),q=root(previous.f);
+    if(p!==q)parent[Math.max(p,q)]=Math.min(p,q);
+   }
+  }
+ }
+ const compact=new Map(),triangleChart=new Uint16Array(n);
+ for(let f=0;f<n;f++){
+  const label=root(f);
+  if(!compact.has(label)){
+   if(compact.size>=maxCharts)throw new RangeError('Sparse remesh UV chart budget exceeded.');
+   compact.set(label,compact.size);
+  }
+  triangleChart[f]=compact.get(label);
+ }
+ return {triangleChart,chartCount:compact.size};
+}

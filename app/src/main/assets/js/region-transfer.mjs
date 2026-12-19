@@ -1,4 +1,4 @@
-import {Box3, Triangle, Vector3} from '../vendor/three/build/three.module.js';
+import {Box3, BufferAttribute, BufferGeometry, Triangle, Vector3} from '../vendor/three/build/three.module.js';
 
 // Nearest surface queries run in the cancellable remesh worker. Split along
 // the longest bounding-box axis and prune boxes beyond the best distance.
@@ -13,7 +13,7 @@ function tree(faces) {
   return {bounds,left:tree(faces.slice(0,mid)),right:tree(faces.slice(mid))};
 }
 
-function buildSurface(parts) {
+function collectSurface(parts) {
   const faces=[];
   let nextId=1;
   for(const {positions,indices,mask,faceIds,colors} of parts) {
@@ -26,12 +26,12 @@ function buildSurface(parts) {
       const label=faceIds?.[i/3] || 0;
       if(!ids.has(label)) ids.set(label,parts.length===1?label:nextId++);
       if(nextId>256) throw Error('Too many face sets for fusion.');
-      faces.push({triangle,center:triangle.getMidpoint(new Vector3()),id:ids.get(label),
-        weights:mask && new Vector3(mask[a],mask[b],mask[c]),color:colors&&{data:colors,vertices:[a,b,c]}});
+      faces.push({triangle,center:triangle.getMidpoint(new Vector3()),id:ids.get(label),sourceFace:i/3,vertices:[a,b,c],
+        weights:mask && new Vector3(mask[a],mask[b],mask[c]),color:colors});
     }
   }
   if(!faces.length) throw Error('No surface for mask transfer.');
-  return tree(faces);
+  return faces;
 }
 
 function closest(root,point) {
@@ -64,7 +64,7 @@ export function transferRegions(parts,output) {
   const colored=parts.length===1&&parts[0].colors;
   const width=colored?colored.length/(parts[0].positions.length/3):0;
   if(!masks&&!sets&&!colored)return;
-  const root=buildSurface(parts);
+  const root=tree(collectSurface(parts));
   const {positions,indices}=output, count=positions.length/3;
   const p=new Vector3(), weights=new Vector3();
   const clamp=v=>Math.max(0,Math.min(1,v));
@@ -75,7 +75,7 @@ export function transferRegions(parts,output) {
     if(!face.triangle.getBarycoord(nearest,weights))continue;
     if(masks&&face.weights)output.mask[i]=clamp(weights.dot(face.weights));
     if(colored){
-      const {data,vertices:[a,b,c]}=face.color;
+      const {color:data,vertices:[a,b,c]}=face;
       for(let k=0;k<width;k++)output.colors[i*width+k]=clamp(
         weights.x*data[a*width+k]+weights.y*data[b*width+k]+weights.z*data[c*width+k]);
     }
@@ -88,4 +88,51 @@ export function transferRegions(parts,output) {
       output.faceIds[i/3]=closest(root,p.multiplyScalar(1/3)).face.id;
     }
   }
+}
+
+
+// Assign each target face to a source chart first. Corners on a chart boundary
+// get distinct render vertices but use the same normals of the welded surface.
+export function transferSparseUv(part,output,{triangleChart,chartCount}){
+  const {positions,indices,colors,mask}=output,count=positions.length/3,width=colors?.length/count;
+  const charts=Array.from({length:chartCount},()=>[]),faces=collectSurface([part]);
+  for(const source of faces)charts[triangleChart[source.sourceFace]].push(source);
+  const all=tree(faces),chartTrees=charts.map(tree);
+  const g=new BufferGeometry();
+  g.setAttribute('position',new BufferAttribute(positions,3));
+  g.setIndex(new BufferAttribute(indices,1));g.computeVertexNormals();
+  const normal=g.attributes.normal.array;
+  const center=new Vector3(),point=new Vector3(),bary=new Vector3();
+  const remap=new Map(),newPositions=[],newNormals=[],newUv=[],newColors=[],newMask=[];
+  const newIndices=new Uint32Array(indices.length);
+  try{
+    for(let slot=0;slot<indices.length;slot+=3){
+      center.set(0,0,0);
+      for(let j=0;j<3;j++)center.add(point.fromArray(positions,3*indices[slot+j]));
+      const chart=triangleChart[closest(all,center.multiplyScalar(1/3)).face.sourceFace];
+      for(let j=0;j<3;j++){
+        const vertex=indices[slot+j],key=vertex+':'+chart;
+        let out=remap.get(key);
+        if(out===undefined){
+          out=newPositions.length/3;
+          if(out>=20000)throw Error('Sparse remesh UV seams exceed the vertex budget.');
+          const {face,nearest}=closest(chartTrees[chart],point.fromArray(positions,3*vertex));
+          if(!face.triangle.getBarycoord(nearest,bary))throw Error('Sparse remesh could not project a UV corner.');
+          const [a,b,c]=face.vertices,src=part.uv;
+          for(let k=0;k<2;k++)newUv.push(bary.x*src[2*a+k]+bary.y*src[2*b+k]+bary.z*src[2*c+k]);
+          for(let k=0;k<3;k++){newPositions.push(positions[3*vertex+k]);newNormals.push(normal[3*vertex+k]);}
+          if(colors)for(let k=0;k<width;k++)newColors.push(colors[vertex*width+k]);
+          if(mask)newMask.push(mask[vertex]);
+          remap.set(key,out);
+        }
+        newIndices[slot+j]=out;
+      }
+    }
+  }finally{g.dispose();}
+  output.positions=Float32Array.from(newPositions);
+  output.normals=Float32Array.from(newNormals);
+  output.uv=Float32Array.from(newUv);
+  output.indices=newIndices;
+  if(colors)output.colors=Float32Array.from(newColors);
+  if(mask)output.mask=Float32Array.from(newMask);
 }
