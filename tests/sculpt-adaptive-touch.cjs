@@ -1570,6 +1570,37 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 2','Layer 3']);
    console.log('PASS independent '+(texture?'textured grouped GLB':'GLB and binary FBX')+' sculpt layer targets, including hidden detail, without edits');
   }
+  if(process.env.SCULTA_EIGHT_LAYERS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,32));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   for(let i=0;i<8;i++){await page.tap('#layer-add');await dab();}
+   assert.equal(await page.locator('#layer-count').textContent(),'8 / 8');
+   assert.equal(await page.locator('#layer-add').isDisabled(),true);
+   assert.equal(await page.locator('#layer-duplicate').isDisabled(),true);
+   const full=await mesh();
+   await page.tap('#undo-button');assert.notDeepEqual(await mesh(),full);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),full);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
+   await page.evaluate(()=>onNativeImport('eight-authored-layers.scultaproject','',snapshot));
+   assert.equal(await page.locator('#layer-index option').count(),8);
+   assert.deepEqual(await mesh(),full);
+   if(!await page.evaluate(()=>qaView.sculptMode))await page.tap('#sculpt-mode-toggle');
+   await page.selectOption('#layer-shape-scope','all');
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.tap('#layer-shape-export');
+   for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
+   const glb=Buffer.from(await page.evaluate(()=>snapshot),'base64');
+   const doc=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
+   assert.equal(doc.meshes[0].primitives[0].targets.length,8);
+   if(process.env.SCULTA_EIGHT_LAYER_GLB)fs.writeFileSync(process.env.SCULTA_EIGHT_LAYER_GLB,glb);
+   assert.deepEqual(await mesh(),full);
+   console.log('PASS eight authored sculpt layers, exact history and project reopen');
+  }
   if(process.env.SCULTA_LAYER_OPS==='1'){
    const waitLayerSnapshot=async()=>{
     for(let i=0;i<120;i++){

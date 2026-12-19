@@ -4,7 +4,7 @@ import {bytesToBase64,base64ToBytes} from './core.mjs';
 // Layers stay attached to the original indexed mesh. History shares immutable
 // base and untouched layer buffers, copying only the layer that received a dab.
 export const layersFor=new WeakMap();
-const limit=4;
+export const MAX_SCULPT_LAYERS=8;
 const maxComponents=3*40000;
 
 export const sculptLayerName=(item,index)=>item?.name??'Layer '+(index+1);
@@ -94,7 +94,7 @@ export function changeLayers(state,positions,action,value) {
   const nameItems=()=>items.forEach((item,i)=>{if(!item.name)items[i]={...item,name:sculptLayerName(item,i)};});
   let active=state?.active??0;
   if(action==='add') {
-    if(items.length>=limit) throw Error('Bake layers before adding more than four.');
+    if(items.length>=MAX_SCULPT_LAYERS) throw Error('Bake layers before adding more than eight.');
     nameItems();
     active=items.length;
     let n=active+1;
@@ -108,13 +108,13 @@ export function changeLayers(state,positions,action,value) {
     nameItems();items.splice(active,1);
     active=Math.max(0,Math.min(items.length-1,active));
   } else if(action==='duplicate'){
-    if(items.length>=limit)throw Error('Bake layers before adding more than four.');
+    if(items.length>=MAX_SCULPT_LAYERS)throw Error('Bake layers before adding more than eight.');
     nameItems();
     const source=items[active],name=variantLayerName(items,source.name,'copy');
     active=items.length;
     items.push({name,opacity:0,delta:source.delta,hiddenOpacity:source.opacity||source.hiddenOpacity||1});
   } else if(action==='mirrorX'){
-    if(items.length>=limit)throw Error('Bake layers before adding more than four.');
+    if(items.length>=MAX_SCULPT_LAYERS)throw Error('Bake layers before adding more than eight.');
     if(!(value instanceof Uint32Array)||value.length>240000)
       throw Error('Mirror detail needs a bounded indexed base mesh.');
     const {partner}=buildAdaptiveMirror({positions:state.base,indices:value},{axis:'x'});
@@ -128,7 +128,7 @@ export function changeLayers(state,positions,action,value) {
     active=items.length;
     items.push({name,opacity:0,delta,hiddenOpacity:source.opacity||source.hiddenOpacity||1});
   } else if(action==='splitMask'){
-    if(items.length>=limit)throw Error('Bake layers before adding more than four.');
+    if(items.length>=MAX_SCULPT_LAYERS)throw Error('Bake layers before adding more than eight.');
     if(items[active].locked)throw Error('Unlock this sculpt layer before splitting it.');
     if(!(value instanceof Float32Array)||value.length*3!==positions.length||
        !value.every(w=>Number.isFinite(w)&&w>=0&&w<=1))
@@ -197,7 +197,7 @@ export function packLayers({active,base,items}) {
 
 export function restoreLayers(data,positions) {
   const fail=()=>{throw Error('Invalid sculpt layers for this mesh.');};
-  if(!data||data.version!==undefined&&data.version!==2||!Array.isArray(data.items)||!data.items.length||data.items.length>limit||
+  if(!data||data.version!==undefined&&data.version!==2||!Array.isArray(data.items)||!data.items.length||data.items.length>MAX_SCULPT_LAYERS||
     !Number.isInteger(data.active)||!data.items[data.active]||positions.length>maxComponents)fail();
   function buffer(values) {
     let result;

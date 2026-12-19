@@ -1,4 +1,4 @@
-"""Verify that the two sculpt targets from Sculta's browser animate independently."""
+"""Verify that exported sculpt targets animate independently."""
 import bpy
 import os
 import sys
@@ -13,7 +13,9 @@ else:
 scene = bpy.context.scene
 (obj,) = (o for o in scene.objects if o.type == 'MESH')
 keys = obj.data.shape_keys
-assert keys and [key.name for key in keys.key_blocks][1:] == ['Layer 1', 'Layer 2']
+count=int(os.environ.get('SCULTA_LAYER_STACK_COUNT','2'))
+names=[f'Layer {i+1}' for i in range(count)]
+assert keys and [key.name for key in keys.key_blocks][1:] == names
 data = keys.animation_data
 assert data
 actions = [strip.action for track in data.nla_tracks for strip in track.strips if strip.action]
@@ -30,19 +32,24 @@ def sample(time):
     geometry = mesh.to_mesh()
     points = [v.co.copy() for v in geometry.vertices]
     mesh.to_mesh_clear()
-    return points, tuple(keys.key_blocks[name].value for name in ('Layer 1', 'Layer 2'))
+    return points, tuple(keys.key_blocks[name].value for name in names)
 
 def distance(a, b):
     return max((p - q).length for p, q in zip(a, b))
 
-a, one, middle, two, final = [sample(t) for t in (0, .5, 1, 1.5, 2)]
-for result, expected in zip((a, one, middle, two, final), ((0, 0), (1, 0), (0, 0), (0, 1), (0, 0))):
-    assert all(abs(v - w) < 1e-5 for v, w in zip(result[1], expected)), (result[1], expected)
-for result in (middle, final):
-    assert distance(a[0], result[0]) < 1e-6
-assert distance(a[0], one[0]) > .002
-assert distance(a[0], two[0]) > .002
-assert distance(one[0], two[0]) > .002
+baseline=sample(0)
+peaks=[]
+for i in range(count*2+1):
+    points,weights=sample(i/2)
+    expected=tuple(int(i==2*j+1) for j in range(count))
+    assert all(abs(v-w)<1e-5 for v,w in zip(weights,expected)),(weights,expected)
+    if i%2:
+        assert distance(baseline[0],points)>.002
+        peaks.append(points)
+    else:
+        assert distance(baseline[0],points)<1e-6
+if count==2:
+    assert distance(*peaks)>.002
 if os.environ.get('SCULTA_LAYER_STACK_MATERIALS') == '1':
     materials = {m.name: m for m in obj.data.materials}
     assert set(materials) == {'Pine cloth', 'Copper dye'}
@@ -57,4 +64,4 @@ if os.environ.get('SCULTA_LAYER_STACK_MATERIALS') == '1':
             uv_names = {n.uv_map for n in nodes if n.type == 'UVMAP'}
             actual = obj.data.uv_layers[1 if name == 'Pine cloth' else 0].name
             assert uv_names == {actual} or name == 'Copper dye' and not uv_names, (name, uv_names)
-print('PASS Blender: two independent sculpt peaks and exact neutral returns')
+print(f'PASS Blender: {count} independent sculpt peaks and exact neutral returns')

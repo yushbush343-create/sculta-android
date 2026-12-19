@@ -487,3 +487,21 @@ test('a viewport-prepared protection mask is checked once per stroke and invalid
  assert.equal(scans,1);
  assert.throws(()=>applySculptBrushSample({...dab,vertexMask:Float32Array.of(NaN,0,0)}),/finite 0–1/);
 });
+
+test('eight authored layers round-trip independently and refuse a ninth',()=>{
+ const base=Float32Array.of(0,0,0,1,0,0,0,1,0);
+ let state=null;
+ for(let i=0;i<8;i++){
+  state=changeLayers(state,base,'add');
+  state=changeLayers(state,base,'rename','Pass '+(i+1));
+  const before=compose(state).slice(0,3);
+  const after=before.slice();after[2]+=(i+1)/64;
+  state=recordLayerStroke(state,{vertexIndices:Uint32Array.of(0),before,after});
+  if(i%2===0)state=changeLayers(state,base,'opacity',.5);
+ }
+ const saved=packLayers(state);
+ assert.deepEqual(packLayers(restoreLayers(saved,compose(state))),saved);
+ assert.deepEqual(sculptLayerTargetSet(state).targets.map(v=>v.name),Array.from({length:8},(_,i)=>'Pass '+(i+1)));
+ assert.throws(()=>changeLayers(state,base,'add'),/more than eight/i);
+ assert.throws(()=>restoreLayers({...saved,items:[...saved.items,saved.items[0]]},compose(state)),/invalid sculpt layers/i);
+});
