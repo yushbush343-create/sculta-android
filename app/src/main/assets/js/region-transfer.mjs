@@ -262,7 +262,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
   const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
   const charts=Array.from({length:chartCount},()=>[]),context=projection??createSurfaceProjection([part]);
   for(const source of context.faces)charts[triangleChart[source.sourceFace]].push(source);
-  const all=retainedCharts?null:context.root,chartTrees=charts.map(tree);
+  const all=retainedCharts&&!internalSeams?null:context.root,chartTrees=charts.map(tree);
   const visit=()=>{context.visit();onTriangle?.();};
   const g=new BufferGeometry();
   g.setAttribute('position',new BufferAttribute(positions,3));
@@ -272,7 +272,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
   const seamKey=(a,b)=>Math.min(a,b)*sourceFaces+Math.max(a,b);
   const wrappedNeighbors=new Set();
   if(seamPairs)for(let i=0;i<seamPairs.length;i+=2)wrappedNeighbors.add(seamKey(seamPairs[i],seamPairs[i+1]));
-  const center=new Vector3(),point=new Vector3(),bary=new Vector3(),inside=new Vector3(),sidePoint=new Vector3(),priorBary=new Vector3();
+  const center=new Vector3(),point=new Vector3(),bary=new Vector3(),inside=new Vector3(),sidePoint=new Vector3(),priorBary=new Vector3(),searchPoint=new Vector3();
   const uvAt=(face,weights,uv,k)=>{
     const [a,b,c]=face.vertices;
     return weights.x*uv[2*a+k]+weights.y*uv[2*b+k]+weights.z*uv[2*c+k];
@@ -291,8 +291,9 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
         for(let j=0;j<3;j++)center.add(point.fromArray(positions,3*indices[slot+j]));
         center.multiplyScalar(1/3);
       }
+      const centerHit=!retainedCharts||internalSeams?closest(all,center,visit):null;
       if(retainedCharts)chart=retainedCharts[slot/3];
-      else chart=triangleChart[closest(all,center,visit).face.sourceFace];
+      else chart=triangleChart[centerHit.face.sourceFace];
       if(materialIds)materialIds[slot/3]=chartMaterials[chart];
       for(let j=0;j<3;j++){
         const vertex=indices[slot+j],target=point.fromArray(positions,3*vertex);
@@ -300,7 +301,9 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
         if(internalSeams){
           hit=closest(chartTrees[chart],target,visit);
           const side=closest(chartTrees[chart],inside.copy(target).lerp(center,.32),visit).face;
-          if(side!==hit.face){
+          const sideCandidates=side===centerHit.face?[side]:[side,centerHit.face];
+          for(const side of sideCandidates){
+            if(side===hit.face||triangleChart[side.sourceFace]!==chart)continue;
             side.triangle.closestPointToPoint(target,sidePoint);
             const previous=hit.face.triangle.getBarycoord(hit.nearest,priorBary);
             const preferred=side.triangle.getBarycoord(sidePoint,bary);
@@ -313,6 +316,26 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
               const distance=sidePoint.distanceTo(target);
               hit={face:side,nearest:sidePoint,distance};
               key+=':'+side.sourceFace;
+              break;
+            }
+          }
+        }
+        if(internalSeams&&centerHit&&triangleChart[centerHit.face.sourceFace]===chart){
+          const atCenter=centerHit.face.triangle.getBarycoord(centerHit.nearest,priorBary);
+          const atCorner=hit.face.triangle.getBarycoord(hit.nearest,bary);
+          if(atCenter&&atCorner&&(crosses(centerHit.face,atCenter,hit.face,atCorner,part.uv)||
+            crosses(centerHit.face,atCenter,hit.face,atCorner,part.uvAlt))){
+            // Only retry a visibly discontinuous corner, and cap how far
+            // it can move on the source. The shared projection budget applies.
+            const matching=closest(chartTrees[chart],target,visit,face=>{
+              face.triangle.closestPointToPoint(target,searchPoint);
+              const weights=face.triangle.getBarycoord(searchPoint,bary);
+              return weights&&!crosses(centerHit.face,atCenter,face,weights,part.uv)&&
+                !crosses(centerHit.face,atCenter,face,weights,part.uvAlt);
+            },hit.distance+Math.max(1e-6,target.distanceTo(center)*.5));
+            if(matching.face){
+              hit=matching;
+              key=vertex+':'+chart+':'+matching.face.sourceFace;
             }
           }
         }

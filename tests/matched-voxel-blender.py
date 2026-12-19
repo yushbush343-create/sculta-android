@@ -89,13 +89,13 @@ assert before['images']==sculta['images']==blender['images']
 assert sculta['samples']==2*sculta['triangles']
 assert blender['samples']==2*blender['triangles']
 if mode=='--curved-budget':
-    assert sculta['overOneTexel']<=2
+    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.008
 elif mode=='--curved-coarse':
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.005
 elif mode=='--curved-mixed':
     assert sculta['overOneTexel']>100 # Evidence of a seam fidelity regression at ultra-low triangle count.
 elif curved:
-    assert sculta['overOneTexel']<=20 # Regression against hundreds of seam outliers.
+    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.0080 # Regression against hundreds of seam outliers.
     assert sculta['overOneTexel']/sculta['samples'] < blender['overOneTexel']/blender['samples']
 else:
     assert sculta['overOneTexel']==0
