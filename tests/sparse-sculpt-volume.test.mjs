@@ -81,3 +81,16 @@ test('sign-only block commits cannot change magnitudes, occupancy or neighboring
  assert.equal(field.get(1,0,0),.5);assert.equal(field.get(8,0,0),1);
  assert.equal(field.stats.samples,3);
 });
+
+test('minimum-distance writes retain the closest Float32 sample and enforce the chunk budget',()=>{
+ const field=new storage.SparseSculptVolume({maxChunks:1});
+ assert.equal(field.setMin(-1,-1,-1,1/3),true);
+ assert.equal(field.setMin(-1,-1,-1,.8),false);
+ assert.equal(field.setMin(-1,-1,-1,.33333334),false,'A Float32 tie is unchanged.');
+ assert.equal(field.get(-1,-1,-1),Math.fround(1/3));
+ assert.equal(field.setMin(-1,-1,-1,.25),true);
+ assert.throws(()=>field.setMin(0,-1,-1,.1),/chunk budget/i);
+ assert.throws(()=>field.setMin(-1,-1,-1,NaN),/finite Float32/i);
+ assert.equal(field.get(-1,-1,-1),.25);
+ assert.equal(field.stats.samples,1);
+});

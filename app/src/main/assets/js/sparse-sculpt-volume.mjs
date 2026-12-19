@@ -56,6 +56,19 @@ export class SparseSculptVolume {
   if(!this.#chunks.has(at.key)&&this.#chunks.size>=this.#limit)throw new SparseCapacityError('Sparse volume chunk budget exceeded.');
   this.#put(at,value);
  }
+ setMin(x,y,z,value){
+  coordinateCheck(x,y,z);distanceCheck(value);
+  const at=address(x,y,z),chunk=this.#chunks.get(at.key),d=Math.fround(value);
+  if(!chunk){
+   if(this.#chunks.size>=this.#limit)throw new SparseCapacityError('Sparse volume chunk budget exceeded.');
+   this.#put(at,d);return true;
+  }
+  const old=chunk.values[at.i];
+  if(!Number.isNaN(old)&&d>=old)return false;
+  if(Number.isNaN(old)){chunk.count++;this.#size++;}
+  chunk.values[at.i]=d;
+  return true;
+ }
  writeBatch(xyz,distances){
   if(!(xyz instanceof Int32Array)||!(distances instanceof Float32Array)||xyz.length!==3*distances.length||
     distances.length>MAX_BATCH||shared(xyz)||shared(distances))

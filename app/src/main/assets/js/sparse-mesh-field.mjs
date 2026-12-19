@@ -12,16 +12,18 @@ function segment(a,b){
  const ab=minus(b,a);
  return {a,ab,len2:dot(ab,ab)};
 }
-function segmentDistanceSquared(p,{a,ab,len2}){
- const w=minus(p,a),t=Math.min(1,Math.max(0,dot(w,ab)/len2));
- const d=[w[0]-ab[0]*t,w[1]-ab[1]*t,w[2]-ab[2]*t];
- return dot(d,d);
+function segmentDistanceSquared(x,y,z,{a,ab,len2}){
+ const wx=x-a[0],wy=y-a[1],wz=z-a[2],dx=ab[0],dy=ab[1],dz=ab[2];
+ const t=Math.min(1,Math.max(0,(wx*dx+wy*dy+wz*dz)/len2));
+ const u=wx-dx*t,v=wy-dy*t,w=wz-dz*t;
+ return u*u+v*v+w*w;
 }
-function triangleDistanceSquared(p,{a,ab,ac,normal,normal2,sides}){
- const w=minus(p,a);
- const u=dot(cross(w,ac),normal),v=dot(cross(ab,w),normal);
- if(u>=0&&v>=0&&u+v<=normal2)return dot(w,normal)**2/normal2;
- return Math.min(segmentDistanceSquared(p,sides[0]),segmentDistanceSquared(p,sides[1]),segmentDistanceSquared(p,sides[2]));
+function triangleDistanceSquared(x,y,z,{a,ab,ac,normal,normal2,sides}){
+ const wx=x-a[0],wy=y-a[1],wz=z-a[2],nx=normal[0],ny=normal[1],nz=normal[2];
+ const u=(wy*ac[2]-wz*ac[1])*nx+(wz*ac[0]-wx*ac[2])*ny+(wx*ac[1]-wy*ac[0])*nz;
+ const v=(ab[1]*wz-ab[2]*wy)*nx+(ab[2]*wx-ab[0]*wz)*ny+(ab[0]*wy-ab[1]*wx)*nz;
+ if(u>=0&&v>=0&&u+v<=normal2)return (wx*nx+wy*ny+wz*nz)**2/normal2;
+ return Math.min(segmentDistanceSquared(x,y,z,sides[0]),segmentDistanceSquared(x,y,z,sides[1]),segmentDistanceSquared(x,y,z,sides[2]));
 }
 
 function progressReporter(onProgress,stage,total){
@@ -70,10 +72,9 @@ export function prepareSparseField(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
  for(const t of triangles){
   const [x0,y0,z0]=t.lo,[x1,y1,z1]=t.hi;
   for(let z=z0;z<=z1;z++)for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-   const d2=triangleDistanceSquared([x,y,z],t);
+   const d2=triangleDistanceSquared(x,y,z,t);
    if(d2>band2)continue;
-   const d=Math.fround(Math.sqrt(d2)),current=field.get(x,y,z);
-   if(current===undefined||d<current)field.set(x,y,z,d);
+   field.setMin(x,y,z,Math.sqrt(d2));
   }
   sampleProgress(++sampled);
  }
