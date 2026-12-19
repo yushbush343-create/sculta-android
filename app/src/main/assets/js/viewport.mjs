@@ -2848,12 +2848,17 @@ export class ScultaViewport {
     const pv=version(uv),pvAlt=version(uv1),uvArray=uv.array,altArray=uv1?.array;
     const colorVersion=version(color),colorArray=color?.array;
     const channels=textures.map(([,texture])=>texture.channel);
+    const mask=mesh.userData.scultaMask?.slice();
     const source={positions:packedFloatData(position),indices:index?Uint32Array.from(index.array):
       Uint32Array.from({length:count},(_,i)=>i),uv:packedFloatData(uv),uvAlt:uv1?packedFloatData(uv1):undefined,
-      colors:hadVertexColors&&color?packedFloatData(color):undefined};
+      colors:hadVertexColors&&color?packedFloatData(color):undefined,mask};
     g.computeBoundingBox();
     const maxDistance=Math.max(...g.boundingBox.getSize(new THREE.Vector3()).toArray())*.075;
-    const stillCurrent=()=>mesh.material===material&&g.attributes.uv===uv&&uv.array===uvArray&&version(uv)===pv&&
+    const maskCurrent=()=>{
+      const live=mesh.userData.scultaMask;
+      return mask?.length===live?.length&&(!mask||mask.every((value,i)=>value===live[i]));
+    };
+    const stillCurrent=()=>maskCurrent()&&mesh.material===material&&g.attributes.uv===uv&&uv.array===uvArray&&version(uv)===pv&&
       g.attributes.uv1===uv1&&uv1?.array===altArray&&version(uv1)===pvAlt&&
       material.vertexColors===hadVertexColors&&g.attributes.color===color&&color?.array===colorArray&&version(color)===colorVersion&&
       Object.values(material).filter(value=>value?.isTexture).length===textures.length&&
@@ -2872,6 +2877,7 @@ export class ScultaViewport {
     geometry.setIndex(new THREE.BufferAttribute(data.indices,1));
     const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
     copy.userData.scultaQuadPanels=true;
+    if(data.mask)copy.userData.scultaMask=data.mask;
     const stem=(source.name||'Mesh').slice(0,76)+'-textured-quads';
     copy.name=stem;
     for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;

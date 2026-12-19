@@ -660,6 +660,21 @@ with sync_playwright() as p:
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         with_rgba=os.environ.get('SCULTA_CAGE_VERTEX_COLORS')=='1'
+        with_mask=os.environ.get('SCULTA_CAGE_PROJECT_MASK')=='1'
+        if with_mask:
+            page.evaluate('''async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const original=ScultaViewport.prototype.captureQuadCageTexture;
+              ScultaViewport.prototype.captureQuadCageTexture=function(mesh,...args){
+                window.qaCageView=this;
+                const p=mesh.geometry.attributes.position;
+                mesh.userData.scultaMask=Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2);
+                const captured=original.call(this,mesh,...args);
+                if(window.qaCageMaskStale)mesh.userData.scultaMask[0]=.123;
+                return captured;
+              };
+              window.qaCageMaskStale=true;
+            }''')
         page.evaluate('''async rgba=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
@@ -688,17 +703,41 @@ with sync_playwright() as p:
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
         click('voxel')
         expect(page.locator('#cage-report')).to_contain_text('1536/1536 quads')
-        click('apply');click('texture')
+        click('apply')
         new=scene.filter(has_text='UVAtlasBox-textured-quads')
+        if with_mask:
+            click('texture')
+            expect(page.locator('#toast')).to_contain_text('Source attributes changed')
+            expect(new).to_have_count(0)
+            page.evaluate('window.qaCageMaskStale=false')
+        click('texture')
         expect(new).to_have_count(1)
         expect(scene.filter(has_text='UVAtlasBox')).to_have_count(2)
         page.tap('#undo-button');expect(new).to_have_count(0)
         page.tap('#redo-button');expect(new).to_have_count(1)
+        if with_mask:
+            read_mask='''()=>{
+              const mesh=qaCageView.modelRoot.getObjectByName('UVAtlasBox-textured-quads');
+              const p=mesh.geometry.attributes.position,mask=mesh.userData.scultaMask;
+              const color=mesh.geometry.attributes.color;
+              return {mask:Array.from(mask),expected:Array.from({length:p.count},(_,i)=>(p.getX(i)+1)*.5),
+                projectedColor:color&&Array.from({length:p.count},(_,i)=>color.getX(i))};
+            }'''
+            masks=page.evaluate(read_mask)
+            assert len(masks['mask'])==len(masks['expected'])>1500
+            error=max(abs(x-y) for x,y in zip(masks['mask'],masks['expected']))
+            assert min(masks['mask'])==0 and max(masks['mask'])==1
+            assert error<.076,error # Projection is onto the source, not the rounded cage coordinate.
+            assert sum(abs(x-y)<.005 for x,y in zip(masks['mask'],masks['expected']))>1000
+            if with_rgba:assert masks['mask']==masks['projectedColor']
         page.evaluate('window.data=null')
         page.select_option('#export-format','scultaproject')
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')
         page.evaluate("()=>window.onNativeImport('Textured-Quad-Box.scultaproject','',window.data)")
         expect(new).to_have_count(1)
+        if with_mask:
+            assert page.evaluate(read_mask)==masks
+            print('PASS cage mask projection, stale mask refusal, undo/redo and exact reopening')
         page.evaluate('window.data=null')
         page.select_option('#export-format','glb')
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')

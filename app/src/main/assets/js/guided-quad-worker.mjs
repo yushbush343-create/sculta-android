@@ -29,6 +29,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
         const transfer=[result.positions.buffer,result.indices.buffer,result.normals.buffer,result.uv.buffer];
         if(result.uvAlt)transfer.push(result.uvAlt.buffer);
         if(result.colors)transfer.push(result.colors.buffer);
+        if(result.mask)transfer.push(result.mask.buffer);
         globalThis.postMessage({texture:result},transfer);
       }else globalThis.postMessage({cage:projectGuidedMesh(event.data)});
     }

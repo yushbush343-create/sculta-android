@@ -216,7 +216,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         stopGuide();
         if(view.retopo?.mesh!==mesh||mesh.geometry!==geometry||geometry.attributes.position!==position||
            position.array!==posArray||revision(position)!==version||geometry.index!==index||index?.array!==indexArray||
-           revision(index)!==indexVersion||!stillCurrent())return draw();
+           revision(index)!==indexVersion)return draw();
+        if(!stillCurrent()){draw();return notify('Source attributes changed. Project again.',true);}
         try{
           if(data?.error)throw Error(data.error);
           apply(data);

@@ -225,9 +225,9 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart,proj
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,projection}={}){
+export function transferSparseUv(part,output,{triangleChart,chartCount,chartMaterials},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false,copySourceMask=false,projection}={}){
   const {positions,indices,colors,mask}=output,count=positions.length/3;
-  const sourceColors=copySourceColors?part.colors:undefined;
+  const sourceColors=copySourceColors?part.colors:undefined,sourceMask=copySourceMask?part.mask:undefined;
   const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
   const charts=Array.from({length:chartCount},()=>[]),context=projection??createSurfaceProjection([part]);
   for(const source of context.faces)charts[triangleChart[source.sourceFace]].push(source);
@@ -268,7 +268,8 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
           if(sourceColors)for(let k=0;k<width;k++)newColors.push(Math.max(0,Math.min(1,
             bary.x*sourceColors[width*a+k]+bary.y*sourceColors[width*b+k]+bary.z*sourceColors[width*c+k])));
           else if(colors)for(let k=0;k<width;k++)newColors.push(colors[vertex*width+k]);
-          if(mask)newMask.push(mask[vertex]);
+          if(sourceMask)newMask.push(Math.max(0,Math.min(1,bary.x*sourceMask[a]+bary.y*sourceMask[b]+bary.z*sourceMask[c])));
+          else if(mask)newMask.push(mask[vertex]);
           remap.set(key,out);
         }
         newIndices[slot+j]=out;
@@ -286,7 +287,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
   }
   output.indices=newIndices;
   if(width)output.colors=Float32Array.from(newColors);
-  if(mask)output.mask=Float32Array.from(newMask);
+  if(mask||sourceMask)output.mask=Float32Array.from(newMask);
 }
 
 
@@ -304,25 +305,24 @@ export function transferQuadCageUvs(part,target,maxDistance){
   if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||
      ![3,4].includes(part.colors.length/(part.positions.length/3))||!part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))
     throw Error('Quad projection needs normalized RGB or RGBA vertex colors.');
+  if(part.mask!==undefined&&(!(part.mask instanceof Float32Array)||part.mask.length!==part.positions.length/3||
+     !part.mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid sculpt mask for cage projection.');
   const chartInfo=classifyRemeshUvCharts(part);
   if(chartInfo.internalSeams)throw Error('Wrapped UV seams within one island are not supported for cage projection.');
-  const source=tree(collectSurface([part])),center=new Vector3(),point=new Vector3();
+  const projection=createSurfaceProjection([part],1500000);
+  const source=projection.root,center=new Vector3(),point=new Vector3();
   const charts=new Uint16Array(target.indices.length/3);
-  let visited=0;
-  const onTriangle=()=>{
-    if(++visited>1500000)throw new SparseCapacityError('Quad UV projection exceeded its work limit.');
-  };
   for(let i=0;i<target.indices.length;i+=6){
     const [a,b,c,x,y,d]=target.indices.subarray(i,i+6);
     if(a!==x||c!==y||new Set([a,b,c,d]).size!==4)throw Error('Expected intact quad panels for UV projection.');
     center.set(0,0,0);
     for(const corner of [a,b,c,d])center.add(point.fromArray(target.positions,3*corner));
-    const {face,distance}=closest(source,center.multiplyScalar(.25),onTriangle);
+    const {face,distance}=closest(source,center.multiplyScalar(.25),projection.visit);
     if(distance>maxDistance)throw Error('A quad panel is too far from the source.');
     charts[i/3]=charts[i/3+1]=chartInfo.triangleChart[face.sourceFace];
   }
   const output={...target};
-  transferSparseUv(part,output,chartInfo,charts,{maxDistance,onTriangle,copySourceColors:true});
+  transferSparseUv(part,output,chartInfo,charts,{maxDistance,projection,copySourceColors:true,copySourceMask:true});
   const signedArea=(uv,indices,i)=>{
     const a=2*indices[i],b=2*indices[i+1],c=2*indices[i+2];
     return (uv[b]-uv[a])*(uv[c+1]-uv[a+1])-(uv[b+1]-uv[a+1])*(uv[c]-uv[a]);

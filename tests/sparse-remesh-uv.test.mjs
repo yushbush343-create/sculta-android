@@ -109,3 +109,20 @@ test('continuous UVs still keep faces in distinct material charts',()=>{
  assert.deepEqual(result.triangleChart,Uint16Array.of(0,1));
  assert.deepEqual(result.chartMaterials,Uint8Array.of(3,1));
 });
+
+test('textured quad cages project sculpt masks from the same source chart as UVs',async()=>{
+ const {PlaneGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {transferQuadCageUvs}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const geometry=new PlaneGeometry(2,2),positions=geometry.attributes.position.array;
+ const source={positions,indices:Uint32Array.from(geometry.index.array),uv:geometry.attributes.uv.array,
+  mask:Float32Array.from({length:4},(_,i)=>(positions[3*i]+1)/2)};
+ const target={positions:Float32Array.of(-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0),indices:Uint32Array.of(0,1,2,0,2,3)};
+ const original=source.mask.slice();
+ const out=transferQuadCageUvs(source,target,.05);
+ assert.ok(out.mask instanceof Float32Array);
+ assert.equal(out.mask.length,out.positions.length/3);
+ assert.ok(out.mask.every((v,i)=>Math.abs(v-(out.positions[3*i]+1)/2)<1e-6));
+ assert.equal(out.indices[0],out.indices[3]);
+ assert.deepEqual(source.mask,original);
+ assert.throws(()=>transferQuadCageUvs({...source,mask:Float32Array.of(1,2,0,0)},target,.05),/invalid sculpt mask/i);
+});
