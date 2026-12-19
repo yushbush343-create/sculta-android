@@ -202,7 +202,9 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
   }
   const source=auditClosedSource(position,index,count,center,span);
   const voxelSize=1/cells,shifts=[[.21,.29,.37],[.05,.07,.11],[.25,.5,.75]];
-  if(cells===64)shifts.push([.48,.21,.69],[.67,.41,.17],[.15,.65,.55],[.77,.17,.53]);
+  // One late, near-face origin helps thin branches fall between cell corners
+  // without widening the voxel resolution, quad budget or deviation limit.
+  if(cells===64)shifts.push([.48,.21,.69],[.67,.41,.17],[.15,.65,.55],[.77,.17,.53],[.5,.88,.5]);
   let cage,owners,gridOrigin,topo,rawError,lastError;
   for(const shift of shifts){
     const origin=shift.map((n,i)=>axes.includes(i)?0:n*voxelSize);

@@ -257,14 +257,22 @@ test('high-detail voxel grids preserve supported humanoids without raising the t
  assert.throws(()=>voxelQuadCage(new BoxGeometry(2,1,.7),{cells:64}),/quad budget/i);
 });
 
-test('even at high detail, unsafe modeled-thumb reconstruction never replaces the exact source',async()=>{
+test('high-detail cage resolves the modeled-thumb fixture without weakening coarser safety guards',async()=>{
  const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
  const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
  const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const {quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
  const b=createCharacter({bodyType:'average',detailHands:true,facialDetails:false,hair:{strands:1}}).meshes[0];
  const g=new BufferGeometry(),positions=b.positions.slice(),indices=b.indices.slice();
  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
- assert.throws(()=>voxelQuadCage(g,{cells:64}),/changed the source topology|detail tolerance|ambiguous voxel/i);
+ assert.throws(()=>voxelQuadCage(g,{cells:24}),/changed the source topology|detail tolerance|ambiguous voxel/i);
+ assert.equal(voxelQuadCage(g,{cells:36}).faces.length,690);
+ const result=voxelQuadCage(g,{cells:64});
+ assert.equal(result.faces.length,2198);
+ const topology=buildSculptConnectivity(Float32Array.from(result.points.flat()),Uint32Array.from(quadPanels(result)));
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);
  assert.deepEqual(g.attributes.position.array,positions);
  assert.deepEqual(g.index.array,indices);
 });

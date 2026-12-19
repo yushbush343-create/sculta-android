@@ -1,5 +1,6 @@
 """Run with Python Playwright and Chromium after preparing Android assets."""
 from pathlib import Path
+import base64
 import functools
 import os
 import struct
@@ -990,24 +991,29 @@ with sync_playwright() as p:
         assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')&&s.split(' ').length===5).length")==1536
         assert not errors,errors
         print('PASS '+('untextured paint' if paint_only else 'projected UV1 atlas')+' on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')
-    high_detail=os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY')=='1'
+    thumbs=os.environ.get('SCULTA_RETOPO_THUMB_DETAIL')=='1'
+    high_detail=thumbs or os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY')=='1'
     if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1' or high_detail:
-        density,quad_count=('64',2312) if high_detail else ('36',686)
+        density,quad_count=('64',2198) if thumbs else ('64',2312) if high_detail else ('36',686)
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate('''async ()=>{
+        page.evaluate('''async (thumbs)=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
           const {createCharacter}=await import('/js/character-workflow.mjs');
-          const b=createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}}).meshes[0];
+          const b=createCharacter({bodyType:'average',detailHands:thumbs,facialDetails:false,hair:{strands:2}}).meshes[0];
           const geometry=new T.BufferGeometry();
           geometry.setAttribute('position',new T.BufferAttribute(b.positions,3));
           geometry.setIndex(new T.BufferAttribute(b.indices,1));
           geometry.computeVertexNormals();
           const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:'#687f91'}));mesh.name='DetailHumanoid';
           const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
-          await window.onNativeImport('DetailHumanoid.glb','model/gltf-binary',btoa(Array.from(data,b=>String.fromCharCode(b)).join('')));
-        }''')
+          const encoded=btoa(Array.from(data,b=>String.fromCharCode(b)).join(''));
+          if(thumbs)window.thumbSource=encoded;
+          await window.onNativeImport('DetailHumanoid.glb','model/gltf-binary',encoded);
+        }''',thumbs)
+        if thumbs and (file:=os.environ.get('SCULTA_RETOPO_THUMB_SOURCE')):
+            Path(file).write_bytes(base64.b64decode(page.evaluate('window.thumbSource')))
         page.tap('#run-button')
         scene.filter(has_text='DetailHumanoid').first.tap()
         if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
@@ -1035,7 +1041,7 @@ with sync_playwright() as p:
         page.evaluate("()=>window.onNativeImport('Detail-Body-Quads.scultaproject','',window.data)")
         expect(scene.filter(has_text='QuadCage')).to_have_count(1)
         assert not errors,errors
-        print(f'PASS {density}-cell grid created {quad_count} editable quads on an intact thin-limbed humanoid')
+        print(f'PASS {density}-cell grid created {quad_count} editable quads on an intact thin-limbed humanoid'+(' with modeled thumbs' if thumbs else ''))
     high_rig=os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG')=='1'
     if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1' or high_rig:
         density,quad_count=('64',2312) if high_rig else ('36',686)
