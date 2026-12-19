@@ -337,7 +337,7 @@ export function reconstructSparseMixedCells(field,options={}){
   coarseCells++;fineCells-=4;
  }
  if(!coarseCells)return {...baseline,coarseCells,fineCells,protectedCells,sampleDeviation:0,rawTriangles:baseline.indices.length/3,
-  ...(includeShellSignature?{shellSignature:closedShellSignature(baseline.positions,baseline.indices)}:{})};
+  ...(includeShellSignature?{shellSignature:baseSignature}:{})};
  const ids=new Map(),position=[],indices=[];
  for(const face of faces){
   const loop=[];
