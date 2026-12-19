@@ -375,7 +375,8 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         }else{
           if(action==='removeVolume'&&!mesh.userData.scultaVolume) throw Error('No bend corrective to remove.');
           const amount=action==='volume'?Number(document.getElementById('limb-volume').value)/100:0;
-          setVolume(mesh,s,chain.slice(-3),amount);
+          const spread=Number(document.getElementById('limb-volume-spread').value)/100;
+          setVolume(mesh,s,chain.slice(-3),amount,{spread});
           view.updateRigPose(mesh,s);
           view.hasEdits=true;
           status(amount?'Volume follows '+chain.at(-2).name+' through 90°.':'Corrective removed.');

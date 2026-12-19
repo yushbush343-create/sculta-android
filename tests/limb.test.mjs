@@ -116,3 +116,23 @@ test('new joint correctives follow swing, not axial roll, even with a rotated re
  assert.ok(Math.abs(volumeWeight(cfg,rest,home.clone().multiply(bend).multiply(twist))-.4)<1e-8);
  assert.ok(Math.abs(volumeWeight({amount:.8},rest,home.clone().multiply(twist))-.8)<1e-8,'legacy saved angular drive');
 });
+
+test('a bounded wider bend zone reduces compression on the child elbow without changing the bind pose',async()=>{
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+ const {prepareSkinnedPoseInspection}=await import('../app/src/main/assets/js/skinned-pose-diagnostic.mjs');
+ const {setVolume}=await import('../app/src/main/assets/js/limb.mjs');
+ const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({name:'Child',bodyType:'child',facialDetails:false,hair:{strands:2}}))));
+ const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+ const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},chain=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k));
+ const inspect=prepareSkinnedPoseInspection(mesh);
+ chain[1].rotation.z+=100*Math.PI/180;
+ setVolume(mesh,state,chain,1);
+ const local=inspect(false);
+ setVolume(mesh,state,chain,1,{spread:1.5});
+ const wide=inspect(false);
+ assert.equal(mesh.userData.scultaVolume.spread,1.5);
+ assert.equal(local.compressedFaces,3);assert.equal(wide.compressedFaces,1);
+ assert.equal(wide.collapsedFaces,0);assert.equal(wide.compressedEdges,0);
+ assert.throws(()=>setVolume(mesh,state,chain,1,{spread:2.1}),/corrective spread/i);
+});

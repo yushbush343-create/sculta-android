@@ -45,6 +45,8 @@ with sync_playwright() as p:
     act('blend')
     act('undo')
     act('redo')
+    wider=os.environ.get('SCULTA_BEND_SPREAD')=='1'
+    if wider:page.fill('#limb-volume-spread','150')
     act('volume')
     assert 'Volume follows' in page.inner_text('#limb-info')
     act('ik')
@@ -92,18 +94,22 @@ with sync_playwright() as p:
     bent=angles()
     act('keychain')
     saved=export('scultaproject')
-    if os.environ.get('SCULTA_SWING_CORRECTIVE')=='1':
+    if wider or os.environ.get('SCULTA_SWING_CORRECTIVE')=='1':
         project=json.loads(base64.b64decode(saved))
         snapshot=base64.b64decode(project['sceneSnapshot']['data'])
         manifest=json.loads(snapshot[20:20+int.from_bytes(snapshot[12:16],'little')])
         volume=next(n['extras']['scultaVolume'] for n in manifest['nodes'] if 'scultaVolume' in n.get('extras',{}))
         from math import hypot
         assert abs(hypot(*volume['axis'])-1)<1e-5,volume
+        if wider:assert volume['spread']==1.5
         print('PASS corrective rest axis persists in the browser-saved project',flush=True)
     page.evaluate("b=>window.onNativeImport('limb.scultaproject','',b)",saved)
     scene.last.tap()
     page.select_option('#rig-bone','elbow.L')
     assert all(abs(x-y)<.01 for x,y in zip(bent,angles())),(bent,angles())
+    if wider:
+        assert page.input_value('#limb-volume-spread')=='150'
+        print('PASS wider corrective persists across project reopening',flush=True)
     assert page.is_enabled('#limb-target-x')
     assert page.input_value('#limb-twist-upper')=='14'
     assert page.input_value('#limb-twist-mid')=='35'

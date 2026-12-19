@@ -87,6 +87,7 @@ export function refreshLimb(view,state){
     if(preferred) el('end').value=preferred;
     state.ik=saved?.ik===true;
     el('volume').value=Number.isFinite(mesh.userData.scultaVolume?.amount)?mesh.userData.scultaVolume.amount*100:65;
+    el('volume-spread').value=Number.isFinite(mesh.userData.scultaVolume?.spread)?mesh.userData.scultaVolume.spread*100:100;
   }
   if(!el('panel').hidden){
     try{syncSettings(state,mesh);align(state);syncTwists(mesh,el('end').value);}catch(error){el('inputs').disabled=true;status(error.message);}

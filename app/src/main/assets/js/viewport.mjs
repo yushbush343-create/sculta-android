@@ -15,7 +15,7 @@ import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
-import {driveVolume,validVolumeAxis} from './limb.mjs';
+import {driveVolume,validVolumeAxis,validVolumeSpread} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -1769,7 +1769,8 @@ export class ScultaViewport {
       else if(volume!==undefined&&(!mesh.isSkinnedMesh||mesh.morphTargetDictionary?.Joint_volume!==0||
         mesh.morphTargetInfluences.length!==1||mesh.userData.scultaFace||typeof volume?.id!=='string'||
         !Number.isFinite(volume.amount)||volume.amount<0||volume.amount>1||
-        volume.axis!==undefined&&!validVolumeAxis(volume.axis))) throw Error('Invalid joint corrective.');
+        volume.axis!==undefined&&!validVolumeAxis(volume.axis)||
+        volume.spread!==undefined&&!validVolumeSpread(volume.spread))) throw Error('Invalid joint corrective.');
       const org=mesh.userData.scultaOrganization;
       delete mesh.userData.scultaOrganization;
       if(project && mesh.isMesh && org) organization.set(mesh,{

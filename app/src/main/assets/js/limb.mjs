@@ -218,11 +218,17 @@ export function driveVolume(mesh,state){
   mesh.morphTargetInfluences[0]=volumeWeight(config,rest,bone.quaternion);
 }
 
-export function setVolume(mesh,state,chain,amount){
+export function validVolumeSpread(value){
+  return Number.isFinite(value)&&value>=.75&&value<=1.5;
+}
+
+export function setVolume(mesh,state,chain,amount,{spread=1}={}){
+  if(!validVolumeSpread(spread))throw Error('Invalid corrective spread.');
   const g=mesh.geometry;
   if(mesh.morphTargetInfluences?.length&&!mesh.userData.scultaVolume)
     throw Error('Use a mesh without facial or imported morph targets.');
-  const delta=amount?corrective(g,jointZone(mesh,chain)):null;
+  const zone=amount?jointZone(mesh,chain):null;
+  const delta=zone?corrective(g,{...zone,radius:zone.radius*spread}):null;
   let axis;
   if(delta){
     const end=state.rig.bones.find(b=>b.id===chain[2].userData.scultaBoneId);
@@ -234,7 +240,7 @@ export function setVolume(mesh,state,chain,amount){
   if(delta){
     g.morphTargetsRelative=true;
     g.morphAttributes.position=[delta];
-    mesh.userData.scultaVolume={id:chain[1].userData.scultaBoneId,amount,axis};
+    mesh.userData.scultaVolume={id:chain[1].userData.scultaBoneId,amount,axis,...(spread!==1?{spread}:{})};
     mesh.updateMorphTargets();
     driveVolume(mesh,state);
   }else{
