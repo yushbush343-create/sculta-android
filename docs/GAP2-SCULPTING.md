@@ -1,6 +1,6 @@
 # Gap 2 sculpting roadmap
 
-Base: 691b725. Colab local development; push only after completion.
+Base: 691b725. Colab local development; synchronize every verified commit to gap2 only.
 
 - [x] Audit initial sculpt modules and prepare pinned dependencies.
 - [x] Establish baseline: 543/543 tests.
@@ -15,7 +15,9 @@ Base: 691b725. Colab local development; push only after completion.
 - [x] Reuse active spatial index across strokes with attribute version and buffer invalidation. 1m vertex synthetic cache: 426 ms cold, 0.25 ms for 1000 cache acquisitions.
 - [x] Audit direct viewport position writes, component transforms, history, layers, multires and wardrobe: observed writes mark position versions or replace attributes. Clear cache on sculpt exit; reject multiple unseen version increments.
 - [ ] Verify viewport frame time and touch on Android (device acceptance remains open).
-- [ ] Edge split, collapse, flip, relaxation, adaptive tessellation and topology undo.
+- [x] Transactional reference edge split: interior/boundary, winding, mask interpolation and strict connectivity validation.
+- [ ] Edge collapse, flip, relaxation, adaptive tessellation and topology undo.
+- [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
 - [ ] Advanced brushes and custom brush creation.
@@ -25,4 +27,4 @@ Base: 691b725. Colab local development; push only after completion.
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 557/557 Node tests; connectivity is a standalone foundation, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 560/560 Node tests; connectivity is used by reference edge splitting, not yet wired into viewport. Generated assets excluded from commits.
