@@ -149,3 +149,23 @@ test('read all eight cell corners from dense, packed, and cross-block field stor
  }
  assert.throws(()=>field.readCell(2147483647,0,0),/integer grid coordinates/i);
 });
+
+test('sign batches commit only after every dense and packed block is valid',()=>{
+ const field=new storage.SparseSculptVolume({maxChunks:2});
+ for(let i=0;i<257;i++)field.set(i%8,Math.floor(i/8)%8,Math.floor(i/64),.5);
+ field.set(8,0,0,.25);
+ assert.equal(field.compactSparseBlocks(),1);
+ const original=[...field.samples()],storageBytes=field.stats.allocatedBytes;
+ const [dense,packed]=Array.from(field.chunks(),block=>{
+  block.values=block.values.map(value=>-value);
+  return block;
+ });
+ assert.throws(()=>field.applyBatchSigns([dense,dense]),/duplicate/i);
+ packed.values[0]=NaN;
+ assert.throws(()=>field.applyBatchSigns([dense,packed]),/occupancy/i);
+ assert.deepEqual([...field.samples()],original);
+ packed.values[0]=-.25;
+ field.applyBatchSigns([dense,packed]);
+ assert.deepEqual([...field.samples()],original.map(([x,y,z,value])=>[x,y,z,-value]));
+ assert.equal(field.stats.allocatedBytes,storageBytes);
+});

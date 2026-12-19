@@ -39,11 +39,18 @@ test('parallel block signing transfers owned arrays and matches the serial field
 });
 
 test('bad parallel magnitudes fall back atomically to serial signing',async()=>{
- const source=mesh(),plan=prepareSparseField(source),serial=voxelizeSparseMesh(source),ports=[];
- const completed=await parallel.signSparseField(plan,{hardwareConcurrency:8,minWinding:0,createWorker(){
+ const source=mesh(),opts={voxelSize:.24,origin:[.019,-.033,.043]},plan=prepareSparseField(source,opts),serial=voxelizeSparseMesh(source,opts),ports=[];
+ const unsigned=[...plan.field.samples()];
+ let fallbackStarted=false;
+ const completed=await parallel.signSparseField(plan,{hardwareConcurrency:8,minWinding:0,onProgress({completed}){
+  if(completed!==0||!ports.length)return;
+  fallbackStarted=true;
+  assert.deepEqual([...plan.field.samples()],unsigned,'A bad second shard must not apply any signs before fallback.');
+ },createWorker(){
   const p=new TestWorker(ports.length===1);ports.push(p);return p;
  }});
  assert.equal(completed.signingWorkers,1);
+ assert.equal(fallbackStarted,true);
  assert.deepEqual([...completed.field.samples()],[...serial.field.samples()]);
  assert.ok(ports.every(p=>p.closed));
 });
@@ -85,5 +92,24 @@ test('a failed scanline shard falls back to the same serial reference',async()=>
  assert.equal(starts,2);assert.ok(closed>=2);
  assert.equal(result.parallelFallback,true);
  assert.equal(result.signingWorkers,1);
+ assert.deepEqual([...result.field.samples()],[...serial.field.samples()]);
+});
+
+test('parallel winding balances large blocks first without changing the curved field',async()=>{
+ const g=new T.TorusGeometry(1,.4,8,12);g.deleteAttribute('normal');g.deleteAttribute('uv');
+ const welded=mergeVertices(g);
+ const source={positions:welded.attributes.position.array,indices:Uint32Array.from(welded.index.array)};
+ const opts={voxelSize:.12,origin:[0,-.033,.043]},plan=prepareSparseField(source,opts);
+ const weights=[];
+ const {signSparseBatch}=await import('../app/src/main/assets/js/sparse-sign-core.mjs');
+ const result=await parallel.signSparseField(plan,{hardwareConcurrency:8,runShard(blocks,triangles,settings){
+  weights.push(blocks.reduce((size,block)=>size+block.count,0));
+  return {promise:Promise.resolve(signSparseBatch(blocks,triangles,settings)),close(){}};
+ }});
+ assert.equal(result.signingWorkers,2);
+ assert.equal(weights[0]+weights[1],4065);
+ assert.ok(Math.max(...weights)<=2040,'Expected winding shards to share the 4,065 samples evenly.');
+ const serial=voxelizeSparseMesh(source,opts);
+ assert.equal(result.windingEvaluations,serial.windingEvaluations);
  assert.deepEqual([...result.field.samples()],[...serial.field.samples()]);
 });

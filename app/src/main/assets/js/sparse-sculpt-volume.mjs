@@ -184,7 +184,7 @@ export class SparseSculptVolume {
   if(!chunk.count)this.#chunks.delete(key);
   return true;
  }
- applyBlockSigns({origin,side,values,count}={}){
+ #validateBlockSigns({origin,side,values,count}={}){
   if(!Array.isArray(origin)||origin.length!==3||!origin.every(v=>gridCoordinate(v)&&v%SIDE===0)||
     side!==SIDE||!(values instanceof Float32Array)||values.length!==CELLS||shared(values))
    throw new TypeError('Invalid signed sparse block.');
@@ -195,8 +195,23 @@ export class SparseSculptVolume {
    if(Number.isNaN(before)!==Number.isNaN(after))throw new Error('Signed sparse block changed sample occupancy.');
    if(!Number.isNaN(before)&&Math.abs(before)!==Math.abs(after))throw new Error('Signed sparse block changed a sample magnitude.');
   }
+  return chunk;
+ }
+ #writeBlockSigns(chunk,values){
   if(chunk.values)chunk.values.set(values);
   else packedEntries(chunk,(index,slot)=>{chunk.packed[slot]=values[index];});
+ }
+ applyBlockSigns(block){
+  this.#writeBlockSigns(this.#validateBlockSigns(block),block.values);
+ }
+ applyBatchSigns(blocks){
+  const pending=new Map();
+  for(const block of blocks){
+   const chunk=this.#validateBlockSigns(block);
+   if(pending.has(chunk))throw new Error('Duplicate signed sparse block.');
+   pending.set(chunk,block.values);
+  }
+  for(const [chunk,values] of pending)this.#writeBlockSigns(chunk,values);
  }
  #orderedChunks(){
   return [...this.#chunks.values()].sort((a,b)=>a.cz-b.cz||a.cy-b.cy||a.cx-b.cx);

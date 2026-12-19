@@ -52,9 +52,11 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
    if(!tiles.has(key))tiles.set(key,{blocks:[],count:0});
    const tile=tiles.get(key);tile.blocks.push(block);tile.count+=block.count;
   }
-  groups=[...tiles.values()].sort((a,b)=>b.count-a.count);
+  groups=[...tiles.values()];
  }else groups=Array.from(field.chunks(),block=>({blocks:[block],count:block.count}));
  if(groups.length<2)return serial();
+ // Start with the largest indivisible jobs to leave fewer stragglers.
+ groups.sort((a,b)=>b.count-a.count);
  for(const group of groups){
   const i=weights[0]<=weights[1]?0:1;
   weights[i]+=group.count;shards[i].push(...group.blocks);
@@ -83,11 +85,11 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
   if(windingEvaluations>Math.min(samples*triangles,meta.maxWindingEvaluations)||
      rayTriangleTests>2000000||alternateQueries>samples)
    throw Error('Invalid sparse sign worker evaluation count.');
-  for(const block of blocks)field.applyBlockSigns(block);
+  field.applyBatchSigns(blocks);
   return {field,...meta,scanAxis,windingEvaluations,rayTriangleTests,alternateQueries,signingWorkers:2,parallelFallback:false};
  }catch(error){
-  // A failed attempt can only have changed signs. Serial signing can safely
-  // recompute every block from the retained unsigned magnitudes.
+  // Validate both shards before applying any signs. Fallback starts from
+  // the same unsigned field as a directly requested serial run.
   close();
   return {...serial(true),parallelFallbackReason:error.message};
  }finally{close();}
