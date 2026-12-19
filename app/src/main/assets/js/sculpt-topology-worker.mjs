@@ -1,4 +1,4 @@
-import { tessellateSculptRegion } from './sculpt-dyntopo.mjs';
+import { tessellateSculptRegion, tessellateMirroredSculptRegion } from './sculpt-dyntopo.mjs';
 
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
@@ -13,6 +13,9 @@ export function checkTopologyWorkerInputs(mesh,options){
   const value=options?.[key]??maximum;
   if(!Number.isSafeInteger(value)||value<1||value>maximum)throw new RangeError('Topology worker capacity limit.');
  }
+ const mirror=options?.mirror;
+ if(mirror!==undefined&&(!mirror||typeof mirror!=='object'||Array.isArray(mirror)||
+   Object.keys(mirror).some(k=>!['axis','offset','tolerance'].includes(k))))throw new TypeError('Invalid topology worker mirror options.');
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }
@@ -46,7 +49,8 @@ function prepareRenderData({positions:p,indices}){
 }
 export function runTopologyJob({mesh,options}){
  checkTopologyWorkerInputs(mesh,options);
- const result=tessellateSculptRegion(mesh,{...options,
+ const tessellate=options?.mirror?tessellateMirroredSculptRegion:tessellateSculptRegion;
+ const result=tessellate(mesh,{...options,
   maxVertices:options?.maxVertices??MAX_VERTICES,maxTriangles:options?.maxTriangles??MAX_TRIANGLES});
  if(result.operations)result.render=prepareRenderData(result.mesh);
  return result;

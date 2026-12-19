@@ -73,3 +73,17 @@ test('worker transfers UVs privately and protects open or seam-like chart edges'
  const out=await task;assert.equal(out.operations,0);assert.deepEqual(out.mesh.uv,mesh.uv);
  client.dispose();
 });
+
+test('worker mirror jobs prepare symmetric output with shared caps and reject malformed mirror options',()=>{
+ const mesh={
+  positions:Float32Array.from([1,0,0,2,0,0,2,1,0,1,1,0,-1,0,0,-2,0,0,-2,1,0,-1,1,0]),
+  indices:Uint32Array.from([0,1,2,0,2,3,4,6,5,4,7,6]),
+ };
+ const options={center:[1.5,.5,0],radius:.3,targetLength:.4,maxOperations:2,mirror:{axis:'x',offset:0}};
+ const out=runTopologyJob({mesh,options});
+ assert.equal(out.operations,2);assert.equal(out.mesh.positions.length,30);
+ assert.deepEqual(Array.from(out.mesh.positions.slice(-6)),[1.5,.5,0,-1.5,.5,0]);
+ assert.equal(out.render.normals.length,30);
+ assert.equal(runTopologyJob({mesh,options:{...options,maxVertices:9}}).budgetLimited,true);
+ assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:true}}),/mirror options/i);
+});
