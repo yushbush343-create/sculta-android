@@ -266,8 +266,16 @@ function buildSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQu
     faces.push(outward?face:face.reverse());
   }
   if(!faces.length)throw Error('No closed voxel quad surface at this density.');
-  const positions=Float32Array.from(points.flat());
-  const indices=Uint32Array.from(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
+  const positions=new Float32Array(points.length*3);
+  for(let i=0;i<points.length;i++)positions.set(points[i],3*i);
+  const indices=new Uint32Array(faces.length*6);
+  for(let i=0;i<faces.length;i++){
+    const [a,b,c,d]=faces[i],offset=6*i;
+    indices[offset]=indices[offset+3]=a;
+    indices[offset+1]=b;
+    indices[offset+2]=indices[offset+4]=c;
+    indices[offset+5]=d;
+  }
   const topology=buildSculptConnectivity(positions,indices);
   if(topology.boundaryCount)throw Error('Voxel quads produced an open surface.');
   return {points,faces,baseline:{positions,indices},topology};
