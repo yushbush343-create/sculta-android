@@ -1,0 +1,67 @@
+# Gap 2 — Sculpting roadmap
+
+Canonical progress tracker. Work exclusively on `gap2`; update this file in every verified development commit. Strike through only completed milestones. Reference algorithms are not production acceptance.
+
+## 25 phases
+
+- [x] 1. ~~Source audit~~
+- [x] 2. ~~Baseline regression tests~~
+- [x] 3. ~~Strict connectivity foundation~~
+- [ ] 4. Spatial acceleration — Android validation pending
+- [x] 5. ~~Reference edge split and collapse~~
+- [x] 6. ~~Reference edge flip and relaxation~~
+- [ ] 7. Brush-local adaptive tessellation — reference selection done; incremental processing and integration pending
+- [ ] 8. Topology validation, undo and redo
+- [ ] 9. Sparse volumetric representation
+- [ ] 10. Surface reconstruction
+- [ ] 11. Adaptive resolution and attribute reprojection
+- [ ] 12. Chunk processing
+- [ ] 13. Parallel operations
+- [ ] 14. Memory and GPU buffers
+- [ ] 15. Unified advanced brush engine
+- [ ] 16. 30-brush library
+- [ ] 17. Custom brush editor
+- [ ] 18. Multires subdivision
+- [ ] 19. Nondestructive sculpt layers
+- [ ] 20. Anatomical templates and guides
+- [ ] 21. Anatomical deformation
+- [ ] 22. Automatic quad retopology
+- [ ] 23. Retopology correction and animation validation
+- [ ] 24. Mask, symmetry, deformation, stylus and palm rejection reliability
+- [ ] 25. Integration, APK and physical Android testing
+
+## Detailed verification history and outstanding tasks
+
+Base: 691b725. Colab local development; synchronize every verified commit to gap2 only.
+
+- [x] ~~Audit initial sculpt modules and prepare pinned dependencies.~~
+- [x] ~~Establish baseline: 543/543 tests.~~
+- [x] ~~Add initial connectivity regression tests (5).~~
+- [x] ~~Implement initial strict directed-edge connectivity and validation.~~
+- [ ] Integrate connectivity with dynamic topology operations and validate large meshes.
+- [x] ~~Initial spatial grid and dirty vertex relocation (standalone).~~
+- [x] ~~Optional spatial grid in brush core, cancellation and history.~~
+- [x] ~~Wire stroke-local index into viewport (>=4096 vertices); avoid full position copy for indexed non-smooth Float32 brushes.~~
+- [x] ~~Initial CPU benchmark: 30 dabs at 50k/250k/1m vertices, identical results. Scan 145/509/2331 ms, indexed 5.12/4.14/3.24 ms, setup 76/338/1190 ms.~~
+- [x] ~~Reduce index construction allocation: direct insertion, no full dirty-update staging. CPU setup 25/99/407 ms at 50k/250k/1m vertices.~~
+- [x] ~~Reuse active spatial index across strokes with attribute version and buffer invalidation. 1m vertex synthetic cache: 426 ms cold, 0.25 ms for 1000 cache acquisitions.~~
+- [x] ~~Audit direct viewport position writes, component transforms, history, layers, multires and wardrobe: observed writes mark position versions or replace attributes. Clear cache on sculpt exit; reject multiple unseen version increments.~~
+- [ ] Verify viewport frame time and touch on Android (device acceptance remains open).
+- [x] ~~Transactional reference edge split: interior/boundary, winding, mask interpolation and strict connectivity validation.~~
+- [x] ~~Transactional reference edge collapse: link condition, conservative boundary protection, face normal checks, compaction and mask interpolation.~~
+- [x] ~~Reference interior edge flip with duplicate-edge and face orientation guards; tangential relaxation with fixed boundary, mask weighting and backtracking.~~
+- [x] ~~Reference brush-local split/collapse selection: midpoint radius, target-length hysteresis, mask protection and operation budget.~~
+- [x] ~~Reference quality-driven local flips: improve minimum normalized triangle quality, preserve masks and region bounds.~~
+- [ ] Incremental connectivity, viewport integration and topology undo.
+- [ ] Extend attribute support and integrate dynamic topology into viewport.
+- [ ] Sparse adaptive voxel remeshing and attribute reprojection.
+- [ ] High-resolution sculpting and memory benchmarks.
+- [ ] Advanced brushes and custom brush creation.
+- [ ] Sculpt layers and multiresolution.
+- [ ] Anatomy tools.
+- [ ] Automatic retopology and animation validation.
+- [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
+- [ ] Full APK and physical Android verification.
+
+Current verification: 572/572 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+
