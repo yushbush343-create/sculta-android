@@ -171,3 +171,49 @@ test('rebuilding a zero-detail level retains signed zeros from the parent predic
  const restored=unpackLevels(packLevels(state));
  assert.ok(Object.is(restored.levels[1].geometry.attributes.position.getZ(0),-0));
 });
+
+function tetra(){
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([1,1,1,-1,-1,1,-1,1,-1,1,-1,-1],3));
+ g.setIndex([0,2,1,0,1,3,0,3,2,1,2,3]);
+ return g;
+}
+
+test('smooth multires uses Loop interior weights while pinning open boundaries',()=>{
+ const state=startLevels(tetra());subdivide(state,'smooth');
+ const fine=state.levels[1],p=fine.geometry.attributes.position;
+ assert.equal(p.count,10);assert.equal(fine.geometry.index.count,48);
+ assert.deepEqual(Array.from(p.array.slice(0,3)),[.25,.25,.25]);
+ assert.deepEqual(Array.from(p.array.slice(12,15)),[0,.5,0]);
+ const open=startLevels(plane()),base=open.levels[0].geometry.attributes.position.array.slice();
+ subdivide(open,'smooth');
+ assert.deepEqual(open.levels[1].geometry.attributes.position.array.slice(0,base.length),base);
+});
+
+test('smooth prediction carries detail through project reopening and remembers the level method',()=>{
+ const state=startLevels(tetra());subdivide(state,'smooth');subdivide(state,'linear');
+ const authored=state.levels[2].geometry.attributes.position;
+ authored.setZ(0,authored.getZ(0)+.125);commitDetail(state,2);
+ state.levels[0].geometry.attributes.position.setZ(0,2);commitDetail(state,0);
+ const saved=packLevels(state),restored=unpackLevels(saved);
+ assert.equal(saved.version,3);assert.equal(restored.levels[1].method,'smooth');
+ assert.deepEqual(restored.levels[2].geometry.attributes.position.array,authored.array);
+ assert.deepEqual(packLevels(restored),saved);
+ assert.throws(()=>unpackLevels({...saved,levels:saved.levels.map((level,i)=>i===1?{...level,method:'bad'}:level)}),/method/i);
+});
+
+test('multires redo rebuilds a smooth level rather than substituting the current tool mode',()=>{
+ const mesh=new T.Mesh(tetra());
+ const view=Object.assign(Object.create(ScultaViewport.prototype),{
+  modelRoot:mesh,selectedObject:mesh,componentMode:'object',modifierStacks:new Map(),
+  topologyByObject:new Map(),riggedMeshes:new Map(),sculptUndoHistory:[],sculptRedoHistory:[],
+  onEditChange(){},describeEditState(){},sculptMode:true,activePointers:new Map()
+ });
+ view.addSculptLevel(mesh,true,'smooth');
+ const p=mesh.geometry.attributes.position.array.slice();
+ assert.equal(view.stepHistory('undo'),'sculpt');
+ assert.equal(mesh.geometry.attributes.position.count,4);
+ assert.equal(view.stepHistory('redo'),'sculpt');
+ assert.deepEqual(mesh.geometry.attributes.position.array,p);
+ assert.equal(levelsFor.get(mesh).levels[1].method,'smooth');
+});

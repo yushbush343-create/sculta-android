@@ -1620,6 +1620,7 @@ function renderLevels(canSculpt) {
   el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
   const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
   el('level-add').disabled=busy || !triangles || index!==highest || limit;
+  el('level-method').disabled=el('level-add').disabled;
   el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
     : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
     : index!==highest ? 'Choose the highest level to subdivide again.'
@@ -1632,7 +1633,7 @@ el('level-select').onchange=event=>{
   catch(error) { notify(error.message,true); renderSculptPanel(); }
 };
 el('level-add').onclick=()=>{
-  try { viewport.addSculptLevel(); }
+  try { viewport.addSculptLevel(undefined,true,el('level-method').value); }
   catch(error) { notify(error.message,true); }
 };
 

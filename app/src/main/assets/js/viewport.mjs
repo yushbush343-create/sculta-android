@@ -1058,7 +1058,7 @@ export class ScultaViewport {
     this.onEditChange(this.describeEditState());
   }
 
-  addSculptLevel(mesh = this.selectedObject, record = true) {
+  addSculptLevel(mesh = this.selectedObject, record = true, method='linear') {
     requireBaked(mesh);
     if (!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
         Array.isArray(mesh.material) || this.riggedMeshes.has(mesh.uuid) || this.componentMode !== 'object' ||
@@ -1072,11 +1072,11 @@ export class ScultaViewport {
       if (other && object !== mesh) total += other.levels.at(-1).geometry.index.count/3;
     });
     if (total > 60000) throw Error('Project limit of 60,000 multiresolution triangles exceeded.');
-    subdivide(state);
+    subdivide(state,method);
     levelsFor.set(mesh,state);
     this.showSculptLevel(mesh,state.active);
     if (record) {
-      this.recordSculptEdit({mesh,subdivision:true});
+      this.recordSculptEdit({mesh,subdivision:true,method});
       this.onEditChange(this.describeEditState());
     }
   }
@@ -1103,9 +1103,9 @@ export class ScultaViewport {
     this.onLevelChange?.();
   }
 
-  restoreSubdivision(mesh,direction) {
+  restoreSubdivision(mesh,direction,method) {
     if (direction === 'redo') {
-      this.addSculptLevel(mesh,false);
+      this.addSculptLevel(mesh,false,method);
       return;
     }
     const state = levelsFor.get(mesh);
@@ -1201,7 +1201,7 @@ export class ScultaViewport {
     if(entry.layerEdit) {
       this.setLayerState(mesh,direction==='undo'?entry.before:entry.after);
       this.onLevelChange?.();
-    } else if (entry.subdivision) this.restoreSubdivision(mesh,direction);
+    } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
     else if (entry.adaptiveDelta) this.applyAdaptiveMesh(mesh,applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after'));
     else if (entry.regionEdit) restoreRegions(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
     else if (entry.maskEdit) {

@@ -1,6 +1,7 @@
 import {inheritRegions, saveRegions, restoreRegions} from './regions.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
+import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 
 // Keep live geometry out of Three.js userData and ordinary GLB exports.
 export const levelsFor = new WeakMap();
@@ -53,7 +54,49 @@ function attributeData(attr) {
   return data;
 }
 
-export function subdivide(state) {
+// Loop interior weights, with all open edges pinned to preserve imported seams.
+// Store the index-only stencils for coarse-edit rebuilds; regenerate them on load.
+function smoothStencil(source,index,edgeIds){
+  const topology=buildSculptConnectivity(source,index),n=topology.vertexCount;
+  const count=new Uint32Array(n),pinned=new Uint8Array(n),opposite=new Int32Array(2*edgeIds.size).fill(-1);
+  for(const {a,b,faces} of topology.edges){
+    count[a]++;count[b]++;
+    if(faces.length===1){pinned[a]=1;pinned[b]=1;continue;}
+    const e=2*(edgeIds.get(Math.min(a,b)*n+Math.max(a,b))-n);
+    for(let i=0;i<2;i++)opposite[e+i]=topology.faces[faces[i]].find(id=>id!==a&&id!==b);
+  }
+  const offset=new Uint32Array(n+1),blend=new Float64Array(n);
+  for(let v=0;v<n;v++){
+    offset[v+1]=offset[v]+count[v];
+    if(!pinned[v]&&count[v]>=3)blend[v]=.625-(.375+.25*Math.cos(2*Math.PI/count[v]))**2;
+  }
+  const neighbors=new Uint32Array(offset[n]),write=offset.slice(0,n);
+  for(const {a,b} of topology.edges){neighbors[write[a]++]=b;neighbors[write[b]++]=a;}
+  return {offset,neighbors,blend,opposite};
+}
+
+function predictPositions(source,pairs,smooth){
+  const out=interpolate(source,3,pairs);
+  if(!smooth)return out;
+  const {offset,neighbors,blend,opposite}=smooth;
+  for(let v=0;v<blend.length;v++)if(blend[v]){
+    const first=offset[v],end=offset[v+1],weight=blend[v]/(end-first);
+    for(let k=0;k<3;k++){
+      let sum=0;
+      for(let j=first;j<end;j++)sum+=source[3*neighbors[j]+k];
+      out[3*v+k]=(1-blend[v])*source[3*v+k]+weight*sum;
+    }
+  }
+  for(let j=0;j<pairs.length;j+=2)if(opposite[j]>=0){
+    const [a,b,c,d]=[pairs[j],pairs[j+1],opposite[j],opposite[j+1]];
+    for(let k=0;k<3;k++)out[source.length+j/2*3+k]=.375*(source[3*a+k]+source[3*b+k])+
+      .125*(source[3*c+k]+source[3*d+k]);
+  }
+  return out;
+}
+
+export function subdivide(state,method='linear') {
+  if(!['linear','smooth'].includes(method))throw Error('Invalid subdivision method.');
   const {levels,active}=state;
   if(active!==levels.length-1) throw Error('Switch to the highest level before subdividing.');
   const parent=levels[active], source=parent.geometry;
@@ -76,31 +119,36 @@ export function subdivide(state) {
     const ab=midpoint(a,b), bc=midpoint(b,c), ca=midpoint(c,a);
     triangles.set([a,ab,ca, ab,b,bc, ca,bc,c, ab,bc,ca],4*i);
   }
+  const sourcePositions=attributeData(source.attributes.position);
+  const smooth=method==='smooth'?smoothStencil(sourcePositions,index,edges):null;
+  const positions=predictPositions(sourcePositions,pairs,smooth);
+  if(smooth)buildSculptConnectivity(positions,triangles);
   const geometry=new THREE.BufferGeometry();
   geometry.setIndex(new THREE.BufferAttribute(triangles,1));
+  geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
   for(const name of LEVEL_ATTRIBUTES) {
     const attr=source.attributes[name];
-    if(attr) geometry.setAttribute(name,new THREE.BufferAttribute(interpolate(attributeData(attr),attr.itemSize,pairs),attr.itemSize));
+    if(name!=='position'&&attr)geometry.setAttribute(name,new THREE.BufferAttribute(interpolate(attributeData(attr),attr.itemSize,pairs),attr.itemSize));
   }
   refreshGeometry(geometry);
   inheritRegions(source,geometry);
-  levels.push({geometry,pairs:new Uint32Array(pairs),detail:new Float64Array(geometry.attributes.position.array.length),
+  levels.push({geometry,method,smooth,pairs:new Uint32Array(pairs),detail:new Float64Array(positions.length),
     mask:parent.mask && interpolate(parent.mask,1,pairs)});
   state.active++;
 }
 
-// A level stores the residual from its parent's linear subdivision.
-// Editing coarse positions rebuilds descendants without baking their detail down.
+// Rebuild using the same method that created the level, retaining authored detail.
 function updateLevel(state,i,capture) {
-  const level=state.levels[i];
-  const predicted=interpolate(state.levels[i-1].geometry.attributes.position.array,3,level.pairs);
+  const level=state.levels[i],parent=state.levels[i-1].geometry.attributes.position;
+  const source=parent.isInterleavedBufferAttribute||parent.normalized?attributeData(parent):parent.array;
+  const predicted=predictPositions(source,level.pairs,level.smooth);
   const position=level.geometry.attributes.position.array;
-  for(let j=0;j<position.length;j++) {
-    if(capture) level.detail[j]=position[j]-predicted[j];
-    else position[j]=level.detail[j]===0?predicted[j]:predicted[j]+level.detail[j];
-  }
-  if(!capture) {
-    if(!position.every(Number.isFinite)) throw Error('Invalid detail coordinates.');
+  if(capture){
+    for(let j=0;j<position.length;j++)level.detail[j]=position[j]-predicted[j];
+  }else{
+    for(let j=0;j<position.length;j++)if(level.detail[j]!==0)predicted[j]+=level.detail[j];
+    if(!predicted.every(Number.isFinite))throw Error('Invalid detail coordinates.');
+    position.set(predicted);
     refreshGeometry(level.geometry);
   }
 }
@@ -121,9 +169,10 @@ export function packLevels(state) {
     const attr=base.attributes[name];
     if(attr) attributes[name]={width:attr.itemSize,data:encode(attributeData(attr))};
   }
-  return {version:attributes.uv1?2:1,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
-    levels:state.levels.map(({geometry,detail,mask})=>({
-      regions:saveRegions(geometry),
+  const version=state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
+  return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
+    levels:state.levels.map(({geometry,detail,mask,method})=>({
+      regions:saveRegions(geometry),...(method==='smooth'?{method}:{}),
       detail:detail && encode(detail),mask:mask && encode(mask)
     }))};
 }
@@ -138,10 +187,10 @@ function decode(data,Type,max) {
 }
 
 export function unpackLevels(data) {
-  if(![1,2].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
+  if(![1,2,3].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
-  if((data.version===2)!==Boolean(data.attributes?.uv1))
+  if(data.version<3&&(data.version===2)!==Boolean(data.attributes?.uv1))
     throw Error('Invalid UV1 multiresolution snapshot version.');
   const geometry=new THREE.BufferGeometry();
   for(const name of LEVEL_ATTRIBUTES) {
@@ -157,7 +206,8 @@ export function unpackLevels(data) {
   const state=startLevels(geometry);
   refreshGeometry(geometry);
   data.levels.forEach((saved,i)=>{
-    if(i) subdivide(state);
+    if(saved.method!=null&&(i===0||data.version<3))throw Error('Invalid saved subdivision method.');
+    if(i)subdivide(state,saved.method??'linear');
     const level=state.levels[i], count=level.geometry.attributes.position.count;
     if(i) {
       level.detail=decode(saved.detail,Float64Array,count*3);

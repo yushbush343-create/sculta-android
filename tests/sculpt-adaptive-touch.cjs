@@ -123,6 +123,14 @@ const server=http.createServer((req,res)=>{
     bytes.set(new Uint8Array(idx.buffer,idx.byteOffset,idx.byteLength),28+textBytes+floats.byteLength);
     await window.onNativeImport('Adaptive-interleaved.glb','model/gltf-binary',btoa(String.fromCharCode(...bytes)));
    };
+   window.loadSmoothTetra=async()=>{
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute([1,1,1,-1,-1,1,-1,1,-1,1,-1,-1],3));
+    g.setIndex([0,2,1,0,1,3,0,3,2,1,2,3]);g.computeVertexNormals();
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:'#6a9b91'}));mesh.name='SmoothTetra';
+    const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('Smooth-tetra.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
+   };
    await loadAdaptiveFixture(uv1?'secondary':textured?'texture':false,segments,rgb);
   },{segments,profile,rgb,textured,width,uv1});
   await page.tap('#run-button');
@@ -652,6 +660,28 @@ const server=http.createServer((req,res)=>{
    await page.locator('#sculpt-adaptive-status').filter({hasText:/undo budget/i}).waitFor();
    assert.deepEqual(await mesh(),beforeBudget);
    console.log('PASS: oversized undo entry refused before modifying 19,600-vertex geometry');
+  }
+  if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
+   await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'SmoothTetra'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const base=await mesh();
+   assert.equal(await page.locator('#level-method').count(),1,'Multires must offer an explicit smoothing method.');
+   assert.equal(await page.locator('#level-method').inputValue(),'linear');
+   await page.selectOption('#level-method','smooth');await page.tap('#level-add');
+   const rounded=await mesh();
+   assert.deepEqual(rounded.p.slice(0,3),[.25,.25,.25]);
+   assert.equal(rounded.idx.length,base.idx.length*4);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),base);
+   await page.selectOption('#level-method','linear');
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),rounded);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>window.snapshot));
+   await page.evaluate(()=>onNativeImport('smooth-level.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),rounded);
+   console.log('PASS live smooth subdivision with stored redo method and exact project reopening');
   }
   if(process.env.SCULTA_MULTIRES_UV1==='1'){
    await page.evaluate(()=>loadAdaptiveFixture('secondary'));

@@ -21,7 +21,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior and native acceptance pending
 - [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; native device verification remains in Phase 25
 - [x] 17. ~~Named custom brush settings/stamps and explicit per-project brush portability~~ — uses built-in kernels; native acceptance remains in Phase 25
-- [ ] 18. Multires subdivision — linear levels, UV0/UV1 and fine-edit persistence verified; smooth subdivision pending
+- [x] 18. ~~Linear and smooth multires subdivision, dual UV, and retained fine edits~~ — supported editor paths verified; native acceptance remains in Phase 25
 - [ ] 19. Nondestructive sculpt layers
 - [ ] 20. Anatomical templates and guides
 - [ ] 21. Anatomical deformation
@@ -134,6 +134,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Let a project explicitly carry one snapshot of a custom brush and its alpha stamp. Project save/reopen applies that recipe without importing, overwriting, or revealing the local brush library. Chromium verified the carried brush and unchanged local presets. Repro: `SCULTA_CUSTOM_BRUSH=1 SCULTA_CUSTOM_BRUSH_PROJECT=1`.~~
 - [ ] Advanced brushes and custom brush creation.
 - [x] ~~Retain two UV sets and UV1 textures across multires levels, with v2 snapshots for dual UV and unchanged support for v1 saves. Preserve signed zeros on zero-detail reconstruction. Chromium verified a fine-level stroke, authored-level undo/redo, exact project reopening and UV1 texture export. Repro: `SCULTA_MULTIRES_UV1=1`.~~
+- [x] ~~Add opt-in Smooth multires with [Loop interior weights](https://www.microsoft.com/en-us/research/publication/smooth-subdivision-surfaces-based-on-triangles/) and pinned open borders. Store each level method for redo and rebase the fine displacement against the same prediction. Chromium verified real subdivision and exact project reopening. New v3 multires snapshots retain the method; older v1/v2 projects still reopen and Linear stays the default. Repro: `SCULTA_MULTIRES_SMOOTH=1`.~~
 - [ ] Sculpt layers and multiresolution.
 - [ ] Anatomy tools.
 - [ ] Automatic retopology and animation validation.
@@ -147,5 +148,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v11 from `83bdff045a28af029c6fbe27cad8e357193dc956` with 30 built-in brushes and UV0-preserving Sparse preview.~~ Fresh four Android JVM tests passed; previous QA signer, alignment, launcher and 142 bundled assets verified. APK SHA-256: `40fd41ee78ce0890f166fd3c9589aa8c99b76330330d22314ece320f277e5cb4`. The browser-verified textured source project is a separate QA fixture.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 691/691 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 694/694 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

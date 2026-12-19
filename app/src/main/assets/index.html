@@ -483,6 +483,10 @@
             <div class="sculpt-heading"><span>SCULPT LEVELS</span><output id="level-stats">Select a mesh</output></div>
             <div class="level-tools">
               <select id="level-select" aria-label="Active sculpt level" disabled><option value="0">Base</option></select>
+              <select id="level-method" aria-label="Subdivision method" disabled>
+                <option value="linear" selected>Linear</option>
+                <option value="smooth">Smooth · keep borders</option>
+              </select>
               <button type="button" id="level-add" disabled>Subdivide</button>
             </div>
             <p id="level-next"></p>
