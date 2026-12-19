@@ -169,3 +169,19 @@ test('world floor sampling honors rotated and scaled ancestors above the clip ro
  assert.ok(report.worldFloorDrop<1e-12);
  assert.equal(scene.position.y,0);
 });
+
+test('a compression-only keyed pose counts as strain at its exact off-grid time',async()=>{
+ const {scene,mesh,b0}=fixture();
+ mesh.geometry.attributes.skinIndex.array.fill(0);
+ const key=new T.VectorKeyframeTrack(b0.uuid+'.scale',[0,.137,.15,1],
+  [1,1,1,1,.33,1,1,1,1,1,1,1],T.InterpolateDiscrete);
+ const clip=new T.AnimationClip('Compression only',1,[key]);
+ const audited=await auditImportedPoseClip(scene,mesh,clip);
+ assert.equal(audited.peakTime,key.times[1]);
+ assert.equal(audited.peak.compressedFaces,2);
+ assert.equal(audited.peak.collapsedFaces,0);
+ assert.equal(audited.peak.compressedEdges,0);
+ assert.equal(audited.peak.stretchedEdges,0);
+ assert.ok(audited.risky>0);
+ assert.deepEqual(b0.scale.toArray(),[1,1,1]);
+});

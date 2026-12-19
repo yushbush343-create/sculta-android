@@ -1246,6 +1246,19 @@ with sync_playwright() as p:
             expect(page.locator('#joint-info')).to_have_text(re.compile(r'[1-9]\d* compressed faces.*[1-9]\d* marked vertices'))
             page.evaluate('()=>cageDiagnosticElbow.quaternion.copy(cageDiagnosticRotation)')
             print('PASS fitted cage pose audit flags strongly compressed faces on the live rig',flush=True)
+        if os.environ.get('SCULTA_DETAIL_RIG_COMPRESSED_CLIP')=='1':
+            import re
+            if not page.locator('#character').evaluate('e=>e.open'):page.tap('#character > summary')
+            old=page.input_value('#animation-time')
+            page.tap('[data-joint=scan]')
+            expect(page.locator('#joint-scan-info')).to_have_text(re.compile(r'Peak at.*\d+ compressed faces.*no edits made'))
+            assert page.input_value('#animation-time')==old
+            info=page.locator('#joint-scan-info').text_content()
+            peak=float(re.search(r'Peak at ([0-9.]+) s',info)[1])
+            page.tap('[data-joint=scan-peak]')
+            assert abs(float(page.input_value('#animation-time'))-peak)<.012
+            expect(page.locator('#joint-info')).to_contain_text('compressed faces')
+            print('PASS fitted wave audit reports compression and seeks only when requested',flush=True)
         page.evaluate('window.data=null')
         page.select_option('#export-format','glb')
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')
