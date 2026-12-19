@@ -70,3 +70,11 @@ test('quality pass flips a poor diagonal but leaves equal quality square alone',
 test('quality pass protects masks and distant regions',()=>{
  const mesh=square();mesh.positions.set([2,1,0],6);const opts={center:[.5,.5,0],radius:3,maxOperations:2};mesh.mask=new Float32Array([0,1,0,0]);assert.equal(improveSculptEdges(mesh,opts).operations,0);delete mesh.mask;assert.equal(improveSculptEdges(mesh,{...opts,center:[100,0,0]}).operations,0);
 });
+
+import { SculptTopologyHistory } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('topology history restores exact buffers and isolates caller mutations',()=>{
+ const mesh=square(), h=new SculptTopologyHistory(mesh);const split=splitSculptEdge(mesh,0,2);h.commit(split);split.positions[0]=99;assert.equal(h.current().positions[0],0);assert.deepEqual(h.undo().indices,mesh.indices);assert.equal(h.redo().positions.length,15);h.undo();h.commit(splitSculptEdge(mesh,0,1));assert.equal(h.redo(),null);
+});
+test('invalid topology commit is atomic and history is bounded',()=>{
+ const mesh=square(),h=new SculptTopologyHistory(mesh,1);assert.throws(()=>h.commit({...mesh,indices:new Uint32Array([0,0,1])}));assert.deepEqual(h.current().indices,mesh.indices);h.commit(splitSculptEdge(mesh,0,1));h.commit(splitSculptEdge(mesh,0,2));assert.ok(h.undo());assert.equal(h.undo(),null);
+});

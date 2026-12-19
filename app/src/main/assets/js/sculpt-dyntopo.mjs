@@ -139,3 +139,14 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
  }
  return {mesh:current,operations};
 }
+
+// Reference snapshot history; bounded by entry count, not bytes.
+function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();return out;}
+export class SculptTopologyHistory {
+ #past=[]; #future=[]; #mesh; #limit;
+ constructor(mesh,limit=8){if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');validateMesh(mesh);this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;}
+ current(){return cloneTopologyMesh(this.#mesh);}
+ commit(mesh){validateMesh(mesh);const next=cloneTopologyMesh(mesh);this.#past.push(this.#mesh);if(this.#past.length>this.#limit)this.#past.shift();this.#mesh=next;this.#future=[];return this.current();}
+ undo(){if(!this.#past.length)return null;this.#future.push(this.#mesh);this.#mesh=this.#past.pop();return this.current();}
+ redo(){if(!this.#future.length)return null;this.#past.push(this.#mesh);this.#mesh=this.#future.pop();return this.current();}
+}
