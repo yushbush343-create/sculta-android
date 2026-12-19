@@ -87,7 +87,7 @@ function prepare(parts,resolution,budget,projectionBudget){
  return {source,plan,uvCharts,parts:[part],resolution,budget,projectionBudget};
 }
 function samplingOptions({plan,resolution},onProgress){
- return {origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,
+ return {origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,compactSignedBlocks:true,
   onProgress:event=>onProgress?.({...event,resolution})};
 }
 function volumeAndScale(source,{positions,indices},center,preserve){
@@ -142,7 +142,9 @@ function finish(job,band,preserve,emit,prepared){
  }
  const volume=job.sharedShells?restoreSharedVolumes(job,{positions,indices},preserve):volumeAndScale(job.source,{positions,indices},job.plan.center,preserve);
  emit({stage:'surface',completed:1,total:1});
- return projectAttributes(job,{positions,indices,...volume},emit,prepared?.charts,prepared?.rejectCollapsedUv);
+ const {rawFieldBytes,fieldBytes,compactedBlocks}=band;
+ return projectAttributes(job,{positions,indices,...volume,...(compactedBlocks?{fieldStorage:{rawFieldBytes,fieldBytes,compactedBlocks}}:{})},
+  emit,prepared?.charts,prepared?.rejectCollapsedUv);
 }
 
 function shellBounds(positions){

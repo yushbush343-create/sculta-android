@@ -101,7 +101,14 @@ export function finishSparseField(plan,options={}){
   windingEvaluations+=signed.windingEvaluations;
   signProgress(++signedBlocks);
  }
- return {...result,scanAxis:scanner?.scanAxis,windingEvaluations,rayTriangleTests:scanner?.rayTriangleTests??0,alternateQueries:scanner?.alternateQueries??0};
+ return compactSignedField({...result,scanAxis:scanner?.scanAxis,windingEvaluations,rayTriangleTests:scanner?.rayTriangleTests??0,alternateQueries:scanner?.alternateQueries??0},options);
+}
+
+export function compactSignedField(result,{compactSignedBlocks=false}={}){
+ if(!compactSignedBlocks)return result;
+ const {field}=result,rawFieldBytes=field.stats.allocatedBytes;
+ const compactedBlocks=field.compactSparseBlocks();
+ return {...result,rawFieldBytes,fieldBytes:field.stats.allocatedBytes,compactedBlocks};
 }
 
 export function voxelizeSparseMesh(mesh,options={}){

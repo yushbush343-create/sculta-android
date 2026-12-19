@@ -87,6 +87,17 @@ test('bounded sparse signing reports completed blocks with deterministic field o
  assert.ok(updates.findIndex(p=>p.stage==='sign')>updates.findLastIndex(p=>p.stage==='sample'));
 });
 
+test('packed signed field preserves every value with fewer retained bytes for reconstruction',async()=>{
+ const {reconstructSparseSurface}=await import('../app/src/main/assets/js/sparse-sculpt-surface.mjs');
+ const input=cube(1.5),options={voxelSize:.1875,signMode:'scanline'};
+ const dense=meshField.voxelizeSparseMesh(input,options);
+ const compact=meshField.voxelizeSparseMesh(input,{...options,compactSignedBlocks:true});
+ assert.ok(compact.compactedBlocks>0);
+ assert.ok(compact.field.stats.allocatedBytes<dense.field.stats.allocatedBytes);
+ assert.deepEqual([...compact.field.samples()],[...dense.field.samples()]);
+ assert.deepEqual(reconstructSparseSurface(compact.field,compact),reconstructSparseSurface(dense.field,dense));
+});
+
 test('isolated sparse sign tasks can complete out of order without changing field results',()=>{
  const mesh=cube(2.5),reference=meshField.voxelizeSparseMesh(mesh,{band:2});
  const plan=meshField.prepareSparseField(mesh,{band:2});

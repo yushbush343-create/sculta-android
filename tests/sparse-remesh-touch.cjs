@@ -50,6 +50,7 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.applyRemesh=function(job,result){
     window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations,alternate:result.alternateQueries};
     window.remeshProjection=result.projectionStats;
+    window.remeshFieldStorage=result.fieldStorage;
     window.remeshHierarchy=result.hierarchicalStats;
     const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
      workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
@@ -589,6 +590,11 @@ const server=http.createServer((req,res)=>{
   }
 
   assert.ok(result.idx.length>original.idx.length);assert.equal(result.color,original.color);
+  if(process.env.SCULTA_SPARSE_PACKED_FIELD==='1'){
+   const storage=await page.evaluate(()=>remeshFieldStorage);
+   assert.ok(storage.compactedBlocks>0&&storage.fieldBytes<storage.rawFieldBytes*.5,JSON.stringify(storage));
+   console.log('PASS packed signed field retained bytes',JSON.stringify(storage));
+  }
   const renderWork=await page.evaluate(()=>({...remeshRenderWork,gpuIndex:qaView.selectedObject.geometry.index.array.constructor.name}));
   assert.deepEqual(renderWork,{workerIndex:'Uint16Array',workerNormals:true,workerBounds:true,mainCalls:0,gpuIndex:'Uint16Array'});
   assert.equal(result.mask.length,result.p.length/3);

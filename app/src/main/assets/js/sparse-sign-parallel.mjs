@@ -1,4 +1,4 @@
-import {finishSparseField} from './sparse-mesh-field.mjs';
+import {finishSparseField,compactSignedField} from './sparse-mesh-field.mjs';
 import {estimateScanlineAxis} from './sparse-sign-core.mjs';
 
 const MAX_BLOCKS=192,MAX_TRIANGLES=2048,DEFAULT_MIN_WINDING=750000,MIN_SCAN_SAMPLES=12000;
@@ -33,9 +33,9 @@ function sendShard(port,blocks,triangles,settings){
 }
 
 export async function signSparseField(plan,{hardwareConcurrency=globalThis.navigator?.hardwareConcurrency??0,
- minWinding=DEFAULT_MIN_WINDING,minScanSamples=MIN_SCAN_SAMPLES,onProgress,runShard,createWorker=null}={}){
+ minWinding=DEFAULT_MIN_WINDING,minScanSamples=MIN_SCAN_SAMPLES,onProgress,runShard,createWorker=null,compactSignedBlocks=false}={}){
  const {field,signTriangles,...meta}=plan,{chunks,samples}=field.stats,triangles=signTriangles.length/9;
- const serial=(parallelFallback=false)=>({...finishSparseField(plan,{onProgress}),signingWorkers:1,parallelFallback});
+ const serial=(parallelFallback=false)=>({...finishSparseField(plan,{onProgress,compactSignedBlocks}),signingWorkers:1,parallelFallback});
  const scanline=meta.signMode==='scanline';
  if((!createWorker&&!runShard)||hardwareConcurrency<4||chunks<2||chunks>MAX_BLOCKS||triangles>MAX_TRIANGLES||
     (scanline?samples<minScanSamples:samples*triangles<minWinding))return serial();
@@ -86,7 +86,7 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
      rayTriangleTests>2000000||alternateQueries>samples)
    throw Error('Invalid sparse sign worker evaluation count.');
   field.applyBatchSigns(blocks);
-  return {field,...meta,scanAxis,windingEvaluations,rayTriangleTests,alternateQueries,signingWorkers:2,parallelFallback:false};
+  return compactSignedField({field,...meta,scanAxis,windingEvaluations,rayTriangleTests,alternateQueries,signingWorkers:2,parallelFallback:false},{compactSignedBlocks});
  }catch(error){
   // Validate both shards before applying any signs. Fallback starts from
   // the same unsigned field as a directly requested serial run.
