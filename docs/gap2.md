@@ -67,7 +67,9 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Stable vertex retirement: reject referenced or already retired vertices; prevent retired IDs from entering new faces.~~
 - [x] ~~Stable local edge collapse: preserves unaffected IDs, retires only the removed vertex, matches reference output and rejects unsafe edits atomically.~~
 - [x] ~~Use one stable topology for mixed adaptive split/collapse batches and grow vertex storage geometrically; verify equivalence to reference, mask protection and one initial build.~~
-- [ ] Add local candidate scheduling, face allocation profiling, delta history and viewport integration.
+- [x] ~~Seed adaptive candidates with one edge scan, then refresh only edges incident to changed faces. Verify deterministic selection and mixed-topology equivalence.~~
+- [x] ~~Colab CPU benchmark: ten operations, identical output against full rescans; medians 23.2→12.7 ms at 1,024 vertices, 91.4→53.1 ms at 4,096, and 221.0→126.8 ms at 9,216. This is a whole offline pass, not a frame-time or Android benchmark.~~
+- [ ] Profile face allocations, add delta history and integrate into the viewport.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -78,5 +80,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 591/591 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 592/592 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
 

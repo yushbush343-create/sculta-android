@@ -183,3 +183,21 @@ test('adaptive batch mixes collapse and split without rebuilding connectivity',(
  assert.deepEqual(unorderedTriangles(out.mesh),unorderedTriangles(expected));
  buildSculptConnectivity(out.mesh.positions,out.mesh.indices);
 });
+
+test('adaptive scheduling examines the grid once, then only affected incident edges',()=>{
+ const n=32,positions=[],indices=[];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)positions.push(x,y,0);
+ for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
+  const i=y*n+x;indices.push(i,i+1,i+n+1,i,i+n+1,i+n);
+ }
+ const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+ const edgeCount=buildSculptConnectivity(mesh.positions,mesh.indices).edges.length;
+ const opt={center:[16,16,0],radius:2,targetLength:.45,maxOperations:6};
+ const out=tessellateSculptRegion(mesh,opt);
+ assert.equal(out.operations,6);assert.equal(out.connectivityBuilds,1);
+ assert.ok(out.candidateEdgesExamined>=edgeCount&&out.candidateEdgesExamined<edgeCount+400,
+  'expected one full scan plus local edge checks, got '+out.candidateEdgesExamined);
+ assert.equal(out.mesh.positions.length,mesh.positions.length+18);
+ buildSculptConnectivity(out.mesh.positions,out.mesh.indices);
+ assert.deepEqual(tessellateSculptRegion(mesh,opt),out);
+});

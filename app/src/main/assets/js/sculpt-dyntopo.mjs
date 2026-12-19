@@ -99,24 +99,33 @@ export function relaxSculptMesh(mesh,strength=.5) {
 // Bounded reference pass. Midpoint locality and conservative mask protection.
 export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8}={}) {
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
- const local=new SculptStableFaces(mesh);
- let operations=0;
- while(operations<maxOperations){
-  const candidates=local.candidates(center,radius,targetLength);
-  let edited=false;
-  for(const {a,b,split} of candidates){
+ const local=new SculptStableFaces(mesh), pending=new Map();
+ const key=({a,b})=>a+':'+b;
+ let operations=0,candidateEdgesExamined=0;
+ function refresh(vertices){
+  const {candidates,examined}=local.candidates(center,radius,targetLength,vertices);
+  candidateEdgesExamined+=examined;
+  for(const c of candidates)pending.set(key(c),c);
+ }
+ if(maxOperations)refresh();
+ while(operations<maxOperations&&pending.size){
+  const ordered=[...pending.values()].sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
+  let changed;
+  for(const {a,b,split} of ordered){
    try{
-    if(split)local.split(a,b);
-    else local.collapse(a,b,{protectMasked:true});
-    edited=true;break;
+    changed=split?local.split(a,b):local.collapse(a,b,{protectMasked:true});
+    break;
    }catch(error){
     if(!(error instanceof SculptTopologyRejected))throw error;
    }
   }
-  if(!edited)break;
-  operations++;
+  if(!changed)break;
+  if(++operations===maxOperations)break;
+  // Only scores and edge existence can go stale; rejected unchanged candidates remain eligible.
+  for(const [k,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(k);
+  refresh(changed);
  }
- return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1};
+ return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -239,10 +248,12 @@ export class SculptStableFaces {
    replacement.push(newFace);
   }
   if(this.#faces.size===removed.size)throw new SculptTopologyRejected('Collapse removes entire surface.');
+  const changed=new Set(affected.flatMap(id=>this.#faces.get(id)));
   this.replace(affected,replacement);
   p.set(midpoint,3*a);
   if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
   this.retireVertex(b);
+  return changed;
  }
  split(a,b){
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
@@ -271,21 +282,26 @@ export class SculptStableFaces {
   try{this.replace(faces,replacements);}catch(error){this.#incident.pop();throw error;}
   this.#positions.set(mid,3*m);
   if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
+  return new Set(replacements.flat());
  }
- candidates(center,radius,targetLength){
-  const p=this.#positions, candidates=[];
-  for(let a=0;a<this.#incident.length;a++){
-   if(!this.#incident[a]||this.#mask?.[a]>0)continue;
-   for(const b of this.#neighbors(a).keys()){
-    if(b<=a||this.#mask?.[b]>0)continue;
-    const x=p[3*a], y=p[3*a+1], z=p[3*a+2], u=p[3*b], v=p[3*b+1], w=p[3*b+2];
-    if(Math.hypot((x+u)/2-center[0],(y+v)/2-center[1],(z+w)/2-center[2])>radius)continue;
-    const length=Math.hypot(x-u,y-v,z-w);
+ candidates(center,radius,targetLength,vertices){
+  const p=this.#positions,candidates=[], seen=vertices?new Set():null;
+  let examined=0;
+  for(const v of vertices??this.#incident.keys()){
+   if(!this.#incident[v]||this.#mask?.[v]>0)continue;
+   for(const other of this.#neighbors(v).keys()){
+    if(this.#mask?.[other]>0||!seen&&other<=v)continue;
+    const a=Math.min(v,other), b=Math.max(v,other);
+    if(seen){const key=a+':'+b;if(seen.has(key))continue;seen.add(key);}
+    examined++;
+    const x=p[3*a], y=p[3*a+1], z=p[3*a+2], u=p[3*b], w=p[3*b+1], h=p[3*b+2];
+    if(Math.hypot((x+u)/2-center[0],(y+w)/2-center[1],(z+h)/2-center[2])>radius)continue;
+    const length=Math.hypot(x-u,y-w,z-h);
     if(length>targetLength*4/3)candidates.push({a,b,split:true,score:length/targetLength});
     else if(length<targetLength*.6)candidates.push({a,b,split:false,score:targetLength/length});
    }
   }
-  return candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
+  return {candidates,examined};
  }
  current(){
   const count=this.#incident.reduce((n,x)=>n+Number(x!==null),0);
