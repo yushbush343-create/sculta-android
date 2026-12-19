@@ -164,6 +164,29 @@ const server=http.createServer((req,res)=>{
    }
   }
   assert.equal(refined.mask[0],1);assert.deepEqual(refined.p.slice(0,3),before.p.slice(0,3));
+  if(process.env.SCULTA_ADAPTIVE_MIXED==='1'){
+   await dab();
+   const brushed=await mesh();assert.notDeepEqual(brushed.p,refined.p);assert.deepEqual(brushed.idx,refined.idx);
+   await page.tap('#sculpt-mask-invert');
+   const masked=await mesh();assert.deepEqual(masked.p,brushed.p);assert.notDeepEqual(masked.mask,brushed.mask);
+   await page.tap('#sculpt-mode-toggle');await page.selectOption('#workspace','model');
+   const xpos=()=>page.evaluate(()=>qaView.selectedObject.position.x);
+   const origin=await xpos();
+   await page.fill('#transform-x','.4');await page.tap('#apply-transform');
+   assert.ok(Math.abs(await xpos()-origin-.4)<1e-6);
+   await page.tap('#undo-button');assert.equal(await xpos(),origin);assert.deepEqual(await mesh(),masked);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),brushed);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),refined);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),brushed);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),masked);
+   await page.tap('#redo-button');assert.ok(Math.abs(await xpos()-origin-.4)<1e-6);
+   for(let i=0;i<3;i++)await page.tap('#undo-button');
+   assert.equal(await xpos(),origin);assert.deepEqual(await mesh(),refined);
+   await page.selectOption('#workspace','sculpt');
+   console.log('PASS mixed brush, mask, refine and object history in both directions');
+  }
   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
   await page.evaluate(()=>{window.NativeBridge={saveExport:(name,mime,bytes)=>window.snapshot=bytes};});

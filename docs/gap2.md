@@ -99,6 +99,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Preserve UV0 and UV1 independently through refine, worker transfer, delta undo, save and export, while checking both chart orientations and protecting boundaries. Chromium verified textured refinements on 25 and 5,041 vertices; Blender reopened the GLB with its embedded texture using the second UV map. Reject tertiary UV sets.~~
 - [x] ~~Validate worker replies before applying topology: enforce operation groups/caps, bounded triangle indices, finite buffers, matching mask and paint/UV attributes, and render-buffer shape. Chromium verifies a malformed result cannot change geometry.~~
 - [x] ~~Disambiguate coincident mirrored seam vertices only when their reflected, oriented incident faces yield unique matches. Bound fan comparisons, reject indistinguishable charts, and verify a live UV seam fixture retains both seam edges and UVs after paired refine and reopening.~~
+- [x] ~~Verify one chronological undo/redo sequence across refine, another brush stroke, mask inversion, and an Object-mode move. Chromium restored exact geometry, UVs, RGBA, masks and transform order on 25- and 5,041-vertex meshes. Repro: `SCULTA_ADAPTIVE_MIXED=1`.~~
 - [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
