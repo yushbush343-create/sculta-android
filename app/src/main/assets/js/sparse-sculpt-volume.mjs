@@ -2,6 +2,8 @@
 // outside. Distances are Float32 values in voxel units; reconstruction is separate.
 const SIDE=8, CELLS=SIDE**3, MAX_CHUNKS=4096, MAX_BATCH=65536;
 
+export class SparseCapacityError extends RangeError {}
+
 function gridCoordinate(v){
  return Number.isInteger(v)&&v>=-2147483648&&v<=2147483647;
 }
@@ -51,7 +53,7 @@ export class SparseSculptVolume {
  set(x,y,z,value){
   coordinateCheck(x,y,z);distanceCheck(value);
   const at=address(x,y,z);
-  if(!this.#chunks.has(at.key)&&this.#chunks.size>=this.#limit)throw new RangeError('Sparse volume chunk budget exceeded.');
+  if(!this.#chunks.has(at.key)&&this.#chunks.size>=this.#limit)throw new SparseCapacityError('Sparse volume chunk budget exceeded.');
   this.#put(at,value);
  }
  writeBatch(xyz,distances){
@@ -66,7 +68,7 @@ export class SparseSculptVolume {
    const {key}=address(xyz[3*i],xyz[3*i+1],xyz[3*i+2]);
    if(this.#chunks.has(key))continue;
    pending.add(key);
-   if(this.#chunks.size+pending.size>this.#limit)throw new RangeError('Sparse volume chunk budget exceeded.');
+   if(this.#chunks.size+pending.size>this.#limit)throw new SparseCapacityError('Sparse volume chunk budget exceeded.');
   }
   for(let i=0;i<distances.length;i++)
    this.#put(address(xyz[3*i],xyz[3*i+1],xyz[3*i+2]),distances[i]);

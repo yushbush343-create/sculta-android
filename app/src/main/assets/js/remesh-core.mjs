@@ -1,6 +1,6 @@
 import {transferRegions} from './region-transfer.mjs';
 // Keep the mobile grid bounded well below the engine's 128-cell maximum.
-export function planRemesh(parts, resolution, budget) {
+export function planRemesh(parts, resolution, budget, {estimateScanlines=true}={}) {
   if (![16,24,40].includes(resolution)) throw Error('Choose a supported resolution.');
   if (!Number.isInteger(budget) || budget < 1000 || budget > 40000)
     throw Error('Triangle budget must be a whole number from 1,000 to 40,000.');
@@ -28,7 +28,7 @@ export function planRemesh(parts, resolution, budget) {
   // floor/ceil padding used by the Rust rasterizer. This is a workload
   // guard, not a measurement of Android process memory.
   let visits = 0;
-  for (const {positions,indices} of parts) {
+  for (const {positions,indices} of estimateScanlines?parts:[]) {
     const widths = [0,0,0];
     for (let i=0;i<indices.length;i+=3) {
       for (let axis=0;axis<3;axis++) {

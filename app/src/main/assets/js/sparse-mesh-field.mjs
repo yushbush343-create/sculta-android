@@ -1,5 +1,5 @@
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
-import {SparseSculptVolume} from './sparse-sculpt-volume.mjs';
+import {SparseSculptVolume,SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 const MAX_VISITS=500000,MAX_WINDING=2000000;
 const minus=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -62,7 +62,7 @@ export function voxelizeSparseMesh(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
   const lo=a.map((x,k)=>Math.ceil(Math.min(x,b[k],c[k])-band));
   const hi=a.map((x,k)=>Math.floor(Math.max(x,b[k],c[k])+band));
   triangleVisits+=lo.reduce((count,v,k)=>count*Math.max(0,hi[k]-v+1),1);
-  if(triangleVisits>maxTriangleVisits)throw new RangeError('Sparse triangle visit budget exceeded. Use a coarser voxel size.');
+  if(triangleVisits>maxTriangleVisits)throw new SparseCapacityError('Sparse triangle visit budget exceeded. Use a coarser voxel size.');
   triangles.push({a,b,c,ab,ac,normal,normal2,sides:[segment(a,b),segment(b,c),segment(c,a)],lo,hi});
  }
  const field=new SparseSculptVolume({maxChunks}),band2=band*band;
@@ -78,7 +78,7 @@ export function voxelizeSparseMesh(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
  // Conservative work cap before making any angle evaluations. Unknown samples
  // stay unknown; the source mesh is not touched even if we exceed a budget.
  if(field.stats.samples*triangles.length>maxWindingEvaluations)
-  throw new RangeError('Sparse winding budget exceeded. Use a coarser voxel size or a simpler mesh.');
+  throw new SparseCapacityError('Sparse winding budget exceeded. Use a coarser voxel size or a simpler mesh.');
  let windingEvaluations=0;
  for(const [x,y,z,d] of field.samples()){
   if(d===0)continue;

@@ -27,12 +27,16 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     try {
       const view = getView();
       if(sparse&&el('scope').value==='all')throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
-      const resolution = Number(el('density').value);
+      const density=el('density');
+      density.querySelector('option[value="auto"]').disabled=!sparse;
+      if(!sparse&&density.value==='auto')density.value='24';
+      const auto=sparse&&density.value==='auto',resolution=auto?'auto':Number(density.value);
       const budget = el('budget').valueAsNumber;
       const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
-      const plan = planRemesh(job.parts,resolution,budget);
+      const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
-      el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      const grid=auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
       return {job,resolution,budget,method,preserve:el('volume').checked};
@@ -72,7 +76,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        report(`${method==='sparse'?'Sparse preview · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
       };
       task.postMessage({parts:job.parts,resolution,budget,preserve,method});
     } catch(error) { fail(error.message); }

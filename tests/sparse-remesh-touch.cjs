@@ -103,6 +103,12 @@ const server=http.createServer((req,res)=>{
   await page.fill('#remesh-budget','1000');await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/triangle budget.*unchanged/i}).waitFor();
   assert.deepEqual(await read(),original);
+  assert.equal(await page.locator('#remesh-density option[value=auto]').count(),1,'Auto grid must be selectable in Sparse preview.');
+  await page.selectOption('#remesh-density','auto');
+  await page.fill('#remesh-budget','4000');await page.tap('#remesh-preview');
+  await page.locator('#remesh-result').filter({hasText:/Sparse preview.*16 cells.*Watertight/i}).waitFor();
+  assert.deepEqual(await read(),original);
+  await page.selectOption('#remesh-density','16');
   await page.fill('#remesh-budget','20000');await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   assert.deepEqual(await read(),original);

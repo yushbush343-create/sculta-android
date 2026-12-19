@@ -4,6 +4,7 @@ import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
+import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 // Split normals and UV charts often duplicate positions at exact seams. Weld
 // only equal positions in the temporary sampling mesh; keep the source intact
@@ -33,7 +34,7 @@ function getVolume(positions,indices,center){
 
 export function runSparseRemesh(parts,resolution,budget,preserve=false){
  if(!Array.isArray(parts)||parts.length!==1)throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
- const plan=planRemesh(parts,resolution,budget),part=parts[0];
+ const plan=planRemesh(parts,resolution,budget,{estimateScanlines:false}),part=parts[0];
  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
    !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
  const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
@@ -54,8 +55,22 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false){
   volume=getVolume(positions,indices,plan.center);
   if(!(volume>0)||!Number.isFinite(volume))throw Error('Sparse volume scaling lost precision.');
  }
- const output={positions,indices,volume,originalVolume};
+ const output={positions,indices,volume,originalVolume,resolution};
  transferRegions(parts,output);
  if(uvCharts)transferSparseUv(part,output,uvCharts);
  return output;
+}
+
+
+export function runSparseAutoRemesh(parts,budget,preserve=false){
+ const attemptedResolutions=[];
+ for(const resolution of [40,24,16]){
+  attemptedResolutions.push(resolution);
+  try{return {...runSparseRemesh(parts,resolution,budget,preserve),attemptedResolutions};}
+  catch(error){
+   // Retrying cannot repair malformed geometry, missing charts or bad settings.
+   if(!(error instanceof SparseCapacityError))throw error;
+  }
+ }
+ throw new SparseCapacityError('No sparse grid fits the triangle and work limits. Try a larger triangle budget or a simpler mesh.');
 }

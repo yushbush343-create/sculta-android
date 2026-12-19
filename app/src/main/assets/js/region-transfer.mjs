@@ -1,4 +1,5 @@
 import {Box3, BufferAttribute, BufferGeometry, Triangle, Vector3} from '../vendor/three/build/three.module.js';
+import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 // Nearest surface queries run in the cancellable remesh worker. Split along
 // the longest bounding-box axis and prune boxes beyond the best distance.
@@ -115,7 +116,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount}){
         let out=remap.get(key);
         if(out===undefined){
           out=newPositions.length/3;
-          if(out>=20000)throw Error('Sparse remesh UV seams exceed the vertex budget.');
+          if(out>=20000)throw new SparseCapacityError('Sparse remesh UV seams exceed the vertex budget.');
           const {face,nearest}=closest(chartTrees[chart],point.fromArray(positions,3*vertex));
           if(!face.triangle.getBarycoord(nearest,bary))throw Error('Sparse remesh could not project a UV corner.');
           const [a,b,c]=face.vertices,src=part.uv;

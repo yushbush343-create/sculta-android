@@ -77,3 +77,14 @@ test('sparse remesh preserves separate UV0 box islands and shares normals across
  assert.ok(seam>0);
  assert.throws(()=>sparse.runSparseRemesh([{...part,uv:new Float32Array(4)}],16,20000),/UV/i);
 });
+
+test('auto sparse resolution selects the finest fixed grid that fits the actual budget',()=>{
+ const input=box();
+ const result=sparse.runSparseAutoRemesh([input],4000);
+ assert.deepEqual(result.attemptedResolutions,[40,24,16]);
+ assert.equal(result.resolution,16);
+ assert.ok(result.indices.length/3<=4000);
+ assert.equal(buildSculptConnectivity(result.positions,result.indices).boundaryCount,0);
+ assert.throws(()=>sparse.runSparseAutoRemesh([input],1000),/no sparse grid fits/i);
+ assert.throws(()=>sparse.runSparseAutoRemesh([{...input,indices:input.indices.slice(0,-3)}],4000),/closed.*mesh/i);
+});

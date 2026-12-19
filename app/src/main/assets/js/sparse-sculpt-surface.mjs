@@ -1,5 +1,5 @@
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
-import {SparseSculptVolume} from './sparse-sculpt-volume.mjs';
+import {SparseSculptVolume,SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 // Six tetrahedra around the 0-to-7 diagonal, sharing the same face
 // diagonals in neighboring cells. Reference: Doi and Koide, IEICE 1991.
@@ -17,7 +17,7 @@ function zerosAttachedToInterior(field,maxCells){
  const add=p=>{
   const id=key(p);
   if(attached.has(id))return;
-  if(attached.size>=maxCells)throw new RangeError('Sparse surface cell budget exceeded by zero samples.');
+  if(attached.size>=maxCells)throw new SparseCapacityError('Sparse surface cell budget exceeded by zero samples.');
   attached.add(id);pending.push(p);
  };
  for(const [x,y,z,d] of field.samples())if(d===0){
@@ -58,7 +58,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   const ka=key(a),kb=key(b),id=zero?'v:'+key(zero):ka<kb?ka+'|'+kb:kb+'|'+ka;
   const saved=edgeVertices.get(id);
   if(saved!==undefined)return saved;
-  if(vertices.length>=maxVertices)throw new RangeError('Sparse surface vertex budget exceeded.');
+  if(vertices.length>=maxVertices)throw new SparseCapacityError('Sparse surface vertex budget exceeded.');
   const i=vertices.length,t=zero?0:da/(da-db);
   vertices.push(zero??a.map((p,k)=>p+(b[k]-p)*t));
   edgeVertices.set(id,i);
@@ -71,7 +71,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   if(side===0)return; // Exact-zero collapse has no surface area.
   const identity=[a,b,c].sort((x,y)=>x-y).join(':');
   if(faceKeys.has(identity))return;
-  if(faces.length/3>=maxTriangles)throw new RangeError('Sparse surface triangle budget exceeded.');
+  if(faces.length/3>=maxTriangles)throw new SparseCapacityError('Sparse surface triangle budget exceeded.');
   faceKeys.add(identity);
   faces.push(a,side>0?b:c,side>0?c:b);
  }
@@ -94,7 +94,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   for(const [dx,dy,dz] of OFFSETS){
    const base=[x-dx,y-dy,z-dz],id=key(base);
    if(cells.has(id))continue;
-   if(cells.size>=maxCells)throw new RangeError('Sparse surface cell budget exceeded.');
+   if(cells.size>=maxCells)throw new SparseCapacityError('Sparse surface cell budget exceeded.');
    cells.add(id);
    const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k])),d=points.map(p=>field.get(...p));
    const interior=d.map((v,i)=>isInside(points[i],v));
