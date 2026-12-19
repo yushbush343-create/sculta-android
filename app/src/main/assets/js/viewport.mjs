@@ -2780,6 +2780,57 @@ export class ScultaViewport {
     return new TextEncoder().encode(quadMeshObj({positions,indices:Uint32Array.from(mesh.geometry.index.array),uv,reverse:det<0}));
   }
 
+  canProjectCageTexture(source) {
+    return !!(source?.isMesh && !source.isSkinnedMesh && !source.isInstancedMesh &&
+      !source.morphTargetInfluences?.length && !Array.isArray(source.material) &&
+      source.material?.map?.isTexture && source.geometry.attributes.uv);
+  }
+
+  captureQuadCageTexture(mesh,target){
+    if(!this.canProjectCageTexture(mesh))throw Error('Select a static mesh with one UV-mapped material.');
+    const {geometry:g,material}=mesh,{position,uv,uv1,color}=g.attributes;
+    const index=g.index,count=index?.count??position.count;
+    if(position.count>9000||count>24000||target.positions.length>12000||target.indices.length>24000)
+      throw Error('Use a smaller source mesh or a coarser quad cage for texture projection.');
+    if(color&&material.vertexColors)throw Error('Cage texture projection does not copy source vertex colors.');
+    if(g.drawRange.start!==0||g.drawRange.count<count)throw Error('Apply the source draw range before transferring textures.');
+    const textures=Object.entries(material).filter(([,texture])=>texture?.isTexture);
+    for(const [,texture] of textures){
+      if(![0,1].includes(texture.channel)||texture.channel===1&&!uv1)
+        throw Error('Cage texture projection supports texture channels UV0 and UV1 only.');
+    }
+    const version=a=>a?.isInterleavedBufferAttribute?a.data.version:a?.version;
+    const pv=version(uv),pvAlt=version(uv1),uvArray=uv.array,altArray=uv1?.array;
+    const channels=textures.map(([,texture])=>texture.channel);
+    const source={positions:packedFloatData(position),indices:index?Uint32Array.from(index.array):
+      Uint32Array.from({length:count},(_,i)=>i),uv:packedFloatData(uv),uvAlt:uv1?packedFloatData(uv1):undefined};
+    g.computeBoundingBox();
+    const maxDistance=Math.max(...g.boundingBox.getSize(new THREE.Vector3()).toArray())*.075;
+    const stillCurrent=()=>mesh.material===material&&g.attributes.uv===uv&&uv.array===uvArray&&version(uv)===pv&&
+      g.attributes.uv1===uv1&&uv1?.array===altArray&&version(uv1)===pvAlt&&
+      Object.values(material).filter(value=>value?.isTexture).length===textures.length&&
+      textures.every(([key,texture],i)=>material[key]===texture&&texture.channel===channels[i]);
+    return {payload:{source,target,maxDistance},stillCurrent};
+  }
+
+  makeTexturedQuadCage(source,data){
+    if(!this.canProjectCageTexture(source)||!data?.uv)throw Error('The source texture changed. Project again.');
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(data.positions,3));
+    geometry.setAttribute('normal',new THREE.BufferAttribute(data.normals,3));
+    geometry.setAttribute('uv',new THREE.BufferAttribute(data.uv,2));
+    if(data.uvAlt)geometry.setAttribute('uv1',new THREE.BufferAttribute(data.uvAlt,2));
+    geometry.setIndex(new THREE.BufferAttribute(data.indices,1));
+    const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
+    copy.userData.scultaQuadPanels=true;
+    const stem=(source.name||'Mesh').slice(0,76)+'-textured-quads';
+    copy.name=stem;
+    for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;
+    try{this.placeRetopoCopy(source,copy);}
+    catch(error){disposeObject(copy);throw error;}
+    return copy;
+  }
+
   makePairedSurface(source,indices){
     if(!source?.isMesh||source.isSkinnedMesh||source.morphTargetInfluences?.length||Array.isArray(source.material))
       throw Error('Adding paired UVs needs a single static source material without shape keys.');

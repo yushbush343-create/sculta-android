@@ -584,3 +584,59 @@ with sync_playwright() as p:
         expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
         assert not errors,errors
         print('PASS paired all four triangles via one local reassignment')
+    if os.environ.get('SCULTA_TEXTURED_VOXEL_CAGE')=='1':
+        page.wait_for_selector('#run-button:enabled')
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate('''async ()=>{
+          const T=await import('/vendor/three/build/three.module.js');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const geometry=new T.BoxGeometry(2,2,2),material=new T.MeshStandardMaterial();
+          const atlas=document.createElement('canvas');atlas.width=48;atlas.height=8;
+          const ctx=atlas.getContext('2d');
+          const uv1=geometry.attributes.uv.clone();
+          for(const [i,color] of ['#aa4747','#b8ad53','#44745c','#435494','#604182','#b77844'].entries()){
+            ctx.fillStyle=color;ctx.fillRect(8*i,0,8,8);
+            for(let v=4*i;v<4*(i+1);v++)uv1.setX(v,(i+.08+.84*uv1.getX(v))/6);
+          }
+          geometry.setAttribute('uv1',uv1);
+          material.map=new T.CanvasTexture(atlas);material.map.channel=1;
+          const mesh=new T.Mesh(geometry,material);mesh.name='UVAtlasBox';
+          const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+          await window.onNativeImport('UVAtlasBox.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+        }''')
+        page.tap('#run-button');scene.filter(has_text='UVAtlasBox').first.tap()
+        if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
+        if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
+        click('voxel')
+        expect(page.locator('#cage-report')).to_contain_text('1536/1536 quads')
+        click('apply');click('texture')
+        new=scene.filter(has_text='UVAtlasBox-textured-quads')
+        expect(new).to_have_count(1)
+        expect(scene.filter(has_text='UVAtlasBox')).to_have_count(2)
+        page.tap('#undo-button');expect(new).to_have_count(0)
+        page.tap('#redo-button');expect(new).to_have_count(1)
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','scultaproject')
+        page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+        page.evaluate("()=>window.onNativeImport('Textured-Quad-Box.scultaproject','',window.data)")
+        expect(new).to_have_count(1)
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','glb')
+        page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+        import base64,json
+        raw=base64.b64decode(page.evaluate('window.data'))
+        doc=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
+        dst=next(n for n in doc['nodes'] if n.get('name')=='UVAtlasBox-textured-quads')
+        prim=doc['meshes'][dst['mesh']]['primitives'][0]
+        assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
+        assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
+        assert doc['accessors'][prim['indices']]['count']==1536*6
+        if file:=os.environ.get('SCULTA_TEXTURED_CAGE_GLB'):
+            Path(file).write_bytes(raw)
+        new.tap()
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','quadobj')
+        page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+        assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')&&s.split(' ').length===5).length")==1536
+        assert not errors,errors
+        print('PASS projected UV1 atlas on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')

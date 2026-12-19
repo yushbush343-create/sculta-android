@@ -96,6 +96,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('voxel').disabled=!!guideJob||!!preview;
       button('pair-textured').hidden=!paired;
       button('pair-textured').disabled=!paired;
+      button('texture').hidden=!view.canProjectCageTexture(mesh);
+      button('texture').disabled=!!guideJob||!!preview||!cage.faces.length;
       const copiedRig=button('insert-rig');
       copiedRig.hidden=!view.retopoRigSource(mesh);
       copiedRig.disabled=copiedRig.hidden||!!guideJob||!!preview||!cage.faces.length;
@@ -196,26 +198,51 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       for(let i=0;i<position.count;i++){
         positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
       }
-      const version=position.version,indexVersion=index?.version;
+      return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,
+        voxelCells:+el('voxel-density').value,voxelMirrorX:el('voxel-mirror').checked,voxelRelax:el('voxel-relax').checked},
+        indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage));
+    }
+
+    function runCageWorker(message,transfer,apply,stillCurrent=()=>true){
+      const position=geometry.attributes.position,index=geometry.index;
+      const revision=a=>a?.isInterleavedBufferAttribute?a.data.version:a?.version;
+      const version=revision(position),indexVersion=revision(index),posArray=position.array,indexArray=index?.array;
       const worker=new Worker(new URL('./guided-quad-worker.mjs',import.meta.url),{type:'module'});
       guideJob=worker;
       const finish=({data})=>{
         if(guideJob!==worker)return;
         stopGuide();
         if(view.retopo?.mesh!==mesh||mesh.geometry!==geometry||geometry.attributes.position!==position||
-           position.version!==version||geometry.index!==index||index?.version!==indexVersion)return draw();
+           position.array!==posArray||revision(position)!==version||geometry.index!==index||index?.array!==indexArray||
+           revision(index)!==indexVersion||!stillCurrent())return draw();
         try{
           if(data?.error)throw Error(data.error);
-          showPreview(data?.cage);
-        }catch(error){draw();notify(error.message,true);}
+          apply(data);
+        }catch(error){if(view.retopo?.mesh===mesh)draw();notify(error.message,true);}
       };
       worker.onmessage=finish;
-      worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Guided projection could not finish.'}});
-      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,voxelCells:+el('voxel-density').value,voxelMirrorX:el('voxel-mirror').checked,voxelRelax:el('voxel-relax').checked},
-        indices?[positions.buffer,indices.buffer]:[positions.buffer]);}
+      worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Could not finish the cage operation.'}});
+      try{worker.postMessage(message,transfer);}
       catch(error){stopGuide();throw error;}
       draw();
     }
+
+    function addTexturedCage(){
+      if(typeof Worker!=='function')throw Error('Cage texture projection needs workers in this WebView.');
+      const target={positions:Float32Array.from(cage.points.flat()),indices:Uint32Array.from(quadPanels(cage))};
+      const {payload,stillCurrent}=view.captureQuadCageTexture(mesh,target),{source}=payload;
+      const buffers=[source.positions.buffer,source.indices.buffer,source.uv.buffer,
+        target.positions.buffer,target.indices.buffer];
+      if(source.uvAlt)buffers.push(source.uvAlt.buffer);
+      runCageWorker({texture:payload},buffers,data=>{
+        const copy=view.makeTexturedQuadCage(mesh,data.texture);
+        close();
+        view.insertLibraryMesh(copy);
+        checkpoint();
+        notify('Added quads with projected UVs and copied material. Save a project to keep both.');
+      },stillCurrent);
+    }
+
     function tap(pointer,rect) {
       if(!el('show').checked) return notify('Show the cage to edit it.',true);
       try {
@@ -284,6 +311,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='pair'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'pairing');
         if(action==='voxel'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'voxel');
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
+        if(action==='texture')return addTexturedCage();
         if(action==='model'||action==='insert'||action==='insert-rig'){
           const indices=quadPanels(cage);
           const geometry=new T.BufferGeometry();

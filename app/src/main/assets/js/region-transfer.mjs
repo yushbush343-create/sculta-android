@@ -1,5 +1,6 @@
 import {Box3, BufferAttribute, BufferGeometry, Triangle, Vector3} from '../vendor/three/build/three.module.js';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
+import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
 
 // Nearest surface queries run in the cancellable remesh worker. Split along
 // the longest bounding-box axis and prune boxes beyond the best distance.
@@ -172,7 +173,7 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart){
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount},retainedCharts){
+export function transferSparseUv(part,output,{triangleChart,chartCount},retainedCharts,{maxDistance=Infinity,onTriangle}={}){
   const {positions,indices,colors,mask}=output,count=positions.length/3,width=colors?.length/count;
   const charts=Array.from({length:chartCount},()=>[]),faces=collectSurface([part]);
   for(const source of faces)charts[triangleChart[source.sourceFace]].push(source);
@@ -199,7 +200,8 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
         if(out===undefined){
           out=newPositions.length/3;
           if(out>=20000)throw new SparseCapacityError('Sparse remesh UV seams exceed the vertex budget.');
-          const {face,nearest}=closest(chartTrees[chart],point.fromArray(positions,3*vertex));
+          const {face,nearest,distance}=closest(chartTrees[chart],point.fromArray(positions,3*vertex),onTriangle);
+          if(distance>maxDistance)throw Error('A cage corner is too far from its source UV island. Move that panel closer.');
           if(!face.triangle.getBarycoord(nearest,bary))throw Error('Sparse remesh could not project a UV corner.');
           const [a,b,c]=face.vertices,src=part.uv;
           for(let k=0;k<2;k++)newUv.push(bary.x*src[2*a+k]+bary.y*src[2*b+k]+bary.z*src[2*c+k]);
@@ -221,4 +223,57 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
   output.indices=newIndices;
   if(colors)output.colors=Float32Array.from(newColors);
   if(mask)output.mask=Float32Array.from(newMask);
+}
+
+
+// Keep a quad's diagonal inside one UV island. Render vertices split only
+// where neighboring panels select different islands, not across one panel.
+export function transferQuadCageUvs(part,target,maxDistance){
+  const valid=(mesh,maxVertices,maxIndices)=>{
+    const n=mesh?.positions?.length/3;
+    return Number.isInteger(n)&&n>0&&n<=maxVertices&&mesh.positions instanceof Float32Array&&
+      mesh.positions.every(Number.isFinite)&&mesh.indices instanceof Uint32Array&&
+      mesh.indices.length>0&&mesh.indices.length<=maxIndices&&mesh.indices.every(i=>i<n);
+  };
+  if(!valid(part,9000,24000)||!valid(target,4000,24000)||target.indices.length%6||
+     !Number.isFinite(maxDistance)||maxDistance<=0)throw Error('Invalid or oversized quad UV projection.');
+  const chartInfo=classifyRemeshUvCharts(part);
+  if(chartInfo.internalSeams)throw Error('Wrapped UV seams within one island are not supported for cage projection.');
+  const source=tree(collectSurface([part])),center=new Vector3(),point=new Vector3();
+  const charts=new Uint16Array(target.indices.length/3);
+  let visited=0;
+  const onTriangle=()=>{
+    if(++visited>1500000)throw new SparseCapacityError('Quad UV projection exceeded its work limit.');
+  };
+  for(let i=0;i<target.indices.length;i+=6){
+    const [a,b,c,x,y,d]=target.indices.subarray(i,i+6);
+    if(a!==x||c!==y||new Set([a,b,c,d]).size!==4)throw Error('Expected intact quad panels for UV projection.');
+    center.set(0,0,0);
+    for(const corner of [a,b,c,d])center.add(point.fromArray(target.positions,3*corner));
+    const {face,distance}=closest(source,center.multiplyScalar(.25),onTriangle);
+    if(distance>maxDistance)throw Error('A quad panel is too far from the source.');
+    charts[i/3]=charts[i/3+1]=chartInfo.triangleChart[face.sourceFace];
+  }
+  const output={...target};
+  transferSparseUv(part,output,chartInfo,charts,{maxDistance,onTriangle});
+  const signedArea=(uv,indices,i)=>{
+    const a=2*indices[i],b=2*indices[i+1],c=2*indices[i+2];
+    return (uv[b]-uv[a])*(uv[c+1]-uv[a+1])-(uv[b+1]-uv[a+1])*(uv[c]-uv[a]);
+  };
+  for(const [before,after] of [[part.uv,output.uv],[part.uvAlt,output.uvAlt]]){
+    if(!before)continue;
+    const reference=new Array(chartInfo.chartCount);
+    for(let i=0;i<part.indices.length;i+=3){
+      const chart=chartInfo.triangleChart[i/3];
+      reference[chart]??=signedArea(before,part.indices,i);
+    }
+    for(let i=0;i<output.indices.length;i+=3){
+      const area=signedArea(after,output.indices,i),original=reference[charts[i/3]];
+      if(!original||!Number.isFinite(area)||Math.abs(area)<=Math.abs(original)*1e-9)
+        throw Error('A projected panel has collapsed UVs. Move the panel inside its source island.');
+      if(Math.sign(area)!==Math.sign(original))
+        throw Error('A projected panel has folded UVs. Adjust its corners or cage density.');
+    }
+  }
+  return output;
 }

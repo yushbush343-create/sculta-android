@@ -49,3 +49,37 @@ test('a wrapped UV seam within one connected island is flagged separately',async
  assert.equal(result.chartCount,1);
  assert.equal(result.internalSeams,1);
 });
+
+test('new quad cages reproject both UV sets without splitting the diagonal of a panel',async()=>{
+ const {BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {transferQuadCageUvs}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const cube=new BoxGeometry(2,2,2);
+ const uv=cube.attributes.uv.array;
+ const uvAlt=Float32Array.from(uv,(v,i)=>i%2?v:(Math.floor(i/8)+.08+.84*v)/6);
+ const source={positions:cube.attributes.position.array,indices:Uint32Array.from(cube.index.array),uv,uvAlt};
+ const target={
+  positions:Float32Array.of(-1,-1,1,1,-1,1,1,1,1,-1,1,1,1,-1,-1,1,1,-1),
+  indices:Uint32Array.of(0,1,2,0,2,3,1,4,5,1,5,2)
+ };
+ const before=target.indices.slice(),out=transferQuadCageUvs(source,target,.05);
+ assert.equal(out.positions.length,24,'The two faces get separate render vertices at the shared seam.');
+ assert.equal(out.uv.length,16);assert.equal(out.uvAlt.length,16);
+ for(let i=0;i<out.indices.length;i+=6){
+  assert.equal(out.indices[i],out.indices[i+3]);assert.equal(out.indices[i+2],out.indices[i+4]);
+ }
+ const chart=q=>new Set(Array.from(out.indices.slice(q,q+6),v=>Math.floor(out.uvAlt[2*v]*6)));
+ assert.deepEqual(chart(0),new Set([4]));assert.deepEqual(chart(6),new Set([0]));
+ assert.deepEqual(target.indices,before);
+ const far={...target,positions:target.positions.map((v,i)=>i%3===1?v+8:v)};
+ assert.throws(()=>transferQuadCageUvs(source,far,.05),/too far/i);
+});
+
+test('quad texture projection refuses a panel flattened against a UV island border',async()=>{
+ const {PlaneGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {transferQuadCageUvs}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const g=new PlaneGeometry(2,2);
+ const part={positions:g.attributes.position.array,indices:Uint32Array.from(g.index.array),uv:g.attributes.uv.array};
+ const panel={positions:Float32Array.of(1.005,-.4,0,1.05,-.4,0,1.05,.4,0,1.005,.4,0),
+  indices:Uint32Array.of(0,1,2,0,2,3)};
+ assert.throws(()=>transferQuadCageUvs(part,panel,.08),/collapsed UV/i);
+});
