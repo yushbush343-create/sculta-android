@@ -1,3 +1,4 @@
+import {buildAdaptiveMirror} from './sculpt-mirror.mjs';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
 
 // Layers stay attached to the original indexed mesh. History shares immutable
@@ -84,6 +85,20 @@ export function changeLayers(state,positions,action,value) {
     const source=items[active],name=variantLayerName(items,source.name,'copy');
     active=items.length;
     items.push({name,opacity:0,delta:source.delta,hiddenOpacity:source.opacity||source.hiddenOpacity||1});
+  } else if(action==='mirrorX'){
+    if(items.length>=limit)throw Error('Bake layers before adding more than four.');
+    if(!(value instanceof Uint32Array)||value.length>240000)
+      throw Error('Mirror detail needs a bounded indexed base mesh.');
+    const {partner}=buildAdaptiveMirror({positions:state.base,indices:value},{axis:'x'});
+    nameItems();
+    const source=items[active],delta=new Float32Array(source.delta.length);
+    for(let i=0;i<partner.length;i++){
+      const j=partner[i]*3,k=i*3;
+      delta[j]=-source.delta[k];delta[j+1]=source.delta[k+1];delta[j+2]=source.delta[k+2];
+    }
+    const name=variantLayerName(items,source.name,'mirror');
+    active=items.length;
+    items.push({name,opacity:0,delta,hiddenOpacity:source.opacity||source.hiddenOpacity||1});
   } else if(action==='splitMask'){
     if(items.length>=limit)throw Error('Bake layers before adding more than four.');
     if(items[active].locked)throw Error('Unlock this sculpt layer before splitting it.');

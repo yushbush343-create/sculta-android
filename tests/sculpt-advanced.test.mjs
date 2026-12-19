@@ -364,3 +364,22 @@ test('a layer can move in the stack without changing its identity, lock, or scul
  ]};
  assert.throws(()=>changeLayers(unstable,unstable.base,'move',-1),/precision/i);
 });
+
+test('mirrored layer copies follow the validated base topology and leave the visible sculpt unchanged',()=>{
+ const base=Float32Array.of(-1,-1,0,0,-1,0,1,-1,0,-1,1,0,0,1,0,1,1,0);
+ const indices=Uint32Array.of(0,1,4,0,4,3,2,4,1,2,5,4);
+ const delta=new Float32Array(base.length);delta[0]=.25;delta[2]=.5;delta[3]=.125;
+ const state={base,active:0,items:[{name:'Scar',delta,opacity:.6,locked:true}]};
+ const copy=changeLayers(state,compose(state),'mirrorX',indices);
+ assert.deepEqual(compose(copy),compose(state));
+ assert.equal(copy.active,1);
+ assert.equal(copy.items[0],state.items[0]);
+ assert.equal(copy.items[1].opacity,0);
+ assert.equal(copy.items[1].hiddenOpacity,.6);
+ assert.equal(copy.items[1].delta[6],-.25);
+ assert.equal(copy.items[1].delta[8],.5);
+ assert.equal(copy.items[1].delta[3],-.125);
+ const asymmetric={...state,base:base.slice()};asymmetric.base[6]+=.2;
+ assert.throws(()=>changeLayers(asymmetric,compose(asymmetric),'mirrorX',indices),/mirrored vertex/i);
+ assert.equal(state.items.length,1);
+});

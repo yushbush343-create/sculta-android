@@ -1136,6 +1136,59 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 mask']);
    console.log('PASS split by mask, exact shape and undo/redo, independent visibility, and reopening');
   }
+  if(process.env.SCULTA_LAYER_MIRROR==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const g=new T.BufferGeometry(),points=[],indices=[],n=9;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++)points.push(x/4-1,y/4-1,0);
+    for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
+     const a=y*n+x,b=a+1,c=b+n,d=a+n;
+     if(x<4)indices.push(a,b,c,a,c,d);else indices.push(a,b,d,b,c,d);
+    }
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(indices);g.computeVertexNormals();
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:'#75ab92'}));mesh.name='MirrorLayer';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('MirrorLayer.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'MirrorLayer'}).first().tap();
+   await page.tap('[data-view=front]');
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-add');
+   await page.uncheck('#sculpt-symmetry-x');await page.uncheck('#sculpt-symmetry-y');await page.uncheck('#sculpt-symmetry-z');
+   const flat=await mesh(),canvas=page.locator('#viewport-canvas');
+   await canvas.scrollIntoViewIfNeeded();
+   const point=await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const box=qaView.canvas.getBoundingClientRect();
+    const p=new T.Vector3(-.55,0,0).applyMatrix4(qaView.selectedObject.matrixWorld).project(qaView.camera);
+    return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+   });
+   await page.touchscreen.tap(...point);
+   const original=await mesh();assert.notDeepEqual(original,flat);
+   await page.tap('#layer-mirror');
+   assert.deepEqual(await mesh(),original,'A mirrored copy starts hidden.');
+   const names=()=>page.locator('#layer-index option').allTextContents();
+   assert.deepEqual(await names(),['Layer 1','Layer 1 mirror']);
+   await page.tap('#undo-button');
+   assert.deepEqual(await names(),['Layer 1']);
+   await page.tap('#redo-button');
+   await page.tap('#layer-toggle');
+   const both=await mesh(),column=9;
+   const at=(i)=>i-i%column+column-1-i%column;
+   for(let i=0;i<flat.p.length/3;i++)for(let c=0;c<3;c++){
+    const here=i*3+c,mate=at(i)*3+c;
+    assert.ok(Math.abs((both.p[here]-original.p[here])-(original.p[mate]-flat.p[mate])*(c===0?-1:1))<3e-6);
+   }
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('mirrored-sculpt-layer.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),both);
+   assert.deepEqual(await names(),['Layer 1','Layer 1 mirror']);
+   console.log('PASS hidden mirrored layer, exact reflected displacement, undo/redo and project reopening');
+  }
   if(process.env.SCULTA_LAYER_OPS==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
