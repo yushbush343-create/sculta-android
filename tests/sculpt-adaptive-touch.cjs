@@ -1147,6 +1147,29 @@ const server=http.createServer((req,res)=>{
    await page.tap('#layer-duplicate');
    assert.deepEqual(await mesh(),sculpted);
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 copy']);
+   if(process.env.SCULTA_LAYER_REORDER==='1'){
+    const names=()=>page.locator('#layer-index option').allTextContents();
+    await page.tap('#layer-lock');
+    await page.tap('#layer-earlier');
+    assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
+    assert.equal(await page.locator('#layer-index').inputValue(),'0');
+    assert.equal(await page.locator('#layer-lock').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#layer-earlier').isDisabled(),true);
+    assert.deepEqual(await mesh(),sculpted);
+    await page.tap('#undo-button');assert.deepEqual(await names(),['Layer 1','Layer 1 copy']);
+    await page.tap('#redo-button');assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.waitForFunction(()=>Boolean(window.snapshot));
+    await page.evaluate(()=>onNativeImport('ordered-sculpt-layers.scultaproject','',snapshot));
+    assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
+    assert.equal(await page.locator('#layer-lock').getAttribute('aria-pressed'),'true');
+    assert.deepEqual(await mesh(),sculpted);
+    if(!await page.locator('#sculpt-mode-toggle').textContent().then(s=>s.includes('Exit')))await page.tap('#sculpt-mode-toggle');
+    await page.tap('#layer-later');
+    await page.tap('#layer-lock');
+    console.log('PASS layer ordering retains active lock, exact sculpt, undo/redo and reopening');
+   }
    await page.fill('#layer-opacity','0.5');await page.locator('#layer-opacity').press('Tab');
    const weighted=await mesh();assert.notDeepEqual(weighted,sculpted);
    await page.tap('#layer-merge');

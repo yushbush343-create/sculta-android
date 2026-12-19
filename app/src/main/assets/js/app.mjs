@@ -229,7 +229,7 @@ function renderSculptPanel() {
   el('layer-add').disabled=busyLayer||lowerLevel||layers?.items.length===4;
   el('layer-opacity').value=opacity;
   el('layer-toggle').textContent=opacity?'Hide layer':'Show layer';
-  for(const name of ['index','remove','opacity','toggle','bake','name','rename','lock','duplicate','merge','split-mask']) el('layer-'+name).disabled=busyLayer||!layers;
+  for(const name of ['index','remove','opacity','toggle','bake','name','rename','lock','duplicate','merge','split-mask','earlier','later']) el('layer-'+name).disabled=busyLayer||!layers;
   for(const name of ['alpha','pressure','spacing','rotation']) el('sculpt-'+name).disabled=busyLayer;
   if(document.activeElement!==el('layer-name'))el('layer-name').value=item?sculptLayerName(item,index):'';
   el('layer-lock').textContent=locked?'Unlock layer':'Lock layer';
@@ -238,6 +238,8 @@ function renderSculptPanel() {
   if(layers?.items.length===4)el('layer-duplicate').disabled=true;
   if(locked||layers?.items.length===4||!viewport.selectedObject?.userData.scultaMask)el('layer-split-mask').disabled=true;
   if(!index||locked||layers?.items[index-1]?.locked)el('layer-merge').disabled=true;
+  if(!index)el('layer-earlier').disabled=true;
+  if(!layers||index>=layers.items.length-1)el('layer-later').disabled=true;
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
   el('layer-hint').textContent=levelPreview?'Fine layers are unchanged by coarse sculpting. Return to the highest level to edit them.':lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
@@ -1264,6 +1266,8 @@ function editLayer(action,value) {
 }
 for(const action of ['add','remove','bake','duplicate','merge']) el('layer-'+action).onclick=()=>editLayer(action);
 el('layer-split-mask').onclick=()=>editLayer('splitMask');
+el('layer-earlier').onclick=()=>editLayer('move',-1);
+el('layer-later').onclick=()=>editLayer('move',1);
 el('layer-index').onchange=e=>editLayer('select',Number(e.target.value));
 el('layer-rename').onclick=()=>editLayer('rename',el('layer-name').value);
 el('layer-lock').onclick=()=>{

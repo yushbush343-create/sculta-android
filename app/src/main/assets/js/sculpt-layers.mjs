@@ -101,6 +101,14 @@ export function changeLayers(state,positions,action,value) {
     items.splice(active,1,{...source,delta:rest},{...source,name,delta:masked});
     active++;
     verifyShapePrecision(state,items,'split');
+  } else if(action==='move'){
+    const next=active+value;
+    if(![-1,1].includes(value)||next<0||next>=items.length)
+      throw Error('The layer cannot move farther in the stack.');
+    nameItems();
+    [items[active],items[next]]=[items[next],items[active]];
+    active=next;
+    verifyShapePrecision(state,items,'reorder');
   } else if(action==='merge'){
     if(active<1)throw Error('Choose a sculpt layer with a layer below it.');
     if(items[active].locked||items[active-1].locked)throw Error('Unlock both sculpt layers before merging.');

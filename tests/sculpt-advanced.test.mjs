@@ -346,3 +346,21 @@ test('coalesced pen sampling retains pressure changes, filters other pointers an
  const touch={...end,pointerType:'touch',getCoalescedEvents:()=>{throw Error('do not read touch samples');}};
  assert.deepEqual(sculptPointerSamples(touch),[touch]);
 });
+
+test('a layer can move in the stack without changing its identity, lock, or sculpt',()=>{
+ const base=Float32Array.of(0,0,0,1,1,1),state={base,active:1,items:[
+  {name:'Upper detail',delta:Float32Array.of(0,0,.5,0,0,0),opacity:1},
+  {name:'Lower detail',delta:Float32Array.of(0,0,0,0,0,.25),opacity:.5,locked:true}
+ ]};
+ const moved=changeLayers(state,base,'move',-1);
+ assert.equal(moved.active,0);
+ assert.equal(moved.items[0],state.items[1]);
+ assert.deepEqual(compose(moved),compose(state));
+ assert.deepEqual(changeLayers(moved,base,'move',1),state);
+ assert.throws(()=>changeLayers(moved,base,'move',-1),/stack/i);
+ const unstable={base:Float32Array.of(1e12,0,0),active:1,items:[
+  {name:'Correction',opacity:1,delta:Float32Array.of(-1e12,0,0)},
+  {name:'Fine shape',opacity:1,delta:Float32Array.of(1,0,0)}
+ ]};
+ assert.throws(()=>changeLayers(unstable,unstable.base,'move',-1),/precision/i);
+});
