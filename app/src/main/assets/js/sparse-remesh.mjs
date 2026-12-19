@@ -1,10 +1,11 @@
 import {planRemesh} from './remesh-core.mjs';
 import {transferRegions,transferSparseUv} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
-import {voxelizeSparseMesh} from './sparse-mesh-field.mjs';
+import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
+import {signSparseField} from './sparse-sign-parallel.mjs';
 
 // Split normals and UV charts often duplicate positions at exact seams. Weld
 // only equal positions in the temporary sampling mesh; keep the source intact
@@ -32,15 +33,20 @@ function getVolume(positions,indices,center){
  return Math.abs(volume)/6;
 }
 
-export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgress}={}){
+function prepare(parts,resolution,budget){
  if(!Array.isArray(parts)||parts.length!==1)throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
  const plan=planRemesh(parts,resolution,budget,{estimateScanlines:false}),part=parts[0];
  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
    !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
  const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
  const source=weldPositions(part);
- const emit=(event)=>onProgress?.({...event,resolution});
- const band=voxelizeSparseMesh(source,{origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,onProgress:emit});
+ return {source,plan,uvCharts,parts,resolution,budget};
+}
+function samplingOptions({plan,resolution},onProgress){
+ return {origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,
+  onProgress:event=>onProgress?.({...event,resolution})};
+}
+function finish({plan,source,uvCharts,parts,resolution,budget},band,preserve,emit){
  emit({stage:'surface',completed:0,total:1});
  const {positions,indices}=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:budget});
  const originalVolume=getVolume(source.positions,source.indices,plan.center);
@@ -61,11 +67,32 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgre
  emit({stage:'attributes',completed:0,total:1});
  const output={positions,indices,volume,originalVolume,resolution};
  transferRegions(parts,output);
- if(uvCharts)transferSparseUv(part,output,uvCharts);
+ if(uvCharts)transferSparseUv(parts[0],output,uvCharts);
  emit({stage:'attributes',completed:1,total:1});
  return output;
 }
 
+
+export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgress}={}){
+ const job=prepare(parts,resolution,budget),options=samplingOptions(job,onProgress);
+ return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
+}
+
+export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard}={}){
+ const auto=resolution==='auto',attemptedResolutions=[];
+ for(const cells of auto?[40,24,16]:[resolution]){
+  attemptedResolutions.push(cells);
+  try{
+   const job=prepare(parts,cells,budget),options=samplingOptions(job,onProgress);
+   const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
+   return {...finish(job,band,preserve,options.onProgress),signingWorkers:band.signingWorkers,
+    parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions};
+  }catch(error){
+   if(!auto||!(error instanceof SparseCapacityError))throw error;
+  }
+ }
+ throw new SparseCapacityError('No sparse grid fits the triangle and work limits. Try a larger triangle budget or a simpler mesh.');
+}
 
 export function runSparseAutoRemesh(parts,budget,preserve=false,options){
  const attemptedResolutions=[];

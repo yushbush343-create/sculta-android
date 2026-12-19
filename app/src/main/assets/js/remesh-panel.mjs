@@ -4,10 +4,13 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   const el = key => document.getElementById('remesh-'+key);
   const dialog = el('dialog'),standardWarning=el('warning').textContent;
   let worker, timer, pending;
+  const signing=new Map();
   function stop() {
     clearTimeout(timer);
     worker?.terminate();
     worker = null;
+    for(const signer of signing.values())signer.terminate();
+    signing.clear();
     pending = null;
     el('preview').hidden = false;
     el('apply').hidden = true;
@@ -21,6 +24,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('preview').disabled = true;
     el('plan').textContent = '';
     const method=el('method').value, sparse=method==='sparse';
+    el('parallel-row').hidden=!sparse;
     el('warning').textContent=sparse
       ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and UV0 base textures are projected and may shift. Other material maps and weights are not retained. Thin features can disappear.'
       : standardWarning;
@@ -39,7 +43,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
-      return {job,resolution,budget,method,preserve:el('volume').checked};
+      return {job,resolution,budget,method,preserve:el('volume').checked,parallel:sparse&&el('parallel').checked};
     } catch(error) { report(error.message,true); }
   }
   function fail(message) {
@@ -50,6 +54,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   el('open').onclick = () => {
     el('scope').value = 'one';
     el('method').value = 'standard';
+    el('parallel').checked = false;
     dialog.showModal();
     prepare();
   };
@@ -60,7 +65,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   el('preview').onclick = () => {
     const request = prepare();
     if (!request) return;
-    const {job,resolution,budget,preserve,method} = request;
+    const {job,resolution,budget,preserve,method,parallel} = request;
     try {
       const task = new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
       worker = task;
@@ -71,6 +76,31 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       task.onmessage = ({data}) => {
         if (worker!==task) return;
         if (data.error) return fail(data.error);
+        if(Number.isInteger(data.signCancel)){
+          signing.get(data.signCancel)?.terminate();signing.delete(data.signCancel);
+          return;
+        }
+        if(data.signRequest){
+          const {id,blocks,triangles}=data.signRequest;
+          const send=(reply,transfer=[])=>{if(worker===task)task.postMessage({signReply:{id,...reply}},transfer);};
+          if(!parallel||signing.size>=2){send({error:'Parallel signing is unavailable.'});return;}
+          let signer;
+          try{
+            signer=new Worker(new URL('./sparse-sign-worker.mjs',import.meta.url),{type:'module'});
+            signing.set(id,signer);
+            const done=(reply,transfer)=>{
+              signing.delete(id);signer.terminate();send(reply,transfer);
+            };
+            signer.onmessage=({data:reply})=>done(reply,reply.blocks?.map(block=>block.values.buffer));
+            signer.onerror=()=>done({error:'Sparse sign worker failed.'});
+            signer.onmessageerror=()=>done({error:'Sparse sign worker data could not be read.'});
+            signer.postMessage({blocks,triangles},[triangles.buffer,...blocks.map(block=>block.values.buffer)]);
+          }catch(error){
+            if(signer){signing.delete(id);signer.terminate();}
+            send({error:error.message});
+          }
+          return;
+        }
         if(data.progress){
           const {stage,resolution,completed,total}=data.progress;
           const label={sample:'Sampling triangles',sign:'Classifying sparse blocks',surface:'Building surface',attributes:'Projecting attributes'}[stage];
@@ -82,9 +112,11 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
+        const parallelLabel=data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
+        if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+parallelLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
       };
-      task.postMessage({parts:job.parts,resolution,budget,preserve,method});
+      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel});
     } catch(error) { fail(error.message); }
   };
   el('apply').onclick = async () => {

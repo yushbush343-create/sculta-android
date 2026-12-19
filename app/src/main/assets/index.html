@@ -1069,6 +1069,7 @@
     </select></label>
     <label>Triangle budget<input id="remesh-budget" type="number" min="1000" max="40000" step="1" inputmode="numeric" value="20000"></label>
     <label><input id="remesh-volume" type="checkbox" checked> Preserve volume by uniform scaling</label>
+    <label id="remesh-parallel-row" hidden><input id="remesh-parallel" type="checkbox"> Parallel signing (preview)</label>
     <p id="remesh-plan"></p>
     <p id="remesh-warning">Use closed, overlapping solids. Thin features can disappear. Base color carries over. Masks and face sets project to the nearest surface and may shift. Fusion renumbers sets and reveals all faces. UVs, textures, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
     <p id="remesh-result" role="status"></p>

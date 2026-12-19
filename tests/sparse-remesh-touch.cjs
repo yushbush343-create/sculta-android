@@ -16,16 +16,18 @@ const server=http.createServer((req,res)=>{
  try{
   const page=await b.newPage({hasTouch:true,viewport:{width:390,height:844}});
   page.setDefaultTimeout(12000);
+  if(process.env.SCULTA_PARALLEL_DEBUG)page.on('console',message=>console.log(message.text()));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async()=>{
+  const probeParallel=process.env.SCULTA_SPARSE_PARALLEL==='1',complex=probeParallel||process.env.SCULTA_SPARSE_COMPLEX==='1';
+  await page.evaluate(async subdivisions=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
    const old=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
-   const g=new T.BoxGeometry(2,2,2),p=g.attributes.position, colors=new Float32Array(p.count*4);
+   const g=new T.BoxGeometry(2,2,2,subdivisions,subdivisions,subdivisions),p=g.attributes.position, colors=new Float32Array(p.count*4);
    for(let i=0;i<p.count;i++)colors.set([(p.getX(i)+1)/2,(p.getY(i)+1)/2,.25,.25+.25*(p.getZ(i)+1)],4*i);
    g.setAttribute('color',new T.BufferAttribute(colors,4));
    const atlas=document.createElement('canvas');atlas.width=48;atlas.height=8;
@@ -36,12 +38,12 @@ const server=http.createServer((req,res)=>{
    }
    const map=new T.CanvasTexture(atlas);map.colorSpace=T.SRGBColorSpace;
    const uv=g.attributes.uv;
-   for(let i=0;i<uv.count;i++)uv.setX(i,(Math.floor(i/4)+.08+.84*uv.getX(i))/6);
+   for(let i=0;i<uv.count;i++)uv.setX(i,(Math.floor(i/(subdivisions+1)**2)+.08+.84*uv.getX(i))/6);
    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:'#746c58',vertexColors:true,transparent:true,map}));
    mesh.name='SparseBox';
    const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
    await onNativeImport('Sparse-box.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
-  });
+  },complex?4:1);
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'SparseBox'}).first().tap();
   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
@@ -101,9 +103,13 @@ const server=http.createServer((req,res)=>{
   await page.selectOption('#remesh-method','sparse');
   await page.selectOption('#remesh-density','16');
   await page.fill('#remesh-budget','1000');await page.tap('#remesh-preview');
-  await page.locator('#remesh-result').filter({hasText:/triangle budget.*unchanged/i}).waitFor();
+  await page.locator('#remesh-result').filter({hasText:/triangle budget.*unchanged/i}).waitFor().catch(async error=>{
+   throw Error(await page.locator('#remesh-result').textContent(),{cause:error});
+  });
   assert.deepEqual(await read(),original);
   assert.equal(await page.locator('#remesh-density option[value=auto]').count(),1,'Auto grid must be selectable in Sparse preview.');
+  assert.equal(await page.locator('#remesh-parallel').isChecked(),false);
+  if(probeParallel)await page.check('#remesh-parallel');
   await page.selectOption('#remesh-density','auto');
   await page.fill('#remesh-budget','4000');
   await page.evaluate(()=>{
@@ -114,11 +120,44 @@ const server=http.createServer((req,res)=>{
   });
   await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*16 cells.*Watertight/i}).waitFor();
+  if(probeParallel)assert.match(await page.locator('#remesh-result').textContent(),/2 signing workers/);
   const progress=await page.evaluate(()=>{observeProgress.disconnect();return remeshProgress;});
   assert.ok(progress.some(text=>/Classifying sparse blocks.*\d+\/\d+/i.test(text)),'Worker must report actual signed blocks.');
   assert.deepEqual(await read(),original);
   await page.selectOption('#remesh-density','16');
-  await page.fill('#remesh-budget','20000');await page.tap('#remesh-preview');
+  await page.fill('#remesh-budget','20000');
+  if(probeParallel){
+   await page.evaluate(()=>{
+    const RealWorker=window.Worker;
+    window.signCancellation={RealWorker,created:0,stopped:0};
+    window.Worker=class extends RealWorker{
+     constructor(url,options){
+      super(url,options);
+      this.signer=String(url).endsWith('/sparse-sign-worker.mjs');
+      if(this.signer&&++signCancellation.created===2)
+       queueMicrotask(()=>document.querySelector('#remesh-cancel').click());
+     }
+     terminate(){
+      if(this.signer)signCancellation.stopped++;
+      return super.terminate();
+     }
+    };
+   });
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const counts=await page.evaluate(()=>{
+    const {RealWorker,created,stopped}=signCancellation;
+    window.Worker=RealWorker;return {created,stopped};
+   });
+   assert.deepEqual(counts,{created:2,stopped:2});
+   assert.deepEqual(await read(),original);
+   await page.tap('#remesh-open');
+   assert.equal(await page.locator('#remesh-parallel').isChecked(),false);
+   await page.selectOption('#remesh-method','sparse');
+   await page.check('#remesh-parallel');
+   await page.selectOption('#remesh-density','16');
+  }
+  await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   assert.deepEqual(await read(),original);
   if(process.env.SCULTA_REMESH_SCREENSHOT)await page.screenshot({path:process.env.SCULTA_REMESH_SCREENSHOT});
