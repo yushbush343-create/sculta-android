@@ -219,7 +219,8 @@ function renderSculptPanel() {
   const layers=layersFor.get(viewport.selectedObject);
   const index=layers?.active??0;
   const item=layers?.items[index],opacity=item?.opacity??1,locked=!!item?.locked;
-  const busyLayer=appBusy || !active || !!viewport.sculptStroke;
+  const levelPreview=viewport.isLayerLevelPreview();
+  const busyLayer=appBusy || !active || !!viewport.sculptStroke || levelPreview;
   el('layer-index').replaceChildren(...(layers?layers.items.map((entry,i)=>new Option(sculptLayerName(entry,i),i)):[new Option('Base',0)]));
   el('layer-index').value=index;
   el('layer-count').textContent=(layers?.items.length??0)+' / 4';
@@ -237,16 +238,16 @@ function renderSculptPanel() {
   if(layers?.items.length===4)el('layer-duplicate').disabled=true;
   if(!index||locked||layers?.items[index-1]?.locked)el('layer-merge').disabled=true;
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
-  el('layer-hint').textContent=lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
+  el('layer-hint').textContent=levelPreview?'Read-only level preview. Return to the highest level to edit layers.':lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
-  renderRegions(viewport,appBusy || !active);
+  renderRegions(viewport,appBusy || !active || levelPreview);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
   const lastEdit = viewport.editHistory.at(-1);
   el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || lastEdit?.kind !== 'remesh' || levelsFor.has(lastEdit.output);
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
-  el('sculpt-status').textContent = active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
-  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
+  el('sculpt-status').textContent = levelPreview&&active ? 'READ-ONLY LEVEL PREVIEW' : active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
+  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active || levelPreview;
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob||
@@ -255,7 +256,7 @@ function renderSculptPanel() {
   el('sculpt-adaptive-detail').disabled=appBusy||!active||!!viewport.adaptiveJob;
   el('sculpt-adaptive-auto').disabled=appBusy||!active||viewport.sculptSettings.mode!=='sculpt';
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
-  el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
+  el('sculpt-hint').textContent = levelPreview&&active ? 'Return to the highest level to sculpt or paint masks.' : active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
     ? 'Drag to select through the mesh. Enabled symmetry axes mirror the selection. A second finger cancels it.'
     : active
     ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
@@ -1634,14 +1635,14 @@ function renderLevels(canSculpt) {
   }
   select.value=String(index);
   const layered=layersFor.has(mesh);
-  select.disabled=busy||!highest||layered;
+  select.disabled=busy||!highest;
   el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
   const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
   el('level-add').disabled=busy||!triangles||index!==highest||limit||layered;
   el('level-method').disabled=el('level-add').disabled;
   el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
     : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
-    : layered ? 'Bake sculpt layers to change subdivision levels.'
+    : layered ? (index===highest?'Bake layers to add a subdivision level.':'Read-only preview; fine layers are kept on Level '+highest+'.')
     : index!==highest ? 'Choose the highest level to subdivide again.'
     : limit ? 'Limit reached · 5 subdivisions or 40,000 triangles per mesh.'
     : 'Next level · '+(triangles*4).toLocaleString()+' triangles of 40,000';

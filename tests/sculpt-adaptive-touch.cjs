@@ -928,25 +928,46 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#level-select','1');
    await page.tap('#layer-add');
    assert.equal(await page.locator('#layer-index option').textContent(),'Layer 1');
-   assert.equal(await page.locator('#level-select').isDisabled(),true);
+   assert.equal(await page.locator('#level-select').isDisabled(),false);
    await page.fill('#layer-name','Fine detail');await page.tap('#layer-rename');
    await dab();const edited=await mesh();assert.notDeepEqual(edited,fine);
    await page.tap('#undo-button');assert.deepEqual(await mesh(),fine);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
+   assert.equal(await page.locator('#layer-bake').isDisabled(),true);
+   assert.equal(await page.locator('#sculpt-mask-invert').isDisabled(),true);
+   assert.deepEqual(await page.evaluate(()=>{
+    const v=qaView;
+    return [()=>v.replaceMask(new Float32Array(v.selectedObject.geometry.attributes.position.count)),
+      ()=>v.editRegion('hide'),()=>v.moveRegion('x',1)].map(fn=>{
+       try{fn();return false;}catch(error){return /highest level/.test(error.message);}
+      });
+   }),[true,true,true]);
+   await dab();assert.deepEqual(await mesh(),coarse,'The lower-level view cannot change the layered model.');
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),fine,'Undo returns to the level owning the stroke.');
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+   await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
    await page.waitForFunction(()=>Boolean(window.snapshot));
+   const project=JSON.parse(Buffer.from(await page.evaluate(()=>snapshot),'base64').toString());
+   const packed=Buffer.from(project.sceneSnapshot.data,'base64');
+   const saved=JSON.parse(packed.toString('utf8',20,20+packed.readUInt32LE(12)));
+   const levelSnapshot=saved.nodes.find(node=>node.extras?.scultaLayers).extras.scultaLevels;
+   assert.equal(levelSnapshot.active,1,'Older readers still open the correct authored level.');
+   assert.equal(levelSnapshot.layerPreview,0,'New readers know the last viewed level.');
    await page.evaluate(()=>onNativeImport('fine-layer.scultaproject','',snapshot));
-   assert.deepEqual(await mesh(),edited);
+   assert.deepEqual(await mesh(),coarse,'Reopen at the level being viewed when saved.');
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Fine detail']);
    await page.tap('#sculpt-mode-toggle');
-   assert.equal(await page.locator('#level-select').isDisabled(),true);
+   assert.equal(await page.locator('#level-select').isDisabled(),false);
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),edited,'Reopening at Base keeps the fine sculpt layer.');
    await page.tap('#layer-bake');
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
    await page.tap('#undo-button');
    assert.deepEqual(await mesh(),edited,'Undoing Bake restores the layer on its authored level.');
-   assert.equal(await page.locator('#level-select').isDisabled(),true);
-   console.log('PASS named layers on the highest level: bake, exact reopen, undo, and guarded level changes');
+   assert.equal(await page.locator('#level-select').isDisabled(),false);
+   console.log('PASS named layers on the highest level: bake, exact reopen, undo, and read-only lower-level inspection');
   }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');

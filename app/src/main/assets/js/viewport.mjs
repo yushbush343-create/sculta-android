@@ -164,7 +164,12 @@ export class ScultaViewport {
         if(layersFor.has(object)) node.extras={...node.extras,scultaLayers:packLayers(layersFor.get(object))};
         const state = levelsFor.get(object);
         if (state) {
-          node.extras = { ...node.extras, scultaLevels: packLevels(state) };
+          const saved=packLevels(state);
+          if(this.isLayerLevelPreview(object)){
+            saved.layerPreview=state.active;
+            saved.active=state.levels.length-1; // Older readers reopen the authored level.
+          }
+          node.extras = { ...node.extras, scultaLevels:saved };
           return;
         }
         const sets = object.isMesh && saveRegions(object.geometry);
@@ -566,6 +571,7 @@ export class ScultaViewport {
 
   replaceMask(next) {
     const mesh=this.selectedObject;
+    if(this.isLayerLevelPreview(mesh))throw Error('Return to the highest level to edit this layered mesh.');
     const hadMask=Boolean(mesh.userData.scultaMask);
     const before=mesh.userData.scultaMask?.slice() || new Float32Array(next.length);
     const locked=lockedVertices(mesh.geometry);
@@ -592,6 +598,7 @@ export class ScultaViewport {
 
   editRegion(operation,value) {
     const mesh=this.selectedObject;
+    if(this.isLayerLevelPreview(mesh))throw Error('Return to the highest level to edit this layered mesh.');
     const before=saveRegions(mesh.geometry);
     changeRegion(mesh.geometry,operation,mesh.userData.scultaMask,value);
     this.recordSculptEdit({mesh,regionEdit:true,before,after:saveRegions(mesh.geometry)});
@@ -600,6 +607,7 @@ export class ScultaViewport {
   }
 
   moveRegion(axis,sign) {
+    if(this.isLayerLevelPreview())throw Error('Return to the highest level to edit this layered mesh.');
     const blocked=sculptLayerShapeBlock(layersFor.get(this.selectedObject));
     if(blocked)throw Error(blocked);
     const mesh=this.selectedObject, g=mesh.geometry;
@@ -631,6 +639,7 @@ export class ScultaViewport {
   }
 
   startShape(event) {
+    if(this.isLayerLevelPreview()){this.onLayerWarning?.('Return to the highest level to edit this layered mesh.');return;}
     const mesh=this.selectedObject,geometry=mesh?.geometry;
     if(!geometry?.attributes.position)return;
     if(!geometry.boundingBox)geometry.computeBoundingBox();
@@ -733,6 +742,7 @@ export class ScultaViewport {
   }
 
   beginSculptPointer(event) {
+    if(this.isLayerLevelPreview()){this.onLayerWarning?.('Return to the highest level to edit this layered mesh.');return;}
     this.clearAdaptiveTopology();
     const found = this.sculptHitFromEvent(event);
     if (!found) return;
@@ -1154,11 +1164,15 @@ export class ScultaViewport {
     }
   }
 
+  isLayerLevelPreview(mesh=this.selectedObject){
+    const state=levelsFor.get(mesh);
+    return layersFor.has(mesh)&&!!state&&state.active<state.levels.length-1;
+  }
+
   showSculptLevel(mesh,index) {
     const state = levelsFor.get(mesh);
     const level = state?.levels[index];
     if (!Number.isInteger(index) || !level || this.sculptStroke) throw Error('Finish your stroke and choose a valid level.');
-    if(index!==state.active&&layersFor.has(mesh))throw Error('Bake sculpt layers before changing subdivision levels.');
     const geometry = level.geometry;
     const topology = buildMeshTopology(geometry.attributes.position.array,geometry.index.array);
     state.active = index;
@@ -1172,6 +1186,8 @@ export class ScultaViewport {
   }
 
   chooseSculptLevel(index) {
+    this.cancelShape();
+    this.clearAdaptiveTopology();
     this.showSculptLevel(this.selectedObject,index);
     this.onEditChange(this.describeEditState());
     this.onLevelChange?.();
@@ -1502,11 +1518,18 @@ export class ScultaViewport {
         if (project) restoreRegions(mesh.geometry,saved);
       }
       if(!mesh.isMesh)return;
+      let layerPreview;
       if(Object.hasOwn(mesh.userData,'scultaLevels')){
         const saved=mesh.userData.scultaLevels;
         delete mesh.userData.scultaLevels;
         if(project){
           const state=unpackLevels(saved);
+          if(Object.hasOwn(saved,'layerPreview')){
+            layerPreview=saved.layerPreview;
+            if(!Object.hasOwn(mesh.userData,'scultaLayers')||!Number.isInteger(layerPreview)||
+               layerPreview<0||layerPreview>=state.levels.length-1||state.active!==state.levels.length-1)
+              throw Error('Invalid sculpt layer preview level.');
+          }
           levelTriangles+=state.levels.at(-1).geometry.index.count/3;
           if(levelTriangles>60000)throw Error('Project exceeds the multiresolution triangle limit.');
           levelsFor.set(mesh,state);
@@ -1522,6 +1545,10 @@ export class ScultaViewport {
           if(mesh.isSkinnedMesh||mesh.isInstancedMesh||modifiers.has(mesh)||mesh.morphTargetInfluences?.length||
              state&&state.active!==state.levels.length-1||!mesh.geometry.index)throw Error('Incompatible sculpt layers.');
           layersFor.set(mesh,restoreLayers(data,mesh.geometry.attributes.position.array));
+          if(layerPreview!==undefined){
+            state.active=layerPreview;
+            mesh.geometry=state.levels[layerPreview].geometry;
+          }
         }
       }
     });
