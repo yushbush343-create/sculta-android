@@ -222,6 +222,25 @@ const server=http.createServer((req,res)=>{
    assert.match(rejected.message,/no longer matches/i);
    assert.ok(rejected.unchanged&&rejected.retained);
    assert.deepEqual(await mesh(),refined);
+   if(process.env.SCULTA_ADAPTIVE_STALE_INDEX==='1'){
+    const stale=await page.evaluate(()=>{
+     const view=qaView,g=view.selectedObject.geometry,idx=g.index,entry=view.sculptUndoHistory.at(-1);
+     const delta=entry.adaptiveDelta.find(([key])=>key==='indices')[1];
+     const at=idx.array.findIndex((_,i)=>!delta.runs.some(run=>i>=run.start&&i<run.start+run.after.length));
+     if(at<0)throw Error('Wrong fixture: need a triangle block outside the delta.');
+     const value=idx.array[at],count=view.sculptUndoHistory.length;
+     idx.array[at]=(value+1)%g.attributes.position.count;idx.needsUpdate=true;
+     const newer=idx.array[at];let message='';
+     try{view.stepHistory('undo');}catch(error){message=error.message;}
+     const unchanged=view.selectedObject.geometry.index===idx&&idx.array[at]===newer;
+     const retained=view.sculptUndoHistory.length===count&&view.sculptUndoHistory.at(-1)===entry&&view.sculptRedoHistory.length===0;
+     idx.array[at]=value;idx.needsUpdate=true;
+     return {message,unchanged,retained};
+    });
+    assert.match(stale.message,/no longer matches.*indices/i);
+    assert.ok(stale.unchanged&&stale.retained);
+    assert.deepEqual(await mesh(),refined);
+   }
    console.log('PASS stale topology undo refused without consuming history');
   }
   if(process.env.SCULTA_ADAPTIVE_MIXED==='1'){

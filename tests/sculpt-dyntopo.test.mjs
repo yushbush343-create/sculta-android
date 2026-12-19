@@ -398,3 +398,24 @@ test('adaptive dual UV sets interpolate separately and protect orientation in bo
  const {uv,...withoutBase}=mesh;
  assert.throws(()=>new SculptStableFaces(withoutBase),/UV set 0/i);
 });
+
+test('topology history refuses changed indices outside every saved delta block',()=>{
+ const positions=[],indices=[];
+ for(let i=0;i<24;i++){
+  const x=i*2,v=i*3;
+  positions.push(x,0,0,x+1,0,0,x,.75,0);
+  indices.push(v,v+1,v+2);
+ }
+ const before={positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+ const after=splitSculptEdge(before,69,70),delta=dyn.createSculptTopologyDelta(before,after);
+ const indexDelta=delta.find(([key])=>key==='indices')[1];
+ assert.ok(indexDelta.runs.every(run=>run.start>2),'drift must occur outside retained blocks');
+ const drift={...after,indices:after.indices.slice()};
+ drift.indices[0]=after.positions.length/3-1;
+ assert.throws(()=>dyn.applySculptTopologyDelta(drift,delta,'before'),/indices.*no longer matches|no longer matches.*indices/i);
+ const driftRedo={...before,indices:before.indices.slice()};
+ driftRedo.indices.set([1,2,0]); // Still a valid face, but not the recorded index layout.
+ assert.throws(()=>dyn.applySculptTopologyDelta(driftRedo,delta,'after'),/indices.*no longer matches|no longer matches.*indices/i);
+ assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+ assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+});
