@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'), http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
 const assets=path.resolve(__dirname,'../app/src/main/assets');
+const textured=process.env.SCULTA_ADAPTIVE_UV==="1";
 const rgb=process.env.SCULTA_ADAPTIVE_RGB==="1";
 const profile=process.env.SCULTA_ADAPTIVE_PROFILE==="1";
 const segments=Number(process.env.SCULTA_ADAPTIVE_SEGMENTS??4);
@@ -23,7 +24,7 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({segments,profile,rgb})=>{
+  await page.evaluate(async ({segments,profile,rgb,textured})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -57,13 +58,21 @@ const server=http.createServer((req,res)=>{
      }
      g.setAttribute('color',new T.BufferAttribute(color,3));
     }
-    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:painted}));mesh.name='Adaptive fixture';
+    const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:painted});
+    if(withUV==='texture'||withUV==='secondary'){
+     const image=document.createElement('canvas');image.width=image.height=8;
+     const ctx=image.getContext('2d');ctx.fillStyle='#6ac8af';ctx.fillRect(0,0,8,8);
+     ctx.fillStyle='#294471';ctx.fillRect(0,0,4,4);ctx.fillRect(4,4,4,4);
+     material.map=new T.CanvasTexture(image);material.map.colorSpace=T.SRGBColorSpace;
+     if(withUV==='secondary'){g.setAttribute('uv1',g.attributes.uv.clone());material.map.channel=1;}
+    }
+    const mesh=new T.Mesh(g,material);mesh.name='Adaptive fixture';
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
     const ascii=Array.from(bytes,x=>String.fromCharCode(x)).join('');
     await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
    };
-   await loadAdaptiveFixture(false,segments,rgb);
-  },{segments,profile,rgb});
+   await loadAdaptiveFixture(textured?'texture':false,segments,rgb);
+  },{segments,profile,rgb,textured});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -77,7 +86,7 @@ const server=http.createServer((req,res)=>{
   const mesh=()=>page.evaluate(()=>{
    const m=qaView.selectedObject,g=m.geometry;
    return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),mask:Array.from(m.userData.scultaMask??[]),
-    colors:Array.from(g.attributes.color?.array??[]),colorMaterial:m.material.vertexColors};
+    colors:Array.from(g.attributes.color?.array??[]),colorMaterial:m.material.vertexColors,uv:Array.from(g.attributes.uv?.array??[]),textured:!!m.material.map};
   });
   await page.evaluate(()=>{
    const selected=qaView.selectedObject;
@@ -134,6 +143,14 @@ const server=http.createServer((req,res)=>{
   }
   if(segments===4)assert.ok(refined.idx.length>before.idx.length);
   else if(segments>=48)assert.ok(refined.idx.length<before.idx.length);
+  if(textured){
+   assert.ok(before.textured&&refined.textured);
+   assert.equal(refined.uv.length,refined.p.length/3*2);
+   if(segments===4)for(let i=0;i<25;i++)if(i<5||i>=20||i%5===0||i%5===4){
+    assert.deepEqual(refined.uv.slice(i*2,i*2+2),before.uv.slice(i*2,i*2+2));
+    assert.deepEqual(refined.p.slice(i*3,i*3+3),before.p.slice(i*3,i*3+3));
+   }
+  }
   assert.equal(refined.mask[0],1);assert.deepEqual(refined.p.slice(0,3),before.p.slice(0,3));
   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
@@ -143,6 +160,19 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>!!window.snapshot),true);
   await page.evaluate(()=>onNativeImport('adaptive.scultaproject','',snapshot));
   assert.deepEqual(await mesh(),refined);
+  if(textured){
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   for(let i=0;i<50&&!await page.evaluate(()=>!!window.snapshot);i++)await page.waitForTimeout(100);
+   const file=Buffer.from(await page.evaluate(()=>window.snapshot),'base64');
+   const json=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
+   const primitive=json.meshes[0].primitives[0];
+   assert.ok(primitive.attributes.TEXCOORD_0>=0);
+   if(rgb)assert.ok(primitive.attributes.COLOR_0>=0);
+   assert.ok(json.materials[primitive.material].pbrMetallicRoughness.baseColorTexture.index>=0);
+   assert.ok(json.images[0].bufferView>=0);
+   if(process.env.SCULTA_ADAPTIVE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_ADAPTIVE_EXPORT_PATH,file);
+  }
   await page.tap('#sculpt-mode-toggle');await dab();
   const beforeCancel=await mesh();
   await page.evaluate(()=>{
@@ -191,16 +221,16 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(afterPaintedEdit.idx,beforePaintedEdit.idx);
    assert.deepEqual(afterPaintedEdit.colors.slice(0,3),[.125,.25,.5]);
   }
-  await page.evaluate(()=>loadAdaptiveFixture(true));await page.tap('#run-button');
+  await page.evaluate(()=>loadAdaptiveFixture('secondary'));await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.tap('#sculpt-mode-toggle');await dab();
   const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
-  await page.locator('#sculpt-adaptive-status').filter({hasText:'untextured static mesh'}).waitFor();
+  await page.locator('#sculpt-adaptive-status').filter({hasText:/untextured static mesh|UV set|UV coordinate set/}).waitFor();
   assert.deepEqual(await mesh(),beforeGuard);
   assert.deepEqual(errors,[]);
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   assert.ok(timings.elapsedMs>0&&timings.maxGapMs>0);
   console.log(JSON.stringify({vertices:before.p.length/3,indicesBefore:before.idx.length,indicesAfter:refined.idx.length,...timings}));
-  console.log('PASS: touching a brush on an untextured mesh, worker refine, exact undo/redo, project reopen',before.idx.length,refined.idx.length);
+  console.log('PASS: adaptive touch refine, exact undo/redo, project reopen and interruption guards',before.idx.length,refined.idx.length);
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

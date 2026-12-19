@@ -83,8 +83,9 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Preserve normalized per-vertex RGB through stable topology splits and collapses, worker transfers, and exact delta undo/redo. Legacy reference operations still reject attributes they cannot preserve.~~
 - [x] ~~Expose normalized RGB preservation in Sculpt for indexed vertex-painted meshes. Chromium checks masks and RGB across refine, exact undo/redo and project reopen; stale worker output cannot overwrite a newer color version.~~
 - [x] ~~Stable topology UV foundation: interpolate chart interiors, protect open/seam vertices, refuse inverted or degenerate UV triangles, and preserve UVs in worker buffers and history. Test two coincident chart boundaries with mirrored UVs.~~
-- [ ] Expose UV preservation in the viewport; multi-UV, RGBA and symmetry are still unsupported.
-- [ ] Extend support beyond indexed, untextured static meshes without symmetry.
+- [x] ~~Expose single-chart-set UV0 refinement for static textured meshes. Chromium verified protected open chart boundaries and exact undo/redo/reopen on textured fixtures. Blender reopened a Sculta export with 40 faces, UV0, RGB and an embedded base color texture.~~
+- [ ] Multi-UV, RGBA and symmetry remain unsupported.
+- [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.

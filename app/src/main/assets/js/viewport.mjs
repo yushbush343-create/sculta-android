@@ -811,14 +811,17 @@ export class ScultaViewport {
   }
 
   adaptiveMeshData(mesh){
-    const g=mesh.geometry, mask=mesh.userData.scultaMask, color=g.attributes.color;
+    const g=mesh.geometry, mask=mesh.userData.scultaMask;
     const data={positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
-    if(color){
-      const colors=new Float32Array(color.count*3);
-      for(let i=0;i<color.count;i++){
-        colors[i*3]=color.getX(i);colors[i*3+1]=color.getY(i);colors[i*3+2]=color.getZ(i);
+    for(const [attribute,key,width] of [['color','colors',3],['uv','uv',2]]){
+      const input=g.attributes[attribute];
+      if(!input)continue;
+      const values=new Float32Array(input.count*width);
+      for(let i=0;i<input.count;i++){
+        values[i*width]=input.getX(i);values[i*width+1]=input.getY(i);
+        if(width===3)values[i*width+2]=input.getZ(i);
       }
-      data.colors=colors;
+      data[key]=values;
     }
     return data;
   }
@@ -827,13 +830,15 @@ export class ScultaViewport {
     const g=mesh?.geometry;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
       !(g.attributes.position?.array instanceof Float32Array)||
-      Object.keys(g.attributes).some(k=>!['position','normal','color'].includes(k))||
+      Object.keys(g.attributes).some(k=>!['position','normal','color','uv'].includes(k))||
       g.attributes.color&&(g.attributes.color.itemSize!==3||g.attributes.color.count!==g.attributes.position.count)||
+      g.attributes.uv&&(g.attributes.uv.itemSize!==2||g.attributes.uv.count!==g.attributes.position.count)||
       Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
-      Object.values(mesh.material??{}).some(value=>value?.isTexture)||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
       levelsFor.has(mesh)||regions.has(g))
-      throw new Error('Adaptive refine needs an indexed, untextured static mesh without layers, face groups or modifiers.');
+      throw new Error('Adaptive refine needs an indexed static mesh with at most one UV set and no layers, face groups or modifiers.');
+    if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&(!g.attributes.uv||(value.channel??0)!==0)))
+      throw new Error('Adaptive refine supports textures on UV set 0 only.');
     if(this.sculptSettings.symmetry.length)throw new Error('Turn off symmetry for this experimental topology pass.');
   }
 
@@ -849,7 +854,10 @@ export class ScultaViewport {
   applyAdaptiveMesh(mesh,data,prepared){
     const colors=data.colors;
     if(colors&&(!(colors instanceof Float32Array)||colors.length!==data.positions.length))throw new TypeError('Invalid adaptive RGB buffers.');
-    this.replaceMeshBuffers(mesh,data.positions,data.indices,undefined,prepared);
+    const uv=data.uv;
+    if(uv&&(!(uv instanceof Float32Array)||uv.length!==data.positions.length/3*2))throw new TypeError('Invalid adaptive UV buffers.');
+    this.replaceMeshBuffers(mesh,data.positions,data.indices,uv,prepared);
+    if(!uv)mesh.geometry.deleteAttribute('uv');
     if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
     else mesh.geometry.deleteAttribute('color');
     if(data.mask)mesh.userData.scultaMask=data.mask;
@@ -867,8 +875,9 @@ export class ScultaViewport {
       throw new Error('Finish a brush stroke on the selected mesh first.');
     if(this.adaptiveJob)throw new Error('A topology job is already running.');
     this.requireAdaptiveMesh(mesh);
-    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color;
-    const pv=p.version,iv=i.version,cv=c?.version??c?.data?.version;
+    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv;
+    const version=attr=>attr?.version??attr?.data?.version;
+    const pv=p.version,iv=i.version,cv=version(c),uv=version(u);
     const source=this.adaptiveMeshData(mesh), mask=source.mask?.slice();
     const job={};this.adaptiveJob=job;
     this.adaptiveWorker??=new SculptTopologyWorker();
@@ -877,7 +886,7 @@ export class ScultaViewport {
         targetLength:anchor.radius*.55,maxOperations:4});
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
-        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||(c?.version??c?.data?.version)!==cv)
+        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv)
         throw new DOMException('Sculpting state changed.','AbortError');
       const liveMask=mesh.userData.scultaMask;
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
@@ -1758,7 +1767,7 @@ export class ScultaViewport {
     if(prepared&&(!(prepared.normals instanceof Float32Array)||prepared.normals.length!==positions.length||
       ![prepared.min,prepared.max,prepared.center].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
       !Number.isFinite(prepared.radius)||prepared.radius<0))throw new TypeError('Invalid worker render buffers.');
-    if(uv) geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    if(uv) geometry.setAttribute('uv',prepared?new THREE.BufferAttribute(uv,2):new THREE.Float32BufferAttribute(uv,2));
     else if(geometry.attributes.uv?.count!==count) geometry.deleteAttribute('uv');
     if (geometry.getAttribute('position').count !== count || geometry.index?.count !== indices?.length) {
       // Three.js reuses an existing normal buffer even when its size is stale.
