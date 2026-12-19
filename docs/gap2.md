@@ -91,6 +91,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Schedule mirrored split/collapse pairs around a brush point, refresh only changed candidates, and enforce budgets for two edits at once. Tests cover consecutive splits, collapse, a protected counterpart and insufficient capacity.~~
 - [x] ~~Route explicit one-axis mirror jobs through the adaptive worker and preserve combined operation/mesh caps and render buffers.~~
 - [x] ~~Expose one-axis adaptive symmetry in Sculpt for validated symmetric meshes. The worker uses the brush’s local mirror plane. Chromium touch verified paired geometry, exact undo/redo and project reopen, and refused asymmetric geometry and multiple axes.~~
+- [x] ~~Separate edge density from brush footprint: offer Fine, Balanced and Coarse targets, preserve the existing default, and distinguish a blocked capacity from no safe edits. Chromium verified Fine enables a paired edit without changing brush radius.~~
 - [ ] Measure larger symmetric meshes, verify native Android behavior, and expand multi-UV or multi-axis support only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.

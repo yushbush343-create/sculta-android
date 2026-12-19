@@ -53,7 +53,9 @@ const server=http.createServer((req,res)=>{
    const g=qaMirrorView.selectedObject.geometry;
    return {p:Array.from(g.attributes.position.array),i:Array.from(g.index.array)};
   });
-  await page.locator('#sculpt-radius').evaluate(e=>{e.value='.20';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  assert.equal(await page.locator('#sculpt-adaptive-detail').count(),1,'Adaptive refine needs a detail control.');
+  await page.selectOption('#sculpt-adaptive-detail','fine');
+  const radius=await page.locator('#sculpt-radius').inputValue();
   const rest=await read();await dab();const before=await read();
   assert.notDeepEqual(before.p,rest.p);
   assert.equal(await page.evaluate(()=>mirrorCheck()),50);
@@ -61,6 +63,7 @@ const server=http.createServer((req,res)=>{
   await page.tap('#sculpt-adaptive');
   const status=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|No safe|mirror|budget/i});
   await status.waitFor();assert.match(await status.textContent(),/Applied/);
+  assert.equal(await page.locator('#sculpt-radius').inputValue(),radius);
   const edited=await read();
   assert.notEqual(edited.i.length,before.i.length);
   assert.equal(await page.evaluate(()=>mirrorCheck()),edited.p.length/3);

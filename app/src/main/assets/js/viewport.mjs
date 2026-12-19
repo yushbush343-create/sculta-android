@@ -874,7 +874,10 @@ export class ScultaViewport {
     this.selectionBox?.update();
   }
 
-  async refineLastSculptStroke(){
+  async refineLastSculptStroke(detail='balanced'){
+    const targets={fine:.34,balanced:.55,coarse:.85};
+    if(!Object.hasOwn(targets,detail))throw new RangeError('Choose Fine, Balanced or Coarse edge detail.');
+    const ratio=targets[detail];
     const anchor=this.adaptiveAnchor,mesh=this.selectedObject;
     if(!this.sculptMode||this.sculptSettings.mode!=='sculpt'||this.sculptStroke||anchor?.mesh!==mesh)
       throw new Error('Finish a brush stroke on the selected mesh first.');
@@ -890,7 +893,7 @@ export class ScultaViewport {
     this.adaptiveWorker??=new SculptTopologyWorker();
     try{
       const result=await this.adaptiveWorker.run(source,{center:anchor.position,radius:anchor.radius,
-        targetLength:anchor.radius*.55,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})});
+        targetLength:anchor.radius*ratio,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})});
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
         g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv)
@@ -899,13 +902,14 @@ export class ScultaViewport {
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
         throw new DOMException('Mask changed.','AbortError');
       this.requireAdaptiveMesh(mesh);
-      if(!result.operations)return 0;
+      const outcome={operations:result.operations,budgetLimited:result.budgetLimited};
+      if(!result.operations)return outcome;
       const delta=createSculptTopologyDelta(source,result.mesh);
       this.applyAdaptiveMesh(mesh,result.mesh,result.render);
       this.recordSculptEdit({mesh,adaptiveDelta:delta});
       this.hasEdits=true;
       this.onEditChange(this.describeEditState());
-      return result.operations;
+      return outcome;
     }finally{if(this.adaptiveJob===job)this.adaptiveJob=null;}
   }
 

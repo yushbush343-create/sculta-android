@@ -237,6 +237,7 @@ function renderSculptPanel() {
   el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob||
     viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>1;
   el('sculpt-adaptive-cancel').disabled=!viewport.adaptiveJob;
+  el('sculpt-adaptive-detail').disabled=appBusy||!active||!!viewport.adaptiveJob;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
     ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'
@@ -1010,10 +1011,12 @@ el('sculpt-adaptive').addEventListener('click',async()=>{
   const status=el('sculpt-adaptive-status');
   status.textContent='Refining around the last stroke…';
   try{
-    const pending=viewport.refineLastSculptStroke();renderSculptPanel();
-    const edits=await pending;
-    status.textContent=edits?'Applied '+edits+' local topology edits. Undo restores the prior mesh.':'No safe local topology edits were needed.';
-    if(edits)scheduleCheckpoint();
+    const pending=viewport.refineLastSculptStroke(el('sculpt-adaptive-detail').value);renderSculptPanel();
+    const {operations,budgetLimited}=await pending;
+    status.textContent=operations?'Applied '+operations+' local topology edits. Undo restores the prior mesh.':
+      budgetLimited?'Mesh limit reached. Try a coarser detail setting or a smaller mesh.':
+      'No safe local topology edits at this detail setting.';
+    if(operations)scheduleCheckpoint();
   }catch(error){status.textContent=error.name==='AbortError'?'Refine cancelled.':error.message;}
   finally{renderSculptPanel();}
 });
