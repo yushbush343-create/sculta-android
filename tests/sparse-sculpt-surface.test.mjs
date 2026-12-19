@@ -132,3 +132,38 @@ test('explicit triangle and quad cell lists still reject a duplicate in a negati
  assert.throws(()=>surface.reconstructSparseSurface(field,{candidateCells}),/duplicate sparse candidate cell/i);
  assert.throws(()=>surface.reconstructSparseQuads(field,{candidateCells}),/duplicate voxel quad candidate cell/i);
 });
+
+test('packed lattice crossing identities agree across shared edges without colliding at distant coordinates',()=>{
+ const {sparseLatticeCrossingKey:key}=surface;
+ const seen=new Set();
+ for(const start of [[0,0,0],[-1,-1,-1],[-16385,0,0],[16383,16383,16383],
+   [-16384,-16384,-16384],[16384,0,0],[1000000000,-1000000000,1]]){
+  const local=new Set();
+  for(let z=-1;z<=1;z++)for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++){
+   const end=start.map((v,i)=>v+[x,y,z][i]),id=key(start,end);
+   assert.equal(id,key(end,start));
+   assert.ok(!local.has(id),'Different edges at the same point must keep distinct IDs.');
+   local.add(id);
+  }
+  assert.equal(local.size,27);
+  const id=key(start,start);
+  assert.ok(!seen.has(id),'Lattice points near key range limits must remain distinct.');
+  seen.add(id);
+ }
+ assert.equal(typeof key([0,0,0],[1,-1,1]),'number');
+ assert.equal(typeof key([16384,0,0],[16385,0,0]),'string');
+});
+
+test('distant lattice fallback keeps the same triangle and quad reconstruction after recentering',()=>{
+ const source=volume((x,y,z)=>Math.hypot(x-.17,y+.23,z-.31)-2.52);
+ const distant=new SparseSculptVolume(),offset=[32768,-32768,524288];
+ for(const [x,y,z,d] of source.samples())distant.set(x+offset[0],y+offset[1],z+offset[2],d);
+ const origin=offset.map(v=>-v);
+ for(const reconstruct of [surface.reconstructSparseSurface,surface.reconstructSparseQuads]){
+  const a=reconstruct(source),b=reconstruct(distant,{origin});
+  assert.deepEqual(a.indices??a.faces,b.indices??b.faces);
+  const p=a.positions??a.points.flat(),q=b.positions??b.points.flat();
+  assert.equal(p.length,q.length);
+  assert.ok(p.every((v,i)=>Math.abs(v-q[i])<3e-7));
+ }
+});

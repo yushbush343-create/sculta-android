@@ -8,6 +8,20 @@ import {SparseSculptVolume,SparseCapacityError,SparseCellVisits} from './sparse-
 const OFFSETS=[[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
 const TETS=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
 const key=p=>p.join(',');
+
+// A sorted lattice corner and one of its 27 unit offsets identify a crossing
+// edge (or an exact-zero lattice point). The normal grid key fits exactly in
+// a JS number; unusually distant signed coordinates keep a string fallback.
+const GRID_KEY_BASE=32768,GRID_KEY_BIAS=GRID_KEY_BASE/2;
+function latticeKey([x,y,z],offset){
+ if(x>=-GRID_KEY_BIAS&&x<GRID_KEY_BIAS&&y>=-GRID_KEY_BIAS&&y<GRID_KEY_BIAS&&z>=-GRID_KEY_BIAS&&z<GRID_KEY_BIAS)
+  return (((x+GRID_KEY_BIAS)*GRID_KEY_BASE+y+GRID_KEY_BIAS)*GRID_KEY_BASE+z+GRID_KEY_BIAS)*32+offset;
+ return x+':'+y+':'+z+':'+offset;
+}
+export function sparseLatticeCrossingKey(a,b){
+ if(a[0]>b[0]||a[0]===b[0]&&(a[1]>b[1]||a[1]===b[1]&&a[2]>b[2]))[a,b]=[b,a];
+ return latticeKey(a,13+9*(b[0]-a[0])+3*(b[1]-a[1])+b[2]-a[2]);
+}
 const NEIGHBORS=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 function gridCheck(p){
  if(p.some(v=>Math.abs(v)>1e9))throw new RangeError('Sparse surface exceeds the grid coordinate range.');
@@ -58,7 +72,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
  function vertex(a,b,da,db){
   // Multiple sign-changing lattice edges may end at the same exact-zero node.
   const zero=da===0?a:db===0?b:null;
-  const ka=key(a),kb=key(b),id=zero?'v:'+key(zero):ka<kb?ka+'|'+kb:kb+'|'+ka;
+  const id=zero?latticeKey(zero,13):sparseLatticeCrossingKey(a,b);
   const saved=edgeVertices.get(id);
   if(saved!==undefined)return saved;
   if(vertices.length>=maxVertices)throw new SparseCapacityError('Sparse surface vertex budget exceeded.');
@@ -72,7 +86,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   const normal=cross(subtract(vertices[b],vertices[a]),subtract(vertices[c],vertices[a]));
   const side=dot(normal,outward);
   if(side===0)return; // Exact-zero collapse has no surface area.
-  const identity=[a,b,c].sort((x,y)=>x-y).join(':');
+  const lo=Math.min(a,b,c),hi=Math.max(a,b,c),identity=(lo*maxVertices+a+b+c-lo-hi)*maxVertices+hi;
   if(faceKeys.has(identity))return;
   if(faces.length/3>=maxTriangles)throw new SparseCapacityError('Sparse surface triangle budget exceeded.');
   faceKeys.add(identity);
@@ -166,7 +180,7 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
     if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
       throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cell. Try a different grid density.');
     if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
-    cellVertices.set(key(base),points.length);
+    cellVertices.set(latticeKey(base,13),points.length);
     onCell?.(base);
     const mean=[0,0,0];let count=0;
     for(const [a,b] of CELL_EDGES){
@@ -175,7 +189,8 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
       const t=values[a]===values[b] ? .5 : values[a]/(values[a]-values[b]);
       for(let k=0;k<3;k++)mean[k]+=p[k]+(q[k]-p[k])*t;
       count++;
-      cuts.set(key(p)+':'+axis,{p,axis,outward:signs[a]});
+      const id=latticeKey(p,13+3**(2-axis));
+      if(!cuts.has(id))cuts.set(id,{p,axis,outward:signs[a]});
     }
     // Bias very slightly into the owning cell: exact-zero corners cannot
     // leave coincident vertices in two neighboring cell interiors.
@@ -202,7 +217,7 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
     const u=(axis+1)%3,v=(axis+2)%3;
     const face=[[1,1],[0,1],[0,0],[1,0]].map(([a,b])=>{
       const base=p.slice();base[u]-=a;base[v]-=b;
-      return cellVertices.get(key(base));
+      return cellVertices.get(latticeKey(base,13));
     });
     if(face.some(id=>id===undefined))throw Error('Voxel quads did not close around a grid edge.');
     if(faces.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
