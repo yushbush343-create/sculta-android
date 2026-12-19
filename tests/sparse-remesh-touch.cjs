@@ -817,7 +817,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-density','16');
-   const budget=wrapped?6000:mixed?2600:reduce?(textured?2600:2400):8000;
+   const budget=wrapped?Number(process.env.SCULTA_WRAPPED_SHELL_BUDGET??6000):mixed?2600:reduce?(textured?2600:2400):8000;
    await page.fill('#remesh-budget',String(budget));
    if(wrapped)await page.selectOption('#remesh-sign-mode','scanline');
    await page.check('#remesh-local-shells');

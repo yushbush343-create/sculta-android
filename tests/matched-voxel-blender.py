@@ -6,7 +6,7 @@ from mathutils.geometry import barycentric_transform
 
 source, result, *options = sys.argv[sys.argv.index('--')+1:]
 mode = options[0] if options else ''
-assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere')
+assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere','--wrapped-shells')
 curved=bool(mode)
 
 def model(path):
@@ -67,11 +67,46 @@ reference_uv=[{layer.name:[Vector((layer.data[i].uv.x,layer.data[i].uv.y,0)) for
 base=BVHTree.FromPolygons(pts,tris,all_triangles=True)
 if curved:samples=pts+[sum((pts[i] for i in t),Vector())/3 for t in tris]
 before=capture(obj,base)
-obj.data.remesh_voxel_size=2/24 if curved and mode not in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere') else .125
-obj.data.use_remesh_preserve_volume=True
-obj.data.use_remesh_preserve_attributes=True
-status=bpy.ops.object.voxel_remesh()
-assert 'FINISHED' in status,status
+def remesh(obj, spacing):
+    bpy.context.view_layer.objects.active=obj
+    obj.data.remesh_voxel_size=spacing
+    obj.data.use_remesh_preserve_volume=True
+    obj.data.use_remesh_preserve_attributes=True
+    status=bpy.ops.object.voxel_remesh()
+    assert 'FINISHED' in status,status
+
+if mode=='--wrapped-shells':
+    # Split exact render seams before separating disconnected solids. The
+    # baseline uses the same world-space spacing on each source component.
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.remove_doubles(threshold=1e-6)
+    bpy.ops.mesh.separate(type='LOOSE')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    parts=sorted((obj for obj in bpy.context.scene.objects if obj.type=='MESH'),key=lambda obj:-obj.dimensions.x)
+    assert len(parts)==2
+    for part,spacing in zip(parts,(.125,.03125)):
+        bpy.ops.object.select_all(action='DESELECT')
+        part.select_set(True)
+        remesh(part,spacing)
+    for part in parts:part.select_set(True)
+    bpy.context.view_layer.objects.active=parts[0]
+    bpy.ops.object.join()
+    blender=capture(parts[0],base)
+    sculta=capture(model(result),base)
+    assert len(before['uvLayers'])==2 and before['triangles']==1344
+    assert before['uvLayers']==sculta['uvLayers']==blender['uvLayers']
+    assert sculta['triangles'] in (3200,6000) and blender['triangles']>0
+    assert sculta['closedWelded'] and blender['closedWelded']
+    assert sculta['samples']==2*sculta['triangles'] and blender['samples']==2*blender['triangles']
+    assert abs(sculta['volume']-before['volume'])<1e-4
+    assert before['images']==sculta['images']==blender['images']
+    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.008
+    print('MATCHED_VOXEL',json.dumps({'version':bpy.app.version_string,'source':before,'Sculta':sculta,
+          'Blender':blender,'spacing':[.125,.03125],'uvErrorThreshold':1/32},sort_keys=True))
+    sys.exit(0)
+
+remesh(obj, 2/24 if curved and mode not in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere') else .125)
 blender=capture(obj,base)
 sculta=capture(model(result),base)
 assert before['triangles']==(528 if mode=='--sphere' else 624 if mode in ('--capsule','--capsule-tight') else 672 if curved else 12) and len(before['uvLayers'])==2
