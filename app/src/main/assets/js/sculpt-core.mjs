@@ -233,6 +233,8 @@ export function applySculptBrushSample({
     frameSide[0]*direction[1]-frameSide[1]*direction[0]
   ]:null;
   const mirrorOrigin = vector3(symmetryOrigin, 'Symmetry origin');
+  const mirrorAxes=symmetry.map(axis=>'xyz'.indexOf(axis));
+  const fixedPlane=positions instanceof Float32Array?mirrorOrigin.map(Math.fround):mirrorOrigin;
   const centers = [{ center: origin, normal: direction, drag, parity:1, signs:[1,1,1] }];
   let stampWeight;
   if(alpha==='stamp') {
@@ -406,6 +408,9 @@ export function applySculptBrushSample({
         if(length>limit)delta=delta.map(v=>v*limit/length);
       }
     }
+    // An on-plane vertex maps to itself. The strongest stamp can win the
+    // overlap and still must not move this fixed point across the plane.
+    for(const axis of mirrorAxes)if(positions[offset+axis]===fixedPlane[axis])delta[axis]=0;
     if (delta.every((value) => Math.abs(value) <= 1e-8)) continue;
     if (!stroke.before.has(vertex)) stroke.before.set(vertex, point);
     if(staged)staged.push(vertex,delta);

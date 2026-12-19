@@ -331,6 +331,26 @@ const server=http.createServer((req,res)=>{
     await page.uncheck('#sculpt-symmetry-x');
     console.log('PASS mode and symmetry edits cancel uncommitted pen dabs');
    }
+   if(process.env.SCULTA_GRAB_MIRROR_SEAM==='1'){
+    await page.tap('[data-view=front]');
+    await page.check('#sculpt-symmetry-x');
+    await page.selectOption('#sculpt-brush','grab');
+    await contact('pointerdown','pen',78,1,5);
+    await contact('pointermove','pen',78,1,25);
+    await contact('pointerup','pen',78,0,25);
+    const grabbed=await mesh();
+    assert.notDeepEqual(grabbed,plain);
+    const seam=plain.p.filter((v,i)=>i%3===0&&v===0);
+    assert.ok(seam.length>0);
+    assert.ok(plain.p.every((x,i)=>i%3!==0||x!==0||grabbed.p[i]===0),
+      'Mirrored Grab must not pull the original seam off the symmetry plane.');
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),grabbed);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.selectOption('#sculpt-brush','draw');
+    await page.uncheck('#sculpt-symmetry-x');
+    console.log('PASS live mirrored Grab keeps the center seam and exact history');
+   }
    if(process.env.SCULTA_SHAPE_PRESSURE_BRIDGE==='1'){
     assert.ok(segments>=32,'Use a dense mesh to measure the pressure ramp.');
     await page.tap('[data-view=front]');

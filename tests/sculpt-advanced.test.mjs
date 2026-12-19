@@ -90,6 +90,32 @@ test('reflected rotation reverses handedness, and cancellation restores both sid
   assert.deepEqual(positions,initial);
 });
 
+test('overlapping mirrored Grab preserves the fixed symmetry plane without freezing tangent motion',()=>{
+ const initial=new Float32Array([1.25,0,0,.75,0,0,1,0,0,1,.2,0]);
+ const params={center:[1.18,0,0],normal:[0,0,1],radius:.6,strength:.8,brush:'grab',
+  grabDelta:[.2,.1,0],symmetry:['x'],symmetryOrigin:[1,0,0]};
+ const positions=initial.slice();
+ const stroke=beginSculptStroke('mirrored grab');
+ applySculptBrushSample({...params,positions,stroke});
+ assert.ok(positions[0]>1.25&&positions[3]<.75);
+ assert.ok(Math.abs(positions[0]+positions[3]-2)<1e-7);
+ assert.equal(positions[6],1);
+ assert.equal(positions[9],1);
+ assert.ok(positions[7]>0&&positions[10]>.2);
+ const unsymmetrical=initial.slice();
+ applySculptBrushSample({...params,symmetry:[],positions:unsymmetrical,stroke:beginSculptStroke('grab')});
+ assert.ok(unsymmetrical[6]>1);
+});
+test('mirrored brush pins exactly stored coordinates on a fractional plane, not neighboring vertices',()=>{
+ const x=Math.fround(.1),near=Math.fround(.100001);
+ const positions=new Float32Array([x,0,0,near,0,0,.2,0,0]);
+ applySculptBrushSample({positions,stroke:beginSculptStroke('fractional plane'),
+  center:[.125,0,0],normal:[0,0,1],radius:.5,brush:'grab',
+  grabDelta:[.1,.1,0],symmetry:['x'],symmetryOrigin:[.1,0,0]});
+ assert.equal(positions[0],x);
+ assert.ok(positions[1]>0);
+ assert.ok(positions[3]>near);
+});
 test('invalid rotation settings cannot corrupt vertices',()=>{
   assert.throws(()=>sample('rotate',{rotation:NaN}),/rotation/);
 });
