@@ -1003,6 +1003,7 @@ const server=http.createServer((req,res)=>{
    const curvedDensity=process.env.SCULTA_CURVED_DENSITY??'24';
    await page.selectOption('#remesh-density',curvedDensity);
    await page.selectOption('#remesh-sign-mode','scanline');
+   if(process.env.SCULTA_CURVED_HIERARCHICAL==='1')await page.check('#remesh-hierarchical');
    if(process.env.SCULTA_CURVED_MIXED==='1')await page.check('#remesh-mixed-cells');
    if(process.env.SCULTA_CURVED_BUDGET){
     await page.fill('#remesh-budget',process.env.SCULTA_CURVED_BUDGET);
@@ -1040,6 +1041,14 @@ const server=http.createServer((req,res)=>{
    if(process.env.SCULTA_CURVED_BUDGET)assert.equal(after.idx.length/3,Number(process.env.SCULTA_CURVED_BUDGET));
    await page.tap('#undo-button');assert.deepEqual(await read(),before);
    await page.tap('#redo-button');assert.deepEqual(await read(),after);
+   if(process.env.SCULTA_CURVED_HIERARCHICAL==='1'){
+    const stats=await page.evaluate(()=>remeshHierarchy);
+    assert.ok(stats?.candidateCells>0&&stats.candidateCellBytes>0,JSON.stringify(stats));
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+    await page.evaluate(()=>onNativeImport('Curved-hierarchical.scultaproject','',snapshot));
+    assert.deepEqual(await read(),after);
+   }
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','glb');await page.tap('#export-button');
    const result=await waitSnapshot();

@@ -6,7 +6,7 @@ from mathutils.geometry import barycentric_transform
 
 source, result, *options = sys.argv[sys.argv.index('--')+1:]
 mode = options[0] if options else ''
-assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere','--wrapped-shells')
+assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed','--curved-budget','--curved-tight','--capsule','--capsule-tight','--capsule-hierarchical','--capsule-hierarchical-mixed','--sphere','--wrapped-shells')
 curved=bool(mode)
 
 def model(path):
@@ -106,24 +106,29 @@ if mode=='--wrapped-shells':
           'Blender':blender,'spacing':[.125,.03125],'uvErrorThreshold':1/32},sort_keys=True))
     sys.exit(0)
 
-remesh(obj, 2/24 if curved and mode not in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere') else .125)
+remesh(obj, 2/24 if curved and mode not in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--capsule-hierarchical','--capsule-hierarchical-mixed','--sphere') else .125)
 blender=capture(obj,base)
 sculta=capture(model(result),base)
-assert before['triangles']==(528 if mode=='--sphere' else 624 if mode in ('--capsule','--capsule-tight') else 672 if curved else 12) and len(before['uvLayers'])==2
+assert before['triangles']==(528 if mode=='--sphere' else 624 if mode.startswith('--capsule') else 672 if curved else 12) and len(before['uvLayers'])==2
 assert before['overOneTexel']==0
-expected_faces={'':3072,'--curved':9784,'--curved-coarse':4464,'--curved-mixed':3328,'--curved-budget':3000,'--curved-tight':1600,'--capsule':3028,'--capsule-tight':1600,'--sphere':1600}
+expected_faces={'':3072,'--curved':9784,'--curved-coarse':4464,'--curved-mixed':3328,'--curved-budget':3000,'--curved-tight':1600,'--capsule':3028,'--capsule-tight':1600,'--capsule-hierarchical':3028,'--capsule-hierarchical-mixed':1164,'--sphere':1600}
 assert blender['triangles']!=before['triangles'] and sculta['triangles']==expected_faces[mode]
 assert blender['closedWelded'] and sculta['closedWelded']
 assert abs(sculta['volume']-before['volume'])<1e-4
-assert abs(blender['volume']-before['volume'])<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere') else .02 if curved else 1e-4)
+assert abs(blender['volume']-before['volume'])<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--capsule-hierarchical','--capsule-hierarchical-mixed','--sphere') else .02 if curved else 1e-4)
 assert blender['maxOutToSource']<1e-5 and sculta['maxOutToSource']<(.02 if curved else 1e-5)
-assert blender['maxSourceSampleToOut']<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--sphere') else .02 if curved else 1e-5)
+assert blender['maxSourceSampleToOut']<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight','--capsule','--capsule-tight','--capsule-hierarchical','--capsule-hierarchical-mixed','--sphere') else .02 if curved else 1e-5)
 assert sculta['maxSourceSampleToOut']<(.02 if curved else 1e-5)
 assert before['uvLayers']==sculta['uvLayers']==blender['uvLayers']
 assert before['images']==sculta['images']==blender['images']
 assert sculta['samples']==2*sculta['triangles']
 assert blender['samples']==2*blender['triangles']
-if mode in ('--capsule-tight','--sphere'):
+if mode=='--capsule-hierarchical':
+    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.02
+elif mode=='--capsule-hierarchical-mixed':
+    # The coarser mixed result is an explicit speed/detail tradeoff, not seam-exact.
+    assert sculta['overOneTexel']<=14 and sculta['maxUvError']<.18
+elif mode in ('--capsule-tight','--sphere'):
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.02
 elif mode=='--capsule':
     assert sculta['overOneTexel']<=14 and sculta['maxUvError']<.16
