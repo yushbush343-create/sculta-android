@@ -49,6 +49,7 @@ const server=http.createServer((req,res)=>{
    const apply=ScultaViewport.prototype.applyRemesh;
    ScultaViewport.prototype.applyRemesh=function(job,result){
     window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations,alternate:result.alternateQueries};
+    window.remeshProjection=result.projectionStats;
     const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
      workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
     const names=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
@@ -272,6 +273,12 @@ const server=http.createServer((req,res)=>{
    await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
    await page.evaluate(()=>{const attr=qaView.selectedObject.geometry.attributes.uv;attr.setY(0,.0625);attr.needsUpdate=true;});
    await page.tap('#remesh-apply');
+  if(process.env.SCULTA_REMESH_PROJECTION==='1'){
+   const stats=await page.evaluate(()=>remeshProjection);
+   assert.equal(stats.globalTrees,1,'Worker builds one global surface lookup for mask, paint and UVs.');
+   assert.ok(stats.triangleChecks>0 && stats.triangleChecks<=2500000,JSON.stringify(stats));
+   console.log('Shared source projection:',JSON.stringify(stats));
+  }
    await page.locator('#remesh-result').filter({hasText:/UV[01].*changed.*preview again/i}).waitFor();
    assert.deepEqual(await read(),{...original,otherUv:original.otherUv.map((x,i)=>i===1?.0625:x)});
    await page.evaluate(y=>{const attr=qaView.selectedObject.geometry.attributes.uv;attr.setY(0,y);attr.needsUpdate=true;},original.otherUv[1]);

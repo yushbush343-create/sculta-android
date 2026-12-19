@@ -210,3 +210,20 @@ test('textured detail reduction refuses a wrapped seam it cannot preserve',async
  const part={positions:p,indices:mesh.index.array,uv:mesh.attributes.uv.array};
  await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,false,{adaptiveDensity:true}),/wrapped seams/i);
 });
+
+test('sparse UV, mask and paint projections reuse one global tree and share a bounded query budget',()=>{
+ const part=box(),geometry=new T.BoxGeometry(2,2,2);
+ part.uv=geometry.attributes.uv.array;
+ part.mask=new Float32Array(part.positions.length/3).fill(.5);
+ part.colors=new Float32Array(part.positions.length).fill(.4);
+ const out=sparse.runSparseRemesh([part],16,8000);
+ assert.equal(out.projectionStats.globalTrees,1);
+ assert.ok(out.projectionStats.triangleChecks>0);
+ assert.ok(out.mask.every(v=>Math.abs(v-.5)<1e-5));
+ assert.ok(out.colors.every(v=>Math.abs(v-.4)<1e-5));
+ const source=part.uv.slice();
+ assert.throws(()=>sparse.runSparseRemesh([part],16,8000,false,{projectionBudget:10}),/projection work budget/i);
+ assert.deepEqual(part.uv,source);
+ const {uv,...untextured}=part;
+ assert.throws(()=>sparse.runSparseRemesh([untextured],16,8000,false,{projectionBudget:10}),/projection work budget/i);
+});

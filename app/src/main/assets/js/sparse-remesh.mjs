@@ -1,5 +1,5 @@
 import {planRemesh} from './remesh-core.mjs';
-import {transferRegions,transferSparseUv,sampleSparseUvCharts} from './region-transfer.mjs';
+import {transferRegions,transferSparseUv,sampleSparseUvCharts,createSurfaceProjection} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
@@ -34,14 +34,14 @@ function getVolume(positions,indices,center,signed=false){
  return (signed?volume:Math.abs(volume))/6;
 }
 
-function prepare(parts,resolution,budget){
+function prepare(parts,resolution,budget,projectionBudget){
  if(!Array.isArray(parts)||parts.length!==1)throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
  const plan=planRemesh(parts,resolution,budget,{estimateScanlines:false}),part=parts[0];
  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
    !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
  const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
  const source=weldPositions(part);
- return {source,plan,uvCharts,parts,resolution,budget};
+ return {source,plan,uvCharts,parts,resolution,budget,projectionBudget};
 }
 function samplingOptions({plan,resolution},onProgress){
  return {origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,
@@ -65,11 +65,13 @@ function volumeAndScale(source,{positions,indices},center,preserve){
  return {originalVolume,volume};
 }
 
-function projectAttributes({parts,uvCharts,resolution},surface,emit,retainedCharts){
+function projectAttributes({parts,uvCharts,resolution,projectionBudget,projection},surface,emit,retainedCharts){
  emit({stage:'attributes',completed:0,total:1});
  const output={...surface,resolution};
- transferRegions(parts,output);
- if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts);
+ const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds)?createSurfaceProjection(parts,projectionBudget):undefined);
+ transferRegions(parts,output,context);
+ if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context});
+ if(context)output.projectionStats=context.stats();
  emit({stage:'attributes',completed:1,total:1});
  return output;
 }
@@ -190,17 +192,17 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
 }
 
 
-export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgress,signMode='winding'}={}){
- const job=prepare(parts,resolution,budget),options={...samplingOptions(job,onProgress),signMode};
+export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgress,signMode='winding',projectionBudget}={}){
+ const job=prepare(parts,resolution,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
  return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
 }
 
-export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false}={}){
+export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false,projectionBudget}={}){
  const auto=resolution==='auto',attemptedResolutions=[];
  for(const cells of auto?[40,24,16]:[resolution]){
   attemptedResolutions.push(cells);
   try{
-   const job=prepare(parts,cells,budget),options={...samplingOptions(job,onProgress),signMode};
+   const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
    if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
    if(adaptiveDensity&&job.uvCharts?.internalSeams)throw Error('Textured reduction needs seams that separate UV islands. Turn it off for wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}),attemptedResolutions};
@@ -210,9 +212,11 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     options.onProgress({stage:'surface',completed:0,total:1});
     const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
     rawTriangles=raw.indices.length/3;
-    prepared=job.uvCharts?await fitChartedSparseBudget(raw,budget,band.voxelSize,
-      sampleSparseUvCharts(parts[0],raw,job.uvCharts.triangleChart),job.uvCharts.chartCount)
-      :await fitSparseTriangleBudget(raw,budget,band.voxelSize);
+    if(job.uvCharts){
+     job.projection=createSurfaceProjection(parts,projectionBudget);
+     prepared=await fitChartedSparseBudget(raw,budget,band.voxelSize,
+       sampleSparseUvCharts(parts[0],raw,job.uvCharts.triangleChart,job.projection),job.uvCharts.chartCount);
+    }else prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
    }
    return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
