@@ -51,3 +51,19 @@ test('fresh untextured cage panels can receive material slots without splitting 
  assert.deepEqual(grouped.faceIds,Uint8Array.of(8,8,5,5));
  assert.deepEqual(Array.from(grouped.indices),[...target.indices.subarray(6),...target.indices.subarray(0,6)]);
 });
+
+test('textured material charts keep both UV sets and labels when grouped after panel projection',async()=>{
+ const {projectCageAttributes}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const g=new PlaneGeometry(2,1,2,1),uv=g.attributes.uv.array;
+ const source={positions:g.attributes.position.array,indices:Uint32Array.from(g.index.array),uv,
+  uvAlt:Float32Array.from(uv,(x,i)=>i%2?x:.2+.6*x),materialIds:Uint8Array.of(1,1,0,0),
+  faceIds:Uint8Array.of(3,3,7,7)};
+ const target={positions:Float32Array.of(-1,-.5,0,0,-.5,0,1,-.5,0,-1,.5,0,0,.5,0,1,.5,0),
+  indices:Uint32Array.of(0,1,4,0,4,3,1,2,5,1,5,4)};
+ const result=projectCageAttributes({source,target,maxDistance:.02,paintOnly:false});
+ assert.deepEqual(result.materialIds,Uint8Array.of(0,0,1,1));
+ assert.deepEqual(result.faceIds,Uint8Array.of(7,7,3,3));
+ assert.equal(result.positions.length/3,8,'Two independent chart edges at the material border.');
+ assert.equal(result.uv.length,result.uvAlt.length);
+ assert.ok(result.uvAlt.every((v,i)=>i%2||Math.abs(v-(.2+.6*result.uv[i]))<1e-6));
+});

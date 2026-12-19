@@ -846,10 +846,12 @@ with sync_playwright() as p:
                 if(projectMaterials){
                   if(!Array.isArray(mesh.material)){
                     const alternate=mesh.material.clone();alternate.color.set('#57a090');
+                    if(alternate.map){alternate.map=alternate.map.clone();alternate.map.channel=0;}
                     mesh.material.color.set('#c87d42');mesh.material=[mesh.material,alternate];
                   }
                   const g=mesh.geometry;g.clearGroups();
                   g.addGroup(0,g.index.count/2,0);g.addGroup(g.index.count/2,g.index.count/2,1);
+                  if(mesh.material[1].map)mesh.material[1].map.channel=0;
                 }
                 if(withMask)mesh.userData.scultaMask=Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2);
                 if(withSets)regions.set(mesh.geometry,{ids:Uint8Array.from({length:mesh.geometry.index.count/3},(_,i)=>1+Math.floor(i/2)),
@@ -858,6 +860,7 @@ with sync_playwright() as p:
                 if(window.qaCageStale==='mask')mesh.userData.scultaMask[0]=.123;
                 if(window.qaCageStale==='sets')regions.get(mesh.geometry).ids[0]=42;
                 if(window.qaCageStale==='materials')mesh.geometry.groups.forEach(g=>g.materialIndex=1-g.materialIndex);
+                if(window.qaCageStale==='channel')mesh.material[1].map.channel=1;
                 return captured;
               };
             }''',{'withMask':with_mask,'withSets':with_sets,'paintOnly':paint_only,'newName':new_name,'projectMaterials':project_materials})
@@ -891,7 +894,7 @@ with sync_playwright() as p:
         click('apply')
         new=scene.filter(has_text=new_name)
         project_action='paint' if paint_only else 'texture'
-        for stale in (['mask'] if with_mask else [])+(['sets'] if with_sets else [])+(['materials'] if project_materials else []):
+        for stale in (['mask'] if with_mask else [])+(['sets'] if with_sets else [])+(['materials'] if project_materials else [])+(['channel'] if project_materials and not paint_only else []):
             page.evaluate('stale=>window.qaCageStale=stale',stale)
             click(project_action)
             expect(page.locator('#toast')).to_contain_text('Source attributes changed')
@@ -972,7 +975,8 @@ with sync_playwright() as p:
             assert 'baseColorTexture' not in doc['materials'][prim['material']]['pbrMetallicRoughness']
         else:
             assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
-            assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
+            channels=[doc['materials'][p['material']]['pbrMetallicRoughness']['baseColorTexture'].get('texCoord',0) for p in primitives]
+            assert channels==([1,0] if project_materials else [1])
         assert sum(doc['accessors'][p['indices']]['count'] for p in primitives)==1536*6
         if with_rgba:
             assert doc['accessors'][prim['attributes']['COLOR_0']]['type']=='VEC4'
