@@ -1258,6 +1258,31 @@ with sync_playwright() as p:
             page.tap('[data-joint=scan-peak]')
             assert abs(float(page.input_value('#animation-time'))-peak)<.012
             expect(page.locator('#joint-info')).to_contain_text('compressed faces')
+            if os.environ.get('SCULTA_DETAIL_RIG_STALE_CLIP')=='1':
+                page.evaluate("""async()=>{
+                  const {ScultaViewport}=await import('/js/viewport.mjs');
+                  const describe=ScultaViewport.prototype.describeRig;
+                  ScultaViewport.prototype.describeRig=function(...args){
+                    if(this.selectedObject?.name==='QuadCage-rig')window.staleCageView=this;
+                    return describe.apply(this,args);
+                  };
+                }""")
+                page.select_option('#rig-bone','elbow.L')
+                page.fill('#animation-time','0.44')
+                unchanged=page.input_value('#animation-time')
+                page.evaluate("""()=>{
+                  const view=window.staleCageView;
+                  if(!view)throw Error('Fitted cage not captured.');
+                  view.selectedObject.geometry.attributes.skinWeight.needsUpdate=true;
+                  document.querySelector('[data-joint=scan-peak]').click();
+                }""")
+                assert page.input_value('#animation-time')==unchanged,'A stale peak must not move the playhead.'
+                expect(page.locator('[data-joint=scan-peak]')).to_be_hidden()
+                page.tap('[data-joint=scan]')
+                page.evaluate("""()=>window.staleCageView.selectedObject.geometry.attributes.skinWeight.needsUpdate=true""")
+                expect(page.locator('#joint-scan-info')).to_contain_text('rig changed')
+                expect(page.locator('[data-joint=scan-peak]')).to_be_hidden()
+                print('PASS cage scan cancels on weight edits and refuses stale peak seeks',flush=True)
             print('PASS fitted wave audit reports compression and seeks only when requested',flush=True)
         page.evaluate('window.data=null')
         page.select_option('#export-format','glb')

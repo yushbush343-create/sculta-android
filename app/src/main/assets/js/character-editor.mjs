@@ -23,7 +23,7 @@ function currentPeak(view,peak){
   return !!peak&&peak.mesh===view.selectedObject&&peak.root===view.modelRoot&&
     (!peak.native||view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks())&&
     (!peak.imported||peak.clip===view.importedAction?.getClip())&&(!peak.sameObjects||peak.sameObjects())&&
-    (!peak.sameFace||peak.sameFace());
+    (!peak.sameFace||peak.sameFace())&&(!peak.sameInputs||peak.sameInputs());
 }
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
@@ -288,7 +288,7 @@ async function checkClip(view,mesh,button,state,mode){
       native?auditNativeRigKeys(root,mesh,state,options):auditImportedPoseClip(root,mesh,clip,options));
     if(!active())throw Error('Clip check canceled.');
     const floorTime=worldFloorDrop>=.001?worldFloorTime:null;
-    clipPeaks.set(view,{...scope,time:peakTime,floorTime});
+    clipPeaks.set(view,{...scope,time:peakTime,floorTime,sameInputs:poseSnapshot(mesh,{animatedPose:false})});
     peakButton().hidden=false;floorButton().hidden=floorTime===null;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+

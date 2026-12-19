@@ -54,7 +54,7 @@ export function inspectSkinnedPose(mesh){
   return prepareSkinnedPoseInspection(mesh)(true);
 }
 
-export function poseSnapshot(mesh,{world=false}={}){
+export function poseSnapshot(mesh,{world=false,animatedPose=true}={}){
   const attributes=[mesh.geometry.index,mesh.geometry.attributes.position,
     mesh.geometry.attributes.skinIndex,mesh.geometry.attributes.skinWeight,
     ...(mesh.geometry.morphAttributes.position??[])];
@@ -84,8 +84,8 @@ export function poseSnapshot(mesh,{world=false}={}){
     const m=mesh.morphTargetInfluences??[];
     return mesh.skeleton===rig&&rig.bones.length===bones.length&&sameWorld()&&
       live.length===attributes.length&&live.every((a,i)=>a===attributes[i]&&(a?.version??a?.data?.version)===versions[i])&&
-      m.length===morphs.length&&m.every((w,i)=>w===morphs[i])&&
-      bones.every((b,i)=>b===rig.bones[i]&&b.parent===pose[i][0]&&b.position.equals(pose[i][1])&&
-        b.quaternion.equals(pose[i][2])&&b.scale.equals(pose[i][3]));
+      m.length===morphs.length&&(!animatedPose||m.every((w,i)=>w===morphs[i]))&&
+      bones.every((b,i)=>b===rig.bones[i]&&b.parent===pose[i][0]&&(!animatedPose||
+        b.position.equals(pose[i][1])&&b.quaternion.equals(pose[i][2])&&b.scale.equals(pose[i][3])));
   };
 }
