@@ -445,10 +445,11 @@ test('seeded textured brush sequences keep valid topology and rewind every retai
   // Deterministic test data, not a production random source.
   let word=seed;
   const random=()=>((word=(Math.imul(word,1664525)+1013904223)>>>0)/2**32);
-  const n=8,positions=[],indices=[],uv=[],uv1=[],colors=[],mask=[];
+  const n=8,positions=[],indices=[],uv=[],uv1=[],uv2=[],colors=[],mask=[];
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
    positions.push(x,y,(random()-.5)*.1);
    uv.push(x/(n-1),y/(n-1));uv1.push(1-x/(n-1),y/(n-1));
+   uv2.push(.125+.5*x/(n-1),.125+.5*y/(n-1));
    colors.push(x/(n-1),y/(n-1),.25,.75);
    mask.push(x===3&&y===3?.75:0);
   }
@@ -456,7 +457,7 @@ test('seeded textured brush sequences keep valid topology and rewind every retai
    const v=y*n+x;indices.push(v,v+1,v+n+1,v,v+n+1,v+n);
   }
   let mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),uv:Float32Array.from(uv),
-   uv1:Float32Array.from(uv1),colors:Float32Array.from(colors),mask:Float32Array.from(mask)};
+   uv1:Float32Array.from(uv1),uv2:Float32Array.from(uv2),colors:Float32Array.from(colors),mask:Float32Array.from(mask)};
   const protectedId=3*n+3,protectedPoint=mesh.positions.slice(3*protectedId,3*protectedId+3);
   const limit=16000,history=new dyn.SculptTopologyDeltaHistory(mesh,24,limit),snapshots=[mesh];
   let splits=0,collapses=0;
