@@ -832,10 +832,18 @@ export class ScultaViewport {
 
   adaptiveMeshData(mesh){
     const g=mesh.geometry, mask=mesh.userData.scultaMask;
-    const data={positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
+    // Borrow standard render buffers for synchronous reads. The worker client
+    // makes its own transfer copies; version checks guard the eventual apply.
+    const indices=g.index.array;
+    const data={positions:g.attributes.position.array,
+      indices:indices instanceof Uint32Array?indices:new Uint32Array(indices),...(mask?{mask}:{})};
     for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
       const input=g.attributes[attribute];
       if(!input)continue;
+      if(!input.isInterleavedBufferAttribute&&!input.normalized&&input.array instanceof Float32Array){
+        data[key]=input.array;
+        continue;
+      }
       const width=input.itemSize,values=new Float32Array(input.count*width);
       for(let i=0;i<input.count;i++){
         values[i*width]=input.getX(i);values[i*width+1]=input.getY(i);

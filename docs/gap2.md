@@ -104,6 +104,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Restore an actually absent sculpt mask when undoing or cancelling its first edit; ignore Clear on an unmasked mesh. Chromium verified brush paint, invert, touch cancellation, and exact refine/mask undo and redo in order. Repro: `SCULTA_ADAPTIVE_FIRST_MASK=1`.~~
 - [x] ~~Check the source buffer type/length and both directions of changed blocks before applying a topology history delta. Chromium verified that stale undo does not change geometry or consume history, and normal undo/redo and reopen still work with UV0/UV1 and RGBA. Repro: `SCULTA_ADAPTIVE_STALE_UNDO=1`.~~
 - [x] ~~Exercise live worker validation on imported duplicate faces, inconsistent winding, a non-manifold edge, and a disconnected fan. Phone-size Chromium matched each distinct diagnosis, preserved the brush result, added no bogus refine history, and undid the brush normally. Repro: `SCULTA_ADAPTIVE_DEFECTS=1`.~~
+- [x] ~~Borrow packed UV/color and 32-bit index arrays during viewport capture; the worker still transfers only owned copies. Preserve unpacking of normalized/interleaved inputs. At 19,600 vertices, Cloud CPU capture removed 1,090,904 bytes of redundant copies and measured about 0.40 ms → below 0.01 ms per capture; this is not whole refine or an Android benchmark. Repro: `node scripts/profile-adaptive-capture.mjs`. Textured 5,041-vertex Chromium refine, undo/redo and reopen passed.~~
 - [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
@@ -121,5 +122,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build and verify side-by-side Android QA v9 from `c834584e3dcd0e2f3783c6089fbec769a1ee896c` with opt-in brush-release refine and the topology history guards.~~ Fresh Android JVM run: 4/4. Verified signer matches v8, alignment, launcher, and all 132 assets byte-for-byte. APK SHA-256: `d9fb47c1e47dfc8f59f895efe48d1ec82d0602afba076d548ad26253967b9af5`. App ID and label are QA-only; no physical Android launch claimed.
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 633/633 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 635/635 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 
