@@ -19,3 +19,24 @@ test('invalid inputs are rejected',()=>{
  const index=new SculptSpatialIndex(new Float32Array([0,0,0]),1);
  assert.throws(()=>index.query([0,0,0],0)); assert.throws(()=>index.update([2]));
 });
+
+import { beginSculptStroke, applySculptBrushSample, cancelSculptStroke } from '../app/src/main/assets/js/sculpt-core.mjs';
+test('indexed brush matches exhaustive symmetry strokes and relocates dirty vertices',()=>{
+ const a=Float32Array.from({length:3000},(_,i)=>Math.sin(i*17.13)*10), b=a.slice();
+ const index=new SculptSpatialIndex(b,.5), sa=beginSculptStroke('a'), sb=beginSculptStroke('b');
+ let queries=0; const query=index.query.bind(index); index.query=(...args)=>{queries++;return query(...args);};
+ for(const brush of ['draw','grab','smooth']) {
+ const opts={center:[3,2,1],normal:[0,1,0],radius:5,strength:.7,symmetry:['x'],brush,grabDelta:[2,1,0],neighbors:Array.from({length:1000},(_,i)=>[(i+1)%1000])};
+ applySculptBrushSample({...opts,positions:a,stroke:sa}); applySculptBrushSample({...opts,positions:b,stroke:sb,spatialIndex:index}); assert.deepEqual(a,b);
+ }
+ assert.ok(queries>=6); cancelSculptStroke(b,sb,index); assert.deepEqual(index.query([3,2,1],5),new SculptSpatialIndex(b,.5).query([3,2,1],5));
+});
+
+import { commitSculptStroke, applySculptHistoryEntry } from '../app/src/main/assets/js/sculpt-core.mjs';
+test('indexed undo and redo keep query results current',()=>{
+ const p=new Float32Array([0,0,0, 1,0,0, 2,0,0]); const index=new SculptSpatialIndex(p,.1), stroke=beginSculptStroke('mesh');
+ applySculptBrushSample({positions:p,stroke,center:[0,0,0],normal:[0,1,0],radius:.5,strength:1,spatialIndex:index});
+ const entry=commitSculptStroke(stroke,p); assert.deepEqual(index.query([0,1,0],.1),[0]);
+ applySculptHistoryEntry(p,entry,'undo',index); assert.deepEqual(index.query([0,0,0],.1),[0]);
+ applySculptHistoryEntry(p,entry,'redo',index); assert.deepEqual(index.query([0,1,0],.1),[0]);
+});

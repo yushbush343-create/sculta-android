@@ -141,7 +141,7 @@ function mirroredVector(value, axis, origin = [0, 0, 0]) {
 export function applySculptBrushSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
   falloff = 'smooth', brush = 'draw', alpha='round', stamp=null, rotation=1, symmetry = [], vertexMask = null, geometryRadius = null,
-  vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0]
+  vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0], spatialIndex = null
 } = {}) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
@@ -201,10 +201,14 @@ export function applySculptBrushSample({
   // multiply strength by a drag vector or distance in mesh coordinates.
   const displacement = geometryRadius == null ? brushStrength
     : resolveSculptBrushStrength(brushStrength, geometryRadius);
+  if (spatialIndex && spatialIndex.positions !== positions) throw new TypeError('Spatial index must match positions.');
+  const candidates = spatialIndex ? [...new Set(centers.flatMap(sample=>spatialIndex.query(sample.center,brushRadius)))].sort((a,b)=>a-b) : null;
+  const dirty = [];
   const original = new Float32Array(positions);
   const radiusSquared = brushRadius * brushRadius;
   let changedCount = 0;
-  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+  for (let i = 0; i < (candidates?.length ?? vertexCount); i += 1) {
+    const vertex = candidates ? candidates[i] : i;
     const offset = vertex * 3;
     const maskWeight = vertexMask ? 1 - vertexMask[vertex] : 1;
     if (maskWeight <= 0) continue;
@@ -277,8 +281,10 @@ export function applySculptBrushSample({
     positions[offset] += delta[0];
     positions[offset + 1] += delta[1];
     positions[offset + 2] += delta[2];
+    if (spatialIndex) dirty.push(vertex);
     changedCount += 1;
   }
+  if (spatialIndex) spatialIndex.update(dirty);
   stroke.sampleCount += 1;
   return { changedCount, touchedVertexCount: stroke.before.size };
 }
@@ -299,15 +305,17 @@ export function commitSculptStroke(stroke, positions) {
   return { meshId: stroke.meshId, vertexIndices, before, after, sampleCount: stroke.sampleCount };
 }
 
-export function cancelSculptStroke(positions, stroke) {
+export function cancelSculptStroke(positions, stroke, spatialIndex = null) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) return false;
+  if (spatialIndex && spatialIndex.positions !== positions) throw new TypeError('Spatial index must match positions.');
   for (const [vertex, values] of stroke.before) positions.set(values, vertex * 3);
+  if (spatialIndex) spatialIndex.update(stroke.before.keys());
   stroke.closed = true;
   return true;
 }
 
-export function applySculptHistoryEntry(positions, entry, direction = 'undo') {
+export function applySculptHistoryEntry(positions, entry, direction = 'undo', spatialIndex = null) {
   validatePositions(positions);
   if (!entry || !(entry.vertexIndices instanceof Uint32Array) ||
       !(entry.before instanceof Float32Array) || !(entry.after instanceof Float32Array) ||
@@ -315,12 +323,14 @@ export function applySculptHistoryEntry(positions, entry, direction = 'undo') {
     throw new TypeError('A valid sculpt history entry is required.');
   }
   if (!['undo', 'redo'].includes(direction)) throw new TypeError('History direction must be undo or redo.');
+  if (spatialIndex && spatialIndex.positions !== positions) throw new TypeError('Spatial index must match positions.');
   const source = direction === 'undo' ? entry.before : entry.after;
   for (let index = 0; index < entry.vertexIndices.length; index += 1) {
     const vertex = entry.vertexIndices[index];
     if (vertex >= positions.length / 3) throw new RangeError(`History vertex index ${vertex} is out of range.`);
     positions.set(source.subarray(index * 3, index * 3 + 3), vertex * 3);
   }
+  if (spatialIndex) spatialIndex.update(entry.vertexIndices);
   return true;
 }
 
