@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {GLTFLoader} from '../app/src/main/assets/vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import {GLTFExporter} from '../app/src/main/assets/vendor/three/examples/jsm/exporters/GLTFExporter.js';
 import {ScultaViewport} from '../app/src/main/assets/js/viewport.mjs';
 
 function fixture({channel=2,withThirdSet=true}={}){
@@ -40,6 +42,25 @@ test('viewport refinement captures and installs UV2 and accepts channel-two text
  const withoutThird={...next};delete withoutThird.uv2;
  view.applyAdaptiveMesh(mesh,withoutThird);
  assert.equal(mesh.geometry.getAttribute('uv2'),undefined);
+});
+
+test('GLB round-trip retains adaptive UV0, UV1 and UV2 attributes',async()=>{
+ const scene=new T.Scene(),{mesh}=fixture({channel:2});mesh.material.map=null;scene.add(mesh);
+ const NativeFileReader=globalThis.FileReader;
+ class FileReaderShim{
+  readAsArrayBuffer(blob){blob.arrayBuffer().then(result=>{this.result=result;this.onloadend?.();},error=>this.onerror?.(error));}
+ }
+ globalThis.FileReader=FileReaderShim;
+ try{
+  const glb=await new Promise((resolve,reject)=>new GLTFExporter().parse(scene,resolve,reject,{binary:true}));
+  const loaded=await new Promise((resolve,reject)=>new GLTFLoader().parse(glb,'',resolve,reject));
+  const geometry=loaded.scene.getObjectByProperty('isMesh',true).geometry;
+  for(const name of ['uv','uv1','uv2'])
+   assert.deepEqual(geometry.getAttribute(name).array,mesh.geometry.getAttribute(name).array,name);
+ }finally{
+  if(NativeFileReader===undefined)delete globalThis.FileReader;
+  else globalThis.FileReader=NativeFileReader;
+ }
 });
 
 test('viewport refuses a texture channel without a matching consecutive UV attribute',()=>{
