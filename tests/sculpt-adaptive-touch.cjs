@@ -2190,6 +2190,49 @@ const server=http.createServer((req,res)=>{
    await page.tap('#cage-toggle');
    console.log('PASS identifies the exact reversed-edge conflict and clears the marker when repaired');
   }
+  if(process.env.SCULTA_CAGE_SAFE_MOVE==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,4));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.selectOption('#workspace','all');
+   await page.tap('[data-view=front]');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    cages.set(qaView.selectedObject,{points:[[-.7,-.25,0],[.7,-.25,0],[0,.5,0]],edges:[],faces:[[0,1,2]]});
+   });
+   await page.tap('#cage-toggle');
+   const canvas=page.locator('#viewport-canvas');
+   const read=()=>page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');return cages.get(qaView.selectedObject);
+   });
+   const touch=async(positions)=>{
+    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+    const points=await page.evaluate(async positions=>{
+     const {Vector3}=await import('/vendor/three/build/three.module.js');
+     const view=qaView,m=view.selectedObject,box=view.canvas.getBoundingClientRect();
+     return positions.map(coords=>{
+      const p=new Vector3(...coords).applyMatrix4(m.matrixWorld).project(view.camera);
+      return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+     });
+    },positions);
+    for(const point of points)await page.touchscreen.tap(...point);
+   };
+   const before=await read();
+   await touch([[0,.5,0]]);
+   await page.tap('[data-cage=move]');
+   await touch([[0,-.6,0]]);
+   assert.match(await page.locator('#toast').textContent(),/flip.*cage face/i);
+   assert.deepEqual(await read(),before);
+   assert.equal(await page.locator('[data-cage=undo]').isDisabled(),true);
+   await page.tap('[data-cage=move]');
+   await touch([[.12,.55,0]]);
+   const after=await read();
+   assert.ok(after.points[2][0]>.05&&after.points[2][1]>.5);
+   await page.tap('[data-cage=undo]');assert.deepEqual(await read(),before);
+   await page.tap('[data-cage=redo]');assert.deepEqual(await read(),after);
+   await page.tap('#cage-toggle');
+   console.log('PASS moving a cage point rejects the face flip and commits a safe drag normally');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

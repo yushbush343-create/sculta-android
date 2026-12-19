@@ -360,3 +360,18 @@ test('repair island winding refuses a Möbius strip rather than committing a par
  assert.throws(()=>edit(source,'repair-winding',[0,1,3]),/cannot make.*winding consistent/i);
  assert.deepEqual(source,before);
 });
+
+test('moving a cage point across the opposite edge cannot flip a valid triangle',()=>{
+ const source={points:[[-.7,-.25,0],[.7,-.25,0],[0,.5,0]],edges:[],faces:[[0,1,2]]};
+ const before=structuredClone(source);
+ assert.throws(()=>edit(source,'move',[2],()=>[0,-.6,0]),/flip.*cage face/i);
+ assert.deepEqual(source,before);
+ assert.deepEqual(edit(source,'move',[2],()=>[.1,.5,.2]).points[2],[.1,.5,.2]);
+});
+
+test('shrinkwrap must not turn an entire quad backwards while retaining its winding count',()=>{
+ const source=structuredClone(cage);
+ assert.throws(()=>edit(source,'wrap',[],([x,y,z])=>[-x,y,z]),/flip.*cage face/i);
+ assert.deepEqual(edit(source,'wrap',[],([x,y,z])=>[x,y,z+.1]).faces,source.faces);
+ assert.deepEqual(source,cage);
+});

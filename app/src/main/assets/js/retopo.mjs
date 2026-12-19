@@ -317,6 +317,21 @@ function repairIslandFaces(cage,links,seed){
   return flip;
 }
 
+function checkCageMotion(before,after,faces){
+  const triangle=new Triangle(),n=new Vector3(),m=new Vector3();
+  const normal=(points,a,b,c,out)=>{
+    triangle.a.fromArray(points[a]);triangle.b.fromArray(points[b]);triangle.c.fromArray(points[c]);
+    return triangle.getNormal(out);
+  };
+  for(const face of faces){
+    if(!face.some(i=>after[i].some((v,k)=>v!==before[i][k])))continue;
+    const [a,b,c,d]=face;
+    check(normal(before,a,b,c,n).dot(normal(after,a,b,c,m))>0&&
+      (d===undefined||normal(before,a,c,d,n).dot(normal(after,a,c,d,m))>0),
+      'This change would flip a cage face. Try a smaller move.');
+  }
+}
+
 export function edit(cage,action,ids,snap=p=>p) {
   const {links,neighbors}=inspect(cage);
   let {points,edges,faces}=JSON.parse(JSON.stringify(cage));
@@ -399,6 +414,7 @@ export function edit(cage,action,ids,snap=p=>p) {
   }
   const out={...cage,points,edges,faces};
   inspect(out);
+  if(['move','slide','relax','wrap'].includes(action))checkCageMotion(cage.points,points,faces);
   return out;
 }
 
