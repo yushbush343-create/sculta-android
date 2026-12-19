@@ -33,8 +33,8 @@ const server=http.createServer((req,res)=>{
     }
    };
   });
-  if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1')await page.addInitScript(()=>{
-   const Native=window.Worker;window.qaShardTransfers=[];
+  if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1'||process.env.SCULTA_SPARSE_SHARD_CANCEL==='1')await page.addInitScript(()=>{
+   const Native=window.Worker;window.qaShardTransfers=[];window.qaHeldSigners=[];
    window.Worker=class extends Native{
     constructor(url,options){
      super(url,options);
@@ -42,6 +42,11 @@ const server=http.createServer((req,res)=>{
     }
     postMessage(data,transfer){
      if(this.qaSign){
+      if(window.qaHoldSigning){
+       qaHeldSigners.push(this);
+       if(qaHeldSigners.length===2)queueMicrotask(()=>document.querySelector('#remesh-cancel').click());
+       return;
+      }
       const size=data.triangles.byteLength,owned=transfer.includes(data.triangles.buffer);
       const result=super.postMessage(data,transfer);
       qaShardTransfers.push({size,owned,detached:data.triangles.byteLength===0});
@@ -49,6 +54,7 @@ const server=http.createServer((req,res)=>{
      }
      return super.postMessage(data,transfer);
     }
+    terminate(){this.qaTerminated=true;super.terminate();}
    };
   });
   if(process.env.SCULTA_SPARSE_MESSAGE_ERROR==='1')await page.addInitScript(()=>{
@@ -1177,6 +1183,22 @@ const server=http.createServer((req,res)=>{
    await page.tap('#sculpt-mode-toggle');
    const old=await read();
    if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1')await page.evaluate(()=>{qaShardTransfers.length=0;});
+   if(process.env.SCULTA_SPARSE_SHARD_CANCEL==='1'){
+    const history=await page.evaluate(()=>qaView.editHistory.length);
+    await page.evaluate(()=>{window.qaHoldSigning=true;});
+    await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+    await page.selectOption('#remesh-sign-mode','scanline');await page.selectOption('#remesh-density','24');
+    await page.check('#remesh-parallel');await page.tap('#remesh-preview');
+    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+    const cancelled=await page.evaluate(()=>{
+     window.qaHoldSigning=false;
+     return {terminated:qaHeldSigners.map(x=>x.qaTerminated),history:qaView.editHistory.length};
+    });
+    assert.deepEqual(cancelled,{terminated:[true,true],history});
+    assert.deepEqual(await read(),old);
+    await page.evaluate(()=>qaHeldSigners.forEach(x=>x.dispatchEvent(new MessageEvent('message',{data:{error:'Expired shard'}}))));
+    console.log('PASS cancellation terminates both active signing siblings without altering history');
+   }
    let serial,serialWork;
    const times=[];
    for(const parallel of [false,true]){
