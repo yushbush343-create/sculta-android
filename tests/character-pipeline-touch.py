@@ -36,6 +36,18 @@ try:
             expect(figure).to_be_visible(timeout=2000)
             expect(page.locator('#original-anatomy-status')).to_contain_text('1.80 m')
             expect(figure.locator('[data-guide="shoulder"]')).to_have_count(1)
+            if os.environ.get('SCULTA_HEAD_GUIDE')=='1':
+                head=page.locator('[data-body-proportion="head"]')
+                expect(head).to_be_visible(timeout=2000)
+                chin=figure.locator('[data-guide="chin"]')
+                before=float(chin.get_attribute('y1'))
+                head.fill('135')
+                assert float(chin.get_attribute('y1'))>before
+                page.tap('#original-reset')
+                expect(head).to_have_value('94')
+                assert float(chin.get_attribute('y1'))==before
+                print('PASS live head size changes the guide and resets to the selected preset',flush=True)
+
             shoulder = figure.locator('[data-guide="shoulder"]').get_attribute('x2')
             page.locator('[data-body-proportion="shoulders"]').fill('125')
             assert float(figure.locator('[data-guide="shoulder"]').get_attribute('x2')) > float(shoulder)

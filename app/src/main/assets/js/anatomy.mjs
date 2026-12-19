@@ -10,12 +10,12 @@ const LIMITS = { min: 75, max: 125 };
 
 // Percent multipliers relative to the average adult. Each type moves distribution, not just overall size.
 export const BODY_TYPES = Object.freeze({
-  average: { height: 100, shoulders: 100, waist: 100, hips: 100, legs: 100, arms: 100, neck: 100 },
-  slim: { height: 102, shoulders: 92, waist: 84, hips: 90, legs: 104, arms: 102, neck: 106 },
-  athletic: { height: 102, shoulders: 112, waist: 92, hips: 96, legs: 101, arms: 103, neck: 108 },
-  heavy: { height: 98, shoulders: 108, waist: 124, hips: 118, legs: 96, arms: 97, neck: 96 },
-  petite: { height: 85, shoulders: 90, waist: 90, hips: 96, legs: 96, arms: 94, neck: 96 },
-  child: { height: 78, shoulders: 80, waist: 98, hips: 84, legs: 82, arms: 82, neck: 82 }
+  average: { height: 100, shoulders: 100, waist: 100, hips: 100, legs: 100, arms: 100, neck: 100, head: 100 },
+  slim: { height: 102, shoulders: 92, waist: 84, hips: 90, legs: 104, arms: 102, neck: 106, head: 98 },
+  athletic: { height: 102, shoulders: 112, waist: 92, hips: 96, legs: 101, arms: 103, neck: 108, head: 94 },
+  heavy: { height: 98, shoulders: 108, waist: 124, hips: 118, legs: 96, arms: 97, neck: 96, head: 105 },
+  petite: { height: 85, shoulders: 90, waist: 90, hips: 96, legs: 96, arms: 94, neck: 96, head: 108 },
+  child: { height: 78, shoulders: 80, waist: 98, hips: 84, legs: 82, arms: 82, neck: 82, head: 131 }
 });
 
 function percent(value, label) {
@@ -48,6 +48,12 @@ export function anatomyLandmarks(controls = proportionControls(), heightMeters =
     y[name] = Math.min(1, f);
   }
   y.crown = 1;
+  // Keep the crown and shoulder line fixed while preserving room for a neck.
+  const oldHead=1-y.chin;
+  const head=Math.max(1/9.48,Math.min(1-y.shoulder-.028,oldHead*(c.head??100)/100));
+  y.chin=1-head;
+  y.eye+=(oldHead-head)*.5;
+
   const half = {
     ankle: HALF_WIDTH.ankle, knee: HALF_WIDTH.knee, chin: HALF_WIDTH.chin, eye: HALF_WIDTH.eye, crown: HALF_WIDTH.crown,
     hip: HALF_WIDTH.hip * c.hips / 100, crotch: HALF_WIDTH.crotch * c.hips / 100,

@@ -85,3 +85,17 @@ test('front guide uses the same height and proportions as the character generato
   assert.throws(()=>anatomyGuide('athletic',2.6,{}),/height/i);
   assert.throws(()=>anatomyGuide('average','1.75',{}),/height/i);
 });
+
+test('head proportion changes the head without shrinking the body or collapsing neck clearance',()=>{
+ const small=anatomyLandmarks(proportionControls('average',{head:85}),1.8);
+ const large=anatomyLandmarks(proportionControls('average',{head:135}),1.8);
+ assert.equal(small.height,1.8);assert.equal(large.height,1.8);
+ assert.deepEqual(small['shoulder.L'],large['shoulder.L']);
+ assert.ok(headCount(large)<headCount(small));
+ assert.ok(large.chin[1]-large['shoulder.L'][1]>=1.8*.027);
+ assert.deepEqual(checkAnatomy(small),[]);
+ assert.deepEqual(checkAnatomy(large),[]);
+ const child=anatomyLandmarks(proportionControls('child'));
+ assert.ok(headCount(child)<6.5,'Child preset should have a larger head relative to height');
+ assert.deepEqual(checkAnatomy(child),[]);
+});
