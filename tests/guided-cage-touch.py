@@ -354,7 +354,7 @@ with sync_playwright() as p:
         assert page.inner_text('#cage-report')==before,(before,page.inner_text('#cage-report'))
         assert not errors,errors
 
-    if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
+    if os.environ.get('SCULTA_RETOPO_PAIR')=='1' or os.environ.get('SCULTA_RETOPO_VOXEL')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         with_uv=os.environ.get('SCULTA_RETOPO_PAIR_UV')=='1'
@@ -378,51 +378,86 @@ with sync_playwright() as p:
             page.tap('#cage-toggle')
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
             page.tap('#cage-panel details > summary')
-        click('preview')
-        expect(page.locator('#toast')).to_contain_text('Multiple surfaces')
-        click('pair')
-        expect(page.locator('#cage-report')).to_contain_text('192/192 quads')
-        if with_uv:
-            click('pair-textured')
-            paired=scene.filter(has_text='TorusQA-paired')
-            expect(paired).to_have_count(1)
-            page.tap('#undo-button')
-            expect(paired).to_have_count(0)
-            expect(scene.filter(has_text='TorusQA')).to_have_count(1)
-            page.tap('#redo-button')
-            expect(paired).to_have_count(1)
+        if os.environ.get('SCULTA_RETOPO_VOXEL')=='1':
+            click('voxel')
+            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+            if os.environ.get('SCULTA_RETOPO_WORKER')=='1':
+                assert page.evaluate('guideWorkerStarts')>=1
+            if screenshot:=os.environ.get('SCULTA_VOXEL_SCREENSHOT'):
+                canvas=page.locator('#viewport-canvas')
+                canvas.screenshot(path=screenshot)
+            click('cancel')
+            expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
+            click('voxel')
+            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+            click('apply');click('export')
+            assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==658
+            if file:=os.environ.get('SCULTA_VOXEL_OBJ'):
+                Path(file).write_text(page.evaluate('atob(window.data)'))
+            click('undo')
+            expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
+            click('redo')
+            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
             page.evaluate('window.data=null')
             page.select_option('#export-format','scultaproject')
             page.tap('#export-button')
             page.wait_for_function('()=>!!window.data')
-            page.evaluate("()=>window.onNativeImport('Paired-UV.scultaproject','',window.data)")
-            expect(paired).to_have_count(1)
-            page.evaluate('window.data=null')
-            page.select_option('#export-format','glb')
-            page.tap('#export-button')
-            page.wait_for_function('()=>!!window.data')
-            import base64,json
-            raw=base64.b64decode(page.evaluate('window.data'))
-            doc=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
-            src=next(n for n in doc['nodes'] if n.get('name')=='TorusQA')
-            dst=next(n for n in doc['nodes'] if n.get('name')=='TorusQA-paired')
-            for node in (src,dst):
-                prim=doc['meshes'][node['mesh']]['primitives'][0]
-                assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
-                assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
-                assert doc['accessors'][prim['indices']]['count']==192*6
-            if file:=os.environ.get('SCULTA_PAIRED_GLB'):
-                Path(file).write_bytes(raw)
+            page.evaluate("()=>window.onNativeImport('Voxel-Quad-Cage.scultaproject','',window.data)")
+            scene.filter(has_text='TorusQA').first.tap()
+            if not page.locator('#cage-panel').is_visible():
+                page.tap('#cage-toggle')
+            if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
+                page.tap('#cage-panel details > summary')
+            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
             assert not errors,errors
-            print('PASS paired torus retains both UV sets and UV1 material without touching the source')
-        else:
-            click('apply');click('export')
-            assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==192
-            if file:=os.environ.get('SCULTA_PAIRED_OBJ'):
-                Path(file).write_text(page.evaluate('atob(window.data)'))
-            click('undo')
-            expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
-            print('PASS paired a non-convex torus into quads without filling its hole')
+            print('PASS fresh voxel cage on a concave torus: worker, cancel, exact quad count, undo/redo and reopening')
+        if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
+            click('preview')
+            expect(page.locator('#toast')).to_contain_text('Multiple surfaces')
+            click('pair')
+            expect(page.locator('#cage-report')).to_contain_text('192/192 quads')
+            if with_uv:
+                click('pair-textured')
+                paired=scene.filter(has_text='TorusQA-paired')
+                expect(paired).to_have_count(1)
+                page.tap('#undo-button')
+                expect(paired).to_have_count(0)
+                expect(scene.filter(has_text='TorusQA')).to_have_count(1)
+                page.tap('#redo-button')
+                expect(paired).to_have_count(1)
+                page.evaluate('window.data=null')
+                page.select_option('#export-format','scultaproject')
+                page.tap('#export-button')
+                page.wait_for_function('()=>!!window.data')
+                page.evaluate("()=>window.onNativeImport('Paired-UV.scultaproject','',window.data)")
+                expect(paired).to_have_count(1)
+                page.evaluate('window.data=null')
+                page.select_option('#export-format','glb')
+                page.tap('#export-button')
+                page.wait_for_function('()=>!!window.data')
+                import base64,json
+                raw=base64.b64decode(page.evaluate('window.data'))
+                doc=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
+                src=next(n for n in doc['nodes'] if n.get('name')=='TorusQA')
+                dst=next(n for n in doc['nodes'] if n.get('name')=='TorusQA-paired')
+                for node in (src,dst):
+                    prim=doc['meshes'][node['mesh']]['primitives'][0]
+                    assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
+                    assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
+                    assert doc['accessors'][prim['indices']]['count']==192*6
+                if file:=os.environ.get('SCULTA_PAIRED_GLB'):
+                    Path(file).write_bytes(raw)
+                assert not errors,errors
+                print('PASS paired torus retains both UV sets and UV1 material without touching the source')
+            else:
+                click('apply');click('export')
+                assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==192
+                if file:=os.environ.get('SCULTA_PAIRED_OBJ'):
+                    Path(file).write_text(page.evaluate('atob(window.data)'))
+                click('undo')
+                previous='658/658 quads' if os.environ.get('SCULTA_RETOPO_VOXEL')=='1' else '0/0 quads'
+                expect(page.locator('#cage-report')).to_contain_text(previous)
+                print('PASS paired a non-convex torus into quads without filling its hole')
     if os.environ.get('SCULTA_RETOPO_PAIR_RECLAIM')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())

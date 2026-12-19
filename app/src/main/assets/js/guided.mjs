@@ -21,7 +21,7 @@ function spacing(weights,t) {
 
 // A finite set of rays can miss a hole. Audit a temporary welded source;
 // UV/normal seams do not warrant editing or replacing the original mesh.
-function assertClosedSource(position,index,total,center,extent){
+export function auditClosedSource(position,index,total,center,extent){
   if(total<12||total%3)throw Error('Guided quads require a closed triangular source.');
   const welded=[],indices=new Uint32Array(total),vertices=new Map(),remap=new Map();
   const origin=center.toArray();
@@ -40,7 +40,8 @@ function assertClosedSource(position,index,total,center,extent){
     }
     indices[i]=id;
   }
-  const {boundaryCount,twin}=buildSculptConnectivity(welded,indices);
+  const positions=Float32Array.from(welded);
+  const {boundaryCount,twin}=buildSculptConnectivity(positions,indices);
   if(boundaryCount)throw Error('Guided quads need a closed source without boundary edges.');
   const count=total/3,visited=new Uint8Array(count);
   const queue=[0];visited[0]=1;
@@ -49,6 +50,7 @@ function assertClosedSource(position,index,total,center,extent){
     if(!visited[face]){visited[face]=1;queue.push(face);}
   }
   if(queue.length!==count)throw Error('Guided quads need a single connected source volume.');
+  return {positions,indices,euler:positions.length/3-count/2};
 }
 
 function triangleBoundsTree(position,index,total){
@@ -88,7 +90,7 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
   const center=box.getCenter(new Vector3());
   const ray=new Ray(center),hit=new Vector3();
   if(![2,4,6].includes(resolution)) throw Error('Choose 40, 160 or 360 quads.');
-  assertClosedSource(position,index,total,center,Math.max(...size));
+  auditClosedSource(position,index,total,center,Math.max(...size));
   const source=triangleBoundsTree(position,index,total),hitTolerance=1e-5*Math.max(...size);
   let triangleTests=0;
   const steps=Array(3).fill(resolution), ids=new Map();

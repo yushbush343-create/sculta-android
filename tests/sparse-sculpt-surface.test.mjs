@@ -72,3 +72,27 @@ test('unattached zero plateaus do not create a second solid',()=>{
  for(let z=0;z<=2;z++)for(let y=0;y<=2;y++)for(let x=0;x<=2;x++)zerosOnly.set(x,y,z,x===1&&y===1&&z===1?0:1);
  assert.throws(()=>surface.reconstructSparseSurface(zerosOnly),/no.*surface/i);
 });
+
+test('fresh voxel quads form a closed outward quad torus without filling its hole',()=>{
+ const field=volume((x,y,z)=>Math.hypot(Math.hypot(x-.21,z+.17)-4.6,y-.31)-1.9,9);
+ const before=field.stats,cage=surface.reconstructSparseQuads(field),points=Float32Array.from(cage.points.flat());
+ assert.ok(cage.faces.length>100&&cage.faces.every(face=>face.length===4));
+ const indices=Uint32Array.from(cage.faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
+ const topo=buildSculptConnectivity(points,indices);
+ assert.equal(topo.boundaryCount,0);
+ assert.equal(topo.vertexCount-topo.edges.length+topo.faces.length,0);
+ assert.ok(signedVolume({positions:points,indices})>200);
+ assert.deepEqual(surface.reconstructSparseQuads(field),cage);
+ assert.deepEqual(field.stats,before);
+});
+
+test('voxel quads reject ambiguous cells, missing crossing samples, and oversize previews',()=>{
+ const ambiguous=new SparseSculptVolume();
+ for(let x=-1;x<=2;x++)for(let y=-1;y<=2;y++)for(let z=-1;z<=2;z++){
+  ambiguous.set(x,y,z,(z===0&&x===y&&(x===0||x===1))?-.5:.5);
+ }
+ assert.throws(()=>surface.reconstructSparseQuads(ambiguous),/ambiguous.*cell/i);
+ const incomplete=new SparseSculptVolume();incomplete.set(0,0,0,-.5);incomplete.set(1,0,0,.5);
+ assert.throws(()=>surface.reconstructSparseQuads(incomplete),/incomplete.*band/i);
+ assert.throws(()=>surface.reconstructSparseQuads(volume(box),{maxQuads:2}),/quad budget/i);
+});

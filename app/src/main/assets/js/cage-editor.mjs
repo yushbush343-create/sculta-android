@@ -90,6 +90,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('cancel').disabled=!preview&&!guideJob;
       button('preview').disabled=!!guideJob;
       button('pair').disabled=!!guideJob||!!preview;
+      button('voxel').disabled=!!guideJob||!!preview;
       button('pair-textured').hidden=!paired;
       button('pair-textured').disabled=!paired;
       const copiedRig=button('insert-rig');
@@ -128,10 +129,10 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         hot.renderOrder=103;
         overlay.add(hot);
       }
-      const selected=new Set(preview?[]:ids);
+      const selected=new Set(preview?[]:ids),dense=display.points.length>400;
       for(const active of [false,true]) {
         const list=points.map((_,i)=>i).filter(i=>selected.has(i)===active);
-        const dots=new T.Points(positions(list),new T.PointsMaterial({...options,color:active?0xffaa22:0x20ffda,size:active?16:12,sizeAttenuation:false}));
+        const dots=new T.Points(positions(list),new T.PointsMaterial({...options,color:active?0xffaa22:0x20ffda,size:dense?(active?10:3):(active?16:12),sizeAttenuation:false}));
         dots.renderOrder=active?102:101;
         overlay.add(dots);
       }
@@ -182,8 +183,10 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const position=geometry.attributes.position,index=geometry.index;
       const count=index?.count??position.count;
       const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
-      if(count<24000||typeof Worker!=='function')
+      if(strategy==='voxel'&&typeof Worker!=='function')throw Error('Voxel quads need workers in this WebView.');
+      if(strategy!=='voxel'&&(count<24000||typeof Worker!=='function'))
         return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams}):generate(geometry,axis.selectedIndex,cage.bands,resolution));
+      if(strategy==='voxel'&&(count>30000||position.count>30000))throw Error('Voxel quads support a source with up to 10,000 triangles.');
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
       const positions=new Float32Array(position.count*3),indices=index?Uint32Array.from(index.array):null;
       for(let i=0;i<position.count;i++){
@@ -275,6 +278,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='apply'&&preview) return commit(preview);
         if(action==='preview'&&!guideJob)return requestPreview(+el('resolution').value);
         if(action==='pair'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'pairing');
+        if(action==='voxel'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'voxel');
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
         if(action==='model'||action==='insert'||action==='insert-rig'){
           const indices=quadPanels(cage);

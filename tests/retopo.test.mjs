@@ -103,3 +103,14 @@ test('an unmatched face can reclaim a greedy pairing through a valid three-edge 
  assert.equal(draft.renderIndices.length,geometry.index.count);
  assert.deepEqual(pairSourceTriangles(geometry,{keepRenderSeams:true}),draft);
 });
+
+test('voxel quads create a fresh cage from a closed concave source and refuse an open plane',async()=>{
+ const {TorusGeometry,PlaneGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const geometry=new TorusGeometry(2,.6,12,16),prior=geometry.attributes.position.array.slice();
+ const result=voxelQuadCage(geometry);
+ assert.equal(inspect(result).quads,658);
+ assert.equal(geometry.index.count/6,192,'The new quads do not just pair source triangles.');
+ assert.deepEqual(geometry.attributes.position.array,prior);
+ assert.throws(()=>voxelQuadCage(new PlaneGeometry(2,2)),/closed solid/i);
+});

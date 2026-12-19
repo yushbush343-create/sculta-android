@@ -117,3 +117,72 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
  if(topology.boundaryCount)throw new Error('Sparse reconstruction produced an open surface. Increase the band or resolution.');
  return {positions:p,indices,mixedCells,visitedCells:cells.size};
 }
+
+// One vertex per crossing cell and one quad around each crossed grid edge.
+// Keep ambiguous sign configurations out of the editable cage rather than guessing.
+const AXES=[1,2,4];
+const CELL_EDGES=OFFSETS.flatMap((_,a)=>AXES.filter(bit=>!(a&bit)).map(bit=>[a,a|bit]));
+function connectedSigns(signs,inside){
+  const queue=[signs.indexOf(inside)],visited=new Set(queue);
+  for(let i=0;i<queue.length;i++)for(const bit of AXES){
+    const next=queue[i]^bit;
+    if(signs[next]===inside&&!visited.has(next)){visited.add(next);queue.push(next);}
+  }
+  return visited.size===signs.filter(v=>v===inside).length;
+}
+
+export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000}={}){
+  if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
+  if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite))
+    throw new RangeError('Invalid voxel quad grid transform.');
+  if(!Number.isInteger(maxCells)||maxCells<1||maxCells>MAX_CELLS||!Number.isInteger(maxQuads)||
+     maxQuads<1||maxQuads>10000)throw new RangeError('Invalid voxel quad work limits.');
+  const zeros=zerosAttachedToInterior(field,maxCells),cells=new Map(),points=[],cuts=new Map(),faces=[];
+  const inside=(p,d)=>d<0||d===0&&zeros.has(key(p));
+  for(const [x,y,z,d] of field.samples()){
+    if(!inside([x,y,z],d))continue;
+    for(const [a,b,c] of OFFSETS){
+      const base=[x-a,y-b,z-c],id=key(base);
+      if(cells.has(id))continue;
+      gridCheck(base);
+      if(cells.size>=maxCells)throw new SparseCapacityError('Voxel quad cell budget exceeded.');
+      cells.set(id,-1);
+      const corners=OFFSETS.map(offset=>offset.map((v,k)=>v+base[k]));
+      const values=corners.map(p=>field.get(...p)),signs=values.map((v,i)=>inside(corners[i],v));
+      if(!values.some((v,i)=>v!==undefined&&!signs[i]))continue;
+      if(values.includes(undefined))throw Error('Incomplete sparse band around a voxel quad surface.');
+      if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
+        throw Error('Ambiguous voxel cell. Try a different grid density.');
+      if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
+      cells.set(id,points.length);
+      const mean=[0,0,0];let count=0;
+      for(const [a,b] of CELL_EDGES){
+        if(signs[a]===signs[b])continue;
+        const axis=AXES.indexOf(a^b),p=corners[a],q=corners[b];
+        const t=values[a]===values[b] ? .5 : values[a]/(values[a]-values[b]);
+        for(let k=0;k<3;k++)mean[k]+=p[k]+(q[k]-p[k])*t;
+        count++;
+        cuts.set(key(p)+':'+axis,{p,axis,outward:signs[a]});
+      }
+      // Bias very slightly into the owning cell: exact-zero corners cannot
+      // leave coincident vertices in two neighboring cell interiors.
+      points.push(mean.map((v,k)=>Math.fround(origin[k]+voxelSize*(.99*v/count+.01*(base[k]+.5)))));
+    }
+  }
+  for(const {p,axis,outward} of cuts.values()){
+    const u=(axis+1)%3,v=(axis+2)%3;
+    const face=[[1,1],[0,1],[0,0],[1,0]].map(([a,b])=>{
+      const base=p.slice();base[u]-=a;base[v]-=b;
+      return cells.get(key(base));
+    });
+    if(face.some(id=>id===undefined||id<0))throw Error('Voxel quads did not close around a grid edge.');
+    if(faces.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
+    faces.push(outward?face:face.reverse());
+  }
+  if(!faces.length)throw Error('No closed voxel quad surface at this density.');
+  const positions=Float32Array.from(points.flat());
+  const indices=Uint32Array.from(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
+  const topology=buildSculptConnectivity(positions,indices);
+  if(topology.boundaryCount)throw Error('Voxel quads produced an open surface.');
+  return {points,edges:[],faces};
+}
