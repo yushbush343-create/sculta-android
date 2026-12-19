@@ -8,18 +8,19 @@ export function renderRegions(view,disabled) {
   const state=regions.get(mesh?.geometry);
   const select=el('region-select');
   const blocked=disabled || Boolean(view.sculptStroke) || !mesh?.geometry?.index;
+  const regionBlocked=blocked||view.isLayerLevelPreview();
   el('mask-shape').disabled=blocked;
   for(const button of all('[data-filter]')) button.disabled=blocked || !mesh?.userData.scultaMask;
   for(const button of all('[data-region]')) {
-    button.disabled=blocked || (button.dataset.region==='create' ? !mesh?.userData.scultaMask : !state);
+    button.disabled=regionBlocked || (button.dataset.region==='create' ? !mesh?.userData.scultaMask : !state);
     if(button.dataset.region==='restrict') button.setAttribute('aria-pressed',String(Boolean(state?.only)));
   }
   const movementBlock=sculptLayerShapeBlock(layersFor.get(mesh));
   for(const button of all('[data-move]')) {
-    button.disabled=blocked||!state||Boolean(movementBlock);
+    button.disabled=regionBlocked||!state||Boolean(movementBlock);
     button.title=movementBlock;
   }
-  select.disabled=el('region-axis').disabled=blocked || !state;
+  select.disabled=el('region-axis').disabled=regionBlocked || !state;
   const ids=state ? [...new Set(state.ids)].sort((a,b)=>a-b) : [];
   select.replaceChildren(...(state ? ids.map(id=>new Option((id?'Set '+id:'Unassigned')+
     (state.hidden.has(id)?' · hidden':''),String(id))) : [new Option('No sets')]));

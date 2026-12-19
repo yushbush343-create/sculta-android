@@ -240,14 +240,14 @@ function renderSculptPanel() {
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
   el('layer-hint').textContent=levelPreview?'Fine layers are unchanged by coarse sculpting. Return to the highest level to edit them.':lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
-  renderRegions(viewport,appBusy || !active || levelPreview);
+  renderRegions(viewport,appBusy || !active);
   el('remesh-open').disabled = appBusy || !canSculpt || Boolean(viewport.sculptStroke) || levelsFor.has(viewport.selectedObject);
   const lastEdit = viewport.editHistory.at(-1);
   el('remesh-undo').disabled = appBusy || Boolean(viewport.sculptStroke) || lastEdit?.kind !== 'remesh' || levelsFor.has(lastEdit.output);
   el('sculpt-mode-toggle').disabled = appBusy || (!canSculpt && !active);
   el('sculpt-mode-toggle').textContent = active ? 'Exit Sculpt Mode' : 'Enter Sculpt Mode';
   el('sculpt-status').textContent = levelPreview&&active ? 'COARSE SCULPT' : active ? 'SCULPT ACTIVE' : canSculpt ? 'READY' : hasModifiers ? 'APPLY MODIFIERS FIRST' : 'SELECT A MESH';
-  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active || (levelPreview&&['sculpt-mask-invert','sculpt-mask-clear'].includes(controlId));
+  for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob||
@@ -256,7 +256,7 @@ function renderSculptPanel() {
   el('sculpt-adaptive-detail').disabled=appBusy||!active||!!viewport.adaptiveJob;
   el('sculpt-adaptive-auto').disabled=appBusy||!active||viewport.sculptSettings.mode!=='sculpt';
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
-  el('sculpt-hint').textContent = levelPreview&&active ? 'Coarse brushes preserve fine layer detail. Paint masks and edit face sets on the highest level.' : active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
+  el('sculpt-hint').textContent = levelPreview&&active ? 'Coarse brush edits preserve fine detail. Masks apply only at the current level.' : active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
     ? 'Drag to select through the mesh. Enabled symmetry axes mirror the selection. A second finger cancels it.'
     : active
     ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'

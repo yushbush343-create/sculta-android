@@ -935,17 +935,12 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
    assert.equal(await page.locator('#layer-bake').isDisabled(),true);
-   assert.equal(await page.locator('#sculpt-mask-invert').isDisabled(),true);
    assert.deepEqual(await page.evaluate(()=>{
     const v=qaView;
-    return [()=>v.replaceMask(new Float32Array(v.selectedObject.geometry.attributes.position.count)),
-      ()=>v.editRegion('hide'),()=>v.moveRegion('x',1)].map(fn=>{
+    return [()=>v.editRegion('hide'),()=>v.moveRegion('x',1)].map(fn=>{
        try{fn();return false;}catch(error){return /highest level/.test(error.message);}
       });
-   }),[true,true,true]);
-   await page.selectOption('#sculpt-mode','paint');
-   await dab();assert.deepEqual(await mesh(),coarse,'The coarse layer view still blocks mask painting.');
-   await page.selectOption('#sculpt-mode','sculpt');
+   }),[true,true]);
    await page.tap('#undo-button');assert.deepEqual(await mesh(),fine,'Undo returns to the level owning the stroke.');
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
@@ -1013,6 +1008,37 @@ const server=http.createServer((req,res)=>{
    await page.tap('#layer-bake');assert.deepEqual(await mesh(),rebased);
    await page.selectOption('#level-method','linear');
    console.log('PASS smooth coarse stroke rebases fine layers without changing their authored displacement');
+  }
+  if(process.env.SCULTA_COARSE_LAYER_MASKS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');await page.tap('#level-add');
+   await page.tap('#layer-add');await dab();
+   await page.evaluate(()=>{
+    const mask=new Float32Array(qaView.selectedObject.geometry.attributes.position.count);
+    mask[0]=.4;qaView.replaceMask(mask);
+   });
+   const fine=await mesh();
+   await page.selectOption('#level-select','0');
+   const low=await mesh();
+   await page.selectOption('#sculpt-mode','paint');await dab();
+   const painted=await mesh();
+   assert.ok(painted.mask.some(n=>n>0),'Paint on Base without baking the fine layer.');
+   assert.deepEqual(painted.p,low.p);
+   await page.tap('#sculpt-mask-invert');assert.notDeepEqual((await mesh()).mask,painted.mask);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),painted);
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),fine);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),low);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),painted);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('Coarse-Mask.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),painted);
+   await page.tap('#sculpt-mode-toggle');
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),fine);
+   await page.selectOption('#sculpt-mode','sculpt');
+   console.log('PASS coarse masks are separate from the fine mask and authored layer after undo and reopening');
   }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');

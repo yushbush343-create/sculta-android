@@ -571,7 +571,6 @@ export class ScultaViewport {
 
   replaceMask(next) {
     const mesh=this.selectedObject;
-    if(this.isLayerLevelPreview(mesh))throw Error('Return to the highest level to edit this layered mesh.');
     const hadMask=Boolean(mesh.userData.scultaMask);
     const before=mesh.userData.scultaMask?.slice() || new Float32Array(next.length);
     const locked=lockedVertices(mesh.geometry);
@@ -639,7 +638,6 @@ export class ScultaViewport {
   }
 
   startShape(event) {
-    if(this.isLayerLevelPreview()){this.onLayerWarning?.('Return to the highest level to edit this layered mesh.');return;}
     const mesh=this.selectedObject,geometry=mesh?.geometry;
     if(!geometry?.attributes.position)return;
     if(!geometry.boundingBox)geometry.computeBoundingBox();
@@ -743,7 +741,6 @@ export class ScultaViewport {
 
   beginSculptPointer(event) {
     const coarse=this.isLayerLevelPreview();
-    if(coarse&&this.sculptSettings.mode!=='sculpt'){this.onLayerWarning?.('Return to the highest level to paint masks on this layered mesh.');return;}
     this.clearAdaptiveTopology();
     const found = this.sculptHitFromEvent(event);
     if (!found) return;
