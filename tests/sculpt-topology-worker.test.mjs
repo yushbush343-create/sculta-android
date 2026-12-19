@@ -254,3 +254,19 @@ test('split-only mirror jobs identify both parents in each full orbit',()=>{
  assert.deepEqual(result.splitParents,new Uint32Array([0,2,4,6]));
  validateTopologyWorkerResult(result,mesh,settings);
 });
+
+test('packed adaptive requests transfer half-size indices and match the exact legacy output',async()=>{
+ const base=square(),mesh={...base,indices:Uint16Array.from(base.indices)};
+ const expected=runTopologyJob({mesh:base,options});
+ const port=new TestWorker(),client=new SculptTopologyWorker(()=>port);
+ const pending=client.run(mesh,options);
+ pending.catch(()=>{}); // Assert on the request first; avoid a second unhandled rejection on failure.
+ assert.ok(port.packet?.mesh.indices instanceof Uint16Array,'Transfer the owned packed indices without widening on the UI thread');
+ assert.equal(port.packet.mesh.indices.byteLength,base.indices.byteLength/2);
+ assert.equal(mesh.indices.byteLength,12);
+ port.answer({id:port.packet.id,result:runTopologyJob(port.packet)});
+ const result=await pending;
+ assert.deepEqual(result,expected);
+ validateTopologyWorkerResult(result,mesh,options);
+ client.dispose();
+});

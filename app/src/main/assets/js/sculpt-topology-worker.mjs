@@ -6,7 +6,7 @@ const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
 export function checkTopologyWorkerInputs(mesh,options){
  if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','faceIds','materialIds'].includes(k))||
-   !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array)||
+   !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array||mesh.indices instanceof Uint16Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array)||
    mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||
    mesh.faceIds!==undefined&&(!(mesh.faceIds instanceof Uint8Array)||mesh.faceIds.length!==mesh.indices.length/3))throw new TypeError('Unsupported topology worker buffers.');
@@ -51,8 +51,10 @@ function groupTriangles(mesh){
 export function runTopologyJob({mesh,options}){
  checkTopologyWorkerInputs(mesh,options);
  const tessellate=options?.mirror?tessellateMirroredSculptRegion:tessellateSculptRegion;
- const result=tessellate(mesh,{...options,
+ const source=mesh.indices instanceof Uint16Array?{...mesh,indices:Uint32Array.from(mesh.indices)}:mesh;
+ const result=tessellate(source,{...options,
   maxVertices:options?.maxVertices??MAX_VERTICES,maxTriangles:options?.maxTriangles??MAX_TRIANGLES});
+ if(!result.operations&&source!==mesh)result.mesh=mesh;
  if(result.operations){
   if(result.mesh.materialIds)result.mesh=groupTriangles(result.mesh);
   result.render=prepareMeshRenderData(result.mesh);

@@ -27,10 +27,20 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({segments,profile,rgb,textured,width,uv1})=>{
+  await page.evaluate(async ({segments,profile,rgb,textured,width,uv1,packedWire})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
+   if(packedWire){
+    const post=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(packet,transfer){
+     if(packet?.mesh?.indices&&packet?.options?.targetLength){
+      const indices=packet.mesh.indices;
+      window.adaptiveWire={bytes:indices.byteLength,length:indices.length,owned:transfer.includes(indices.buffer)};
+     }
+     return post.call(this,packet,transfer);
+    };
+   }
    if(profile){
     window.adaptiveBreakdown={};
     for(const name of ['applyAdaptiveMesh','replaceMeshBuffers','updateSculptMaskDisplay','describeEditState','recordSculptEdit']){
@@ -154,7 +164,7 @@ const server=http.createServer((req,res)=>{
     await onNativeImport('Smooth-tetra.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
    };
    await loadAdaptiveFixture(uv1?'secondary':textured?'texture':false,segments,rgb);
-  },{segments,profile,rgb,textured,width,uv1});
+  },{segments,profile,rgb,textured,width,uv1,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -574,6 +584,11 @@ const server=http.createServer((req,res)=>{
   const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|indexed static mesh/});
   await result.waitFor();
   assert.match(await result.textContent(),/Applied/);
+  if(process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'){
+   const wire=await page.evaluate(()=>window.adaptiveWire);
+   assert.deepEqual(wire,{bytes:before.idx.length*2,length:before.idx.length,owned:true});
+   console.log('PASS packed adaptive worker request bytes',wire.bytes);
+  }
   assert.equal(await page.evaluate(()=>qaView.topologyByObject.has(qaView.selectedObject.uuid)),false,
    'adaptive apply must defer rebuilding component adjacency');
   const counts=await page.evaluate(()=>{

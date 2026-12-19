@@ -26,6 +26,8 @@ test('adaptive capture unpacks normalized colors, strided UV and 16-bit indices'
  const mesh=new THREE.Mesh(g);
  const data=ScultaViewport.prototype.adaptiveMeshData(mesh);
  assert.deepEqual(data.indices,new Uint32Array([0,1,2]));
+ const wire=ScultaViewport.prototype.adaptiveMeshData(mesh,{packed:true});
+ assert.equal(wire.indices,g.index.array);
  assert.deepEqual(data.colors,Float32Array.from([1,128/255,0,1,0,0,1,128/255,0,1,0,1]));
  assert.deepEqual(data.uv,new Float32Array([0,0,1,0,0,1]));
 });

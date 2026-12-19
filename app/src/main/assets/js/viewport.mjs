@@ -1050,14 +1050,14 @@ export class ScultaViewport {
     if(this.adaptiveJob){this.adaptiveJob=null;this.adaptiveWorker?.cancel();}
   }
 
-  adaptiveMeshData(mesh){
+  adaptiveMeshData(mesh,{packed=false}={}){
     const g=mesh.geometry, mask=mesh.userData.scultaMask;
     // Borrow standard render buffers for synchronous reads. The worker client
     // makes its own transfer copies; version checks guard the eventual apply.
     const indices=g.index.array;
     const faceIds=regions.get(g)?.ids,materialIds=projectMaterialIds(mesh);
     const data={positions:g.attributes.position.array,
-      indices:indices instanceof Uint32Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),
+      indices:indices instanceof Uint32Array||packed&&indices instanceof Uint16Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),
       ...(faceIds?{faceIds}:{}),...(materialIds?{materialIds}:{})};
     for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
       const input=g.attributes[attribute];
@@ -1145,7 +1145,7 @@ export class ScultaViewport {
     const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1;
     const version=attr=>attr?.version??attr?.data?.version;
     const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
-    const source=this.adaptiveMeshData(mesh),mask=source.mask?.slice(),region=regions.get(g);
+    const source=this.adaptiveMeshData(mesh,{packed:true}),mask=source.mask?.slice(),region=regions.get(g);
     const sourceMaterials=Array.isArray(mesh.material)?mesh.material.slice():null,layerState=layersFor.get(mesh);
     const faceIds=source.faceIds?.slice(),hidden=region?[...region.hidden]:[];
     const selected=region?.selected,only=region?.only;
