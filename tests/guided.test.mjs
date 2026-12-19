@@ -150,3 +150,15 @@ test('worker relaxation applies the same local averaging and surface snap as the
  assert.deepEqual(output.cage,expected);
  assert.deepEqual(cage.points[1],[.6,-.6,1.1]);
 });
+
+test('dense surface relaxation honors the same pinned open border as the editor',async()=>{
+ const {projectCageShrinkwrap}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const {captureGuidedGeometry}=await import('../app/src/main/assets/js/guided.mjs');
+ const points=[-.65,0,.65].flatMap(y=>[-.65,0,.65].map(x=>[x,y,.1]));
+ points[4]=[-.21,.17,.1];
+ const cage={points,edges:[],faces:[[0,1,4,3],[1,2,5,4],[3,4,7,6],[4,5,8,7]]};
+ const output=projectCageShrinkwrap({...captureGuidedGeometry(new PlaneGeometry(2,2)),cage,ids:[],action:'relax',pinBoundary:true});
+ assert.deepEqual(output.cage.points.filter((_,i)=>i!==4),points.filter((_,i)=>i!==4));
+ assert.equal(output.cage.points[4][2],0);
+ assert.notDeepEqual(output.cage.points[4],points[4]);
+});

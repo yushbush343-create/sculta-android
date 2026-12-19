@@ -433,3 +433,17 @@ test('the voxel worker reports each actual Auto density attempt in order',async(
  assert.equal(output.voxelDensity,24);
  assert.deepEqual(events,Array.from([64,36,24],(cells,i)=>({stage:'voxel-grid',cells,attempt:i+1,total:5})));
 });
+
+test('Relax can pin the open border without preventing interior point movement',()=>{
+ const source={
+  points:[-.65,0,.65].flatMap(y=>[-.65,0,.65].map(x=>[x,y,0])),
+  edges:[],faces:[[0,1,4,3],[1,2,5,4],[3,4,7,6],[4,5,8,7]]
+ };
+ source.points[4]=[-.21,.17,0];
+ const pinned=edit(source,'relax',[],p=>p,{pinBoundary:true});
+ assert.deepEqual(pinned.points.filter((_,i)=>i!==4),source.points.filter((_,i)=>i!==4));
+ assert.notDeepEqual(pinned.points[4],source.points[4]);
+ assert.deepEqual(pinned.faces,source.faces);
+ assert.notDeepEqual(edit(source,'relax',[]).points[0],source.points[0]);
+ assert.throws(()=>edit(source,'relax',[0],p=>p,{pinBoundary:true}),/no unpinned points moved/i);
+});

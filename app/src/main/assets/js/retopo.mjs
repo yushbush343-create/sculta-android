@@ -82,7 +82,7 @@ export function inspect({points,edges,faces,bands}) {
     }
     if(reached.size!==list.length)pinched.push(vertex);
   }
-  return {lines,links,neighbors,stretched,quads,poles,asymmetric,winding:windingEdges.length,windingEdges,pinched,density:area?faces.length/area:0};
+  return {lines,links,neighbors,boundary,stretched,quads,poles,asymmetric,winding:windingEdges.length,windingEdges,pinched,density:area?faces.length/area:0};
 }
 
 // Pair adjacent compatible triangles; this preserves the existing positions
@@ -332,8 +332,8 @@ function checkCageMotion(before,after,faces){
   }
 }
 
-export function edit(cage,action,ids,snap=p=>p) {
-  const {links,neighbors}=inspect(cage);
+export function edit(cage,action,ids,snap=p=>p,{pinBoundary=false}={}) {
+  const {links,neighbors,boundary}=inspect(cage);
   let {points,edges,faces}=JSON.parse(JSON.stringify(cage));
   const [a,b,c,d]=ids;
   if(action==='reverse-face'||action==='repair-winding'){
@@ -402,6 +402,7 @@ export function edit(cage,action,ids,snap=p=>p) {
     if (slide) check(ids.length===3&&links.has(key(a,b))&&links.get(key(a,b)).some(f=>f.length===4&&f.includes(c)),'Pick an edge then a third corner of the adjacent quad');
     else check(['relax','wrap'].includes(action));
     for (const i of slide?[a,b]:ids.length?ids:points.keys()) {
+      if(action==='relax'&&pinBoundary&&boundary.has(i))continue;
       const targets=[...neighbors[i]].filter(j=>!slide||(![a,b].includes(j)&&links.get(key(a,b)).some(f=>f.includes(c)&&f.includes(j))));
       if (!targets.length && action!=='wrap') continue;
       const p=vector(points[i]);
@@ -414,6 +415,8 @@ export function edit(cage,action,ids,snap=p=>p) {
   }
   const out={...cage,points,edges,faces};
   inspect(out);
+  if(action==='relax'&&pinBoundary)check(points.some((p,i)=>p.some((v,k)=>v!==cage.points[i][k])),
+    'No unpinned points moved. Select an interior point or unpin the border.');
   if(['move','slide','relax','wrap'].includes(action))checkCageMotion(cage.points,points,faces);
   return out;
 }

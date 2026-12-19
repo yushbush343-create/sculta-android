@@ -2309,6 +2309,39 @@ const server=http.createServer((req,res)=>{
    await page.tap('#cage-toggle');
    console.log('PASS dense worker shrinkwrap preserves the source, cancels safely and undoes exactly');
   }
+  if(process.env.SCULTA_CAGE_RELAX_BORDER==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,4));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.selectOption('#workspace','all');
+   await page.tap('[data-view=front]');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const points=[-.65,0,.65].flatMap(y=>[-.65,0,.65].map(x=>[x,y,0]));
+    points[4]=[-.21,.17,0];
+    cages.set(qaView.selectedObject,{points,edges:[],faces:[[0,1,4,3],[1,2,5,4],[3,4,7,6],[4,5,8,7]]});
+   });
+   await page.tap('#cage-toggle');
+   const pin=page.locator('#cage-relax-pin-border');
+   assert.equal(await pin.count(),1,'Expose open-border pinning for Relax.');
+   const view=()=>page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');return cages.get(qaView.selectedObject);
+   });
+   const before=await view();
+   await pin.check();
+   await page.tap('[data-cage=relax]');
+   const pinned=await view();
+   assert.deepEqual(pinned.points.filter((_,i)=>i!==4),before.points.filter((_,i)=>i!==4));
+   assert.notDeepEqual(pinned.points[4],before.points[4]);
+   await page.tap('[data-cage=undo]');assert.deepEqual(await view(),before);
+   await page.tap('[data-cage=redo]');assert.deepEqual(await view(),pinned);
+   await page.tap('[data-cage=undo]');
+   await pin.uncheck();
+   await page.tap('[data-cage=relax]');
+   assert.notDeepEqual((await view()).points[0],before.points[0]);
+   await page.tap('#cage-toggle');
+   console.log('PASS retopology Relax pins the open border on demand and preserves exact history');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

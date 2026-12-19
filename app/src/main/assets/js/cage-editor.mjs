@@ -97,6 +97,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       for(const name of ['voxel-mirror','voxel-mirror-y','voxel-mirror-z'])el(name).disabled=!!preview||!!guideJob;
       el('voxel-relax').disabled=el('voxel-features').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
+      el('relax-pin-border').disabled=!!preview||bent.checked||!!guideJob;
       button('apply').disabled=!preview;
       button('cancel').disabled=!preview&&!guideJob;
       button('preview').disabled=!!guideJob;
@@ -425,14 +426,15 @@ export function bindCage(getViewport,notify,checkpoint,create) {
           return view.stepHistory(action,'cage');
         } else {
           const count=geometry.index?.count??geometry.attributes.position.count;
+          const pinBoundary=action==='relax'&&el('relax-pin-border').checked;
           if(['wrap','relax'].includes(action)&&typeof Worker==='function'&&count*(ids.length||cage.points.length)>500000){
             const {positions,indices}=captureGuidedGeometry(geometry),draft=cage;
             const transfer=[positions.buffer];if(indices)transfer.push(indices.buffer);
-            return runCageWorker({wrap:{positions,indices,cage:draft,ids,action}},transfer,
+            return runCageWorker({wrap:{positions,indices,cage:draft,ids,action,pinBoundary}},transfer,
               data=>commit(data.wrap.cage),()=>cage===draft);
           }
           const snap=['wrap','slide','relax'].includes(action)?projector(mesh.geometry,ids.length||cage.points.length):undefined;
-          return commit(edit(cage,action,ids,snap));
+          return commit(edit(cage,action,ids,snap,{pinBoundary}));
         }
         draw();
       } catch(error) { notify(error.message,true); }
