@@ -204,7 +204,7 @@ export function applySculptBrushSample({
   if (spatialIndex && spatialIndex.positions !== positions) throw new TypeError('Spatial index must match positions.');
   const candidates = spatialIndex ? [...new Set(centers.flatMap(sample=>spatialIndex.query(sample.center,brushRadius)))].sort((a,b)=>a-b) : null;
   const dirty = [];
-  const original = new Float32Array(positions);
+  const original = spatialIndex && brush !== 'smooth' && positions instanceof Float32Array ? positions : new Float32Array(positions);
   const radiusSquared = brushRadius * brushRadius;
   let changedCount = 0;
   for (let i = 0; i < (candidates?.length ?? vertexCount); i += 1) {

@@ -40,3 +40,11 @@ test('indexed undo and redo keep query results current',()=>{
  applySculptHistoryEntry(p,entry,'undo',index); assert.deepEqual(index.query([0,0,0],.1),[0]);
  applySculptHistoryEntry(p,entry,'redo',index); assert.deepEqual(index.query([0,1,0],.1),[0]);
 });
+
+import { readFileSync } from 'node:fs';
+test('viewport creates a stroke-local index and passes it to brush and cancellation',()=>{
+ const source=readFileSync(new URL('../app/src/main/assets/js/viewport.mjs',import.meta.url),'utf8');
+ assert.match(source,/this\.sculptStroke\.spatialIndex = new SculptSpatialIndex/);
+ assert.match(source,/spatialIndex: this\.sculptStroke\.spatialIndex/);
+ assert.match(source,/cancelSculptStroke\(mesh\.geometry\.getAttribute\('position'\)\.array, this\.sculptStroke, this\.sculptStroke\.spatialIndex\)/);
+});

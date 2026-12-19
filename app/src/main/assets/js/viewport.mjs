@@ -1,3 +1,4 @@
+import { SculptSpatialIndex } from './sculpt-spatial.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
@@ -663,6 +664,10 @@ export class ScultaViewport {
     const topology = this.topologyByObject.get(found.mesh.uuid);
     const geometry = found.mesh.geometry;
     const vertexCount = geometry.getAttribute('position').count;
+    // Stroke-local ownership avoids stale indices after undo, layers or remeshing.
+    if (!this.sculptStroke.maskMode && vertexCount >= 4096) {
+      this.sculptStroke.spatialIndex = new SculptSpatialIndex(geometry.getAttribute('position').array, this.sculptStroke.brushRadius);
+    }
     if(this.sculptSettings.brush==='smooth') {
       const neighbors = Array.from({ length: vertexCount }, () => new Set());
       const edgePairs = topology
@@ -748,7 +753,8 @@ export class ScultaViewport {
         vertexNormals: normalAttribute?.array || null,
         neighbors: this.sculptStroke.neighbors || null,
         vertexMask: this.sculptStroke.protection || found.mesh.userData.scultaMask || null,
-        grabDelta
+        grabDelta,
+        spatialIndex: this.sculptStroke.spatialIndex
       });
       last=center;
     }
@@ -803,7 +809,7 @@ export class ScultaViewport {
         for (const [vertex, value] of this.sculptStroke.before) mesh.userData.scultaMask[vertex] = value;
         this.updateSculptMaskDisplay(mesh);
       } else {
-        cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke);
+        cancelSculptStroke(mesh.geometry.getAttribute('position').array, this.sculptStroke, this.sculptStroke.spatialIndex);
         mesh.geometry.getAttribute('position').needsUpdate = true;
         mesh.geometry.computeVertexNormals();
       }
