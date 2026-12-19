@@ -188,20 +188,53 @@ export function recordLayerStroke(state,stroke) {
   return {...state,items:next};
 }
 
+function layerBytes(values){
+  return bytesToBase64(new Uint8Array(values.buffer,values.byteOffset,values.byteLength));
+}
+
+function encodeLayerDelta(values){
+  const words=new Uint32Array(values.buffer,values.byteOffset,values.length);
+  let used=0;
+  for(const word of words)if(word!==0)used++;
+  const chars=bytes=>4*Math.ceil(bytes/3);
+  // Include wrapper overhead when choosing the smaller JSON representation.
+  if(chars(used*8)+13>=chars(words.byteLength))return layerBytes(values);
+  const entries=new Uint32Array(used*2);
+  let j=0;
+  for(let i=0;i<words.length;i++)if(words[i]!==0){
+    entries[j++]=i;entries[j++]=words[i];
+  }
+  return {sparse:layerBytes(entries)};
+}
+
 export function packLayers({active,base,items}) {
-  const encode=values=>bytesToBase64(new Uint8Array(values.buffer,values.byteOffset,values.byteLength));
-  return {version:2,active,base:encode(base),items:items.map(({opacity,delta,name,locked,hiddenOpacity})=>({
-    opacity,delta:encode(delta),...(name?{name}:{}),...(locked?{locked:true}:{}),...(hiddenOpacity!==undefined?{hiddenOpacity}:{})
-  }))};
+  const packed=items.map(({opacity,delta,name,locked,hiddenOpacity})=>({
+    opacity,delta:encodeLayerDelta(delta),...(name?{name}:{}),...(locked?{locked:true}:{}),...(hiddenOpacity!==undefined?{hiddenOpacity}:{})
+  }));
+  return {version:packed.some(item=>typeof item.delta!=='string')?3:2,active,base:layerBytes(base),items:packed};
 }
 
 export function restoreLayers(data,positions) {
   const fail=()=>{throw Error('Invalid sculpt layers for this mesh.');};
-  if(!data||data.version!==undefined&&data.version!==2||!Array.isArray(data.items)||!data.items.length||data.items.length>MAX_SCULPT_LAYERS||
+  if(!data||data.version!==undefined&&data.version!==2&&data.version!==3||!Array.isArray(data.items)||!data.items.length||data.items.length>MAX_SCULPT_LAYERS||
     !Number.isInteger(data.active)||!data.items[data.active]||positions.length>maxComponents)fail();
-  function buffer(values) {
+  function buffer(values,delta=false) {
     let result;
-    if(data.version===2){
+    if(data.version===3&&delta&&values&&typeof values==='object'){
+      const encoded=values.sparse;
+      if(typeof encoded!=='string'||encoded.length>4*Math.ceil(positions.byteLength/3))fail();
+      let bytes;
+      try{bytes=base64ToBytes(encoded);}catch{fail();}
+      if(bytes.length%8||bytes.length>positions.byteLength)fail();
+      result=new Float32Array(positions.length);
+      const target=new Uint32Array(result.buffer),entries=new Uint32Array(bytes.buffer);
+      let last=-1;
+      for(let i=0;i<entries.length;i+=2){
+        const slot=entries[i];
+        if(slot<=last||slot>=target.length||entries[i+1]===0)fail();
+        target[slot]=entries[i+1];last=slot;
+      }
+    }else if(data.version===2||data.version===3){
       const size=positions.length*Float32Array.BYTES_PER_ELEMENT;
       if(typeof values!=='string'||values.length!==4*Math.ceil(size/3))fail();
       let bytes;
@@ -219,7 +252,7 @@ export function restoreLayers(data,positions) {
     if(!Number.isFinite(item?.opacity) || item.opacity<0 || item.opacity>1 ||
       item.locked!==undefined&&typeof item.locked!=='boolean'||
       item.hiddenOpacity!==undefined&&(item.opacity!==0||!Number.isFinite(item.hiddenOpacity)||item.hiddenOpacity<=0||item.hiddenOpacity>1)) fail();
-    return {opacity:item.opacity,delta:buffer(item.delta),...(item.name!==undefined?{name:layerName(item.name)}:{}),
+    return {opacity:item.opacity,delta:buffer(item.delta,true),...(item.name!==undefined?{name:layerName(item.name)}:{}),
       ...(item.locked?{locked:true}:{}),...(item.hiddenOpacity!==undefined?{hiddenOpacity:item.hiddenOpacity}:{})};
   })};
   checkLayerNames(state.items);

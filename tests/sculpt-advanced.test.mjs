@@ -49,7 +49,7 @@ test('layer mixing, deletion, validation and persistence keep the original base'
   const state=restoreLayers(saved,compose(second));
   assert.equal(compose(changeLayers(state,base,'remove'))[5],1);
   assert.throws(()=>restoreLayers(saved,base),/invalid sculpt layers/i);
-  saved.items[0].delta=saved.items[0].delta.slice(0,-4);
+  saved.items[0].delta={sparse:'AAAA'};
   assert.throws(()=>restoreLayers(saved,compose(second)),/invalid sculpt layers/i);
 });
 
@@ -231,7 +231,7 @@ test('sculpt layer names avoid duplicates and legacy unnamed layers still restor
  const base=new Float32Array(9),legacy={active:0,base:Array.from(base),items:[{opacity:1,delta:Array.from(base)}]};
  const state=restoreLayers(legacy,base);
  assert.deepEqual(compose(state),base);
- assert.equal(packLayers(state).version,2);
+ assert.equal(packLayers(state).version,3);
  assert.equal(restoreLayers(packLayers(state),base).items[0].name,undefined);
  const named=changeLayers(state,base,'rename','Weathering');
  const two=changeLayers(named,base,'add');
@@ -280,10 +280,12 @@ test('layer snapshots retain signed zeros and reject malformed compact buffers',
  const state=changeLayers(null,base,'add');
  assert.deepEqual(compose(state),base);
  const packed=JSON.parse(JSON.stringify(packLayers(state)));
- assert.equal(packed.version,2);
+ assert.equal(packed.version,3);
  assert.deepEqual(compose(restoreLayers(packed,base)),base);
+ const v2={...packed,version:2,items:[{opacity:1,delta:Buffer.alloc(base.byteLength).toString('base64')}]};
+ assert.deepEqual(compose(restoreLayers(v2,base)),base);
  assert.throws(()=>restoreLayers({...packed,base:'aaa'},base),/invalid sculpt layers/i);
- assert.throws(()=>restoreLayers({...packed,version:3},base),/invalid sculpt layers/i);
+ assert.throws(()=>restoreLayers({...packed,version:4},base),/invalid sculpt layers/i);
 });
 
 test('brush and mask validation do not copy the full mask through iteration',()=>{
@@ -504,4 +506,26 @@ test('eight authored layers round-trip independently and refuse a ninth',()=>{
  assert.deepEqual(sculptLayerTargetSet(state).targets.map(v=>v.name),Array.from({length:8},(_,i)=>'Pass '+(i+1)));
  assert.throws(()=>changeLayers(state,base,'add'),/more than eight/i);
  assert.throws(()=>restoreLayers({...saved,items:[...saved.items,saved.items[0]]},compose(state)),/invalid sculpt layers/i);
+});
+
+test('sparse layer save keeps exact Float32 words and rejects corrupt slot records',()=>{
+ const base=new Float32Array(129),sparse=base.slice(),dense=base.map((_,i)=>i/64);
+ sparse[1]=-0;sparse[83]=-1/16;
+ const state={active:1,base,items:[{opacity:0,delta:sparse,locked:true,hiddenOpacity:.35},{opacity:1,delta:dense}]};
+ const packed=packLayers(state);
+ assert.equal(packed.version,3);
+ assert.equal(typeof packed.items[1].delta,'string');
+ assert.ok(packed.items[0].delta.sparse.length<32);
+ const result=restoreLayers(packed,compose(state));
+ assert.deepEqual(result,state);
+ assert.equal(Object.is(result.items[0].delta[1],-0),true);
+ for(const records of [
+  Uint32Array.of(129,0x80000000), // invalid index
+  Uint32Array.of(2,0x80000000,2,0x40000000), // duplicate slot
+  Uint32Array.of(2,0x7f800000), // non-finite word
+  Uint32Array.of(2) // truncated value
+ ]){
+  const bad={...packed,items:[{...packed.items[0],delta:{sparse:Buffer.from(records.buffer).toString('base64')}},packed.items[1]]};
+  assert.throws(()=>restoreLayers(bad,compose(state)),/invalid sculpt layers/i);
+ }
 });
