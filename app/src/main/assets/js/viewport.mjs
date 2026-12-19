@@ -811,15 +811,24 @@ export class ScultaViewport {
   }
 
   adaptiveMeshData(mesh){
-    const g=mesh.geometry, mask=mesh.userData.scultaMask;
-    return {positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
+    const g=mesh.geometry, mask=mesh.userData.scultaMask, color=g.attributes.color;
+    const data={positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
+    if(color){
+      const colors=new Float32Array(color.count*3);
+      for(let i=0;i<color.count;i++){
+        colors[i*3]=color.getX(i);colors[i*3+1]=color.getY(i);colors[i*3+2]=color.getZ(i);
+      }
+      data.colors=colors;
+    }
+    return data;
   }
 
   requireAdaptiveMesh(mesh){
     const g=mesh?.geometry;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
       !(g.attributes.position?.array instanceof Float32Array)||
-      Object.keys(g.attributes).some(k=>k!=='position'&&k!=='normal')||
+      Object.keys(g.attributes).some(k=>!['position','normal','color'].includes(k))||
+      g.attributes.color&&(g.attributes.color.itemSize!==3||g.attributes.color.count!==g.attributes.position.count)||
       Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
       Object.values(mesh.material??{}).some(value=>value?.isTexture)||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
@@ -838,7 +847,11 @@ export class ScultaViewport {
   }
 
   applyAdaptiveMesh(mesh,data,prepared){
+    const colors=data.colors;
+    if(colors&&(!(colors instanceof Float32Array)||colors.length!==data.positions.length))throw new TypeError('Invalid adaptive RGB buffers.');
     this.replaceMeshBuffers(mesh,data.positions,data.indices,undefined,prepared);
+    if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    else mesh.geometry.deleteAttribute('color');
     if(data.mask)mesh.userData.scultaMask=data.mask;
     else delete mesh.userData.scultaMask;
     this.updateSculptMaskDisplay(mesh);
@@ -854,7 +867,8 @@ export class ScultaViewport {
       throw new Error('Finish a brush stroke on the selected mesh first.');
     if(this.adaptiveJob)throw new Error('A topology job is already running.');
     this.requireAdaptiveMesh(mesh);
-    const g=mesh.geometry,p=g.attributes.position,i=g.index, pv=p.version,iv=i.version;
+    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color;
+    const pv=p.version,iv=i.version,cv=c?.version??c?.data?.version;
     const source=this.adaptiveMeshData(mesh), mask=source.mask?.slice();
     const job={};this.adaptiveJob=job;
     this.adaptiveWorker??=new SculptTopologyWorker();
@@ -863,7 +877,7 @@ export class ScultaViewport {
         targetLength:anchor.radius*.55,maxOperations:4});
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
-        g.index!==i||p.version!==pv||i.version!==iv)
+        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||(c?.version??c?.data?.version)!==cv)
         throw new DOMException('Sculpting state changed.','AbortError');
       const liveMask=mesh.userData.scultaMask;
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))

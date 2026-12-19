@@ -81,7 +81,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Keep adaptive output within the worker’s 20,000-vertex/40,000-triangle limits. Skip splits that would overflow; safe collapses may free room for a later split. Test unchanged capped input and mixed edits at the cap.~~
 - [x] ~~Cancel an active refine job immediately when sculpt mode/symmetry changes or another sculpt edit commits. Verify mode and mask interruption with real Chromium worker jobs, retaining the user’s new mask and exact geometry.~~
 - [x] ~~Preserve normalized per-vertex RGB through stable topology splits and collapses, worker transfers, and exact delta undo/redo. Legacy reference operations still reject attributes they cannot preserve.~~
-- [ ] Expose normalized RGB preservation in the viewport; UVs, alpha and symmetry remain unsupported.
+- [x] ~~Expose normalized RGB preservation in Sculpt for indexed vertex-painted meshes. Chromium checks masks and RGB across refine, exact undo/redo and project reopen; stale worker output cannot overwrite a newer color version.~~
+- [ ] UV, RGBA, texture and symmetry support still require attribute and topology safeguards.
 - [ ] Extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
