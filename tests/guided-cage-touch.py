@@ -650,3 +650,47 @@ with sync_playwright() as p:
         assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')&&s.split(' ').length===5).length")==1536
         assert not errors,errors
         print('PASS projected UV1 atlas on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')
+    if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1':
+        page.wait_for_selector('#run-button:enabled')
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate('''async ()=>{
+          const T=await import('/vendor/three/build/three.module.js');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const {createCharacter}=await import('/js/character-workflow.mjs');
+          const b=createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}}).meshes[0];
+          const geometry=new T.BufferGeometry();
+          geometry.setAttribute('position',new T.BufferAttribute(b.positions,3));
+          geometry.setIndex(new T.BufferAttribute(b.indices,1));
+          geometry.computeVertexNormals();
+          const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:'#687f91'}));mesh.name='DetailHumanoid';
+          const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+          await window.onNativeImport('DetailHumanoid.glb','model/gltf-binary',btoa(Array.from(data,b=>String.fromCharCode(b)).join('')));
+        }''')
+        page.tap('#run-button')
+        scene.filter(has_text='DetailHumanoid').first.tap()
+        if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
+        if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
+        page.select_option('#cage-voxel-density','36')
+        click('voxel')
+        expect(page.locator('#cage-report')).to_contain_text('676/676 quads')
+        if file:=os.environ.get('SCULTA_DETAIL_BODY_SCREENSHOT'):
+            page.tap('[data-view=front]')
+            page.locator('#viewport-canvas').screenshot(path=file)
+        click('apply');click('export')
+        data=page.evaluate('atob(window.data)')
+        assert len([line for line in data.splitlines() if line.startswith('f ')])==676
+        if file:=os.environ.get('SCULTA_DETAIL_BODY_OBJ'):
+            Path(file).write_text(data)
+        click('insert')
+        expect(scene.filter(has_text='QuadCage')).to_have_count(1)
+        expect(scene.filter(has_text='DetailHumanoid')).to_have_count(1)
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','scultaproject')
+        page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+        if file:=os.environ.get('SCULTA_DETAIL_BODY_PROJECT'):
+            import base64
+            Path(file).write_bytes(base64.b64decode(page.evaluate('window.data')))
+        page.evaluate("()=>window.onNativeImport('Detail-Body-Quads.scultaproject','',window.data)")
+        expect(scene.filter(has_text='QuadCage')).to_have_count(1)
+        assert not errors,errors
+        print('PASS Detail grid created 676 new quads on an intact thin-limbed humanoid')

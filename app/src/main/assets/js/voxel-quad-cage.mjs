@@ -87,7 +87,7 @@ function regularizeVoxelCage(cage,topology,source,owners,origin,voxelSize,mirror
 // Generate a new quad cage rather than pairing the existing triangles.
 // Basic Surface Nets reference: https://merl.com/publications/TR99-24
 export function voxelQuadCage(geometry,{cells=16,mirrorX=false,relax=false}={}){
-  if(![12,16,24].includes(cells))throw Error('Choose 12, 16 or 24 cells for voxel quads.');
+  if(![12,16,24,36].includes(cells))throw Error('Choose 12, 16, 24 or 36 cells for voxel quads.');
   const {index,attributes:{position}}=geometry,count=index?.count??position.count;
   if(count>30000||position.count>30000)throw Error('Voxel quads support a source with up to 10,000 triangles.');
   geometry.computeBoundingBox();

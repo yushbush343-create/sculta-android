@@ -121,7 +121,7 @@ test('voxel quad density changes cage resolution while rejecting grids over the 
  const g=new TorusGeometry(2,.6,12,16);
  const counts=[12,16,24].map(cells=>voxelQuadCage(g,{cells}).faces.length);
  assert.deepEqual(counts,[302,658,1346]);
- assert.throws(()=>voxelQuadCage(g,{cells:17}),/12, 16 or 24 cells/i);
+ assert.throws(()=>voxelQuadCage(g,{cells:17}),/12, 16, 24 or 36 cells/i);
  assert.throws(()=>voxelQuadCage(new BoxGeometry(2,2,2),{cells:24}),/quad budget/i);
 });
 
@@ -157,4 +157,17 @@ test('relaxed voxel quads keep the same symmetric topology and improve edge regu
  assert.deepEqual(after.faces,before.faces);
  assert.equal(inspect(after).asymmetric,0);
  assert.ok(variance(after)<variance(before)*.97,'Relaxation should reduce relative edge-length variation.');
+});
+
+test('Detail voxel grid preserves a thin-limbed generated humanoid as one closed cage',async()=>{
+ const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const b=createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}}).meshes[0],g=new BufferGeometry();
+ g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
+ const detail=voxelQuadCage(g,{cells:36}),topology=inspect(detail);
+ assert.equal(detail.faces.length,676);
+ assert.equal(detail.points.length-topology.links.size+detail.faces.length,2);
+ assert.ok(Math.abs(Math.max(...detail.points.map(p=>p[0]))-Math.max(...b.positions.filter((_,i)=>i%3===0)))<.06);
+ assert.ok(Math.min(...detail.points.map(p=>p[1]))<.04);
 });
