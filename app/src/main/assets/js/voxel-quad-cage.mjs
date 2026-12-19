@@ -181,7 +181,34 @@ function fitVoxelCageFeatures(cage,source,owners,origin,voxelSize,axes){
   return result;
 }
 
-function buildVoxelQuadGrid(source,cells,axes,relax,featureFit){
+function fitVoxelSurface(cage,source,owners,origin,voxelSize,axes,rawError){
+  const context=createSurfaceProjection([source]),raw=cage.points,indices=Uint32Array.from(quadPanels(cage));
+  const projected=raw.map((p,id)=>{
+    const hit=nearestSurfacePlane(context,p,voxelSize*.35);
+    if(!hit)return p;
+    return hit.point.map((v,k)=>{
+      const lo=origin[k]+owners[id][k]*voxelSize,pad=voxelSize*.001;
+      return Math.max(lo+pad,Math.min(lo+voxelSize-pad,v));
+    });
+  });
+  const normal=(points,i)=>new Vector3(...points[indices[i+1]]).sub(new Vector3(...points[indices[i]]))
+    .cross(new Vector3(...points[indices[i+2]]).sub(new Vector3(...points[indices[i]])));
+  const initial=Array.from({length:indices.length/3},(_,i)=>normal(raw,i*3));
+  for(const strength of [1,.5]){
+    const points=raw.map((p,i)=>p.map((v,k)=>v+(projected[i][k]-v)*strength)),trial={...cage,points};
+    try{
+      if(axes.length)alignMirrorCage(trial,owners,voxelSize,axes);
+      if(initial.some((n,i)=>{const next=normal(points,i*3);return n.dot(next)<=0||next.lengthSq()<n.lengthSq()*.0625;}))continue;
+      const positions=Float32Array.from(points.flat());
+      if(buildSculptConnectivity(positions,indices).boundaryCount)continue;
+      const deviation=validateSurfaceDeviation(source,{positions,indices},voxelSize*.95);
+      if(deviation<rawError*.995)return {...trial,surfaceFitted:true};
+    }catch{/* Retain the validated raw cage if the fitting trial is unsafe. */}
+  }
+  return {...cage,surfaceFitted:false};
+}
+
+function buildVoxelQuadGrid(source,cells,axes,relax,featureFit,surfaceFit){
   const voxelSize=1/cells,shifts=[[.21,.29,.37],[.05,.07,.11],[.25,.5,.75]];
   // Late, near-face origins help thin branches fall between cell corners
   // without widening the voxel resolution, quad budget or deviation limit.
@@ -193,7 +220,7 @@ function buildVoxelQuadGrid(source,cells,axes,relax,featureFit){
     const occupied=[];
     if(axes.length)alignMirrorField(field,axes);
     try{
-      const candidate=reconstructSparseQuads(field,{origin,voxelSize,maxQuads:2500,onCell:(axes.length||relax||featureFit)?p=>occupied.push(p):undefined});
+      const candidate=reconstructSparseQuads(field,{origin,voxelSize,maxQuads:2500,onCell:(axes.length||relax||featureFit||surfaceFit)?p=>occupied.push(p):undefined});
       if(axes.length)alignMirrorCage(candidate,occupied,voxelSize,axes);
       const stats=inspect(candidate),connected=new Set([0]),queue=[0];
       for(let i=0;i<queue.length;i++)for(const neighbor of stats.neighbors[queue[i]])if(!connected.has(neighbor)){
@@ -214,17 +241,19 @@ function buildVoxelQuadGrid(source,cells,axes,relax,featureFit){
   if(!cage)throw lastError??new AmbiguousVoxelQuadCellError('Ambiguous voxel cells remain. Try a different grid density.');
   if(featureFit)cage=fitVoxelCageFeatures(cage,source,owners,gridOrigin,voxelSize,axes);
   if(relax)cage=regularizeVoxelCage(cage,topo,source,owners,gridOrigin,voxelSize,axes,rawError);
+  if(surfaceFit)cage=fitVoxelSurface(cage,source,owners,gridOrigin,voxelSize,axes,rawError);
   return cage;
 }
 
 // Generate a new quad cage rather than pairing the existing triangles.
 // Basic Surface Nets reference: https://merl.com/publications/TR99-24
-export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false,onProgress}={}){
+export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false,surfaceFit=false,onProgress}={}){
   const auto=cells==='auto';
   if(!auto&&![12,16,24,36,64].includes(cells))throw Error('Choose 12, 16, 24, 36 or 64 cells for voxel quads, or Auto.');
   if(!Array.isArray(mirrorAxes)||mirrorAxes.length>3||!Array.from(mirrorAxes).every(axis=>['x','y','z'].includes(axis)))
     throw Error('Invalid voxel mirror axis.');
   if(relax&&featureFit)throw Error('Choose either sharp features or voxel relaxation.');
+  if(surfaceFit&&(relax||featureFit))throw Error('Choose Fit to surface on its own.');
   const axes=[...new Set([...(mirrorX?['x']:[]),...mirrorAxes])].sort().map(axis=>'xyz'.indexOf(axis));
   const {index,attributes:{position}}=geometry,count=index?.count??position.count;
   if(count>30000||position.count>30000)throw Error('Voxel quads support a source with up to 10,000 triangles.');
@@ -244,7 +273,7 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
     densityAttempts.push(density);
     if(auto)onProgress?.({stage:'voxel-grid',cells:density,attempt:densityAttempts.length,total:densities.length});
     try{
-      const cage=buildVoxelQuadGrid(source,density,axes,relax,featureFit);
+      const cage=buildVoxelQuadGrid(source,density,axes,relax,featureFit,surfaceFit);
       cage.points=cage.points.map(p=>p.map((v,i)=>start[i]+v*span));
       return auto?{...cage,voxelDensity:density,densityAttempts}:cage;
     }catch(error){

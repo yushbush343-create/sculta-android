@@ -514,6 +514,10 @@ with sync_playwright() as p:
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
             page.tap('#cage-panel details > summary')
         if os.environ.get('SCULTA_RETOPO_VOXEL')=='1':
+            if os.environ.get('SCULTA_VOXEL_SURFACE_FIT')=='1':
+                page.check('#cage-voxel-surface')
+                assert not page.locator('#cage-voxel-relax').is_checked()
+                assert not page.locator('#cage-voxel-features').is_checked()
             click('voxel')
             expect(page.locator('#cage-report')).to_contain_text(f'{wanted_quads}/{wanted_quads} quads')
             if os.environ.get('SCULTA_RETOPO_WORKER')=='1':

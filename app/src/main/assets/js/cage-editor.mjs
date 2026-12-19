@@ -95,7 +95,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       el('resolution').disabled=!!preview||!!guideJob;
       el('voxel-density').disabled=!!preview||!!guideJob;
       for(const name of ['voxel-mirror','voxel-mirror-y','voxel-mirror-z'])el(name).disabled=!!preview||!!guideJob;
-      el('voxel-relax').disabled=el('voxel-features').disabled=!!preview||!!guideJob;
+      el('voxel-relax').disabled=el('voxel-features').disabled=el('voxel-surface').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
       el('relax-passes').disabled=el('relax-pin-border').disabled=!!preview||bent.checked||!!guideJob;
       button('apply').disabled=!preview;
@@ -202,7 +202,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       try{return sameIds(saved,projectMaterialIds(mesh));}catch{return false;}
     }
     function showPreview(result,sourceFaceIds,sourceMaterialIds){
-      const {renderIndices,renderFaceIds,renderMaterialIds,relaxed,fittedFeatures,...cage}=result;
+      const {renderIndices,renderFaceIds,renderMaterialIds,relaxed,fittedFeatures,surfaceFitted,...cage}=result;
       inspect(cage);
       paired=renderIndices&&!mesh.morphTargetInfluences?.length
         ?{indices:renderIndices,renderFaceIds,renderMaterialIds,sourceFaceIds,sourceMaterialIds,
@@ -214,6 +214,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       el('show').checked=true;
       draw();
       if(fittedFeatures!==undefined)notify(fittedFeatures?fittedFeatures+' feature vertices fitted.':'No safe feature fit; keeping the original voxel preview.');
+      if(surfaceFitted!==undefined)notify(surfaceFitted?'Cage fitted closer to the source.':'No safe surface improvement; keeping the original cage.');
       if(relaxed===false)notify('No safe spacing improvement; keeping the original voxel preview.');
     }
     function requestPreview(resolution,strategy='guided'){
@@ -230,7 +231,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const {positions,indices}=captureGuidedGeometry(geometry);
       return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,materialIds,
         voxelCells:el('voxel-density').value==='auto'?'auto':+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
-        voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked},
+        voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked,voxelSurfaceFit:el('voxel-surface').checked},
         indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage,faceIds,materialIds),
         ()=>strategy!=='pairing'||sameFaceIds(faceIds)&&sameMaterialIds(materialIds));
     }
@@ -337,8 +338,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     };
     el('panel').onchange=event=>{
       if(stressFrame){cancelAnimationFrame(stressFrame);stressFrame=0;}
-      if(event.target===el('voxel-features')&&event.target.checked)el('voxel-relax').checked=false;
-      if(event.target===el('voxel-relax')&&event.target.checked)el('voxel-features').checked=false;
+      for(const id of ['voxel-features','voxel-relax','voxel-surface'])if(event.target===el(id)&&event.target.checked)
+        for(const other of ['voxel-features','voxel-relax','voxel-surface'])if(other!==id)el(other).checked=false;
       moving=false;
       draw();
     };

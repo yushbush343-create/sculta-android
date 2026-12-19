@@ -181,3 +181,20 @@ test('voxel quad retopology accepts exact duplicated capsule pole corners but re
  indices[1]=indices[0];
  assert.throws(()=>voxelQuadCage(geometry,{cells:16}),/three distinct vertices/i);
 });
+
+test('guarded voxel surface fitting improves the capsule cage without altering quad layout',async()=>{
+ const {CapsuleGeometry,Vector3}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const {auditClosedSource}=await import('../app/src/main/assets/js/guided.mjs');
+ const {validateSurfaceDeviation}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const {quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
+ const g=new CapsuleGeometry(.5,1,6,24),p=g.attributes.position.array;
+ for(let i=0;i<p.length;i++)if(Math.abs(p[i])<1e-7)p[i]=0;
+ const source=auditClosedSource(g.attributes.position,g.index,g.index.count,new Vector3(),2,{ignoreExactCoincidentCorners:true});
+ const raw=voxelQuadCage(g,{cells:16,surfaceFit:false}),fit=voxelQuadCage(g,{cells:16,surfaceFit:true});
+ const deviation=cage=>validateSurfaceDeviation(source,
+  {positions:Float32Array.from(cage.points.flat(),v=>v/2),indices:Uint32Array.from(quadPanels(cage))},.125);
+ assert.deepEqual(fit.faces,raw.faces);
+ assert.equal(inspect(fit).winding,0);
+ assert.ok(deviation(fit)<deviation(raw)*.85,'Surface fitting should reduce the sampled maximum error.');
+});
