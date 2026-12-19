@@ -27,6 +27,8 @@ export function checkTopologyWorkerInputs(mesh,options){
  }
  if(options?.mirror!==undefined)adaptiveMirrorAxes(options.mirror);
  if(options?.centers!==undefined)validateAdaptiveCenters(options.centers);
+ if(options?.onlySplits!==undefined&&typeof options.onlySplits!=='boolean')
+  throw new TypeError('Invalid split-only topology setting.');
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }
@@ -70,6 +72,11 @@ export function validateTopologyWorkerResult(result,input,options){
      sizes.some(n=>![1,2,4,8].includes(n)||n>orbit)||sizes.reduce((a,b)=>a+b,0)!==operations)
    throw new Error('Invalid mirror group sizes from the topology worker.');
  }else if(operations%orbit)throw new Error('Invalid operation count from the topology worker.');
+ const parents=result.splitParents;
+ if(options?.onlySplits){
+  if(!(parents instanceof Uint32Array)||parents.length!==operations*2)
+   throw new Error('Invalid split parents from the topology worker.');
+ }else if(parents!==undefined)throw new Error('Unexpected split parents from the topology worker.');
  if(!operations)return;
  const mesh=result.mesh;
  checkTopologyWorkerInputs(mesh,options);
@@ -77,6 +84,18 @@ export function validateTopologyWorkerResult(result,input,options){
  if(!Number.isInteger(vertices)||vertices<3||vertices>(options?.maxVertices??MAX_VERTICES)||
    indices.length<3||indices.length%3||indices.length/3>(options?.maxTriangles??MAX_TRIANGLES)||
    !positions.every(Number.isFinite))throw new Error('Invalid mesh size or coordinates from the topology worker.');
+ if(parents){
+  if(positions.length!==input.positions.length+operations*3||
+     input.positions.some((v,i)=>!Object.is(v,positions[i])))
+   throw new Error('Split-only topology changed existing vertices.');
+  const first=input.positions.length/3;
+  for(let i=0;i<operations;i++){
+   const a=parents[i*2],b=parents[i*2+1],v=first+i;
+   if(a>=v||b>=v||a===b)throw new Error('Invalid split parents from the topology worker.');
+   for(let k=0;k<3;k++)if(!Object.is(positions[v*3+k],Math.fround((positions[a*3+k]+positions[b*3+k])/2)))
+    throw new Error('Split parents do not match the midpoint.');
+  }
+ }
  for(let i=0;i<indices.length;i+=3){
   const a=indices[i],b=indices[i+1],c=indices[i+2];
   if(a>=vertices||b>=vertices||c>=vertices||a===b||b===c||c===a)throw new Error('Invalid triangle index from the topology worker.');
@@ -125,6 +144,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
    if(faceIds)transfer.push(faceIds.buffer);
    if(materialIds)transfer.push(materialIds.buffer);
    if(result.render)transfer.push(result.render.normals.buffer);
+   if(result.splitParents)transfer.push(result.splitParents.buffer);
    globalThis.postMessage({id,result},transfer);
   }catch(error){globalThis.postMessage({id,error:error instanceof Error?error.message:'Topology job failed.'});}
  });

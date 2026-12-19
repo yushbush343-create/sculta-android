@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {beginSculptStroke,applySculptBrushSample,applySculptMaskSample,pressureValue,strokeDabs,sculptPointerSamples} from '../app/src/main/assets/js/sculpt-core.mjs';
-import {changeLayers,packLayers,restoreLayers,recordLayerStroke,compose} from '../app/src/main/assets/js/sculpt-layers.mjs';
+import {changeLayers,packLayers,restoreLayers,recordLayerStroke,compose,remapLayerSplits} from '../app/src/main/assets/js/sculpt-layers.mjs';
 
 function sample(brush,extra={}) {
   const positions=new Float32Array([.25,0,.2, -.25,0,.2, 0,0,-.1]);
@@ -413,4 +413,19 @@ test('layer stroke patches retain only touched deltas and replay exact state in 
  const stale=recordLayerStroke(after,{vertexIndices:[3],before:[.12,0,.2],after:[.3,0,.5]});
  assert.throws(()=>applyLayerDab(stale,patch,'undo'),/no longer matches/i);
  assert.notDeepEqual(stale.items[0].delta,after.items[0].delta);
+});
+
+test('layer split history independently interpolates locked hidden detail and rejects invalid ancestry',()=>{
+ const base=new Float32Array([0,0,0,4,0,0,0,4,0]);
+ const delta=new Float32Array([0,0,0,0,0,2,0,0,4]);
+ const layer={name:'Hidden',opacity:0,hiddenOpacity:.5,locked:true,delta};
+ const state={base,active:0,items:[layer]},parents=new Uint32Array([0,1,2,3]);
+ const next=remapLayerSplits(state,parents,15,'redo');
+ assert.deepEqual(next.base.slice(9),new Float32Array([2,0,0,1,2,0]));
+ assert.deepEqual(next.items[0].delta.slice(9),new Float32Array([0,0,1,0,0,2.5]));
+ assert.deepEqual({...next.items[0],delta},layer);
+ assert.deepEqual(compose(next),next.base);
+ assert.deepEqual(remapLayerSplits(next,parents,9,'undo'),state);
+ assert.throws(()=>remapLayerSplits(state,new Uint32Array([3,1,2,3]),15,'redo'),/split parents/);
+ assert.throws(()=>remapLayerSplits(state,parents,12,'redo'),/topology changed/);
 });

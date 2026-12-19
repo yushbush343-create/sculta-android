@@ -51,6 +51,17 @@ function faceNormal(p,a,b,c) {
  const u=[0,1,2].map(k=>p[3*b+k]-p[3*a+k]),v=[0,1,2].map(k=>p[3*c+k]-p[3*a+k]);
  return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
 }
+// Both buffers share indices and a verified unchanged vertex prefix. Only
+// faces touching appended vertices can turn over from layer-stack rounding.
+export function validateSculptPositionWinding(before,after,indices,firstChanged){
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2];
+  if(Math.max(a,b,c)<firstChanged)continue;
+  const n=faceNormal(before,a,b,c),m=faceNormal(after,a,b,c);
+  if(!(n[0]*m[0]+n[1]*m[1]+n[2]*m[2]>0))
+   throw new Error('Layer rounding would flatten or reverse a refined triangle.');
+ }
+}
 export function collapseSculptEdge(mesh,a,b) { return collapseValidated(mesh,a,b,validateMesh(mesh),validateMesh); }
 function collapseValidated(mesh,a,b,validated,check) {
  const topology=validated,{positions,indices,mask}=mesh;
@@ -152,7 +163,7 @@ export function validateAdaptiveCenters(centers){
 }
 
 // Bounded reference pass. Midpoint locality and conservative mask protection.
-export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,maxOperations=8,maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,protectedFaceIds}={}) {
+export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,maxOperations=8,maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,protectedFaceIds,onlySplits=false}={}) {
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
  if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
   throw new RangeError('Invalid topology capacity.');
@@ -160,12 +171,12 @@ export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,
  const local=new SculptStableFaces(mesh,{protectedFaceIds}), pending=new Map();
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)
   throw new RangeError('Mesh already exceeds topology capacity.');
- const key=({a,b})=>a+':'+b;
+ const key=({a,b})=>a+':'+b, parents=onlySplits?[]:null;
  let operations=0,candidateEdgesExamined=0,candidateDistanceChecks=0,budgetLimited=false;
  function refresh(vertices){
   const {candidates,examined,distanceChecks}=local.candidates(samples,radius,targetLength,vertices);
   candidateEdgesExamined+=examined;candidateDistanceChecks+=distanceChecks;
-  for(const c of candidates)pending.set(key(c),c);
+  for(const c of candidates)if(!onlySplits||c.split)pending.set(key(c),c);
  }
  if(maxOperations)refresh();
  while(operations<maxOperations&&pending.size){
@@ -177,6 +188,7 @@ export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,
    }
    try{
     changed=split?local.split(a,b):local.collapse(a,b,{protectMasked:true});
+    parents?.push(a,b);
     break;
    }catch(error){
     if(!(error instanceof SculptTopologyRejected))throw error;
@@ -188,12 +200,13 @@ export function tessellateSculptRegion(mesh,{center,centers,radius,targetLength,
   for(const [k,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(k);
   refresh(changed);
  }
- return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,candidateDistanceChecks,budgetLimited};
+ return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,candidateDistanceChecks,budgetLimited,
+  ...(parents?{splitParents:Uint32Array.from(parents)}:{})};
 }
 
 // Experimental adaptive scheduler: apply the mirror orbit together or not at all.
 export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targetLength,maxOperations=8,
- maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,mirror,protectedFaceIds}={}){
+ maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,mirror,protectedFaceIds,onlySplits=false}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||
    !Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||
    !Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128)
@@ -203,7 +216,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
  const samples=centers===undefined?[center]:validateAdaptiveCenters(centers);
  const local=new SculptStableFaces(mesh,{protectedFaceIds}), info=adaptiveMirrorAxes(mirror).map(axis=>local.matchMirror(axis));
  checkCommutingMirrorMaps(info);
- const maps=info.map(x=>Array.from(x.partner)), pending=new Map(),groupSizes=[];
+ const maps=info.map(x=>Array.from(x.partner)), pending=new Map(),groupSizes=[],parents=onlySplits?[]:null;
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
  const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
  let operations=0,budgetLimited=false,candidateEdgesExamined=0,candidateDistanceChecks=0;
@@ -227,7 +240,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
  function refresh(vertices){
   const r=local.candidates(samples,radius,targetLength,vertices);
   candidateEdgesExamined+=r.examined;candidateDistanceChecks+=r.distanceChecks;
-  for(const c of r.candidates)pending.set(edge(c.a,c.b),c);
+  for(const c of r.candidates)if(!onlySplits||c.split)pending.set(edge(c.a,c.b),c);
  }
  if(maxOperations)refresh();
  while(operations<maxOperations&&pending.size){
@@ -247,6 +260,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
     if(split){
      const v=local.vertexSlots;
      changed=local.splitOrbit(edges);
+     if(parents)for(const [x,y] of edges)parents.push(x,y);
      for(const partners of maps)
       for(let i=0;i<count;i++){
        const [x,y]=edges[i];
@@ -272,7 +286,8 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
   checkCommutingMirrorMaps(info.map(({axis,offset,tolerance})=>
    matchValidatedMirrorFaces(out.positions,topo.faces,{axis,offset,tolerance})));
  }
- return {mesh:out,operations,groupSizes,budgetLimited,candidateEdgesExamined,candidateDistanceChecks,connectivityBuilds:operations?2:1};
+ return {mesh:out,operations,groupSizes,budgetLimited,candidateEdgesExamined,candidateDistanceChecks,connectivityBuilds:operations?2:1,
+  ...(parents?{splitParents:Uint32Array.from(parents)}:{})};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.

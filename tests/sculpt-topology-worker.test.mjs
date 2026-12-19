@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SculptTopologyWorker } from '../app/src/main/assets/js/sculpt-topology-client.mjs';
-import { runTopologyJob, checkTopologyWorkerInputs } from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
+import { runTopologyJob, checkTopologyWorkerInputs, validateTopologyWorkerResult } from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
 
 function square(){return {positions:Float32Array.from([0,0,0,1,0,0,1,1,0,0,1,0]),indices:Uint32Array.from([0,1,2,0,2,3]),mask:Float32Array.from([0,0,0,0])};}
 const options={center:[.5,.5,0],radius:2,targetLength:.4,maxOperations:2};
@@ -218,4 +218,39 @@ test('adaptive worker compacts material draw groups and keeps face set labels al
  assert.deepEqual(new Set(out.mesh.materialIds),new Set([0,1]));
  assert.ok(out.mesh.materialIds.every((id,i)=>!i||out.mesh.materialIds[i-1]<=id));
  assert.ok(out.mesh.faceIds.every((id,i)=>id===(out.mesh.materialIds[i]===0?9:4)));
+});
+
+test('split-only jobs retain every old vertex and return exact ordered split parents',()=>{
+ const mesh=square(), settings={...options,onlySplits:true,targetLength:.36,maxOperations:8};
+ const result=runTopologyJob({mesh,options:settings});
+ assert.equal(result.operations,8);
+ assert.deepEqual(result.mesh.positions.slice(0,12),mesh.positions);
+ assert.ok(result.splitParents instanceof Uint32Array);
+ assert.equal(result.splitParents.length,16);
+ assert.ok(result.splitParents.some(i=>i>=4),'a later split must be able to use a new vertex');
+ for(let i=0;i<result.operations;i++){
+  const [a,b]=result.splitParents.subarray(i*2,i*2+2), v=i+4, p=result.mesh.positions;
+  assert.ok(a<v&&b<v&&a!==b);
+  for(let k=0;k<3;k++)assert.equal(p[v*3+k],Math.fround((p[a*3+k]+p[b*3+k])/2));
+ }
+ validateTopologyWorkerResult(result,mesh,settings);
+ const wrong=result.splitParents.slice();wrong[0]=4;
+ assert.throws(()=>validateTopologyWorkerResult({...result,splitParents:wrong},mesh,settings),/split parents/i);
+ const coarse={...settings,targetLength:3};
+ assert.ok(runTopologyJob({mesh,options:{...coarse,onlySplits:false}}).operations>0);
+ assert.equal(runTopologyJob({mesh,options:coarse}).operations,0);
+});
+
+test('split-only mirror jobs identify both parents in each full orbit',()=>{
+ const mesh={
+  positions:Float32Array.from([1,0,0,2,0,0,2,1,0,1,1,0,-1,0,0,-2,0,0,-2,1,0,-1,1,0]),
+  indices:Uint32Array.from([0,1,2,0,2,3,4,6,5,4,7,6]),
+ };
+ const settings={center:[1.5,.5,0],radius:.3,targetLength:.4,maxOperations:2,onlySplits:true,mirror:{axis:'x',offset:0}};
+ const result=runTopologyJob({mesh,options:settings});
+ assert.equal(result.operations,2);
+ assert.deepEqual(result.groupSizes,[2]);
+ assert.deepEqual(result.mesh.positions.slice(24),new Float32Array([1.5,.5,0,-1.5,.5,0]));
+ assert.deepEqual(result.splitParents,new Uint32Array([0,2,4,6]));
+ validateTopologyWorkerResult(result,mesh,settings);
 });

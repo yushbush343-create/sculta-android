@@ -513,3 +513,13 @@ test('adaptive edits preserve independent material and face-set labels without c
  assert.throws(()=>protectedMesh.split(0,2),/protected face set/i);
  assert.throws(()=>new SculptStableFaces({...input,materialIds:Uint8Array.of(0,8)}),/material groups/i);
 });
+
+test('verify rounded layer midpoints cannot flatten or reverse a split triangle',async()=>{
+ const {validateSculptPositionWinding}=await import('../app/src/main/assets/js/sculpt-dyntopo.mjs');
+ const p=new Float32Array([0,0,0,1,1,0,2,2.000000238,0]),i=new Uint32Array([0,1,2]);
+ assert.doesNotThrow(()=>validateSculptPositionWinding(p,p.slice(),i,1));
+ const q=p.slice();q[7]=2;
+ assert.throws(()=>validateSculptPositionWinding(p,q,i,1),/flatten or reverse/);
+ q[7]=1.999999881;
+ assert.throws(()=>validateSculptPositionWinding(p,q,i,1),/flatten or reverse/);
+});

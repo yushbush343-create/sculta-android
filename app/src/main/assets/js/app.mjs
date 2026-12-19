@@ -1066,11 +1066,11 @@ async function performAdaptiveRefine(automatic=false){
   status.textContent='Refining around the last stroke…';
   try{
     const pending=viewport.refineLastSculptStroke(el('sculpt-adaptive-detail').value);renderSculptPanel();
-    const {operations,budgetLimited}=await pending;
+    const {operations,budgetLimited,splitOnly}=await pending;
     if(request!==adaptiveRequest)return;
-    status.textContent=operations?'Applied '+operations+' local topology edits. Undo restores the prior mesh.':
+    status.textContent=operations?'Applied '+operations+(splitOnly?' local splits. Sculpt layers kept.':' local topology edits. Undo restores the prior mesh.'):
       budgetLimited?'Mesh limit reached. Try a coarser detail setting or a smaller mesh.':
-      'No safe local topology edits at this detail setting.';
+      splitOnly?'No safe local splits at this detail setting. Try finer detail.':'No safe local topology edits at this detail setting.';
     if(operations)scheduleCheckpoint();
   }catch(error){
     if(request===adaptiveRequest)status.textContent=error.name==='AbortError'?'Refine cancelled.':error.message;

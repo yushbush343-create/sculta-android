@@ -60,6 +60,34 @@ export function compose(state) {
   return result;
 }
 
+// Adaptive refinement can only append vertices while a layer stack is present.
+export function remapLayerSplits(state,parents,components,direction){
+  if(!(parents instanceof Uint32Array)||!parents.length||parents.length>16||parents.length%2||
+     !Number.isInteger(components)||components%3||components>maxComponents||
+     !['undo','redo'].includes(direction))
+    throw Error('Invalid sculpt layer split history.');
+  const shrink=direction==='undo',added=parents.length/2;
+  if(!state?.items.length||state.base.length!==components+(shrink?3:-3)*added||
+     state.items.some(item=>item.delta.length!==state.base.length))
+    throw Error('Sculpt layer topology changed.');
+  const first=Math.min(components,state.base.length)/3;
+  if(first<3)throw Error('Invalid sculpt layer split history.');
+  for(let i=0;i<added;i++){
+    const a=parents[i*2],b=parents[i*2+1];
+    if(a>=first+i||b>=first+i||a===b)throw Error('Invalid sculpt layer split parents.');
+  }
+  const resize=before=>{
+    if(shrink)return before.slice(0,components);
+    const after=new Float32Array(components);after.set(before);
+    for(let i=0;i<added;i++){
+      const a=parents[i*2]*3,b=parents[i*2+1]*3,v=(first+i)*3;
+      for(let k=0;k<3;k++)after[v+k]=(after[a+k]+after[b+k])/2;
+    }
+    return after;
+  };
+  return {...state,base:resize(state.base),items:state.items.map(item=>({...item,delta:resize(item.delta)}))};
+}
+
 export function changeLayers(state,positions,action,value) {
   if(positions.length>maxComponents) throw Error('Use a mesh with up to 40,000 vertices.');
   const items=state?.items.slice()??[];

@@ -5,7 +5,7 @@ import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
 import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
-import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
+import { createSculptTopologyDelta, applySculptTopologyDelta, validateSculptPositionWinding, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
 import { SculptNormalCache } from './sculpt-normals.mjs';
 import { SculptUploadQueue } from './sculpt-upload-queue.mjs';
@@ -18,7 +18,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
@@ -1052,9 +1052,11 @@ export class ScultaViewport {
       [g.attributes.uv,g.attributes.uv1].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
       g.attributes.uv1&&!g.attributes.uv||
       Object.keys(g.morphAttributes).length||
-      this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
+      this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||
       levelsFor.has(mesh))
-      throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no layers or modifiers.');
+      throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no subdivision levels or modifiers.');
+    const blocked=sculptLayerShapeBlock(layersFor.get(mesh));
+    if(blocked)throw new Error(blocked);
     projectMaterialIds(mesh);
     const channels=[g.attributes.uv,g.attributes.uv1];
     const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
@@ -1120,7 +1122,7 @@ export class ScultaViewport {
     const version=attr=>attr?.version??attr?.data?.version;
     const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
     const source=this.adaptiveMeshData(mesh),mask=source.mask?.slice(),region=regions.get(g);
-    const sourceMaterials=Array.isArray(mesh.material)?mesh.material.slice():null;
+    const sourceMaterials=Array.isArray(mesh.material)?mesh.material.slice():null,layerState=layersFor.get(mesh);
     const faceIds=source.faceIds?.slice(),hidden=region?[...region.hidden]:[];
     const selected=region?.selected,only=region?.only;
     const protectedFaceIds=faceIds?[...new Set(faceIds)].filter(id=>hidden.includes(id)||only&&id!==selected):[];
@@ -1131,7 +1133,7 @@ export class ScultaViewport {
       const options={center:anchor.position,radius:anchor.radius,
         ...(anchor.centers?.length>1?{centers:anchor.centers}:{}),
         targetLength:anchor.radius*ratio,maxOperations:axes.length===3?8:4,
-        ...(protectedFaceIds.length?{protectedFaceIds}:{}),...(anchor.mirror?{mirror:anchor.mirror}:{})};
+        ...(layerState?{onlySplits:true}:{}),...(protectedFaceIds.length?{protectedFaceIds}:{}),...(anchor.mirror?{mirror:anchor.mirror}:{})};
       const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
@@ -1144,6 +1146,7 @@ export class ScultaViewport {
       if(liveRegion!==region||faceIds&&(faceIds.length!==liveRegion.ids.length||faceIds.some((id,j)=>id!==liveRegion.ids[j])||
         liveRegion.selected!==selected||liveRegion.only!==only||liveRegion.hidden.size!==hidden.length||hidden.some(id=>!liveRegion.hidden.has(id))))
         throw new DOMException('Face sets changed.','AbortError');
+      if(layersFor.get(mesh)!==layerState)throw new DOMException('Sculpt layers changed.','AbortError');
       this.requireAdaptiveMesh(mesh);
       const currentMaterials=projectMaterialIds(mesh);
       if(Boolean(currentMaterials)!==Boolean(source.materialIds)||source.materialIds&&
@@ -1151,13 +1154,27 @@ export class ScultaViewport {
           sourceMaterials.length!==mesh.material.length||sourceMaterials.some((m,i)=>m!==mesh.material[i])))
         throw new DOMException('Material groups changed.','AbortError');
       validateTopologyWorkerResult(result,source,options);
-      const outcome={operations:result.operations,budgetLimited:result.budgetLimited};
+      const outcome={operations:result.operations,budgetLimited:result.budgetLimited,splitOnly:!!layerState};
       if(!result.operations)return outcome;
       // Up to 30 sculpt history entries may be retained. Refuse an adaptive
       // edit that cannot keep a bounded undo entry before touching the mesh.
-      const delta=createSculptTopologyDelta(source,result.mesh,{maxBytes:1024*1024});
-      this.applyAdaptiveMesh(mesh,result.mesh,result.render);
-      this.recordSculptEdit({mesh,adaptiveDelta:delta});
+      let data=result.mesh,prepared=result.render,nextLayers;
+      if(layerState){
+        nextLayers=remapLayerSplits(layerState,result.splitParents,data.positions.length,'redo');
+        const positions=compose(nextLayers);
+        if(source.positions.some((v,i)=>!Object.is(v,positions[i]))||
+           positions.some((v,i)=>Math.abs(v-data.positions[i])>2e-7*Math.max(1e-20,Math.abs(data.positions[i]))))
+          throw new Error('Cannot refine this layer stack without changing its visible shape.');
+        if(positions.some((v,i)=>!Object.is(v,data.positions[i]))){
+          validateSculptPositionWinding(data.positions,positions,data.indices,source.positions.length/3);
+          data={...data,positions};
+          prepared=undefined;
+        }
+      }
+      const delta=createSculptTopologyDelta(source,data,{maxBytes:1024*1024});
+      this.applyAdaptiveMesh(mesh,data,prepared);
+      if(nextLayers)layersFor.set(mesh,nextLayers);
+      this.recordSculptEdit({mesh,adaptiveDelta:delta,...(nextLayers?{adaptiveSplitParents:result.splitParents}:{})});
       this.hasEdits=true;
       this.onEditChange(this.describeEditState());
       return outcome;
@@ -1409,7 +1426,15 @@ export class ScultaViewport {
       this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after));
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
-    else if (entry.adaptiveDelta) this.applyAdaptiveMesh(mesh,applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after'));
+    else if (entry.adaptiveDelta) {
+      const data=applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after');
+      const nextLayers=entry.adaptiveSplitParents&&
+        remapLayerSplits(layersFor.get(mesh),entry.adaptiveSplitParents,data.positions.length,direction);
+      if(nextLayers&&compose(nextLayers).some((v,i)=>!Object.is(v,data.positions[i])))
+        throw new Error('Cannot restore sculpt layers on a mismatched mesh.');
+      this.applyAdaptiveMesh(mesh,data);
+      if(nextLayers)layersFor.set(mesh,nextLayers);
+    }
     else if (entry.regionEdit) restoreRegionHistory(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
     else if (entry.maskEdit) {
       if(direction==='undo'&&entry.hadMask===false)delete mesh.userData.scultaMask;

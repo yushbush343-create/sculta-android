@@ -1136,6 +1136,54 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 mask']);
    console.log('PASS split by mask, exact shape and undo/redo, independent visibility, and reopening');
   }
+  if(process.env.SCULTA_ADAPTIVE_LAYERS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,8));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('[data-view=front]');
+   await page.tap('#sculpt-mode-toggle');
+   for(const axis of ['x','y','z'])await page.uncheck('#sculpt-symmetry-'+axis);
+   await page.tap('#layer-add');
+   await dab();
+   await page.tap('#layer-toggle');
+   await page.tap('#layer-lock');
+   await page.tap('#layer-add');
+   await dab();
+   const readLayers=()=>page.evaluate(async()=>{
+    const {layersFor}=await import('/js/sculpt-layers.mjs');
+    const {base,items,active}=layersFor.get(qaView.selectedObject);
+    return {base:Array.from(base),items:items.map(({delta,...data})=>({...data,delta:Array.from(delta)})),active};
+   });
+   const original=await mesh(),before=await readLayers();
+   assert.equal(before.items[0].opacity,0);
+   assert.equal(before.items[0].locked,true);
+   assert.ok(before.items.every(i=>i.delta.some(Boolean)));
+   await page.selectOption('#sculpt-adaptive-detail','fine');
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor();
+   const after=await mesh(),updated=await readLayers();
+   assert.ok(after.idx.length>original.idx.length);
+   assert.deepEqual(after.p.slice(0,original.p.length),original.p);
+   assert.deepEqual(updated.base.slice(0,before.base.length),before.base);
+   updated.items.forEach((item,i)=>{
+    assert.equal(item.delta.length,after.p.length);
+    assert.deepEqual({...item,delta:item.delta.slice(0,original.p.length)},before.items[i]);
+   });
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),original);assert.deepEqual(await readLayers(),before);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),after);assert.deepEqual(await readLayers(),updated);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
+   await page.evaluate(()=>onNativeImport('adaptive-layers.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),after);assert.deepEqual(await readLayers(),updated);
+   await page.tap('#sculpt-mode-toggle');
+   await page.selectOption('#layer-index','0');
+   await page.tap('#layer-lock');
+   await page.tap('#layer-toggle');
+   assert.notDeepEqual((await mesh()).p,after.p,'Hidden detail must remain editable after reopening.');
+   console.log('PASS split-only adaptive refine keeps independent hidden and locked sculpt layers, exact undo/redo and reopen');
+  }
   if(process.env.SCULTA_ADAPTIVE_FACE_SETS==='1'){
    const materialTextures=process.env.SCULTA_ADAPTIVE_MATERIAL_TEXTURES==='1';
    await page.evaluate(useTextures=>loadAdaptiveFixture(useTextures?'secondary':false,useTextures?8:4,useTextures),materialTextures);await page.tap('#run-button');
