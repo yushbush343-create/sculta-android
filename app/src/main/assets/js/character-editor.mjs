@@ -18,6 +18,7 @@ const ids=s=>s.skeleton.bones.map(b=>b.userData.scultaBoneId);
 let shown, pendingUnbind, clipCheck;
 const clipPeaks=new WeakMap();
 const peakButton=()=>panel().querySelector('[data-joint=scan-peak]');
+const floorButton=()=>panel().querySelector('[data-joint=scan-floor]');
 function currentPeak(view,peak){
   return !!peak&&peak.mesh===view.selectedObject&&peak.root===view.modelRoot&&
     (!peak.native||view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks())&&
@@ -26,7 +27,9 @@ function currentPeak(view,peak){
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
   panel().hidden=!s;
-  peakButton().hidden=!s||!currentPeak(view,clipPeaks.get(view));
+  const sampled=clipPeaks.get(view),valid=s&&currentPeak(view,sampled);
+  peakButton().hidden=!valid;
+  floorButton().hidden=!valid||!Number.isFinite(sampled.floorTime);
   if(s) refreshLimb(view,s);
   const bone=s?.bones.get(s.activeBoneId);
   if(shown===bone) return;
@@ -254,7 +257,7 @@ async function checkClip(view,mesh,button,state,mode){
   const tracked=native?[...state.tracks]:null;
   const sameTracks=()=>state.tracks.size===tracked.length&&tracked.every(([id,track])=>state.tracks.get(id)===track);
   const scope={mesh,clip,root,native,imported,state,sameTracks};
-  clipPeaks.delete(view);peakButton().hidden=true;
+  clipPeaks.delete(view);peakButton().hidden=floorButton().hidden=true;
   const token=clipCheck={button,label:button.textContent},unchanged=poseSnapshot(mesh);
   const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
     currentPeak(view,scope)&&unchanged();
@@ -267,7 +270,9 @@ async function checkClip(view,mesh,button,state,mode){
     const {peak,peakTime,samples,risky,worldFloorDrop,worldFloorTime}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
       native?auditNativeRigKeys(root,mesh,state,options):auditImportedPoseClip(root,mesh,clip,options));
     if(!active())throw Error('Clip check canceled.');
-    clipPeaks.set(view,{...scope,time:peakTime});peakButton().hidden=false;
+    const floorTime=worldFloorDrop>=.001?worldFloorTime:null;
+    clipPeaks.set(view,{...scope,time:peakTime,floorTime});
+    peakButton().hidden=false;floorButton().hidden=floorTime===null;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
       ' collapsed. '+(combined?'Imported and authored rig motion':native?
@@ -346,13 +351,16 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       }
       if(action==='inspect') return inspectPose(view,mesh,s);
       if(['scan','scan-rig','scan-combined'].includes(action)) return checkClip(view,mesh,e.target,s,action);
-      if(action==='scan-peak'){
+      if(action==='scan-peak'||action==='scan-floor'){
         const peak=clipPeaks.get(view);
         if(!currentPeak(view,peak)){
-          peakButton().hidden=true;throw Error('Check the current rig or clip before jumping to its peak.');
+          peakButton().hidden=floorButton().hidden=true;
+          throw Error('Check the current rig or clip before jumping to a sampled pose.');
         }
+        const time=action==='scan-floor'?peak.floorTime:peak.time;
+        if(!Number.isFinite(time))throw Error('No downward movement was found in the sampled clip.');
         if(view.animationPlaying||view.weights)throw Error('Pause and finish weight painting before checking a sampled pose.');
-        view.seekAnimation(peak.time);
+        view.seekAnimation(time);
         return inspectPose(view,mesh,s);
       }
       if(action==='paint') {

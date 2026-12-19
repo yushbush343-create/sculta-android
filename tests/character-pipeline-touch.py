@@ -217,8 +217,20 @@ try:
             expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s',timeout=5000)
             assert page.input_value('#animation-time')==playhead
             assert page.evaluate('floorAuditView.modelRoot.position.toArray()')==pose
+            if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':
+                low=page.locator('[data-joint=scan-floor]')
+                assert low.count()==1,'Expose a jump to the lowest sampled point.'
+                expect(low).to_be_visible()
+                low.tap()
+                assert abs(float(page.input_value('#animation-time'))-.4)<.012
+                observed=page.evaluate('floorAuditView.modelRoot.position.y')
+                assert abs((pose[1]-observed)-.75)<1e-5
+                expect(page.locator('#joint-info')).to_contain_text('stretched edges')
             page.evaluate('restoreFloorClip()')
             page.select_option('#rig-bone','elbow.L')
+            if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':
+                expect(low).to_be_hidden()
+                print('PASS explicit low-point jump seeks the exact sample and disappears when switching clips',flush=True)
             print('PASS live clip check reports world-space descent without moving the rig or playhead',flush=True)
         if os.environ.get('SCULTA_NATIVE_RIG_AUDIT')=='1':
             page.evaluate("""async()=>{
