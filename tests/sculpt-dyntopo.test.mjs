@@ -201,3 +201,36 @@ test('adaptive scheduling examines the grid once, then only affected incident ed
  buildSculptConnectivity(out.mesh.positions,out.mesh.indices);
  assert.deepEqual(tessellateSculptRegion(mesh,opt),out);
 });
+
+import * as dyn from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('delta history retains small sparse changes without a second full mesh',()=>{
+ const positions=[],indices=[];
+ for(let i=0;i<256;i++){
+  const x=i*2, a=i*3;positions.push(x,0,0,x+1,0,0,x,1,0);indices.push(a,a+1,a+2);
+ }
+ const m={positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+ const bytes=m.positions.byteLength+m.indices.byteLength;
+ const h=new dyn.SculptTopologyDeltaHistory(m,8,bytes+400);
+ const next={...m,positions:m.positions.slice()};next.positions[5]=.25;
+ h.commit(next);assert.ok(h.retainedBytes<bytes+400);assert.deepEqual(h.undo(),m);
+ assert.deepEqual(h.redo(),next);next.positions[5]=0;assert.equal(h.current().positions[5],.25);
+});
+test('delta history handles index resizing and mask creation, invalid edits and redo invalidation',()=>{
+ const m=square(),h=new dyn.SculptTopologyDeltaHistory(m,3,1024);
+ const smaller=collapseSculptEdge(m,0,1);
+ const split=splitSculptEdge({...m,mask:Float32Array.from([0,.5,1,.25])},0,2);
+ h.commit(smaller);h.commit(split);assert.deepEqual(h.undo(),smaller);assert.deepEqual(h.undo(),m);
+ assert.equal(h.undo(),null);
+ assert.throws(()=>h.commit({...m,indices:Uint32Array.from([0,0,2])}),/must reference three distinct vertices/i);
+ assert.deepEqual(h.current(),m);assert.deepEqual(h.redo(),smaller);assert.deepEqual(h.redo(),split);
+ h.undo();h.commit(m);assert.equal(h.redo(),null);assert.deepEqual(h.current(),m);
+});
+test('delta history evicts across byte and entry budgets without corrupting current state',()=>{
+ const m=square(), bigger=splitSculptEdge(m,0,1);
+ const tight=new dyn.SculptTopologyDeltaHistory(m,1,110);
+ tight.commit(bigger);
+ assert.deepEqual(tight.current(),bigger);assert.equal(tight.undo(),null);assert.ok(tight.retainedBytes<=110);
+ const h=new dyn.SculptTopologyDeltaHistory(m,1,2048);
+ h.commit(bigger);h.commit(m);
+ assert.deepEqual(h.undo(),bigger);assert.equal(h.undo(),null);assert.deepEqual(h.redo(),m);
+});

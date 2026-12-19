@@ -166,6 +166,83 @@ export class SculptTopologyHistory {
  redo(){if(!this.#future.length)return null;this.#past.push(this.#mesh);this.#mesh=this.#future.pop();return this.current();}
 }
 
+// Store only modified runs of 32-element blocks, including both directions.
+function topologyBufferDelta(before,after,ArrayType){
+ const a=before??new ArrayType(), b=after??new ArrayType(), runs=[];
+ const length=Math.max(a.length,b.length), BLOCK=32;
+ let start=-1;
+ for(let lo=0;lo<=length;lo+=BLOCK){
+  const hi=Math.min(lo+BLOCK,length);
+  let dirty=false;
+  for(let i=lo;i<hi;i++)if(!Object.is(a[i],b[i])){dirty=true;break;}
+  if(dirty&&start<0)start=lo;
+  if(!dirty&&start>=0){runs.push({start,before:a.slice(start,lo),after:b.slice(start,lo)});start=-1;}
+ }
+ if(start>=0)runs.push({start,before:a.slice(start),after:b.slice(start)});
+ return {ArrayType,runs,before:before?.length??null,after:after?.length??null};
+}
+function applyTopologyBufferDelta(source,delta,direction){
+ const length=delta[direction];
+ if(length===null)return null;
+ const out=new delta.ArrayType(length);
+ if(source)out.set(source.subarray(0,length));
+ for(const run of delta.runs)if(run[direction].length)out.set(run[direction],run.start);
+ return out;
+}
+
+// The current mesh is retained once; each history entry owns changed buffers only.
+export class SculptTopologyDeltaHistory {
+ #past=[]; #future=[]; #mesh; #limit; #maxBytes;
+ constructor(mesh,limit=8,maxBytes=64*1024*1024){
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new RangeError('Invalid history byte limit.');
+  if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');
+  validateMesh(mesh);
+  if(topologyBytes(mesh)>maxBytes)throw new RangeError('Mesh exceeds history byte limit.');
+  this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;this.#maxBytes=maxBytes;
+ }
+ get retainedBytes(){
+  return topologyBytes(this.#mesh)+[...this.#past,...this.#future].reduce((sum,e)=>sum+e.bytes,0);
+ }
+ current(){return cloneTopologyMesh(this.#mesh);}
+ commit(mesh){
+  validateMesh(mesh);
+  if(topologyBytes(mesh)>this.#maxBytes)throw new RangeError('Mesh exceeds history byte limit.');
+  const fields=[
+   ['positions',topologyBufferDelta(this.#mesh.positions,mesh.positions,Float32Array)],
+   ['indices',topologyBufferDelta(this.#mesh.indices,mesh.indices,Uint32Array)],
+   ['mask',topologyBufferDelta(this.#mesh.mask,mesh.mask,Float32Array)],
+  ];
+  if(fields.every(([,d])=>!d.runs.length&&d.before===d.after))return this.current();
+  const bytes=fields.reduce((sum,[,d])=>sum+d.runs.reduce((n,r)=>n+r.before.byteLength+r.after.byteLength,0),0);
+  const peak=Math.max(topologyBytes(mesh),topologyBytes(this.#mesh));
+  this.#past.push({fields,bytes,peak});
+  this.#future=[];this.#mesh=cloneTopologyMesh(mesh);
+  while(this.#past.length>this.#limit||this.#past.length&&
+   Math.max(topologyBytes(this.#mesh),...this.#past.map(e=>e.peak))+
+    this.#past.reduce((sum,e)=>sum+e.bytes,0)>this.#maxBytes)this.#past.shift();
+  return this.current();
+ }
+ #apply(entry,direction){
+  const result={};
+  for(const [key,delta] of entry.fields){
+   const value=applyTopologyBufferDelta(this.#mesh[key],delta,direction);
+   if(value!==null)result[key]=value;
+  }
+  this.#mesh=result;
+  return this.current();
+ }
+ undo(){
+  if(!this.#past.length)return null;
+  const e=this.#past.pop();this.#future.push(e);
+  return this.#apply(e,'before');
+ }
+ redo(){
+  if(!this.#future.length)return null;
+  const e=this.#future.pop();this.#past.push(e);
+  return this.#apply(e,'after');
+ }
+}
+
 // Mutable half-edge cache for flips and append-only edge splits.
 export class SculptFlipConnectivity {
  #mesh; #origin; #next; #twin; #directed=new Map();

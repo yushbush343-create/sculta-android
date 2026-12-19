@@ -69,7 +69,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Use one stable topology for mixed adaptive split/collapse batches and grow vertex storage geometrically; verify equivalence to reference, mask protection and one initial build.~~
 - [x] ~~Seed adaptive candidates with one edge scan, then refresh only edges incident to changed faces. Verify deterministic selection and mixed-topology equivalence.~~
 - [x] ~~Colab CPU benchmark: ten operations, identical output against full rescans; medians 23.2→12.7 ms at 1,024 vertices, 91.4→53.1 ms at 4,096, and 221.0→126.8 ms at 9,216. This is a whole offline pass, not a frame-time or Android benchmark.~~
-- [ ] Profile face allocations, add delta history and integrate into the viewport.
+- [x] ~~Byte-bounded topology delta history: store changed typed-array blocks only, with exact undo/redo across changed index lengths and mask creation; preserve the legacy snapshot implementation for current callers.~~
+- [ ] Profile face allocations and integrate delta history and adaptive tessellation into the viewport.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -80,5 +81,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 592/592 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 595/595 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
 
