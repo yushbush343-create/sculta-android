@@ -52,6 +52,25 @@ with sync_playwright() as p:
         page.touchscreen.tap(box['x']+box['width']/2+x,box['y']+box['height']/2+y)
     page.tap('[data-cage=face]')
     assert '1/1 quads' in page.inner_text('#cage-report')
+    if os.environ.get('SCULTA_CAGE_INSERT_LOOP')=='1':
+        page.tap('[data-cage=clear]')
+        canvas.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
+        box=canvas.bounding_box()
+        for x,y in [(-30,30),(30,30)]:
+            page.touchscreen.tap(box['x']+box['width']/2+x,box['y']+box['height']/2+y)
+        expect(page.locator('#cage-report')).to_contain_text('2 selected')
+        page.tap('[data-cage=insert-loop]')
+        expect(page.locator('#cage-report')).to_contain_text('2/2 quads')
+        expect(page.locator('#cage-report')).to_contain_text('2 selected')
+        page.evaluate('window.NativeBridge={saveExport:(n,m,b)=>window.data=b}')
+        page.tap('[data-cage=export]')
+        split_obj=page.evaluate('atob(window.data)')
+        if file:=os.environ.get('SCULTA_CAGE_INSERT_LOOP_OBJ'):Path(file).write_text(split_obj)
+        page.tap('[data-cage=undo]');expect(page.locator('#cage-report')).to_contain_text('1/1 quads')
+        page.tap('[data-cage=redo]');expect(page.locator('#cage-report')).to_contain_text('2/2 quads')
+        page.tap('[data-cage=export]');assert page.evaluate('atob(window.data)')==split_obj
+        page.tap('[data-cage=undo]');expect(page.locator('#cage-report')).to_contain_text('1/1 quads')
+        print('PASS live quad loop selected its new midpoints and undid/redid exactly')
     if os.environ.get('SCULTA_CAGE_PINCH')=='1':
         canvas.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
         box=canvas.bounding_box()

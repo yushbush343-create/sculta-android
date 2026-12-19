@@ -2,7 +2,7 @@ import {generate,paintBand,bend} from './guided.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
-import {cages,inspect,edit,trace,obj,quadPanels,pairSourceTriangles} from './retopo.mjs';
+import {cages,inspect,edit,trace,obj,quadPanels,pairSourceTriangles,insertQuadLoop} from './retopo.mjs';
 
 const el=id=>document.getElementById('cage-'+id);
 
@@ -80,6 +80,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       overlay.visible=el('show').checked;
       sync();
       button('move').textContent=moving?'Tap surface · Cancel':'Move point';
+      button('insert-loop').disabled=!!preview||!!guideJob||bent.checked||ids.length!==2;
       button('quad').textContent=auto?'Auto quad · On':'Auto quad · Off';
       const display=preview??cage;
       if(cage.bands) axis.selectedIndex=cage.bands.axis;
@@ -362,6 +363,11 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='quad') auto=!auto;
         else if(action==='clear') ids=[];
         else if(['loop','ring'].includes(action)) ids=trace(cage,ids,action);
+        else if(action==='insert-loop'){
+          const start=cage.points.length,next=insertQuadLoop(cage,ids);
+          commit(next,Array.from({length:next.points.length-start},(_,i)=>start+i));
+          return;
+        }
         else if(action==='export') {
           if(!cage.points.length) throw Error('Add cage points first.');
           window.NativeBridge.saveExport('cage.obj','text/plain',bytesToBase64(new TextEncoder().encode(obj(cage))));
