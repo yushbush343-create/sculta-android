@@ -83,3 +83,20 @@ test('quad texture projection refuses a panel flattened against a UV island bord
   indices:Uint32Array.of(0,1,2,0,2,3)};
  assert.throws(()=>transferQuadCageUvs(part,panel,.08),/collapsed UV/i);
 });
+
+test('quad projection samples all RGBA channels from the source surface along with UVs',async()=>{
+ const {PlaneGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {transferQuadCageUvs}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const g=new PlaneGeometry(2,2),positions=g.attributes.position.array;
+ const color=(x,y)=>[(x+1)*.5,(y+1)*.5,.35,.25+(x+1)*.2];
+ const colors=Float32Array.from([0,1,2,3].flatMap(i=>color(positions[3*i],positions[3*i+1])));
+ const source={positions,indices:Uint32Array.from(g.index.array),uv:g.attributes.uv.array,colors};
+ const target={positions:Float32Array.of(-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0),indices:Uint32Array.of(0,1,2,0,2,3)};
+ const out=transferQuadCageUvs(source,target,.05);
+ assert.equal(out.colors.length,16);
+ for(let i=0;i<4;i++){
+  const expected=color(out.positions[3*i],out.positions[3*i+1]);
+  assert.ok(expected.every((v,k)=>Math.abs(out.colors[4*i+k]-v)<1e-6));
+ }
+ assert.throws(()=>transferQuadCageUvs({...source,colors:new Float32Array(3)},target,.05),/color/i);
+});

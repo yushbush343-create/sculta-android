@@ -234,6 +234,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const buffers=[source.positions.buffer,source.indices.buffer,source.uv.buffer,
         target.positions.buffer,target.indices.buffer];
       if(source.uvAlt)buffers.push(source.uvAlt.buffer);
+      if(source.colors)buffers.push(source.colors.buffer);
       runCageWorker({texture:payload},buffers,data=>{
         const copy=view.makeTexturedQuadCage(mesh,data.texture);
         close();

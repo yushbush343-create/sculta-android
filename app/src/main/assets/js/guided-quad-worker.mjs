@@ -28,6 +28,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
         const result=transferQuadCageUvs(source,target,maxDistance);
         const transfer=[result.positions.buffer,result.indices.buffer,result.normals.buffer,result.uv.buffer];
         if(result.uvAlt)transfer.push(result.uvAlt.buffer);
+        if(result.colors)transfer.push(result.colors.buffer);
         globalThis.postMessage({texture:result},transfer);
       }else globalThis.postMessage({cage:projectGuidedMesh(event.data)});
     }

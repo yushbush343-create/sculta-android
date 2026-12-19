@@ -587,7 +587,8 @@ with sync_playwright() as p:
     if os.environ.get('SCULTA_TEXTURED_VOXEL_CAGE')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate('''async ()=>{
+        with_rgba=os.environ.get('SCULTA_CAGE_VERTEX_COLORS')=='1'
+        page.evaluate('''async rgba=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
           const geometry=new T.BoxGeometry(2,2,2),material=new T.MeshStandardMaterial();
@@ -600,10 +601,16 @@ with sync_playwright() as p:
           }
           geometry.setAttribute('uv1',uv1);
           material.map=new T.CanvasTexture(atlas);material.map.channel=1;
+          if(rgba){
+            const p=geometry.attributes.position,colors=[];
+            for(let i=0;i<p.count;i++)colors.push((p.getX(i)+1)*.5,(p.getY(i)+1)*.5,.35,.2+(p.getZ(i)+1)*.25);
+            geometry.setAttribute('color',new T.Float32BufferAttribute(colors,4));
+            material.vertexColors=true;material.transparent=true;
+          }
           const mesh=new T.Mesh(geometry,material);mesh.name='UVAtlasBox';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
           await window.onNativeImport('UVAtlasBox.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-        }''')
+        }''',with_rgba)
         page.tap('#run-button');scene.filter(has_text='UVAtlasBox').first.tap()
         if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
@@ -631,6 +638,9 @@ with sync_playwright() as p:
         assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
         assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
         assert doc['accessors'][prim['indices']]['count']==1536*6
+        if with_rgba:
+            assert doc['accessors'][prim['attributes']['COLOR_0']]['type']=='VEC4'
+            assert doc['materials'][prim['material']]['alphaMode']=='BLEND'
         if file:=os.environ.get('SCULTA_TEXTURED_CAGE_GLB'):
             Path(file).write_bytes(raw)
         new.tap()

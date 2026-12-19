@@ -9,9 +9,18 @@ original=bpy.data.objects['UVAtlasBox'].data
 mesh=bpy.data.objects['UVAtlasBox-textured-quads'].data
 assert len(original.polygons)==12 and len(mesh.polygons)==3072
 assert len(mesh.uv_layers)==2
-links=mesh.materials[0].node_tree.links
-base=next(link.from_node for link in links if link.to_socket.name=='Base Color'
-          and link.from_node.type=='TEX_IMAGE')
+material=mesh.materials[0]
+shader=next(n for n in material.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+def upstream(socket,seen=None):
+    if seen is None:seen=set()
+    for link in socket.links:
+        node=link.from_node
+        if node in seen:continue
+        seen.add(node)
+        for sub in node.inputs:upstream(sub,seen)
+    return seen
+color_nodes=upstream(shader.inputs['Base Color'])
+base=next(node for node in color_nodes if node.type=='TEX_IMAGE')
 assert tuple(base.image.size)==(48,8)
 assert base.inputs['Vector'].links[0].from_node.uv_map==mesh.uv_layers[1].name
 atlas=mesh.uv_layers[1].data
@@ -23,6 +32,18 @@ for p in mesh.polygons:
     charts|=assigned
     assert abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>1e-8
 assert charts==set(range(6))
+if sys.argv[-2]=='--rgba':
+    assert any(n.type in {'VERTEX_COLOR','ATTRIBUTE'} for n in color_nodes)
+    assert any(n.type in {'VERTEX_COLOR','ATTRIBUTE'} for n in upstream(shader.inputs['Alpha']))
+    attr=mesh.color_attributes.active_color
+    assert attr and len(attr.data)>1000
+    values=[tuple(item.color) for item in attr.data]
+    assert all(abs(v[2]-.35)<.02 for v in values)
+    alphas=[v[3] for v in values]
+    assert abs(min(alphas)-.2)<.015 and abs(max(alphas)-.7)<.015
+    assert max(v[0] for v in values)>.95 and min(v[0] for v in values)<.05
+    print('PASS projected RGBA kept color gradients and the full authored alpha range')
+
 
 bm=bmesh.new()
 try:

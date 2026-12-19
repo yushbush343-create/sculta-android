@@ -173,8 +173,10 @@ export function sampleSparseUvCharts(part,{positions,indices},triangleChart){
   });
 }
 
-export function transferSparseUv(part,output,{triangleChart,chartCount},retainedCharts,{maxDistance=Infinity,onTriangle}={}){
-  const {positions,indices,colors,mask}=output,count=positions.length/3,width=colors?.length/count;
+export function transferSparseUv(part,output,{triangleChart,chartCount},retainedCharts,{maxDistance=Infinity,onTriangle,copySourceColors=false}={}){
+  const {positions,indices,colors,mask}=output,count=positions.length/3;
+  const sourceColors=copySourceColors?part.colors:undefined;
+  const width=sourceColors?sourceColors.length/(part.positions.length/3):colors?colors.length/count:0;
   const charts=Array.from({length:chartCount},()=>[]),faces=collectSurface([part]);
   for(const source of faces)charts[triangleChart[source.sourceFace]].push(source);
   const all=retainedCharts?null:tree(faces),chartTrees=charts.map(tree);
@@ -208,7 +210,9 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
           if(part.uvAlt)for(let k=0;k<2;k++)newUvAlt.push(
             bary.x*part.uvAlt[2*a+k]+bary.y*part.uvAlt[2*b+k]+bary.z*part.uvAlt[2*c+k]);
           for(let k=0;k<3;k++){newPositions.push(positions[3*vertex+k]);newNormals.push(normal[3*vertex+k]);}
-          if(colors)for(let k=0;k<width;k++)newColors.push(colors[vertex*width+k]);
+          if(sourceColors)for(let k=0;k<width;k++)newColors.push(Math.max(0,Math.min(1,
+            bary.x*sourceColors[width*a+k]+bary.y*sourceColors[width*b+k]+bary.z*sourceColors[width*c+k])));
+          else if(colors)for(let k=0;k<width;k++)newColors.push(colors[vertex*width+k]);
           if(mask)newMask.push(mask[vertex]);
           remap.set(key,out);
         }
@@ -221,7 +225,7 @@ export function transferSparseUv(part,output,{triangleChart,chartCount},retained
   output.uv=Float32Array.from(newUv);
   if(part.uvAlt)output.uvAlt=Float32Array.from(newUvAlt);
   output.indices=newIndices;
-  if(colors)output.colors=Float32Array.from(newColors);
+  if(width)output.colors=Float32Array.from(newColors);
   if(mask)output.mask=Float32Array.from(newMask);
 }
 
@@ -237,6 +241,9 @@ export function transferQuadCageUvs(part,target,maxDistance){
   };
   if(!valid(part,9000,24000)||!valid(target,4000,24000)||target.indices.length%6||
      !Number.isFinite(maxDistance)||maxDistance<=0)throw Error('Invalid or oversized quad UV projection.');
+  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||
+     ![3,4].includes(part.colors.length/(part.positions.length/3))||!part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))
+    throw Error('Quad projection needs normalized RGB or RGBA vertex colors.');
   const chartInfo=classifyRemeshUvCharts(part);
   if(chartInfo.internalSeams)throw Error('Wrapped UV seams within one island are not supported for cage projection.');
   const source=tree(collectSurface([part])),center=new Vector3(),point=new Vector3();
@@ -255,7 +262,7 @@ export function transferQuadCageUvs(part,target,maxDistance){
     charts[i/3]=charts[i/3+1]=chartInfo.triangleChart[face.sourceFace];
   }
   const output={...target};
-  transferSparseUv(part,output,chartInfo,charts,{maxDistance,onTriangle});
+  transferSparseUv(part,output,chartInfo,charts,{maxDistance,onTriangle,copySourceColors:true});
   const signedArea=(uv,indices,i)=>{
     const a=2*indices[i],b=2*indices[i+1],c=2*indices[i+2];
     return (uv[b]-uv[a])*(uv[c+1]-uv[a+1])-(uv[b+1]-uv[a+1])*(uv[c]-uv[a]);
