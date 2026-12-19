@@ -127,21 +127,22 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
-  if(process.env.SCULTA_SPARSE_BAD_RENDER_BOUNDS==='1'){
+  if(process.env.SCULTA_SPARSE_BAD_RENDER_BOUNDS==='1'||process.env.SCULTA_SPARSE_BAD_MASK==='1'){
+   const badMask=process.env.SCULTA_SPARSE_BAD_MASK==='1';
    const original=await read();
    const history=await page.evaluate(()=>qaView.editHistory.length);
-   await page.evaluate(()=>{
+   await page.evaluate(badMask=>{
     const view=qaView,apply=view.applyRemesh;
     view.applyRemesh=function(job,result){
      view.applyRemesh=apply;
-     return apply.call(this,job,{...result,renderBounds:{...result.renderBounds,radius:0}});
+     return apply.call(this,job,badMask?{...result,mask:Float32Array.of(NaN)}:{...result,renderBounds:{...result.renderBounds,radius:0}});
     };
-   });
+   },badMask);
    await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-sign-mode','scanline');await page.selectOption('#remesh-density','16');
    await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
    await page.tap('#remesh-apply');
-   await page.locator('#remesh-result').filter({hasText:/invalid render bounds.*unchanged/i}).waitFor();
+   await page.locator('#remesh-result').filter({hasText:badMask?/invalid sculpt mask.*unchanged/i:/invalid render bounds.*unchanged/i}).waitFor();
    assert.deepEqual(await read(),original);
    assert.equal(await page.evaluate(()=>qaView.editHistory.length),history);
    await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
@@ -150,7 +151,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await read(),original);
    await page.tap('#redo-button');assert.deepEqual(await read(),result);
    assert.deepEqual(errors,[]);
-   console.log('PASS undersized Sparse render bounds refuse atomic Apply; clean retry undoes exactly');
+   console.log('PASS malformed Sparse '+(badMask?'mask':'render bounds')+' refused atomically; clean retry undoes exactly');
    return;
   }
   if(process.env.SCULTA_SPARSE_UV_ISLAND==='1'){

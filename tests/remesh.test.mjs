@@ -76,6 +76,13 @@ test('volume compensation and exact scene undo after fusion',()=>{
   ids[0]=1;
   assert.throws(()=>view.applyRemesh(job,{...result,normals:new Float32Array(9)}),/invalid normal buffers/i);
   assert.throws(()=>view.applyRemesh(job,{...result,renderBounds:{min:[0,0,0],max:[1,1,1],center:[0,NaN,0],radius:1}}),/invalid render bounds/i);
+  const invalidMask=new Float32Array(result.positions.length/3).fill(.5);invalidMask[0]=NaN;
+  assert.throws(()=>view.applyRemesh(job,{...result,mask:invalidMask}),/invalid sculpt mask/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,mask:new Float32Array(1)}),/invalid sculpt mask/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,faceIds:Uint8Array.of(1)}),/invalid face set/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,faceIds:Float32Array.from(result.faceIds)}),/invalid face set/i);
+  assert.equal(view.editHistory.length,0);
+  assert.deepEqual(root.children,[a,b]);
   const history=view.editHistory.length;
   for(const renderBounds of [
     {min:[0,0,0],max:[0,0,0],center:[0,0,0],radius:100},

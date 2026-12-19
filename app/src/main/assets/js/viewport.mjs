@@ -3056,6 +3056,11 @@ export class ScultaViewport {
     }
     const {positions,colors,uv,uvAlt,normals,renderBounds,materialIds} = result;
     let {indices,faceIds}=result;
+    const mask=result.mask;
+    if(mask!==undefined&&(!(mask instanceof Float32Array)||mask.length!==positions.length/3||
+      !mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Remesh returned an invalid sculpt mask.');
+    if(faceIds!==undefined&&(!(faceIds instanceof Uint8Array)||faceIds.length!==indices.length/3))
+      throw Error('Remesh returned invalid face sets.');
     const width=colors?.length/(positions.length/3);
     if(colors!==undefined&&(!(colors instanceof Float32Array)||![3,4].includes(width)||
       !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Remesh returned invalid vertex colors.');
