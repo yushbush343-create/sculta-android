@@ -1,4 +1,6 @@
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {closedShellSignature} from './sparse-adaptive-density.mjs';
+import {validateSurfaceDeviation} from './region-transfer.mjs';
 import {SparseSculptVolume,SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 // Six tetrahedra around the 0-to-7 diagonal, sharing the same face
@@ -188,4 +190,70 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
   const topology=buildSculptConnectivity(positions,indices);
   if(topology.boundaryCount)throw Error('Voxel quads produced an open surface.');
   return {points,edges:[],faces};
+}
+
+// One conservative 2:1 surface level. The field remains uniformly sampled:
+// merge dual cells only on near-planar patches, not across creases or voids.
+export function reconstructSparseMixedCells(field,options={}){
+ const {voxelSize=1}=options,owners=[];
+ const raw=reconstructSparseQuads(field,{...options,onCell:base=>owners.push(base)});
+ const {points,faces}=raw;
+ const baseline={
+  positions:Float32Array.from(points.flat()),
+  indices:Uint32Array.from(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]))
+ };
+ const candidates=new Map(),faceNormals=points.map(()=>[]);
+ for(const [a,b,c,d] of faces){
+  const normal=cross(subtract(points[c],points[a]),subtract(points[d],points[b]));
+  const length=Math.hypot(...normal);
+  if(length)for(const i of [a,b,c,d])faceNormals[i].push(normal.map(v=>v/length));
+ }
+ for(let i=0;i<owners.length;i++){
+  const id=key(owners[i].map(v=>Math.floor(v/2)));
+  if(!candidates.has(id))candidates.set(id,[]);
+  candidates.get(id).push(i);
+ }
+ const merged=points.slice(),alias=Uint32Array.from(points,(_,i)=>i);
+ let coarseCells=0,fineCells=points.length;
+ for(const cluster of candidates.values()){
+  // A complete four-cell sheet inside a 2^3 parent. Partial sheets
+  // and two near-parallel layers remain at the original lattice scale.
+  if(cluster.length!==4)continue;
+  const normals=cluster.flatMap(i=>faceNormals[i]);
+  if(normals.length<12||normals.some(n=>dot(n,normals[0])<.998))continue;
+  const normal=normals[0],center=[0,1,2].map(k=>cluster.reduce((t,i)=>t+points[i][k],0)/4);
+  if(cluster.some(i=>Math.abs(dot(subtract(points[i],center),normal))>voxelSize*.035))continue;
+  const axis=normal.reduce((best,n,k)=>Math.abs(n)>Math.abs(normal[best])?k:best,0);
+  if(Math.abs(normal[axis])<.995||cluster.some(i=>owners[i][axis]!==owners[cluster[0]][axis]))continue;
+  merged[cluster[0]]=center;
+  cluster.forEach(i=>{alias[i]=cluster[0];});
+  coarseCells++;fineCells-=4;
+ }
+ if(!coarseCells)return {...baseline,coarseCells,fineCells,sampleDeviation:0,rawTriangles:baseline.indices.length/3};
+ const ids=new Map(),position=[],indices=[];
+ for(const face of faces){
+  const loop=[];
+  for(const corner of face){
+   const a=alias[corner];
+   if(loop.at(-1)!==a)loop.push(a);
+  }
+  if(loop.length>1&&loop[0]===loop.at(-1))loop.pop();
+  if(loop.length<3)continue;
+  if(new Set(loop).size!==loop.length)throw Error('Mixed cells would pinch a surface face.');
+  const normal=cross(subtract(points[face[2]],points[face[0]]),subtract(points[face[3]],points[face[1]]));
+  for(let i=1;i<loop.length-1;i++){
+   const tri=[loop[0],loop[i],loop[i+1]];
+   if(dot(normal,cross(subtract(merged[tri[1]],merged[tri[0]]),subtract(merged[tri[2]],merged[tri[0]])))<=0)
+    throw Error('Mixed cells would fold a surface face.');
+   for(const id of tri){
+    if(!ids.has(id)){ids.set(id,position.length/3);position.push(...merged[id]);}
+    indices.push(ids.get(id));
+   }
+  }
+ }
+ const result={positions:Float32Array.from(position),indices:Uint32Array.from(indices)};
+ if(closedShellSignature(result.positions,result.indices)!==closedShellSignature(baseline.positions,baseline.indices))
+  throw Error('Mixed cells would change the closed shell topology.');
+ const sampleDeviation=validateSurfaceDeviation(baseline,result,voxelSize*.22);
+ return {...result,coarseCells,fineCells,sampleDeviation,rawTriangles:baseline.indices.length/3};
 }

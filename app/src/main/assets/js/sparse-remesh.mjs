@@ -2,7 +2,7 @@ import {planRemesh} from './remesh-core.mjs';
 import {transferRegions,transferSparseUv,sampleSparseUvCharts,createSurfaceProjection} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {prepareSparseField,voxelizeSparseMesh} from './sparse-mesh-field.mjs';
-import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
+import {reconstructSparseSurface,reconstructSparseMixedCells} from './sparse-sculpt-surface.mjs';
 import {classifyRemeshUvCharts} from './sparse-remesh-uv.mjs';
 import {fitSparseTriangleBudget,fitChartedSparseBudget} from './sparse-adaptive-density.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
@@ -201,18 +201,29 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgre
  return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
 }
 
-export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false,projectionBudget}={}){
+export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false,mixedCells=false,projectionBudget}={}){
  const auto=resolution==='auto',attemptedResolutions=[];
  for(const cells of auto?[40,24,16]:[resolution]){
   attemptedResolutions.push(cells);
   try{
    const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
+   if(mixedCells&&(adaptiveDensity||localShells||job.uvCharts))
+    throw Error('Mixed-size cells require one untextured solid and no other density mode.');
+   if(mixedCells&&shellGroups(job.source).groups.length!==1)
+    throw Error('Mixed-size cells require one connected closed shell.');
    if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
    if(adaptiveDensity&&job.uvCharts?.internalSeams)throw Error('Textured reduction needs seams that separate UV islands. Turn it off for wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
-   let prepared,rawTriangles;
-   if(adaptiveDensity){
+   let prepared,rawTriangles,mixedStats;
+   if(mixedCells){
+    options.onProgress({stage:'surface',completed:0,total:1});
+    prepared=reconstructSparseMixedCells(band.field,{origin:band.origin,voxelSize:band.voxelSize});
+    if(prepared.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
+    const {coarseCells,fineCells}=prepared;
+    mixedStats={coarseCells,fineCells};
+    rawTriangles=prepared.rawTriangles;
+   }else if(adaptiveDensity){
     options.onProgress({stage:'surface',completed:0,total:1});
     const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
     rawTriangles=raw.indices.length/3;
@@ -222,7 +233,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
        sampleSparseUvCharts(parts[0],raw,job.uvCharts.triangleChart,job.projection),job.uvCharts.chartCount);
     }else prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
    }
-   return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
+   return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,mixedCells:mixedStats,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
     signMode:band.signMode,scanAxis:band.scanAxis,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations,alternateQueries:band.alternateQueries};
   }catch(error){

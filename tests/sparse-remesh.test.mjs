@@ -257,3 +257,15 @@ test('multi-material sparse UV transfer keeps each face in its material chart',(
   assert.equal(Math.floor(u*2),result.materialIds[Math.floor(i/3)]);
  }
 });
+
+test('the mixed-cell preview honors its final mesh budget and rejects incompatible density options',async()=>{
+ const part=box();
+ const result=await sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true});
+ assert.deepEqual(result.mixedCells,{coarseCells:384,fineCells:200});
+ assert.equal(result.indices.length/3,1164);
+ assert.equal(buildSculptConnectivity(result.positions,result.indices).boundaryCount,0);
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1000,true,{mixedCells:true}),/exceeds the triangle budget/i);
+ for(const other of [{adaptiveDensity:true},{localShells:true}]){
+  await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true,...other}),/no other density mode/i);
+ }
+});

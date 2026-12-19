@@ -96,3 +96,21 @@ test('voxel quads reject ambiguous cells, missing crossing samples, and oversize
  assert.throws(()=>surface.reconstructSparseQuads(incomplete),/incomplete.*band/i);
  assert.throws(()=>surface.reconstructSparseQuads(volume(box),{maxQuads:2}),/quad budget/i);
 });
+
+test('mixed-size surface cells coarsen flats while retaining detail on one closed rounded solid',()=>{
+ const field=volume((x,y,z)=>{
+  const q=[Math.abs(x+.19)-6,Math.abs(y-.13)-5,Math.abs(z+.28)-4];
+  return Math.hypot(...q.map(v=>Math.max(0,v)))+Math.min(Math.max(...q),0)-1.35;
+ },10);
+ const original=surface.reconstructSparseQuads(field);
+ const result=surface.reconstructSparseMixedCells(field);
+ assert.ok(result.coarseCells>0&&result.fineCells>0);
+ assert.ok(result.indices.length<original.faces.length*6*.85);
+ const topology=buildSculptConnectivity(result.positions,result.indices);
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);
+ const reference={positions:Float32Array.from(original.points.flat()),indices:Uint32Array.from(original.faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]))};
+ assert.ok(Math.abs(signedVolume(result)-signedVolume(reference))/signedVolume(reference)<.01);
+ assert.ok(result.sampleDeviation<=.22);
+ assert.deepEqual(surface.reconstructSparseMixedCells(field),result);
+});

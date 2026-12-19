@@ -2,7 +2,7 @@ import {validateSurfaceDeviation} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
-function closedShells(positions,indices){
+export function closedShellSignature(positions,indices){
   const topology=buildSculptConnectivity(positions,indices);
   if(topology.boundaryCount)throw Error('Density reduction needs a closed surface.');
   const {faces,twin}=topology,seen=new Uint8Array(faces.length),shells=[];
@@ -49,7 +49,7 @@ function finalizeReduction(surface,next,shape,voxel){
   }
   const points=Float32Array.from(compact);
   let signature;
-  try{signature=closedShells(points,next);}catch{}
+  try{signature=closedShellSignature(points,next);}catch{}
   if(shape!==signature)throw new SparseCapacityError('Density reduction would change the closed shell topology. Raise the budget.');
   const output={positions:points,indices:next};
   return {...output,sampleDeviation:validateSurfaceDeviation(surface,output,voxel*.38)};
@@ -58,7 +58,7 @@ function finalizeReduction(surface,next,shape,voxel){
 export async function fitSparseTriangleBudget(surface,budget,voxel){
   const {positions,indices}=surface;
   if(indices.length/3<=budget)return {...surface,sampleDeviation:0};
-  const meshopt=await simplifier(),shape=closedShells(positions,indices),limit=voxel*.18;
+  const meshopt=await simplifier(),shape=closedShellSignature(positions,indices),limit=voxel*.18;
   const [next,error]=meshopt.simplify(indices,positions,3,budget*3,limit,['LockBorder','ErrorAbsolute']);
   if(next.length<12||next.length>budget*3||!Number.isFinite(error)||error>limit*1.001)
     throw new SparseCapacityError('Cannot fit this triangle budget without exceeding the sparse detail tolerance.');
@@ -99,7 +99,7 @@ function chartTargets(groups,seams,budget){
 export async function fitChartedSparseBudget(surface,budget,voxel,charts,chartCount){
   if(surface.indices.length/3<=budget)return {...surface,sampleDeviation:0,charts};
   if(chartCount>32)throw new SparseCapacityError('Textured reduction supports at most 32 UV charts.');
-  const {positions,indices}=surface,n=positions.length/3,shape=closedShells(positions,indices);
+  const {positions,indices}=surface,n=positions.length/3,shape=closedShellSignature(positions,indices);
   const meshopt=await simplifier(),groups=Array.from({length:chartCount},()=>[]),limit=voxel*.18;
   for(let i=0;i<indices.length;i+=3)groups[charts[i/3]].push(indices[i],indices[i+1],indices[i+2]);
   const seams=chartSeams(indices,charts,n),corners=[],nextCharts=[];

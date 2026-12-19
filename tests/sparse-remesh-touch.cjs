@@ -121,6 +121,40 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_SPARSE_MIXED_CELLS==='1'){
+   await page.evaluate(()=>{qaView.selectedObject.material.map=null;qaView.selectedObject.material.needsUpdate=true;});
+   const original=await read();
+   await page.tap('#remesh-open');
+   assert.equal(await page.locator('#remesh-mixed-cells-row').isVisible(),false);
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','16');
+   await page.check('#remesh-mixed-cells');
+   await page.check('#remesh-adaptive');
+   await page.locator('#remesh-result').filter({hasText:/not a combination/i}).waitFor();
+   await page.uncheck('#remesh-adaptive');
+   await page.tap('#remesh-preview');
+   const preview=page.locator('#remesh-result').filter({hasText:/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*Watertight.*reduced from/});
+   await preview.waitFor();
+   console.log(await preview.textContent());
+   assert.deepEqual(await read(),original);
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const result=await read();
+   assert.ok(result.idx.length>original.idx.length);
+   assert.ok(result.mask.length===result.p.length/3&&result.channels===4);
+   assert.ok(result.mask.every((m,i)=>Math.abs(m-(result.p[3*i]+1)/2)<.01));
+   await page.tap('#undo-button');assert.deepEqual(await read(),original);
+   await page.tap('#redo-button');assert.deepEqual(await read(),result);
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+   await page.evaluate(()=>onNativeImport('Sparse-mixed-cells.scultaproject','',snapshot));
+   assert.deepEqual(await read(),result);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+   assert.deepEqual(errors,[]);
+   console.log('PASS connected sparse mixed-cell preview, exact undo/redo and project reopen');
+   return;
+  }
   if(process.env.SCULTA_SPARSE_MATERIALS==='1'){
    const textured=process.env.SCULTA_SPARSE_MATERIAL_TEXTURES==='1';
    await page.evaluate(async(textured)=>{
