@@ -255,7 +255,17 @@ export function bindCage(getViewport,notify,checkpoint,create) {
           apply(data);
         }catch(error){onAbandon?.();if(view.retopo?.mesh===mesh)draw();notify(error.message,true);}
       };
-      worker.onmessage=finish;
+      worker.onmessage=event=>{
+        if(guideJob!==worker)return;
+        const progress=event.data?.progress;
+        if(message.strategy==='voxel'&&message.voxelCells==='auto'&&progress?.stage==='voxel-grid'){
+          const {cells,attempt,total}=progress;
+          if([12,16,24,36,64].includes(cells)&&Number.isInteger(attempt)&&total===5&&attempt>=1&&attempt<=total)
+            el('report').textContent='Testing '+cells+' cells ('+attempt+'/'+total+') · Current cage unchanged.';
+          return;
+        }
+        finish(event);
+      };
       worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Could not finish the cage operation.'}});
       try{worker.postMessage(message,transfer);}
       catch(error){stopGuide();throw error;}

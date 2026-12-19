@@ -5,7 +5,7 @@ import {voxelQuadCage} from './voxel-quad-cage.mjs';
 import {transferQuadCageUvs,transferQuadCagePaint,transferSkinWeights} from './region-transfer.mjs';
 import {prepareMeshRenderData,packMeshRenderIndices} from './mesh-render-data.mjs';
 
-export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,faceIds,materialIds,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false}){
+export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,faceIds,materialIds,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false},onProgress){
   if(!['guided','pairing','voxel'].includes(strategy))throw Error('Unknown quad preview method.');
   if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
      positions.length>270000||!positions.every(Number.isFinite)||
@@ -15,7 +15,7 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   geometry.setAttribute('position',new BufferAttribute(positions,3));
   if(indices)geometry.setIndex(new BufferAttribute(indices,1));
   try{
-    if(strategy==='voxel')return voxelQuadCage(geometry,{cells:voxelCells,mirrorX:voxelMirrorX,mirrorAxes:voxelMirrorAxes,relax:voxelRelax,featureFit:voxelFeatureFit});
+    if(strategy==='voxel')return voxelQuadCage(geometry,{cells:voxelCells,mirrorX:voxelMirrorX,mirrorAxes:voxelMirrorAxes,relax:voxelRelax,featureFit:voxelFeatureFit,onProgress});
     return strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds}):generate(geometry,axis,bands,resolution);
   }
   finally{geometry.dispose();}
@@ -68,7 +68,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
         if(result.faceIds)transfer.push(result.faceIds.buffer);
         if(result.materialIds)transfer.push(result.materialIds.buffer);
         globalThis.postMessage({texture:result},transfer);
-      }else globalThis.postMessage({cage:projectGuidedMesh(event.data)});
+      }else globalThis.postMessage({cage:projectGuidedMesh(event.data,progress=>globalThis.postMessage({progress}))});
     }
     catch(error){globalThis.postMessage({error:error.message||String(error)});}
   });

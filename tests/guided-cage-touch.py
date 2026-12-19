@@ -556,8 +556,33 @@ with sync_playwright() as p:
                 expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
                 assert page.locator('#cage-voxel-density option[value=auto]').count()==1,'Expose explicit Auto density.'
                 page.select_option('#cage-voxel-density','auto')
+                if os.environ.get('SCULTA_RETOPO_VOXEL_PROGRESS')=='1':
+                    page.evaluate('''()=>{
+                      const report=document.querySelector('#cage-report');
+                      window.autoProgress=[];window.cancelFirstAuto=true;
+                      window.autoObserver=new MutationObserver(()=>{
+                        const value=report.textContent;
+                        if(!value.startsWith('Testing '))return;
+                        window.autoProgress.push(value);
+                        if(window.cancelFirstAuto){
+                          window.cancelFirstAuto=false;
+                          document.querySelector('[data-cage=cancel]').click();
+                        }
+                      });
+                      autoObserver.observe(report,{childList:true,characterData:true,subtree:true});
+                    }''')
+                    click('voxel')
+                    page.wait_for_function('()=>autoProgress.length>0',timeout=4000)
+                    assert '64 cells (1/5)' in page.evaluate('autoProgress[0]')
+                    expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                    expect(page.locator('[data-cage=apply]')).to_be_disabled()
+                    page.evaluate('window.autoProgress=[]')
                 click('voxel')
                 expect(page.locator('#cage-report')).to_contain_text('1346/1346 quads')
+                if os.environ.get('SCULTA_RETOPO_VOXEL_PROGRESS')=='1':
+                    assert page.evaluate('autoProgress.map(t=>t.split(" ")[1])')==['64','36','24']
+                    page.evaluate('autoObserver.disconnect()')
+                    print('PASS actual Auto density progress and early cancellation without changing the cage')
                 expect(page.locator('#cage-report')).to_contain_text('Auto used 24 cells')
                 click('cancel')
                 expect(page.locator('#cage-report')).to_contain_text('658/658 quads')

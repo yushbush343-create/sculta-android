@@ -423,3 +423,13 @@ test('explicit auto voxel detail reports its finest acceptable grid without chan
  assert.equal(box.faces.length,1536);
  assert.throws(()=>voxelQuadCage(new PlaneGeometry(2,2),{cells:'auto'}),/closed solid/i);
 });
+
+test('the voxel worker reports each actual Auto density attempt in order',async()=>{
+ const {TorusGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {projectGuidedMesh}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const g=new TorusGeometry(2,.6,12,16),events=[];
+ const output=projectGuidedMesh({positions:g.attributes.position.array,indices:Uint32Array.from(g.index.array),
+   strategy:'voxel',voxelCells:'auto'},event=>events.push(event));
+ assert.equal(output.voxelDensity,24);
+ assert.deepEqual(events,Array.from([64,36,24],(cells,i)=>({stage:'voxel-grid',cells,attempt:i+1,total:5})));
+});

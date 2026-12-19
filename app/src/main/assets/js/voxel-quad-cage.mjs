@@ -219,7 +219,7 @@ function buildVoxelQuadGrid(source,cells,axes,relax,featureFit){
 
 // Generate a new quad cage rather than pairing the existing triangles.
 // Basic Surface Nets reference: https://merl.com/publications/TR99-24
-export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false}={}){
+export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false,onProgress}={}){
   const auto=cells==='auto';
   if(!auto&&![12,16,24,36,64].includes(cells))throw Error('Choose 12, 16, 24, 36 or 64 cells for voxel quads, or Auto.');
   if(!Array.isArray(mirrorAxes)||mirrorAxes.length>3||!Array.from(mirrorAxes).every(axis=>['x','y','z'].includes(axis)))
@@ -238,10 +238,11 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
     center.setComponent(axis,0);
   }
   const source=auditClosedSource(position,index,count,center,span);
-  const start=center.toArray(),densityAttempts=[];
+  const start=center.toArray(),densityAttempts=[],densities=auto?[64,36,24,16,12]:[cells];
   let lastError;
-  for(const density of auto?[64,36,24,16,12]:[cells]){
+  for(const density of densities){
     densityAttempts.push(density);
+    if(auto)onProgress?.({stage:'voxel-grid',cells:density,attempt:densityAttempts.length,total:densities.length});
     try{
       const cage=buildVoxelQuadGrid(source,density,axes,relax,featureFit);
       cage.points=cage.points.map(p=>p.map((v,i)=>start[i]+v*span));
