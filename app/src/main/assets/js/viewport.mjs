@@ -18,7 +18,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,recordLayerStroke,captureLayerDab,applyLayerDab,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
@@ -1340,7 +1340,7 @@ export class ScultaViewport {
         try{
           const after=rebaseCoarseLayers(state,state.active,before);
           layersFor.set(entry.mesh,after);
-          entry.coarseLayerBase=[before.base,after.base];
+          entry.coarseLayerBase=captureLayerBasePatch(before.base,after.base);
         }catch(error){
           const geometry=entry.mesh.geometry;
           applySculptHistoryEntry(geometry.attributes.position.array,entry,'undo');
@@ -1385,6 +1385,7 @@ export class ScultaViewport {
     const { mesh } = entry;
     const state = levelsFor.get(mesh);
     const restoredLayer=entry.layerDab?applyLayerDab(layersFor.get(mesh),entry.layerDab,direction):null;
+    const restoredBase=entry.coarseLayerBase?applyLayerBasePatch(layersFor.get(mesh)?.base,entry.coarseLayerBase,direction):null;
     if (!entry.subdivision && state && state.active !== entry.level)
       this.showSculptLevel(mesh,entry.level ?? 0);
     if(entry.layerEdit||entry.layerDab) {
@@ -1414,7 +1415,7 @@ export class ScultaViewport {
     }
     if(entry.coarseLayerBase){
       const layers=layersFor.get(mesh);
-      layersFor.set(mesh,rebaseCoarseLayers(state,state.active,layers,entry.coarseLayerBase[direction==='undo'?0:1]));
+      layersFor.set(mesh,rebaseCoarseLayers(state,state.active,layers,restoredBase));
     }else if (state && !entry.maskEdit && !entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
     if (state || entry.subdivision) this.onLevelChange?.();
     destination.push(source.pop());

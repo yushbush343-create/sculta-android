@@ -66,3 +66,21 @@ test('an invalid layer result cannot partially overwrite a finer level',()=>{
  assert.deepEqual(top,beforeTop);
  assert.deepEqual(state.levels[2].detail,last);
 });
+
+test('coarse layer history stores changed fine-base vertices and recovers both bases exactly',async()=>{
+ const {captureLayerBasePatch,applyLayerBasePatch}=await import('../app/src/main/assets/js/sculpt-layers.mjs');
+ const before=new Float32Array(12000);
+ before[2]=-0;
+ const after=before.slice();
+ after[2]=0;
+ after[5]=.15;
+ const patch=captureLayerBasePatch(before,after);
+ assert.equal(patch.vertices.byteLength+patch.before.byteLength+patch.after.byteLength,56);
+ assert.deepEqual(applyLayerBasePatch(after,patch,'undo'),before);
+ assert.deepEqual(applyLayerBasePatch(before,patch,'redo'),after);
+ const stale=after.slice();stale[2]=.3;
+ assert.throws(()=>applyLayerBasePatch(stale,patch,'undo'),/no longer matches/i);
+ const full=Float32Array.from(before,()=>.5),dense=captureLayerBasePatch(before,full);
+ assert.equal(dense.vertices,undefined);
+ assert.deepEqual(applyLayerBasePatch(full,dense,'undo'),before);
+});

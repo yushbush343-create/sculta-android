@@ -1418,17 +1418,18 @@ const server=http.createServer((req,res)=>{
    console.log('PASS named layers on the highest level: bake, exact reopen, undo, and guarded lower-level inspection');
   }
   if(process.env.SCULTA_LAYER_REBASE==='1'){
-   await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
-   await page.locator('.scene-item').filter({hasText:'SmoothTetra'}).first().tap();
+   const dense=process.env.SCULTA_COARSE_LAYER_HISTORY_MEMORY==='1';
+   await page.evaluate((dense)=>dense?loadAdaptiveFixture(false,32):loadSmoothTetra(),dense);await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:dense?'Adaptive':'SmoothTetra'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    const coarse=await mesh();
    await page.selectOption('#level-method','smooth');await page.tap('#level-add');
    await page.tap('#layer-add');
    await page.fill('#layer-name','Authored detail');await page.tap('#layer-rename');
-   await page.evaluate(()=>{
-    const radius=document.querySelector('#sculpt-radius');radius.value=1.5;
+   await page.evaluate((radiusValue)=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=radiusValue;
     radius.dispatchEvent(new Event('input',{bubbles:true}));
-   });
+   },dense ? .24 : 1.5);
    await dab();const fine=await mesh();
    const readLayer=()=>page.evaluate(async()=>{
     const {layersFor}=await import('/js/sculpt-layers.mjs');
@@ -1439,6 +1440,14 @@ const server=http.createServer((req,res)=>{
    assert.ok(originalLayer.delta.some(v=>v!==0),'The fine layer must have real detail.');
    await page.selectOption('#level-select','0');await dab();
    const changedCoarse=await mesh();assert.notDeepEqual(changedCoarse,coarse,'Brush must edit coarse positions without baking.');
+   if(dense){
+    const history=await page.evaluate(()=>{
+     const patch=qaView.sculptUndoHistory.at(-1)?.coarseLayerBase;
+     return patch?.vertices&&{patch:patch.vertices.byteLength+patch.before.byteLength+patch.after.byteLength,snapshots:patch.length*8};
+    });
+    assert.ok(history&&history.patch<history.snapshots/4,JSON.stringify(history));
+    console.log('PASS sparse coarse layer history',JSON.stringify(history));
+   }
    await page.selectOption('#level-select','1');
    const rebased=await mesh(),rebasedLayer=await readLayer();
    assert.notDeepEqual(rebased.p,fine.p);
@@ -1450,7 +1459,8 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),changedCoarse);
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-   await page.waitForFunction(()=>Boolean(window.snapshot));
+   for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>Boolean(window.snapshot)));
    await page.evaluate(()=>onNativeImport('Coarse-Rebased.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),changedCoarse);
    await page.tap('#sculpt-mode-toggle');
