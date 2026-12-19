@@ -221,6 +221,66 @@ const server=http.createServer((req,res)=>{
    selected.userData.scultaMask=new Float32Array(selected.geometry.attributes.position.count);
    selected.userData.scultaMask[0]=1;qaView.updateSculptMaskDisplay(selected);
   });
+  if(process.env.SCULTA_SPATIAL_COMPARE==='1'){
+   await page.tap('[data-view=front]');
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.scrollIntoViewIfNeeded();
+   const original=await mesh();
+   assert.ok(original.p.length>=4096*3);
+   const capture=process.env.SCULTA_SPATIAL_PATH, records=[];
+   for(const brush of ['draw','grab','clay']){
+    await page.selectOption('#sculpt-brush',brush);
+    if(brush==='grab')await page.check('#sculpt-symmetry-x');
+    let reference;
+    for(const indexed of [false,true]){
+     const stats=await canvas.evaluate(async(el,{indexed,capture})=>{
+      const {SculptSpatialCache}=await import('/js/sculpt-spatial.mjs');
+      const cache=new SculptSpatialCache();
+      let queries=0;
+      const samples=[];
+      const acquire=cache.acquire.bind(cache);
+      cache.acquire=(...args)=>{
+       if(!indexed)return null;
+       const grid=acquire(...args),query=grid.query.bind(grid);
+       grid.query=(center,radius)=>{
+        queries++;
+        const ids=query(center,radius);
+        if(capture)samples.push({center:[...center],radius,positions:Array.from(grid.positions),ids:[...ids]});
+        return ids;
+       };
+       return grid;
+      };
+      qaView.sculptSpatialCache=cache;
+      const {x,y,width,height}=el.getBoundingClientRect();
+      const start=performance.now();
+      try{
+       for(let i=0;i<=9;i++){
+        const type=i===0?'pointerdown':i===9?'pointerup':'pointermove';
+        el.dispatchEvent(new PointerEvent(type,{pointerId:91,pointerType:'pen',isPrimary:true,
+         button:0,buttons:i===9?0:1,pressure:i===9?0:.8,bubbles:true,
+         clientX:x+width/2+Math.min(i,8)*3-12,clientY:y+height/2}));
+       }
+       return {queries,ms:performance.now()-start,samples};
+      }finally{qaView.sculptSpatialCache=new SculptSpatialCache();}
+     },{indexed,capture:!!capture});
+     if(indexed&&capture)records.push({brush,samples:stats.samples});
+     delete stats.samples;
+     assert.equal(stats.queries>0,indexed);
+     const edited=await mesh();
+     assert.ok(edited.p.some((v,i)=>v!==original.p[i]),brush);
+     if(indexed)assert.deepEqual(edited,reference);
+     else reference=edited;
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+     await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+     console.log('Spatial comparison',original.p.length/3,brush,indexed,stats);
+    }
+    if(brush==='grab')await page.uncheck('#sculpt-symmetry-x');
+   }
+   assert.deepEqual(errors,[]);
+   if(capture)fs.writeFileSync(capture,JSON.stringify(records));
+   return;
+  }
   if(process.env.SCULTA_PEN_PALM==='1'){
    const c=page.locator('#viewport-canvas');
    await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
@@ -1223,6 +1283,7 @@ const server=http.createServer((req,res)=>{
     const failures=await page.evaluate(()=>{
      const view=qaView,m=view.selectedObject,g=m.geometry,entry=view.sculptUndoHistory.at(-1);
      return [['mask',m.userData.scultaMask],['uv',g.attributes.uv.array],['uv1',g.attributes.uv1.array],
+      ...['uv2','uv3'].filter(key=>g.attributes[key]).map(key=>[key,g.attributes[key].array]),
       ['colors',g.attributes.color.array]].map(([key,array])=>{
       const delta=entry.adaptiveDelta.find(([name])=>name===key)[1];
       const at=array.findIndex((_,i)=>!delta.runs.some(run=>i>=run.start&&i<run.start+run.after.length));
@@ -1240,7 +1301,7 @@ const server=http.createServer((req,res)=>{
      assert.equal(unchanged,true);
     }
     assert.deepEqual(await mesh(),refined);
-    console.log('PASS topology history refuses changes to mask, UV0, UV1 and RGBA outside saved blocks');
+    console.log('PASS topology history refuses changes outside saved blocks',failures.map(f=>f.key));
    }
    if(process.env.SCULTA_ADAPTIVE_STALE_INDEX==='1'){
     const stale=await page.evaluate(()=>{
