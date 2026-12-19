@@ -20,14 +20,18 @@ function profile(geometry,name){
  const create=Type=>{
   const pending=[],cache=new Type(fn=>pending.push(fn)),start=performance.now();
   cache.warm(mesh);
-  for(let i=0;pending.length;i++){assert.ok(i<4000);pending.shift()();}
-  return {cache,ms:performance.now()-start};
+  let maxSlice=0;
+  for(let i=0;pending.length;i++){
+   assert.ok(i<4000);const begin=performance.now();
+   pending.shift()();maxSlice=Math.max(maxSlice,performance.now()-begin);
+  }
+  return {cache,ms:performance.now()-start,maxSlice};
  };
- const {cache,ms:build}=create(SculptMaskRayCache);
- const builds=[[],[]];
+ const {cache,ms:build,maxSlice}=create(SculptMaskRayCache);
+ const builds=[[],[]],slices=[[],[]];
  if(Previous)for(let i=-2;i<7;i++)for(const k of (i%2?[1,0]:[0,1])){
-  const {ms}=create(k?SculptMaskRayCache:Previous);
-  if(i>=0)builds[k].push(ms);
+  const {ms,maxSlice}=create(k?SculptMaskRayCache:Previous);
+  if(i>=0){builds[k].push(ms);slices[k].push(maxSlice);}
  }
  assert.ok(cache.entry);
  const rays=Array.from({length:64},(_,i)=>{
@@ -51,8 +55,9 @@ function profile(geometry,name){
   if(i>=0)timings[k].push(performance.now()-begin);
  }
  console.log(JSON.stringify({name,vertices:geometry.attributes.position.count,triangles:geometry.index.count/3,
-  hits,misses:rays.length-hits,buildMs:+build.toFixed(2),
-  ...(Previous?{medianBuildMs:builds.map(a=>+a.sort((x,y)=>x-y)[3].toFixed(2))}:{}),maxTriangles,exact:true,
+  hits,misses:rays.length-hits,buildMs:+build.toFixed(2),maxSliceMs:+maxSlice.toFixed(2),
+  ...(Previous?{medianBuildMs:builds.map(a=>+a.sort((x,y)=>x-y)[3].toFixed(2)),
+   medianLongestSliceMs:slices.map(a=>+a.sort((x,y)=>x-y)[3].toFixed(2))}:{}),maxTriangles,exact:true,
   median64RaysMs:timings.map(a=>+a.sort((x,y)=>x-y)[4].toFixed(2))}));
  mesh.material.dispose();geometry.dispose();
 }
