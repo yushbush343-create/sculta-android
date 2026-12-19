@@ -1463,8 +1463,45 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#custom-brush-pick','detail taper');
    await page.tap('#custom-brush-use');
    assert.equal(await page.locator('#sculpt-brush').inputValue(),'taper');
+   let portable;
+   if(process.env.SCULTA_PORTABLE_BRUSH==='1'){
+    await page.evaluate(()=>{
+     const bridge=window.NativeBridge??={};
+     const save=bridge.saveExport;
+     bridge.saveExport=(name,mime,base64)=>{
+      if(name.endsWith('.scultabrush'))window.portableBrush={name,mime,base64};else save?.(name,mime,base64);
+     };
+    });
+    await page.tap('#custom-brush-export');
+    portable=await page.evaluate(()=>window.portableBrush);
+    assert.ok(portable.name.endsWith('.scultabrush')&&portable.mime==='application/json');
+    const document=JSON.parse(Buffer.from(portable.base64,'base64'));
+    assert.equal(document.brush.name,'Detail taper');
+    assert.deepEqual(document.brush.stamp,recipe.stamp);
+    const local=await page.evaluate(()=>localStorage.getItem('sculta.brush.library.v1'));
+    await page.evaluate(({name,mime,base64})=>onNativeImport(name,mime,base64),portable);
+    await page.locator('#toast').filter({hasText:/Existing brushes were not changed/i}).waitFor();
+    assert.equal(await page.evaluate(()=>localStorage.getItem('sculta.brush.library.v1')),local);
+   }
    await page.tap('#custom-brush-delete');
    assert.deepEqual(await page.locator('#custom-brush-pick option').allTextContents(),['Choose a saved brush']);
+   if(portable){
+    await page.selectOption('#sculpt-brush','draw');
+    const payload=Buffer.from(portable.base64,'base64');
+    await page.setInputFiles('#custom-brush-file',{name:portable.name,mimeType:portable.mime,buffer:payload});
+    await page.locator('#toast').filter({hasText:/imported.*Use brush to apply/i}).waitFor();
+    assert.deepEqual(await page.locator('#custom-brush-pick option').allTextContents(),['Choose a saved brush','Detail taper']);
+    assert.equal(await page.locator('#sculpt-brush').inputValue(),'draw');
+    await page.tap('#custom-brush-use');
+    assert.equal(await page.locator('#sculpt-brush').inputValue(),'taper');
+    const stamp=await page.locator('#stamp-map').evaluate(canvas=>{
+     const rgba=canvas.getContext('2d').getImageData(0,0,32,32).data;
+     return Array.from({length:1024},(_,i)=>rgba[4*i+3]);
+    });
+    assert.deepEqual(stamp,recipe.stamp);
+    if(process.env.SCULTA_PORTABLE_BRUSH_FILE)fs.writeFileSync(process.env.SCULTA_PORTABLE_BRUSH_FILE,payload);
+    console.log('PASS standalone brush export, duplicate refusal, file import, and explicit stamp application');
+   }
    assert.equal(await page.evaluate(()=>localStorage.getItem('sculta.brush.v1.1')),legacy);
    console.log('PASS named custom brush and stamp, edits, duplicates, reload, deletion, and legacy slot preservation');
   }

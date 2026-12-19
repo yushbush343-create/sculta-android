@@ -479,12 +479,11 @@ public final class MainActivity extends Activity {
     private void importFromUri(Uri uri) {
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("The selected file could not be opened.");
-            byte[] bytes = readLimited(input, MAX_IMPORT_BYTES);
             String name = queryDisplayName(uri);
-            String lower = name.toLowerCase();
-            if (!(lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl") || lower.endsWith(".sculta") || lower.endsWith(".scultaproject") || lower.endsWith(".txt"))) {
-                throw new IOException("Supported files: .scultaproject, .sculta, .txt, .glb, .obj, and .stl.");
+            if (!ImportFilePolicy.supports(name)) {
+                throw new IOException("Supported files: .scultaproject, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.");
             }
+            byte[] bytes = readLimited(input, ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
             String mime = getContentResolver().getType(uri);
             String script = "window.onNativeImport && window.onNativeImport(" +
                     JSONObject.quote(name) + "," + JSONObject.quote(mime == null ? "application/octet-stream" : mime) + "," +

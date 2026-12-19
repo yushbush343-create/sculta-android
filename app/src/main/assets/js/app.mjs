@@ -1,5 +1,5 @@
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
-import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes} from './custom-sculpt-brush.mjs';
+import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindLandscape} from './landscape.mjs';
@@ -991,11 +991,17 @@ function applyExample(name) {
   notify(`${name[0].toUpperCase()}${name.slice(1)} example loaded into the editor.`);
 }
 
+let importPortableBrush;
 window.onNativeImport = async (name, mime, encoded) => {
   try {
     if (pendingReset) await pendingReset;
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
+    if(ext==='scultabrush'){
+      if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
+      importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
+      return;
+    }
     if (ext === 'scultaproject') {
       const {project,bytes} = unpackProject(base64ToBytes(encoded));
       await openProject(project, bytes);
@@ -1008,7 +1014,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       notify(`Opened script ${safeName}. Tap Build to run it.`);
       return;
     }
-    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .sculta, .txt, .glb, .obj, and .stl.');
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
@@ -1145,7 +1151,7 @@ function bindAlphaPad() {
   };
   const getLibrary=()=>decodeCustomBrushes(localStorage.getItem(CUSTOM_BRUSH_STORAGE));
   function setNamedActions(){
-    for(const action of ['use','update','delete'])el('custom-brush-'+action).disabled=!pick.value;
+    for(const action of ['use','update','delete','export'])el('custom-brush-'+action).disabled=!pick.value;
   }
   function refreshNamed(entries,key=''){
     pick.replaceChildren(new Option('Choose a saved brush',''),...entries.map(brush=>new Option(brush.name,customBrushNameKey(brush.name))));
@@ -1156,10 +1162,40 @@ function bindAlphaPad() {
     localStorage.setItem(CUSTOM_BRUSH_STORAGE,encodeCustomBrushes(entries));
     refreshNamed(entries,key);
   }
+  importPortableBrush=raw=>{
+    if(viewport?.sculptStroke||appBusy)throw Error('Finish the current edit before importing a brush.');
+    const entries=addPortableBrush(getLibrary(),raw),brush=entries.at(-1);
+    writeNamed(entries,customBrushNameKey(brush.name));
+    namedInput.value=brush.name;
+    notify(brush.name+' imported. Tap Use brush to apply it.');
+  };
+  el('custom-brush-import').onclick=()=>{
+    if(globalThis.NativeBridge?.chooseImport)NativeBridge.chooseImport();
+    else el('custom-brush-file').click();
+  };
+  el('custom-brush-file').onchange=async event=>{
+    const file=event.target.files[0];event.target.value='';
+    if(file)try{
+      if(file.size>8192)throw Error('Invalid Sculta brush file.');
+      importPortableBrush(await file.text());
+    }catch(error){notify(error.message,true);}
+  };
   function namedAction(action){
     try{
       if(!viewport?.sculptMode||viewport.sculptStroke||appBusy)throw Error('Enter Sculpt Mode and finish any stroke first.');
       const entries=getLibrary(),picked=entries.findIndex(brush=>customBrushNameKey(brush.name)===pick.value);
+      if(action==='export'){
+        if(picked<0)throw Error('Choose a saved brush.');
+        const brush=entries[picked],name=safeFilename(brush.name,'sculta-brush')+'.scultabrush';
+        const bytes=new TextEncoder().encode(encodePortableBrush(brush));
+        if(globalThis.NativeBridge?.saveExport)NativeBridge.saveExport(name,'application/json',bytesToBase64(bytes));
+        else {
+          const url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
+          const link=document.createElement('a');link.href=url;link.download=name;link.click();
+          setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }
+        return;
+      }
       if(action==='use'){
         if(picked<0)throw Error('Choose a saved brush.');
         const {name,settings,stamp}=entries[picked];
@@ -1190,7 +1226,7 @@ function bindAlphaPad() {
     namedInput.value=pick.value?(current?.textContent??''):'';
     setNamedActions();
   };
-  for(const action of ['save','use','update','delete'])el('custom-brush-'+action).onclick=()=>namedAction(action);
+  for(const action of ['save','use','update','delete','export'])el('custom-brush-'+action).onclick=()=>namedAction(action);
   try{refreshNamed(getLibrary());}catch{refreshNamed([]);}
 
   el('brush-save').onclick=()=>{

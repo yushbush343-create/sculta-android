@@ -56,3 +56,20 @@ export function decodeCustomBrushes(raw){
  if(library?.version!==1||!Array.isArray(library.brushes))throw new Error('Invalid custom brush library.');
  return checked(library.brushes);
 }
+
+export function encodePortableBrush(value){
+ const brush=createCustomBrush(value?.name,value?.settings,value?.stamp);
+ return JSON.stringify({format:'sculta-brush',version:1,brush});
+}
+export function decodePortableBrush(raw){
+ if(typeof raw!=='string'||!raw.length||raw.length>8192)throw Error('Invalid Sculta brush file.');
+ let file;
+ try{file=JSON.parse(raw);}catch{throw Error('Invalid Sculta brush file.');}
+ if(file?.format!=='sculta-brush'||file.version!==1||!file.brush)throw Error('Invalid Sculta brush file.');
+ return createCustomBrush(file.brush.name,file.brush.settings,file.brush.stamp);
+}
+export function addPortableBrush(entries,raw){
+ const imported=decodePortableBrush(raw),key=customBrushNameKey(imported.name),library=checked(entries);
+ if(library.some(brush=>customBrushNameKey(brush.name)===key))throw Error('That brush name is already saved. Existing brushes were not changed.');
+ return checked([...library,imported]);
+}

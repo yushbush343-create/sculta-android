@@ -31,3 +31,17 @@ test('custom library bounds names and controls and rejects ambiguous duplicate n
  assert.throws(()=>presets.decodeCustomBrushes('{"version":3,"brushes":[]}'),/custom brush library/i);
  assert.deepEqual(presets.decodeCustomBrushes(null),[]);
 });
+
+test('portable named brush files preserve one stamp without overwriting a saved brush or exposing other entries',()=>{
+ const stamp=new Uint8Array(1024);stamp[8]=255;
+ const a=presets.createCustomBrush('Portable mark',{...settings,alpha:'stamp'},stamp);
+ const other=presets.createCustomBrush('Local only',settings),library=[other];
+ const encoded=presets.encodePortableBrush(a);
+ assert.ok(!encoded.includes(other.name));
+ assert.deepEqual(presets.decodePortableBrush(encoded),a);
+ assert.deepEqual(presets.addPortableBrush(library,encoded),[other,a]);
+ assert.deepEqual(library,[other]);
+ assert.throws(()=>presets.addPortableBrush([a],encoded),/already saved/i);
+ assert.throws(()=>presets.decodePortableBrush(' '.repeat(9000)),/brush file/i);
+ assert.throws(()=>presets.decodePortableBrush(presets.encodeCustomBrushes([a])),/brush file/i);
+});
