@@ -56,3 +56,20 @@ test('imported rig clips remap only skeletal tracks and keep source clips immuta
  assert.notEqual(result.tracks[0].values,translation.values);
  assert.equal(initial.tracks[0].name,root.uuid+'.position');
 });
+
+test('skin transfer prefers a nearby matching surface over a closer backface',async()=>{
+ const {transferSkinWeights}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const source={
+  positions:Float32Array.of(0,0,.05,1,0,.05,0,1,.05,0,0,0,0,1,0,1,0,0),
+  indices:Uint32Array.of(0,1,2,3,4,5),
+  skinIndices:Uint16Array.of(0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0),
+  skinWeights:Float32Array.of(1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0),
+  boneCount:2
+ };
+ const target=Float32Array.of(.25,.25,.009);
+ assert.equal(transferSkinWeights(source,target,.2).skinIndices[0],1,'Pure distance finds the wrong side.');
+ assert.equal(transferSkinWeights(source,target,.2,{normals:Float32Array.of(0,0,1)}).skinIndices[0],0);
+ assert.equal(transferSkinWeights(source,target,.045,{normals:Float32Array.of(0,0,1)}).skinIndices[0],1,'Do not snap to a distant patch.');
+ assert.equal(transferSkinWeights(source,target,.2,{normals:Float32Array.of(0,0,0)}).skinIndices[0],1);
+ assert.throws(()=>transferSkinWeights(source,target,.2,{normals:Float32Array.of(0,1)}),/normal/i);
+});

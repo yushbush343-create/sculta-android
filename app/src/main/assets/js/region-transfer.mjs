@@ -36,13 +36,14 @@ function collectSurface(parts) {
   return faces;
 }
 
-function closest(root,point,onTriangle) {
-  let distance=Infinity, face;
+function closest(root,point,onTriangle,accept,limit=Infinity) {
+  let distance=limit, face;
   const nearest=new Vector3(), temp=new Vector3();
   function visit(node) {
     if(node.faces) {
       for(const item of node.faces) {
         onTriangle?.();
+        if(accept&&!accept(item))continue;
         item.triangle.closestPointToPoint(point,temp);
         const d=point.distanceTo(temp);
         if(d<distance) {
@@ -85,7 +86,7 @@ export function validateSurfaceDeviation(before,after,limit){
 }
 
 // Retopology vertices share the source bind-space coordinates, not posed world positions.
-export function transferSkinWeights(source,target,maxDistance){
+export function transferSkinWeights(source,target,maxDistance,{normals}={}){
   const {positions,indices,skinIndices,skinWeights,boneCount}=source,count=positions?.length/3;
   if(!(positions instanceof Float32Array)||!count||!Number.isInteger(count)||count>90000||
      !(indices instanceof Uint32Array)||indices.length<3||indices.length%3||indices.length>90000||
@@ -93,6 +94,8 @@ export function transferSkinWeights(source,target,maxDistance){
      !(target instanceof Float32Array)||!target.length||target.length%3||target.length>12000||
      !target.every(Number.isFinite)||!Number.isFinite(maxDistance)||maxDistance<=0)
     throw Error('Invalid or oversized skin projection mesh.');
+  if(normals!==undefined&&(!(normals instanceof Float32Array)||normals.length!==target.length||!normals.every(Number.isFinite)))
+    throw Error('Invalid target normals for skin transfer.');
   if(!(skinIndices instanceof Uint16Array)||!(skinWeights instanceof Float32Array)||skinIndices.length!==count*4||
      skinWeights.length!==count*4||!Number.isInteger(boneCount)||boneCount<1||boneCount>256)
     throw Error('Invalid source skin attributes.');
@@ -108,10 +111,28 @@ export function transferSkinWeights(source,target,maxDistance){
   }
   const root=tree(collectSurface([{positions,indices}]));
   const joints=new Uint16Array(target.length/3*4),weights=new Float32Array(joints.length);
-  const p=new Vector3(),barycentric=new Vector3();
+  const p=new Vector3(),barycentric=new Vector3(),normal=new Vector3();
+  let evaluations=0;
+  const onTriangle=()=>{
+    if(++evaluations>2500000)throw Error('Skin weight projection exceeded its work limit. Use a coarser cage.');
+  };
+  const facing=face=>{
+    face.normal??=face.triangle.getNormal(new Vector3());
+    return face.normal.dot(normal)>=.25;
+  };
   for(let i=0;i<target.length/3;i++){
-    const {face,nearest,distance}=closest(root,p.fromArray(target,3*i));
-    if(!face||distance>maxDistance)throw Error('A cage point is too far from the source skin. Shrinkwrap it before transferring.');
+    let hit=closest(root,p.fromArray(target,3*i),onTriangle);
+    if(!hit.face||hit.distance>maxDistance)throw Error('A cage point is too far from the source skin. Shrinkwrap it before transferring.');
+    if(normals&&normal.fromArray(normals,3*i).lengthSq()>1e-10){
+      normal.normalize();
+      if(!facing(hit.face)){
+        // Prefer a nearby front face, but never jump to a distant limb.
+        const limit=Math.min(maxDistance,hit.distance+maxDistance*.2);
+        const oriented=closest(root,p,onTriangle,facing,limit);
+        if(oriented.face)hit=oriented;
+      }
+    }
+    const {face,nearest}=hit;
     if(!face.triangle.getBarycoord(nearest,barycentric))throw Error('Cannot determine source skin coordinates.');
     const row=new Map();
     face.vertices.forEach((vertex,corner)=>{

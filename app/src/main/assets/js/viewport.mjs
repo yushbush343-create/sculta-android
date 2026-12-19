@@ -2908,7 +2908,8 @@ export class ScultaViewport {
     }
     const size=new THREE.Box3().setFromBufferAttribute(position).getSize(new THREE.Vector3());
     const {skinIndices:joints,skinWeights:weights}=transferSkinWeights({positions,indices,skinIndices,skinWeights,
-      boneCount:rig.bones.length},rigPositions(geometry.attributes.position),Math.max(size.x,size.y,size.z)*.12);
+      boneCount:rig.bones.length},rigPositions(geometry.attributes.position),Math.max(size.x,size.y,size.z)*.12,
+      {normals:geometry.attributes.normal?rigPositions(geometry.attributes.normal):undefined});
     geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(joints,4));
     geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
     const tracks=new Map([...state.tracks].map(([id,track])=>[id,structuredClone(track)]));
