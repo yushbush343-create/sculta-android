@@ -405,3 +405,21 @@ test('bounded high-detail origins support the heavy thumb preset while still rej
  assert.equal(topology.boundaryCount,0);
  assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);
 });
+
+test('explicit auto voxel detail reports its finest acceptable grid without changing manual limits',async()=>{
+ const {TorusGeometry,BoxGeometry,PlaneGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const torus=new TorusGeometry(2,.6,12,16),prior=torus.attributes.position.array.slice();
+ assert.throws(()=>voxelQuadCage(torus,{cells:64}),/quad budget/i);
+ const manual=voxelQuadCage(torus,{cells:24});
+ const {voxelDensity,densityAttempts,...auto}=voxelQuadCage(torus,{cells:'auto'});
+ assert.equal(voxelDensity,24);
+ assert.deepEqual(densityAttempts,[64,36,24]);
+ assert.deepEqual(auto,manual);
+ assert.deepEqual(torus.attributes.position.array,prior);
+ const box=voxelQuadCage(new BoxGeometry(2,2,2),{cells:'auto'});
+ assert.equal(box.voxelDensity,16);
+ assert.deepEqual(box.densityAttempts,[64,36,24,16]);
+ assert.equal(box.faces.length,1536);
+ assert.throws(()=>voxelQuadCage(new PlaneGeometry(2,2),{cells:'auto'}),/closed solid/i);
+});

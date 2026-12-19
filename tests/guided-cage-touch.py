@@ -550,6 +550,23 @@ with sync_playwright() as p:
                 expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
                 page.select_option('#cage-voxel-density','16')
                 print('PASS 12, 16 and 24 cell cages, including safe grid alignment retry without lowering density')
+            if os.environ.get('SCULTA_RETOPO_VOXEL_AUTO')=='1':
+                page.select_option('#cage-voxel-density','64')
+                click('voxel');expect(page.locator('#toast')).to_contain_text('Voxel quad budget exceeded')
+                expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                assert page.locator('#cage-voxel-density option[value=auto]').count()==1,'Expose explicit Auto density.'
+                page.select_option('#cage-voxel-density','auto')
+                click('voxel')
+                expect(page.locator('#cage-report')).to_contain_text('1346/1346 quads')
+                expect(page.locator('#cage-report')).to_contain_text('Auto used 24 cells')
+                click('cancel')
+                expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                click('voxel');expect(page.locator('#cage-report')).to_contain_text('Auto used 24 cells')
+                click('apply');click('export')
+                if file:=os.environ.get('SCULTA_AUTO_VOXEL_OBJ'):Path(file).write_text(page.evaluate('atob(window.data)'))
+                click('undo');expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                page.select_option('#cage-voxel-density','16')
+                print('PASS explicit auto density chooses 24 cells, discloses the result, and preserves manual limits')
             if os.environ.get('SCULTA_RETOPO_VOXEL_MIRROR')=='1':
                 page.check('#cage-voxel-mirror')
                 click('voxel')

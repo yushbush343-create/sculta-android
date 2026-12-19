@@ -163,8 +163,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         overlay.add(dots);
       }
       el('report').textContent=[guideJob?'Projecting quads…':preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
-        info.quads+'/'+display.faces.length+' quads',info.poles+' poles',info.stretched+' stretched',
-        info.winding+' winding conflicts',info.pinched.length+' pinched vertices',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
+        info.quads+'/'+display.faces.length+' quads',...(display.voxelDensity?['Auto used '+display.voxelDensity+' cells']:[]),
+        info.poles+' poles',info.stretched+' stretched',info.winding+' winding conflicts',info.pinched.length+' pinched vertices',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
       for(const [name,stack] of [['undo',undo],['redo',redo]])
         el('panel').querySelector('[data-cage='+name+']').disabled=!stack.length;
     }
@@ -231,7 +231,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
       }
       return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,materialIds,
-        voxelCells:+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
+        voxelCells:el('voxel-density').value==='auto'?'auto':+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
         voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked},
         indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage,faceIds,materialIds),
         ()=>strategy!=='pairing'||sameFaceIds(faceIds)&&sameMaterialIds(materialIds));
