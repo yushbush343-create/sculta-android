@@ -475,9 +475,10 @@ export class SculptStableFaces {
  constructor(mesh){
   const t=validateAdaptiveMesh(mesh);
   this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#colorWidth=mesh.colors?mesh.colors.length/(mesh.positions.length/3):3;this.#uv=mesh.uv?.slice();this.#uv1=mesh.uv1?.slice();
-  this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
+  this.#incident=t.vertexFaces.map(ids=>new Set(ids));
   this.#liveCount=this.#incident.length;
-  for(const face of t.faces)this.#insert(face);
+  this.#faces=new Map(t.faces.entries());
+  this.#next=t.faceCount;
  }
  matchMirror(options){
   if(this.#liveCount!==this.#incident.length)throw new RangeError('Mirror pairing needs a compact topology.');

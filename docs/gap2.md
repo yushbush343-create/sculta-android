@@ -47,6 +47,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Reuse active spatial index across strokes with attribute version and buffer invalidation. 1m vertex synthetic cache: 426 ms cold, 0.25 ms for 1000 cache acquisitions.~~
 - [x] ~~Audit direct viewport position writes, component transforms, history, layers, multires and wardrobe: observed writes mark position versions or replace attributes. Clear cache on sculpt exit; reject multiple unseen version increments.~~
 - [ ] Verify viewport frame time and touch on Android (device acceptance remains open).
+- [x] ~~Walk open and closed vertex fans directly, avoid per-face vector and key allocations when indexing fits exactly, and seed stable face incidence from the validated topology. A warmed 9,409-vertex Cloud A/B reduced the median strict pass from 62.77 to 22.95 ms and the full job from 74.23 to 35.61 ms; at 19,600 vertices the full job went from 210.85 to 118.65 ms. All mesh and render buffers matched exactly. Chromium still rejected duplicate faces, winding conflicts, non-manifold edges and disconnected fans without changes. Repro: `node tests/sculpt-connectivity-bench.mjs c32c9a1`. These are CPU figures, not Tecno frame times.~~
 - [x] ~~Transactional reference edge split: interior/boundary, winding, mask interpolation and strict connectivity validation.~~
 - [x] ~~Transactional reference edge collapse: link condition, conservative boundary protection, face normal checks, compaction and mask interpolation.~~
 - [x] ~~Reference interior edge flip with duplicate-edge and face orientation guards; tangential relaxation with fixed boundary, mask weighting and backtracking.~~
@@ -245,7 +246,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v11 from `83bdff045a28af029c6fbe27cad8e357193dc956` with 30 built-in brushes and UV0-preserving Sparse preview.~~ Fresh four Android JVM tests passed; previous QA signer, alignment, launcher and 142 bundled assets verified. APK SHA-256: `40fd41ee78ce0890f166fd3c9589aa8c99b76330330d22314ece320f277e5cb4`. The browser-verified textured source project is a separate QA fixture.
 - [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 821/821 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 822/822 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 
 
 Android QA v12 was compiled from `b40181e980c61d3dc20d7d8043da9744238fc7ed`. Gradle/JDK 17 passed 4 JVM tests (zero failures/skips); v2 signature matches v11, launcher resolves, and all 143 bundled assets match their inputs. Package `dev.sculta.mobile.gap2qa`, version code 12, SHA-256 `1bb608da6c7b1d6ab958ced35ea2fd80d346b02f91ae7f2878031c0f3595c626`. This build includes sculpt layers and the anatomy/deformation work, not the later guided-quad audit. Physical-device launch and rendering are not verified.
@@ -271,3 +272,5 @@ Android QA v21 was built and delivered from `21d59fffcd894cbb931ad680a80172721b9
 Android QA v22 was built and delivered from `e7f8bc7a78527d1801ccea7ac9792fd659191324` with the textured 1,164-triangle hierarchical remesh sample. Four JVM tests passed; the v2 signer, launcher and 149 exact assets were verified. Physical Android testing remains open.
 
 Android QA v23 was built and delivered from `fe46938c72e402fde3c62e19e9a412191ff6a945` with editable edge loops and localized position/normal/mask uploads. The four JVM tests, v2 signer, launcher and 150 bundled assets were verified. No physical Android launch was performed.
+
+Android QA v24 was built and delivered from `c32c9a149d28dd5f421179768b9ff5e40ab3a04e` with viewport and imported clip strain checks, compact adaptive draw indices and retained mask shaders. The four JVM tests, v2 signer, launcher, alignment and all 153 bundled assets were verified. No physical Android launch was performed. APK SHA-256: `c208a70e2e14deb5cd85f81076cc2517244edaad98939356c966bc29902cfbfe`.

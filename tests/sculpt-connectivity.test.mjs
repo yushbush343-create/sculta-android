@@ -23,3 +23,13 @@ test('rejects zero area and duplicate faces',()=>{
 test('rejects disconnected vertex fans',()=>{
  assert.throws(()=>buildSculptConnectivity(p,[0,1,2,0,3,4]),/fan/i);
 });
+test('fan traversal handles either starting face of an open fan and still rejects two closed fans sharing only a vertex',()=>{
+ const open=[0,0,0,1,0,0,0,1,0,-1,0,0,0,-1,0];
+ const winding=[0,2,3,0,1,2,0,3,4];
+ const t=buildSculptConnectivity(open,winding);
+ assert.deepEqual(t.vertexFaces[0],[0,1,2]);
+ assert.equal(t.boundaryCount,5);
+ const closed=[0,0,0,1,0,0,0,1,0,0,0,1,-1,0,0,0,-1,0,0,0,-1];
+ assert.throws(()=>buildSculptConnectivity(closed,
+   [0,2,1,0,1,3,1,2,3,2,0,3,0,5,4,0,4,6,4,5,6,5,0,6]),/Disconnected vertex fan/);
+});
