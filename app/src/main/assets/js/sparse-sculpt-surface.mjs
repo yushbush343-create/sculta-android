@@ -1,5 +1,5 @@
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
-import {closedShellSignature} from './sparse-adaptive-density.mjs';
+import {closedShellSignature,signatureFromClosedConnectivity} from './sparse-adaptive-density.mjs';
 import {validateSurfaceDeviation} from './region-transfer.mjs';
 import {SparseSculptVolume,SparseCapacityError,SparseCellVisits} from './sparse-sculpt-volume.mjs';
 
@@ -71,7 +71,7 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
- maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES,candidateCells}={}){
+ maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES,candidateCells,includeShellSignature=false}={}){
  if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
  if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||
    ![origin[0],origin[1],origin[2]].every(Number.isFinite))throw new RangeError('Invalid sparse surface grid transform.');
@@ -167,7 +167,8 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
  const p=Float32Array.from(positions),indices=Uint32Array.from(packed);
  const topology=buildSculptConnectivity(p,indices);
  if(topology.boundaryCount)throw new Error('Sparse reconstruction produced an open surface. Increase the band or resolution.');
- return {positions:p,indices,mixedCells,visitedCells:cells.size};
+ return {positions:p,indices,mixedCells,visitedCells:cells.size,
+  ...(includeShellSignature?{shellSignature:signatureFromClosedConnectivity(p,topology)}:{})};
 }
 
 // One vertex per crossing cell and one quad around each crossed grid edge.

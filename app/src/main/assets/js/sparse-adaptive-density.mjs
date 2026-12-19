@@ -3,7 +3,10 @@ import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
 export function closedShellSignature(positions,indices){
-  const topology=buildSculptConnectivity(positions,indices);
+  return signatureFromClosedConnectivity(positions,buildSculptConnectivity(positions,indices));
+}
+
+export function signatureFromClosedConnectivity(positions,topology){
   if(topology.boundaryCount)throw Error('Density reduction needs a closed surface.');
   const {faces,twin}=topology,seen=new Uint8Array(faces.length),shells=[];
   for(let root=0;root<faces.length;root++){

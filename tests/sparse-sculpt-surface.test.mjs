@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {SparseSculptVolume} from '../app/src/main/assets/js/sparse-sculpt-volume.mjs';
 import {buildSculptConnectivity} from '../app/src/main/assets/js/sculpt-connectivity.mjs';
 import * as surface from '../app/src/main/assets/js/sparse-sculpt-surface.mjs';
+import {closedShellSignature} from '../app/src/main/assets/js/sparse-adaptive-density.mjs';
 
 function volume(sdf,bounds=5){
  const field=new SparseSculptVolume();
@@ -166,4 +167,14 @@ test('distant lattice fallback keeps the same triangle and quad reconstruction a
   assert.equal(p.length,q.length);
   assert.ok(p.every((v,i)=>Math.abs(v-q[i])<3e-7));
  }
+});
+
+test('reconstruction can return a shell signature from its strict validation pass',()=>{
+ const field=volume((x,y,z)=>Math.max(Math.max(Math.abs(x),Math.abs(y),Math.abs(z))-4.25,
+   1.4-Math.max(Math.abs(x),Math.abs(y),Math.abs(z))),7);
+ const baseline=surface.reconstructSparseSurface(field);
+ const {shellSignature,...mesh}=surface.reconstructSparseSurface(field,{includeShellSignature:true});
+ assert.deepEqual(mesh,baseline);
+ assert.equal(shellSignature,'2:-1,2:1');
+ assert.equal(shellSignature,closedShellSignature(mesh.positions,mesh.indices));
 });

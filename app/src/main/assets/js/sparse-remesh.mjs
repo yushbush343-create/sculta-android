@@ -112,9 +112,10 @@ function projectAttributes({parts,uvCharts,resolution,projectionBudget,projectio
 
 function finish(job,band,preserve,emit,prepared){
  if(!prepared)emit({stage:'surface',completed:0,total:1});
- const {positions,indices}=prepared??reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:job.budget});
+ const {positions,indices,shellSignature}=prepared??reconstructSparseSurface(band.field,
+  {origin:band.origin,voxelSize:band.voxelSize,maxTriangles:job.budget,includeShellSignature:true});
  const sourceShape=job.sourceShape??closedShellSignature(job.source.positions,job.source.indices);
- if(closedShellSignature(positions,indices)!==sourceShape){
+ if((shellSignature??closedShellSignature(positions,indices))!==sourceShape){
   let separate=false;
   if(sourceShape.includes(',')){
    try{splitShells(job.source,job.resolution,job.budget);separate=true;}catch{}
