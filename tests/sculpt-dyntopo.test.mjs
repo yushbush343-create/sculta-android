@@ -108,3 +108,8 @@ test('adaptive split batch uses one connectivity build and preserves valid topol
 test('collapse cannot erase an isolated triangle component or modify a masked neighboring face in adaptive mode',()=>{
  const mesh={positions:new Float32Array([0,0,0,.1,0,0,0,1,0,4,0,0,5,0,0,4,1,0]),indices:new Uint32Array([0,1,2,3,4,5])};assert.throws(()=>collapseSculptEdge(mesh,0,1));const masked=square();masked.positions[3]=.1;masked.mask=new Float32Array([0,0,1,0]);const out=tessellateSculptRegion(masked,{center:[.05,0,0],radius:.1,targetLength:1,maxOperations:1});assert.equal(out.operations,0);
 });
+
+import { SculptStableFaces } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('stable face slots preserve unaffected IDs and update vertex incidence',()=>{
+ const slots=new SculptStableFaces(square());slots.replace([0],[[0,1,2],[1,2,3]]);assert.deepEqual(slots.face(1),[0,2,3]);assert.deepEqual(slots.incident(1),[2,3]);assert.equal(slots.face(0),null);assert.throws(()=>slots.replace([99],[]));assert.deepEqual(slots.incident(1),[2,3]);
+});
