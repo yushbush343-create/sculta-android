@@ -24,6 +24,8 @@ test('bridge and relax on surface',()=>{
 test('reject a third face on an edge and flag reversed neighbors',()=>{
  const patch={...cage,points:[...cage.points,[0,-1,0],[1,-1,0]],faces:[...cage.faces,[0,1,4]]};
  assert.equal(inspect(patch).winding,1);
+ assert.deepEqual(inspect(patch).windingEdges,[[0,1]]);
+ assert.deepEqual(inspect(cage).windingEdges,[]);
  assert.throws(()=>edit(patch,'face',[1,0,5]),/Non-manifold/);
 });
 test('move a corner and slide an edge without mutating originals',()=>{

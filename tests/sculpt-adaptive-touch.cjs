@@ -2112,6 +2112,53 @@ const server=http.createServer((req,res)=>{
    await page.tap('#cage-toggle');
    console.log('PASS touch bridge rows adds two quads as one exact undoable operation');
   }
+  if(process.env.SCULTA_CAGE_WINDING_MARKERS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,4));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.selectOption('#workspace','all');
+   await page.tap('[data-view=front]');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const points=[[-.75,-.5,0],[0,-.5,0],[0,.5,0],[-.75,.5,0],[.75,-.5,0],[.75,.5,0]];
+    cages.set(qaView.selectedObject,{points,edges:[],faces:[[0,1,2,3],[1,2,5,4]]});
+   });
+   await page.tap('#cage-toggle');
+   const report=page.locator('#cage-report');
+   assert.match(await report.textContent(),/1 winding conflicts/);
+   const markers=()=>page.evaluate(()=>{
+    const line=qaView.scene.getObjectByName('Retopology winding conflicts');
+    return line?Array.from(line.geometry.attributes.position.array):null;
+   });
+   assert.deepEqual(await markers(),[0,-.5,0,0,.5,0],'Highlight only the exact conflicting edge.');
+   assert.ok(await page.locator('#cage-winding-hint').isVisible());
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   if(process.env.SCULTA_CAGE_WINDING_SCREENSHOT)await canvas.screenshot({path:process.env.SCULTA_CAGE_WINDING_SCREENSHOT});
+   const screen=await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const {Vector3}=await import('/vendor/three/build/three.module.js');
+    const view=qaView,m=view.selectedObject,box=view.canvas.getBoundingClientRect();
+    return [1,2,5,4].map(i=>{
+     const p=new Vector3(...cages.get(m).points[i]).applyMatrix4(m.matrixWorld).project(view.camera);
+     return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+    });
+   });
+   for(const point of screen)await page.touchscreen.tap(...point);
+   await page.tap('[data-cage=reverse-face]');
+   assert.match(await report.textContent(),/0 winding conflicts/);
+   assert.equal(await markers(),null);
+   assert.equal(await page.locator('#cage-winding-hint').isVisible(),false);
+   await page.tap('[data-cage=undo]');
+   assert.deepEqual(await markers(),[0,-.5,0,0,.5,0]);
+   await page.tap('[data-cage=redo]');
+   assert.equal(await markers(),null);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.tap('[data-cage=export]');
+   assert.equal(await page.evaluate(()=>atob(snapshot).match(/^l /gm)),null,'Diagnostic line is not exported as geometry.');
+   await page.tap('#cage-toggle');
+   console.log('PASS identifies the exact reversed-edge conflict and clears the marker when repaired');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

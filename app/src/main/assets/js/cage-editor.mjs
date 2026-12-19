@@ -142,6 +142,13 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const lines=new T.LineSegments(positions(info.lines.flat()),new T.LineBasicMaterial({...options,color:0x20ffda}));
       lines.renderOrder=100;
       overlay.add(lines);
+      el('winding-hint').hidden=!info.windingEdges.length;
+      if(info.windingEdges.length){
+        const conflict=new T.LineSegments(positions(info.windingEdges.flat()),new T.LineBasicMaterial({...options,color:0xff66cc}));
+        conflict.name='Retopology winding conflicts';
+        conflict.renderOrder=104;
+        overlay.add(conflict);
+      }
       if(simulation){
         const hot=new T.LineSegments(positions(simulation.hot.flat()),new T.LineBasicMaterial({...options,color:0xff3636}));
         hot.renderOrder=103;

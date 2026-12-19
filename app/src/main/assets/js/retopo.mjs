@@ -58,13 +58,13 @@ export function inspect({points,edges,faces,bands}) {
     if (Math.max(...lengths)>4*Math.min(...lengths)) stretched++;
   }
   const boundary=new Set(), lines=[];
-  let winding=0;
+  const windingEdges=[];
   for (const [id,uses] of links) {
     const [a,b]=id.split(',').map(Number);
     lines.push([a,b]);
     if (uses.length<2) { boundary.add(a); boundary.add(b); }
     else if (uses.every(f=>f[(f.indexOf(a)+1)%f.length]===b) ||
-             uses.every(f=>f[(f.indexOf(b)+1)%f.length]===a)) winding++;
+             uses.every(f=>f[(f.indexOf(b)+1)%f.length]===a)) windingEdges.push([a,b]);
   }
   const poles=neighbors.filter((s,i)=>s.size && !boundary.has(i)&&s.size!==4).length;
   const asymmetric=points.filter(p=>!positions.has(coord(reflect(p)))).length;
@@ -82,7 +82,7 @@ export function inspect({points,edges,faces,bands}) {
     }
     if(reached.size!==list.length)pinched.push(vertex);
   }
-  return {lines,links,neighbors,stretched,quads,poles,asymmetric,winding,pinched,density:area?faces.length/area:0};
+  return {lines,links,neighbors,stretched,quads,poles,asymmetric,winding:windingEdges.length,windingEdges,pinched,density:area?faces.length/area:0};
 }
 
 // Pair adjacent compatible triangles; this preserves the existing positions
