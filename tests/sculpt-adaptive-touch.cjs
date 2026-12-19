@@ -876,6 +876,28 @@ const server=http.createServer((req,res)=>{
   }
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
+  if(process.env.SCULTA_TOPOLOGY_TIMEOUT==='1'){
+   await page.evaluate(async ()=>{
+    const {SculptTopologyWorker}=await import('/js/sculpt-topology-client.mjs');
+    qaView.adaptiveWorker?.dispose();
+    let first=true;
+    qaView.adaptiveWorker=new SculptTopologyWorker(()=>{
+     if(first){
+      first=false;
+      const silent=new EventTarget();
+      silent.postMessage=()=>{};silent.terminate=()=>{window.silentTopologyWorkerStopped=true;};
+      return silent;
+     }
+     return new Worker('/js/sculpt-topology-worker.mjs',{type:'module'});
+    },{timeoutMs:2000});
+    window.beforeTimeoutHistory=qaView.sculptUndoHistory.length;
+   });
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/timed out/i}).waitFor();
+   assert.deepEqual(await mesh(),before);
+   assert.equal(await page.evaluate(()=>silentTopologyWorkerStopped&&qaView.sculptUndoHistory.length===beforeTimeoutHistory),true);
+   console.log('PASS silent adaptive worker timeout leaves the mesh and undo history unchanged');
+  }
   await page.evaluate(()=>{
    const btn=document.querySelector('#sculpt-adaptive'), status=document.querySelector('#sculpt-adaptive-status');
    btn.addEventListener('click',()=>{

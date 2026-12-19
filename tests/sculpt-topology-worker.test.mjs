@@ -290,3 +290,22 @@ test('prewarming only starts one worker and defers data transfer until an actual
  assert.equal(broken.prewarm(),false);
  await assert.rejects(broken.run(square(),options),/no worker/i);
 });
+
+test('a missing topology reply times out, ignores late data, and allows a fresh worker',async()=>{
+ const ports=[],client=new SculptTopologyWorker(()=>{
+  const worker=new TestWorker();ports.push(worker);return worker;
+ },{timeoutMs:10});
+ const mesh=square();
+ try{
+  await assert.rejects(Promise.race([client.run(mesh,options),new Promise((_,reject)=>
+   setTimeout(()=>reject(Error('no timeout implemented')),50))]),/topology worker timed out/i);
+  assert.equal(ports[0].ended,true);
+  const next=client.run(mesh,options);
+  assert.equal(ports.length,2);
+  const {packet}=ports[1];
+  ports[0].answer({id:packet.id,result:{mesh,operations:99}});
+  ports[1].answer({id:packet.id,result:runTopologyJob(packet)});
+  assert.equal((await next).operations,2);
+  assert.deepEqual(mesh,square());
+ }finally{client.dispose();}
+});
