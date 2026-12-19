@@ -540,7 +540,10 @@ export class ScultaViewport {
       throw Error('Invalid alpha, pressure curve, spacing or rotation.');
     const previousSymmetry=this.sculptSettings.symmetry;
     if(mode!==this.sculptSettings.mode||symmetry.length!==previousSymmetry.length||
-      symmetry.some(axis=>!previousSymmetry.includes(axis)))this.clearAdaptiveTopology();
+      symmetry.some(axis=>!previousSymmetry.includes(axis))){
+      if(this.sculptStroke||this.shapeDrag)this.handleSculptInterrupted();
+      this.clearAdaptiveTopology();
+    }
     if(mode!=='sculpt'&&mode!==this.sculptSettings.mode&&this.sculptMode){
       this.sculptMaskRays ??= new SculptMaskRayCache();
       this.sculptMaskRays.warm(this.selectedObject);

@@ -241,6 +241,23 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
     console.log('PASS coalesced pen pressure peak, wrong-pointer refusal and single-stroke undo');
    }
+   if(process.env.SCULTA_SCULPT_MODE_INTERRUPT==='1'){
+    await contact('pointerdown','pen',54,1);
+    assert.notDeepEqual(await mesh(),plain,'The first dab must have really changed the mesh.');
+    await page.selectOption('#sculpt-mode','paint');
+    assert.deepEqual(await mesh(),plain,'Switching modes must roll back an unfinished stroke.');
+    await contact('pointermove','pen',54,1,20);
+    await contact('pointerup','pen',54,0,20);
+    assert.deepEqual(await mesh(),plain);
+    await page.selectOption('#sculpt-mode','sculpt');
+    await contact('pointerdown','pen',55,1);
+    assert.notDeepEqual(await mesh(),plain);
+    await page.check('#sculpt-symmetry-x');
+    assert.deepEqual(await mesh(),plain,'Changing symmetry must roll back the unfinished asymmetric stroke.');
+    await contact('pointerup','pen',55,0);
+    await page.uncheck('#sculpt-symmetry-x');
+    console.log('PASS mode and symmetry edits cancel uncommitted pen dabs');
+   }
    if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){
     await contact('pointerdown','pen',33,1);
     assert.notDeepEqual(await mesh(),plain);
