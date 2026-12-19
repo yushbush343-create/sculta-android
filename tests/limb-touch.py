@@ -29,6 +29,46 @@ with sync_playwright() as p:
         page.tap('#export-button')
         page.wait_for_function('()=>!!window.bytes')
         return page.evaluate('window.bytes')
+    if os.environ.get('SCULTA_BEND_COMPARE_CHILD')=='1':
+        page.on("dialog",lambda d:d.accept())
+        page.evaluate("""async()=>{
+          const {ScultaViewport}=await import('/js/viewport.mjs');
+          const describe=ScultaViewport.prototype.describeRig;
+          ScultaViewport.prototype.describeRig=function(...args){window.childView=this;return describe.apply(this,args);};
+          const {createCharacter,rigCharacter,animateCharacter}=await import('/js/character-workflow.mjs');
+          const {buildCharacterExport}=await import('/js/character-workflow-export.mjs');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const {root,clips}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({
+            name:'ChildElbowQA',bodyType:'child',facialDetails:false,hair:{strands:2}
+          }))));
+          const glb=new Uint8Array(await new GLTFExporter().parseAsync(root,{binary:true,animations:clips}));
+          await onNativeImport('Child-Elbow-QA.glb','',btoa(Array.from(glb,v=>String.fromCharCode(v)).join('')));
+        }""")
+        page.tap('#run-button')
+        scene.filter(has_text='Body').first.tap()
+        expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
+        if not page.locator('#character').evaluate('e=>e.open'):page.tap('#character > summary')
+        if not page.locator('#limb-panel').evaluate('e=>e.open'):page.tap('#limb-panel > summary')
+        page.select_option('#limb-end','hand.L')
+        page.select_option('#rig-bone','elbow.L')
+        page.evaluate("""()=>{
+          const mesh=childView.selectedObject,bone=mesh.skeleton.bones.find(b=>b.userData.scultaBoneId==='elbow.L');
+          bone.rotation.z+=100*Math.PI/180;
+        }""")
+        page.fill('#limb-volume','100');page.fill('#limb-volume-spread','150')
+        page.tap('[data-joint=previewVolume]')
+        expect(page.locator('#limb-info')).to_contain_text('Compressed faces 2 → 1')
+        assert page.evaluate('()=>!childView.selectedObject.userData.scultaVolume')
+        page.tap('[data-joint=volume]')
+        assert page.evaluate('()=>childView.selectedObject.userData.scultaVolume.spread')==1.5
+        saved=export('scultaproject')
+        page.evaluate("b=>window.onNativeImport('Child-Elbow-QA.scultaproject','',b)",saved)
+        scene.filter(has_text='Body').first.tap()
+        assert page.evaluate('()=>childView.selectedObject.userData.scultaVolume.spread')==1.5
+        assert not errors,errors
+        print('PASS child elbow correction compare 2 to 1, explicit apply and exact saved spread',flush=True)
+        b.close();s.shutdown()
+        raise SystemExit(0)
     page.tap('#base-studio summary')
     page.once('dialog',lambda d:d.accept())
     page.tap('#base-create')
