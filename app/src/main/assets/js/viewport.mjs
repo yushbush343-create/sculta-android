@@ -1,4 +1,5 @@
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
+import {quadMeshObj} from './quad-tools.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
 import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
 import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
@@ -2756,6 +2757,27 @@ export class ScultaViewport {
     const extent=copy.geometry.boundingBox.clone().applyMatrix4(local).getSize(new THREE.Vector3());
     copy.position.copy(transform.position);copy.position.x+=Math.max(.02,extent.x*1.2);
     copy.quaternion.copy(transform.quaternion);copy.scale.copy(transform.scale);
+  }
+
+  exportSelectedQuadObj(){
+    const mesh=this.selectedObject;
+    if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.length||
+       Array.isArray(mesh.material)||!mesh.userData.scultaQuadPanels||!mesh.geometry.index)
+      throw Error('Select a static mesh made from a quad cage. Quad OBJ exports just that mesh.');
+    const {position}=mesh.geometry.attributes,channel=mesh.material?.map?.channel??0;
+    if(![0,1].includes(channel))throw Error('Quad OBJ can read only UV0 or UV1.');
+    const tex=mesh.geometry.attributes[channel===1?'uv1':'uv'];
+    if(mesh.material?.map&&!tex)throw Error('The selected base texture is missing its UV map.');
+    if(tex&&(tex.itemSize!==2||tex.count!==position?.count))throw Error('The selected OBJ UV map is invalid.');
+    mesh.updateWorldMatrix(true,false);
+    const m=mesh.matrixWorld,det=m.determinant();
+    if(!Number.isFinite(det)||Math.abs(det)<1e-20)throw Error('A collapsed transform cannot be exported as quads.');
+    if(!(position?.count>0)||position.count>90000||mesh.geometry.index.count>240000)
+      throw Error('Quad OBJ exceeds the mobile export limit.');
+    const positions=new Float32Array(position.count*3),p=new THREE.Vector3();
+    for(let i=0;i<position.count;i++)p.fromBufferAttribute(position,i).applyMatrix4(m).toArray(positions,3*i);
+    const uv=tex?packedFloatData(tex):undefined;
+    return new TextEncoder().encode(quadMeshObj({positions,indices:Uint32Array.from(mesh.geometry.index.array),uv,reverse:det<0}));
   }
 
   makePairedSurface(source,indices){

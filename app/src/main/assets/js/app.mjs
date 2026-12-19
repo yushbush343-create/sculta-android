@@ -736,6 +736,10 @@ function checkExport(show=true) {
     out.textContent='Tap Check current scene to measure the project file.';
     return;
   }
+  if(format==='quadobj'){
+    out.textContent='Selected static quad mesh only. Exports one UV map; materials, rigs and animations are not included.';
+    return;
+  }
   if(!['glb','fbx','binaryfbx','roblox'].includes(format)) {
     out.textContent='Scene checks cover GLB, Studio checks and FBX.';
     return;
@@ -769,7 +773,8 @@ async function exportModel() {
   if (!session) return;
   const studio=el('export-format').value==='roblox';
   const binary=el('export-format').value==='binaryfbx';
-  const format = binary?'fbx':studio?'glb':extensionForFormat(el('export-format').value);
+  const quadObj=el('export-format').value==='quadobj';
+  const format = binary?'fbx':studio?'glb':quadObj?'obj':extensionForFormat(el('export-format').value);
   try {
     let bytes;
     let checked;
@@ -778,7 +783,10 @@ async function exportModel() {
       checked=checkExport(studio||format==='fbx'||el('preflight').open);
       if(checked.errors.length) throw Error(checked.errors[0]);
     }
-    if(studio || (format==='glb'&&viewport?.modelRoot)) {
+    if(quadObj){
+      if(!viewport?.modelRoot)throw Error('Build or import a scene before exporting a quad mesh.');
+      bytes=viewport.exportSelectedQuadObj();
+    }else if(studio || (format==='glb'&&viewport?.modelRoot)) {
       if(!viewport?.modelRoot) throw Error('Build a scene to use Studio checks.');
       bytes=await viewport.exportEditedGlb({studio,selected:studio?el('studio-clip').value:''});
     } else if (format === 'fbx') {

@@ -73,3 +73,24 @@ export function panelEdit(topology,points,tex,edge,fraction,slide){
   }
   return result;
 }
+
+// Exact panel export; a stale panel tag must not produce guessed polygons.
+export function quadMeshObj({positions,indices,uv,reverse=false}){
+  const count=positions?.length/3;
+  if(!(positions instanceof Float32Array)||!count||count%1||count>90000||!positions.every(Number.isFinite)||
+     !(indices instanceof Uint32Array)||!indices.length||indices.length%6||indices.length>240000)
+    throw Error('Expected a bounded indexed quad-panel mesh.');
+  if(uv!==undefined&&(!(uv instanceof Float32Array)||uv.length!==count*2||!uv.every(Number.isFinite)))
+    throw Error('The selected OBJ UV map is invalid.');
+  const lines=['o ScultaQuadMesh'];
+  for(let i=0;i<positions.length;i+=3)lines.push(`v ${positions[i]} ${positions[i+1]} ${positions[i+2]}`);
+  for(let i=0;i<(uv?.length??0);i+=2)lines.push(`vt ${uv[i]} ${uv[i+1]}`);
+  for(let i=0;i<indices.length;i+=6){
+    const a=indices[i],b=indices[i+1],c=indices[i+2],d=indices[i+5],quad=[a,b,c,d];
+    if(a!==indices[i+3]||c!==indices[i+4]||new Set(quad).size!==4||quad.some(v=>v>=count))
+      throw Error('Mesh no longer has intact paired quad panels. Export the cage or use GLB.');
+    if(reverse)quad.reverse();
+    lines.push('f '+quad.map(v=>uv?`${v+1}/${v+1}`:String(v+1)).join(' '));
+  }
+  return lines.join('\n')+'\n';
+}

@@ -366,7 +366,9 @@ with sync_playwright() as p:
             const atlas=document.createElement('canvas');atlas.width=atlas.height=8;
             const ctx=atlas.getContext('2d');ctx.fillStyle='#9b66c7';ctx.fillRect(0,0,8,8);
             material.map=new T.CanvasTexture(atlas);material.map.channel=1;
-            geometry.setAttribute('uv1',geometry.attributes.uv.clone());
+            const uv1=geometry.attributes.uv.clone();
+            for(let i=0;i<uv1.count;i++)uv1.setX(i,.28+.44*uv1.getX(i));
+            geometry.setAttribute('uv1',uv1);
           }
           const mesh=new T.Mesh(geometry,material);mesh.name='TorusQA';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
@@ -463,6 +465,36 @@ with sync_playwright() as p:
 
 
 
+            if os.environ.get('SCULTA_PROMOTED_QUAD_OBJ')=='1':
+                click('insert')
+                sibling=scene.filter(has_text='QuadCage')
+                expect(sibling).to_have_count(1)
+                expect(scene.filter(has_text='TorusQA')).to_have_count(1)
+                sibling.tap()
+                page.evaluate('window.data=null')
+                page.select_option('#export-format','quadobj')
+                page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+                exported=page.evaluate('atob(window.data)')
+                quads=[line for line in exported.splitlines() if line.startswith('f ')]
+                assert len(quads)==658 and all(len(f.split())==5 for f in quads)
+                if file:=os.environ.get('SCULTA_PROMOTED_QUAD_OBJ_PATH'):
+                    Path(file).write_text(exported)
+                scene.filter(has_text='TorusQA').tap()
+                page.evaluate('window.data=null')
+                page.tap('#export-button')
+                expect(page.locator('#toast')).to_contain_text('Select a static mesh made from a quad cage')
+                assert page.evaluate('window.data===null')
+                sibling.tap()
+                page.select_option('#export-format','scultaproject')
+                page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+                page.evaluate("()=>window.onNativeImport('Promoted-Quad-OBJ.scultaproject','',window.data)")
+                expect(sibling).to_have_count(1)
+                sibling.tap()
+                page.evaluate('window.data=null')
+                page.select_option('#export-format','quadobj')
+                page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+                assert page.evaluate('atob(window.data)')==exported
+                print('PASS inserted quad mesh exports true OBJ faces, excludes source, and survives project reopen')
         if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
             click('preview')
             expect(page.locator('#toast')).to_contain_text('Multiple surfaces')
@@ -501,6 +533,18 @@ with sync_playwright() as p:
                     Path(file).write_bytes(raw)
                 assert not errors,errors
                 print('PASS paired torus retains both UV sets and UV1 material without touching the source')
+                if os.environ.get('SCULTA_PAIRED_QUAD_OBJ')=='1':
+                    paired.tap()
+                    page.evaluate('window.data=null')
+                    page.select_option('#export-format','quadobj')
+                    page.tap('#export-button');page.wait_for_function('()=>!!window.data')
+                    lines=page.evaluate('atob(window.data)').splitlines()
+                    uv=[float(line.split()[1]) for line in lines if line.startswith('vt ')]
+                    assert abs(min(uv)-.28)<1e-6 and abs(max(uv)-.72)<1e-6
+                    faces=[line for line in lines if line.startswith('f ')]
+                    assert len(faces)==192 and all(len(f.split())==5 and f.count('/')==4 for f in faces)
+                    print('PASS Quad OBJ exports UV1 when it is the base texture coordinate set')
+
             else:
                 click('apply');click('export')
                 assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==192
