@@ -101,19 +101,20 @@ with sync_playwright() as p:
     assert not errors,errors
     print('PASS guided cage')
 
-    if os.environ.get('SCULTA_RETOPO_BOUNDARY')=='1':
-        await_load = '''async ()=>{
+    if os.environ.get('SCULTA_RETOPO_BOUNDARY')=='1' or os.environ.get('SCULTA_RETOPO_DENSE')=='1':
+        await_load = '''async dense=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
-          const geometry=new T.SphereGeometry(1,32,24);
-          const indices=Array.from(geometry.index.array);indices.splice(17*3,3);geometry.setIndex(indices);
+          const geometry=new T.SphereGeometry(1,dense?112:32,dense?96:24);
+          if(!dense){const indices=Array.from(geometry.index.array);indices.splice(17*3,3);geometry.setIndex(indices);}
           const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial());mesh.name='CageHole';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
           await window.onNativeImport('CageHole.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
         }'''
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate(await_load)
+        dense=os.environ.get('SCULTA_RETOPO_DENSE')=='1'
+        page.evaluate(await_load,dense)
         expect(page.locator('#code-editor')).to_have_value('CageHole = load("CageHole.glb")\n')
         page.tap('#run-button')
         scene.filter(has_text='CageHole').first.tap()
@@ -122,11 +123,16 @@ with sync_playwright() as p:
         expect(page.locator('#cage-panel')).to_be_visible()
         if not page.locator('#cage-panel details').first.evaluate('element=>element.open'):
             page.tap('#cage-panel details > summary')
-        page.select_option('#cage-resolution','2')
+        page.select_option('#cage-resolution','6' if dense else '2')
         before=page.inner_text('#cage-report')
         click('preview')
-        expect(page.locator('#toast')).to_contain_text('closed source without boundary edges')
-        expect(page.locator('[data-cage=apply]')).to_be_disabled()
+        if dense:
+            expect(page.locator('#cage-report')).to_contain_text('360/360 quads')
+            click('cancel')
+            print('PASS dense source yields a guided 360-quad preview in the editor')
+        else:
+            expect(page.locator('#toast')).to_contain_text('closed source without boundary edges')
+            expect(page.locator('[data-cage=apply]')).to_be_disabled()
+            print('PASS guided preview rejects a hole between rays without changing the cage')
         assert page.inner_text('#cage-report')==before,(before,page.inner_text('#cage-report'))
         assert not errors,errors
-        print('PASS guided preview rejects a hole between rays without changing the cage')

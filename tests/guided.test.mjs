@@ -64,3 +64,15 @@ test('guided retopology rejects duplicate faces and disconnected solid component
  first.setIndex([...first.index.array,...second.index.array.map(i=>i+24)]);
  assert.throws(()=>generate(first,1),/single connected/i);
 });
+
+test('360-quad preview supports a dense source without an exhaustive ray-by-triangle scan',()=>{
+ const source=new SphereGeometry(1,112,96);
+ assert.ok(source.index.count/3>20000);
+ let metrics;
+ const cage=generate(source,1,undefined,6,{onMetrics:info=>{metrics=info;}});
+ const result=inspect(cage);
+ assert.equal(result.quads,360);
+ assert.ok([...result.links.values()].every(f=>f.length===2));
+ assert.ok(cage.points.every(p=>Math.abs(Math.hypot(...p)-1)<.002));
+ assert.ok(metrics.triangleTests<250000,JSON.stringify(metrics));
+});

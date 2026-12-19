@@ -1,4 +1,4 @@
-import {Ray,Vector3} from '../vendor/three/build/three.module.js';
+import {Box3,Ray,Vector3} from '../vendor/three/build/three.module.js';
 import {inspect} from './retopo.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 
@@ -51,7 +51,31 @@ function assertClosedSource(position,index,total,center,extent){
   if(queue.length!==count)throw Error('Guided quads need a single connected source volume.');
 }
 
-export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution=4) {
+function triangleBoundsTree(position,index,total){
+  const entries=[],points=new Map();
+  function point(i){
+    const n=index?index.getX(i):i;
+    if(!points.has(n))points.set(n,new Vector3().fromBufferAttribute(position,n));
+    return points.get(n);
+  }
+  for(let i=0;i<total;i+=3){
+    const a=point(i),b=point(i+1),c=point(i+2);
+    entries.push({a,b,c,mid:a.clone().add(b).add(c).multiplyScalar(1/3)});
+  }
+  function build(faces){
+    const box=new Box3();
+    for(const {a,b,c} of faces)box.expandByPoint(a).expandByPoint(b).expandByPoint(c);
+    if(faces.length<=8)return {box,faces};
+    const size=box.getSize(new Vector3());
+    const axis=size.x>=size.y&&size.x>=size.z?'x':size.y>=size.z?'y':'z';
+    faces.sort((a,b)=>a.mid[axis]-b.mid[axis]);
+    const middle=faces.length>>1;
+    return {box,left:build(faces.slice(0,middle)),right:build(faces.slice(middle))};
+  }
+  return build(entries);
+}
+
+export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution=4,{onMetrics}={}) {
   const cage={points:[],edges:[],faces:[],bands};
   inspect(cage);
   if(axis!==bands.axis) throw Error('Clear density before changing axis.');
@@ -62,11 +86,11 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
   const box=geometry.boundingBox, size=box.getSize(new Vector3()).toArray();
   if(Math.min(...size)<=0) throw Error('Choose a closed volume.');
   const center=box.getCenter(new Vector3());
-  const ray=new Ray(center),hit=new Vector3(),a=new Vector3(),b=new Vector3(),c=new Vector3();
-  const read=(v,i)=>v.fromBufferAttribute(position,index?index.getX(i):i);
+  const ray=new Ray(center),hit=new Vector3();
   if(![2,4,6].includes(resolution)) throw Error('Choose 40, 160 or 360 quads.');
-  if((10*resolution**2+2)*total>15000000) throw Error('Use fewer quads or simplify the source.');
   assertClosedSource(position,index,total,center,Math.max(...size));
+  const source=triangleBoundsTree(position,index,total),hitTolerance=1e-5*Math.max(...size);
+  let triangleTests=0;
   const steps=Array(3).fill(resolution), ids=new Map();
   steps[axis]=resolution*2;
   // Share integer grid keys at seams before projecting the six panels.
@@ -81,12 +105,19 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
     // Retry exact seam hits that round outside both neighboring triangles.
     for(let attempt=0;attempt<2 && distance===undefined;attempt++){
       if(attempt) ray.direction.add(new Vector3(1e-8,-2e-8,3e-8)).normalize();
-      for(let i=0;i<total;i+=3){
-        if(!ray.intersectTriangle(read(a,i),read(b,i+1),read(c,i+2),false,hit)) continue;
-        const d=hit.distanceTo(center);
-        if(distance!==undefined && Math.abs(distance-d)>1e-5*Math.max(...size))
-          throw Error('Multiple surfaces along a ray. Isolate a convex part.');
-        distance=d;
+      const stack=[source];
+      while(stack.length){
+        const node=stack.pop();
+        if(!ray.intersectsBox(node.box))continue;
+        if(!node.faces){stack.push(node.right,node.left);continue;}
+        for(const {a,b,c} of node.faces){
+          if(++triangleTests>5000000)throw Error('Too many projection contacts. Simplify the source or use fewer quads.');
+          if(!ray.intersectTriangle(a,b,c,false,hit))continue;
+          const d=hit.distanceTo(center);
+          if(distance!==undefined&&Math.abs(distance-d)>hitTolerance)
+            throw Error('Multiple surfaces along a ray. Isolate a convex part.');
+          distance=d;
+        }
       }
     }
     if(!distance) throw Error('Projection missed. Use a closed, center-visible mesh.');
@@ -111,6 +142,7 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
     }
   }
   inspect(cage);
+  onMetrics?.({triangleTests,sourceTriangles:total/3,projectionRays:ids.size});
   return cage;
 }
 
