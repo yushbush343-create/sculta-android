@@ -35,9 +35,35 @@ function getVolume(positions,indices,center,signed=false){
  return (signed?volume:Math.abs(volume))/6;
 }
 
+// Some closed generators emit unused degenerate cap triangles at UV poles.
+// Remove only exactly coincident corners in the private input; never repair
+// nonzero thin triangles, holes, or non-manifold topology silently.
+function removeCoincidentCornerFaces(part){
+ const {positions,indices,faceIds,materialIds}=part,kept=[];
+ const same=(a,b)=>positions[3*a]===positions[3*b]&&positions[3*a+1]===positions[3*b+1]&&
+  positions[3*a+2]===positions[3*b+2];
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2];
+  if(a!==b&&b!==c&&c!==a&&(same(a,b)||same(b,c)||same(c,a)))continue;
+  kept.push(i/3);
+ }
+ if(kept.length*3===indices.length)return part;
+ if(materialIds&&new Set(kept.map(i=>materialIds[i])).size!==new Set(materialIds).size)
+   throw Error('Coincident corners would remove an entire material region.');
+ const packed=new Uint32Array(kept.length*3);
+ for(let i=0;i<kept.length;i++)packed.set(indices.subarray(3*kept[i],3*kept[i]+3),i*3);
+ return {...part,indices:packed,...(faceIds?{faceIds:Uint8Array.from(kept,i=>faceIds[i])}:{}),
+   ...(materialIds?{materialIds:Uint8Array.from(kept,i=>materialIds[i])}:{})};
+}
+
 function prepare(parts,resolution,budget,projectionBudget){
  if(!Array.isArray(parts)||parts.length!==1)throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
- const plan=planRemesh(parts,resolution,budget,{estimateScanlines:false}),part=parts[0];
+ const plan=planRemesh(parts,resolution,budget,{estimateScanlines:false}),input=parts[0];
+ if(input.faceIds!==undefined&&(!(input.faceIds instanceof Uint8Array)||input.faceIds.length!==input.indices.length/3))
+   throw Error('Invalid sparse face sets.');
+ if(input.materialIds!==undefined&&input.materialIds.length!==input.indices.length/3)
+   throw Error('Invalid sparse material slots.');
+ const part=removeCoincidentCornerFaces(input);
  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
    !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
  if(part.materialIds!==undefined&&(!(part.materialIds instanceof Uint8Array)||
@@ -46,7 +72,7 @@ function prepare(parts,resolution,budget,projectionBudget){
   throw Error('Invalid sparse material slots.');
  const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
  const source=weldPositions(part);
- return {source,plan,uvCharts,parts,resolution,budget,projectionBudget};
+ return {source,plan,uvCharts,parts:[part],resolution,budget,projectionBudget};
 }
 function samplingOptions({plan,resolution},onProgress){
  return {origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024,
@@ -276,9 +302,9 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     if(job.uvCharts?.internalSeams){
      prepared={...await fitSparseTriangleBudget(raw,budget,band.voxelSize),rejectCollapsedUv:rawTriangles>budget};
     }else if(job.uvCharts){
-     job.projection=createSurfaceProjection(parts,projectionBudget);
+     job.projection=createSurfaceProjection(job.parts,projectionBudget);
      prepared=await fitChartedSparseBudget(raw,budget,band.voxelSize,
-       sampleSparseUvCharts(parts[0],raw,job.uvCharts.triangleChart,job.projection),job.uvCharts.chartCount);
+       sampleSparseUvCharts(job.parts[0],raw,job.uvCharts.triangleChart,job.projection),job.uvCharts.chartCount);
     }else prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
    }
    return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,mixedCells:mixedStats,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,

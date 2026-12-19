@@ -6,7 +6,7 @@ from mathutils.geometry import barycentric_transform
 
 source, result, *options = sys.argv[sys.argv.index('--')+1:]
 mode = options[0] if options else ''
-assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed','--curved-budget','--curved-tight')
+assert len(options)<=1 and mode in ('','--curved','--curved-coarse','--curved-mixed','--curved-budget','--curved-tight','--capsule')
 curved=bool(mode)
 
 def model(path):
@@ -67,28 +67,30 @@ reference_uv=[{layer.name:[Vector((layer.data[i].uv.x,layer.data[i].uv.y,0)) for
 base=BVHTree.FromPolygons(pts,tris,all_triangles=True)
 if curved:samples=pts+[sum((pts[i] for i in t),Vector())/3 for t in tris]
 before=capture(obj,base)
-obj.data.remesh_voxel_size=2/24 if curved and mode not in ('--curved-coarse','--curved-budget','--curved-tight') else .125
+obj.data.remesh_voxel_size=2/24 if curved and mode not in ('--curved-coarse','--curved-budget','--curved-tight','--capsule') else .125
 obj.data.use_remesh_preserve_volume=True
 obj.data.use_remesh_preserve_attributes=True
 status=bpy.ops.object.voxel_remesh()
 assert 'FINISHED' in status,status
 blender=capture(obj,base)
 sculta=capture(model(result),base)
-assert before['triangles']==(672 if curved else 12) and len(before['uvLayers'])==2
+assert before['triangles']==(624 if mode=='--capsule' else 672 if curved else 12) and len(before['uvLayers'])==2
 assert before['overOneTexel']==0
-expected_faces={'':3072,'--curved':9784,'--curved-coarse':4464,'--curved-mixed':3328,'--curved-budget':3000,'--curved-tight':1600}
+expected_faces={'':3072,'--curved':9784,'--curved-coarse':4464,'--curved-mixed':3328,'--curved-budget':3000,'--curved-tight':1600,'--capsule':3028}
 assert blender['triangles']!=before['triangles'] and sculta['triangles']==expected_faces[mode]
 assert blender['closedWelded'] and sculta['closedWelded']
 assert abs(sculta['volume']-before['volume'])<1e-4
-assert abs(blender['volume']-before['volume'])<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight') else .02 if curved else 1e-4)
+assert abs(blender['volume']-before['volume'])<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight','--capsule') else .02 if curved else 1e-4)
 assert blender['maxOutToSource']<1e-5 and sculta['maxOutToSource']<(.02 if curved else 1e-5)
-assert blender['maxSourceSampleToOut']<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight') else .02 if curved else 1e-5)
+assert blender['maxSourceSampleToOut']<(.08 if mode in ('--curved-coarse','--curved-budget','--curved-tight','--capsule') else .02 if curved else 1e-5)
 assert sculta['maxSourceSampleToOut']<(.02 if curved else 1e-5)
 assert before['uvLayers']==sculta['uvLayers']==blender['uvLayers']
 assert before['images']==sculta['images']==blender['images']
 assert sculta['samples']==2*sculta['triangles']
 assert blender['samples']==2*blender['triangles']
-if mode=='--curved-tight':
+if mode=='--capsule':
+    assert sculta['overOneTexel']<=14 and sculta['maxUvError']<.16
+elif mode=='--curved-tight':
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.008
 elif mode=='--curved-budget':
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.008

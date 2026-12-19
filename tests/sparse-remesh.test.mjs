@@ -398,3 +398,14 @@ test('wrapped-chart reduction can reach a tighter budget without changing closed
    {signMode:'scanline',adaptiveDensity:true}),/collapsed UV triangles/i);
 
 });
+
+test('cap pole zero-area faces are skipped only in a closed temporary remesh source',async()=>{
+ const g=new T.CapsuleGeometry(.5,1,6,24),positions=Float32Array.from(g.attributes.position.array,v=>Math.abs(v)<1e-7?0:v);
+ const indices=Uint32Array.from(g.index.array),uv=g.attributes.uv.array;
+ const snapshot=indices.slice();
+ const mesh=await sparse.runSparsePreviewInWorker([{positions,indices,uv,uvAlt:uv.slice()}],16,10000,true,{signMode:'scanline'});
+ assert.equal(mesh.uv.length,mesh.uvAlt.length);
+ assert.ok(mesh.indices.length>0);
+ assert.deepEqual(indices,snapshot);
+ assert.ok(Math.abs(mesh.volume-mesh.originalVolume)<1e-6);
+});
