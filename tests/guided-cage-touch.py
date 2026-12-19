@@ -656,26 +656,35 @@ with sync_playwright() as p:
         expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
         assert not errors,errors
         print('PASS paired all four triangles via one local reassignment')
-    if os.environ.get('SCULTA_TEXTURED_VOXEL_CAGE')=='1':
+    if os.environ.get('SCULTA_TEXTURED_VOXEL_CAGE')=='1' or os.environ.get('SCULTA_UNTEXTURED_CAGE_PAINT')=='1':
+        paint_only=os.environ.get('SCULTA_UNTEXTURED_CAGE_PAINT')=='1'
+        new_name='UVAtlasBox-painted-quads' if paint_only else 'UVAtlasBox-textured-quads'
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         with_rgba=os.environ.get('SCULTA_CAGE_VERTEX_COLORS')=='1'
         with_mask=os.environ.get('SCULTA_CAGE_PROJECT_MASK')=='1'
-        if with_mask:
-            page.evaluate('''async()=>{
+        with_sets=os.environ.get('SCULTA_CAGE_PROJECT_SETS')=='1'
+        if with_mask or with_sets:
+            page.evaluate('''async({withMask,withSets,paintOnly,newName})=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');
-              const original=ScultaViewport.prototype.captureQuadCageTexture;
-              ScultaViewport.prototype.captureQuadCageTexture=function(mesh,...args){
+              const {regions}=await import('/js/regions.mjs');
+              window.qaCageRegions=regions;
+              window.qaCageProjectionName=newName;
+              const method=paintOnly?'captureQuadCagePaint':'captureQuadCageTexture';
+              const original=ScultaViewport.prototype[method];
+              ScultaViewport.prototype[method]=function(mesh,...args){
                 window.qaCageView=this;
                 const p=mesh.geometry.attributes.position;
-                mesh.userData.scultaMask=Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2);
+                if(withMask)mesh.userData.scultaMask=Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2);
+                if(withSets)regions.set(mesh.geometry,{ids:Uint8Array.from({length:mesh.geometry.index.count/3},(_,i)=>1+Math.floor(i/2)),
+                  selected:2,hidden:new Set([6]),only:false});
                 const captured=original.call(this,mesh,...args);
-                if(window.qaCageMaskStale)mesh.userData.scultaMask[0]=.123;
+                if(window.qaCageStale==='mask')mesh.userData.scultaMask[0]=.123;
+                if(window.qaCageStale==='sets')regions.get(mesh.geometry).ids[0]=42;
                 return captured;
               };
-              window.qaCageMaskStale=true;
-            }''')
-        page.evaluate('''async rgba=>{
+            }''',{'withMask':with_mask,'withSets':with_sets,'paintOnly':paint_only,'newName':new_name})
+        page.evaluate('''async({rgba,paintOnly})=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
           const geometry=new T.BoxGeometry(2,2,2),material=new T.MeshStandardMaterial();
@@ -686,8 +695,7 @@ with sync_playwright() as p:
             ctx.fillStyle=color;ctx.fillRect(8*i,0,8,8);
             for(let v=4*i;v<4*(i+1);v++)uv1.setX(v,(i+.08+.84*uv1.getX(v))/6);
           }
-          geometry.setAttribute('uv1',uv1);
-          material.map=new T.CanvasTexture(atlas);material.map.channel=1;
+          if(!paintOnly){geometry.setAttribute('uv1',uv1);material.map=new T.CanvasTexture(atlas);material.map.channel=1;}
           if(rgba){
             const p=geometry.attributes.position,colors=[];
             for(let i=0;i<p.count;i++)colors.push((p.getX(i)+1)*.5,(p.getY(i)+1)*.5,.35,.2+(p.getZ(i)+1)*.25);
@@ -697,27 +705,40 @@ with sync_playwright() as p:
           const mesh=new T.Mesh(geometry,material);mesh.name='UVAtlasBox';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
           await window.onNativeImport('UVAtlasBox.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-        }''',with_rgba)
+        }''',{'rgba':with_rgba,'paintOnly':paint_only})
         page.tap('#run-button');scene.filter(has_text='UVAtlasBox').first.tap()
         if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
         click('voxel')
         expect(page.locator('#cage-report')).to_contain_text('1536/1536 quads')
         click('apply')
-        new=scene.filter(has_text='UVAtlasBox-textured-quads')
-        if with_mask:
-            click('texture')
+        new=scene.filter(has_text=new_name)
+        project_action='paint' if paint_only else 'texture'
+        for stale in (['mask'] if with_mask else [])+(['sets'] if with_sets else []):
+            page.evaluate('stale=>window.qaCageStale=stale',stale)
+            click(project_action)
             expect(page.locator('#toast')).to_contain_text('Source attributes changed')
             expect(new).to_have_count(0)
-            page.evaluate('window.qaCageMaskStale=false')
-        click('texture')
+        page.evaluate('window.qaCageStale=null')
+        click(project_action)
         expect(new).to_have_count(1)
         expect(scene.filter(has_text='UVAtlasBox')).to_have_count(2)
         page.tap('#undo-button');expect(new).to_have_count(0)
         page.tap('#redo-button');expect(new).to_have_count(1)
+        if with_sets:
+            read_sets='''()=>{
+              const mesh=qaCageView.modelRoot.getObjectByName(window.qaCageProjectionName);
+              const {ids,selected,hidden,only}=qaCageRegions.get(mesh.geometry);
+              return {ids:Array.from(ids),selected,hidden:Array.from(hidden),only};
+            }'''
+            face_sets=page.evaluate(read_sets)
+            ids=face_sets['ids']
+            assert len(ids)==1536*2 and set(ids)==set(range(1,7))
+            assert ids[::2]==ids[1::2] and face_sets['selected']==2
+            assert not face_sets['hidden'] and not face_sets['only']
         if with_mask:
             read_mask='''()=>{
-              const mesh=qaCageView.modelRoot.getObjectByName('UVAtlasBox-textured-quads');
+              const mesh=qaCageView.modelRoot.getObjectByName(window.qaCageProjectionName);
               const p=mesh.geometry.attributes.position,mask=mesh.userData.scultaMask;
               const color=mesh.geometry.attributes.color;
               return {mask:Array.from(mask),expected:Array.from({length:p.count},(_,i)=>(p.getX(i)+1)*.5),
@@ -735,6 +756,9 @@ with sync_playwright() as p:
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')
         page.evaluate("()=>window.onNativeImport('Textured-Quad-Box.scultaproject','',window.data)")
         expect(new).to_have_count(1)
+        if with_sets:
+            assert page.evaluate(read_sets)==face_sets
+            print('PASS cage face sets retain whole quad labels, reject stale labels, and reopen exactly')
         if with_mask:
             assert page.evaluate(read_mask)==masks
             print('PASS cage mask projection, stale mask refusal, undo/redo and exact reopening')
@@ -744,10 +768,14 @@ with sync_playwright() as p:
         import base64,json
         raw=base64.b64decode(page.evaluate('window.data'))
         doc=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
-        dst=next(n for n in doc['nodes'] if n.get('name')=='UVAtlasBox-textured-quads')
+        dst=next(n for n in doc['nodes'] if n.get('name')==new_name)
         prim=doc['meshes'][dst['mesh']]['primitives'][0]
-        assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
-        assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
+        if paint_only:
+            assert not any(key.startswith('TEXCOORD') for key in prim['attributes'])
+            assert 'baseColorTexture' not in doc['materials'][prim['material']]['pbrMetallicRoughness']
+        else:
+            assert prim['attributes']['TEXCOORD_0']>=0 and prim['attributes']['TEXCOORD_1']>=0
+            assert doc['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['texCoord']==1
         assert doc['accessors'][prim['indices']]['count']==1536*6
         if with_rgba:
             assert doc['accessors'][prim['attributes']['COLOR_0']]['type']=='VEC4'
@@ -760,7 +788,7 @@ with sync_playwright() as p:
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')
         assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')&&s.split(' ').length===5).length")==1536
         assert not errors,errors
-        print('PASS projected UV1 atlas on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')
+        print('PASS '+('untextured paint' if paint_only else 'projected UV1 atlas')+' on a new editable voxel cage, with undo/redo, reopen and GLB/Quad OBJ export')
     if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())

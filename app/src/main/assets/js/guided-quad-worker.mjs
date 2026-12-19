@@ -2,7 +2,7 @@ import {BufferGeometry,BufferAttribute} from '../vendor/three/build/three.module
 import {generate} from './guided.mjs';
 import {pairSourceTriangles} from './retopo.mjs';
 import {voxelQuadCage} from './voxel-quad-cage.mjs';
-import {transferQuadCageUvs} from './region-transfer.mjs';
+import {transferQuadCageUvs,transferQuadCagePaint} from './region-transfer.mjs';
 
 export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false}){
   if(!['guided','pairing','voxel'].includes(strategy))throw Error('Unknown quad preview method.');
@@ -24,12 +24,15 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
   globalThis.addEventListener('message',event=>{
     try{
       if(event.data?.texture){
-        const {source,target,maxDistance}=event.data.texture;
-        const result=transferQuadCageUvs(source,target,maxDistance);
-        const transfer=[result.positions.buffer,result.indices.buffer,result.normals.buffer,result.uv.buffer];
+        const {source,target,maxDistance,paintOnly}=event.data.texture;
+        const result=(paintOnly?transferQuadCagePaint:transferQuadCageUvs)(source,target,maxDistance);
+        const transfer=[result.positions.buffer,result.indices.buffer];
+        if(result.normals)transfer.push(result.normals.buffer);
+        if(result.uv)transfer.push(result.uv.buffer);
         if(result.uvAlt)transfer.push(result.uvAlt.buffer);
         if(result.colors)transfer.push(result.colors.buffer);
         if(result.mask)transfer.push(result.mask.buffer);
+        if(result.faceIds)transfer.push(result.faceIds.buffer);
         globalThis.postMessage({texture:result},transfer);
       }else globalThis.postMessage({cage:projectGuidedMesh(event.data)});
     }

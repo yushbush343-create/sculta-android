@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PlaneGeometry} from '../app/src/main/assets/vendor/three/build/three.module.js';
+import * as transfer from '../app/src/main/assets/js/region-transfer.mjs';
+
+test('untextured quad cages can retain masks, RGBA paint and intact face-set panels',()=>{
+ const g=new PlaneGeometry(2,2),positions=g.attributes.position.array;
+ const mask=Float32Array.from({length:4},(_,i)=>(positions[3*i]+1)*.5);
+ const colors=Float32Array.from({length:16},(_,i)=>i%4===3?.3+.3*mask[Math.floor(i/4)]:mask[Math.floor(i/4)]);
+ const source={positions,indices:Uint32Array.from(g.index.array),mask,colors,faceIds:Uint8Array.of(2,3)};
+ const target={positions:Float32Array.of(-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0),indices:Uint32Array.of(0,1,2,0,2,3)};
+ const result=transfer.transferQuadCagePaint(source,target,.05);
+ assert.deepEqual(result.indices,target.indices);
+ assert.deepEqual(result.positions,target.positions);
+ assert.equal(result.uv,undefined);
+ assert.deepEqual(result.mask,Float32Array.of(.25,.75,.75,.25));
+ assert.ok(result.colors.every((v,i)=>Math.abs(v-(i%4===3?.3+.3*result.mask[Math.floor(i/4)]:result.mask[Math.floor(i/4)]))<1e-6));
+ assert.ok(result.faceIds[0]>0&&result.faceIds[0]===result.faceIds[1]);
+ assert.throws(()=>transfer.transferQuadCagePaint({...source,indices:source.indices.slice(1)},target,.05),/invalid.*projection/i);
+ assert.throws(()=>transfer.transferQuadCagePaint(source,{...target,positions:target.positions.map((v,i)=>i%3===2?.2:v)},.05),/too far/i);
+});

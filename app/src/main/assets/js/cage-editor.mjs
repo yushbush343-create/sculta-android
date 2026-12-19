@@ -98,6 +98,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('pair-textured').disabled=!paired;
       button('texture').hidden=!view.canProjectCageTexture(mesh);
       button('texture').disabled=!!guideJob||!!preview||!cage.faces.length;
+      button('paint').hidden=!view.canProjectCagePaint(mesh);
+      button('paint').disabled=!!guideJob||!!preview||!cage.faces.length;
       const copiedRig=button('insert-rig');
       copiedRig.hidden=!view.retopoRigSource(mesh);
       copiedRig.disabled=copiedRig.hidden||!!guideJob||!!preview||!cage.faces.length;
@@ -230,20 +232,20 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       draw();
     }
 
-    function addTexturedCage(){
-      if(typeof Worker!=='function')throw Error('Cage texture projection needs workers in this WebView.');
+    function addProjectedCage(textured){
+      if(typeof Worker!=='function')throw Error('Cage attribute projection needs workers in this WebView.');
       const target={positions:Float32Array.from(cage.points.flat()),indices:Uint32Array.from(quadPanels(cage))};
-      const {payload,stillCurrent}=view.captureQuadCageTexture(mesh,target),{source}=payload;
-      const buffers=[source.positions.buffer,source.indices.buffer,source.uv.buffer,
-        target.positions.buffer,target.indices.buffer];
+      const {payload,stillCurrent}=textured?view.captureQuadCageTexture(mesh,target):view.captureQuadCagePaint(mesh,target);
+      const {source}=payload,buffers=[source.positions.buffer,source.indices.buffer,target.positions.buffer,target.indices.buffer];
+      if(source.uv)buffers.push(source.uv.buffer);
       if(source.uvAlt)buffers.push(source.uvAlt.buffer);
       if(source.colors)buffers.push(source.colors.buffer);
       runCageWorker({texture:payload},buffers,data=>{
-        const copy=view.makeTexturedQuadCage(mesh,data.texture);
+        const copy=view.makeProjectedQuadCage(mesh,data.texture,textured);
         close();
         view.insertLibraryMesh(copy);
         checkpoint();
-        notify('Added quads with projected UVs and copied material. Save a project to keep both.');
+        notify(textured?'Added quads with projected UVs and source attributes.':'Added quads with projected paint, masks and face sets.');
       },stillCurrent);
     }
 
@@ -317,7 +319,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='pair'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'pairing');
         if(action==='voxel'&&!guideJob&&!preview)return requestPreview(+el('resolution').value,'voxel');
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
-        if(action==='texture')return addTexturedCage();
+        if(action==='texture'||action==='paint')return addProjectedCage(action==='texture');
         if(action==='model'||action==='insert'||action==='insert-rig'){
           const indices=quadPanels(cage);
           const geometry=new T.BufferGeometry();

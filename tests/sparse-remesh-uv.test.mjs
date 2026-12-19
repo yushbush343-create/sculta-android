@@ -126,3 +126,20 @@ test('textured quad cages project sculpt masks from the same source chart as UVs
  assert.deepEqual(source.mask,original);
  assert.throws(()=>transferQuadCageUvs({...source,mask:Float32Array.of(1,2,0,0)},target,.05),/invalid sculpt mask/i);
 });
+
+test('quad face-set projection labels both halves of an intact panel as one sculpt region',async()=>{
+ const {BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {transferQuadCageUvs}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const g=new BoxGeometry(2,2,2),faceIds=Uint8Array.from({length:12},(_,i)=>i+1);
+ const source={positions:g.attributes.position.array,indices:Uint32Array.from(g.index.array),uv:g.attributes.uv.array,faceIds};
+ const target={positions:Float32Array.of(-1,-1,1,1,-1,1,1,1,1,-1,1,1,1,-1,-1,1,1,-1),
+  indices:Uint32Array.of(0,1,2,0,2,3,1,4,5,1,5,2)};
+ const out=transferQuadCageUvs(source,target,.05);
+ assert.ok(out.faceIds instanceof Uint8Array);
+ assert.equal(out.faceIds.length,4);
+ assert.equal(out.faceIds[0],out.faceIds[1]);
+ assert.equal(out.faceIds[2],out.faceIds[3]);
+ assert.ok([9,10].includes(out.faceIds[0]));
+ assert.ok([1,2].includes(out.faceIds[2]));
+ assert.throws(()=>transferQuadCageUvs({...source,faceIds:faceIds.slice(1)},target,.05),/invalid face sets/i);
+});

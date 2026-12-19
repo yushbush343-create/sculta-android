@@ -6,9 +6,10 @@ import sys
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=sys.argv[-1])
 original=bpy.data.objects['UVAtlasBox'].data
-mesh=bpy.data.objects['UVAtlasBox-textured-quads'].data
+untextured='--untextured' in sys.argv[sys.argv.index('--')+1:]
+mesh=bpy.data.objects['UVAtlasBox-painted-quads' if untextured else 'UVAtlasBox-textured-quads'].data
 assert len(original.polygons)==12 and len(mesh.polygons)==3072
-assert len(mesh.uv_layers)==2
+assert len(mesh.uv_layers)==(0 if untextured else 2)
 material=mesh.materials[0]
 shader=next(n for n in material.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
 def upstream(socket,seen=None):
@@ -20,19 +21,22 @@ def upstream(socket,seen=None):
         for sub in node.inputs:upstream(sub,seen)
     return seen
 color_nodes=upstream(shader.inputs['Base Color'])
-base=next(node for node in color_nodes if node.type=='TEX_IMAGE')
-assert tuple(base.image.size)==(48,8)
-assert base.inputs['Vector'].links[0].from_node.uv_map==mesh.uv_layers[1].name
-atlas=mesh.uv_layers[1].data
-charts=set()
-for p in mesh.polygons:
-    a,b,c=(atlas[i].uv for i in p.loop_indices)
-    assigned={int(6*v.x) for v in [a,b,c]}
-    assert len(assigned)==1
-    charts|=assigned
-    assert abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>1e-8
-assert charts==set(range(6))
-if sys.argv[-2]=='--rgba':
+if untextured:
+    assert not any(node.type=='TEX_IMAGE' for node in color_nodes)
+else:
+    base=next(node for node in color_nodes if node.type=='TEX_IMAGE')
+    assert tuple(base.image.size)==(48,8)
+    assert base.inputs['Vector'].links[0].from_node.uv_map==mesh.uv_layers[1].name
+    atlas=mesh.uv_layers[1].data
+    charts=set()
+    for p in mesh.polygons:
+        a,b,c=(atlas[i].uv for i in p.loop_indices)
+        assigned={int(6*v.x) for v in [a,b,c]}
+        assert len(assigned)==1
+        charts|=assigned
+        assert abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>1e-8
+    assert charts==set(range(6))
+if '--rgba' in sys.argv[sys.argv.index('--')+1:]:
     assert any(n.type in {'VERTEX_COLOR','ATTRIBUTE'} for n in color_nodes)
     assert any(n.type in {'VERTEX_COLOR','ATTRIBUTE'} for n in upstream(shader.inputs['Alpha']))
     attr=mesh.color_attributes.active_color
@@ -58,4 +62,5 @@ try:
     assert len(bm.verts)-len(bm.edges)+len(bm.faces)==2
 finally:
     bm.free()
-print('PASS Blender: six noncollapsed UV1 atlas islands on the watertight new cage')
+print('PASS Blender: watertight painted cage without texture' if untextured else
+      'PASS Blender: six noncollapsed UV1 atlas islands on the watertight new cage')

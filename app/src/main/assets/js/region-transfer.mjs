@@ -174,7 +174,7 @@ export function transferSkinWeights(source,target,maxDistance,{normals}={}){
   return {skinIndices:joints,skinWeights:weights};
 }
 
-export function transferRegions(parts,output,projection) {
+export function transferRegions(parts,output,projection,maxDistance=Infinity) {
   const masks=parts.some(part=>part.mask);
   const sets=parts.some(part=>part.faceIds);
   const colored=parts.length===1&&parts[0].colors;
@@ -188,7 +188,8 @@ export function transferRegions(parts,output,projection) {
   if(masks)output.mask=new Float32Array(count);
   if(colored)output.colors=new Float32Array(count*width);
   if(masks||colored)for(let i=0;i<count;i++){
-    const {face,nearest}=closest(root,p.fromArray(positions,3*i),context.visit);
+    const {face,nearest}=closest(root,p.fromArray(positions,3*i),context.visit,undefined,maxDistance);
+    if(!face)throw Error('A cage corner is too far from the source.');
     if(!face.triangle.getBarycoord(nearest,weights))continue;
     if(masks&&face.weights)output.mask[i]=clamp(weights.dot(face.weights));
     if(colored){
@@ -291,37 +292,66 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
 }
 
 
-// Keep a quad's diagonal inside one UV island. Render vertices split only
-// where neighboring panels select different islands, not across one panel.
-export function transferQuadCageUvs(part,target,maxDistance){
+function validateQuadProjection(part,target,maxDistance){
   const valid=(mesh,maxVertices,maxIndices)=>{
     const n=mesh?.positions?.length/3;
     return Number.isInteger(n)&&n>0&&n<=maxVertices&&mesh.positions instanceof Float32Array&&
       mesh.positions.every(Number.isFinite)&&mesh.indices instanceof Uint32Array&&
-      mesh.indices.length>0&&mesh.indices.length<=maxIndices&&mesh.indices.every(i=>i<n);
+      mesh.indices.length>0&&mesh.indices.length%3===0&&mesh.indices.length<=maxIndices&&mesh.indices.every(i=>i<n);
   };
   if(!valid(part,9000,24000)||!valid(target,4000,24000)||target.indices.length%6||
-     !Number.isFinite(maxDistance)||maxDistance<=0)throw Error('Invalid or oversized quad UV projection.');
+     !Number.isFinite(maxDistance)||maxDistance<=0)throw Error('Invalid or oversized quad projection.');
   if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||
      ![3,4].includes(part.colors.length/(part.positions.length/3))||!part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))
     throw Error('Quad projection needs normalized RGB or RGBA vertex colors.');
   if(part.mask!==undefined&&(!(part.mask instanceof Float32Array)||part.mask.length!==part.positions.length/3||
      !part.mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid sculpt mask for cage projection.');
+  if(part.faceIds!==undefined&&(!(part.faceIds instanceof Uint8Array)||part.faceIds.length!==part.indices.length/3))
+    throw Error('Invalid face sets for cage projection.');
+}
+
+function quadPanelLabels(part,target,projection,maxDistance,chartInfo){
+  const source=projection.root,center=new Vector3(),point=new Vector3();
+  const length=target.indices.length/3;
+  const charts=chartInfo&&new Uint16Array(length),faceIds=part.faceIds&&new Uint8Array(length);
+  for(let i=0;i<target.indices.length;i+=6){
+    const [a,b,c,x,y,d]=target.indices.subarray(i,i+6);
+    if(a!==x||c!==y||new Set([a,b,c,d]).size!==4)throw Error('Expected intact quad panels for projection.');
+    center.set(0,0,0);
+    for(const corner of [a,b,c,d])center.add(point.fromArray(target.positions,3*corner));
+    const {face}=closest(source,center.multiplyScalar(.25),projection.visit,undefined,maxDistance);
+    if(!face)throw Error('A quad panel is too far from the source.');
+    if(charts)charts[i/3]=charts[i/3+1]=chartInfo.triangleChart[face.sourceFace];
+    if(faceIds)faceIds[i/3]=faceIds[i/3+1]=face.id;
+  }
+  return {charts,faceIds};
+}
+
+export function transferQuadCagePaint(part,target,maxDistance){
+  validateQuadProjection(part,target,maxDistance);
+  if(!part.colors&&!part.mask&&!part.faceIds)throw Error('Paint the source mesh before projecting cage attributes.');
+  const output={...target},projection=createSurfaceProjection([part],1500000);
+  const {faceIds}=quadPanelLabels(part,target,projection,maxDistance);
+  if(faceIds)output.faceIds=faceIds;
+  // Set labels per panel while sampling continuous attributes per vertex.
+  if(part.colors||part.mask)transferRegions([{...part,faceIds:undefined}],output,projection,maxDistance);
+  else{
+    const p=new Vector3(),root=projection.root;
+    for(let i=0;i<target.positions.length;i+=3)
+      if(!closest(root,p.fromArray(target.positions,i),projection.visit,undefined,maxDistance).face)
+        throw Error('A cage corner is too far from the source.');
+  }
+  return output;
+}
+
+// A panel's diagonal stays inside its source UV island.
+export function transferQuadCageUvs(part,target,maxDistance){
+  validateQuadProjection(part,target,maxDistance);
   const chartInfo=classifyRemeshUvCharts(part);
   if(chartInfo.internalSeams)throw Error('Wrapped UV seams within one island are not supported for cage projection.');
   const projection=createSurfaceProjection([part],1500000);
-  const source=projection.root,center=new Vector3(),point=new Vector3();
-  const charts=new Uint16Array(target.indices.length/3);
-  for(let i=0;i<target.indices.length;i+=6){
-    const [a,b,c,x,y,d]=target.indices.subarray(i,i+6);
-    if(a!==x||c!==y||new Set([a,b,c,d]).size!==4)throw Error('Expected intact quad panels for UV projection.');
-    center.set(0,0,0);
-    for(const corner of [a,b,c,d])center.add(point.fromArray(target.positions,3*corner));
-    const {face,distance}=closest(source,center.multiplyScalar(.25),projection.visit);
-    if(distance>maxDistance)throw Error('A quad panel is too far from the source.');
-    charts[i/3]=charts[i/3+1]=chartInfo.triangleChart[face.sourceFace];
-  }
-  const output={...target};
+  const {charts,faceIds}=quadPanelLabels(part,target,projection,maxDistance,chartInfo);
+  const output={...target,...(faceIds?{faceIds}:{})};
   transferSparseUv(part,output,chartInfo,charts,{maxDistance,projection,copySourceColors:true,copySourceMask:true});
   const signedArea=(uv,indices,i)=>{
     const a=2*indices[i],b=2*indices[i+1],c=2*indices[i+2];

@@ -2829,8 +2829,23 @@ export class ScultaViewport {
       source.material?.map?.isTexture && source.geometry.attributes.uv);
   }
 
+  canProjectCagePaint(source){
+    if(!source?.isMesh||source.isSkinnedMesh||source.isInstancedMesh||source.morphTargetInfluences?.length||
+       !source.material?.isMaterial||Object.values(source.material).some(v=>v?.isTexture))return false;
+    return !!(source.material.vertexColors&&source.geometry.attributes.color||source.userData.scultaMask||regions.has(source.geometry));
+  }
+
   captureQuadCageTexture(mesh,target){
     if(!this.canProjectCageTexture(mesh))throw Error('Select a static mesh with one UV-mapped material.');
+    return this.captureQuadCageProjection(mesh,target,true);
+  }
+
+  captureQuadCagePaint(mesh,target){
+    if(!this.canProjectCagePaint(mesh))throw Error('Select a static untextured mesh with sculpt paint, masks or face sets.');
+    return this.captureQuadCageProjection(mesh,target,false);
+  }
+
+  captureQuadCageProjection(mesh,target,textured){
     const {geometry:g,material}=mesh,{position,uv,uv1,color}=g.attributes;
     const index=g.index,count=index?.count??position.count;
     if(position.count>9000||count>24000||target.positions.length>12000||target.indices.length>24000)
@@ -2845,40 +2860,44 @@ export class ScultaViewport {
         throw Error('Cage texture projection supports texture channels UV0 and UV1 only.');
     }
     const version=a=>a?.isInterleavedBufferAttribute?a.data.version:a?.version;
-    const pv=version(uv),pvAlt=version(uv1),uvArray=uv.array,altArray=uv1?.array;
+    const pv=version(uv),pvAlt=version(uv1),uvArray=uv?.array,altArray=uv1?.array;
     const colorVersion=version(color),colorArray=color?.array;
     const channels=textures.map(([,texture])=>texture.channel);
-    const mask=mesh.userData.scultaMask?.slice();
+    const mask=mesh.userData.scultaMask?.slice(),faceIds=regions.get(g)?.ids.slice();
     const source={positions:packedFloatData(position),indices:index?Uint32Array.from(index.array):
-      Uint32Array.from({length:count},(_,i)=>i),uv:packedFloatData(uv),uvAlt:uv1?packedFloatData(uv1):undefined,
-      colors:hadVertexColors&&color?packedFloatData(color):undefined,mask};
+      Uint32Array.from({length:count},(_,i)=>i),uv:textured?packedFloatData(uv):undefined,uvAlt:textured&&uv1?packedFloatData(uv1):undefined,
+      colors:hadVertexColors&&color?packedFloatData(color):undefined,mask,faceIds};
     g.computeBoundingBox();
     const maxDistance=Math.max(...g.boundingBox.getSize(new THREE.Vector3()).toArray())*.075;
-    const maskCurrent=()=>{
-      const live=mesh.userData.scultaMask;
-      return mask?.length===live?.length&&(!mask||mask.every((value,i)=>value===live[i]));
-    };
-    const stillCurrent=()=>maskCurrent()&&mesh.material===material&&g.attributes.uv===uv&&uv.array===uvArray&&version(uv)===pv&&
+    const matches=(snapshot,live)=>snapshot?.length===live?.length&&(!snapshot||snapshot.every((value,i)=>value===live[i]));
+    const stillCurrent=()=>matches(mask,mesh.userData.scultaMask)&&matches(faceIds,regions.get(g)?.ids)&&
+      mesh.material===material&&g.attributes.uv===uv&&uv?.array===uvArray&&version(uv)===pv&&
       g.attributes.uv1===uv1&&uv1?.array===altArray&&version(uv1)===pvAlt&&
       material.vertexColors===hadVertexColors&&g.attributes.color===color&&color?.array===colorArray&&version(color)===colorVersion&&
       Object.values(material).filter(value=>value?.isTexture).length===textures.length&&
       textures.every(([key,texture],i)=>material[key]===texture&&texture.channel===channels[i]);
-    return {payload:{source,target,maxDistance},stillCurrent};
+    return {payload:{source,target,maxDistance,paintOnly:!textured},stillCurrent};
   }
 
-  makeTexturedQuadCage(source,data){
-    if(!this.canProjectCageTexture(source)||!data?.uv)throw Error('The source texture changed. Project again.');
+  makeProjectedQuadCage(source,data,textured){
+    if(textured?(!this.canProjectCageTexture(source)||!data?.uv):!this.canProjectCagePaint(source))
+      throw Error('The source attributes changed. Project again.');
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.BufferAttribute(data.positions,3));
-    geometry.setAttribute('normal',new THREE.BufferAttribute(data.normals,3));
-    geometry.setAttribute('uv',new THREE.BufferAttribute(data.uv,2));
+    if(data.normals)geometry.setAttribute('normal',new THREE.BufferAttribute(data.normals,3));
+    if(data.uv)geometry.setAttribute('uv',new THREE.BufferAttribute(data.uv,2));
     if(data.colors)geometry.setAttribute('color',new THREE.BufferAttribute(data.colors,data.colors.length/(data.positions.length/3)));
     if(data.uvAlt)geometry.setAttribute('uv1',new THREE.BufferAttribute(data.uvAlt,2));
     geometry.setIndex(new THREE.BufferAttribute(data.indices,1));
+    if(!data.normals)geometry.computeVertexNormals();
     const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
     copy.userData.scultaQuadPanels=true;
     if(data.mask)copy.userData.scultaMask=data.mask;
-    const stem=(source.name||'Mesh').slice(0,76)+'-textured-quads';
+    if(data.faceIds?.some(Boolean)){
+      const ids=data.faceIds,previous=regions.get(source.geometry)?.selected;
+      regions.set(geometry,{ids,selected:ids.includes(previous)?previous:ids.find(Boolean),hidden:new Set(),only:false});
+    }
+    const stem=(source.name||'Mesh').slice(0,76)+(textured?'-textured-quads':'-painted-quads');
     copy.name=stem;
     for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;
     try{this.placeRetopoCopy(source,copy);}
