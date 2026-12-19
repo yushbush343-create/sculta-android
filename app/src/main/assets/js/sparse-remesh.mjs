@@ -94,7 +94,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     rawTriangles=raw.indices.length/3;
     prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
    }
-   return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,signingWorkers:band.signingWorkers,
+   return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
     signMode:band.signMode,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations};
   }catch(error){

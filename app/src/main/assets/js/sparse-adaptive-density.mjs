@@ -1,3 +1,4 @@
+import {validateSurfaceDeviation} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {SparseCapacityError} from './sparse-sculpt-volume.mjs';
 
@@ -30,7 +31,7 @@ function closedShells(positions,indices){
 
 export async function fitSparseTriangleBudget(surface,budget,voxel){
   const {positions,indices}=surface;
-  if(indices.length/3<=budget)return surface;
+  if(indices.length/3<=budget)return {...surface,sampleDeviation:0};
   const {MeshoptSimplifier}=await import('../vendor/modifiers/meshopt_simplifier.module.js');
   await MeshoptSimplifier.ready;
   if(!MeshoptSimplifier.supported)throw Error('Density reduction is unavailable in this WebView.');
@@ -52,5 +53,6 @@ export async function fitSparseTriangleBudget(surface,budget,voxel){
   let signature;
   try{signature=closedShells(points,next);}catch{}
   if(shape!==signature)throw new SparseCapacityError('Density reduction would change the closed shell topology. Raise the budget.');
-  return {positions:points,indices:next};
+  const output={positions:points,indices:next};
+  return {...output,sampleDeviation:validateSurfaceDeviation(surface,output,voxel*.38)};
 }

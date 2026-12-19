@@ -368,6 +368,7 @@ const server=http.createServer((req,res)=>{
    await page.check('#remesh-adaptive');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/Watertight.*reduced from/}).waitFor();
+   assert.match(await page.locator('#remesh-result').textContent(),/sampled deviation/);
    assert.deepEqual(await read(),base);
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});

@@ -121,7 +121,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
         const parallelLabel=data.signMode==='scanline'?' · Scanline signing':data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
-        const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles`:'';
+        const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
         report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+parallelLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%`);
       };
       // The preview snapshots own these arrays. Apply checks the live geometry versions,

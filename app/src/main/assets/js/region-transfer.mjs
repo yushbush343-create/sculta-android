@@ -35,12 +35,13 @@ function collectSurface(parts) {
   return faces;
 }
 
-function closest(root,point) {
+function closest(root,point,onTriangle) {
   let distance=Infinity, face;
   const nearest=new Vector3(), temp=new Vector3();
   function visit(node) {
     if(node.faces) {
       for(const item of node.faces) {
+        onTriangle?.();
         item.triangle.closestPointToPoint(point,temp);
         const d=point.distanceTo(temp);
         if(d<distance) {
@@ -57,6 +58,29 @@ function closest(root,point) {
   }
   visit(root);
   return {face,nearest,distance};
+}
+
+// Sample both meshes rather than treating simplifier error as a surface-distance guarantee.
+export function validateSurfaceDeviation(before,after,limit){
+  if(!Number.isFinite(limit)||limit<=0)throw new RangeError('Invalid sparse deviation limit.');
+  const sourceFaces=collectSurface([before]),outputFaces=collectSurface([after]);
+  const sourceTree=tree(sourceFaces),outputTree=tree(outputFaces);
+  const point=new Vector3();
+  let max=0,checks=0;
+  const onTriangle=()=>{
+    if(++checks>2500000)throw new SparseCapacityError('Sparse surface deviation budget exceeded.');
+  };
+  function sample(root,v){
+    const {distance}=closest(root,v,onTriangle);
+    if(!Number.isFinite(distance)||distance>limit)
+      throw new SparseCapacityError('Sparse surface deviation exceeds the detail tolerance. Raise the triangle budget.');
+    max=Math.max(max,distance);
+  }
+  for(let i=0;i<before.positions.length;i+=3)sample(outputTree,point.fromArray(before.positions,i));
+  for(const face of sourceFaces)sample(outputTree,face.center);
+  for(let i=0;i<after.positions.length;i+=3)sample(sourceTree,point.fromArray(after.positions,i));
+  for(const face of outputFaces)sample(sourceTree,face.center);
+  return max;
 }
 
 // Retopology vertices share the source bind-space coordinates, not posed world positions.

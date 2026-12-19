@@ -127,3 +127,11 @@ test('detail-aware output keeps a hollow shell closed and refuses textured sourc
  const textured=new T.BoxGeometry(2,2,2);
  await assert.rejects(sparse.runSparsePreviewInWorker([{...shell,uv:textured.attributes.uv.array}],16,1000,false,{adaptiveDensity:true}),/untextured source/i);
 });
+
+test('surface deviation checks sampled geometry rather than relying only on simplifier error',async()=>{
+ const {validateSurfaceDeviation}=await import('../app/src/main/assets/js/region-transfer.mjs');
+ const a={positions:Float32Array.of(0,0,0,1,0,0,0,1,0),indices:Uint32Array.of(0,1,2)};
+ const b={...a,positions:a.positions.map((n,i)=>i%3===2?.3:n)};
+ assert.ok(Math.abs(validateSurfaceDeviation(a,b,.35)-.3)<1e-6);
+ assert.throws(()=>validateSurfaceDeviation(a,b,.2),/surface deviation/i);
+});
