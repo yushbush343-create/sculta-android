@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as storage from '../app/src/main/assets/js/sparse-sculpt-volume.mjs';
+
+test('sparse signed distances address negative chunk faces and leave unsampled voxels unknown',()=>{
+ const volume=new storage.SparseSculptVolume({maxChunks:6});
+ for(const [x,d] of [[-9,-1],[-8,-.5],[-1,0],[0,.25],[7,.5],[8,1]])volume.set(x,0,0,d);
+ assert.equal(volume.get(-9,0,0),-1);
+ assert.equal(volume.get(-8,0,0),-.5);
+ assert.equal(volume.get(-1,0,0),0);
+ assert.equal(volume.get(0,0,0),.25);
+ assert.equal(volume.get(7,0,0),.5);
+ assert.equal(volume.get(8,0,0),1);
+ assert.equal(volume.get(0,1,0),undefined);
+ assert.equal(volume.get(1_000_000,-1_000_000,1_000_000),undefined);
+ assert.deepEqual(volume.stats,{chunks:4,samples:6,allocatedBytes:4*8**3*4});
+ assert.throws(()=>volume.set(0.25,0,0,1),/integer grid coordinates/i);
+ assert.throws(()=>volume.set(0,0,0,Number.MAX_VALUE),/finite float32 distance/i);
+});
+
+test('sparse batch validates before writing and never exceeds the chunk budget',()=>{
+ const field=new storage.SparseSculptVolume({maxChunks:2});
+ field.set(0,0,0,.5);
+ assert.throws(()=>field.writeBatch(Int32Array.from([0,0,0,-1,0,0,8,0,0]),Float32Array.from([1,2,3])),/chunk budget/i);
+ assert.throws(()=>field.writeBatch(Int32Array.from([0,0,0,-1,0,0]),Float32Array.from([1,Infinity])),/finite float32 distance/i);
+ assert.equal(field.get(0,0,0),.5);
+ assert.equal(field.get(-1,0,0),undefined);
+ assert.equal(field.get(8,0,0),undefined);
+ assert.deepEqual(field.stats,{chunks:1,samples:1,allocatedBytes:2048});
+ const xyz=Int32Array.from([0,0,0,8,0,-1,8,0,-1]),sdf=Float32Array.from([1,-1,0]);
+ field.writeBatch(xyz,sdf);
+ sdf.fill(10);
+ assert.equal(field.get(0,0,0),1);
+ assert.equal(field.get(8,0,-1),0);
+ assert.deepEqual(field.stats,{chunks:2,samples:2,allocatedBytes:4096});
+ assert.throws(()=>field.writeBatch(Int32Array.of(1,2),Float32Array.of(1)),/packed xyz/i);
+ assert.throws(()=>new storage.SparseSculptVolume({maxChunks:4097}),/chunk budget/i);
+});
+
+test('sparse sample iteration is deterministic and deleting the last sample frees the chunk',()=>{
+ const coordinates=[[7,-1,8,-.5],[8,0,8,1],[-1,-2,8,-.25],[-1,-2,-9,0]];
+ const first=new storage.SparseSculptVolume({maxChunks:4}),second=new storage.SparseSculptVolume({maxChunks:4});
+ for(const a of coordinates)first.set(...a);
+ for(const a of [...coordinates].reverse())second.set(...a);
+ const samples=[...first.samples()];
+ assert.deepEqual(samples,[...second.samples()]);
+ assert.deepEqual(new Set(samples.map(a=>a.join(':'))),new Set(coordinates.map(a=>a.join(':'))));
+ samples[0][3]=23;
+ assert.equal(first.get(-1,-2,-9),0);
+ assert.equal(first.clear(-1,-2,-9),true);
+ assert.equal(first.clear(-1,-2,-9),false);
+ assert.equal(first.get(-1,-2,-9),undefined);
+ assert.deepEqual(first.stats,{chunks:3,samples:3,allocatedBytes:6144});
+ first.set(200,200,200,.25);
+ assert.equal(first.stats.chunks,4);
+});
