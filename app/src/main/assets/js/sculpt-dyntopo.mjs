@@ -91,3 +91,26 @@ export function relaxSculptMesh(mesh,strength=.5) {
  }
  throw new Error('Relaxation would invert or degenerate a face.');
 }
+
+// Bounded reference pass. Midpoint locality and conservative mask protection.
+export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8}={}) {
+ validateMesh(mesh);
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
+ let current=mesh,operations=0;
+ while(operations<maxOperations){
+  const t=validateMesh(current),p=current.positions,candidates=[];
+  for(const {a,b} of t.edges){
+   if((current.mask?.[a]??0)>0||(current.mask?.[b]??0)>0)continue;
+   const midpoint=[0,1,2].map(k=>(p[3*a+k]+p[3*b+k])/2);
+   if(Math.hypot(...midpoint.map((x,k)=>x-center[k]))>radius)continue;
+   const length=Math.hypot(...[0,1,2].map(k=>p[3*a+k]-p[3*b+k]));
+   if(length>targetLength*4/3)candidates.push({a,b,length,split:true,score:length/targetLength});
+   else if(length<targetLength*0.6)candidates.push({a,b,length,split:false,score:targetLength/length});
+  }
+  candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
+  let next=null;
+  for(const c of candidates){try{next=c.split?splitSculptEdge(current,c.a,c.b):collapseSculptEdge(current,c.a,c.b);break;}catch(e){if(!(e instanceof Error))throw e;}}
+  if(!next)break;current=next;operations++;
+ }
+ return {mesh:current,operations};
+}

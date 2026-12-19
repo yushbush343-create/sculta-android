@@ -47,3 +47,17 @@ test('tangential relaxation moves irregular interior vertex while preserving bou
  const mesh={positions:new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0,.2,.4,0]),indices:new Uint32Array([0,1,4,1,2,4,2,3,4,3,0,4]),mask:new Float32Array(5)};
  const out=relaxSculptMesh(mesh,1);assert.deepEqual(out.positions.slice(0,12),mesh.positions.slice(0,12));assert.deepEqual(out.positions.slice(12),new Float32Array([.5,.5,0]));mesh.mask[4]=1;assert.deepEqual(relaxSculptMesh(mesh,1).positions,mesh.positions);
 });
+
+import { tessellateSculptRegion } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('local tessellation splits long edges within budget and leaves distant region unchanged',()=>{
+ const mesh=square(); const out=tessellateSculptRegion(mesh,{center:[.5,.5,0],radius:.3,targetLength:.6,maxOperations:1});
+ assert.equal(out.operations,1);assert.equal(out.mesh.positions.length,15);assert.equal(out.mesh.indices.length,12);assert.equal(mesh.positions.length,12);
+ const far=tessellateSculptRegion(mesh,{center:[10,10,0],radius:.3,targetLength:.6,maxOperations:2});assert.equal(far.operations,0);assert.deepEqual(far.mesh.indices,mesh.indices);
+});
+test('local tessellation respects protected vertices and rejects invalid budgets',()=>{
+ const mesh=square();mesh.mask=new Float32Array(4).fill(1);const options={center:[.5,.5,0],radius:2,targetLength:.3,maxOperations:2};assert.equal(tessellateSculptRegion(mesh,options).operations,0);assert.throws(()=>tessellateSculptRegion(mesh,{...options,maxOperations:-1}));
+});
+
+test('local tessellation collapses a short boundary edge',()=>{
+ const mesh=square();mesh.positions[3]=.1;const out=tessellateSculptRegion(mesh,{center:[.05,0,0],radius:.1,targetLength:1,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.mesh.positions.length,9);assert.equal(buildSculptConnectivity(out.mesh.positions,out.mesh.indices).boundaryCount,3);
+});
