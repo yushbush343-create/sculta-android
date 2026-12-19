@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSculptConnectivity } from '../app/src/main/assets/js/sculpt-connectivity.mjs';
+const p=[0,0,0, 1,0,0, 0,1,0, 0,0,1, 0,-1,0];
+test('opposite half edges pair and boundary edges remain unpaired',()=>{
+ const t=buildSculptConnectivity(p,[0,1,2,1,0,3]);
+ assert.equal(t.twin[0],3); assert.equal(t.twin[3],0);
+ assert.equal(t.twin[1],-1); assert.equal(t.boundaryCount,4);
+ assert.deepEqual([...t.vertexFaces[0]],[0,1]);
+});
+test('closed tetrahedron has no boundary',()=>{
+ const t=buildSculptConnectivity(p,[0,2,1,0,1,3,1,2,3,2,0,3]);
+ assert.equal(t.boundaryCount,0); assert.ok(t.twin.every(x=>x>=0));
+});
+test('rejects nonmanifold edges and inconsistent winding',()=>{
+ assert.throws(()=>buildSculptConnectivity(p,[0,1,2,1,0,3,0,1,4]),/non.manifold/i);
+ assert.throws(()=>buildSculptConnectivity(p,[0,1,2,0,1,3]),/winding/i);
+});
+test('rejects zero area and duplicate faces',()=>{
+ assert.throws(()=>buildSculptConnectivity(p,[0,2,4]),/area/i);
+ assert.throws(()=>buildSculptConnectivity(p,[0,1,2,2,1,0]),/duplicate/i);
+});
+test('rejects disconnected vertex fans',()=>{
+ assert.throws(()=>buildSculptConnectivity(p,[0,1,2,0,3,4]),/fan/i);
+});
