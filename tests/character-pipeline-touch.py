@@ -187,6 +187,39 @@ try:
             expect(page.locator('#joint-info')).to_contain_text('stretched edges')
             page.locator('#animation-time').fill(playhead)
             print('PASS imported Wave audit leaves the playhead unchanged until jumping to its sampled pose',flush=True)
+        if os.environ.get('SCULTA_CLIP_FLOOR_AUDIT')=='1':
+            page.evaluate("""async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const describe=ScultaViewport.prototype.describeRig;
+              ScultaViewport.prototype.describeRig=function(...args){
+                if(this.selectedObject?.isSkinnedMesh){window.floorAuditView=this;ScultaViewport.prototype.describeRig=describe;}
+                return describe.apply(this,args);
+              };
+            }""")
+            page.select_option('#rig-bone','elbow.R')
+            page.evaluate("""async()=>{
+              const T=await import('/vendor/three/build/three.module.js');
+              const view=floorAuditView,root=view.modelRoot,original=view.importedClip,originalTime=view.animationCurrentTime;
+              const home=root.position.toArray(),down=[home[0],home[1]-.75,home[2]];
+              const clip=new T.AnimationClip('QA root dip',1,[new T.VectorKeyframeTrack(root.uuid+'.position',
+                [0,.4,1],[...home,...down,...home],T.InterpolateDiscrete)]);
+              view.importedClips=[...view.importedClips,clip];
+              view.selectImportedClip(view.importedClips.length-1);
+              window.restoreFloorClip=()=>{
+                view.selectImportedClip(original);view.importedMixer.uncacheClip(clip);
+                view.importedClips=view.importedClips.filter(c=>c!==clip);view.seekAnimation(originalTime);
+              };
+            }""")
+            page.fill('#animation-time','0.1')
+            playhead=page.input_value('#animation-time')
+            pose=page.evaluate('floorAuditView.modelRoot.position.toArray()')
+            page.tap('[data-joint=scan]')
+            expect(page.locator('#joint-scan-info')).to_contain_text('Lowest point dropped 0.750 units at 0.400 s',timeout=5000)
+            assert page.input_value('#animation-time')==playhead
+            assert page.evaluate('floorAuditView.modelRoot.position.toArray()')==pose
+            page.evaluate('restoreFloorClip()')
+            page.select_option('#rig-bone','elbow.L')
+            print('PASS live clip check reports world-space descent without moving the rig or playhead',flush=True)
         if os.environ.get('SCULTA_NATIVE_RIG_AUDIT')=='1':
             page.evaluate("""async()=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');

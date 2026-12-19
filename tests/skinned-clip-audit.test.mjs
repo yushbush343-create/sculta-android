@@ -79,3 +79,25 @@ test('combined rig audit matches live precedence when editor keys override impor
  assert.equal(combined.risky,0);
  assert.deepEqual(b1.position.toArray(),rest.position);
 });
+
+test('clip scan reports an actual world-space dip independently of skin strain',async()=>{
+ const {scene,mesh,b1}=fixture();
+ scene.position.y=3;
+ const clip=new T.AnimationClip('Moving platform',1,[new T.VectorKeyframeTrack(scene.uuid+'.position',
+   [0,.4,1],[0,3,0,0,1.75,0,0,3,0],T.InterpolateDiscrete)]);
+ const out=await auditImportedPoseClip(scene,mesh,clip);
+ assert.equal(out.risky,0);
+ assert.equal(out.peak.floorDrop,0);
+ assert.ok(Math.abs(out.worldFloorDrop-1.25)<1e-8);
+ assert.equal(out.worldFloorTime,clip.tracks[0].times[1]);
+ assert.equal(scene.position.y,3);
+ assert.equal(b1.position.x,1);
+});
+
+test('a whole-rig rise has no downward drift from the clip start',async()=>{
+ const {scene,mesh}=fixture();
+ const clip=new T.AnimationClip('Lift',1,[new T.VectorKeyframeTrack(scene.uuid+'.position',[0,1],[0,4,0,0,5,0])]);
+ const out=await auditImportedPoseClip(scene,mesh,clip);
+ assert.equal(out.worldFloorDrop,0);
+ assert.equal(out.worldFloorTime,0);
+});

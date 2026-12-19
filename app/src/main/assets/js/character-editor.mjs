@@ -264,7 +264,7 @@ async function checkClip(view,mesh,button,state,mode){
   try{
     const {auditImportedPoseClip,auditNativeRigKeys,auditRigTimeline}=await import('./skinned-clip-audit.mjs');
     const options={active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))};
-    const {peak,peakTime,samples,risky}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
+    const {peak,peakTime,samples,risky,worldFloorDrop,worldFloorTime}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
       native?auditNativeRigKeys(root,mesh,state,options):auditImportedPoseClip(root,mesh,clip,options));
     if(!active())throw Error('Clip check canceled.');
     clipPeaks.set(view,{...scope,time:peakTime});peakButton().hidden=false;
@@ -272,7 +272,8 @@ async function checkClip(view,mesh,button,state,mode){
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
       ' collapsed. '+(combined?'Imported and authored rig motion':native?
       (mesh.userData.scultaVolume?'Authored bone keys and bend corrective':'Authored bone keys only'):'Imported channels only')+
-      '; no edits made.';
+      '; no edits made.'+(worldFloorDrop>=.001?' Lowest point dropped '+worldFloorDrop.toFixed(3)+
+        ' units at '+worldFloorTime.toFixed(3)+' s relative to the clip start.':'');
   }catch(error){
     if(clipCheck===token)output.textContent=error.message;
   }finally{

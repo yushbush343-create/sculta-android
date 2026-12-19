@@ -40,18 +40,20 @@ function checkBudget(mesh){
 const severity=r=>r.stretchedEdges+r.compressedEdges+r.collapsedFaces;
 async function scanPoses(target,times,apply,{active=()=>true,yieldFrame=()=>Promise.resolve()}){
   const inspect=prepareSkinnedPoseInspection(target);
-  let peak,peakTime,risky=0;
+  let peak,peakTime,risky=0,startWorldFloor,lowestWorldFloor=Infinity,worldFloorTime=0;
   for(const time of times){
     await yieldFrame();
     if(!active())throw Error('Clip check canceled.');
     apply(time);
-    const {riskVertices,...report}=inspect();
+    const {riskVertices,worldLowestY,...report}=inspect(false,true);
+    startWorldFloor??=worldLowestY;
+    if(worldLowestY<lowestWorldFloor){lowestWorldFloor=worldLowestY;worldFloorTime=time;}
     if(severity(report))risky++;
     if(!peak||severity(report)>severity(peak)||severity(report)===severity(peak)&&report.floorDrop>peak.floorDrop){
       peak=report;peakTime=time;
     }
   }
-  return {peak,peakTime,samples:times.length,risky};
+  return {peak,peakTime,samples:times.length,risky,worldFloorDrop:Math.max(0,startWorldFloor-lowestWorldFloor),worldFloorTime};
 }
 
 function importedSampler(root,{copies,rootCopy},mesh,clip){

@@ -12,13 +12,19 @@ export function prepareSkinnedPoseInspection(mesh){
   for(let i=0;i<p.count;i++)v.fromBufferAttribute(p,i).toArray(rest,i*3);
   const indices=g.index?.array??Uint32Array.from({length:p.count},(_,i)=>i);
   const measure=preparePoseGeometry(rest,indices);
-  return (includePositions=false)=>{
+  return (includePositions=false,includeWorldFloor=false)=>{
     mesh.parent?.updateWorldMatrix(true,false);
     mesh.updateMatrixWorld(true);
     for(const bone of mesh.skeleton.bones)bone.updateWorldMatrix(true,false);
-    for(let i=0;i<p.count;i++)mesh.getVertexPosition(i,v).toArray(positions,i*3);
+    const world=includeWorldFloor?mesh.matrixWorld.elements:null;
+    let worldLowestY=Infinity;
+    for(let i=0;i<p.count;i++){
+      mesh.getVertexPosition(i,v).toArray(positions,i*3);
+      if(world)worldLowestY=Math.min(worldLowestY,world[1]*v.x+world[5]*v.y+world[9]*v.z+world[13]);
+    }
+    if(world&&!Number.isFinite(worldLowestY))throw Error('Invalid world height on the sampled rig.');
     return {...measure(positions),...(includePositions?{positions:positions.slice()}:{}),
-      vertexCount:p.count,triangleCount:indexCount/3};
+      ...(world?{worldLowestY}:{}),vertexCount:p.count,triangleCount:indexCount/3};
   };
 }
 
