@@ -194,7 +194,7 @@ export function preparePoseGeometry(rest,indices){
   return posed=>{
     if(!finitePositions(posed)||posed.length!==length)throw Error('Invalid pose geometry.');
     flags.fill(0);
-    let poseFloor=Infinity,collapsedFaces=0,stretchedEdges=0,compressedEdges=0;
+    let poseFloor=Infinity,collapsedFaces=0,compressedFaces=0,stretchedEdges=0,compressedEdges=0;
     for(let i=1;i<length;i+=3)poseFloor=Math.min(poseFloor,posed[i]);
     for(let i=0;i<edgeCount;i++){
       const a=from[i],b=to[i],base=lengths[i],current=distance2(posed,a,b);
@@ -203,11 +203,14 @@ export function preparePoseGeometry(rest,indices){
     }
     for(let i=0;i<faces.length;i+=3){
       const a=faces[i],b=faces[i+1],c=faces[i+2],base=areas[i/3];
-      if(base>0&&area2(posed,a,b,c)<base*.0025){collapsedFaces++;flags[a]=flags[b]=flags[c]=1;}
+      if(!(base>0))continue;
+      const now=area2(posed,a,b,c);
+      if(now<base*.0025){collapsedFaces++;flags[a]=flags[b]=flags[c]=1;}
+      else if(now<base*.1225){compressedFaces++;flags[a]=flags[b]=flags[c]=1;}
     }
     const riskVertices=[];
     for(let i=0;i<count;i++)if(flags[i])riskVertices.push(i);
-    return {floorDrop:Math.max(0,restFloor-poseFloor),collapsedFaces,stretchedEdges,compressedEdges,riskVertices};
+    return {floorDrop:Math.max(0,restFloor-poseFloor),collapsedFaces,compressedFaces,stretchedEdges,compressedEdges,riskVertices};
   };
 }
 export function measurePoseGeometry(rest,posed,indices){

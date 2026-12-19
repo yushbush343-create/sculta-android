@@ -1222,6 +1222,30 @@ with sync_playwright() as p:
         page.select_option('#rig-bone','shoulder.L')
         page.fill('#animation-time','0.6')
         assert abs(float(page.locator('#rig-rotate-z').input_value()))>30
+        if os.environ.get('SCULTA_DETAIL_RIG_COMPRESSED_FACES')=='1':
+            if not page.locator("#character").evaluate("e=>e.open"):page.tap("#character > summary")
+            page.evaluate("""async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const describe=ScultaViewport.prototype.describeRig;
+              ScultaViewport.prototype.describeRig=function(...args){
+                if(this.selectedObject?.name==='QuadCage-rig')window.cagePoseView=this;
+                return describe.apply(this,args);
+              };
+            }""")
+            page.select_option('#rig-bone','elbow.L')
+            page.evaluate("""()=>{
+              const view=window.cagePoseView,mesh=view?.selectedObject;
+              if(!mesh)throw Error('Fitted cage was not selected.');
+              const elbow=mesh.skeleton.bones.find(b=>b.userData.scultaBoneId==='elbow.L'||b.name==='elbow.L');
+              if(!elbow)throw Error('No left elbow on fitted cage.');
+              window.cageDiagnosticElbow=elbow;window.cageDiagnosticRotation=elbow.quaternion.clone();
+              elbow.rotation.z+=100*Math.PI/180;
+            }""")
+            page.tap('[data-joint=inspect]')
+            import re
+            expect(page.locator('#joint-info')).to_have_text(re.compile(r'[1-9]\d* compressed faces.*[1-9]\d* marked vertices'))
+            page.evaluate('()=>cageDiagnosticElbow.quaternion.copy(cageDiagnosticRotation)')
+            print('PASS fitted cage pose audit flags strongly compressed faces on the live rig',flush=True)
         page.evaluate('window.data=null')
         page.select_option('#export-format','glb')
         page.tap('#export-button');page.wait_for_function('()=>!!window.data')

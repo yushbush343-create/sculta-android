@@ -52,7 +52,7 @@ function checkBudget(mesh){
   if(p.count>15000||(g.index?.count??p.count)/3>30000||mesh.skeleton.bones.length>128)
     throw Error('Clip check supports up to 15,000 vertices, 30,000 triangles and 128 bones.');
 }
-const severity=r=>r.stretchedEdges+r.compressedEdges+r.collapsedFaces;
+const severity=r=>r.stretchedEdges+r.compressedEdges+r.collapsedFaces+r.compressedFaces;
 async function scanPoses(target,times,apply,{active=()=>true,yieldFrame=()=>Promise.resolve()}){
   const inspect=prepareSkinnedPoseInspection(target);
   let peak,peakTime,risky=0,startWorldFloor,lowestWorldFloor=Infinity,worldFloorTime=0;

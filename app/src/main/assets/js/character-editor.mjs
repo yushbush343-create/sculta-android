@@ -238,7 +238,7 @@ function inspectPose(view,mesh,s) {
   const labels=items=>items.map(id=>s.bones.get(id)?.name??id).join(', ')||'none';
   info(invalid+' invalid weights · unused bones '+labels(names.filter((_,i)=>!counts[i]))+
     ' · '+report.stretchedEdges+' stretched edges · '+report.compressedEdges+' compressed edges · '+
-    report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad])+' · '+marked+' marked vertices');
+    report.collapsedFaces+' collapsed faces · '+report.compressedFaces+' compressed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad])+' · '+marked+' marked vertices');
 }
 
 async function checkClip(view,mesh,button,state,mode){
@@ -292,7 +292,7 @@ async function checkClip(view,mesh,button,state,mode){
     peakButton().hidden=false;floorButton().hidden=floorTime===null;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
-      ' collapsed. '+(combined?'Imported and authored rig motion'+(objectTrackCount?' plus object keys':'')+
+      ' collapsed faces, '+peak.compressedFaces+' compressed faces. '+(combined?'Imported and authored rig motion'+(objectTrackCount?' plus object keys':'')+
       (facialKeyCount?' plus facial keys':''):native?
       (mesh.userData.scultaVolume?'Authored bone keys and bend corrective':'Authored bone keys only'):'Imported channels only')+
       '; no edits made.'+(worldFloorDrop>=.001?' Lowest point dropped '+worldFloorDrop.toFixed(3)+

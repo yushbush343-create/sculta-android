@@ -11,7 +11,7 @@ test('pose diagnostics distinguish collapsed faces from stretched edges and rest
  assert.ok(report.stretchedEdges>0);
  assert.ok(report.riskVertices.includes(0));
  assert.deepEqual(measurePoseGeometry(rest,rest,idx),{
-  floorDrop:0,collapsedFaces:0,stretchedEdges:0,compressedEdges:0,riskVertices:[]
+  floorDrop:0,collapsedFaces:0,compressedFaces:0,stretchedEdges:0,compressedEdges:0,riskVertices:[]
  });
 });
 
@@ -32,4 +32,20 @@ test('prepared bind diagnostics can be reused across independent poses without r
  rest.fill(-4);indices.fill(0);
  assert.deepEqual(poses.map(check),expected);
  assert.deepEqual(check(poses[0]),expected[0]);
+});
+
+test('pose check reports severe face compression before a triangle collapses',async()=>{
+ const {measurePoseGeometry}=await import('../app/src/main/assets/js/character.mjs');
+ const rest=Float64Array.of(0,0,0,1,0,0,.5,1,0),index=Uint32Array.of(0,1,2);
+ const pose=rest.slice();pose[7]=.33;
+ const report=measurePoseGeometry(rest,pose,index);
+ assert.equal(report.collapsedFaces,0);
+ assert.equal(report.compressedEdges,0);
+ assert.equal(report.stretchedEdges,0);
+ assert.equal(report.compressedFaces,1);
+ assert.deepEqual(report.riskVertices,[0,1,2]);
+ pose[7]=.04;
+ const collapsed=measurePoseGeometry(rest,pose,index);
+ assert.equal(collapsed.collapsedFaces,1);
+ assert.equal(collapsed.compressedFaces,0);
 });
