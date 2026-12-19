@@ -101,6 +101,18 @@ export function checkAnatomy(landmarks) {
   return issues;
 }
 
+// The Original Character guide is template data, not a measurement of a posed mesh.
+export function anatomyGuide(type,heightMeters,overrides={}){
+  if(!Number.isFinite(heightMeters)||heightMeters<=.5||heightMeters>=2.6)
+    throw new RangeError('Enter a valid height from 0.51 to 2.59 m.');
+  const marks=anatomyLandmarks(proportionControls(type,{...overrides,height:100}),heightMeters);
+  const rows=['crown','eye','chin','shoulder','chest','waist','crotch','knee','ankle','ground'].map(id=>{
+    const point=marks[id]??marks[id+'.L'];
+    return {id,y:point?.[1]??0,width:marks[id+'.L']?2*point[0]:2*(HALF_WIDTH[id]??0)*marks.height};
+  });
+  return {height:marks.height,heads:headCount(marks),rows,issues:checkAnatomy(marks)};
+}
+
 function profile(landmarks) {
   const rows = [[0, landmarks['ankle.L'][0]]];
   for (const n of ['ankle', 'knee', 'hip', 'crotch', 'waist', 'chest', 'shoulder']) rows.push([landmarks[n + '.L'][1], landmarks[n + '.L'][0]]);

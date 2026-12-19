@@ -1,11 +1,16 @@
 import { bindOriginalGroom } from './original-groom-editor.mjs';
-import { BODY_TYPES } from './anatomy.mjs';
+import { anatomyGuide, BODY_TYPES } from './anatomy.mjs';
 import { FEATURES } from './facial.mjs';
 import { compareLighting, skinMaterial, SKIN_TONES } from './character-materials.mjs';
 
 const el=id=>document.getElementById('original-'+id);
 const axes=['x','y','z'];
 const labelOf=id=>id.replace(/[A-Z]/g,c=>' '+c.toLowerCase()).replace(/^./,c=>c.toUpperCase());
+const svg=(name,attributes)=>{
+  const node=document.createElementNS('http://www.w3.org/2000/svg',name);
+  for(const [k,v] of Object.entries(attributes))node.setAttribute(k,v);
+  return node;
+};
 
 export function bindOriginalCharacter(createScene, notify) {
   let preview, revision=0;
@@ -33,6 +38,35 @@ export function bindOriginalCharacter(createScene, notify) {
   el('skin').addEventListener('change',showLighting);
   showLighting();
 
+  const bodyOverrides=()=>Object.fromEntries(proportions.map(input=>[input.dataset.bodyProportion,input.valueAsNumber]));
+  const guidePanel=el('anatomy-guide'),guideDiagram=el('anatomy-diagram'),guideStatus=el('anatomy-status');
+  function showBodyGuide(){
+    if(!guidePanel.open)return;
+    try {
+      const input=el('height');
+      if(!input.validity.valid)throw Error('Enter a valid height from 0.51 to 2.59 m.');
+      const guide=anatomyGuide(body.value,input.valueAsNumber,bodyOverrides());
+      const nodes=[svg('line',{x1:90,x2:90,y1:14,y2:268,stroke:'currentColor','stroke-opacity':'.38'})];
+      let labelY=0;
+      for(const {id,y,width} of guide.rows){
+        const row=19+246*(1-y/guide.height), half=width?215*width/guide.height:64;
+        nodes.push(svg('line',{x1:90-half,x2:90+half,y1:row,y2:row,stroke:'currentColor','stroke-width':2,'data-guide':id}));
+        labelY=Math.max(row,labelY+13);
+        nodes.push(svg('line',{x1:90+half,x2:173,y1:row,y2:labelY,stroke:'currentColor','stroke-opacity':'.27','stroke-dasharray':'3 3'}));
+        const label=svg('text',{x:181,y:labelY+4});
+        label.textContent=({eye:'Eye line',crotch:'Crotch',ground:'Ground'})[id]??labelOf(id);
+        nodes.push(label);
+      }
+      guideDiagram.replaceChildren(...nodes);
+      guideDiagram.removeAttribute('hidden');
+      guideStatus.textContent=guide.height.toFixed(2)+' m · '+guide.heads.toFixed(1)+' heads'+(guide.issues.length?' · '+guide.issues.join(' '):'');
+    }catch(e){
+      guideDiagram.setAttribute('hidden','');guideDiagram.replaceChildren();guideStatus.textContent=e.message;
+    }
+  }
+  guidePanel.addEventListener('toggle',showBodyGuide);
+  el('height').addEventListener('input',showBodyGuide);
+  for(const input of proportions)input.addEventListener('input',showBodyGuide);
   function display(input){input.nextElementSibling.value=input.value+'%';}
   function clearPreview(){
     revision++;
@@ -43,7 +77,7 @@ export function bindOriginalCharacter(createScene, notify) {
   function resetProportions(){
     const preset=BODY_TYPES[body.value];
     for(const input of proportions){input.value=preset[input.dataset.bodyProportion];display(input);}
-    groom.invalidate();clearPreview();
+    groom.invalidate();clearPreview();showBodyGuide();
   }
   body.onchange=()=>{
     el('height').value=(1.75*BODY_TYPES[body.value].height/100).toFixed(2);
@@ -63,7 +97,7 @@ export function bindOriginalCharacter(createScene, notify) {
     if(!['height','hair-length','hair-density'].every(id=>el(id).reportValidity()))return null;
     return {
       name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,
-      proportions:{height:100,...Object.fromEntries(proportions.map(input=>[input.dataset.bodyProportion,input.valueAsNumber]))},
+      proportions:{height:100,...bodyOverrides()},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
       skinTone:el('skin').value,irisColor:el('iris').value,
       hair:{style:el('hair-style').value,color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
@@ -81,11 +115,6 @@ export function bindOriginalCharacter(createScene, notify) {
     const joints=Object.values(draft.joints), extent=Math.max(...joints.map(p=>Math.abs(p[0])),.2);
     const high=Math.max(...joints.map(p=>p[1]),.2),scale=Math.min(166/extent,196/high);
     const xy=p=>[210+p[0]*scale,209-p[1]*scale];
-    const svg=(name,attributes)=>{
-      const node=document.createElementNS('http://www.w3.org/2000/svg',name);
-      for(const [k,v] of Object.entries(attributes))node.setAttribute(k,v);
-      return node;
-    };
     const nodes=api.previewSkeleton(draft.joints).map(({from,to})=>{
       const [x1,y1]=xy(from),[x2,y2]=xy(to);
       return svg('line',{x1,y1,x2,y2,stroke:'currentColor','stroke-width':2});

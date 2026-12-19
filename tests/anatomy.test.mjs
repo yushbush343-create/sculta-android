@@ -68,3 +68,20 @@ test('neck control lengthens the neck without changing total height', () => {
   assert.ok(long.chin[1] > normal.chin[1]);
   assert.deepEqual(checkAnatomy(long), []);
 });
+
+test('front guide uses the same height and proportions as the character generator',async()=>{
+  const {anatomyGuide}=await import('../app/src/main/assets/js/anatomy.mjs');
+  const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+  const options={bodyType:'athletic',heightMeters:1.8,proportions:{height:100,legs:120,shoulders:120},hair:{strands:2}};
+  const guide=anatomyGuide(options.bodyType,options.heightMeters,options.proportions), model=createCharacter(options);
+  const row=(id)=>guide.rows.find(r=>r.id===id);
+  assert.equal(guide.height,1.8);
+  assert.equal(row('ground').y,0);assert.equal(row('crown').y,1.8);
+  assert.equal(row('knee').y,model.marks['knee.L'][1]);
+  assert.equal(row('shoulder').width,model.marks['shoulder.L'][0]*2);
+  assert.equal(guide.heads,headCount(model.marks));
+  assert.deepEqual(guide.issues,model.anatomyIssues);
+  assert.ok(guide.rows.every((value,i)=>i===0||guide.rows[i-1].y>value.y));
+  assert.throws(()=>anatomyGuide('athletic',2.6,{}),/height/i);
+  assert.throws(()=>anatomyGuide('average','1.75',{}),/height/i);
+});

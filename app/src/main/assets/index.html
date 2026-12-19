@@ -778,6 +778,12 @@
               <label>Arm length <input data-body-proportion="arms" type="range" min="75" max="113" value="100"><output>100%</output></label>
               <label>Neck length <input data-body-proportion="neck" type="range" min="75" max="125" value="100"><output>100%</output></label>
               <button id="original-reset" type="button">Reset to body type</button>
+              <details id="original-anatomy-guide">
+                <summary>Front proportion guide</summary>
+                <svg id="original-anatomy-diagram" viewBox="0 0 300 285" role="img" aria-label="Front view of template body landmarks" hidden></svg>
+                <p id="original-anatomy-status" role="status"></p>
+                <p>Template measurements, not measurements of a posed figure or imported mesh.</p>
+              </details>
             </details>
             <details id="original-appearance">
               <summary>Face, skin &amp; hair</summary>

@@ -29,6 +29,27 @@ try:
         page.tap('#original-character summary')
         page.select_option('#original-body', 'athletic')
         page.fill('#original-height', '1.8')
+        if os.environ.get('SCULTA_ANATOMY_GUIDE') == '1':
+            page.tap('#original-proportions > summary')
+            page.tap('#original-anatomy-guide > summary')
+            figure = page.locator('#original-anatomy-diagram')
+            expect(figure).to_be_visible(timeout=2000)
+            expect(page.locator('#original-anatomy-status')).to_contain_text('1.80 m')
+            expect(figure.locator('[data-guide="shoulder"]')).to_have_count(1)
+            shoulder = figure.locator('[data-guide="shoulder"]').get_attribute('x2')
+            page.locator('[data-body-proportion="shoulders"]').fill('125')
+            assert float(figure.locator('[data-guide="shoulder"]').get_attribute('x2')) > float(shoulder)
+            page.fill('#original-height', '')
+            expect(figure).to_be_hidden()
+            expect(page.locator('#original-anatomy-status')).to_contain_text('valid height')
+            page.fill('#original-height', '1.8')
+            page.tap('#original-reset')
+            expect(figure).to_be_visible()
+            if os.environ.get('SCULTA_GUIDE_SCREENSHOT'):
+                expect(page.locator('#toast')).to_have_css('opacity', '0')
+                page.locator('#original-anatomy-guide').screenshot(path=os.environ['SCULTA_GUIDE_SCREENSHOT'])
+            page.tap('#original-proportions > summary')
+            print('PASS live anatomy guide: width, height, invalid-input handling and reset',flush=True)
         # A cold skeleton preview must not publish editable pivots for old proportions.
         page.tap('#original-rig-preview > summary')
         def change_during_fit(route):

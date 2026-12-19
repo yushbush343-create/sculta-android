@@ -781,3 +781,8 @@ body.focus-view { overflow:hidden; }
 :is(#library,#surface) button:disabled { opacity:.6 }
 @media(max-width:360px) { :is(#library,#surface) .sculpt-actions { grid-template-columns:1fr } }
 #surface #patch-extend { display:inline-block; width:1.3rem; min-height:1.3rem; vertical-align:middle }
+
+
+#original-anatomy-diagram { width:100%; max-width:420px; border:1px solid #397a61; border-radius:6px; color:#74e7c8; }
+#original-anatomy-diagram[hidden] { display:none; }
+#original-anatomy-diagram text { fill:#d4ebe6; font:13px system-ui,sans-serif; }
