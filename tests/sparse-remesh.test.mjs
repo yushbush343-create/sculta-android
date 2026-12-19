@@ -26,13 +26,13 @@ test('sparse remesh welds exact box seams and preserves volume, masks, and face 
 });
 
 test('mixed sparse remesh refuses to silently discard a small face set',async()=>{
- const g=new T.BoxGeometry(2,2,2,8,8,8),faceIds=new Uint8Array(g.index.count/3).fill(2);
- faceIds[34]=17;
+ const g=new T.BoxGeometry(2,2,2,12,12,12),faceIds=new Uint8Array(g.index.count/3).fill(2);
+ faceIds[98]=17;
  const input={positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv.array,faceIds};
  const source=faceIds.slice(),options={signMode:'scanline',mixedCells:true};
  await assert.rejects(sparse.runSparsePreviewInWorker([input],16,20000,true,options),/lost a face set.*finer/i);
  assert.deepEqual(faceIds,source);
- for(const [resolution,mixedCells] of [[16,false],[24,true]]){
+ for(const [resolution,mixedCells] of [[24,false],[24,true]]){
   const out=await sparse.runSparsePreviewInWorker([input],resolution,20000,true,{...options,mixedCells});
   assert.deepEqual(new Set(out.faceIds),new Set([2,17]));
   assert.ok(Math.abs(out.volume-8)<1e-5);
@@ -41,9 +41,9 @@ test('mixed sparse remesh refuses to silently discard a small face set',async()=
 });
 
 test('mixed sparse remesh keeps face-set and material identities paired',async()=>{
- const g=new T.BoxGeometry(2,2,2,8,8,8),faceIds=new Uint8Array(g.index.count/3).fill(2);
+ const g=new T.BoxGeometry(2,2,2,12,12,12),faceIds=new Uint8Array(g.index.count/3).fill(2);
  const materialIds=new Uint8Array(faceIds.length).fill(1);
- faceIds[34]=17;faceIds.fill(17,128,256);materialIds.fill(0,0,128);
+ faceIds[98]=17;faceIds.fill(17,288,576);materialIds.fill(0,0,288);
  const input={positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv.array,
   faceIds,materialIds,materialCount:2};
  const options={signMode:'scanline',mixedCells:true};
@@ -51,6 +51,17 @@ test('mixed sparse remesh keeps face-set and material identities paired',async()
  const out=await sparse.runSparsePreviewInWorker([input],24,20000,true,options);
  const pairs=(labels,materials)=>new Set(labels.map((label,i)=>(label===17?2:0)+materials[i]));
  assert.deepEqual(pairs(out.faceIds,out.materialIds),pairs(faceIds,materialIds));
+});
+
+test('a mixed preview keeps fine cells near a small face-set boundary without making the whole grid uniform',async()=>{
+ const g=new T.BoxGeometry(2,2,2,8,8,8),faceIds=new Uint8Array(g.index.count/3).fill(2);
+ faceIds[34]=17;
+ const input={positions:g.attributes.position.array,indices:g.index.array,faceIds};
+ const result=await sparse.runSparsePreviewInWorker([input],16,20000,true,{signMode:'scanline',mixedCells:true});
+ assert.ok(result.mixedCells.coarseCells>0);
+ assert.ok(result.mixedCells.protectedCells>0);
+ assert.ok(result.indices.length/3<result.rawTriangles);
+ assert.deepEqual(new Set(result.faceIds),new Set([2,17]));
 });
 
 test('sparse option refuses fusion, open meshes, and outputs over the requested count',()=>{

@@ -260,7 +260,7 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
 // One conservative 2:1 surface level. The field remains uniformly sampled:
 // merge dual cells only on near-planar patches, not across creases or voids.
 export function reconstructSparseMixedCells(field,options={}){
- const {voxelSize=1,includeShellSignature=false}=options,owners=[];
+ const {voxelSize=1,includeShellSignature=false,sampleRegion}=options,owners=[];
  const raw=reconstructSparseQuads(field,{...options,onCell:base=>owners.push(base)});
  const {points,faces}=raw;
  const baseline={
@@ -268,7 +268,19 @@ export function reconstructSparseMixedCells(field,options={}){
   indices:Uint32Array.from(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]))
  };
  const candidates=new Map(),faceNormals=points.map(()=>[]);
+ const regionMarks=sampleRegion?new Int32Array(points.length).fill(-1):null;
+ const centerOf=(a,b,c)=>[0,1,2].map(k=>(points[a][k]+points[b][k]+points[c][k])/3);
+ const mark=(id,label)=>{
+  const prior=regionMarks[id];
+  if(prior===-1)regionMarks[id]=label;
+  else if(prior!==label)regionMarks[id]=-2;
+ };
  for(const [a,b,c,d] of faces){
+  if(sampleRegion){
+   const first=sampleRegion(centerOf(a,b,c)),second=sampleRegion(centerOf(a,c,d));
+   for(const id of [a,b,c])mark(id,first);
+   for(const id of [a,c,d])mark(id,second);
+  }
   const normal=cross(subtract(points[c],points[a]),subtract(points[d],points[b]));
   const length=Math.hypot(...normal);
   if(length)for(const i of [a,b,c,d])faceNormals[i].push(normal.map(v=>v/length));
@@ -279,7 +291,7 @@ export function reconstructSparseMixedCells(field,options={}){
   candidates.get(id).push(i);
  }
  const merged=points.slice(),alias=Uint32Array.from(points,(_,i)=>i);
- let coarseCells=0,fineCells=points.length;
+ let coarseCells=0,fineCells=points.length,protectedCells=0;
  for(const cluster of candidates.values()){
   // A complete four-cell sheet inside a 2^3 parent. Partial sheets
   // and two near-parallel layers remain at the original lattice scale.
@@ -290,11 +302,14 @@ export function reconstructSparseMixedCells(field,options={}){
   if(cluster.some(i=>Math.abs(dot(subtract(points[i],center),normal))>voxelSize*.035))continue;
   const axis=normal.reduce((best,n,k)=>Math.abs(n)>Math.abs(normal[best])?k:best,0);
   if(Math.abs(normal[axis])<.995||cluster.some(i=>owners[i][axis]!==owners[cluster[0]][axis]))continue;
+  if(regionMarks&&(regionMarks[cluster[0]]===-2||cluster.some(id=>regionMarks[id]!==regionMarks[cluster[0]]))){
+   protectedCells+=cluster.length;continue;
+  }
   merged[cluster[0]]=center;
   cluster.forEach(i=>{alias[i]=cluster[0];});
   coarseCells++;fineCells-=4;
  }
- if(!coarseCells)return {...baseline,coarseCells,fineCells,sampleDeviation:0,rawTriangles:baseline.indices.length/3,
+ if(!coarseCells)return {...baseline,coarseCells,fineCells,protectedCells,sampleDeviation:0,rawTriangles:baseline.indices.length/3,
   ...(includeShellSignature?{shellSignature:closedShellSignature(baseline.positions,baseline.indices)}:{})};
  const ids=new Map(),position=[],indices=[];
  for(const face of faces){
@@ -322,6 +337,6 @@ export function reconstructSparseMixedCells(field,options={}){
  if(shellSignature!==closedShellSignature(baseline.positions,baseline.indices))
   throw Error('Mixed cells would change the closed shell topology.');
  const sampleDeviation=validateSurfaceDeviation(baseline,result,voxelSize*.22);
- return {...result,coarseCells,fineCells,sampleDeviation,rawTriangles:baseline.indices.length/3,
+ return {...result,coarseCells,fineCells,protectedCells,sampleDeviation,rawTriangles:baseline.indices.length/3,
   ...(includeShellSignature?{shellSignature}:{})};
 }

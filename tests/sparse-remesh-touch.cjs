@@ -126,36 +126,39 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
-  if(process.env.SCULTA_SPARSE_SMALL_FACE_SET==='1'||process.env.SCULTA_SPARSE_FACE_MATERIAL_PAIR==='1'){
-   const paired=process.env.SCULTA_SPARSE_FACE_MATERIAL_PAIR==='1';
-   await page.evaluate(async()=>{
+  if(process.env.SCULTA_SPARSE_SMALL_FACE_SET==='1'||process.env.SCULTA_SPARSE_FACE_MATERIAL_PAIR==='1'||process.env.SCULTA_SPARSE_KEEP_BOUNDARIES==='1'){
+   const guarded=process.env.SCULTA_SPARSE_KEEP_BOUNDARIES==='1';
+   const paired=guarded||process.env.SCULTA_SPARSE_FACE_MATERIAL_PAIR==='1';
+   const side=guarded?8:12;
+   await page.evaluate(async side=>{
     const T=await import('/vendor/three/build/three.module.js');
     const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
-    const g=new T.BoxGeometry(2,2,2,8,8,8);
+    const g=new T.BoxGeometry(2,2,2,side,side,side);
     const source=new T.Mesh(g,new T.MeshStandardMaterial());
     source.name='FaceSetBox';
     const packed=new Uint8Array(await new GLTFExporter().parseAsync(source,{binary:true}));
     await onNativeImport('FaceSetBox.glb','model/gltf-binary',btoa(Array.from(packed,v=>String.fromCharCode(v)).join('')));
-   });
+   },side);
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'FaceSetBox'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
-   await page.evaluate(async paired=>{
+   await page.evaluate(async ({paired,guarded,side})=>{
     const {regions}=await import('/js/regions.mjs');
     const g=qaView.selectedObject.geometry,ids=new Uint8Array(g.index.count/3).fill(2);
-    ids[34]=17;
+    ids[guarded?34:98]=17;
     if(paired){
-     ids.fill(17,128,256);
+     const oneSide=side*side*2;
+     ids.fill(17,oneSide,2*oneSide);
      const m=qaView.selectedObject,list=m.material.clone();
      list.color.set('#4a8c87'); m.material=[m.material,list];
-     g.clearGroups();g.addGroup(0,384,0);g.addGroup(384,g.index.count-384,1);
+     g.clearGroups();g.addGroup(0,oneSide*3,0);g.addGroup(oneSide*3,g.index.count-oneSide*3,1);
     }
     regions.set(g,{ids,selected:17,hidden:new Set(),only:false});
     window.readFaceSets=()=>{
      const m=qaView.selectedObject,g=m.geometry,state=regions.get(g),groups=g.groups.map(x=>({...x}));
      return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),ids:Array.from(state.ids),groups};
     };
-   },paired);
+   },{paired,guarded,side});
    const capture=()=>page.evaluate(()=>readFaceSets());
    const pairs=state=>new Set(state.groups.flatMap(({start,count,materialIndex})=>
     state.ids.slice(start/3,(start+count)/3).map(label=>label+':'+materialIndex)));
@@ -164,11 +167,15 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#remesh-sign-mode','scanline');
    await page.selectOption('#remesh-density','16');await page.check('#remesh-mixed-cells');
    await page.tap('#remesh-preview');
-   await page.locator('#remesh-result').filter({hasText:paired?/changed a face set and material pairing.*unchanged/i:/lost a face set.*unchanged/i}).waitFor();
-   assert.ok(await page.locator('#remesh-apply').isHidden());
-   assert.deepEqual(await capture(),original);
-   await page.selectOption('#remesh-density','24');
-   await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   if(guarded){
+    await page.locator('#remesh-result').filter({hasText:/[1-9]\d* kept near face-set or material boundaries.*Watertight/}).waitFor();
+   }else{
+    await page.locator('#remesh-result').filter({hasText:paired?/changed a face set and material pairing.*unchanged/i:/lost a face set.*unchanged/i}).waitFor();
+    assert.ok(await page.locator('#remesh-apply').isHidden());
+    assert.deepEqual(await capture(),original);
+    await page.selectOption('#remesh-density','24');
+    await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   }
    await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const edited=await capture();assert.deepEqual(new Set(edited.ids),new Set([2,17]));
    if(paired)assert.deepEqual(pairs(edited),pairs(original));
@@ -178,7 +185,8 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>onNativeImport('Sparse-face-sets.scultaproject','',snapshot));
    assert.deepEqual(await capture(),edited);
    assert.deepEqual(errors,[]);
-   console.log('PASS '+(paired?'face-set material pairs':'small face set')+': atomic refusal at 16 cells; retained at 24 with exact history and reopen');
+   if(guarded){assert.ok(edited.idx.length/3<3072);console.log('PASS local fine cells keep all material and face-set pairs at 16 cells',edited.idx.length/3);}
+   else console.log('PASS '+(paired?'face-set material pairs':'small face set')+': atomic refusal at 16 cells; retained at 24 with exact history and reopen');
    return;
   }
   if(process.env.SCULTA_SPARSE_MIXED_CELLS==='1'||process.env.SCULTA_SPARSE_HIERARCHICAL==='1'){
