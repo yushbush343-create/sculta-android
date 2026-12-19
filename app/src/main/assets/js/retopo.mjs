@@ -308,10 +308,25 @@ export function edit(cage,action,ids,snap=p=>p) {
     check(ids.length===2&&!links.has(key(a,b)),'Pick two unconnected points');
     edges.push(ids);
   } else if (action==='face'||action==='bridge') {
-    if (action==='bridge') check(ids.length===4&&links.has(key(a,b))&&links.has(key(c,d)),'Pick two edges in perimeter order');
     check([3,4].includes(ids.length),'Pick three or four corners in order');
-    faces.push(ids);
-    const used=new Set(pairs(ids).map(e=>key(...e)));
+    let face=ids;
+    if(action==='bridge'){
+      check(ids.length===4&&new Set(ids).size===4&&links.has(key(a,b))&&links.has(key(c,d)),
+        'Pick two separate edges in perimeter order.');
+      let reverse;
+      for(const [x,y] of pairs(ids)){
+        const uses=links.get(key(x,y));
+        check((uses?.length??0)<2,'Bridge needs boundary edges; two faces already share an edge.');
+        if(!uses?.length)continue;
+        const neighbor=uses[0],same=neighbor[(neighbor.indexOf(x)+1)%neighbor.length]===y;
+        check(reverse===undefined||reverse===same,'Bridge winding conflicts. Reverse one neighboring face first.');
+        reverse=same;
+      }
+      // Keep the first corner and the original diagonal when reversing.
+      if(reverse)face=[a,d,c,b];
+    }
+    faces.push(face);
+    const used=new Set(pairs(face).map(e=>key(...e)));
     edges=edges.filter(e=>!used.has(key(...e)));
   } else if (action==='merge') {
     check(ids.length===2,'Pick two vertices. First stays in place.');

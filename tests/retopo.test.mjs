@@ -266,3 +266,26 @@ test('even at high detail, unsafe modeled-thumb reconstruction never replaces th
  assert.deepEqual(g.attributes.position.array,positions);
  assert.deepEqual(g.index.array,indices);
 });
+
+const bridgeGap=()=>({
+ points:[[-.87,-.43,0],[-.32,-.43,0],[-.32,.43,0],[-.87,.43,0],
+   [.32,-.43,0],[.87,-.43,0],[.87,.43,0],[.32,.43,0]],
+ edges:[],faces:[[0,1,2,3],[4,5,6,7]]
+});
+
+test('bridge orients a quad against both existing boundary edges',()=>{
+ const source=bridgeGap();
+ const result=edit(source,'bridge',[1,2,7,4]);
+ assert.equal(inspect(result).winding,0);
+ assert.deepEqual(result.faces.at(-1),[1,4,7,2]);
+ assert.equal(inspect(result).quads,3);
+ assert.deepEqual(source,bridgeGap());
+});
+
+test('bridge refuses incompatible winding without mutating either boundary',()=>{
+ const source=bridgeGap();
+ source.faces[1].reverse();
+ const before=structuredClone(source);
+ assert.throws(()=>edit(source,'bridge',[1,2,7,4]),/bridge.*winding/i);
+ assert.deepEqual(source,before);
+});

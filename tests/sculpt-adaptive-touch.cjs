@@ -1977,6 +1977,62 @@ const server=http.createServer((req,res)=>{
    }
    console.log('PASS grouped smooth multires, authored layers, texture UVs, exact history, project reopen and GLB');
   }
+  if(process.env.SCULTA_CAGE_BRIDGE_WINDING==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,4));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.selectOption('#workspace','all');
+   await page.tap('[data-view=front]');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const m=qaView.selectedObject;
+    const points=[[-.87,-.43,0],[-.32,-.43,0],[-.32,.43,0],[-.87,.43,0],
+                  [.32,-.43,0],[.87,-.43,0],[.87,.43,0],[.32,.43,0]];
+    cages.set(m,{points,edges:[],faces:[[0,1,2,3],[4,5,6,7]]});
+   });
+   await page.tap('#cage-toggle');
+   const c=page.locator('#viewport-canvas');
+   await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const screen=await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const {Vector3}=await import('/vendor/three/build/three.module.js');
+    const view=qaView,m=view.selectedObject,box=view.canvas.getBoundingClientRect();
+    return [1,2,7,4].map(i=>{
+     const p=new Vector3(...cages.get(m).points[i]).applyMatrix4(m.matrixWorld).project(view.camera);
+     return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+    });
+   });
+   for(const point of screen)await page.touchscreen.tap(...point);
+   assert.match(await page.locator('#cage-report').textContent(),/4 selected/);
+   await page.tap('[data-cage=bridge]');
+   const report=page.locator('#cage-report');
+   assert.match(await report.textContent(),/3\/3 quads.*0 winding conflicts/);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.tap('[data-cage=export]');
+   const bridged=await page.evaluate(()=>atob(snapshot));
+   assert.equal(bridged.match(/^f /gm)?.length,3);
+   await page.tap('[data-cage=undo]');
+   assert.match(await report.textContent(),/2\/2 quads.*0 winding conflicts/);
+   await page.tap('[data-cage=redo]');
+   await page.tap('[data-cage=export]');
+   assert.equal(await page.evaluate(()=>atob(snapshot)),bridged);
+   if(process.env.SCULTA_CAGE_BRIDGE_OBJ)fs.writeFileSync(process.env.SCULTA_CAGE_BRIDGE_OBJ,bridged);
+   await page.tap('#cage-toggle');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const m=qaView.selectedObject,current=cages.get(m);
+    cages.set(m,{...current,faces:[current.faces[0],current.faces[1].slice().reverse()]});
+   });
+   await page.tap('#cage-toggle');
+   await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   for(const point of screen)await page.touchscreen.tap(...point);
+   assert.match(await report.textContent(),/4 selected/);
+   await page.tap('[data-cage=bridge]');
+   assert.match(await page.locator('#toast').textContent(),/Bridge winding conflicts/);
+   assert.match(await report.textContent(),/2\/2 quads.*0 winding conflicts/);
+   await page.tap('#cage-toggle');
+   console.log('PASS correctly wound cage bridge from ordered touch, export and exact undo/redo');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
