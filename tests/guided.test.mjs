@@ -165,3 +165,19 @@ test('dense surface relaxation honors the same pinned open border as the editor'
  assert.equal(output.cage.points[4][2],0);
  assert.notDeepEqual(output.cage.points[4],points[4]);
 });
+
+test('voxel quad retopology accepts exact duplicated capsule pole corners but refuses repeated source indices',async()=>{
+ const {CapsuleGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const geometry=new CapsuleGeometry(.5,1,6,24),indices=geometry.index.array;
+ const p=geometry.attributes.position.array;
+ for(let i=0;i<p.length;i++)if(Math.abs(p[i])<1e-7)p[i]=0;
+ const snapshot=indices.slice(),points=p.slice();
+ const cage=voxelQuadCage(geometry,{cells:16}),info=inspect(cage);
+ assert.ok(cage.faces.length>100&&info.winding===0&&info.pinched.length===0);
+ assert.ok([...info.links.values()].every(faces=>faces.length===2));
+ assert.equal(cage.points.length-info.links.size+cage.faces.length,2);
+ assert.deepEqual(indices,snapshot);assert.deepEqual(geometry.attributes.position.array,points);
+ indices[1]=indices[0];
+ assert.throws(()=>voxelQuadCage(geometry,{cells:16}),/three distinct vertices/i);
+});

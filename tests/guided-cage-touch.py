@@ -484,10 +484,13 @@ with sync_playwright() as p:
                 return select.call(this,object,...args);
               };
             }""",{'withSets':with_sets,'withMaterials':with_materials})
-        page.evaluate('''async withUv=>{
+        capsule=os.environ.get('SCULTA_RETOPO_VOXEL_CAPSULE')=='1'
+        wanted_quads=552 if capsule else 658
+        page.evaluate('''async ({withUv,capsule})=>{
           const T=await import('/vendor/three/build/three.module.js');
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
-          const geometry=new T.TorusGeometry(2,.6,12,16),material=new T.MeshStandardMaterial();
+          const geometry=capsule?new T.CapsuleGeometry(.5,1,6,24):new T.TorusGeometry(2,.6,12,16),material=new T.MeshStandardMaterial();
+          if(capsule){const p=geometry.attributes.position.array;for(let i=0;i<p.length;i++)if(Math.abs(p[i])<1e-7)p[i]=0;}
           if(withUv){
             const atlas=document.createElement('canvas');atlas.width=atlas.height=8;
             const ctx=atlas.getContext('2d');ctx.fillStyle='#9b66c7';ctx.fillRect(0,0,8,8);
@@ -500,7 +503,7 @@ with sync_playwright() as p:
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
           window.quadSource=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
           await window.onNativeImport('TorusQA.glb','model/gltf-binary',quadSource);
-        }''',with_uv)
+        }''',{'withUv':with_uv,'capsule':capsule})
         if file:=os.environ.get('SCULTA_VOXEL_SOURCE_GLB'):
             import base64
             Path(file).write_bytes(base64.b64decode(page.evaluate('quadSource')))
@@ -512,7 +515,7 @@ with sync_playwright() as p:
             page.tap('#cage-panel details > summary')
         if os.environ.get('SCULTA_RETOPO_VOXEL')=='1':
             click('voxel')
-            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+            expect(page.locator('#cage-report')).to_contain_text(f'{wanted_quads}/{wanted_quads} quads')
             if os.environ.get('SCULTA_RETOPO_WORKER')=='1':
                 assert page.evaluate('guideWorkerStarts')>=1
             if screenshot:=os.environ.get('SCULTA_VOXEL_SCREENSHOT'):
@@ -521,15 +524,15 @@ with sync_playwright() as p:
             click('cancel')
             expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
             click('voxel')
-            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+            expect(page.locator('#cage-report')).to_contain_text(f'{wanted_quads}/{wanted_quads} quads')
             click('apply');click('export')
-            assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==658
+            assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==wanted_quads
             if file:=os.environ.get('SCULTA_VOXEL_OBJ'):
                 Path(file).write_text(page.evaluate('atob(window.data)'))
             click('undo')
             expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
             click('redo')
-            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+            expect(page.locator('#cage-report')).to_contain_text(f'{wanted_quads}/{wanted_quads} quads')
             page.evaluate('window.data=null')
             page.select_option('#export-format','scultaproject')
             page.tap('#export-button')
@@ -540,9 +543,9 @@ with sync_playwright() as p:
                 page.tap('#cage-toggle')
             if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
                 page.tap('#cage-panel details > summary')
-            expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+            expect(page.locator('#cage-report')).to_contain_text(f'{wanted_quads}/{wanted_quads} quads')
             assert not errors,errors
-            print('PASS fresh voxel cage on a concave torus: worker, cancel, exact quad count, undo/redo and reopening')
+            print('PASS fresh voxel cage on '+('capsule with exact coincident poles' if capsule else 'concave torus')+': worker, cancel, exact quad count, undo/redo and reopening')
             if os.environ.get('SCULTA_RETOPO_VOXEL_DENSITIES')=='1':
                 page.select_option('#cage-voxel-density','12')
                 click('voxel');expect(page.locator('#cage-report')).to_contain_text('302/302 quads')

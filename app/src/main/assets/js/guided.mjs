@@ -34,7 +34,7 @@ function spacing(weights,t) {
 
 // A finite set of rays can miss a hole. Audit a temporary welded source;
 // UV/normal seams do not warrant editing or replacing the original mesh.
-export function auditClosedSource(position,index,total,center,extent){
+export function auditClosedSource(position,index,total,center,extent,{ignoreExactCoincidentCorners=false}={}){
   if(total<12||total%3)throw Error('Guided quads require a closed triangular source.');
   const welded=[],indices=new Uint32Array(total),vertices=new Map(),remap=new Map();
   const origin=center.toArray();
@@ -53,17 +53,30 @@ export function auditClosedSource(position,index,total,center,extent){
     }
     indices[i]=id;
   }
+  let sampled=indices;
+  if(ignoreExactCoincidentCorners){
+    const kept=[],same=(a,b)=>position.getX(a)===position.getX(b)&&
+      position.getY(a)===position.getY(b)&&position.getZ(a)===position.getZ(b);
+    for(let i=0;i<total;i+=3){
+      const a=index?index.getX(i):i,b=index?index.getX(i+1):i+1,c=index?index.getX(i+2):i+2;
+      // Ignore only exact coincidences between distinct source corners.
+      if(a!==b&&b!==c&&a!==c&&(same(a,b)||same(b,c)||same(c,a)))continue;
+      kept.push(indices[i],indices[i+1],indices[i+2]);
+    }
+    if(kept.length!==total)sampled=Uint32Array.from(kept);
+    if(sampled.length<12)throw Error('Voxel quads need at least four noncollapsed source triangles.');
+  }
   const positions=Float32Array.from(welded);
-  const {boundaryCount,twin}=buildSculptConnectivity(positions,indices);
+  const {boundaryCount,twin}=buildSculptConnectivity(positions,sampled);
   if(boundaryCount)throw Error('Guided quads need a closed source without boundary edges.');
-  const count=total/3,visited=new Uint8Array(count);
+  const count=sampled.length/3,visited=new Uint8Array(count);
   const queue=[0];visited[0]=1;
   for(let i=0;i<queue.length;i++)for(let k=0;k<3;k++){
     const face=Math.floor(twin[queue[i]*3+k]/3);
     if(!visited[face]){visited[face]=1;queue.push(face);}
   }
   if(queue.length!==count)throw Error('Guided quads need a single connected source volume.');
-  return {positions,indices,euler:positions.length/3-count/2};
+  return {positions,indices:sampled,euler:new Set(sampled).size-count/2};
 }
 
 function triangleBoundsTree(position,index,total){

@@ -237,7 +237,7 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
     if(Math.abs(center.getComponent(axis))>span*1e-7)throw Error('Mirror '+name+' needs a source centered on local '+name+'=0.');
     center.setComponent(axis,0);
   }
-  const source=auditClosedSource(position,index,count,center,span);
+  const source=auditClosedSource(position,index,count,center,span,{ignoreExactCoincidentCorners:true});
   const start=center.toArray(),densityAttempts=[],densities=auto?[64,36,24,16,12]:[cells];
   let lastError;
   for(const density of densities){
