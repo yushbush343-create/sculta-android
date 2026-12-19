@@ -356,12 +356,14 @@ test('topology delta budget counts both directions and rejects a mesh before app
  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
 });
-test('topology delta budget is shared across geometry, mask, RGB and UV fields',()=>{
- const before={...square(),mask:new Float32Array(4),colors:new Float32Array(12),uv:new Float32Array(8)};
- const after={...before,mask:new Float32Array(4).fill(1),colors:new Float32Array(12).fill(.75),uv:new Float32Array(8).fill(.5)};
- // 32 mask bytes + 96 RGB bytes + 64 UV bytes, including both directions.
- assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:191}),/undo budget/i);
- const delta=dyn.createSculptTopologyDelta(before,after,{maxBytes:192});
+test('topology delta budget is shared across geometry, mask, RGB and all UV fields',()=>{
+ const before={...square(),mask:new Float32Array(4),colors:new Float32Array(12),uv:new Float32Array(8),
+  uv1:new Float32Array(8),uv2:new Float32Array(8)};
+ const after={...before,mask:new Float32Array(4).fill(1),colors:new Float32Array(12).fill(.75),
+  uv:new Float32Array(8).fill(.5),uv1:new Float32Array(8).fill(.25),uv2:new Float32Array(8).fill(.75)};
+ // 32 mask bytes + 96 RGB bytes + 192 UV bytes, including both directions.
+ assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:319}),/undo budget/i);
+ const delta=dyn.createSculptTopologyDelta(before,after,{maxBytes:320});
  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
  assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:-1}),/invalid topology delta budget/i);
 });

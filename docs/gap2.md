@@ -36,7 +36,7 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 
 Base: 691b725. Colab local development; synchronize every verified commit to gap2 only.
 
-- [ ] Extend adaptive topology attributes from UV0/UV1 to UV0/UV1/UV2, including worker input/output copies, transfer lists, byte-bounded delta undo/redo, viewport capture/install and texture-channel validation. Test-first regressions now pass in Node, including interpolation/orientation checks, malformed UV input, worker result validation, undo/redo, channel-2 viewport acceptance and missing-channel rejection. `npm run check`: 952/952. Chromium/live save-reopen/export and Android QA remain unverified here (browser system libraries and Android toolchain unavailable); no milestone is marked complete.
+- [ ] Extend adaptive topology attributes from UV0/UV1 to UV0/UV1/UV2, including worker input/output copies, transfer lists, byte-bounded delta undo/redo, viewport capture/install and texture-channel validation. Regressions now pass in Node, including interpolation/orientation checks, malformed UV input, worker/protected-face result validation, exact UV2-inclusive delta-byte accounting (320 bytes accepted, 319 rejected), undo/redo, channel-2 viewport acceptance and missing-channel rejection. `npm run check`: 952/952. Chromium/live save-reopen/export and Android QA remain unverified here (browser system libraries and Android toolchain unavailable); no milestone is marked complete.
 
 - [x] ~~Audit initial sculpt modules and prepare pinned dependencies.~~
 - [x] ~~Establish baseline: 543/543 tests.~~
