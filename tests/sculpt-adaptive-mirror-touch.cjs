@@ -1,0 +1,86 @@
+// Supply playwright-core and CHROMIUM_EXECUTABLE_PATH outside the repository.
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright-core');
+const assets=path.resolve(__dirname,'../app/src/main/assets'), mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
+const server=http.createServer((req,res)=>{
+ const p=path.join(assets,req.url==='/'?'index.html':req.url);
+ if(!p.startsWith(assets+path.sep)||!fs.existsSync(p))return res.writeHead(404).end();
+ res.setHeader('content-type',mime[path.extname(p)]??'application/octet-stream');fs.createReadStream(p).pipe(res);
+});
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE_PATH??await require('@sparticuz/chromium').executablePath(),args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ try{
+  const page=await b.newPage({hasTouch:true,viewport:{width:390,height:844}});
+  page.setDefaultTimeout(12000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+  await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.locator('.scene-item').first().waitFor();
+  await page.evaluate(async()=>{
+   const T=await import('/vendor/three/build/three.module.js');
+   const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+   const {ScultaViewport}=await import('/js/viewport.mjs');
+   const set=ScultaViewport.prototype.setSculptMode;
+   ScultaViewport.prototype.setSculptMode=function(...a){window.qaMirrorView=this;return set.apply(this,a);};
+   const n=5,p=[],i=[];
+   for(let side=0;side<2;side++)for(let y=0;y<n;y++)for(let x=0;x<n;x++)
+    p.push((side?-1:1)*(.5+x*.25),(y-2)*.25,0);
+   for(let side=0;side<2;side++)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
+    const a=side*n*n+y*n+x,b=a+1,c=a+n+1,d=a+n;
+    if(side)i.push(a,c,b,a,d,c);else i.push(a,b,c,a,c,d);
+   }
+   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(i);g.computeVertexNormals();
+   const mesh=new T.Mesh(g,new T.MeshStandardMaterial({side:T.DoubleSide}));mesh.name='Mirror fixture';
+   const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+   await onNativeImport('Mirror.glb','model/gltf-binary',btoa(Array.from(data,v=>String.fromCharCode(v)).join('')));
+   window.mirrorTap=()=>{
+    const v=qaMirrorView,m=v.selectedObject,position=new T.Vector3(1,0,0).applyMatrix4(m.matrixWorld).project(v.camera);
+    const r=v.canvas.getBoundingClientRect();return [r.left+(position.x+1)*r.width/2,r.top+(1-position.y)*r.height/2];
+   };
+   window.mirrorCheck=async()=>{
+    const v=qaMirrorView,m=v.selectedObject,g=m.geometry,{buildAdaptiveMirror}=await import('/js/sculpt-mirror.mjs');
+    return buildAdaptiveMirror({positions:g.attributes.position.array,indices:new Uint32Array(g.index.array)}).partner.length;
+   };
+  });
+  await page.tap('#run-button');await page.locator('.scene-item').filter({hasText:'Mirror'}).first().tap();
+  await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
+  await page.check('#sculpt-symmetry-x');
+  const dab=async()=>{
+   await page.locator('#viewport-canvas').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const [x,y]=await page.evaluate(()=>mirrorTap());
+   await page.touchscreen.tap(x,y);
+  };
+  const read=()=>page.evaluate(()=>{
+   const g=qaMirrorView.selectedObject.geometry;
+   return {p:Array.from(g.attributes.position.array),i:Array.from(g.index.array)};
+  });
+  await page.locator('#sculpt-radius').evaluate(e=>{e.value='.20';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  const rest=await read();await dab();const before=await read();
+  assert.notDeepEqual(before.p,rest.p);
+  assert.equal(await page.evaluate(()=>mirrorCheck()),50);
+  assert.equal(await page.locator('#sculpt-adaptive').isEnabled(),true,'One mirror axis should allow paired refine.');
+  await page.tap('#sculpt-adaptive');
+  const status=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|No safe|mirror|budget/i});
+  await status.waitFor();assert.match(await status.textContent(),/Applied/);
+  const edited=await read();
+  assert.notEqual(edited.i.length,before.i.length);
+  assert.equal(await page.evaluate(()=>mirrorCheck()),edited.p.length/3);
+  await page.tap('#undo-button');assert.deepEqual(await read(),before);
+  await page.tap('#redo-button');assert.deepEqual(await read(),edited);
+  await page.evaluate(()=>{window.NativeBridge={saveExport:(_n,_m,b)=>window.snapshot=b};});
+  await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+  for(let i=0;i<60&&!await page.evaluate(()=>!!window.snapshot);i++)await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(()=>window.snapshot));
+  await page.evaluate(()=>onNativeImport('mirror.scultaproject','',snapshot));
+  assert.deepEqual(await read(),edited);
+  await page.tap('#sculpt-mode-toggle');await page.uncheck('#sculpt-symmetry-x');await page.check('#sculpt-symmetry-x');
+  await dab();
+  await page.evaluate(()=>{const p=qaMirrorView.selectedObject.geometry.attributes.position;p.setZ(0,p.getZ(0)+.07);p.needsUpdate=true;});
+  const broken=await read();await page.tap('#sculpt-adaptive');
+  await page.locator('#sculpt-adaptive-status').filter({hasText:/missing mirrored vertex/i}).waitFor();
+  assert.deepEqual(await read(),broken);
+  await page.check('#sculpt-symmetry-y');await dab();
+  assert.equal(await page.locator('#sculpt-adaptive').isEnabled(),false);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: live single-axis mirror refine, exact undo/redo and reopen, asymmetric and multi-axis guards');
+ }finally{await b.close();server.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

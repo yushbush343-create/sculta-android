@@ -235,7 +235,7 @@ function renderSculptPanel() {
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
   el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob||
-    viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>0;
+    viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>1;
   el('sculpt-adaptive-cancel').disabled=!viewport.adaptiveJob;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)

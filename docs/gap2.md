@@ -90,7 +90,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Stage mirrored off-plane collapses atomically, reject overlapping neighborhoods, and test opposite-side masking, stable face IDs, geometry and alpha.~~
 - [x] ~~Schedule mirrored split/collapse pairs around a brush point, refresh only changed candidates, and enforce budgets for two edits at once. Tests cover consecutive splits, collapse, a protected counterpart and insufficient capacity.~~
 - [x] ~~Route explicit one-axis mirror jobs through the adaptive worker and preserve combined operation/mesh caps and render buffers.~~
-- [ ] Wire paired scheduling into Sculpt. Verify safe capture/cancellation, undo/redo and save/reopen in live Chromium before enabling one-axis symmetry. Multi-UV remains unsupported.
+- [x] ~~Expose one-axis adaptive symmetry in Sculpt for validated symmetric meshes. The worker uses the brush’s local mirror plane. Chromium touch verified paired geometry, exact undo/redo and project reopen, and refused asymmetric geometry and multiple axes.~~
+- [ ] Measure larger symmetric meshes, verify native Android behavior, and expand multi-UV or multi-axis support only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
