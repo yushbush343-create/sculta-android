@@ -294,3 +294,22 @@ test('brush and mask validation do not copy the full mask through iteration',()=
  assert.ok(applySculptBrushSample({...input,stroke:beginSculptStroke('mesh'),vertexMask:mask}).changedCount>0);
  assert.ok(applySculptMaskSample({...input,stroke:beginSculptStroke('mask'),mask}).changedCount>0);
 });
+
+test('splitting a sculpt layer by mask keeps its visible shape and creates editable weighted parts',()=>{
+ const base=Float32Array.of(1,1,1,2,2,2,3,3,3),delta=Float32Array.of(0,0,.5,0,0,.5,0,0,.5);
+ const state={base,active:0,items:[{name:'Weathering',opacity:.5,delta}]};
+ const mask=Float32Array.of(0,.25,1),old=compose(state);
+ const result=changeLayers(state,old,'splitMask',mask);
+ assert.deepEqual(compose(result),old);
+ assert.equal(result.active,1);
+ assert.deepEqual(result.items.map(item=>[item.name,item.opacity]),[['Weathering',.5],['Weathering mask',.5]]);
+ assert.deepEqual([...result.items[1].delta],[0,0,0,0,0,.125,0,0,.5]);
+ assert.deepEqual([...result.items[0].delta],[0,0,.5,0,0,.375,0,0,0]);
+ const hidden=compose(changeLayers(result,old,'opacity',0));
+ assert.equal(hidden[2],old[2]);assert.equal(hidden[8],3);
+ assert.deepEqual(restoreLayers(packLayers(result),old),result);
+ assert.deepEqual(compose(state),old);
+ assert.throws(()=>changeLayers(state,old,'splitMask',Float32Array.of(0,0,0)),/both parts/i);
+ assert.throws(()=>changeLayers(state,old,'splitMask',Float32Array.of(0,NaN,1)),/valid.*mask/i);
+ assert.throws(()=>changeLayers(changeLayers(state,old,'lock',true),old,'splitMask',mask),/unlock/i);
+});

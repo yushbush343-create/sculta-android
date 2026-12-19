@@ -28,6 +28,27 @@ function checkLayerNames(items){
   }
 }
 
+function variantLayerName(items,sourceName,label){
+  const used=new Set(items.map(item=>item.name.toLowerCase()));
+  for(let n=1;;n++){
+    const suffix=n===1?' '+label:' '+label+' '+n;
+    let prefix='';
+    // Match the editor's UTF-16 limit without cutting a surrogate pair.
+    for(const letter of sourceName){
+      if(prefix.length+letter.length+suffix.length>32)break;
+      prefix+=letter;
+    }
+    const name=prefix.trimEnd()+suffix;
+    if(!used.has(name.toLowerCase()))return name;
+  }
+}
+
+function verifyShapePrecision(state,items,action){
+  const original=compose(state),result=compose({...state,items});
+  if(result.some((v,i)=>Math.abs(v-original[i])>2e-7*Math.max(1e-20,Math.abs(original[i]))))
+    throw Error('Cannot '+action+' these layers without losing precision.');
+}
+
 export function compose(state) {
   const result=state.base.slice();
   for(const {opacity,delta} of state.items) {
@@ -60,21 +81,26 @@ export function changeLayers(state,positions,action,value) {
   } else if(action==='duplicate'){
     if(items.length>=limit)throw Error('Bake layers before adding more than four.');
     nameItems();
-    const source=items[active],names=new Set(items.map(item=>item.name.toLowerCase()));
-    for(let n=1;;n++){
-      const suffix=n===1?' copy':' copy '+n;
-      // Match the editor's UTF-16 limit without cutting a surrogate pair in half.
-      let prefix='';
-      for(const letter of source.name){
-        if(prefix.length+letter.length+suffix.length>32)break;
-        prefix+=letter;
-      }
-      const name=prefix.trimEnd()+suffix;
-      if(names.has(name.toLowerCase()))continue;
-      active=items.length;
-      items.push({name,opacity:0,delta:source.delta});
-      break;
+    const source=items[active],name=variantLayerName(items,source.name,'copy');
+    active=items.length;
+    items.push({name,opacity:0,delta:source.delta});
+  } else if(action==='splitMask'){
+    if(items.length>=limit)throw Error('Bake layers before adding more than four.');
+    if(items[active].locked)throw Error('Unlock this sculpt layer before splitting it.');
+    if(!(value instanceof Float32Array)||value.length*3!==positions.length||
+       !value.every(w=>Number.isFinite(w)&&w>=0&&w<=1))
+      throw Error('Paint a valid sculpt mask to split the layer.');
+    nameItems();
+    const source=items[active],masked=new Float32Array(source.delta.length),rest=new Float32Array(source.delta.length);
+    for(let i=0;i<source.delta.length;i++){
+      masked[i]=source.delta[i]*value[Math.floor(i/3)];
+      rest[i]=source.delta[i]-masked[i];
     }
+    if(!masked.some(Boolean)||!rest.some(Boolean))throw Error('Mask part of the layer detail so both parts contain sculpt changes.');
+    const name=variantLayerName(items,source.name,'mask');
+    items.splice(active,1,{...source,delta:rest},{name,opacity:source.opacity,delta:masked});
+    active++;
+    verifyShapePrecision(state,items,'split');
   } else if(action==='merge'){
     if(active<1)throw Error('Choose a sculpt layer with a layer below it.');
     if(items[active].locked||items[active-1].locked)throw Error('Unlock both sculpt layers before merging.');
@@ -84,9 +110,7 @@ export function changeLayers(state,positions,action,value) {
     const pair=compose({base:prefix,items:items.slice(active-1,active+1)});
     const delta=pair.map((v,i)=>v-prefix[i]);
     items.splice(active-1,2,{name:bottom.name,opacity:1,delta});active--;
-    const original=compose(state),merged=compose({...state,items});
-    if(merged.some((v,i)=>Math.abs(v-original[i])>2e-7*Math.max(1e-20,Math.abs(original[i]))))
-      throw Error('Cannot merge these layers without losing precision.');
+    verifyShapePrecision(state,items,'merge');
   } else if(action==='rename'){
     nameItems();items[active]={...items[active],name:layerName(value)};
     checkLayerNames(items);

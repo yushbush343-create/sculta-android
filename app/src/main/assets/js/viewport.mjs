@@ -1130,7 +1130,7 @@ export class ScultaViewport {
     }
     if(action==='bake' && !before) throw Error('No layers to bake.');
     if(action==='bake'&&before.items.some(item=>item.locked))throw Error('Unlock sculpt layers before baking them.');
-    const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,value);
+    const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,action==='splitMask'?mesh.userData.scultaMask:value);
     this.setLayerState(mesh,after);
     if(action!=='select') {
       this.recordSculptEdit({mesh,layerEdit:true,before,after});

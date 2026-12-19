@@ -888,6 +888,49 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),sculpted);
    console.log('PASS named layer lock, project reopen, authorized edits and exact undo');
   }
+  if(process.env.SCULTA_LAYER_MASK_SPLIT==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-add');
+   await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=1;
+    radius.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   const flat=await mesh();await dab();const shaped=await mesh();
+   assert.notDeepEqual(shaped.p,flat.p);
+   const changed=[];
+   for(let i=0;i<flat.p.length/3;i++)if([0,1,2].some(k=>flat.p[i*3+k]!==shaped.p[i*3+k]))changed.push(i);
+   const selected=new Set(changed.slice(0,Math.ceil(changed.length/2)));
+   assert.ok(selected.size>0&&selected.size<changed.length);
+   await page.evaluate(ids=>{
+    const v=qaView,mask=new Float32Array(v.selectedObject.geometry.attributes.position.count);
+    for(const id of ids)mask[id]=1;
+    v.replaceMask(mask);
+   },[...selected]);
+   const before=await mesh();
+   await page.tap('#layer-lock');
+   assert.ok(await page.locator('#layer-split-mask').isDisabled());
+   await page.tap('#layer-lock');
+   await page.tap('#layer-split-mask');
+   const split=await mesh();
+   assert.deepEqual(split,before);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 mask']);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+   assert.equal(await page.locator('#layer-index option').count(),1);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),split);
+   await page.tap('#layer-toggle');
+   const hidden=await mesh();
+   assert.ok(hidden.p.every((v,i)=>v===(selected.has(Math.floor(i/3))?flat.p[i]:shaped.p[i])));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),split);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('mask-layer-split.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),split);
+   assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 1 mask']);
+   console.log('PASS split by mask, exact shape and undo/redo, independent visibility, and reopening');
+  }
   if(process.env.SCULTA_LAYER_OPS==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
