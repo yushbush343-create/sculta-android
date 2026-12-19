@@ -2,6 +2,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import {inspectSkinnedPose} from './skinned-pose-diagnostic.mjs';
 import {sampleAnimationTrack} from './animation-core.mjs';
 import {driveVolume} from './limb.mjs';
+import {isSequenceClip} from './strip-composer.mjs';
 
 function rigShadow(root,mesh){
   const copies=new Map();
@@ -52,12 +53,8 @@ async function scanPoses(target,times,apply,{active=()=>true,yieldFrame=()=>Prom
   return {peak,peakTime,samples:times.length,risky};
 }
 
-export async function auditImportedPoseClip(root,mesh,clip,options={}){
-  if(!root||!mesh?.skeleton||!Number.isFinite(clip?.duration)||clip.duration<=0)
-    throw Error('Choose a rigged mesh and an imported or generated animation clip.');
-  checkBudget(mesh);
-  if(options.active?.()===false)throw Error('Clip check canceled.');
-  const {copies,target,rootCopy}=rigShadow(root,mesh),tracks=[];
+function importedSampler(root,{copies,rootCopy},mesh,clip){
+  const tracks=[];
   const supported=new Set(['position','quaternion','scale','morphTargetInfluences']);
   let keys=0;
   for(const track of clip.tracks){
@@ -74,22 +71,36 @@ export async function auditImportedPoseClip(root,mesh,clip,options={}){
     if(Object.hasOwn(track,'createInterpolant'))cloned.createInterpolant=track.createInterpolant;
     tracks.push(cloned);
   }
-  if(!tracks.length)throw Error('This clip has no supported motion channels on the selected rig.');
+  if(!tracks.length)return null;
   const mixer=new T.AnimationMixer(rootCopy);
   const action=mixer.clipAction(new T.AnimationClip('Pose check',clip.duration,tracks)).setLoop(T.LoopOnce,1);
   action.clampWhenFinished=true;
-  const times=sampleTimes(clip.duration,(function*(){for(const t of tracks)yield* t.times;})());
-  try{
-    return await scanPoses(target,times,time=>{action.reset().play();mixer.setTime(time);},options);
-  }finally{mixer.stopAllAction();mixer.uncacheRoot(rootCopy);}
+  return {
+    duration:clip.duration,
+    authored:function*(){for(const t of tracks)yield* t.times;},
+    apply(time){action.reset().play();mixer.setTime(time);},
+    dispose(){mixer.stopAllAction();mixer.uncacheRoot(rootCopy);}
+  };
 }
 
-export async function auditNativeRigKeys(root,mesh,state,options={}){
-  if(!root||!mesh?.skeleton||!state?.tracks||!state.bones)
-    throw Error('Select a mesh with authored rig keys.');
+function checkScope(root,mesh,options){
+  if(!root||!mesh?.skeleton)throw Error('Choose a rigged mesh.');
   checkBudget(mesh);
   if(options.active?.()===false)throw Error('Clip check canceled.');
-  const {copies,target}=rigShadow(root,mesh),tracks=[],authored=[];
+}
+
+export async function auditImportedPoseClip(root,mesh,clip,options={}){
+  checkScope(root,mesh,options);
+  if(!Number.isFinite(clip?.duration)||clip.duration<=0)
+    throw Error('Choose an imported or generated animation clip.');
+  const shadow=rigShadow(root,mesh),source=importedSampler(root,shadow,mesh,clip);
+  if(!source)throw Error('This clip has no supported motion channels on the selected rig.');
+  try{return await scanPoses(shadow.target,sampleTimes(source.duration,source.authored()),source.apply,options);}
+  finally{source.dispose();}
+}
+
+function nativeSampler({copies,target},state){
+  const tracks=[],authored=[];
   const volume=state.rig&&target.userData.scultaVolume?{rig:state.rig,
     bones:new Map([...state.bones].map(([id,bone])=>[id,copies.get(bone)]))}:null;
   let duration=0;
@@ -100,10 +111,7 @@ export async function auditNativeRigKeys(root,mesh,state,options={}){
     for(const key of track.keyframes){authored.push(key.time);duration=Math.max(duration,key.time);}
     tracks.push({track,bone,limit:source.userData.limit});
   }
-  if(!Number.isFinite(duration)||duration<=0)
-    throw Error('Add a rig key after time zero before checking the timeline.');
-  const times=sampleTimes(duration,authored);
-  return scanPoses(target,times,time=>{
+  function apply(time){
     for(const {track,bone,limit} of tracks){
       const pose=sampleAnimationTrack(track,time);
       bone.position.fromArray(pose.position);
@@ -115,5 +123,32 @@ export async function auditNativeRigKeys(root,mesh,state,options={}){
       bone.scale.fromArray(pose.scale);
     }
     if(volume)driveVolume(target,volume);
-  },options);
+  }
+  return {duration,authored,apply};
+}
+
+export async function auditNativeRigKeys(root,mesh,state,options={}){
+  checkScope(root,mesh,options);
+  if(!state?.tracks||!state.bones)throw Error('Select a mesh with authored rig keys.');
+  const shadow=rigShadow(root,mesh),native=nativeSampler(shadow,state);
+  if(!Number.isFinite(native.duration)||native.duration<=0)
+    throw Error('Add a rig key after time zero before checking the timeline.');
+  return scanPoses(shadow.target,sampleTimes(native.duration,native.authored),native.apply,options);
+}
+
+export async function auditRigTimeline(root,mesh,state,clip,options={}){
+  checkScope(root,mesh,options);
+  const shadow=rigShadow(root,mesh);
+  const native=state?.tracks&&state.bones&&!isSequenceClip(clip)?nativeSampler(shadow,state):null;
+  const imported=Number.isFinite(clip?.duration)&&clip.duration>0?importedSampler(root,shadow,mesh,clip):null;
+  try{
+    const duration=Math.max(native?.duration??0,imported?.duration??0);
+    if(!Number.isFinite(duration)||duration<=0)
+      throw Error('Add rig keys or choose an imported clip that animates the selected rig.');
+    const authored=(function*(){if(imported)yield* imported.authored();if(native)yield* native.authored;})();
+    return await scanPoses(shadow.target,sampleTimes(duration,authored),time=>{
+      imported?.apply(time);
+      native?.apply(time);
+    },options);
+  }finally{imported?.dispose();}
 }

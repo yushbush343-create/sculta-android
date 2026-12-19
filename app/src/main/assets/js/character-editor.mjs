@@ -20,8 +20,8 @@ const clipPeaks=new WeakMap();
 const peakButton=()=>panel().querySelector('[data-joint=scan-peak]');
 function currentPeak(view,peak){
   return !!peak&&peak.mesh===view.selectedObject&&peak.root===view.modelRoot&&
-    (peak.native?view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks():
-      peak.clip===view.importedAction?.getClip());
+    (!peak.native||view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks())&&
+    (!peak.imported||peak.clip===view.importedAction?.getClip());
 }
 export function refreshCharacter(view) {
   const s=view.riggedMeshes.get(view.selectedObject);
@@ -237,7 +237,8 @@ function inspectPose(view,mesh,s) {
     report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad])+' · '+marked+' marked vertices');
 }
 
-async function checkClip(view,mesh,button,state,native=false){
+async function checkClip(view,mesh,button,state,mode){
+  const native=mode!=='scan',imported=mode!=='scan-rig',combined=native&&imported;
   const output=el('scan-info');
   if(clipCheck){
     Object.assign(clipCheck.button,{textContent:clipCheck.label});
@@ -246,30 +247,32 @@ async function checkClip(view,mesh,button,state,native=false){
     return;
   }
   const clip=view.importedAction?.getClip(),root=view.modelRoot;
-  if(!native&&!clip||view.animationPlaying||view.weights){
+  if((!native&&!clip)||view.animationPlaying||view.weights){
     output.textContent='Choose a clip or rig keys, pause, and finish weight painting first.';
     return;
   }
   const tracked=native?[...state.tracks]:null;
   const sameTracks=()=>state.tracks.size===tracked.length&&tracked.every(([id,track])=>state.tracks.get(id)===track);
-  const scope={mesh,clip,root,native,state,sameTracks};
+  const scope={mesh,clip,root,native,imported,state,sameTracks};
   clipPeaks.delete(view);peakButton().hidden=true;
   const token=clipCheck={button,label:button.textContent},unchanged=poseSnapshot(mesh);
   const active=()=>clipCheck===token&&panel().open&&!view.disposed&&!view.animationPlaying&&!view.weights&&
     currentPeak(view,scope)&&unchanged();
   button.textContent='Cancel clip check';
-  output.textContent=native?'Checking authored rig keys on a separate rig copy…':
-    'Checking imported channels on a separate rig copy…';
+  output.textContent=combined?'Checking the combined rig timeline on a separate copy…':
+    native?'Checking authored rig keys on a separate rig copy…':'Checking imported channels on a separate rig copy…';
   try{
-    const {auditImportedPoseClip,auditNativeRigKeys}=await import('./skinned-clip-audit.mjs');
+    const {auditImportedPoseClip,auditNativeRigKeys,auditRigTimeline}=await import('./skinned-clip-audit.mjs');
     const options={active,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))};
-    const {peak,peakTime,samples,risky}=await (native?auditNativeRigKeys(root,mesh,state,options):
-      auditImportedPoseClip(root,mesh,clip,options));
+    const {peak,peakTime,samples,risky}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
+      native?auditNativeRigKeys(root,mesh,state,options):auditImportedPoseClip(root,mesh,clip,options));
     if(!active())throw Error('Clip check canceled.');
     clipPeaks.set(view,{...scope,time:peakTime});peakButton().hidden=false;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
-      ' collapsed. '+(native?(mesh.userData.scultaVolume?'Authored bone keys and bend corrective':'Authored bone keys only'):'Imported channels only')+'; no edits made.';
+      ' collapsed. '+(combined?'Imported and authored rig motion':native?
+      (mesh.userData.scultaVolume?'Authored bone keys and bend corrective':'Authored bone keys only'):'Imported channels only')+
+      '; no edits made.';
   }catch(error){
     if(clipCheck===token)output.textContent=error.message;
   }finally{
@@ -341,7 +344,7 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         return;
       }
       if(action==='inspect') return inspectPose(view,mesh,s);
-      if(action==='scan'||action==='scan-rig') return checkClip(view,mesh,e.target,s,action==='scan-rig');
+      if(['scan','scan-rig','scan-combined'].includes(action)) return checkClip(view,mesh,e.target,s,action);
       if(action==='scan-peak'){
         const peak=clipPeaks.get(view);
         if(!currentPeak(view,peak)){

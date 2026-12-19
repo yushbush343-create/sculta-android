@@ -217,6 +217,11 @@ try:
             page.tap('[data-joint=scan-peak]')
             assert abs(float(page.input_value('#animation-time'))-.4)<.012
             expect(page.locator('#joint-info')).to_have_text(re.compile(r'[1-9]\d* stretched edges'))
+            if os.environ.get('SCULTA_COMBINED_RIG_AUDIT')=='1':
+                page.tap('[data-joint=scan-combined]')
+                expect(page.locator('#joint-scan-info')).to_have_text(re.compile(r'Peak at [0-9.]+ s: [1-9]\d* stretched.*Imported and authored rig motion'))
+                assert abs(float(page.input_value('#animation-time'))-.4)<.012
+                print('PASS combined rig audit includes both clip and editor motion without moving the playhead',flush=True)
             page.evaluate('()=>restoreAuditRig()')
             print('PASS authored rig key audit finds the exact off-grid pose and inspects it after explicit seek',flush=True)
         if os.environ.get('SCULTA_POSE_MARKS')=='1':

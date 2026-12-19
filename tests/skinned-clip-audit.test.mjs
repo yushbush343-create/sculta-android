@@ -65,3 +65,17 @@ test('native scan includes a bend-driven volume corrective on the shadow rig, no
  assert.deepEqual(mesh.morphTargetInfluences,[0]);
  assert.deepEqual(b1.quaternion.toArray(),home);
 });
+
+test('combined rig audit matches live precedence when editor keys override imported movement',async()=>{
+ const {scene,mesh,b1,clip}=fixture();
+ const {auditRigTimeline}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ const rest={position:[1,0,0],quaternion:[0,0,0,1],scale:[1,1,1]};
+ const state={bones:new Map([['elbow',b1]]),tracks:new Map([['elbow',{objectId:'elbow',
+    keyframes:[{time:0,transform:rest},{time:1,transform:rest}]}]])};
+ const only=await auditImportedPoseClip(scene,mesh,clip);
+ assert.ok(only.peak.stretchedEdges>0);
+ const combined=await auditRigTimeline(scene,mesh,state,clip);
+ assert.equal(combined.peak.stretchedEdges,0);
+ assert.equal(combined.risky,0);
+ assert.deepEqual(b1.position.toArray(),rest.position);
+});
