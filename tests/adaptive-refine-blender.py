@@ -2,7 +2,9 @@
 import bpy, json, sys
 from pathlib import Path
 
-source, refined = [Path(path) for path in sys.argv[sys.argv.index('--')+1:]]
+args = sys.argv[sys.argv.index('--')+1:]
+source, refined = map(Path, args[:2])
+uv_count = int(args[2]) if len(args) > 2 else 2
 
 def model(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -36,11 +38,12 @@ bpy.ops.sculpt.dynamic_topology_toggle()
 bpy.ops.object.mode_set(mode='OBJECT')
 blender=capture(ob)
 sculta=capture(model(refined))
-assert len(original['uvs'])==2 and sculta['uvs']==original['uvs']
+assert len(original['uvs'])==uv_count and sculta['uvs']==original['uvs']
 assert sculta['colors']==original['colors'] and sculta['colors']
 assert sculta['alphaRange']==original['alphaRange']
-assert original['faces']==3200 and sculta['faces']==3192
-assert original['vertices']==1681 and sculta['vertices']==1677
+segments = int(args[3]) if len(args) > 3 else 40
+assert original['faces']==2*segments**2 and sculta['faces']==original['faces']-8
+assert original['vertices']==(segments+1)**2 and sculta['vertices']==original['vertices']-4
 assert original['faces']==blender['faces'] # Toggling did not apply a mesh edit.
 assert sculta['imageBindings']==original['imageBindings']
 print('MATCHED_REFINE',json.dumps({'blenderVersion':bpy.app.version_string,'source':original,'blenderDyntopoToggled':blender,'scultaLocalRefine':sculta},sort_keys=True))

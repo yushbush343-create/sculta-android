@@ -517,3 +517,48 @@ test('independent wrapped torus shells reduce without losing either hole or coll
  assert.deepEqual(recovered.shellVoxels,out.shellVoxels);
  assert.ok(recovered.uvBudgetRetried>0);
 });
+
+for(const mode of [{hierarchicalField:true},{mixedCells:true},{hierarchicalField:true,mixedCells:true}]){
+ test('shared lattice preserves each detached solid independently '+JSON.stringify(mode),async()=>{
+  const part=pairedBoxes(1,3),original=part.positions.slice();
+  const out=await sparse.runSparsePreviewInWorker([part],24,10000,true,{...mode,signMode:'scanline'});
+  assert.equal(out.sharedShellCount,2);
+  assert.equal(buildSculptConnectivity(out.positions,out.indices).boundaryCount,0);
+  const sums=[0,0];
+  for(let i=0;i<out.indices.length;i+=3){
+   const [a,b,c]=Array.from(out.indices.slice(i,i+3),id=>new T.Vector3().fromArray(out.positions,id*3));
+   const slot=Number(a.x>1.75);
+   assert.equal(Number(b.x>1.75),slot);
+   assert.equal(Number(c.x>1.75),slot);
+   sums[slot]+=a.dot(b.cross(c))/6;
+  }
+  assert.ok(Math.abs(sums[0]-8)<1e-5&&Math.abs(sums[1]-1)<1e-5,String(sums));
+  assert.deepEqual(part.positions,original);
+  await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.5,0)],24,10000,true,mode),/nested|separated/);
+  await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.02,3)],16,10000,true,mode),/Separate shell grids/);
+ });
+}
+
+test('shared hierarchical field supports eight detached solids and refuses a ninth or an inverted island',async()=>{
+ const cubes=count=>{
+  const positions=[],indices=[];
+  for(let i=0;i<count;i++){
+   const cube=new T.BoxGeometry(1,1,1);
+   cube.translate((i&1)*2,((i>>1)&1)*2,(i>>2)*2);
+   const offset=positions.length/3;
+   positions.push(...cube.attributes.position.array);
+   indices.push(...Array.from(cube.index.array,v=>v+offset));
+  }
+  return {positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+ };
+ const options={hierarchicalField:true,mixedCells:true};
+ const preview=part=>sparse.runSparsePreviewInWorker([part],16,12000,true,options);
+ const result=await preview(cubes(8));
+ assert.equal(result.sharedShellCount,8);
+ assert.equal(closedShellSignature(result.positions,result.indices),Array(8).fill('2:1').join(','));
+ assert.ok(Math.abs(result.volume-8)<1e-5);
+ await assert.rejects(preview(cubes(9)),/two to eight/);
+ const inward=cubes(2);
+ inward.indices.subarray(36).reverse();
+ await assert.rejects(preview(inward),/outward/);
+});

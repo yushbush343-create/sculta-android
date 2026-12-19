@@ -1,6 +1,6 @@
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
-import {packMeshRenderIndices} from './mesh-render-data.mjs';
+import {packMeshRenderIndices,prepareMeshRenderData} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
@@ -57,6 +57,57 @@ function packedFloatData(attribute){
 }
 function isPackedFloat(attribute){
   return attribute?.array instanceof Float32Array&&!attribute.isInterleavedBufferAttribute&&!attribute.normalized;
+}
+
+// Build a private index for triangle lists. Preserve attribute seams and
+// the original corner order for history. Never weld by proximity.
+function indexAdaptiveCorners(data){
+  const count=data.positions.length/3,indices=new Uint16Array(count);
+  // Face normals diverge after a dab. Rebuild them from the new faces and
+  // retain the original corner normals only for exact undo.
+  const fields=Object.keys(data).filter(key=>key!=='indices'&&key!=='cornerNormals');
+  const buffers=fields.map(key=>[key,data[key],data[key].length/count]);
+  const first=[],ids=new Map();
+  for(let i=0;i<count;i++){
+    let key='';
+    for(const [,values,width] of buffers){
+      for(let k=0;k<width;k++)key+=values[i*width+k]+',';
+    }
+    if(!ids.has(key)){ids.set(key,first.length);first.push(i);}
+    indices[i]=ids.get(key);
+  }
+  const result={indices};
+  for(const [key,values,width] of buffers){
+    const packed=new Float32Array(first.length*width);
+    for(let i=0;i<first.length;i++)
+      for(let k=0;k<width;k++)packed[i*width+k]=values[first[i]*width+k];
+    result[key]=packed;
+  }
+  return result;
+}
+
+function validateAdaptiveTangents(values,count){
+  if(!(values instanceof Float32Array)||values.length!==count*4)
+    throw new Error('Invalid adaptive tangent count.');
+  for(let i=0;i<values.length;i+=4){
+    const x=values[i],y=values[i+1],z=values[i+2];
+    if(!(Math.abs(x*x+y*y+z*z-1)<.002)||Math.abs(values[i+3])!==1)
+      throw new Error('Adaptive refinement needs valid tangent frames and noncollapsed UVs.');
+  }
+}
+
+function buildAdaptiveTangents(data,prepared){
+  // Generate in isolation so a degenerate chart cannot damage live geometry.
+  const temp=new THREE.BufferGeometry();
+  temp.setAttribute('position',new THREE.BufferAttribute(data.positions,3));
+  temp.setAttribute('uv',new THREE.BufferAttribute(data.uv,2));
+  temp.setIndex(new THREE.BufferAttribute(data.indices,1));
+  if(prepared)temp.setAttribute('normal',new THREE.BufferAttribute(prepared.normals,3));
+  else temp.computeVertexNormals();
+  temp.computeTangents();
+  const tangents=temp.attributes.tangent.array;
+  validateAdaptiveTangents(tangents,data.positions.length/3);
+  return tangents;
 }
 
 function rememberAdaptiveDab(stroke,center){
@@ -1138,7 +1189,7 @@ export class ScultaViewport {
            this.sculptStroke||this.selectedObject!==mesh)return;
         try{this.requireAdaptiveMesh(mesh);}
         catch{return;}
-        if(mesh.geometry.attributes.position.count>20000||mesh.geometry.index.count>120000)return;
+        if(mesh.geometry.attributes.position.count>20000||mesh.geometry.index?.count>120000)return;
         this.adaptiveWorker??=new SculptTopologyWorker();
         this.adaptiveWorker.prewarm?.();
       };
@@ -1162,38 +1213,55 @@ export class ScultaViewport {
     const g=mesh.geometry, mask=mesh.userData.scultaMask;
     // Borrow standard render buffers for synchronous reads. The worker client
     // makes its own transfer copies; version checks guard the eventual apply.
-    const indices=g.index.array;
+    const indices=g.index?.array??new Uint32Array(0);
     const faceIds=regions.get(g)?.ids,materialIds=projectMaterialIds(mesh);
     const data={positions:g.attributes.position.array,
       indices:indices instanceof Uint32Array||packed&&indices instanceof Uint16Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),
       ...(faceIds?{faceIds}:{}),...(materialIds?{materialIds}:{})};
-    for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
+    for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1'],['uv2','uv2'],['uv3','uv3']]){
       const input=g.attributes[attribute];
       if(!input)continue;
       data[key]=isPackedFloat(input)?input.array:packedFloatData(input);
     }
+    if(!g.index&&g.attributes.normal)data.cornerNormals=g.attributes.normal.array;
+    if(!packed&&g.attributes.tangent)data.tangents=g.attributes.tangent.array;
     return data;
   }
 
   requireAdaptiveMesh(mesh){
     const g=mesh?.geometry;
-    if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
+    if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g||
       !isPackedFloat(g.attributes.position)||g.attributes.position.itemSize!==3||
-      Object.keys(g.attributes).some(k=>!['position','normal','color','uv','uv1'].includes(k))||
+      Object.keys(g.attributes).some(k=>!['position','normal','tangent','color','uv','uv1','uv2','uv3'].includes(k))||
       g.attributes.color&&(![3,4].includes(g.attributes.color.itemSize)||g.attributes.color.count!==g.attributes.position.count)||
-      [g.attributes.uv,g.attributes.uv1].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
-      g.attributes.uv1&&!g.attributes.uv||
+      [g.attributes.uv,g.attributes.uv1,g.attributes.uv2,g.attributes.uv3].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
+      g.attributes.uv1&&!g.attributes.uv||g.attributes.uv2&&!g.attributes.uv1||g.attributes.uv3&&!g.attributes.uv2||
       Object.keys(g.morphAttributes).length||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||
       levelsFor.has(mesh))
-      throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no subdivision levels or modifiers.');
+      throw new Error('Adaptive refine needs an indexed static mesh with up to four consecutive UV sets and no subdivision levels or modifiers.');
+    if(!g.index){
+      const {position,normal,tangent}=g.attributes;
+      if(!position.count||position.count%3||position.count>20000||
+        tangent||Array.isArray(mesh.material)||regions.has(g)||layersFor.has(mesh)||
+        normal&&(!isPackedFloat(normal)||normal.itemSize!==3||normal.count!==position.count)||
+        mesh.userData.scultaMask&&mesh.userData.scultaMask.length!==position.count)
+        throw new Error('Unindexed refinement needs complete triangles, at most 20,000 corners, one material and no tangent, layer or face sets.');
+    }
     const blocked=sculptLayerShapeBlock(layersFor.get(mesh));
     if(blocked)throw new Error(blocked);
     projectMaterialIds(mesh);
-    const channels=[g.attributes.uv,g.attributes.uv1];
+    const channels=[g.attributes.uv,g.attributes.uv1,g.attributes.uv2,g.attributes.uv3];
     const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
-    if(materials.some(material=>Object.values(material??{}).some(value=>value?.isTexture&&!channels[value.channel??0])))
-      throw new Error('Adaptive refine supports textures on UV sets 0 and 1 only.');
+    const tangent=g.attributes.tangent;
+    if(tangent){
+      if(!channels[0]||!isPackedFloat(tangent)||tangent.itemSize!==4||
+        materials.some(m=>m?.normalMap?.channel>0||m?.clearcoatNormalMap?.channel>0))
+        throw new Error('Adaptive tangent frames require packed float tangents and UV0 normal maps.');
+      validateAdaptiveTangents(tangent.array,g.attributes.position.count);
+    }
+    if(materials.some(material=>Object.values(material??{}).some(value=>value?.isTexture&&(!Number.isInteger(value.channel??0)||(value.channel??0)<0||(value.channel??0)>3||!channels[value.channel??0]))))
+      throw new Error('Adaptive refine supports textures on available UV sets 0 through 3 only.');
   }
 
   getEditableTopology(mesh){
@@ -1207,10 +1275,15 @@ export class ScultaViewport {
 
   applyAdaptiveMesh(mesh,data,prepared){
     const colors=data.colors,width=colors?.length/(data.positions.length/3);
-    if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)))throw new TypeError('Invalid adaptive color buffers.');
-    const {uv,uv1}=data;
-    if([uv,uv1].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2)))
+    const normalized=v=>Number.isFinite(v)&&v>=0&&v<=1;
+    if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)||!colors.every(normalized)))
+      throw new TypeError('Invalid adaptive color buffers.');
+    if(data.mask&&(!(data.mask instanceof Float32Array)||data.mask.length!==data.positions.length/3||!data.mask.every(normalized)))
+      throw new TypeError('Invalid adaptive mask buffers.');
+    const {uv,uv1,uv2,uv3}=data;
+    if(uv1&&!uv||uv2&&!uv1||uv3&&!uv2||[uv,uv1,uv2,uv3].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2||!v.every(Number.isFinite))))
       throw new TypeError('Invalid adaptive UV buffers.');
+    if(data.tangents)validateAdaptiveTangents(data.tangents,data.positions.length/3);
     const region=regions.get(mesh.geometry),faceIds=data.faceIds,materialIds=data.materialIds;
     const grouped=Array.isArray(mesh.material);
     if(grouped!==Boolean(materialIds)||grouped&&(!(materialIds instanceof Uint8Array)||
@@ -1219,20 +1292,31 @@ export class ScultaViewport {
     if(faceIds&&(!(faceIds instanceof Uint8Array)||faceIds.length!==data.indices.length/3||
       region&&!faceIds.includes(region.selected)))throw new Error('Invalid face sets for adaptive refine.');
     if(region)clearRegions(mesh.geometry);
-    this.replaceMeshBuffers(mesh,data.positions,packMeshRenderIndices(data.indices,data.positions.length/3),uv,prepared,{adaptive:true});
+    this.replaceMeshBuffers(mesh,data.positions,data.indices.length?packMeshRenderIndices(data.indices,data.positions.length/3):null,uv,prepared,{adaptive:true});
+    if(!data.indices.length){
+      if(data.cornerNormals)mesh.geometry.setAttribute('normal',new THREE.BufferAttribute(data.cornerNormals,3));
+      else mesh.geometry.deleteAttribute('normal');
+    }
     if(grouped)assignTriangleMaterialGroups(mesh.geometry,materialIds);
     if(faceIds)regions.set(mesh.geometry,{ids:faceIds,selected:region?.selected??faceIds[0],
       hidden:new Set(region?.hidden),only:region?.only??false});
     if(!uv)mesh.geometry.deleteAttribute('uv');
     if(uv1)mesh.geometry.setAttribute('uv1',new THREE.BufferAttribute(uv1,2));
     else mesh.geometry.deleteAttribute('uv1');
+    if(uv2)mesh.geometry.setAttribute('uv2',new THREE.BufferAttribute(uv2,2));
+    else mesh.geometry.deleteAttribute('uv2');
+    if(uv3)mesh.geometry.setAttribute('uv3',new THREE.BufferAttribute(uv3,2));
+    else mesh.geometry.deleteAttribute('uv3');
+    if(data.tangents)mesh.geometry.setAttribute('tangent',new THREE.BufferAttribute(data.tangents,4));
+    else mesh.geometry.deleteAttribute('tangent');
     if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     else mesh.geometry.deleteAttribute('color');
     if(data.mask)mesh.userData.scultaMask=data.mask;
     else delete mesh.userData.scultaMask;
     this.updateSculptMaskDisplay(mesh);
     this.topologyByObject.delete(mesh.uuid);
-    (this.adaptiveDirtyTopology??=new WeakSet()).add(mesh);
+    if(mesh.geometry.index)(this.adaptiveDirtyTopology??=new WeakSet()).add(mesh);
+    else this.adaptiveDirtyTopology?.delete(mesh);
     this.sculptSpatialCache?.clear();
     this.sculptNormalCache=null;
     this.selectionBox?.update();
@@ -1250,10 +1334,13 @@ export class ScultaViewport {
     const axes=this.sculptSettings.symmetry, captured=anchor.mirror?.axes??(anchor.mirror?[anchor.mirror]:[]);
     if(axes.length!==captured.length||captured.some(({axis})=>!axes.includes(axis)))
       throw new Error('Make a new stroke with the current mirror settings first.');
-    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1;
+    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1,u2=g.attributes.uv2,u3=g.attributes.uv3;
     const version=attr=>attr?.version??attr?.data?.version;
-    const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
-    const source=this.adaptiveMeshData(mesh,{packed:true}),mask=source.mask?.slice(),region=regions.get(g);
+    const pv=p.version,iv=i?.version,cv=version(c),uv=version(u),uv1=version(u1),uv2=version(u2),uv3=version(u3);
+    const tangent=g.attributes.tangent,savedTangents=tangent?.array.slice();
+    const raw=this.adaptiveMeshData(mesh,{packed:true}),mask=raw.mask?.slice(),region=regions.get(g);
+    const corners=i?null:structuredClone(raw);
+    const source=i?raw:indexAdaptiveCorners(corners);
     const sourceMaterials=Array.isArray(mesh.material)?mesh.material.slice():null,layerState=layersFor.get(mesh);
     const faceIds=source.faceIds?.slice(),hidden=region?[...region.hidden]:[];
     const selected=region?.selected,only=region?.only;
@@ -1269,8 +1356,10 @@ export class ScultaViewport {
       const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
-        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv||g.attributes.uv1!==u1||version(u1)!==uv1)
+        g.index!==i||p.version!==pv||i?.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv||g.attributes.uv1!==u1||version(u1)!==uv1||g.attributes.uv2!==u2||version(u2)!==uv2||g.attributes.uv3!==u3||version(u3)!==uv3)
         throw new DOMException('Sculpting state changed.','AbortError');
+      if(tangent!==g.attributes.tangent||savedTangents?.some((v,j)=>!Object.is(v,tangent.array[j])))
+        throw new DOMException('Sculpt tangents changed.','AbortError');
       const liveMask=mesh.userData.scultaMask;
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
         throw new DOMException('Mask changed.','AbortError');
@@ -1288,6 +1377,19 @@ export class ScultaViewport {
       validateTopologyWorkerResult(result,source,options);
       const outcome={operations:result.operations,budgetLimited:result.budgetLimited,splitOnly:!!layerState};
       if(!result.operations)return outcome;
+      // Attribute versions only track edits that set needsUpdate. Re-read
+      // normalized/interleaved channels as well as borrowed render buffers.
+      const live=this.adaptiveMeshData(mesh,{packed:true});
+      for(const key of ['positions','indices','colors','uv','uv1','uv2','uv3','cornerNormals']){
+        const expected=(corners??result.input)?.[key],current=live[key];
+        if(!expected&&!current)continue;
+        if(!expected||!current||expected.length!==current.length)
+          throw new DOMException('Sculpt buffers changed.','AbortError');
+        for(let j=0;j<expected.length;j++){
+          if(!Object.is(expected[j],current[j]))
+            throw new DOMException('Sculpt buffers changed.','AbortError');
+        }
+      }
       // Up to 30 sculpt history entries may be retained. Refuse an adaptive
       // edit that cannot keep a bounded undo entry before touching the mesh.
       let data=result.mesh,prepared=result.render,nextLayers;
@@ -1303,7 +1405,11 @@ export class ScultaViewport {
           prepared=undefined;
         }
       }
-      const delta=createSculptTopologyDelta(source,data,{maxBytes:1024*1024});
+      if(savedTangents){
+        source.tangents=savedTangents;
+        data={...data,tangents:buildAdaptiveTangents(data,prepared)};
+      }
+      const delta=createSculptTopologyDelta(corners??source,data,{maxBytes:1024*1024});
       this.applyAdaptiveMesh(mesh,data,prepared);
       if(nextLayers)layersFor.set(mesh,nextLayers);
       this.recordSculptEdit({mesh,adaptiveDelta:delta,...(nextLayers?{adaptiveSplitParents:result.splitParents}:{})});
@@ -1573,6 +1679,7 @@ export class ScultaViewport {
     if (!entry) return false;
     if (this.sculptStroke) return false;
     const { mesh } = entry;
+    if(entry.adaptiveDelta)this.requireAdaptiveMesh(mesh);
     const state = levelsFor.get(mesh);
     const restoredLayer=entry.layerDab?applyLayerDab(layersFor.get(mesh),entry.layerDab,direction):null;
     const restoredBase=entry.coarseLayerBase?applyLayerBasePatch(layersFor.get(mesh)?.base,entry.coarseLayerBase,direction):null;
@@ -1589,7 +1696,7 @@ export class ScultaViewport {
         remapLayerSplits(layersFor.get(mesh),entry.adaptiveSplitParents,data.positions.length,direction);
       if(nextLayers&&compose(nextLayers).some((v,i)=>!Object.is(v,data.positions[i])))
         throw new Error('Cannot restore sculpt layers on a mismatched mesh.');
-      this.applyAdaptiveMesh(mesh,data);
+      this.applyAdaptiveMesh(mesh,data,data.indices.length?prepareMeshRenderData(data):undefined);
       if(nextLayers)layersFor.set(mesh,nextLayers);
     }
     else if (entry.regionEdit) restoreRegionHistory(mesh.geometry,direction === 'undo' ? entry.before : entry.after);

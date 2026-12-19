@@ -130,7 +130,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
         const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':'')+(data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
-        const gridLabel=data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
+        const gridLabel=data.sharedShellCount?` · ${data.sharedShellCount} solids on one grid`:data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
         const fieldLabel=data.hierarchicalStats?` · Hierarchical field: ${data.hierarchicalStats.samples} signed samples`+
           (data.hierarchicalStats.analyticSamples?` (${data.hierarchicalStats.analyticSamples} from certified planes)`:'')+
           (data.hierarchicalStats.compactedBlocks?` · ${data.hierarchicalStats.compactedBlocks} compact field blocks`:''):'';

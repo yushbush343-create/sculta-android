@@ -356,12 +356,14 @@ test('topology delta budget counts both directions and rejects a mesh before app
  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
 });
-test('topology delta budget is shared across geometry, mask, RGB and UV fields',()=>{
- const before={...square(),mask:new Float32Array(4),colors:new Float32Array(12),uv:new Float32Array(8)};
- const after={...before,mask:new Float32Array(4).fill(1),colors:new Float32Array(12).fill(.75),uv:new Float32Array(8).fill(.5)};
- // 32 mask bytes + 96 RGB bytes + 64 UV bytes, including both directions.
- assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:191}),/undo budget/i);
- const delta=dyn.createSculptTopologyDelta(before,after,{maxBytes:192});
+test('topology delta budget is shared across geometry, mask, RGB and all UV fields',()=>{
+ const before={...square(),mask:new Float32Array(4),colors:new Float32Array(12),uv:new Float32Array(8),
+  uv1:new Float32Array(8),uv2:new Float32Array(8)};
+ const after={...before,mask:new Float32Array(4).fill(1),colors:new Float32Array(12).fill(.75),
+  uv:new Float32Array(8).fill(.5),uv1:new Float32Array(8).fill(.25),uv2:new Float32Array(8).fill(.75)};
+ // 32 mask bytes + 96 RGB bytes + 192 UV bytes, including both directions.
+ assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:319}),/undo budget/i);
+ const delta=dyn.createSculptTopologyDelta(before,after,{maxBytes:320});
  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
  assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:-1}),/invalid topology delta budget/i);
 });
@@ -399,6 +401,24 @@ test('adaptive dual UV sets interpolate separately and protect orientation in bo
  assert.throws(()=>new SculptStableFaces(withoutBase),/UV set 0/i);
 });
 
+test('adaptive third UV set interpolates, validates orientation, and survives delta undo/redo',()=>{
+ const base=uvGrid(),mesh={...base,uv1:base.uv.map((v,i)=>i%2?1+v:1-v),
+  uv2:base.uv.map(v=>.25+.5*v)};
+ const options={center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
+ const split=tessellateSculptRegion(mesh,options);
+ assert.equal(split.operations,1);
+ assert.deepEqual(Array.from(split.mesh.uv2.slice(-2)),[.4375,.4375]);
+ const history=new dyn.SculptTopologyDeltaHistory(mesh);
+ history.commit(split.mesh);assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),split.mesh);
+ const local=new SculptStableFaces(mesh);local.collapse(6,7);
+ assert.deepEqual(Array.from(local.current().uv2.slice(12,14)),[.4375,.375]);
+ const flat={...mesh,uv2:new Float32Array(mesh.uv2.length)};
+ assert.throws(()=>new SculptStableFaces(flat).split(6,12),/degenerate UV/i);
+ assert.throws(()=>new SculptStableFaces({...mesh,uv2:new Float32Array(49)}),/UV coordinates/i);
+ const {uv1,...missingSecondSet}=mesh;
+ assert.throws(()=>new SculptStableFaces(missingSecondSet),/UV set 1/i);
+});
+
 test('topology history refuses changed indices outside every saved delta block',()=>{
  const positions=[],indices=[];
  for(let i=0;i<24;i++){
@@ -425,10 +445,11 @@ test('seeded textured brush sequences keep valid topology and rewind every retai
   // Deterministic test data, not a production random source.
   let word=seed;
   const random=()=>((word=(Math.imul(word,1664525)+1013904223)>>>0)/2**32);
-  const n=8,positions=[],indices=[],uv=[],uv1=[],colors=[],mask=[];
+  const n=8,positions=[],indices=[],uv=[],uv1=[],uv2=[],colors=[],mask=[];
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
    positions.push(x,y,(random()-.5)*.1);
    uv.push(x/(n-1),y/(n-1));uv1.push(1-x/(n-1),y/(n-1));
+   uv2.push(.125+.5*x/(n-1),.125+.5*y/(n-1));
    colors.push(x/(n-1),y/(n-1),.25,.75);
    mask.push(x===3&&y===3?.75:0);
   }
@@ -436,7 +457,7 @@ test('seeded textured brush sequences keep valid topology and rewind every retai
    const v=y*n+x;indices.push(v,v+1,v+n+1,v,v+n+1,v+n);
   }
   let mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),uv:Float32Array.from(uv),
-   uv1:Float32Array.from(uv1),colors:Float32Array.from(colors),mask:Float32Array.from(mask)};
+   uv1:Float32Array.from(uv1),uv2:Float32Array.from(uv2),colors:Float32Array.from(colors),mask:Float32Array.from(mask)};
   const protectedId=3*n+3,protectedPoint=mesh.positions.slice(3*protectedId,3*protectedId+3);
   const limit=16000,history=new dyn.SculptTopologyDeltaHistory(mesh,24,limit),snapshots=[mesh];
   let splits=0,collapses=0;
@@ -593,4 +614,50 @@ test('topology history detects out-of-band paint, UV and label edits outside ret
   assert.throws(()=>dyn.applySculptTopologyDelta(drift,delta,'before'),new RegExp('no longer matches.*'+key));
  }
  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+});
+
+test('shifted history tails round-trip in either direction across block boundaries',()=>{
+ for(const at of [0,1,31,32,33,64,95,96]){
+  const a=Float32Array.from({length:96},(_,i)=>i===80?-0:i);
+  const b=Float32Array.from([...a.slice(0,at),-.5,...a.slice(at)]);
+  for(const [from,to] of [[a,b],[b,a]]){
+   const before={...square(),mask:from},after={...square(),mask:to};
+   const delta=dyn.createSculptTopologyDelta(before,after);
+   const bytes=delta.flatMap(([,field])=>field.runs).reduce((total,run)=>
+    total+run.before.byteLength+run.after.byteLength,0);
+   assert.ok(bytes<=4*63);
+   assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:bytes-1}),/undo budget/);
+   assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+   assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+  }
+ }
+});
+
+test('small index values pack into unsigned shorts without truncating larger mesh history',()=>{
+ for(const max of [65535,65536]){
+  const before=square(),after=square();
+  after.indices[0]=max;
+  const delta=dyn.createSculptTopologyDelta(before,after);
+  const run=delta.find(([key])=>key==='indices')[1].runs[0];
+  assert.equal(run.after.BYTES_PER_ELEMENT,max===65535?2:4);
+  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+ }
+});
+
+test('initial brush scan reuses validated edges and discards them on any topology patch',()=>{
+ const local=new SculptStableFaces(square()),read=Map.prototype.get;
+ let lookups=0,initial;
+ try{
+  Map.prototype.get=function(id){lookups++;return read.call(this,id);};
+  initial=local.candidates([[.5,.5,0]],2,.3);
+ }finally{Map.prototype.get=read;}
+ assert.equal(lookups,0);
+ const edges=result=>result.candidates.map(({a,b})=>[a,b]).sort();
+ assert.deepEqual(edges(initial),edges(local.candidates([[.5,.5,0]],2,.3)));
+ const edited=new SculptStableFaces(square());
+ edited.split(0,2);
+ const updated=edited.candidates([[.5,.5,0]],2,.3);
+ assert.equal(updated.examined,8);
+ assert.ok(!edges(updated).some(([a,b])=>a===0&&b===2));
 });

@@ -123,7 +123,7 @@ function finish(job,band,preserve,emit,prepared){
   throw new SparseCapacityError('Sparse preview would change the closed shell topology. '+
    (separate?'Try Separate shell grids for these detached parts.':'Try a finer grid.'));
  }
- const volume=volumeAndScale(job.source,{positions,indices},job.plan.center,preserve);
+ const volume=job.sharedShells?restoreSharedVolumes(job,{positions,indices},preserve):volumeAndScale(job.source,{positions,indices},job.plan.center,preserve);
  emit({stage:'surface',completed:1,total:1});
  return projectAttributes(job,{positions,indices,...volume},emit,prepared?.charts,prepared?.rejectCollapsedUv);
 }
@@ -155,9 +155,7 @@ function shellGroups({positions,indices}){
  return {faces,groups};
 }
 
-function splitShells(source,resolution,budget){
- const {positions}=source,{faces,groups}=shellGroups(source),shells=[];
- for(const queue of groups){
+function extractShell(positions,faces,queue){
   const points=[],corners=[],ids=new Map();
   for(const face of queue)for(const id of faces[face]){
    if(!ids.has(id)){
@@ -166,16 +164,64 @@ function splitShells(source,resolution,budget){
    corners.push(ids.get(id));
   }
   const mesh={positions:Float32Array.from(points),indices:Uint32Array.from(corners)};
+  return {mesh,slots:[...ids.keys()],euler:ids.size-queue.length/2};
+}
+
+function splitShells(source,resolution,budget,topology=shellGroups(source)){
+ const {positions}=source,{faces,groups}=topology,shells=[];
+ for(const queue of groups){
+  const {mesh,euler}=extractShell(positions,faces,queue);
   const plan=planRemesh([mesh],resolution,budget,{estimateScanlines:false});
   const bounds=shellBounds(mesh.positions);
   if(!(getVolume(mesh.positions,mesh.indices,plan.center,true)>0))
    throw Error('Separate shell grids need outward-facing closed solids, not cavities.');
   for(const other of shells)if(separation(bounds,other.bounds)<=2*(plan.voxel+other.plan.voxel))
    throw Error('Separate shell grids need well-separated bounds; turn them off for overlapping, nested or nearby shells.');
-  shells.push({mesh,plan,bounds,sourceFaces:queue,euler:ids.size-queue.length/2});
+  shells.push({mesh,plan,bounds,sourceFaces:queue,euler});
  }
  if(shells.length<2)throw Error('Separate shell grids need at least two separated solids in one mesh.');
  return shells;
+}
+
+// A common grid can preserve relative placement only when the islands are
+// resolved separately. Never match by traversal order or aggregate volume.
+function sharedGridShells(job){
+ const topology=shellGroups(job.source);
+ if(topology.groups.length===1)return;
+ const shells=splitShells(job.source,job.resolution,job.budget,topology);
+ const voxel=job.plan.voxel;
+ for(const [i,shell] of shells.entries()){
+  const {min,max}=shell.bounds;
+  if(min.some((lo,k)=>max[k]-lo<2*voxel)||
+     shells.slice(0,i).some(other=>separation(shell.bounds,other.bounds)<=2*voxel))
+   throw new SparseCapacityError('Shared grid cannot resolve these solids. Try Separate shell grids or a finer grid.');
+ }
+ return shells;
+}
+
+function restoreSharedVolumes(job,surface,preserve){
+ const sources=new Set(job.sharedShells),finished=[];
+ let originalVolume=0,volume=0;
+ const invalid=()=>new SparseCapacityError('Shared reconstruction changed a solid. Try Separate shell grids or a finer grid.');
+ const topology=shellGroups(surface);
+ if(topology.groups.length!==sources.size)throw invalid();
+ for(const queue of topology.groups){
+  const {mesh,slots,euler}=extractShell(surface.positions,topology.faces,queue);
+  const bounds=shellBounds(mesh.positions);
+  const matches=[...sources].filter(s=>s.euler===euler&&['min','max'].every(side=>
+   bounds[side].every((v,k)=>Math.abs(s.bounds[side][k]-v)<=job.plan.voxel)));
+  if(matches.length!==1)throw invalid();
+  const source=matches[0],center=source.plan.center;
+  sources.delete(source);
+  if(!(getVolume(mesh.positions,mesh.indices,center,true)>0))throw invalid();
+  const size=volumeAndScale(source.mesh,mesh,center,preserve);
+  const scaled=shellBounds(mesh.positions);
+  if(finished.some(other=>separation(scaled,other)<=0))throw invalid();
+  finished.push(scaled);
+  originalVolume+=size.originalVolume;volume+=size.volume;
+  if(preserve)slots.forEach((id,i)=>surface.positions.set(mesh.positions.subarray(i*3,i*3+3),id*3));
+ }
+ return {originalVolume,volume,sharedShellCount:finished.length};
 }
 
 function divideShellBudget(counts,budget){
@@ -317,9 +363,8 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
    if(hierarchicalField&&(adaptiveDensity||runShard))
     throw Error('Hierarchical sampling cannot combine with flat-detail reduction or parallel signing.');
+   if((hierarchicalField||mixedCells)&&!localShells)job.sharedShells=sharedGridShells(job);
    if(hierarchicalField&&!localShells){
-    if(shellGroups(job.source).groups.length!==1)
-     throw Error('Hierarchical sampling requires one connected closed shell.');
     const {band,surface:prepared,sourceShape}=hierarchicalGrid(job.source,job.plan,cells,budget,mixedCells,options.onProgress);
     return {...finish({...job,sourceShape},band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
      ...(mixedCells?{mixedCells:{coarseCells:prepared.coarseCells,fineCells:prepared.fineCells},rawTriangles:prepared.rawTriangles,
@@ -328,8 +373,6 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    }
    if(mixedCells&&adaptiveDensity)
     throw Error('Mixed-size cells support no other density mode.');
-   if(mixedCells&&!localShells&&shellGroups(job.source).groups.length!==1)
-    throw Error('Mixed-size cells require one connected closed shell.');
    if(adaptiveDensity&&!localShells&&job.uvCharts?.internalSeams&&job.uvCharts.chartCount!==1)throw Error('Textured reduction needs a single chart when the source has wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});

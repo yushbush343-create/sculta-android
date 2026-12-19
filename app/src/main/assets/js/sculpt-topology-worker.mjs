@@ -5,12 +5,14 @@ import { tessellateSculptRegion, tessellateMirroredSculptRegion, validateAdaptiv
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
 export function checkTopologyWorkerInputs(mesh,options){
- if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','faceIds','materialIds'].includes(k))||
+ if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','uv2','uv3','faceIds','materialIds'].includes(k))||
    !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array||mesh.indices instanceof Uint16Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array)||
-   mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||
+   mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||mesh.uv2!==undefined&&!(mesh.uv2 instanceof Float32Array)||mesh.uv3!==undefined&&!(mesh.uv3 instanceof Float32Array)||
    mesh.faceIds!==undefined&&(!(mesh.faceIds instanceof Uint8Array)||mesh.faceIds.length!==mesh.indices.length/3))throw new TypeError('Unsupported topology worker buffers.');
- if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES||mesh.uv1?.length>2*MAX_VERTICES)
+ if(mesh.uv1!==undefined&&mesh.uv===undefined||mesh.uv2!==undefined&&mesh.uv1===undefined||mesh.uv3!==undefined&&mesh.uv2===undefined)
+  throw new TypeError('UV sets must be consecutive from set 0.');
+ if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES||mesh.uv1?.length>2*MAX_VERTICES||mesh.uv2?.length>2*MAX_VERTICES||mesh.uv3?.length>2*MAX_VERTICES)
   throw new RangeError('Topology worker mesh limit is 20,000 vertices or 40,000 triangles.');
  if(mesh.materialIds!==undefined&&(!(mesh.materialIds instanceof Uint8Array)||mesh.materialIds.length!==mesh.indices.length/3||mesh.materialIds.some(id=>id>7)))
   throw new Error('Invalid adaptive material groups.');
@@ -66,34 +68,63 @@ export function runTopologyJob({mesh,options}){
 // Compare the protected triangle multiset by oriented corner payload instead.
 function validateProtectedTriangles(input,output,labels){
  if(!labels?.length)return;
- const protectedIds=new Uint8Array(256),counts=new Map(),cornerKeys=new Map();
+ const protectedIds=new Uint8Array(256),counts=new Map(),cornerHeads=new Map();
  for(const label of labels)protectedIds[label]=1;
- const value=new Float32Array(1),bits=new Uint16Array(value.buffer);
+ const fields=['positions','mask','colors','uv','uv1','uv2','uv3'];
+ // Hashes only narrow the candidate set; exact word comparison below makes
+ // collisions harmless and keeps signed zero distinct.
+ function wordFields(mesh){
+  const vertices=mesh.positions.length/3;
+  return fields.flatMap((name)=>{
+   const values=mesh[name];
+   if(!values)return [];
+   const width=name==='positions'?3:name==='mask'?1:name.startsWith('uv')?2:values.length/vertices;
+   return [[new Uint32Array(values.buffer,values.byteOffset,values.length),width]];
+  });
+ }
+ const wordSources=[wordFields(input),wordFields(output)],representativeSource=[],representativeVertex=[],nextCollision=[];
+ const cornersBySource=wordSources.map((_,source)=>new Uint32Array((source?output:input).positions.length/3));
  const before=(x,y,z,w)=>x<z||x===z&&y<=w;
- function scan(mesh,increment){
-  const {positions,indices,faceIds,materialIds,mask,colors,uv,uv1}=mesh;
-  const width=colors?.length/(positions.length/3),corners=new Uint32Array(positions.length/3);
-  // Encode exact Float32 words rather than allocating decimal strings for
-  // every coordinate. Two UTF-16 units per number preserve signed zero.
-  function word(v){value[0]=v;return String.fromCharCode(bits[0],bits[1]);}
-  function corner(id){
-   let key=corners[id];
-   if(key===0){
-    const xyz=id*3,xy=id*2;
-    let payload=word(positions[xyz])+word(positions[xyz+1])+word(positions[xyz+2]);
-    if(mask)payload+=word(mask[id]);
-    if(colors)for(let c=0;c<width;c++)payload+=word(colors[id*width+c]);
-    if(uv)payload+=word(uv[xy])+word(uv[xy+1]);
-    if(uv1)payload+=word(uv1[xy])+word(uv1[xy+1]);
-    key=cornerKeys.get(payload);
-    if(key===undefined){key=cornerKeys.size+1;cornerKeys.set(payload,key);}
-    corners[id]=key;
-   }
-   return key;
+ function hashCorner(fields,id){
+  let hash=0x811c9dc5;
+  for(const [words,width] of fields){
+   const start=id*width;
+   for(let component=0;component<width;component++)hash=Math.imul(hash^words[start+component],0x01000193);
   }
+  return hash>>>0;
+ }
+ function sameCorner(leftFields,leftId,rightFields,rightId){
+  for(let field=0;field<leftFields.length;field++){
+   const [left,width]=leftFields[field],[right]=rightFields[field],a=leftId*width,b=rightId*width;
+   for(let component=0;component<width;component++)if(left[a+component]!==right[b+component])return false;
+  }
+  return true;
+ }
+ function corner(source,id){
+  const cache=cornersBySource[source];let key=cache[id];
+  if(key===0){
+   const sourceFields=wordSources[source],hash=hashCorner(sourceFields,id),head=cornerHeads.get(hash);
+   let match;
+   for(let candidate=head;candidate!==undefined;candidate=nextCollision[candidate]){
+    if(sameCorner(sourceFields,id,wordSources[representativeSource[candidate]],representativeVertex[candidate])){
+     match=candidate+1;break;
+    }
+   }
+   if(match===undefined){
+    match=representativeVertex.length+1;
+    const canonical=match-1;
+    representativeSource.push(source);representativeVertex.push(id);nextCollision.push(head);
+    cornerHeads.set(hash,canonical);
+   }
+   cache[id]=key=match;
+  }
+  return key;
+ }
+ function scan(mesh,source,increment){
+  const {indices,faceIds,materialIds}=mesh;
   for(let face=0;face<faceIds.length;face++){
    if(!protectedIds[faceIds[face]])continue;
-   const i=face*3,a=corner(indices[i]),b=corner(indices[i+1]),c=corner(indices[i+2]);
+   const i=face*3,a=corner(source,indices[i]),b=corner(source,indices[i+1]),c=corner(source,indices[i+2]);
    const set=faceIds[face],slot=materialIds?.[face]??0;
    const key=before(a,b,b,c)&&before(a,b,c,a)?String.fromCharCode(set,slot,a,b,c):
      before(b,c,c,a)?String.fromCharCode(set,slot,b,c,a):String.fromCharCode(set,slot,c,a,b);
@@ -102,7 +133,7 @@ function validateProtectedTriangles(input,output,labels){
    if(count===0)counts.delete(key);else counts.set(key,count);
   }
  }
- scan(input,1);scan(output,-1);
+ scan(input,0,1);scan(output,1,-1);
  if(counts.size)throw new Error('A protected triangle is missing from the topology worker.');
 }
 
@@ -146,7 +177,7 @@ export function validateTopologyWorkerResult(result,input,options){
   const a=indices[i],b=indices[i+1],c=indices[i+2];
   if(a>=vertices||b>=vertices||c>=vertices||a===b||b===c||c===a)throw new Error('Invalid triangle index from the topology worker.');
  }
- for(const [key,width] of [['mask',1],['colors',input.colors?.length/(input.positions.length/3)],['uv',2],['uv1',2]]){
+ for(const [key,width] of [['mask',1],['colors',input.colors?.length/(input.positions.length/3)],['uv',2],['uv1',2],['uv2',2],['uv3',2]]){
   const source=input[key], values=mesh[key];
   if(!source&&!values)continue;
   const normalized=key==='mask'||key==='colors';
@@ -193,17 +224,25 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
   const id=data?.id;
   if(!Number.isSafeInteger(id)||id<1)return;
   try{
-   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,faceIds,materialIds}=result.mesh;
+   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,uv2,uv3,faceIds,materialIds}=result.mesh;
    const transfer=[positions.buffer,indices.buffer];
    if(mask)transfer.push(mask.buffer);
    if(colors)transfer.push(colors.buffer);
    if(uv)transfer.push(uv.buffer);
    if(uv1)transfer.push(uv1.buffer);
+   if(uv2)transfer.push(uv2.buffer);
+   if(uv3)transfer.push(uv3.buffer);
    if(faceIds)transfer.push(faceIds.buffer);
    if(materialIds)transfer.push(materialIds.buffer);
    if(result.render)transfer.push(result.render.normals.buffer);
    if(result.splitParents)transfer.push(result.splitParents.buffer);
-   globalThis.postMessage({id,result},transfer);
+   // Send the private input back for an exact pre-commit comparison.
+   // No-op jobs need no comparison and may already reuse the input.
+   if(result.operations){
+    result.input=data.mesh;
+    for(const buffer of Object.values(data.mesh))transfer.push(buffer.buffer);
+   }
+   globalThis.postMessage({id,result},[...new Set(transfer)]);
   }catch(error){globalThis.postMessage({id,error:error instanceof Error?error.message:'Topology job failed.'});}
  });
 }

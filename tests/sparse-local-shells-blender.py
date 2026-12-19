@@ -62,7 +62,7 @@ try:
         assert big>0 and abs(small-big/64)<1e-6,result
         print('PASS Blender: both closed torus shells retain their holes and UV1 atlas')
     else:
-        assert abs(big-8)<1e-4 and abs(small-.25**3)<1e-5,result
+        assert abs(big-8)<1e-4 and abs(small-(1 if sys.argv[-2]=='--shared' else .25**3))<1e-5,result
         print('PASS Blender: exactly two closed manifold shells with their original volumes')
 finally:
     bm.free()
