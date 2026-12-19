@@ -1,6 +1,7 @@
 import * as T from '../vendor/three/build/three.module.js';
 import {inspectSkinnedPose} from './skinned-pose-diagnostic.mjs';
 import {sampleAnimationTrack} from './animation-core.mjs';
+import {driveVolume} from './limb.mjs';
 
 function rigShadow(root,mesh){
   const copies=new Map();
@@ -89,6 +90,8 @@ export async function auditNativeRigKeys(root,mesh,state,options={}){
   checkBudget(mesh);
   if(options.active?.()===false)throw Error('Clip check canceled.');
   const {copies,target}=rigShadow(root,mesh),tracks=[],authored=[];
+  const volume=state.rig&&target.userData.scultaVolume?{rig:state.rig,
+    bones:new Map([...state.bones].map(([id,bone])=>[id,copies.get(bone)]))}:null;
   let duration=0;
   for(const [id,track] of state.tracks){
     const source=state.bones.get(id),bone=copies.get(source);
@@ -111,5 +114,6 @@ export async function auditNativeRigKeys(root,mesh,state,options={}){
       }
       bone.scale.fromArray(pose.scale);
     }
+    if(volume)driveVolume(target,volume);
   },options);
 }

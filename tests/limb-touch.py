@@ -110,6 +110,12 @@ with sync_playwright() as p:
     page.fill('#animation-time','0')
     assert max(map(abs,angles()))<.01,angles()
     page.fill('#animation-time','1')
+    if os.environ.get('SCULTA_NATIVE_VOLUME_AUDIT')=='1':
+        before=(page.input_value('#animation-time'),angles())
+        page.tap('[data-joint=scan-rig]')
+        expect(page.locator('#joint-scan-info')).to_contain_text('Authored bone keys and bend corrective')
+        assert (page.input_value('#animation-time'),angles())==before
+        print('PASS native rig audit samples the bend corrective without moving the live limb',flush=True)
     glb=base64.b64decode(export('glb'))
     Path('/tmp/Limb31.glb').write_bytes(glb)
     doc=json.loads(glb[20:20+int.from_bytes(glb[12:16],'little')])

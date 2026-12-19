@@ -269,7 +269,7 @@ async function checkClip(view,mesh,button,state,native=false){
     clipPeaks.set(view,{...scope,time:peakTime});peakButton().hidden=false;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
-      ' collapsed. '+(native?'Authored bone keys only':'Imported channels only')+'; no edits made.';
+      ' collapsed. '+(native?(mesh.userData.scultaVolume?'Authored bone keys and bend corrective':'Authored bone keys only'):'Imported channels only')+'; no edits made.';
   }catch(error){
     if(clipCheck===token)output.textContent=error.message;
   }finally{

@@ -46,3 +46,22 @@ test('native rig audit detects a stepped keyed pose at its exact authored time w
  assert.deepEqual(b1.position.toArray(),[1,0,0]);
  assert.equal(state.tracks.get('elbow').keyframes.length,3);
 });
+
+test('native scan includes a bend-driven volume corrective on the shadow rig, not on the live mesh',async()=>{
+ const {scene,mesh,b1}=fixture(),g=mesh.geometry;
+ g.morphTargetsRelative=true;
+ g.morphAttributes.position=[new T.Float32BufferAttribute([0,0,0,0,0,0,5,0,0,0,0,0],3)];
+ mesh.updateMorphTargets();
+ mesh.userData.scultaVolume={id:'elbow',amount:1,axis:[1,0,0]};
+ const {auditNativeRigKeys}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ const home=[0,0,0,1],bend=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI/2).toArray();
+ const key=(time,quaternion)=>({time,transform:{position:[1,0,0],quaternion,scale:[1,1,1]}});
+ const state={rig:{bones:[{id:'elbow',restTransform:{quaternion:home}}]},
+   bones:new Map([['elbow',b1]]),tracks:new Map([['elbow',{objectId:'elbow',
+     step:true,keyframes:[key(0,home),key(.2,bend),key(.4,home)]}]])};
+ const data=await auditNativeRigKeys(scene,mesh,state);
+ assert.equal(data.peakTime,.2);
+ assert.ok(data.peak.stretchedEdges>0);
+ assert.deepEqual(mesh.morphTargetInfluences,[0]);
+ assert.deepEqual(b1.quaternion.toArray(),home);
+});
