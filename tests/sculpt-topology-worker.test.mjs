@@ -210,3 +210,12 @@ test('adaptive worker restricts refinement to non-protected labels and refuses u
  const idx=output.mesh.faceIds.indexOf(9),points=(m,ids)=>Array.from(ids,v=>Array.from(m.positions.subarray(v*3,v*3+3)));
  assert.deepEqual(points(output.mesh,output.mesh.indices.subarray(idx*3,idx*3+3)),points(mesh,mesh.indices.subarray(3)));
 });
+
+test('adaptive worker compacts material draw groups and keeps face set labels aligned',()=>{
+ const mesh={...square(),materialIds:Uint8Array.of(1,0),faceIds:Uint8Array.of(4,9)};
+ const out=runTopologyJob({mesh,options});
+ assert.ok(out.operations>0);
+ assert.deepEqual(new Set(out.mesh.materialIds),new Set([0,1]));
+ assert.ok(out.mesh.materialIds.every((id,i)=>!i||out.mesh.materialIds[i-1]<=id));
+ assert.ok(out.mesh.faceIds.every((id,i)=>id===(out.mesh.materialIds[i]===0?9:4)));
+});

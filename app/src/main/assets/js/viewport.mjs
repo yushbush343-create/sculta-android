@@ -84,15 +84,18 @@ function copyRetopoMaterials(material){
   return Array.isArray(material)?material.map(clone):clone(material);
 }
 
-function quadMaterialGroups(geometry,ids,materials){
-  if(!Array.isArray(materials)||!(ids instanceof Uint8Array)||ids.length!==geometry.index.count/3||
-    ids.some((id,i)=>id>=materials.length||id!==ids[i^1]))
-    throw Error('Quad material groups do not match intact panels.');
+function assignTriangleMaterialGroups(geometry,ids){
   geometry.clearGroups();
   for(let start=0,i=1;i<=ids.length;i++){
     if(i!==ids.length&&ids[i]===ids[start])continue;
     geometry.addGroup(start*3,(i-start)*3,ids[start]);start=i;
   }
+}
+function quadMaterialGroups(geometry,ids,materials){
+  if(!Array.isArray(materials)||!(ids instanceof Uint8Array)||ids.length!==geometry.index.count/3||
+    ids.some((id,i)=>id>=materials.length||id!==ids[i^1]))
+    throw Error('Quad material groups do not match intact panels.');
+  assignTriangleMaterialGroups(geometry,ids);
 }
 
 function disposeObject(root) {
@@ -1028,9 +1031,10 @@ export class ScultaViewport {
     // Borrow standard render buffers for synchronous reads. The worker client
     // makes its own transfer copies; version checks guard the eventual apply.
     const indices=g.index.array;
-    const faceIds=regions.get(g)?.ids;
+    const faceIds=regions.get(g)?.ids,materialIds=projectMaterialIds(mesh);
     const data={positions:g.attributes.position.array,
-      indices:indices instanceof Uint32Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),...(faceIds?{faceIds}:{})};
+      indices:indices instanceof Uint32Array?indices:new Uint32Array(indices),...(mask?{mask}:{}),
+      ...(faceIds?{faceIds}:{}),...(materialIds?{materialIds}:{})};
     for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
       const input=g.attributes[attribute];
       if(!input)continue;
@@ -1047,12 +1051,14 @@ export class ScultaViewport {
       g.attributes.color&&(![3,4].includes(g.attributes.color.itemSize)||g.attributes.color.count!==g.attributes.position.count)||
       [g.attributes.uv,g.attributes.uv1].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
       g.attributes.uv1&&!g.attributes.uv||
-      Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
+      Object.keys(g.morphAttributes).length||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
       levelsFor.has(mesh))
       throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no layers or modifiers.');
+    projectMaterialIds(mesh);
     const channels=[g.attributes.uv,g.attributes.uv1];
-    if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&!channels[value.channel??0]))
+    const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    if(materials.some(material=>Object.values(material??{}).some(value=>value?.isTexture&&!channels[value.channel??0])))
       throw new Error('Adaptive refine supports textures on UV sets 0 and 1 only.');
   }
 
@@ -1071,11 +1077,16 @@ export class ScultaViewport {
     const {uv,uv1}=data;
     if([uv,uv1].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2)))
       throw new TypeError('Invalid adaptive UV buffers.');
-    const region=regions.get(mesh.geometry),faceIds=data.faceIds;
+    const region=regions.get(mesh.geometry),faceIds=data.faceIds,materialIds=data.materialIds;
+    const grouped=Array.isArray(mesh.material);
+    if(grouped!==Boolean(materialIds)||grouped&&(!(materialIds instanceof Uint8Array)||
+      materialIds.length!==data.indices.length/3||materialIds.some(id=>id>=mesh.material.length)))
+      throw new Error('Invalid material groups for adaptive refine.');
     if(faceIds&&(!(faceIds instanceof Uint8Array)||faceIds.length!==data.indices.length/3||
       region&&!faceIds.includes(region.selected)))throw new Error('Invalid face sets for adaptive refine.');
     if(region)clearRegions(mesh.geometry);
     this.replaceMeshBuffers(mesh,data.positions,packMeshRenderIndices(data.indices,data.positions.length/3),uv,prepared,{adaptive:true});
+    if(grouped)assignTriangleMaterialGroups(mesh.geometry,materialIds);
     if(faceIds)regions.set(mesh.geometry,{ids:faceIds,selected:region?.selected??faceIds[0],
       hidden:new Set(region?.hidden),only:region?.only??false});
     if(!uv)mesh.geometry.deleteAttribute('uv');
@@ -1109,6 +1120,7 @@ export class ScultaViewport {
     const version=attr=>attr?.version??attr?.data?.version;
     const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
     const source=this.adaptiveMeshData(mesh),mask=source.mask?.slice(),region=regions.get(g);
+    const sourceMaterials=Array.isArray(mesh.material)?mesh.material.slice():null;
     const faceIds=source.faceIds?.slice(),hidden=region?[...region.hidden]:[];
     const selected=region?.selected,only=region?.only;
     const protectedFaceIds=faceIds?[...new Set(faceIds)].filter(id=>hidden.includes(id)||only&&id!==selected):[];
@@ -1133,6 +1145,11 @@ export class ScultaViewport {
         liveRegion.selected!==selected||liveRegion.only!==only||liveRegion.hidden.size!==hidden.length||hidden.some(id=>!liveRegion.hidden.has(id))))
         throw new DOMException('Face sets changed.','AbortError');
       this.requireAdaptiveMesh(mesh);
+      const currentMaterials=projectMaterialIds(mesh);
+      if(Boolean(currentMaterials)!==Boolean(source.materialIds)||source.materialIds&&
+         (source.materialIds.length!==currentMaterials.length||source.materialIds.some((slot,i)=>slot!==currentMaterials[i])||
+          sourceMaterials.length!==mesh.material.length||sourceMaterials.some((m,i)=>m!==mesh.material[i])))
+        throw new DOMException('Material groups changed.','AbortError');
       validateTopologyWorkerResult(result,source,options);
       const outcome={operations:result.operations,budgetLimited:result.budgetLimited};
       if(!result.operations)return outcome;

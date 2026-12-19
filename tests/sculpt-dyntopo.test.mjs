@@ -499,3 +499,17 @@ test('restricted face sets keep their exact triangles while nearby visible edges
  assert.deepEqual(out.positions.slice(0,12),input.positions);
  assert.throws(()=>new SculptStableFaces(input,{protectedFaceIds:[99]}),/protected face set/i);
 });
+
+test('adaptive edits preserve independent material and face-set labels without collapsing a material border',()=>{
+ const input={...square(),faceIds:Uint8Array.of(3,3),materialIds:Uint8Array.of(0,1)};
+ const stable=new SculptStableFaces(input);
+ assert.throws(()=>stable.collapse(0,1),/material boundary/i);
+ assert.deepEqual(stable.current(),input);
+ stable.split(0,2);
+ const changed=stable.current();
+ assert.deepEqual(changed.faceIds,Uint8Array.of(3,3,3,3));
+ assert.deepEqual(changed.materialIds,Uint8Array.of(0,0,1,1));
+ const protectedMesh=new SculptStableFaces({...input,faceIds:Uint8Array.of(3,5)},{protectedFaceIds:[5]});
+ assert.throws(()=>protectedMesh.split(0,2),/protected face set/i);
+ assert.throws(()=>new SculptStableFaces({...input,materialIds:Uint8Array.of(0,8)}),/material groups/i);
+});

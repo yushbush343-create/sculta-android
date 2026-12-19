@@ -1137,20 +1137,35 @@ const server=http.createServer((req,res)=>{
    console.log('PASS split by mask, exact shape and undo/redo, independent visibility, and reopening');
   }
   if(process.env.SCULTA_ADAPTIVE_FACE_SETS==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   const materialTextures=process.env.SCULTA_ADAPTIVE_MATERIAL_TEXTURES==='1';
+   await page.evaluate(useTextures=>loadAdaptiveFixture(useTextures?'secondary':false,useTextures?8:4,useTextures),materialTextures);await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('[data-view=front]');
    await page.tap('#sculpt-mode-toggle');
-   await page.evaluate(async()=>{
+   const grouped=process.env.SCULTA_ADAPTIVE_MATERIALS==='1';
+   await page.evaluate(async(grouped)=>{
     const {regions}=await import('/js/regions.mjs');window.adaptiveFaceSets=regions;
-    const g=qaView.selectedObject.geometry,p=g.attributes.position,index=g.index.array;
+    const m=qaView.selectedObject,g=m.geometry,p=g.attributes.position,index=g.index.array;
+    if(grouped){
+     const first=m.material,next=first.clone();next.color.set('#c9604d');
+     if(first.map){next.map=first.map.clone();next.map.channel=0;}
+     m.material=[first,next];
+     g.clearGroups();g.addGroup(0,index.length/2,1);g.addGroup(index.length/2,index.length/2,0);
+    }
     const ids=Uint8Array.from({length:g.index.count/3},(_,i)=>
       p.getX(index[i*3])+p.getX(index[i*3+1])+p.getX(index[i*3+2])<0?1:2);
     regions.set(g,{ids,selected:2,hidden:new Set(),only:false});
-   });
+   },grouped);
    const sets=()=>page.evaluate(()=>{
     const s=adaptiveFaceSets.get(qaView.selectedObject.geometry);
     return {ids:Array.from(s.ids),selected:s.selected,hidden:[...s.hidden],only:s.only};
+   });
+   const materials=()=>page.evaluate(()=>{
+    const m=qaView.selectedObject,g=m.geometry;
+    if(!Array.isArray(m.material))return null;
+    const groups=g.groups.map(x=>({...x})),ids=new Uint8Array(g.index.count/3);
+    for(const {start,count,materialIndex} of groups)ids.fill(materialIndex,start/3,(start+count)/3);
+    return {groups,ids:Array.from(ids),colors:m.material.map(x=>x.color.getHexString()),channels:m.material.map(x=>x.map?.channel??null)};
    });
    await page.evaluate(()=>qaView.editRegion('isolate'));
    const c=page.locator('#viewport-canvas');await c.scrollIntoViewIfNeeded();
@@ -1161,29 +1176,40 @@ const server=http.createServer((req,res)=>{
     return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
    });
    await page.touchscreen.tap(...point);
-   const before=await mesh(),labels=await sets();
+   const before=await mesh(),labels=await sets(),beforeMats=await materials();
    assert.deepEqual(labels.hidden,[1]);assert.equal(labels.only,true);
-   function protectedFaces(m,state){
-    return state.ids.flatMap((id,i)=>id!==1?[]:[m.idx.slice(i*3,i*3+3).map(v=>m.p.slice(v*3,v*3+3).join(',')).join(';')]).sort();
+   function protectedFaces(m,state,mats){
+    return state.ids.flatMap((id,i)=>id!==1?[]:[(mats?.ids[i]??-1)+':'+
+      m.idx.slice(i*3,i*3+3).map(v=>m.p.slice(v*3,v*3+3).join(',')).join(';')]).sort();
    }
-   const guarded=protectedFaces(before,labels);
+   const guarded=protectedFaces(before,labels,beforeMats);
    await page.selectOption('#sculpt-adaptive-detail','fine');
    await page.tap('#sculpt-adaptive');
    await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor();
-   const result=await mesh(),output=await sets();
+   const result=await mesh(),output=await sets(),afterMats=await materials();
    assert.ok(result.idx.length>before.idx.length);
    assert.equal(output.ids.length,result.idx.length/3);
    assert.deepEqual(new Set(output.ids),new Set([1,2]));
    assert.equal(output.selected,2);
    assert.deepEqual(output.hidden,[1]);assert.equal(output.only,true);
-   assert.deepEqual(protectedFaces(result,output),guarded);
+   assert.deepEqual(protectedFaces(result,output,afterMats),guarded);
+   if(grouped){
+    assert.deepEqual(afterMats.colors,beforeMats.colors);
+    assert.deepEqual(afterMats.channels,beforeMats.channels);
+    if(materialTextures){assert.deepEqual(afterMats.channels,[1,0]);assert.ok(result.uv1?.length);}
+    assert.deepEqual(afterMats.groups.map(g=>g.materialIndex),[0,1]);
+    assert.equal(afterMats.ids.length,result.idx.length/3);
+   }
    await page.tap('#undo-button');assert.deepEqual(await mesh(),before);assert.deepEqual(await sets(),labels);
+   if(grouped)assert.deepEqual(await materials(),beforeMats);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
-   await page.waitForFunction(()=>Boolean(window.snapshot));
+   for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
+   assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
    await page.evaluate(()=>onNativeImport('adaptive-face-sets.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
+   if(grouped){assert.deepEqual(await materials(),afterMats);console.log('PASS adaptive refine retains original materials and exact face assignments after reopening');}
    console.log('PASS adaptive refine edits the solo set and leaves every hidden triangle exact through history and reopening');
   }
   if(process.env.SCULTA_LAYER_MIRROR==='1'){

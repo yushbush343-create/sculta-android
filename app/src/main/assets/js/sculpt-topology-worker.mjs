@@ -5,13 +5,15 @@ import { tessellateSculptRegion, tessellateMirroredSculptRegion, validateAdaptiv
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
 export function checkTopologyWorkerInputs(mesh,options){
- if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','faceIds'].includes(k))||
+ if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask','colors','uv','uv1','faceIds','materialIds'].includes(k))||
    !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array)||
    mesh.colors!==undefined&&!(mesh.colors instanceof Float32Array)||mesh.uv!==undefined&&!(mesh.uv instanceof Float32Array)||mesh.uv1!==undefined&&!(mesh.uv1 instanceof Float32Array)||
    mesh.faceIds!==undefined&&(!(mesh.faceIds instanceof Uint8Array)||mesh.faceIds.length!==mesh.indices.length/3))throw new TypeError('Unsupported topology worker buffers.');
  if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES||mesh.colors?.length>4*MAX_VERTICES||mesh.uv?.length>2*MAX_VERTICES||mesh.uv1?.length>2*MAX_VERTICES)
   throw new RangeError('Topology worker mesh limit is 20,000 vertices or 40,000 triangles.');
+ if(mesh.materialIds!==undefined&&(!(mesh.materialIds instanceof Uint8Array)||mesh.materialIds.length!==mesh.indices.length/3||mesh.materialIds.some(id=>id>7)))
+  throw new Error('Invalid adaptive material groups.');
  for(const [key,maximum] of [['maxVertices',MAX_VERTICES],['maxTriangles',MAX_TRIANGLES]]){
   const value=options?.[key]??maximum;
   if(!Number.isSafeInteger(value)||value<1||value>maximum)throw new RangeError('Topology worker capacity limit.');
@@ -28,12 +30,31 @@ export function checkTopologyWorkerInputs(mesh,options){
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }
+function groupTriangles(mesh){
+ const material=mesh.materialIds,faces=mesh.faceIds;
+ const starts=new Uint32Array(8),indices=new Uint32Array(mesh.indices.length),ids=new Uint8Array(material.length);
+ const sets=faces&&new Uint8Array(faces.length);
+ for(const id of material)starts[id]++;
+ for(let slot=0,offset=0;slot<starts.length;slot++){
+  const count=starts[slot];starts[slot]=offset;offset+=count;
+ }
+ for(let i=0;i<material.length;i++){
+  const slot=material[i],at=starts[slot]++;
+  indices.set(mesh.indices.subarray(i*3,i*3+3),at*3);
+  ids[at]=slot;
+  if(sets)sets[at]=faces[i];
+ }
+ return {...mesh,indices,materialIds:ids,...(sets?{faceIds:sets}:{})};
+}
 export function runTopologyJob({mesh,options}){
  checkTopologyWorkerInputs(mesh,options);
  const tessellate=options?.mirror?tessellateMirroredSculptRegion:tessellateSculptRegion;
  const result=tessellate(mesh,{...options,
   maxVertices:options?.maxVertices??MAX_VERTICES,maxTriangles:options?.maxTriangles??MAX_TRIANGLES});
- if(result.operations)result.render=prepareMeshRenderData(result.mesh);
+ if(result.operations){
+  if(result.mesh.materialIds)result.mesh=groupTriangles(result.mesh);
+  result.render=prepareMeshRenderData(result.mesh);
+ }
  return result;
 }
 
@@ -75,6 +96,14 @@ export function validateTopologyWorkerResult(result,input,options){
   if(before.size!==after.size||[...after].some(id=>!before.has(id)))
    throw new Error('Face set identity changed in the topology worker.');
  }
+ if(Boolean(input.materialIds)!==Boolean(mesh.materialIds))
+  throw new Error('Missing or unexpected material groups from the topology worker.');
+ if(mesh.materialIds){
+  const tags=m=>new Set(Array.from(m.materialIds,(slot,i)=>slot+(m.faceIds?.[i]??0)*8));
+  const before=tags(input),after=tags(mesh);
+  if(before.size!==after.size||[...after].some(id=>!before.has(id)))
+   throw new Error('Material slot identity changed in the topology worker.');
+ }
  const data=result.render, tuple=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
  if(!(data?.normals instanceof Float32Array)||data.normals.length!==positions.length||!data.normals.every(Number.isFinite)||
    ![data.min,data.max,data.center].every(tuple)||data.min.some((v,k)=>v>data.max[k])||
@@ -87,13 +116,14 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
   const id=data?.id;
   if(!Number.isSafeInteger(id)||id<1)return;
   try{
-   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,faceIds}=result.mesh;
+   const result=runTopologyJob(data),{positions,indices,mask,colors,uv,uv1,faceIds,materialIds}=result.mesh;
    const transfer=[positions.buffer,indices.buffer];
    if(mask)transfer.push(mask.buffer);
    if(colors)transfer.push(colors.buffer);
    if(uv)transfer.push(uv.buffer);
    if(uv1)transfer.push(uv1.buffer);
    if(faceIds)transfer.push(faceIds.buffer);
+   if(materialIds)transfer.push(materialIds.buffer);
    if(result.render)transfer.push(result.render.normals.buffer);
    globalThis.postMessage({id,result},transfer);
   }catch(error){globalThis.postMessage({id,error:error instanceof Error?error.message:'Topology job failed.'});}
