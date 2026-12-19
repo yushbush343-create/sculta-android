@@ -109,6 +109,24 @@ export class SparseSculptVolume {
   const {key,i}=address(x,y,z),value=sampleValue(this.#chunks.get(key),i);
   return Number.isNaN(value)?undefined:value;
  }
+ // Most reconstruction cells are entirely inside one 8³ chunk. Keep the
+ // standard corner order and preserve unknowns even in compacted chunks.
+ readCell(x,y,z,out=new Array(8)){
+  coordinateCheck(x,y,z);
+  if(!Array.isArray(out)||out.length!==8)throw new TypeError('Use eight sparse cell sample slots.');
+  if((x&7)===7||(y&7)===7||(z&7)===7){
+   coordinateCheck(x+1,y+1,z+1);
+   for(let n=0;n<8;n++)out[n]=this.get(x+(n&1),y+(n>>>1&1),z+(n>>>2));
+   return out;
+  }
+  const {key,i}=address(x,y,z),chunk=this.#chunks.get(key);
+  if(!chunk)return out.fill(undefined);
+  for(let n=0;n<8;n++){
+   const value=sampleValue(chunk,i+(n&1)+8*(n>>>1&1)+64*(n>>>2));
+   out[n]=Number.isNaN(value)?undefined:value;
+  }
+  return out;
+ }
  #put({key,cx,cy,cz,i},value){
   let chunk=this.#chunks.get(key);
   if(!chunk){

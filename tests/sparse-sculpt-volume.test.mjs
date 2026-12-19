@@ -132,3 +132,20 @@ test('compact chunks accept valid sign-only updates without widening or mutating
  assert.equal(field.get(0,0,0),-.25);
  assert.equal(field.get(7,7,7),.75);
 });
+
+test('read all eight cell corners from dense, packed, and cross-block field storage without filling unknowns',()=>{
+ const field=new storage.SparseSculptVolume();
+ for(const [x,y,z,d] of [[-8,-8,-8,-.45],[-7,-8,-8,0],[-7,-7,-7,.61],
+   [-1,-1,-1,-.5],[0,-1,-1,0],[-1,0,0,.2],[0,0,0,1],[7,7,7,.7],[8,8,8,1]])
+  field.set(x,y,z,d);
+ const options=[[-8,-8,-8],[-1,-1,-1],[7,7,7],[16,16,16],[2147483646,0,0]],scratch=Array(8).fill(9);
+ const expected=(x,y,z)=>Array.from({length:8},(_,i)=>field.get(x+(i&1),y+(i>>>1&1),z+(i>>>2)));
+ for(const packed of [false,true]){
+  if(packed)field.compactSparseBlocks();
+  for(const p of options){
+   assert.equal(field.readCell(...p,scratch),scratch);
+   assert.deepEqual(scratch,expected(...p));
+  }
+ }
+ assert.throws(()=>field.readCell(2147483647,0,0),/integer grid coordinates/i);
+});

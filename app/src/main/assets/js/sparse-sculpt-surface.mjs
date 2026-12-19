@@ -50,6 +50,21 @@ function zerosAttachedToInterior(field,maxCells){
  return attached;
 }
 
+// Keep scratch state local to one reconstruction. Allocate corner positions
+// only for crossing cells, preserving the difference between absent and zero.
+function classifyCell(field,base,zeros,distances,interior){
+ field.readCell(base[0],base[1],base[2],distances);
+ let flags=0;
+ for(let i=0;i<8;i++){
+  const d=distances[i];
+  if(d===undefined){flags|=4;interior[i]=false;continue;}
+  const inside=d<0||d===0&&zeros.has(key(base.map((v,k)=>v+OFFSETS[i][k])));
+  interior[i]=inside;
+  flags|=inside?1:2;
+ }
+ return flags;
+}
+
 const MAX_CELLS=200000,MAX_VERTICES=20000,MAX_TRIANGLES=40000;
 const subtract=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -65,7 +80,7 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
  }
  const cells=new SparseCellVisits(maxCells,'Sparse surface cell budget exceeded.');
  const vertices=[],faces=[],edgeVertices=new Map(),faceKeys=new Set();
- const attachedZeros=zerosAttachedToInterior(field,maxCells);
+ const attachedZeros=zerosAttachedToInterior(field,maxCells),d=new Array(8),interior=new Array(8);
  const isInside=(p,d)=>d<0||d===0&&attachedZeros.has(key(p));
  let mixedCells=0;
 
@@ -106,11 +121,11 @@ export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
   emit(u,v,w,outward);emit(u,w,q,outward);
  }
  function visitCell(base){
-  const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k])),d=points.map(p=>field.get(...p));
-  const interior=d.map((v,i)=>isInside(points[i],v));
-  if(!d.some((v,i)=>v!==undefined&&!interior[i]))return;
-  if(d.includes(undefined))throw new Error('Incomplete sparse band across the surface. Increase the band width.');
-  if(!interior.some(Boolean))return;
+  const flags=classifyCell(field,base,attachedZeros,d,interior);
+  if(!(flags&2))return;
+  if(flags&4)throw new Error('Incomplete sparse band across the surface. Increase the band width.');
+  if(!(flags&1))return;
+  const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k]));
   mixedCells++;
   for(const tet of TETS)sliceTet(tet,points,d,interior);
  }
@@ -169,14 +184,15 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
      maxQuads<1||maxQuads>10000)throw new RangeError('Invalid voxel quad work limits.');
   const zeros=zerosAttachedToInterior(field,maxCells),cellVertices=new Map(),points=[],cuts=new Map(),faces=[];
   const cells=new SparseCellVisits(maxCells,'Voxel quad cell budget exceeded.');
+  const values=new Array(8),signs=new Array(8);
   const inside=(p,d)=>d<0||d===0&&zeros.has(key(p));
   function visitCell(base){
     gridCheck(base);
+    const flags=classifyCell(field,base,zeros,values,signs);
+    if(!(flags&2))return;
+    if(flags&4)throw Error('Incomplete sparse band around a voxel quad surface.');
+    if(!(flags&1))return;
     const corners=OFFSETS.map(offset=>offset.map((v,k)=>v+base[k]));
-    const values=corners.map(p=>field.get(...p)),signs=values.map((v,i)=>inside(corners[i],v));
-    if(!values.some((v,i)=>v!==undefined&&!signs[i]))return;
-    if(values.includes(undefined))throw Error('Incomplete sparse band around a voxel quad surface.');
-    if(!signs.some(Boolean))return;
     if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
       throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cell. Try a different grid density.');
     if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');

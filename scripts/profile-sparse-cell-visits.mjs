@@ -18,6 +18,18 @@ const coverage=new SparseCellVisits(200000,'Coverage fixture exceeded limits.');
 for(const [x,y,z,d] of field.samples())if(d<0)
  for(const dx of [0,1])for(const dy of [0,1])for(const dz of [0,1])coverage.mark(x-dx,y-dy,z-dz);
 const median=values=>values.slice().sort((a,b)=>a-b)[Math.floor(values.length/2)];
+function chunkLookups(module,method){
+ const get=field.get,readCell=field.readCell;
+ let calls=0,oneBlockCells=0;
+ field.get=function(...args){calls++;return get.apply(this,args);};
+ field.readCell=function(x,y,z,result){
+  if([x,y,z].every(v=>(v&7)!==7))oneBlockCells++;
+  return readCell.call(this,x,y,z,result);
+ };
+ try{module[method](field,{maxCells:50000,maxQuads:10000});}
+ finally{delete field.get;delete field.readCell;}
+ return {scalar:calls,batched:oneBlockCells,total:calls+oneBlockCells};
+}
 for(const method of ['reconstructSparseSurface','reconstructSparseQuads']){
  const runs=[[],[]],out=[],modules=[baseline,current];
  for(let i=-4;i<13;i++)for(const k of (i%2?[1,0]:[0,1])){
@@ -28,5 +40,5 @@ for(const method of ['reconstructSparseSurface','reconstructSparseQuads']){
  assert.deepEqual(out[0],out[1]);
  if(out[1].visitedCells)assert.equal(out[1].visitedCells,coverage.size);
  console.log(JSON.stringify({method,medianMs:runs.map(median),exact:true,coverage:coverage.stats,
-  outputFaces:out[1].faces?.length??out[1].indices.length/3}));
+  chunkLookups:modules.map(module=>chunkLookups(module,method)),outputFaces:out[1].faces?.length??out[1].indices.length/3}));
 }
