@@ -87,6 +87,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       el('resolution').disabled=!!preview||!!guideJob;
       el('voxel-density').disabled=!!preview||!!guideJob;
       el('voxel-mirror').disabled=!!preview||!!guideJob;
+      el('voxel-relax').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
       button('apply').disabled=!preview;
       button('cancel').disabled=!preview&&!guideJob;
@@ -170,7 +171,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       guideJob=null;
     }
     function showPreview(result){
-      const {renderIndices,...cage}=result;
+      const {renderIndices,relaxed,...cage}=result;
       inspect(cage);
       paired=renderIndices&&!Array.isArray(mesh.material)&&!mesh.morphTargetInfluences?.length
         ?{indices:renderIndices,position:geometry.attributes.position,index:geometry.index,
@@ -180,6 +181,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       tool.selectedIndex=0;
       el('show').checked=true;
       draw();
+      if(relaxed===false)notify('No safe spacing improvement; keeping the original voxel preview.');
     }
     function requestPreview(resolution,strategy='guided'){
       const position=geometry.attributes.position,index=geometry.index;
@@ -209,7 +211,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       };
       worker.onmessage=finish;
       worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Guided projection could not finish.'}});
-      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,voxelCells:+el('voxel-density').value,voxelMirrorX:el('voxel-mirror').checked},
+      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,voxelCells:+el('voxel-density').value,voxelMirrorX:el('voxel-mirror').checked,voxelRelax:el('voxel-relax').checked},
         indices?[positions.buffer,indices.buffer]:[positions.buffer]);}
       catch(error){stopGuide();throw error;}
       draw();

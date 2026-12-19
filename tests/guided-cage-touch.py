@@ -370,8 +370,12 @@ with sync_playwright() as p:
           }
           const mesh=new T.Mesh(geometry,material);mesh.name='TorusQA';
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
-          await window.onNativeImport('TorusQA.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+          window.quadSource=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
+          await window.onNativeImport('TorusQA.glb','model/gltf-binary',quadSource);
         }''',with_uv)
+        if file:=os.environ.get('SCULTA_VOXEL_SOURCE_GLB'):
+            import base64
+            Path(file).write_bytes(base64.b64decode(page.evaluate('quadSource')))
         page.tap('#run-button')
         scene.filter(has_text='TorusQA').first.tap()
         if not page.locator('#cage-panel').is_visible():
@@ -432,12 +436,31 @@ with sync_playwright() as p:
                 expect(page.locator('#cage-report')).to_contain_text('650/650 quads')
                 expect(page.locator('#cage-report')).to_contain_text('0 unmatched X')
                 click('apply');click('export')
+                mirrored_obj=page.evaluate('atob(window.data)')
                 if file:=os.environ.get('SCULTA_MIRRORED_VOXEL_OBJ'):
                     Path(file).write_text(page.evaluate('atob(window.data)'))
                 click('undo')
                 expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
                 page.uncheck('#cage-voxel-mirror')
                 print('PASS exact reflected voxel cage from the touch editor')
+                if os.environ.get('SCULTA_RETOPO_VOXEL_RELAX')=='1':
+                    page.check('#cage-voxel-mirror')
+                    page.check('#cage-voxel-relax')
+                    click('voxel')
+                    expect(page.locator('#cage-report')).to_contain_text('650/650 quads')
+                    expect(page.locator('#cage-report')).to_contain_text('0 unmatched X')
+                    click('apply');click('export')
+                    relaxed=page.evaluate('atob(window.data)')
+                    def rows(obj,prefix):
+                        return [line for line in obj.splitlines() if line.startswith(prefix)]
+                    assert rows(relaxed,'f ')==rows(mirrored_obj,'f ')
+                    assert rows(relaxed,'v ')!=rows(mirrored_obj,'v ')
+                    if file:=os.environ.get('SCULTA_RELAXED_VOXEL_OBJ'):
+                        Path(file).write_text(relaxed)
+                    click('undo')
+                    expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                    print('PASS relaxed voxel cage moves vertices without changing faces or X symmetry')
+
 
 
         if os.environ.get('SCULTA_RETOPO_PAIR')=='1':

@@ -142,3 +142,19 @@ test('mirror X voxel quads preserve exact reflected vertices and reject an asymm
  assert.throws(()=>voxelQuadCage(uneven,{mirrorX:true}),/mirror|symmetric/i);
  assert.deepEqual(p.array,prior);
 });
+
+test('relaxed voxel quads keep the same symmetric topology and improve edge regularity',async()=>{
+ const {TorusGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const source=new TorusGeometry(2,.6,12,16);
+ const before=voxelQuadCage(source,{mirrorX:true}),after=voxelQuadCage(source,{mirrorX:true,relax:true});
+ const variance=cage=>{
+  const lengths=inspect(cage).lines.map(([a,b])=>Math.hypot(...cage.points[a].map((v,i)=>v-cage.points[b][i])));
+  const mean=lengths.reduce((t,v)=>t+v,0)/lengths.length;
+  return lengths.reduce((t,v)=>t+(v/mean-1)**2,0)/lengths.length;
+ };
+ assert.equal(after.relaxed,true);
+ assert.deepEqual(after.faces,before.faces);
+ assert.equal(inspect(after).asymmetric,0);
+ assert.ok(variance(after)<variance(before)*.97,'Relaxation should reduce relative edge-length variation.');
+});
