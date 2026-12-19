@@ -72,3 +72,17 @@ test('closed mesh to sparse field to reconstructed surface keeps grid-aligned bo
   assert.equal(Math.max(...axis),1.5);
  }
 });
+
+test('bounded sparse signing reports completed blocks with deterministic field output',()=>{
+ const mesh=cube(1.5),updates=[];
+ const traced=meshField.voxelizeSparseMesh(mesh,{band:2,onProgress:event=>updates.push(event)});
+ const plain=meshField.voxelizeSparseMesh(mesh,{band:2});
+ assert.deepEqual([...traced.field.samples()],[...plain.field.samples()]);
+ const sampling=updates.filter(p=>p.stage==='sample'),signing=updates.filter(p=>p.stage==='sign');
+ assert.deepEqual(sampling[0],{stage:'sample',completed:0,total:12});
+ assert.deepEqual(sampling.at(-1),{stage:'sample',completed:12,total:12});
+ assert.deepEqual(signing[0],{stage:'sign',completed:0,total:traced.field.stats.chunks});
+ assert.deepEqual(signing.at(-1),{stage:'sign',completed:traced.field.stats.chunks,total:traced.field.stats.chunks});
+ assert.ok(sampling.length<=33&&signing.length<=33);
+ assert.ok(updates.findIndex(p=>p.stage==='sign')>updates.findLastIndex(p=>p.stage==='sample'));
+});

@@ -6,7 +6,10 @@ self.onmessage = async ({data}) => {
   try {
     const {parts,resolution,budget,preserve,method='standard'}=data;
     let result;
-    if(method==='sparse')result=resolution==='auto'?runSparseAutoRemesh(parts,budget,preserve):runSparseRemesh(parts,resolution,budget,preserve);
+    if(method==='sparse'){
+      const report={onProgress:progress=>self.postMessage({progress})};
+      result=resolution==='auto'?runSparseAutoRemesh(parts,budget,preserve,report):runSparseRemesh(parts,resolution,budget,preserve,report);
+    }
     else if(method==='standard'){
       const response=await fetch(new URL('../engine/sculta.wasm',import.meta.url));
       if(!response.ok)throw Error('Local WASM engine unavailable.');

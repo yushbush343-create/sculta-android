@@ -81,9 +81,15 @@ export class SparseSculptVolume {
   if(!chunk.count)this.#chunks.delete(key);
   return true;
  }
+ #orderedChunks(){
+  return [...this.#chunks.values()].sort((a,b)=>a.cz-b.cz||a.cy-b.cy||a.cx-b.cx);
+ }
+ *chunks(){
+  for(const {cx,cy,cz,values,count} of this.#orderedChunks())
+   yield {origin:[cx*SIDE,cy*SIDE,cz*SIDE],side:SIDE,count,values:values.slice()};
+ }
  *samples(){
-  const ordered=[...this.#chunks.values()].sort((a,b)=>a.cz-b.cz||a.cy-b.cy||a.cx-b.cx);
-  for(const {cx,cy,cz,values} of ordered)for(let i=0;i<CELLS;i++){
+  for(const {cx,cy,cz,values} of this.#orderedChunks())for(let i=0;i<CELLS;i++){
    if(!Number.isNaN(values[i]))yield [cx*SIDE+i%SIDE,cy*SIDE+Math.floor(i/SIDE)%SIDE,cz*SIDE+Math.floor(i/(SIDE*SIDE)),values[i]];
   }
  }

@@ -71,6 +71,12 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       task.onmessage = ({data}) => {
         if (worker!==task) return;
         if (data.error) return fail(data.error);
+        if(data.progress){
+          const {stage,resolution,completed,total}=data.progress;
+          const label={sample:'Sampling triangles',sign:'Classifying sparse blocks',surface:'Building surface',attributes:'Projecting attributes'}[stage];
+          if(label)report(`${label} · ${resolution} cells · ${completed}/${total}`);
+          return;
+        }
         stop();
         pending = {job,result:data};
         el('preview').hidden = true;

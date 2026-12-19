@@ -35,8 +35,15 @@ function isInside(p,triangles){
  return Math.abs(total)>2*Math.PI;
 }
 
+function progressReporter(onProgress,stage,total){
+ const stride=Math.max(1,Math.ceil(total/32));
+ return completed=>{
+  if(completed===0||completed===total||completed%stride===0)onProgress?.({stage,completed,total});
+ };
+}
+
 export function voxelizeSparseMesh(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxChunks=512,
- maxTriangleVisits=MAX_VISITS,maxWindingEvaluations=MAX_WINDING}={}){
+ maxTriangleVisits=MAX_VISITS,maxWindingEvaluations=MAX_WINDING,onProgress}={}){
  if(!Number.isFinite(voxelSize)||voxelSize<=0)throw new RangeError('Voxel size must be finite and positive.');
  if(!Array.isArray(origin)||origin.length!==3||![origin[0],origin[1],origin[2]].every(Number.isFinite))
   throw new RangeError('Expected a finite voxel grid origin.');
@@ -66,6 +73,8 @@ export function voxelizeSparseMesh(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
   triangles.push({a,b,c,ab,ac,normal,normal2,sides:[segment(a,b),segment(b,c),segment(c,a)],lo,hi});
  }
  const field=new SparseSculptVolume({maxChunks}),band2=band*band;
+ const sampleProgress=progressReporter(onProgress,'sample',triangles.length);
+ let sampled=0;sampleProgress(sampled);
  for(const t of triangles){
   const [x0,y0,z0]=t.lo,[x1,y1,z1]=t.hi;
   for(let z=z0;z<=z1;z++)for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
@@ -74,16 +83,23 @@ export function voxelizeSparseMesh(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
    const d=Math.fround(Math.sqrt(d2)),current=field.get(x,y,z);
    if(current===undefined||d<current)field.set(x,y,z,d);
   }
+  sampleProgress(++sampled);
  }
  // Conservative work cap before making any angle evaluations. Unknown samples
  // stay unknown; the source mesh is not touched even if we exceed a budget.
  if(field.stats.samples*triangles.length>maxWindingEvaluations)
   throw new SparseCapacityError('Sparse winding budget exceeded. Use a coarser voxel size or a simpler mesh.');
- let windingEvaluations=0;
- for(const [x,y,z,d] of field.samples()){
-  if(d===0)continue;
-  windingEvaluations+=triangles.length;
-  if(isInside([x,y,z],triangles))field.set(x,y,z,-d);
+ const signProgress=progressReporter(onProgress,'sign',field.stats.chunks);
+ let windingEvaluations=0,signedBlocks=0;signProgress(signedBlocks);
+ for(const {origin:[x,y,z],side,values} of field.chunks()){
+  for(let i=0;i<values.length;i++){
+   const d=values[i];
+   if(d===0||Number.isNaN(d))continue;
+   const p=[x+i%side,y+Math.floor(i/side)%side,z+Math.floor(i/(side*side))];
+   windingEvaluations+=triangles.length;
+   if(isInside(p,triangles))field.set(...p,-d);
+  }
+  signProgress(++signedBlocks);
  }
  return {field,voxelSize,origin:origin.slice(),band,triangleVisits,windingEvaluations};
 }

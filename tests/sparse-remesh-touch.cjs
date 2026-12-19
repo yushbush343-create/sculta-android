@@ -105,8 +105,17 @@ const server=http.createServer((req,res)=>{
   assert.deepEqual(await read(),original);
   assert.equal(await page.locator('#remesh-density option[value=auto]').count(),1,'Auto grid must be selectable in Sparse preview.');
   await page.selectOption('#remesh-density','auto');
-  await page.fill('#remesh-budget','4000');await page.tap('#remesh-preview');
+  await page.fill('#remesh-budget','4000');
+  await page.evaluate(()=>{
+   window.remeshProgress=[];
+   const status=document.querySelector('#remesh-result');
+   window.observeProgress=new MutationObserver(()=>remeshProgress.push(status.textContent));
+   observeProgress.observe(status,{childList:true,characterData:true,subtree:true});
+  });
+  await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*16 cells.*Watertight/i}).waitFor();
+  const progress=await page.evaluate(()=>{observeProgress.disconnect();return remeshProgress;});
+  assert.ok(progress.some(text=>/Classifying sparse blocks.*\d+\/\d+/i.test(text)),'Worker must report actual signed blocks.');
   assert.deepEqual(await read(),original);
   await page.selectOption('#remesh-density','16');
   await page.fill('#remesh-budget','20000');await page.tap('#remesh-preview');

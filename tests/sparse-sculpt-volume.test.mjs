@@ -54,3 +54,14 @@ test('sparse sample iteration is deterministic and deleting the last sample free
  first.set(200,200,200,.25);
  assert.equal(first.stats.chunks,4);
 });
+
+test('sparse chunks expose sorted isolated snapshots for bounded block processing',()=>{
+ const volume=new storage.SparseSculptVolume();
+ volume.set(8,0,0,.5);volume.set(-1,-1,-1,-.25);volume.set(-8,-8,-8,0);
+ const blocks=[...volume.chunks()];
+ assert.deepEqual(blocks.map(b=>[b.origin,b.side,b.count]),[[[-8,-8,-8],8,2],[[8,0,0],8,1]]);
+ assert.equal(blocks[0].values.length,512);assert.equal(blocks[0].values[0],0);
+ assert.equal(blocks[0].values[511],-.25);assert.ok(Number.isNaN(blocks[0].values[1]));
+ blocks[0].values[511]=1;
+ assert.equal(volume.get(-1,-1,-1),-.25);
+});
