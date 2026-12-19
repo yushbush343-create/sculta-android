@@ -85,10 +85,14 @@ test('history byte budget evicts oldest snapshots and rejects oversized current 
 
 test('adaptive pass reports connectivity builds and reuses validated candidate topology',()=>{
  const out=tessellateSculptRegion(square(),{center:[.5,.5,0],radius:.3,targetLength:.6,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.connectivityBuilds,2);
- const mesh=square();mesh.positions.set([2,1,0],6);const flip=improveSculptEdges(mesh,{center:[.5,.5,0],radius:3,maxOperations:2});assert.equal(flip.operations,1);assert.equal(flip.connectivityBuilds,2);
+ const mesh=square();mesh.positions.set([2,1,0],6);const flip=improveSculptEdges(mesh,{center:[.5,.5,0],radius:3,maxOperations:2});assert.equal(flip.operations,1);assert.equal(flip.connectivityBuilds,1);
 });
 
 import { SculptFlipConnectivity } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
 test('local flip connectivity matches full rebuild and rejects invalid flips atomically',()=>{
  const mesh=square(),local=new SculptFlipConnectivity(mesh);local.flip(0,2);const out=local.current(),expected=flipSculptEdge(mesh,0,2);assert.deepEqual(out.indices,expected.indices);const t=buildSculptConnectivity(out.positions,out.indices);assert.deepEqual(local.halfEdges().twin,t.twin);assert.deepEqual(local.halfEdges().origin,t.origin);assert.throws(()=>local.flip(0,1));assert.deepEqual(local.current().indices,out.indices);local.flip(1,3);const restored=local.current();assert.deepEqual(local.halfEdges().twin,buildSculptConnectivity(restored.positions,restored.indices).twin);
+});
+
+test('adaptive quality pass flips two disconnected patches with one connectivity build',()=>{
+ const a=square();a.positions.set([2,1,0],6);const p=new Float32Array([...a.positions,...Array.from(a.positions,(x,i)=>i%3===0?x+4:x)]);const mesh={positions:p,indices:new Uint32Array([...a.indices,...Array.from(a.indices,x=>x+4)])};const out=improveSculptEdges(mesh,{center:[3,0,0],radius:10,maxOperations:4});assert.equal(out.operations,2);assert.equal(out.connectivityBuilds,1);assert.deepEqual(out.mesh.indices,flipSculptEdge(flipSculptEdge(mesh,0,2),4,6).indices);assert.deepEqual(mesh.indices,new Uint32Array([0,1,2,0,2,3,4,5,6,4,6,7]));
 });

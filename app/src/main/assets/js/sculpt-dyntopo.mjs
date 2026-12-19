@@ -124,11 +124,11 @@ function triangleQuality(p,a,b,c){
  return 2*Math.sqrt(3)*Math.hypot(...faceNormal(p,a,b,c))/sum;
 }
 export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
- let connectivityBuilds=0;const check=m=>{connectivityBuilds++;return validateMesh(m);};let t=check(mesh);
+ const local=new SculptFlipConnectivity(mesh),connectivityBuilds=1;
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128)throw new RangeError('Invalid quality pass settings.');
  let current=mesh,operations=0;
  while(operations<maxOperations){
-  const p=current.positions,candidates=[];
+  const p=mesh.positions,candidates=[],t=local.halfEdges();
   for(let h=0;h<t.origin.length;h++){
    const j=t.twin[h];if(j<h)continue;
    const a=t.origin[h],b=t.origin[t.next[h]],c=t.origin[t.next[t.next[h]]],d=t.origin[t.next[t.next[j]]];
@@ -137,10 +137,10 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
    if(gain>1e-5)candidates.push({a,b,gain});
   }
   candidates.sort((a,b)=>b.gain-a.gain||a.a-b.a||a.b-b.b);
-  let next=null;for(const c of candidates){try{next=flipValidated(current,c.a,c.b,t,m=>{t=check(m);});break;}catch(e){if(!(e instanceof Error))throw e;}}
-  if(!next)break;current=next;operations++;
+  let next=null;for(const c of candidates){try{local.flip(c.a,c.b);next=true;break;}catch(e){if(!(e instanceof Error))throw e;}}
+  if(!next)break;operations++;
  }
- return {mesh:current,operations,connectivityBuilds};
+ return {mesh:operations?local.current():mesh,operations,connectivityBuilds};
 }
 
 // Reference snapshot history; bounded by entry count and retained typed-array bytes.
