@@ -135,3 +135,29 @@ test('surface deviation checks sampled geometry rather than relying only on simp
  assert.ok(Math.abs(validateSurfaceDeviation(a,b,.35)-.3)<1e-6);
  assert.throws(()=>validateSurfaceDeviation(a,b,.2),/surface deviation/i);
 });
+
+function pairedBoxes(size,offset){
+ const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(size,size,size);
+ small.translate(offset,0,0);
+ const positions=Float32Array.of(...big.attributes.position.array,...small.attributes.position.array);
+ const indices=Uint32Array.of(...big.index.array,...Array.from(small.index.array,id=>id+big.attributes.position.count));
+ const mask=Float32Array.from({length:positions.length/3},(_,i)=>i<big.attributes.position.count?.1:.9);
+ return {positions,indices,mask};
+}
+
+test('separated shells choose distinct voxel sizes without losing a much smaller solid',async()=>{
+ const part=pairedBoxes(.25,3),source=part.positions.slice();
+ const out=await sparse.runSparsePreviewInWorker([part],16,8000,true,{localShells:true});
+ assert.deepEqual(out.shellVoxels,[.125,.015625]);
+ assert.ok(out.indices.length/3<=8000);
+ assert.equal(buildSculptConnectivity(out.positions,out.indices).boundaryCount,0);
+ assert.ok(Math.abs(out.volume-(8+.25**3))<1e-5);
+ assert.ok(out.mask.some(w=>Math.abs(w-.9)<1e-6)&&out.mask.some(w=>Math.abs(w-.1)<1e-6));
+ assert.deepEqual(part.positions,source,'Preview cannot touch the source.');
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1000,false,{localShells:true}),/triangle budget/i);
+});
+
+test('local shell grids refuse overlapping or nested bounds rather than filling a cavity',async()=>{
+ await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,0)],16,8000,false,{localShells:true}),/separated|overlap|nested/i);
+ await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,1.2)],16,8000,false,{localShells:true}),/separated|overlap|nested/i);
+});

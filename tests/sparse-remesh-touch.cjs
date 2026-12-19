@@ -384,6 +384,63 @@ const server=http.createServer((req,res)=>{
    console.log('PASS detail-aware Sparse output stays watertight inside a budget the original reconstruction exceeds');
   }
 
+  if(process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
+   console.log('Checking separate shell grids in the touch editor');
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.25,.25,.25).translate(3,0,0);
+    const g=new T.BufferGeometry(),material=new T.MeshStandardMaterial(),uv0=[],uv1=[];
+    for(const shape of [big,small])for(let i=0;i<shape.attributes.uv.count;i++){
+     const u=shape.attributes.uv.getX(i),v=shape.attributes.uv.getY(i);
+     uv0.push(u,v);uv1.push(.1+.8*u,.1+.8*v);
+    }
+    g.setAttribute('position',new T.Float32BufferAttribute([...big.attributes.position.array,...small.attributes.position.array],3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv0,2));g.setAttribute('uv1',new T.Float32BufferAttribute(uv1,2));
+    g.setIndex([...big.index.array,...Array.from(small.index.array,id=>id+big.attributes.position.count)]);
+    g.computeVertexNormals();
+    const atlas=document.createElement('canvas');atlas.width=atlas.height=8;
+    const ctx=atlas.getContext('2d');ctx.fillStyle='#a2d9aa';ctx.fillRect(0,0,8,8);
+    material.map=new T.CanvasTexture(atlas);material.map.channel=1;
+    const mesh=new T.Mesh(g,material);mesh.name='SeparateShells';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('SeparateShells.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'SeparateShells'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const base=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','16');
+   await page.fill('#remesh-budget','8000');
+   await page.check('#remesh-local-shells');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/}).waitFor();
+   assert.match(await page.locator('#remesh-result').textContent(),/0\.125.*0\.0156/);
+   assert.deepEqual(await read(),base);
+   console.log(await page.locator('#remesh-result').textContent());
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const result=await read();assert.ok(result.idx.length/3<=8000);
+   assert.ok(result.p.some((v,i)=>i%3===0&&v>3),'The smaller solid survives.');
+   await page.tap('#undo-button');assert.deepEqual(await read(),base);
+   await page.tap('#redo-button');assert.equal(JSON.stringify(await read())===JSON.stringify(result),true,'Restored separate shell buffers must be exact.');
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+   await page.evaluate(()=>onNativeImport('SeparateShells.scultaproject','',snapshot));
+   assert.equal(JSON.stringify(await read())===JSON.stringify(result),true,'Restored separate shell buffers must be exact.');
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   const glb=Buffer.from(await waitSnapshot(),'base64');
+   const gltf=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
+   const prim=gltf.meshes[0].primitives[0];
+   assert.ok(prim.attributes.TEXCOORD_0>=0&&prim.attributes.TEXCOORD_1>=0);
+   assert.equal(gltf.materials[prim.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
+   if(process.env.SCULTA_SHELL_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_EXPORT_PATH,glb);
+   console.log('PASS separate sparse grids keep both solids, UV1 material, exact history and reopen');
+  }
+
   assert.deepEqual(errors,[]);
   console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask/color/UV refusal, RGBA and textured UV projection, undo/redo, and project reopening');
  }finally{await b.close();server.close();}
