@@ -1283,6 +1283,28 @@ with sync_playwright() as p:
                 expect(page.locator('#joint-scan-info')).to_contain_text('rig changed')
                 expect(page.locator('[data-joint=scan-peak]')).to_be_hidden()
                 print('PASS cage scan cancels on weight edits and refuses stale peak seeks',flush=True)
+            if os.environ.get('SCULTA_DETAIL_RIG_STALE_CHANNEL')=='1':
+                page.evaluate("""async()=>{
+                  const {ScultaViewport}=await import('/js/viewport.mjs'),old=ScultaViewport.prototype.describeRig;
+                  ScultaViewport.prototype.describeRig=function(...args){
+                    if(this.selectedObject?.name==='QuadCage-rig')window.channelView=this;
+                    return old.apply(this,args);
+                  };
+                }""")
+                page.select_option('#rig-bone','elbow.R')
+                page.fill('#animation-time','0.44')
+                unchanged=page.input_value('#animation-time')
+                page.evaluate("""()=>{
+                  const track=window.channelView.importedAction.getClip().tracks[0];
+                  const old=track.values[0];track.values[0]+=0.02;
+                  document.querySelector('[data-joint=scan-peak]').click();
+                  track.values[0]=old;
+                }""")
+                assert page.input_value('#animation-time')==unchanged,'An edited animation channel must invalidate the old peak.'
+                expect(page.locator('[data-joint=scan-peak]')).to_be_hidden()
+                page.tap('[data-joint=scan]')
+                expect(page.locator('[data-joint=scan-peak]')).to_be_visible()
+                print('PASS edits to imported channel values invalidate the old peak and allow rescanning',flush=True)
             print('PASS fitted wave audit reports compression and seeks only when requested',flush=True)
         page.evaluate('window.data=null')
         page.select_option('#export-format','glb')

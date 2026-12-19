@@ -19,6 +19,19 @@ let shown, pendingUnbind, clipCheck;
 const clipPeaks=new WeakMap();
 const peakButton=()=>panel().querySelector('[data-joint=scan-peak]');
 const floorButton=()=>panel().querySelector('[data-joint=scan-floor]');
+function snapshotClip(clip){
+  const scalars=clip.tracks.reduce((sum,track)=>sum+track.times.length+track.values.length,0);
+  if(clip.tracks.length>4096||scalars>2_000_000)throw Error('Imported clip is too large to verify safely.');
+  const duration=clip.duration,tracks=clip.tracks.map(track=>({
+    track,name:track.name,factory:track.createInterpolant,times:track.times.slice(),values:track.values.slice()
+  }));
+  const same=(a,b)=>a.length===b.length&&a.every((value,i)=>Object.is(value,b[i]));
+  return ()=>clip.duration===duration&&clip.tracks.length===tracks.length&&tracks.every((saved,i)=>{
+    const track=clip.tracks[i];
+    return track===saved.track&&track.name===saved.name&&track.createInterpolant===saved.factory&&
+      same(track.times,saved.times)&&same(track.values,saved.values);
+  });
+}
 function currentPeak(view,peak){
   return !!peak&&peak.mesh===view.selectedObject&&peak.root===view.modelRoot&&
     (!peak.native||view.riggedMeshes.get(peak.mesh)===peak.state&&peak.sameTracks())&&
@@ -282,13 +295,14 @@ async function checkClip(view,mesh,button,state,mode){
   output.textContent=combined?'Checking the combined rig timeline on a separate copy…':
     native?'Checking authored rig keys on a separate rig copy…':'Checking imported channels on a separate rig copy…';
   try{
+    const sameImportedChannels=imported?snapshotClip(clip):null;
     const {auditImportedPoseClip,auditNativeRigKeys,auditRigTimeline}=await import('./skinned-clip-audit.mjs');
     const options={active,objectTracks,facialClip,yieldFrame:()=>new Promise(resolve=>setTimeout(resolve,0))};
     const {peak,peakTime,samples,risky,worldFloorDrop,worldFloorTime,objectTrackCount,facialKeyCount}=await (combined?auditRigTimeline(root,mesh,state,clip,options):
       native?auditNativeRigKeys(root,mesh,state,options):auditImportedPoseClip(root,mesh,clip,options));
-    if(!active())throw Error('Clip check canceled.');
+    if(!active()||sameImportedChannels&&!sameImportedChannels())throw Error('Clip check canceled: animation channels changed.');
     const floorTime=worldFloorDrop>=.001?worldFloorTime:null;
-    clipPeaks.set(view,{...scope,time:peakTime,floorTime,sameInputs:poseSnapshot(mesh,{animatedPose:false})});
+    clipPeaks.set(view,{...scope,time:peakTime,floorTime,sameImportedChannels,sameInputs:poseSnapshot(mesh,{animatedPose:false})});
     peakButton().hidden=false;floorButton().hidden=floorTime===null;
     output.textContent=risky+' of '+samples+' sampled poses show strain. Peak at '+peakTime.toFixed(3)+
       ' s: '+peak.stretchedEdges+' stretched, '+peak.compressedEdges+' compressed, '+peak.collapsedFaces+
@@ -373,7 +387,7 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       if(['scan','scan-rig','scan-combined'].includes(action)) return checkClip(view,mesh,e.target,s,action);
       if(action==='scan-peak'||action==='scan-floor'){
         const peak=clipPeaks.get(view);
-        if(!currentPeak(view,peak)){
+        if(!currentPeak(view,peak)||peak.sameImportedChannels&&!peak.sameImportedChannels()){
           peakButton().hidden=floorButton().hidden=true;
           throw Error('Check the current rig or clip before jumping to a sampled pose.');
         }
