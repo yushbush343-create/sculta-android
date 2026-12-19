@@ -392,6 +392,28 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS first-mask undo/redo and cancelled mask preserve exact state around topology edits');
   }
+  if(process.env.SCULTA_ADAPTIVE_HISTORY_CAP==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.selectOption('#workspace','model');
+   const origin=await page.evaluate(()=>qaView.selectedObject.position.x);
+   await page.fill('#transform-x','.4');await page.tap('#apply-transform');
+   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
+   const retained=await page.evaluate(()=>{
+    for(let i=0;i<31;i++)qaView.invertSculptMask();
+    for(let i=0;i<30;i++)if(qaView.stepHistory('undo')!=='sculpt')throw Error('Expected retained sculpt undo.');
+    return {x:qaView.selectedObject.position.x,mask:qaView.selectedObject.userData.scultaMask[0]};
+   });
+   assert.ok(Math.abs(retained.x-origin-.4)<1e-6);assert.equal(retained.mask,1);
+   await page.tap('#undo-button');
+   await page.locator('#toast').filter({hasText:/Undo limit reached/}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>({x:qaView.selectedObject.position.x,mask:qaView.selectedObject.userData.scultaMask[0]})),retained);
+   await page.tap('#redo-button');
+   assert.equal(await page.evaluate(()=>qaView.selectedObject.userData.scultaMask[0]),0);
+   await page.tap('#undo-button');
+   assert.deepEqual(await page.evaluate(()=>({x:qaView.selectedObject.position.x,mask:qaView.selectedObject.userData.scultaMask[0]})),retained);
+   console.log('PASS toolbar undo respects trimmed cross-tool history and still supports redo');
+  }
   if(process.env.SCULTA_ADAPTIVE_STROKE==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false,8));await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();

@@ -1,5 +1,5 @@
 import {generate,paintBand,bend} from './guided.mjs';
-import {stamp} from './history.mjs';
+import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
 import {cages,inspect,edit,trace,obj} from './retopo.mjs';
@@ -136,7 +136,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       inspect(next);
       preview=null;
       if(view.retopo?.history.apply===replay) bent.checked=false;
-      if(history) { view.recordAction(cage); undo.push(cage); if(undo.length>30) undo.shift(); redo.length=0; }
+      if(history) { view.recordAction(cage); undo.push(cage); if(undo.length>30) evictUndo(view,undo); redo.length=0; }
       cage=next;
       cages.set(mesh,cage);
       ids=selection;

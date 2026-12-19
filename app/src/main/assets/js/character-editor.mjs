@@ -1,7 +1,7 @@
 import {refreshLimb,bindLimb,chainFor,switchMode,status} from './limb-editor.mjs';
 import {driveVolume,soften,jointZone,setVolume} from './limb.mjs';
 import {organization} from './outliner.mjs';
-import {stamp} from './history.mjs';
+import {stamp,evictUndo} from './history.mjs';
 import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
@@ -105,7 +105,7 @@ function changed(view,mesh,markDirty=true) {
 function remember(view,s,g,before) {
   view.recordAction(before);
   s.undo.push(before);
-  if(s.undo.length>Math.max(1,Math.min(16,Math.floor(8388608/(24*g.attributes.position.count))))) s.undo.shift();
+  if(s.undo.length>Math.max(1,Math.min(16,Math.floor(8388608/(24*g.attributes.position.count))))) evictUndo(view,s.undo);
   s.redo.length=0;
 }
 

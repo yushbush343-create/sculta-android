@@ -11,7 +11,7 @@ import {layersFor} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
-import {nextAction} from './history.mjs';
+import {nextAction,hasUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
 import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
@@ -570,6 +570,7 @@ async function changeHistory(direction) {
   let scope = viewport?.stepHistory(direction);
   if (!scope) {
     if (direction==='redo') throw Error('No viewport edit to redo.');
+    if (viewport && hasUndoFloor(viewport)) throw Error('Undo limit reached. Earlier edits are no longer in history.');
     if (viewport && nextAction(viewport,'redo')) throw Error('No earlier viewport edit. Redo is still available.');
     if (viewport?.hasEdits || viewport?.organizationChanged || viewport?.paint || viewport?.retopo || viewport?.weights) {
       throw Error('No earlier reversible edit. Save before rebuilding the script.');

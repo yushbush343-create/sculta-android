@@ -1,7 +1,7 @@
 import {bake,capture,pattern} from './bake.mjs';
 import {nodeEditor} from './material-nodes.mjs';
 import {layersFor} from './sculpt-layers.mjs';
-import {stamp} from './history.mjs';
+import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {unwrap,pack,densities,balanceDensity,overlaps,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
@@ -472,7 +472,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(cancel) { layers[before.active].ctx.putImageData(before.image,0,0); draw(); return; }
       view.recordAction(before);
       undo.push(before);
-      if(undo.length>Math.min(12,2097152/(size*size))) undo.shift();
+      if(undo.length>Math.min(12,2097152/(size*size))) evictUndo(view,undo);
       redo.length=0;
       save();
     }

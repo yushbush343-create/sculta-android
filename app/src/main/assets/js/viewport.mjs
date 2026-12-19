@@ -14,7 +14,7 @@ import {pressureValue,strokeDabs} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
-import {stamp,nextAction,newerThan,toolOwners} from './history.mjs';
+import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
@@ -1172,7 +1172,7 @@ export class ScultaViewport {
     }
     this.recordAction(entry);
     this.sculptUndoHistory.push(entry);
-    if (this.sculptUndoHistory.length > 30) this.sculptUndoHistory.shift();
+    if (this.sculptUndoHistory.length > 30) evictUndo(this,this.sculptUndoHistory);
     this.sculptRedoHistory.length = 0;
   }
 
@@ -1515,6 +1515,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    resetUndoFloor(this);
     this.hasWardrobe=false;
     this.fabricFrame=null;
     this.discardRedo();
@@ -1723,7 +1724,7 @@ export class ScultaViewport {
       hasEdits: this.hasEdits,
       mode: this.componentMode,
       selectionCount: this.selectedComponentCount(),
-      canUndo: this.editHistory.length > 0,
+      canUndo: canUndoEntry(this,this.editHistory.at(-1)),
       objectName: this.selectedObject?.name || 'Mesh'
     };
   }
@@ -2531,7 +2532,7 @@ export class ScultaViewport {
   trimEditHistory() {
     this.recordAction(this.editHistory.at(-1));
     if (this.editHistory.length <= 20) return;
-    const expired = this.editHistory.shift();
+    const expired = evictUndo(this,this.editHistory);
     if (['components','modifier'].includes(expired.kind)) {
       this.sculptUndoHistory = this.sculptUndoHistory.filter(item =>
         item.mesh !== expired.mesh || newerThan(item, expired));
@@ -2555,6 +2556,7 @@ export class ScultaViewport {
     const source = undo ? this.editHistory : this.editRedoHistory;
     const destination = undo ? this.editRedoHistory : this.editHistory;
     const last = source.at(-1);
+    if(undo&&!canUndoEntry(this,last))return false;
     if(last && ['modifier','components','remesh'].includes(last.kind)&&faces.has(last.mesh||last.output)) throw Error('Undo would invalidate shape keys.');
     if (last && ['components','modifier'].includes(last.kind) && regions.has(last.mesh.geometry))
       throw Error('Clear face sets before undoing the topology edit.');

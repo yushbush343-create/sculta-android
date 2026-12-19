@@ -224,3 +224,33 @@ test('clearing an absent sculpt mask leaves the mesh and history untouched',()=>
  assert.equal(mesh.userData.scultaMask,undefined);
  assert.equal(view.sculptUndoHistory.length,0);
 });
+
+test('global undo stops at evicted sculpt history rather than undoing an older object edit',()=>{
+ const {view,mesh}=fixture();
+ Object.assign(view,{editHistory:[],componentMode:'object',riggedMeshes:new Map()});
+ view.applyTransform({values:[2,0,0]});
+ for(let i=0;i<31;i++)assert.ok(view.invertSculptMask());
+ for(let i=0;i<30;i++)assert.equal(view.stepHistory('undo'),'sculpt');
+ assert.equal(mesh.userData.scultaMask[0],1,'first mask is intentionally retained in the current state');
+ assert.equal(view.stepHistory('undo'),null);
+ assert.equal(view.undoEdit(),false);
+ assert.equal(mesh.position.x,2);
+ assert.equal(view.stepHistory('redo'),'sculpt');
+ assert.equal(mesh.userData.scultaMask[0],0);
+ assert.equal(view.stepHistory('undo'),'sculpt');
+ assert.equal(view.stepHistory('undo'),null);
+});
+
+test('global undo stops at evicted object history rather than undoing an older sculpt edit',()=>{
+ const {view,mesh,dab}=fixture();
+ Object.assign(view,{editHistory:[],componentMode:'object',riggedMeshes:new Map()});
+ assert.ok(dab('paint',-1,-1,1));
+ for(let i=1;i<=21;i++)view.applyTransform({values:[i,0,0]});
+ for(let i=0;i<20;i++)assert.equal(view.stepHistory('undo'),'viewport');
+ assert.equal(mesh.position.x,1);
+ assert.equal(view.stepHistory('undo'),null);
+ assert.equal(view.undoSculptStroke(),false);
+ assert.equal(mesh.userData.scultaMask[0],1);
+ assert.equal(view.stepHistory('redo'),'viewport');
+ assert.equal(mesh.position.x,3); // The second relative transform adds two.
+});

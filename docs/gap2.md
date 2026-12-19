@@ -11,7 +11,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [x] 5. ~~Reference edge split and collapse~~
 - [x] 6. ~~Reference edge flip and relaxation~~
 - [ ] 7. Brush-local adaptive tessellation — experimental worker and editor path verified; broader compatibility, performance and device gates remain open
-- [ ] 8. Topology validation, undo and redo
+- [ ] 8. Topology validation, undo and redo — verified supported editor history, stale/malformed geometry and eviction gates; broader integration/device acceptance pending
 - [ ] 9. Sparse volumetric representation
 - [ ] 10. Surface reconstruction
 - [ ] 11. Adaptive resolution and attribute reprojection
@@ -109,6 +109,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Refine around up to eight sampled dabs from the completed stroke, not just the endpoint. Keep a shared edit budget, protected masks and atomic mirror groups; do not fill gaps between samples. Chromium touch verified an earlier part of a drag refined and exact undo/redo. On a 9,409-vertex Cloud CPU fixture, one versus eight sampled neighborhoods took 82.4 versus 95.4 ms median for four edits, with one connectivity build each. Not a device or frame benchmark. Repro: `SCULTA_ADAPTIVE_STROKE=1`.~~
 - [x] ~~Reject out-of-box edge midpoints before exact brush-sphere checks without changing eligible edges. A same-process A/B at 9,409 vertices preserved identical output and examined edge count; eight-dab median 86.6→77.2 ms and total distance calls 233,020→25,695, including 4,035 exact dab checks after the change. Single-dab 79.5→76.8 ms. CPU-only; no Android inference. Repro: `node scripts/profile-adaptive-stroke.mjs`.~~
 - [x] ~~Guard in-session adaptive history against accidental index drift outside saved delta blocks using a compact whole-index fingerprint. Undo refuses stale connectivity without consuming history. Chromium covered a 5,041-vertex textured mesh, and unit regressions covered undo and redo with unchanged-block drift. Repro: `SCULTA_ADAPTIVE_STALE_UNDO=1 SCULTA_ADAPTIVE_STALE_INDEX=1 SCULTA_ADAPTIVE_SEGMENTS=70`.~~
+- [x] ~~Stop chronological undo at the newest edit evicted by bounded viewport, sculpt, texture, weight, or cage history; never rewind an earlier tool through a missing edit. Chromium verified the undo-limit message, unchanged scene, and surviving redo. A three-seed textured topology corpus also verified exact retained undo/redo, byte bounds and manifold output. Repro: `SCULTA_ADAPTIVE_HISTORY_CAP=1`.~~
 - [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
 - [ ] Extend viewport refinement beyond the supported indexed static meshes, up to two UV sets, and supported one/two-axis symmetry; keep unverified attribute and animation combinations guarded.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
@@ -125,5 +126,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build and verify side-by-side Android QA v9 from `c834584e3dcd0e2f3783c6089fbec769a1ee896c` with opt-in brush-release refine and the topology history guards.~~ Fresh Android JVM run: 4/4. Verified signer matches v8, alignment, launcher, and all 132 assets byte-for-byte. APK SHA-256: `d9fb47c1e47dfc8f59f895efe48d1ec82d0602afba076d548ad26253967b9af5`. App ID and label are QA-only; no physical Android launch claimed.
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 640/640 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 643/643 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

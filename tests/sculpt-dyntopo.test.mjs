@@ -419,3 +419,55 @@ test('topology history refuses changed indices outside every saved delta block',
  assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
 });
+
+test('seeded textured brush sequences keep valid topology and rewind every retained state',()=>{
+ for(const seed of [663,1049,4919]){
+  // Deterministic test data, not a production random source.
+  let word=seed;
+  const random=()=>((word=(Math.imul(word,1664525)+1013904223)>>>0)/2**32);
+  const n=8,positions=[],indices=[],uv=[],uv1=[],colors=[],mask=[];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   positions.push(x,y,(random()-.5)*.1);
+   uv.push(x/(n-1),y/(n-1));uv1.push(1-x/(n-1),y/(n-1));
+   colors.push(x/(n-1),y/(n-1),.25,.75);
+   mask.push(x===3&&y===3?.75:0);
+  }
+  for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
+   const v=y*n+x;indices.push(v,v+1,v+n+1,v,v+n+1,v+n);
+  }
+  let mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),uv:Float32Array.from(uv),
+   uv1:Float32Array.from(uv1),colors:Float32Array.from(colors),mask:Float32Array.from(mask)};
+  const protectedId=3*n+3,protectedPoint=mesh.positions.slice(3*protectedId,3*protectedId+3);
+  const limit=16000,history=new dyn.SculptTopologyDeltaHistory(mesh,24,limit),snapshots=[mesh];
+  let splits=0,collapses=0;
+  for(let i=0;i<24;i++){
+   const center=[2+random()*3,2+random()*3,0],targetLength=i%2===0?.42:1.9;
+   const out=tessellateSculptRegion(mesh,{center,radius:1.4,targetLength,maxOperations:3});
+   if(!out.operations)continue;
+   const a=out.mesh.positions.length-mesh.positions.length;
+   if(a>0)splits++;
+   if(a<0)collapses++;
+   mesh=out.mesh;
+   const topo=buildSculptConnectivity(mesh.positions,mesh.indices);
+   assert.equal(topo.boundaryCount,4*(n-1));
+   const marked=mesh.mask.findIndex(w=>w===.75);
+   assert.ok(marked>=0);
+   assert.deepEqual(mesh.positions.slice(marked*3,marked*3+3),protectedPoint);
+   assert.deepEqual(history.commit(mesh),mesh);
+   assert.ok(history.retainedBytes<=limit);
+   snapshots.push(mesh);
+  }
+  assert.ok(splits>0&&collapses>0,'fixture must contain incremental splits and collapses');
+  let depth=0;
+  while(true){
+   const state=history.undo();
+   if(!state)break;
+   assert.deepEqual(state,snapshots[snapshots.length-2-depth]);
+   assert.ok(history.retainedBytes<=limit);
+   depth++;
+  }
+  assert.ok(depth>=2&&depth<snapshots.length-1,'fixture must evict older history but keep a suffix');
+  for(let i=snapshots.length-depth;i<snapshots.length;i++)assert.deepEqual(history.redo(),snapshots[i]);
+  assert.equal(history.redo(),null);
+ }
+});
