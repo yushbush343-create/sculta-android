@@ -1,6 +1,7 @@
 """Run with Python Playwright and Chromium after preparing Android assets."""
 from pathlib import Path
 import functools
+import os
 import shutil
 from playwright.sync_api import sync_playwright
 import http.server, threading
@@ -9,7 +10,7 @@ handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(
 s=http.server.ThreadingHTTPServer(('127.0.0.1',0),handler)
 threading.Thread(target=s.serve_forever,daemon=True).start()
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+    b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
     page.set_default_timeout(18000)
     errors=[]
@@ -75,5 +76,28 @@ with sync_playwright() as p:
     page.tap('#apply-modifiers')
     page.wait_for_selector('.modifier-card',state='detached')
     assert page.locator('.modifier-card').count() == 0
+    if os.getenv('SCULTA_OUTLINER_VISIBILITY')=='1':
+        from playwright.sync_api import expect
+        row=page.locator('.object-row').filter(has=page.get_by_role('button',name='block',exact=False)).last
+        hide=row.get_by_role('button',name='Hide block')
+        show=row.get_by_role('button',name='Show block')
+        hide.tap(timeout=2000)
+        expect(show).to_be_visible()
+        expect(row.locator('.scene-item')).to_be_disabled()
+        page.tap('#undo-button')
+        expect(hide).to_be_visible()
+        page.tap('#redo-button')
+        expect(show).to_be_visible()
+        page.evaluate('window.snapshot=null')
+        page.select_option('#export-format','scultaproject')
+        page.tap('#export-button')
+        page.wait_for_function('!!window.snapshot')
+        page.evaluate("()=>window.onNativeImport('hidden.scultaproject','',window.snapshot)")
+        expect(page.locator('#toast')).to_contain_text('Opened project')
+        expect(show).to_be_visible()
+        show.tap()
+        expect(hide).to_be_visible()
+        expect(row.locator('.scene-item')).to_be_enabled()
+        print('PASS hide, undo, redo, project reopen and show from the object list')
     assert not errors
     print('PASS editable modifier stack and selection')

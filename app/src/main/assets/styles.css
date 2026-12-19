@@ -591,7 +591,7 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 .workbar { margin:0 13px 10px; flex-wrap:wrap; }
 .workbar :is(select,input), #command-query { min-width:0; flex:1; background:#0d1619; border:1px solid #39504b; color:#dbefe9; padding:0 8px; border-radius:7px; min-height:44px; font-size:14px; }
 .workbar select { min-width:94px; }
-.workbar button,.lock-item,#command-box button { min-height:44px; padding:0 10px; color:#cfe6e0; background:#1d2c2c; border:1px solid #334644; border-radius:7px; font-size:13px; }
+.workbar button,.lock-item,.visibility-item,#command-box button { min-height:44px; padding:0 10px; color:#cfe6e0; background:#1d2c2c; border:1px solid #334644; border-radius:7px; font-size:13px; }
 #commands,#focus-view { color:#62e6bf; }
 .scene-outliner .workbar { margin:8px 0; }
 .scene-list { max-height:220px; }

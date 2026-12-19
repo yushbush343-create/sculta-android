@@ -21,7 +21,7 @@ import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
-import {organization} from './outliner.mjs';
+import {organization,visibleInScene} from './outliner.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
@@ -408,7 +408,7 @@ export class ScultaViewport {
     if (this.paint) return;
     if (this.retopo) return this.retopo.tap(pointer,rect);
     const hits = this.raycaster.intersectObject(this.modelRoot, true)
-      .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh);
+      .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh && visibleInScene(hit.object));
     const hit = hits[0];
     if(organization.get(hit?.object)?.locked) return;
     if(pickLandmark(this,hit)) return;
@@ -797,7 +797,7 @@ export class ScultaViewport {
 
   sculptHitFromEvent(event) {
     const mesh = this.selectedObject;
-    if (!mesh?.isMesh || !mesh.geometry?.getAttribute('position')) return null;
+    if (!mesh?.isMesh || !visibleInScene(mesh) || !mesh.geometry?.getAttribute('position')) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const pointer = new THREE.Vector2(
@@ -1874,13 +1874,31 @@ export class ScultaViewport {
     this.modelRoot.traverse((object) => {
       if (object.uuid === id) match = object;
     });
-    if (!match || organization.get(match)?.locked) return false;
+    if (!match || organization.get(match)?.locked || !visibleInScene(match)) return false;
     this.setSelection(match);
     return true;
   }
 
+  toggleObjectVisibility(object){
+    if(!object||this.modelRoot?.getObjectById(object.id)!==object||!visibleInScene(object.parent)||
+       this.sculptStroke||this.weights?.drawing||this.paint?.drawing)return false;
+    this.editHistory.push({mesh:object,kind:'visibility',visible:object.visible,hadEdits:this.hasEdits});
+    this.applyObjectVisibility(object,!object.visible,true);
+    this.trimEditHistory();
+    return true;
+  }
+
+  applyObjectVisibility(object,visible,dirty){
+    object.visible=visible;
+    for(const [mesh,state] of this.riggedMeshes)state.helper.visible=visibleInScene(mesh);
+    this.hasEdits=dirty;
+    if(!visibleInScene(this.selectedObject))this.setSelection(null);
+    this.onSceneChange(this.sceneItems);
+    this.onEditChange(this.describeEditState());
+  }
+
   setSelection(object, preserveComponents = false) {
-    if(organization.get(object)?.locked) object=null;
+    if(organization.get(object)?.locked||!visibleInScene(object)) object=null;
     if(object!==this.selectedObject) this.weights?.close();
     if (object !== this.selectedObject) this.retopo?.close();
     if (object !== this.selectedObject) this.paint?.close();
@@ -3342,6 +3360,15 @@ export class ScultaViewport {
       throw Error('Undo subdivision levels before undoing this geometry edit.');
     if (!last) return false;
     const entry = last;
+    if(entry.kind==='visibility'){
+      if(this.modelRoot?.getObjectById(entry.mesh.id)!==entry.mesh)return false;
+      const inverse={...entry,visible:entry.mesh.visible,hadEdits:this.hasEdits};
+      source.pop();
+      destination.push(stamp(inverse,entry));
+      this.applyObjectVisibility(entry.mesh,entry.visible,
+        Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length));
+      return true;
+    }
     if (entry.kind === 'insert') {
       if(undo&&entry.mesh.parent!==this.modelRoot) throw Error('Restore the inserted mesh hierarchy first.');
       source.pop();
@@ -3528,7 +3555,7 @@ export class ScultaViewport {
     this.editHistory=this.editHistory.filter(entry=>{
       if(entry.output===mesh) return false;
       if(entry.mesh!==mesh) return true;
-      if(!['material','object'].includes(entry.kind)) return false;
+      if(!['material','object','visibility'].includes(entry.kind)) return false;
       entry.mesh=skinned;
       entry.hadEdits=true;
       return true;
@@ -3686,6 +3713,7 @@ export class ScultaViewport {
         throw Error('Missing corrective joint.');
       const boneTracks = validateRigAnimationTracks(rig, input.tracks ?? []);
       const helper = new THREE.SkeletonHelper(mesh);
+      helper.visible=visibleInScene(mesh);
       helper.material.depthTest = false;
       helper.renderOrder = 30;
 

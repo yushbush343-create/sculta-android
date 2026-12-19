@@ -689,6 +689,23 @@ try:
             assert not any('QA-Hidden-Source'==n.get('name') or 'QA-Source-Mesh'==n.get('name') or
                 'scultaHidden' in n.get('extras',{}) for n in plain['nodes'])
             print('PASS hidden source stays in a reopened project but not in an ordinary GLB',flush=True)
+        if os.environ.get('SCULTA_CLIP_FLOOR_AUDIT')=='1' and os.environ.get('SCULTA_OUTLINER_RIG')=='1':
+            body_row=page.locator('.object-row').filter(has=page.locator('.scene-item span:last-child',has_text=re.compile(r"^Body$")))
+            def rig_visibility():
+                return page.evaluate('''()=>{
+                  const view=floorAuditView,body=view.modelRoot.getObjectByName('Body');
+                  return [body.visible,view.riggedMeshes.get(body).helper.visible];
+                }''')
+            assert rig_visibility()==[True,True]
+            body_row.get_by_role('button',name='Hide Body',exact=True).tap()
+            assert rig_visibility()==[False,False]
+            hidden=export('scultaproject')
+            page.evaluate("async bytes => window.onNativeImport('Hidden-Rig.scultaproject','',bytes)",hidden)
+            expect(page.locator('#toast')).to_contain_text('Opened project')
+            assert rig_visibility()==[False,False]
+            body_row.get_by_role('button',name='Show Body',exact=True).tap()
+            assert rig_visibility()==[True,True]
+            print('PASS hiding and reopening a rig also hides its skeleton helper',flush=True)
         print('PASS: touch appearance, pre-bind correction, editable rig, IK/FK, heat-map, playback, project reopen, rebuild and animated FBX')
         browser.close()
 finally:

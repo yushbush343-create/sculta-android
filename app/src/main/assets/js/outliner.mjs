@@ -1,6 +1,11 @@
 // Project-only metadata. Never serialize editor flags into ordinary GLB extras.
 export const organization=new WeakMap();
 
+export function visibleInScene(object){
+  for(let node=object;node;node=node.parent)if(node.visible===false)return false;
+  return true;
+}
+
 export function drawOutliner(view,list,items) {
   const groups=new Map();
   const nodes=new Map();
@@ -34,7 +39,7 @@ export function drawOutliner(view,list,items) {
     const label=document.createElement('span');
     label.textContent=item.name;
     button.append(icon,label);
-    button.disabled=!!state.locked;
+    button.disabled=!!state.locked||!visibleInScene(object);
     button.classList.toggle('selected',view.selectedObject===object);
     button.onclick=()=>view.selectObject(item.id);
     row.append(button);
@@ -51,6 +56,13 @@ export function drawOutliner(view,list,items) {
       };
       row.append(lock);
     }
+    const visibility=document.createElement('button');
+    visibility.className='visibility-item';
+    visibility.textContent=object.visible?'Hide':'Show';
+    visibility.setAttribute('aria-label',visibility.textContent+' '+item.name);
+    visibility.disabled=!visibleInScene(object.parent);
+    visibility.onclick=()=>view.toggleObjectVisibility(object);
+    row.append(visibility);
     parent.append(row);
   }
 }
