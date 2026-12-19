@@ -57,3 +57,18 @@ test('an oppositely wound nested shell retains an empty cavity inside the solid'
  near(field.get(2,0,0),-.5);
  near(field.get(3,0,0),.5);
 });
+
+test('closed mesh to sparse field to reconstructed surface keeps grid-aligned bounds',async()=>{
+ const {reconstructSparseSurface}=await import('../app/src/main/assets/js/sparse-sculpt-surface.mjs');
+ const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
+ const input=cube(1.5),band=meshField.voxelizeSparseMesh(input,{voxelSize:.5,band:2,origin:[.5,0,0]});
+ const result=reconstructSparseSurface(band.field,band);
+ const p=result.positions;
+ assert.equal(buildSculptConnectivity(p,result.indices).boundaryCount,0);
+ assert.equal(new Set(result.indices).size,p.length/3);
+ for(let k=0;k<3;k++){
+  const axis=Array.from(p).filter((_,i)=>i%3===k);
+  assert.equal(Math.min(...axis),-1.5);
+  assert.equal(Math.max(...axis),1.5);
+ }
+});

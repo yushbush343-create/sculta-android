@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SparseSculptVolume} from '../app/src/main/assets/js/sparse-sculpt-volume.mjs';
+import {buildSculptConnectivity} from '../app/src/main/assets/js/sculpt-connectivity.mjs';
+import * as surface from '../app/src/main/assets/js/sparse-sculpt-surface.mjs';
+
+function volume(sdf,bounds=5){
+ const field=new SparseSculptVolume();
+ for(let z=-bounds;z<=bounds;z++)for(let y=-bounds;y<=bounds;y++)for(let x=-bounds;x<=bounds;x++){
+  const d=sdf(x,y,z);
+  if(Math.abs(d)<=2)field.set(x,y,z,d);
+ }
+ return field;
+}
+function box(x,y,z){
+ const X=Math.abs(x)-1,Y=Math.abs(y)-1,Z=Math.abs(z)-1;
+ return Math.hypot(Math.max(X,0),Math.max(Y,0),Math.max(Z,0))+Math.min(Math.max(X,Y,Z),0);
+}
+function signedVolume({positions:p,indices}){
+ let sum=0;
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+  sum+=p[a]*(p[b+1]*p[c+2]-p[b+2]*p[c+1])+
+    p[a+1]*(p[b+2]*p[c]-p[b]*p[c+2])+p[a+2]*(p[b]*p[c+1]-p[b+1]*p[c]);
+ }
+ return sum/6;
+}
+
+test('sparse surface extraction of a fractional sphere is closed, deterministic, and outward',()=>{
+ const r=2.65,origin=[.17,-.23,.31],field=volume((x,y,z)=>Math.hypot(x-origin[0],y-origin[1],z-origin[2])-r);
+ const before=field.stats,mesh=surface.reconstructSparseSurface(field);
+ const connectivity=buildSculptConnectivity(mesh.positions,mesh.indices);
+ assert.equal(connectivity.boundaryCount,0);
+ assert.equal(new Set(mesh.indices).size,mesh.positions.length/3);
+ assert.ok(mesh.mixedCells>0);
+ const exact=4*Math.PI*r**3/3;
+ assert.ok(signedVolume(mesh)>exact*.78&&signedVolume(mesh)<exact*1.05);
+ assert.deepEqual(surface.reconstructSparseSurface(field),mesh);
+ assert.deepEqual(field.stats,before);
+});
+
+test('zero-valued cube corners are shared once and output follows origin and voxel size',()=>{
+ const field=volume(box);
+ const mesh=surface.reconstructSparseSurface(field,{origin:[5,-2,3],voxelSize:.5});
+ const p=mesh.positions;
+ assert.equal(buildSculptConnectivity(p,mesh.indices).boundaryCount,0);
+ assert.equal(new Set(mesh.indices).size,p.length/3);
+ const axes=[0,1,2].map(k=>Array.from(p).filter((_,i)=>i%3===k));
+ assert.deepEqual(axes.map(a=>Math.min(...a)),[4.5,-2.5,2.5]);
+ assert.deepEqual(axes.map(a=>Math.max(...a)),[5.5,-1.5,3.5]);
+ assert.equal(signedVolume(mesh),1);
+});
+
+test('sparse extraction refuses unknown crossing cells and exceeds no mesh or work cap',()=>{
+ const unknown=new SparseSculptVolume();
+ unknown.set(0,0,0,-.5);unknown.set(1,0,0,.5);
+ assert.throws(()=>surface.reconstructSparseSurface(unknown),/incomplete.*band/i);
+ assert.throws(()=>surface.reconstructSparseSurface(new SparseSculptVolume()),/no.*surface/i);
+ const field=volume(box);
+ assert.throws(()=>surface.reconstructSparseSurface(field,{maxCells:2}),/cell budget/i);
+ assert.throws(()=>surface.reconstructSparseSurface(field,{maxTriangles:3}),/triangle budget/i);
+ assert.throws(()=>surface.reconstructSparseSurface(field,{maxVertices:3}),/vertex budget/i);
+});
+
+test('unattached zero plateaus do not create a second solid',()=>{
+ const field=volume(box),expected=surface.reconstructSparseSurface(field);
+ for(let z=17;z<=20;z++)for(let y=17;y<=20;y++)for(let x=17;x<=20;x++){
+  field.set(x,y,z,x>=18&&x<=19&&y>=18&&y<=19&&z>=18&&z<=19?0:1);
+ }
+ assert.deepEqual(surface.reconstructSparseSurface(field),expected);
+ const zerosOnly=new SparseSculptVolume();
+ for(let z=0;z<=2;z++)for(let y=0;y<=2;y++)for(let x=0;x<=2;x++)zerosOnly.set(x,y,z,x===1&&y===1&&z===1?0:1);
+ assert.throws(()=>surface.reconstructSparseSurface(zerosOnly),/no.*surface/i);
+});

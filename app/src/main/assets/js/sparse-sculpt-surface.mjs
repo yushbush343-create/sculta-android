@@ -1,0 +1,119 @@
+import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {SparseSculptVolume} from './sparse-sculpt-volume.mjs';
+
+// Six tetrahedra around the 0-to-7 diagonal, sharing the same face
+// diagonals in neighboring cells. Reference: Doi and Koide, IEICE 1991.
+const OFFSETS=[[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
+const TETS=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
+const key=p=>p.join(',');
+const NEIGHBORS=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+function gridCheck(p){
+ if(p.some(v=>Math.abs(v)>1e9))throw new RangeError('Sparse surface exceeds the grid coordinate range.');
+}
+function zerosAttachedToInterior(field,maxCells){
+ // A zero plateau can be reached from an interior lattice node on an exact
+ // grid-aligned face. Do not infer a closed solid from unrelated zeros.
+ const attached=new Set(),pending=[];
+ const add=p=>{
+  const id=key(p);
+  if(attached.has(id))return;
+  if(attached.size>=maxCells)throw new RangeError('Sparse surface cell budget exceeded by zero samples.');
+  attached.add(id);pending.push(p);
+ };
+ for(const [x,y,z,d] of field.samples())if(d===0){
+  const p=[x,y,z];gridCheck(p);
+  if(NEIGHBORS.some(([dx,dy,dz])=>field.get(x+dx,y+dy,z+dz)<0))add(p);
+ }
+ for(let i=0;i<pending.length;i++){
+  const [x,y,z]=pending[i];
+  for(const [dx,dy,dz] of NEIGHBORS){
+   const p=[x+dx,y+dy,z+dz];
+   if(field.get(...p)===0)add(p);
+  }
+ }
+ return attached;
+}
+
+const MAX_CELLS=200000,MAX_VERTICES=20000,MAX_TRIANGLES=40000;
+const subtract=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+
+export function reconstructSparseSurface(field,{voxelSize=1,origin=[0,0,0],
+ maxCells=MAX_CELLS,maxVertices=MAX_VERTICES,maxTriangles=MAX_TRIANGLES}={}){
+ if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
+ if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||
+   ![origin[0],origin[1],origin[2]].every(Number.isFinite))throw new RangeError('Invalid sparse surface grid transform.');
+ for(const [value,limit,name] of [[maxCells,MAX_CELLS,'cell'],[maxVertices,MAX_VERTICES,'vertex'],[maxTriangles,MAX_TRIANGLES,'triangle']]){
+  if(!Number.isInteger(value)||value<1||value>limit)throw new RangeError('Invalid sparse surface '+name+' budget.');
+ }
+ const cells=new Set(),vertices=[],faces=[],edgeVertices=new Map(),faceKeys=new Set();
+ const attachedZeros=zerosAttachedToInterior(field,maxCells);
+ const isInside=(p,d)=>d<0||d===0&&attachedZeros.has(key(p));
+ let mixedCells=0;
+
+ function vertex(a,b,da,db){
+  // Multiple sign-changing lattice edges may end at the same exact-zero node.
+  const zero=da===0?a:db===0?b:null;
+  const ka=key(a),kb=key(b),id=zero?'v:'+key(zero):ka<kb?ka+'|'+kb:kb+'|'+ka;
+  const saved=edgeVertices.get(id);
+  if(saved!==undefined)return saved;
+  if(vertices.length>=maxVertices)throw new RangeError('Sparse surface vertex budget exceeded.');
+  const i=vertices.length,t=zero?0:da/(da-db);
+  vertices.push(zero??a.map((p,k)=>p+(b[k]-p)*t));
+  edgeVertices.set(id,i);
+  return i;
+ }
+ function emit(a,b,c,outward){
+  if(a===b||a===c||b===c)return;
+  const normal=cross(subtract(vertices[b],vertices[a]),subtract(vertices[c],vertices[a]));
+  const side=dot(normal,outward);
+  if(side===0)return; // Exact-zero collapse has no surface area.
+  const identity=[a,b,c].sort((x,y)=>x-y).join(':');
+  if(faceKeys.has(identity))return;
+  if(faces.length/3>=maxTriangles)throw new RangeError('Sparse surface triangle budget exceeded.');
+  faceKeys.add(identity);
+  faces.push(a,side>0?b:c,side>0?c:b);
+ }
+ function sliceTet(tet,points,d,interior){
+  const inside=[],outside=[];
+  for(const id of tet)(interior[id]?inside:outside).push(id);
+  if(!inside.length||!outside.length)return;
+  const mean=(list,k)=>list.reduce((sum,id)=>sum+points[id][k],0)/list.length;
+  const outward=[0,1,2].map(k=>mean(outside,k)-mean(inside,k));
+  const at=(i,j)=>vertex(points[i],points[j],d[i],d[j]);
+  if(inside.length===1){emit(...outside.map(o=>at(inside[0],o)),outward);return;}
+  if(outside.length===1){emit(...inside.map(i=>at(i,outside[0])),outward);return;}
+  const [a,b]=inside,[c,e]=outside;
+  const u=at(a,c),v=at(b,c),w=at(b,e),q=at(a,e);
+  emit(u,v,w,outward);emit(u,w,q,outward);
+ }
+ for(const [x,y,z,value] of field.samples()){
+  if(!isInside([x,y,z],value))continue;
+  gridCheck([x,y,z]);
+  for(const [dx,dy,dz] of OFFSETS){
+   const base=[x-dx,y-dy,z-dz],id=key(base);
+   if(cells.has(id))continue;
+   if(cells.size>=maxCells)throw new RangeError('Sparse surface cell budget exceeded.');
+   cells.add(id);
+   const points=OFFSETS.map(offset=>offset.map((o,k)=>o+base[k])),d=points.map(p=>field.get(...p));
+   const interior=d.map((v,i)=>isInside(points[i],v));
+   if(!d.some((v,i)=>v!==undefined&&!interior[i]))continue;
+   if(d.includes(undefined))throw new Error('Incomplete sparse band across the surface. Increase the band width.');
+   mixedCells++;
+   for(const tet of TETS)sliceTet(tet,points,d,interior);
+  }
+ }
+ if(!faces.length)throw new Error('No closed sparse surface at this voxel size.');
+ // Exact-zero cases can create unused vertices while dropping empty triangles.
+ const used=new Uint8Array(vertices.length),remap=new Uint32Array(vertices.length),positions=[];
+ for(const i of faces)used[i]=1;
+ for(let i=0;i<vertices.length;i++)if(used[i]){
+  remap[i]=positions.length/3;
+  for(let k=0;k<3;k++)positions.push(origin[k]+voxelSize*vertices[i][k]);
+ }
+ const p=Float32Array.from(positions),indices=Uint32Array.from(faces,i=>remap[i]);
+ const topology=buildSculptConnectivity(p,indices);
+ if(topology.boundaryCount)throw new Error('Sparse reconstruction produced an open surface. Increase the band or resolution.');
+ return {positions:p,indices,mixedCells,visitedCells:cells.size};
+}
