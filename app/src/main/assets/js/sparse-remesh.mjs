@@ -153,19 +153,25 @@ function divideShellBudget(counts,budget){
  return shares.map(share=>share.triangles);
 }
 
-async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}){
+async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells}){
  const shells=splitShells(job.source,job.resolution,job.budget);
  const raw=[],outputs=[],rawLimit=adaptiveDensity?40000:job.budget;
- let count=0,vertices=0,rawTriangles=0,rawVertices=0,originalVolume=0,volume=0,sampleDeviation=0;
+ let count=0,vertices=0,rawTriangles=0,rawVertices=0,reconstructionTriangles=0,originalVolume=0,volume=0,sampleDeviation=0;
+ const mixedStats={coarseCells:0,fineCells:0};
  let signingWorkers=1,windingEvaluations=0,rayTriangleTests=0,parallelFallbackReason;
  for(const [i,{mesh,plan}] of shells.entries()){
   const emit=event=>onProgress?.({...event,shell:i+1,shellCount:shells.length});
   const options={...samplingOptions({...job,plan},emit),signMode};
-  if(rawLimit-rawTriangles<4)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
+  if(rawLimit-reconstructionTriangles<4)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
   const band=await signSparseField(prepareSparseField(mesh,options),{...options,runShard,createWorker:null});
   options.onProgress({stage:'surface',completed:0,total:1});
-  const surface=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:rawLimit-rawTriangles});
-  raw.push(surface);rawTriangles+=surface.indices.length/3;rawVertices+=surface.positions.length/3;
+  const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize};
+  const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):
+    reconstructSparseSurface(band.field,{...surfaceOptions,maxTriangles:rawLimit-reconstructionTriangles});
+  reconstructionTriangles+=surface.indices.length/3;
+  if(reconstructionTriangles>rawLimit)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
+  raw.push(surface);rawTriangles+=surface.rawTriangles??surface.indices.length/3;rawVertices+=surface.positions.length/3;
+  if(mixedCells){mixedStats.coarseCells+=surface.coarseCells;mixedStats.fineCells+=surface.fineCells;}
   if(rawVertices>20000)throw new SparseCapacityError('Separate shell grids exceed the vertex budget.');
   signingWorkers=Math.max(signingWorkers,band.signingWorkers);
   windingEvaluations+=band.windingEvaluations;
@@ -193,7 +199,7 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
  }
  return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress),
   shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode,
-  ...(adaptiveDensity?{rawTriangles,sampleDeviation}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
+  ...(adaptiveDensity||mixedCells?{rawTriangles,sampleDeviation}:{}),...(mixedCells?{mixedCells:mixedStats}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
 }
 
 
@@ -229,13 +235,13 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
        sampleDeviation:prepared.sampleDeviation}:{}),
      signingWorkers:1,attemptedResolutions,signMode:'scanline'};
    }
-   if(mixedCells&&(adaptiveDensity||localShells))
-    throw Error('Mixed-size cells require one solid and no other density mode.');
-   if(mixedCells&&shellGroups(job.source).groups.length!==1)
+   if(mixedCells&&adaptiveDensity)
+    throw Error('Mixed-size cells support no other density mode.');
+   if(mixedCells&&!localShells&&shellGroups(job.source).groups.length!==1)
     throw Error('Mixed-size cells require one connected closed shell.');
    if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
    if(adaptiveDensity&&job.uvCharts?.internalSeams)throw Error('Textured reduction needs seams that separate UV islands. Turn it off for wrapped seams.');
-   if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity}),attemptedResolutions};
+   if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    let prepared,rawTriangles,mixedStats;
    if(mixedCells){

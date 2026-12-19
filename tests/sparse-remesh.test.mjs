@@ -155,6 +155,24 @@ test('separated shells choose distinct voxel sizes without losing a much smaller
  await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1000,false,{localShells:true}),/triangle budget/i);
 });
 
+test('separate grids combine mixed cells under one shared triangle budget',async()=>{
+ const part=pairedBoxes(.25,3),options={localShells:true,mixedCells:true};
+ const full=await sparse.runSparsePreviewInWorker([part],16,8000,true,{localShells:true});
+ const out=await sparse.runSparsePreviewInWorker([part],16,2600,true,options);
+ const topology=buildSculptConnectivity(out.positions,out.indices);
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,4);
+ assert.deepEqual(out.shellVoxels,[.125,.015625]);
+ assert.equal(out.indices.length/3,2328);
+ assert.equal(out.rawTriangles,6936);
+ assert.equal(full.indices.length/3,6144);
+ assert.deepEqual(out.mixedCells,{coarseCells:768,fineCells:400});
+ assert.ok(Math.abs(out.volume-(8+.25**3))<1e-5);
+ assert.ok(out.mask.some(w=>Math.abs(w-.9)<1e-6)&&out.mask.some(w=>Math.abs(w-.1)<1e-6));
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,2200,false,options),/triangle budget/i);
+ await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,0)],16,8000,false,options),/separated|overlap|nested/i);
+});
+
 test('local shell grids refuse overlapping or nested bounds rather than filling a cavity',async()=>{
  await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,0)],16,8000,false,{localShells:true}),/separated|overlap|nested/i);
  await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,1.2)],16,8000,false,{localShells:true}),/separated|overlap|nested/i);
@@ -265,9 +283,8 @@ test('the mixed-cell preview honors its final mesh budget and rejects incompatib
  assert.equal(result.indices.length/3,1164);
  assert.equal(buildSculptConnectivity(result.positions,result.indices).boundaryCount,0);
  await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1000,true,{mixedCells:true}),/exceeds the triangle budget/i);
- for(const other of [{adaptiveDensity:true},{localShells:true}]){
-  await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true,...other}),/no other density mode/i);
- }
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true,adaptiveDensity:true}),/no other density mode/i);
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true,localShells:true}),/at least two/i);
 });
 
 test('hierarchical sampling previews one closed solid and keeps its simplification modes separate',async()=>{

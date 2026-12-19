@@ -7,6 +7,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=sys.argv[-1])
 (mesh,)=(obj.data for obj in bpy.context.scene.objects if obj.type=='MESH')
 if not sys.argv[-2]=='--budget':
+    if sys.argv[-2]=='--mixed':
+        assert len(mesh.polygons)==2328,'Mixed-cell shell triangle count'
     assert len(mesh.uv_layers)==2
     material=mesh.materials[0]
     base=next(link.from_node for link in material.node_tree.links

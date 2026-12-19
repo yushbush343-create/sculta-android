@@ -565,7 +565,7 @@ const server=http.createServer((req,res)=>{
   }
 
   if(process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
-   const reduce=process.env.SCULTA_SPARSE_SHELL_BUDGET==='1';
+   const reduce=process.env.SCULTA_SPARSE_SHELL_BUDGET==='1',mixed=process.env.SCULTA_SPARSE_MIXED_SHELLS==='1';
    console.log('Checking separate shell grids in the touch editor');
    await page.evaluate(async reduce=>{
     const T=await import('/vendor/three/build/three.module.js');
@@ -600,20 +600,23 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-density','16');
-   const budget=reduce?2400:8000;
+   const budget=mixed?2600:reduce?2400:8000;
    await page.fill('#remesh-budget',String(budget));
    await page.check('#remesh-local-shells');
    if(reduce)await page.check('#remesh-adaptive');
+   if(mixed)await page.check('#remesh-mixed-cells');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/}).waitFor();
    assert.match(await page.locator('#remesh-result').textContent(),/0\.125.*0\.0156/);
    assert.deepEqual(await read(),base);
    const report=await page.locator('#remesh-result').textContent();
    if(reduce)assert.match(report,/reduced from 6144 triangles.*sampled deviation/);
+   if(mixed)assert.match(report,/768 coarse cells.*400 fine cells.*reduced from 6936 triangles/);
    console.log(report);
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const result=await read();assert.ok(result.idx.length/3<=budget);
+   if(mixed)assert.equal(result.idx.length/3,2328);
    assert.ok(result.mask.some(m=>Math.abs(m-.9)<1e-6)&&result.mask.some(m=>Math.abs(m-.1)<1e-6));
    assert.ok(result.p.some((v,i)=>i%3===0&&v>3),'The smaller solid survives.');
    await page.tap('#undo-button');assert.deepEqual(await read(),base);

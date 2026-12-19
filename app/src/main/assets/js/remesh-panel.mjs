@@ -47,11 +47,11 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       const mixedCells=sparse&&el('mixed-cells').checked,hierarchicalField=sparse&&el('hierarchical').checked;
       if(hierarchicalField&&(adaptiveDensity||localShells||el('parallel').checked))
         throw Error('Hierarchical sampling needs one solid and cannot combine with flat-detail reduction, separate grids, or parallel signing.');
-      if(mixedCells&&(adaptiveDensity||localShells))throw Error('Choose mixed-size cells, flat-detail reduction, or separate grids, not a combination.');
+      if(mixedCells&&adaptiveDensity)throw Error('Choose mixed-size cells or flat-detail reduction, not both.');
       if(adaptiveDensity&&localShells&&job.parts.some(part=>part.uv))throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
       const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
-      const grid=hierarchicalField?(mixedCells?'Sample the surface adaptively, then coarsen supported flat patches.':'Check coarse blocks first; use fine cells only near the surface.'):mixedCells?'Flat patches may use 2× cells; curved areas stay at the chosen density.':localShells?'One grid per solid (2–4 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      const grid=hierarchicalField?(mixedCells?'Sample the surface adaptively, then coarsen supported flat patches.':'Check coarse blocks first; use fine cells only near the surface.'):mixedCells&&localShells?'Each separate solid gets its own grid, with larger cells on flat patches.':mixedCells?'Flat patches may use 2× cells; curved areas stay at the chosen density.':localShells?'One grid per solid (2–4 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
