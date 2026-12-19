@@ -35,3 +35,23 @@ test('certified planes skip a thin slab whose opposite wall is near the block si
  assert.equal(a.length,b.length);
  for(let i=0;i<a.length;i++)assert.deepEqual(a[i],b[i]);
 });
+
+test('certified coplanar quad patches reduce distance queries across source triangulation diagonals',()=>{
+ const mesh={positions:box(),indices};
+ const baseline=sampleAdaptiveMesh(mesh,{voxelSize:.125,certifiedPlanes:true});
+ const paired=sampleAdaptiveMesh(mesh,{voxelSize:.125,certifiedPlanes:true,mergeCoplanarPairs:true});
+ assert.ok(paired.stats.analyticSamples>baseline.stats.analyticSamples*1.25);
+ assert.ok(paired.stats.exactSamples<baseline.stats.exactSamples);
+ assert.deepEqual(paired.cells,baseline.cells);
+ const a=signed(paired.field),b=signed(baseline.field);
+ assert.equal(a.length,b.length);
+ for(let i=0;i<a.length;i++)assert.deepEqual(a[i],b[i]);
+});
+
+test('coplanar pairing does not certify the missing area of a concave two-triangle patch',async()=>{
+ const {createPlanarTileCertifier}=await import('../app/src/main/assets/js/adaptive-planar-tiles.mjs');
+ const a=[0,0,1],b=[8,0,1],c=[2,4,1],d=[16,-.2,1];
+ const pair=Float64Array.from([...a,...b,...c,...b,...a,...d]);
+ const certify=createPlanarTileCertifier(pair,{mergeCoplanarPairs:true});
+ assert.equal(certify([6,0,0],2),null);
+});

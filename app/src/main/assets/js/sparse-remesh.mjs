@@ -216,7 +216,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     const size=2**Math.ceil(Math.log2(cells+4));
     const shape=closedShellSignature(job.source.positions,job.source.indices);
     options.onProgress({stage:'sample',completed:0,total:1});
-    const band=sampleAdaptiveMesh(job.source,{origin:job.plan.center,size,voxelSize:job.plan.voxel,maxChunks:1024,certifiedPlanes:true});
+    const band=sampleAdaptiveMesh(job.source,{origin:job.plan.center,size,voxelSize:job.plan.voxel,maxChunks:1024,certifiedPlanes:true,mergeCoplanarPairs:true});
     options.onProgress({stage:'sample',completed:1,total:1});
     options.onProgress({stage:'surface',completed:0,total:1});
     const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget};
