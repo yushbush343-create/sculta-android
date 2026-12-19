@@ -180,9 +180,7 @@ test('generated head, hands and shoes have faces over the exposed ends', () => {
     }
     assert.equal(faces,10,'shoulder cap has all ten triangles');
   }
-  // Use the authored heel and toe planes, not the wider torso's depth.
-  const height = marks.height;
-  assert.ok(cap(2,-height*.03)&&cap(2,height*.14),'heel and toe');
+  assert.ok(cap(1,0),'flat soles');
 });
 
 test('hair guide edits change the generated cards and UVs survive the project round trip',()=>{
@@ -248,6 +246,7 @@ test('generated torso and limb stations meet at shared manifold rings',()=>{
   check(1,marks['chest.L'][1],'chest');
   check(1,marks['shoulder.L'][1],'torso to neck collar');
   check(1,marks['knee.L'][1],'knees');
+  check(1,marks['ankle.L'][1],'ankles');
   const [shoulder,y]=marks['shoulder.L'],arm=y-marks['wrist.L'][1];
   for(const sign of [1,-1]){
    check(0,sign*(shoulder+arm*.52),'elbow');
@@ -312,5 +311,29 @@ test('extreme face sliders do not move the neck ring or collapse its jaw bridge'
    const area=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
    assert.ok(area>1e-8,bodyType+' bridge triangles must retain nonzero area');
   }
+ }
+});
+
+test('both generated feet rest on connected flat soles without overrunning the leg profile',()=>{
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const {marks}=createCharacter({bodyType,hair:{strands:2}}),{positions,indices}=buildBody(marks);
+  const soles=[0,0],zBounds=[Infinity,-Infinity];
+  for(let i=0;i<indices.length;i+=3){
+   const [a,b,c]=Array.from(indices.slice(i,i+3),id=>positions.slice(id*3,id*3+3));
+   if(![a,b,c].every(v=>Math.abs(v[1])<1e-6))continue;
+   const signedY=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);
+   assert.ok(signedY<0,bodyType+' floor faces should point down');
+   const left=a[0]>0;
+   assert.ok([b,c].every(v=>(v[0]>0)===left));
+   soles[+left]++;
+  }
+  for(let i=0;i<positions.length;i+=3){
+   assert.ok(positions[i+1]>=-1e-7);
+   if(positions[i+1]<=marks['ankle.L'][1]){
+    zBounds[0]=Math.min(zBounds[0],positions[i+2]);zBounds[1]=Math.max(zBounds[1],positions[i+2]);
+   }
+  }
+  assert.deepEqual(soles,[10,10],bodyType+' two closed polygonal soles');
+  assert.ok(zBounds[0]<=-.029*marks.height&&zBounds[1]>=.139*marks.height);
  }
 });

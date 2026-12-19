@@ -57,7 +57,23 @@ function loft(points,radii,spans,{capStart=false,capEnd=false}={}){
   }
   return {positions,indices};
 }
-const tube=(a,b,ra,rb,stations,options)=>loft([a,b],[ra,rb],[stations],options);
+function extendFoot(leg,x,ankle,height){
+  // Shared downward-facing ankle ring, then an instep and a beveled flat sole.
+  // The forefoot extends forward without tilting the ring through the floor.
+  let previous=leg.positions.length/3-RING;
+  for(const [y,toe,heel,width] of [[.72,.097,.028,.034],[.22,.14,.03,.039],[0,.132,.027,.035]]){
+    const first=leg.positions.length/3;
+    for(let k=0;k<RING;k++){
+      const theta=2*Math.PI*k/RING,c=Math.cos(theta),w=width*(.94+.09*(c+1)/2);
+      leg.positions.push(x-height*w*Math.sin(theta),ankle*y,height*((toe-heel)+(toe+heel)*c)*.5);
+      const q=(k+1)%RING;
+      leg.indices.push(previous+k,previous+q,first+k,previous+q,first+q,first+k);
+    }
+    previous=first;
+  }
+  for(let k=1;k<RING-1;k++)leg.indices.push(previous,previous+k,previous+k+1);
+  return leg;
+}
 
 function join(parts) {
   const positions = [], indices = [];
@@ -104,10 +120,9 @@ export function buildBody(marks) {
     [H*.023,H*.025,H*.02,H*.014],[4,3,2],{capStart:true,capEnd:true}));
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
-    parts.push(loft([[hx,P('hip.L')[1],0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
-      [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3]));
-    const footCenter = H * .028; // The round heel meets the floor at Y=0.
-    parts.push(tube([hx, footCenter, -H * .03], [hx, footCenter, H * .14], H * .028, H * .025, 2, { capStart: true, capEnd: true }));
+    const leg=loft([[hx,P('hip.L')[1],0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
+      [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3]);
+    parts.push(extendFoot(leg,hx,ankle,H));
   }
   const {positions,indices}=join(parts);
   const bridge=stitchRings(head.firstVertex-RING,RING,head.firstVertex,head.segments);

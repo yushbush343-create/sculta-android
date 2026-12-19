@@ -322,6 +322,14 @@ try:
             if os.environ.get('SCULTA_NECK_TRANSITION')=='1':
                 shoulder=height*(.8125+(.01*.08*.9))
                 rings.append((1,shoulder))
+            if os.environ.get('SCULTA_CONNECTED_FEET')=='1':
+                rings.append((1,height*.04))
+                soles=[0,0]
+                for a,b,c in zip(idx[::3],idx[1::3],idx[2::3]):
+                    if all(abs(xyz[3*v+1])<1e-6 for v in (a,b,c)):
+                        soles[int(xyz[3*a]>0)]+=1
+                assert soles==[10,10],soles
+                assert min(xyz[1::3])>=-1e-7
             for axis,where in rings:
                 ring=[n for (a,b),n in incidence.items() if abs(xyz[3*a+axis]-where)<1e-6 and abs(xyz[3*b+axis]-where)<1e-6]
                 assert len(ring)>=12 and all(n==2 for n in ring),(axis,where,ring)
