@@ -97,11 +97,15 @@ export function relaxSculptMesh(mesh,strength=.5) {
 }
 
 // Bounded reference pass. Midpoint locality and conservative mask protection.
-export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8}={}) {
+export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOperations=8,maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER}={}) {
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128) throw new RangeError('Invalid tessellation settings.');
+ if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
+  throw new RangeError('Invalid topology capacity.');
  const local=new SculptStableFaces(mesh), pending=new Map();
+ if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)
+  throw new RangeError('Mesh already exceeds topology capacity.');
  const key=({a,b})=>a+':'+b;
- let operations=0,candidateEdgesExamined=0;
+ let operations=0,candidateEdgesExamined=0,budgetLimited=false;
  function refresh(vertices){
   const {candidates,examined}=local.candidates(center,radius,targetLength,vertices);
   candidateEdgesExamined+=examined;
@@ -112,6 +116,9 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
   const ordered=[...pending.values()].sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
   let changed;
   for(const {a,b,split} of ordered){
+   if(split&&(local.vertexCount>=maxVertices||local.faceCount+local.edgeFaceCount(a,b)>maxTriangles)){
+    budgetLimited=true;continue;
+   }
    try{
     changed=split?local.split(a,b):local.collapse(a,b,{protectMasked:true});
     break;
@@ -125,7 +132,7 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
   for(const [k,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(k);
   refresh(changed);
  }
- return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined};
+ return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,budgetLimited};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -297,12 +304,20 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #incident; #next=0; #positions; #mask;
+ #faces=new Map(); #incident; #next=0; #positions; #mask; #liveCount;
  constructor(mesh){
   const t=validateMesh(mesh);
   this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();
   this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
+  this.#liveCount=this.#incident.length;
   for(const face of t.faces)this.#insert(face);
+ }
+ get vertexCount(){return this.#liveCount;}
+ get faceCount(){return this.#faces.size;}
+ edgeFaceCount(a,b){
+  let count=0;
+  if(this.#incident[a]&&this.#incident[b])for(const id of this.#incident[a])if(this.#incident[b].has(id))count++;
+  return count;
  }
  #neighbors(v){
   const edges=new Map();
@@ -365,6 +380,7 @@ export class SculptStableFaces {
   }
   this.#incident.push(new Set());
   try{this.replace(faces,replacements);}catch(error){this.#incident.pop();throw error;}
+  this.#liveCount++;
   this.#positions.set(mid,3*m);
   if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
   return new Set(replacements.flat());
@@ -389,7 +405,7 @@ export class SculptStableFaces {
   return {candidates,examined};
  }
  current(){
-  const count=this.#incident.reduce((n,x)=>n+Number(x!==null),0);
+  const count=this.#liveCount;
   const positions=new Float32Array(count*3), indices=new Uint32Array(this.#faces.size*3), remap=new Int32Array(this.#incident.length);
   const mask=this.#mask?new Float32Array(count):null;
   let to=0;
@@ -404,7 +420,7 @@ export class SculptStableFaces {
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}
  incident(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');return [...this.#incident[v]].sort((a,b)=>a-b);}
- retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new SculptTopologyRejected('Vertex is still referenced.');this.#incident[v]=null;}
+ retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new SculptTopologyRejected('Vertex is still referenced.');this.#incident[v]=null;this.#liveCount--;}
  replace(remove,add){
   if(!Array.isArray(remove)||!Array.isArray(add)||new Set(remove).size!==remove.length||remove.some(id=>!this.#faces.has(id)))throw new RangeError('Invalid face removal.');
   const staged=add.map(face=>{

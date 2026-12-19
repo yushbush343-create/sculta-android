@@ -1,11 +1,17 @@
 import { tessellateSculptRegion } from './sculpt-dyntopo.mjs';
 
+const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
+
 export function checkTopologyWorkerInputs(mesh,options){
  if(!mesh||Object.keys(mesh).some(k=>!['positions','indices','mask'].includes(k))||
    !(mesh.positions instanceof Float32Array)||!(mesh.indices instanceof Uint32Array)||
    mesh.mask!=null&&!(mesh.mask instanceof Float32Array))throw new TypeError('Unsupported topology worker buffers.');
- if(mesh.positions.length>60000||mesh.indices.length>120000||mesh.mask?.length>20000)
+ if(mesh.positions.length>3*MAX_VERTICES||mesh.indices.length>3*MAX_TRIANGLES||mesh.mask?.length>MAX_VERTICES)
   throw new RangeError('Topology worker mesh limit is 20,000 vertices or 40,000 triangles.');
+ for(const [key,maximum] of [['maxVertices',MAX_VERTICES],['maxTriangles',MAX_TRIANGLES]]){
+  const value=options?.[key]??maximum;
+  if(!Number.isSafeInteger(value)||value<1||value>maximum)throw new RangeError('Topology worker capacity limit.');
+ }
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }
@@ -39,7 +45,8 @@ function prepareRenderData({positions:p,indices}){
 }
 export function runTopologyJob({mesh,options}){
  checkTopologyWorkerInputs(mesh,options);
- const result=tessellateSculptRegion(mesh,options);
+ const result=tessellateSculptRegion(mesh,{...options,
+  maxVertices:options?.maxVertices??MAX_VERTICES,maxTriangles:options?.maxTriangles??MAX_TRIANGLES});
  if(result.operations)result.render=prepareRenderData(result.mesh);
  return result;
 }

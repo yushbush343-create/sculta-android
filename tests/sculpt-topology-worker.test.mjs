@@ -42,3 +42,11 @@ test('cancel aborts promptly and late responses cannot finish a newer job',async
  await assert.rejects(next,/invalid topology/i);
  client.dispose();
 });
+
+test('worker reports when a tighter output capacity prevents a topology pass',()=>{
+ const mesh=square();
+ const out=runTopologyJob({mesh,options:{...options,maxVertices:4,maxTriangles:2}});
+ assert.equal(out.operations,0);assert.equal(out.budgetLimited,true);assert.equal(out.mesh,mesh);
+ assert.equal(out.render,undefined);
+ assert.throws(()=>runTopologyJob({mesh,options:{...options,maxTriangles:40001}}),/worker capacity limit/i);
+});

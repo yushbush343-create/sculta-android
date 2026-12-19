@@ -234,3 +234,24 @@ test('delta history evicts across byte and entry budgets without corrupting curr
  h.commit(bigger);h.commit(m);
  assert.deepEqual(h.undo(),bigger);assert.equal(h.undo(),null);assert.deepEqual(h.redo(),m);
 });
+
+test('adaptive capacity bounds preserve the input when every split would overflow',()=>{
+ const mesh=square(), opt={center:[.5,.5,0],radius:2,targetLength:.35,maxOperations:4};
+ for(const caps of [{maxVertices:4},{maxTriangles:2},{maxTriangles:3,maxVertices:4}]){
+  const out=tessellateSculptRegion(mesh,{...opt,...caps});
+  assert.equal(out.operations,0);
+  assert.equal(out.mesh,mesh);
+  assert.equal(out.budgetLimited,true);
+ }
+ assert.throws(()=>tessellateSculptRegion(mesh,{...opt,maxVertices:3}),/already exceeds/i);
+ assert.throws(()=>tessellateSculptRegion(mesh,{...opt,maxTriangles:.5}),/capacity/i);
+});
+
+test('an accepted collapse makes capacity available for a later split',()=>{
+ const mesh={positions:Float32Array.from([0,0,0,.1,0,0,1,1,0,0,1,0,4,0,0,6,0,0,5,1,0]),indices:Uint32Array.from([0,1,2,0,2,3,4,5,6])};
+ const out=tessellateSculptRegion(mesh,{center:[2.5,.5,0],radius:6,targetLength:1,maxOperations:2,maxVertices:7,maxTriangles:3});
+ assert.equal(out.operations,2);
+ assert.equal(out.mesh.positions.length/3,7);
+ assert.equal(out.mesh.indices.length/3,3);
+ buildSculptConnectivity(out.mesh.positions,out.mesh.indices);
+});
