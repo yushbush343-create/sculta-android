@@ -114,3 +114,28 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
  }
  return {mesh:current,operations};
 }
+
+// Normalized triangle quality: 1 for equilateral, 0 for degenerate.
+function triangleQuality(p,a,b,c){
+ let sum=0;for(const [x,y] of [[a,b],[b,c],[c,a]])for(let k=0;k<3;k++)sum+=(p[3*x+k]-p[3*y+k])**2;
+ return 2*Math.sqrt(3)*Math.hypot(...faceNormal(p,a,b,c))/sum;
+}
+export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
+ validateMesh(mesh);
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0||!Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128)throw new RangeError('Invalid quality pass settings.');
+ let current=mesh,operations=0;
+ while(operations<maxOperations){
+  const t=validateMesh(current),p=current.positions,candidates=[];
+  for(let h=0;h<t.origin.length;h++){
+   const j=t.twin[h];if(j<h)continue;
+   const a=t.origin[h],b=t.origin[t.next[h]],c=t.origin[t.next[t.next[h]]],d=t.origin[t.next[t.next[j]]];
+   if([a,b,c,d].some(v=>(current.mask?.[v]??0)>0||Math.hypot(...center.map((x,k)=>p[3*v+k]-x))>radius))continue;
+   const gain=Math.min(triangleQuality(p,c,d,b),triangleQuality(p,d,c,a))-Math.min(triangleQuality(p,a,b,c),triangleQuality(p,b,a,d));
+   if(gain>1e-5)candidates.push({a,b,gain});
+  }
+  candidates.sort((a,b)=>b.gain-a.gain||a.a-b.a||a.b-b.b);
+  let next=null;for(const c of candidates){try{next=flipSculptEdge(current,c.a,c.b);break;}catch(e){if(!(e instanceof Error))throw e;}}
+  if(!next)break;current=next;operations++;
+ }
+ return {mesh:current,operations};
+}

@@ -19,7 +19,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] Transactional reference edge collapse: link condition, conservative boundary protection, face normal checks, compaction and mask interpolation.
 - [x] Reference interior edge flip with duplicate-edge and face orientation guards; tangential relaxation with fixed boundary, mask weighting and backtracking.
 - [x] Reference brush-local split/collapse selection: midpoint radius, target-length hysteresis, mask protection and operation budget.
-- [ ] Quality-driven flip selection, incremental connectivity, viewport integration and topology undo.
+- [x] Reference quality-driven local flips: improve minimum normalized triangle quality, preserve masks and region bounds.
+- [ ] Incremental connectivity, viewport integration and topology undo.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
@@ -30,4 +31,4 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 570/570 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 572/572 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.

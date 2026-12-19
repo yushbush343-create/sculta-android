@@ -61,3 +61,12 @@ test('local tessellation respects protected vertices and rejects invalid budgets
 test('local tessellation collapses a short boundary edge',()=>{
  const mesh=square();mesh.positions[3]=.1;const out=tessellateSculptRegion(mesh,{center:[.05,0,0],radius:.1,targetLength:1,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.mesh.positions.length,9);assert.equal(buildSculptConnectivity(out.mesh.positions,out.mesh.indices).boundaryCount,3);
 });
+
+import { improveSculptEdges } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('quality pass flips a poor diagonal but leaves equal quality square alone',()=>{
+ const mesh=square();mesh.positions.set([2,1,0],6);const opts={center:[.5,.5,0],radius:3,maxOperations:2};
+ const out=improveSculptEdges(mesh,opts);assert.equal(out.operations,1);assert.ok(buildSculptConnectivity(out.mesh.positions,out.mesh.indices).edges.some(e=>e.a===1&&e.b===3));assert.equal(improveSculptEdges(square(),opts).operations,0);
+});
+test('quality pass protects masks and distant regions',()=>{
+ const mesh=square();mesh.positions.set([2,1,0],6);const opts={center:[.5,.5,0],radius:3,maxOperations:2};mesh.mask=new Float32Array([0,1,0,0]);assert.equal(improveSculptEdges(mesh,opts).operations,0);delete mesh.mask;assert.equal(improveSculptEdges(mesh,{...opts,center:[100,0,0]}).operations,0);
+});
