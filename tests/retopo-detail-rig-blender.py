@@ -10,7 +10,7 @@ else:
     bpy.ops.import_scene.gltf(filepath=path)
 scene=bpy.context.scene
 args=sys.argv[sys.argv.index('--')+1:]
-cage_triangles=4396 if '--thumbs' in args else 4624 if '--high' in args else 1352 if '--legacy' in args else 1372
+cage_triangles=4148 if '--athletic' in args else 4396 if '--thumbs' in args else 4624 if '--high' in args else 1352 if '--legacy' in args else 1372
 skins={('QuadCage-rig' if len(o.data.polygons)==cage_triangles else 'Body'):o
        for o in scene.objects if o.type=='MESH' and o.vertex_groups}
 assert set(skins)=={'Body','QuadCage-rig'}

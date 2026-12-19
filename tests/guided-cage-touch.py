@@ -1120,9 +1120,10 @@ with sync_playwright() as p:
         assert not errors,errors
         print(f'PASS {density}-cell grid created {quad_count} editable quads on an intact thin-limbed humanoid'+(' with modeled thumbs' if thumbs else ''))
     thumb_rig=os.environ.get('SCULTA_RETOPO_THUMB_RIG')=='1'
-    high_rig=thumb_rig or os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG')=='1'
+    athletic_fit=os.environ.get('SCULTA_DETAIL_RIG_ATHLETIC_FIT')=='1'
+    high_rig=athletic_fit or thumb_rig or os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG')=='1'
     if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1' or high_rig:
-        density,quad_count=('64',2198) if thumb_rig else ('64',2312) if high_rig else ('36',686)
+        density,quad_count=('64',2198) if thumb_rig else ('64',2074) if athletic_fit else ('64',2312) if high_rig else ('36',686)
         if os.environ.get('SCULTA_DETAIL_RIG_PROFILE')=='1':
             page.evaluate("""async()=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -1136,16 +1137,16 @@ with sync_playwright() as p:
 
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
-        page.evaluate('''async (thumbs)=>{
+        page.evaluate('''async ({thumbs,athletic})=>{
           const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
           const {createCharacter,rigCharacter,animateCharacter}=await import('/js/character-workflow.mjs');
           const {buildCharacterExport}=await import('/js/character-workflow-export.mjs');
           const {root,clips}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({
-            name:'RiggedDetail',bodyType:'average',detailHands:thumbs,facialDetails:false,hair:{strands:2}
+            name:'RiggedDetail',bodyType:athletic?'athletic':'average',detailHands:thumbs,facialDetails:false,hair:{strands:2}
           }))));
           const bytes=new Uint8Array(await new GLTFExporter().parseAsync(root,{binary:true,animations:clips}));
           await window.onNativeImport('Rigged-Detail.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
-        }''',thumb_rig)
+        }''',{'thumbs':thumb_rig,'athletic':athletic_fit})
         page.tap('#run-button')
         scene.filter(has_text='Body').first.tap()
         page.select_option('#workspace','sculpt')
