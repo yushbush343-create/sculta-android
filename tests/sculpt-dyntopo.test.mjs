@@ -104,3 +104,7 @@ test('local split updates boundary and interior connectivity with interpolated m
 test('adaptive split batch uses one connectivity build and preserves valid topology',()=>{
  const mesh=square(),out=tessellateSculptRegion(mesh,{center:[.5,.5,0],radius:2,targetLength:.2,maxOperations:6});assert.equal(out.operations,6);assert.equal(out.connectivityBuilds,1);assert.equal(out.mesh.positions.length,30);assert.doesNotThrow(()=>buildSculptConnectivity(out.mesh.positions,out.mesh.indices));assert.equal(mesh.positions.length,12);
 });
+
+test('collapse cannot erase an isolated triangle component or modify a masked neighboring face in adaptive mode',()=>{
+ const mesh={positions:new Float32Array([0,0,0,.1,0,0,0,1,0,4,0,0,5,0,0,4,1,0]),indices:new Uint32Array([0,1,2,3,4,5])};assert.throws(()=>collapseSculptEdge(mesh,0,1));const masked=square();masked.positions[3]=.1;masked.mask=new Float32Array([0,0,1,0]);const out=tessellateSculptRegion(masked,{center:[.05,0,0],radius:.1,targetLength:1,maxOperations:1});assert.equal(out.operations,0);
+});

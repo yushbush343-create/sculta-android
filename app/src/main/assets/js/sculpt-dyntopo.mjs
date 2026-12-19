@@ -41,6 +41,7 @@ function collapseValidated(mesh,a,b,validated,check) {
  const adjacent=id=>new Set(topology.edges.filter(e=>e.a===id||e.b===id).map(e=>e.a===id?e.b:e.a));
  const na=adjacent(a),nb=adjacent(b),common=[...na].filter(x=>nb.has(x));
  if(common.length!==edge.faces.length) throw new Error('Collapse violates link condition.');
+ const removed=new Set(edge.faces);for(const v of new Set(edge.faces.flatMap(i=>topology.faces[i])))if(v!==a&&v!==b&&topology.vertexFaces[v].every(i=>removed.has(i)))throw new Error('Collapse would orphan a vertex.');
  const p=positions.slice(); for(let k=0;k<3;k++) p[3*a+k]=(positions[3*a+k]+positions[3*b+k])/2;
  const faces=[];
  for(let i=0;i<indices.length;i+=3){
@@ -112,7 +113,7 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
   }
   candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
   let next=null;
-  for(const c of candidates){try{if(c.split){local.split(c.a,c.b);next=local.current();}else{connectivityBuilds++;const t=validateMesh(current);next=collapseValidated(current,c.a,c.b,t,m=>{connectivityBuilds++;local=new SculptFlipConnectivity(m);});}break;}catch(e){if(!(e instanceof Error))throw e;}}
+  for(const c of candidates){try{if(c.split){local.split(c.a,c.b);next=local.current();}else{connectivityBuilds++;const t=validateMesh(current);if(current.mask&&[...t.vertexFaces[c.a],...t.vertexFaces[c.b]].some(i=>t.faces[i].some(v=>current.mask[v]>0)))continue;next=collapseValidated(current,c.a,c.b,t,m=>{connectivityBuilds++;local=new SculptFlipConnectivity(m);});}break;}catch(e){if(!(e instanceof Error))throw e;}}
   if(!next)break;current=next;operations++;
  }
  return {mesh:current,operations,connectivityBuilds};
