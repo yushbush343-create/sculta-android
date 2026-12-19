@@ -78,6 +78,14 @@ function closest(root,point,onTriangle,accept,limit=Infinity) {
   return {face,nearest,distance};
 }
 
+// Capture an actual source triangle plane rather than differentiating a
+// voxel field that blends the normals on either side of a sharp edge.
+export function nearestSurfacePlane(context,point,limit){
+  const {face,nearest}=closest(context.root,new Vector3(...point),context.visit,undefined,limit);
+  if(!face)return null;
+  return {point:nearest.toArray(),normal:face.triangle.getNormal(new Vector3()).toArray()};
+}
+
 // Sample both meshes rather than treating simplifier error as a surface-distance guarantee.
 export function validateSurfaceDeviation(before,after,limit){
   if(!Number.isFinite(limit)||limit<=0)throw new RangeError('Invalid sparse deviation limit.');

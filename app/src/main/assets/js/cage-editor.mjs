@@ -87,7 +87,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       el('resolution').disabled=!!preview||!!guideJob;
       el('voxel-density').disabled=!!preview||!!guideJob;
       for(const name of ['voxel-mirror','voxel-mirror-y','voxel-mirror-z'])el(name).disabled=!!preview||!!guideJob;
-      el('voxel-relax').disabled=!!preview||!!guideJob;
+      el('voxel-relax').disabled=el('voxel-features').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
       button('apply').disabled=!preview;
       button('cancel').disabled=!preview&&!guideJob;
@@ -173,7 +173,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       guideJob=null;
     }
     function showPreview(result){
-      const {renderIndices,relaxed,...cage}=result;
+      const {renderIndices,relaxed,fittedFeatures,...cage}=result;
       inspect(cage);
       paired=renderIndices&&!Array.isArray(mesh.material)&&!mesh.morphTargetInfluences?.length
         ?{indices:renderIndices,position:geometry.attributes.position,index:geometry.index,
@@ -183,6 +183,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       tool.selectedIndex=0;
       el('show').checked=true;
       draw();
+      if(fittedFeatures!==undefined)notify(fittedFeatures?fittedFeatures+' feature vertices fitted.':'No safe feature fit; keeping the original voxel preview.');
       if(relaxed===false)notify('No safe spacing improvement; keeping the original voxel preview.');
     }
     function requestPreview(resolution,strategy='guided'){
@@ -200,7 +201,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       }
       return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,
         voxelCells:+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
-        voxelRelax:el('voxel-relax').checked},
+        voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked},
         indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage));
     }
 
@@ -288,7 +289,9 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(auto && ids.length===4) commit(edit(cage,'face',ids));
       } catch(error) { notify(error.message,true); }
     }
-    el('panel').onchange=()=>{
+    el('panel').onchange=event=>{
+      if(event.target===el('voxel-features')&&event.target.checked)el('voxel-relax').checked=false;
+      if(event.target===el('voxel-relax')&&event.target.checked)el('voxel-features').checked=false;
       moving=false;
       draw();
     };

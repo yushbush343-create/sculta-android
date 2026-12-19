@@ -3,7 +3,7 @@ import {auditClosedSource} from './guided.mjs';
 import {inspect,quadPanels} from './retopo.mjs';
 import {voxelizeSparseMesh} from './sparse-mesh-field.mjs';
 import {AmbiguousVoxelQuadCellError,reconstructSparseQuads} from './sparse-sculpt-surface.mjs';
-import {validateSurfaceDeviation} from './region-transfer.mjs';
+import {validateSurfaceDeviation,createSurfaceProjection,nearestSurfacePlane} from './region-transfer.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 
 const reflected=(p,axis,shift=0)=>p.map((value,k)=>k===axis?-value-shift:value);
@@ -88,12 +88,105 @@ function regularizeVoxelCage(cage,topology,source,owners,origin,voxelSize,axes,r
   return {...cage,points,relaxed:points!==raw};
 }
 
+function solveFeatureDelta(planes,p){
+  const a=[[.04,0,0,0],[0,.04,0,0],[0,0,.04,0]];
+  for(const {normal:n,point:q} of planes){
+    const d=n.reduce((sum,v,i)=>sum+v*(q[i]-p[i]),0);
+    for(let i=0;i<3;i++){
+      for(let j=0;j<3;j++)a[i][j]+=n[i]*n[j];
+      a[i][3]+=n[i]*d;
+    }
+  }
+  // The positive regularizer keeps this 3×3 system definite.
+  for(let i=0;i<3;i++){
+    const pivot=a[i][i];
+    for(let j=i;j<4;j++)a[i][j]/=pivot;
+    for(let k=0;k<3;k++)if(k!==i){
+      const factor=a[k][i];
+      for(let j=i;j<4;j++)a[k][j]-=factor*a[i][j];
+    }
+  }
+  return a.map(row=>row[3]);
+}
+
+function fitVoxelCageFeatures(cage,source,owners,origin,voxelSize,axes){
+  const context=createSurfaceProjection([source],1200000);
+  const raw=cage.points,indices=Uint32Array.from(quadPanels(cage));
+  const points=raw.slice(),adjacent=raw.map(()=>[]),proposals=[];
+  const u=new Vector3(),v=new Vector3(),anchor=new Vector3(),nextNormal=new Vector3();
+  const faceNormal=(positions,i,out)=>{
+    anchor.fromArray(positions[indices[i]]);
+    return out.crossVectors(u.fromArray(positions[indices[i+1]]).sub(anchor),v.fromArray(positions[indices[i+2]]).sub(anchor));
+  };
+  const normals=[];
+  for(let i=0;i<indices.length;i+=3){
+    normals.push(faceNormal(raw,i,new Vector3()));
+    for(let k=0;k<3;k++)adjacent[indices[i+k]].push(i);
+  }
+  raw.forEach((p,id)=>{
+    const planes=[];
+    const add=plane=>{
+      if(plane&&!planes.some(({point:q,normal:n})=>{
+        const b=plane.normal,r=plane.point;
+        return n[0]*b[0]+n[1]*b[1]+n[2]*b[2]>.999&&Math.abs(n[0]*(q[0]-r[0])+n[1]*(q[1]-r[1])+n[2]*(q[2]-r[2]))<voxelSize*.015;
+      }))planes.push(plane);
+    };
+    for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){
+      const probe=p.map((v,k)=>k===axis?v+voxelSize*sign*.42:v);
+      const plane=nearestSurfacePlane(context,probe,voxelSize*.84);
+      add(plane);
+    }
+    const compares=(condition)=>planes.some(({normal:a},i)=>planes.slice(i+1).some(({normal:b})=>
+      condition(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])));
+    if(planes.length<2||!compares(alignment=>Math.abs(alignment)<.75))return;
+    // A corner can hide its third supporting plane from axial probes.
+    // Try diagonal probes only in cells already shown to contain a hard turn.
+    for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1]){
+      const probe=[x,y,z].map((sign,k)=>p[k]+sign*voxelSize*.60);
+      const plane=nearestSurfacePlane(context,probe,voxelSize);
+      add(plane);
+    }
+    if(compares(alignment=>alignment<-.85))return; // Nearby opposite wall, not one crease.
+    const delta=solveFeatureDelta(planes,p);
+    const next=p.map((v,k)=>{
+      const low=origin[k]+voxelSize*owners[id][k],pad=voxelSize*.004;
+      return Math.max(low+pad,Math.min(low+voxelSize-pad,v+delta[k]));
+    });
+    const residual=q=>planes.reduce((sum,{normal:n,point:a})=>
+      sum+(n[0]*(q[0]-a[0])+n[1]*(q[1]-a[1])+n[2]*(q[2]-a[2]))**2,0);
+    const before=residual(p),after=residual(next);
+    if(after<before*.9)proposals.push({next,id,gain:before-after});
+  });
+  proposals.sort((a,b)=>b.gain-a.gain||a.id-b.id);
+  const oriented=i=>{
+    const before=normals[i/3],after=faceNormal(points,i,nextNormal);
+    return before.dot(after)>0&&after.lengthSq()>=before.lengthSq()*.0625;
+  };
+  let fittedFeatures=0;
+  for(const {id,next} of proposals){
+    points[id]=next;
+    if(adjacent[id].every(oriented))fittedFeatures++;
+    else points[id]=raw[id];
+  }
+  if(!fittedFeatures)return {...cage,fittedFeatures:0};
+  const result={...cage,points,fittedFeatures};
+  try{
+    if(axes.length)alignMirrorCage(result,owners,voxelSize,axes);
+    for(let i=0;i<indices.length;i+=3)if(!oriented(i))return {...cage,fittedFeatures:0};
+    const positions=Float32Array.from(points.flat());
+    if(buildSculptConnectivity(positions,indices).boundaryCount)return {...cage,fittedFeatures:0};
+    validateSurfaceDeviation(source,{positions,indices},voxelSize*.95);
+  }catch{return {...cage,fittedFeatures:0};}
+  return result;
+}
+
 // Generate a new quad cage rather than pairing the existing triangles.
 // Basic Surface Nets reference: https://merl.com/publications/TR99-24
-export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false}={}){
+export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false}={}){
   if(![12,16,24,36].includes(cells))throw Error('Choose 12, 16, 24 or 36 cells for voxel quads.');
   if(!Array.isArray(mirrorAxes)||mirrorAxes.length>3||!Array.from(mirrorAxes).every(axis=>['x','y','z'].includes(axis)))
     throw Error('Invalid voxel mirror axis.');
+  if(relax&&featureFit)throw Error('Choose either sharp features or voxel relaxation.');
   const axes=[...new Set([...(mirrorX?['x']:[]),...mirrorAxes])].sort().map(axis=>'xyz'.indexOf(axis));
   const {index,attributes:{position}}=geometry,count=index?.count??position.count;
   if(count>30000||position.count>30000)throw Error('Voxel quads support a source with up to 10,000 triangles.');
@@ -115,7 +208,7 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
     const occupied=[];
     if(axes.length)alignMirrorField(field,axes);
     try{
-      cage=reconstructSparseQuads(field,{origin,voxelSize,maxQuads:2500,onCell:(axes.length||relax)?p=>occupied.push(p):undefined});
+      cage=reconstructSparseQuads(field,{origin,voxelSize,maxQuads:2500,onCell:(axes.length||relax||featureFit)?p=>occupied.push(p):undefined});
       if(axes.length)alignMirrorCage(cage,occupied,voxelSize,axes);
       owners=occupied;gridOrigin=origin;break;
     }
@@ -131,6 +224,7 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
      cage.points.length-topo.links.size+cage.faces.length!==source.euler)
     throw Error('Voxel quads changed the source topology. Use Pair existing triangles.');
   const rawError=validateSurfaceDeviation(source,{positions:Float32Array.from(cage.points.flat()),indices:Uint32Array.from(quadPanels(cage))},voxelSize*.95);
+  if(featureFit)cage=fitVoxelCageFeatures(cage,source,owners,gridOrigin,voxelSize,axes);
   if(relax)cage=regularizeVoxelCage(cage,topo,source,owners,gridOrigin,voxelSize,axes,rawError);
   const start=center.toArray();
   cage.points=cage.points.map(p=>p.map((v,i)=>start[i]+v*span));

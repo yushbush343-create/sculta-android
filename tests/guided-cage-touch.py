@@ -354,6 +354,45 @@ with sync_playwright() as p:
         assert page.inner_text('#cage-report')==before,(before,page.inner_text('#cage-report'))
         assert not errors,errors
 
+    if os.environ.get('SCULTA_RETOPO_SHARP_FEATURES')=='1':
+        from math import dist
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate('''async ()=>{
+          const T=await import('/vendor/three/build/three.module.js');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshStandardMaterial({color:'#65808e'}));mesh.name='CornerBox';
+          const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+          await onNativeImport('CornerBox.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+        }''')
+        page.tap('#run-button');scene.filter(has_text='CornerBox').first.tap()
+        if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
+        if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
+        def corner_export():
+            click('apply');click('export')
+            data=page.evaluate('atob(window.data)')
+            points=[tuple(map(float,line.split()[1:])) for line in data.splitlines() if line.startswith('v ')]
+            faces=[line for line in data.splitlines() if line.startswith('f ')]
+            return data,faces,min(dist(p,(1,1,1)) for p in points)
+        click('voxel');expect(page.locator('#cage-report')).to_contain_text('1536/1536 quads')
+        base,faces,old_error=corner_export()
+        page.check('#cage-voxel-relax')
+        page.check('#cage-voxel-features')
+        assert not page.locator('#cage-voxel-relax').is_checked()
+        click('voxel');expect(page.locator('#toast')).to_contain_text('183 feature vertices fitted')
+        data,next_faces,new_error=corner_export()
+        assert next_faces==faces and new_error<old_error*.1,(old_error,new_error)
+        click('undo');click('export');assert page.evaluate('atob(window.data)')==base
+        click('redo');click('export');assert page.evaluate('atob(window.data)')==data
+        if file:=os.environ.get('SCULTA_SHARP_FEATURE_OBJ'):Path(file).write_text(data)
+        page.evaluate('window.data=null')
+        page.select_option('#export-format','scultaproject');page.tap('#export-button')
+        page.wait_for_function('()=>!!window.data')
+        page.evaluate("()=>window.onNativeImport('Sharp-Features.scultaproject','',window.data)")
+        scene.filter(has_text='CornerBox').first.tap()
+        if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
+        click('export');assert page.evaluate('atob(window.data)')==data
+        assert not errors,errors
+        print(f'PASS feature fit improves cube corner error {old_error:.4f} to {new_error:.4f} with 1536 quads, exact history and reopening')
     if os.environ.get('SCULTA_RETOPO_PAIR')=='1' or os.environ.get('SCULTA_RETOPO_VOXEL')=='1':
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
