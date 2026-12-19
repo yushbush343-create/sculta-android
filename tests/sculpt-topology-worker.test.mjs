@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SculptTopologyWorker } from '../app/src/main/assets/js/sculpt-topology-client.mjs';
-import { runTopologyJob } from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
+import { runTopologyJob, checkTopologyWorkerInputs } from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
 
 function square(){return {positions:Float32Array.from([0,0,0,1,0,0,1,1,0,0,1,0]),indices:Uint32Array.from([0,1,2,0,2,3]),mask:Float32Array.from([0,0,0,0])};}
 const options={center:[.5,.5,0],radius:2,targetLength:.4,maxOperations:2};
@@ -114,4 +114,44 @@ test('viewport result validation refuses bad indices, missing paint or UVs and i
 test('viewport result validation refuses partial mirror groups',()=>{
  const mesh=square(),result=runTopologyJob({mesh,options});
  assert.throws(()=>protocol.validateTopologyWorkerResult({...result,operations:1},mesh,{...options,mirror:{axis:'x'}}),/invalid operation count/i);
+});
+
+test('worker refines more than one sampled dab without editing a gap between dabs',()=>{
+ const mesh={
+  positions:Float32Array.from([0,0,0,2,0,0,1,1,0,5,0,0,7,0,0,6,1,0,10,0,0,12,0,0,11,1,0]),
+  indices:Uint32Array.from([0,1,2,3,4,5,6,7,8]),
+ };
+ const opt={center:[11,0,0],centers:[[1,0,0],[11,0,0]],radius:.15,targetLength:.9,maxOperations:2};
+ const output=runTopologyJob({mesh,options:opt});
+ assert.equal(output.operations,2);
+ assert.deepEqual(Array.from(output.mesh.positions.slice(-6)),[1,0,0,11,0,0]);
+ assert.ok(output.mesh.indices.join(',').includes('3,4,5'),'untouched gap face must stay intact');
+ assert.equal(output.connectivityBuilds,1);
+ assert.equal(runTopologyJob({mesh,options:{...opt,centers:undefined}}).operations,1);
+ assert.deepEqual(runTopologyJob({mesh,options:opt}),output);
+});
+
+test('worker refuses invalid or more than eight sampled dabs before capturing a mesh',()=>{
+ const mesh=square();
+ for(const centers of [[],new Array(1),Array.from({length:9},()=>[0,0,0]),[[0,0,Infinity]],[[0,0]]])
+  assert.throws(()=>checkTopologyWorkerInputs(mesh,{...options,centers}),/brush sample centers/i);
+ assert.deepEqual(mesh,square());
+});
+
+test('multiple sampled dabs retain atomic mirrored edge groups and the shared cap',()=>{
+ const positions=[],indices=[];
+ for(const x of [1,5])for(const sign of [1,-1]){
+  const i=positions.length/3;
+  positions.push(sign*x,0,0,sign*(x+2),0,0,sign*(x+1),1,0);
+  indices.push(...(sign===1?[i,i+1,i+2]:[i,i+2,i+1]));
+ }
+ const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices)};
+ const options={center:[6,0,0],centers:[[2,0,0],[6,0,0]],radius:.15,targetLength:.9,
+  maxOperations:4,mirror:{axis:'x',offset:0}};
+ const refined=runTopologyJob({mesh,options});
+ assert.equal(refined.operations,4);
+ assert.deepEqual(Array.from(refined.mesh.positions.slice(-12)),[2,0,0,-2,0,0,6,0,0,-6,0,0]);
+ const capped=runTopologyJob({mesh,options:{...options,maxOperations:3}});
+ assert.equal(capped.operations,2);
+ assert.ok(capped.budgetLimited);
 });

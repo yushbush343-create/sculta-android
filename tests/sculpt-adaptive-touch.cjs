@@ -373,6 +373,42 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS first-mask undo/redo and cancelled mask preserve exact state around topology edits');
   }
+  if(process.env.SCULTA_ADAPTIVE_STROKE==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,8));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=.18;
+    radius.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   const targets=await page.locator('#viewport-canvas').evaluate(c=>{
+    c.scrollIntoView({block:'center',behavior:'instant'});
+    const r=c.getBoundingClientRect(),v=qaView;
+    return Array.from({length:13},(_,i)=>{
+     const p=v.selectedObject.position.clone().set(-.7+i*1.4/12,.125,0);
+     v.selectedObject.localToWorld(p);p.project(v.camera);
+     return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2,force:.5};
+    });
+   });
+   const plain=await mesh(),cdp=await page.context().newCDPSession(page);
+   try{
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[targets[0]]});
+    for(const p of targets.slice(1))await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[p]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   }finally{await cdp.detach();}
+   const brushed=await mesh();assert.notDeepEqual(brushed.p,plain.p);
+   const anchor=await page.evaluate(()=>qaView.adaptiveAnchor?.centers);
+   assert.ok(anchor?.length>1&&anchor.length<=8,'stroke must capture bounded samples, not just its endpoint');
+   assert.ok(anchor[0][0]<-.5&&anchor.at(-1)[0]>.45,JSON.stringify(anchor));
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:'Applied'}).waitFor();
+   const refined=await mesh();assert.notEqual(refined.idx.length,brushed.idx.length);
+   const generated=refined.p.slice(brushed.p.length).filter((_,i)=>i%3===0);
+   assert.ok(generated.some(x=>x<anchor.at(-1)[0]-.3),'refine must reach past the final dab');
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),brushed);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
+   console.log('PASS live touch drag refines earlier stroke samples with bounded work and exact history');
+  }
   if(process.env.SCULTA_ADAPTIVE_INTERLEAVED==='1'){
    await page.evaluate(()=>loadAdaptiveInterleavedFixture());
    await page.tap('#run-button');

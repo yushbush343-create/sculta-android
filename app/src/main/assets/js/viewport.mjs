@@ -1,6 +1,6 @@
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
 import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
-import { createSculptTopologyDelta, applySculptTopologyDelta } from './sculpt-dyntopo.mjs';
+import { createSculptTopologyDelta, applySculptTopologyDelta, MAX_ADAPTIVE_CENTERS } from './sculpt-dyntopo.mjs';
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
@@ -47,6 +47,19 @@ function packedFloatData(attribute){
 }
 function isPackedFloat(attribute){
   return attribute?.array instanceof Float32Array&&!attribute.isInterleavedBufferAttribute&&!attribute.normalized;
+}
+
+function rememberAdaptiveDab(stroke,center){
+  stroke.adaptiveLastCenter=center;
+  const samples=stroke.adaptiveCenters??=[];
+  const last=samples.at(-1),spacing=stroke.adaptiveSpacing??stroke.brushRadius*.5;
+  if(last&&Math.hypot(center[0]-last[0],center[1]-last[1],center[2]-last[2])<spacing)return;
+  // Retain the start and progressively thin earlier samples on long strokes.
+  if(samples.length===MAX_ADAPTIVE_CENTERS){
+    stroke.adaptiveCenters=samples.filter((_,i)=>i%2===0);
+    stroke.adaptiveSpacing=spacing*2;
+  }
+  stroke.adaptiveCenters.push(center);
 }
 
 function disposeObject(root) {
@@ -778,7 +791,7 @@ export class ScultaViewport {
     let last=previousCenter;
     for(const center of strokeDabs(previousCenter,found.localPoint.toArray(),step)) {
       const grabDelta = last ? center.map((value, axis) => value - last[axis]) : [0, 0, 0];
-      applySculptBrushSample({
+      const {changedCount}=applySculptBrushSample({
         positions: position.array,
         stroke: this.sculptStroke,
         center,
@@ -798,6 +811,7 @@ export class ScultaViewport {
         grabDelta,
         spatialIndex: this.sculptStroke.spatialIndex
       });
+      if(changedCount)rememberAdaptiveDab(this.sculptStroke,center);
       last=center;
     }
     this.sculptStroke.lastDabCenter=last;
@@ -840,10 +854,12 @@ export class ScultaViewport {
       return false;
     }
     this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode), hadMask:stroke.hadMask });
-    if(!stroke.maskMode&&stroke.lastDabCenter){
+    if(!stroke.maskMode&&stroke.adaptiveLastCenter){
       const axes=this.sculptSettings.symmetry.map(axis=>({axis,offset:stroke.symmetryOrigin[['x','y','z'].indexOf(axis)]}));
       const mirror=axes.length===2?{axes}:axes[0];
-      this.adaptiveAnchor={mesh,position:stroke.lastDabCenter.slice(),radius:stroke.brushRadius,mirror};
+      const position=stroke.adaptiveLastCenter,centers=stroke.adaptiveCenters.slice(0,MAX_ADAPTIVE_CENTERS-1);
+      if(centers.at(-1)!==position)centers.push(position);
+      this.adaptiveAnchor={mesh,position,centers,radius:stroke.brushRadius,mirror};
     }
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
@@ -943,6 +959,7 @@ export class ScultaViewport {
     this.adaptiveWorker??=new SculptTopologyWorker();
     try{
       const options={center:anchor.position,radius:anchor.radius,
+        ...(anchor.centers?.length>1?{centers:anchor.centers}:{}),
         targetLength:anchor.radius*ratio,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})};
       const result=await this.adaptiveWorker.run(source,options);
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||

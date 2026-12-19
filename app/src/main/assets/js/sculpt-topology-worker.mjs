@@ -1,5 +1,5 @@
 import { adaptiveMirrorAxes } from './sculpt-mirror.mjs';
-import { tessellateSculptRegion, tessellateMirroredSculptRegion } from './sculpt-dyntopo.mjs';
+import { tessellateSculptRegion, tessellateMirroredSculptRegion, validateAdaptiveCenters } from './sculpt-dyntopo.mjs';
 
 const MAX_VERTICES=20000, MAX_TRIANGLES=40000;
 
@@ -15,6 +15,7 @@ export function checkTopologyWorkerInputs(mesh,options){
   if(!Number.isSafeInteger(value)||value<1||value>maximum)throw new RangeError('Topology worker capacity limit.');
  }
  if(options?.mirror!==undefined)adaptiveMirrorAxes(options.mirror);
+ if(options?.centers!==undefined)validateAdaptiveCenters(options.centers);
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }
