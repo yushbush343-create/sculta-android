@@ -405,3 +405,21 @@ test('profiled palms follow their hand joints rigidly while wrists retain a tran
   }
  }
 });
+
+test('generated soles follow only their own foot joints while ankles blend into the lower leg',()=>{
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const c=rigCharacter(createCharacter({bodyType,facialDetails:false,hair:{strands:2}})),p=c.meshes[0].positions,h=c.marks.height;
+  const ankle=c.marks['ankle.L'][1];
+  for(const [sign,suffix] of [[1,'L'],[-1,'R']]){
+   const foot=c.rig.boneIndexById.get('foot.'+suffix),sole=[],joint=[];
+   for(let i=0;i<p.length/3;i++){
+    if(p[3*i]*sign<=.025*h)continue;
+    const y=p[3*i+1],a=c.influences[i],w=a.weights[a.boneIndices.indexOf(foot)]??0;
+    if(y<.012*h)sole.push(w);
+    if(Math.abs(y-ankle)<.003*h)joint.push(w);
+   }
+   assert.ok(sole.length>=24&&sole.every(w=>w===1),bodyType+' sole '+suffix);
+   assert.ok(joint.length>=10&&joint.every(w=>w>0&&w<1),bodyType+' ankle '+suffix);
+  }
+ }
+});

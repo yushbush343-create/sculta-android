@@ -234,6 +234,12 @@ export function createCharacter(spec = {}) {
 
 // ---- rig --------------------------------------------------------------------------------------------------------
 
+function blendLocalRigWeight(dense,width,vertex,joint,t){
+  const blend=t*t*(3-2*t),base=vertex*width;
+  for(let k=0;k<width;k++)dense[base+k]*=1-blend;
+  dense[base+joint]+=blend;
+}
+
 // The generated palms are one rigid piece, but the wrist still needs a
 // transition. Remove stray forearm/body weights only near the hand.
 function stabilizeTemplatePalms(character,joints,dense,rig){
@@ -250,9 +256,25 @@ function stabilizeTemplatePalms(character,joints,dense,rig){
     for(let v=0;v<p.length/3;v++){
       const x=side*p[3*v];
       if(x<=from)continue;
-      const t=Math.min(1,(x-from)/(to-from)),blend=t*t*(3-2*t),base=v*width;
-      for(let k=0;k<width;k++)dense[base+k]*=1-blend;
-      dense[base+hand]+=blend;
+      blendLocalRigWeight(dense,width,v,hand,Math.min(1,(x-from)/(to-from)));
+    }
+  }
+}
+
+// Keep a flat sole from bending with the shin. Dissolve the rigid
+// influence through an ankle band rather than locking the joint ring.
+function stabilizeTemplateFeet(character,joints,dense,rig){
+  const marks=character.marks,p=character.meshes[0].positions,h=marks?.height,ankle=marks?.['ankle.L']?.[1];
+  if(!Number.isFinite(h)||h<=0||!Number.isFinite(ankle))return;
+  const width=rig.bones.length;
+  for(const [side,suffix] of [[1,'L'],[-1,'R']]){
+    const id='foot.'+suffix,foot=rig.boneIndexById.get(id),pivot=joints[id]?.[1];
+    if(foot===undefined||!Number.isFinite(pivot)||Math.abs(pivot-ankle)>.065*h)continue;
+    const lower=Math.max(.013*h,Math.min(.021*h,pivot-.012*h)),upper=Math.max(ankle+.025*h,pivot+.026*h);
+    for(let v=0;v<p.length/3;v++){
+      const x=side*p[3*v],y=p[3*v+1];
+      if(x<=.025*h||y>=upper)continue;
+      blendLocalRigWeight(dense,width,v,foot,Math.min(1,(upper-y)/(upper-lower)));
     }
   }
 }
@@ -266,6 +288,7 @@ export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const B = rig.bones.length, dense = toDense(influences, B);
   smoothWeights(dense, B, vertexNeighbors(body.indices, body.positions.length / 3), { iterations: smooth, factor: .5 });
   stabilizeTemplatePalms(character,session.joints,dense,rig);
+  stabilizeTemplateFeet(character,session.joints,dense,rig);
   return { ...character, rig, joints: session.joints, influences: toInfluences(dense, B) };
 }
 
