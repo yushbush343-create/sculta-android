@@ -33,3 +33,13 @@ test('fan traversal handles either starting face of an open fan and still reject
  assert.throws(()=>buildSculptConnectivity(closed,
    [0,2,1,0,1,3,1,2,3,2,0,3,0,5,4,0,4,6,4,5,6,5,0,6]),/Disconnected vertex fan/);
 });
+
+test('first-seen edge slots pair exactly the reversed corners without changing boundary order',()=>{
+ const pts=[0,0,0, 1,0,0, 0,1,0, 1,1,0, 2,0,0, 2,1,0];
+ const indices=new Uint32Array([1,4,3, 0,1,2, 2,1,3, 3,4,5]);
+ const topology=buildSculptConnectivity(pts,indices);
+ assert.deepEqual([...topology.twin],[-1,9,7, -1,6,-1, 4,2,-1, 1,-1,-1]);
+ assert.equal(topology.boundaryCount,6);
+ assert.deepEqual(topology.vertexFaces[1],[0,1,2]);
+ assert.throws(()=>buildSculptConnectivity(pts,new Uint32Array([1,4,3,1,4,2])),/inconsistent face winding/i);
+});

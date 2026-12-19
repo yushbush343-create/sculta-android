@@ -8,11 +8,9 @@ export function buildSculptConnectivity(positions, indices) {
   const origin = Uint32Array.from(indices);
   const vertexFaces = Array.from({length: topology.vertexCount}, () => []);
   const firstOutgoing = new Int32Array(topology.vertexCount).fill(-1);
-  const directed = new Map(), seenFaces = new Set();
+  const firstHalfEdge=new Int32Array(topology.edges.length).fill(-1),seenFaces=new Set();
   const stride=topology.vertexCount;
-  const numberEdge=Number.isSafeInteger(stride*stride);
   const numberFace=Number.isSafeInteger(stride*stride*stride);
-  const edgeKey=(a,b)=>numberEdge?a*stride+b:a+':'+b;
   const faceKey=(a,b,c)=>numberFace?(a*stride+b)*stride+c:a+':'+b+':'+c;
   for (const edge of topology.edges) if (edge.faces.length > 2) throw new Error('Non-manifold edge.');
   for (let f=0; f<topology.faceCount; f++) {
@@ -30,10 +28,12 @@ export function buildSculptConnectivity(positions, indices) {
       next[h]=n;
       if(firstOutgoing[x]<0)firstOutgoing[x]=h;
       vertexFaces[x].push(f);
-      const forward=edgeKey(x,y), reverse=edgeKey(y,x);
-      if (directed.has(forward)) throw new Error('Inconsistent face winding.');
-      if (directed.has(reverse)) { const other=directed.get(reverse); twin[h]=other; twin[other]=h; }
-      directed.set(forward,h);
+      const edge=topology.faceEdges[f][k],other=firstHalfEdge[edge];
+      if(other<0)firstHalfEdge[edge]=h;
+      else {
+        if(origin[other]!==y)throw new Error('Inconsistent face winding.');
+        twin[h]=other;twin[other]=h;
+      }
     }
   }
   // Rotate around the vertex in one direction. Only an open fan needs
