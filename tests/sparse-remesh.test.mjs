@@ -227,3 +227,18 @@ test('sparse UV, mask and paint projections reuse one global tree and share a bo
  const {uv,...untextured}=part;
  assert.throws(()=>sparse.runSparseRemesh([untextured],16,8000,false,{projectionBudget:10}),/projection work budget/i);
 });
+
+test('sparse remesh labels each face with the nearest source material without changing geometry or face sets',()=>{
+ const part=box();
+ part.faceIds=Uint8Array.from({length:part.indices.length/3},(_,i)=>1+Math.floor(i/2));
+ const basis=sparse.runSparseRemesh([part],16,8000);
+ const materialIds=Uint8Array.from(part.faceIds,id=>id%3);
+ const result=sparse.runSparseRemesh([{...part,materialIds,materialCount:3}],16,8000);
+ assert.deepEqual(result.indices,basis.indices);
+ assert.deepEqual(result.positions,basis.positions);
+ assert.deepEqual(result.faceIds,basis.faceIds);
+ assert.deepEqual(result.materialIds,Uint8Array.from(result.faceIds,id=>id%3));
+ for(const invalid of [materialIds.subarray(1),Uint8Array.from(materialIds,()=>3)]){
+  assert.throws(()=>sparse.runSparseRemesh([{...part,materialIds:invalid,materialCount:3}],16,8000),/invalid sparse material/i);
+ }
+});

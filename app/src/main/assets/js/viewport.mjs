@@ -2536,9 +2536,26 @@ export class ScultaViewport {
       vertices += position.count;
       if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
       const slots=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap'];
-      if(baseTexture&&Array.isArray(mesh.material)&&mesh.material.some(material=>slots.some(slot=>material?.[slot])))
-        throw Error('Sparse preview retains texture maps only on a single material.');
-      const textures=baseTexture?slots.flatMap(slot=>{
+      let materials,materialIds;
+      if(baseTexture&&Array.isArray(mesh.material)){
+        materials=mesh.material.slice();
+        if(materials.length<2||materials.length>8||materials.some(m=>!m?.isMaterial))
+          throw Error('Sparse preview supports two to eight untextured material slots.');
+        if(materials.some(m=>Object.values(m).some(value=>value?.isTexture)))
+          throw Error('Sparse preview retains texture maps only on a single material.');
+        materialIds=new Uint8Array(geometry.index.count/3).fill(255);
+        for(const {start,count,materialIndex} of geometry.groups){
+          if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||start%3||count%3||
+             start+count>geometry.index.count||!Number.isInteger(materialIndex)||materialIndex<0||materialIndex>=materials.length)
+            throw Error('Invalid source material groups.');
+          for(let i=start/3;i<(start+count)/3;i++){
+            if(materialIds[i]!==255)throw Error('Source material groups overlap.');
+            materialIds[i]=materialIndex;
+          }
+        }
+        if(materialIds.includes(255))throw Error('Source material groups must cover every face.');
+      }
+      const textures=baseTexture&&!materials?slots.flatMap(slot=>{
         const texture=mesh.material?.[slot];
         return texture?[{slot,texture,channel:texture.channel??0,version:texture.version}]:[];
       }):[];
@@ -2553,9 +2570,9 @@ export class ScultaViewport {
         throw Error('The secondary UV set does not match the source mesh.');
       return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
         matrix:mesh.matrixWorld.clone(),position,version:position.version??position.data?.version,uv,uvAlt,uvChannel,
-        index:geometry.index,indexVersion:geometry.index.version,texture,textures};
+        index:geometry.index,indexVersion:geometry.index.version,texture,textures,materials,materialIds};
     });
-    const parts=sources.map(({mesh,matrix,position,index,uv,uvAlt})=>{
+    const parts=sources.map(({mesh,matrix,position,index,uv,uvAlt,materials,materialIds})=>{
       const transform = inverse.clone().multiply(matrix);
       const positions = new Float32Array(position.count*3);
       const point = new THREE.Vector3();
@@ -2564,12 +2581,13 @@ export class ScultaViewport {
       if (transform.determinant()<0) {
         for (let i=0;i<indices.length;i+=3) [indices[i],indices[i+1]] = [indices[i+1],indices[i]];
       }
-      const color=vertexColors&&mesh.material?.vertexColors&&mesh.geometry.getAttribute('color');
+      const color=vertexColors&&(materials?materials.some(m=>m.vertexColors):mesh.material?.vertexColors)&&mesh.geometry.getAttribute('color');
       if(color&&(![3,4].includes(color.itemSize)||color.count!==position.count))
         throw Error('Sparse preview needs a valid RGB or RGBA vertex color buffer.');
       const colors=color&&(isPackedFloat(color)?color.array.slice():packedFloatData(color));
       return {positions,indices,mask:mesh.userData.scultaMask?.slice(),
         faceIds:regions.get(mesh.geometry)?.ids.slice(),...(colors?{colors}:{}),
+        ...(materialIds?{materialIds,materialCount:materials.length}:{}),
         ...(uv?{uv:isPackedFloat(uv)?uv.array.slice():packedFloatData(uv)}:{}),
         ...(uvAlt?{uvAlt:isPackedFloat(uvAlt)?uvAlt.array.slice():packedFloatData(uvAlt)}:{})};
     });
@@ -2598,6 +2616,8 @@ export class ScultaViewport {
       if(!same(parts[i].mask,job.parts[i].mask))throw Error('Sculpt mask changed. Preview again.');
       if(!same(parts[i].faceIds,job.parts[i].faceIds))throw Error('Face sets changed. Preview again.');
       if(!same(parts[i].colors,job.parts[i].colors))throw Error('Vertex colors changed. Preview again.');
+      if(!same(parts[i].materialIds,job.parts[i].materialIds)||!same(sources[i].materials,current[i].materials))
+        throw Error('Material slots or groups changed. Preview again.');
       const previous=sources[i].textures,next=current[i].textures;
       if(!same(parts[i].uv,job.parts[i].uv)||!same(parts[i].uvAlt,job.parts[i].uvAlt)||
          next.length!==previous.length||next.some((entry,j)=>{
@@ -2605,7 +2625,8 @@ export class ScultaViewport {
            return entry.slot!==old.slot||entry.texture!==old.texture||entry.channel!==old.channel||entry.version!==old.version;
          }))throw Error('Base texture, material maps or UV0/UV1 coordinates changed. Preview again.');
     }
-    const {positions,indices,colors,uv,uvAlt,normals,renderBounds} = result;
+    const {positions,colors,uv,uvAlt,normals,renderBounds,materialIds} = result;
+    let {indices,faceIds}=result;
     const width=colors?.length/(positions.length/3);
     if(colors!==undefined&&(!(colors instanceof Float32Array)||![3,4].includes(width)||
       !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Remesh returned invalid vertex colors.');
@@ -2619,8 +2640,29 @@ export class ScultaViewport {
     if(renderBounds!==undefined&&(!renderBounds||![renderBounds.min,renderBounds.max,renderBounds.center].every(tuple)||
       renderBounds.min.some((v,k)=>v>renderBounds.max[k])||!Number.isFinite(renderBounds.radius)||renderBounds.radius<0))
       throw Error('Remesh returned invalid render bounds.');
+    const {materials}=sources[0],groups=[];
+    if(materials||materialIds){
+      if(!materials||!(materialIds instanceof Uint8Array)||materialIds.length!==indices.length/3||
+         !materialIds.every(id=>id<materials.length))throw Error('Remesh returned invalid material IDs.');
+      const counts=new Uint32Array(materials.length),starts=new Uint32Array(materials.length);
+      for(const id of materialIds)counts[id]++;
+      let offset=0;
+      for(let id=0;id<materials.length;id++){
+        starts[id]=offset;
+        if(counts[id])groups.push({start:3*offset,count:3*counts[id],id});
+        offset+=counts[id];
+      }
+      const sorted=new indices.constructor(indices.length),sortedFaces=faceIds&&new Uint8Array(faceIds.length);
+      for(let i=0;i<materialIds.length;i++){
+        const j=starts[materialIds[i]]++;
+        sorted[3*j]=indices[3*i];sorted[3*j+1]=indices[3*i+1];sorted[3*j+2]=indices[3*i+2];
+        if(sortedFaces)sortedFaces[j]=faceIds[i];
+      }
+      indices=sorted;faceIds=sortedFaces;
+    }
     const topology = buildMeshTopology(positions,indices);
     const geometry = new THREE.BufferGeometry();
+    for(const {start,count,id} of groups)geometry.addGroup(start,count,id);
     geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
     if(colors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     geometry.setIndex(new THREE.BufferAttribute(indices,1));
@@ -2645,7 +2687,7 @@ export class ScultaViewport {
       if(!copies.has(texture))copies.set(texture,texture.clone());
       textures[slot]=copies.get(texture);
     }
-    const output=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
+    const output=new THREE.Mesh(geometry,materials?materials.map(m=>m.clone()):new THREE.MeshStandardMaterial({
       color:material?.color??0xb8c8c4,vertexColors:!!colors,...textures,
       ...(colors||uv?{transparent:material?.transparent??false,opacity:material?.opacity??1,
         alphaTest:material?.alphaTest??0,side:material?.side??THREE.FrontSide}:{}),
@@ -2660,8 +2702,8 @@ export class ScultaViewport {
       output.userData.scultaMask=result.mask;
       this.updateSculptMaskDisplay(output);
     }
-    if (result.faceIds?.some(Boolean)) {
-      const ids=result.faceIds;
+    if (faceIds?.some(Boolean)) {
+      const ids=faceIds;
       const previous=job.fuse ? null : regions.get(first.geometry);
       const surviving=new Set(ids);
       const keep=previous && surviving.has(previous.selected);

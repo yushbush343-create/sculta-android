@@ -113,7 +113,6 @@ const server=http.createServer((req,res)=>{
     otherUv:Array.from(g.attributes[m.material.map?.channel===1?'uv':'uv1']?.array??[])};
 
   });
-  const original=await read();
   const waitSnapshot=async()=>{
    for(let i=0;i<100;i++){
     const bytes=await page.evaluate(()=>window.snapshot??null);
@@ -122,6 +121,73 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_SPARSE_MATERIALS==='1'){
+   await page.evaluate(async()=>{
+    const {MeshStandardMaterial}=await import('/vendor/three/build/three.module.js');
+    const m=qaView.selectedObject;
+    m.material=[new MeshStandardMaterial({color:'#b23949',roughness:.67}),new MeshStandardMaterial({color:'#279ba8',roughness:.26,metalness:.53})];
+    m.geometry.clearGroups();
+    m.geometry.addGroup(0,6,0);
+    m.geometry.addGroup(6,m.geometry.index.count-6,1);
+   });
+   const readMaterials=()=>page.evaluate(()=>{
+    const m=qaView.selectedObject,g=m.geometry;
+    return {groups:g.groups,index:Array.from(g.index.array),positions:Array.from(g.attributes.position.array),
+     materials:m.material.map(x=>[x.color.getHexString(),x.roughness,x.metalness])};
+   });
+   const original=await readMaterials();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','16');
+   await page.evaluate(()=>{qaView.selectedObject.geometry.groups[1].start=3;qaView.selectedObject.geometry.groups[1].count+=3;
+    document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   await page.locator('#remesh-result').filter({hasText:/groups overlap/i}).waitFor();
+   await page.evaluate(()=>{qaView.selectedObject.geometry.groups[1].start=6;qaView.selectedObject.geometry.groups[1].count-=3;
+    document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   const preview=async()=>{
+    await page.tap('#remesh-preview');
+    await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
+   };
+   await preview();
+   await page.evaluate(()=>qaView.selectedObject.geometry.groups.forEach(g=>{g.materialIndex=1-g.materialIndex;}));
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-result').filter({hasText:/Material slots or groups changed/i}).waitFor();
+   await page.evaluate(()=>qaView.selectedObject.geometry.groups.forEach(g=>{g.materialIndex=1-g.materialIndex;}));
+   assert.deepEqual(await readMaterials(),original);
+   await preview();
+   await page.tap('#remesh-apply');
+   try{await page.locator('#remesh-dialog').waitFor({state:'hidden',timeout:3000});}
+   catch(e){throw Error(await page.locator('#remesh-result').textContent(),{cause:e});}
+   const result=await readMaterials();
+   assert.deepEqual(result.materials,original.materials);
+   assert.deepEqual(result.groups.map(g=>g.materialIndex),[0,1]);
+   assert.equal(result.groups[1].start,result.groups[0].count);
+   assert.equal(result.groups[1].start+result.groups[1].count,result.index.length);
+   assert.ok(result.groups[0].count>6&&result.groups[1].count>result.groups[0].count);
+   await page.tap('#undo-button');assert.deepEqual(await readMaterials(),original);
+   await page.tap('#redo-button');assert.deepEqual(await readMaterials(),result);
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   const glb=Buffer.from(await waitSnapshot(),'base64');
+   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
+   const gltf=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());
+   assert.equal(new Set(gltf.meshes.flatMap(m=>m.primitives.map(p=>p.material))).size,2);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+   await page.evaluate(()=>onNativeImport('Sparse-materials.scultaproject','',snapshot));
+   const reopened=await page.evaluate(()=>{
+    const surfaces=[];qaView.modelRoot.traverse(m=>{
+     if(m.isMesh&&!m.userData.componentOverlay)surfaces.push(...(Array.isArray(m.material)?m.material:[m.material]).map(x=>x.color.getHexString()));
+    });
+    return [...new Set(surfaces)].sort();
+   });
+   assert.deepEqual(reopened,result.materials.map(x=>x[0]).sort());
+   assert.deepEqual(errors,[]);
+   console.log('PASS sparse untextured material assignment, stale-group refusal, exact undo/redo, project reopen, and two GLB materials');
+   return;
+  }
+  const original=await read();
   if(process.env.SCULTA_SPARSE_PROJECT_PATH){
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
    fs.writeFileSync(process.env.SCULTA_SPARSE_PROJECT_PATH,Buffer.from(await waitSnapshot(),'base64'));
@@ -273,12 +339,6 @@ const server=http.createServer((req,res)=>{
    await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
    await page.evaluate(()=>{const attr=qaView.selectedObject.geometry.attributes.uv;attr.setY(0,.0625);attr.needsUpdate=true;});
    await page.tap('#remesh-apply');
-  if(process.env.SCULTA_REMESH_PROJECTION==='1'){
-   const stats=await page.evaluate(()=>remeshProjection);
-   assert.equal(stats.globalTrees,1,'Worker builds one global surface lookup for mask, paint and UVs.');
-   assert.ok(stats.triangleChecks>0 && stats.triangleChecks<=2500000,JSON.stringify(stats));
-   console.log('Shared source projection:',JSON.stringify(stats));
-  }
    await page.locator('#remesh-result').filter({hasText:/UV[01].*changed.*preview again/i}).waitFor();
    assert.deepEqual(await read(),{...original,otherUv:original.otherUv.map((x,i)=>i===1?.0625:x)});
    await page.evaluate(y=>{const attr=qaView.selectedObject.geometry.attributes.uv;attr.setY(0,y);attr.needsUpdate=true;},original.otherUv[1]);
@@ -287,6 +347,12 @@ const server=http.createServer((req,res)=>{
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   await page.tap('#remesh-apply');
   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+  if(process.env.SCULTA_REMESH_PROJECTION==='1'){
+   const stats=await page.evaluate(()=>remeshProjection);
+   assert.equal(stats.globalTrees,1,'Worker builds one global surface lookup for mask, paint and UVs.');
+   assert.ok(stats.triangleChecks>0 && stats.triangleChecks<=2500000,JSON.stringify(stats));
+   console.log('Shared source projection:',JSON.stringify(stats));
+  }
   const result=await read();  if(probeTransfer){
    const records=await page.evaluate(()=>remeshTransfer);
    assert.ok(records.length>0);

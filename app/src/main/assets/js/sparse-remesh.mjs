@@ -39,6 +39,11 @@ function prepare(parts,resolution,budget,projectionBudget){
  const plan=planRemesh(parts,resolution,budget,{estimateScanlines:false}),part=parts[0];
  if(part.colors!==undefined&&(!(part.colors instanceof Float32Array)||![3,4].includes(part.colors.length/plan.vertices)||
    !part.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw Error('Invalid normalized sparse vertex color buffer.');
+ if(part.materialIds!==undefined&&(!(part.materialIds instanceof Uint8Array)||
+   !Number.isInteger(part.materialCount)||part.materialCount<2||part.materialCount>8||
+   part.materialIds.length!==part.indices.length/3||!part.materialIds.every(id=>id<part.materialCount)))
+  throw Error('Invalid sparse material slots.');
+ if(part.materialIds&&part.uv!==undefined)throw Error('Sparse preview retains texture maps only on a single material.');
  const uvCharts=part.uv===undefined?null:classifyRemeshUvCharts({...part,indices:Uint32Array.from(part.indices)});
  const source=weldPositions(part);
  return {source,plan,uvCharts,parts,resolution,budget,projectionBudget};
@@ -68,7 +73,7 @@ function volumeAndScale(source,{positions,indices},center,preserve){
 function projectAttributes({parts,uvCharts,resolution,projectionBudget,projection},surface,emit,retainedCharts){
  emit({stage:'attributes',completed:0,total:1});
  const output={...surface,resolution};
- const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds)?createSurfaceProjection(parts,projectionBudget):undefined);
+ const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds||p.materialIds)?createSurfaceProjection(parts,projectionBudget):undefined);
  transferRegions(parts,output,context);
  if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context});
  if(context)output.projectionStats=context.stats();

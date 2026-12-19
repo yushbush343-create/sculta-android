@@ -171,7 +171,8 @@ export function transferRegions(parts,output,projection) {
   const sets=parts.some(part=>part.faceIds);
   const colored=parts.length===1&&parts[0].colors;
   const width=colored?colored.length/(parts[0].positions.length/3):0;
-  if(!masks&&!sets&&!colored)return;
+  const materialIds=parts.length===1?parts[0].materialIds:undefined;
+  if(!masks&&!sets&&!colored&&!materialIds)return;
   const context=projection??createSurfaceProjection(parts),root=context.root;
   const {positions,indices}=output, count=positions.length/3;
   const p=new Vector3(), weights=new Vector3();
@@ -188,13 +189,18 @@ export function transferRegions(parts,output,projection) {
         weights.x*data[a*width+k]+weights.y*data[b*width+k]+weights.z*data[c*width+k]);
     }
   }
-  if(sets) {
-    output.faceIds=new Uint8Array(indices.length/3);
+  if(sets||materialIds) {
+    if(sets)output.faceIds=new Uint8Array(indices.length/3);
+    if(materialIds)output.materialIds=new Uint8Array(indices.length/3);
     for(let i=0;i<indices.length;i+=3) {
       p.set(0,0,0);
       for(let k=0;k<3;k++) p.add(weights.fromArray(positions,3*indices[i+k]));
-      output.faceIds[i/3]=closest(root,p.multiplyScalar(1/3),context.visit).face.id;
+      const face=closest(root,p.multiplyScalar(1/3),context.visit).face;
+      if(sets)output.faceIds[i/3]=face.id;
+      if(materialIds)output.materialIds[i/3]=materialIds[face.sourceFace];
     }
+    if(materialIds&&new Set(output.materialIds).size!==new Set(materialIds).size)
+      throw new SparseCapacityError('Sparse remesh lost a material region. Use a finer mesh.');
   }
 }
 
