@@ -257,9 +257,10 @@ function divideShellBudget(counts,budget){
 
 function mixedRegionSampler(job){
  const part=job.parts[0];
- if(!part.faceIds?.some(v=>v!==part.faceIds[0])&&!part.materialIds?.some(v=>v!==part.materialIds[0]))return;
+ const triangleChart=job.uvCharts?.chartCount>1?job.uvCharts.triangleChart:undefined;
+ if(!triangleChart&&!part.faceIds?.some(v=>v!==part.faceIds[0])&&!part.materialIds?.some(v=>v!==part.materialIds[0]))return;
  job.projection??=createSurfaceProjection(job.parts,job.projectionBudget);
- return createSparseRegionSampler(part,job.projection);
+ return createSparseRegionSampler(part,job.projection,triangleChart);
 }
 
 function mixedCellStats({coarseCells,fineCells,protectedCells}){

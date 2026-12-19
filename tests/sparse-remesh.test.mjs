@@ -64,6 +64,22 @@ test('a mixed preview keeps fine cells near a small face-set boundary without ma
  assert.deepEqual(new Set(result.faceIds),new Set([2,17]));
 });
 
+test('mixed remesh retains a tiny independent UV island while coarsening other cells',async()=>{
+ const g=new T.BoxGeometry(2,2,2,8,8,8),indices=Uint32Array.from(g.index.array);
+ const positions=[...g.attributes.position.array],uv=[...g.attributes.uv.array];
+ for(let j=102;j<105;j++){
+  const v=indices[j];indices[j]=positions.length/3;
+  positions.push(...positions.slice(v*3,v*3+3));uv.push(uv[v*2]+2,uv[v*2+1]);
+ }
+ const part={positions:Float32Array.from(positions),indices,uv:Float32Array.from(uv),
+  uvAlt:Float32Array.from(uv,(v,i)=>i%2?v:1-v)};
+ const out=await sparse.runSparsePreviewInWorker([part],16,20000,true,{signMode:'scanline',mixedCells:true});
+ assert.ok(out.uv.some((v,i)=>i%2===0&&v>1.5),'The independently textured island disappeared.');
+ assert.ok(out.uvAlt.some((v,i)=>i%2===0&&v<-.5),'The second UV map must preserve the same island.');
+ assert.ok(out.mixedCells.coarseCells>0&&out.mixedCells.protectedCells>0);
+ assert.ok(out.indices.length/3<3072);
+});
+
 test('sparse option refuses fusion, open meshes, and outputs over the requested count',()=>{
  const input=box();
  assert.throws(()=>sparse.runSparseRemesh([input,input],16,20000),/one closed mesh/i);

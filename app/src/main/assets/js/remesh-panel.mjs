@@ -135,7 +135,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
           (data.hierarchicalStats.analyticSamples?` (${data.hierarchicalStats.analyticSamples} from certified planes)`:'')+
           (data.hierarchicalStats.compactedBlocks?` · ${data.hierarchicalStats.compactedBlocks} compact field blocks`:''):'';
         const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
-        const boundaryLabel=data.mixedCells?.protectedCells?' · '+data.mixedCells.protectedCells+' kept near face-set or material boundaries':'';
+        const boundaryLabel=data.mixedCells?.protectedCells?' · '+data.mixedCells.protectedCells+' kept near attribute boundaries':'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
         const uvRetry=data.uvBudgetRetried?' · Used a '+data.uvBudgetRetried+'-triangle target to avoid collapsed UVs.':'';
         const uvNotice=data.wrappedUvSeams

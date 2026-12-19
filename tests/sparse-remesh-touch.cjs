@@ -126,6 +126,53 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_SPARSE_UV_ISLAND==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const g=new T.BoxGeometry(2,2,2,8,8,8),index=g.index.array;
+    const positions=[...g.attributes.position.array],uv=[...g.attributes.uv.array];
+    for(let j=102;j<105;j++){
+     const id=index[j];index[j]=positions.length/3;
+     positions.push(...positions.slice(id*3,id*3+3));uv.push(uv[id*2]+2,uv[id*2+1]);
+    }
+    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    g.deleteAttribute('normal');g.computeVertexNormals();
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    g.setAttribute('uv1',new T.Float32BufferAttribute(uv.map((v,i)=>i%2?v:1-v),2));
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=8;
+    const context=canvas.getContext('2d');context.fillStyle='#366679';context.fillRect(0,0,8,8);
+    const map=new T.CanvasTexture(canvas);map.channel=1;
+    const source=new T.Mesh(g,new T.MeshStandardMaterial({map}));source.name='TinyUvIsland';
+    const data=new Uint8Array(await new GLTFExporter().parseAsync(source,{binary:true}));
+    await onNativeImport('TinyUvIsland.glb','model/gltf-binary',btoa(Array.from(data,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');await page.locator('.scene-item').filter({hasText:'TinyUvIsland'}).tap();
+   await page.tap('#sculpt-mode-toggle');
+   const original=await read();assert.equal(original.channel,1);
+   await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.selectOption('#remesh-density','16');await page.check('#remesh-mixed-cells');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/kept near attribute boundaries.*Watertight/}).waitFor();
+   await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const result=await read();
+   assert.ok(result.idx.length/3<3072);
+   assert.ok(result.otherUv.some((v,i)=>i%2===0&&v>1.5)&&result.uv.some((v,i)=>i%2===0&&v<-.5));
+   await page.tap('#undo-button');assert.deepEqual(await read(),original);
+   await page.tap('#redo-button');assert.deepEqual(await read(),result);
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+   await page.evaluate(()=>onNativeImport('Tiny-UV-island.scultaproject','',snapshot));
+   assert.deepEqual(await read(),result);
+   if(process.env.SCULTA_SPARSE_EXPORT_PATH){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','glb');await page.tap('#export-button');
+    fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+   }
+   assert.deepEqual(errors,[]);
+   console.log('PASS mixed Sparse keeps a tiny independent UV island in both maps',result.idx.length/3);
+   return;
+  }
   if(process.env.SCULTA_SPARSE_SMALL_FACE_SET==='1'||process.env.SCULTA_SPARSE_FACE_MATERIAL_PAIR==='1'||process.env.SCULTA_SPARSE_KEEP_BOUNDARIES==='1'){
    const guarded=process.env.SCULTA_SPARSE_KEEP_BOUNDARIES==='1';
    const paired=guarded||process.env.SCULTA_SPARSE_FACE_MATERIAL_PAIR==='1';
@@ -168,7 +215,7 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#remesh-density','16');await page.check('#remesh-mixed-cells');
    await page.tap('#remesh-preview');
    if(guarded){
-    await page.locator('#remesh-result').filter({hasText:/[1-9]\d* kept near face-set or material boundaries.*Watertight/}).waitFor();
+    await page.locator('#remesh-result').filter({hasText:/[1-9]\d* kept near attribute boundaries.*Watertight/}).waitFor();
    }else{
     await page.locator('#remesh-result').filter({hasText:paired?/changed a face set and material pairing.*unchanged/i:/lost a face set.*unchanged/i}).waitFor();
     assert.ok(await page.locator('#remesh-apply').isHidden());
