@@ -47,6 +47,7 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
   // Keep the full primary ray in one shard, regardless of how many
   // chunks it crosses. Its crossing list is never recomputed by its peer.
   const axis='xyz'.indexOf(scanAxis),tiles=new Map();
+  if(!field.hasMultipleRayTiles(axis))return serial();
   for(const block of field.chunks()){
    const p=block.origin,key=p[(axis+1)%3]+':'+p[(axis+2)%3];
    if(!tiles.has(key))tiles.set(key,{blocks:[],count:0});

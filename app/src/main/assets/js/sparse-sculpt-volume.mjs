@@ -271,6 +271,17 @@ export class SparseSculptVolume {
   }
   return count;
  }
+ // A complete ray tile shares both chunk coordinates perpendicular to the ray.
+ hasMultipleRayTiles(axis){
+  if(!Number.isInteger(axis)||axis<0||axis>2)throw new RangeError('Invalid sparse ray axis.');
+  const a=(axis+1)%3,b=(axis+2)%3,keys=['cx','cy','cz'];
+  let first;
+  for(const chunk of this.#chunks.values()){
+   if(!first)first=chunk;
+   else if(chunk[keys[a]]!==first[keys[a]]||chunk[keys[b]]!==first[keys[b]])return true;
+  }
+  return false;
+ }
  // Default snapshots are independently owned (needed for worker transfer).
  // A serial consumer may supply one scratch block; it is valid until next().
  *chunks({scratch}={}){
