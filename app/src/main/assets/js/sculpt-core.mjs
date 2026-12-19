@@ -101,6 +101,24 @@ export function applySculptSample({
 }
 
 
+export function sculptPointerSamples(event) {
+  if(event.pointerType!=='pen'||typeof event.getCoalescedEvents!=='function')return [event];
+  let batch;
+  try{batch=event.getCoalescedEvents();}catch{return [event];}
+  if(!Array.isArray(batch)||!batch.length)return [event];
+  const out=[],count=Math.min(3,batch.length);
+  const same=(a,b)=>a&&a.clientX===b.clientX&&a.clientY===b.clientY&&a.pressure===b.pressure;
+  for(let i=0;i<count;i++){
+    const index=count===1?0:Math.floor(i*(batch.length-1)/(count-1)),sample=batch[index];
+    if(sample?.pointerType!=='pen'||sample.pointerId!==event.pointerId||
+       !Number.isFinite(sample.clientX)||!Number.isFinite(sample.clientY)||!Number.isFinite(sample.pressure)||
+       same(out.at(-1),sample)||index===batch.length-1&&same(event,sample))continue;
+    out.push(sample);
+  }
+  out.push(event);
+  return out;
+}
+
 export function pressureValue(type,pressure,curve='linear') {
   if(type!=='pen' || !Number.isFinite(pressure)) return 1;
   const p=Math.min(1,Math.max(0,pressure));

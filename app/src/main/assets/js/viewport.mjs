@@ -14,7 +14,7 @@ import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
-import {pressureValue,strokeDabs} from './sculpt-core.mjs';
+import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
@@ -322,7 +322,8 @@ export class ScultaViewport {
       return;
     }
     if (this.shapeDrag?.id === event.pointerId) return this.traceShape(event);
-    if (this.sculptStroke && this.sculptPointerId === event.pointerId) this.applySculptPointer(event);
+    if (this.sculptStroke && this.sculptPointerId === event.pointerId)
+      for(const sample of sculptPointerSamples(event))this.applySculptPointer(sample);
   };
 
   handleSculptCaptureLost = (event) => {

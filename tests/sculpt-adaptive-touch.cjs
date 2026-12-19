@@ -186,6 +186,24 @@ const server=http.createServer((req,res)=>{
    await contact('pointercancel','pen',32,0);
    await contact('pointerup','touch',44,0);
    assert.deepEqual(await mesh(),plain);
+   if(process.env.SCULTA_PEN_COALESCED==='1'){
+    await contact('pointerdown','pen',39,0);
+    const coalesced=async(points)=>c.evaluate((el,points)=>{
+     const {x,y,width,height}=el.getBoundingClientRect();
+     const options={pointerType:'pen',clientX:x+width/2,clientY:y+height/2,isPrimary:true,button:0,buttons:1,bubbles:true};
+     const event=new PointerEvent('pointermove',{...options,pointerId:39,pressure:0});
+     Object.defineProperty(event,'getCoalescedEvents',{value:()=>points.map(([pointerId,pressure])=>
+       new PointerEvent('pointermove',{...options,pointerId,pressure}))});
+     el.dispatchEvent(event);
+    },points);
+    await coalesced([[81,1],[39,0]]);
+    assert.deepEqual(await mesh(),plain,'Ignore samples from another pen.');
+    await coalesced([[39,.75],[39,0]]);
+    assert.notDeepEqual(await mesh(),plain,'The coalesced pressure peak must reach the live stroke.');
+    await contact('pointerup','pen',39,0);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    console.log('PASS coalesced pen pressure peak, wrong-pointer refusal and single-stroke undo');
+   }
    if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){
     await contact('pointerdown','pen',33,1);
     assert.notDeepEqual(await mesh(),plain);

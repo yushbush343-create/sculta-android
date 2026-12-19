@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {beginSculptStroke,applySculptBrushSample,applySculptMaskSample,pressureValue,strokeDabs} from '../app/src/main/assets/js/sculpt-core.mjs';
+import {beginSculptStroke,applySculptBrushSample,applySculptMaskSample,pressureValue,strokeDabs,sculptPointerSamples} from '../app/src/main/assets/js/sculpt-core.mjs';
 import {changeLayers,packLayers,restoreLayers,recordLayerStroke,compose} from '../app/src/main/assets/js/sculpt-layers.mjs';
 
 function sample(brush,extra={}) {
@@ -330,4 +330,19 @@ test('muting sculpt layers restores prior opacity after reopening without affect
  const another=changeLayers(state,before,'duplicate');
  assert.deepEqual(compose(another),before);
  assert.equal(changeLayers(another,before,'toggleVisibility').items[1].opacity,.35);
+});
+
+test('coalesced pen sampling retains pressure changes, filters other pointers and bounds per-move work',()=>{
+ const pen=(x,pressure,pointerId=7)=>({pointerType:'pen',pointerId,clientX:x,clientY:1,pressure});
+ const end={...pen(12,.5),getCoalescedEvents:()=>[pen(2,0),pen(7,.7,8),pen(12,.4)]};
+ assert.deepEqual(sculptPointerSamples(end),[pen(2,0),pen(12,.4),end]);
+ const repeated={...end,getCoalescedEvents:()=>[pen(2,.2),pen(12,.5)]};
+ assert.deepEqual(sculptPointerSamples(repeated),[pen(2,.2),repeated]);
+ const dense={...end,getCoalescedEvents:()=>Array.from({length:500},(_,i)=>pen(i/50,.2))};
+ const sampled=sculptPointerSamples(dense);
+ assert.equal(sampled.length,4);
+ assert.equal(sampled[0].clientX,0);
+ assert.equal(sampled.at(-1),dense);
+ const touch={...end,pointerType:'touch',getCoalescedEvents:()=>{throw Error('do not read touch samples');}};
+ assert.deepEqual(sculptPointerSamples(touch),[touch]);
 });
