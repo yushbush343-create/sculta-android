@@ -340,7 +340,8 @@ const server=http.createServer((req,res)=>{
   if(scanline){
    assert.equal(await page.locator('#remesh-sign-mode').inputValue(),'winding');
    await page.selectOption('#remesh-sign-mode','scanline');
-   assert.equal(await page.locator('#remesh-parallel-row').isHidden(),true);
+   assert.equal(await page.locator('#remesh-parallel-row').isVisible(),true,'Scanline supports parallel signing.');
+   assert.equal(await page.locator('#remesh-parallel').isChecked(),false,'Parallel signing remains opt-in.');
   }
   await page.selectOption('#remesh-density','16');
   await page.fill('#remesh-budget','1000');await page.tap('#remesh-preview');

@@ -54,6 +54,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 
 - Chromium also passed three-axis symmetry with seams, asymmetric mesh refusal, mixed transform/mask/brush history, and split-only refinement with locked and hidden layers. npm run check passed 974/974 tests. Debug and release builds assembled offline, Android JVM tests passed 6/6, and the signed debug APK matched all 156 assets. Tecno testing remains deferred.
 
+- [x] ~~Verify the post-PR #14 baseline at `c689ce0`, including the real pinned Rust WASM build and the Chromium Scanline test.~~ `npm run check`: 974 passed, zero failed or skipped. Fixed a stale test assertion that still expected the parallel signing option to hide under Scanline; it remains visible and off by default. Repro: `SCULTA_SPARSE_UV1=1 SCULTA_SPARSE_PBR=1 SCULTA_SPARSE_SCANLINE=1 SCULTA_SPARSE_PARALLEL_SCANLINE=1 SCULTA_SPARSE_SHARED_SHELLS=1 SCULTA_SPARSE_HIERARCHICAL_SHELLS=1 SCULTA_SPARSE_MIXED_SHELLS=1 node tests/sparse-remesh-touch.cjs`. Exact serial/parallel output and 1,360-triangle shared-grid UV1 save/reopen passed. One Chromium run measured 362 ms serial versus 868 ms parallel; no speedup claimed. This batch does not change runtime code or close a phase.
+
 ### Prior verification
 
 - [x] ~~Keep local dense collapses within the existing 1 MiB adaptive undo entry.~~ Reproduced budget failures on 100- and 140-segment four-UV RGBA grids. Replay unchanged shifted tails from the fingerprint-checked live arrays and retain index runs in 16 bits only when both directions fit. A matched Node PlaneGeometry(2,2,140,140) center pass (radius .15, target .08, four operations, ramp RGBA, four UVs) retained 288,720 typed-array bytes versus 1,904,672 on 5f6b44d. Counts exclude runtime object overhead.
