@@ -462,6 +462,12 @@ const server=http.createServer((req,res)=>{
    const result=await read();
    assert.ok(result.idx.length>original.idx.length);
    if(hierarchical)assert.equal(result.idx.length/3,combined?1164:3072);
+   if(process.env.SCULTA_REQUIRE_PACKED_CELLS==='1'){
+    const stats=await page.evaluate(()=>remeshHierarchy);
+    const cells=stats.candidateCells,bytes=stats.candidateCellBytes;
+    assert.ok(cells>512&&bytes>=cells*4&&bytes<(cells+512)*4,JSON.stringify(stats));
+    console.log('Hierarchical crossing cells:',cells,'packed in',bytes,'bytes');
+   }
    if(process.env.SCULTA_REQUIRE_COMPACT_FIELD==='1'){
     const stats=await page.evaluate(()=>remeshHierarchy);
     assert.ok(stats.compactedBlocks>0&&stats.fieldBytes<stats.rawFieldBytes*.7,JSON.stringify(stats));

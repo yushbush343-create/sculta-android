@@ -57,6 +57,42 @@ function sampleValue(chunk,i){
  return bits&flag?chunk.packed[chunk.offsets[word]+bitCount(bits&(flag-1))]:undefined;
 }
 
+// The hierarchical walk has a bounded lattice. Keep its crossing order in
+// fixed-size chunks without retaining a JS array and three numbers per cell.
+const CANDIDATE_CHUNK=512;
+export class SparseCandidateCells {
+ #chunks=[];
+ #origin;
+ #size;
+ #length=0;
+ constructor(origin,size){
+  if(!Array.isArray(origin)||origin.length!==3||!Array.from(origin).every(gridCoordinate)||
+     !Number.isInteger(size)||size<2||size>128||origin.some(v=>!gridCoordinate(v+size-1)))
+   throw new RangeError('Invalid sparse candidate grid.');
+  this.#origin=origin.slice();this.#size=size;
+ }
+ get length(){return this.#length;}
+ get allocatedBytes(){return this.#chunks.length*CANDIDATE_CHUNK*Uint32Array.BYTES_PER_ELEMENT;}
+ append(x,y,z){
+  const size=this.#size;
+  if(![x,y,z].every(i=>Number.isInteger(i)&&i>=0&&i<size))
+   throw new RangeError('Sparse candidate cell is outside its grid.');
+  if(this.#length>=size**3)throw new SparseCapacityError('Sparse candidate cell budget exceeded.');
+  const slot=this.#length%CANDIDATE_CHUNK;
+  if(!slot)this.#chunks.push(new Uint32Array(CANDIDATE_CHUNK));
+  this.#chunks.at(-1)[slot]=x+size*(y+size*z);
+  this.#length++;
+ }
+ *[Symbol.iterator](){
+  const size=this.#size,[ox,oy,oz]=this.#origin;
+  for(let i=0;i<this.#length;i++){
+   const q=this.#chunks[Math.floor(i/CANDIDATE_CHUNK)][i%CANDIDATE_CHUNK];
+   const z=Math.floor(q/(size*size)),y=Math.floor(q/size)%size;
+   yield [ox+q%size,oy+y,oz+z];
+  }
+ }
+}
+
 // Reconstruction needs only membership for previously visited cells, not a
 // distance or a string key per cell. Allocate 64 bytes per occupied 8³ block.
 export class SparseCellVisits {

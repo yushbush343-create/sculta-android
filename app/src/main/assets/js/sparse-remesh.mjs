@@ -273,7 +273,7 @@ function hierarchicalGrid(mesh,plan,cells,budget,mixedCells,onProgress,sampleReg
  const size=2**Math.ceil(Math.log2(cells+4));
  const shape=closedShellSignature(mesh.positions,mesh.indices);
  const band=sampleAdaptiveMesh(mesh,{origin:plan.center,size,voxelSize:plan.voxel,maxChunks:1024,
-  certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true,onProgress});
+  certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true,packCells:true,onProgress});
  onProgress({stage:'surface',completed:0,total:1});
  const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true,sampleRegion};
  const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);

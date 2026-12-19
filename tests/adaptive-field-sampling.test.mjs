@@ -115,3 +115,25 @@ test('compacting adaptive blocks reduces field bytes without changing any sample
  assert.deepEqual(compact.cells,raw.cells);
  assert.deepEqual([...compact.field.samples()],[...raw.field.samples()]);
 });
+
+test('packed hierarchical cell chunks retain exact extraction order and bound coordinate storage',async()=>{
+ const {reconstructSparseSurface,reconstructSparseMixedCells}=await import('../app/src/main/assets/js/sparse-sculpt-surface.mjs');
+ const mesh={
+  positions:Float32Array.of(-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1),
+  indices:Uint32Array.of(0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5)
+ };
+ const options={voxelSize:.125,certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true};
+ const raw=adaptive.sampleAdaptiveMesh(mesh,options),packed=adaptive.sampleAdaptiveMesh(mesh,{...options,packCells:true});
+ assert.equal(Array.isArray(packed.cells),false);
+ assert.ok(raw.cells.length>512);
+ assert.deepEqual([...packed.cells],raw.cells);
+ assert.equal(packed.cells.length,raw.cells.length);
+ assert.ok(packed.stats.candidateCellBytes>=4*raw.cells.length);
+ assert.ok(packed.stats.candidateCellBytes<4*(raw.cells.length+512));
+ assert.deepEqual([...packed.field.samples()],[...raw.field.samples()]);
+ for(const reconstruct of [reconstructSparseSurface,reconstructSparseMixedCells]){
+  assert.deepEqual(reconstruct(packed.field,{...options,candidateCells:packed.cells}),
+   reconstruct(raw.field,{...options,candidateCells:raw.cells}));
+  assert.throws(()=>reconstruct(packed.field,{...options,maxCells:32,candidateCells:packed.cells}),/candidate cell budget/i);
+ }
+});
