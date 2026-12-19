@@ -198,3 +198,18 @@ test('guarded voxel surface fitting improves the capsule cage without altering q
  assert.equal(inspect(fit).winding,0);
  assert.ok(deviation(fit)<deviation(raw)*.85,'Surface fitting should reduce the sampled maximum error.');
 });
+
+test('surface fit retains exact reflected cage topology and a valid raw fallback',async()=>{
+ const {TorusGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const geometry=new TorusGeometry(2,.6,12,16),opts={cells:16,mirrorAxes:['x']};
+ const raw=voxelQuadCage(geometry,opts),fit=voxelQuadCage(geometry,{...opts,surfaceFit:true});
+ assert.equal(fit.surfaceFitted,true);assert.deepEqual(fit.faces,raw.faces);
+ assert.notDeepEqual(fit.points,raw.points);
+ for(const [x,y,z] of fit.points)assert.ok(fit.points.some(([u,v,w])=>Math.abs(u+x)<1e-12&&v===y&&w===z));
+ const xyz={cells:16,mirrorAxes:['x','y','z']};
+ const fallback=voxelQuadCage(geometry,{...xyz,surfaceFit:true});
+ assert.equal(fallback.surfaceFitted,false);
+ const {surfaceFitted,...geometryOnly}=fallback;
+ assert.deepEqual(geometryOnly,voxelQuadCage(geometry,xyz));
+});

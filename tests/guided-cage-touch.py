@@ -620,6 +620,25 @@ with sync_playwright() as p:
                 expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
                 page.uncheck('#cage-voxel-mirror')
                 print('PASS exact reflected voxel cage from the touch editor')
+                if os.environ.get('SCULTA_VOXEL_SURFACE_FIT_MIRROR')=='1':
+                    page.check('#cage-voxel-mirror')
+                    page.check('#cage-voxel-surface')
+                    click('voxel')
+                    expect(page.locator('#cage-report')).to_contain_text('650/650 quads')
+                    expect(page.locator('#cage-report')).to_contain_text('0 unmatched X')
+                    click('apply');click('export')
+                    fitted=page.evaluate('atob(window.data)')
+                    def subset(obj,prefix):
+                        return [line for line in obj.splitlines() if line.startswith(prefix)]
+                    assert subset(fitted,'f ')==subset(mirrored_obj,'f ')
+                    assert subset(fitted,'v ')!=subset(mirrored_obj,'v ')
+                    if file:=os.environ.get('SCULTA_FITTED_MIRRORED_OBJ'):
+                        Path(file).write_text(fitted)
+                    click('undo')
+                    expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                    page.uncheck('#cage-voxel-surface')
+                    page.uncheck('#cage-voxel-mirror')
+                    print('PASS fitted concave voxel cage keeps all 650 faces and X symmetry')
                 if os.environ.get('SCULTA_RETOPO_VOXEL_RELAX')=='1':
                     page.check('#cage-voxel-mirror')
                     page.check('#cage-voxel-relax')
