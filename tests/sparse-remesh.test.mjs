@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {buildSculptConnectivity} from '../app/src/main/assets/js/sculpt-connectivity.mjs';
 import * as sparse from '../app/src/main/assets/js/sparse-remesh.mjs';
+import {closedShellSignature} from '../app/src/main/assets/js/sparse-adaptive-density.mjs';
 
 function box(){
  const g=new T.BoxGeometry(2,2,2);
@@ -411,11 +412,16 @@ test('cap pole zero-area faces are skipped only in a closed temporary remesh sou
 });
 
 test('sparse preview refuses a closed result that silently drops a detached tiny shell',async()=>{
- const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.04,.04,.04);
- small.translate(1.27,.217,.387);
+ const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.0625,.0625,.0625);
+ small.translate(1.5,.217,.387);
  const p=big.attributes.position,positions=Float32Array.of(...p.array,...small.attributes.position.array);
  const indices=Uint32Array.of(...big.index.array,...Array.from(small.index.array,i=>i+p.count)),before=indices.slice();
  await assert.rejects(sparse.runSparsePreviewInWorker([{positions,indices}],16,12000,false,{signMode:'scanline'}),
   /would change the closed shell topology/i);
  assert.deepEqual(indices,before);
+ const result=await sparse.runSparsePreviewInWorker([{positions,indices}],16,12000,false,{signMode:'scanline',localShells:true});
+ assert.equal(closedShellSignature(result.positions,result.indices),'2:1,2:1');
+ assert.ok(result.positions.some((value,i)=>i%3===0&&value>1.45));
+ assert.ok(result.shellVoxels[1]<result.shellVoxels[0]/20);
+
 });

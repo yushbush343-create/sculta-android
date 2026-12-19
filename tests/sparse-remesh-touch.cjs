@@ -533,8 +533,8 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(async()=>{
     const T=await import('/vendor/three/build/three.module.js');
     const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
-    const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.04,.04,.04);
-    small.translate(1.27,.217,.387);
+    const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.0625,.0625,.0625);
+    small.translate(1.5,.217,.387);
     const g=new T.BufferGeometry(),p=big.attributes.position;
     g.setAttribute('position',new T.Float32BufferAttribute([...p.array,...small.attributes.position.array],3));
     g.setIndex([...big.index.array,...Array.from(small.index.array,i=>i+p.count)]);
@@ -554,7 +554,16 @@ const server=http.createServer((req,res)=>{
    await page.locator('#remesh-result').filter({hasText:/would change the closed shell topology.*Original scene unchanged/i}).waitFor();
    assert.equal(await page.locator('#remesh-apply').isHidden(),true);
    assert.deepEqual(await read(),before);
-   console.log('PASS tiny-shell preview refuses a closed mesh with the wrong topology');
+   await page.check('#remesh-local-shells');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/i}).waitFor();
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const after=await read();
+   assert.ok(after.p.some((v,i)=>i%3===0&&v>1.45));
+   await page.tap('#undo-button');assert.deepEqual(await read(),before);
+   await page.tap('#redo-button');assert.deepEqual(await read(),after);
+   console.log('PASS tiny-shell preview refuses the global grid and preserves both with separate grids');
   }
   if(process.env.SCULTA_SPARSE_CURVED_MATCH==='1'){
    const shape=process.env.SCULTA_CURVED_SPHERE==='1'?'sphere':process.env.SCULTA_CURVED_CAPSULE==='1'?'capsule':'torus';
