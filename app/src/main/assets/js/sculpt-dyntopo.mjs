@@ -140,13 +140,15 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
  return {mesh:current,operations};
 }
 
-// Reference snapshot history; bounded by entry count, not bytes.
+// Reference snapshot history; bounded by entry count and retained typed-array bytes.
+const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0);
 function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();return out;}
 export class SculptTopologyHistory {
- #past=[]; #future=[]; #mesh; #limit;
- constructor(mesh,limit=8){if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');validateMesh(mesh);this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;}
+ #past=[]; #future=[]; #mesh; #limit; #maxBytes;
+ constructor(mesh,limit=8,maxBytes=64*1024*1024){if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new RangeError('Invalid history byte limit.');if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');validateMesh(mesh);if(topologyBytes(mesh)>maxBytes)throw new RangeError('Mesh exceeds history byte limit.');this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;this.#maxBytes=maxBytes;}
+ get retainedBytes(){return topologyBytes(this.#mesh)+this.#past.reduce((n,m)=>n+topologyBytes(m),0)+this.#future.reduce((n,m)=>n+topologyBytes(m),0);}
  current(){return cloneTopologyMesh(this.#mesh);}
- commit(mesh){validateMesh(mesh);const next=cloneTopologyMesh(mesh);this.#past.push(this.#mesh);if(this.#past.length>this.#limit)this.#past.shift();this.#mesh=next;this.#future=[];return this.current();}
+ commit(mesh){validateMesh(mesh);if(topologyBytes(mesh)>this.#maxBytes)throw new RangeError('Mesh exceeds history byte limit.');const next=cloneTopologyMesh(mesh);this.#past.push(this.#mesh);if(this.#past.length>this.#limit)this.#past.shift();this.#mesh=next;this.#future=[];while(this.#past.length&&this.retainedBytes>this.#maxBytes)this.#past.shift();return this.current();}
  undo(){if(!this.#past.length)return null;this.#future.push(this.#mesh);this.#mesh=this.#past.pop();return this.current();}
  redo(){if(!this.#future.length)return null;this.#past.push(this.#mesh);this.#mesh=this.#future.pop();return this.current();}
 }

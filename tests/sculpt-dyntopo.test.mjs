@@ -78,3 +78,7 @@ test('topology history restores exact buffers and isolates caller mutations',()=
 test('invalid topology commit is atomic and history is bounded',()=>{
  const mesh=square(),h=new SculptTopologyHistory(mesh,1);assert.throws(()=>h.commit({...mesh,indices:new Uint32Array([0,0,1])}));assert.deepEqual(h.current().indices,mesh.indices);h.commit(splitSculptEdge(mesh,0,1));h.commit(splitSculptEdge(mesh,0,2));assert.ok(h.undo());assert.equal(h.undo(),null);
 });
+
+test('history byte budget evicts oldest snapshots and rejects oversized current mesh atomically',()=>{
+ const mesh=square(), split=splitSculptEdge(mesh,0,2),h=new SculptTopologyHistory(mesh,8,179);h.commit(split);assert.equal(h.undo(),null);assert.equal(h.retainedBytes,108);assert.equal(h.current().positions.length,15);const larger=splitSculptEdge(split,0,1);const tiny=new SculptTopologyHistory(mesh,8,80);assert.throws(()=>tiny.commit(larger));assert.deepEqual(tiny.current().indices,mesh.indices);
+});
