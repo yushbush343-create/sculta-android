@@ -32,3 +32,18 @@ test('collapse rejects a midpoint that flips a surviving triangle',()=>{
 test('split then collapse a boundary segment retains valid connectivity',()=>{
  const split=splitSculptEdge(square(),0,1);const out=collapseSculptEdge(split,0,4);assert.equal(out.indices.length,6);assert.equal(buildSculptConnectivity(out.positions,out.indices).boundaryCount,4);
 });
+
+import { flipSculptEdge } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('flip interior diagonal without changing vertex attributes or boundary',()=>{
+ const mesh=square(); mesh.mask=new Float32Array([0,.2,.4,1]); const out=flipSculptEdge(mesh,0,2); const t=buildSculptConnectivity(out.positions,out.indices);
+ assert.equal(t.boundaryCount,4);assert.ok(t.edges.some(e=>e.a===1&&e.b===3));assert.ok(!t.edges.some(e=>e.a===0&&e.b===2));assert.deepEqual(out.mask,mesh.mask);assert.deepEqual(out.positions,mesh.positions);
+});
+test('flip rejects boundary and concave quadrilateral',()=>{
+ assert.throws(()=>flipSculptEdge(square(),0,1)); const mesh=square();mesh.positions.set([.2,.2,0],6);assert.throws(()=>flipSculptEdge(mesh,0,2));
+});
+
+import { relaxSculptMesh } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('tangential relaxation moves irregular interior vertex while preserving boundary and mask',()=>{
+ const mesh={positions:new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0,.2,.4,0]),indices:new Uint32Array([0,1,4,1,2,4,2,3,4,3,0,4]),mask:new Float32Array(5)};
+ const out=relaxSculptMesh(mesh,1);assert.deepEqual(out.positions.slice(0,12),mesh.positions.slice(0,12));assert.deepEqual(out.positions.slice(12),new Float32Array([.5,.5,0]));mesh.mask[4]=1;assert.deepEqual(relaxSculptMesh(mesh,1).positions,mesh.positions);
+});

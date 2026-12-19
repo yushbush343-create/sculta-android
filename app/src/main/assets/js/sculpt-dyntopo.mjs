@@ -56,3 +56,38 @@ export function collapseSculptEdge(mesh,a,b) {
  if(mask){const weights=mask.slice();weights[a]=(mask[a]+mask[b])/2;result.mask=new Float32Array(mask.length-1);result.mask.set(weights.subarray(0,b));result.mask.set(weights.subarray(b+1),b);}
  validateMesh(result);return result;
 }
+
+export function flipSculptEdge(mesh,a,b) {
+ const t=validateMesh(mesh),{positions:p,indices,mask}=mesh;
+ const edge=t.edges.find(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a));
+ if(!edge||edge.faces.length!==2) throw new Error('Flip requires an interior edge.');
+ const h=Array.from(t.origin).findIndex((x,i)=>x===a&&t.origin[t.next[i]]===b),j=t.twin[h];
+ const c=t.origin[t.next[t.next[h]]],d=t.origin[t.next[t.next[j]]];
+ if(c===d||t.edges.some(e=>(e.a===c&&e.b===d)||(e.a===d&&e.b===c))) throw new Error('Flip would duplicate an edge.');
+ const n=faceNormal(p,a,b,c),m=faceNormal(p,b,a,d),u=faceNormal(p,c,d,b),v=faceNormal(p,d,c,a);
+ const dot=(x,y)=>x.reduce((s,z,k)=>s+z*y[k],0);
+ for(const old of [n,m]) for(const next of [u,v]) if(!(dot(old,next)>1e-8*Math.hypot(...old)**2)) throw new Error('Flip would invert or degenerate a face.');
+ const out={positions:p.slice(),indices:indices.slice()};
+ out.indices.set([c,d,b],3*Math.floor(h/3));out.indices.set([d,c,a],3*Math.floor(j/3));if(mask)out.mask=mask.slice();validateMesh(out);return out;
+}
+
+export function relaxSculptMesh(mesh,strength=.5) {
+ const t=validateMesh(mesh),{positions:p,indices,mask}=mesh;
+ if(!Number.isFinite(strength)||strength<0||strength>1) throw new RangeError('Invalid relaxation strength.');
+ const neighbors=Array.from({length:p.length/3},()=>[]),boundary=new Set();
+ for(const e of t.edges){neighbors[e.a].push(e.b);neighbors[e.b].push(e.a);if(e.faces.length===1){boundary.add(e.a);boundary.add(e.b);}}
+ const normals=t.faces.map(f=>faceNormal(p,...f)),delta=new Float64Array(p.length);
+ for(let i=0;i<neighbors.length;i++){
+  if(boundary.has(i)||!neighbors[i].length||mask?.[i]===1)continue;
+  const n=[0,0,0],d=[0,0,0];for(const f of t.vertexFaces[i])for(let k=0;k<3;k++)n[k]+=normals[f][k];
+  const len=Math.hypot(...n);if(!len)continue;for(let k=0;k<3;k++){n[k]/=len;for(const j of neighbors[i])d[k]+=(p[3*j+k]-p[3*i+k])/neighbors[i].length;}
+  const dot=d.reduce((s,x,k)=>s+x*n[k],0);for(let k=0;k<3;k++)delta[3*i+k]=(d[k]-dot*n[k])*strength*(1-(mask?.[i]??0));
+ }
+ for(let scale=1;scale>=1/128;scale/=2){
+  const positions=Float32Array.from(p,(x,i)=>x+scale*delta[i]);
+  if(t.faces.every((f,i)=>{const n=normals[i],m=faceNormal(positions,...f);return n.reduce((s,x,k)=>s+x*m[k],0)>1e-8*Math.hypot(...n)**2;})){
+   const out={positions,indices:indices.slice()};if(mask)out.mask=mask.slice();validateMesh(out);return out;
+  }
+ }
+ throw new Error('Relaxation would invert or degenerate a face.');
+}
