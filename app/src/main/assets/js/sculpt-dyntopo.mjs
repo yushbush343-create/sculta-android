@@ -173,6 +173,62 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
  return {mesh:operations?local.current():mesh,operations,connectivityBuilds:1,candidateEdgesExamined,budgetLimited};
 }
 
+// Paired experimental scheduler. The UI continues to reject adaptive symmetry
+// until this path has a worker, undo, and browser acceptance run.
+export function tessellateMirroredSculptRegion(mesh,{center,radius,targetLength,maxOperations=8,
+ maxVertices=Number.MAX_SAFE_INTEGER,maxTriangles=Number.MAX_SAFE_INTEGER,mirror}={}){
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||
+   !Number.isFinite(radius)||radius<=0||!Number.isFinite(targetLength)||targetLength<=0||
+   !Number.isInteger(maxOperations)||maxOperations<0||maxOperations>128)
+  throw new RangeError('Invalid mirrored tessellation settings.');
+ if(!Number.isSafeInteger(maxVertices)||maxVertices<1||!Number.isSafeInteger(maxTriangles)||maxTriangles<1)
+  throw new RangeError('Invalid topology capacity.');
+ const info=buildAdaptiveMirror(mesh,mirror), partner=Array.from(info.partner),
+  local=new SculptStableFaces(mesh), pending=new Map();
+ if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
+ const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
+ let operations=0,budgetLimited=false,candidateEdgesExamined=0;
+ function refresh(vertices){
+  const r=local.candidates(center,radius,targetLength,vertices);candidateEdgesExamined+=r.examined;
+  for(const c of r.candidates)pending.set(edge(c.a,c.b),c);
+ }
+ if(maxOperations)refresh();
+ while(operations<maxOperations&&pending.size){
+  const seen=new Set(), ordered=[...pending.values()].sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
+  let changed;
+  for(const {a,b,split} of ordered){
+   const c=partner[a],d=partner[b];
+   if(!Number.isInteger(c)||!Number.isInteger(d)||c<0||d<0||new Set([a,b,c,d]).size!==4)continue;
+   const own=edge(a,b),other=edge(c,d);
+   if(seen.has(own)||seen.has(other))continue;
+   seen.add(own);seen.add(other);
+   if(operations+2>maxOperations||split&&(local.vertexCount+2>maxVertices||
+      local.faceCount+local.edgeFaceCount(a,b)+local.edgeFaceCount(c,d)>maxTriangles)){
+    budgetLimited=true;continue;
+   }
+   try{
+    if(split){
+     const v=local.vertexSlots;
+     changed=local.splitPair(a,b,c,d);
+     partner[v]=v+1;partner[v+1]=v;
+    }else{
+     changed=local.collapsePair(a,b,c,d);
+     partner[b]=partner[d]=-1;
+    }
+    break;
+   }catch(error){if(!(error instanceof SculptTopologyRejected))throw error;}
+  }
+  if(!changed)break;
+  operations+=2;
+  if(operations===maxOperations)break;
+  for(const [key,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(key);
+  refresh(changed);
+ }
+ const out=operations?local.current():mesh;
+ if(operations)buildAdaptiveMirror(out,{axis:info.axis,offset:info.offset,tolerance:info.tolerance});
+ return {mesh:out,operations,budgetLimited,candidateEdgesExamined,connectivityBuilds:operations?3:2};
+}
+
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
 function triangleQuality(p,a,b,c){
  let sum=0;for(const [x,y] of [[a,b],[b,c],[c,a]])for(let k=0;k<3;k++)sum+=(p[3*x+k]-p[3*y+k])**2;
@@ -353,6 +409,7 @@ export class SculptStableFaces {
   for(const face of t.faces)this.#insert(face);
  }
  get vertexCount(){return this.#liveCount;}
+ get vertexSlots(){return this.#incident.length;}
  get faceCount(){return this.#faces.size;}
  edgeFaceCount(a,b){
   let count=0;

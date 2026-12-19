@@ -80,3 +80,26 @@ test('counterpart mask or overlapping patches reject a paired collapse atomicall
  assert.deepEqual(local.face(0),[0,1,2]);assert.deepEqual(local.face(3),[4,7,6]);
  assert.throws(()=>adaptive.collapseMirroredSculptEdge(mesh,0,1),/masked face/i);
 });
+
+test('mirrored adaptive brush selects paired splits and collapses with intact output symmetry',()=>{
+ const mesh=fixture(), opt={center:[1.5,.5,0],radius:.39,targetLength:.42,maxOperations:4};
+ const split=adaptive.tessellateMirroredSculptRegion(mesh,opt);
+ assert.equal(split.operations,4);
+ assert.equal(split.mesh.positions.length/3,12);
+ assert.doesNotThrow(()=>buildAdaptiveMirror(split.mesh));
+ const collapse=adaptive.tessellateMirroredSculptRegion(mesh,{...opt,center:[1.5,0,0],radius:.2,targetLength:2,maxOperations:2});
+ assert.equal(collapse.operations,2);
+ assert.equal(collapse.mesh.positions.length/3,6);
+ assert.doesNotThrow(()=>buildAdaptiveMirror(collapse.mesh));
+});
+
+test('mirrored adaptive brush never spends a one-sided budget or changes a masked counterpart',()=>{
+ const mesh=fixture(), opt={center:[1.5,.5,0],radius:.3,targetLength:.42,maxOperations:2};
+ for(const caps of [{maxOperations:1},{maxVertices:9},{maxTriangles:7}]){
+  const out=adaptive.tessellateMirroredSculptRegion(mesh,{...opt,...caps});
+  assert.equal(out.operations,0);assert.equal(out.mesh,mesh);assert.equal(out.budgetLimited,true);
+ }
+ mesh.mask=Float32Array.from([0,0,0,0,1,0,0,0]);
+ const out=adaptive.tessellateMirroredSculptRegion(mesh,opt);
+ assert.equal(out.operations,0);assert.equal(out.mesh,mesh);
+});
