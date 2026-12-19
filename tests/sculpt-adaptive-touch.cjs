@@ -378,6 +378,14 @@ const server=http.createServer((req,res)=>{
    assert.ok(after.p.every((v,i)=>i%3!==2||v===before.p[i]));
    await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),after);
+   if(process.env.SCULTA_SCULPT_FOLD==='1'){
+    await page.selectOption('#sculpt-brush','fold');await dab();
+    const folded=await mesh();
+    const depth=folded.p.filter((_,i)=>i%3===2);
+    assert.ok(depth.some(x=>x>1e-5)&&depth.some(x=>x<-1e-5));
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),after);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),folded);
+   }
    await page.selectOption('#sculpt-brush','draw');
    await page.evaluate(()=>{
     const radius=document.querySelector('#sculpt-radius');radius.value=.35;

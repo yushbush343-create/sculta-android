@@ -131,6 +131,18 @@ function normalizedVector(value, label) {
   return vector.map((item) => item / length);
 }
 
+const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function tangentOf(v,n){
+  const h=dot3(v,n);
+  return v.map((x,i)=>x-h*n[i]);
+}
+function brushSide(normal,delta){
+  let tangent=Array.isArray(delta)&&delta.length===3&&delta.every(Number.isFinite)?tangentOf(delta,normal):[0,0,0];
+  if(Math.hypot(...tangent)<1e-8)tangent=Math.abs(normal[2])>.99?[normal[2],0,-normal[0]]:[-normal[1],normal[0],0];
+  const [x,y,z]=normalizedVector(tangent,'Brush tangent'),[a,b,c]=normal;
+  return [b*z-c*y,c*x-a*z,a*y-b*x];
+}
+
 function mirroredVector(value, axis, origin = [0, 0, 0]) {
   const result = [...value];
   const index = { x: 0, y: 1, z: 2 }[axis];
@@ -147,7 +159,7 @@ export function applySculptBrushSample({
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
   const definition=sculptBrushDefinition(brush);
   if(!definition)throw new TypeError(`Unsupported sculpt brush: ${String(brush)}.`);
-  const {kind,scale,side,needsDrag,needsNeighbors}=definition;
+  const {kind,scale,side,needsDrag,needsNeighbors,footprint,weightPower,tangential}=definition;
   if(![-1,1].includes(rotation)) throw Error('Invalid brush rotation direction.');
   if(!['round','ring','soft','ridges','stamp'].includes(alpha)) throw Error('Invalid brush alpha.');
   const origin = vector3(center, 'Brush center');
@@ -174,6 +186,7 @@ export function applySculptBrushSample({
     throw new TypeError('Smooth brush requires one neighbor list per vertex.');
   }
   const drag = needsDrag ? vector3(grabDelta, 'Grab delta') : null;
+  const frameSide=footprint==='strip'||kind==='fold'?brushSide(direction,grabDelta):null;
   const mirrorOrigin = vector3(symmetryOrigin, 'Symmetry origin');
   const centers = [{ center: origin, normal: direction, drag, parity:1, signs:[1,1,1] }];
   let stampWeight;
@@ -224,8 +237,12 @@ export function applySculptBrushSample({
       const distanceSquared = dx * dx + dy * dy + dz * dz;
       if (distanceSquared >= radiusSquared) continue;
       const edge = 1 - Math.sqrt(distanceSquared) / brushRadius;
-      const weight = (falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge)*(stampWeight?stampWeight(sample.signs,dx,dy,dz):alphaWeight(alpha,1-edge));
-      if (!best || weight > best.weight) best = { ...sample, weight };
+      const across=frameSide?frameSide[0]*dx*sample.signs[0]+frameSide[1]*dy*sample.signs[1]+frameSide[2]*dz*sample.signs[2]:0;
+      const strip=footprint==='strip'?Math.max(0,1-Math.abs(across)/(brushRadius*.46)):1;
+      if(strip<=0)continue;
+      let weight = (falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge)*(stampWeight?stampWeight(sample.signs,dx,dy,dz):alphaWeight(alpha,1-edge))*strip;
+      if(weightPower)weight**=weightPower;
+      if (!best || weight > best.weight) best = { ...sample, weight, across };
     }
     if (!best) continue;
     const influence = brushPressure * best.weight * maskWeight;
@@ -255,6 +272,16 @@ export function applySculptBrushSample({
       delta = best.normal.map((value) => -value * signedDistance * amount);
     } else if (kind==='grab') {
       delta = best.drag.map((value) => value * amount);
+    } else if(kind==='nudge'){
+      delta=tangentOf(best.drag,best.normal).map(v=>v*amount);
+    } else if(kind==='layer'){
+      const start=stroke.before.get(vertex)??point,cap=brushRadius*.17;
+      const raised=dot3(point.map((v,i)=>v-start[i]),best.normal);
+      const add=Math.max(0,Math.min(displacement*influence,cap*amount*.5,cap-raised));
+      delta=best.normal.map(v=>v*add);
+    } else if(kind==='fold'){
+      const profile=Math.sin(Math.PI*best.across/brushRadius);
+      delta=best.normal.map(v=>v*displacement*influence*profile);
     } else if (kind==='tangent') {
       const toward = best.center.map((value, axis) => value - point[axis]);
       const alongNormal = toward.reduce((sum, value, axis) => sum + value * best.normal[axis], 0);
@@ -275,6 +302,7 @@ export function applySculptBrushSample({
         for (let axis = 0; axis < 3; axis += 1) average[axis] += original[neighbor * 3 + axis] / adjacent.length;
       }
       delta = average.map((value, axis) => (value - point[axis]) * amount);
+      if(tangential)delta=tangentOf(delta,best.normal);
     }
     if (delta.every((value) => Math.abs(value) <= 1e-8)) continue;
     if (!stroke.before.has(vertex)) stroke.before.set(vertex, point);

@@ -118,3 +118,42 @@ test('one brush library supplies labels and execution capabilities',async()=>{
  assert.equal(sculptBrushDefinition('elastic').needsDrag,true);
  assert.equal(sculptBrushDefinition('draw').needsDrag,false);
 });
+
+function form(brush,points,options={}){
+ const positions=Float32Array.from(points);
+ applySculptBrushSample({positions,stroke:beginSculptStroke('form'),center:[0,0,0],normal:[0,0,1],
+  radius:1,strength:.65,brush,...options});
+ return positions;
+}
+test('sharp draw concentrates a dab and clay strips use a directional footprint',()=>{
+ const points=[0,0,0,.6,0,0,0,.6,0];
+ const round=form('draw',points),sharp=form('draw-sharp',points);
+ assert.equal(sharp[2],round[2]);
+ assert.ok(sharp[5]>0&&sharp[5]<round[5]);
+ const strip=form('clay-strip',points,{grabDelta:[.2,0,0]});
+ assert.ok(strip[5]>0);assert.equal(strip[8],0);
+ const turned=form('clay-strip',points,{grabDelta:[0,.2,0]});
+ assert.equal(turned[5],0);assert.ok(turned[8]>0);
+});
+
+test('nudge and relax act tangentially without giving up mask protection',()=>{
+ const points=[0,0,.2,.5,0,0,0,.5,0];
+ const nudge=form('nudge',points,{grabDelta:[.2,0,.5],vertexMask:new Float32Array([0,1,0])});
+ assert.ok(nudge[0]>0);assert.equal(nudge[2],Math.fround(.2));assert.equal(nudge[3],.5);
+ const relax=form('relax',points,{neighbors:[[1,2],[],[]]});
+ const smooth=form('smooth',points,{neighbors:[[1,2],[],[]]});
+ assert.ok(relax[0]>0&&relax[1]>0);
+ assert.equal(relax[2],Math.fround(.2));assert.ok(smooth[2]<.2);
+});
+
+test('layer caps repeated buildup within one stroke while fold raises and lowers opposite sides',()=>{
+ const base=[0,0,0,.5,0,0,0,.5,0],layer=Float32Array.from(base),draw=Float32Array.from(base);
+ const sample={center:[0,0,0],normal:[0,0,1],radius:1,strength:1};
+ for(const [positions,brush] of [[layer,'layer'],[draw,'draw']]){
+  const stroke=beginSculptStroke(brush);
+  for(let i=0;i<8;i++)applySculptBrushSample({...sample,positions,brush,stroke});
+ }
+ assert.ok(layer[2]>.1&&layer[2]<.18&&draw[2]>layer[2]+.3);
+ const fold=form('fold',[0,.35,0,0,-.35,0,0,0,0],{grabDelta:[.2,0,0]});
+ assert.ok(fold[2]>0&&fold[5]<0);assert.equal(fold[8],0);
+});
