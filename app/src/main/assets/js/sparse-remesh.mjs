@@ -172,7 +172,7 @@ function splitShells(source,resolution,budget){
    throw Error('Separate shell grids need outward-facing closed solids, not cavities.');
   for(const other of shells)if(separation(bounds,other.bounds)<=2*(plan.voxel+other.plan.voxel))
    throw Error('Separate shell grids need well-separated bounds; turn them off for overlapping, nested or nearby shells.');
-  shells.push({mesh,plan,bounds,euler:ids.size-queue.length/2});
+  shells.push({mesh,plan,bounds,sourceFaces:queue,euler:ids.size-queue.length/2});
  }
  if(shells.length<2)throw Error('Separate shell grids need at least two separated solids in one mesh.');
  return shells;
@@ -243,14 +243,24 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
   options.onProgress({stage:'surface',completed:1,total:1});
  }
  const targets=divideShellBudget(raw.map(surface=>surface.indices.length/3),job.budget);
+ const wrappedCharts=new Set();
+ const {seamPairs,triangleChart}=job.uvCharts??{};
+ if(adaptiveDensity&&seamPairs)for(const face of seamPairs)wrappedCharts.add(triangleChart[face]);
+ let rejectCollapsedUv=false;
  if(adaptiveDensity&&job.uvCharts)job.projection=createSurfaceProjection(job.parts,job.projectionBudget);
- for(const [i,{mesh,plan,euler}] of shells.entries()){
+ for(const [i,{mesh,plan,euler,sourceFaces}] of shells.entries()){
   let output=raw[i];
   if(adaptiveDensity){
    if(job.uvCharts){
-    const {triangleChart,chartCount}=job.uvCharts;
+    const {chartCount}=job.uvCharts;
     const labels=sampleSparseUvCharts(job.parts[0],output,triangleChart,job.projection);
-    output=await fitChartedSparseBudget(output,targets[i],plan.voxel,labels,chartCount);
+    const charts=new Set(sourceFaces.map(face=>triangleChart[face]));
+    if([...charts].some(chart=>wrappedCharts.has(chart))&&output.indices.length/3>targets[i]){
+     if(charts.size!==1)throw Error('Separate grid reduction needs one chart on each solid with wrapped UV seams.');
+     output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
+     output.charts=new Uint16Array(output.indices.length/3).fill(charts.values().next().value);
+     rejectCollapsedUv=true;
+    }else output=await fitChartedSparseBudget(output,targets[i],plan.voxel,labels,chartCount);
    }else output=await fitSparseTriangleBudget(output,targets[i],plan.voxel);
   }
   const size=volumeAndScale(mesh,output,plan.center,preserve),bounds=shellBounds(output.positions);
@@ -270,7 +280,7 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
   for(const id of output.indices)indices[slot++]=id+vertex;
   vertex+=output.positions.length/3;
  }
- return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress,retainedCharts),
+ return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress,retainedCharts,rejectCollapsedUv),
   shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode:hierarchicalField?'scanline':signMode,
   ...(hierarchicalField?{hierarchicalStats}:{}),
   ...(adaptiveDensity||mixedCells?{rawTriangles,sampleDeviation}:{}),...(mixedCells?{mixedCells:mixedStats}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
@@ -303,9 +313,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     throw Error('Mixed-size cells support no other density mode.');
    if(mixedCells&&!localShells&&shellGroups(job.source).groups.length!==1)
     throw Error('Mixed-size cells require one connected closed shell.');
-   if(adaptiveDensity&&localShells&&job.uvCharts?.internalSeams)
-    throw Error('Textured reduction with separate grids does not support wrapped UV seams.');
-   if(adaptiveDensity&&job.uvCharts?.internalSeams&&job.uvCharts.chartCount!==1)throw Error('Textured reduction needs a single chart when the source has wrapped seams.');
+   if(adaptiveDensity&&!localShells&&job.uvCharts?.internalSeams&&job.uvCharts.chartCount!==1)throw Error('Textured reduction needs a single chart when the source has wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    let prepared,rawTriangles,mixedStats;

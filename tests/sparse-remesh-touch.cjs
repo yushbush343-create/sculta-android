@@ -776,12 +776,18 @@ const server=http.createServer((req,res)=>{
   if(process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
    const reduce=process.env.SCULTA_SPARSE_SHELL_BUDGET==='1',mixed=process.env.SCULTA_SPARSE_MIXED_SHELLS==='1';
    const hierarchical=process.env.SCULTA_SPARSE_HIERARCHICAL_SHELLS==='1';
-   const textured=!reduce||process.env.SCULTA_SPARSE_TEXTURED_SHELL_BUDGET==='1';
+   const wrapped=process.env.SCULTA_SPARSE_WRAPPED_SHELLS==='1';
+   const textured=wrapped||!reduce||process.env.SCULTA_SPARSE_TEXTURED_SHELL_BUDGET==='1';
    console.log('Checking separate shell grids in the touch editor');
-   await page.evaluate(async textured=>{
+   await page.evaluate(async ({textured,wrapped})=>{
     const T=await import('/vendor/three/build/three.module.js');
     const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
-    const big=new T.BoxGeometry(2,2,2),small=new T.BoxGeometry(.25,.25,.25).translate(3,0,0);
+    const big=wrapped?new T.TorusGeometry(.73,.27,12,28):new T.BoxGeometry(2,2,2);
+    if(wrapped)for(let i=0;i<big.attributes.position.array.length;i++){
+     const a=big.attributes.position.array;
+     if(Math.abs(a[i])<1e-7)a[i]=0;
+    }
+    const small=(wrapped?big.clone().scale(.25,.25,.25):new T.BoxGeometry(.25,.25,.25)).translate(3,0,0);
     const g=new T.BufferGeometry(),material=new T.MeshStandardMaterial(),uv0=[],uv1=[];
     for(const shape of [big,small])for(let i=0;i<shape.attributes.uv.count;i++){
      const u=shape.attributes.uv.getX(i),v=shape.attributes.uv.getY(i);
@@ -798,7 +804,7 @@ const server=http.createServer((req,res)=>{
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
     window.shellSource=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
     await onNativeImport('SeparateShells.glb','model/gltf-binary',shellSource);
-   },textured);
+   },{textured,wrapped});
    if(process.env.SCULTA_SHELL_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_SOURCE_PATH,Buffer.from(await page.evaluate(()=>shellSource),'base64'));
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'SeparateShells'}).first().tap();
@@ -811,18 +817,19 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-density','16');
-   const budget=mixed?2600:reduce?(textured?2600:2400):8000;
+   const budget=wrapped?6000:mixed?2600:reduce?(textured?2600:2400):8000;
    await page.fill('#remesh-budget',String(budget));
+   if(wrapped)await page.selectOption('#remesh-sign-mode','scanline');
    await page.check('#remesh-local-shells');
    if(reduce)await page.check('#remesh-adaptive');
    if(mixed)await page.check('#remesh-mixed-cells');
    if(hierarchical)await page.check('#remesh-hierarchical');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/}).waitFor();
-   assert.match(await page.locator('#remesh-result').textContent(),/0\.125.*0\.0156/);
+   assert.match(await page.locator('#remesh-result').textContent(),wrapped?/0\.125.*0\.0313/:/0\.125.*0\.0156/);
    assert.deepEqual(await read(),base);
    const report=await page.locator('#remesh-result').textContent();
-   if(reduce)assert.match(report,/reduced from 6144 triangles.*sampled deviation/);
+   if(reduce)assert.match(report,wrapped?/reduced from.*sampled deviation/:/reduced from 6144 triangles.*sampled deviation/);
    if(mixed)assert.match(report,/768 coarse cells.*400 fine cells.*reduced from 6936 triangles/);
    if(hierarchical)assert.match(report,/Hierarchical field: 18358 signed samples/);
    console.log(report);

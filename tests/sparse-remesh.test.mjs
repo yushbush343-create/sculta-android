@@ -491,3 +491,24 @@ test('fine scanline remesh keeps a subdivided rectangular solid closed after Flo
  assert.equal(closedShellSignature(out.positions,out.indices),'2:1');
  assert.ok(Math.abs(out.volume-4.8)/4.8<.01);
 });
+
+test('independent wrapped torus shells reduce without losing either hole or collapsing UVs',async()=>{
+ const torus=new T.TorusGeometry(.73,.27,12,28);
+ const p=Float32Array.from(torus.attributes.position.array,v=>Math.abs(v)<1e-7?0:v);
+ const shifted=p.map((v,i)=>v*.25+(i%3===0?3:0));
+ const uv=Float32Array.of(...torus.attributes.uv.array,...torus.attributes.uv.array);
+ const input={positions:Float32Array.of(...p,...shifted),uv,uvAlt:uv.map((v,i)=>i%2?v:1-v),
+  indices:Uint32Array.of(...torus.index.array,...torus.index.array.map(i=>i+p.length/3))};
+ const out=await sparse.runSparsePreviewInWorker([input],16,6000,true,
+   {localShells:true,adaptiveDensity:true,signMode:'scanline'});
+ assert.ok(out.indices.length/3<=6000&&out.wrappedUvSeams>0);
+ assert.deepEqual(out.shellVoxels,[.125,.03125]);
+ const coords=[],seen=new Map();
+ const triangles=Uint32Array.from(out.indices,i=>{
+  const pos=out.positions.subarray(3*i,3*i+3),key=pos.join(',');
+  if(!seen.has(key)){seen.set(key,seen.size);coords.push(...pos);}
+  return seen.get(key);
+ });
+ assert.equal(closedShellSignature(Float32Array.from(coords),triangles),'0:1,0:1');
+ assert.equal(out.uv.length,out.uvAlt.length);
+});

@@ -6,7 +6,10 @@ import sys
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=sys.argv[-1])
 (mesh,)=(obj.data for obj in bpy.context.scene.objects if obj.type=='MESH')
+wrapped=sys.argv[-2]=='--wrapped'
 if not sys.argv[-2]=='--budget':
+    if wrapped:
+        assert len(mesh.polygons)<=6000,'Wrapped-shell triangle budget'
     if sys.argv[-2]=='--mixed':
         assert len(mesh.polygons)==2328,'Mixed-cell shell triangle count'
     assert len(mesh.uv_layers)==2
@@ -48,10 +51,18 @@ try:
                     if other in unseen:
                         unseen.remove(other)
                         queue.append(other)
+        if wrapped:
+            vertices={vert for face in queue for vert in face.verts}
+            edges={edge for face in queue for edge in face.edges}
+            assert len(vertices)-len(edges)+len(queue)==0,'Each torus hole must survive'
         result.append(volume)
     assert len(result)==2
     small,big=sorted(result)
-    assert abs(big-8)<1e-4 and abs(small-.25**3)<1e-5,result
-    print('PASS Blender: exactly two closed manifold shells with their original volumes')
+    if wrapped:
+        assert big>0 and abs(small-big/64)<1e-6,result
+        print('PASS Blender: both closed torus shells retain their holes and UV1 atlas')
+    else:
+        assert abs(big-8)<1e-4 and abs(small-.25**3)<1e-5,result
+        print('PASS Blender: exactly two closed manifold shells with their original volumes')
 finally:
     bm.free()
