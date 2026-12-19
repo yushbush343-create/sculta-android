@@ -365,6 +365,27 @@ const server=http.createServer((req,res)=>{
      await page.selectOption('#sculpt-brush','draw');
      console.log('PASS Grab resets displacement at a missed intermediate ray');
     }
+    if(process.env.SCULTA_MIRRORED_RAY_GAP==='1'){
+     await page.check('#sculpt-symmetry-x');
+     await page.evaluate(()=>{qaShapeGap=true;});
+     await contact('pointerdown','pen',69,1,-35);
+     await contact('pointermove','pen',69,1,35);
+     await contact('pointerup','pen',69,0,35);
+     const mirrored=await mesh();
+     assert.equal(mirrored.p[center+2],plain.p[center+2]);
+     const changed=mirrored.p.filter((v,i)=>v!==plain.p[i]);
+     assert.ok(changed.length>=2,'The real dabs must still deform both reflected sides.');
+     const pairs=await page.evaluate(()=>{
+      const pos=qaView.selectedObject.geometry.attributes.position.array;
+      return Array.from({length:pos.length/3},(_,i)=>[pos[3*i],pos[3*i+1],pos[3*i+2]]);
+     });
+     const positive=pairs.filter(([x])=>x>1e-6);
+     assert.ok(positive.length>0&&positive.every(([x,y,z])=>pairs.some(([u,v,w])=>
+      Math.abs(u+x)<1e-6&&Math.abs(v-y)<1e-6&&Math.abs(w-z)<1e-6)),'The interrupted result stays reflected.');
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+     await page.uncheck('#sculpt-symmetry-x');
+     console.log('PASS mirrored sculpt keeps both sides exact across a missed intermediate ray');
+    }
     await page.evaluate(()=>{
      qaShapeGap=false;
      qaView.updateSculptSettings({spacing:qaOldShapeSpacing});
