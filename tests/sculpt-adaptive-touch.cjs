@@ -2258,6 +2258,14 @@ const server=http.createServer((req,res)=>{
      await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
      await page.tap('#redo-button');assert.deepEqual(await mesh(),original);
      assert.equal(await page.evaluate(()=>layerMetadataNormals),before,'Undo and redo of a hidden duplicate must not rebuild normals.');
+     if(process.env.SCULTA_LAYER_HIDDEN_REMOVE==='1'){
+      await page.tap('#layer-remove');
+      assert.deepEqual(await mesh(),original);
+      await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+      await page.tap('#redo-button');assert.deepEqual(await mesh(),original);
+      assert.equal(await page.evaluate(()=>layerMetadataNormals),before,'Removing a hidden copy and replaying history must not rebuild normals.');
+      console.log('PASS removing a hidden layer does not rebuild the surface');
+     }
      console.log('PASS hidden layer duplication and history do not rebuild the visible surface');
      return;
     }
