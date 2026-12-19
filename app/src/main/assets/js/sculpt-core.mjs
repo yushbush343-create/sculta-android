@@ -421,7 +421,8 @@ export function applySculptHistoryEntry(positions, entry, direction = 'undo', sp
 }
 
 
-export function applySculptMaskSample({ mask, stroke, positions, center, radius, face = null, locked = null, strength = 1, pressure = 1, falloff = 'smooth', mode = 'paint' } = {}) {
+export function applySculptMaskSample({mask,stroke,positions,center,radius,face=null,locked=null,strength=1,
+ pressure=1,falloff='smooth',mode='paint',symmetry=[],symmetryOrigin=[0,0,0]}={}){
   validatePositions(positions);
   const vertexCount = positions.length / 3;
   if (!(mask instanceof Float32Array) || mask.length !== vertexCount ||
@@ -447,24 +448,39 @@ export function applySculptMaskSample({ mask, stroke, positions, center, radius,
     mask[vertex] = Math.max(0, Math.min(1, next));
     changedCount += 1;
   }
-  let covered = false;
-  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
-    const offset = vertex * 3;
-    const distance = Math.hypot(positions[offset] - origin[0], positions[offset + 1] - origin[1], positions[offset + 2] - origin[2]);
-    if (distance >= brushRadius) continue;
-    const edge = 1 - distance / brushRadius;
-    const weight = falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge;
-    covered = true;
-    applyWeight(vertex, weight);
+  if(!Array.isArray(symmetry)||symmetry.some(axis=>!['x','y','z'].includes(axis))||new Set(symmetry).size!==symmetry.length)
+    throw new TypeError('Symmetry must contain unique x, y or z axes.');
+  const mirrorOrigin=vector3(symmetryOrigin,'Symmetry origin');
+  function reflected(point){
+    const points=[point];
+    for(const axis of symmetry)points.push(...points.map(item=>mirroredVector(item,axis,mirrorOrigin)));
+    return points;
   }
-  // A brush can fit entirely between vertices. Use the hit triangle as
-  // the smallest paintable patch only when the normal footprint is empty.
-  if (!covered && face) {
-    const corners = new Set([face.a, face.b, face.c]);
-    for (const vertex of corners) {
-      if (!Number.isInteger(vertex) || vertex < 0 || vertex >= vertexCount) throw new RangeError('Invalid mask face index.');
+  const centers=reflected(origin),limit=brushRadius*brushRadius;
+  const distance2=(i,p)=>(positions[i]-p[0])**2+(positions[i+1]-p[1])**2+(positions[i+2]-p[2])**2;
+  // If a tiny dab misses all original vertices, paint the hit face and its exact reflected corners.
+  let fallback=null;
+  if(face){
+    let covered=false;
+    for(let i=0;i<positions.length;i+=3)if(distance2(i,origin)<limit){covered=true;break;}
+    if(!covered){
+      fallback=new Set();
+      const coordinate=positions instanceof Float32Array?Math.fround:value=>value;
+      for(const vertex of [face.a,face.b,face.c]){
+        if(!Number.isInteger(vertex)||vertex<0||vertex>=vertexCount)throw new RangeError('Invalid mask face index.');
+        for(const point of reflected(Array.from(positions.subarray(3*vertex,3*vertex+3))))
+          fallback.add(point.map(coordinate).join(','));
+      }
     }
-    for (const vertex of corners) applyWeight(vertex, 1);
+  }
+  for(let vertex=0;vertex<vertexCount;vertex++){
+    const i=3*vertex;
+    if(fallback?.has(positions[i]+','+positions[i+1]+','+positions[i+2])){applyWeight(vertex,1);continue;}
+    let nearest=limit;
+    for(const p of centers)nearest=Math.min(nearest,distance2(i,p));
+    if(nearest>=limit)continue;
+    const edge=1-Math.sqrt(nearest)/brushRadius;
+    applyWeight(vertex,falloff==='smooth'?edge*edge*(3-2*edge):edge);
   }
   stroke.sampleCount += 1;
   return { changedCount, touchedVertexCount: stroke.before.size };

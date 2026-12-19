@@ -617,6 +617,9 @@ export class ScultaViewport {
   }
 
   startShape(event) {
+    const mesh=this.selectedObject,geometry=mesh?.geometry;
+    if(!geometry?.attributes.position)return;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
     const rect=this.canvas.getBoundingClientRect();
     const layer=document.createElement('canvas');
     layer.className='mask-outline';
@@ -624,8 +627,9 @@ export class ScultaViewport {
     layer.height=rect.height;
     this.container.append(layer);
     const start=[event.clientX-rect.left,event.clientY-rect.top];
-    this.shapeDrag={layer,rect,points:[start,start],id:event.pointerId,mesh:this.selectedObject,geometry:this.selectedObject.geometry,
-      shape:this.maskShape,mode:this.sculptSettings.mode};
+    this.shapeDrag={layer,rect,points:[start,start],id:event.pointerId,mesh,geometry,
+      shape:this.maskShape,mode:this.sculptSettings.mode,axes:this.sculptSettings.symmetry.slice(),
+      origin:geometry.boundingBox.getCenter(new THREE.Vector3()).toArray()};
     try { this.canvas.setPointerCapture(event.pointerId); } catch {}
   }
 
@@ -663,7 +667,7 @@ export class ScultaViewport {
 
   finishShape(event) {
     this.traceShape(event);
-    const {mesh,geometry,rect,points,shape,mode}=this.shapeDrag;
+    const {mesh,geometry,rect,points,shape,mode,axes,origin}=this.shapeDrag;
     this.cancelShape();
     if(mesh!==this.selectedObject || geometry!==mesh.geometry || !this.sculptMode) return;
     const position=mesh.geometry.attributes.position;
@@ -671,11 +675,23 @@ export class ScultaViewport {
     mesh.updateWorldMatrix(true,false);
     this.camera.updateMatrixWorld();
     const project=new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse).multiply(mesh.matrixWorld);
-    const point=new THREE.Vector3();
-    for(let i=0;i<position.count;i++) {
-      point.fromBufferAttribute(position,i).applyMatrix4(project);
-      if(point.z>=-1 && point.z<=1 && containsPoint(shape,points,(1+point.x)*rect.width/2,(1-point.y)*rect.height/2))
-        mask[i]=mode==='paint'?1:0;
+    const projections=[project],lanes=['x','y','z'];
+    for(const axis of axes){
+      const lane=lanes.indexOf(axis),scale=[1,1,1],offset=[0,0,0];
+      scale[lane]=-1;offset[lane]=2*origin[lane];
+      const reflect=new THREE.Matrix4().makeScale(...scale).setPosition(...offset);
+      projections.push(...projections.map(transform=>transform.clone().multiply(reflect)));
+    }
+    const point=new THREE.Vector3(),local=new THREE.Vector3(),value=mode==='paint'?1:0;
+    for(let i=0;i<position.count;i++){
+      if(mask[i]===value)continue;
+      local.fromBufferAttribute(position,i);
+      for(const transform of projections){
+        point.copy(local).applyMatrix4(transform);
+        if(point.z>=-1&&point.z<=1&&containsPoint(shape,points,(1+point.x)*rect.width/2,(1-point.y)*rect.height/2)){
+          mask[i]=value;break;
+        }
+      }
     }
     this.replaceMask(mask);
   }
@@ -794,6 +810,7 @@ export class ScultaViewport {
       const {changedCount}=applySculptMaskSample({
         mask: found.mesh.userData.scultaMask,
         face: found.hit.face,
+        symmetry:this.sculptSettings.symmetry,symmetryOrigin:this.sculptStroke.symmetryOrigin,
         locked: this.sculptStroke.locked,
         positions: position.array,
         stroke: this.sculptStroke,

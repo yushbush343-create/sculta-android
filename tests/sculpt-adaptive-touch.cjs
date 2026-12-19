@@ -258,6 +258,46 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),prior);
    console.log('PASS local stroke bounds contain moved vertices and settle exactly once on release');
   }
+  if(process.env.SCULTA_MIRROR_MASK_SHAPE==='1'){
+   await page.tap('[data-view=front]');
+   await page.check('#sculpt-symmetry-x');
+   const old=await mesh();
+   await page.selectOption('#mask-shape','box');
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const [x,y,a,b]=await page.evaluate(async()=>{
+    const {Vector3}=await import('/vendor/three/build/three.module.js');
+    const v=qaView,m=v.selectedObject,r=v.canvas.getBoundingClientRect();
+    const p=m.geometry.attributes.position;
+    const find=x=>Array.from({length:p.count},(_,i)=>i).find(i=>p.getX(i)===x&&p.getY(i)===0);
+    const a=find(.5),b=find(-.5);
+    const point=new Vector3(p.getX(a),p.getY(a),p.getZ(a)).applyMatrix4(m.matrixWorld).project(v.camera);
+    return [r.x+(point.x+1)*r.width/2,r.y+(1-point.y)*r.height/2,a,b];
+   });
+   const session=await page.context().newCDPSession(page);
+   const dispatch=async(type,sx=0,sy=0)=>session.send('Input.dispatchTouchEvent',{
+    type,touchPoints:type==='touchEnd'?[]:[{x:x+sx,y:y+sy}]
+   });
+   await dispatch('touchStart',-5,-5);await dispatch('touchMove',5,5);await dispatch('touchEnd');
+   let masked=await mesh();
+   assert.equal(masked.mask[a],1);
+   assert.equal(masked.mask[b],1,'A box mask should also cover the reflected vertex.');
+   await page.selectOption('#mask-shape','lasso');
+   await page.selectOption('#sculpt-mode','erase');
+   await dispatch('touchStart',-6,-6);
+   await dispatch('touchMove',6,-6);await dispatch('touchMove',6,6);await dispatch('touchMove',-6,6);
+   await dispatch('touchEnd');
+   assert.deepEqual(await mesh(),old,'Mirrored lasso erase restores only those two unprotected vertices.');
+   await page.selectOption('#mask-shape','brush');
+   await page.selectOption('#sculpt-mode','paint');
+   await page.touchscreen.tap(x,y);
+   masked=await mesh();
+   assert.ok(masked.mask[a]>0&&Math.abs(masked.mask[a]-masked.mask[b])<1e-6,'Brush masking mirrors pressure without double painting.');
+   await page.evaluate(mask=>qaView.replaceMask(Float32Array.from(mask)),old.mask);
+   await page.uncheck('#sculpt-symmetry-x');
+   await page.selectOption('#mask-shape','brush');await page.selectOption('#sculpt-mode','sculpt');
+   console.log('PASS mirrored box mask and lasso erase on both sides');
+  }
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
   await page.evaluate(()=>{

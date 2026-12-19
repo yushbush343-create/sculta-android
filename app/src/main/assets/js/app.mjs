@@ -256,7 +256,7 @@ function renderSculptPanel() {
   el('sculpt-adaptive-auto').disabled=appBusy||!active||viewport.sculptSettings.mode!=='sculpt';
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
-    ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'
+    ? 'Drag to select through the mesh. Enabled symmetry axes mirror the selection. A second finger cancels it.'
     : active
     ? (viewport.sculptSettings.mode === 'sculpt' ? 'Choose a brush and optional mirror axes. Drag on the surface to sculpt.' : 'Paint red to protect surface regions; switch to Mask Erase to remove protection. Masked regions resist sculpt deformation.') + ' Two fingers navigate the camera.'
     : hasModifiers ? 'Apply or remove this mesh modifier stack before sculpting.'
