@@ -3,7 +3,7 @@ import {generate} from './guided.mjs';
 import {pairSourceTriangles} from './retopo.mjs';
 import {voxelQuadCage} from './voxel-quad-cage.mjs';
 
-export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false}){
+export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,voxelCells=16}){
   if(!['guided','pairing','voxel'].includes(strategy))throw Error('Unknown quad preview method.');
   if(!(positions instanceof Float32Array)||!positions.length||positions.length%3||
      positions.length>270000||!positions.every(Number.isFinite)||
@@ -13,7 +13,7 @@ export function projectGuidedMesh({positions,indices,axis,bands,resolution,strat
   geometry.setAttribute('position',new BufferAttribute(positions,3));
   if(indices)geometry.setIndex(new BufferAttribute(indices,1));
   try{
-    if(strategy==='voxel')return voxelQuadCage(geometry);
+    if(strategy==='voxel')return voxelQuadCage(geometry,{cells:voxelCells});
     return strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams}):generate(geometry,axis,bands,resolution);
   }
   finally{geometry.dispose();}

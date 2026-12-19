@@ -85,6 +85,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       if(cage.bands) axis.selectedIndex=cage.bands.axis;
       axis.disabled=!!cage.bands||!!preview||!!guideJob;
       el('resolution').disabled=!!preview||!!guideJob;
+      el('voxel-density').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
       button('apply').disabled=!preview;
       button('cancel').disabled=!preview&&!guideJob;
@@ -207,7 +208,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       };
       worker.onmessage=finish;
       worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Guided projection could not finish.'}});
-      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams},
+      try{worker.postMessage({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,voxelCells:+el('voxel-density').value},
         indices?[positions.buffer,indices.buffer]:[positions.buffer]);}
       catch(error){stopGuide();throw error;}
       draw();

@@ -411,6 +411,22 @@ with sync_playwright() as p:
             expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
             assert not errors,errors
             print('PASS fresh voxel cage on a concave torus: worker, cancel, exact quad count, undo/redo and reopening')
+            if os.environ.get('SCULTA_RETOPO_VOXEL_DENSITIES')=='1':
+                page.select_option('#cage-voxel-density','12')
+                click('voxel');expect(page.locator('#cage-report')).to_contain_text('302/302 quads')
+                assert page.locator('#cage-voxel-density').is_disabled()
+                click('cancel')
+                expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                page.select_option('#cage-voxel-density','24')
+                click('voxel');expect(page.locator('#cage-report')).to_contain_text('1346/1346 quads')
+                click('apply');click('export')
+                if file:=os.environ.get('SCULTA_FINE_VOXEL_OBJ'):
+                    Path(file).write_text(page.evaluate('atob(window.data)'))
+                click('undo')
+                expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                page.select_option('#cage-voxel-density','16')
+                print('PASS 12, 16 and 24 cell cages, including safe grid alignment retry without lowering density')
+
         if os.environ.get('SCULTA_RETOPO_PAIR')=='1':
             click('preview')
             expect(page.locator('#toast')).to_contain_text('Multiple surfaces')

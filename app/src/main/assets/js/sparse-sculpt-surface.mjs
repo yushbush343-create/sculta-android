@@ -131,6 +131,8 @@ function connectedSigns(signs,inside){
   return visited.size===signs.filter(v=>v===inside).length;
 }
 
+export class AmbiguousVoxelQuadCellError extends Error {}
+
 export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000}={}){
   if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
   if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite))
@@ -152,7 +154,7 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
       if(!values.some((v,i)=>v!==undefined&&!signs[i]))continue;
       if(values.includes(undefined))throw Error('Incomplete sparse band around a voxel quad surface.');
       if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
-        throw Error('Ambiguous voxel cell. Try a different grid density.');
+        throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cell. Try a different grid density.');
       if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
       cells.set(id,points.length);
       const mean=[0,0,0];let count=0;

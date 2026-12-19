@@ -114,3 +114,13 @@ test('voxel quads create a fresh cage from a closed concave source and refuse an
  assert.deepEqual(geometry.attributes.position.array,prior);
  assert.throws(()=>voxelQuadCage(new PlaneGeometry(2,2)),/closed solid/i);
 });
+
+test('voxel quad density changes cage resolution while rejecting grids over the preview cap',async()=>{
+ const {TorusGeometry,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const g=new TorusGeometry(2,.6,12,16);
+ const counts=[12,16,24].map(cells=>voxelQuadCage(g,{cells}).faces.length);
+ assert.deepEqual(counts,[302,658,1346]);
+ assert.throws(()=>voxelQuadCage(g,{cells:17}),/12, 16 or 24 cells/i);
+ assert.throws(()=>voxelQuadCage(new BoxGeometry(2,2,2),{cells:24}),/quad budget/i);
+});
