@@ -8,12 +8,14 @@ function validateMesh(mesh) {
   if(mask!=null && (!(mask instanceof Float32Array)||mask.length!==positions.length/3||!mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1))) throw new TypeError('Invalid mask.');
   return buildSculptConnectivity(positions,indices);
 }
-// Keep the old reference operations strict; only stable adaptive edits support RGB.
+// Keep legacy reference operations strict; only stable adaptive edits carry attributes.
 function validateAdaptiveMesh(mesh){
- if(!mesh||!Object.hasOwn(mesh,'colors'))return validateMesh(mesh);
- const {colors,...base}=mesh;
- if(!(colors instanceof Float32Array)||colors.length!==base.positions?.length||
-   !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw new TypeError('Invalid normalized RGB colors.');
+ if(!mesh||(!Object.hasOwn(mesh,'colors')&&!Object.hasOwn(mesh,'uv')))return validateMesh(mesh);
+ const {colors,uv,...base}=mesh;
+ if(Object.hasOwn(mesh,'colors')&&(!(colors instanceof Float32Array)||colors.length!==base.positions?.length||
+   !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw new TypeError('Invalid normalized RGB colors.');
+ if(Object.hasOwn(mesh,'uv')&&(!(uv instanceof Float32Array)||uv.length!==base.positions?.length/3*2||
+   !uv.every(Number.isFinite)))throw new TypeError('Invalid UV coordinates.');
  return validateMesh(base);
 }
 export function splitSculptEdge(mesh,a,b) { return splitValidated(mesh,a,b,validateMesh(mesh),validateMesh); }
@@ -169,8 +171,8 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
 }
 
 // Reference snapshot history; bounded by entry count and retained typed-array bytes.
-const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0)+(mesh.colors?.byteLength??0);
-function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();if(mesh.colors)out.colors=mesh.colors.slice();return out;}
+const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0)+(mesh.colors?.byteLength??0)+(mesh.uv?.byteLength??0);
+function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();if(mesh.colors)out.colors=mesh.colors.slice();if(mesh.uv)out.uv=mesh.uv.slice();return out;}
 export class SculptTopologyHistory {
  #past=[]; #future=[]; #mesh; #limit; #maxBytes;
  constructor(mesh,limit=8,maxBytes=64*1024*1024){if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new RangeError('Invalid history byte limit.');if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');validateMesh(mesh);if(topologyBytes(mesh)>maxBytes)throw new RangeError('Mesh exceeds history byte limit.');this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;this.#maxBytes=maxBytes;}
@@ -211,6 +213,7 @@ export function createSculptTopologyDelta(before,after){
   ['indices',topologyBufferDelta(before.indices,after.indices,Uint32Array)],
   ['mask',topologyBufferDelta(before.mask,after.mask,Float32Array)],
   ['colors',topologyBufferDelta(before.colors,after.colors,Float32Array)],
+  ['uv',topologyBufferDelta(before.uv,after.uv,Float32Array)],
  ];
 }
 export function applySculptTopologyDelta(mesh,fields,direction){
@@ -313,10 +316,10 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #incident; #next=0; #positions; #mask; #colors; #liveCount;
+ #faces=new Map(); #incident; #next=0; #positions; #mask; #colors; #uv; #liveCount;
  constructor(mesh){
   const t=validateAdaptiveMesh(mesh);
-  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();
+  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#uv=mesh.uv?.slice();
   this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
   this.#liveCount=this.#incident.length;
   for(const face of t.faces)this.#insert(face);
@@ -341,19 +344,21 @@ export class SculptStableFaces {
   if(protectMasked&&this.#mask&&[...this.#incident[a],...this.#incident[b]].some(id=>this.#faces.get(id).some(v=>this.#mask[v]>0)))
    throw new SculptTopologyRejected('Collapse touches a masked face.');
   if(!count)throw new RangeError('Edge does not exist.');
+  this.#protectUvBoundary(na,nb);
   if(count===2&&([ ...na.values(), ...nb.values() ].includes(1)))throw new SculptTopologyRejected('Interior collapse touches boundary.');
   if([...na.keys()].filter(v=>nb.has(v)).length!==count)throw new SculptTopologyRejected('Collapse violates link condition.');
   const removed=new Set([...this.#incident[a]].filter(id=>this.#incident[b].has(id)));
   for(const id of removed)for(const v of this.#faces.get(id))
    if(v!==a&&v!==b&&[...this.#incident[v]].every(face=>removed.has(face)))throw new SculptTopologyRejected('Collapse would orphan a vertex.');
   const p=this.#positions, midpoint=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
-  const affected=[...new Set([...this.#incident[a],...this.#incident[b]])], replacement=[];
+  const affected=[...new Set([...this.#incident[a],...this.#incident[b]])], replacement=[], uvMid=this.#uvMidpoint(a,b);
   for(const id of affected)if(!removed.has(id)){
    const oldFace=this.#faces.get(id), newFace=oldFace.map(v=>v===b?a:v);
    const n=faceNormal(p,...oldFace);
    const changed=newFace.flatMap(v=>v===a?midpoint:Array.from(p.subarray(3*v,3*v+3)));
    const m=faceNormal(changed,0,1,2);
    if(!(n.reduce((sum,x,k)=>sum+x*m[k],0)>1e-8*Math.hypot(...n)**2))throw new SculptTopologyRejected('Collapse would invert or degenerate a face.');
+   this.#checkUvChange(oldFace,newFace,a,uvMid);
    replacement.push(newFace);
   }
   if(this.#faces.size===removed.size)throw new SculptTopologyRejected('Collapse removes entire surface.');
@@ -362,6 +367,7 @@ export class SculptStableFaces {
   p.set(midpoint,3*a);
   if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
   this.#blendColor(a,b,a);
+  if(uvMid)this.#uv.set(uvMid,a*2);
   this.retireVertex(b);
   return changed;
  }
@@ -370,9 +376,10 @@ export class SculptStableFaces {
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const faces=[...this.#incident[a]].filter(id=>this.#incident[b].has(id));
   if(!faces.length)throw new RangeError('Edge does not exist.');
+  if(this.#uv)this.#protectUvBoundary(this.#neighbors(a),this.#neighbors(b));
   const m=this.#incident.length,p=this.#positions;
   const mid=Array.from({length:3},(_,k)=>Math.fround((p[3*a+k]+p[3*b+k])/2));
-  const point=v=>v===m?mid:Array.from(p.subarray(3*v,3*v+3));
+  const point=v=>v===m?mid:Array.from(p.subarray(3*v,3*v+3)),uvMid=this.#uvMidpoint(a,b);
   const replacements=[];
   for(const id of faces){
    const face=this.#faces.get(id), i=face.findIndex((v,k)=>v===a&&face[(k+1)%3]===b||v===b&&face[(k+1)%3]===a);
@@ -380,6 +387,7 @@ export class SculptStableFaces {
    for(const triangle of [[x,m,z],[m,y,z]]){
     const n=faceNormal(triangle.flatMap(point),0,1,2);
     if(!(n.reduce((sum,v,k)=>sum+v*oldNormal[k],0)>0))throw new SculptTopologyRejected('Split would invert or degenerate a face.');
+    this.#checkUvChange(face,triangle,m,uvMid);
     replacements.push(triangle);
    }
   }
@@ -388,6 +396,7 @@ export class SculptStableFaces {
    this.#positions=new Float32Array(3*capacity);this.#positions.set(p);
    if(this.#mask){const prev=this.#mask;this.#mask=new Float32Array(capacity);this.#mask.set(prev);}
    if(this.#colors){const prev=this.#colors;this.#colors=new Float32Array(capacity*3);this.#colors.set(prev);}
+   if(this.#uv){const prev=this.#uv;this.#uv=new Float32Array(capacity*2);this.#uv.set(prev);}
   }
   this.#incident.push(new Set());
   try{this.replace(faces,replacements);}catch(error){this.#incident.pop();throw error;}
@@ -395,7 +404,27 @@ export class SculptStableFaces {
   this.#positions.set(mid,3*m);
   if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
   this.#blendColor(a,b,m);
+  if(uvMid)this.#uv.set(uvMid,m*2);
   return new Set(replacements.flat());
+ }
+ #protectUvBoundary(a,b){
+  // Indexed copies on different UV charts usually form open boundaries. Never
+  // move or split their vertices without an explicit seam correspondence.
+  if(this.#uv&&[...a.values(),...b.values()].includes(1))throw new SculptTopologyRejected('Protected UV boundary.');
+ }
+ #uvMidpoint(a,b){
+  if(this.#uv)return [0,1].map(k=>Math.fround((this.#uv[a*2+k]+this.#uv[b*2+k])/2));
+  return null;
+ }
+ #checkUvChange(before,after,replaced,mid){
+  if(!mid)return;
+  function area([a,b,c]){
+   return (b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);
+  }
+  const at=v=>[this.#uv[v*2],this.#uv[v*2+1]];
+  const old=area(before.map(at)), fresh=area(after.map(v=>v===replaced?mid:at(v)));
+  if(!(old*fresh>0)||Math.abs(fresh)<Math.abs(old)*1e-8)
+   throw new SculptTopologyRejected('Flipped or degenerate UV triangle.');
  }
  #blendColor(a,b,target){
   if(this.#colors)for(let k=0;k<3;k++)this.#colors[target*3+k]=(this.#colors[a*3+k]+this.#colors[b*3+k])/2;
@@ -422,17 +451,18 @@ export class SculptStableFaces {
  current(){
   const count=this.#liveCount;
   const positions=new Float32Array(count*3), indices=new Uint32Array(this.#faces.size*3), remap=new Int32Array(this.#incident.length);
-  const mask=this.#mask?new Float32Array(count):null, colors=this.#colors?new Float32Array(count*3):null;
+  const mask=this.#mask?new Float32Array(count):null, colors=this.#colors?new Float32Array(count*3):null, uv=this.#uv?new Float32Array(count*2):null;
   let to=0;
   for(let v=0;v<this.#incident.length;v++)if(this.#incident[v]){
    remap[v]=to;positions.set(this.#positions.subarray(3*v,3*v+3),3*to);
    if(mask)mask[to]=this.#mask[v];
    if(colors)colors.set(this.#colors.subarray(3*v,3*v+3),3*to);
+   if(uv)uv.set(this.#uv.subarray(2*v,2*v+2),2*to);
    to++;
   }
   let at=0;
   for(const face of this.#faces.values())for(const v of face)indices[at++]=remap[v];
-  return {positions,indices,...(mask?{mask}:{}),...(colors?{colors}:{})};
+  return {positions,indices,...(mask?{mask}:{}),...(colors?{colors}:{}),...(uv?{uv}:{})};
  }
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}

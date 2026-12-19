@@ -278,3 +278,57 @@ test('delta history restores RGB alongside topology and masks',()=>{
  history.commit(next);
  assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),next);
 });
+
+function uvGrid(){
+ const positions=[],uv=[],indices=[];
+ for(let y=0;y<5;y++)for(let x=0;x<5;x++){positions.push(x,y,0);uv.push(x/4,y/4);}
+ for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*5+x;indices.push(i,i+1,i+6,i,i+6,i+5);}
+ return {positions:Float32Array.from(positions),indices:Uint32Array.from(indices),uv:Float32Array.from(uv)};
+}
+test('adaptive UV interpolation preserves the existing chart and blocks open-boundary edits',()=>{
+ const mesh=uvGrid();
+ const opt={center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
+ const split=tessellateSculptRegion(mesh,opt);
+ assert.equal(split.operations,1);assert.deepEqual(split.mesh.uv.slice(0,50),mesh.uv);
+ assert.deepEqual(Array.from(split.mesh.uv.slice(-2)),[.375,.375]);
+ const edge=tessellateSculptRegion(mesh,{...opt,center:[.5,0,0]});
+ assert.equal(edge.operations,0);assert.equal(edge.mesh,mesh);
+ const local=new SculptStableFaces(mesh);
+ assert.throws(()=>local.split(0,1),/UV boundary/i);
+ assert.throws(()=>local.collapse(0,1),/UV boundary/i);
+ const history=new dyn.SculptTopologyDeltaHistory(mesh);
+ history.commit(split.mesh);assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),split.mesh);
+});
+
+test('adaptive UV collapse interpolates interior coordinates and rejects degenerate UV charts atomically',()=>{
+ const mesh=uvGrid(),local=new SculptStableFaces(mesh);
+ local.collapse(6,7);
+ const out=local.current();
+ assert.deepEqual(Array.from(out.uv.slice(12,14)),[.375,.25]);
+ assert.deepEqual(Array.from(out.positions.slice(18,21)),[1.5,1,0]);
+ assert.deepEqual(Array.from(out.uv.slice(0,10)),Array.from(mesh.uv.slice(0,10)));
+ buildSculptConnectivity(out.positions,out.indices);
+ const flat={...mesh,uv:new Float32Array(mesh.uv.length)},unsafe=new SculptStableFaces(flat);
+ assert.throws(()=>unsafe.split(6,12),/degenerate UV/i);
+ assert.throws(()=>unsafe.collapse(6,7),/degenerate UV/i);
+ assert.deepEqual(unsafe.current(),flat);
+ assert.throws(()=>new SculptStableFaces({...mesh,uv:new Float32Array(49)}),/UV coordinates/i);
+ assert.throws(()=>splitSculptEdge(mesh,6,12),/unsupported topology attributes/i);
+});
+
+test('adaptive UV refine preserves both sides of a coincident seam between tiled charts',()=>{
+ const tile=uvGrid();
+ const mesh={
+  positions:Float32Array.from([...tile.positions,...tile.positions.map((v,i)=>i%3===0?v+4:v)]),
+  indices:Uint32Array.from([...tile.indices,...tile.indices.map(i=>i+25)]),
+  uv:Float32Array.from([...tile.uv,...tile.uv.map((v,i)=>i%2===0?2-v:v)]),
+ };
+ const seam=Array.from({length:5},(_,i)=>[4+5*i,25+5*i]).flat();
+ const out=tessellateSculptRegion(mesh,{center:[4,2,0],radius:1.2,targetLength:.4,maxOperations:6});
+ assert.ok(out.operations>0);
+ for(const i of seam){
+  assert.deepEqual(out.mesh.positions.slice(3*i,3*i+3),mesh.positions.slice(3*i,3*i+3));
+  assert.deepEqual(out.mesh.uv.slice(2*i,2*i+2),mesh.uv.slice(2*i,2*i+2));
+ }
+ assert.equal(buildSculptConnectivity(out.mesh.positions,out.mesh.indices).boundaryCount,32);
+});

@@ -63,3 +63,13 @@ test('worker transfers independent RGB buffers and returns interpolated colors',
  assert.deepEqual(Array.from(out.mesh.colors.slice(-3)),[.5,0,.5]);
  client.dispose();
 });
+
+test('worker transfers UVs privately and protects open or seam-like chart edges',async()=>{
+ const mesh={...square(),uv:Float32Array.from([0,0,1,0,1,1,0,1])};
+ const port=new TestWorker(),client=new SculptTopologyWorker(()=>port);
+ const task=client.run(mesh,options);
+ assert.notEqual(port.packet.mesh.uv,mesh.uv);assert.equal(mesh.uv.byteLength,32);
+ port.answer({id:port.packet.id,result:runTopologyJob(port.packet)});
+ const out=await task;assert.equal(out.operations,0);assert.deepEqual(out.mesh.uv,mesh.uv);
+ client.dispose();
+});
