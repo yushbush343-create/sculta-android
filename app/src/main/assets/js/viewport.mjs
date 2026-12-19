@@ -1508,7 +1508,8 @@ export class ScultaViewport {
     const parameter=action==='splitMask'?mesh.userData.scultaMask:
       action==='mirrorX'?Uint32Array.from(mesh.geometry.index.array):value;
     const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,parameter);
-    const metadataOnly=action==='select'||action==='rename'||action==='lock';
+    // Hidden copies alter the stack and exportable shapes, not its display.
+    const metadataOnly=['select','rename','lock','duplicate','mirrorX'].includes(action);
     this.setLayerState(mesh,after,metadataOnly);
     if(action!=='select') {
       this.recordSculptEdit({mesh,layerEdit:true,layerMetadataOnly:metadataOnly,before,after});

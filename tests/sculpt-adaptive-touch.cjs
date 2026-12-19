@@ -2115,6 +2115,11 @@ const server=http.createServer((req,res)=>{
    });
    await page.touchscreen.tap(...point);
    const original=await mesh();assert.notDeepEqual(original,flat);
+   await page.evaluate(()=>{
+    const geometry=qaView.selectedObject.geometry,rebuild=geometry.computeVertexNormals;
+    window.hiddenMirrorRebuilds=0;
+    geometry.computeVertexNormals=function(...args){hiddenMirrorRebuilds++;return rebuild.apply(this,args);};
+   });
    await page.tap('#layer-mirror');
    assert.deepEqual(await mesh(),original,'A mirrored copy starts hidden.');
    const names=()=>page.locator('#layer-index option').allTextContents();
@@ -2122,6 +2127,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');
    assert.deepEqual(await names(),['Layer 1']);
    await page.tap('#redo-button');
+   assert.equal(await page.evaluate(()=>hiddenMirrorRebuilds),0,'Invisible mirror copy and history are metadata-only on the surface.');
    await page.tap('#layer-toggle');
    const both=await mesh(),column=9;
    const at=(i)=>i-i%column+column-1-i%column;
@@ -2241,6 +2247,20 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#layer-index','6');
     await page.fill('#layer-name','Edge wear');
     await page.tap('#layer-rename');
+    if(process.env.SCULTA_LAYER_HIDDEN_DUPLICATE==='1'){
+     await page.selectOption('#layer-index','7');await page.tap('#layer-remove');
+     await page.selectOption('#layer-index','6');
+     const original=await mesh();
+     const before=await page.evaluate(()=>layerMetadataNormals);
+     await page.tap('#layer-duplicate');
+     assert.deepEqual(await mesh(),original);
+     assert.equal(await page.evaluate(()=>layerMetadataNormals),before,'A hidden duplicate must not rebuild normals.');
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+     await page.tap('#redo-button');assert.deepEqual(await mesh(),original);
+     assert.equal(await page.evaluate(()=>layerMetadataNormals),before,'Undo and redo of a hidden duplicate must not rebuild normals.');
+     console.log('PASS hidden layer duplication and history do not rebuild the visible surface');
+     return;
+    }
     await page.tap('#layer-lock');
     await page.tap('#undo-button');
     await page.tap('#redo-button');
