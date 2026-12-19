@@ -1277,13 +1277,15 @@ export class ScultaViewport {
     return true;
   }
 
-  setLayerState(mesh,state) {
+  setLayerState(mesh,state,metadataOnly=false) {
     const pos=mesh.geometry.attributes.position.array;
     if(state) {
       if(state.base.length!==pos.length) throw Error('Sculpt layer topology changed.');
-      pos.set(compose(state));
-      refreshGeometry(mesh.geometry);
-      this.selectionBox?.update();
+      if(!metadataOnly){
+        pos.set(compose(state));
+        refreshGeometry(mesh.geometry);
+        this.selectionBox?.update();
+      }
     }
     if(state?.items.length) layersFor.set(mesh,state);
     else layersFor.delete(mesh);
@@ -1314,9 +1316,10 @@ export class ScultaViewport {
     const parameter=action==='splitMask'?mesh.userData.scultaMask:
       action==='mirrorX'?Uint32Array.from(mesh.geometry.index.array):value;
     const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,parameter);
-    this.setLayerState(mesh,after);
+    const metadataOnly=action==='select'||action==='rename'||action==='lock';
+    this.setLayerState(mesh,after,metadataOnly);
     if(action!=='select') {
-      this.recordSculptEdit({mesh,layerEdit:true,before,after});
+      this.recordSculptEdit({mesh,layerEdit:true,layerMetadataOnly:metadataOnly,before,after});
       this.hasEdits=true;
       this.onLevelChange?.();
     }
@@ -1494,7 +1497,7 @@ export class ScultaViewport {
     if (!entry.subdivision && state && state.active !== entry.level)
       this.showSculptLevel(mesh,entry.level ?? 0);
     if(entry.layerEdit||entry.layerDab) {
-      this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after));
+      this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after),entry.layerMetadataOnly);
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
     else if (entry.adaptiveDelta) {
@@ -1529,7 +1532,7 @@ export class ScultaViewport {
     if(entry.coarseLayerBase){
       const layers=layersFor.get(mesh);
       layersFor.set(mesh,rebaseCoarseLayers(state,state.active,layers,restoredBase));
-    }else if (state && !entry.maskEdit && !entry.subdivision && !entry.regionEdit) commitDetail(state,state.active);
+    }else if (state && !entry.maskEdit && !entry.subdivision && !entry.regionEdit && !entry.layerMetadataOnly) commitDetail(state,state.active);
     if (state || entry.subdivision) this.onLevelChange?.();
     destination.push(source.pop());
     this.hasEdits = true;

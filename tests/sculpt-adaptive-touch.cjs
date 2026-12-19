@@ -1581,6 +1581,23 @@ const server=http.createServer((req,res)=>{
    const full=await mesh();
    await page.tap('#undo-button');assert.notDeepEqual(await mesh(),full);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),full);
+   if(process.env.SCULTA_LAYER_METADATA_FAST==='1'){
+    await page.evaluate(()=>{
+     const geometry=qaView.selectedObject.geometry,normal=geometry.computeVertexNormals;
+     window.layerMetadataNormals=0;
+     geometry.computeVertexNormals=function(...args){window.layerMetadataNormals++;return normal.apply(this,args);};
+    });
+    await page.selectOption('#layer-index','6');
+    await page.fill('#layer-name','Edge wear');
+    await page.tap('#layer-rename');
+    await page.tap('#layer-lock');
+    await page.tap('#undo-button');
+    await page.tap('#redo-button');
+    assert.equal(await page.evaluate(()=>layerMetadataNormals),0,'Metadata-only layer edits must not recompute geometry.');
+    assert.deepEqual(await mesh(),full);
+    await page.tap('#layer-lock');
+    await page.fill('#layer-name','Layer 7');await page.tap('#layer-rename');
+   }
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
    for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
