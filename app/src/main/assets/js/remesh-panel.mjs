@@ -119,7 +119,10 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
         report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+parallelLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
       };
-      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel,signMode});
+      // The preview snapshots own these arrays. Apply checks the live geometry versions,
+      // while retaining the attribute snapshots to detect in-place paint and UV changes.
+      const transfer=job.parts.flatMap(part=>[part.positions.buffer,part.indices.buffer]);
+      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel,signMode},transfer);
     } catch(error) { fail(error.message); }
   };
   el('apply').onclick = async () => {

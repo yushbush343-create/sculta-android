@@ -16,6 +16,23 @@ const server=http.createServer((req,res)=>{
  try{
   const page=await b.newPage({hasTouch:true,viewport:{width:390,height:844}});
   page.setDefaultTimeout(12000);
+  const probeTransfer=process.env.SCULTA_REMESH_TRANSFER==='1';
+  if(probeTransfer)await page.addInitScript(()=>{
+   window.remeshTransfer=[];
+   const RealWorker=window.Worker;
+   window.Worker=class extends RealWorker{
+    constructor(url,options){super(url,options);this.remesher=String(url).endsWith('/remesh-worker.mjs');}
+    postMessage(data,transfer){
+     const result=super.postMessage(data,transfer);
+     if(this.remesher&&data?.parts){
+      const part=data.parts[0];
+      remeshTransfer.push({positions:part.positions.byteLength,indices:part.indices.byteLength,
+       mask:part.mask?.byteLength,colors:part.colors?.byteLength,uv:part.uv?.byteLength});
+     }
+     return result;
+    }
+   };
+  });
   if(process.env.SCULTA_PARALLEL_DEBUG)page.on('console',message=>console.log(message.text()));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
@@ -263,7 +280,13 @@ const server=http.createServer((req,res)=>{
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   await page.tap('#remesh-apply');
   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
-  const result=await read();  if(scanline){
+  const result=await read();  if(probeTransfer){
+   const records=await page.evaluate(()=>remeshTransfer);
+   assert.ok(records.length>0);
+   assert.ok(records.every(x=>x.indices===0&&x.positions===0&&x.mask>0&&x.colors>0&&x.uv>0),
+    'Move mesh snapshot buffers to the worker; retain attribute copies on the page for stale checks.');
+  }
+  if(scanline){
    const metrics=await page.evaluate(()=>remeshSigning);
    assert.equal(metrics.mode,'scanline');assert.ok(metrics.rays>0);
    console.log(JSON.stringify(metrics));
