@@ -87,17 +87,27 @@ function flipValidated(mesh,a,b,validated,check) {
  out.indices.set([c,d,b],3*Math.floor(h/3));out.indices.set([d,c,a],3*Math.floor(j/3));if(mask)out.mask=mask.slice();check(out);return out;
 }
 
-// Reference entry point for an atomic pair of off-plane splits. Not used
-// by the live sculpt panel until mirrored collapse and batch scheduling exist.
-export function splitMirroredSculptEdge(mesh,a,b,options){
+function pairedMirrorEdge(mesh,a,b,options){
  const mirror=buildAdaptiveMirror(mesh,options);
  if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<0||
    a>=mirror.partner.length||b>=mirror.partner.length||a===b)throw new RangeError('Invalid mirrored edge.');
  const c=mirror.partner[a], d=mirror.partner[b];
  if(mirror.onPlane[a]||mirror.onPlane[b]||new Set([a,b,c,d]).size!==4)
   throw new SculptTopologyRejected('Cannot pair an edge intersecting the mirror plane.');
- const local=new SculptStableFaces(mesh);
- local.splitPair(a,b,c,d);
+ return [a,b,c,d];
+}
+
+// Reference paired edits; live sculpting still requires pair scheduling and undo tests.
+export function splitMirroredSculptEdge(mesh,a,b,options){
+ const edges=pairedMirrorEdge(mesh,a,b,options), local=new SculptStableFaces(mesh);
+ local.splitPair(...edges);
+ const out=local.current();
+ buildAdaptiveMirror(out,options);
+ return out;
+}
+export function collapseMirroredSculptEdge(mesh,a,b,options){
+ const edges=pairedMirrorEdge(mesh,a,b,options), local=new SculptStableFaces(mesh);
+ local.collapsePair(...edges);
  const out=local.current();
  buildAdaptiveMirror(out,options);
  return out;
@@ -356,6 +366,13 @@ export class SculptStableFaces {
   return edges;
  }
  collapse(a,b,{protectMasked=false}={}){
+  return this.#publishCollapses([this.#stageCollapse(a,b,protectMasked)]);
+ }
+ collapsePair(a,b,c,d){
+  if(new Set([a,b,c,d]).size!==4)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
+  return this.#publishCollapses([this.#stageCollapse(a,b,true),this.#stageCollapse(c,d,true)]);
+ }
+ #stageCollapse(a,b,protectMasked){
   const valid=v=>Number.isInteger(v)&&this.#incident[v];
   if(a===b||!valid(a)||!valid(b))throw new RangeError('Edge does not exist.');
   const na=this.#neighbors(a), nb=this.#neighbors(b), count=na.get(b);
@@ -381,12 +398,27 @@ export class SculptStableFaces {
   }
   if(this.#faces.size===removed.size)throw new SculptTopologyRejected('Collapse removes entire surface.');
   const changed=new Set(affected.flatMap(id=>this.#faces.get(id)));
+  return {a,b,midpoint,affected,replacement,uvMid,changed};
+ }
+ #publishCollapses(plans){
+  const changed=new Set(),affected=[],replacement=[];
+  for(const p of plans){
+   for(const v of p.changed){
+    if(changed.has(v))throw new SculptTopologyRejected('Mirrored collapse patches overlap.');
+    changed.add(v);
+   }
+   for(const id of p.affected)affected.push(id);
+   for(const face of p.replacement)replacement.push(face);
+  }
+  if(this.#faces.size-affected.length+replacement.length<=0)throw new SculptTopologyRejected('Collapse removes entire surface.');
   this.replace(affected,replacement);
-  p.set(midpoint,3*a);
-  if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
-  this.#blendColor(a,b,a);
-  if(uvMid)this.#uv.set(uvMid,a*2);
-  this.retireVertex(b);
+  for(const {a,b,midpoint,uvMid} of plans){
+   this.#positions.set(midpoint,3*a);
+   if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
+   this.#blendColor(a,b,a);
+   if(uvMid)this.#uv.set(uvMid,a*2);
+   this.retireVertex(b);
+  }
   return changed;
  }
  split(a,b){

@@ -59,3 +59,24 @@ test('paired splitting deliberately refuses edges sharing the mirror plane',()=>
  assert.throws(()=>adaptive.splitMirroredSculptEdge(mesh,0,1),/mirror plane/i);
  assert.equal(mesh.indices.length,6);
 });
+
+test('paired off-plane collapses retire both ends and preserve matched geometry and alpha',()=>{
+ const mesh=fixture();
+ mesh.colors=Float32Array.from(Array.from({length:32},(_,i)=>i%4===3?(i<4||i>=16&&i<20?.25:.75):0));
+ const out=adaptive.collapseMirroredSculptEdge(mesh,0,1);
+ assert.equal(out.positions.length/3,6);assert.equal(out.indices.length/3,2);
+ assert.deepEqual(Array.from(out.positions.slice(0,3)),[1.5,0,0]);
+ assert.deepEqual(Array.from(out.positions.slice(9,12)),[-1.5,0,0]);
+ assert.equal(out.colors[3],.5);assert.equal(out.colors[15],.5);
+ assert.deepEqual(Array.from(buildAdaptiveMirror(out).partner),[3,4,5,0,1,2]);
+ assert.equal(mesh.positions.length,24);
+});
+test('counterpart mask or overlapping patches reject a paired collapse atomically',()=>{
+ const mesh=fixture();mesh.mask=Float32Array.from([0,0,0,0,0,0,0,1]);
+ const local=new adaptive.SculptStableFaces(mesh);
+ assert.throws(()=>local.collapsePair(0,1,4,5),/masked face/i);
+ assert.throws(()=>local.collapsePair(0,1,2,3),/overlap/i);
+ assert.deepEqual(local.current(),mesh);
+ assert.deepEqual(local.face(0),[0,1,2]);assert.deepEqual(local.face(3),[4,7,6]);
+ assert.throws(()=>adaptive.collapseMirroredSculptEdge(mesh,0,1),/masked face/i);
+});
