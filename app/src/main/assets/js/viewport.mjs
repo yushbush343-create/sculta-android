@@ -1422,6 +1422,7 @@ export class ScultaViewport {
       });
     }
     this.retopo?.sync();
+    this.poseMarks?.sync();
     this.updateVertexMarkerSizes();
     const navigating = this.sculptMode ? this.activePointers.size > 1 : this.activePointers.size > 0;
     if(this.performanceProfile) this.updatePerformance(now,navigating);
@@ -3786,6 +3787,7 @@ export class ScultaViewport {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     this.adaptiveWorker?.dispose();this.adaptiveJob=null;
+    this.poseMarks?.dispose();
     this.limbHandles?.dispose();
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);

@@ -1,0 +1,40 @@
+import * as T from '../vendor/three/build/three.module.js';
+import {measurePoseGeometry} from './character.mjs';
+
+const maxVertices=100000,maxTriangles=200000;
+export function inspectSkinnedPose(mesh){
+  if(!mesh?.isSkinnedMesh||!mesh.skeleton)throw Error('Select a rigged mesh.');
+  const g=mesh.geometry,p=g.attributes.position;
+  const indexCount=g.index?.count??p?.count;
+  if(!p?.count||!indexCount||indexCount%3)throw Error('The rigged mesh needs triangles.');
+  if(p.count>maxVertices||indexCount/3>maxTriangles)throw Error('Pose check supports up to 100,000 vertices and 200,000 triangles.');
+  mesh.parent?.updateWorldMatrix(true,false);
+  mesh.updateMatrixWorld(true);
+  for(const bone of mesh.skeleton.bones)bone.updateWorldMatrix(true,false);
+  const rest=new Float64Array(p.count*3),positions=new Float64Array(p.count*3),v=new T.Vector3();
+  for(let i=0;i<p.count;i++){
+    v.fromBufferAttribute(p,i).toArray(rest,i*3);
+    mesh.getVertexPosition(i,v).toArray(positions,i*3);
+  }
+  const indices=g.index?.array??Uint32Array.from({length:p.count},(_,i)=>i);
+  return {...measurePoseGeometry(rest,positions,indices),positions,vertexCount:p.count,triangleCount:indexCount/3};
+}
+
+export function poseSnapshot(mesh){
+  const attributes=[mesh.geometry.index,mesh.geometry.attributes.position,
+    mesh.geometry.attributes.skinIndex,mesh.geometry.attributes.skinWeight,
+    ...(mesh.geometry.morphAttributes.position??[])];
+  const versions=attributes.map(attr=>attr?.version??attr?.data?.version);
+  const rig=mesh.skeleton, bones=rig.bones.slice(), morphs=(mesh.morphTargetInfluences??[]).slice();
+  const pose=bones.map(b=>[b.parent,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
+  return ()=>{
+    const g=mesh.geometry,live=[g.index,g.attributes.position,g.attributes.skinIndex,
+      g.attributes.skinWeight,...(g.morphAttributes.position??[])];
+    const m=mesh.morphTargetInfluences??[];
+    return mesh.skeleton===rig&&rig.bones.length===bones.length&&
+      live.length===attributes.length&&live.every((a,i)=>a===attributes[i]&&(a?.version??a?.data?.version)===versions[i])&&
+      m.length===morphs.length&&m.every((w,i)=>w===morphs[i])&&
+      bones.every((b,i)=>b===rig.bones[i]&&b.parent===pose[i][0]&&b.position.equals(pose[i][1])&&
+        b.quaternion.equals(pose[i][2])&&b.scale.equals(pose[i][3]));
+  };
+}

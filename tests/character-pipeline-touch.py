@@ -5,6 +5,7 @@ import struct
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
+import re
 from pathlib import Path
 from shutil import which
 from threading import Thread
@@ -167,6 +168,37 @@ try:
         page.tap('#character summary')
         page.select_option('#rig-bone','elbow.L')
         expect(page.locator('#joint-name')).to_have_value('elbow.L')
+        if os.environ.get('SCULTA_POSE_MARKS')=='1':
+            await_capture = """async () => {
+                const T=await import('/vendor/three/build/three.module.js');
+                const original=T.SkinnedMesh.prototype.getVertexPosition;
+                T.SkinnedMesh.prototype.getVertexPosition=function(index,target){
+                    const elbow=this.skeleton?.bones.find(b=>b.userData.scultaBoneId==='elbow.L'||b.name==='elbow.L');
+                    if(elbow){
+                        window.scultaTestElbow=elbow;
+                        T.SkinnedMesh.prototype.getVertexPosition=original;
+                    }
+                    return original.call(this,index,target);
+                };
+            }"""
+            page.evaluate(await_capture)
+            page.tap('[data-joint=inspect]')
+            expect(page.locator('#joint-info')).to_contain_text('marked vertices')
+            page.evaluate("""() => {
+                const b=window.scultaTestElbow;
+                if(!b)throw Error('No elbow sampled');
+                window.scultaTestElbowX=b.position.x;
+                b.position.x+=1.5;
+            }""")
+            page.tap('[data-joint=inspect]')
+            expect(page.locator('#joint-info')).to_have_text(re.compile(r'[1-9]\d* stretched edges.*[1-9]\d* marked vertices'))
+            if screenshot:=os.environ.get('SCULTA_POSE_MARKS_SCREENSHOT'):
+                page.locator('#viewport-canvas').screenshot(path=screenshot)
+            page.evaluate('() => window.scultaTestElbow.position.x=window.scultaTestElbowX')
+            expect(page.locator('#joint-info')).to_contain_text('refresh the markers')
+            page.tap('[data-joint=inspect]')
+            expect(page.locator('#joint-info')).to_contain_text('0 stretched edges')
+            print('PASS real posed-skin strain markers and stale-overlay invalidation',flush=True)
         page.select_option('#rig-bone','hand.L')
         hand_offset=float(page.locator('#joint-x').input_value())
         page.select_option('#rig-bone','hand.R')

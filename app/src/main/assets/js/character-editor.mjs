@@ -5,9 +5,10 @@ import {stamp,evictUndo} from './history.mjs';
 import {faces} from './morph.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
-import {read,createWeightBrush,weightForBone,mirror,diagnose,measurePoseGeometry} from './character.mjs';
+import {read,createWeightBrush,weightForBone,mirror,diagnose} from './character.mjs';
 import {cages} from './retopo.mjs';
 import {fallbackWeightBone} from './weights.mjs';
+import {inspectSkinnedPose,poseSnapshot} from './skinned-pose-diagnostic.mjs';
 
 const el=id=>document.getElementById('joint-'+id);
 const panel=()=>document.getElementById('character');
@@ -181,21 +182,51 @@ function enablePaint(view,mesh,s,save) {
   info('Drag over mesh · blue = zero · red = full. Finish painting to orbit.');
 }
 
-function inspectPose(mesh,s) {
-  const g=mesh.geometry, names=ids(s), {invalid,counts}=diagnose(g,names);
-  const p=g.attributes.position,rest=new Float64Array(p.count*3),posed=new Float64Array(p.count*3),point=new T.Vector3();
-  mesh.updateWorldMatrix(true,true);
-  for(let i=0;i<p.count;i++){
-    point.fromBufferAttribute(p,i).toArray(rest,i*3);
-    mesh.getVertexPosition(i,point).toArray(posed,i*3);
+function inspectPose(view,mesh,s) {
+  view.poseMarks?.dispose();
+  if(view.animationPlaying||view.weights)throw Error('Pause playback and finish weight painting before checking the pose.');
+  const g=mesh.geometry, names=ids(s),report=inspectSkinnedPose(mesh);
+  const {invalid,counts}=diagnose(g,names),bad=new Set();
+  let marked=0;
+  if(report.riskVertices.length){
+    const cap=1000,step=Math.ceil(report.riskVertices.length/cap),points=[];
+    for(let i=0;i<report.riskVertices.length;i+=step){
+      const k=report.riskVertices[i]*3;
+      points.push(report.positions[k],report.positions[k+1],report.positions[k+2]);
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    const material=new T.PointsMaterial({color:0xff5b57,size:6,sizeAttenuation:false,depthWrite:false});
+    material.polygonOffset=true; material.polygonOffsetFactor=-1; material.polygonOffsetUnits=-1;
+    const marker=new T.Points(geometry,material);
+    marker.name='Pose strain preview';
+    marker.raycast=()=>{};
+    marker.matrixAutoUpdate=false;
+    marker.renderOrder=4;
+    const unchanged=poseSnapshot(mesh);
+    view.scene.add(marker);
+    marked=points.length/3;
+    view.poseMarks={
+      sync(){
+        if(view.selectedObject!==mesh||view.animationPlaying||view.weights||!panel().open||
+          !view.riggedMeshes.has(mesh)||!unchanged()){
+          this.dispose();
+          info('Pose changed or preview closed. Check the paused pose again to refresh the markers.');
+          return;
+        }
+        mesh.updateWorldMatrix(true,false);
+        marker.matrix.copy(mesh.matrixWorld);
+        marker.matrixWorldNeedsUpdate=true;
+      },
+      dispose(){marker.removeFromParent();geometry.dispose();material.dispose();view.poseMarks=null;}
+    };
+    view.poseMarks.sync();
   }
-  const indices=g.index?.array??Uint32Array.from({length:p.count},(_,i)=>i);
-  const report=measurePoseGeometry(rest,posed,indices),bad=new Set();
   for(const i of report.riskVertices)for(const bone of read(g,i).keys())if(names[bone])bad.add(names[bone]);
   const labels=items=>items.map(id=>s.bones.get(id)?.name??id).join(', ')||'none';
   info(invalid+' invalid weights · unused bones '+labels(names.filter((_,i)=>!counts[i]))+
     ' · '+report.stretchedEdges+' stretched edges · '+report.compressedEdges+' compressed edges · '+
-    report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad]));
+    report.collapsedFaces+' collapsed faces · '+report.floorDrop.toFixed(3)+' units below rest floor · affected bones '+labels([...bad])+' · '+marked+' marked vertices');
 }
 
 export function bindCharacter(getView,notify,render,save,protectScene) {
@@ -261,7 +292,7 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
         save();
         return;
       }
-      if(action==='inspect') return inspectPose(mesh,s);
+      if(action==='inspect') return inspectPose(view,mesh,s);
       if(action==='paint') {
         if(view.weights) return view.weights.close();
         return enablePaint(view,mesh,s,save);
