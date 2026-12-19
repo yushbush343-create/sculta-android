@@ -47,6 +47,8 @@ const server=http.createServer((req,res)=>{
     const original=this.updateSculptMaskDisplay;
     const geometry=mesh.geometry,context=this.renderer.getContext(),originalDelete=context.deleteBuffer;
     const stats={maskRefreshes:0,disposed:0,gpuDeletes:0};
+    const priorMask=mesh.children.find(child=>child.name==='Sculta Sculpt Mask Preview');
+    const priorMaterial=priorMask?.material;
     const recordDispose=()=>stats.disposed++;
     geometry.addEventListener('dispose',recordDispose);
     this.updateSculptMaskDisplay=function(...a){stats.maskRefreshes++;return original.apply(this,a);};
@@ -54,6 +56,8 @@ const server=http.createServer((req,res)=>{
     try{return applyAdaptive.call(this,mesh,...args);}
     finally{
      stats.indexBytes=geometry.index.array.BYTES_PER_ELEMENT;
+     const nextMask=mesh.children.find(child=>child.name==='Sculta Sculpt Mask Preview');
+     stats.sameMaskShader=Boolean(priorMaterial&&nextMask?.material===priorMaterial);
      this.updateSculptMaskDisplay=original;context.deleteBuffer=originalDelete;
      geometry.removeEventListener('dispose',recordDispose);
      window.adaptiveGpuSwap=stats;
@@ -551,6 +555,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(gpuSwap.disposed,1,JSON.stringify(gpuSwap));
   assert.ok(gpuSwap.gpuDeletes>=4,JSON.stringify(gpuSwap));
   assert.equal(gpuSwap.indexBytes,2,JSON.stringify(gpuSwap));
+  assert.equal(gpuSwap.sameMaskShader,true,JSON.stringify(gpuSwap));
   assert.ok(prepared.normalDiff<1e-6&&prepared.min&&prepared.max&&Math.abs(prepared.radius-prepared.referenceRadius)<1e-8,JSON.stringify(prepared));
   const refined=await mesh();assert.notEqual(refined.idx.length,before.idx.length);
   if(rgb){

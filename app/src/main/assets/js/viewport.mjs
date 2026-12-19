@@ -514,8 +514,7 @@ export class ScultaViewport {
     const valid = mesh?.isMesh && position && mask?.length === position.count;
     const preview = maskPreviews.get(mesh);
     let overlay = preview?.overlay;
-    if (overlay && (!valid || preview.source !== sourceGeometry ||
-        overlay.geometry.getAttribute('position') !== position || overlay.geometry.index !== sourceGeometry.index)) {
+    if (overlay && !valid) {
       overlay.removeFromParent();
       overlay.geometry.dispose();
       overlay.material.dispose();
@@ -532,6 +531,19 @@ export class ScultaViewport {
     }
     // Keep runtime weights out of ordinary GLB extras and Three.js clones.
     Object.defineProperty(mesh.userData, 'scultaMask', { enumerable: false });
+    if (overlay && (preview.source !== sourceGeometry ||
+        overlay.geometry.getAttribute('position') !== position || overlay.geometry.index !== sourceGeometry.index)) {
+      // Rebind a still-valid mask without throwing away the drawn shader.
+      // Only the previous GPU geometry buffers need to be released.
+      const g=overlay.geometry;
+      g.dispose();
+      g.setIndex(sourceGeometry.index);
+      g.setAttribute('position',position);
+      if (g.getAttribute('scultaMask').count !== mask.length)
+        g.setAttribute('scultaMask',new THREE.Float32BufferAttribute(new Float32Array(mask.length),1));
+      preview.source=sourceGeometry;
+      preview.mask=null;
+    }
     if (!overlay) {
       const overlayGeometry = new THREE.BufferGeometry();
       overlayGeometry.setIndex(sourceGeometry.index);
