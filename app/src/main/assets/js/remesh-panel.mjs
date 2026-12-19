@@ -121,7 +121,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        const parallelLabel=data.signMode==='scanline'?' · Scanline signing':data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
+        const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
         const gridLabel=data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';

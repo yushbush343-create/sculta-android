@@ -127,3 +127,17 @@ test('near-surface scanline fallback still obeys the solid-angle budget',()=>{
  assert.throws(()=>meshField.voxelizeSparseMesh(nearSurface,{signMode:'scanline',band:1,maxWindingEvaluations:10}),/fallback winding budget/i);
  assert.throws(()=>meshField.voxelizeSparseMesh(nearSurface,{signMode:'unknown'}),/unknown sparse signing/i);
 });
+
+test('scanline signing picks the cheapest axis for a long thin solid without changing signs',()=>{
+ const source=cube(1.4);
+ for(let i=0;i<source.positions.length;i++)source.positions[i]*=[.45,2.5,.62][i%3];
+ const opts={voxelSize:.16,origin:[.019,-.033,.043],band:2};
+ const winding=meshField.voxelizeSparseMesh(source,opts);
+ const fixed=meshField.voxelizeSparseMesh(source,{...opts,signMode:'scanline',scanAxis:'x'});
+ const auto=meshField.voxelizeSparseMesh(source,{...opts,signMode:'scanline'});
+ assert.equal(auto.scanAxis,'y');assert.equal(fixed.scanAxis,'x');
+ assert.deepEqual([...auto.field.samples()],[...fixed.field.samples()]);
+ assert.deepEqual([...auto.field.samples()],[...winding.field.samples()]);
+ assert.ok(auto.rayTriangleTests<fixed.rayTriangleTests*.45);
+ assert.throws(()=>meshField.voxelizeSparseMesh(source,{...opts,signMode:'scanline',scanAxis:'bad'}),/scanline axis/i);
+});

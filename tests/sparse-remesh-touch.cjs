@@ -48,7 +48,7 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
    const apply=ScultaViewport.prototype.applyRemesh;
    ScultaViewport.prototype.applyRemesh=function(job,result){
-    window.remeshSigning={mode:result.signMode,rays:result.rayTriangleTests,winding:result.windingEvaluations};
+    window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations};
     const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
      workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
     const names=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
@@ -479,6 +479,41 @@ const server=http.createServer((req,res)=>{
    }
    if(process.env.SCULTA_SHELL_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_EXPORT_PATH,glb);
    console.log('PASS separate sparse grids keep both solids, exact history and reopen'+(reduce?' under a shared tight budget':' with UV1 material'));
+  }
+
+  if(process.env.SCULTA_SPARSE_AXIS==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const mesh=new T.Mesh(new T.BoxGeometry(.7,3.8,.9),new T.MeshStandardMaterial());
+    mesh.name='LongSparseAxis';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('LongSparseAxis.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'LongSparseAxis'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const old=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.selectOption('#remesh-density','16');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/Scanline signing \(Y\).*Watertight/}).waitFor();
+   assert.deepEqual(await read(),old);
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const work=await page.evaluate(()=>remeshSigning);
+   assert.equal(work.axis,'y');
+   assert.ok(work.rays>0&&work.rays<200);
+   const geometry=await read();
+   await page.tap('#undo-button');assert.deepEqual(await read(),old);
+   await page.tap('#redo-button');assert.deepEqual(await read(),geometry);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   const data=Buffer.from(await waitSnapshot(),'base64');
+   if(process.env.SCULTA_AXIS_GLB)fs.writeFileSync(process.env.SCULTA_AXIS_GLB,data);
+   console.log('PASS auto scanline axis on a long solid',JSON.stringify(work));
   }
 
   assert.deepEqual(errors,[]);

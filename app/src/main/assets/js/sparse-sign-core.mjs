@@ -31,16 +31,31 @@ export function signSparseBlock(block,triangles){
 
 // One oriented crossing list per grid row. Near-surface and ambiguous rays
 // fall back to solid-angle winding rather than guessing a side.
-export function createScanlineSigner(triangles,maxWindingEvaluations){
- const shiftY=2**-17,shiftZ=shiftY*Math.SQRT2;
+const shiftY=2**-17,shiftZ=shiftY*Math.SQRT2,axisNames=['x','y','z'];
+const range=(triangles,i,axis,shift)=>[
+ Math.ceil(Math.min(triangles[i+axis],triangles[i+3+axis],triangles[i+6+axis])-shift),
+ Math.floor(Math.max(triangles[i+axis],triangles[i+3+axis],triangles[i+6+axis])-shift)
+];
+
+function cheapestScanAxis(triangles){
+ const cost=[0,0,0];
+ for(let i=0;i<triangles.length;i+=9)for(let axis=0;axis<3;axis++){
+  const [a,b]=range(triangles,i,(axis+1)%3,shiftY),[c,d]=range(triangles,i,(axis+2)%3,shiftZ);
+  cost[axis]+=Math.max(0,b-a+1)*Math.max(0,d-c+1);
+ }
+ return cost.indexOf(Math.min(...cost));
+}
+
+export function createScanlineSigner(source,maxWindingEvaluations,requested='auto'){
+ const axis=requested==='auto'?cheapestScanAxis(source):axisNames.indexOf(requested);
+ if(axis<0)throw new RangeError('Unknown sparse scanline axis.');
+ // Cyclic permutation preserves normals and winding orientation.
+ const triangles=axis===0?source:Float64Array.from(source,(_,i)=>source[i-i%3+(i%3+axis)%3]);
  const threshold=4*Math.hypot(shiftY,shiftZ),rows=new Map(),MAX_ROW_VISITS=500000;
  let visits=0,rayTriangleTests=0,windingEvaluations=0;
  const key=(y,z)=>y+':'+z;
  for(let i=0;i<triangles.length;i+=9){
-  const y0=Math.ceil(Math.min(triangles[i+1],triangles[i+4],triangles[i+7])-shiftY);
-  const y1=Math.floor(Math.max(triangles[i+1],triangles[i+4],triangles[i+7])-shiftY);
-  const z0=Math.ceil(Math.min(triangles[i+2],triangles[i+5],triangles[i+8])-shiftZ);
-  const z1=Math.floor(Math.max(triangles[i+2],triangles[i+5],triangles[i+8])-shiftZ);
+  const [y0,y1]=range(triangles,i,1,shiftY),[z0,z1]=range(triangles,i,2,shiftZ);
   visits+=Math.max(0,y1-y0+1)*Math.max(0,z1-z0+1);
   if(visits>MAX_ROW_VISITS)throw new SparseCapacityError('Sparse scanline visit budget exceeded. Use a coarser voxel size.');
   for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){
@@ -89,7 +104,8 @@ export function createScanlineSigner(triangles,maxWindingEvaluations){
    for(let i=0;i<values.length;i++){
     const d=Math.abs(values[i]);
     if(d===0||Number.isNaN(d))continue;
-    const px=x+i%side,py=y+Math.floor(i/side)%side,pz=z+Math.floor(i/(side*side));
+    const qx=x+i%side,qy=y+Math.floor(i/side)%side,qz=z+Math.floor(i/(side*side));
+    const px=axis===0?qx:axis===1?qy:qz,py=axis===0?qy:axis===1?qz:qx,pz=axis===0?qz:axis===1?qx:qy;
     const row=getCrossings(py,pz);
     let inside;
     if(d<=threshold||row?.uncertain)inside=fallback(px,py,pz);
@@ -108,6 +124,7 @@ export function createScanlineSigner(triangles,maxWindingEvaluations){
    }
    return {...block,windingEvaluations:windingEvaluations-before};
   },
+  scanAxis:axisNames[axis],
   get rayTriangleTests(){return rayTriangleTests;}
  };
 }
