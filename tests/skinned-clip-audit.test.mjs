@@ -133,3 +133,24 @@ test('object-only combined audit ignores animation tracks on unrelated siblings'
  assert.equal(result.worldFloorDrop,0);
  assert.equal(scene.position.y,0);
 });
+
+test('combined audit reads the selected mesh’s authored facial keys before checking shape strain',async()=>{
+ const {scene,mesh}=fixture();
+ const {auditRigTimeline}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ const g=mesh.geometry;
+ g.morphTargetsRelative=true;
+ g.morphAttributes.position=[new T.Float32BufferAttribute([0,0,0,3,0,0,0,0,0,0,0,0],3)];
+ mesh.updateMorphTargets();
+ const imported=new T.AnimationClip('Neutral face',1,[new T.NumberKeyframeTrack(mesh.uuid+'.morphTargetInfluences',[0,1],[0,0])]);
+ const facialClip={name:'Authored shape',step:true,keyframes:[{time:0,values:[0]},{time:.137,values:[1]},{time:1,values:[0]}]};
+ const result=await auditRigTimeline(scene,mesh,null,imported,{facialClip});
+ assert.equal(result.facialKeyCount,3);
+ assert.equal(result.peakTime,.137);
+ assert.ok(result.peak.stretchedEdges>0);
+ assert.deepEqual(mesh.morphTargetInfluences,[0]);
+ const outside=await auditImportedPoseClip(scene,mesh,imported);
+ assert.equal(outside.risky,0);
+ const malformed={...facialClip,keyframes:[{time:0,values:[0,1]}]};
+ await assert.rejects(auditRigTimeline(scene,mesh,null,imported,{facialClip:malformed}),/invalid facial pose keys/i);
+ assert.deepEqual(mesh.morphTargetInfluences,[0]);
+});

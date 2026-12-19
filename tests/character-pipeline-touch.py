@@ -253,6 +253,39 @@ try:
                 assert abs((pose[1]-page.evaluate('floorAuditView.modelRoot.position.y'))-.5)<1e-5
                 page.evaluate('restoreObjectAudit()')
                 print('PASS combined scan matches editable object keys overriding imported root motion',flush=True)
+            if os.environ.get('SCULTA_COMBINED_FACE_AUDIT')=='1':
+                page.evaluate('''async()=>{
+                  const T=await import('/vendor/three/build/three.module.js');
+                  const {faces}=await import('/js/morph.mjs');
+                  const view=floorAuditView,mesh=view.selectedObject,g=mesh.geometry,prior=faces.get(mesh);
+                  const previous=g.morphAttributes.position,relative=g.morphTargetsRelative;
+                  const influences=mesh.morphTargetInfluences,dictionary=mesh.morphTargetDictionary;
+                  const delta=new Float32Array(g.attributes.position.count*3);delta[0]=3;
+                  const shape=new T.BufferAttribute(delta,3);shape.name='Audit cheek';
+                  g.morphTargetsRelative=true;
+                  g.morphAttributes.position=[...(previous??[]),shape];
+                  mesh.updateMorphTargets();
+                  const n=mesh.morphTargetInfluences.length,rest=Array(n).fill(0),peak=rest.slice();
+                  peak[n-1]=1;
+                  faces.set(mesh,{...prior,active:0,clips:[{name:'QA face step',step:true,
+                    keyframes:[{time:0,values:rest},{time:.36,values:peak},{time:1,values:rest}]}]});
+                  view.seekAnimation(.1);
+                  window.restoreFaceAudit=()=>{
+                    if(previous)g.morphAttributes.position=previous;else delete g.morphAttributes.position;
+                    g.morphTargetsRelative=relative;mesh.morphTargetInfluences=influences;mesh.morphTargetDictionary=dictionary;
+                    if(prior)faces.set(mesh,prior);else faces.delete(mesh);
+                    view.seekAnimation(0);
+                  };
+                }''')
+                state=page.evaluate('floorAuditView.selectedObject.morphTargetInfluences.slice()')
+                before=page.input_value('#animation-time')
+                page.tap('[data-joint=scan-combined]')
+                expect(page.locator('#joint-scan-info')).to_contain_text('facial keys',timeout=5000)
+                expect(page.locator('#joint-scan-info')).to_contain_text('Peak at 0.360 s')
+                assert page.input_value('#animation-time')==before
+                assert page.evaluate('floorAuditView.selectedObject.morphTargetInfluences.slice()')==state
+                page.evaluate('restoreFaceAudit()')
+                print('PASS combined scan samples the authored facial pose on its shadow rig',flush=True)
             page.evaluate('restoreFloorClip()')
             page.select_option('#rig-bone','elbow.L')
             if os.environ.get('SCULTA_CLIP_FLOOR_JUMP')=='1':

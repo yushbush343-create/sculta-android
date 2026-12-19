@@ -2,6 +2,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import {prepareSkinnedPoseInspection} from './skinned-pose-diagnostic.mjs';
 import {sampleAnimationTrack} from './animation-core.mjs';
 import {driveVolume} from './limb.mjs';
+import {sample as sampleFace} from './morph.mjs';
 import {isSequenceClip} from './strip-composer.mjs';
 
 function rigShadow(root,mesh){
@@ -139,6 +140,19 @@ export async function auditNativeRigKeys(root,mesh,state,options={}){
   return scanPoses(shadow.target,sampleTimes(native.duration,native.authored),native.apply,options);
 }
 
+function facialSampler(target,clip){
+  if(!clip)return null;
+  const {keyframes}=clip,width=target.morphTargetInfluences?.length??0;
+  if(!Array.isArray(keyframes)||keyframes.length>1000)throw Error('Invalid facial pose keys.');
+  if(!keyframes.length)return null;
+  if(!width||keyframes.some((key,i)=>!Number.isFinite(key.time)||key.time<0||
+    i>0&&key.time<=keyframes[i-1].time||!Array.isArray(key.values)||key.values.length!==width||
+    key.values.some(v=>!Number.isFinite(v)||v<0||v>1)))throw Error('Invalid facial pose keys.');
+  const authored=keyframes.map(key=>key.time);
+  return {count:authored.length,duration:authored.at(-1),authored,
+    apply(time){target.morphTargetInfluences=sampleFace(clip,time);}};
+}
+
 function objectSampler({copies},objectTracks){
   const tracks=[],authored=[];
   let duration=0;
@@ -166,21 +180,24 @@ export async function auditRigTimeline(root,mesh,state,clip,options={}){
   const standalone=isSequenceClip(clip);
   const native=state?.tracks&&state.bones&&!standalone?nativeSampler(shadow,state):null;
   const objects=options.objectTracks&&!standalone?objectSampler(shadow,options.objectTracks):null;
+  const face=!standalone?facialSampler(shadow.target,options.facialClip):null;
   const imported=Number.isFinite(clip?.duration)&&clip.duration>0?importedSampler(root,shadow,mesh,clip):null;
   try{
-    const duration=Math.max(native?.duration??0,objects?.duration??0,imported?.duration??0);
+    const duration=Math.max(native?.duration??0,objects?.duration??0,face?.duration??0,imported?.duration??0);
     if(!Number.isFinite(duration)||duration<=0)
-      throw Error('Add rig or object keys, or choose an imported clip that animates the selected rig.');
+      throw Error('Add rig, object or facial keys, or choose a clip that animates the selected rig.');
     const authored=(function*(){
       if(imported)yield* imported.authored();
       if(objects)yield* objects.authored;
+      if(face)yield* face.authored;
       if(native)yield* native.authored;
     })();
     const summary=await scanPoses(shadow.target,sampleTimes(duration,authored),time=>{
       imported?.apply(time);
+      face?.apply(time);
       objects?.apply(time);
       native?.apply(time);
     },options);
-    return {...summary,objectTrackCount:objects?.count??0};
+    return {...summary,objectTrackCount:objects?.count??0,facialKeyCount:face?.count??0};
   }finally{imported?.dispose();}
 }
