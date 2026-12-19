@@ -529,6 +529,56 @@ const server=http.createServer((req,res)=>{
   }
   assert.ok(gltf.images[0].bufferView>=0);
   if(process.env.SCULTA_SPARSE_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,glb);
+  if(process.env.SCULTA_SPARSE_CURVED_MATCH==='1'){
+   const source=await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const g=new T.TorusGeometry(.73,.27,12,28),p=g.attributes.position,uv=g.attributes.uv;
+    // Keep exact neutral seam coordinates for the sparse weld.
+    for(let i=0;i<p.count;i++)for(let k=0;k<3;k++)if(Math.abs(p.array[3*i+k])<1e-7)p.array[3*i+k]=0;
+    let other=uv.clone();
+    for(let i=0;i<uv.count;i++)other.setXY(i,1-uv.getX(i),uv.getY(i));
+    g.setAttribute('uv1',other);
+    const color=new Float32Array(p.count*4);
+    for(let i=0;i<p.count;i++)color.set([.5+p.getX(i)*.4,.5+p.getY(i)*.4,.25,.5+p.getZ(i)*.7],4*i);
+    g.setAttribute('color',new T.BufferAttribute(color,4));
+    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=16;
+    const ctx=canvas.getContext('2d');
+    for(let j=0;j<4;j++)for(let i=0;i<8;i++){ctx.fillStyle='hsl('+((i*41+j*64)%360)+' 72% 55%)';ctx.fillRect(i*4,j*4,4,4);}
+    const texture=new T.CanvasTexture(canvas);texture.channel=1;texture.colorSpace=T.SRGBColorSpace;
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({map:texture,vertexColors:true,transparent:true}));
+    mesh.name='CurvedMatchedTorus';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    const encoded=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
+    await onNativeImport('CurvedMatchedTorus.glb','',encoded);
+    return encoded;
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'CurvedMatchedTorus'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const before=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','24');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/Watertight/i}).waitFor().catch(async error=>{
+    throw Error(await page.locator('#remesh-result').textContent(),{cause:error});
+   });
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const after=await read();
+   assert.equal(after.channel,1);
+   assert.notEqual(after.idx.length,before.idx.length);
+   await page.tap('#undo-button');assert.deepEqual(await read(),before);
+   await page.tap('#redo-button');assert.deepEqual(await read(),after);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   const result=await waitSnapshot();
+   if(process.env.SCULTA_CURVED_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_CURVED_SOURCE_PATH,Buffer.from(source,'base64'));
+   if(process.env.SCULTA_CURVED_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_CURVED_EXPORT_PATH,Buffer.from(result,'base64'));
+   console.log('PASS curved textured torus remesh and exact editor undo/redo');
+  }
   if(process.env.SCULTA_SPARSE_DENSITY==='1'){
    const texturedDensity=process.env.SCULTA_SPARSE_TEXTURED_DENSITY==='1';
    await page.evaluate(async textured=>{
