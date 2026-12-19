@@ -71,10 +71,14 @@ export function buildBody(marks) {
   const parts = [], headH = marks.crown[1] - marks.chin[1], headR = headH * .42, hipX = P('hip.L')[0];
   // Shallower front-to-back cross sections preserve front-view width and joint landmarks.
   const widths=[hipX*1.15,P('waist.L')[0]*1.1,P('chest.L')[0]*1.2,P('shoulder.L')[0]*.85];
-  parts.push(loft(['crotch','waist','chest','shoulder'].map(id=>[0,P(id+'.L')[1],0]),
-    widths.map((width,i)=>[width*[.73,.64,.72,.58][i],width]),[3,3,2]));
-  // The upper neck ends inside the capped chin rather than leaving an open collar.
-  parts.push(tube([0, P('shoulder.L')[1], 0], [0, marks.chin[1] + headH * .08, 0], H * .04, headR * .45, 3, { capEnd: true }));
+  const shoulderY=P('shoulder.L')[1],neckTop=marks.chin[1]+headH*.08,neckR=H*.04;
+  const collarY=shoulderY+Math.min(H*.024,(neckTop-shoulderY)*.45);
+  // Taper the shoulder into a shared collar ring before the capped neck.
+  // The chest and neck stay one surface; the detailed head is still separate.
+  parts.push(loft([...['crotch','waist','chest','shoulder'].map(id=>[0,P(id+'.L')[1],0]),
+    [0,collarY,0],[0,neckTop,0]],
+    [...widths.map((width,i)=>[width*[.73,.64,.72,.58][i],width]),
+      [neckR*.86,neckR],headR*.45],[3,3,2,2,3],{capEnd:true}));
   const head = { chinY: marks.chin[1], headH, headR };
   const surface=buildHead(head);
   head.firstVertex=parts.reduce((n,p)=>n+p.positions.length/3,0);

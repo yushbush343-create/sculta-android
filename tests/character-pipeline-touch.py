@@ -318,10 +318,14 @@ try:
             waist=height*(.625+(.01*.08*.9))
             knee=height*(.28+(.01*.08*.5))
             elbow=height*(.115*1.2+.44*.92*.52)
-            for axis,where in [(1,waist),(1,knee),(0,elbow),(0,-elbow)]:
+            rings=[(1,waist),(1,knee),(0,elbow),(0,-elbow)]
+            if os.environ.get('SCULTA_NECK_TRANSITION')=='1':
+                shoulder=height*(.8125+(.01*.08*.9))
+                rings.append((1,shoulder))
+            for axis,where in rings:
                 ring=[n for (a,b),n in incidence.items() if abs(xyz[3*a+axis]-where)<1e-6 and abs(xyz[3*b+axis]-where)<1e-6]
                 assert len(ring)>=12 and all(n==2 for n in ring),(axis,where,ring)
-            print('PASS waist, knees and elbows use shared edges in the reopened editor GLB',flush=True)
+            print('PASS body stations use shared edges in the reopened editor GLB',flush=True)
         timeline=next(a for a in doc['animations'] if a['name']=='Timeline')
         sampler=timeline['samplers'][next(c for c in timeline['channels'] if c['target']['path']=='translation')['sampler']]
         def values(key,width):

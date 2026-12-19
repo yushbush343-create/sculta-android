@@ -246,6 +246,7 @@ test('generated torso and limb stations meet at shared manifold rings',()=>{
   };
   check(1,marks['waist.L'][1],'waist');
   check(1,marks['chest.L'][1],'chest');
+  check(1,marks['shoulder.L'][1],'torso to neck collar');
   check(1,marks['knee.L'][1],'knees');
   const [shoulder,y]=marks['shoulder.L'],arm=y-marks['wrist.L'][1];
   for(const sign of [1,-1]){
