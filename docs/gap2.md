@@ -2,33 +2,35 @@
 
 Canonical progress tracker. Work exclusively on `gap2`; update this file in every verified development commit. Strike through only completed milestones. Reference algorithms are not production acceptance.
 
+Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the owner's direction, not a completion requirement. Use reproducible comparisons with Blender on matched supported workflows, keep general Android build and project interoperability checks, and document unsupported cases rather than claiming broad Blender parity. Historical device-test notes below describe what was not tested; they are not gates.
+
 ## 25 phases
 
 - [x] 1. ~~Source audit~~
 - [x] 2. ~~Baseline regression tests~~
 - [x] 3. ~~Strict connectivity foundation~~
-- [ ] 4. Spatial acceleration — Android validation pending
+- [ ] 4. Spatial acceleration — benchmark representative supported workflows
 - [x] 5. ~~Reference edge split and collapse~~
 - [x] 6. ~~Reference edge flip and relaxation~~
 - [ ] 7. Brush-local adaptive tessellation — experimental worker and editor path verified; broader compatibility, performance and device gates remain open
-- [ ] 8. Topology validation, undo and redo — verified supported editor history, stale/malformed geometry and eviction gates; broader integration/device acceptance pending
+- [ ] 8. Topology validation, undo and redo — verified supported editor history, stale/malformed geometry and eviction gates; broader integration pending
 - [ ] 9. Sparse volumetric representation — bounded storage, signed-field worker and experimental hierarchical sampling verified; support beyond one closed shell remains open
-- [ ] 10. Surface reconstruction — independent output and opt-in editor worker verified; native device and broader production acceptance pending
+- [ ] 10. Surface reconstruction — independent output and opt-in editor worker verified; broader production acceptance pending
 - [ ] 11. Adaptive resolution and attribute reprojection — masks, face sets, RGB/RGBA and up to eight material slots with supported UV0/UV1 maps; budget-based global grids and separate-shell resolution verified, connected-solid mixed-size output and hierarchical field sampling feeds mixed coarse/fine output with supported textures on closed solids; broader surface transition coverage remains open
 - [ ] 12. Chunk processing — bounded signing, live progress and bitset reconstruction coverage verified; broader streaming pending
-- [ ] 13. Parallel operations — opt-in two-worker winding and Scanline signing with serial fallback verified; native timing and broader parallel paths pending
-- [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; GPU/native memory profiling pending
-- [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior and native acceptance pending
+- [ ] 13. Parallel operations — opt-in two-worker winding and Scanline signing with serial fallback verified; broader parallel paths pending
+- [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; broader memory profiling pending
+- [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior remains
 - [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; native device verification remains in Phase 25
-- [x] 17. ~~Named custom brush settings/stamps and explicit per-project brush portability~~ — uses built-in kernels; native acceptance remains in Phase 25
-- [x] 18. ~~Linear and smooth multires subdivision, dual UV, and retained fine edits~~ — supported editor paths verified; native acceptance remains in Phase 25
+- [x] 17. ~~Named custom brush settings/stamps and explicit per-project brush portability~~ — uses built-in kernels; independent workflow checks remain in Phase 25
+- [x] 18. ~~Linear and smooth multires subdivision, dual UV, and retained fine edits~~ — supported editor paths verified; independent workflow checks remain in Phase 25
 - [ ] 19. Nondestructive sculpt layers
-- [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; native acceptance remains in Phase 25
+- [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; independent workflow checks remain in Phase 25
 - [ ] 21. Anatomical deformation
 - [ ] 22. Automatic quad retopology
 - [ ] 23. Retopology correction and animation validation
 - [ ] 24. Mask, symmetry, deformation, stylus and palm rejection reliability
-- [ ] 25. Integration, APK and physical Android testing
+- [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
 
@@ -46,7 +48,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Reduce index construction allocation: direct insertion, no full dirty-update staging. CPU setup 25/99/407 ms at 50k/250k/1m vertices.~~
 - [x] ~~Reuse active spatial index across strokes with attribute version and buffer invalidation. 1m vertex synthetic cache: 426 ms cold, 0.25 ms for 1000 cache acquisitions.~~
 - [x] ~~Audit direct viewport position writes, component transforms, history, layers, multires and wardrobe: observed writes mark position versions or replace attributes. Clear cache on sculpt exit; reject multiple unseen version increments.~~
-- [ ] Verify viewport frame time and touch on Android (device acceptance remains open).
+- [ ] Compare representative viewport interaction and geometry output against the supported desktop workflows. Physical Android timing is deferred.
 - [x] ~~Walk open and closed vertex fans directly, avoid per-face vector and key allocations when indexing fits exactly, and seed stable face incidence from the validated topology. A warmed 9,409-vertex Cloud A/B reduced the median strict pass from 62.77 to 22.95 ms and the full job from 74.23 to 35.61 ms; at 19,600 vertices the full job went from 210.85 to 118.65 ms. All mesh and render buffers matched exactly. Chromium still rejected duplicate faces, winding conflicts, non-manifold edges and disconnected fans without changes. Repro: `node tests/sculpt-connectivity-bench.mjs c32c9a1`. These are CPU figures, not Tecno frame times.~~
 - [x] ~~Transactional reference edge split: interior/boundary, winding, mask interpolation and strict connectivity validation.~~
 - [x] ~~Transactional reference edge collapse: link condition, conservative boundary protection, face normal checks, compaction and mask interpolation.~~
@@ -312,6 +314,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Roll back an unfinished sculpt or mask gesture when switching mode or symmetry axes. Chromium proved the original pen dab had changed geometry, recovered the exact starting mesh, and ignored the old pointer’s subsequent move and lift. Repro: `SCULTA_PEN_PALM=1 SCULTA_SCULPT_MODE_INTERRUPT=1`.~~
 - [x] ~~Cancel the current mask outline when changing from box to lasso or another shape. Chromium verified the old pointer cannot paint or add history after the switch, and the next pointer uses the new tool. Repro: `SCULTA_PEN_PALM=1 SCULTA_MASK_SHAPE_INTERRUPT=1`.~~
 - [x] ~~Reuse the original spatial query when an ordinary mask dab checks whether it needs a tiny hit-face fallback. On 25,921 vertices and 100 dabs, exact masks matched with 100 queries instead of 200 (47.39→43.44 ms desktop CPU). Chromium verified dense mask paint, exact undo and equivalent picking. Repro: `node scripts/profile-mask-brush.mjs 5e0f536`; browser `SCULTA_LOCAL_MASK_UPLOADS=1 SCULTA_MASK_RAY_INDEX=1 SCULTA_ADAPTIVE_SEGMENTS=96`. This is not an Android benchmark.~~
+- [x] ~~Store only changed mask vertices for box, lasso and mask filters, while honoring hidden-set protection. Chromium verified a two-vertex mirrored box retained 24 bytes of typed-array history instead of 300, with exact undo/redo, lasso erase, and first-mask absence restoration. Repro: `SCULTA_MIRROR_MASK_SHAPE=1 SCULTA_MASK_SPARSE_HISTORY=1 SCULTA_ADAPTIVE_FIRST_MASK=1`.~~
 - [x] ~~Skip normal and bound rebuilds and position-buffer uploads when a sculpt dab moves no vertices. Skip repainting an unchanged mask overlay, while keeping brush feedback. Chromium measured zero redundant normal, sphere and position updates on a fully protected dab. Repro: `SCULTA_MASK_NOOP=1`.~~
 - [x] ~~Grow the pick/cull bounds locally during changing sculpt dabs and recompute tight bounds on release or cancellation. Validate mask buffers without spreading every vertex weight into a new array. Chromium verified conservative containment during a drag, one final sphere scan, exact bounds and undo. Repro: `SCULTA_SCULPT_BOUNDS=1`.~~
 - [x] ~~Recompute dense indexed normals only around moved vertices during warmed sculpt strokes. The local sum matches a full normal pass and falls back on broad dabs or stale buffers. Chromium verified a 4,761-vertex drag, exact undo/reopen, and adjacent mask and pen cases; the drag used one full normal pass instead of six. Repro: `SCULTA_LOCAL_NORMALS=1 SCULTA_ADAPTIVE_SEGMENTS=68`. In the CPU-only 66,049-vertex benchmark, 400 moved vertices took 0.13 ms locally versus 13.54 ms for a full pass, with a 20.91 ms cold setup. Not a GPU upload or Tecno timing improvement claim.~~
@@ -322,9 +325,9 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build and verify side-by-side Android QA v9 from `c834584e3dcd0e2f3783c6089fbec769a1ee896c` with opt-in brush-release refine and the topology history guards.~~ Fresh Android JVM run: 4/4. Verified signer matches v8, alignment, launcher, and all 132 assets byte-for-byte. APK SHA-256: `d9fb47c1e47dfc8f59f895efe48d1ec82d0602afba076d548ad26253967b9af5`. App ID and label are QA-only; no physical Android launch claimed.
 - [x] ~~Build Android QA v10 from `66070b5067336f0503ba9742da18dd02597aa934` with Sparse preview, safe Apply and RGBA transfer.~~ Fresh four Android JVM tests passed; v9-compatible signer, alignment, launcher and all 136 assets verified. APK SHA-256: `aac76f148e63f13940190bf91e87502bad0a0bcecdfa961154fb77ebadb2bcb7`. Side-by-side app ID; source color fixture verified in Chromium.
 - [x] ~~Build Android QA v11 from `83bdff045a28af029c6fbe27cad8e357193dc956` with 30 built-in brushes and UV0-preserving Sparse preview.~~ Fresh four Android JVM tests passed; previous QA signer, alignment, launcher and 142 bundled assets verified. APK SHA-256: `40fd41ee78ce0890f166fd3c9589aa8c99b76330330d22314ece320f277e5cb4`. The browser-verified textured source project is a separate QA fixture.
-- [ ] Install and exercise adaptive refine, Sparse preview, file picker, performance and launch on the physical Tecno. No device was attached.
+- Deferred, not a completion gate: exercise launch, file picking and touch on the physical Tecno. No device was attached. Keep Android build/JVM and browser workflow checks.
 
-Current verification: 906/906 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 906/906 Node tests; experimental adaptive refine is integrated for supported static meshes; larger-mesh budgets and independent comparisons remain open. Generated assets excluded from commits.
 
 
 Android QA v12 was compiled from `b40181e980c61d3dc20d7d8043da9744238fc7ed`. Gradle/JDK 17 passed 4 JVM tests (zero failures/skips); v2 signature matches v11, launcher resolves, and all 143 bundled assets match their inputs. Package `dev.sculta.mobile.gap2qa`, version code 12, SHA-256 `1bb608da6c7b1d6ab958ced35ea2fd80d346b02f91ae7f2878031c0f3595c626`. This build includes sculpt layers and the anatomy/deformation work, not the later guided-quad audit. Physical-device launch and rendering are not verified.

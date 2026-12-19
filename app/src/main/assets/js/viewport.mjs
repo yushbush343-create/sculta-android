@@ -655,15 +655,24 @@ export class ScultaViewport {
 
   replaceMask(next) {
     const mesh=this.selectedObject;
-    const hadMask=Boolean(mesh.userData.scultaMask);
-    const before=mesh.userData.scultaMask?.slice() || new Float32Array(next.length);
+    const current=mesh.userData.scultaMask,hadMask=Boolean(current);
     const locked=lockedVertices(mesh.geometry);
-    for(let i=0;i<next.length;i++) if(locked?.[i]) next[i]=before[i];
-    if(next.every((value,i)=>value===before[i])) return false;
+    let count=0;
+    for(let i=0;i<next.length;i++){
+      const prior=current?.[i]??0;
+      if(locked?.[i])next[i]=prior;
+      if(next[i]!==prior)count++;
+    }
+    if(!count)return false;
+    const vertexIndices=new Uint32Array(count),before=new Float32Array(count),after=new Float32Array(count);
+    for(let i=0,j=0;i<next.length;i++){
+      const prior=current?.[i]??0;
+      if(next[i]===prior)continue;
+      vertexIndices[j]=i;before[j]=prior;after[j++]=next[i];
+    }
     mesh.userData.scultaMask=next;
     this.updateSculptMaskDisplay(mesh);
-    this.recordSculptEdit({mesh,maskEdit:true,hadMask,before,after:next.slice(),
-      vertexIndices:Uint32Array.from({length:next.length},(_,i)=>i)});
+    this.recordSculptEdit({mesh,maskEdit:true,hadMask,before,after,vertexIndices});
     this.hasEdits=true;
     this.onEditChange(this.describeEditState());
     return true;

@@ -567,7 +567,7 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#mask-shape','box');
    const canvas=page.locator('#viewport-canvas');
    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
-   const [x,y,a,b]=await page.evaluate(async()=>{
+   let [x,y,a,b]=await page.evaluate(async()=>{
     const {Vector3}=await import('/vendor/three/build/three.module.js');
     const v=qaView,m=v.selectedObject,r=v.canvas.getBoundingClientRect();
     const p=m.geometry.attributes.position;
@@ -584,8 +584,26 @@ const server=http.createServer((req,res)=>{
    let masked=await mesh();
    assert.equal(masked.mask[a],1);
    assert.equal(masked.mask[b],1,'A box mask should also cover the reflected vertex.');
+   if(process.env.SCULTA_MASK_SPARSE_HISTORY==='1'){
+    const sizes=await page.evaluate(()=>{
+     const e=qaView.sculptUndoHistory.at(-1);
+     return {ids:e.vertexIndices.length,bytes:e.vertexIndices.byteLength+e.before.byteLength+e.after.byteLength};
+    });
+    const changed=masked.mask.filter((v,i)=>v!==old.mask[i]).length;
+    assert.deepEqual(sizes,{ids:changed,bytes:changed*12});
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),old);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),masked);
+    console.log('PASS small mirrored box retains only changed mask weights',sizes);
+   }
    await page.selectOption('#mask-shape','lasso');
    await page.selectOption('#sculpt-mode','erase');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   [x,y]=await page.evaluate(async index=>{
+    const {Vector3}=await import('/vendor/three/build/three.module.js');
+    const v=qaView,m=v.selectedObject,r=v.canvas.getBoundingClientRect(),p=m.geometry.attributes.position;
+    const q=new Vector3().fromBufferAttribute(p,index).applyMatrix4(m.matrixWorld).project(v.camera);
+    return [r.x+(q.x+1)*r.width/2,r.y+(1-q.y)*r.height/2];
+   },a);
    await dispatch('touchStart',-6,-6);
    await dispatch('touchMove',6,-6);await dispatch('touchMove',6,6);await dispatch('touchMove',-6,6);
    await dispatch('touchEnd');
