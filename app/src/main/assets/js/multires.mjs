@@ -222,7 +222,16 @@ function compactLevelDetail(detail){
   return {indices:encode(indices),values:encode(values)};
 }
 
-export function packLevels(state,{compactDetail=false}={}) {
+function matchesInheritedMask({mask,pairs},parent){
+  if(!mask||!parent||mask.length!==parent.length+pairs.length/2)return false;
+  for(let i=0;i<parent.length;i++)if(!Object.is(mask[i],parent[i]))return false;
+  for(let i=0;i<pairs.length;i+=2){
+    if(!Object.is(mask[parent.length+i/2],Math.fround((parent[pairs[i]]+parent[pairs[i+1]])*.5)))return false;
+  }
+  return true;
+}
+
+export function packLevels(state,{compactDetail=false,compactMasks=false}={}) {
   const base=state.levels[0].geometry;
   const attributes={};
   for(const name of LEVEL_ATTRIBUTES) {
@@ -232,12 +241,14 @@ export function packLevels(state,{compactDetail=false}={}) {
   const {materialCount}=state,groups=materialCount?readGroups(base):null;
   if(groups)requireLevelGroups(groups,base.index.count,materialCount);
   const patches=compactDetail?state.levels.map(level=>compactLevelDetail(level.detail)):[];
-  const version=patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
+  const inherit=compactMasks?state.levels.map((level,i)=>i>0&&matchesInheritedMask(level,state.levels[i-1].mask)):[];
+  const version=inherit.some(Boolean)?6:patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
   return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
     ...(groups?{groups,materialCount}:{}),
     levels:state.levels.map(({geometry,detail,mask,method},i)=>({
       regions:saveRegions(geometry),...(method==='smooth'?{method}:{}),
-      ...(patches[i]?{detailSparse:patches[i]}:{detail:detail && encode(detail)}),mask:mask && encode(mask)
+      ...(patches[i]?{detailSparse:patches[i]}:{detail:detail && encode(detail)}),
+      ...(inherit[i]?{maskInherited:true}:{mask:mask && encode(mask)})
     }))};
 }
 
@@ -264,7 +275,7 @@ function unpackCompactDetail(patch,size){
 }
 
 export function unpackLevels(data,{materialCount=0}={}) {
-  if(![1,2,3,4,5].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
+  if(![1,2,3,4,5,6].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
   if(data.version<3&&(data.version===2)!==Boolean(data.attributes?.uv1))
@@ -280,7 +291,7 @@ export function unpackLevels(data,{materialCount=0}={}) {
     geometry.setAttribute(name,new THREE.BufferAttribute(array,attr.width));
   }
   geometry.setIndex(new THREE.BufferAttribute(decode(data.indices,Uint32Array,MAX_TRIANGLES*3/4),1));
-  if(data.version===4||data.version===5&&materialCount){
+  if(data.version===4||data.version>=5&&materialCount){
     if(data.materialCount!==materialCount)throw Error('Subdivision material groups do not match the mesh.');
     requireLevelGroups(data.groups,geometry.index.count,materialCount);
     for(const [start,count,slot] of data.groups)geometry.addGroup(start,count,slot);
@@ -294,7 +305,7 @@ export function unpackLevels(data,{materialCount=0}={}) {
     if(i)subdivide(state,saved.method??'linear');
     const level=state.levels[i], count=level.geometry.attributes.position.count;
     const sparse=saved.detailSparse!==undefined;
-    if(sparse&&(data.version!==5||!i||Object.hasOwn(saved,'detail')))
+    if(sparse&&(data.version<5||!i||Object.hasOwn(saved,'detail')))
       throw Error('Invalid sparse subdivision detail.');
     if(i) {
       level.detail=sparse?unpackCompactDetail(saved.detailSparse,count*3):decode(saved.detail,Float64Array,count*3);
@@ -302,7 +313,10 @@ export function unpackLevels(data,{materialCount=0}={}) {
       updateLevel(state,i,false);
     }
     restoreRegions(level.geometry,saved.regions);
-    if(saved.mask!=null) {
+    if(Object.hasOwn(saved,'maskInherited')){
+      if(data.version!==6||saved.maskInherited!==true||!i||Object.hasOwn(saved,'mask')||!level.mask)
+        throw Error('Invalid inherited subdivision mask.');
+    }else if(saved.mask!=null) {
       level.mask=decode(saved.mask,Float32Array,count);
       if(level.mask.length!==count || !level.mask.every(v=>v>=0 && v<=1)) throw Error('Invalid level mask.');
     }else{

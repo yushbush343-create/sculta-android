@@ -1927,7 +1927,10 @@ const server=http.createServer((req,res)=>{
     const bytes=file.bytes??base64ToBytes(project.sceneSnapshot.data),head=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     const oldLength=head.getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+oldLength)));
     const node=doc.nodes.find(n=>n.extras?.scultaLevels?.groups);
-    for(const group of node.extras.scultaLevels.groups)group[2]=1-group[2];
+    const levels=node.extras.scultaLevels;
+    if(levels.version!==6||levels.levels[1].maskInherited!==true||Object.hasOwn(levels.levels[1],'mask'))
+      throw Error('Grouped snapshot must only store the parent reference for an unchanged fine mask.');
+    for(const group of levels.groups)group[2]=1-group[2];
     const json=new TextEncoder().encode(JSON.stringify(doc)),length=(json.length+3)&~3;
     const output=new Uint8Array(bytes.length-oldLength+length),view=new DataView(output.buffer);
     output.set(bytes.subarray(0,20));output.fill(32,20,20+length);output.set(json,20);
@@ -1963,6 +1966,15 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#level-select','1');
    assert.deepEqual(await mesh(),withLayer);assert.deepEqual(await groups(),fineGroups);
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
+   if(process.env.SCULTA_MULTIRES_LEGACY_SAMPLE){
+    const prior=fs.readFileSync(process.env.SCULTA_MULTIRES_LEGACY_SAMPLE).toString('base64');
+    await page.evaluate(payload=>onNativeImport('qa28-layered-material-levels.scultaproject','',payload),prior);
+    assert.deepEqual(await mesh(),before);assert.deepEqual(await groups(),base);
+    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+    await page.selectOption('#level-select','1');
+    assert.deepEqual(await mesh(),withLayer);assert.deepEqual(await groups(),fineGroups);
+    console.log('PASS QA v28 grouped project loads exactly in the new snapshot reader');
+   }
    console.log('PASS grouped smooth multires, authored layers, texture UVs, exact history, project reopen and GLB');
   }
   const timings=await page.evaluate(()=>window.adaptiveTiming);

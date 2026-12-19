@@ -299,3 +299,31 @@ test('project reopening does not invent a fine-level mask after painting the bas
     assert.equal(restored.levels[1].mask,undefined);
   }
 });
+
+test('only exactly inherited masks use a compact parent reference in multires project snapshots',()=>{
+  const state=startLevels(plane(),Float32Array.of(.125,0,.75,1));
+  subdivide(state);
+  subdivide(state,'smooth');
+  state.levels[2].mask[5]=.105;
+  const saved=packLevels(state,{compactDetail:true,compactMasks:true});
+  assert.equal(saved.version,6);
+  assert.equal(saved.levels[1].maskInherited,true);
+  assert.equal(Object.hasOwn(saved.levels[1],'mask'),false);
+  assert.equal(saved.levels[2].maskInherited,undefined);
+  assert.ok(saved.levels[2].mask);
+  const restored=unpackLevels(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored.levels.map(l=>l.mask),state.levels.map(l=>l.mask));
+  assert.notEqual(restored.levels[0].mask.buffer,restored.levels[1].mask.buffer);
+  assert.deepEqual(restored.levels[2].detail,state.levels[2].detail);
+  const bad=structuredClone(saved);
+  delete bad.levels[0].mask;
+  assert.throws(()=>unpackLevels(bad),/inherited subdivision mask/i);
+  bad.levels[0].mask=saved.levels[0].mask;
+  bad.levels[1].mask=saved.levels[0].mask;
+  assert.throws(()=>unpackLevels(bad),/inherited subdivision mask/i);
+  state.levels[1].mask=undefined;
+  const absent=packLevels(state,{compactDetail:true,compactMasks:true});
+  assert.equal(absent.levels[1].maskInherited,undefined);
+  assert.equal(unpackLevels(absent).levels[1].mask,undefined);
+  assert.deepEqual(unpackLevels(absent).levels[2].mask,state.levels[2].mask);
+});
