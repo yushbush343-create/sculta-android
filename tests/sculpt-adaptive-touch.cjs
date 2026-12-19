@@ -347,6 +347,24 @@ const server=http.createServer((req,res)=>{
     assert.equal(after.p[center+2],plain.p[center+2],'A shape stroke must not bridge a missed ray.');
     assert.notDeepEqual(after,plain,'Both real pointer dabs still apply.');
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    if(process.env.SCULTA_GRAB_RAY_GAP==='1'){
+     await page.selectOption('#sculpt-brush','grab');
+     await page.evaluate(()=>{qaShapeGap=false;});
+     await contact('pointerdown','pen',62,1,-35);
+     await contact('pointermove','pen',62,1,35);
+     await contact('pointerup','pen',62,0,35);
+     assert.notDeepEqual(await mesh(),plain,'A continuous Grab must move geometry.');
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+     const before=await page.evaluate(()=>qaView.sculptUndoHistory.length);
+     await page.evaluate(()=>{qaShapeGap=true;});
+     await contact('pointerdown','pen',62,1,-35);
+     await contact('pointermove','pen',62,1,35);
+     await contact('pointerup','pen',62,0,35);
+     assert.deepEqual(await mesh(),plain,'Grab cannot apply displacement across the break.');
+     assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),before);
+     await page.selectOption('#sculpt-brush','draw');
+     console.log('PASS Grab resets displacement at a missed intermediate ray');
+    }
     await page.evaluate(()=>{
      qaShapeGap=false;
      qaView.updateSculptSettings({spacing:qaOldShapeSpacing});
