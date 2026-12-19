@@ -92,6 +92,14 @@ with sync_playwright() as p:
     bent=angles()
     act('keychain')
     saved=export('scultaproject')
+    if os.environ.get('SCULTA_SWING_CORRECTIVE')=='1':
+        project=json.loads(base64.b64decode(saved))
+        snapshot=base64.b64decode(project['sceneSnapshot']['data'])
+        manifest=json.loads(snapshot[20:20+int.from_bytes(snapshot[12:16],'little')])
+        volume=next(n['extras']['scultaVolume'] for n in manifest['nodes'] if 'scultaVolume' in n.get('extras',{}))
+        from math import hypot
+        assert abs(hypot(*volume['axis'])-1)<1e-5,volume
+        print('PASS corrective rest axis persists in the browser-saved project',flush=True)
     page.evaluate("b=>window.onNativeImport('limb.scultaproject','',b)",saved)
     scene.last.tap()
     page.select_option('#rig-bone','elbow.L')

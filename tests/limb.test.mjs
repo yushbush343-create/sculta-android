@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
-import {match,solve,soften,corrective} from '../app/src/main/assets/js/limb.mjs';
+import {match,solve,soften,corrective,volumeWeight} from '../app/src/main/assets/js/limb.mjs';
 function chain(){
  const bones=[new T.Bone(),new T.Bone(),new T.Bone()];
  bones[0].add(bones[1]); bones[1].add(bones[2]);
@@ -103,4 +103,16 @@ test('a four-segment live chain reaches its target and respects rest swing cones
  const before=incompatible.map(b=>b.quaternion.clone());
  assert.throws(()=>solveRigChain(incompatible,[1,3,0],[null,{rest:nonzero,max:5}]),/conflicts/);
  assert.ok(incompatible.every((b,i)=>b.quaternion.equals(before[i])));
+});
+
+test('new joint correctives follow swing, not axial roll, even with a rotated rest frame',()=>{
+ const x=new T.Vector3(1,0,0),z=new T.Vector3(0,0,1);
+ const home=new T.Quaternion().setFromAxisAngle(z,.35);
+ const rest={restTransform:{quaternion:home.toArray()}}, cfg={amount:.8,axis:x.toArray()};
+ const twist=new T.Quaternion().setFromAxisAngle(x,Math.PI/2);
+ const bend=new T.Quaternion().setFromAxisAngle(z,Math.PI/4);
+ assert.ok(volumeWeight(cfg,rest,home.clone().multiply(twist))<1e-8);
+ assert.ok(Math.abs(volumeWeight(cfg,rest,home.clone().multiply(bend))- .4)<1e-8);
+ assert.ok(Math.abs(volumeWeight(cfg,rest,home.clone().multiply(bend).multiply(twist))-.4)<1e-8);
+ assert.ok(Math.abs(volumeWeight({amount:.8},rest,home.clone().multiply(twist))-.8)<1e-8,'legacy saved angular drive');
 });

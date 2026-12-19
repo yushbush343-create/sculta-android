@@ -191,8 +191,21 @@ export function corrective(g,zone){
   return delta;
 }
 
+export function validVolumeAxis(axis){
+  return Array.isArray(axis)&&axis.length===3&&axis.every(Number.isFinite)&&Math.abs(Math.hypot(...axis)-1)<1e-5;
+}
+
 export function volumeWeight(config,rest,quaternion){
-  const angle=quaternion.angleTo(new Quaternion().fromArray(rest.restTransform.quaternion));
+  const home=new Quaternion().fromArray(rest.restTransform.quaternion);
+  // Old projects retain the angular behavior with which their animation was authored.
+  let angle;
+  if(config.axis){
+    const before=V().fromArray(config.axis);
+    const after=before.clone().applyQuaternion(quaternion);
+    before.applyQuaternion(home);
+    const alignment=before.dot(after);
+    angle=Math.atan2(before.cross(after).length(),alignment);
+  }else angle=quaternion.angleTo(home);
   return clamp(config.amount,0,1)*Math.min(1,angle/(Math.PI/2));
 }
 
@@ -210,11 +223,18 @@ export function setVolume(mesh,state,chain,amount){
   if(mesh.morphTargetInfluences?.length&&!mesh.userData.scultaVolume)
     throw Error('Use a mesh without facial or imported morph targets.');
   const delta=amount?corrective(g,jointZone(mesh,chain)):null;
+  let axis;
+  if(delta){
+    const end=state.rig.bones.find(b=>b.id===chain[2].userData.scultaBoneId);
+    if(!end)throw Error('Missing joint end in the rest pose.');
+    axis=V().fromArray(end.restTransform.position).normalize().toArray();
+    if(!validVolumeAxis(axis))throw Error('Joint needs a nonzero rest axis.');
+  }
   g.dispose();
   if(delta){
     g.morphTargetsRelative=true;
     g.morphAttributes.position=[delta];
-    mesh.userData.scultaVolume={id:chain[1].userData.scultaBoneId,amount};
+    mesh.userData.scultaVolume={id:chain[1].userData.scultaBoneId,amount,axis};
     mesh.updateMorphTargets();
     driveVolume(mesh,state);
   }else{
