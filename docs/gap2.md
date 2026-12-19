@@ -88,7 +88,10 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Anatomy tools.
 - [ ] Automatic retopology and animation validation.
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
-- [ ] Full APK and physical Android verification.
+- [x] ~~Build debug APK from `993dcd03d69ea97ff0369602c4d60c39484f083c` with Gradle 8.9, JDK 17 and SDK/Build Tools 35. Verify 4 Android JVM tests, signature, alignment, launcher and all 131 bundled assets.~~
+- [x] ~~Keep a side-by-side QA APK with the same assets and application ID `dev.sculta.mobile.gap2qa`.~~ APK SHA-256: `4ae0ce38b6c17f18fdf156aea528ccf5147810c05dce159456cec45dfcd2258e`; QA-only label and app ID are not repo modifications.
+- [x] ~~Check browser regression workflows for surface modeling, masked sculpt layers, project save/reopen, rigging and animated FBX; independently reopen the FBX in Blender and verify 17 bones and animation.~~
+- [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
 Current verification: 601/601 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 
