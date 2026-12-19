@@ -258,7 +258,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    if(mixedCells&&!localShells&&shellGroups(job.source).groups.length!==1)
     throw Error('Mixed-size cells require one connected closed shell.');
    if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
-   if(adaptiveDensity&&job.uvCharts?.internalSeams)throw Error('Textured reduction needs seams that separate UV islands. Turn it off for wrapped seams.');
+   if(adaptiveDensity&&job.uvCharts?.internalSeams&&job.uvCharts.chartCount!==1)throw Error('Textured reduction needs a single chart when the source has wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    let prepared,rawTriangles,mixedStats;
@@ -273,7 +273,9 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     options.onProgress({stage:'surface',completed:0,total:1});
     const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
     rawTriangles=raw.indices.length/3;
-    if(job.uvCharts){
+    if(job.uvCharts?.internalSeams){
+     prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
+    }else if(job.uvCharts){
      job.projection=createSurfaceProjection(parts,projectionBudget);
      prepared=await fitChartedSparseBudget(raw,budget,band.voxelSize,
        sampleSparseUvCharts(parts[0],raw,job.uvCharts.triangleChart,job.projection),job.uvCharts.chartCount);

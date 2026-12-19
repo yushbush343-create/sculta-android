@@ -372,3 +372,22 @@ test('wrapped source neighbors preserve a seam jump smaller than half a UV unit'
  assert.equal(output.uv[output.indices[0]*2],Math.fround(.1));
  assert.equal(output.uv[output.indices[3]*2],Math.fround(.4));
 });
+
+test('wrapped-chart reduction can reach a tighter budget without changing closed torus topology',async()=>{
+ const g=new T.TorusGeometry(.73,.27,12,28);
+ const p=Float32Array.from(g.attributes.position.array,v=>Math.abs(v)<1e-7?0:v);
+ const uv=g.attributes.uv.array,uvAlt=Float32Array.from(uv,(v,i)=>i%2?v:1-v);
+ const out=await sparse.runSparsePreviewInWorker([{positions:p,indices:Uint32Array.from(g.index.array),uv,uvAlt}],16,3000,true,
+   {signMode:'scanline',adaptiveDensity:true});
+ assert.equal(out.indices.length/3,3000);
+ assert.equal(out.uv.length,out.uvAlt.length);
+ assert.ok(out.wrappedUvSeams>0);
+ const positions=[],ids=new Map(),indices=Uint32Array.from(out.indices,i=>{
+  const point=out.positions.slice(3*i,3*i+3),key=point.join(',');
+  if(!ids.has(key)){ids.set(key,ids.size);positions.push(...point);}
+  return ids.get(key);
+ });
+ const topology=buildSculptConnectivity(Float32Array.from(positions),indices);
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,0);
+});

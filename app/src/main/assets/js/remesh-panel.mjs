@@ -140,7 +140,8 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const uvNotice=data.wrappedUvSeams
           ? ' · Wrapped UV seams detected. '+(data.mixedCells
             ? 'Mixed cells can shift textures; compare with Mixed-size surface cells off.'
-            : 'Check texture alignment before applying.')
+            : adaptiveDensity?'Detail reduction can shift the seam; check the texture before applying.'
+              :'Check texture alignment before applying.')
           : '';
         report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvNotice}`);
       };

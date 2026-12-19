@@ -563,6 +563,10 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#remesh-density',curvedDensity);
    await page.selectOption('#remesh-sign-mode','scanline');
    if(process.env.SCULTA_CURVED_MIXED==='1')await page.check('#remesh-mixed-cells');
+   if(process.env.SCULTA_CURVED_BUDGET){
+    await page.fill('#remesh-budget',process.env.SCULTA_CURVED_BUDGET);
+    await page.check('#remesh-adaptive');
+   }
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/Watertight/i}).waitFor().catch(async error=>{
     throw Error(await page.locator('#remesh-result').textContent(),{cause:error});
@@ -571,6 +575,7 @@ const server=http.createServer((req,res)=>{
     const advisory=await page.locator('#remesh-result').textContent();
     assert.match(advisory,/Wrapped UV seams detected/);
     if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/Mixed cells can shift textures/);
+    if(process.env.SCULTA_CURVED_BUDGET)assert.match(advisory,/Detail reduction can shift the seam/);
     assert.equal(await page.locator('#remesh-apply').isEnabled(),true);
    }
    await page.tap('#remesh-apply');
@@ -578,6 +583,7 @@ const server=http.createServer((req,res)=>{
    const after=await read();
    assert.equal(after.channel,1);
    assert.notEqual(after.idx.length,before.idx.length);
+   if(process.env.SCULTA_CURVED_BUDGET)assert.equal(after.idx.length/3,Number(process.env.SCULTA_CURVED_BUDGET));
    await page.tap('#undo-button');assert.deepEqual(await read(),before);
    await page.tap('#redo-button');assert.deepEqual(await read(),after);
    await page.evaluate(()=>{window.snapshot=null;});
