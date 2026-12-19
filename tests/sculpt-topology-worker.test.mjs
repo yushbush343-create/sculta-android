@@ -50,3 +50,16 @@ test('worker reports when a tighter output capacity prevents a topology pass',()
  assert.equal(out.render,undefined);
  assert.throws(()=>runTopologyJob({mesh,options:{...options,maxTriangles:40001}}),/worker capacity limit/i);
 });
+
+test('worker transfers independent RGB buffers and returns interpolated colors',async()=>{
+ const mesh={...square(),colors:Float32Array.from([1,0,0,0,1,0,0,0,1,1,1,1])};
+ const port=new TestWorker(),client=new SculptTopologyWorker(()=>port);
+ const task=client.run(mesh,{center:[.5,.5,0],radius:.15,targetLength:.4,maxOperations:1});
+ assert.notEqual(port.packet.mesh.colors,mesh.colors);
+ assert.equal(mesh.colors.byteLength,48);
+ port.answer({id:port.packet.id,result:runTopologyJob(port.packet)});
+ const out=await task;
+ assert.equal(out.operations,1);
+ assert.deepEqual(Array.from(out.mesh.colors.slice(-3)),[.5,0,.5]);
+ client.dispose();
+});

@@ -80,6 +80,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Colab profiling on 9,409 vertices: three software-renderer touch runs measured median 35.9 ms mesh apply, 376 ms click-to-result, and 223 ms worst frame gap. Worker-only staging with the unused rebuild still present measured 175.4/431/291 ms in three runs. Not a Tecno benchmark; undo still prepares render buffers on demand.~~
 - [x] ~~Keep adaptive output within the worker’s 20,000-vertex/40,000-triangle limits. Skip splits that would overflow; safe collapses may free room for a later split. Test unchanged capped input and mixed edits at the cap.~~
 - [x] ~~Cancel an active refine job immediately when sculpt mode/symmetry changes or another sculpt edit commits. Verify mode and mask interruption with real Chromium worker jobs, retaining the user’s new mask and exact geometry.~~
+- [x] ~~Preserve normalized per-vertex RGB through stable topology splits and collapses, worker transfers, and exact delta undo/redo. Legacy reference operations still reject attributes they cannot preserve.~~
+- [ ] Expose normalized RGB preservation in the viewport; UVs, alpha and symmetry remain unsupported.
 - [ ] Extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
@@ -94,5 +96,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Check browser regression workflows for surface modeling, masked sculpt layers, project save/reopen, rigging and animated FBX; independently reopen the FBX in Blender and verify 17 bones and animation.~~
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 601/601 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 604/604 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

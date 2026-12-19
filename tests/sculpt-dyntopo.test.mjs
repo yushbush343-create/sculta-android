@@ -255,3 +255,26 @@ test('an accepted collapse makes capacity available for a later split',()=>{
  assert.equal(out.mesh.indices.length/3,3);
  buildSculptConnectivity(out.mesh.positions,out.mesh.indices);
 });
+
+test('adaptive split and collapse interpolate normalized RGB without modifying the source',()=>{
+ const mesh={...square(),colors:Float32Array.from([1,0,0,0,1,0,0,0,1,1,1,1])};
+ const split=tessellateSculptRegion(mesh,{center:[.5,.5,0],radius:.15,targetLength:.4,maxOperations:1});
+ assert.equal(split.operations,1);
+ assert.deepEqual(Array.from(split.mesh.colors.slice(-3)),[.5,0,.5]);
+ assert.deepEqual(split.mesh.colors.slice(0,12),mesh.colors);
+ const local=new SculptStableFaces(mesh);
+ local.collapse(0,1);
+ assert.deepEqual(Array.from(local.current().colors),[.5,.5,0,0,0,1,1,1,1]);
+ assert.deepEqual(Array.from(mesh.colors.slice(0,3)),[1,0,0]);
+ assert.throws(()=>new SculptStableFaces({...mesh,colors:new Float32Array(9)}),/RGB colors/i);
+ assert.throws(()=>new SculptStableFaces({...mesh,colors:Float32Array.from([...mesh.colors.slice(0,11),NaN])}),/RGB colors/i);
+ assert.throws(()=>splitSculptEdge(mesh,0,2),/unsupported topology attributes/i);
+});
+
+test('delta history restores RGB alongside topology and masks',()=>{
+ const mesh={...square(),colors:Float32Array.from([1,0,0,0,1,0,0,0,1,1,1,1]),mask:new Float32Array(4)};
+ const next=tessellateSculptRegion(mesh,{center:[.5,.5,0],radius:.15,targetLength:.4,maxOperations:1}).mesh;
+ const history=new dyn.SculptTopologyDeltaHistory(mesh);
+ history.commit(next);
+ assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),next);
+});

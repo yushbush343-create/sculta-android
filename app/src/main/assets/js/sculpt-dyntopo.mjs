@@ -8,6 +8,14 @@ function validateMesh(mesh) {
   if(mask!=null && (!(mask instanceof Float32Array)||mask.length!==positions.length/3||!mask.every(v=>Number.isFinite(v)&&v>=0&&v<=1))) throw new TypeError('Invalid mask.');
   return buildSculptConnectivity(positions,indices);
 }
+// Keep the old reference operations strict; only stable adaptive edits support RGB.
+function validateAdaptiveMesh(mesh){
+ if(!mesh||!Object.hasOwn(mesh,'colors'))return validateMesh(mesh);
+ const {colors,...base}=mesh;
+ if(!(colors instanceof Float32Array)||colors.length!==base.positions?.length||
+   !colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw new TypeError('Invalid normalized RGB colors.');
+ return validateMesh(base);
+}
 export function splitSculptEdge(mesh,a,b) { return splitValidated(mesh,a,b,validateMesh(mesh),validateMesh); }
 function splitValidated(mesh,a,b,validated,check) {
   const topology=validated, {positions,indices,mask}=mesh;
@@ -161,8 +169,8 @@ export function improveSculptEdges(mesh,{center,radius,maxOperations=8}={}){
 }
 
 // Reference snapshot history; bounded by entry count and retained typed-array bytes.
-const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0);
-function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();return out;}
+const topologyBytes=mesh=>mesh.positions.byteLength+mesh.indices.byteLength+(mesh.mask?.byteLength??0)+(mesh.colors?.byteLength??0);
+function cloneTopologyMesh(mesh){const out={positions:mesh.positions.slice(),indices:mesh.indices.slice()};if(mesh.mask)out.mask=mesh.mask.slice();if(mesh.colors)out.colors=mesh.colors.slice();return out;}
 export class SculptTopologyHistory {
  #past=[]; #future=[]; #mesh; #limit; #maxBytes;
  constructor(mesh,limit=8,maxBytes=64*1024*1024){if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new RangeError('Invalid history byte limit.');if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');validateMesh(mesh);if(topologyBytes(mesh)>maxBytes)throw new RangeError('Mesh exceeds history byte limit.');this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;this.#maxBytes=maxBytes;}
@@ -202,6 +210,7 @@ export function createSculptTopologyDelta(before,after){
   ['positions',topologyBufferDelta(before.positions,after.positions,Float32Array)],
   ['indices',topologyBufferDelta(before.indices,after.indices,Uint32Array)],
   ['mask',topologyBufferDelta(before.mask,after.mask,Float32Array)],
+  ['colors',topologyBufferDelta(before.colors,after.colors,Float32Array)],
  ];
 }
 export function applySculptTopologyDelta(mesh,fields,direction){
@@ -220,7 +229,7 @@ export class SculptTopologyDeltaHistory {
  constructor(mesh,limit=8,maxBytes=64*1024*1024){
   if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new RangeError('Invalid history byte limit.');
   if(!Number.isInteger(limit)||limit<1||limit>128)throw new RangeError('Invalid history limit.');
-  validateMesh(mesh);
+  validateAdaptiveMesh(mesh);
   if(topologyBytes(mesh)>maxBytes)throw new RangeError('Mesh exceeds history byte limit.');
   this.#mesh=cloneTopologyMesh(mesh);this.#limit=limit;this.#maxBytes=maxBytes;
  }
@@ -229,7 +238,7 @@ export class SculptTopologyDeltaHistory {
  }
  current(){return cloneTopologyMesh(this.#mesh);}
  commit(mesh){
-  validateMesh(mesh);
+  validateAdaptiveMesh(mesh);
   if(topologyBytes(mesh)>this.#maxBytes)throw new RangeError('Mesh exceeds history byte limit.');
   const fields=createSculptTopologyDelta(this.#mesh,mesh);
   if(fields.every(([,d])=>!d.runs.length&&d.before===d.after))return this.current();
@@ -304,10 +313,10 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #incident; #next=0; #positions; #mask; #liveCount;
+ #faces=new Map(); #incident; #next=0; #positions; #mask; #colors; #liveCount;
  constructor(mesh){
-  const t=validateMesh(mesh);
-  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();
+  const t=validateAdaptiveMesh(mesh);
+  this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();
   this.#incident=Array.from({length:mesh.positions.length/3},()=>new Set());
   this.#liveCount=this.#incident.length;
   for(const face of t.faces)this.#insert(face);
@@ -352,6 +361,7 @@ export class SculptStableFaces {
   this.replace(affected,replacement);
   p.set(midpoint,3*a);
   if(this.#mask)this.#mask[a]=(this.#mask[a]+this.#mask[b])/2;
+  this.#blendColor(a,b,a);
   this.retireVertex(b);
   return changed;
  }
@@ -377,13 +387,18 @@ export class SculptStableFaces {
    const capacity=Math.max(m+1,Math.ceil(m*1.5));
    this.#positions=new Float32Array(3*capacity);this.#positions.set(p);
    if(this.#mask){const prev=this.#mask;this.#mask=new Float32Array(capacity);this.#mask.set(prev);}
+   if(this.#colors){const prev=this.#colors;this.#colors=new Float32Array(capacity*3);this.#colors.set(prev);}
   }
   this.#incident.push(new Set());
   try{this.replace(faces,replacements);}catch(error){this.#incident.pop();throw error;}
   this.#liveCount++;
   this.#positions.set(mid,3*m);
   if(this.#mask)this.#mask[m]=(this.#mask[a]+this.#mask[b])/2;
+  this.#blendColor(a,b,m);
   return new Set(replacements.flat());
+ }
+ #blendColor(a,b,target){
+  if(this.#colors)for(let k=0;k<3;k++)this.#colors[target*3+k]=(this.#colors[a*3+k]+this.#colors[b*3+k])/2;
  }
  candidates(center,radius,targetLength,vertices){
   const p=this.#positions,candidates=[], seen=vertices?new Set():null;
@@ -407,15 +422,17 @@ export class SculptStableFaces {
  current(){
   const count=this.#liveCount;
   const positions=new Float32Array(count*3), indices=new Uint32Array(this.#faces.size*3), remap=new Int32Array(this.#incident.length);
-  const mask=this.#mask?new Float32Array(count):null;
+  const mask=this.#mask?new Float32Array(count):null, colors=this.#colors?new Float32Array(count*3):null;
   let to=0;
   for(let v=0;v<this.#incident.length;v++)if(this.#incident[v]){
    remap[v]=to;positions.set(this.#positions.subarray(3*v,3*v+3),3*to);
-   if(mask)mask[to]=this.#mask[v];to++;
+   if(mask)mask[to]=this.#mask[v];
+   if(colors)colors.set(this.#colors.subarray(3*v,3*v+3),3*to);
+   to++;
   }
   let at=0;
   for(const face of this.#faces.values())for(const v of face)indices[at++]=remap[v];
-  return mask?{positions,indices,mask}:{positions,indices};
+  return {positions,indices,...(mask?{mask}:{}),...(colors?{colors}:{})};
  }
  #insert(face){const id=this.#next++,copy=Array.from(face);this.#faces.set(id,copy);for(const v of copy)this.#incident[v].add(id);return id;}
  face(id){return this.#faces.get(id)?.slice()??null;}
