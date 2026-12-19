@@ -90,3 +90,15 @@ test('mixed-size extraction from compact hierarchical crossings keeps the same w
  assert.deepEqual(geometry(a),geometry(b));
  assert.throws(()=>reconstructSparseMixedCells(reduced.field,{...settings,candidateCells:[reduced.cells[0],reduced.cells[0]]}),/duplicate/i);
 });
+
+test('compacting adaptive blocks reduces field bytes without changing any sampled corner or mesh',()=>{
+ const positions=Float32Array.of(-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1);
+ const indices=Uint32Array.of(0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5);
+ const mesh={positions,indices},settings={voxelSize:.125,certifiedPlanes:true,mergeCoplanarPairs:true};
+ const raw=adaptive.sampleAdaptiveMesh(mesh,settings),compact=adaptive.sampleAdaptiveMesh(mesh,{...settings,compactBlocks:true});
+ assert.ok(compact.stats.compactedBlocks>0);
+ assert.ok(compact.stats.fieldBytes<raw.stats.fieldBytes*.7);
+ assert.equal(compact.stats.rawFieldBytes,raw.stats.fieldBytes);
+ assert.deepEqual(compact.cells,raw.cells);
+ assert.deepEqual([...compact.field.samples()],[...raw.field.samples()]);
+});

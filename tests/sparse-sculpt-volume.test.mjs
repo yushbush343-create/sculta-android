@@ -94,3 +94,41 @@ test('minimum-distance writes retain the closest Float32 sample and enforce the 
  assert.equal(field.get(-1,-1,-1),.25);
  assert.equal(field.stats.samples,1);
 });
+
+test('compact signed chunks cut allocation while preserving ordered reads and lazy edits',()=>{
+ const field=new storage.SparseSculptVolume({maxChunks:4});
+ for(const [x,y,z,d] of [[-8,-8,-8,-.45],[-1,-5,-2,0],[-8,-2,-3,.6],[1,2,3,-1],[7,7,7,3]])
+  field.set(x,y,z,d);
+ const before=field.stats,values=[...field.samples()],chunks=[...field.chunks()];
+ assert.equal(field.compactSparseBlocks(),2);
+ assert.equal(field.compactSparseBlocks(),0);
+ assert.ok(field.stats.allocatedBytes<before.allocatedBytes*.2);
+ assert.equal(field.stats.samples,before.samples);
+ assert.deepEqual([...field.samples()],values);
+ assert.deepEqual([...field.chunks()],chunks);
+ assert.equal(field.get(-7,-8,-8),undefined);
+ assert.equal(field.get(-1,-5,-2),0);
+ assert.equal(field.setMin(-8,-8,-8,0),false);
+ assert.ok(field.stats.allocatedBytes<before.allocatedBytes*.2);
+ assert.equal(field.setMin(-8,-8,-8,-1),true);
+ assert.equal(field.get(-8,-8,-8),-1);
+ assert.equal(field.clear(7,7,7),true);
+ assert.equal(field.clear(7,7,7),false);
+ assert.equal(field.stats.samples,4);
+});
+
+test('compact chunks accept valid sign-only updates without widening or mutating on failure',()=>{
+ const field=new storage.SparseSculptVolume();
+ field.set(0,0,0,.25);field.set(7,7,7,-.75);
+ field.compactSparseBlocks();
+ const before=field.stats.allocatedBytes,snapshot=[...field.chunks()][0];
+ snapshot.values[0]=-.25;snapshot.values[511]=.75;
+ field.applyBlockSigns(snapshot);
+ assert.equal(field.stats.allocatedBytes,before);
+ assert.equal(field.get(0,0,0),-.25);
+ assert.equal(field.get(7,7,7),.75);
+ snapshot.values[0]=.25;snapshot.values[511]=.7;
+ assert.throws(()=>field.applyBlockSigns(snapshot),/sample magnitude/i);
+ assert.equal(field.get(0,0,0),-.25);
+ assert.equal(field.get(7,7,7),.75);
+});

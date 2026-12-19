@@ -64,7 +64,7 @@ export function sampleAdaptiveCrossings(sample,{origin,size,maxSamples=MAX_SAMPL
 
 // Independently verified mesh oracle. This produces exact crossing corners
 // rather than pretending to be a complete narrow band for legacy extraction.
-export function sampleAdaptiveMesh(mesh,{voxelSize=1,origin=[0,0,0],size=32,maxChunks=512,maxSamples,maxNodes,certifiedPlanes=false,mergeCoplanarPairs=false}={}){
+export function sampleAdaptiveMesh(mesh,{voxelSize=1,origin=[0,0,0],size=32,maxChunks=512,maxSamples,maxNodes,certifiedPlanes=false,mergeCoplanarPairs=false,compactBlocks=false}={}){
  if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||
    !Array.from(origin).every(Number.isFinite))throw new RangeError('Invalid adaptive mesh grid transform.');
  if(!Number.isInteger(size)||size<2||size>128||(size&(size-1)))
@@ -103,6 +103,7 @@ export function sampleAdaptiveMesh(mesh,{voxelSize=1,origin=[0,0,0],size=32,maxC
    for(const [i,[a,b,c]] of OFFSETS.entries())field.set(x+a,y+b,z+c,corners[i]);
   }
  });
- return {...result,field,origin:origin.slice(),voxelSize,stats:{...result.stats,
+ const rawFieldBytes=field.stats.allocatedBytes,compactedBlocks=compactBlocks?field.compactSparseBlocks():0;
+ return {...result,field,origin:origin.slice(),voxelSize,stats:{...result.stats,rawFieldBytes,fieldBytes:field.stats.allocatedBytes,compactedBlocks,
   ...projection.stats(),certificateVisits:certifyPlane?.visits??0,rayTriangleTests:scanner.rayTriangleTests,windingEvaluations:scanner.windingEvaluations}};
 }

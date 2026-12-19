@@ -50,6 +50,7 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.applyRemesh=function(job,result){
     window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations,alternate:result.alternateQueries};
     window.remeshProjection=result.projectionStats;
+    window.remeshHierarchy=result.hierarchicalStats;
     const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
      workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
     const names=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
@@ -151,6 +152,11 @@ const server=http.createServer((req,res)=>{
    const result=await read();
    assert.ok(result.idx.length>original.idx.length);
    if(hierarchical)assert.equal(result.idx.length/3,combined?1164:3072);
+   if(process.env.SCULTA_REQUIRE_COMPACT_FIELD==='1'){
+    const stats=await page.evaluate(()=>remeshHierarchy);
+    assert.ok(stats.compactedBlocks>0&&stats.fieldBytes<stats.rawFieldBytes*.7,JSON.stringify(stats));
+    console.log('Adaptive field bytes:',stats.rawFieldBytes,'to',stats.fieldBytes);
+   }
    assert.ok(result.mask.length===result.p.length/3&&result.channels===4);
    assert.ok(result.mask.every((m,i)=>Math.abs(m-(result.p[3*i]+1)/2)<.01));
    if(keepTexture){

@@ -23,6 +23,40 @@ function shared(array){
  return typeof SharedArrayBuffer!=='undefined'&&array.buffer instanceof SharedArrayBuffer;
 }
 
+function bitCount(n){
+ n-=n>>>1&0x55555555;
+ n=(n&0x33333333)+(n>>>2&0x33333333);
+ return ((n+(n>>>4)&0x0f0f0f0f)*0x01010101)>>>24;
+}
+function packedEntries(chunk,visit){
+ let slot=0;
+ for(let w=0;w<chunk.bits.length;w++){
+  let bits=chunk.bits[w];
+  while(bits){
+   const bit=bits&-bits,index=w*32+31-Math.clz32(bit);
+   visit(index,slot++);
+   bits^=bit;
+  }
+ }
+}
+function denseValues(chunk){
+ if(chunk.values)return chunk.values.slice();
+ const values=new Float32Array(CELLS).fill(NaN);
+ packedEntries(chunk,(index,slot)=>{values[index]=chunk.packed[slot];});
+ return values;
+}
+function densify(chunk){
+ if(chunk.values)return;
+ chunk.values=denseValues(chunk);
+ delete chunk.packed;delete chunk.bits;delete chunk.offsets;
+}
+function sampleValue(chunk,i){
+ if(!chunk)return undefined;
+ if(chunk.values)return chunk.values[i];
+ const word=i>>>5,flag=1<<(i&31),bits=chunk.bits[word];
+ return bits&flag?chunk.packed[chunk.offsets[word]+bitCount(bits&(flag-1))]:undefined;
+}
+
 export class SparseSculptVolume {
  #chunks=new Map();
  #size=0;
@@ -33,11 +67,13 @@ export class SparseSculptVolume {
   this.#limit=maxChunks;
  }
  get stats(){
-  return {chunks:this.#chunks.size,samples:this.#size,allocatedBytes:this.#chunks.size*CELLS*4};
+  let allocatedBytes=0;
+  for(const c of this.#chunks.values())allocatedBytes+=c.values?.byteLength??c.packed.byteLength+c.bits.byteLength+c.offsets.byteLength;
+  return {chunks:this.#chunks.size,samples:this.#size,allocatedBytes};
  }
  get(x,y,z){
   coordinateCheck(x,y,z);
-  const {key,i}=address(x,y,z),value=this.#chunks.get(key)?.values[i];
+  const {key,i}=address(x,y,z),value=sampleValue(this.#chunks.get(key),i);
   return Number.isNaN(value)?undefined:value;
  }
  #put({key,cx,cy,cz,i},value){
@@ -47,6 +83,7 @@ export class SparseSculptVolume {
    chunk={cx,cy,cz,values,count:0};
    this.#chunks.set(key,chunk);
   }
+  densify(chunk);
   if(Number.isNaN(chunk.values[i])){chunk.count++;this.#size++;}
   chunk.values[i]=value;
  }
@@ -63,9 +100,10 @@ export class SparseSculptVolume {
    if(this.#chunks.size>=this.#limit)throw new SparseCapacityError('Sparse volume chunk budget exceeded.');
    this.#put(at,d);return true;
   }
-  const old=chunk.values[at.i];
-  if(!Number.isNaN(old)&&d>=old)return false;
-  if(Number.isNaN(old)){chunk.count++;this.#size++;}
+  const old=sampleValue(chunk,at.i),empty=old===undefined||Number.isNaN(old);
+  if(!empty&&d>=old)return false;
+  densify(chunk);
+  if(empty){chunk.count++;this.#size++;}
   chunk.values[at.i]=d;
   return true;
  }
@@ -89,8 +127,9 @@ export class SparseSculptVolume {
  clear(x,y,z){
   coordinateCheck(x,y,z);
   const {key,i}=address(x,y,z),chunk=this.#chunks.get(key);
-  if(!chunk||Number.isNaN(chunk.values[i]))return false;
-  chunk.values[i]=NaN;chunk.count--;this.#size--;
+  const old=sampleValue(chunk,i);
+  if(old===undefined||Number.isNaN(old))return false;
+  densify(chunk);chunk.values[i]=NaN;chunk.count--;this.#size--;
   if(!chunk.count)this.#chunks.delete(key);
   return true;
  }
@@ -101,22 +140,59 @@ export class SparseSculptVolume {
   const {key}=address(...origin),chunk=this.#chunks.get(key);
   if(!chunk||count!==chunk.count)throw new Error('Signed sparse block has different sample occupancy.');
   for(let i=0;i<CELLS;i++){
-   const before=chunk.values[i],after=values[i];
+   const before=sampleValue(chunk,i)??NaN,after=values[i];
    if(Number.isNaN(before)!==Number.isNaN(after))throw new Error('Signed sparse block changed sample occupancy.');
    if(!Number.isNaN(before)&&Math.abs(before)!==Math.abs(after))throw new Error('Signed sparse block changed a sample magnitude.');
   }
-  chunk.values.set(values);
+  if(chunk.values)chunk.values.set(values);
+  else packedEntries(chunk,(index,slot)=>{chunk.packed[slot]=values[index];});
  }
  #orderedChunks(){
   return [...this.#chunks.values()].sort((a,b)=>a.cz-b.cz||a.cy-b.cy||a.cx-b.cx);
  }
+ compactSparseBlocks(){
+  let count=0;
+  for(const chunk of this.#chunks.values()){
+   if(!chunk.values||chunk.count>CELLS/2)continue;
+   const bits=new Uint32Array(CELLS/32),offsets=new Uint16Array(bits.length),packed=new Float32Array(chunk.count);
+   let slot=0;
+   for(let w=0;w<bits.length;w++){
+    offsets[w]=slot;
+    for(let b=0;b<32;b++){
+     const value=chunk.values[32*w+b];
+     if(Number.isNaN(value))continue;
+     bits[w]|=1<<b;packed[slot++]=value;
+    }
+   }
+   chunk.bits=bits;chunk.offsets=offsets;chunk.packed=packed;
+   delete chunk.values;count++;
+  }
+  return count;
+ }
  *chunks(){
-  for(const {cx,cy,cz,values,count} of this.#orderedChunks())
-   yield {origin:[cx*SIDE,cy*SIDE,cz*SIDE],side:SIDE,count,values:values.slice()};
+  for(const chunk of this.#orderedChunks()){
+   const {cx,cy,cz,count}=chunk;
+   yield {origin:[cx*SIDE,cy*SIDE,cz*SIDE],side:SIDE,count,values:denseValues(chunk)};
+  }
  }
  *samples(){
-  for(const {cx,cy,cz,values} of this.#orderedChunks())for(let i=0;i<CELLS;i++){
-   if(!Number.isNaN(values[i]))yield [cx*SIDE+i%SIDE,cy*SIDE+Math.floor(i/SIDE)%SIDE,cz*SIDE+Math.floor(i/(SIDE*SIDE)),values[i]];
+  for(const chunk of this.#orderedChunks()){
+   const {cx,cy,cz,values}=chunk;
+   const at=(i,d)=>[cx*SIDE+i%SIDE,cy*SIDE+Math.floor(i/SIDE)%SIDE,cz*SIDE+Math.floor(i/(SIDE*SIDE)),d];
+   if(values)for(let i=0;i<CELLS;i++){
+    if(!Number.isNaN(values[i]))yield at(i,values[i]);
+   }
+   else{
+    let slot=0;
+    for(let w=0;w<chunk.bits.length;w++){
+     let bits=chunk.bits[w];
+     while(bits){
+      const bit=bits&-bits;
+      yield at(w*32+31-Math.clz32(bit),chunk.packed[slot++]);
+      bits^=bit;
+     }
+    }
+   }
   }
  }
 }
