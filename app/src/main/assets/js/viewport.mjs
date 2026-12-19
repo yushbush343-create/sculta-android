@@ -18,7 +18,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples,prepareStrokeProtection} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
@@ -1277,12 +1277,13 @@ export class ScultaViewport {
     return true;
   }
 
-  setLayerState(mesh,state,metadataOnly=false) {
+  setLayerState(mesh,state,metadataOnly=false,vertices) {
     const pos=mesh.geometry.attributes.position.array;
     if(state) {
       if(state.base.length!==pos.length) throw Error('Sculpt layer topology changed.');
       if(!metadataOnly){
-        pos.set(compose(state));
+        if(vertices)composeLayerVertices(pos,state,vertices);
+        else pos.set(compose(state));
         refreshGeometry(mesh.geometry);
         this.selectionBox?.update();
       }
@@ -1458,7 +1459,7 @@ export class ScultaViewport {
         }
       }else{
         const after=recordLayerStroke(before,entry),layerDab=captureLayerDab(before,after,entry.vertexIndices);
-        this.setLayerState(entry.mesh,after);
+        this.setLayerState(entry.mesh,after,false,!state?layerDab?.vertices:undefined);
         entry=layerDab?{mesh:entry.mesh,layerDab}:{mesh:entry.mesh,layerEdit:true,before,after};
         this.onLevelChange?.();
       }
@@ -1497,7 +1498,8 @@ export class ScultaViewport {
     if (!entry.subdivision && state && state.active !== entry.level)
       this.showSculptLevel(mesh,entry.level ?? 0);
     if(entry.layerEdit||entry.layerDab) {
-      this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after),entry.layerMetadataOnly);
+      this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after),
+        entry.layerMetadataOnly,!state?entry.layerDab?.vertices:undefined);
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
     else if (entry.adaptiveDelta) {

@@ -60,6 +60,27 @@ export function compose(state) {
   return result;
 }
 
+// The live surface already matches this stack outside the touched vertices.
+export function composeLayerVertices(positions,state,vertices){
+  if(positions.length!==state.base.length)throw Error('Sculpt layer topology changed.');
+  const values=new Float32Array(vertices.length*3);
+  for(let i=0;i<vertices.length;i++){
+    const v=3*vertices[i];
+    if(!Number.isInteger(v)||v<0||v+2>=positions.length)throw Error('Invalid sculpt layer vertex.');
+    for(let k=0;k<3;k++){
+      const at=v+k;
+      let value=state.base[at];
+      for(const {opacity,delta} of state.items){
+        if(opacity&&delta[at]!==0)value=Math.fround(value+delta[at]*opacity);
+      }
+      if(!Number.isFinite(value))throw Error('Invalid sculpt layer result.');
+      values[3*i+k]=value;
+    }
+  }
+  for(let i=0;i<vertices.length;i++)for(let k=0;k<3;k++)
+    positions[3*vertices[i]+k]=values[3*i+k];
+}
+
 // Adaptive refinement can only append vertices while a layer stack is present.
 export function remapLayerSplits(state,parents,components,direction){
   if(!(parents instanceof Uint32Array)||!parents.length||parents.length>16||parents.length%2||

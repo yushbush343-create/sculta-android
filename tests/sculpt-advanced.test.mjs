@@ -529,3 +529,19 @@ test('sparse layer save keeps exact Float32 words and rejects corrupt slot recor
   assert.throws(()=>restoreLayers(bad,compose(state)),/invalid sculpt layers/i);
  }
 });
+
+test('layer stroke recomposition can update only touched vertices with exact rounding',async()=>{
+ const {composeLayerVertices}=await import('../app/src/main/assets/js/sculpt-layers.mjs');
+ const base=Float32Array.of(-0,1e12,.1,0,2,3,4,5,6);
+ const items=[
+  {opacity:1,delta:Float32Array.of(-0,1,.33,0,0,0,0,0,0)},
+  {opacity:.35,delta:Float32Array.of(0,-1e12,-.08,0,0,0,0,0,0)}
+ ];
+ const state={base,active:0,items},full=compose(state),previous=base.slice();
+ composeLayerVertices(previous,state,Uint32Array.of(0));
+ assert.deepEqual(previous,full);
+ const snapshot=previous.slice();
+ const invalid={...state,items:[...items,{opacity:1,delta:Float32Array.of(0,0,0,0,0,Infinity,0,0,0)}]};
+ assert.throws(()=>composeLayerVertices(previous,invalid,Uint32Array.of(0,1)),/invalid sculpt layer/i);
+ assert.deepEqual(previous,snapshot);
+});
