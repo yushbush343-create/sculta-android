@@ -1209,7 +1209,7 @@ export class ScultaViewport {
     const colors=data.colors,width=colors?.length/(data.positions.length/3);
     if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)))throw new TypeError('Invalid adaptive color buffers.');
     const {uv,uv1,uv2}=data;
-    if([uv,uv1,uv2].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2)))
+    if([uv,uv1,uv2].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2||!v.every(Number.isFinite))))
       throw new TypeError('Invalid adaptive UV buffers.');
     const region=regions.get(mesh.geometry),faceIds=data.faceIds,materialIds=data.materialIds;
     const grouped=Array.isArray(mesh.material);

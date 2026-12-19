@@ -32,6 +32,8 @@ test('viewport refinement captures and installs UV2 and accepts channel-two text
  assert.deepEqual(captured.uv2,mesh.geometry.attributes.uv2.array);
  const next={...captured,positions:captured.positions.slice(),indices:captured.indices.slice(),
   uv:captured.uv.slice(),uv1:captured.uv1.slice(),uv2:captured.uv2.slice()};
+ const malformed={...next,uv2:next.uv2.slice()};malformed.uv2[0]=NaN;
+ assert.throws(()=>view.applyAdaptiveMesh(mesh,malformed),/invalid adaptive UV buffers/i);
  next.uv2[0]+=.125;
  view.applyAdaptiveMesh(mesh,next);
  assert.deepEqual(mesh.geometry.attributes.uv2.array,next.uv2);
