@@ -339,7 +339,7 @@
             <p>Tap the surface to add points. Tap a point to select or release it. Pick corners in perimeter order, then make a face. Drag to orbit.</p>
             <div class="sculpt-actions">
               <button data-cage="edge">Edge</button><button data-cage="face">Make face</button>
-              <button data-cage="reverse-face" aria-describedby="cage-reverse-face-help">Reverse face</button>
+              <button data-cage="reverse-face" aria-describedby="cage-reverse-face-help">Reverse face</button><button data-cage="repair-winding" aria-describedby="cage-winding-hint">Fix island winding</button>
               <button data-cage="clear">Deselect</button><button data-cage="mirror">Mirror X</button>
               <button data-cage="loop">Loop</button><button data-cage="ring">Ring</button><button data-cage="insert-loop">Insert loop</button>
               <button data-cage="slide">Slide 25%</button><button data-cage="relax">Relax</button>
@@ -362,7 +362,7 @@
             <label><input id="cage-show" type="checkbox" checked> Cage</label>
             <label><input id="cage-through" type="checkbox" checked> X-ray</label>
             <p id="cage-report" role="status"></p>
-            <p class="modifier-hint" id="cage-winding-hint" hidden>Pink edges mark conflicting face directions. Select one neighboring face and tap Reverse face.</p>
+            <p class="modifier-hint" id="cage-winding-hint" hidden>Pink edges mark conflicting directions. Use Reverse face for one face, or select a correctly facing reference face and tap Fix island winding.</p>
             <details>
               <summary>Guided quads · 40 to 360 faces</summary>
               <p>Choose the long axis of a closed, convex part. Tap the source to paint denser bands. Clear bands to switch axes.</p>

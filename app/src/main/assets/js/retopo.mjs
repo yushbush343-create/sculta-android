@@ -298,16 +298,39 @@ function orientBridge(faces,links){
   return reverse?faces.map(reverseFace):faces;
 }
 
+function repairIslandFaces(cage,links,seed){
+  const faceIndex=new Map(cage.faces.map((face,i)=>[face,i]));
+  const flip=new Int8Array(cage.faces.length).fill(-1),queue=[seed];
+  flip[seed]=0;
+  for(let q=0;q<queue.length;q++){
+    const i=queue[q],face=cage.faces[i];
+    for(const [a,b] of pairs(face)){
+      const next=links.get(key(a,b)).find(other=>other!==face);
+      if(!next)continue;
+      const j=faceIndex.get(next),same=next[(next.indexOf(a)+1)%next.length]===b;
+      const required=flip[i]^Number(same);
+      if(flip[j]<0){flip[j]=required;queue.push(j);}
+      else check(flip[j]===required,'Cannot make the winding consistent on this cage island.');
+    }
+  }
+  check(flip.includes(1),'This cage island is already consistently wound.');
+  return flip;
+}
+
 export function edit(cage,action,ids,snap=p=>p) {
   const {links,neighbors}=inspect(cage);
   let {points,edges,faces}=JSON.parse(JSON.stringify(cage));
   const [a,b,c,d]=ids;
-  if(action==='reverse-face'){
+  if(action==='reverse-face'||action==='repair-winding'){
     const selected=new Set(ids);
     const face=faces.findIndex(face=>face.length===ids.length&&face.every(i=>selected.has(i)));
     check((ids.length===3||ids.length===4)&&selected.size===ids.length&&face>=0,
       'Select the corners of one existing face.');
-    faces[face]=reverseFace(faces[face]);
+    if(action==='reverse-face')faces[face]=reverseFace(faces[face]);
+    else{
+      const flip=repairIslandFaces(cage,links,face);
+      faces=faces.map((corners,i)=>flip[i]===1?reverseFace(corners):corners);
+    }
   } else if (action==='move') {
     check(ids.length===1,'Select one point');
     points[a]=snap(points[a]);

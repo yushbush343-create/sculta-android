@@ -328,3 +328,35 @@ test('reverse a selected draft face by unordered corners and repair a conflictin
  assert.deepEqual(source,before);
  assert.throws(()=>edit(source,'reverse-face',[3,4,7]),/select the corners of one existing face/i);
 });
+
+test('repair island winding preserves the seed orientation and leaves other islands alone',()=>{
+ const draft={points:[...cage.points,[2,0,0],[2,1,0],[4,0,0],[5,0,0],[4,1,0]],
+   edges:[],faces:[[0,1,2,3],[1,2,5,4],[6,8,7]]};
+ const before=structuredClone(draft);
+ const fixed=edit(draft,'repair-winding',[2,0,3,1]);
+ assert.deepEqual(fixed.faces[0],draft.faces[0]);
+ assert.deepEqual(fixed.faces[1],[1,4,5,2]);
+ assert.deepEqual(fixed.faces[2],draft.faces[2]);
+ assert.deepEqual(inspect(fixed).windingEdges,[]);
+ assert.deepEqual(draft,before);
+ assert.throws(()=>edit(fixed,'repair-winding',[0,1,2,3]),/already consistently wound/i);
+});
+
+test('repair island winding refuses a Möbius strip rather than committing a partial flip',()=>{
+ const n=5,points=[],faces=[];
+ for(let i=0;i<n;i++){
+  const t=i*2*Math.PI/n;
+  for(const w of [-.3,.3]){
+   const r=2+w*Math.cos(t*.5);
+   points.push([r*Math.cos(t),r*Math.sin(t),w*Math.sin(t*.5)]);
+  }
+ }
+ for(let i=0;i<n;i++){
+  const a=2*i,b=a+1,c=i===n-1?1:a+2,d=i===n-1?0:a+3;
+  faces.push([a,b,d],[a,d,c]);
+ }
+ const source={points,faces,edges:[]},before=structuredClone(source);
+ assert.doesNotThrow(()=>inspect(source));
+ assert.throws(()=>edit(source,'repair-winding',[0,1,3]),/cannot make.*winding consistent/i);
+ assert.deepEqual(source,before);
+});

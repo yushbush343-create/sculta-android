@@ -129,6 +129,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         });
       }
       const info=inspect(display);
+      button('repair-winding').disabled=!!preview||!!guideJob||bent.checked||!info.winding||![3,4].includes(ids.length);
       const stress={mode:el('stress-mode').value,degrees:el('stress-angle').valueAsNumber};
       el('stress-mode').disabled=el('stress-angle').disabled=!bent.checked;
       el('stress-angle-value').textContent=stress.degrees+'°';

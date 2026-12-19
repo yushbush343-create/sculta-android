@@ -2156,6 +2156,37 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(()=>{window.snapshot=null;});
    await page.tap('[data-cage=export]');
    assert.equal(await page.evaluate(()=>atob(snapshot).match(/^l /gm)),null,'Diagnostic line is not exported as geometry.');
+   if(process.env.SCULTA_CAGE_REPAIR_WINDING==='1'){
+    const repair=page.locator('[data-cage=repair-winding]');
+    assert.equal(await repair.count(),1,'Expose repair of an entire connected cage island.');
+    await page.tap('[data-cage=undo]');
+    assert.deepEqual(await markers(),[0,-.5,0,0,.5,0]);
+    await page.tap('[data-cage=clear]');
+    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+    const seed=await page.evaluate(async()=>{
+     const {cages}=await import('/js/retopo.mjs');
+     const {Vector3}=await import('/vendor/three/build/three.module.js');
+     const view=qaView,m=view.selectedObject,box=view.canvas.getBoundingClientRect();
+     return [0,1,2,3].map(i=>{
+      const p=new Vector3(...cages.get(m).points[i]).applyMatrix4(m.matrixWorld).project(view.camera);
+      return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+     });
+    });
+    for(const point of seed)await page.touchscreen.tap(...point);
+    assert.equal(await repair.isEnabled(),true);
+    await repair.tap();
+    assert.equal(await markers(),null);
+    const faces=await page.evaluate(async()=>{
+     const {cages}=await import('/js/retopo.mjs');
+     return cages.get(qaView.selectedObject).faces;
+    });
+    assert.deepEqual(faces,[[0,1,2,3],[1,4,5,2]]);
+    await page.tap('[data-cage=undo]');assert.deepEqual(await markers(),[0,-.5,0,0,.5,0]);
+    await page.tap('[data-cage=redo]');assert.equal(await markers(),null);
+    await page.tap('[data-cage=export]');
+    if(process.env.SCULTA_CAGE_REPAIR_OBJ)fs.writeFileSync(process.env.SCULTA_CAGE_REPAIR_OBJ,await page.evaluate(()=>atob(snapshot)));
+    console.log('PASS island winding repair follows the selected seed and supports exact undo/redo');
+   }
    await page.tap('#cage-toggle');
    console.log('PASS identifies the exact reversed-edge conflict and clears the marker when repaired');
   }
