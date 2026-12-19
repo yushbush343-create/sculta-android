@@ -153,6 +153,43 @@ const server=http.createServer((req,res)=>{
    selected.userData.scultaMask=new Float32Array(selected.geometry.attributes.position.count);
    selected.userData.scultaMask[0]=1;qaView.updateSculptMaskDisplay(selected);
   });
+  if(process.env.SCULTA_PEN_PALM==='1'){
+   const c=page.locator('#viewport-canvas');
+   await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const plain=await mesh();
+   const contact=async (type,pointerType,pointerId,pressure,x=0)=>c.evaluate((el,args)=>{
+    const [type,pointerType,pointerId,pressure,x]=args,box=el.getBoundingClientRect();
+    const event=new PointerEvent(type,{pointerType,pointerId,pressure,isPrimary:true,button:0,
+     buttons:type==='pointerup'||type==='pointercancel'?0:1,bubbles:true,clientX:box.x+box.width/2+x,clientY:box.y+box.height/2});
+    // Untrusted pointer IDs have no browser capture for OrbitControls to release.
+    if(type==='pointercancel')qaView.handlePointerCancel(event);
+    else el.dispatchEvent(event);
+   },[type,pointerType,pointerId,pressure,x]);
+   await contact('pointerdown','pen',31,0);
+   assert.deepEqual(await mesh(),plain,'Zero pressure must leave geometry unchanged');
+   await contact('pointermove','pen',31,.35);
+   const low=await mesh();assert.notDeepEqual(low,plain,'A stationary pen can start writing as pressure rises');
+   await contact('pointerdown','touch',43,1,20);
+   await contact('pointermove','touch',43,1,45);
+   assert.deepEqual(await mesh(),low,'Palm contact must not cancel or alter the pen stroke');
+   await contact('pointerup','touch',43,0,45);
+   await contact('pointerup','pen',31,0);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+   await contact('pointerdown','touch',44,1);
+   assert.notDeepEqual(await mesh(),plain);
+   await contact('pointerdown','pen',32,0);
+   assert.deepEqual(await mesh(),plain,'The pen can take over and roll back a palm-first mark');
+   await contact('pointermove','pen',32,1);
+   const high=await mesh();
+   const strength=(m)=>Math.max(...m.p.map((value,i)=>Math.abs(value-plain.p[i])));
+   assert.ok(strength(high)>strength(low)*1.5);
+   await contact('pointercancel','pen',32,0);
+   await contact('pointerup','touch',44,0);
+   assert.deepEqual(await mesh(),plain);
+   await dab();assert.notDeepEqual(await mesh(),plain,'A fresh finger works again after pen cancellation');
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+   console.log('PASS simulated pen pressure, palm-first takeover, palm rejection, and finger recovery');
+  }
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
   await page.evaluate(()=>{

@@ -254,7 +254,21 @@ export class ScultaViewport {
 
   handlePointerDown = (event) => {
     if (this.disposed) return;
-    this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if(this.sculptMode){
+      const pen=[...this.activePointers].find(([,p])=>p.type==='pen');
+      if(pen&&pen[0]!==event.pointerId)return;
+      if(event.pointerType==='pen'){
+        if(event.button!==0)return;
+        if(!pen&&this.activePointers.size){
+          // Undo any palm-first edit, and require a fresh finger-down after the pen.
+          this.cancelShape();
+          this.cancelActiveSculptStroke();
+          this.activePointers.clear();
+          this.sculptGesture=null;
+        }
+      }
+    }
+    this.activePointers.set(event.pointerId, { x:event.clientX, y:event.clientY, type:event.pointerType });
     if (this.sculptMode) {
       this.pointerStart = null;
       if (this.activePointers.size > 1) {
@@ -278,7 +292,8 @@ export class ScultaViewport {
   handlePointerMove = (event) => {
     if (!this.sculptMode) return;
     if (this.activePointers.has(event.pointerId)) {
-      this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const active=this.activePointers.get(event.pointerId);
+      active.x=event.clientX;active.y=event.clientY;
     }
     if (this.activePointers.size > 1) {
       this.updateSculptNavigation();
@@ -767,6 +782,7 @@ export class ScultaViewport {
     if (!this.sculptStroke || found.mesh.uuid !== this.sculptStroke.meshId) return;
     const position = found.mesh.geometry.getAttribute('position');
     const pressure=pressureValue(event.pointerType,event.pressure,this.sculptSettings.curve);
+    if(pressure===0)return; // Do not consume this dab before the pen develops pressure.
     const localBrushRadius = this.sculptStroke.brushRadius;
     const center = found.localPoint.toArray();
     const previousCenter = this.sculptStroke.lastDabCenter;
