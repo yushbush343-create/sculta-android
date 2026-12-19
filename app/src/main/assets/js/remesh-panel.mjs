@@ -24,9 +24,11 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('preview').disabled = true;
     el('plan').textContent = '';
     const method=el('method').value, sparse=method==='sparse';
-    el('parallel-row').hidden=!sparse;
+    const signMode=sparse?el('sign-mode').value:'winding';
+    el('sign-row').hidden=!sparse;
+    el('parallel-row').hidden=!sparse||signMode==='scanline';
     el('warning').textContent=sparse
-      ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and UV0 base textures are projected and may shift. Other material maps and weights are not retained. Thin features can disappear.'
+      ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and supported textures on UV0/UV1 are projected and may shift. Multiple material slots and skin weights are not retained. Thin features can disappear.'
       : standardWarning;
     try {
       const view = getView();
@@ -43,7 +45,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
-      return {job,resolution,budget,method,preserve:el('volume').checked,parallel:sparse&&el('parallel').checked};
+      return {job,resolution,budget,method,preserve:el('volume').checked,signMode,parallel:sparse&&signMode==='winding'&&el('parallel').checked};
     } catch(error) { report(error.message,true); }
   }
   function fail(message) {
@@ -55,6 +57,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('scope').value = 'one';
     el('method').value = 'standard';
     el('parallel').checked = false;
+    el('sign-mode').value='winding';
     dialog.showModal();
     prepare();
   };
@@ -65,7 +68,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   el('preview').onclick = () => {
     const request = prepare();
     if (!request) return;
-    const {job,resolution,budget,preserve,method,parallel} = request;
+    const {job,resolution,budget,preserve,method,parallel,signMode}=request;
     try {
       const task = new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
       worker = task;
@@ -112,11 +115,11 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        const parallelLabel=data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
+        const parallelLabel=data.signMode==='scanline'?' · Scanline signing':data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
         report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+parallelLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
       };
-      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel});
+      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel,signMode});
     } catch(error) { fail(error.message); }
   };
   el('apply').onclick = async () => {

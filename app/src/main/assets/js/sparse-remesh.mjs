@@ -73,20 +73,21 @@ function finish({plan,source,uvCharts,parts,resolution,budget},band,preserve,emi
 }
 
 
-export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgress}={}){
- const job=prepare(parts,resolution,budget),options=samplingOptions(job,onProgress);
+export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgress,signMode='winding'}={}){
+ const job=prepare(parts,resolution,budget),options={...samplingOptions(job,onProgress),signMode};
  return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
 }
 
-export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard}={}){
+export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding'}={}){
  const auto=resolution==='auto',attemptedResolutions=[];
  for(const cells of auto?[40,24,16]:[resolution]){
   attemptedResolutions.push(cells);
   try{
-   const job=prepare(parts,cells,budget),options=samplingOptions(job,onProgress);
+   const job=prepare(parts,cells,budget),options={...samplingOptions(job,onProgress),signMode};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    return {...finish(job,band,preserve,options.onProgress),signingWorkers:band.signingWorkers,
-    parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions};
+    parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
+    signMode:band.signMode,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations};
   }catch(error){
    if(!auto||!(error instanceof SparseCapacityError))throw error;
   }

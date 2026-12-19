@@ -100,3 +100,30 @@ test('isolated sparse sign tasks can complete out of order without changing fiel
  assert.equal(evaluations,reference.windingEvaluations);
  assert.deepEqual([...plan.field.samples()],[...reference.field.samples()]);
 });
+
+test('scanline signing matches reference winding on rotated solids, thin walls, and nested shells',()=>{
+ const outer=cube(2.5),inner=cube(.5);
+ const nested={positions:Float32Array.from([...outer.positions,...inner.positions]),
+  indices:Uint32Array.from([...outer.indices,...inner.indices.map((v,i)=>8+inner.indices[i%3===0?i:i%3===1?i+1:i-1])])};
+ const rotated=cube(1.53);
+ for(let i=0;i<rotated.positions.length;i+=3){
+  const [x,y]=rotated.positions.subarray(i,i+2);
+  rotated.positions[i]=x*.8-y*.6;rotated.positions[i+1]=x*.6+y*.8;
+ }
+ const thin=cube();
+ for(let i=2;i<thin.positions.length;i+=3)thin.positions[i]*=.075;
+ for(const mesh of [cube(1),nested,rotated,thin]){
+  const opts={voxelSize:.25,origin:[.015,.035,.055],band:2};
+  const baseline=meshField.voxelizeSparseMesh(mesh,opts);
+  const fast=meshField.voxelizeSparseMesh(mesh,{...opts,signMode:'scanline'});
+  assert.equal(fast.signMode,'scanline');
+  assert.deepEqual([...fast.field.samples()],[...baseline.field.samples()]);
+  assert.ok(fast.rayTriangleTests+fast.windingEvaluations<baseline.windingEvaluations/2);
+ }
+});
+
+test('near-surface scanline fallback still obeys the solid-angle budget',()=>{
+ const nearSurface=cube(1.000001);
+ assert.throws(()=>meshField.voxelizeSparseMesh(nearSurface,{signMode:'scanline',band:1,maxWindingEvaluations:10}),/fallback winding budget/i);
+ assert.throws(()=>meshField.voxelizeSparseMesh(nearSurface,{signMode:'unknown'}),/unknown sparse signing/i);
+});

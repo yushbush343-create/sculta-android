@@ -35,7 +35,7 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
  minWinding=DEFAULT_MIN_WINDING,onProgress,runShard,createWorker=null}={}){
  const {field,signTriangles,...meta}=plan,{chunks,samples}=field.stats,triangles=signTriangles.length/9;
  const serial=(parallelFallback=false)=>({...finishSparseField(plan,{onProgress}),signingWorkers:1,parallelFallback});
- if((!createWorker&&!runShard)||hardwareConcurrency<4||chunks<2||chunks>MAX_BLOCKS||triangles>MAX_TRIANGLES||samples*triangles<minWinding)
+ if(meta.signMode==='scanline'||(!createWorker&&!runShard)||hardwareConcurrency<4||chunks<2||chunks>MAX_BLOCKS||triangles>MAX_TRIANGLES||samples*triangles<minWinding)
   return serial();
  const shards=[[],[]],weights=[0,0],tasks=[];
  for(const block of field.chunks()){

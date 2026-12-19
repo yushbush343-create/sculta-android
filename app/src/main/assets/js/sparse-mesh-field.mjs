@@ -1,6 +1,6 @@
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
 import {SparseSculptVolume,SparseCapacityError} from './sparse-sculpt-volume.mjs';
-import {signSparseBlock} from './sparse-sign-core.mjs';
+import {signSparseBlock,createScanlineSigner} from './sparse-sign-core.mjs';
 export {signSparseBlock} from './sparse-sign-core.mjs';
 
 const MAX_VISITS=500000,MAX_WINDING=2000000;
@@ -32,7 +32,8 @@ function progressReporter(onProgress,stage,total){
 }
 
 export function prepareSparseField(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxChunks=512,
- maxTriangleVisits=MAX_VISITS,maxWindingEvaluations=MAX_WINDING,onProgress}={}){
+ maxTriangleVisits=MAX_VISITS,maxWindingEvaluations=MAX_WINDING,signMode='winding',onProgress}={}){
+ if(!['winding','scanline'].includes(signMode))throw new RangeError('Unknown sparse signing method.');
  if(!Number.isFinite(voxelSize)||voxelSize<=0)throw new RangeError('Voxel size must be finite and positive.');
  if(!Array.isArray(origin)||origin.length!==3||![origin[0],origin[1],origin[2]].every(Number.isFinite))
   throw new RangeError('Expected a finite voxel grid origin.');
@@ -76,27 +77,28 @@ export function prepareSparseField(mesh,{voxelSize=1,origin=[0,0,0],band=2,maxCh
  }
  // Conservative work cap before making any angle evaluations. Unknown samples
  // stay unknown; the source mesh is not touched even if we exceed a budget.
- if(field.stats.samples*triangles.length>maxWindingEvaluations)
+ if(signMode==='winding'&&field.stats.samples*triangles.length>maxWindingEvaluations)
   throw new SparseCapacityError('Sparse winding budget exceeded. Use a coarser voxel size or a simpler mesh.');
  const signTriangles=new Float64Array(triangles.length*9);
  for(let i=0;i<triangles.length;i++){
   const {a,b,c}=triangles[i];
   signTriangles.set(a,i*9);signTriangles.set(b,i*9+3);signTriangles.set(c,i*9+6);
  }
- return {field,voxelSize,origin:origin.slice(),band,triangleVisits,signTriangles};
+ return {field,voxelSize,origin:origin.slice(),band,triangleVisits,signTriangles,signMode,maxWindingEvaluations};
 }
 
 export function finishSparseField(plan,options={}){
  const {signTriangles,...result}=plan,{field}=result;
+ const scanner=result.signMode==='scanline'?createScanlineSigner(signTriangles,result.maxWindingEvaluations):null;
  const signProgress=progressReporter(options.onProgress,'sign',field.stats.chunks);
  let windingEvaluations=0,signedBlocks=0;signProgress(signedBlocks);
  for(const block of field.chunks()){
-  const signed=signSparseBlock(block,signTriangles);
+  const signed=scanner?scanner.signBlock(block):signSparseBlock(block,signTriangles);
   field.applyBlockSigns(signed);
   windingEvaluations+=signed.windingEvaluations;
   signProgress(++signedBlocks);
  }
- return {...result,windingEvaluations};
+ return {...result,windingEvaluations,rayTriangleTests:scanner?.rayTriangleTests??0};
 }
 
 export function voxelizeSparseMesh(mesh,options={}){

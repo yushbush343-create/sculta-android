@@ -22,6 +22,7 @@ const server=http.createServer((req,res)=>{
   await page.locator('.scene-item').first().waitFor();
   const probeParallel=process.env.SCULTA_SPARSE_PARALLEL==='1',complex=probeParallel||process.env.SCULTA_SPARSE_COMPLEX==='1';
   const secondary=process.env.SCULTA_SPARSE_UV1==='1',pbr=process.env.SCULTA_SPARSE_PBR==='1';
+  const scanline=process.env.SCULTA_SPARSE_SCANLINE==='1';
   await page.evaluate(async ({subdivisions,secondary,pbr})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
@@ -30,6 +31,7 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
    const apply=ScultaViewport.prototype.applyRemesh;
    ScultaViewport.prototype.applyRemesh=function(job,result){
+    window.remeshSigning={mode:result.signMode,rays:result.rayTriangleTests,winding:result.windingEvaluations};
     const telem=window.remeshRenderWork={workerIndex:result.indices.constructor.name,
      workerNormals:result.normals?.length===result.positions.length,workerBounds:!!result.renderBounds,mainCalls:0};
     const names=['computeVertexNormals','computeBoundingBox','computeBoundingSphere'];
@@ -116,7 +118,7 @@ const server=http.createServer((req,res)=>{
     qaView.selectedObject.material.map.channel=2;
     document.querySelector('#remesh-method').dispatchEvent(new Event('input',{bubbles:true}));
    });
-   await page.locator('#remesh-result').filter({hasText:/base texture on UV0/i}).waitFor();
+   await page.locator('#remesh-result').filter({hasText:/on UV0 or UV1 with matching coordinates/i}).waitFor();
    assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
    await page.evaluate(()=>{
     qaView.selectedObject.material.map.channel=0;
@@ -139,6 +141,11 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('#remesh-method').inputValue(),'standard');
   assert.equal(await page.locator('#remesh-apply').isHidden(),true);
   await page.selectOption('#remesh-method','sparse');
+  if(scanline){
+   assert.equal(await page.locator('#remesh-sign-mode').inputValue(),'winding');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   assert.equal(await page.locator('#remesh-parallel-row').isHidden(),true);
+  }
   await page.selectOption('#remesh-density','16');
   await page.fill('#remesh-budget','1000');await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/triangle budget.*unchanged/i}).waitFor().catch(async error=>{
@@ -159,6 +166,7 @@ const server=http.createServer((req,res)=>{
   await page.tap('#remesh-preview');
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*16 cells.*Watertight/i}).waitFor();
   if(probeParallel)assert.match(await page.locator('#remesh-result').textContent(),/2 signing workers/);
+  if(scanline)assert.match(await page.locator('#remesh-result').textContent(),/Scanline signing/);
   const progress=await page.evaluate(()=>{observeProgress.disconnect();return remeshProgress;});
   assert.ok(progress.some(text=>/Classifying sparse blocks.*\d+\/\d+/i.test(text)),'Worker must report actual signed blocks.');
   assert.deepEqual(await read(),original);
@@ -255,7 +263,12 @@ const server=http.createServer((req,res)=>{
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   await page.tap('#remesh-apply');
   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
-  const result=await read();
+  const result=await read();  if(scanline){
+   const metrics=await page.evaluate(()=>remeshSigning);
+   assert.equal(metrics.mode,'scanline');assert.ok(metrics.rays>0);
+   console.log(JSON.stringify(metrics));
+  }
+
   assert.ok(result.idx.length>original.idx.length);assert.equal(result.color,original.color);
   const renderWork=await page.evaluate(()=>({...remeshRenderWork,gpuIndex:qaView.selectedObject.geometry.index.array.constructor.name}));
   assert.deepEqual(renderWork,{workerIndex:'Uint16Array',workerNormals:true,workerBounds:true,mainCalls:0,gpuIndex:'Uint16Array'});
