@@ -143,7 +143,7 @@ function shellGroups({positions,indices}){
  const seen=new Uint8Array(faces.length),groups=[];
  for(let start=0;start<faces.length;start++){
   if(seen[start])continue;
-  if(groups.length===4)throw Error('Separate shell grids support two to four separated solids.');
+  if(groups.length===8)throw Error('Separate shell grids support two to eight separated solids.');
   const queue=[start];seen[start]=1;
   for(let i=0;i<queue.length;i++)for(let k=0;k<3;k++){
    const next=Math.floor(twin[3*queue[i]+k]/3);

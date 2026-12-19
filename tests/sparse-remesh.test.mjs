@@ -425,3 +425,28 @@ test('sparse preview refuses a closed result that silently drops a detached tiny
  assert.ok(result.shellVoxels[1]<result.shellVoxels[0]/20);
 
 });
+
+test('separate shell grids preserve five closed solids under one bounded triangle budget',async()=>{
+ const make=count=>{
+ const packs=[];
+ for(let i=0;i<count;i++){
+  const g=new T.BoxGeometry(2,2,2);g.translate(i*3,0,0);
+  packs.push({positions:g.attributes.position.array,indices:g.index.array});
+ }
+ let offset=0;
+ const part={positions:Float32Array.of(...packs.flatMap(p=>Array.from(p.positions))),
+  indices:Uint32Array.of(...packs.flatMap(p=>{
+   const result=Array.from(p.indices,v=>v+offset);offset+=p.positions.length/3;return result;
+  }))};
+ return part;};
+ const part=make(5);
+ const result=await sparse.runSparsePreviewInWorker([part],16,18000,true,{signMode:'scanline',localShells:true});
+ assert.equal(result.shellVoxels.length,5);
+ assert.equal(closedShellSignature(result.positions,result.indices),'2:1,2:1,2:1,2:1,2:1');
+ assert.ok(result.indices.length/3<=18000);
+ const eight=await sparse.runSparsePreviewInWorker([make(8)],16,26000,true,{signMode:'scanline',localShells:true});
+ assert.equal(eight.shellVoxels.length,8);
+ assert.equal(closedShellSignature(eight.positions,eight.indices),Array(8).fill('2:1').join(','));
+ await assert.rejects(sparse.runSparsePreviewInWorker([make(9)],16,35000,true,
+  {signMode:'scanline',localShells:true}),/two to eight/);
+});

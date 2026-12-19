@@ -566,6 +566,40 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await read(),after);
    console.log('PASS tiny-shell preview refuses the global grid and preserves both with separate grids');
   }
+  if(process.env.SCULTA_SPARSE_EIGHT_SHELLS==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const geometry=new T.BufferGeometry(),positions=[],indices=[];
+    for(let i=0;i<8;i++){
+     const box=new T.BoxGeometry(2,2,2);box.translate(3*(i%4),3*Math.floor(i/4),0);
+     indices.push(...Array.from(box.index.array,v=>v+positions.length/3));
+     positions.push(...box.attributes.position.array);
+    }
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setIndex(indices);
+    const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial());mesh.name='EightShells';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    await onNativeImport('EightShells.glb','',btoa(Array.from(bytes,x=>String.fromCharCode(x)).join('')));
+   });
+   await page.tap('#run-button');await page.locator('.scene-item').filter({hasText:'EightShells'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   const before=await read();
+   await page.tap('#remesh-open');
+   await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-density','16');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.check('#remesh-local-shells');
+   await page.fill('#remesh-budget','26000');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/8 separate grids.*Watertight/i}).waitFor();
+   await page.tap('#remesh-apply');
+   await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const after=await read();
+   assert.ok(after.idx.length/3<=26000);
+   await page.tap('#undo-button');assert.deepEqual(await read(),before);
+   await page.tap('#redo-button');assert.deepEqual(await read(),after);
+   console.log('PASS eight detached solids use bounded independent grids');
+  }
   if(process.env.SCULTA_SPARSE_CURVED_MATCH==='1'){
    const shape=process.env.SCULTA_CURVED_SPHERE==='1'?'sphere':process.env.SCULTA_CURVED_CAPSULE==='1'?'capsule':'torus';
    const source=await page.evaluate(async shape=>{
