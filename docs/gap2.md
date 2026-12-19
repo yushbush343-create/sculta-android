@@ -75,6 +75,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Defer rebuilding component adjacency after adaptive geometry changes until a dependent tool requests it; test the rebuilt face count.~~
 - [x] ~~Run larger Chromium touch cases (5,041 and 9,409 vertices): four collapses, mask preserved, exact undo/redo, cancel and save/reopen.~~
 - [ ] Profile the remaining stalls before broader rollout. On the Colab Chromium/software-rendering fixture, 5,041 vertices measured 289 ms median click-to-result and 199 ms median worst frame gap across three runs (prior: 290/208 ms). This does not establish a meaningful speedup or Tecno performance. At 9,409 vertices, one run measured 414/244 ms. Keep the opt-in and vertex limit.
+- [x] ~~Add optional browser profiler for committing topology buffers, mask refresh, undo recording, and viewport apply.~~ Run the touch script with `SCULTA_ADAPTIVE_PROFILE=1 SCULTA_ADAPTIVE_SEGMENTS=96`. Initial software-renderer observation: viewport apply 62–187 ms, of which buffer replacement measured 20–62 ms across two runs; history recording stayed at or below 0.1 ms and mask updates at or below 1.5 ms. Timings are nested, not additive. Identify the remaining apply and render stalls before increasing budgets.
 - [ ] Extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.

@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'), http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
 const assets=path.resolve(__dirname,'../app/src/main/assets');
+const profile=process.env.SCULTA_ADAPTIVE_PROFILE==="1";
 const segments=Number(process.env.SCULTA_ADAPTIVE_SEGMENTS??4);
 assert.ok(Number.isInteger(segments)&&segments>=4&&segments<=100);
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
@@ -21,10 +22,20 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async segments=>{
+  await page.evaluate(async ({segments,profile})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
+   if(profile){
+    window.adaptiveBreakdown={};
+    for(const name of ['applyAdaptiveMesh','replaceMeshBuffers','updateSculptMaskDisplay','describeEditState','recordSculptEdit']){
+     const f=ScultaViewport.prototype[name];
+     ScultaViewport.prototype[name]=function(...args){
+      const t=performance.now();try{return f.apply(this,args);}
+      finally{adaptiveBreakdown[name]=(adaptiveBreakdown[name]??0)+performance.now()-t;}
+     };
+    }
+   }
    const set=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return set.apply(this,a);};
    window.loadAdaptiveFixture=async (withUV,n=4)=>{
@@ -35,7 +46,7 @@ const server=http.createServer((req,res)=>{
     await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
    };
    await loadAdaptiveFixture(false,segments);
-  },segments);
+  },{segments,profile});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -60,13 +71,14 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>{
    const btn=document.querySelector('#sculpt-adaptive'), status=document.querySelector('#sculpt-adaptive-status');
    btn.addEventListener('click',()=>{
+    if(window.adaptiveBreakdown)window.adaptiveBreakdown={};
     const start=performance.now(), gaps=[];let last=start,id;
     const frame=()=>{const t=performance.now();gaps.push(t-last);last=t;id=requestAnimationFrame(frame);};
     id=requestAnimationFrame(frame);
     const observer=new MutationObserver(()=>{
      if(!status.textContent.startsWith('Applied'))return;
      const end=performance.now();cancelAnimationFrame(id);observer.disconnect();gaps.push(end-last);
-     window.adaptiveTiming={elapsedMs:end-start,maxGapMs:Math.max(...gaps),frameCallbacks:gaps.length-1};
+     window.adaptiveTiming={elapsedMs:end-start,maxGapMs:Math.max(...gaps),frameCallbacks:gaps.length-1,breakdown:window.adaptiveBreakdown};
     });
     observer.observe(status,{childList:true,subtree:true,characterData:true});
    },{capture:true,once:true});
