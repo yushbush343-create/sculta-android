@@ -3137,6 +3137,12 @@ const server=http.createServer((req,res)=>{
       JSON.stringify({left:[Math.min(...left),Math.max(...left)],right:[Math.min(...right),Math.max(...right)]}));
    await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),drawn);
+   if(process.env.SCULTA_CURVED_BRUSH_EXPORT){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','glb');await page.tap('#export-button');
+    await page.waitForFunction(()=>typeof window.snapshot==='string'&&window.snapshot.length>0);
+    fs.writeFileSync(process.env.SCULTA_CURVED_BRUSH_EXPORT,Buffer.from(await page.evaluate(()=>snapshot),'base64'));
+   }
    console.log('PASS interpolated Draw dabs follow both sides of a folded surface');
   }
   assert.deepEqual(errors,[]);
