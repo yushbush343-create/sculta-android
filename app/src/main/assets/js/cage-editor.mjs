@@ -86,7 +86,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       axis.disabled=!!cage.bands||!!preview||!!guideJob;
       el('resolution').disabled=!!preview||!!guideJob;
       el('voxel-density').disabled=!!preview||!!guideJob;
-      el('voxel-mirror').disabled=!!preview||!!guideJob;
+      for(const name of ['voxel-mirror','voxel-mirror-y','voxel-mirror-z'])el(name).disabled=!!preview||!!guideJob;
       el('voxel-relax').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
       button('apply').disabled=!preview;
@@ -199,7 +199,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         positions[3*i]=position.getX(i);positions[3*i+1]=position.getY(i);positions[3*i+2]=position.getZ(i);
       }
       return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,
-        voxelCells:+el('voxel-density').value,voxelMirrorX:el('voxel-mirror').checked,voxelRelax:el('voxel-relax').checked},
+        voxelCells:+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
+        voxelRelax:el('voxel-relax').checked},
         indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage));
     }
 

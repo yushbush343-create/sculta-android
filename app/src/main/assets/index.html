@@ -361,7 +361,12 @@
               <p>Pairing also works on concave parts. The preview does not replace your cage until you apply it.</p>
               <label>Guided quad count <select id="cage-resolution"><option value="2">40</option><option value="4" selected>160</option><option value="6">360</option></select></label>
               <label>Voxel grid <select id="cage-voxel-density"><option value="12">Draft (12)</option><option value="16" selected>Balanced (16)</option><option value="24">Fine (24)</option><option value="36">Detail (36)</option></select></label>
-              <label title="Requires a symmetric source centered on local X=0"><input id="cage-voxel-mirror" type="checkbox"> Mirror voxel grid on X</label>
+              <div role="group" aria-label="Voxel grid mirror axes">
+                <span>Mirror planes (centered source)</span>
+                <label title="Requires a symmetric source centered on local X=0"><input id="cage-voxel-mirror" type="checkbox"> X</label>
+                <label title="Requires a symmetric source centered on local Y=0"><input id="cage-voxel-mirror-y" type="checkbox"> Y</label>
+                <label title="Requires a symmetric source centered on local Z=0"><input id="cage-voxel-mirror-z" type="checkbox"> Z</label>
+              </div>
               <label title="Keep the same quads and soften uneven spacing"><input id="cage-voxel-relax" type="checkbox"> Relax voxel spacing</label>
               <label>Local axis <select id="cage-axis"><option>X</option><option selected>Y</option><option>Z</option></select></label>
               <label>Tap tool <select id="cage-tool"><option>Points</option><option>Paint density</option><option>Erase density</option></select></label>

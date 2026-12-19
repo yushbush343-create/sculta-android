@@ -171,3 +171,20 @@ test('Detail voxel grid preserves a thin-limbed generated humanoid as one closed
  assert.ok(Math.abs(Math.max(...detail.points.map(p=>p[0]))-Math.max(...b.positions.filter((_,i)=>i%3===0)))<.06);
  assert.ok(Math.min(...detail.points.map(p=>p[1]))<.04);
 });
+
+test('voxel cage can keep exact X, Y and Z mirrors without guessing an asymmetric source',async()=>{
+ const {BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const source=new BoxGeometry(2,1.6,1);
+ const result=voxelQuadCage(source,{mirrorAxes:['x','y','z'],relax:true});
+ const keys=new Map(result.points.map((p,i)=>[p.join(','),i]));
+ const identity=face=>face.slice().sort((a,b)=>a-b).join(',');
+ const faces=new Set(result.faces.map(identity));
+ for(const axis of [0,1,2])for(const face of result.faces){
+  const mapped=face.map(i=>keys.get(result.points[i].map((v,k)=>k===axis?-v:v).join(',')));
+  assert.ok(mapped.every(Number.isInteger)&&faces.has(identity(mapped)));
+ }
+ const shifted=source.clone();shifted.translate(0,.1,0);
+ assert.throws(()=>voxelQuadCage(shifted,{mirrorAxes:['x','y']}),/centered on local Y=0/i);
+ assert.throws(()=>voxelQuadCage(source,{mirrorAxes:['a']}),/invalid voxel mirror axis/i);
+});

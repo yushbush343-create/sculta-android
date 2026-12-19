@@ -465,6 +465,39 @@ with sync_playwright() as p:
 
 
 
+            if os.environ.get('SCULTA_RETOPO_VOXEL_MIRROR_XYZ')=='1':
+                toggles=['#cage-voxel-mirror','#cage-voxel-mirror-y','#cage-voxel-mirror-z']
+                for toggle in toggles:page.check(toggle)
+                page.check('#cage-voxel-relax')
+                click('voxel')
+                expect(page.locator('#cage-report')).to_contain_text('552/552 quads')
+                for toggle in toggles:assert page.locator(toggle).is_disabled()
+                click('apply');click('export')
+                data=page.evaluate('atob(window.data)')
+                points=[tuple(map(float,line.split()[1:])) for line in data.splitlines() if line.startswith('v ')]
+                faces={tuple(sorted(map(int,line.split()[1:]))) for line in data.splitlines() if line.startswith('f ')}
+                assert len(faces)==len(points)==552
+                mapping={point:i for i,point in enumerate(points,1)}
+                for axis in range(3):
+                    mirrored={i:mapping[tuple(-v if k==axis else v for k,v in enumerate(point))]
+                              for i,point in enumerate(points,1)}
+                    assert all(tuple(sorted(mirrored[i] for i in face)) in faces for face in faces)
+                if file:=os.environ.get('SCULTA_XYZ_MIRRORED_VOXEL_OBJ'):Path(file).write_text(data)
+                click('undo');expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                click('redo');expect(page.locator('#cage-report')).to_contain_text('552/552 quads')
+                page.evaluate('window.data=null')
+                page.select_option('#export-format','scultaproject');page.tap('#export-button')
+                page.wait_for_function('()=>!!window.data')
+                page.evaluate("()=>window.onNativeImport('XYZ-Quad-Cage.scultaproject','',window.data)")
+                scene.filter(has_text='TorusQA').first.tap()
+                if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
+                if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
+                    page.tap('#cage-panel details > summary')
+                expect(page.locator('#cage-report')).to_contain_text('552/552 quads')
+                click('export');assert page.evaluate('atob(window.data)')==data
+                assert not errors,errors
+                print('PASS exact X/Y/Z mirrored voxel cage, relaxation, history and exact OBJ after reopening')
+
             if os.environ.get('SCULTA_PROMOTED_QUAD_OBJ')=='1':
                 click('insert')
                 sibling=scene.filter(has_text='QuadCage')
