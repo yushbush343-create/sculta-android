@@ -18,7 +18,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
@@ -3128,19 +3128,24 @@ export class ScultaViewport {
       !Array.isArray(source.material)&&!!layersFor.get(source);
   }
 
-  async exportSculptLayerShape(format='glb'){
+  async exportSculptLayerShape(format='glb',scope='active'){
     if(!['glb','fbx'].includes(format))throw Error('Sculpt shapes export as GLB or FBX.');
+    if(!['active','all'].includes(scope))throw Error('Choose active layer or all sculpted layers.');
     if(!this.canExportSculptLayerShape())
       throw Error('Choose a sculpt layer at its authored level on a single-material mesh.');
-    const source=this.selectedObject,{name,base,delta}=sculptLayerShape(layersFor.get(source));
+    const source=this.selectedObject,layerState=layersFor.get(source),all=scope==='all';
+    const single=all?null:sculptLayerShape(layerState);
+    const {base,targets}=all?sculptLayerTargetSet(layerState):{base:single.base,targets:[single]};
+    const name=all?(source.name||'Sculpt')+' layers':single.name,count=targets.length;
     const g=source.geometry.clone();
     g.setAttribute('position',new THREE.BufferAttribute(base,3));
     g.computeVertexNormals();
-    const shape=new THREE.BufferAttribute(delta,3);shape.name=name;
     g.morphTargetsRelative=true;
-    g.morphAttributes.position=[shape];
+    g.morphAttributes.position=targets.map(({name,delta})=>{
+      const shape=new THREE.BufferAttribute(delta,3);shape.name=name;return shape;
+    });
     const result=new THREE.Mesh(g,copyRetopoMaterials(source.material));
-    result.name=(source.name||'Sculpt')+'-shape';
+    result.name=(source.name||'Sculpt')+(all?'-shapes':'-shape');
     try{
       source.updateWorldMatrix(true,false);
       source.matrixWorld.decompose(result.position,result.quaternion,result.scale);
@@ -3148,11 +3153,14 @@ export class ScultaViewport {
       if(result.matrix.elements.some((x,i)=>!Number.isFinite(x)||Math.abs(x-source.matrixWorld.elements[i])>1e-5*Math.max(1,Math.abs(x)))||
          result.scale.toArray().some(x=>Math.abs(x)<1e-10))
         throw Error('Apply sheared or collapsed transforms before exporting a shape.');
-      const track=new THREE.NumberKeyframeTrack(result.uuid+'.morphTargetInfluences',[0,.5,1],[0,1,0]);
-      const clip=new THREE.AnimationClip(name+' preview',1,[track]);
+      const times=Float32Array.from({length:count*2+1},(_,i)=>i/2);
+      const weights=new Float32Array(times.length*count);
+      for(let i=0;i<count;i++)weights[(i*2+1)*count+i]=1;
+      const track=new THREE.NumberKeyframeTrack(result.uuid+'.morphTargetInfluences',times,weights);
+      const clip=new THREE.AnimationClip(name+' preview',count,[track]);
       const bytes=format==='fbx'?binaryFbx(result,[clip]):new Uint8Array(await new GLTFExporter().parseAsync(result,{binary:true,animations:[clip]}));
       if(bytes.byteLength>25*1024*1024)throw Error('Shape preview exceeds the mobile export limit.');
-      return {name,bytes};
+      return {name,bytes,count};
     }finally{disposeObject(result);}
   }
 

@@ -242,6 +242,24 @@ export function sculptLayerShape(state){
   return {name:sculptLayerName(layer,state.active),base,delta:layer.delta.slice()};
 }
 
+// Export full authored deltas from the neutral base. Hidden and locked layers
+// remain separate targets; editor opacity is not baked into their shapes.
+export function sculptLayerTargetSet(state){
+  const base=state?.base;
+  if(!(base instanceof Float32Array)||!base.every(Number.isFinite))
+    throw Error('Choose a sculpt with valid layer data.');
+  const targets=[];
+  state.items.forEach((item,i)=>{
+    const {delta}=item;
+    if(!(delta instanceof Float32Array)||delta.length!==base.length||
+       delta.some((v,k)=>!Number.isFinite(Math.fround(base[k]+v))))
+      throw Error('A sculpt layer cannot be exported at full strength.');
+    if(delta.some(Boolean))targets.push({name:sculptLayerName(item,i),delta:delta.slice()});
+  });
+  if(!targets.length)throw Error('Sculpt at least one layer before exporting.');
+  return {base:base.slice(),targets};
+}
+
 // Dense layers stay immutable; keep only touched authored deltas in stroke
 // history when that is smaller than retaining both whole-layer snapshots.
 function captureSparsePositions(from,to,vertices){

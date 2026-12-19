@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {beginSculptStroke,applySculptBrushSample,applySculptMaskSample,pressureValue,strokeDabs,sculptPointerSamples} from '../app/src/main/assets/js/sculpt-core.mjs';
-import {changeLayers,packLayers,restoreLayers,recordLayerStroke,compose,remapLayerSplits} from '../app/src/main/assets/js/sculpt-layers.mjs';
+import {changeLayers,packLayers,restoreLayers,recordLayerStroke,compose,remapLayerSplits,sculptLayerTargetSet} from '../app/src/main/assets/js/sculpt-layers.mjs';
 
 function sample(brush,extra={}) {
   const positions=new Float32Array([.25,0,.2, -.25,0,.2, 0,0,-.1]);
@@ -428,4 +428,17 @@ test('layer split history independently interpolates locked hidden detail and re
  assert.deepEqual(remapLayerSplits(next,parents,9,'undo'),state);
  assert.throws(()=>remapLayerSplits(state,new Uint32Array([3,1,2,3]),15,'redo'),/split parents/);
  assert.throws(()=>remapLayerSplits(state,parents,12,'redo'),/topology changed/);
+});
+
+test('standalone sculpt targets retain the neutral base and full hidden deltas without sharing buffers',()=>{
+ const base=Float32Array.of(0,1,2),delta=Float32Array.of(0,.5,0);
+ const state={base,active:1,items:[{name:'Hidden',opacity:0,locked:true,delta},
+  {name:'Empty',opacity:1,delta:new Float32Array(3)}]};
+ const out=sculptLayerTargetSet(state);
+ assert.deepEqual(out,{base,targets:[{name:'Hidden',delta}]});
+ out.base[0]=9;out.targets[0].delta[1]=9;
+ assert.equal(base[0],0);assert.equal(delta[1],.5);
+ const huge=Math.fround(3.4e38);
+ assert.throws(()=>sculptLayerTargetSet({base:Float32Array.of(huge),items:[{delta:Float32Array.of(huge)}]}),/full strength/);
+ assert.throws(()=>sculptLayerTargetSet({...state,items:[state.items[1]]}),/sculpt at least one/i);
 });
