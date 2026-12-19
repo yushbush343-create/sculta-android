@@ -2,7 +2,7 @@ import {planRemesh} from './remesh-core.mjs';
 
 export function bindRemeshPanel(getView, notify, protectScene) {
   const el = key => document.getElementById('remesh-'+key);
-  const dialog = el('dialog');
+  const dialog = el('dialog'),standardWarning=el('warning').textContent;
   let worker, timer, pending;
   function stop() {
     clearTimeout(timer);
@@ -20,8 +20,13 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     stop();
     el('preview').disabled = true;
     el('plan').textContent = '';
+    const method=el('method').value, sparse=method==='sparse';
+    el('warning').textContent=sparse
+      ? 'Experimental: use one closed mesh. Dense or thin features may exceed the preview limits. Masks and face sets may shift. UVs, textures, weights and extra materials are not retained.'
+      : standardWarning;
     try {
       const view = getView();
+      if(sparse&&el('scope').value==='all')throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
       const resolution = Number(el('density').value);
       const budget = el('budget').valueAsNumber;
       const job = view.captureRemesh(el('scope').value === 'all');
@@ -30,7 +35,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
-      return {job,resolution,budget,preserve:el('volume').checked};
+      return {job,resolution,budget,method,preserve:el('volume').checked};
     } catch(error) { report(error.message,true); }
   }
   function fail(message) {
@@ -40,6 +45,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   }
   el('open').onclick = () => {
     el('scope').value = 'one';
+    el('method').value = 'standard';
     dialog.showModal();
     prepare();
   };
@@ -50,7 +56,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   el('preview').onclick = () => {
     const request = prepare();
     if (!request) return;
-    const {job,resolution,budget,preserve} = request;
+    const {job,resolution,budget,preserve,method} = request;
     try {
       const task = new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
       worker = task;
@@ -66,9 +72,9 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        report(`Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
+        report(`${method==='sparse'?'Sparse preview · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
       };
-      task.postMessage({parts:job.parts,resolution,budget,preserve});
+      task.postMessage({parts:job.parts,resolution,budget,preserve,method});
     } catch(error) { fail(error.message); }
   };
   el('apply').onclick = async () => {

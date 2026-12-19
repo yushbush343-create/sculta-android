@@ -1,12 +1,17 @@
 import {loadSculta} from '../engine/sculta-edge.mjs';
 import {runRemesh} from './remesh-core.mjs';
+import {runSparseRemesh} from './sparse-remesh.mjs';
 
 self.onmessage = async ({data}) => {
   try {
-    const response = await fetch(new URL('../engine/sculta.wasm', import.meta.url));
-    if (!response.ok) throw Error('Local WASM engine unavailable.');
-    const engine = await loadSculta(response);
-    const result = runRemesh(engine,data.parts,data.resolution,data.budget,data.preserve);
+    const {parts,resolution,budget,preserve,method='standard'}=data;
+    let result;
+    if(method==='sparse')result=runSparseRemesh(parts,resolution,budget,preserve);
+    else if(method==='standard'){
+      const response=await fetch(new URL('../engine/sculta.wasm',import.meta.url));
+      if(!response.ok)throw Error('Local WASM engine unavailable.');
+      result=runRemesh(await loadSculta(response),parts,resolution,budget,preserve);
+    }else throw Error('Choose a remesh method.');
     self.postMessage(result,[result.positions.buffer,result.indices.buffer]);
   } catch (error) {
     self.postMessage({error:error.message || String(error)});

@@ -1,0 +1,55 @@
+import {planRemesh} from './remesh-core.mjs';
+import {transferRegions} from './region-transfer.mjs';
+import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {voxelizeSparseMesh} from './sparse-mesh-field.mjs';
+import {reconstructSparseSurface} from './sparse-sculpt-surface.mjs';
+
+// Split normals and UV charts often duplicate positions at exact seams. Weld
+// only equal positions in the temporary sampling mesh; keep the source intact
+// for region projection and Undo. Strict connectivity rejects invalid welds.
+function weldPositions({positions,indices}){
+ const vertices=[],byPosition=new Map(),remap=new Uint32Array(positions.length/3);
+ for(let i=0;i<remap.length;i++){
+  const x=positions[i*3],y=positions[i*3+1],z=positions[i*3+2],key=x+':'+y+':'+z;
+  let index=byPosition.get(key);
+  if(index===undefined){index=vertices.length/3;byPosition.set(key,index);vertices.push(x,y,z);}
+  remap[i]=index;
+ }
+ return {positions:Float32Array.from(vertices),indices:Uint32Array.from(indices,i=>remap[i])};
+}
+
+function getVolume(positions,indices,center){
+ let volume=0;
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+  const ax=positions[a]-center[0],ay=positions[a+1]-center[1],az=positions[a+2]-center[2];
+  const bx=positions[b]-center[0],by=positions[b+1]-center[1],bz=positions[b+2]-center[2];
+  const cx=positions[c]-center[0],cy=positions[c+1]-center[1],cz=positions[c+2]-center[2];
+  volume+=ax*(by*cz-bz*cy)+ay*(bz*cx-bx*cz)+az*(bx*cy-by*cx);
+ }
+ return Math.abs(volume)/6;
+}
+
+export function runSparseRemesh(parts,resolution,budget,preserve=false){
+ if(!Array.isArray(parts)||parts.length!==1)throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
+ const plan=planRemesh(parts,resolution,budget),source=weldPositions(parts[0]);
+ const band=voxelizeSparseMesh(source,{origin:plan.center,voxelSize:plan.voxel,band:2,maxChunks:1024});
+ const {positions,indices}=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,maxTriangles:budget});
+ const originalVolume=getVolume(source.positions,source.indices,plan.center);
+ let volume=getVolume(positions,indices,plan.center);
+ if(!(originalVolume>0)||!(volume>0)||!Number.isFinite(originalVolume)||!Number.isFinite(volume))
+  throw Error('Sparse preview requires closed solids with nonzero volume.');
+ if(preserve&&volume!==originalVolume){
+  const scale=Math.cbrt(originalVolume/volume);
+  for(let i=0;i<positions.length;i++){
+   const center=plan.center[i%3];
+   positions[i]=center+(positions[i]-center)*scale;
+  }
+  if(buildSculptConnectivity(positions,indices).boundaryCount)throw Error('Volume scaling left an open sparse surface.');
+  volume=getVolume(positions,indices,plan.center);
+  if(!(volume>0)||!Number.isFinite(volume))throw Error('Sparse volume scaling lost precision.');
+ }
+ const output={positions,indices,volume,originalVolume};
+ transferRegions(parts,output);
+ return output;
+}

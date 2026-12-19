@@ -13,7 +13,7 @@ Canonical progress tracker. Work exclusively on `gap2`; update this file in ever
 - [ ] 7. Brush-local adaptive tessellation — experimental worker and editor path verified; broader compatibility, performance and device gates remain open
 - [ ] 8. Topology validation, undo and redo — verified supported editor history, stale/malformed geometry and eviction gates; broader integration/device acceptance pending
 - [ ] 9. Sparse volumetric representation — bounded storage and closed-mesh reference sampling verified; accelerated sampling and editor integration pending
-- [ ] 10. Surface reconstruction — bounded reference extraction verified independently; live worker and editor acceptance pending
+- [ ] 10. Surface reconstruction — independent output and opt-in editor worker verified; native device and broader production acceptance pending
 - [ ] 11. Adaptive resolution and attribute reprojection
 - [ ] 12. Chunk processing
 - [ ] 13. Parallel operations
@@ -115,6 +115,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Add sparse 8³ Float32 signed-distance storage with a chunk budget, atomic bounded batch writes, consistent negative coordinates, deterministic iteration, and release of empty chunks. Unknown samples remain distinct from zero. The radius-48 test sphere stored 58,310 known samples in 1,460,224 field-buffer bytes versus 3,881,196 for a full 99³ grid; temporary input was 932,960 bytes and median write time was 8.8 ms on Cloud CPU. Repro: `node scripts/profile-sparse-volume.mjs`.~~
 - [x] ~~Build a bounded reference sparse field from a closed triangle mesh. Verify signed face/edge/corner distances, scale and origin mapping, a nested cavity, and rejection of open meshes and over-budget work. Sign classification follows [generalized winding numbers](https://igl.ethz.ch/projects/winding-number/). Input self-intersections are not screened; not wired to the editor.~~
 - [x] ~~Reconstruct bounded watertight reference surfaces from sparse fields using a [tetrahedral cell decomposition](https://globals.ieice.org/en_transactions/information/10.1587/e74-d_1_214/_p). Weld shared intersections, handle grid-aligned zeros without inventing solids from unattached zero plateaus, and reject incomplete bands and output limits. Blender 4.3.2 reopened the reference hollow cube OBJ with 232 vertices, 456 triangles, two closed components, no non-manifold edges, and signed volume 212 versus analytic 208. Repro: `node scripts/profile-sparse-reconstruction.mjs /tmp/example.obj`. No editor integration yet.~~
+- [x] ~~Add an explicit Sparse preview method in Voxel remesh with Standard still the default. For one closed mesh, the worker welds exact temporary seams, projects masks and face sets, and optionally compensates volume. Chromium verified cancellation, budget refusal before mutation, apply, exact undo/redo, and project reopening. Repro: `node tests/sparse-remesh-touch.cjs` with Playwright. UVs, textures, weights and extra materials are not retained; native Android remains open.~~
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.
 - [ ] Advanced brushes and custom brush creation.
@@ -129,5 +130,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build and verify side-by-side Android QA v9 from `c834584e3dcd0e2f3783c6089fbec769a1ee896c` with opt-in brush-release refine and the topology history guards.~~ Fresh Android JVM run: 4/4. Verified signer matches v8, alignment, launcher, and all 132 assets byte-for-byte. APK SHA-256: `d9fb47c1e47dfc8f59f895efe48d1ec82d0602afba076d548ad26253967b9af5`. App ID and label are QA-only; no physical Android launch claimed.
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 655/655 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 657/657 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

@@ -1,0 +1,86 @@
+// Mobile-size Chromium test for the opt-in sparse worker and source restoration.
+const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
+const {chromium}=require('playwright-core');
+const assets=path.resolve(__dirname,'../app/src/main/assets');
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
+const server=http.createServer((req,res)=>{
+ const p=path.join(assets,req.url==='/'?'index.html':req.url);
+ if(!p.startsWith(assets+path.sep)||!fs.existsSync(p))return res.writeHead(404).end();
+ res.setHeader('content-type',mime[path.extname(p)]??'application/octet-stream');
+ fs.createReadStream(p).pipe(res);
+});
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const executablePath=process.env.CHROMIUM_EXECUTABLE_PATH??await require('@sparticuz/chromium').executablePath();
+ const b=await chromium.launch({executablePath,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ try{
+  const page=await b.newPage({hasTouch:true,viewport:{width:390,height:844}});
+  page.setDefaultTimeout(12000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+  await page.goto('http://127.0.0.1:'+server.address().port+'/');
+  await page.locator('.scene-item').first().waitFor();
+  await page.evaluate(async()=>{
+   const T=await import('/vendor/three/build/three.module.js');
+   const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+   const {ScultaViewport}=await import('/js/viewport.mjs');
+   const old=ScultaViewport.prototype.setSculptMode;
+   ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
+   const mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshStandardMaterial({color:'#746c58'}));
+   mesh.name='SparseBox';
+   const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+   await onNativeImport('Sparse-box.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
+  });
+  await page.tap('#run-button');
+  await page.locator('.scene-item').filter({hasText:'SparseBox'}).first().tap();
+  await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
+  await page.evaluate(()=>{
+   const v=qaView,p=v.selectedObject.geometry.attributes.position;
+   v.replaceMask(Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2));
+   window.NativeBridge={saveExport:(name,mime,bytes)=>window.snapshot=bytes};
+  });
+  const read=()=>page.evaluate(()=>{
+   const m=qaView.selectedObject,g=m.geometry;
+   return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),
+    mask:Array.from(m.userData.scultaMask??[]),color:m.material.color.getHexString()};
+  });
+  const original=await read();
+  await page.tap('#remesh-open');
+  assert.equal(await page.locator('#remesh-method').count(),1,'Sparse remesh must be an explicit preview option.');
+  assert.equal(await page.locator('#remesh-method').inputValue(),'standard');
+  await page.selectOption('#remesh-method','sparse');
+  await page.selectOption('#remesh-scope','all');
+  await page.locator('#remesh-result').filter({hasText:/one closed mesh.*fusion/i}).waitFor();
+  assert.equal(await page.locator('#remesh-preview').isDisabled(),true);
+  await page.selectOption('#remesh-scope','one');
+  await page.evaluate(()=>{
+   document.querySelector('#remesh-preview').click();
+   document.querySelector('#remesh-cancel').click();
+  });
+  assert.deepEqual(await read(),original);
+  await page.tap('#remesh-open');
+  assert.equal(await page.locator('#remesh-method').inputValue(),'standard');
+  assert.equal(await page.locator('#remesh-apply').isHidden(),true);
+  await page.selectOption('#remesh-method','sparse');
+  await page.selectOption('#remesh-density','16');
+  await page.fill('#remesh-budget','1000');await page.tap('#remesh-preview');
+  await page.locator('#remesh-result').filter({hasText:/triangle budget.*unchanged/i}).waitFor();
+  assert.deepEqual(await read(),original);
+  await page.fill('#remesh-budget','20000');await page.tap('#remesh-preview');
+  await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
+  assert.deepEqual(await read(),original);
+  if(process.env.SCULTA_REMESH_SCREENSHOT)await page.screenshot({path:process.env.SCULTA_REMESH_SCREENSHOT});
+  await page.tap('#remesh-apply');
+  const result=await read();
+  assert.ok(result.idx.length>original.idx.length);assert.equal(result.color,original.color);
+  assert.equal(result.mask.length,result.p.length/3);
+  assert.ok(result.mask.every((m,i)=>Math.abs(m-(result.p[i*3]+1)/2)<.001));
+  await page.tap('#undo-button');assert.deepEqual(await read(),original);
+  await page.tap('#redo-button');assert.deepEqual(await read(),result);
+  await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+  await page.waitForFunction(()=>Boolean(window.snapshot));
+  await page.evaluate(()=>onNativeImport('sparse-roundtrip.scultaproject','',snapshot));
+  assert.deepEqual(await read(),result);
+  assert.deepEqual(errors,[]);
+  console.log('PASS sparse worker preview, cancellation, budget refusal, mask projection, undo/redo, and project reopening');
+ }finally{await b.close();server.close();}
+})().catch(e=>{console.error(e);server.close();process.exitCode=1;});
