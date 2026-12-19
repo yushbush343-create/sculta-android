@@ -224,6 +224,11 @@ const server=http.createServer((req,res)=>{
     assert.notDeepEqual(await mesh(),plain,'The coalesced pressure peak must reach the live stroke.');
     await contact('pointerup','pen',39,0);
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await contact('pointerdown','pen',39,0);
+    await coalesced([[39,0],[81,1],[39,.75],[39,0],[39,0],[39,0],[39,0],[39,0]]);
+    assert.notDeepEqual(await mesh(),plain,'A noncentral pressure peak must survive bounded coalescing.');
+    await contact('pointerup','pen',39,0);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
     console.log('PASS coalesced pen pressure peak, wrong-pointer refusal and single-stroke undo');
    }
    if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){

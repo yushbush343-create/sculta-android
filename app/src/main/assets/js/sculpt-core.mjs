@@ -106,15 +106,25 @@ export function sculptPointerSamples(event) {
   let batch;
   try{batch=event.getCoalescedEvents();}catch{return [event];}
   if(!Array.isArray(batch)||!batch.length)return [event];
-  const out=[],count=Math.min(3,batch.length);
+  const out=[],last=batch.length-1;
+  const valid=sample=>sample?.pointerType==='pen'&&sample.pointerId===event.pointerId&&
+    Number.isFinite(sample.clientX)&&Number.isFinite(sample.clientY)&&Number.isFinite(sample.pressure);
   const same=(a,b)=>a&&a.clientX===b.clientX&&a.clientY===b.clientY&&a.pressure===b.pressure;
-  for(let i=0;i<count;i++){
-    const index=count===1?0:Math.floor(i*(batch.length-1)/(count-1)),sample=batch[index];
-    if(sample?.pointerType!=='pen'||sample.pointerId!==event.pointerId||
-       !Number.isFinite(sample.clientX)||!Number.isFinite(sample.clientY)||!Number.isFinite(sample.pressure)||
-       same(out.at(-1),sample)||index===batch.length-1&&same(event,sample))continue;
-    out.push(sample);
+  const add=sample=>{if(valid(sample)&&!same(out.at(-1),sample))out.push(sample);};
+  if(last>0)add(batch[0]);
+  if(last>1){
+    // Keep endpoint coverage and spend the middle dab on a pressure peak.
+    // Cap event reads so unusually large batches cannot swamp hit testing.
+    let middle=batch[Math.floor(last/2)];
+    const count=Math.min(32,last-1);
+    for(let i=0;i<count;i++){
+      const index=count===1?1:1+Math.floor(i*(last-2)/(count-1)),sample=batch[index];
+      if(valid(sample)&&(!valid(middle)||sample.pressure>middle.pressure))middle=sample;
+    }
+    add(middle);
   }
+  const final=batch[last];
+  if(!same(event,final))add(final);
   out.push(event);
   return out;
 }

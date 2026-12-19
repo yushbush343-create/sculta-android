@@ -442,3 +442,19 @@ test('standalone sculpt targets retain the neutral base and full hidden deltas w
  assert.throws(()=>sculptLayerTargetSet({base:Float32Array.of(huge),items:[{delta:Float32Array.of(huge)}]}),/full strength/);
  assert.throws(()=>sculptLayerTargetSet({...state,items:[state.items[1]]}),/sculpt at least one/i);
 });
+
+test('bounded coalesced pen sampling reserves its middle slot for an off-center pressure peak',()=>{
+ const pen=(x,pressure,pointerId=9)=>({pointerType:'pen',pointerId,clientX:x,clientY:1,pressure});
+ const batch=[pen(1,.1),pen(2,1,8),pen(3,.92),pen(4,.15),pen(5,.25),pen(6,.3),pen(7,.32),pen(8,0)];
+ const end={...pen(8,0),getCoalescedEvents:()=>batch};
+ assert.deepEqual(sculptPointerSamples(end),[batch[0],batch[2],end]);
+ const dense=Array.from({length:30000},(_,i)=>pen(i,.2));
+ let reads=0;
+ const wrapped=new Proxy(dense,{get(target,prop,receiver){
+  if(typeof prop==='string'&&/^\d+$/.test(prop))reads++;
+  return Reflect.get(target,prop,receiver);
+ }});
+ const move={...pen(29999,.2),getCoalescedEvents:()=>wrapped};
+ assert.ok(sculptPointerSamples(move).length<=4);
+ assert.ok(reads<=36,`Sample reads: ${reads}`);
+});
