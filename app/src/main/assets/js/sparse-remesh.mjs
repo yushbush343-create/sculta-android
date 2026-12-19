@@ -209,7 +209,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
   try{
    const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
    if(hierarchicalField){
-    if(adaptiveDensity||localShells||mixedCells||runShard||job.uvCharts)
+    if(adaptiveDensity||localShells||runShard||job.uvCharts)
      throw Error('Hierarchical sampling needs one untextured solid and cannot combine with the other preview options.');
     if(shellGroups(job.source).groups.length!==1)
      throw Error('Hierarchical sampling requires one connected closed shell.');
@@ -219,11 +219,14 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     const band=sampleAdaptiveMesh(job.source,{origin:job.plan.center,size,voxelSize:job.plan.voxel,maxChunks:1024});
     options.onProgress({stage:'sample',completed:1,total:1});
     options.onProgress({stage:'surface',completed:0,total:1});
-    const prepared=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,
-     candidateCells:band.cells,maxTriangles:budget});
+    const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget};
+    const prepared=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);
+    if(prepared.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
     if(closedShellSignature(prepared.positions,prepared.indices)!==shape)
      throw new SparseCapacityError('Hierarchical sampling would change the closed shell topology. Try a finer grid.');
     return {...finish(job,band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
+     ...(mixedCells?{mixedCells:{coarseCells:prepared.coarseCells,fineCells:prepared.fineCells},rawTriangles:prepared.rawTriangles,
+       sampleDeviation:prepared.sampleDeviation}:{}),
      signingWorkers:1,attemptedResolutions,signMode:'scanline'};
    }
    if(mixedCells&&(adaptiveDensity||localShells||job.uvCharts))

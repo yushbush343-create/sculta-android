@@ -149,7 +149,7 @@ function connectedSigns(signs,inside){
 
 export class AmbiguousVoxelQuadCellError extends Error {}
 
-export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000,onCell}={}){
+export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCells=40000,maxQuads=4000,onCell,candidateCells}={}){
   if(!(field instanceof SparseSculptVolume))throw new TypeError('Expected a sparse sculpt field.');
   if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite))
     throw new RangeError('Invalid voxel quad grid transform.');
@@ -157,35 +157,48 @@ export function reconstructSparseQuads(field,{voxelSize=1,origin=[0,0,0],maxCell
      maxQuads<1||maxQuads>10000)throw new RangeError('Invalid voxel quad work limits.');
   const zeros=zerosAttachedToInterior(field,maxCells),cells=new Map(),points=[],cuts=new Map(),faces=[];
   const inside=(p,d)=>d<0||d===0&&zeros.has(key(p));
-  for(const [x,y,z,d] of field.samples()){
+  function visitCell(base,id){
+    gridCheck(base);
+    if(cells.size>=maxCells)throw new SparseCapacityError('Voxel quad cell budget exceeded.');
+    cells.set(id,-1);
+    const corners=OFFSETS.map(offset=>offset.map((v,k)=>v+base[k]));
+    const values=corners.map(p=>field.get(...p)),signs=values.map((v,i)=>inside(corners[i],v));
+    if(!values.some((v,i)=>v!==undefined&&!signs[i]))return;
+    if(values.includes(undefined))throw Error('Incomplete sparse band around a voxel quad surface.');
+    if(!signs.some(Boolean))return;
+    if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
+      throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cell. Try a different grid density.');
+    if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
+    cells.set(id,points.length);
+    onCell?.(base);
+    const mean=[0,0,0];let count=0;
+    for(const [a,b] of CELL_EDGES){
+      if(signs[a]===signs[b])continue;
+      const axis=AXES.indexOf(a^b),p=corners[a],q=corners[b];
+      const t=values[a]===values[b] ? .5 : values[a]/(values[a]-values[b]);
+      for(let k=0;k<3;k++)mean[k]+=p[k]+(q[k]-p[k])*t;
+      count++;
+      cuts.set(key(p)+':'+axis,{p,axis,outward:signs[a]});
+    }
+    // Bias very slightly into the owning cell: exact-zero corners cannot
+    // leave coincident vertices in two neighboring cell interiors.
+    points.push(mean.map((v,k)=>Math.fround(origin[k]+voxelSize*(.99*v/count+.01*(base[k]+.5)))));
+  }
+  if(candidateCells!==undefined){
+    if(!Array.isArray(candidateCells)||candidateCells.length>maxCells)
+      throw new SparseCapacityError('Voxel quad candidate cell budget exceeded.');
+    for(const base of candidateCells){
+      if(!Array.isArray(base)||base.length!==3||!Array.from(base).every(Number.isInteger))
+        throw Error('Invalid voxel quad candidate cell.');
+      const id=key(base);
+      if(cells.has(id))throw Error('Duplicate voxel quad candidate cell.');
+      visitCell(base,id);
+    }
+  }else for(const [x,y,z,d] of field.samples()){
     if(!inside([x,y,z],d))continue;
     for(const [a,b,c] of OFFSETS){
       const base=[x-a,y-b,z-c],id=key(base);
-      if(cells.has(id))continue;
-      gridCheck(base);
-      if(cells.size>=maxCells)throw new SparseCapacityError('Voxel quad cell budget exceeded.');
-      cells.set(id,-1);
-      const corners=OFFSETS.map(offset=>offset.map((v,k)=>v+base[k]));
-      const values=corners.map(p=>field.get(...p)),signs=values.map((v,i)=>inside(corners[i],v));
-      if(!values.some((v,i)=>v!==undefined&&!signs[i]))continue;
-      if(values.includes(undefined))throw Error('Incomplete sparse band around a voxel quad surface.');
-      if(!connectedSigns(signs,true)||!connectedSigns(signs,false))
-        throw new AmbiguousVoxelQuadCellError('Ambiguous voxel cell. Try a different grid density.');
-      if(points.length>=maxQuads)throw new SparseCapacityError('Voxel quad budget exceeded.');
-      cells.set(id,points.length);
-      onCell?.(base);
-      const mean=[0,0,0];let count=0;
-      for(const [a,b] of CELL_EDGES){
-        if(signs[a]===signs[b])continue;
-        const axis=AXES.indexOf(a^b),p=corners[a],q=corners[b];
-        const t=values[a]===values[b] ? .5 : values[a]/(values[a]-values[b]);
-        for(let k=0;k<3;k++)mean[k]+=p[k]+(q[k]-p[k])*t;
-        count++;
-        cuts.set(key(p)+':'+axis,{p,axis,outward:signs[a]});
-      }
-      // Bias very slightly into the owning cell: exact-zero corners cannot
-      // leave coincident vertices in two neighboring cell interiors.
-      points.push(mean.map((v,k)=>Math.fround(origin[k]+voxelSize*(.99*v/count+.01*(base[k]+.5)))));
+      if(!cells.has(id))visitCell(base,id);
     }
   }
   for(const {p,axis,outward} of cuts.values()){

@@ -45,14 +45,14 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
       const adaptiveDensity=sparse&&el('adaptive').checked,localShells=sparse&&el('local-shells').checked;
       const mixedCells=sparse&&el('mixed-cells').checked,hierarchicalField=sparse&&el('hierarchical').checked;
-      if(hierarchicalField&&(adaptiveDensity||localShells||mixedCells||el('parallel').checked||job.parts.some(part=>part.uv)))
+      if(hierarchicalField&&(adaptiveDensity||localShells||el('parallel').checked||job.parts.some(part=>part.uv)))
         throw Error('Hierarchical sampling needs one untextured solid and cannot combine with the other preview options.');
       if(mixedCells&&(adaptiveDensity||localShells))throw Error('Choose mixed-size cells, flat-detail reduction, or separate grids, not a combination.');
       if(mixedCells&&job.parts.some(part=>part.uv))throw Error('Experimental mixed-size cells require an untextured source.');
       if(adaptiveDensity&&localShells&&job.parts.some(part=>part.uv))throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
       const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
-      const grid=hierarchicalField?'Check coarse blocks first; use fine cells only near the surface.':mixedCells?'Flat patches may use 2× cells; curved areas stay at the chosen density.':localShells?'One grid per solid (2–4 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      const grid=hierarchicalField?(mixedCells?'Sample the surface adaptively, then coarsen supported flat patches.':'Check coarse blocks first; use fine cells only near the surface.'):mixedCells?'Flat patches may use 2× cells; curved areas stay at the chosen density.':localShells?'One grid per solid (2–4 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
@@ -133,9 +133,10 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':'')+(data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
         if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
         const gridLabel=data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
-        const mixedLabel=data.hierarchicalStats?` · Hierarchical field: ${data.hierarchicalStats.samples} signed samples`:data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
+        const fieldLabel=data.hierarchicalStats?` · Hierarchical field: ${data.hierarchicalStats.samples} signed samples`:'';
+        const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
-        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%`);
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%`);
       };
       // The preview snapshots own these arrays. Apply checks the live geometry versions,
       // while retaining the attribute snapshots to detect in-place paint and UV changes.

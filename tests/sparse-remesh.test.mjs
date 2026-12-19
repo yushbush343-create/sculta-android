@@ -284,5 +284,26 @@ test('hierarchical sampling previews one closed solid and keeps its simplificati
  assert.equal(result.signingWorkers,1);
  assert.equal(buildSculptConnectivity(result.positions,result.indices).boundaryCount,0);
  assert.ok(Math.abs(result.volume-8)<1e-5);
- await assert.rejects(sparse.runSparsePreviewInWorker([part],16,10000,true,{hierarchicalField:true,mixedCells:true}),/choose one|no other|cannot combine/i);
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,10000,true,{hierarchicalField:true,adaptiveDensity:true}),/choose one|no other|cannot combine/i);
+});
+
+test('the hierarchical preview can feed variable-size output cells in one validated solid',async()=>{
+ const part=box();
+ const result=await sparse.runSparsePreviewInWorker([part],16,1300,true,{hierarchicalField:true,mixedCells:true});
+ const baseline=await sparse.runSparsePreviewInWorker([part],16,1300,true,{mixedCells:true});
+ assert.ok(result.hierarchicalStats?.samples>0);
+ assert.deepEqual(result.mixedCells,baseline.mixedCells);
+ assert.equal(result.indices.length,baseline.indices.length);
+ assert.ok(Math.abs(result.volume-baseline.volume)<1e-6);
+});
+
+test('the hierarchical and mixed-cell path retains the hole in a curved torus without coarsening it',async()=>{
+ const g=new T.TorusGeometry(2,.6,12,16);
+ const part={positions:Float32Array.from(g.attributes.position.array,v=>Math.round(v*1e6)/1e6),indices:Uint32Array.from(g.index.array)};
+ const result=await sparse.runSparsePreviewInWorker([part],16,15000,true,{hierarchicalField:true,mixedCells:true});
+ assert.equal(result.mixedCells.coarseCells,0);
+ assert.ok(result.mixedCells.fineCells>350);
+ const topology=buildSculptConnectivity(result.positions,result.indices);
+ assert.equal(topology.boundaryCount,0);
+ assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,0);
 });

@@ -72,3 +72,21 @@ test('adaptive mesh crossings alone reconstruct the same closed fractional solid
  assert.equal(buildSculptConnectivity(a.positions,a.indices).boundaryCount,0);
  assert.throws(()=>reconstructSparseSurface(band.field,{...resolution,candidateCells:[band.cells[0],band.cells[0]]}),/duplicate/i);
 });
+
+test('mixed-size extraction from compact hierarchical crossings keeps the same watertight cube',async()=>{
+ const {reconstructSparseMixedCells}=await import('../app/src/main/assets/js/sparse-sculpt-surface.mjs');
+ const {voxelizeSparseMesh}=await import('../app/src/main/assets/js/sparse-mesh-field.mjs');
+ const positions=Float32Array.of(-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1);
+ const indices=Uint32Array.of(0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5);
+ const mesh={positions,indices},settings={voxelSize:.125};
+ const reduced=adaptive.sampleAdaptiveMesh(mesh,settings);
+ const uniform=voxelizeSparseMesh(mesh,settings);
+ const a=reconstructSparseMixedCells(reduced.field,{...settings,candidateCells:reduced.cells});
+ const b=reconstructSparseMixedCells(uniform.field,settings);
+ assert.equal(a.coarseCells,b.coarseCells);assert.equal(a.fineCells,b.fineCells);
+ assert.equal(a.indices.length,b.indices.length);
+ const geometry=cage=>new Set(Array.from({length:cage.positions.length/3},(_,i)=>
+  [...cage.positions.subarray(3*i,3*i+3)].map(v=>v.toFixed(6)).join(',')));
+ assert.deepEqual(geometry(a),geometry(b));
+ assert.throws(()=>reconstructSparseMixedCells(reduced.field,{...settings,candidateCells:[reduced.cells[0],reduced.cells[0]]}),/duplicate/i);
+});
