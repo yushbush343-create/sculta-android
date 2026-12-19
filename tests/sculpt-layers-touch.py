@@ -1,6 +1,8 @@
 """Run with Python Playwright and Chromium after preparing Android assets."""
 from pathlib import Path
 import functools
+import os
+import struct
 import shutil
 from playwright.sync_api import sync_playwright
 import http.server, threading
@@ -9,7 +11,7 @@ handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(
 s=http.server.ThreadingHTTPServer(('127.0.0.1',0),handler)
 threading.Thread(target=s.serve_forever,daemon=True).start()
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
     page.set_default_timeout(18000)
     errors=[]
@@ -65,11 +67,32 @@ with sync_playwright() as p:
         page.tap('#export-button')
         page.wait_for_function('()=>!!window.data')
         return page.evaluate('window.data')
-    def layers(encoded):
+    def payload(encoded):
         doc=json.loads(base64.b64decode(encoded))
         raw=base64.b64decode(doc['sceneSnapshot']['data'])
-        scene=json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
+        split=20+int.from_bytes(raw[12:16],'little')
+        scene=json.loads(raw[20:split])
+        return doc,scene,raw[split:]
+    def extract_layers(scene):
         return next(n['extras']['scultaLayers'] for n in scene['nodes'] if 'scultaLayers' in n.get('extras',{}))
+    def unpack_layers(saved):
+        if saved.pop('version',None)==2:
+            def floats(value):
+                raw=base64.b64decode(value)
+                return list(struct.unpack('<'+'f'*(len(raw)//4),raw))
+            saved['base']=floats(saved['base'])
+            for item in saved['items']: item['delta']=floats(item['delta'])
+        return saved
+    def layers(encoded):
+        return unpack_layers(extract_layers(payload(encoded)[1]))
+    def legacy_project(encoded):
+        doc,scene,tail=payload(encoded)
+        unpack_layers(extract_layers(scene))
+        header=json.dumps(scene,separators=(',',':')).encode()
+        header+=b' '*((-len(header))%4)
+        raw=struct.pack('<IIIII',0x46546C67,2,20+len(header)+len(tail),len(header),0x4E4F534A)+header+tail
+        doc['sceneSnapshot']['data']=base64.b64encode(raw).decode()
+        return base64.b64encode(json.dumps(doc,separators=(',',':')).encode()).decode()
     page.tap('#sculpt-mask-invert')
     dab()
     assert not any(layers(project())['items'][0]['delta'])
@@ -104,6 +127,8 @@ with sync_playwright() as p:
     page.tap('#reset-button')
     page.evaluate("b=>window.onNativeImport('layers.scultaproject','',b)",saved)
     assert layers(project())==layers(saved)
+    page.evaluate("b=>window.onNativeImport('legacy-layers.scultaproject','',b)",legacy_project(saved))
+    assert layers(project())==layers(saved),'Legacy array snapshots must reopen exactly.'
     page.tap('#sculpt-mode-toggle')
     page.tap('#layer-remove')
     assert len(layers(project())['items'])==1

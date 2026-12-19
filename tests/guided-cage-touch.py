@@ -243,6 +243,8 @@ with sync_playwright() as p:
                     page.tap('#export-button')
                     page.wait_for_function('()=>!!window.data')
                     if f=='scultaproject':
+                        if sample:=os.environ.get('SCULTA_RETOPO_SAMPLE'):
+                            Path(sample).write_bytes(base64.b64decode(page.evaluate('window.data')))
                         page.evaluate("()=>window.onNativeImport('CopiedRig.scultaproject','',window.data)")
                         expect(weighted).to_have_count(1)
                         continue

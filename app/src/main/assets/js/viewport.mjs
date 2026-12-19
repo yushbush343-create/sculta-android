@@ -2443,18 +2443,25 @@ export class ScultaViewport {
       triangles += geometry.index.count/3;
       vertices += position.count;
       if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
-      if(baseTexture&&Array.isArray(mesh.material)&&mesh.material.some(material=>material?.map))
-        throw Error('Sparse preview retains a base texture only on a single material.');
-      const texture=baseTexture?mesh.material?.map:null,uvChannel=texture?(texture.channel??0):null;
+      const slots=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap'];
+      if(baseTexture&&Array.isArray(mesh.material)&&mesh.material.some(material=>slots.some(slot=>material?.[slot])))
+        throw Error('Sparse preview retains texture maps only on a single material.');
+      const textures=baseTexture?slots.flatMap(slot=>{
+        const texture=mesh.material?.[slot];
+        return texture?[{slot,texture,channel:texture.channel??0,version:texture.version}]:[];
+      }):[];
+      const primary=textures[0],texture=primary?.texture??null,uvChannel=primary?.channel??null;
       const uv=texture&&geometry.getAttribute(uvChannel===1?'uv1':'uv');
       const uvAlt=texture&&geometry.getAttribute(uvChannel===1?'uv':'uv1');
-      if(texture&&(![0,1].includes(uvChannel)||uv?.itemSize!==2||uv.count!==position.count))
-        throw Error('Sparse preview needs one base texture on UV0 or UV1 with matching coordinates.');
+      if(textures.some(({channel})=>{
+        const attr=geometry.getAttribute(channel===1?'uv1':'uv');
+        return ![0,1].includes(channel)||attr?.itemSize!==2||attr.count!==position.count;
+      }))throw Error('Sparse preview needs each base texture or material map on UV0 or UV1 with matching coordinates.');
       if(uvAlt&&(uvAlt.itemSize!==2||uvAlt.count!==position.count))
         throw Error('The secondary UV set does not match the source mesh.');
       return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
         matrix:mesh.matrixWorld.clone(),position,version:position.version??position.data?.version,uv,uvAlt,uvChannel,
-        index:geometry.index,indexVersion:geometry.index.version,texture,textureVersion:texture?.version};
+        index:geometry.index,indexVersion:geometry.index.version,texture,textures};
     });
     const parts=sources.map(({mesh,matrix,position,index,uv,uvAlt})=>{
       const transform = inverse.clone().multiply(matrix);
@@ -2499,9 +2506,12 @@ export class ScultaViewport {
       if(!same(parts[i].mask,job.parts[i].mask))throw Error('Sculpt mask changed. Preview again.');
       if(!same(parts[i].faceIds,job.parts[i].faceIds))throw Error('Face sets changed. Preview again.');
       if(!same(parts[i].colors,job.parts[i].colors))throw Error('Vertex colors changed. Preview again.');
+      const previous=sources[i].textures,next=current[i].textures;
       if(!same(parts[i].uv,job.parts[i].uv)||!same(parts[i].uvAlt,job.parts[i].uvAlt)||
-         current[i].uvChannel!==sources[i].uvChannel||current[i].texture!==sources[i].texture||
-         current[i].textureVersion!==sources[i].textureVersion)throw Error('Base texture or UV0/UV1 coordinates changed. Preview again.');
+         next.length!==previous.length||next.some((entry,j)=>{
+           const old=previous[j];
+           return entry.slot!==old.slot||entry.texture!==old.texture||entry.channel!==old.channel||entry.version!==old.version;
+         }))throw Error('Base texture, material maps or UV0/UV1 coordinates changed. Preview again.');
     }
     const {positions,indices,colors,uv,uvAlt,normals,renderBounds} = result;
     const width=colors?.length/(positions.length/3);
@@ -2538,12 +2548,21 @@ export class ScultaViewport {
     }
     const first = sources[0].mesh;
     const material = Array.isArray(first.material) ? first.material[0] : first.material;
-    const map=uv?sources[0].texture.clone():null;
-    if(map)map.needsUpdate=true;
-    const output = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:material?.color ?? 0xb8c8c4,
-      map,vertexColors:!!colors,
-      ...(colors||map?{transparent:material?.transparent??false,opacity:material?.opacity??1,
-        alphaTest:material?.alphaTest??0,side:material?.side??THREE.FrontSide}:{})}));
+    const textures={},copies=new Map();
+    if(uv)for(const {slot,texture} of sources[0].textures){
+      if(!copies.has(texture))copies.set(texture,texture.clone());
+      textures[slot]=copies.get(texture);
+    }
+    const output=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
+      color:material?.color??0xb8c8c4,vertexColors:!!colors,...textures,
+      ...(colors||uv?{transparent:material?.transparent??false,opacity:material?.opacity??1,
+        alphaTest:material?.alphaTest??0,side:material?.side??THREE.FrontSide}:{}),
+      ...(uv?{roughness:material?.roughness??1,metalness:material?.metalness??0,
+        emissive:material?.emissive??0,emissiveIntensity:material?.emissiveIntensity??1,
+        normalScale:material?.normalScale??new THREE.Vector2(1,1),
+        normalMapType:material?.normalMapType??THREE.TangentSpaceNormalMap,
+        aoMapIntensity:material?.aoMapIntensity??1}:{})
+    }));
     output.name = first.name || 'Remeshed surface';
     if (result.mask) {
       output.userData.scultaMask=result.mask;
