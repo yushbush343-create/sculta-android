@@ -172,3 +172,16 @@ test('three-axis symmetry edits a complete eight-sided orbit or leaves the mesh 
  const protectedResult=adaptive.tessellateMirroredSculptRegion({...mesh,mask},opts);
  assert.equal(protectedResult.operations,0);
 });
+
+test('a symmetric edge lying in the mirror plane can be split exactly once',()=>{
+ const mesh={positions:Float32Array.of(0,0,0,0,1,0,-1,.5,0,1,.5,0),indices:Uint32Array.of(0,1,2,1,0,3)};
+ const options={center:[0,.5,0],radius:.15,targetLength:.3,maxOperations:1,mirror:{axis:'x'}};
+ const result=adaptive.tessellateMirroredSculptRegion(mesh,options);
+ assert.equal(result.operations,1);
+ assert.deepEqual(result.groupSizes,[1]);
+ assert.deepEqual(Array.from(result.mesh.positions.slice(-3)),[0,.5,0]);
+ const mirror=buildAdaptiveMirror(result.mesh);
+ assert.equal(mirror.partner[4],4);
+ const protectedMesh={...mesh,mask:Float32Array.of(0,0,1,0)};
+ assert.equal(adaptive.tessellateMirroredSculptRegion(protectedMesh,options).mesh,protectedMesh);
+});

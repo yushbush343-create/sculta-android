@@ -116,6 +116,19 @@ test('viewport result validation refuses partial mirror groups',()=>{
  assert.throws(()=>protocol.validateTopologyWorkerResult({...result,operations:1},mesh,{...options,mirror:{axis:'x'}}),/invalid operation count/i);
 });
 
+test('worker accepts smaller symmetry orbits only with consistent operation totals',()=>{
+ const mesh={
+  positions:Float32Array.of(0,0,0,0,1,0,-1,.5,0,1,.5,0),
+  indices:Uint32Array.of(0,1,2,1,0,3)
+ };
+ const settings={center:[0,.5,0],radius:.15,targetLength:.3,maxOperations:1,mirror:{axis:'x'}};
+ const result=runTopologyJob({mesh,options:settings});
+ assert.deepEqual(result.groupSizes,[1]);
+ assert.doesNotThrow(()=>protocol.validateTopologyWorkerResult(result,mesh,settings));
+ for(const groupSizes of [[2],[1,1],[],[.5,.5]])
+  assert.throws(()=>protocol.validateTopologyWorkerResult({...result,groupSizes},mesh,settings),/invalid mirror group sizes/i);
+});
+
 test('worker refines more than one sampled dab without editing a gap between dabs',()=>{
  const mesh={
   positions:Float32Array.from([0,0,0,2,0,0,1,1,0,5,0,0,7,0,0,6,1,0,10,0,0,12,0,0,11,1,0]),

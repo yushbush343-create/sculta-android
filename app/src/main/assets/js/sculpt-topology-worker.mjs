@@ -33,8 +33,14 @@ export function runTopologyJob({mesh,options}){
 // manifold validation; the viewport must not trust buffer shapes blindly.
 export function validateTopologyWorkerResult(result,input,options){
  const operations=result?.operations, orbit=options?.mirror?1<<adaptiveMirrorAxes(options.mirror).length:1;
- if(!Number.isInteger(operations)||operations<0||operations>(options?.maxOperations??8)||operations%orbit)
+ if(!Number.isInteger(operations)||operations<0||operations>(options?.maxOperations??8))
   throw new Error('Invalid operation count from the topology worker.');
+ const sizes=result?.groupSizes;
+ if(sizes!==undefined){
+  if(!options?.mirror||!Array.isArray(sizes)||sizes.length>8||
+     sizes.some(n=>![1,2,4,8].includes(n)||n>orbit)||sizes.reduce((a,b)=>a+b,0)!==operations)
+   throw new Error('Invalid mirror group sizes from the topology worker.');
+ }else if(operations%orbit)throw new Error('Invalid operation count from the topology worker.');
  if(!operations)return;
  const mesh=result.mesh;
  checkTopologyWorkerInputs(mesh,options);

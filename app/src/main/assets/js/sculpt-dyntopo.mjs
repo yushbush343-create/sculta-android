@@ -199,10 +199,27 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
  const samples=centers===undefined?[center]:validateAdaptiveCenters(centers);
  const local=new SculptStableFaces(mesh), info=adaptiveMirrorAxes(mirror).map(axis=>local.matchMirror(axis));
  checkCommutingMirrorMaps(info);
- const maps=info.map(x=>Array.from(x.partner)), count=1<<maps.length, pending=new Map();
+ const maps=info.map(x=>Array.from(x.partner)), pending=new Map(),groupSizes=[];
  if(local.vertexCount>maxVertices||local.faceCount>maxTriangles)throw new RangeError('Mesh already exceeds topology capacity.');
  const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
  let operations=0,budgetLimited=false,candidateEdgesExamined=0,candidateDistanceChecks=0;
+ function edgeOrbit(a,b){
+  const edges=[[a,b]],byKey=new Map([[edge(a,b),0]]);
+  for(const partners of maps){
+   for(const [x,y] of edges.slice()){
+    const u=partners[x],v=partners[y];
+    if(!Number.isInteger(u)||!Number.isInteger(v)||u<0||v<0)return null;
+    const key=edge(u,v);
+    if(byKey.has(key)){
+     const known=edges[byKey.get(key)];
+     // Do not collapse or split an edge whose endpoints are exchanged by a mirror.
+     if(known[0]!==u||known[1]!==v)return null;
+    }else{byKey.set(key,edges.length);edges.push([u,v]);}
+   }
+  }
+  if(new Set(edges.flat()).size!==edges.length*2)return null;
+  return {edges,byKey};
+ }
  function refresh(vertices){
   const r=local.candidates(samples,radius,targetLength,vertices);
   candidateEdgesExamined+=r.examined;candidateDistanceChecks+=r.distanceChecks;
@@ -211,16 +228,11 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
  if(maxOperations)refresh();
  while(operations<maxOperations&&pending.size){
   const seen=new Set(), ordered=[...pending.values()].sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
-  let changed;
+  let changed,committedCount;
   for(const {a,b,split} of ordered){
-   const edges=[[a,b]];
-   for(const partners of maps){
-    const reflected=edges.map(([x,y])=>[partners[x],partners[y]]);
-    edges.push(...reflected);
-   }
-   const vertices=edges.flat();
-   if(vertices.some(v=>!Number.isInteger(v)||v<0)||new Set(vertices).size!==vertices.length)continue;
-   const keys=edges.map(([x,y])=>edge(x,y));
+   const orbit=edgeOrbit(a,b);
+   if(!orbit)continue;
+   const {edges,byKey}=orbit,count=edges.length,keys=[...byKey.keys()];
    if(keys.some(k=>seen.has(k)))continue;
    for(const k of keys)seen.add(k);
    if(operations+count>maxOperations||split&&(local.vertexCount+count>maxVertices||
@@ -231,17 +243,21 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
     if(split){
      const v=local.vertexSlots;
      changed=local.splitOrbit(edges);
-     for(let axis=0;axis<maps.length;axis++)
-      for(let i=0;i<count;i++)maps[axis][v+i]=v+(i^(1<<axis));
+     for(const partners of maps)
+      for(let i=0;i<count;i++){
+       const [x,y]=edges[i];
+       partners[v+i]=v+byKey.get(edge(partners[x],partners[y]));
+      }
     }else{
      changed=local.collapseOrbit(edges);
      for(const [,removed] of edges)for(const partners of maps)partners[removed]=-1;
     }
+    committedCount=count;
     break;
    }catch(error){if(!(error instanceof SculptTopologyRejected))throw error;}
   }
   if(!changed)break;
-  operations+=count;
+  operations+=committedCount;groupSizes.push(committedCount);
   if(operations===maxOperations)break;
   for(const [key,{a,b}] of pending)if(changed.has(a)||changed.has(b))pending.delete(key);
   refresh(changed);
@@ -252,7 +268,7 @@ export function tessellateMirroredSculptRegion(mesh,{center,centers,radius,targe
   checkCommutingMirrorMaps(info.map(({axis,offset,tolerance})=>
    matchValidatedMirrorFaces(out.positions,topo.faces,{axis,offset,tolerance})));
  }
- return {mesh:out,operations,budgetLimited,candidateEdgesExamined,candidateDistanceChecks,connectivityBuilds:operations?2:1};
+ return {mesh:out,operations,groupSizes,budgetLimited,candidateEdgesExamined,candidateDistanceChecks,connectivityBuilds:operations?2:1};
 }
 
 // Normalized triangle quality: 1 for equilateral, 0 for degenerate.
@@ -490,7 +506,7 @@ export class SculptStableFaces {
   return this.#publishCollapses(edges.map(([a,b])=>this.#stageCollapse(a,b,true)));
  }
  #checkOrbit(edges){
-  if(!Array.isArray(edges)||![2,4,8].includes(edges.length)||edges.some(e=>!Array.isArray(e)||e.length!==2)||
+  if(!Array.isArray(edges)||![1,2,4,8].includes(edges.length)||edges.some(e=>!Array.isArray(e)||e.length!==2)||
     new Set(edges.flat()).size!==2*edges.length)throw new SculptTopologyRejected('Mirrored edges must be distinct.');
  }
  #stageCollapse(a,b,protectMasked){
