@@ -163,6 +163,38 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_SPARSE_UNTEXTURED_PBR==='1'){
+   await page.evaluate(()=>{
+    const m=qaView.selectedObject.material;
+    for(const key of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap'])m[key]=null;
+    m.roughness=.38;m.metalness=.55;m.emissive.set('#492717');m.needsUpdate=true;
+   });
+   const original=await read();
+   await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');await page.selectOption('#remesh-density','16');
+   await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const result=await read();
+   assert.notDeepEqual(result.idx,original.idx);
+   for(const key of ['color','roughness','metalness','emissive','transparent','vertexColors'])assert.equal(result[key],original[key],key);
+   assert.equal(result.textured,false);
+   await page.tap('#undo-button');assert.deepEqual(await read(),original);
+   await page.tap('#redo-button');assert.deepEqual(await read(),result);
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+   await page.evaluate(()=>onNativeImport('Sparse-plain-PBR.scultaproject','',snapshot));
+   const reopened=await read();
+   for(const key of ['color','roughness','metalness','emissive','transparent','vertexColors'])
+    if(typeof result[key]==='number')assert.ok(Math.abs(result[key]-reopened[key])<1e-7,key);
+    else assert.equal(result[key],reopened[key],key);
+   if(process.env.SCULTA_SPARSE_EXPORT_PATH){
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','glb');await page.tap('#export-button');
+    fs.writeFileSync(process.env.SCULTA_SPARSE_EXPORT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+   }
+   assert.deepEqual(errors,[]);
+   console.log('PASS untextured material preserves PBR values through Sparse apply, undo, redo and reopen');
+   return;
+  }
   if(process.env.SCULTA_SPARSE_MESSAGE_ERROR==='1'){
    const original=await read(),history=await page.evaluate(()=>qaView.editHistory.length);
    await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');

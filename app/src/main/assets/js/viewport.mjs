@@ -3119,11 +3119,12 @@ export class ScultaViewport {
       if(!copies.has(texture))copies.set(texture,texture.clone());
       textures[slotIndex][slot]=copies.get(texture);
     }
+    const keepSurface=job.baseTexture&&!job.fuse;
     const output=new THREE.Mesh(geometry,materials?materials.map((m,i)=>Object.assign(m.clone(),textures[i])):new THREE.MeshStandardMaterial({
       color:material?.color??0xb8c8c4,vertexColors:!!colors,...textures[0],
-      ...(colors||uv?{transparent:material?.transparent??false,opacity:material?.opacity??1,
+      ...(colors||uv||keepSurface?{transparent:material?.transparent??false,opacity:material?.opacity??1,
         alphaTest:material?.alphaTest??0,side:material?.side??THREE.FrontSide}:{}),
-      ...(uv?{roughness:material?.roughness??1,metalness:material?.metalness??0,
+      ...(uv||keepSurface?{roughness:material?.roughness??1,metalness:material?.metalness??0,
         emissive:material?.emissive??0,emissiveIntensity:material?.emissiveIntensity??1,
         normalScale:material?.normalScale??new THREE.Vector2(1,1),
         normalMapType:material?.normalMapType??THREE.TangentSpaceNormalMap,
