@@ -2228,9 +2228,12 @@ const server=http.createServer((req,res)=>{
    console.log('PASS independent '+(texture?'textured grouped GLB':'GLB and binary FBX')+' sculpt layer targets, including hidden detail, without edits');
   }
   if(process.env.SCULTA_EIGHT_LAYERS==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture(false,32));await page.tap('#run-button');
+   await page.evaluate(dense=>loadAdaptiveFixture(false,dense?64:32),process.env.SCULTA_LAYER_LOCAL_OPACITY==='1');await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
+   if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1')await page.evaluate(()=>{
+    const input=document.querySelector('#sculpt-radius');input.value=.1;input.dispatchEvent(new Event('input',{bubbles:true}));
+   });
    for(let i=0;i<8;i++){await page.tap('#layer-add');await dab();}
    assert.equal(await page.locator('#layer-count').textContent(),'8 / 8');
    assert.equal(await page.locator('#layer-add').isDisabled(),true);
@@ -2247,6 +2250,29 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#layer-index','6');
     await page.fill('#layer-name','Edge wear');
     await page.tap('#layer-rename');
+    if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1'){
+     await page.selectOption('#layer-index','6');
+     const before=await mesh(),count=await page.evaluate(()=>layerMetadataNormals);
+     await page.evaluate(()=>{
+      const el=document.querySelector('#layer-opacity');
+      el.value='.35';el.dispatchEvent(new Event('change',{bubbles:true}));
+     });
+     const edited=await mesh();assert.notDeepEqual(edited,before);
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+     await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+     assert.equal(await page.evaluate(()=>layerMetadataNormals),count,'Localized opacity history must not rebuild all normals.');
+     const checked=await page.evaluate(()=>{
+      const g=qaView.selectedObject.geometry,entry=qaView.sculptUndoHistory.at(-1),clone=g.clone();
+      clone.computeVertexNormals();
+      const a=g.attributes.normal.array,b=clone.attributes.normal.array;
+      const exact=a.every((v,i)=>Object.is(v,b[i]));clone.dispose();
+      return {exact,touched:entry.layerVertices.length,vertices:g.attributes.position.count};
+     });
+     assert.ok(checked.exact&&checked.touched<checked.vertices/8,JSON.stringify(checked));
+     console.log('Layer opacity changes',JSON.stringify(checked));
+     console.log('PASS localized layer opacity and exact history avoid full surface rebuild');
+     return;
+    }
     if(process.env.SCULTA_LAYER_HIDDEN_DUPLICATE==='1'){
      await page.selectOption('#layer-index','7');await page.tap('#layer-remove');
      await page.selectOption('#layer-index','6');

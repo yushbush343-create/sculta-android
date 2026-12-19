@@ -1510,11 +1510,24 @@ export class ScultaViewport {
     const after=action==='bake'?null:changeLayers(before,mesh.geometry.attributes.position.array,action,parameter);
     // Hidden copies and hidden removals change the stack, not its display.
     const active=before?.items[before.active];
-    const metadataOnly=['select','rename','lock','duplicate','mirrorX'].includes(action)||
+    let metadataOnly=['select','rename','lock','duplicate','mirrorX'].includes(action)||
       action==='remove'&&active?.opacity===0;
-    this.setLayerState(mesh,after,metadataOnly);
+    let layerVertices;
+    if(!levelState&&(action==='opacity'||action==='toggleVisibility')){
+      if(active.opacity===after.items[after.active].opacity)metadataOnly=true;
+      else {
+        const limit=Math.floor(active.delta.length/24),local=[];
+        for(let i=0;i<active.delta.length;i+=3){
+          if(active.delta[i]||active.delta[i+1]||active.delta[i+2])local.push(i/3);
+          if(local.length>limit)break;
+        }
+        if(!local.length)metadataOnly=true;
+        else if(local.length<=limit)layerVertices=Uint32Array.from(local);
+      }
+    }
+    this.setLayerState(mesh,after,metadataOnly,layerVertices);
     if(action!=='select') {
-      this.recordSculptEdit({mesh,layerEdit:true,layerMetadataOnly:metadataOnly,before,after});
+      this.recordSculptEdit({mesh,layerEdit:true,layerMetadataOnly:metadataOnly,layerVertices,before,after});
       this.hasEdits=true;
       this.onLevelChange?.();
     }
@@ -1697,7 +1710,7 @@ export class ScultaViewport {
       this.showSculptLevel(mesh,entry.level ?? 0);
     if(entry.layerEdit||entry.layerDab) {
       this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after),
-        entry.layerMetadataOnly,!state?entry.layerDab?.vertices:undefined);
+        entry.layerMetadataOnly,!state?(entry.layerVertices??entry.layerDab?.vertices):undefined);
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
     else if (entry.adaptiveDelta) {
