@@ -63,6 +63,32 @@ test('GLB round-trip retains adaptive UV0, UV1 and UV2 attributes',async()=>{
  }
 });
 
+test('GLB binds a channel-two base-color map to TEXCOORD_2',async()=>{
+ const scene=new T.Scene(),{mesh}=fixture();
+ mesh.material.map=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);
+ mesh.material.map.channel=2;scene.add(mesh);
+ const prior={FileReader:globalThis.FileReader,ImageData:globalThis.ImageData,document:globalThis.document};
+ class FileReaderShim{
+  readAsArrayBuffer(blob){blob.arrayBuffer().then(result=>{this.result=result;this.onloadend?.();},error=>this.onerror?.(error));}
+ }
+ class ImageDataShim{constructor(data,width,height){this.data=data;this.width=width;this.height=height;}}
+ globalThis.FileReader=FileReaderShim;globalThis.ImageData=ImageDataShim;
+ globalThis.document={createElement(){return {width:1,height:1,
+  getContext(){return {translate(){},scale(){},putImageData(){}};},
+  toBlob(callback,type){callback(new Blob([new Uint8Array([1,2,3])],{type}));}};}};
+ try{
+  const glb=await new Promise((resolve,reject)=>new GLTFExporter().parse(scene,resolve,reject,{binary:true}));
+  const jsonLength=new DataView(glb).getUint32(12,true);
+  const json=JSON.parse(new TextDecoder().decode(glb.slice(20,20+jsonLength)).trim());
+  assert.equal(json.meshes[0].primitives[0].attributes.TEXCOORD_2,3);
+  assert.equal(json.materials[0].pbrMetallicRoughness.baseColorTexture.texCoord,2);
+ }finally{
+  for(const [key,value] of Object.entries(prior)){
+   if(value===undefined)delete globalThis[key];else globalThis[key]=value;
+  }
+ }
+});
+
 test('viewport refuses a texture channel without a matching consecutive UV attribute',()=>{
  const {view,mesh}=fixture({withThirdSet:false});
  assert.throws(()=>view.requireAdaptiveMesh(mesh),/textures on available UV sets/i);
