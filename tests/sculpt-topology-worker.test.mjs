@@ -266,6 +266,24 @@ test('protected triangle validation distinguishes positive and negative Float32 
  assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...result.mesh,positions}},mesh,req),/protected triangle/i);
 });
 
+test('protected triangle validation checks exact words after a corner-hash collision',()=>{
+ const original=Float32Array.of(-3.929521083831787,-1.204134464263916,-7.203970432281494);
+ const collision=Float32Array.of(8.383323669433594,-2.8168411254882812,2.057830572128296);
+ const hash=point=>{
+  const words=new Uint32Array(point.buffer,point.byteOffset,point.length);let value=0x811c9dc5;
+  for(const word of words)value=Math.imul(value^word,0x01000193);
+  return value>>>0;
+ };
+ assert.equal(hash(original),hash(collision),'fixture must produce a real hash collision');
+ const mesh={...square(),faceIds:Uint8Array.of(9,7)};
+ for(let i=0;i<mesh.positions.length;i++)mesh.positions[i]=Math.fround(mesh.positions[i]+original[i%3]);
+ const req={...options,center:[original[0]+.5,original[1]+.5,original[2]],protectedFaceIds:[9]};
+ const result=runTopologyJob({mesh,options:req}),positions=result.mesh.positions.slice();
+ assert.ok(result.operations>0);
+ positions.set(collision,0);
+ assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...result.mesh,positions}},mesh,req),/protected triangle/i);
+});
+
 test('adaptive worker compacts material draw groups and keeps face set labels aligned',()=>{
  const mesh={...square(),materialIds:Uint8Array.of(1,0),faceIds:Uint8Array.of(4,9)};
  const out=runTopologyJob({mesh,options});
