@@ -12,7 +12,7 @@ test('split boundary edge and interpolate vertex mask',()=>{
  assert.equal(out.indices.length,9); assert.equal(out.mask[4],.5); assert.equal(buildSculptConnectivity(out.positions,out.indices).boundaryCount,5);
 });
 test('reject nonexistent edges and unsupported attributes',()=>{
- assert.throws(()=>splitSculptEdge(square(),1,3)); assert.throws(()=>splitSculptEdge({...square(),uv:new Float32Array(8)},0,1));
+ assert.throws(()=>splitSculptEdge(square(),1,3)); assert.throws(()=>splitSculptEdge({...square(),uv:new Float32Array(8)},0,1),/unsupported topology attributes/i);
 });
 
 import { collapseSculptEdge } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
@@ -21,8 +21,8 @@ test('collapse boundary edge compacts mesh and preserves mask',()=>{
  assert.equal(out.positions.length,9); assert.equal(out.indices.length,3); assert.equal(out.mask[0],.5); assert.equal(buildSculptConnectivity(out.positions,out.indices).boundaryCount,3); assert.equal(mesh.positions.length,12);
 });
 test('reject boundary pinch, nonexistent edge and tetrahedron collapse',()=>{
- assert.throws(()=>collapseSculptEdge(square(),0,2)); assert.throws(()=>collapseSculptEdge(square(),1,3));
- assert.throws(()=>collapseSculptEdge({positions:new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1]),indices:new Uint32Array([0,2,1,0,1,3,1,2,3,2,0,3])},0,1));
+ assert.throws(()=>collapseSculptEdge(square(),0,2),/interior collapse touches boundary/i); assert.throws(()=>collapseSculptEdge(square(),1,3),/edge does not exist/i);
+ assert.throws(()=>collapseSculptEdge({positions:new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1]),indices:new Uint32Array([0,2,1,0,1,3,1,2,3,2,0,3])},0,1),/duplicate (face|triangle)/i);
 });
 
 test('collapse rejects a midpoint that flips a surviving triangle',()=>{
@@ -106,7 +106,7 @@ test('adaptive split batch uses one connectivity build and preserves valid topol
 });
 
 test('collapse cannot erase an isolated triangle component or modify a masked neighboring face in adaptive mode',()=>{
- const mesh={positions:new Float32Array([0,0,0,.1,0,0,0,1,0,4,0,0,5,0,0,4,1,0]),indices:new Uint32Array([0,1,2,3,4,5])};assert.throws(()=>collapseSculptEdge(mesh,0,1));const masked=square();masked.positions[3]=.1;masked.mask=new Float32Array([0,0,1,0]);const out=tessellateSculptRegion(masked,{center:[.05,0,0],radius:.1,targetLength:1,maxOperations:1});assert.equal(out.operations,0);
+ const mesh={positions:new Float32Array([0,0,0,.1,0,0,0,1,0,4,0,0,5,0,0,4,1,0]),indices:new Uint32Array([0,1,2,3,4,5])};assert.throws(()=>collapseSculptEdge(mesh,0,1),/would orphan a vertex/i);const masked=square();masked.positions[3]=.1;masked.mask=new Float32Array([0,0,1,0]);const out=tessellateSculptRegion(masked,{center:[.05,0,0],radius:.1,targetLength:1,maxOperations:1});assert.equal(out.operations,0);
 });
 
 import { SculptStableFaces } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
@@ -116,4 +116,15 @@ test('stable face slots preserve unaffected IDs and update vertex incidence',()=
 
 test('stable vertex retirement rejects referenced vertices and preserves other IDs',()=>{
  const slots=new SculptStableFaces(square());assert.throws(()=>slots.retireVertex(1));slots.replace([0],[]);slots.retireVertex(1);assert.throws(()=>slots.incident(1));assert.throws(()=>slots.replace([],[[0,1,3]]));assert.deepEqual(slots.face(1),[0,2,3]);assert.deepEqual(slots.incident(2),[1]);assert.throws(()=>slots.retireVertex(1));
+});
+
+test('rejected masked collapse candidates reuse one validation and leave the mesh unchanged',()=>{
+ const positions=[],indices=[],mask=[];
+ for(let row=0;row<2;row++)for(let i=0;i<32;i++){positions.push(i/10,row*.8,0);mask.push(row);}
+ for(let i=0;i<31;i++)indices.push(i,i+1,33+i,i,33+i,32+i);
+ const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),mask:Float32Array.from(mask)};
+ const before={positions:mesh.positions.slice(),indices:mesh.indices.slice(),mask:mesh.mask.slice()};
+ const out=tessellateSculptRegion(mesh,{center:[1.55,0,0],radius:2,targetLength:1,maxOperations:1});
+ assert.equal(out.operations,0);assert.equal(out.mesh,mesh);assert.deepEqual(mesh,before);
+ assert.equal(out.connectivityBuilds,2);
 });

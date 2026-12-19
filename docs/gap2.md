@@ -61,6 +61,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Integrate incremental splits into adaptive tessellation: six successful splits tested with one full connectivity build.~~
 - [x] ~~Collapse safety prerequisites: reject newly orphaned vertices and protect masked incident faces in adaptive collapse.~~
 - [x] ~~Stable face storage primitive: persistent unaffected face IDs, local incidence updates and atomic malformed patch rejection.~~
+- [x] ~~Reuse collapse validation for rejected candidates in each adaptive iteration: masked 64-vertex fixture returns no edits with 2 builds instead of 32.~~
+- [x] ~~Assert intended collapse rejection reasons for boundary, missing edge, duplicate face, orphaned vertex and inverted geometry.~~
 - [x] ~~Stable vertex retirement: reject referenced or already retired vertices; prevent retired IDs from entering new faces.~~
 - [ ] Incremental collapse (reference fallback currently rebuilds), local candidate scheduling, buffer growth, delta history and viewport integration.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
@@ -73,5 +75,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 583/583 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 584/584 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
 

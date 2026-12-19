@@ -112,8 +112,8 @@ export function tessellateSculptRegion(mesh,{center,radius,targetLength,maxOpera
    else if(length<targetLength*0.6)candidates.push({a,b,length,split:false,score:targetLength/length});
   }
   candidates.sort((a,b)=>b.score-a.score||a.a-b.a||a.b-b.b);
-  let next=null;
-  for(const c of candidates){try{if(c.split){local.split(c.a,c.b);next=local.current();}else{connectivityBuilds++;const t=validateMesh(current);if(current.mask&&[...t.vertexFaces[c.a],...t.vertexFaces[c.b]].some(i=>t.faces[i].some(v=>current.mask[v]>0)))continue;next=collapseValidated(current,c.a,c.b,t,m=>{connectivityBuilds++;local=new SculptFlipConnectivity(m);});}break;}catch(e){if(!(e instanceof Error))throw e;}}
+  let next=null, collapseTopology=null;
+  for(const c of candidates){try{if(c.split){local.split(c.a,c.b);next=local.current();}else{if(!collapseTopology){connectivityBuilds++;collapseTopology=validateMesh(current);}const t=collapseTopology;if(current.mask&&[...t.vertexFaces[c.a],...t.vertexFaces[c.b]].some(i=>t.faces[i].some(v=>current.mask[v]>0)))continue;next=collapseValidated(current,c.a,c.b,t,m=>{connectivityBuilds++;local=new SculptFlipConnectivity(m);});}break;}catch(e){if(!(e instanceof Error))throw e;}}
   if(!next)break;current=next;operations++;
  }
  return {mesh:current,operations,connectivityBuilds};
