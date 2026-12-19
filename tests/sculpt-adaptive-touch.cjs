@@ -42,6 +42,15 @@ const server=http.createServer((req,res)=>{
     };
    }
    if(profile){
+    window.adaptiveTasks={};
+    const {SculptTopologyWorker}=await import('/js/sculpt-topology-client.mjs');
+    const invoke=SculptTopologyWorker.prototype.run;
+    SculptTopologyWorker.prototype.run=async function(...args){
+     const started=performance.now();
+     const result=await invoke.apply(this,args);
+     window.adaptiveTasks.workerRoundTripMs=performance.now()-started;
+     return result;
+    };
     window.adaptiveBreakdown={};
     for(const name of ['applyAdaptiveMesh','replaceMeshBuffers','updateSculptMaskDisplay','describeEditState','recordSculptEdit']){
      const f=ScultaViewport.prototype[name];
@@ -862,7 +871,7 @@ const server=http.createServer((req,res)=>{
     const observer=new MutationObserver(()=>{
      if(!status.textContent.startsWith('Applied'))return;
      const end=performance.now();cancelAnimationFrame(id);observer.disconnect();gaps.push(end-last);
-     window.adaptiveTiming={elapsedMs:end-start,maxGapMs:Math.max(...gaps),frameCallbacks:gaps.length-1,breakdown:window.adaptiveBreakdown};
+     window.adaptiveTiming={elapsedMs:end-start,maxGapMs:Math.max(...gaps),frameCallbacks:gaps.length-1,breakdown:window.adaptiveBreakdown,...window.adaptiveTasks};
     });
     observer.observe(status,{childList:true,subtree:true,characterData:true});
    },{capture:true,once:true});
