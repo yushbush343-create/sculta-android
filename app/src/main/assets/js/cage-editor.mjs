@@ -41,7 +41,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     const previous=view.closedCage;
     const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
     view.closedCage=null;
-    let moving=false, auto=false, preview=null, paired=null, guideJob=null;
+    let moving=false, auto=false, preview=null, paired=null, guideJob=null,stressFrame=0;
     const axis=el('axis'),tool=el('tool'),bent=el('bent');
     axis.selectedIndex=cage.bands?.axis??1;
     tool.selectedIndex=0;
@@ -64,6 +64,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     }
     function close() {
       stopGuide();
+      if(stressFrame)cancelAnimationFrame(stressFrame);
+      stressFrame=0;
       mesh.layers.mask=layers;
       dispose();
       overlay.removeFromParent();
@@ -72,7 +74,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       view.onHistoryChange?.();
       el('panel').hidden=true;
       el('toggle').textContent='Build cage';
-      el('panel').onclick=el('panel').onchange=null;
+      el('panel').onclick=el('panel').onchange=el('panel').oninput=null;
     }
     function draw() {
       dispose();
@@ -123,11 +125,14 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         });
       }
       const info=inspect(display);
-      const simulation=bent.checked?bend(display,geometry,axis.selectedIndex):null;
+      const stress={mode:el('stress-mode').value,degrees:el('stress-angle').valueAsNumber};
+      el('stress-mode').disabled=el('stress-angle').disabled=!bent.checked;
+      el('stress-angle-value').textContent=stress.degrees+'°';
+      const simulation=bent.checked?bend(display,geometry,axis.selectedIndex,stress):null;
       const points=simulation?.points??display.points;
       const summary=result=>Math.round(result.peak*100)+'% peak · '+result.hot.length+' red edges';
       el('strain').textContent=simulation?
-        (preview?'Current: '+summary(bend(cage,geometry,axis.selectedIndex))+' · Preview: ':'Current: ')+summary(simulation):'';
+        (preview?'Current: '+summary(bend(cage,geometry,axis.selectedIndex,stress))+' · Preview: ':'Current: ')+summary(simulation):'';
       const options={depthTest:!el('through').checked,depthWrite:false,transparent:true};
       const positions=list=>new T.BufferGeometry().setFromPoints(list.map(i=>new T.Vector3(...points[i])));
       const lines=new T.LineSegments(positions(info.lines.flat()),new T.LineBasicMaterial({...options,color:0x20ffda}));
@@ -294,7 +299,12 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(auto && ids.length===4) commit(edit(cage,'face',ids));
       } catch(error) { notify(error.message,true); }
     }
+    el('panel').oninput=event=>{
+      if(event.target===el('stress-angle')&&bent.checked&&!stressFrame)
+        stressFrame=requestAnimationFrame(()=>{stressFrame=0;draw();});
+    };
     el('panel').onchange=event=>{
+      if(stressFrame){cancelAnimationFrame(stressFrame);stressFrame=0;}
       if(event.target===el('voxel-features')&&event.target.checked)el('voxel-relax').checked=false;
       if(event.target===el('voxel-relax')&&event.target.checked)el('voxel-features').checked=false;
       moving=false;

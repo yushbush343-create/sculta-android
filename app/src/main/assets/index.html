@@ -385,7 +385,9 @@
                 <button data-cage="apply">Replace cage</button>
                 <button data-cage="cancel">Discard preview</button>
               </div>
-              <label><input type="checkbox" id="cage-bent"> Simulate 60° bend · red edges change over 20%</label>
+              <label><input type="checkbox" id="cage-bent"> Stress preview · red edges change over 20%</label>
+              <label>Motion <select id="cage-stress-mode"><option value="bend">Bend</option><option value="twist">Twist</option></select></label>
+              <label>Angle <input id="cage-stress-angle" type="range" min="0" max="120" value="60" step="5"><output id="cage-stress-angle-value">60°</output></label>
               <p id="cage-strain" role="status"></p>
             </details>
             <small>Slide uses two edge ends and a third quad corner. Bridge uses two edges. Relax and shrinkwrap affect all points when none are selected. Mirror X copies across local X. Save the project to keep the cage.</small>

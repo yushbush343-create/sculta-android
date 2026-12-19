@@ -149,18 +149,22 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
 }
 
 // Two rigid transforms blended across the central half of the source.
-export function bend(cage,geometry,axis) {
+export function bend(cage,geometry,axis,{mode='bend',degrees=60}={}) {
+  if(![0,1,2].includes(axis)||!['bend','twist'].includes(mode))throw Error('Invalid retopology stress preview mode or axis.');
+  if(!Number.isFinite(degrees)||degrees<0||degrees>120)throw Error('Choose a stress angle from 0° to 120°.');
+  const {lines}=inspect(cage);
+  if(degrees===0)return {peak:0,hot:[],points:cage.points.map(p=>p.slice())};
   if(!geometry.boundingBox) geometry.computeBoundingBox();
   const box=geometry.boundingBox,center=box.getCenter(new Vector3());
   const span=box.getSize(new Vector3()).getComponent(axis)||1;
-  const hinge=new Vector3().setComponent((axis+1)%3,1);
+  const hinge=new Vector3().setComponent(mode==='twist'?axis:(axis+1)%3,1),angle=Math.PI*degrees/180;
   const original=cage.points.map(p=>new Vector3(...p).sub(center));
   const bent=original.map(p=>{
     const weight=Math.min(1,Math.max(0,0.5+2*p.getComponent(axis)/span));
-    return p.clone().lerp(p.clone().applyAxisAngle(hinge,Math.PI/3),weight);
+    return mode==='twist'?p.clone().applyAxisAngle(hinge,angle*weight):p.clone().lerp(p.clone().applyAxisAngle(hinge,angle),weight);
   });
   let peak=0;
-  const hot=inspect(cage).lines.filter(([i,j])=>{
+  const hot=lines.filter(([i,j])=>{
     const strain=Math.abs(bent[i].distanceTo(bent[j])/original[i].distanceTo(original[j])-1);
     peak=Math.max(peak,strain);
     return strain>0.2;

@@ -128,6 +128,22 @@ with sync_playwright() as p:
     obj=page.evaluate('atob(window.data)')
     assert obj.count('\nf ')==160
     Path('/tmp/guide27.obj').write_text(obj)
+    if os.environ.get('SCULTA_CAGE_STRESS_MODES')=='1':
+        page.tap('#cage-bent')
+        page.select_option('#cage-stress-mode','twist')
+        page.fill('#cage-stress-angle','0')
+        expect(page.locator('#cage-strain')).to_contain_text('0% peak · 0 red edges')
+        page.fill('#cage-stress-angle','90')
+        expect(page.locator('#cage-stress-angle-value')).to_have_text('90°')
+        text=page.locator('#cage-strain').inner_text()
+        assert '0% peak · 0 red edges' not in text,text
+        click('export');assert page.evaluate('atob(window.data)')==obj
+        page.select_option('#cage-stress-mode','bend')
+        page.fill('#cage-stress-angle','60')
+        page.tap('#cage-bent')
+        assert '160/160 quads' in page.inner_text('#cage-report')
+        print('PASS adjustable twist and neutral preview without changing the cage OBJ')
+
     page.evaluate('window.data=null')
     page.tap('#cage-toggle')
     page.select_option('#export-format','scultaproject')
