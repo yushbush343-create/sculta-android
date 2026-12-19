@@ -289,3 +289,27 @@ test('bridge refuses incompatible winding without mutating either boundary',()=>
  assert.throws(()=>edit(source,'bridge',[1,2,7,4]),/bridge.*winding/i);
  assert.deepEqual(source,before);
 });
+
+const rowGap=()=>({
+ points:[-.87,-.32,.32,.87].flatMap(x=>[-.65,0,.65].map(y=>[x,y,0])),
+ edges:[],faces:[[0,3,4,1],[1,4,5,2],[6,9,10,7],[7,10,11,8]]
+});
+
+test('bridge rows joins two open three-point chains with a consistently wound quad strip',()=>{
+ const source=rowGap(),rows=[3,4,5,6,7,8];
+ const out=edit(source,'bridge-rows',rows),report=inspect(out);
+ assert.deepEqual(out.faces.slice(-2),[[3,6,7,4],[4,7,8,5]]);
+ assert.equal(report.quads,6);assert.equal(report.winding,0);assert.deepEqual(report.pinched,[]);
+ assert.deepEqual(source,rowGap());
+ assert.throws(()=>edit(source,'bridge-rows',[3,5,4,6,7,8]),/existing.*edges/i);
+ assert.throws(()=>edit(source,'bridge-rows',[3,4,5,8,7,6]),/bridge.*winding/i);
+});
+
+test('bridge rows refuses a winding contradiction atomically',()=>{
+ const source=rowGap();
+ source.faces[2].reverse();
+ source.faces[3].reverse();
+ const before=structuredClone(source);
+ assert.throws(()=>edit(source,'bridge-rows',[3,4,5,6,7,8]),/bridge.*winding/i);
+ assert.deepEqual(source,before);
+});

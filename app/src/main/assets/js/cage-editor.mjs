@@ -85,6 +85,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       sync();
       button('move').textContent=moving?'Tap surface · Cancel':'Move point';
       button('insert-loop').disabled=!!preview||!!guideJob||bent.checked||ids.length!==2;
+      button('bridge-rows').disabled=!!preview||!!guideJob||bent.checked||ids.length<6||ids.length>64||ids.length%2!==0;
       el('loop-position').disabled=!!preview||!!guideJob||bent.checked;
       button('quad').textContent=auto?'Auto quad · On':'Auto quad · Off';
       const display=preview??cage;

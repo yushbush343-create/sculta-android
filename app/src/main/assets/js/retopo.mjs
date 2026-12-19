@@ -283,6 +283,20 @@ export function insertQuadLoop(cage,ids,fraction=.5){
   return result;
 }
 
+function orientBridge(faces,links){
+  let reverse;
+  for(const face of faces)for(const [x,y] of pairs(face)){
+    const uses=links.get(key(x,y));
+    check((uses?.length??0)<2,'Bridge needs boundary edges; two faces already share an edge.');
+    if(!uses?.length)continue;
+    const neighbor=uses[0],same=neighbor[(neighbor.indexOf(x)+1)%neighbor.length]===y;
+    check(reverse===undefined||reverse===same,'Bridge winding conflicts. Reverse one neighboring face first.');
+    reverse=same;
+  }
+  // Keep each first corner and its original diagonal when reversing the strip.
+  return reverse?faces.map(([a,b,c,d])=>[a,d,c,b]):faces;
+}
+
 export function edit(cage,action,ids,snap=p=>p) {
   const {links,neighbors}=inspect(cage);
   let {points,edges,faces}=JSON.parse(JSON.stringify(cage));
@@ -307,26 +321,27 @@ export function edit(cage,action,ids,snap=p=>p) {
   } else if (action==='edge') {
     check(ids.length===2&&!links.has(key(a,b)),'Pick two unconnected points');
     edges.push(ids);
-  } else if (action==='face'||action==='bridge') {
-    check([3,4].includes(ids.length),'Pick three or four corners in order');
-    let face=ids;
-    if(action==='bridge'){
-      check(ids.length===4&&new Set(ids).size===4&&links.has(key(a,b))&&links.has(key(c,d)),
-        'Pick two separate edges in perimeter order.');
-      let reverse;
-      for(const [x,y] of pairs(ids)){
-        const uses=links.get(key(x,y));
-        check((uses?.length??0)<2,'Bridge needs boundary edges; two faces already share an edge.');
-        if(!uses?.length)continue;
-        const neighbor=uses[0],same=neighbor[(neighbor.indexOf(x)+1)%neighbor.length]===y;
-        check(reverse===undefined||reverse===same,'Bridge winding conflicts. Reverse one neighboring face first.');
-        reverse=same;
+  } else if (['face','bridge','bridge-rows'].includes(action)) {
+    let added;
+    if(action==='bridge-rows'){
+      const n=ids.length/2;
+      check(Number.isInteger(n)&&n>=3&&n<=32&&new Set(ids).size===ids.length,
+        'Select two rows of 3–32 points in the same direction.');
+      added=[];
+      for(let i=0;i<n-1;i++){
+        const a=ids[i],b=ids[i+1],c=ids[n+i+1],d=ids[n+i];
+        check(links.has(key(a,b))&&links.has(key(c,d)),'Both rows must follow existing cage edges.');
+        added.push([a,b,c,d]);
       }
-      // Keep the first corner and the original diagonal when reversing.
-      if(reverse)face=[a,d,c,b];
+    }else{
+      check([3,4].includes(ids.length),'Pick three or four corners in order');
+      if(action==='bridge')check(ids.length===4&&new Set(ids).size===4&&links.has(key(a,b))&&links.has(key(c,d)),
+        'Pick two separate edges in perimeter order.');
+      added=[ids];
     }
-    faces.push(face);
-    const used=new Set(pairs(face).map(e=>key(...e)));
+    if(action!=='face')added=orientBridge(added,links);
+    faces.push(...added);
+    const used=new Set(added.flatMap(face=>pairs(face).map(e=>key(...e))));
     edges=edges.filter(e=>!used.has(key(...e)));
   } else if (action==='merge') {
     check(ids.length===2,'Pick two vertices. First stays in place.');

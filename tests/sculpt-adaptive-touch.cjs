@@ -2033,6 +2033,51 @@ const server=http.createServer((req,res)=>{
    await page.tap('#cage-toggle');
    console.log('PASS correctly wound cage bridge from ordered touch, export and exact undo/redo');
   }
+  if(process.env.SCULTA_CAGE_BRIDGE_ROWS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,4));
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.selectOption('#workspace','all');
+   await page.tap('[data-view=front]');
+   await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const points=[-.87,-.32,.32,.87].flatMap(x=>[-.65,0,.65].map(y=>[x,y,0]));
+    cages.set(qaView.selectedObject,{points,edges:[],faces:[[0,3,4,1],[1,4,5,2],[6,9,10,7],[7,10,11,8]]});
+   });
+   await page.tap('#cage-toggle');
+   const button=page.locator('[data-cage=bridge-rows]');
+   assert.equal(await button.count(),1,'Expose the row bridge in the touch editor.');
+   assert.equal(await button.isDisabled(),true);
+   assert.match(await page.locator('#cage-bridge-rows-help').textContent(),/same direction/);
+   await page.locator('#viewport-canvas').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const screen=await page.evaluate(async()=>{
+    const {cages}=await import('/js/retopo.mjs');
+    const {Vector3}=await import('/vendor/three/build/three.module.js');
+    const view=qaView,m=view.selectedObject,box=view.canvas.getBoundingClientRect();
+    return [3,4,5,6,7,8].map(i=>{
+     const p=new Vector3(...cages.get(m).points[i]).applyMatrix4(m.matrixWorld).project(view.camera);
+     return [box.x+box.width*(p.x+1)*.5,box.y+box.height*(1-p.y)*.5];
+    });
+   });
+   for(const point of screen)await page.touchscreen.tap(...point);
+   const report=page.locator('#cage-report');
+   assert.match(await report.textContent(),/6 selected/);
+   assert.equal(await button.isEnabled(),true);
+   await button.tap();
+   assert.match(await report.textContent(),/6[/]6 quads.*0 winding conflicts.*0 pinched/);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.tap('[data-cage=export]');
+   const strip=await page.evaluate(()=>atob(snapshot));
+   assert.equal(strip.match(/^f /gm)?.length,6);
+   await page.tap('[data-cage=undo]');
+   assert.match(await report.textContent(),/4[/]4 quads.*0 winding conflicts/);
+   await page.tap('[data-cage=redo]');
+   await page.tap('[data-cage=export]');
+   assert.equal(await page.evaluate(()=>atob(snapshot)),strip);
+   if(process.env.SCULTA_CAGE_BRIDGE_ROWS_OBJ)fs.writeFileSync(process.env.SCULTA_CAGE_BRIDGE_ROWS_OBJ,strip);
+   await page.tap('#cage-toggle');
+   console.log('PASS touch bridge rows adds two quads as one exact undoable operation');
+  }
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   if(process.env.SCULTA_CUSTOM_BRUSH==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');

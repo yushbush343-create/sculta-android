@@ -14,8 +14,21 @@ uses = {}
 for face in mesh.polygons:
     vertices = list(face.vertices)
     for a, b in zip(vertices, vertices[1:] + vertices[:1]):
-        uses.setdefault(tuple(sorted((a, b))), []).append((a, b))
-shared = [v for v in uses.values() if len(v) > 1]
-assert len(shared) == count - 1 and all(len(v) == 2 and v[0] == v[1][::-1] for v in shared)
+        uses.setdefault(tuple(sorted((a, b))), []).append((face.index, a, b))
+neighbors = [set() for _ in mesh.polygons]
+for v in uses.values():
+    assert len(v) <= 2
+    if len(v) == 2:
+        (f, a, b), (g, c, d) = v
+        assert (a, b) == (d, c)
+        neighbors[f].add(g)
+        neighbors[g].add(f)
+queue = [0]
+seen = set(queue)
+for face in queue:
+    for other in neighbors[face] - seen:
+        seen.add(other)
+        queue.append(other)
+assert len(seen) == count
 assert all(p.normal.dot(mesh.polygons[0].normal) > .99 for p in mesh.polygons)
 print(f'PASS Blender: {count} connected quads with consistently wound bridge edges')
