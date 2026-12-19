@@ -1289,6 +1289,24 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),merged);
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
    console.log('PASS hidden layer duplicate, weighted merge, exact undo/redo and project reopen');
+   if(process.env.SCULTA_LAYER_SHAPE_EXPORT==='1'){
+    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.tap('#layer-shape-export');
+    await page.waitForFunction(()=>Boolean(window.snapshot));
+    const data=Buffer.from(await page.evaluate(()=>snapshot),'base64'),length=data.readUInt32LE(12);
+    const doc=JSON.parse(data.toString('utf8',20,20+length)),primitive=doc.meshes[0].primitives[0];
+    assert.equal(primitive.targets.length,1);
+    assert.equal(doc.meshes[0].weights[0],0);
+    const track=doc.animations[0].channels.find(channel=>channel.target.path==='weights');
+    assert.ok(track);
+    const a=doc.accessors[doc.animations[0].samplers[track.sampler].output],v=doc.bufferViews[a.bufferView];
+    const start=28+length+(v.byteOffset??0)+(a.byteOffset??0);
+    assert.deepEqual([0,1,2].map(i=>data.readFloatLE(start+4*i)),[0,1,0]);
+    assert.deepEqual(await mesh(),merged);
+    if(process.env.SCULTA_LAYER_SHAPE_GLB)fs.writeFileSync(process.env.SCULTA_LAYER_SHAPE_GLB,data);
+    console.log('PASS exported a standalone sculpt shape and preview animation without editing the source layers');
+   }
    if(process.env.SCULTA_SCULPT_STATIC_COPY==='1'){
     if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
     const readCopies=()=>page.evaluate(async()=>{

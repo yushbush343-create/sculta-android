@@ -383,3 +383,21 @@ test('mirrored layer copies follow the validated base topology and leave the vis
  assert.throws(()=>changeLayers(asymmetric,compose(asymmetric),'mirrorX',indices),/mirrored vertex/i);
  assert.equal(state.items.length,1);
 });
+
+test('a sculpt layer can be exported as a neutral base plus one relative shape without baking the stack',async()=>{
+ const {sculptLayerShape}=await import('../app/src/main/assets/js/sculpt-layers.mjs');
+ const base=Float32Array.of(0,0,0,1,1,1),main=Float32Array.of(0,0,.5,0,0,0),other=Float32Array.of(0,0,0,0,0,.25);
+ const state={base,active:0,items:[{name:'Expression',delta:main,opacity:.5},{name:'Other detail',delta:other,opacity:1}]};
+ const visible=compose(state),result=sculptLayerShape(state);
+ assert.equal(result.name,'Expression');
+ assert.deepEqual(result.base,Float32Array.of(0,0,0,1,1,1.25));
+ assert.deepEqual(result.delta,main);
+ assert.notEqual(result.delta,main);
+ assert.deepEqual(compose(state),visible);
+ assert.throws(()=>sculptLayerShape({...state,items:[{name:'Empty shape',delta:new Float32Array(6),opacity:1}]}),/sculpt detail/i);
+ const unstable={base:Float32Array.of(1e12,0,0),active:0,items:[
+  {name:'Small shape',opacity:1,delta:Float32Array.of(1,0,0)},
+  {name:'Correction',opacity:1,delta:Float32Array.of(-1e12,0,0)}
+ ]};
+ assert.throws(()=>sculptLayerShape(unstable),/precision/i);
+});

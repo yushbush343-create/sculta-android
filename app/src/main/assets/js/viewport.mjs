@@ -17,7 +17,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
-import {layersFor,sculptLayerShapeBlock,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
+import {layersFor,sculptLayerShapeBlock,sculptLayerShape,changeLayers,compose,recordLayerStroke,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
 import {pressureValue,strokeDabs,sculptPointerSamples} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization} from './outliner.mjs';
@@ -3053,6 +3053,39 @@ export class ScultaViewport {
     try{this.placeRetopoCopy(source,copy);}
     catch(error){disposeObject(copy);throw error;}
     return copy;
+  }
+
+  canExportSculptLayerShape(){
+    const source=this.selectedObject;
+    return this.canCopyVisibleSculpt()&&!this.isCoarseLayerLevel(source)&&
+      !Array.isArray(source.material)&&!!layersFor.get(source);
+  }
+
+  async exportSculptLayerShape(){
+    if(!this.canExportSculptLayerShape())
+      throw Error('Choose a sculpt layer at its authored level on a single-material mesh.');
+    const source=this.selectedObject,{name,base,delta}=sculptLayerShape(layersFor.get(source));
+    const g=source.geometry.clone();
+    g.setAttribute('position',new THREE.BufferAttribute(base,3));
+    g.computeVertexNormals();
+    const shape=new THREE.BufferAttribute(delta,3);shape.name=name;
+    g.morphTargetsRelative=true;
+    g.morphAttributes.position=[shape];
+    const result=new THREE.Mesh(g,copyRetopoMaterials(source.material));
+    result.name=(source.name||'Sculpt')+'-shape';
+    try{
+      source.updateWorldMatrix(true,false);
+      source.matrixWorld.decompose(result.position,result.quaternion,result.scale);
+      result.updateMatrix();
+      if(result.matrix.elements.some((x,i)=>!Number.isFinite(x)||Math.abs(x-source.matrixWorld.elements[i])>1e-5*Math.max(1,Math.abs(x)))||
+         result.scale.toArray().some(x=>Math.abs(x)<1e-10))
+        throw Error('Apply sheared or collapsed transforms before exporting a shape.');
+      const track=new THREE.NumberKeyframeTrack(result.uuid+'.morphTargetInfluences',[0,.5,1],[0,1,0]);
+      const clip=new THREE.AnimationClip(name+' preview',1,[track]);
+      const buffer=await new GLTFExporter().parseAsync(result,{binary:true,animations:[clip]});
+      if(buffer.byteLength>25*1024*1024)throw Error('Shape preview exceeds the mobile export limit.');
+      return {name,bytes:new Uint8Array(buffer)};
+    }finally{disposeObject(result);}
   }
 
   canCopyVisibleSculpt(){

@@ -202,3 +202,14 @@ export function restoreLayers(data,positions) {
 export function requireBaked(mesh) {
   if(layersFor.has(mesh)) throw Error('Bake sculpt layers before changing topology or rigging.');
 }
+
+// Build one portable relative morph target without changing the layer stack.
+export function sculptLayerShape(state){
+  const layer=state?.items[state.active];
+  if(!layer?.delta.some(Boolean))throw Error('The active layer has no sculpt detail to export.');
+  const base=compose({...state,items:state.items.filter((_,i)=>i!==state.active)});
+  const expected=compose(state),actual=compose({base,items:[layer]});
+  if(actual.some((v,i)=>Math.abs(v-expected[i])>2e-7*Math.max(1e-20,Math.abs(expected[i]))))
+    throw Error('Cannot export this sculpt shape without losing precision.');
+  return {name:sculptLayerName(layer,state.active),base,delta:layer.delta.slice()};
+}
