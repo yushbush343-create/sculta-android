@@ -222,6 +222,31 @@ test('adaptive worker restricts refinement to non-protected labels and refuses u
  assert.deepEqual(points(output.mesh,output.mesh.indices.subarray(idx*3,idx*3+3)),points(mesh,mesh.indices.subarray(3)));
 });
 
+test('result validation binds protected triangles to their ordered vertices and complete attributes',()=>{
+ const positions=[],indices=[],labels=[],materials=[],uv=[],uv1=[];
+ for(let y=0;y<5;y++)for(let x=0;x<5;x++){
+  positions.push(x,y,0);uv.push(x/4,y/4);uv1.push(1-x/4,y/4);
+  if(x===4||y===4)continue;
+  const i=y*5+x;indices.push(i,i+1,i+6,i,i+6,i+5);
+  const hidden=x===0;labels.push(hidden?9:7,hidden?9:7);materials.push(hidden?0:1,hidden?0:1);
+ }
+ const mesh={positions:Float32Array.from(positions),indices:Uint32Array.from(indices),
+  faceIds:Uint8Array.from(labels),materialIds:Uint8Array.from(materials),
+  uv:Float32Array.from(uv),uv1:Float32Array.from(uv1),mask:new Float32Array(25)};
+ const req={...options,center:[2.5,2.5,0],radius:.5,protectedFaceIds:[9]};
+ const result=runTopologyJob({mesh,options:req});
+ assert.ok(result.operations>0);
+ const out=result.mesh,at=out.faceIds.indexOf(9)*3,id=out.indices[at];
+ const wrongOrder=out.indices.slice();
+ [wrongOrder[at],wrongOrder[at+1]]=[wrongOrder[at+1],wrongOrder[at]];
+ const changedUv=out.uv1.slice();changedUv[id*2]+=.25;
+ const changedMask=out.mask.slice();changedMask[id]=.5;
+ for(const change of [{indices:wrongOrder},{uv1:changedUv},{mask:changedMask}])
+  assert.throws(()=>validateTopologyWorkerResult({...result,mesh:{...out,...change}},mesh,req),/protected triangle/i);
+ const cyclic=out.indices.slice();
+ cyclic.set([cyclic[at+1],cyclic[at+2],cyclic[at]],at);
+ assert.doesNotThrow(()=>validateTopologyWorkerResult({...result,mesh:{...out,indices:cyclic}},mesh,req));
+});
 test('adaptive worker compacts material draw groups and keeps face set labels aligned',()=>{
  const mesh={...square(),materialIds:Uint8Array.of(1,0),faceIds:Uint8Array.of(4,9)};
  const out=runTopologyJob({mesh,options});

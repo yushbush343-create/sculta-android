@@ -1890,6 +1890,27 @@ const server=http.createServer((req,res)=>{
    }
    const guarded=protectedFaces(before,labels,beforeMats);
    await page.selectOption('#sculpt-adaptive-detail','fine');
+   if(process.env.SCULTA_ADAPTIVE_TAMPER_HIDDEN==='1'){
+    const prior=await page.evaluate(()=>qaView.sculptUndoHistory.length);
+    await page.evaluate(async()=>{
+     const {runTopologyJob}=await import('/js/sculpt-topology-worker.mjs'),view=qaView;
+     view.adaptiveWorker?.dispose();
+     view.adaptiveWorker={async run(source,options){
+      const result=runTopologyJob({mesh:source,options}),m=result.mesh;
+      if(!result.operations||!m.uv1)throw Error('Expected a real edit to a dual-UV fixture.');
+      const at=m.faceIds.indexOf(1)*3,vertex=m.indices[at];
+      m.uv1[vertex*2]+=.125;
+      return result;
+     },cancel(){},dispose(){}};
+    });
+    await page.tap('#sculpt-adaptive');
+    await page.locator('#sculpt-adaptive-status').filter({hasText:/protected triangle/i}).waitFor();
+    assert.deepEqual(await mesh(),before);assert.deepEqual(await sets(),labels);
+    assert.deepEqual(await materials(),beforeMats);
+    assert.equal(await page.evaluate(()=>qaView.sculptUndoHistory.length),prior);
+    await page.evaluate(()=>{qaView.adaptiveWorker=null;});
+    console.log('PASS protected UV1 tamper rejected without changing mesh, face sets, materials or undo');
+   }
    await page.tap('#sculpt-adaptive');
    await page.locator('#sculpt-adaptive-status').filter({hasText:/Applied/}).waitFor();
    const result=await mesh(),output=await sets(),afterMats=await materials();

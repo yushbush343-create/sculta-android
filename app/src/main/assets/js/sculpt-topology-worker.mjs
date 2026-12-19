@@ -62,6 +62,45 @@ export function runTopologyJob({mesh,options}){
  return result;
 }
 
+// Compaction and material grouping may renumber vertices or reorder faces.
+// Compare the protected triangle multiset by oriented corner payload instead.
+function validateProtectedTriangles(input,output,labels){
+ if(!labels?.length)return;
+ const protectedIds=new Set(labels),counts=new Map(),cornerKeys=new Map();
+ function scan(mesh,increment){
+  const {positions,indices,faceIds,materialIds,mask,colors,uv,uv1}=mesh;
+  const width=colors?.length/(positions.length/3),corners=new Map();
+  const number=v=>Object.is(v,-0)?'-0':String(v);
+  function corner(id){
+   let key=corners.get(id);
+   if(key===undefined){
+    const xyz=id*3,xy=id*2,values=[positions[xyz],positions[xyz+1],positions[xyz+2]];
+    if(mask)values.push(mask[id]);
+    if(colors)for(let c=0;c<width;c++)values.push(colors[id*width+c]);
+    if(uv)values.push(uv[xy],uv[xy+1]);
+    if(uv1)values.push(uv1[xy],uv1[xy+1]);
+    const payload=values.map(number).join(',');
+    key=cornerKeys.get(payload);
+    if(key===undefined){key=cornerKeys.size;cornerKeys.set(payload,key);}
+    corners.set(id,key);
+   }
+   return key;
+  }
+  for(let face=0;face<faceIds.length;face++){
+   if(!protectedIds.has(faceIds[face]))continue;
+   const i=face*3,a=corner(indices[i]),b=corner(indices[i+1]),c=corner(indices[i+2]);
+   const before=(x,y,z,w)=>x<z||x===z&&y<=w;
+   const oriented=before(a,b,b,c)&&before(a,b,c,a)?[a,b,c]:before(b,c,c,a)?[b,c,a]:[c,a,b];
+   const key=faceIds[face]+':'+(materialIds?.[face]??0)+':'+oriented.join(',');
+   const count=(counts.get(key)??0)+increment;
+   if(count<0)throw new Error('A protected triangle changed in the topology worker.');
+   if(count===0)counts.delete(key);else counts.set(key,count);
+  }
+ }
+ scan(input,1);scan(output,-1);
+ if(counts.size)throw new Error('A protected triangle is missing from the topology worker.');
+}
+
 // A bounded, linear protocol check. The worker is still responsible for
 // manifold validation; the viewport must not trust buffer shapes blindly.
 export function validateTopologyWorkerResult(result,input,options){
@@ -125,6 +164,7 @@ export function validateTopologyWorkerResult(result,input,options){
   if(before.size!==after.size||[...after].some(id=>!before.has(id)))
    throw new Error('Material slot identity changed in the topology worker.');
  }
+ validateProtectedTriangles(input,mesh,options?.protectedFaceIds);
  const data=result.render, tuple=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
  if(!(data?.normals instanceof Float32Array)||data.normals.length!==positions.length||!data.normals.every(Number.isFinite)||
    ![data.min,data.max,data.center].every(tuple)||data.min.some((v,k)=>v>data.max[k])||
