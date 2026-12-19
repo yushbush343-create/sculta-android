@@ -76,6 +76,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Run larger Chromium touch cases (5,041 and 9,409 vertices): four collapses, mask preserved, exact undo/redo, cancel and save/reopen.~~
 - [ ] Profile the remaining stalls before broader rollout. On the Colab Chromium/software-rendering fixture, 5,041 vertices measured 289 ms median click-to-result and 199 ms median worst frame gap across three runs (prior: 290/208 ms). This does not establish a meaningful speedup or Tecno performance. At 9,409 vertices, one run measured 414/244 ms. Keep the opt-in and vertex limit.
 - [x] ~~Add optional browser profiler for committing topology buffers, mask refresh, undo recording, and viewport apply.~~ Run the touch script with `SCULTA_ADAPTIVE_PROFILE=1 SCULTA_ADAPTIVE_SEGMENTS=96`. Initial software-renderer observation: viewport apply 62–187 ms, of which buffer replacement measured 20–62 ms across two runs; history recording stayed at or below 0.1 ms and mask updates at or below 1.5 ms. Timings are nested, not additive. Identify the remaining apply and render stalls before increasing budgets.
+- [x] ~~Prepare normals and bounds in the adaptive worker and transfer them for forward display; eliminate the remaining unused synchronous adjacency rebuild. Chromium verifies rendering data against Three.js and no forward normal recomputation.~~
+- [x] ~~Colab profiling on 9,409 vertices: three software-renderer touch runs measured median 35.9 ms mesh apply, 376 ms click-to-result, and 223 ms worst frame gap. Worker-only staging with the unused rebuild still present measured 175.4/431/291 ms in three runs. Not a Tecno benchmark; undo still prepares render buffers on demand.~~
 - [ ] Extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
@@ -87,5 +89,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
 - [ ] Full APK and physical Android verification.
 
-Current verification: 598/598 Node tests; connectivity is used by reference edge splitting and collapse, not yet wired into viewport. Generated assets excluded from commits.
+Current verification: 598/598 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

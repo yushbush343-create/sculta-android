@@ -9,9 +9,39 @@ export function checkTopologyWorkerInputs(mesh,options){
  const limit=options?.maxOperations??8;
  if(!Number.isInteger(limit)||limit<0||limit>8)throw new RangeError('Topology worker operation limit is 8.');
 }
+// Compute area-weighted normals and render bounds away from the UI thread.
+function prepareRenderData({positions:p,indices}){
+ const sum=new Float64Array(p.length), normals=new Float32Array(p.length);
+ for(let k=0;k<indices.length;k+=3){
+  const a=3*indices[k],b=3*indices[k+1],c=3*indices[k+2];
+  const ux=p[c]-p[b],uy=p[c+1]-p[b+1],uz=p[c+2]-p[b+2];
+  const vx=p[a]-p[b],vy=p[a+1]-p[b+1],vz=p[a+2]-p[b+2];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  sum[a]+=nx;sum[a+1]+=ny;sum[a+2]+=nz;
+  sum[b]+=nx;sum[b+1]+=ny;sum[b+2]+=nz;
+  sum[c]+=nx;sum[c+1]+=ny;sum[c+2]+=nz;
+ }
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<p.length;i+=3){
+  const len=Math.hypot(sum[i],sum[i+1],sum[i+2]);
+  for(let k=0;k<3;k++){
+   if(len)normals[i+k]=sum[i+k]/len;
+   min[k]=Math.min(min[k],p[i+k]);max[k]=Math.max(max[k],p[i+k]);
+  }
+ }
+ const center=min.map((v,i)=>(v+max[i])*.5);
+ let maxSquared=0;
+ for(let i=0;i<p.length;i+=3){
+  const x=p[i]-center[0],y=p[i+1]-center[1],z=p[i+2]-center[2];
+  maxSquared=Math.max(maxSquared,x*x+y*y+z*z);
+ }
+ return {normals,min,max,center,radius:Math.sqrt(maxSquared)};
+}
 export function runTopologyJob({mesh,options}){
  checkTopologyWorkerInputs(mesh,options);
- return tessellateSculptRegion(mesh,options);
+ const result=tessellateSculptRegion(mesh,options);
+ if(result.operations)result.render=prepareRenderData(result.mesh);
+ return result;
 }
 
 if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalScope){
@@ -22,6 +52,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalSco
    const result=runTopologyJob(data),{positions,indices,mask}=result.mesh;
    const transfer=[positions.buffer,indices.buffer];
    if(mask)transfer.push(mask.buffer);
+   if(result.render)transfer.push(result.render.normals.buffer);
    globalThis.postMessage({id,result},transfer);
   }catch(error){globalThis.postMessage({id,error:error instanceof Error?error.message:'Topology job failed.'});}
  });

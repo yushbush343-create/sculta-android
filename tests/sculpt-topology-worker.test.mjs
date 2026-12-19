@@ -14,6 +14,11 @@ test('worker runs the same adaptive pass and rejects oversized requests before t
  const mesh=square(),r=runTopologyJob({mesh,options});
  assert.equal(r.operations,2);assert.equal(r.connectivityBuilds,1);
  assert.equal(r.mesh.positions.length,18);assert.equal(mesh.positions.length,12);
+ assert.deepEqual(Array.from(r.render.normals),Array.from({length:18},(_,i)=>i%3===2?1:0));
+ assert.deepEqual(r.render.min,[0,0,0]);assert.deepEqual(r.render.max,[1,1,0]);
+ assert.equal(r.render.radius,Math.SQRT1_2);
+ const noop=runTopologyJob({mesh,options:{...options,maxOperations:0}});
+ assert.equal(noop.render,undefined);
  assert.throws(()=>runTopologyJob({mesh:{...mesh,positions:new Float32Array(20001*3)},options}),/worker mesh limit/i);
  assert.throws(()=>runTopologyJob({mesh,options:{...options,maxOperations:9}}),/worker operation limit/i);
 });

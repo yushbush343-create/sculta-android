@@ -834,9 +834,8 @@ export class ScultaViewport {
     return topology;
   }
 
-  applyAdaptiveMesh(mesh,data){
-    const topology=buildMeshTopology(data.positions,data.indices);
-    this.replaceMeshBuffers(mesh,data.positions,data.indices);
+  applyAdaptiveMesh(mesh,data,prepared){
+    this.replaceMeshBuffers(mesh,data.positions,data.indices,undefined,prepared);
     if(data.mask)mesh.userData.scultaMask=data.mask;
     else delete mesh.userData.scultaMask;
     this.updateSculptMaskDisplay(mesh);
@@ -869,7 +868,7 @@ export class ScultaViewport {
       this.requireAdaptiveMesh(mesh);
       if(!result.operations)return 0;
       const delta=createSculptTopologyDelta(source,result.mesh);
-      this.applyAdaptiveMesh(mesh,result.mesh);
+      this.applyAdaptiveMesh(mesh,result.mesh,result.render);
       this.recordSculptEdit({mesh,adaptiveDelta:delta});
       this.hasEdits=true;
       this.onEditChange(this.describeEditState());
@@ -1735,9 +1734,12 @@ export class ScultaViewport {
     this.componentOverlay = overlay;
   }
 
-  replaceMeshBuffers(mesh, positions, indices, uv) {
+  replaceMeshBuffers(mesh, positions, indices, uv, prepared) {
     const geometry = mesh.geometry;
     const count = positions.length / 3;
+    if(prepared&&(!(prepared.normals instanceof Float32Array)||prepared.normals.length!==positions.length||
+      ![prepared.min,prepared.max,prepared.center].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
+      !Number.isFinite(prepared.radius)||prepared.radius<0))throw new TypeError('Invalid worker render buffers.');
     if(uv) geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     else if(geometry.attributes.uv?.count!==count) geometry.deleteAttribute('uv');
     if (geometry.getAttribute('position').count !== count || geometry.index?.count !== indices?.length) {
@@ -1746,12 +1748,18 @@ export class ScultaViewport {
       // Earlier strokes are reachable only after their original topology is restored.
       if (mesh.userData.scultaMask?.length !== count) delete mesh.userData.scultaMask;
     }
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('position', prepared?new THREE.BufferAttribute(positions,3):new THREE.Float32BufferAttribute(positions,3));
     geometry.setIndex(indices ? new THREE.BufferAttribute(indices, 1) : null);
     this.updateSculptMaskDisplay(mesh);
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    if(prepared){
+      geometry.setAttribute('normal',new THREE.BufferAttribute(prepared.normals,3));
+      geometry.boundingBox=new THREE.Box3(new THREE.Vector3(...prepared.min),new THREE.Vector3(...prepared.max));
+      geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(...prepared.center),prepared.radius);
+    }else{
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+    }
   }
 
   captureEditHistory(mesh, kind) {

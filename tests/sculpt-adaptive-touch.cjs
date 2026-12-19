@@ -36,6 +36,14 @@ const server=http.createServer((req,res)=>{
      };
     }
    }
+   const replace=ScultaViewport.prototype.replaceMeshBuffers;
+   ScultaViewport.prototype.replaceMeshBuffers=function(...a){
+    if(!a[4])return replace.apply(this,a);
+    const compute=T.BufferGeometry.prototype.computeVertexNormals;
+    window.adaptivePrepared={used:true,recomputed:0};
+    T.BufferGeometry.prototype.computeVertexNormals=function(...p){adaptivePrepared.recomputed++;return compute.apply(this,p);};
+    try{return replace.apply(this,a);}finally{T.BufferGeometry.prototype.computeVertexNormals=compute;}
+   };
    const set=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return set.apply(this,a);};
    window.loadAdaptiveFixture=async (withUV,n=4)=>{
@@ -92,6 +100,19 @@ const server=http.createServer((req,res)=>{
    return [t.faceCount,qaView.topologyByObject.has(m.uuid),m.geometry.index.count/3];
   });
   assert.equal(counts[0],counts[2]);assert.equal(counts[1],true);
+  const prepared=await page.evaluate(async()=>{
+   const T=await import('/vendor/three/build/three.module.js');
+   const g=qaView.selectedObject.geometry, oracle=new T.BufferGeometry();
+   oracle.setAttribute('position',g.attributes.position);
+   oracle.setIndex(g.index);oracle.computeVertexNormals();oracle.computeBoundingBox();oracle.computeBoundingSphere();
+   const normalDiff=oracle.attributes.normal.array.reduce((max,x,i)=>Math.max(max,Math.abs(x-g.attributes.normal.array[i])),0);
+   return {...window.adaptivePrepared,normalDiff,min:g.boundingBox.min.equals(oracle.boundingBox.min),
+     max:g.boundingBox.max.equals(oracle.boundingBox.max),radius:g.boundingSphere.radius,
+     referenceRadius:oracle.boundingSphere.radius};
+  });
+  assert.equal(prepared.used,true,'Viewport must use the worker render buffers.');
+  assert.equal(prepared.recomputed,0);
+  assert.ok(prepared.normalDiff<1e-6&&prepared.min&&prepared.max&&Math.abs(prepared.radius-prepared.referenceRadius)<1e-8,JSON.stringify(prepared));
   const refined=await mesh();assert.notEqual(refined.idx.length,before.idx.length);
   if(segments===4)assert.ok(refined.idx.length>before.idx.length);
   else if(segments>=48)assert.ok(refined.idx.length<before.idx.length);
