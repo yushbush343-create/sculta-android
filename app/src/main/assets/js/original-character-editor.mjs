@@ -157,14 +157,14 @@ export function bindOriginalCharacter(createScene, notify) {
     }catch(e){status.textContent=e.message;}
   };
   el('create').onclick=async()=>{
-    const button=el('create'),options=spec();
+    const button=el('create'),options=spec(),preset=el('motion').value;
     if(!options)return;
     button.disabled=true;
     try {
       const {animateCharacter,createCharacter,rigCharacter}=await import('./character-workflow.mjs');
       const {buildCharacterExport}=await import('./character-workflow-export.mjs');
       const joints=preview?.key===JSON.stringify(options)?preview.draft.joints:undefined;
-      const character=animateCharacter(rigCharacter(createCharacter(options),{joints}));
+      const character=animateCharacter(rigCharacter(createCharacter(options),{joints}),{preset});
       const {root,clips}=buildCharacterExport(character);
       await createScene(root,undefined,clips);
     }catch(e){notify(e.message,true);}

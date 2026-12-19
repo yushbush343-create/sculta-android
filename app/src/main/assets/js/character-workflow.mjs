@@ -297,10 +297,31 @@ export function rigCharacter(character, { smooth = 2, joints } = {}) {
 const rot = (axis, angle) => [axis[0] * Math.sin(angle / 2), axis[1] * Math.sin(angle / 2), axis[2] * Math.sin(angle / 2), Math.cos(angle / 2)];
 
 // A two second wave: the left arm lifts and the forearm swings. Bone ids come from the rig, not from a fixed list.
-export function animateCharacter(character, { name = 'wave', duration = 2 } = {}) {
+export function animateCharacter(character,{name,duration,preset='wave'}={}){
   if (!character.rig) throw new Error('Rig the character before animating it.');
-  if (!(duration > 0)) throw new RangeError('Duration must be positive.');
+  if(!['wave','breathing-idle'].includes(preset))throw Error('Unknown sample motion.');
+  if(duration===undefined)duration=preset==='breathing-idle'?3.6:2;
+  if(!Number.isFinite(duration)||duration<=0)throw new RangeError('Duration must be positive.');
+  name??=preset==='breathing-idle'?'breathing idle':'wave';
   const rest = (id) => character.rig.bones[character.rig.boneIndexById.get(id)].restTransform;
+  if(preset==='breathing-idle'){
+    // Keep pelvis and legs in their bind pose. A slower exhale and small
+    // delayed neck/head counter-motion make this a continuous idle loop.
+    const motion=(id,axis,samples)=>{
+      const base=rest(id);
+      const keys=samples.map(([fraction,angle,scale=1])=>({
+        time:fraction*duration,transform:{position:base.position,quaternion:rot(axis,angle),
+          scale:base.scale.map(v=>v*scale)}
+      }));
+      return keys.slice(0,-1).reduce((track,key)=>setKeyCurve(track,key.time,'easeInOut'),createEditableTrack(id,keys));
+    };
+    const tracks=[
+      motion('chest',[1,0,0],[[0,0],[.16,-.014,1.004],[.4,-.035,1.012],[.5,-.033,1.011],[.76,-.011,1.004],[1,0]]),
+      motion('neck',[1,0,0],[[0,0],[.24,.006],[.48,.022],[.74,.013],[1,0]]),
+      motion('head',[0,1,0],[[0,0],[.24,-.008],[.49,-.014],[.73,.008],[1,0]])
+    ];
+    return {...character,clip:createClip(name,tracks)};
+  }
   const key = (id, time, angle, axis = [0, 0, 1]) => ({ time, transform: { position: rest(id).position, quaternion: rot(axis, angle), scale: [1, 1, 1] } });
   const lift = createEditableTrack('shoulder.L', [key('shoulder.L', 0, 0), key('shoulder.L', duration * .25, 1.1), key('shoulder.L', duration * .75, 1.1), key('shoulder.L', duration, 0)]);
   const swing = createEditableTrack('elbow.L', [key('elbow.L', 0, 0), key('elbow.L', duration * .4, .5), key('elbow.L', duration * .6, -.5), key('elbow.L', duration, 0)]);
