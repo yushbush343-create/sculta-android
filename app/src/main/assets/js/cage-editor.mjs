@@ -253,7 +253,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(action==='apply'&&preview) return commit(preview);
         if(action==='preview'&&!guideJob)return requestPreview(+el('resolution').value);
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
-        if(action==='model'){
+        if(action==='model'||action==='insert'){
           const indices=quadPanels(cage);
           const geometry=new T.BufferGeometry();
           geometry.setAttribute('position',new T.Float32BufferAttribute(cage.points.flat(),3));
@@ -262,6 +262,20 @@ export function bindCage(getViewport,notify,checkpoint,create) {
           const base=new T.Mesh(geometry,new T.MeshStandardMaterial());
           base.name='QuadCage';
           base.userData.scultaQuadPanels=true;
+          if(action==='insert'){
+            try{
+              view.placeRetopoCopy(mesh,base);
+              for(let i=2;view.modelRoot.getObjectByName(base.name);i++)base.name='QuadCage-'+i;
+              close();
+              view.insertLibraryMesh(base);
+              checkpoint();
+              notify('Added quads beside the source. Save a project to keep both.');
+            }catch(error){
+              if(!base.parent){geometry.dispose();base.material.dispose();}
+              throw error;
+            }
+            return;
+          }
           try{await create(base);}
           finally{geometry.dispose(); base.material.dispose();}
           return;

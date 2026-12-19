@@ -2609,12 +2609,9 @@ export class ScultaViewport {
     if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
   }
 
-  makeRetopoRestCopy(){
-    const source=this.selectedObject,root=this.modelRoot;
-    if(!source?.isSkinnedMesh||!root||this.componentMode!=='object'||this.sculptMode||this.retopo)
-      throw Error('Select a rigged mesh in Object mode.');
-    const position=source.geometry.attributes.position;
-    if(!position?.count||position.count>100000)throw Error('Use a rigged mesh with up to 100,000 vertices.');
+  placeRetopoCopy(source,copy){
+    const root=this.modelRoot;
+    if(!root)throw Error('Build or open a scene first.');
     root.updateWorldMatrix(true,true);
     const local=root.matrixWorld.clone().invert().multiply(source.matrixWorld);
     const transform=new THREE.Object3D();
@@ -2624,6 +2621,18 @@ export class ScultaViewport {
        Math.abs(value-transform.matrix.elements[i])>1e-5*Math.max(1,Math.abs(value)))||
        transform.scale.toArray().some(value=>!Number.isFinite(value)||Math.abs(value)<1e-10))
       throw Error('Apply sheared or collapsed transforms before copying this mesh.');
+    copy.geometry.computeBoundingBox();
+    const extent=copy.geometry.boundingBox.clone().applyMatrix4(local).getSize(new THREE.Vector3());
+    copy.position.copy(transform.position);copy.position.x+=Math.max(.02,extent.x*1.2);
+    copy.quaternion.copy(transform.quaternion);copy.scale.copy(transform.scale);
+  }
+
+  makeRetopoRestCopy(){
+    const source=this.selectedObject,root=this.modelRoot;
+    if(!source?.isSkinnedMesh||!root||this.componentMode!=='object'||this.sculptMode||this.retopo)
+      throw Error('Select a rigged mesh in Object mode.');
+    const position=source.geometry.attributes.position;
+    if(!position?.count||position.count>100000)throw Error('Use a rigged mesh with up to 100,000 vertices.');
     const original=source.geometry,geometry=new THREE.BufferGeometry(),buffers={};
     if(original.index)geometry.setIndex(original.index.clone());
     for(const [name,attribute] of Object.entries(original.attributes)){
@@ -2632,13 +2641,19 @@ export class ScultaViewport {
     for(const group of original.groups)geometry.addGroup(group.start,group.count,group.materialIndex);
     geometry.setDrawRange(original.drawRange.start,original.drawRange.count);
     geometry.computeBoundingBox();geometry.computeBoundingSphere();
-    const extent=geometry.boundingBox.clone().applyMatrix4(local).getSize(new THREE.Vector3());
-    const cloneMaterial=material=>material.clone();
+    const textures=new Map();
+    const cloneMaterial=material=>{
+      const copy=material.clone();
+      for(const [slot,texture] of Object.entries(material))if(texture?.isTexture){
+        if(!textures.has(texture))textures.set(texture,texture.clone());
+        copy[slot]=textures.get(texture);
+      }
+      return copy;
+    };
     const copy=new THREE.Mesh(geometry,Array.isArray(source.material)?source.material.map(cloneMaterial):cloneMaterial(source.material));
     copy.name=(source.name||'Character').slice(0,80)+'-rest-copy';
-    copy.position.copy(transform.position);copy.position.x+=Math.max(.02,extent.x*1.2);
-    copy.quaternion.copy(transform.quaternion);copy.scale.copy(transform.scale);
-    this.insertLibraryMesh(copy);
+    try{this.placeRetopoCopy(source,copy);this.insertLibraryMesh(copy);}
+    catch(error){if(!copy.parent)disposeObject(copy);throw error;}
   }
 
   insertLibraryMesh(mesh) {
