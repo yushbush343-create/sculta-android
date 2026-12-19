@@ -40,6 +40,19 @@ test('mixed sparse remesh refuses to silently discard a small face set',async()=
  }
 });
 
+test('mixed sparse remesh keeps face-set and material identities paired',async()=>{
+ const g=new T.BoxGeometry(2,2,2,8,8,8),faceIds=new Uint8Array(g.index.count/3).fill(2);
+ const materialIds=new Uint8Array(faceIds.length).fill(1);
+ faceIds[34]=17;faceIds.fill(17,128,256);materialIds.fill(0,0,128);
+ const input={positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv.array,
+  faceIds,materialIds,materialCount:2};
+ const options={signMode:'scanline',mixedCells:true};
+ await assert.rejects(sparse.runSparsePreviewInWorker([input],16,20000,true,options),/face set and material pairing/i);
+ const out=await sparse.runSparsePreviewInWorker([input],24,20000,true,options);
+ const pairs=(labels,materials)=>new Set(labels.map((label,i)=>(label===17?2:0)+materials[i]));
+ assert.deepEqual(pairs(out.faceIds,out.materialIds),pairs(faceIds,materialIds));
+});
+
 test('sparse option refuses fusion, open meshes, and outputs over the requested count',()=>{
  const input=box();
  assert.throws(()=>sparse.runSparseRemesh([input,input],16,20000),/one closed mesh/i);

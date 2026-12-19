@@ -38,6 +38,14 @@ function getVolume(positions,indices,center,signed=false){
 // Some closed generators emit unused degenerate cap triangles at UV poles.
 // Remove only exactly coincident corners in the private input; never repair
 // nonzero thin triangles, holes, or non-manifold topology silently.
+function regionPairs(faceIds,materialIds,faces){
+ const set=new Set();
+ if(faces){for(const i of faces)set.add(faceIds[i]*8+materialIds[i]);}
+ else for(let i=0;i<faceIds.length;i++)set.add(faceIds[i]*8+materialIds[i]);
+ return set;
+}
+function samePairs(a,b){return a.size===b.size&&[...a].every(v=>b.has(v));}
+
 function removeCoincidentCornerFaces(part){
  const {positions,indices,faceIds,materialIds}=part,kept=[];
  const same=(a,b)=>positions[3*a]===positions[3*b]&&positions[3*a+1]===positions[3*b+1]&&
@@ -52,6 +60,8 @@ function removeCoincidentCornerFaces(part){
    throw Error('Coincident corners would remove an entire face set.');
  if(materialIds&&new Set(kept.map(i=>materialIds[i])).size!==new Set(materialIds).size)
    throw Error('Coincident corners would remove an entire material region.');
+ if(faceIds&&materialIds&&!samePairs(regionPairs(faceIds,materialIds),regionPairs(faceIds,materialIds,kept)))
+   throw Error('Coincident corners would remove a face set and material pairing.');
  const packed=new Uint32Array(kept.length*3);
  for(let i=0;i<kept.length;i++)packed.set(indices.subarray(3*kept[i],3*kept[i]+3),i*3);
  return {...part,indices:packed,...(faceIds?{faceIds:Uint8Array.from(kept,i=>faceIds[i])}:{}),
@@ -109,6 +119,9 @@ function projectAttributes({parts,uvCharts,resolution,projectionBudget,projectio
   transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds,rejectCollapsedUv});
   if(uvCharts.internalSeams)output.wrappedUvSeams=uvCharts.internalSeams;
  }
+ if(parts[0].faceIds&&parts[0].materialIds&&!samePairs(
+  regionPairs(parts[0].faceIds,parts[0].materialIds),regionPairs(output.faceIds,output.materialIds)))
+  throw new SparseCapacityError('Sparse remesh changed a face set and material pairing. Try a finer grid or turn off detail reduction.');
  if(context)output.projectionStats=context.stats();
  emit({stage:'attributes',completed:1,total:1});
  return output;
