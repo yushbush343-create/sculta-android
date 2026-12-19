@@ -79,6 +79,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Prepare normals and bounds in the adaptive worker and transfer them for forward display; eliminate the remaining unused synchronous adjacency rebuild. Chromium verifies rendering data against Three.js and no forward normal recomputation.~~
 - [x] ~~Colab profiling on 9,409 vertices: three software-renderer touch runs measured median 35.9 ms mesh apply, 376 ms click-to-result, and 223 ms worst frame gap. Worker-only staging with the unused rebuild still present measured 175.4/431/291 ms in three runs. Not a Tecno benchmark; undo still prepares render buffers on demand.~~
 - [x] ~~Keep adaptive output within the worker’s 20,000-vertex/40,000-triangle limits. Skip splits that would overflow; safe collapses may free room for a later split. Test unchanged capped input and mixed edits at the cap.~~
+- [x] ~~Cancel an active refine job immediately when sculpt mode/symmetry changes or another sculpt edit commits. Verify mode and mask interruption with real Chromium worker jobs, retaining the user’s new mask and exact geometry.~~
 - [ ] Extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.

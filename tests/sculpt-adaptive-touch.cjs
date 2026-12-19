@@ -133,6 +133,30 @@ const server=http.createServer((req,res)=>{
   });
   await page.locator('#sculpt-adaptive-status').filter({hasText:'cancelled'}).waitFor();
   assert.deepEqual(await mesh(),beforeCancel);
+  await dab();
+  const beforeMode=await mesh();
+  const modeSwitch=await page.evaluate(()=>{
+   document.querySelector('#sculpt-adaptive').click();
+   const started=!!qaView.adaptiveJob;
+   const mode=document.querySelector('#sculpt-mode');
+   mode.value='paint';mode.dispatchEvent(new Event('change',{bubbles:true}));
+   return {started,pending:!!qaView.adaptiveJob,anchor:!!qaView.adaptiveAnchor};
+  });
+  assert.deepEqual(modeSwitch,{started:true,pending:false,anchor:false},'Tool change must cancel the pending worker synchronously.');
+  await page.locator('#sculpt-adaptive-status').filter({hasText:'cancelled'}).waitFor();
+  assert.deepEqual(await mesh(),beforeMode);
+  await page.selectOption('#sculpt-mode','sculpt');await dab();
+  const beforeMask=await mesh();
+  const maskEdit=await page.evaluate(()=>{
+   document.querySelector('#sculpt-adaptive').click();
+   const started=!!qaView.adaptiveJob;
+   document.querySelector('#sculpt-mask-invert').click();
+   return {started,pending:!!qaView.adaptiveJob,anchor:!!qaView.adaptiveAnchor};
+  });
+  assert.deepEqual(maskEdit,{started:true,pending:false,anchor:false},'A mask edit must cancel without overwriting the new mask.');
+  await page.locator('#sculpt-adaptive-status').filter({hasText:'cancelled'}).waitFor();
+  const changedMask=await mesh();assert.deepEqual(changedMask.idx,beforeMask.idx);assert.deepEqual(changedMask.p,beforeMask.p);
+  assert.equal(changedMask.mask[0],1-beforeMask.mask[0]);
   await page.evaluate(()=>loadAdaptiveFixture(true));await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.tap('#sculpt-mode-toggle');await dab();

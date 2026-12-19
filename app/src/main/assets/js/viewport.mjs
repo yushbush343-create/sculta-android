@@ -400,6 +400,9 @@ export class ScultaViewport {
     if(!['round','ring','ridges','soft','stamp'].includes(alpha) || !['soft','linear','firm','smooth'].includes(curve) ||
        !Number.isFinite(spacing) || spacing<.05 || spacing>1 || ![-1,1].includes(rotation))
       throw Error('Invalid alpha, pressure curve, spacing or rotation.');
+    const previousSymmetry=this.sculptSettings.symmetry;
+    if(mode!==this.sculptSettings.mode||symmetry.length!==previousSymmetry.length||
+      symmetry.some(axis=>!previousSymmetry.includes(axis)))this.clearAdaptiveTopology();
     this.sculptSettings = { radius, strength, falloff, brush, symmetry, mode,alpha,curve,spacing,rotation };
     return { ...this.sculptSettings };
   }
@@ -1046,6 +1049,7 @@ export class ScultaViewport {
   }
 
   recordSculptEdit(entry) {
+    if(!entry.adaptiveDelta)this.clearAdaptiveTopology();
     const before=layersFor.get(entry.mesh);
     if(before && entry.vertexIndices && !entry.maskEdit && !entry.regionEdit) {
       const after=recordLayerStroke(before,entry);

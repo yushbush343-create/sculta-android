@@ -234,7 +234,8 @@ function renderSculptPanel() {
   for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
-  el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob;
+  el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob||
+    viewport.sculptSettings.mode!=='sculpt'||viewport.sculptSettings.symmetry.length>0;
   el('sculpt-adaptive-cancel').disabled=!viewport.adaptiveJob;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
@@ -1161,7 +1162,7 @@ for (const axis of ['x', 'y', 'z']) {
   el(`sculpt-symmetry-${axis}`).addEventListener('change', () => {
     if (!viewport) return;
     const symmetry = ['x', 'y', 'z'].filter((item) => el(`sculpt-symmetry-${item}`).checked);
-    try { viewport.updateSculptSettings({ symmetry }); }
+    try { viewport.updateSculptSettings({ symmetry }); renderSculptPanel(); }
     catch (error) { notify(error.message || String(error), true); }
   });
 }
