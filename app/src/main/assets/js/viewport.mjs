@@ -975,6 +975,12 @@ export class ScultaViewport {
           const hit=this.sculptHitFromEvent({clientX:prior[0]+(screen[0]-prior[0])*t,
             clientY:prior[1]+(screen[1]-prior[1])*t});
           if(!hit||hit.mesh!==found.mesh)break;
+          // Folded surfaces can give a ray hit on the same object far from
+          // both brush samples. Do not let it trigger the tiny-face fallback.
+          const dx=hit.localPoint.x-(previousCenter[0]+(center[0]-previousCenter[0])*t);
+          const dy=hit.localPoint.y-(previousCenter[1]+(center[1]-previousCenter[1])*t);
+          const dz=hit.localPoint.z-(previousCenter[2]+(center[2]-previousCenter[2])*t);
+          if(Math.hypot(dx,dy,dz)>localBrushRadius*2)break;
           apply(hit,previousPressure+(pressure-previousPressure)*t);
         }
       }

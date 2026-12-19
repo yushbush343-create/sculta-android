@@ -338,6 +338,27 @@ const server=http.createServer((req,res)=>{
     assert.ok(masked.mask.some((m,i)=>Math.abs(masked.p[i*3])<.001&&Math.abs(masked.p[i*3+1])<.001&&m>0),
       'The center vertex between the two fast samples must receive mask paint.');
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    if(process.env.SCULTA_MASK_SURFACE_JUMP==='1'){
+     await page.evaluate(()=>{
+      const hit=qaView.sculptHitFromEvent.bind(qaView);
+      window.qaRestoreJump=()=>{qaView.sculptHitFromEvent=hit;};
+      qaView.sculptHitFromEvent=(event)=>{
+       const found=hit(event);
+       // An intermediate ray briefly hits a folded-back section of the same mesh.
+       if(found&&!(event instanceof PointerEvent))found.localPoint.z+=3;
+       return found;
+      };
+     });
+     await contact('pointerdown','pen',59,1,-35);
+     await contact('pointermove','pen',59,1,35);
+     await contact('pointerup','pen',59,0,35);
+     await page.evaluate(()=>qaRestoreJump());
+     const interrupted=await mesh();
+     assert.equal(interrupted.mask.filter((v,i)=>v!==plain.mask[i]).length,2,
+      'Out-of-reach intermediate hits must not stamp fallback faces.');
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+     console.log('PASS mask stroke refuses an intermediate surface jump without dropping endpoints');
+    }
     await page.evaluate(()=>{
      const radius=document.querySelector('#sculpt-radius');
      radius.value=qaGapRadius;radius.dispatchEvent(new Event('input',{bubbles:true}));
