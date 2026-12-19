@@ -88,3 +88,13 @@ test('worker mirror jobs prepare symmetric output with shared caps and reject ma
  assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:true}}),/mirror options/i);
  assert.throws(()=>runTopologyJob({mesh,options:{...options,mirror:{axes:[{axis:'x'},{axis:'y'},{axis:'z'}]}}}),/one or two distinct mirror axes/i);
 });
+
+test('worker preserves UV0 and UV1 buffers without neutering either source',async()=>{
+ const mesh={...square(),uv:Float32Array.from([0,0,1,0,1,1,0,1]),uv1:Float32Array.from([1,0,0,0,0,1,1,1])};
+ const port=new TestWorker(),client=new SculptTopologyWorker(()=>port),pending=client.run(mesh,options);
+ assert.notEqual(port.packet.mesh.uv1,mesh.uv1);
+ port.answer({id:port.packet.id,result:runTopologyJob(port.packet)});
+ const out=await pending;assert.equal(out.operations,0);
+ assert.deepEqual(out.mesh.uv,mesh.uv);assert.deepEqual(out.mesh.uv1,mesh.uv1);
+ assert.equal(mesh.uv1.byteLength,32);client.dispose();
+});

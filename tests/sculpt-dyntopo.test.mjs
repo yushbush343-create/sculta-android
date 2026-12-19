@@ -365,3 +365,20 @@ test('topology delta budget is shared across geometry, mask, RGB and UV fields',
  assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
  assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:-1}),/invalid topology delta budget/i);
 });
+
+test('adaptive dual UV sets interpolate separately and protect orientation in both',()=>{
+ const base=uvGrid(),mesh={...base,uv1:base.uv.map((v,i)=>i%2?1+v:1-v)};
+ const opt={center:[1.5,1.5,0],radius:.21,targetLength:.36,maxOperations:1};
+ const out=tessellateSculptRegion(mesh,opt);
+ assert.equal(out.operations,1);
+ assert.deepEqual(Array.from(out.mesh.uv.slice(-2)),[.375,.375]);
+ assert.deepEqual(Array.from(out.mesh.uv1.slice(-2)),[.625,1.375]);
+ const history=new dyn.SculptTopologyDeltaHistory(mesh);
+ history.commit(out.mesh);assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),out.mesh);
+ const flat={...mesh,uv1:new Float32Array(mesh.uv1.length)};
+ const stable=new SculptStableFaces(flat);
+ assert.throws(()=>stable.split(6,12),/degenerate UV/i);
+ assert.deepEqual(stable.current(),flat);
+ const {uv,...withoutBase}=mesh;
+ assert.throws(()=>new SculptStableFaces(withoutBase),/UV set 0/i);
+});

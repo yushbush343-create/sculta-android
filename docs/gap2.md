@@ -96,7 +96,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Require two-axis mirror maps to commute; schedule a four-edge orbit atomically without raising the budget. Test four matching splits/collapses, masked fourth partner, and insufficient operation/mesh caps.~~
 - [x] ~~Expose two-axis adaptive refine without raising the four-operation cap. Chromium verified paired splits/collapses on 100- and 4,900-vertex fixtures with exact undo/redo and reopen. Three axes and asymmetric geometry are rejected without changing the mesh.~~
 - [x] ~~Cap each live adaptive undo delta at 1 MiB of typed-array payload, counting both edit directions and every attribute. Refuse the edit before changing the mesh. Chromium’s 19,600-vertex simulated oversized-delta test verifies the refusal is atomic; ordinary dense refine still passes.~~
-- [ ] Verify native Android behavior and expand multi-UV or multi-axis support only with safety coverage.
+- [x] ~~Preserve UV0 and UV1 independently through refine, worker transfer, delta undo, save and export, while checking both chart orientations and protecting boundaries. Chromium verified textured refinements on 25 and 5,041 vertices; Blender reopened the GLB with its embedded texture using the second UV map. Reject tertiary UV sets.~~
+- [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
@@ -111,5 +112,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Check browser regression workflows for surface modeling, masked sculpt layers, project save/reopen, rigging and animated FBX; independently reopen the FBX in Blender and verify 17 bones and animation.~~
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 625/625 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 627/627 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

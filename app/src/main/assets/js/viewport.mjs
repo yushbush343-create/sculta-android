@@ -817,7 +817,7 @@ export class ScultaViewport {
   adaptiveMeshData(mesh){
     const g=mesh.geometry, mask=mesh.userData.scultaMask;
     const data={positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
-    for(const [attribute,key] of [['color','colors'],['uv','uv']]){
+    for(const [attribute,key] of [['color','colors'],['uv','uv'],['uv1','uv1']]){
       const input=g.attributes[attribute];
       if(!input)continue;
       const width=input.itemSize,values=new Float32Array(input.count*width);
@@ -835,15 +835,17 @@ export class ScultaViewport {
     const g=mesh?.geometry;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
       !(g.attributes.position?.array instanceof Float32Array)||
-      Object.keys(g.attributes).some(k=>!['position','normal','color','uv'].includes(k))||
+      Object.keys(g.attributes).some(k=>!['position','normal','color','uv','uv1'].includes(k))||
       g.attributes.color&&(![3,4].includes(g.attributes.color.itemSize)||g.attributes.color.count!==g.attributes.position.count)||
-      g.attributes.uv&&(g.attributes.uv.itemSize!==2||g.attributes.uv.count!==g.attributes.position.count)||
+      [g.attributes.uv,g.attributes.uv1].some(v=>v&&(v.itemSize!==2||v.count!==g.attributes.position.count))||
+      g.attributes.uv1&&!g.attributes.uv||
       Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
       this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
       levelsFor.has(mesh)||regions.has(g))
-      throw new Error('Adaptive refine needs an indexed static mesh with at most one UV set and no layers, face groups or modifiers.');
-    if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&(!g.attributes.uv||(value.channel??0)!==0)))
-      throw new Error('Adaptive refine supports textures on UV set 0 only.');
+      throw new Error('Adaptive refine needs an indexed static mesh with up to two UV sets and no layers, face groups or modifiers.');
+    const channels=[g.attributes.uv,g.attributes.uv1];
+    if(Object.values(mesh.material??{}).some(value=>value?.isTexture&&!channels[value.channel??0]))
+      throw new Error('Adaptive refine supports textures on UV sets 0 and 1 only.');
     if(this.sculptSettings.symmetry.length>2)throw new Error('Adaptive refine supports up to two mirror axes.');
   }
 
@@ -859,10 +861,13 @@ export class ScultaViewport {
   applyAdaptiveMesh(mesh,data,prepared){
     const colors=data.colors,width=colors?.length/(data.positions.length/3);
     if(colors&&(!(colors instanceof Float32Array)||![3,4].includes(width)))throw new TypeError('Invalid adaptive color buffers.');
-    const uv=data.uv;
-    if(uv&&(!(uv instanceof Float32Array)||uv.length!==data.positions.length/3*2))throw new TypeError('Invalid adaptive UV buffers.');
+    const {uv,uv1}=data;
+    if([uv,uv1].some(v=>v&&(!(v instanceof Float32Array)||v.length!==data.positions.length/3*2)))
+      throw new TypeError('Invalid adaptive UV buffers.');
     this.replaceMeshBuffers(mesh,data.positions,data.indices,uv,prepared);
     if(!uv)mesh.geometry.deleteAttribute('uv');
+    if(uv1)mesh.geometry.setAttribute('uv1',new THREE.BufferAttribute(uv1,2));
+    else mesh.geometry.deleteAttribute('uv1');
     if(colors)mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colors,width));
     else mesh.geometry.deleteAttribute('color');
     if(data.mask)mesh.userData.scultaMask=data.mask;
@@ -886,9 +891,9 @@ export class ScultaViewport {
     const axes=this.sculptSettings.symmetry, captured=anchor.mirror?.axes??(anchor.mirror?[anchor.mirror]:[]);
     if(axes.length!==captured.length||captured.some(({axis})=>!axes.includes(axis)))
       throw new Error('Make a new stroke with the current mirror settings first.');
-    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv;
+    const g=mesh.geometry,p=g.attributes.position,i=g.index,c=g.attributes.color,u=g.attributes.uv,u1=g.attributes.uv1;
     const version=attr=>attr?.version??attr?.data?.version;
-    const pv=p.version,iv=i.version,cv=version(c),uv=version(u);
+    const pv=p.version,iv=i.version,cv=version(c),uv=version(u),uv1=version(u1);
     const source=this.adaptiveMeshData(mesh), mask=source.mask?.slice();
     const job={};this.adaptiveJob=job;
     this.adaptiveWorker??=new SculptTopologyWorker();
@@ -897,7 +902,7 @@ export class ScultaViewport {
         targetLength:anchor.radius*ratio,maxOperations:4,...(anchor.mirror?{mirror:anchor.mirror}:{})});
       if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
         this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
-        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv)
+        g.index!==i||p.version!==pv||i.version!==iv||g.attributes.color!==c||version(c)!==cv||g.attributes.uv!==u||version(u)!==uv||g.attributes.uv1!==u1||version(u1)!==uv1)
         throw new DOMException('Sculpting state changed.','AbortError');
       const liveMask=mesh.userData.scultaMask;
       if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
