@@ -11,7 +11,7 @@ const OFFSETS=Array.from({length:8},(_,i)=>[i&1,(i>>1)&1,(i>>2)&1]);
 // A true signed-distance sampler is 1-Lipschitz. If the signed distance at
 // a block's center is greater in magnitude than the block's half-diagonal,
 // every point in that block has the same sign; no leaf there can cross.
-export function sampleAdaptiveCrossings(sample,{origin,size,maxSamples=MAX_SAMPLES,maxNodes=MAX_NODES,includeZeroBoundary=false,onCrossing,certifyPlane}={}){
+export function sampleAdaptiveCrossings(sample,{origin,size,maxSamples=MAX_SAMPLES,maxNodes=MAX_NODES,includeZeroBoundary=false,onCrossing,certifyPlane,onProgress}={}){
  if(typeof sample!=='function')throw new TypeError('Expected a signed-distance sampler.');
  if(!Number.isInteger(size)||size<2||size>128||(size&(size-1)))
   throw new RangeError('Adaptive field size must be a power of two from 2 to 128.');
@@ -22,6 +22,8 @@ export function sampleAdaptiveCrossings(sample,{origin,size,maxSamples=MAX_SAMPL
  }
  const stride=size+1,cache=new Map(),cells=[];
  let visited=0,prunedInterior=0,prunedExterior=0,leafCells=0,exactSamples=0,analyticSamples=0,certifiedBlocks=0;
+ let nextProgress=512,interval=512;
+ function report(completed){onProgress?.({stage:'sample',completed,total:1,visited});}
  const read=(x,y,z,plane)=>{
   const key=x+stride*(y+stride*z),old=cache.get(key);
   if(old!==undefined)return old;
@@ -36,6 +38,7 @@ export function sampleAdaptiveCrossings(sample,{origin,size,maxSamples=MAX_SAMPL
  };
  function visit(x,y,z,width,plane){
   if(++visited>maxNodes)throw new SparseCapacityError('Adaptive node budget exceeded.');
+  if(onProgress&&visited===nextProgress){report(0);interval=Math.ceil(interval*1.2);nextProgress+=interval;}
   if(width===1){
    leafCells++;
    const corners=OFFSETS.map(([a,b,c])=>read(x+a,y+b,z+c,plane));
@@ -58,13 +61,15 @@ export function sampleAdaptiveCrossings(sample,{origin,size,maxSamples=MAX_SAMPL
  }
  for(const [a,b,c] of OFFSETS)visit(x+a*half,y+b*half,z+c*half,half,plane);
  }
+ report(0);
  visit(0,0,0,size);
+ report(1);
  return {cells,stats:{samples:cache.size,exactSamples,analyticSamples,certifiedBlocks,visited,leafCells,prunedInterior,prunedExterior}};
 }
 
 // Independently verified mesh oracle. This produces exact crossing corners
 // rather than pretending to be a complete narrow band for legacy extraction.
-export function sampleAdaptiveMesh(mesh,{voxelSize=1,origin=[0,0,0],size=32,maxChunks=512,maxSamples,maxNodes,certifiedPlanes=false,mergeCoplanarPairs=false,compactBlocks=false}={}){
+export function sampleAdaptiveMesh(mesh,{voxelSize=1,origin=[0,0,0],size=32,maxChunks=512,maxSamples,maxNodes,certifiedPlanes=false,mergeCoplanarPairs=false,compactBlocks=false,onProgress}={}){
  if(!Number.isFinite(voxelSize)||voxelSize<=0||!Array.isArray(origin)||origin.length!==3||
    !Array.from(origin).every(Number.isFinite))throw new RangeError('Invalid adaptive mesh grid transform.');
  if(!Number.isInteger(size)||size<2||size>128||(size&(size-1)))
@@ -98,7 +103,7 @@ export function sampleAdaptiveMesh(mesh,{voxelSize=1,origin=[0,0,0],size=32,maxC
   const distance=nearestSurfaceDistance(projection,[x,y,z]);
   return distance<=1e-10?0:scanner.signPoint(x,y,z,distance);
  },{
-  origin:gridOrigin,size,maxSamples,maxNodes,includeZeroBoundary:true,certifyPlane,
+  origin:gridOrigin,size,maxSamples,maxNodes,includeZeroBoundary:true,certifyPlane,onProgress,
   onCrossing([x,y,z],corners){
    for(const [i,[a,b,c]] of OFFSETS.entries())field.set(x+a,y+b,z+c,corners[i]);
   }

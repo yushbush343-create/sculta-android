@@ -121,9 +121,10 @@ export function bindRemeshPanel(getView, notify, protectScene) {
           return;
         }
         if(data.progress){
-          const {stage,resolution,completed,total,shell,shellCount}=data.progress;
+          const {stage,resolution,completed,total,shell,shellCount,visited}=data.progress;
           const label={sample:'Sampling triangles',sign:'Classifying sparse blocks',surface:'Building surface',attributes:'Projecting attributes'}[stage];
-          if(label)report(`${label} · ${resolution} cells · ${shell?`shell ${shell}/${shellCount} · `:''}${completed}/${total}`);
+          const detail=Number.isInteger(visited)?visited.toLocaleString()+' blocks checked':completed+'/'+total;
+          if(label)report(`${label} · ${resolution} cells · ${shell?`shell ${shell}/${shellCount} · `:''}${detail}`);
           return;
         }
         stop();

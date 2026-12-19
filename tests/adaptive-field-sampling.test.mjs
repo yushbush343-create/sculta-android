@@ -23,6 +23,19 @@ test('adaptive range pruning keeps all fine sphere crossings with fewer exact di
  assert.deepEqual(adaptive.sampleAdaptiveCrossings(sdf,{origin,size}),actual);
 });
 
+test('adaptive traversal reports bounded intermediate progress without changing its output',()=>{
+ const sdf=(x,y,z)=>Math.hypot(x-.15,y+.27,z-.14)-5.35,origin=[-16,-16,-16],size=32;
+ const progress=[];
+ const traced=adaptive.sampleAdaptiveCrossings(sdf,{origin,size,onProgress:p=>progress.push(p)});
+ assert.deepEqual(traced,adaptive.sampleAdaptiveCrossings(sdf,{origin,size}));
+ assert.equal(progress.length>2,true);
+ assert.ok(progress.length<=65);
+ assert.deepEqual(progress[0],{stage:'sample',completed:0,total:1,visited:0});
+ assert.deepEqual(progress.at(-1),{stage:'sample',completed:1,total:1,visited:traced.stats.visited});
+ assert.ok(progress.slice(1).every((p,i)=>p.visited>=progress[i].visited));
+ assert.ok(progress.slice(1,-1).every(p=>p.completed===0&&p.visited>0));
+});
+
 test('adaptive range checks keep a thin signed shell and refuse invalid or over-budget samplers',()=>{
  const sdf=(x,y,z)=>Math.abs(Math.hypot(x-.2,y-.3,z-.05)-4.1)-.43,origin=[-8,-8,-8],size=16;
  const expected=uniformLeafCrossings(sdf,origin,size);

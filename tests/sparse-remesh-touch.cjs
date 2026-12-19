@@ -302,6 +302,11 @@ const server=http.createServer((req,res)=>{
    return;
   }
   if(process.env.SCULTA_SPARSE_MIXED_CELLS==='1'||process.env.SCULTA_SPARSE_HIERARCHICAL==='1'){
+   if(process.env.SCULTA_SPARSE_HIER_PROGRESS==='1')await page.evaluate(()=>{
+    window.hierProgressLabels=[];
+    const element=document.querySelector('#remesh-result');
+    new MutationObserver(()=>hierProgressLabels.push(element.textContent)).observe(element,{childList:true,subtree:true,characterData:true});
+   });
    const hierarchical=process.env.SCULTA_SPARSE_HIERARCHICAL==='1';
    const combined=hierarchical&&process.env.SCULTA_SPARSE_MIXED_CELLS==='1';
    const toggle=hierarchical?'#remesh-hierarchical':'#remesh-mixed-cells';
@@ -320,6 +325,12 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-preview');
    const preview=page.locator('#remesh-result').filter({hasText:hierarchical?/Hierarchical field: [1-9]\d* signed samples.*Watertight/:/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*Watertight.*reduced from/});
    await preview.waitFor();
+   if(process.env.SCULTA_SPARSE_HIER_PROGRESS==='1'){
+    const updates=await page.evaluate(()=>hierProgressLabels.filter(label=>label.includes('blocks checked')));
+    assert.ok(updates.some(label=>/[1-9]\d* blocks checked/.test(label)),JSON.stringify(updates));
+    assert.ok(updates.length<66);
+    console.log('PASS hierarchical worker reports bounded traversal progress',updates.length);
+   }
    const previewText=await preview.textContent();
    if(combined)assert.match(previewText,/[1-9]\d* coarse cells.*[1-9]\d* fine cells.*reduced from/);
    if(process.env.SCULTA_REQUIRE_CERTIFIED_PLANES==='1')

@@ -272,10 +272,8 @@ function mixedCellStats({coarseCells,fineCells,protectedCells}){
 function hierarchicalGrid(mesh,plan,cells,budget,mixedCells,onProgress,sampleRegion){
  const size=2**Math.ceil(Math.log2(cells+4));
  const shape=closedShellSignature(mesh.positions,mesh.indices);
- onProgress({stage:'sample',completed:0,total:1});
  const band=sampleAdaptiveMesh(mesh,{origin:plan.center,size,voxelSize:plan.voxel,maxChunks:1024,
-  certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true});
- onProgress({stage:'sample',completed:1,total:1});
+  certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true,onProgress});
  onProgress({stage:'surface',completed:0,total:1});
  const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true,sampleRegion};
  const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);
