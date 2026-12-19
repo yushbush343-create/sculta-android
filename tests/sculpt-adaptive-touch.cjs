@@ -279,6 +279,31 @@ const server=http.createServer((req,res)=>{
     await page.selectOption('#sculpt-mode','sculpt');
     console.log('PASS switching mask shapes clears stale outlines and does not add undo');
    }
+   if(process.env.SCULTA_MASK_STROKE_GAP==='1'){
+    await page.tap('[data-view=front]');
+    await page.selectOption('#sculpt-mode','paint');
+    await page.evaluate(()=>{
+     const input=document.querySelector('#sculpt-radius');
+     window.qaGapRadius=input.value;
+     input.value='.16';input.dispatchEvent(new Event('input',{bubbles:true}));
+     window.qaGapSteps=qaView.sculptSettings.spacing;
+     qaView.updateSculptSettings({spacing:.7});
+    });
+    await contact('pointerdown','pen',58,1,-35);
+    await contact('pointermove','pen',58,1,35);
+    await contact('pointerup','pen',58,0,35);
+    const masked=await mesh();
+    assert.ok(masked.mask.some((m,i)=>Math.abs(masked.p[i*3])<.001&&Math.abs(masked.p[i*3+1])<.001&&m>0),
+      'The center vertex between the two fast samples must receive mask paint.');
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.evaluate(()=>{
+     const radius=document.querySelector('#sculpt-radius');
+     radius.value=qaGapRadius;radius.dispatchEvent(new Event('input',{bubbles:true}));
+     qaView.updateSculptSettings({spacing:qaGapSteps});
+    });
+    await page.selectOption('#sculpt-mode','sculpt');
+    console.log('PASS fast mask stroke fills the middle with one undo entry');
+   }
    if(process.env.SCULTA_SCULPT_LOST_CAPTURE==='1'){
     await contact('pointerdown','pen',33,1);
     assert.notDeepEqual(await mesh(),plain);

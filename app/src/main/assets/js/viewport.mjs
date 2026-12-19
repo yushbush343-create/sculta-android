@@ -911,7 +911,10 @@ export class ScultaViewport {
     if (found) this.applySculptHit(found, event);
     else {
       this.sculptCursor.visible=false;
-      if(this.sculptStroke) this.sculptStroke.lastDabCenter=null;
+      if(this.sculptStroke){
+        this.sculptStroke.lastDabCenter=null;
+        this.sculptStroke.lastMaskScreen=null;
+      }
     }
   }
 
@@ -927,24 +930,32 @@ export class ScultaViewport {
     if (!shouldApplySculptDab(previousCenter,center,step)) return;
     this.sculptStroke.lastDabCenter=center;
     if (this.sculptStroke.maskMode) {
-      const changedVertices=new Set();
-      const {changedCount}=applySculptMaskSample({
-        mask: found.mesh.userData.scultaMask,
-        face: found.hit.face,
-        symmetry:this.sculptSettings.symmetry,symmetryOrigin:this.sculptStroke.symmetryOrigin,
-        locked: this.sculptStroke.locked,
-        positions: position.array,
-        stroke: this.sculptStroke,
-        center,
-        radius: localBrushRadius,
-        strength: this.sculptStroke.brushStrength,
-        // Finger pressure is often synthetic or near zero on Android.
-        pressure: event.pointerType === 'pen' ? pressure : 1,
-        falloff: this.sculptSettings.falloff,
-        mode: this.sculptStroke.maskMode,spatialIndex:this.sculptStroke.spatialIndex,
-        onMaskChanged:vertex=>changedVertices.add(vertex)
+      const stroke=this.sculptStroke,screen=[event.clientX,event.clientY],prior=stroke.lastMaskScreen;
+      const previousPressure=stroke.lastMaskPressure??pressure;
+      const changedVertices=new Set(),distance=previousCenter&&Math.hypot(...center.map((v,i)=>v-previousCenter[i]));
+      // Verify intermediate mouse/pen positions with real ray hits. Skip
+      // long jumps and stop at a miss rather than painting through a gap.
+      const between=prior&&distance?Math.min(8,Math.max(0,Math.ceil(distance/Math.max(step,localBrushRadius*.5))-1)):0;
+      const apply=(sample,force)=>applySculptMaskSample({
+        mask:found.mesh.userData.scultaMask,face:sample.hit.face,
+        symmetry:this.sculptSettings.symmetry,symmetryOrigin:stroke.symmetryOrigin,locked:stroke.locked,
+        positions:position.array,stroke,center:sample.localPoint.toArray(),radius:localBrushRadius,
+        strength:stroke.brushStrength,pressure:force,falloff:this.sculptSettings.falloff,
+        mode:stroke.maskMode,spatialIndex:stroke.spatialIndex,onMaskChanged:vertex=>changedVertices.add(vertex)
       });
-      if(changedCount)this.updateSculptMaskDisplay(found.mesh,changedVertices);
+      if(between&&distance<=localBrushRadius*5){
+        for(let i=1;i<=between;i++){
+          const t=i/(between+1);
+          const hit=this.sculptHitFromEvent({clientX:prior[0]+(screen[0]-prior[0])*t,
+            clientY:prior[1]+(screen[1]-prior[1])*t});
+          if(!hit||hit.mesh!==found.mesh)break;
+          apply(hit,previousPressure+(pressure-previousPressure)*t);
+        }
+      }
+      apply(found,pressure);
+      stroke.lastMaskScreen=screen;
+      stroke.lastMaskPressure=pressure;
+      if(changedVertices.size)this.updateSculptMaskDisplay(found.mesh,changedVertices);
       this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
       this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
       this.sculptCursor.scale.setScalar(localBrushRadius * Math.max(...found.mesh.getWorldScale(new THREE.Vector3()).toArray()));
