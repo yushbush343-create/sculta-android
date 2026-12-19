@@ -190,6 +190,23 @@ function applyTopologyBufferDelta(source,delta,direction){
  return out;
 }
 
+export function createSculptTopologyDelta(before,after){
+ return [
+  ['positions',topologyBufferDelta(before.positions,after.positions,Float32Array)],
+  ['indices',topologyBufferDelta(before.indices,after.indices,Uint32Array)],
+  ['mask',topologyBufferDelta(before.mask,after.mask,Float32Array)],
+ ];
+}
+export function applySculptTopologyDelta(mesh,fields,direction){
+ if(direction!=='before'&&direction!=='after')throw new RangeError('Invalid topology delta direction.');
+ const result={};
+ for(const [key,delta] of fields){
+  const value=applyTopologyBufferDelta(mesh[key],delta,direction);
+  if(value!==null)result[key]=value;
+ }
+ return result;
+}
+
 // The current mesh is retained once; each history entry owns changed buffers only.
 export class SculptTopologyDeltaHistory {
  #past=[]; #future=[]; #mesh; #limit; #maxBytes;
@@ -207,11 +224,7 @@ export class SculptTopologyDeltaHistory {
  commit(mesh){
   validateMesh(mesh);
   if(topologyBytes(mesh)>this.#maxBytes)throw new RangeError('Mesh exceeds history byte limit.');
-  const fields=[
-   ['positions',topologyBufferDelta(this.#mesh.positions,mesh.positions,Float32Array)],
-   ['indices',topologyBufferDelta(this.#mesh.indices,mesh.indices,Uint32Array)],
-   ['mask',topologyBufferDelta(this.#mesh.mask,mesh.mask,Float32Array)],
-  ];
+  const fields=createSculptTopologyDelta(this.#mesh,mesh);
   if(fields.every(([,d])=>!d.runs.length&&d.before===d.after))return this.current();
   const bytes=fields.reduce((sum,[,d])=>sum+d.runs.reduce((n,r)=>n+r.before.byteLength+r.after.byteLength,0),0);
   const peak=Math.max(topologyBytes(mesh),topologyBytes(this.#mesh));
@@ -223,12 +236,7 @@ export class SculptTopologyDeltaHistory {
   return this.current();
  }
  #apply(entry,direction){
-  const result={};
-  for(const [key,delta] of entry.fields){
-   const value=applyTopologyBufferDelta(this.#mesh[key],delta,direction);
-   if(value!==null)result[key]=value;
-  }
-  this.#mesh=result;
+  this.#mesh=applySculptTopologyDelta(this.#mesh,entry.fields,direction);
   return this.current();
  }
  undo(){

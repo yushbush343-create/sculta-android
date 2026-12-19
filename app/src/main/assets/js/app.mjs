@@ -234,6 +234,8 @@ function renderSculptPanel() {
   for (const controlId of ['sculpt-preset', 'sculpt-radius', 'sculpt-strength', 'sculpt-falloff', 'sculpt-brush', 'sculpt-symmetry-x', 'sculpt-symmetry-y', 'sculpt-symmetry-z', 'sculpt-mode', 'sculpt-mask-invert', 'sculpt-mask-clear']) el(controlId).disabled = appBusy || !active;
   el('sculpt-undo').disabled = appBusy || !viewport.sculptUndoHistory.length;
   el('sculpt-redo').disabled = appBusy || !viewport.sculptRedoHistory.length;
+  el('sculpt-adaptive').disabled=appBusy||!active||!viewport.adaptiveAnchor||!!viewport.sculptStroke||!!viewport.adaptiveJob;
+  el('sculpt-adaptive-cancel').disabled=!viewport.adaptiveJob;
   el('sculpt-cancel').disabled = appBusy || !viewport.sculptStroke;
   el('sculpt-hint').textContent = active && viewport.sculptSettings.mode !== 'sculpt' && ['box','lasso'].includes(viewport.maskShape)
     ? 'Drag to select through both sides of the mesh at full strength. A second finger cancels the selection.'
@@ -1002,6 +1004,20 @@ el('sculpt-mode-toggle').addEventListener('click', () => {
     renderSculptPanel();
     notify(active ? 'Sculpt Mode enabled. Drag on the selected mesh.' : 'Sculpt Mode disabled.');
   } catch (error) { notify(error.message || String(error), true); }
+});
+el('sculpt-adaptive').addEventListener('click',async()=>{
+  const status=el('sculpt-adaptive-status');
+  status.textContent='Refining around the last stroke…';
+  try{
+    const pending=viewport.refineLastSculptStroke();renderSculptPanel();
+    const edits=await pending;
+    status.textContent=edits?'Applied '+edits+' local topology edits. Undo restores the prior mesh.':'No safe local topology edits were needed.';
+    if(edits)scheduleCheckpoint();
+  }catch(error){status.textContent=error.name==='AbortError'?'Refine cancelled.':error.message;}
+  finally{renderSculptPanel();}
+});
+el('sculpt-adaptive-cancel').addEventListener('click',()=>{
+  viewport?.clearAdaptiveTopology();renderSculptPanel();
 });
 for (const [controlId, property] of [['sculpt-radius', 'radius'], ['sculpt-strength', 'strength'], ['sculpt-falloff', 'falloff']]) {
   el(controlId).addEventListener('input', (event) => {

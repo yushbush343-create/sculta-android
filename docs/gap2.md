@@ -71,7 +71,8 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Colab CPU benchmark: ten operations, identical output against full rescans; medians 23.2→12.7 ms at 1,024 vertices, 91.4→53.1 ms at 4,096, and 221.0→126.8 ms at 9,216. This is a whole offline pass, not a frame-time or Android benchmark.~~
 - [x] ~~Byte-bounded topology delta history: store changed typed-array blocks only, with exact undo/redo across changed index lengths and mask creation; preserve the legacy snapshot implementation for current callers.~~
 - [x] ~~Bounded background topology worker and single-job client: transfer owned copies, reject oversized jobs, cancel and isolate stale results.~~
-- [ ] Profile face allocations and integrate delta history and adaptive tessellation into the viewport.
+- [x] ~~Experimental Sculpt action: refine around the last stroke in a worker, use delta undo/redo, and preserve the mask and mesh on saved project reopen. Verified in Chromium with touch, cancel and a UV rejection.~~
+- [ ] Profile face allocations and frame budgets; extend support beyond indexed, untextured static meshes without symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
 - [ ] Sparse adaptive voxel remeshing and attribute reprojection.
 - [ ] High-resolution sculpting and memory benchmarks.

@@ -1,3 +1,5 @@
+import { SculptTopologyWorker } from './sculpt-topology-client.mjs';
+import { createSculptTopologyDelta, applySculptTopologyDelta } from './sculpt-dyntopo.mjs';
 import { SculptSpatialCache } from './sculpt-spatial.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
@@ -367,7 +369,7 @@ export class ScultaViewport {
     if (this.sculptStroke) this.cancelActiveSculptStroke();
     this.cancelShape();
     this.sculptMode = next;
-    if (!next) this.sculptSpatialCache?.clear();
+    if (!next) {this.sculptSpatialCache?.clear();this.clearAdaptiveTopology();}
     this.controls.enabled = !next;
     this.sculptCursor.visible = false;
     this.activePointers.clear();
@@ -631,6 +633,7 @@ export class ScultaViewport {
   }
 
   beginSculptPointer(event) {
+    this.clearAdaptiveTopology();
     const found = this.sculptHitFromEvent(event);
     if (!found) return;
     if(this.sculptSettings.alpha==='stamp' && !this.alphaStamp?.some(Boolean) && this.sculptSettings.mode==='sculpt') {
@@ -793,9 +796,75 @@ export class ScultaViewport {
       : commitSculptStroke(stroke, mesh.geometry.getAttribute('position').array);
     if (!entry) { this.onEditChange(this.describeEditState()); return false; }
     this.recordSculptEdit({ ...entry, mesh, maskEdit: Boolean(stroke.maskMode) });
+    if(!stroke.maskMode&&stroke.lastDabCenter)this.adaptiveAnchor={mesh,position:stroke.lastDabCenter.slice(),radius:stroke.brushRadius};
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
     return true;
+  }
+
+  clearAdaptiveTopology(){
+    this.adaptiveAnchor=null;
+    if(this.adaptiveJob){this.adaptiveJob=null;this.adaptiveWorker?.cancel();}
+  }
+
+  adaptiveMeshData(mesh){
+    const g=mesh.geometry, mask=mesh.userData.scultaMask;
+    return {positions:g.attributes.position.array,indices:new Uint32Array(g.index.array),...(mask?{mask}:{})};
+  }
+
+  requireAdaptiveMesh(mesh){
+    const g=mesh?.geometry;
+    if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||!g?.index||
+      !(g.attributes.position?.array instanceof Float32Array)||
+      Object.keys(g.attributes).some(k=>k!=='position'&&k!=='normal')||
+      Object.keys(g.morphAttributes).length||Array.isArray(mesh.material)||
+      Object.values(mesh.material??{}).some(value=>value?.isTexture)||
+      this.modifierStacks.get(mesh.uuid)?.length||faces.has(mesh)||layersFor.has(mesh)||
+      levelsFor.has(mesh)||regions.has(g))
+      throw new Error('Adaptive refine needs an indexed, untextured static mesh without layers, face groups or modifiers.');
+    if(this.sculptSettings.symmetry.length)throw new Error('Turn off symmetry for this experimental topology pass.');
+  }
+
+  applyAdaptiveMesh(mesh,data){
+    const topology=buildMeshTopology(data.positions,data.indices);
+    this.replaceMeshBuffers(mesh,data.positions,data.indices);
+    if(data.mask)mesh.userData.scultaMask=data.mask;
+    else delete mesh.userData.scultaMask;
+    this.updateSculptMaskDisplay(mesh);
+    this.topologyByObject.set(mesh.uuid,topology);
+    this.sculptSpatialCache?.clear();
+    this.selectionBox?.update();
+  }
+
+  async refineLastSculptStroke(){
+    const anchor=this.adaptiveAnchor,mesh=this.selectedObject;
+    if(!this.sculptMode||this.sculptSettings.mode!=='sculpt'||this.sculptStroke||anchor?.mesh!==mesh)
+      throw new Error('Finish a brush stroke on the selected mesh first.');
+    if(this.adaptiveJob)throw new Error('A topology job is already running.');
+    this.requireAdaptiveMesh(mesh);
+    const g=mesh.geometry,p=g.attributes.position,i=g.index, pv=p.version,iv=i.version;
+    const source=this.adaptiveMeshData(mesh), mask=source.mask?.slice();
+    const job={};this.adaptiveJob=job;
+    this.adaptiveWorker??=new SculptTopologyWorker();
+    try{
+      const result=await this.adaptiveWorker.run(source,{center:anchor.position,radius:anchor.radius,
+        targetLength:anchor.radius*.55,maxOperations:4});
+      if(this.adaptiveJob!==job||this.selectedObject!==mesh||!this.sculptMode||this.sculptStroke||
+        this.sculptSettings.mode!=='sculpt'||mesh.geometry!==g||g.attributes.position!==p||
+        g.index!==i||p.version!==pv||i.version!==iv)
+        throw new DOMException('Sculpting state changed.','AbortError');
+      const liveMask=mesh.userData.scultaMask;
+      if(liveMask?.length!==mask?.length||mask?.some((v,j)=>v!==liveMask[j]))
+        throw new DOMException('Mask changed.','AbortError');
+      this.requireAdaptiveMesh(mesh);
+      if(!result.operations)return 0;
+      const delta=createSculptTopologyDelta(source,result.mesh);
+      this.applyAdaptiveMesh(mesh,result.mesh);
+      this.recordSculptEdit({mesh,adaptiveDelta:delta});
+      this.hasEdits=true;
+      this.onEditChange(this.describeEditState());
+      return result.operations;
+    }finally{if(this.adaptiveJob===job)this.adaptiveJob=null;}
   }
 
   findMeshById(id) {
@@ -954,6 +1023,7 @@ export class ScultaViewport {
   stepHistory(direction, expected) {
     if (!['undo','redo'].includes(direction)) throw Error('Unknown history direction.');
     if (this.sculptStroke || this.paint?.drawing || this.weights?.drawing) throw Error('Finish the stroke first.');
+    this.clearAdaptiveTopology();
     const action = nextAction(this,direction);
     if (!action) return null;
     if (action.scope === 'viewport' && (this.paint || this.retopo) &&
@@ -1009,6 +1079,7 @@ export class ScultaViewport {
       this.setLayerState(mesh,direction==='undo'?entry.before:entry.after);
       this.onLevelChange?.();
     } else if (entry.subdivision) this.restoreSubdivision(mesh,direction);
+    else if (entry.adaptiveDelta) this.applyAdaptiveMesh(mesh,applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after'));
     else if (entry.regionEdit) restoreRegions(mesh.geometry,direction === 'undo' ? entry.before : entry.after);
     else if (entry.maskEdit) {
       // Redo can recreate a level that had no mask before its first stroke.
@@ -1402,6 +1473,7 @@ export class ScultaViewport {
       this.controls.enabled = true;
       this.sculptCursor.visible = false;
     }
+    if(object!==this.selectedObject)this.clearAdaptiveTopology();
     if (!preserveComponents) this.clearComponentSelection();
     this.selectedObject = object;
     if (this.selectionBox) {
@@ -3057,6 +3129,7 @@ export class ScultaViewport {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
+    this.adaptiveWorker?.dispose();this.adaptiveJob=null;
     this.limbHandles?.dispose();
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);

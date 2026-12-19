@@ -1,0 +1,87 @@
+// Browser smoke test; supply playwright-core and CHROMIUM_EXECUTABLE_PATH externally.
+const assert=require('node:assert/strict'), http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright-core');
+const assets=path.resolve(__dirname,'../app/src/main/assets');
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
+const server=http.createServer((req,res)=>{
+ const p=path.join(assets,req.url==='/'?'index.html':req.url);
+ if(!p.startsWith(assets+path.sep)||!fs.existsSync(p))return res.writeHead(404).end();
+ res.setHeader('content-type',mime[path.extname(p)]??'application/octet-stream');
+ fs.createReadStream(p).pipe(res);
+});
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const exe=process.env.CHROMIUM_EXECUTABLE_PATH??await require('@sparticuz/chromium').executablePath();
+ const b=await chromium.launch({executablePath:exe,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ try{
+  const page=await b.newPage({hasTouch:true,viewport:{width:390,height:844}});
+  page.setDefaultTimeout(12000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+  await page.goto('http://127.0.0.1:'+server.address().port+'/');
+  await page.locator('.scene-item').first().waitFor();
+  await page.evaluate(async()=>{
+   const T=await import('/vendor/three/build/three.module.js');
+   const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+   const {ScultaViewport}=await import('/js/viewport.mjs');
+   const set=ScultaViewport.prototype.setSculptMode;
+   ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return set.apply(this,a);};
+   window.loadAdaptiveFixture=async withUV=>{
+    const g=new T.PlaneGeometry(2,2,4,4);if(!withUV)g.deleteAttribute('uv');
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({side:T.DoubleSide}));mesh.name='Adaptive fixture';
+    const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+    const ascii=Array.from(bytes,x=>String.fromCharCode(x)).join('');
+    await window.onNativeImport('Adaptive.glb','model/gltf-binary',btoa(ascii));
+   };
+   await loadAdaptiveFixture(false);
+  });
+  await page.tap('#run-button');
+  await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+  await page.selectOption('#workspace','sculpt');
+  assert.equal(await page.locator('#sculpt-adaptive').count(),1,'Adaptive refine control is missing.');
+  await page.tap('#sculpt-mode-toggle');
+  const dab=async()=>{
+   const c=page.locator('#viewport-canvas');
+   await c.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const box=await c.boundingBox();await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+  };
+  const mesh=()=>page.evaluate(()=>{
+   const m=qaView.selectedObject,g=m.geometry;
+   return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),mask:Array.from(m.userData.scultaMask??[])};
+  });
+  await page.evaluate(()=>{
+   const selected=qaView.selectedObject;
+   selected.userData.scultaMask=new Float32Array(selected.geometry.attributes.position.count);
+   selected.userData.scultaMask[0]=1;qaView.updateSculptMaskDisplay(selected);
+  });
+  const original=await mesh();await dab();
+  const before=await mesh();assert.notDeepEqual(before.p,original.p);
+  await page.tap('#sculpt-adaptive');
+  await page.locator('#sculpt-adaptive-status').filter({hasText:'Applied'}).waitFor();
+  const refined=await mesh();assert.ok(refined.idx.length>before.idx.length);
+  assert.equal(refined.mask[0],1);assert.deepEqual(refined.p.slice(0,3),before.p.slice(0,3));
+  await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+  await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
+  await page.evaluate(()=>{window.NativeBridge={saveExport:(name,mime,bytes)=>window.snapshot=bytes};});
+  await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+  for(let i=0;i<50&&!await page.evaluate(()=>!!window.snapshot);i++)await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(()=>!!window.snapshot),true);
+  await page.evaluate(()=>onNativeImport('adaptive.scultaproject','',snapshot));
+  assert.deepEqual(await mesh(),refined);
+  await page.tap('#sculpt-mode-toggle');await dab();
+  const beforeCancel=await mesh();
+  await page.evaluate(()=>{
+   document.querySelector('#sculpt-adaptive').click();
+   document.querySelector('#sculpt-adaptive-cancel').click();
+  });
+  await page.locator('#sculpt-adaptive-status').filter({hasText:'cancelled'}).waitFor();
+  assert.deepEqual(await mesh(),beforeCancel);
+  await page.evaluate(()=>loadAdaptiveFixture(true));await page.tap('#run-button');
+  await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+  await page.tap('#sculpt-mode-toggle');await dab();
+  const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
+  await page.locator('#sculpt-adaptive-status').filter({hasText:'untextured static mesh'}).waitFor();
+  assert.deepEqual(await mesh(),beforeGuard);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: touching a brush on an untextured mesh, worker refine, exact undo/redo, project reopen',before.idx.length,refined.idx.length);
+ }finally{await b.close();server.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
