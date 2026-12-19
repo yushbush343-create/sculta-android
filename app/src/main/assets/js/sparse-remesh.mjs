@@ -153,29 +153,53 @@ function divideShellBudget(counts,budget){
  return shares.map(share=>share.triangles);
 }
 
-async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells}){
+function hierarchicalGrid(mesh,plan,cells,budget,mixedCells,onProgress){
+ const size=2**Math.ceil(Math.log2(cells+4));
+ const shape=closedShellSignature(mesh.positions,mesh.indices);
+ onProgress({stage:'sample',completed:0,total:1});
+ const band=sampleAdaptiveMesh(mesh,{origin:plan.center,size,voxelSize:plan.voxel,maxChunks:1024,
+  certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true});
+ onProgress({stage:'sample',completed:1,total:1});
+ onProgress({stage:'surface',completed:0,total:1});
+ const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget};
+ const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);
+ if(surface.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
+ if(closedShellSignature(surface.positions,surface.indices)!==shape)
+  throw new SparseCapacityError('Hierarchical sampling would change the closed shell topology. Try a finer grid.');
+ return {band,surface};
+}
+
+async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}){
  const shells=splitShells(job.source,job.resolution,job.budget);
  const raw=[],outputs=[],rawLimit=adaptiveDensity?40000:job.budget;
  let count=0,vertices=0,rawTriangles=0,rawVertices=0,reconstructionTriangles=0,originalVolume=0,volume=0,sampleDeviation=0;
- const mixedStats={coarseCells:0,fineCells:0};
+ const mixedStats={coarseCells:0,fineCells:0},hierarchicalStats={};
  let signingWorkers=1,windingEvaluations=0,rayTriangleTests=0,parallelFallbackReason;
  for(const [i,{mesh,plan}] of shells.entries()){
   const emit=event=>onProgress?.({...event,shell:i+1,shellCount:shells.length});
   const options={...samplingOptions({...job,plan},emit),signMode};
   if(rawLimit-reconstructionTriangles<4)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
-  const band=await signSparseField(prepareSparseField(mesh,options),{...options,runShard,createWorker:null});
-  options.onProgress({stage:'surface',completed:0,total:1});
-  const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize};
-  const surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):
-    reconstructSparseSurface(band.field,{...surfaceOptions,maxTriangles:rawLimit-reconstructionTriangles});
+  let band,surface;
+  const remaining=rawLimit-reconstructionTriangles;
+  if(hierarchicalField){
+   ({band,surface}=hierarchicalGrid(mesh,plan,job.resolution,remaining,mixedCells,options.onProgress));
+   for(const [key,value] of Object.entries(band.stats))
+    if(Number.isFinite(value))hierarchicalStats[key]=(hierarchicalStats[key]??0)+value;
+  }else{
+   band=await signSparseField(prepareSparseField(mesh,options),{...options,runShard,createWorker:null});
+   options.onProgress({stage:'surface',completed:0,total:1});
+   const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize};
+   surface=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):
+     reconstructSparseSurface(band.field,{...surfaceOptions,maxTriangles:remaining});
+  }
   reconstructionTriangles+=surface.indices.length/3;
   if(reconstructionTriangles>rawLimit)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
   raw.push(surface);rawTriangles+=surface.rawTriangles??surface.indices.length/3;rawVertices+=surface.positions.length/3;
   if(mixedCells){mixedStats.coarseCells+=surface.coarseCells;mixedStats.fineCells+=surface.fineCells;}
   if(rawVertices>20000)throw new SparseCapacityError('Separate shell grids exceed the vertex budget.');
-  signingWorkers=Math.max(signingWorkers,band.signingWorkers);
-  windingEvaluations+=band.windingEvaluations;
-  rayTriangleTests+=band.rayTriangleTests??0;
+  signingWorkers=Math.max(signingWorkers,band.signingWorkers??1);
+  windingEvaluations+=band.stats?.windingEvaluations??band.windingEvaluations??0;
+  rayTriangleTests+=band.stats?.rayTriangleTests??band.rayTriangleTests??0;
   parallelFallbackReason??=band.parallelFallbackReason;
   options.onProgress({stage:'surface',completed:1,total:1});
  }
@@ -198,7 +222,8 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
   vertex+=output.positions.length/3;
  }
  return {...projectAttributes(job,{positions,indices,originalVolume,volume},samplingOptions(job,onProgress).onProgress),
-  shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode,
+  shellVoxels:shells.map(shell=>shell.plan.voxel),signingWorkers,windingEvaluations,rayTriangleTests,signMode:hierarchicalField?'scanline':signMode,
+  ...(hierarchicalField?{hierarchicalStats}:{}),
   ...(adaptiveDensity||mixedCells?{rawTriangles,sampleDeviation}:{}),...(mixedCells?{mixedCells:mixedStats}:{}),parallelFallback:!!parallelFallbackReason,parallelFallbackReason};
 }
 
@@ -214,22 +239,12 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
   attemptedResolutions.push(cells);
   try{
    const job=prepare(parts,cells,budget,projectionBudget),options={...samplingOptions(job,onProgress),signMode};
-   if(hierarchicalField){
-    if(adaptiveDensity||localShells||runShard)
-     throw Error('Hierarchical sampling needs one solid and cannot combine with flat-detail reduction, separate grids, or parallel signing.');
+   if(hierarchicalField&&(adaptiveDensity||runShard))
+    throw Error('Hierarchical sampling cannot combine with flat-detail reduction or parallel signing.');
+   if(hierarchicalField&&!localShells){
     if(shellGroups(job.source).groups.length!==1)
      throw Error('Hierarchical sampling requires one connected closed shell.');
-    const size=2**Math.ceil(Math.log2(cells+4));
-    const shape=closedShellSignature(job.source.positions,job.source.indices);
-    options.onProgress({stage:'sample',completed:0,total:1});
-    const band=sampleAdaptiveMesh(job.source,{origin:job.plan.center,size,voxelSize:job.plan.voxel,maxChunks:1024,certifiedPlanes:true,mergeCoplanarPairs:true,compactBlocks:true});
-    options.onProgress({stage:'sample',completed:1,total:1});
-    options.onProgress({stage:'surface',completed:0,total:1});
-    const surfaceOptions={origin:band.origin,voxelSize:band.voxelSize,candidateCells:band.cells,maxTriangles:budget};
-    const prepared=mixedCells?reconstructSparseMixedCells(band.field,surfaceOptions):reconstructSparseSurface(band.field,surfaceOptions);
-    if(prepared.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
-    if(closedShellSignature(prepared.positions,prepared.indices)!==shape)
-     throw new SparseCapacityError('Hierarchical sampling would change the closed shell topology. Try a finer grid.');
+    const {band,surface:prepared}=hierarchicalGrid(job.source,job.plan,cells,budget,mixedCells,options.onProgress);
     return {...finish(job,band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
      ...(mixedCells?{mixedCells:{coarseCells:prepared.coarseCells,fineCells:prepared.fineCells},rawTriangles:prepared.rawTriangles,
        sampleDeviation:prepared.sampleDeviation}:{}),
@@ -241,7 +256,7 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
     throw Error('Mixed-size cells require one connected closed shell.');
    if(adaptiveDensity&&localShells&&job.uvCharts)throw Error('Combining separate grids and detail-aware reduction currently needs an untextured source.');
    if(adaptiveDensity&&job.uvCharts?.internalSeams)throw Error('Textured reduction needs seams that separate UV islands. Turn it off for wrapped seams.');
-   if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells}),attemptedResolutions};
+   if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
    let prepared,rawTriangles,mixedStats;
    if(mixedCells){

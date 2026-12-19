@@ -566,6 +566,7 @@ const server=http.createServer((req,res)=>{
 
   if(process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
    const reduce=process.env.SCULTA_SPARSE_SHELL_BUDGET==='1',mixed=process.env.SCULTA_SPARSE_MIXED_SHELLS==='1';
+   const hierarchical=process.env.SCULTA_SPARSE_HIERARCHICAL_SHELLS==='1';
    console.log('Checking separate shell grids in the touch editor');
    await page.evaluate(async reduce=>{
     const T=await import('/vendor/three/build/three.module.js');
@@ -605,6 +606,7 @@ const server=http.createServer((req,res)=>{
    await page.check('#remesh-local-shells');
    if(reduce)await page.check('#remesh-adaptive');
    if(mixed)await page.check('#remesh-mixed-cells');
+   if(hierarchical)await page.check('#remesh-hierarchical');
    await page.tap('#remesh-preview');
    await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/}).waitFor();
    assert.match(await page.locator('#remesh-result').textContent(),/0\.125.*0\.0156/);
@@ -612,6 +614,7 @@ const server=http.createServer((req,res)=>{
    const report=await page.locator('#remesh-result').textContent();
    if(reduce)assert.match(report,/reduced from 6144 triangles.*sampled deviation/);
    if(mixed)assert.match(report,/768 coarse cells.*400 fine cells.*reduced from 6936 triangles/);
+   if(hierarchical)assert.match(report,/Hierarchical field: 18358 signed samples/);
    console.log(report);
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});

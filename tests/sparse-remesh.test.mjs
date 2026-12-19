@@ -304,6 +304,26 @@ test('hierarchical sampling previews one closed solid and keeps its simplificati
  await assert.rejects(sparse.runSparsePreviewInWorker([part],16,10000,true,{hierarchicalField:true,adaptiveDensity:true}),/choose one|no other|cannot combine/i);
 });
 
+test('hierarchical sampling sparsifies each separated solid and retains the mixed output and both masks',async()=>{
+ const part=pairedBoxes(.25,3),options={localShells:true,mixedCells:true};
+ const full=await sparse.runSparsePreviewInWorker([part],16,2600,true,options);
+ const progress=[];
+ const out=await sparse.runSparsePreviewInWorker([part],16,2600,true,{...options,hierarchicalField:true,onProgress:event=>progress.push(event)});
+ assert.deepEqual(progress.filter(e=>e.stage==='sample'&&e.completed===1).map(e=>[e.shell,e.shellCount,e.resolution]),[[1,2,16],[2,2,16]]);
+ assert.equal(out.signMode,'scanline');
+ assert.equal(out.hierarchicalStats.samples,18358);
+ assert.ok(out.hierarchicalStats.compactedBlocks>0);
+ assert.deepEqual(out.shellVoxels,full.shellVoxels);
+ assert.deepEqual(out.mixedCells,full.mixedCells);
+ const coords=list=>Array.from({length:list.length/3},(_,i)=>Array.from(list.subarray(3*i,3*i+3)).join(',')).sort();
+ assert.deepEqual(coords(out.positions),coords(full.positions));
+ assert.equal(out.indices.length,full.indices.length);
+ assert.ok(Math.abs(out.volume-(8+.25**3))<1e-5);
+ assert.ok(out.mask.some(w=>Math.abs(w-.9)<1e-6)&&out.mask.some(w=>Math.abs(w-.1)<1e-6));
+ await assert.rejects(sparse.runSparsePreviewInWorker([part],16,2200,true,{...options,hierarchicalField:true}),/triangle budget/i);
+ await assert.rejects(sparse.runSparsePreviewInWorker([pairedBoxes(.25,0)],16,8000,true,{...options,hierarchicalField:true}),/separated|overlap|nested/i);
+});
+
 test('the hierarchical preview can feed variable-size output cells in one validated solid',async()=>{
  const part=box();
  const result=await sparse.runSparsePreviewInWorker([part],16,1300,true,{hierarchicalField:true,mixedCells:true});
