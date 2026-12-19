@@ -136,6 +136,13 @@ function copyRetopoMaterials(material){
   return Array.isArray(material)?material.map(clone):clone(material);
 }
 
+function remeshMaterialSettings(material){
+  const m=material??{};
+  return [material,m.version,m.color?.r,m.color?.g,m.color?.b,m.roughness,m.metalness,
+    m.emissive?.r,m.emissive?.g,m.emissive?.b,m.emissiveIntensity,m.normalScale?.x,m.normalScale?.y,
+    m.normalMapType,m.aoMapIntensity,m.transparent,m.opacity,m.alphaTest,m.side,m.vertexColors];
+}
+
 function assignTriangleMaterialGroups(geometry,ids){
   geometry.clearGroups();
   for(let start=0,i=1;i<=ids.length;i++){
@@ -2997,9 +3004,10 @@ export class ScultaViewport {
       }))throw Error('Sparse preview needs each base texture or material map on UV0 or UV1 with matching coordinates.');
       if(uvAlt&&(uvAlt.itemSize!==2||uvAlt.count!==position.count))
         throw Error('The secondary UV set does not match the source mesh.');
+      const materialSettings=baseTexture?(materials??[mesh.material]).flatMap(remeshMaterialSettings):undefined;
       return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
         matrix:mesh.matrixWorld.clone(),position,version:position.version??position.data?.version,uv,uvAlt,uvChannel,
-        index:geometry.index,indexVersion:geometry.index.version,texture,textures,materials,materialIds};
+        index:geometry.index,indexVersion:geometry.index.version,texture,textures,materials,materialIds,materialSettings};
     });
     const parts=sources.map(({mesh,matrix,position,index,uv,uvAlt,materials,materialIds})=>{
       const transform = inverse.clone().multiply(matrix);
@@ -3055,6 +3063,8 @@ export class ScultaViewport {
       if(!same(parts[i].colors,job.parts[i].colors))throw Error('Vertex colors changed. Preview again.');
       if(!same(parts[i].materialIds,job.parts[i].materialIds)||!same(sources[i].materials,current[i].materials))
         throw Error('Material slots or groups changed. Preview again.');
+      if(!same(sources[i].materialSettings,current[i].materialSettings))
+        throw Error('Material settings changed. Preview again.');
       const previous=sources[i].textures,next=current[i].textures;
       if(!same(parts[i].uv,job.parts[i].uv)||!same(parts[i].uvAlt,job.parts[i].uvAlt)||
          next.length!==previous.length||next.some((entry,j)=>{

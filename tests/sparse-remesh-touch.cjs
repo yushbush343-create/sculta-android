@@ -205,6 +205,15 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
    await page.selectOption('#remesh-sign-mode','scanline');await page.selectOption('#remesh-density','16');
    await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   if(process.env.SCULTA_SPARSE_STALE_MATERIAL==='1'){
+    await page.evaluate(()=>{qaView.selectedObject.material.roughness=.16;});
+    const edited=await read();
+    await page.tap('#remesh-apply');
+    await page.locator('#remesh-result').filter({hasText:/material settings changed.*unchanged/i}).waitFor({timeout:2500});
+    assert.deepEqual(await read(),edited);
+    await page.evaluate(()=>{qaView.selectedObject.material.roughness=.38;});
+    await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   }
    await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const result=await read();
    assert.notDeepEqual(result.idx,original.idx);
