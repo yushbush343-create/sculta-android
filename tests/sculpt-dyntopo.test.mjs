@@ -345,3 +345,23 @@ test('adaptive RGBA interpolation preserves alpha during split, collapse and his
  assert.deepEqual(history.undo(),mesh);assert.deepEqual(history.redo(),out.mesh);
  assert.throws(()=>new SculptStableFaces({...mesh,colors:Float32Array.from([...mesh.colors.slice(0,15),1.5])}),/RGBA/);
 });
+
+test('topology delta budget counts both directions and rejects a mesh before applying',()=>{
+ const before=square(),after={...before,positions:before.positions.slice()};
+ after.positions[0]=.125;
+ const original=before.positions.slice();
+ assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:95}),/undo budget/i);
+ assert.deepEqual(before.positions,original);
+ const delta=dyn.createSculptTopologyDelta(before,after,{maxBytes:96});
+ assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+ assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
+});
+test('topology delta budget is shared across geometry, mask, RGB and UV fields',()=>{
+ const before={...square(),mask:new Float32Array(4),colors:new Float32Array(12),uv:new Float32Array(8)};
+ const after={...before,mask:new Float32Array(4).fill(1),colors:new Float32Array(12).fill(.75),uv:new Float32Array(8).fill(.5)};
+ // 32 mask bytes + 96 RGB bytes + 64 UV bytes, including both directions.
+ assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:191}),/undo budget/i);
+ const delta=dyn.createSculptTopologyDelta(before,after,{maxBytes:192});
+ assert.deepEqual(dyn.applySculptTopologyDelta(before,delta,'after'),after);
+ assert.throws(()=>dyn.createSculptTopologyDelta(before,after,{maxBytes:-1}),/invalid topology delta budget/i);
+});

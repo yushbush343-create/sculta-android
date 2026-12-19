@@ -278,18 +278,23 @@ export class SculptTopologyHistory {
 }
 
 // Store only modified runs of 32-element blocks, including both directions.
-function topologyBufferDelta(before,after,ArrayType){
+function topologyBufferDelta(before,after,ArrayType,charge){
  const a=before??new ArrayType(), b=after??new ArrayType(), runs=[];
  const length=Math.max(a.length,b.length), BLOCK=32;
  let start=-1;
+ function addRun(from,to){
+  const count=x=>Math.max(0,Math.min(to,x.length)-from);
+  charge((count(a)+count(b))*ArrayType.BYTES_PER_ELEMENT);
+  runs.push({start:from,before:a.slice(from,to),after:b.slice(from,to)});
+ }
  for(let lo=0;lo<=length;lo+=BLOCK){
   const hi=Math.min(lo+BLOCK,length);
   let dirty=false;
   for(let i=lo;i<hi;i++)if(!Object.is(a[i],b[i])){dirty=true;break;}
   if(dirty&&start<0)start=lo;
-  if(!dirty&&start>=0){runs.push({start,before:a.slice(start,lo),after:b.slice(start,lo)});start=-1;}
+  if(!dirty&&start>=0){addRun(start,lo);start=-1;}
  }
- if(start>=0)runs.push({start,before:a.slice(start),after:b.slice(start)});
+ if(start>=0)addRun(start,length);
  return {ArrayType,runs,before:before?.length??null,after:after?.length??null};
 }
 function applyTopologyBufferDelta(source,delta,direction){
@@ -301,13 +306,19 @@ function applyTopologyBufferDelta(source,delta,direction){
  return out;
 }
 
-export function createSculptTopologyDelta(before,after){
+export function createSculptTopologyDelta(before,after,{maxBytes=Infinity}={}){
+ if(maxBytes!==Infinity&&(!Number.isSafeInteger(maxBytes)||maxBytes<0))throw new RangeError('Invalid topology delta budget.');
+ let used=0;
+ const charge=bytes=>{
+  if(bytes>maxBytes-used)throw new RangeError('This edit exceeds the topology undo budget. Try a different detail setting or a smaller mesh.');
+  used+=bytes;
+ };
  return [
-  ['positions',topologyBufferDelta(before.positions,after.positions,Float32Array)],
-  ['indices',topologyBufferDelta(before.indices,after.indices,Uint32Array)],
-  ['mask',topologyBufferDelta(before.mask,after.mask,Float32Array)],
-  ['colors',topologyBufferDelta(before.colors,after.colors,Float32Array)],
-  ['uv',topologyBufferDelta(before.uv,after.uv,Float32Array)],
+  ['positions',topologyBufferDelta(before.positions,after.positions,Float32Array,charge)],
+  ['indices',topologyBufferDelta(before.indices,after.indices,Uint32Array,charge)],
+  ['mask',topologyBufferDelta(before.mask,after.mask,Float32Array,charge)],
+  ['colors',topologyBufferDelta(before.colors,after.colors,Float32Array,charge)],
+  ['uv',topologyBufferDelta(before.uv,after.uv,Float32Array,charge)],
  ];
 }
 export function applySculptTopologyDelta(mesh,fields,direction){

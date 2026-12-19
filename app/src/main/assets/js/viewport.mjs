@@ -905,7 +905,9 @@ export class ScultaViewport {
       this.requireAdaptiveMesh(mesh);
       const outcome={operations:result.operations,budgetLimited:result.budgetLimited};
       if(!result.operations)return outcome;
-      const delta=createSculptTopologyDelta(source,result.mesh);
+      // Up to 30 sculpt history entries may be retained. Refuse an adaptive
+      // edit that cannot keep a bounded undo entry before touching the mesh.
+      const delta=createSculptTopologyDelta(source,result.mesh,{maxBytes:1024*1024});
       this.applyAdaptiveMesh(mesh,result.mesh,result.render);
       this.recordSculptEdit({mesh,adaptiveDelta:delta});
       this.hasEdits=true;

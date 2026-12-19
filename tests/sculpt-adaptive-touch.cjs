@@ -231,6 +231,26 @@ const server=http.createServer((req,res)=>{
   const beforeGuard=await mesh();await page.tap('#sculpt-adaptive');
   await page.locator('#sculpt-adaptive-status').filter({hasText:/untextured static mesh|UV set|UV coordinate set/}).waitFor();
   assert.deepEqual(await mesh(),beforeGuard);
+  if(process.env.SCULTA_ADAPTIVE_BUDGET==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,139));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');await dab();
+   const beforeBudget=await mesh();assert.equal(beforeBudget.p.length/3,19600);
+   await page.evaluate(()=>{
+    // A valid but intentionally nonlocal edit: move every position and reverse
+    // triangle ordering without changing winding. The undo budget must block it.
+    const view=qaView;view.adaptiveWorker?.dispose();
+    view.adaptiveWorker={async run(source){
+     const indices=new Uint32Array(source.indices.length);
+     for(let i=0;i<indices.length;i+=3)indices.set(source.indices.subarray(indices.length-i-3,indices.length-i),i);
+     return {operations:1,mesh:{...source,positions:source.positions.map(x=>x+5),indices}};
+    },cancel(){},dispose(){}};
+   });
+   await page.tap('#sculpt-adaptive');
+   await page.locator('#sculpt-adaptive-status').filter({hasText:/undo budget/i}).waitFor();
+   assert.deepEqual(await mesh(),beforeBudget);
+   console.log('PASS: oversized undo entry refused before modifying 19,600-vertex geometry');
+  }
   assert.deepEqual(errors,[]);
   const timings=await page.evaluate(()=>window.adaptiveTiming);
   assert.ok(timings.elapsedMs>0&&timings.maxGapMs>0);
