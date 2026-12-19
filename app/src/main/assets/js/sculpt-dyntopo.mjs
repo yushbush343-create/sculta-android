@@ -207,5 +207,57 @@ export class SculptStableFaces {
  face(id){return this.#faces.get(id)?.slice()??null;}
  incident(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');return [...this.#incident[v]].sort((a,b)=>a-b);}
  retireVertex(v){if(!Number.isInteger(v)||!this.#incident[v])throw new RangeError('Invalid vertex.');if(this.#incident[v].size)throw new Error('Vertex is still referenced.');this.#incident[v]=null;}
- replace(remove,add){if(!Array.isArray(remove)||!Array.isArray(add)||new Set(remove).size!==remove.length||remove.some(id=>!this.#faces.has(id)))throw new RangeError('Invalid face removal.');const staged=add.map(face=>{if(!Array.isArray(face)||face.length!==3||new Set(face).size!==3||face.some(v=>!Number.isInteger(v)||!this.#incident[v]))throw new RangeError('Invalid face vertices.');return face.slice();});for(const id of remove){for(const v of this.#faces.get(id))this.#incident[v].delete(id);this.#faces.delete(id);}return staged.map(face=>this.#insert(face));}
+ replace(remove,add){
+  if(!Array.isArray(remove)||!Array.isArray(add)||new Set(remove).size!==remove.length||remove.some(id=>!this.#faces.has(id)))throw new RangeError('Invalid face removal.');
+  const staged=add.map(face=>{
+   if(!Array.isArray(face)||face.length!==3||new Set(face).size!==3||face.some(v=>!Number.isInteger(v)||!this.#incident[v]))throw new RangeError('Invalid face vertices.');
+   return face.slice();
+  });
+  const removed=new Set(remove), affected=new Set();
+  const addedAt=new Map();
+  for(const id of remove)for(const v of this.#faces.get(id))affected.add(v);
+  for(const face of staged)for(const v of face){
+   affected.add(v);
+   if(!addedAt.has(v))addedAt.set(v,[]);
+   addedAt.get(v).push(face);
+  }
+  const virtualFaces=v=>[
+   ...Array.from(this.#incident[v],id=>removed.has(id)?null:this.#faces.get(id)).filter(Boolean),
+   ...(addedAt.get(v)??[]),
+  ];
+  const sortedKey=face=>face.slice().sort((a,b)=>a-b).join(':');
+  // Only a new face can introduce a duplicate into a previously valid patch.
+  for(const face of staged){
+   const key=sortedKey(face);
+   if(virtualFaces(face[0]).some(other=>other!==face&&sortedKey(other)===key))throw new Error('Duplicate face in topology patch.');
+  }
+  // Removing a face can split a fan even when no new face touches that vertex.
+  for(const v of affected){
+   const faces=virtualFaces(v), edges=new Map(), links=faces.map(()=>[]);
+   for(let i=0;i<faces.length;i++){
+    const face=faces[i], at=face.indexOf(v);
+    for(const [other,sign] of [[face[(at+1)%3],1],[face[(at+2)%3],-1]]){
+     let uses=edges.get(other);
+     if(!uses){uses=[];edges.set(other,uses);}
+     uses.push([i,sign]);
+     if(uses.length>2)throw new Error('Non-manifold edge in topology patch.');
+    }
+   }
+   for(const uses of edges.values())if(uses.length===2){
+    const [[a,sa],[b,sb]]=uses;
+    if(sa===sb)throw new Error('Inconsistent winding in topology patch.');
+    links[a].push(b);links[b].push(a);
+   }
+   if(faces.length>1){
+    const seen=new Set([0]), stack=[0];
+    while(stack.length)for(const other of links[stack.pop()])if(!seen.has(other)){seen.add(other);stack.push(other);}
+    if(seen.size!==faces.length)throw new Error('Disconnected vertex fan in topology patch.');
+   }
+  }
+  for(const id of remove){
+   for(const v of this.#faces.get(id))this.#incident[v].delete(id);
+   this.#faces.delete(id);
+  }
+  return staged.map(face=>this.#insert(face));
+ }
 }

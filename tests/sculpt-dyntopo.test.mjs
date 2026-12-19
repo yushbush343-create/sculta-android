@@ -111,7 +111,7 @@ test('collapse cannot erase an isolated triangle component or modify a masked ne
 
 import { SculptStableFaces } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
 test('stable face slots preserve unaffected IDs and update vertex incidence',()=>{
- const slots=new SculptStableFaces(square());slots.replace([0],[[0,1,2],[1,2,3]]);assert.deepEqual(slots.face(1),[0,2,3]);assert.deepEqual(slots.incident(1),[2,3]);assert.equal(slots.face(0),null);assert.throws(()=>slots.replace([99],[]));assert.deepEqual(slots.incident(1),[2,3]);
+ const slots=new SculptStableFaces(square());assert.deepEqual(slots.replace([0],[[1,2,0]]),[2]);assert.deepEqual(slots.face(1),[0,2,3]);assert.deepEqual(slots.incident(1),[2]);assert.equal(slots.face(0),null);assert.throws(()=>slots.replace([99],[]));assert.deepEqual(slots.incident(1),[2]);
 });
 
 test('stable vertex retirement rejects referenced vertices and preserves other IDs',()=>{
@@ -128,3 +128,21 @@ test('rejected masked collapse candidates reuse one validation and leave the mes
  assert.equal(out.operations,0);assert.equal(out.mesh,mesh);assert.deepEqual(mesh,before);
  assert.equal(out.connectivityBuilds,2);
 });
+
+const squareWithIsland=()=>({positions:Float32Array.from([...square().positions,3,0,0,4,0,0,3,1,0]),indices:Uint32Array.from([...square().indices,4,5,6])});
+for(const [name,face,reason] of [
+ ['duplicate face',[2,1,0],/duplicate face/i],
+ ['inconsistent winding',[0,1,3],/inconsistent winding/i],
+ ['third face on an edge',[0,2,4],/non.manifold edge/i],
+ ['disconnected vertex fan',[0,5,4],/disconnected vertex fan/i],
+]){
+ test('stable patch rejects '+name+' atomically',()=>{
+  const slots=new SculptStableFaces(squareWithIsland());
+  const previous=Array.from({length:7},(_,i)=>slots.incident(i));
+  assert.throws(()=>slots.replace([],[face]),reason);
+  assert.deepEqual(Array.from({length:7},(_,i)=>slots.incident(i)),previous);
+  assert.deepEqual(slots.replace([0,1],[[0,1,3],[1,2,3]]),[3,4]);
+  assert.deepEqual(slots.face(2),[4,5,6]);
+  assert.deepEqual(slots.incident(4),[2]);
+ });
+}
