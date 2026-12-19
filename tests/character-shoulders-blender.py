@@ -54,3 +54,16 @@ if "--profiled-hands" in sys.argv[sys.argv.index("--") + 1:]:
         assert not crossings,(sign,len(crossings))
         inspected+=len(hand)
     print(f'PASS Blender: two tapered wrists and flattened palms; {inspected} hand faces without neutral non-neighbor crossings')
+
+if "--rigid-palms" in sys.argv[sys.argv.index("--") + 1:]:
+    # The left palm is carried by one bone; wrist blend lives farther back.
+    tip=max(v.x for v in points)
+    palm=[i for i,v in enumerate(points) if v.x>=tip-.038*height]
+    assert len(palm)>=24
+    for i in palm:
+        weights=[(body.vertex_groups[g.group].name.lower(),g.weight) for g in body.data.vertices[i].groups if g.weight>1e-5]
+        assert len(weights)==1 and 'hand' in weights[0][0] and abs(weights[0][1]-1)<1e-6,weights
+    anchor=palm[0]
+    assert any((p[i]-q[i]).length>.02*height for i in palm)
+    assert max(abs((p[i]-p[anchor]).length-(q[i]-q[anchor]).length) for i in palm)<1e-5*height
+    print(f'PASS Blender: {len(palm)} palm vertices retain their pairwise distances while the animated arm moves')

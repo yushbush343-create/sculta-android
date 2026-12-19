@@ -384,3 +384,24 @@ test('the six body templates taper the forearm into a broad thin palm and rounde
   }
  }
 });
+
+test('profiled palms follow their hand joints rigidly while wrists retain a transition on every body preset',()=>{
+ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
+  const c=rigCharacter(createCharacter({bodyType,facialDetails:false,hair:{strands:2}})),p=c.meshes[0].positions;
+  const [shoulder,y]=c.marks['shoulder.L'],wrist=shoulder+y-c.marks['wrist.L'][1],h=c.marks.height;
+  for(const [sign,suffix] of [[1,'L'],[-1,'R']]){
+   const hand=c.rig.boneIndexById.get('hand.'+suffix);
+   const weight=i=>{const a=c.influences[i];return a.weights[a.boneIndices.indexOf(hand)]??0;};
+   const palm=[],transition=[],opposite=[];
+   for(let i=0;i<p.length/3;i++){
+    const x=p[3*i]*sign;
+    if(x>wrist+h*.055)palm.push(weight(i));
+    if(Math.abs(x-wrist)<h*.005)transition.push(weight(i));
+    if(x<-wrist-h*.055)opposite.push(weight(i));
+   }
+   assert.ok(palm.length>=20&&palm.every(w=>w===1),bodyType+' palm '+suffix);
+   assert.ok(transition.length>=10&&transition.every(w=>w>0&&w<1),bodyType+' wrist '+suffix);
+   assert.ok(opposite.length>=20&&opposite.every(w=>w===0),bodyType+' opposite hand '+suffix);
+  }
+ }
+});

@@ -234,6 +234,29 @@ export function createCharacter(spec = {}) {
 
 // ---- rig --------------------------------------------------------------------------------------------------------
 
+// The generated palms are one rigid piece, but the wrist still needs a
+// transition. Remove stray forearm/body weights only near the hand.
+function stabilizeTemplatePalms(character,joints,dense,rig){
+  const marks=character.marks,p=character.meshes[0].positions,h=marks?.height;
+  if(!Number.isFinite(h)||h<=0||!marks['shoulder.L']||!marks['wrist.L'])return;
+  const width=rig.bones.length;
+  const [shoulder,y]=marks['shoulder.L'],templateWrist=shoulder+y-marks['wrist.L'][1];
+  for(const [side,suffix] of [[1,'L'],[-1,'R']]){
+    const id='hand.'+suffix,hand=rig.boneIndexById.get(id),pivot=side*joints[id]?.[0];
+    // Respect a substantially relocated joint instead of forcing the
+    // procedural hand profile on a custom binding.
+    if(hand===undefined||!Number.isFinite(pivot)||Math.abs(pivot-templateWrist)>.07*h)continue;
+    const from=Math.min(templateWrist,pivot)-.024*h,to=Math.min(templateWrist+.05*h,pivot+.05*h);
+    for(let v=0;v<p.length/3;v++){
+      const x=side*p[3*v];
+      if(x<=from)continue;
+      const t=Math.min(1,(x-from)/(to-from)),blend=t*t*(3-2*t),base=v*width;
+      for(let k=0;k<width;k++)dense[base+k]*=1-blend;
+      dense[base+hand]+=blend;
+    }
+  }
+}
+
 export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const body = character.meshes[0], session = startRigSession(body.positions);
   if(joints)session.joints=structuredClone(joints);
@@ -242,6 +265,7 @@ export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const { rig, influences } = bindSkeleton(session);
   const B = rig.bones.length, dense = toDense(influences, B);
   smoothWeights(dense, B, vertexNeighbors(body.indices, body.positions.length / 3), { iterations: smooth, factor: .5 });
+  stabilizeTemplatePalms(character,session.joints,dense,rig);
   return { ...character, rig, joints: session.joints, influences: toInfluences(dense, B) };
 }
 
