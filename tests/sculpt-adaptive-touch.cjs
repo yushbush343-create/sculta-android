@@ -596,6 +596,11 @@ const server=http.createServer((req,res)=>{
    await dab();
    const smooth=await mesh();
    assert.notDeepEqual(smooth.p,bumped.p);
+   await page.evaluate(()=>{window.qaNeighbors=qaView.getSculptNeighbors(qaView.selectedObject);});
+   await dab();
+   assert.ok(await page.evaluate(()=>qaView.getSculptNeighbors(qaView.selectedObject)===window.qaNeighbors));
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),smooth);
+
    await page.tap('#undo-button');assert.deepEqual(await mesh(),bumped);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),smooth);
    await page.tap('#undo-button');await page.tap('#undo-button');assert.deepEqual(await mesh(),base);

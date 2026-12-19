@@ -874,7 +874,6 @@ export class ScultaViewport {
     this.sculptStroke.symmetryOrigin = found.mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
     const brushDefinition=sculptBrushDefinition(this.sculptSettings.brush);
     const needsNeighbors=brushDefinition?.needsNeighbors;
-    const topology = needsNeighbors?this.getEditableTopology(found.mesh):null;
     const geometry = found.mesh.geometry;
     if(brushDefinition?.featureAware&&!geometry.attributes.normal)geometry.computeVertexNormals();
     const vertexCount = geometry.getAttribute('position').count;
@@ -883,27 +882,39 @@ export class ScultaViewport {
       this.sculptSpatialCache ??= new SculptSpatialCache();
       this.sculptStroke.spatialIndex = this.sculptSpatialCache.acquire(geometry.getAttribute('position'), this.sculptStroke.brushRadius);
     }
-    if(needsNeighbors) {
-      const neighbors = Array.from({ length: vertexCount }, () => new Set());
-      const edgePairs = topology
-        ? topology.edges.map((edge) => [edge.a, edge.b])
-        : (() => {
-            const indices = geometry.index?.array || Array.from({ length: vertexCount }, (_, index) => index);
-            const pairs = [];
-            for (let index = 0; index + 2 < indices.length; index += 3) {
-              const a = indices[index], b = indices[index + 1], c = indices[index + 2];
-              pairs.push([a, b], [b, c], [c, a]);
-            }
-            return pairs;
-          })();
-      for (const [a, b] of edgePairs) {
-        if (a < vertexCount && b < vertexCount) { neighbors[a].add(b); neighbors[b].add(a); }
-      }
-      this.sculptStroke.neighbors = neighbors.map((items) => [...items]);
-    }
+    if(needsNeighbors)this.sculptStroke.neighbors=this.getSculptNeighbors(found.mesh);
     try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older WebViews. */ }
     this.applySculptHit(found, event);
     this.onEditChange(this.describeEditState());
+  }
+
+  getSculptNeighbors(mesh){
+    const geometry=mesh.geometry,index=geometry.index,count=geometry.attributes.position.count;
+    const array=index?.array,version=index?.version;
+    this.sculptNeighbors??=new WeakMap();
+    const saved=this.sculptNeighbors.get(geometry);
+    if(saved&&saved.index===index&&saved.array===array&&saved.version===version&&saved.count===count)return saved.rows;
+    const neighbors=Array.from({length:count},()=>new Set());
+    const connect=(a,b)=>{
+      if(a<count&&b<count){neighbors[a].add(b);neighbors[b].add(a);}
+    };
+    // Visit the original triangle order to keep neighbor sums deterministic.
+    if(array){
+      const seen=new Set(),numeric=Number.isSafeInteger(count*count);
+      const pair=(x,y)=>{
+        const a=Math.min(x,y),b=Math.max(x,y),key=numeric?a*count+b:a+':'+b;
+        if(!seen.has(key)){seen.add(key);connect(a,b);}
+      };
+      for(let i=0;i+2<array.length;i+=3){
+        const a=array[i],b=array[i+1],c=array[i+2];
+        pair(a,b);pair(b,c);pair(c,a);
+      }
+    }else for(let i=0;i+2<count;i+=3){
+      connect(i,i+1);connect(i+1,i+2);connect(i+2,i);
+    }
+    const rows=neighbors.map(items=>[...items]);
+    this.sculptNeighbors.set(geometry,{index,array,version,count,rows});
+    return rows;
   }
 
   applySculptPointer(event) {
