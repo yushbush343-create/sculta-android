@@ -440,7 +440,7 @@ export function applySculptHistoryEntry(positions, entry, direction = 'undo', sp
 
 
 export function applySculptMaskSample({mask,stroke,positions,center,radius,face=null,locked=null,strength=1,
- pressure=1,falloff='smooth',mode='paint',symmetry=[],symmetryOrigin=[0,0,0]}={}){
+ pressure=1,falloff='smooth',mode='paint',symmetry=[],symmetryOrigin=[0,0,0],spatialIndex=null,onMaskChanged}={}){
   validatePositions(positions);
   const vertexCount = positions.length / 3;
   if (!(mask instanceof Float32Array) || mask.length !== vertexCount ||
@@ -448,6 +448,7 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
     throw new TypeError('Sculpt mask must contain one finite 0–1 value per vertex.');
   }
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active mask stroke is required.');
+  if(spatialIndex&&spatialIndex.positions!==positions)throw new TypeError('Spatial index must match positions.');
   const origin = vector3(center, 'Mask brush center');
   const brushRadius = Number(radius), brushStrength = Number(strength), brushPressure = Number(pressure);
   if (!Number.isFinite(brushRadius) || brushRadius <= 0) throw new RangeError('Mask brush radius must be positive.');
@@ -462,8 +463,11 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
     if (amount <= 1e-8) return;
     const next = mode === 'paint' ? mask[vertex] + (1 - mask[vertex]) * amount : mask[vertex] * (1 - amount);
     if (Math.abs(next - mask[vertex]) <= 1e-8) return;
+    const value=Math.fround(Math.max(0,Math.min(1,next)));
+    if(value===mask[vertex])return;
     if (!stroke.before.has(vertex)) stroke.before.set(vertex, mask[vertex]);
-    mask[vertex] = Math.max(0, Math.min(1, next));
+    mask[vertex] = value;
+    onMaskChanged?.(vertex);
     changedCount += 1;
   }
   if(!Array.isArray(symmetry)||symmetry.some(axis=>!['x','y','z'].includes(axis))||new Set(symmetry).size!==symmetry.length)
@@ -475,12 +479,15 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
     return points;
   }
   const centers=reflected(origin),limit=brushRadius*brushRadius;
+  // The index may round its distance test differently from the squared mask test.
+  const queryRadius=brushRadius*(1+8*Number.EPSILON);
   const distance2=(i,p)=>(positions[i]-p[0])**2+(positions[i+1]-p[1])**2+(positions[i+2]-p[2])**2;
   // If a tiny dab misses all original vertices, paint the hit face and its exact reflected corners.
   let fallback=null;
   if(face){
     let covered=false;
-    for(let i=0;i<positions.length;i+=3)if(distance2(i,origin)<limit){covered=true;break;}
+    if(spatialIndex)covered=spatialIndex.query(origin,queryRadius).some(i=>distance2(3*i,origin)<limit);
+    else for(let i=0;i<positions.length;i+=3)if(distance2(i,origin)<limit){covered=true;break;}
     if(!covered){
       fallback=new Set();
       const coordinate=positions instanceof Float32Array?Math.fround:value=>value;
@@ -491,8 +498,10 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
       }
     }
   }
-  for(let vertex=0;vertex<vertexCount;vertex++){
-    const i=3*vertex;
+  const candidates=spatialIndex&&!fallback?[...new Set(centers.flatMap(p=>spatialIndex.query(p,queryRadius)))].sort((x,y)=>x-y):null;
+  const visitedCandidates=candidates?.length??vertexCount;
+  for(let j=0;j<visitedCandidates;j++){
+    const vertex=candidates?candidates[j]:j,i=3*vertex;
     if(fallback?.has(positions[i]+','+positions[i+1]+','+positions[i+2])){applyWeight(vertex,1);continue;}
     let nearest=limit;
     for(const p of centers)nearest=Math.min(nearest,distance2(i,p));
@@ -501,7 +510,7 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
     applyWeight(vertex,falloff==='smooth'?edge*edge*(3-2*edge):edge);
   }
   stroke.sampleCount += 1;
-  return { changedCount, touchedVertexCount: stroke.before.size };
+  return { changedCount, touchedVertexCount: stroke.before.size, visitedCandidates };
 }
 
 export function invertSculptMask(mask) {

@@ -6,7 +6,7 @@ export class SculptUploadQueue {
   #pending=new Map();
 
   mark(attribute,vertices){
-    if(!attribute||attribute.isInterleavedBufferAttribute||attribute.itemSize!==3||
+    if(!attribute||attribute.isInterleavedBufferAttribute||![1,3].includes(attribute.itemSize)||
        !(attribute.array instanceof Float32Array)||attribute.count<4096||
        typeof attribute.onUpload!=='function'||typeof attribute.addUpdateRange!=='function')return;
     let state=this.#observed.get(attribute);
@@ -41,9 +41,9 @@ export class SculptUploadQueue {
          attribute.updateRanges.length)continue;
       const runs=[];
       for(const id of [...entry.dirty].sort((a,b)=>a-b)){
-        const start=3*id,last=runs.at(-1);
-        if(last&&last.start+last.count===start)last.count+=3;
-        else runs.push({start,count:3});
+        const width=attribute.itemSize,start=width*id,last=runs.at(-1);
+        if(last&&last.start+last.count===start)last.count+=width;
+        else runs.push({start,count:width});
         if(runs.length>48)break;
       }
       if(runs.length>48)continue;

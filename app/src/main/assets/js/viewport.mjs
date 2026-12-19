@@ -495,7 +495,7 @@ export class ScultaViewport {
     return { ...this.sculptSettings };
   }
 
-  updateSculptMaskDisplay(mesh) {
+  updateSculptMaskDisplay(mesh,changedVertices) {
     const mask = mesh?.userData?.scultaMask;
     const sourceGeometry = mesh?.geometry;
     const position = sourceGeometry?.getAttribute('position');
@@ -563,12 +563,24 @@ export class ScultaViewport {
       maskPreviews.set(mesh, { source: sourceGeometry, overlay });
     }
 
-    const maskAttribute = overlay.geometry.getAttribute('scultaMask');
-    maskAttribute.array.set(mask);
-    maskAttribute.needsUpdate = true;
-    overlay.visible = mask.some((weight) => weight > 0.015);
-    overlay.geometry.boundingBox = sourceGeometry.boundingBox?.clone?.() || null;
-    overlay.geometry.boundingSphere = sourceGeometry.boundingSphere?.clone?.() || null;
+    const maskAttribute = overlay.geometry.getAttribute('scultaMask'),record=maskPreviews.get(mesh);
+    const local=changedVertices&&record.mask===mask&&changedVertices.size<mask.length/4;
+    if(local){
+      for(const i of changedVertices){
+        record.visibleCount+=Number(mask[i]>.015)-Number(maskAttribute.array[i]>.015);
+        maskAttribute.array[i]=mask[i];
+      }
+      maskAttribute.needsUpdate=true;
+      this.sculptUploads ??= new SculptUploadQueue();
+      this.sculptUploads.mark(maskAttribute,changedVertices);
+    }else{
+      maskAttribute.array.set(mask);maskAttribute.needsUpdate=true;
+      record.mask=mask;record.visibleCount=0;
+      for(let i=0;i<mask.length;i++)if(mask[i]>.015)record.visibleCount++;
+      overlay.geometry.boundingBox = sourceGeometry.boundingBox?.clone?.() || null;
+      overlay.geometry.boundingSphere = sourceGeometry.boundingSphere?.clone?.() || null;
+    }
+    overlay.visible=record.visibleCount>0;
     return true;
   }
 
@@ -782,7 +794,7 @@ export class ScultaViewport {
     if(brushDefinition?.featureAware&&!geometry.attributes.normal)geometry.computeVertexNormals();
     const vertexCount = geometry.getAttribute('position').count;
     // Reuse the active attribute only while its buffer and version remain current.
-    if (!this.sculptStroke.maskMode && vertexCount >= 4096) {
+    if (vertexCount >= 4096) {
       this.sculptSpatialCache ??= new SculptSpatialCache();
       this.sculptStroke.spatialIndex = this.sculptSpatialCache.acquire(geometry.getAttribute('position'), this.sculptStroke.brushRadius);
     }
@@ -830,6 +842,7 @@ export class ScultaViewport {
     if (!shouldApplySculptDab(previousCenter,center,step)) return;
     this.sculptStroke.lastDabCenter=center;
     if (this.sculptStroke.maskMode) {
+      const changedVertices=new Set();
       const {changedCount}=applySculptMaskSample({
         mask: found.mesh.userData.scultaMask,
         face: found.hit.face,
@@ -843,9 +856,10 @@ export class ScultaViewport {
         // Finger pressure is often synthetic or near zero on Android.
         pressure: event.pointerType === 'pen' ? pressure : 1,
         falloff: this.sculptSettings.falloff,
-        mode: this.sculptStroke.maskMode
+        mode: this.sculptStroke.maskMode,spatialIndex:this.sculptStroke.spatialIndex,
+        onMaskChanged:vertex=>changedVertices.add(vertex)
       });
-      if(changedCount)this.updateSculptMaskDisplay(found.mesh);
+      if(changedCount)this.updateSculptMaskDisplay(found.mesh,changedVertices);
       this.sculptCursor.position.copy(found.hit.point).addScaledVector(found.worldNormal, 0.002);
       this.sculptCursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), found.worldNormal);
       this.sculptCursor.scale.setScalar(localBrushRadius * Math.max(...found.mesh.getWorldScale(new THREE.Vector3()).toArray()));

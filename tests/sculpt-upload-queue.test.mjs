@@ -42,3 +42,13 @@ test('fragmented edits avoid excess GPU calls and external update ranges are nev
  edit(7);const external=queue.begin();external?.();
  assert.deepEqual(attr.updateRanges,[{start:300,count:9}]);
 });
+
+test('mask upload offsets are scalar and use the same version safety checks',()=>{
+ const attr=new BufferAttribute(new Float32Array(9000),1),queue=new uploads.SculptUploadQueue();
+ const mark=(ids)=>{attr.needsUpdate=true;queue.mark(attr,new Set(ids));};
+ mark([0]);queue.begin()?.();attr.onUploadCallback();
+ mark([100,101,201]);
+ const finish=queue.begin();
+ assert.deepEqual(attr.updateRanges,[{start:100,count:2},{start:201,count:1}]);
+ finish?.();assert.equal(attr.updateRanges.length,0);
+});

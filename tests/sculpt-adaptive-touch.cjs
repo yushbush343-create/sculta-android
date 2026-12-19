@@ -238,6 +238,49 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(mask=>qaView.replaceMask(Float32Array.from(mask)),originalMask);
    console.log('PASS fully protected dab performs no normal, sphere or position-buffer updates');
   }
+  if(process.env.SCULTA_LOCAL_MASK_UPLOADS==='1'){
+   await page.selectOption('#sculpt-mode','paint');
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const box=await canvas.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+   const touch=await page.context().newCDPSession(page);
+   const original=await mesh();
+   const priorRadius=await page.evaluate(()=>{
+    const radius=document.querySelector('#sculpt-radius'),old=radius.value;
+    radius.value=.13;radius.dispatchEvent(new Event('input',{bubbles:true}));
+    const source=qaView.selectedObject;
+    const attribute=source.children.find(x=>x.name==='Sculta Sculpt Mask Preview').geometry.attributes.scultaMask;
+    if(attribute.count<4096)throw Error('Use a dense indexed mask fixture.');
+    const context=qaView.renderer.getContext(),upload=context.bufferSubData,records=[],frames=[];
+    context.bufferSubData=function(...args){
+     if(args[2]===attribute.array)records.push((args[4]??attribute.count)*4);
+     return upload.apply(this,args);
+    };
+    window.localMaskUploads={records,frames,total:attribute.array.byteLength,restore:()=>{context.bufferSubData=upload;}};
+    return old;
+   });
+   await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+   for(const delta of [8,16,24,32,40]){
+    await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+delta,y}]});
+    await page.evaluate(async()=>{
+     await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+     localMaskUploads.frames.push(localMaskUploads.records.length);
+    });
+   }
+   const report=await page.evaluate(()=>{
+    const {records,frames,total,restore}=localMaskUploads;restore();
+    return {total,updates:frames.slice(1).map((end,i)=>records.slice(frames[i],end).reduce((a,b)=>a+b,0))};
+   });
+   assert.ok(report.updates.filter(bytes=>bytes>0&&bytes<report.total*.25).length>=2,JSON.stringify(report));
+   assert.notDeepEqual((await mesh()).mask,original.mask);
+   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+   await page.selectOption('#sculpt-mode','sculpt');
+   await page.evaluate(prior=>{
+    const radius=document.querySelector('#sculpt-radius');radius.value=prior;radius.dispatchEvent(new Event('input',{bubbles:true}));
+   },priorRadius);
+   console.log('PASS localized dense mask paint with exact undo:',JSON.stringify(report));
+  }
   if(process.env.SCULTA_LOCAL_NORMALS==='1'){
    const canvas=page.locator('#viewport-canvas');
    await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
