@@ -57,3 +57,45 @@ test('viewport adaptive history evicts oldest entries at an 8 MiB aggregate payl
  }
  assert.deepEqual(state.sculptUndoHistory.map(entry=>entry.id),[2,3,4,5,6,7,8,9]);
 });
+
+test('dense layer snapshots share a byte budget with adaptive history without double-counting buffers',()=>{
+ const view={sculptUndoHistory:[],sculptRedoHistory:[],clearAdaptiveTopology(){},recordAction(){}};
+ const record=(id,entry)=>ScultaViewport.prototype.recordSculptEdit.call(view,{id,mesh:{},...entry});
+ const base=new Float32Array(120000);
+ let before={base,items:[{delta:new Float32Array(base.length)}]};
+ for(let i=0;i<16;i++){
+  const after={base,items:[{delta:new Float32Array(base.length)}]};
+  record(i,{layerEdit:true,before,after});
+  before=after;
+ }
+ // 18 unique 480,000-byte buffers exceed 8 MiB. One oldest entry expires;
+ // its successor still needs the shared before/after boundary buffer.
+ assert.deepEqual(view.sculptUndoHistory.map(entry=>entry.id),Array.from({length:15},(_,i)=>i+1));
+ const run={before:new Uint8Array(512*1024),after:new Uint8Array(512*1024)};
+ record(16,{adaptiveDelta:[['fixture',{runs:[run]}]]});
+ assert.deepEqual(view.sculptUndoHistory.map(entry=>entry.id),Array.from({length:14},(_,i)=>i+3));
+});
+
+test('layer metadata edits retain count-limited history even on a dense eight-layer stack',()=>{
+ const view={sculptUndoHistory:[],sculptRedoHistory:[],clearAdaptiveTopology(){},recordAction(){}};
+ const base=new Float32Array(120000);
+ let before={base,items:Array.from({length:8},()=>({delta:new Float32Array(base.length)}))};
+ for(let i=0;i<30;i++){
+  const after={...before,items:before.items.map(item=>({...item,opacity:i/30}))};
+  ScultaViewport.prototype.recordSculptEdit.call(view,{id:i,mesh:{},layerEdit:true,before,after});
+  before=after;
+ }
+ assert.equal(view.sculptUndoHistory.length,30);
+});
+
+test('layer dab and coarse base history account for their before and after payloads',()=>{
+ const view={sculptUndoHistory:[],sculptRedoHistory:[],clearAdaptiveTopology(){},recordAction(){}};
+ for(let i=0;i<10;i++){
+  const components=i%2?120000:102000;
+  const patch={length:120000,before:new Float32Array(components),after:new Float32Array(components),
+   ...(!(i%2)?{vertices:new Uint32Array(34000)}:{})};
+  const key=i%2?'coarseLayerBase':'layerDab';
+  ScultaViewport.prototype.recordSculptEdit.call(view,{id:i,mesh:{},[key]:patch});
+ }
+ assert.deepEqual(view.sculptUndoHistory.map(entry=>entry.id),[2,3,4,5,6,7,8,9]);
+});

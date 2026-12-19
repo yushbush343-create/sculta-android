@@ -2236,6 +2236,46 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1','Layer 2','Layer 3']);
    console.log('PASS independent '+(texture?'textured grouped GLB':'GLB and binary FBX')+' sculpt layer targets, including hidden detail, without edits');
   }
+  if(process.env.SCULTA_DENSE_LAYER_HISTORY_BUDGET==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false,190));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.tap('#layer-add');
+   await page.evaluate(()=>{
+    for(const [id,value] of [['sculpt-radius','2.5'],['sculpt-strength','.01']]){
+     const input=document.getElementById(id);input.value=value;
+     input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+   });
+   const measure=()=>page.evaluate(()=>{
+    const buffers=new Set(),entries=qaView.sculptUndoHistory;
+    for(const {before,after,layerDab,layerVertices} of entries){
+     for(const state of [before,after])if(state){
+      buffers.add(state.base.buffer);
+      for(const layer of state.items)buffers.add(layer.delta.buffer);
+     }
+     for(const array of [layerDab?.vertices,layerDab?.before,layerDab?.after,layerVertices])
+      if(array)buffers.add(array.buffer);
+    }
+    return {bytes:[...buffers].reduce((sum,b)=>sum+b.byteLength,0),entries:entries.length,
+     dense:entries.filter(e=>e.layerEdit&&!e.layerDab).length};
+   });
+   for(let i=0;i<26;i++)await dab();
+   const before=await mesh();
+   await dab();
+   const edited=await mesh(),stats=await measure();
+   assert.notDeepEqual(edited.p,before.p);
+   assert.ok(stats.dense>=12&&stats.bytes<=8*1024*1024,JSON.stringify(stats));
+   assert.ok(stats.entries<28,'Dense history must expire earlier than the count cap.');
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+   for(let i=0;i<stats.entries;i++)await page.tap('#undo-button');
+   const boundary=await mesh();
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),boundary);
+   await page.tap('#redo-button');assert.notDeepEqual((await mesh()).p,boundary.p);
+   console.log('PASS dense sculpt-layer history budget, exact replay and undo floor',JSON.stringify(stats));
+   return;
+  }
   if(process.env.SCULTA_EIGHT_LAYERS==='1'){
    const segments=process.env.SCULTA_EIGHT_LAYER_DENSE_EXPORT==='1'?128:process.env.SCULTA_LAYER_LOCAL_OPACITY==='1'?64:32;
    await page.evaluate(n=>loadAdaptiveFixture(false,n),segments);await page.tap('#run-button');

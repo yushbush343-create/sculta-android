@@ -182,9 +182,46 @@ function disposeObject(root) {
 
 const maskPreviews = new WeakMap();
 
-const MAX_ADAPTIVE_HISTORY_BYTES=8*1024*1024;
-const adaptiveHistoryBytes=entry=>entry.adaptiveDelta?.reduce((bytes,[,field])=>
-  bytes+field.runs.reduce((total,run)=>total+run.before.byteLength+run.after.byteLength,0),0)??0;
+const MAX_SCULPT_BUFFER_HISTORY_BYTES=8*1024*1024;
+function* sculptHistoryBuffers(entry){
+  for(const [,field] of entry.adaptiveDelta??[])for(const run of field.runs){
+    yield run.before.buffer;
+    yield run.after.buffer;
+  }
+  if(entry.adaptiveSplitParents)yield entry.adaptiveSplitParents.buffer;
+  if(entry.layerEdit){
+    for(const state of [entry.before,entry.after])if(state){
+      yield state.base.buffer;
+      for(const item of state.items)yield item.delta.buffer;
+    }
+    if(entry.layerVertices)yield entry.layerVertices.buffer;
+  }
+  const patch=entry.layerDab??entry.coarseLayerBase;
+  if(patch){
+    yield patch.before.buffer;
+    yield patch.after.buffer;
+    if(patch.vertices)yield patch.vertices.buffer;
+  }
+}
+
+function trimSculptHistory(view){
+  const stack=view.sculptUndoHistory,refs=new Map();
+  let bytes=0;
+  // One dense snapshot is usually also the following edit's input. Count the
+  // backing allocation once, and release its charge only after the last entry.
+  for(const entry of stack)for(const buffer of sculptHistoryBuffers(entry)){
+    const count=refs.get(buffer)??0;
+    if(!count)bytes+=buffer.byteLength;
+    refs.set(buffer,count+1);
+  }
+  while(stack.length>30||bytes>MAX_SCULPT_BUFFER_HISTORY_BYTES){
+    for(const buffer of sculptHistoryBuffers(evictUndo(view,stack))){
+      const count=refs.get(buffer);
+      if(count===1){refs.delete(buffer);bytes-=buffer.byteLength;}
+      else refs.set(buffer,count-1);
+    }
+  }
+}
 
 export class ScultaViewport {
   constructor({ container, canvas, onSceneChange = () => {}, onSelectionChange = () => {}, onEditChange = () => {}, onAnimationChange = () => {} }) {
@@ -1680,10 +1717,7 @@ export class ScultaViewport {
     }
     this.recordAction(entry);
     this.sculptUndoHistory.push(entry);
-    let adaptiveBytes=this.sculptUndoHistory.reduce((bytes,saved)=>bytes+adaptiveHistoryBytes(saved),0);
-    while(this.sculptUndoHistory.length>30||adaptiveBytes>MAX_ADAPTIVE_HISTORY_BYTES){
-      adaptiveBytes-=adaptiveHistoryBytes(evictUndo(this,this.sculptUndoHistory));
-    }
+    trimSculptHistory(this);
     this.sculptRedoHistory.length = 0;
     return true;
   }
