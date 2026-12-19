@@ -1,0 +1,45 @@
+import { checkTopologyWorkerInputs } from './sculpt-topology-worker.mjs';
+
+export class SculptTopologyWorker {
+ #create; #worker=null; #job=null; #next=0; #disposed=false;
+ constructor(create=()=>new Worker(new URL('./sculpt-topology-worker.mjs',import.meta.url),{type:'module'})){
+  this.#create=create;
+ }
+ #connect(){
+  const port=this.#create();
+  port.addEventListener('message',({data})=>{
+   const job=this.#job;
+   if(port!==this.#worker||!job||data?.id!==job.id)return;
+   this.#job=null;
+   if(typeof data.error==='string')job.reject(new Error(data.error));
+   else if(data.result?.mesh)job.resolve(data.result);
+   else job.reject(new Error('Topology worker returned no mesh.'));
+  });
+  const broken=()=>{
+   if(port===this.#worker)this.#stop(new Error('Topology worker could not finish.'));
+  };
+  port.addEventListener('error',broken);port.addEventListener('messageerror',broken);
+  return port;
+ }
+ async run(mesh,options){
+  if(this.#disposed)throw new Error('Topology worker is disposed.');
+  if(this.#job)throw new Error('A topology job is already running.');
+  checkTopologyWorkerInputs(mesh,options);
+  const copy={positions:mesh.positions.slice(),indices:mesh.indices.slice()};
+  if(mesh.mask)copy.mask=mesh.mask.slice();
+  const transfer=Object.values(copy).map(a=>a.buffer), id=++this.#next;
+  const port=this.#worker??(this.#worker=this.#connect());
+  return new Promise((resolve,reject)=>{
+   this.#job={id,resolve,reject};
+   try{port.postMessage({id,mesh:copy,options},transfer);}
+   catch(error){this.#stop(error);}
+  });
+ }
+ #stop(error){
+  const job=this.#job, port=this.#worker;
+  this.#job=null;this.#worker=null;
+  port?.terminate();job?.reject(error);
+ }
+ cancel(){this.#stop(new DOMException('Topology job cancelled.','AbortError'));}
+ dispose(){this.#disposed=true;this.cancel();}
+}

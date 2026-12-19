@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SculptTopologyWorker } from '../app/src/main/assets/js/sculpt-topology-client.mjs';
+import { runTopologyJob } from '../app/src/main/assets/js/sculpt-topology-worker.mjs';
+
+function square(){return {positions:Float32Array.from([0,0,0,1,0,0,1,1,0,0,1,0]),indices:Uint32Array.from([0,1,2,0,2,3]),mask:Float32Array.from([0,0,0,0])};}
+const options={center:[.5,.5,0],radius:2,targetLength:.4,maxOperations:2};
+class TestWorker extends EventTarget {
+ postMessage(packet,transfer){this.packet=structuredClone(packet,{transfer});}
+ answer(data){this.dispatchEvent(new MessageEvent('message',{data}));}
+ terminate(){this.ended=true;}
+}
+test('worker runs the same adaptive pass and rejects oversized requests before topology validation',()=>{
+ const mesh=square(),r=runTopologyJob({mesh,options});
+ assert.equal(r.operations,2);assert.equal(r.connectivityBuilds,1);
+ assert.equal(r.mesh.positions.length,18);assert.equal(mesh.positions.length,12);
+ assert.throws(()=>runTopologyJob({mesh:{...mesh,positions:new Float32Array(20001*3)},options}),/worker mesh limit/i);
+ assert.throws(()=>runTopologyJob({mesh,options:{...options,maxOperations:9}}),/worker operation limit/i);
+});
+test('client transfers copies, refuses concurrent jobs and ignores mismatched messages',async()=>{
+ const port=new TestWorker(), client=new SculptTopologyWorker(()=>port), mesh=square();
+ const pending=client.run(mesh,options);
+ await assert.rejects(client.run(mesh,options),/already running/i);
+ assert.deepEqual(mesh,square());assert.deepEqual(port.packet.mesh,mesh);
+ port.answer({id:1000,result:{operations:99}});
+ port.answer({id:port.packet.id,result:runTopologyJob(port.packet)});
+ assert.equal((await pending).operations,2);assert.equal(mesh.positions.length,12);
+ client.dispose();assert.equal(port.ended,true);
+});
+test('cancel aborts promptly and late responses cannot finish a newer job',async()=>{
+ const ports=[],client=new SculptTopologyWorker(()=>{const p=new TestWorker();ports.push(p);return p;});
+ const first=client.run(square(),options);client.cancel();
+ await assert.rejects(first,{name:'AbortError'});assert.equal(ports[0].ended,true);
+ const next=client.run(square(),options);
+ ports[0].answer({id:ports[1].packet.id,result:{operations:99}});
+ ports[1].answer({id:ports[1].packet.id,error:'invalid topology'});
+ await assert.rejects(next,/invalid topology/i);
+ client.dispose();
+});
