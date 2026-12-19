@@ -176,3 +176,58 @@ test('near-limit four-UV collapse fits one undo entry with exact shifted attribu
  after.uv3[after.uv3.length-1]=.125;
  assert.throws(()=>applySculptTopologyDelta(after,delta,'before'),/no longer matches.*uv3/);
 });
+
+test('adaptive tangent frames regenerate for UV0 and custom source frames restore on undo',async()=>{
+ const {view,mesh}=fixture({channel:0});
+ const g=mesh.geometry=new T.PlaneGeometry(2,2,4,4);
+ g.computeTangents();
+ const tangent=g.attributes.tangent;
+ for(let i=0;i<tangent.count;i++)tangent.setXYZW(i,0,1,0,-1);
+ const original=tangent.array.slice();
+ const history=[],redo=[];
+ Object.assign(view,{selectedObject:mesh,sculptMode:true,sculptSettings:{mode:'sculpt',symmetry:[]},
+  adaptiveAnchor:{mesh,position:[0,0,0],radius:.6},onEditChange(){},describeEditState(){},
+  recordSculptEdit(e){history.push(e);},
+  adaptiveWorker:{async run(source,options){
+   const input=structuredClone(source);
+   return {...runTopologyJob({mesh:input,options}),input};
+  }}});
+ await view.refineLastSculptStroke();
+ assert.equal(g.attributes.tangent.count,g.attributes.position.count);
+ const after=g.attributes.tangent.array.slice();
+ assert.ok(after.length>original.length);
+ assert.equal(after[0],1);
+ view.restoreSculptEdit('undo',history,redo);
+ assert.deepEqual(g.attributes.tangent.array,original);
+ view.restoreSculptEdit('redo',redo,history);
+ assert.deepEqual(g.attributes.tangent.array,after);
+ mesh.material.normalMap=new T.Texture();
+ mesh.material.normalMap.channel=1;
+ assert.throws(()=>view.requireAdaptiveMesh(mesh),/tangent/i);
+});
+
+test('unindexed triangle corners refine privately and undo restores exact unindexed data',async()=>{
+ const {view,mesh}=fixture({channel:0});
+ const g=mesh.geometry=new T.PlaneGeometry(2,2,4,4).toNonIndexed();
+ const original=g.attributes.position.array.slice(),uv=g.attributes.uv.array.slice();
+ const history=[],redo=[];
+ view.replaceMeshBuffers=ScultaViewport.prototype.replaceMeshBuffers;
+ Object.assign(view,{selectedObject:mesh,sculptMode:true,sculptSettings:{mode:'sculpt',symmetry:[]},
+  adaptiveAnchor:{mesh,position:[0,0,0],radius:.6},onEditChange(){},describeEditState(){},
+  recordSculptEdit(e){history.push(e);},
+  adaptiveWorker:{async run(source,options){
+   assert.equal(g.index,null);
+   assert.equal(source.positions.length,25*3);
+   const input=structuredClone(source);
+   return {...runTopologyJob({mesh:input,options}),input};
+  }}});
+ await view.refineLastSculptStroke();
+ const refined=g.index.array.slice();
+ assert.ok(refined.length>96);
+ view.restoreSculptEdit('undo',history,redo);
+ assert.equal(g.index,null);
+ assert.deepEqual(g.attributes.position.array,original);
+ assert.deepEqual(g.attributes.uv.array,uv);
+ view.restoreSculptEdit('redo',redo,history);
+ assert.deepEqual(g.index.array,refined);
+});

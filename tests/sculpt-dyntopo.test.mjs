@@ -644,3 +644,20 @@ test('small index values pack into unsigned shorts without truncating larger mes
   assert.deepEqual(dyn.applySculptTopologyDelta(after,delta,'before'),before);
  }
 });
+
+test('initial brush scan reuses validated edges and discards them on any topology patch',()=>{
+ const local=new SculptStableFaces(square()),read=Map.prototype.get;
+ let lookups=0,initial;
+ try{
+  Map.prototype.get=function(id){lookups++;return read.call(this,id);};
+  initial=local.candidates([[.5,.5,0]],2,.3);
+ }finally{Map.prototype.get=read;}
+ assert.equal(lookups,0);
+ const edges=result=>result.candidates.map(({a,b})=>[a,b]).sort();
+ assert.deepEqual(edges(initial),edges(local.candidates([[.5,.5,0]],2,.3)));
+ const edited=new SculptStableFaces(square());
+ edited.split(0,2);
+ const updated=edited.candidates([[.5,.5,0]],2,.3);
+ assert.equal(updated.examined,8);
+ assert.ok(!edges(updated).some(([a,b])=>a===0&&b===2));
+});

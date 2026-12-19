@@ -399,6 +399,8 @@ export function createSculptTopologyDelta(before,after,{maxBytes=Infinity}={}){
   ['uv',topologyBufferDelta(before.uv,after.uv,Float32Array,charge)],
   ['uv1',topologyBufferDelta(before.uv1,after.uv1,Float32Array,charge)],
   ['uv2',topologyBufferDelta(before.uv2,after.uv2,Float32Array,charge)],
+  ['cornerNormals',topologyBufferDelta(before.cornerNormals,after.cornerNormals,Float32Array,charge)],
+  ['tangents',topologyBufferDelta(before.tangents,after.tangents,Float32Array,charge)],
   ['uv3',topologyBufferDelta(before.uv3,after.uv3,Float32Array,charge)],
   ['faceIds',topologyBufferDelta(before.faceIds,after.faceIds,Uint8Array,charge)],
   ['materialIds',topologyBufferDelta(before.materialIds,after.materialIds,Uint8Array,charge)],
@@ -510,12 +512,13 @@ export class SculptFlipConnectivity {
 class SculptTopologyRejected extends Error {}
 
 export class SculptStableFaces {
- #faces=new Map(); #labels; #labelCounts; #protected; #hasFaceSets; #hasMaterials; #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #uv1; #uv2; #uv3; #liveCount;
+ #initialEdges; #faces=new Map(); #labels; #labelCounts; #protected; #hasFaceSets; #hasMaterials; #incident; #next=0; #positions; #mask; #colors; #colorWidth; #uv; #uv1; #uv2; #uv3; #liveCount;
  constructor(mesh,{protectedFaceIds}={}){
   const t=validateAdaptiveMesh(mesh);
   this.#positions=mesh.positions.slice();this.#mask=mesh.mask?.slice();this.#colors=mesh.colors?.slice();this.#colorWidth=mesh.colors?mesh.colors.length/(mesh.positions.length/3):3;this.#uv=mesh.uv?.slice();this.#uv1=mesh.uv1?.slice();this.#uv2=mesh.uv2?.slice();this.#uv3=mesh.uv3?.slice();
   this.#incident=t.vertexFaces.map(ids=>new Set(ids));
   this.#liveCount=this.#incident.length;
+  this.#initialEdges=t.edges;
   this.#faces=new Map(t.faces.entries());
   this.#next=t.faceCount;
   this.#hasFaceSets=!!mesh.faceIds;
@@ -725,18 +728,8 @@ export class SculptStableFaces {
  candidates(centers,radius,targetLength,vertices){
   const p=this.#positions,candidates=[],seen=vertices?new Set():null;
   const stride=this.#incident.length,numeric=Number.isSafeInteger(stride*stride);
-  const visited=new Uint32Array(stride);
-  let stamp=0;
   let examined=0,distanceChecks=0;
-  for(const v of vertices??this.#incident.keys()){
-   if(!this.#incident[v]||this.#mask?.[v]>0)continue;
-   stamp++;
-   for(const face of this.#incident[v])for(const other of this.#faces.get(face)){
-    if(other===v||visited[other]===stamp)continue;
-    visited[other]=stamp;
-    if(this.#mask?.[other]>0||!seen&&other<=v)continue;
-    const a=Math.min(v,other), b=Math.max(v,other);
-    if(seen){const key=numeric?a*stride+b:a+':'+b;if(seen.has(key))continue;seen.add(key);}
+  function score(a,b){
     examined++;
     const x=p[3*a], y=p[3*a+1], z=p[3*a+2], u=p[3*b], w=p[3*b+1], h=p[3*b+2];
     const px=(x+u)/2,py=(y+w)/2,pz=(z+h)/2;
@@ -747,10 +740,34 @@ export class SculptStableFaces {
      distanceChecks++;
      if(Math.hypot(dx,dy,dz)<=radius){inside=true;break;}
     }
-    if(!inside)continue;
+    if(!inside)return;
     const length=Math.hypot(x-u,y-w,z-h);
     if(length>targetLength*4/3)candidates.push({a,b,split:true,score:length/targetLength});
     else if(length<targetLength*.6)candidates.push({a,b,split:false,score:targetLength/length});
+  }
+  // The connectivity pass already enumerated every undirected edge once.
+  // Release that list on first use. Subsequent edits use local incidence.
+  if(!vertices&&this.#initialEdges){
+   const edges=this.#initialEdges;
+   this.#initialEdges=null;
+   for(const {a,b} of edges){
+    if(this.#mask?.[a]>0||this.#mask?.[b]>0)continue;
+    score(a,b);
+   }
+   return {candidates,examined,distanceChecks};
+  }
+  const visited=new Uint32Array(stride);
+  let stamp=0;
+  for(const v of vertices??this.#incident.keys()){
+   if(!this.#incident[v]||this.#mask?.[v]>0)continue;
+   stamp++;
+   for(const face of this.#incident[v])for(const other of this.#faces.get(face)){
+    if(other===v||visited[other]===stamp)continue;
+    visited[other]=stamp;
+    if(this.#mask?.[other]>0||!seen&&other<=v)continue;
+    const a=Math.min(v,other), b=Math.max(v,other);
+    if(seen){const key=numeric?a*stride+b:a+':'+b;if(seen.has(key))continue;seen.add(key);}
+    score(a,b);
    }
   }
   return {candidates,examined,distanceChecks};
@@ -859,6 +876,7 @@ export class SculptStableFaces {
     if(seen.size!==faces.length)throw new SculptTopologyRejected('Disconnected vertex fan in topology patch.');
    }
   }
+  this.#initialEdges=null;
   for(const id of remove){
    for(const v of this.#faces.get(id))this.#incident[v].delete(id);
    this.#faces.delete(id);this.#labels?.delete(id);

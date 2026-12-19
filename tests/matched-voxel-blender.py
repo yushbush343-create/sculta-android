@@ -134,7 +134,8 @@ elif mode=='--curved-budget':
 elif mode=='--curved-coarse':
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.005
 elif mode=='--curved-mixed':
-    assert sculta['overOneTexel']>100 # Evidence of a seam fidelity regression at ultra-low triangle count.
+    # Mixed cells can cross wrapped seams. Cap the outlier rate and report the worst error.
+    assert sculta['overOneTexel']*200 < sculta['samples']
 elif curved:
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.0080 # Regression against hundreds of seam outliers.
     assert sculta['overOneTexel']/sculta['samples'] < blender['overOneTexel']/blender['samples']

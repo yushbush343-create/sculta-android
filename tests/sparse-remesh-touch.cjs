@@ -773,13 +773,14 @@ const server=http.createServer((req,res)=>{
    console.log('PASS detail-aware Sparse output stays watertight inside a budget the original reconstruction exceeds');
   }
 
-  if(process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
+  const shared=process.env.SCULTA_SPARSE_SHARED_SHELLS==='1';
+  if(shared||process.env.SCULTA_SPARSE_LOCAL_SHELLS==='1'){
    const reduce=process.env.SCULTA_SPARSE_SHELL_BUDGET==='1',mixed=process.env.SCULTA_SPARSE_MIXED_SHELLS==='1';
    const hierarchical=process.env.SCULTA_SPARSE_HIERARCHICAL_SHELLS==='1';
    const wrapped=process.env.SCULTA_SPARSE_WRAPPED_SHELLS==='1';
    const textured=wrapped||!reduce||process.env.SCULTA_SPARSE_TEXTURED_SHELL_BUDGET==='1';
    console.log('Checking separate shell grids in the touch editor');
-   await page.evaluate(async ({textured,wrapped})=>{
+   await page.evaluate(async ({textured,wrapped,shared})=>{
     const T=await import('/vendor/three/build/three.module.js');
     const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
     const big=wrapped?new T.TorusGeometry(.73,.27,12,28):new T.BoxGeometry(2,2,2);
@@ -787,7 +788,7 @@ const server=http.createServer((req,res)=>{
      const a=big.attributes.position.array;
      if(Math.abs(a[i])<1e-7)a[i]=0;
     }
-    const small=(wrapped?big.clone().scale(.25,.25,.25):new T.BoxGeometry(.25,.25,.25)).translate(3,0,0);
+    const small=(wrapped?big.clone().scale(.25,.25,.25):shared?new T.BoxGeometry(1,1,1):new T.BoxGeometry(.25,.25,.25)).translate(3,0,0);
     const g=new T.BufferGeometry(),material=new T.MeshStandardMaterial(),uv0=[],uv1=[];
     for(const shape of [big,small])for(let i=0;i<shape.attributes.uv.count;i++){
      const u=shape.attributes.uv.getX(i),v=shape.attributes.uv.getY(i);
@@ -804,7 +805,7 @@ const server=http.createServer((req,res)=>{
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
     window.shellSource=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
     await onNativeImport('SeparateShells.glb','model/gltf-binary',shellSource);
-   },{textured,wrapped});
+   },{textured,wrapped,shared});
    if(process.env.SCULTA_SHELL_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_SOURCE_PATH,Buffer.from(await page.evaluate(()=>shellSource),'base64'));
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'SeparateShells'}).first().tap();
@@ -816,28 +817,28 @@ const server=http.createServer((req,res)=>{
    const base=await read();
    await page.tap('#remesh-open');
    await page.selectOption('#remesh-method','sparse');
-   await page.selectOption('#remesh-density','16');
-   const budget=wrapped?Number(process.env.SCULTA_WRAPPED_SHELL_BUDGET??6000):mixed?2600:reduce?(textured?2600:2400):8000;
+   await page.selectOption('#remesh-density',shared?'24':'16');
+   const budget=shared?10000:wrapped?Number(process.env.SCULTA_WRAPPED_SHELL_BUDGET??6000):mixed?2600:reduce?(textured?2600:2400):8000;
    await page.fill('#remesh-budget',String(budget));
    if(wrapped)await page.selectOption('#remesh-sign-mode','scanline');
-   await page.check('#remesh-local-shells');
+   if(!shared)await page.check('#remesh-local-shells');
    if(reduce)await page.check('#remesh-adaptive');
    if(mixed)await page.check('#remesh-mixed-cells');
    if(hierarchical)await page.check('#remesh-hierarchical');
    await page.tap('#remesh-preview');
-   await page.locator('#remesh-result').filter({hasText:/2 separate grids.*Watertight/}).waitFor();
-   assert.match(await page.locator('#remesh-result').textContent(),wrapped?/0\.125.*0\.0313/:/0\.125.*0\.0156/);
+   await page.locator('#remesh-result').filter({hasText:shared?/2 solids on one grid.*Watertight/:/2 separate grids.*Watertight/}).waitFor();
+   if(!shared)assert.match(await page.locator('#remesh-result').textContent(),wrapped?/0\.125.*0\.0313/:/0\.125.*0\.0156/);
    assert.deepEqual(await read(),base);
    const report=await page.locator('#remesh-result').textContent();
    if(reduce)assert.match(report,wrapped?/reduced from.*sampled deviation/:/reduced from 6144 triangles.*sampled deviation/);
    if(wrapped&&process.env.SCULTA_WRAPPED_SHELL_RETRY==='1')assert.match(report,/Used a 3220-triangle target to avoid collapsed UVs/);
-   if(mixed)assert.match(report,/768 coarse cells.*400 fine cells.*reduced from 6936 triangles/);
-   if(hierarchical)assert.match(report,/Hierarchical field: 18358 signed samples/);
+   if(mixed&&!shared)assert.match(report,/768 coarse cells.*400 fine cells.*reduced from 6936 triangles/);
+   if(hierarchical&&!shared)assert.match(report,/Hierarchical field: 18358 signed samples/);
    console.log(report);
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const result=await read();assert.ok(result.idx.length/3<=budget);
-   if(mixed)assert.equal(result.idx.length/3,2328);
+   if(mixed&&!shared)assert.equal(result.idx.length/3,2328);
    assert.ok(result.mask.some(m=>Math.abs(m-.9)<1e-6)&&result.mask.some(m=>Math.abs(m-.1)<1e-6));
    assert.ok(result.p.some((v,i)=>i%3===0&&v>3),'The smaller solid survives.');
    await page.tap('#undo-button');assert.deepEqual(await read(),base);
@@ -856,7 +857,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(gltf.materials[prim.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
    }
    if(process.env.SCULTA_SHELL_EXPORT_PATH)fs.writeFileSync(process.env.SCULTA_SHELL_EXPORT_PATH,glb);
-   console.log('PASS separate sparse grids keep both solids, exact history and reopen'+(reduce?' under a shared tight budget':' with UV1 material'));
+   console.log((shared?'PASS shared grid':'PASS separate sparse grids')+' keep both solids, exact history and reopen'+(reduce?' under a shared tight budget':' with UV1 material'));
   }
 
   if(process.env.SCULTA_SPARSE_AXIS==='1'){

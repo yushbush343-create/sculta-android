@@ -4,6 +4,7 @@ const {chromium}=require('playwright-core');
 const assets=path.resolve(__dirname,'../app/src/main/assets');
 const uv1=process.env.SCULTA_ADAPTIVE_UV1==="1";
 const uv2=process.env.SCULTA_ADAPTIVE_UV2==="1";
+const tangent=process.env.SCULTA_ADAPTIVE_TANGENT==='1';
 const uv3=process.env.SCULTA_ADAPTIVE_UV3==="1";
 assert.ok([uv1,uv2,uv3].filter(Boolean).length<=1,'Choose one adaptive UV texture channel per browser fixture.');
 const textured=uv1||uv2||uv3||process.env.SCULTA_ADAPTIVE_UV==="1";
@@ -31,7 +32,7 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({segments,profile,trackWorkerWarm,rgb,textured,width,uv1,uv2,uv3,packedWire})=>{
+  await page.evaluate(async ({segments,profile,trackWorkerWarm,rgb,textured,width,uv1,uv2,uv3,tangent,packedWire})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -157,6 +158,7 @@ const server=http.createServer((req,res)=>{
       g.setAttribute('uv'+channel,extra);material.map.channel=channel;
      }
     }
+    if(tangent&&withUV&&withUV!=='gap')g.computeTangents();
     const mesh=new T.Mesh(g,material);mesh.name='Adaptive fixture';
     const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
     if(packedWire)window.adaptiveSourceGlb=Array.from(bytes);
@@ -200,7 +202,7 @@ const server=http.createServer((req,res)=>{
     await onNativeImport('Smooth-tetra.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
    };
    await loadAdaptiveFixture(uv3?'quaternary':uv2?'tertiary':uv1?'secondary':textured?'texture':false,segments,rgb);
-  },{segments,profile,trackWorkerWarm,rgb,textured,width,uv1,uv2,uv3,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
+  },{segments,profile,trackWorkerWarm,rgb,textured,width,uv1,uv2,uv3,tangent,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -214,13 +216,41 @@ const server=http.createServer((req,res)=>{
   const mesh=()=>page.evaluate(()=>{
    const m=qaView.selectedObject,g=m.geometry;
    return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),mask:Array.from(m.userData.scultaMask??[]),
-    colors:Array.from(g.attributes.color?.array??[]),colorMaterial:m.material.vertexColors,uv:Array.from(g.attributes.uv?.array??[]),uv1:Array.from(g.attributes.uv1?.array??[]),uv3:Array.from(g.attributes.uv3?.array??[]),uv2:Array.from(g.attributes.uv2?.array??[]),textured:!!m.material.map,channel:m.material.map?.channel??null};
+    tangent:Array.from(g.attributes.tangent?.array??[]),colors:Array.from(g.attributes.color?.array??[]),colorMaterial:m.material.vertexColors,uv:Array.from(g.attributes.uv?.array??[]),uv1:Array.from(g.attributes.uv1?.array??[]),uv3:Array.from(g.attributes.uv3?.array??[]),uv2:Array.from(g.attributes.uv2?.array??[]),textured:!!m.material.map,channel:m.material.map?.channel??null};
   });
   await page.evaluate(()=>{
    const selected=qaView.selectedObject;
    selected.userData.scultaMask=new Float32Array(selected.geometry.attributes.position.count);
    selected.userData.scultaMask[0]=1;qaView.updateSculptMaskDisplay(selected);
   });
+  if(process.env.SCULTA_ADAPTIVE_CORNERS==='1'){
+   // The importer normally indexes meshes. Exercise a live triangle-list
+   // geometry supplied directly by an editor operation instead.
+   await page.evaluate(()=>{
+    const m=qaView.selectedObject,g=m.geometry;
+    m.geometry=g.toNonIndexed();g.dispose();
+    qaView.topologyByObject.delete(m.uuid);
+    qaView.replaceMask(new Float32Array(m.geometry.attributes.position.count));
+   });
+   await dab();
+   const readCorners=()=>page.evaluate(()=>{
+    const g=qaView.selectedObject.geometry;
+    return {idx:g.index?Array.from(g.index.array):null,
+     attributes:Object.fromEntries(Object.entries(g.attributes).map(([name,a])=>[name,Array.from(a.array)]))};
+   });
+   const before=await readCorners();
+   assert.equal(before.idx,null);
+   await page.tap('#sculpt-adaptive');
+   await page.waitForFunction(()=>!qaView.adaptiveJob);
+   assert.match(await page.locator("#sculpt-adaptive-status").textContent(),/Applied/,JSON.stringify(errors));
+   const edited=await readCorners();
+   assert.ok(edited.idx.length>before.attributes.position.length/3);
+   await page.tap('#undo-button');assert.deepEqual(await readCorners(),before);
+   await page.tap('#redo-button');assert.deepEqual(await readCorners(),edited);
+   assert.deepEqual(errors,[]);
+   console.log('PASS live nonindexed corners refine, exact undo and indexed redo');
+   return;
+  }
   if(process.env.SCULTA_SPATIAL_COMPARE==='1'){
    await page.tap('[data-view=front]');
    const canvas=page.locator('#viewport-canvas');
@@ -1220,6 +1250,14 @@ const server=http.createServer((req,res)=>{
   assert.equal(gpuSwap.sameMaskShader,true,JSON.stringify(gpuSwap));
   assert.ok(prepared.normalDiff<1e-6&&prepared.min&&prepared.max&&Math.abs(prepared.radius-prepared.referenceRadius)<1e-8,JSON.stringify(prepared));
   const refined=await mesh();assert.notEqual(refined.idx.length,before.idx.length);
+  if(tangent){
+   assert.equal(before.tangent.length,before.p.length/3*4);
+   assert.equal(refined.tangent.length,refined.p.length/3*4);
+   for(let i=0;i<refined.tangent.length;i+=4){
+    assert.ok(Math.abs(Math.hypot(...refined.tangent.slice(i,i+3))-1)<1e-4);
+    assert.equal(Math.abs(refined.tangent[i+3]),1);
+   }
+  }
   if(rgb){
    assert.ok(before.colorMaterial&&refined.colorMaterial);
    assert.equal(refined.colors.length,refined.p.length/3*width);
@@ -1376,6 +1414,7 @@ const server=http.createServer((req,res)=>{
    const json=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
    const primitive=json.meshes[0].primitives[0];
    assert.ok(primitive.attributes.TEXCOORD_0>=0);
+   if(tangent)assert.equal(json.accessors[primitive.attributes.TANGENT].count,refined.p.length/3);
    if(rgb)assert.equal(json.accessors[primitive.attributes.COLOR_0].type,rgba?"VEC4":"VEC3");
    const tex=json.materials[primitive.material].pbrMetallicRoughness.baseColorTexture;
    assert.ok(tex.index>=0);assert.equal(tex.texCoord??0,uv3?3:uv2?2:uv1?1:0);
