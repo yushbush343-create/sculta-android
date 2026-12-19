@@ -1123,6 +1123,30 @@ function bindAlphaPad() {
     el('stamp-tools').hidden=values.alpha!=='stamp';
     el('sculpt-preset').value='custom';
   }
+  el('brush-trial-run').onclick=async()=>{
+    const button=el('brush-trial-run'),status=el('brush-trial-status'),view=viewport;
+    const field=el('brush-trial-pressure');
+    if(!field.reportValidity())return;
+    if(!view?.sculptMode||view.sculptStroke||appBusy){notify('Finish the current sculpt stroke first.',true);return;}
+    button.disabled=true;
+    try{
+      const {previewSculptBrush}=await import('./sculpt-brush-preview.mjs');
+      if(view!==viewport||view.sculptStroke||appBusy)return;
+      const {size,height,lateral,changed,peak}=previewSculptBrush(view.sculptSettings,view.alphaStamp??[],field.valueAsNumber);
+      const target=el('brush-trial-canvas'),context=target.getContext('2d'),frame=context.createImageData(size,size);
+      for(let i=0;i<height.length;i++){
+        const z=height[i],side=lateral[i],alpha=peak?Math.sqrt(Math.max(Math.abs(z),side)/peak):0;
+        const hue=side>Math.abs(z)?[88,225,165]:z>=0?[98,161,247]:[250,148,83];
+        const color=hue.map(c=>Math.round(20+alpha*(c-20)));
+        frame.data.set([...color,255],i*4);
+      }
+      context.putImageData(frame,0,0);
+      target.hidden=false;
+      status.textContent=changed?changed+' sample points moved. Blue rises, orange sinks, green moves sideways. Your mesh is unchanged.':
+        'No sample points moved at this pressure. Your mesh is unchanged.';
+    }catch(error){status.textContent=error.message;el('brush-trial-canvas').hidden=true;}
+    finally{button.disabled=false;}
+  };
   const pick=el('custom-brush-pick'),namedInput=el('custom-brush-name');
   showCarriedBrush=()=>{
     el('custom-brush-project-status').textContent=carriedBrush

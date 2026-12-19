@@ -786,3 +786,12 @@ body.focus-view { overflow:hidden; }
 #original-anatomy-diagram { width:100%; max-width:420px; border:1px solid #397a61; border-radius:6px; color:#74e7c8; }
 #original-anatomy-diagram[hidden] { display:none; }
 #original-anatomy-diagram text { fill:#d4ebe6; font:13px system-ui,sans-serif; }
+
+#brush-trial-canvas:not([hidden]) {
+  display: block;
+  width: min(100%, 12rem);
+  height: auto;
+  margin: .5rem auto;
+  image-rendering: pixelated;
+  border-radius: .35rem;
+}

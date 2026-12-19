@@ -1405,6 +1405,20 @@ const server=http.createServer((req,res)=>{
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    assert.equal(await page.locator('#custom-brush-library').count(),1,'The named brush editor must be wired into Sculpt.');
+   if(process.env.SCULTA_BRUSH_TRIAL==='1'){
+    const sceneBefore=await mesh();
+    await page.selectOption('#sculpt-brush','draw');
+    await page.locator('#sculpt-brush-trial summary').tap();
+    await page.fill('#brush-trial-pressure','0');
+    await page.tap('#brush-trial-run');
+    await page.locator('#brush-trial-status').filter({hasText:/No sample points moved/}).waitFor();
+    await page.fill('#brush-trial-pressure','.7');
+    await page.tap('#brush-trial-run');
+    await page.locator('#brush-trial-status').filter({hasText:/[1-9]\d* sample points moved/}).waitFor();
+    assert.ok(await page.locator('#brush-trial-canvas').isVisible());
+    assert.deepEqual(await mesh(),sceneBefore);
+    console.log('PASS pressure-aware brush trial leaves the scene mesh byte-for-byte unchanged');
+   }
    await page.selectOption('#sculpt-brush','rake');
    await page.selectOption('#sculpt-alpha','stamp');
    const pad=page.locator('#stamp-map');

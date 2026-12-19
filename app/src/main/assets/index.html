@@ -425,6 +425,15 @@
             <label>Local brush slot<select id="brush-slot"><option>1</option><option>2</option><option>3</option></select></label>
             <button id="brush-save">Save brush</button><button id="brush-load">Load brush</button>
           </div>
+          <details id="sculpt-brush-trial">
+            <summary>Test brush on a sample</summary>
+            <div class="model-tools">
+              <label>Trial pressure<input id="brush-trial-pressure" type="number" min="0" max="1" step=".05" value=".7"></label>
+              <button id="brush-trial-run" type="button">Test brush</button>
+            </div>
+            <canvas id="brush-trial-canvas" width="32" height="32" aria-label="Color map of the sampled brush stroke" hidden></canvas>
+            <p id="brush-trial-status" class="modifier-hint" role="status">Tests a separate relief tile. Blue rises, orange sinks, and green moves sideways.</p>
+          </details>
           <details id="custom-brush-library">
             <summary>Named custom brushes</summary>
             <div class="model-tools">
