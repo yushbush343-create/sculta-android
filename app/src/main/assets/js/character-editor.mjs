@@ -1,5 +1,5 @@
 import {refreshLimb,bindLimb,chainFor,switchMode,status} from './limb-editor.mjs';
-import {driveVolume,soften,jointZone,setVolume} from './limb.mjs';
+import {driveVolume,soften,jointZone,setVolume,compareVolumeCorrection} from './limb.mjs';
 import {organization} from './outliner.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import {active as currentFaceClip,faces} from './morph.mjs';
@@ -347,6 +347,16 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       return true;
     }};
     try {
+      if(action==='previewVolume'){
+        if(view.animationPlaying||view.weights)throw Error('Pause playback and close weight painting first.');
+        const amount=Number(document.getElementById('limb-volume').value)/100;
+        const spread=Number(document.getElementById('limb-volume-spread').value)/100;
+        const {current,proposed}=compareVolumeCorrection(mesh,s,chainFor(s).slice(-3),amount,{spread});
+        const change=(key,label)=>label+' '+current[key]+' → '+proposed[key];
+        status([change('compressedFaces','Compressed faces'),change('collapsedFaces','collapsed faces'),
+          change('compressedEdges','compressed edges'),change('stretchedEdges','stretched edges')].join(' · ')+' · preview only.');
+        return;
+      }
       if(view.animationPlaying) {
         view.animationPlaying=false;
         view.onAnimationChange(view.describeAnimation());

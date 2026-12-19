@@ -47,6 +47,17 @@ with sync_playwright() as p:
     act('redo')
     wider=os.environ.get('SCULTA_BEND_SPREAD')=='1'
     if wider:page.fill('#limb-volume-spread','150')
+    if os.environ.get('SCULTA_BEND_COMPARE')=='1':
+        before=page.input_value('#animation-time')
+        act('previewVolume')
+        expect(page.locator('#limb-info')).to_contain_text('Compressed faces')
+        expect(page.locator('#limb-info')).to_contain_text('preview only')
+        assert page.input_value('#animation-time')==before
+        before_preview=json.loads(base64.b64decode(export('scultaproject')))
+        bytes_preview=base64.b64decode(before_preview['sceneSnapshot']['data'])
+        manifest_preview=json.loads(bytes_preview[20:20+int.from_bytes(bytes_preview[12:16],'little')])
+        assert not any('scultaVolume' in n.get('extras',{}) for n in manifest_preview['nodes'])
+        print('PASS corrective compare leaves playhead and saved mesh unchanged',flush=True)
     act('volume')
     assert 'Volume follows' in page.inner_text('#limb-info')
     act('ik')

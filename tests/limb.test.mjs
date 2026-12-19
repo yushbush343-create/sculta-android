@@ -136,3 +136,23 @@ test('a bounded wider bend zone reduces compression on the child elbow without c
  assert.equal(wide.collapsedFaces,0);assert.equal(wide.compressedEdges,0);
  assert.throws(()=>setVolume(mesh,state,chain,1,{spread:2.1}),/corrective spread/i);
 });
+
+test('compare a proposed bend corrective without changing live mesh, rig, or existing morph',async()=>{
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+ const {prepareSkinnedPoseInspection}=await import('../app/src/main/assets/js/skinned-pose-diagnostic.mjs');
+ const {setVolume,compareVolumeCorrection}=await import('../app/src/main/assets/js/limb.mjs');
+ const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({name:'Child',bodyType:'child',facialDetails:false,hair:{strands:2}}))));
+ const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+ const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},chain=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k));
+ chain[1].rotation.z+=100*Math.PI/180;
+ setVolume(mesh,state,chain,1);
+ const morph=mesh.geometry.morphAttributes.position[0],config=mesh.userData.scultaVolume;
+ const inspection=prepareSkinnedPoseInspection(mesh),before=inspection(true);
+ const comparison=compareVolumeCorrection(mesh,state,chain,1,{spread:1.5});
+ assert.equal(comparison.current.compressedFaces,3);
+ assert.equal(comparison.proposed.compressedFaces,1);
+ assert.deepEqual(inspection(true),before);
+ assert.equal(mesh.geometry.morphAttributes.position[0],morph);
+ assert.equal(mesh.userData.scultaVolume,config);
+});

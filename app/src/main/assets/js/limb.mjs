@@ -1,5 +1,6 @@
-import {Vector3,Quaternion,Euler,MathUtils,Float32BufferAttribute} from '../vendor/three/build/three.module.js';
+import {Vector3,Quaternion,Euler,MathUtils,Float32BufferAttribute,Object3D,Skeleton} from '../vendor/three/build/three.module.js';
 import {read,write} from './character.mjs';
+import {prepareSkinnedPoseInspection} from './skinned-pose-diagnostic.mjs';
 import {solveChain,limitCone} from './ik.mjs';
 
 const V=(...args)=>new Vector3(...args);
@@ -251,4 +252,38 @@ export function setVolume(mesh,state,chain,amount,{spread=1}={}){
   }
   g.computeBoundingSphere();
   g.computeBoundingBox();
+}
+
+
+export function compareVolumeCorrection(mesh,state,chain,amount,options){
+  if(!mesh?.isSkinnedMesh||chain?.length!==3||chain.some(b=>!mesh.skeleton.bones.includes(b)))
+    throw Error('Choose a supported rig and limb.');
+  const g=mesh.geometry,count=g.attributes.position.count;
+  if(count>15000||(g.index?.count??count)/3>30000||mesh.skeleton.bones.length>128)
+    throw Error('Bend comparison supports up to 15,000 vertices, 30,000 triangles and 128 bones.');
+  if(mesh.morphTargetInfluences?.length&&!mesh.userData.scultaVolume)
+    throw Error('Use a mesh without facial or imported morph targets.');
+  const copy=mesh.clone(false),parts=new Map([[mesh,copy]]);
+  for(const bone of mesh.skeleton.bones)parts.set(bone,bone.clone(false));
+  for(const bone of mesh.skeleton.bones){
+    const parent=parts.get(bone.parent);
+    if(!parent)throw Error('The selected rig has bones outside its mesh.');
+    parent.add(parts.get(bone));
+  }
+  copy.skeleton=new Skeleton(mesh.skeleton.bones.map(b=>parts.get(b)),mesh.skeleton.boneInverses.map(m=>m.clone()));
+  if(mesh.parent){
+    const basis=new Object3D();
+    mesh.parent.updateWorldMatrix(true,false);
+    basis.matrixAutoUpdate=false;basis.matrix.copy(mesh.parent.matrixWorld);basis.add(copy);
+  }
+  copy.geometry=g.clone();
+  copy.userData={...mesh.userData};
+  const bones=new Map(copy.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+  const copyState={...state,bones},copyChain=chain.map(b=>copy.skeleton.bones[mesh.skeleton.bones.indexOf(b)]);
+  try{
+    const inspect=prepareSkinnedPoseInspection(copy),current=inspect();
+    setVolume(copy,copyState,copyChain,amount,options);
+    const proposed=inspect();
+    return {current,proposed};
+  }finally{copy.geometry.dispose();}
 }
