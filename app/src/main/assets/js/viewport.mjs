@@ -1,3 +1,4 @@
+import {captureProjectMaterialGroups,restoreProjectMaterialGroups} from './project-material-groups.mjs';
 import {packMeshRenderIndices} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
@@ -154,6 +155,8 @@ export class ScultaViewport {
         if(wardrobe) node.extras={...node.extras,scultaWardrobe:wardrobe.settings};
         if(organization.has(object)) node.extras={...node.extras,scultaOrganization:organization.get(object)};
         if (object === this.selectedObject) node.extras = {...node.extras, scultaSelected:true};
+        const grouped=captureProjectMaterialGroups(object);
+        if(grouped)node.extras={...node.extras,scultaMaterialGroups:grouped};
         const stack = this.modifierStacks.get(object.uuid);
         if (stack?.length) {
           const base = this.baseMeshesByObject.get(object.uuid);
@@ -1524,6 +1527,7 @@ export class ScultaViewport {
 
   async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
     // Validate all detail data before replacing the currently open scene.
+    restoreProjectMaterialGroups(gltf.scene,gltf.parser?.associations,project);
     const modifiers = new Map();
     const paintData = [],outfits=[],originalRigs=[];
     let selection;

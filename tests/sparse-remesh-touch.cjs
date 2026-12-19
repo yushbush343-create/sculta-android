@@ -254,9 +254,36 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(gltf.materials.map(m=>m.pbrMetallicRoughness.baseColorTexture.texCoord??0),[0,1]);
     assert.equal(new Set(gltf.materials.map(m=>m.pbrMetallicRoughness.baseColorTexture.index)).size,2);
    }
+   const restoreGroups=process.env.SCULTA_PROJECT_RESTORE_GROUPS==='1';
+   if(restoreGroups)await page.evaluate(async()=>{
+    const {regions}=await import('/js/regions.mjs');
+    const mesh=qaView.selectedObject,g=mesh.geometry;
+    const ids=Uint8Array.from({length:g.index.count/3},(_,i)=>1+i%2);
+    const mask=Float32Array.from({length:g.attributes.position.count},(_,i)=>(i%5)*.125);
+    regions.set(g,{ids,selected:2,hidden:new Set(),only:false});
+    mesh.userData.scultaMask=mask;
+    qaView.updateSculptMaskDisplay(mesh);
+    window.groupedSnapshot={name:mesh.name,ids:Array.from(ids),mask:Array.from(mask),groups:g.groups.map(g=>({...g})),index:Array.from(g.index.array)};
+   });
    await page.evaluate(()=>{window.snapshot=null;});
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
    await page.evaluate(()=>onNativeImport('Sparse-materials.scultaproject','',snapshot));
+   if(restoreGroups){
+    const restored=await page.evaluate(async()=>{
+     const {regions}=await import('/js/regions.mjs');
+     const m=qaView.modelRoot.getObjectByName(groupedSnapshot.name),g=m?.geometry;
+     if(!m?.isMesh||!Array.isArray(m.material)||!g?.index)return null;
+     const state=regions.get(g);
+     return {name:m.name,ids:Array.from(state.ids),mask:Array.from(m.userData.scultaMask),groups:g.groups.map(g=>({...g})),index:Array.from(g.index.array)};
+    });
+    assert.deepEqual(restored,await page.evaluate(()=>groupedSnapshot),'A grouped project mesh must reopen as one editable mesh with its exact groups, indices and sculpt data.');
+    if(process.env.SCULTA_GROUPED_REOPEN_EXPORT_PATH){
+     await page.evaluate(()=>{window.snapshot=null;});
+     await page.selectOption('#export-format','glb');await page.tap('#export-button');
+     fs.writeFileSync(process.env.SCULTA_GROUPED_REOPEN_EXPORT_PATH,Buffer.from(await waitSnapshot(),'base64'));
+    }
+    console.log('PASS reopened one mesh with exact material groups, triangles, sculpt masks and face sets');
+   }
    const reopened=await page.evaluate(()=>{
     const surfaces=[];qaView.modelRoot.traverse(m=>{
      if(m.isMesh&&!m.userData.componentOverlay)surfaces.push(...(Array.isArray(m.material)?m.material:[m.material]).map(x=>x.color.getHexString()+':'+(x.map?.channel??null)));
