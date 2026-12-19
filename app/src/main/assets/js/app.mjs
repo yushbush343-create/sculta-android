@@ -219,7 +219,7 @@ function renderSculptPanel() {
   const layers=layersFor.get(viewport.selectedObject);
   const index=layers?.active??0;
   const item=layers?.items[index],opacity=item?.opacity??1,locked=!!item?.locked;
-  const levelPreview=viewport.isLayerLevelPreview();
+  const levelPreview=viewport.isCoarseLayerLevel();
   const busyLayer=appBusy || !active || !!viewport.sculptStroke || levelPreview;
   el('layer-index').replaceChildren(...(layers?layers.items.map((entry,i)=>new Option(sculptLayerName(entry,i),i)):[new Option('Base',0)]));
   el('layer-index').value=index;

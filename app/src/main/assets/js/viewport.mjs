@@ -165,7 +165,7 @@ export class ScultaViewport {
         const state = levelsFor.get(object);
         if (state) {
           const saved=packLevels(state);
-          if(this.isLayerLevelPreview(object)){
+          if(this.isCoarseLayerLevel(object)){
             saved.layerPreview=state.active;
             saved.active=state.levels.length-1; // Older readers reopen the authored level.
           }
@@ -597,7 +597,6 @@ export class ScultaViewport {
 
   editRegion(operation,value) {
     const mesh=this.selectedObject;
-    if(this.isLayerLevelPreview(mesh))throw Error('Return to the highest level to edit this layered mesh.');
     const before=saveRegions(mesh.geometry);
     changeRegion(mesh.geometry,operation,mesh.userData.scultaMask,value);
     this.recordSculptEdit({mesh,regionEdit:true,before,after:saveRegions(mesh.geometry)});
@@ -606,8 +605,7 @@ export class ScultaViewport {
   }
 
   moveRegion(axis,sign) {
-    if(this.isLayerLevelPreview())throw Error('Return to the highest level to edit this layered mesh.');
-    const blocked=sculptLayerShapeBlock(layersFor.get(this.selectedObject));
+    const blocked=this.isCoarseLayerLevel()?'':sculptLayerShapeBlock(layersFor.get(this.selectedObject));
     if(blocked)throw Error(blocked);
     const mesh=this.selectedObject, g=mesh.geometry;
     const state=regions.get(g);
@@ -631,7 +629,7 @@ export class ScultaViewport {
     const entry=commitSculptStroke(stroke,position.array);
     if(!entry) throw Error('No movable vertices. Clear the mask or select a larger set.');
     refreshGeometry(g);
-    this.recordSculptEdit({...entry,mesh});
+    if(this.recordSculptEdit({...entry,mesh})===false)return false;
     this.hasEdits=true;
     this.selectionBox?.update();
     this.onEditChange(this.describeEditState());
@@ -740,7 +738,7 @@ export class ScultaViewport {
   }
 
   beginSculptPointer(event) {
-    const coarse=this.isLayerLevelPreview();
+    const coarse=this.isCoarseLayerLevel();
     this.clearAdaptiveTopology();
     const found = this.sculptHitFromEvent(event);
     if (!found) return;
@@ -1164,7 +1162,7 @@ export class ScultaViewport {
     }
   }
 
-  isLayerLevelPreview(mesh=this.selectedObject){
+  isCoarseLayerLevel(mesh=this.selectedObject){
     const state=levelsFor.get(mesh);
     return layersFor.has(mesh)&&!!state&&state.active<state.levels.length-1;
   }
@@ -1254,7 +1252,7 @@ export class ScultaViewport {
     const before=layersFor.get(entry.mesh);
     const state=levelsFor.get(entry.mesh);
     if(before && entry.vertexIndices && !entry.maskEdit && !entry.regionEdit) {
-      if(this.isLayerLevelPreview(entry.mesh)){
+      if(this.isCoarseLayerLevel(entry.mesh)){
         try{
           const after=rebaseCoarseLayers(state,state.active,before);
           layersFor.set(entry.mesh,after);

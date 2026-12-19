@@ -935,12 +935,6 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
    assert.equal(await page.locator('#layer-bake').isDisabled(),true);
-   assert.deepEqual(await page.evaluate(()=>{
-    const v=qaView;
-    return [()=>v.editRegion('hide'),()=>v.moveRegion('x',1)].map(fn=>{
-       try{fn();return false;}catch(error){return /highest level/.test(error.message);}
-      });
-   }),[true,true]);
    await page.tap('#undo-button');assert.deepEqual(await mesh(),fine,'Undo returns to the level owning the stroke.');
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
@@ -1039,6 +1033,47 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),fine);
    await page.selectOption('#sculpt-mode','sculpt');
    console.log('PASS coarse masks are separate from the fine mask and authored layer after undo and reopening');
+  }
+  if(process.env.SCULTA_COARSE_FACE_SETS==='1'){
+   await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');await page.tap('#level-add');
+   await page.tap('#layer-add');await dab();
+   const region=()=>page.evaluate(async()=>{
+    const {saveRegions}=await import('/js/regions.mjs');
+    return saveRegions(qaView.selectedObject.geometry);
+   });
+   const fullMask=()=>page.evaluate(()=>qaView.replaceMask(new Float32Array(qaView.selectedObject.geometry.attributes.position.count).fill(1)));
+   await fullMask();await page.tap('[data-region=create]');
+   await page.tap('#sculpt-mask-clear');await page.tap('#layer-lock');
+   const high=await mesh(),highSet=await region();
+   assert.ok(highSet?.ids);
+   await page.selectOption('#level-select','0');
+   assert.equal(await region(),undefined);
+   await fullMask();
+   assert.equal(await page.locator('[data-region=create]').isDisabled(),false,'Create a set without unlocking or baking the highest layer.');
+   await page.tap('[data-region=create]');
+   await page.tap('#sculpt-mask-clear');
+   const low=await mesh(),lowSet=await region();assert.ok(lowSet?.ids);
+   await page.selectOption('#region-axis','z');
+   await page.tap('[data-move="1"]');
+   const moved=await mesh();assert.notDeepEqual(moved.p,low.p);
+   await page.selectOption('#level-select','1');
+   const rebased=await mesh();assert.notDeepEqual(rebased.p,high.p);
+   assert.deepEqual(await region(),highSet);
+   assert.equal(await page.locator('#layer-lock').getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('[data-move="1"]').isDisabled(),true);
+   await page.tap('#undo-button');assert.deepEqual(await mesh(),low);
+   await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),high);
+   await page.tap('#redo-button');assert.deepEqual(await mesh(),moved);assert.deepEqual(await region(),lowSet);
+   await page.evaluate(()=>{window.snapshot=null;});
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.waitForFunction(()=>Boolean(window.snapshot));
+   await page.evaluate(()=>onNativeImport('Coarse-FaceSet.scultaproject','',snapshot));
+   assert.deepEqual(await mesh(),moved);assert.deepEqual(await region(),lowSet);
+   await page.tap('#sculpt-mode-toggle');await page.selectOption('#level-select','1');
+   assert.deepEqual(await mesh(),rebased);assert.deepEqual(await region(),highSet);
+   console.log('PASS coarse face sets move fine geometry while retaining locked fine layer and independent sets');
   }
   if(process.env.SCULTA_MULTIRES_SMOOTH==='1'){
    await page.evaluate(()=>loadSmoothTetra());await page.tap('#run-button');
