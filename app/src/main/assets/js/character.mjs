@@ -158,37 +158,58 @@ export function diagnose(g,ids) {
 }
 
 // Local bind-space diagnostics; the bind floor is not a world collision plane.
-export function measurePoseGeometry(rest,posed,indices){
-  const valid=values=>(values instanceof Float32Array||values instanceof Float64Array)&&values.every(Number.isFinite);
-  if(!valid(rest)||!valid(posed)||rest.length!==posed.length||!rest.length||rest.length%3||
+const finitePositions=values=>(values instanceof Float32Array||values instanceof Float64Array)&&values.every(Number.isFinite);
+const distance2=(p,a,b)=>(p[3*a]-p[3*b])**2+(p[3*a+1]-p[3*b+1])**2+(p[3*a+2]-p[3*b+2])**2;
+function area2(p,a,b,c){
+  const x=p[3*b]-p[3*a],y=p[3*b+1]-p[3*a+1],z=p[3*b+2]-p[3*a+2];
+  const u=p[3*c]-p[3*a],v=p[3*c+1]-p[3*a+1],w=p[3*c+2]-p[3*a+2];
+  return (y*w-z*v)**2+(z*u-x*w)**2+(x*v-y*u)**2;
+}
+
+export function preparePoseGeometry(rest,indices){
+  if(!finitePositions(rest)||!rest.length||rest.length%3||
      !Number.isInteger(indices?.length)||indices.length%3)
     throw Error('Invalid pose geometry.');
-  const count=rest.length/3,seen=new Set(),risk=new Set();
-  let restFloor=Infinity,poseFloor=Infinity,collapsedFaces=0,stretchedEdges=0,compressedEdges=0;
-  for(let i=1;i<rest.length;i+=3){restFloor=Math.min(restFloor,rest[i]);poseFloor=Math.min(poseFloor,posed[i]);}
-  const distance2=(p,a,b)=>(p[3*a]-p[3*b])**2+(p[3*a+1]-p[3*b+1])**2+(p[3*a+2]-p[3*b+2])**2;
-  function area2(p,a,b,c){
-    const x=p[3*b]-p[3*a],y=p[3*b+1]-p[3*a+1],z=p[3*b+2]-p[3*a+2];
-    const u=p[3*c]-p[3*a],v=p[3*c+1]-p[3*a+1],w=p[3*c+2]-p[3*a+2];
-    return (y*w-z*v)**2+(z*u-x*w)**2+(x*v-y*u)**2;
-  }
+  const count=rest.length/3,length=rest.length,seen=new Set();
+  const faces=new Uint32Array(indices.length),areas=new Float64Array(indices.length/3);
+  const from=new Uint32Array(indices.length),to=new Uint32Array(indices.length),lengths=new Float64Array(indices.length);
+  let edgeCount=0,restFloor=Infinity;
+  for(let i=1;i<length;i+=3)restFloor=Math.min(restFloor,rest[i]);
   function edge(a,b){
-    const key=Math.min(a,b)*count+Math.max(a,b);
+    const lo=Math.min(a,b),hi=Math.max(a,b),key=Number.isSafeInteger(count*count)?lo*count+hi:lo+':'+hi;
     if(seen.has(key))return;
     seen.add(key);
     const base=distance2(rest,a,b);
     if(!(base>0))return;
-    const current=distance2(posed,a,b);
-    if(current>base*4){stretchedEdges++;risk.add(a);risk.add(b);}
-    else if(current<base/16){compressedEdges++;risk.add(a);risk.add(b);}
+    from[edgeCount]=a;to[edgeCount]=b;lengths[edgeCount++]=base;
   }
   for(let i=0;i<indices.length;i+=3){
     const a=indices[i],b=indices[i+1],c=indices[i+2];
-    for(const v of [a,b,c])if(!Number.isInteger(v)||v<0||v>=count)throw Error('Invalid pose triangle index.');
+    if(![a,b,c].every(v=>Number.isInteger(v)&&v>=0&&v<count))throw Error('Invalid pose triangle index.');
+    faces[i]=a;faces[i+1]=b;faces[i+2]=c;
     edge(a,b);edge(b,c);edge(c,a);
-    const base=area2(rest,a,b,c);
-    if(base>0&&area2(posed,a,b,c)<base*.0025){collapsedFaces++;risk.add(a);risk.add(b);risk.add(c);}
+    areas[i/3]=area2(rest,a,b,c);
   }
-  return {floorDrop:Math.max(0,restFloor-poseFloor),collapsedFaces,stretchedEdges,compressedEdges,
-    riskVertices:[...risk].sort((a,b)=>a-b)};
+  const flags=new Uint8Array(count);
+  return posed=>{
+    if(!finitePositions(posed)||posed.length!==length)throw Error('Invalid pose geometry.');
+    flags.fill(0);
+    let poseFloor=Infinity,collapsedFaces=0,stretchedEdges=0,compressedEdges=0;
+    for(let i=1;i<length;i+=3)poseFloor=Math.min(poseFloor,posed[i]);
+    for(let i=0;i<edgeCount;i++){
+      const a=from[i],b=to[i],base=lengths[i],current=distance2(posed,a,b);
+      if(current>base*4){stretchedEdges++;flags[a]=flags[b]=1;}
+      else if(current<base/16){compressedEdges++;flags[a]=flags[b]=1;}
+    }
+    for(let i=0;i<faces.length;i+=3){
+      const a=faces[i],b=faces[i+1],c=faces[i+2],base=areas[i/3];
+      if(base>0&&area2(posed,a,b,c)<base*.0025){collapsedFaces++;flags[a]=flags[b]=flags[c]=1;}
+    }
+    const riskVertices=[];
+    for(let i=0;i<count;i++)if(flags[i])riskVertices.push(i);
+    return {floorDrop:Math.max(0,restFloor-poseFloor),collapsedFaces,stretchedEdges,compressedEdges,riskVertices};
+  };
+}
+export function measurePoseGeometry(rest,posed,indices){
+  return preparePoseGeometry(rest,indices)(posed);
 }

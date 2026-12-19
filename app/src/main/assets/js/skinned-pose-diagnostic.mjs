@@ -1,23 +1,29 @@
 import * as T from '../vendor/three/build/three.module.js';
-import {measurePoseGeometry} from './character.mjs';
+import {preparePoseGeometry} from './character.mjs';
 
 const maxVertices=100000,maxTriangles=200000;
-export function inspectSkinnedPose(mesh){
+export function prepareSkinnedPoseInspection(mesh){
   if(!mesh?.isSkinnedMesh||!mesh.skeleton)throw Error('Select a rigged mesh.');
   const g=mesh.geometry,p=g.attributes.position;
   const indexCount=g.index?.count??p?.count;
   if(!p?.count||!indexCount||indexCount%3)throw Error('The rigged mesh needs triangles.');
   if(p.count>maxVertices||indexCount/3>maxTriangles)throw Error('Pose check supports up to 100,000 vertices and 200,000 triangles.');
-  mesh.parent?.updateWorldMatrix(true,false);
-  mesh.updateMatrixWorld(true);
-  for(const bone of mesh.skeleton.bones)bone.updateWorldMatrix(true,false);
   const rest=new Float64Array(p.count*3),positions=new Float64Array(p.count*3),v=new T.Vector3();
-  for(let i=0;i<p.count;i++){
-    v.fromBufferAttribute(p,i).toArray(rest,i*3);
-    mesh.getVertexPosition(i,v).toArray(positions,i*3);
-  }
+  for(let i=0;i<p.count;i++)v.fromBufferAttribute(p,i).toArray(rest,i*3);
   const indices=g.index?.array??Uint32Array.from({length:p.count},(_,i)=>i);
-  return {...measurePoseGeometry(rest,positions,indices),positions,vertexCount:p.count,triangleCount:indexCount/3};
+  const measure=preparePoseGeometry(rest,indices);
+  return (includePositions=false)=>{
+    mesh.parent?.updateWorldMatrix(true,false);
+    mesh.updateMatrixWorld(true);
+    for(const bone of mesh.skeleton.bones)bone.updateWorldMatrix(true,false);
+    for(let i=0;i<p.count;i++)mesh.getVertexPosition(i,v).toArray(positions,i*3);
+    return {...measure(positions),...(includePositions?{positions:positions.slice()}:{}),
+      vertexCount:p.count,triangleCount:indexCount/3};
+  };
+}
+
+export function inspectSkinnedPose(mesh){
+  return prepareSkinnedPoseInspection(mesh)(true);
 }
 
 export function poseSnapshot(mesh){

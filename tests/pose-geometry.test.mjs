@@ -22,3 +22,14 @@ test('pose diagnostics count edges once and reject out-of-range geometry',async(
  assert.equal(measurePoseGeometry(rest,stretch,idx).stretchedEdges,5);
  assert.throws(()=>measurePoseGeometry(rest,rest,Uint32Array.of(0,1,4)),/triangle index/i);
 });
+
+test('prepared bind diagnostics can be reused across independent poses without rereading the original mesh',async()=>{
+ const m=await import('../app/src/main/assets/js/character.mjs');
+ const rest=Float64Array.of(0,0,0,1,0,0,1,1,0,0,1,0),indices=Uint32Array.of(0,1,2,0,2,3);
+ const poses=[rest.slice(),Float64Array.of(0,0,0,3,0,0,3,.1,0,0,1,0),Float64Array.of(0,-1,0,1,-1,0,1,0,0,0,0,0)];
+ const expected=poses.map(p=>m.measurePoseGeometry(rest,p,indices));
+ const check=m.preparePoseGeometry(rest,indices);
+ rest.fill(-4);indices.fill(0);
+ assert.deepEqual(poses.map(check),expected);
+ assert.deepEqual(check(poses[0]),expected[0]);
+});

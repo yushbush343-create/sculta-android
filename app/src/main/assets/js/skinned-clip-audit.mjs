@@ -1,5 +1,5 @@
 import * as T from '../vendor/three/build/three.module.js';
-import {inspectSkinnedPose} from './skinned-pose-diagnostic.mjs';
+import {prepareSkinnedPoseInspection} from './skinned-pose-diagnostic.mjs';
 import {sampleAnimationTrack} from './animation-core.mjs';
 import {driveVolume} from './limb.mjs';
 import {isSequenceClip} from './strip-composer.mjs';
@@ -39,12 +39,13 @@ function checkBudget(mesh){
 }
 const severity=r=>r.stretchedEdges+r.compressedEdges+r.collapsedFaces;
 async function scanPoses(target,times,apply,{active=()=>true,yieldFrame=()=>Promise.resolve()}){
+  const inspect=prepareSkinnedPoseInspection(target);
   let peak,peakTime,risky=0;
   for(const time of times){
     await yieldFrame();
     if(!active())throw Error('Clip check canceled.');
     apply(time);
-    const {positions,riskVertices,...report}=inspectSkinnedPose(target);
+    const {riskVertices,...report}=inspect();
     if(severity(report))risky++;
     if(!peak||severity(report)>severity(peak)||severity(report)===severity(peak)&&report.floorDrop>peak.floorDrop){
       peak=report;peakTime=time;
