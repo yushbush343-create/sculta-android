@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {beginSculptStroke,applySculptBrushSample,pressureValue,strokeDabs} from '../app/src/main/assets/js/sculpt-core.mjs';
+import {beginSculptStroke,applySculptBrushSample,applySculptMaskSample,pressureValue,strokeDabs} from '../app/src/main/assets/js/sculpt-core.mjs';
 import {changeLayers,packLayers,restoreLayers,recordLayerStroke,compose} from '../app/src/main/assets/js/sculpt-layers.mjs';
 
 function sample(brush,extra={}) {
@@ -284,4 +284,13 @@ test('layer snapshots retain signed zeros and reject malformed compact buffers',
  assert.deepEqual(compose(restoreLayers(packed,base)),base);
  assert.throws(()=>restoreLayers({...packed,base:'aaa'},base),/invalid sculpt layers/i);
  assert.throws(()=>restoreLayers({...packed,version:3},base),/invalid sculpt layers/i);
+});
+
+test('brush and mask validation do not copy the full mask through iteration',()=>{
+ const positions=Float32Array.of(0,0,0,.4,0,0,0,.4,0);
+ const mask=new Float32Array(3);
+ mask[Symbol.iterator]=()=>{throw Error('Do not spread the full mask buffer on a dab.');};
+ const input={positions,center:[0,0,0],radius:1,normal:[0,0,1]};
+ assert.ok(applySculptBrushSample({...input,stroke:beginSculptStroke('mesh'),vertexMask:mask}).changedCount>0);
+ assert.ok(applySculptMaskSample({...input,stroke:beginSculptStroke('mask'),mask}).changedCount>0);
 });

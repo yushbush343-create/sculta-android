@@ -220,6 +220,44 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(mask=>qaView.replaceMask(Float32Array.from(mask)),originalMask);
    console.log('PASS fully protected dab performs no normal, sphere or position-buffer updates');
   }
+  if(process.env.SCULTA_SCULPT_BOUNDS==='1'){
+   const canvas=page.locator('#viewport-canvas');
+   await canvas.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+   const rect=await canvas.boundingBox(),x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+   const session=await page.context().newCDPSession(page);
+   const prior=await mesh();
+   await page.evaluate(()=>{
+    const g=qaView.selectedObject.geometry;
+    window.boundsWork={g,box:g.computeBoundingBox,sphere:g.computeBoundingSphere,boxCalls:0,sphereCalls:0};
+    g.computeBoundingBox=function(...a){boundsWork.boxCalls++;return boundsWork.box.apply(this,a);};
+    g.computeBoundingSphere=function(...a){boundsWork.sphereCalls++;return boundsWork.sphere.apply(this,a);};
+   });
+   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+   for(const shift of [12,24,36])await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+shift,y}]});
+   assert.notDeepEqual(await mesh(),prior,'The bounded test stroke must actually move vertices.');
+   const dragging=await page.evaluate(async()=>{
+    const {Vector3}=await import('/vendor/three/build/three.module.js');
+    const {g,boxCalls,sphereCalls}=boundsWork,attr=g.attributes.position,p=new Vector3();
+    const covered=Array.from({length:attr.count},(_,i)=>p.fromBufferAttribute(attr,i).clone()).every(v=>
+      g.boundingBox.containsPoint(v)&&v.distanceTo(g.boundingSphere.center)<=g.boundingSphere.radius+1e-7);
+    return {boxCalls,sphereCalls,covered};
+   });
+   assert.deepEqual(dragging,{boxCalls:1,sphereCalls:0,covered:true},'Use conservative bounds without rescanning the mesh on each dab.');
+   await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   const finished=await page.evaluate(async()=>{
+    const {BufferGeometry}=await import('/vendor/three/build/three.module.js');
+    const {g,box,sphere,boxCalls,sphereCalls}=boundsWork;
+    g.computeBoundingBox=box;g.computeBoundingSphere=sphere;
+    const fresh=new BufferGeometry();fresh.setAttribute('position',g.attributes.position);
+    fresh.computeBoundingBox();fresh.computeBoundingSphere();
+    return {boxCalls,sphereCalls,exact:g.boundingBox.equals(fresh.boundingBox)&&g.boundingSphere.equals(fresh.boundingSphere)};
+   });
+   assert.deepEqual(finished,{boxCalls:2,sphereCalls:1,exact:true});
+   await page.tap('#undo-button');
+   await page.waitForFunction(values=>qaView.selectedObject.geometry.attributes.position.array.every((n,i)=>n===values[i]),prior.p);
+   assert.deepEqual(await mesh(),prior);
+   console.log('PASS local stroke bounds contain moved vertices and settle exactly once on release');
+  }
   const original=await mesh();await dab();
   const before=await mesh();assert.notDeepEqual(before.p,original.p);
   await page.evaluate(()=>{

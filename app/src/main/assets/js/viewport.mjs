@@ -812,7 +812,15 @@ export class ScultaViewport {
       this.sculptCursor.visible = true;
       return;
     }
-    const normalAttribute = found.mesh.geometry.getAttribute('normal');
+    const geometry=found.mesh.geometry,normalAttribute=geometry.getAttribute('normal');
+    const boundsPoint=new THREE.Vector3(),box=geometry.boundingBox,sphere=geometry.boundingSphere;
+    // Ray picking and culling need containment during a drag, not a tight full-mesh scan per dab.
+    const expandBounds=vertex=>{
+      boundsPoint.fromBufferAttribute(position,vertex);
+      box.expandByPoint(boundsPoint);
+      const distance2=sphere.center.distanceToSquared(boundsPoint);
+      if(distance2>sphere.radius*sphere.radius)sphere.radius=Math.sqrt(distance2);
+    };
     let last=previousCenter,changed=false;
     for(const center of strokeDabs(previousCenter,found.localPoint.toArray(),step)) {
       const grabDelta = last ? center.map((value, axis) => value - last[axis]) : [0, 0, 0];
@@ -834,7 +842,7 @@ export class ScultaViewport {
         neighbors: this.sculptStroke.neighbors || null,
         vertexMask: this.sculptStroke.protection || found.mesh.userData.scultaMask || null,
         grabDelta,
-        spatialIndex: this.sculptStroke.spatialIndex
+        spatialIndex: this.sculptStroke.spatialIndex,onVertexMoved:expandBounds
       });
       if(changedCount){changed=true;rememberAdaptiveDab(this.sculptStroke,center);}
       last=center;
@@ -843,9 +851,8 @@ export class ScultaViewport {
     if(changed){
       position.needsUpdate = true;
       this.sculptSpatialCache?.markCurrent(position,this.sculptStroke.spatialIndex);
-      found.mesh.geometry.computeVertexNormals();
-      found.mesh.geometry.computeBoundingBox();
-      found.mesh.geometry.computeBoundingSphere();
+      geometry.computeVertexNormals();
+      this.sculptStroke.boundsDirty=true;
       found.mesh.updateMatrixWorld(true);
       this.selectionBox?.update();
     }
@@ -868,6 +875,11 @@ export class ScultaViewport {
     if (!mesh?.geometry?.getAttribute('position')) {
       stroke.closed = true;
       return false;
+    }
+    if(stroke.boundsDirty){
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      this.selectionBox?.update();
     }
     const entry = stroke.maskMode
       ? commitSculptMaskStroke(stroke, mesh.userData.scultaMask)

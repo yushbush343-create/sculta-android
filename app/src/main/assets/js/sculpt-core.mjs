@@ -153,7 +153,7 @@ function mirroredVector(value, axis, origin = [0, 0, 0]) {
 export function applySculptBrushSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1,
   falloff = 'smooth', brush = 'draw', alpha='round', stamp=null, rotation=1, symmetry = [], vertexMask = null, geometryRadius = null,
-  vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0], spatialIndex = null
+  vertexNormals = null, neighbors = null, grabDelta = null, symmetryOrigin = [0, 0, 0], spatialIndex = null, onVertexMoved
 } = {}) {
   validatePositions(positions);
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active sculpt stroke is required.');
@@ -176,7 +176,7 @@ export function applySculptBrushSample({
   }
   const vertexCount = positions.length / 3;
   if (vertexMask != null && (!(vertexMask instanceof Float32Array || vertexMask instanceof Float64Array) ||
-      vertexMask.length !== vertexCount || [...vertexMask].some((value) => !Number.isFinite(value) || value < 0 || value > 1))) {
+      vertexMask.length !== vertexCount || vertexMask.some((value) => !Number.isFinite(value) || value < 0 || value > 1))) {
     throw new TypeError('Vertex mask must contain one finite 0–1 value per vertex.');
   }
   if (vertexNormals != null && (!(vertexNormals instanceof Float32Array || vertexNormals instanceof Float64Array) || vertexNormals.length !== positions.length)) {
@@ -367,6 +367,7 @@ export function applySculptBrushSample({
     positions[offset + 1] += delta[1];
     positions[offset + 2] += delta[2];
     if (spatialIndex) dirty.push(vertex);
+    onVertexMoved?.(vertex);
     changedCount += 1;
   }
   if (spatialIndex) spatialIndex.update(dirty);
@@ -424,7 +425,7 @@ export function applySculptMaskSample({ mask, stroke, positions, center, radius,
   validatePositions(positions);
   const vertexCount = positions.length / 3;
   if (!(mask instanceof Float32Array) || mask.length !== vertexCount ||
-      [...mask].some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+      mask.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
     throw new TypeError('Sculpt mask must contain one finite 0–1 value per vertex.');
   }
   if (!stroke || stroke.closed || !(stroke.before instanceof Map)) throw new Error('An active mask stroke is required.');
@@ -470,7 +471,7 @@ export function applySculptMaskSample({ mask, stroke, positions, center, radius,
 }
 
 export function invertSculptMask(mask) {
-  if (!(mask instanceof Float32Array) || [...mask].some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+  if (!(mask instanceof Float32Array) || mask.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
     throw new TypeError('Sculpt mask must be a Float32Array containing values from 0 to 1.');
   }
   for (let index = 0; index < mask.length; index += 1) mask[index] = 1 - mask[index];
@@ -478,7 +479,7 @@ export function invertSculptMask(mask) {
 }
 
 export function clearSculptMask(mask) {
-  if (!(mask instanceof Float32Array) || [...mask].some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+  if (!(mask instanceof Float32Array) || mask.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
     throw new TypeError('Sculpt mask must be a Float32Array containing values from 0 to 1.');
   }
   mask.fill(0);
