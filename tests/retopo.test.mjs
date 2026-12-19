@@ -33,3 +33,15 @@ test('move a corner and slide an edge without mutating originals',()=>{
  assert.equal(slid.points[1][1],0.25);
  assert.equal(cage.points[1][1],0);
 });
+
+test('pinched cage vertex is diagnosed without rejecting an editable draft',async()=>{
+ const {quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
+ const draft={points:[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[-1,0,0],[-1,-1,0],[0,-1,0]],
+   edges:[],faces:[[0,1,2,3],[0,4,5,6]]};
+ assert.deepEqual(inspect(draft).pinched,[0]);
+ assert.throws(()=>quadPanels(draft),/pinched.*vertex|vertex.*fan/i);
+ assert.deepEqual(quadPanels(cage),[0,1,2,0,2,3]);
+ const fixed={...draft,points:[...draft.points,[-1,1,0]],faces:[...draft.faces,[0,3,7,4]]};
+ assert.deepEqual(inspect(fixed).pinched,[]);
+ assert.equal(quadPanels(fixed).length,18);
+});

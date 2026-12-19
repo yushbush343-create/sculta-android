@@ -35,6 +35,21 @@ with sync_playwright() as p:
         page.touchscreen.tap(box['x']+box['width']/2+x,box['y']+box['height']/2+y)
     page.tap('[data-cage=face]')
     assert '1/1 quads' in page.inner_text('#cage-report')
+    if os.environ.get('SCULTA_CAGE_PINCH')=='1':
+        canvas.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
+        box=canvas.bounding_box()
+        for x,y in [(30,-30),(55,-30),(55,-55),(30,-55)]:
+            page.touchscreen.tap(box['x']+box['width']/2+x,box['y']+box['height']/2+y)
+        page.tap('[data-cage=face]')
+        expect(page.locator('#cage-report')).to_contain_text('2/2 quads')
+        expect(page.locator('#cage-report')).to_contain_text('1 pinched')
+        page.tap('[data-cage=model]')
+        expect(page.locator('#toast')).to_contain_text('pinched vertex')
+        assert page.locator('#code-editor').input_value()=='block = box(2,2,2)'
+        page.tap('[data-cage=undo]')
+        expect(page.locator('#cage-report')).to_contain_text('1/1 quads')
+        expect(page.locator('#cage-report')).to_contain_text('0 pinched')
+        print('PASS pinched cage remains editable and does not replace the scene')
     page.tap('#cage-panel summary')
     page.select_option('#cage-tool',index=1)
     canvas.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")

@@ -21,6 +21,7 @@ export function inspect({points,edges,faces,bands}) {
     positions.add(coord(p));
   }
   const links = new Map(), seen = new Set(), neighbors = points.map(()=>new Set());
+  const incident=points.map(()=>[]);
   let stretched=0, area=0, quads=0;
   for (const f of [...edges,...faces]) {
     check(Array.isArray(f)&&f.length>=2&&f.length<=4&&new Set(f).size===f.length &&
@@ -40,6 +41,7 @@ export function inspect({points,edges,faces,bands}) {
       }
     }
     if (f.length===2) continue;
+    for(const vertex of f)incident[vertex].push(f);
     const [a,b,c,d]=f.map(i=>vector(points[i]));
     const t=new Triangle(a,b,c);
     check(t.getArea()>0,'Zero-area face');
@@ -64,7 +66,29 @@ export function inspect({points,edges,faces,bands}) {
   }
   const poles=neighbors.filter((s,i)=>s.size && !boundary.has(i)&&s.size!==4).length;
   const asymmetric=points.filter(p=>!positions.has(coord(reflect(p)))).length;
-  return {lines,links,neighbors,stretched,quads,poles,asymmetric,winding,density:area?faces.length/area:0};
+  const pinched=[];
+  for(const [vertex,list] of incident.entries()){
+    if(list.length<2)continue;
+    const reached=new Set([list[0]]),queue=[list[0]];
+    for(let q=0;q<queue.length;q++){
+      const face=queue[q],i=face.indexOf(vertex),n=face.length;
+      for(const index of [(i+n-1)%n,(i+1)%n]){
+        for(const other of links.get(key(vertex,face[index]))){
+          if(!reached.has(other)){reached.add(other);queue.push(other);}
+        }
+      }
+    }
+    if(reached.size!==list.length)pinched.push(vertex);
+  }
+  return {lines,links,neighbors,stretched,quads,poles,asymmetric,winding,pinched,density:area?faces.length/area:0};
+}
+
+export function quadPanels(cage){
+  const {quads,winding,pinched}=inspect(cage);
+  if(!quads||quads!==cage.faces.length||winding)
+    throw Error('Use consistently wound quad faces. Loose guides are excluded.');
+  if(pinched.length)throw Error('Fix each pinched vertex: nearby faces must share edges, not just a corner.');
+  return cage.faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]);
 }
 
 export function trace(cage,ids,mode) {

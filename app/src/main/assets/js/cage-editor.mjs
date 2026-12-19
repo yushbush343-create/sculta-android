@@ -2,7 +2,7 @@ import {generate,paintBand,bend} from './guided.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
-import {cages,inspect,edit,trace,obj} from './retopo.mjs';
+import {cages,inspect,edit,trace,obj,quadPanels} from './retopo.mjs';
 
 const el=id=>document.getElementById('cage-'+id);
 
@@ -128,7 +128,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       }
       el('report').textContent=[preview?'Preview':ids.length+' selected',points.length+' points',info.lines.length+' edges',
         info.quads+'/'+display.faces.length+' quads',info.poles+' poles',info.stretched+' stretched',
-        info.winding+' winding conflicts',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
+        info.winding+' winding conflicts',info.pinched.length+' pinched vertices',info.asymmetric+' unmatched X',info.density.toPrecision(3)+' faces/unit²'].join(' · ');
       for(const [name,stack] of [['undo',undo],['redo',redo]])
         el('panel').querySelector('[data-cage='+name+']').disabled=!stack.length;
     }
@@ -214,12 +214,10 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         }
         if(preview||bent.checked) throw Error('Finish preview and turn off bend first.');
         if(action==='model'){
-          const {quads,winding}=inspect(cage);
-          if(!quads||quads!==cage.faces.length||winding)
-            throw Error('Use consistently wound quad faces. Loose guides are excluded.');
+          const indices=quadPanels(cage);
           const geometry=new T.BufferGeometry();
           geometry.setAttribute('position',new T.Float32BufferAttribute(cage.points.flat(),3));
-          geometry.setIndex(cage.faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
+          geometry.setIndex(indices);
           geometry.computeVertexNormals();
           const base=new T.Mesh(geometry,new T.MeshStandardMaterial());
           base.name='QuadCage';
