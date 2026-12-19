@@ -6,7 +6,8 @@ import {prepareSkinnedPoseInspection} from '../app/src/main/assets/js/skinned-po
 
 import {setVolume,driveVolume} from '../app/src/main/assets/js/limb.mjs';
 const sweep=process.argv.includes('--sweep');
-const compare=sweep||process.argv.includes('--corrective');
+const deep=process.argv.includes('--deep-spread');
+const compare=sweep||deep||process.argv.includes('--corrective');
 
 for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({
@@ -15,7 +16,9 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
  const mesh=root.getObjectByName('Body'),inspect=prepareSkinnedPoseInspection(mesh),neutral=inspect(true);
  const actions=[],bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
  const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}};
- for(const [joint,degree] of [['elbow.L',60],['elbow.L',100],['knee.L',60],['knee.L',100]]){
+ const fixtures=deep?[100,110,120].flatMap(degree=>[['elbow.L',degree],['knee.L',degree]]):
+   [['elbow.L',60],['elbow.L',100],['knee.L',60],['knee.L',100]];
+ for(const [joint,degree] of fixtures){
   const bone=mesh.skeleton.bones.find(b=>b.userData.scultaBoneId===joint||b.name===joint);
   assert.ok(bone,joint);
   const rest=bone.quaternion.clone();
@@ -27,7 +30,7 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
   assert.ok(moved>8);
   actions.push({joint,degree,moved,collapsed:pose.collapsedFaces,compressed:pose.compressedFaces,
    overlong:pose.stretchedEdges,tiny:pose.compressedEdges});
-  if(compare&&degree===100){
+  if(compare&&(degree===100||deep)){
    const parent=joint.startsWith('elbow')?'shoulder.L':'hip.L';
    const end=joint.startsWith('elbow')?'hand.L':'foot.L';
    const chain=[bones.get(parent),bone,bones.get(end)];
@@ -37,6 +40,10 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
     const metrics=report=>({collapsed:report.collapsedFaces,compressed:report.compressedFaces,
      overlong:report.stretchedEdges,tiny:report.compressedEdges});
     actions.at(-1).corrected=metrics(corrected);
+    if(deep)actions.at(-1).spreads=[.75,1,1.25,1.5].map(spread=>{
+     setVolume(mesh,state,chain,1,{spread});
+     return {spread,...metrics(inspect(false))};
+    });
     if(sweep)actions.at(-1).sweep=[.25,.5,.75,1].map(amount=>{
      mesh.userData.scultaVolume.amount=amount;driveVolume(mesh,state);
      return {amount,...metrics(inspect(false))};
