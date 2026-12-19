@@ -2228,7 +2228,8 @@ const server=http.createServer((req,res)=>{
    console.log('PASS independent '+(texture?'textured grouped GLB':'GLB and binary FBX')+' sculpt layer targets, including hidden detail, without edits');
   }
   if(process.env.SCULTA_EIGHT_LAYERS==='1'){
-   await page.evaluate(dense=>loadAdaptiveFixture(false,dense?64:32),process.env.SCULTA_LAYER_LOCAL_OPACITY==='1');await page.tap('#run-button');
+   const segments=process.env.SCULTA_EIGHT_LAYER_DENSE_EXPORT==='1'?128:process.env.SCULTA_LAYER_LOCAL_OPACITY==='1'?64:32;
+   await page.evaluate(n=>loadAdaptiveFixture(false,n),segments);await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
    if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1')await page.evaluate(()=>{
