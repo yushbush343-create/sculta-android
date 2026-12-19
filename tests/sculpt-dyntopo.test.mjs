@@ -87,3 +87,8 @@ test('adaptive pass reports connectivity builds and reuses validated candidate t
  const out=tessellateSculptRegion(square(),{center:[.5,.5,0],radius:.3,targetLength:.6,maxOperations:1});assert.equal(out.operations,1);assert.equal(out.connectivityBuilds,2);
  const mesh=square();mesh.positions.set([2,1,0],6);const flip=improveSculptEdges(mesh,{center:[.5,.5,0],radius:3,maxOperations:2});assert.equal(flip.operations,1);assert.equal(flip.connectivityBuilds,2);
 });
+
+import { SculptFlipConnectivity } from '../app/src/main/assets/js/sculpt-dyntopo.mjs';
+test('local flip connectivity matches full rebuild and rejects invalid flips atomically',()=>{
+ const mesh=square(),local=new SculptFlipConnectivity(mesh);local.flip(0,2);const out=local.current(),expected=flipSculptEdge(mesh,0,2);assert.deepEqual(out.indices,expected.indices);const t=buildSculptConnectivity(out.positions,out.indices);assert.deepEqual(local.halfEdges().twin,t.twin);assert.deepEqual(local.halfEdges().origin,t.origin);assert.throws(()=>local.flip(0,1));assert.deepEqual(local.current().indices,out.indices);local.flip(1,3);const restored=local.current();assert.deepEqual(local.halfEdges().twin,buildSculptConnectivity(restored.positions,restored.indices).twin);
+});

@@ -155,3 +155,24 @@ export class SculptTopologyHistory {
  undo(){if(!this.#past.length)return null;this.#future.push(this.#mesh);this.#mesh=this.#past.pop();return this.current();}
  redo(){if(!this.#future.length)return null;this.#past.push(this.#mesh);this.#mesh=this.#future.pop();return this.current();}
 }
+
+// Mutable half-edge cache for fixed-vertex, fixed-face-count flips only.
+export class SculptFlipConnectivity {
+ #mesh; #origin; #next; #twin; #directed=new Map();
+ constructor(mesh){const t=validateMesh(mesh);this.#mesh=cloneTopologyMesh(mesh);this.#origin=t.origin;this.#next=t.next;this.#twin=t.twin;for(let h=0;h<t.origin.length;h++)this.#directed.set(this.#key(h),h);}
+ #key(h){return `${this.#origin[h]}:${this.#origin[this.#next[h]]}`;}
+ current(){return cloneTopologyMesh(this.#mesh);}
+ halfEdges(){return {origin:this.#origin.slice(),next:this.#next.slice(),twin:this.#twin.slice()};}
+ flip(a,b){
+  const h=this.#directed.get(`${a}:${b}`),j=h===undefined?-1:this.#twin[h];if(j<0)throw new Error('Flip requires an interior edge.');
+  const c=this.#origin[this.#next[this.#next[h]]],d=this.#origin[this.#next[this.#next[j]]];
+  if(c===d||this.#directed.has(`${c}:${d}`)||this.#directed.has(`${d}:${c}`))throw new Error('Flip would duplicate an edge.');
+  const p=this.#mesh.positions,n=faceNormal(p,a,b,c),m=faceNormal(p,b,a,d),u=faceNormal(p,c,d,b),v=faceNormal(p,d,c,a);
+  for(const old of [n,m])for(const next of [u,v])if(!(old.reduce((s,x,k)=>s+x*next[k],0)>1e-8*Math.hypot(...old)**2))throw new Error('Flip would invert or degenerate a face.');
+  const i=3*Math.floor(h/3),k=3*Math.floor(j/3),affected=[i,i+1,i+2,k,k+1,k+2];
+  for(const e of affected){this.#directed.delete(this.#key(e));const other=this.#twin[e];if(other>=0)this.#twin[other]=-1;this.#twin[e]=-1;}
+  this.#origin.set([c,d,b],i);this.#origin.set([d,c,a],k);this.#mesh.indices.set([c,d,b],i);this.#mesh.indices.set([d,c,a],k);
+  for(const e of affected)this.#directed.set(this.#key(e),e);
+  for(const e of affected){const other=this.#directed.get(`${this.#origin[this.#next[e]]}:${this.#origin[e]}`);if(other!==undefined){this.#twin[e]=other;this.#twin[other]=e;}}
+ }
+}
