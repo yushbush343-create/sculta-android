@@ -69,6 +69,16 @@ const server=http.createServer((req,res)=>{
   await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   assert.deepEqual(await read(),original);
   if(process.env.SCULTA_REMESH_SCREENSHOT)await page.screenshot({path:process.env.SCULTA_REMESH_SCREENSHOT});
+  await page.evaluate(()=>{
+   const v=qaView,mask=v.selectedObject.userData.scultaMask.slice();
+   mask[0]=.25;v.replaceMask(mask);
+  });
+  await page.tap('#remesh-apply');
+  await page.locator('#remesh-result').filter({hasText:/mask changed.*preview again/i}).waitFor();
+  assert.deepEqual(await read(),{...original,mask:original.mask.map((x,i)=>i===0?.25:x)});
+  await page.evaluate(mask=>qaView.replaceMask(Float32Array.from(mask)),original.mask);
+  await page.tap('#remesh-preview');
+  await page.locator('#remesh-result').filter({hasText:/Sparse preview.*Watertight/}).waitFor();
   await page.tap('#remesh-apply');
   const result=await read();
   assert.ok(result.idx.length>original.idx.length);assert.equal(result.color,original.color);
@@ -81,6 +91,6 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>onNativeImport('sparse-roundtrip.scultaproject','',snapshot));
   assert.deepEqual(await read(),result);
   assert.deepEqual(errors,[]);
-  console.log('PASS sparse worker preview, cancellation, budget refusal, mask projection, undo/redo, and project reopening');
+  console.log('PASS sparse worker preview, cancellation, budget refusal, stale mask refusal, mask projection, undo/redo, and project reopening');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

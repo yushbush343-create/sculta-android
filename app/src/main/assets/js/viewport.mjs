@@ -2408,7 +2408,7 @@ export class ScultaViewport {
       vertices += position.count;
       if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
       return {mesh, parent:mesh.parent, order:mesh.parent.children.indexOf(mesh),
-        matrix:mesh.matrixWorld.clone(), position, version:position.version,
+        matrix:mesh.matrixWorld.clone(), position, version:position.version??position.data?.version,
         index:geometry.index, indexVersion:geometry.index.version};
     });
     const parts = sources.map(({mesh,matrix,position,index}) => {
@@ -2436,13 +2436,18 @@ export class ScultaViewport {
 
   applyRemesh(job, result) {
     const {sources} = job;
-    const current = this.captureRemesh(job.fuse).sources;
+    const {sources:current,parts}=this.captureRemesh(job.fuse);
     if (current.length !== sources.length || current.some((s,i) => {
       const old = sources[i];
       return s.mesh !== old.mesh || s.parent !== old.parent || s.order !== old.order ||
         !s.matrix.equals(old.matrix) || s.position !== old.position || s.version !== old.version ||
         s.index !== old.index || s.indexVersion !== old.indexVersion;
     })) throw Error('Scene changed. Preview again.');
+    const same=(a,b)=>a?.length===b?.length&&(!a||a.every((value,i)=>value===b[i]));
+    for(let i=0;i<parts.length;i++){
+      if(!same(parts[i].mask,job.parts[i].mask))throw Error('Sculpt mask changed. Preview again.');
+      if(!same(parts[i].faceIds,job.parts[i].faceIds))throw Error('Face sets changed. Preview again.');
+    }
     const {positions,indices} = result;
     const topology = buildMeshTopology(positions,indices);
     const geometry = new THREE.BufferGeometry();

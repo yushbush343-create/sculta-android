@@ -5,6 +5,7 @@ import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {loadSculta} from '../app/src/main/assets/engine/sculta-edge.mjs';
 import {planRemesh, runRemesh} from '../app/src/main/assets/js/remesh-core.mjs';
 import {ScultaViewport} from '../app/src/main/assets/js/viewport.mjs';
+import {regions} from '../app/src/main/assets/js/regions.mjs';
 
 const engine = await loadSculta(new Response(await readFile(new URL('../app/src/main/assets/engine/sculta.wasm',import.meta.url))));
 function box(x=0, size=2) {
@@ -60,10 +61,19 @@ test('volume compensation and exact scene undo after fusion',()=>{
   });
   view.prepareEditableMeshes();
   a.userData.scultaMask=new Float32Array(a.geometry.attributes.position.count).fill(1);
-  const original=a.geometry;
+  const original=a.geometry,ids=new Uint8Array(a.geometry.index.count/3).fill(1);
+  regions.set(a.geometry,{ids,selected:1,hidden:new Set(),only:false});
   const job=view.captureRemesh(true);
   const result=runRemesh(engine,job.parts,16,20000,true);
   assert.ok(Math.abs(result.volume-1.5)<1e-5);
+  a.userData.scultaMask[0]=.25;
+  assert.throws(()=>view.applyRemesh(job,result),/mask.*changed.*preview/i);
+  assert.deepEqual(root.children,[a,b]);
+  a.userData.scultaMask[0]=1;
+  ids[0]=2;
+  assert.throws(()=>view.applyRemesh(job,result),/face set.*changed.*preview/i);
+  assert.deepEqual(root.children,[a,b]);
+  ids[0]=1;
   view.applyRemesh(job,result);
   assert.equal(root.children.length,1);
   assert.equal(view.selectedObject.position.x,2);
