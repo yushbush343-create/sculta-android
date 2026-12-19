@@ -3039,6 +3039,30 @@ export class ScultaViewport {
     return copy;
   }
 
+  canCopyVisibleSculpt(){
+    const source=this.selectedObject,g=source?.geometry;
+    return !!(this.modelRoot&&this.sculptMode&&!this.sculptStroke&&!this.shapeDrag&&
+      source?.isMesh&&!source.isSkinnedMesh&&!source.isInstancedMesh&&!source.morphTargetInfluences?.length&&
+      g?.index&&g.attributes.position?.count&&(layersFor.has(source)||levelsFor.has(source)));
+  }
+
+  copyVisibleSculpt(){
+    if(!this.canCopyVisibleSculpt())throw Error('Finish the stroke and select a static sculpt with layers or subdivision levels.');
+    const source=this.selectedObject,g=source.geometry,geometry=g.clone();
+    const copy=new THREE.Mesh(geometry,copyRetopoMaterials(source.material));
+    const stem=(source.name||'Sculpt').slice(0,74)+'-sculpt-copy';
+    copy.name=stem;
+    for(let i=2;this.modelRoot.getObjectByName(copy.name);i++)copy.name=stem+'-'+i;
+    const region=regions.get(g),mask=source.userData.scultaMask;
+    if(region)regions.set(geometry,{ids:region.ids.slice(),selected:region.selected,hidden:new Set(),only:false});
+    try{
+      if(mask){copy.userData.scultaMask=mask.slice();this.updateSculptMaskDisplay(copy);}
+      this.placeRetopoCopy(source,copy);
+      this.insertLibraryMesh(copy);
+    }catch(error){if(!copy.parent)disposeObject(copy);throw error;}
+    return copy.name;
+  }
+
   makeRetopoRestCopy(){
     const source=this.selectedObject,root=this.modelRoot;
     if(!source?.isSkinnedMesh||!root||this.componentMode!=='object'||this.sculptMode||this.retopo)

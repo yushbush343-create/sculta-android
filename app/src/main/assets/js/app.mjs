@@ -241,6 +241,7 @@ function renderSculptPanel() {
   if(!index)el('layer-earlier').disabled=true;
   if(!layers||index>=layers.items.length-1)el('layer-later').disabled=true;
   if(layers?.items.some(entry=>entry.locked))el('layer-bake').disabled=true;
+  el('layer-static-copy').disabled=appBusy||!viewport.canCopyVisibleSculpt();
   el('layer-hint').textContent=levelPreview?'Fine layers are unchanged by coarse sculpting. Return to the highest level to edit them.':lowerLevel?'Switch to the highest subdivision level to add layers.':locked?'Locked layer. Visibility and opacity still work.':opacity===1?'Sculpt at opacity 1. Bake keeps the visible shape and clears the layers.':'Set opacity to 1 or add a new layer to sculpt.';
   renderLevels(canSculpt);
   renderRegions(viewport,appBusy || !active);
@@ -1337,6 +1338,14 @@ el('layer-lock').onclick=()=>{
 };
 el('layer-opacity').onchange=e=>editLayer('opacity',e.target.valueAsNumber);
 el('layer-toggle').onclick=()=>editLayer('toggleVisibility');
+el('layer-static-copy').onclick=()=>{
+  try{
+    if(appBusy)throw Error('Finish the current edit first.');
+    const name=viewport.copyVisibleSculpt();
+    scheduleCheckpoint();
+    notify('Added '+name+'. The original layers and levels are unchanged.');
+  }catch(error){notify(error.message,true);}
+};
 el('sculpt-preset').addEventListener('change', (event) => {
   if (!viewport || event.target.value === 'custom') return;
   try {

@@ -1239,6 +1239,42 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),merged);
    assert.deepEqual(await page.locator('#layer-index option').allTextContents(),['Layer 1']);
    console.log('PASS hidden layer duplicate, weighted merge, exact undo/redo and project reopen');
+   if(process.env.SCULTA_SCULPT_STATIC_COPY==='1'){
+    if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
+    const readCopies=()=>page.evaluate(async()=>{
+     const {layersFor}=await import('/js/sculpt-layers.mjs');
+     const {regions}=await import('/js/regions.mjs');
+     const source=qaView.modelRoot.getObjectByName(window.layerCopySource);
+     const target=qaView.modelRoot.getObjectByName(window.layerCopySource+'-sculpt-copy');
+     const read=m=>m&&{points:Array.from(m.geometry.attributes.position.array),indices:Array.from(m.geometry.index.array),
+      layers:layersFor.get(m)?.items.map(l=>l.name),mask:Array.from(m.userData.scultaMask??[]),
+      sets:Array.from(regions.get(m.geometry)?.ids??[])};
+     return {source:read(source),target:read(target)};
+    });
+    await page.evaluate(async()=>{
+     const {regions}=await import('/js/regions.mjs');
+     const m=qaView.selectedObject,g=m.geometry;
+     window.layerCopySource=m.name;
+     m.userData.scultaMask=Float32Array.from({length:g.attributes.position.count},(_,i)=>i%2?.25:.75);
+     qaView.updateSculptMaskDisplay(m);
+     regions.set(g,{ids:new Uint8Array(g.index.count/3).fill(1),selected:1,hidden:new Set(),only:false});
+    });
+    const original=await readCopies();
+    await page.tap('#layer-static-copy');
+    const copy=await readCopies();
+    assert.deepEqual(copy.source,original.source);
+    assert.deepEqual(copy.target,{...original.source,layers:undefined});
+    assert.ok(await page.evaluate(()=>qaView.captureRemesh(false).parts[0].indices.length>0),'The duplicate is ready for topology tools without baking.');
+
+    await page.tap('#undo-button');assert.deepEqual(await readCopies(),original);
+    await page.tap('#redo-button');assert.deepEqual(await readCopies(),copy);
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.waitForFunction(()=>Boolean(window.snapshot));
+    await page.evaluate(()=>onNativeImport('static-sculpt-copy.scultaproject','',snapshot));
+    assert.deepEqual(await readCopies(),copy);
+    console.log('PASS static sculpt copy keeps visible positions and masks without baking the original layer stack');
+   }
   }
   if(process.env.SCULTA_MULTIRES_LAYERS==='1'){
    await page.evaluate(()=>loadAdaptiveFixture(false));await page.tap('#run-button');
