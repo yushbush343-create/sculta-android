@@ -1039,6 +1039,17 @@ with sync_playwright() as p:
     high_rig=os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG')=='1'
     if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1' or high_rig:
         density,quad_count=('64',2312) if high_rig else ('36',686)
+        if os.environ.get('SCULTA_DETAIL_RIG_PROFILE')=='1':
+            page.evaluate("""async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const prepare=ScultaViewport.prototype.captureRetopoRig;
+              ScultaViewport.prototype.captureRetopoRig=function(...args){
+                const begin=performance.now();
+                try{return prepare.apply(this,args);}
+                finally{window.cageBindMainTime=performance.now()-begin;}
+              };
+            }""")
+
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         page.evaluate('''async ()=>{
@@ -1066,9 +1077,43 @@ with sync_playwright() as p:
         expect(page.locator('#cage-report')).to_contain_text(f'{quad_count}/{quad_count} quads')
         click('apply')
         expect(page.locator('[data-cage=insert-rig]')).to_be_enabled()
+        worker_skin=os.environ.get('SCULTA_DETAIL_RIG_WORKER')=='1'
+        if worker_skin:
+            page.evaluate("""async()=>{
+              const {ScultaViewport}=await import('/js/viewport.mjs');
+              const capture=ScultaViewport.prototype.captureRetopoRig;
+              ScultaViewport.prototype.captureRetopoRig=function(mesh,...args){
+                const result=capture.call(this,mesh,...args);
+                if(window.cageSkinMode==='stale')this.retopoRigSource(mesh)[0].geometry.attributes.skinWeight.needsUpdate=true;
+                return result;
+              };
+              window.cageSkinJobs=0;
+              const post=Worker.prototype.postMessage;
+              Worker.prototype.postMessage=function(data,...args){
+                if(data?.skin){
+                  window.cageSkinJobs++;
+                  if(window.cageSkinMode==='malformed'){
+                    queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{data:{skin:{skinWeights:new Float32Array(4)}}})));
+                    return;
+                  }
+                }
+                return post.call(this,data,...args);
+              };
+            }""")
+            for mode,text in [('malformed','Invalid projected skin weights'),('stale','Source attributes changed')]:
+                page.evaluate('mode=>window.cageSkinMode=mode',mode)
+                click('insert-rig')
+                expect(page.locator('#toast')).to_contain_text(text)
+                expect(scene.filter(has_text='QuadCage-rig')).to_have_count(0)
+            page.evaluate('window.cageSkinMode=null')
         click('insert-rig')
         copy=scene.filter(has_text='QuadCage-rig')
+        if os.environ.get('SCULTA_DETAIL_RIG_PROFILE')=='1':
+            print('High-detail bind main-thread capture (ms):',page.evaluate('cageBindMainTime'),flush=True)
         expect(copy).to_have_count(1)
+        if worker_skin:
+            assert page.evaluate('cageSkinJobs')==3,'Reject two bad replies and run a fresh dense-weight job.'
+            print('PASS worker rejects malformed and stale skin transfers atomically',flush=True)
         page.select_option('#workspace','animate')
         copy.tap()
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES')

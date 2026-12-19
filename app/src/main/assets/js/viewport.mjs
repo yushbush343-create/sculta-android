@@ -3065,7 +3065,7 @@ export class ScultaViewport {
     return matches.length===1?matches[0]:null;
   }
 
-  prepareRetopoRig(mesh,geometry){
+  captureRetopoRig(mesh,geometry){
     const found=this.retopoRigSource(mesh);
     if(!found)throw Error('Make a rest-pose copy from a character with an editable rig first.');
     const [source,state]=found, rig=createRig(state.rig.bones);
@@ -3087,18 +3087,44 @@ export class ScultaViewport {
       skinIndices[4*i+k]=id??0;skinWeights[4*i+k]=weight;
     }
     const size=new THREE.Box3().setFromBufferAttribute(position).getSize(new THREE.Vector3());
-    const {skinIndices:joints,skinWeights:weights}=transferSkinWeights({positions,indices,skinIndices,skinWeights,
-      boneCount:rig.bones.length},rigPositions(geometry.attributes.position),Math.max(size.x,size.y,size.z)*.12,
-      {normals:geometry.attributes.normal?rigPositions(geometry.attributes.normal):undefined});
-    geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(joints,4));
-    geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
-    const tracks=new Map([...state.tracks].map(([id,track])=>[id,structuredClone(track)]));
-    return skinned=>{
-      const copy=this.buildRigForMesh(skinned,rig,tracks);
-      const nodeIds=new Map(rig.bones.map(({id})=>[state.bones.get(id).uuid,copy.bones.get(id).uuid]));
-      copy.retopoClips=retargetCageClips(this.importedClips,nodeIds);
-      return copy;
+    const target=rigPositions(geometry.attributes.position),normals=geometry.attributes.normal?rigPositions(geometry.attributes.normal):undefined;
+    const maxDistance=Math.max(size.x,size.y,size.z)*.12;
+    const payload={source:{positions,indices,skinIndices,skinWeights,boneCount:rig.bones.length},target,maxDistance,normals};
+    const revision=attr=>attr?.version??attr?.data?.version;
+    const snapshot=[position,skinIndex,skinWeight,original.index].map(attr=>[attr,revision(attr)]);
+    const sourceRig=state.rig,keys=[...state.tracks],clips=this.importedClips.slice();
+    const stillCurrent=()=>this.retopoRigSource(mesh)?.[0]===source&&this.riggedMeshes.get(source)===state&&
+      source.geometry===original&&state.rig===sourceRig&&
+      [original.attributes.position,original.attributes.skinIndex,original.attributes.skinWeight,original.index]
+        .every((attr,i)=>attr===snapshot[i][0]&&revision(attr)===snapshot[i][1])&&
+      state.tracks.size===keys.length&&keys.every(([id,track])=>state.tracks.get(id)===track)&&
+      this.importedClips.length===clips.length&&clips.every((clip,i)=>clip===this.importedClips[i]);
+    const tracks=new Map(keys.map(([id,track])=>[id,structuredClone(track)]));
+    const finish=result=>{
+      const {skinIndices:joints,skinWeights:weights}=result??{},count=geometry.attributes.position.count;
+      if(!(joints instanceof Uint16Array)||!(weights instanceof Float32Array)||
+        joints.length!==count*4||weights.length!==count*4||joints.some(id=>id>=rig.bones.length))
+        throw Error('Invalid projected skin weights.');
+      for(let i=0;i<weights.length;i+=4){
+        const a=weights[i],b=weights[i+1],c=weights[i+2],d=weights[i+3];
+        if(![a,b,c,d].every(w=>Number.isFinite(w)&&w>=0&&w<=1)||Math.abs(a+b+c+d-1)>.001)
+          throw Error('Invalid projected skin weights.');
+      }
+      geometry.setAttribute('skinIndex',new THREE.BufferAttribute(joints,4));
+      geometry.setAttribute('skinWeight',new THREE.BufferAttribute(weights,4));
+      return skinned=>{
+        const copy=this.buildRigForMesh(skinned,rig,tracks);
+        const nodeIds=new Map(rig.bones.map(({id})=>[state.bones.get(id).uuid,copy.bones.get(id).uuid]));
+        copy.retopoClips=retargetCageClips(clips,nodeIds);
+        return copy;
+      };
     };
+    return {payload,stillCurrent,finish};
+  }
+
+  prepareRetopoRig(mesh,geometry){
+    const {payload,finish}=this.captureRetopoRig(mesh,geometry);
+    return finish(transferSkinWeights(payload.source,payload.target,payload.maxDistance,{normals:payload.normals}));
   }
 
   setRetopoClips(state,attach){

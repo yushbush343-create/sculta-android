@@ -2,7 +2,7 @@ import {BufferGeometry,BufferAttribute} from '../vendor/three/build/three.module
 import {generate} from './guided.mjs';
 import {pairSourceTriangles} from './retopo.mjs';
 import {voxelQuadCage} from './voxel-quad-cage.mjs';
-import {transferQuadCageUvs,transferQuadCagePaint} from './region-transfer.mjs';
+import {transferQuadCageUvs,transferQuadCagePaint,transferSkinWeights} from './region-transfer.mjs';
 import {prepareMeshRenderData,packMeshRenderIndices} from './mesh-render-data.mjs';
 
 export function projectGuidedMesh({positions,indices,axis,bands,resolution,strategy='guided',keepRenderSeams=false,faceIds,materialIds,voxelCells=16,voxelMirrorX=false,voxelMirrorAxes=[],voxelRelax=false,voxelFeatureFit=false}){
@@ -53,7 +53,11 @@ export function projectCageAttributes({source,target,maxDistance,paintOnly}){
 if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalScope)
   globalThis.addEventListener('message',event=>{
     try{
-      if(event.data?.texture){
+      if(event.data?.skin){
+        const {source,target,maxDistance,normals}=event.data.skin;
+        const result=transferSkinWeights(source,target,maxDistance,{normals});
+        globalThis.postMessage({skin:result},[result.skinIndices.buffer,result.skinWeights.buffer]);
+      }else if(event.data?.texture){
         const result=projectCageAttributes(event.data.texture);
         const transfer=[result.positions.buffer,result.indices.buffer];
         if(result.normals)transfer.push(result.normals.buffer);

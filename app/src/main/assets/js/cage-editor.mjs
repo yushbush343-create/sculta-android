@@ -43,7 +43,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
     const previous=view.closedCage;
     const {undo,redo}=previous?.mesh===mesh && previous.valid() ? previous.history : {undo:[],redo:[]};
     view.closedCage=null;
-    let moving=false, auto=false, preview=null, paired=null, guideJob=null,stressFrame=0;
+    let moving=false, auto=false, preview=null, paired=null, guideJob=null,guideCleanup=null,stressFrame=0;
     const axis=el('axis'),tool=el('tool'),bent=el('bent');
     axis.selectedIndex=cage.bands?.axis??1;
     tool.selectedIndex=0;
@@ -178,10 +178,12 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       commit(from.pop(),[],false);
       return true;
     }
-    function stopGuide(){
+    function stopGuide(abandoned=true){
       if(!guideJob)return;
       guideJob.terminate();
       guideJob=null;
+      const cleanup=guideCleanup;guideCleanup=null;
+      if(abandoned)cleanup?.();
     }
     const sameIds=(saved,live)=>live?.length===saved?.length&&(!saved||saved.every((id,i)=>id===live[i]));
     const sameFaceIds=saved=>sameIds(saved,regions.get(geometry)?.ids);
@@ -225,23 +227,23 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         ()=>strategy!=='pairing'||sameFaceIds(faceIds)&&sameMaterialIds(materialIds));
     }
 
-    function runCageWorker(message,transfer,apply,stillCurrent=()=>true){
+    function runCageWorker(message,transfer,apply,stillCurrent=()=>true,onAbandon){
       const position=geometry.attributes.position,index=geometry.index;
       const revision=a=>a?.isInterleavedBufferAttribute?a.data.version:a?.version;
       const version=revision(position),indexVersion=revision(index),posArray=position.array,indexArray=index?.array;
       const worker=new Worker(new URL('./guided-quad-worker.mjs',import.meta.url),{type:'module'});
-      guideJob=worker;
+      guideJob=worker;guideCleanup=onAbandon;
       const finish=({data})=>{
         if(guideJob!==worker)return;
-        stopGuide();
+        stopGuide(false);
         if(view.retopo?.mesh!==mesh||mesh.geometry!==geometry||geometry.attributes.position!==position||
            position.array!==posArray||revision(position)!==version||geometry.index!==index||index?.array!==indexArray||
-           revision(index)!==indexVersion)return draw();
-        if(!stillCurrent()){draw();return notify('Source attributes changed. Project again.',true);}
+           revision(index)!==indexVersion){onAbandon?.();return draw();}
+        if(!stillCurrent()){onAbandon?.();draw();return notify('Source attributes changed. Project again.',true);}
         try{
           if(data?.error)throw Error(data.error);
           apply(data);
-        }catch(error){if(view.retopo?.mesh===mesh)draw();notify(error.message,true);}
+        }catch(error){onAbandon?.();if(view.retopo?.mesh===mesh)draw();notify(error.message,true);}
       };
       worker.onmessage=finish;
       worker.onerror=worker.onmessageerror=()=>finish({data:{error:'Could not finish the cage operation.'}});
@@ -356,8 +358,9 @@ export function bindCage(getViewport,notify,checkpoint,create) {
           base.name=withRig?'QuadCage-rig':'QuadCage';
           base.userData.scultaQuadPanels=true;
           if(action==='insert'||withRig){
-            try{
-              const prepareRig=withRig?view.prepareRetopoRig(mesh,geometry):undefined;
+            let disposed=false;
+            const cleanup=()=>{if(!disposed&&!base.parent){disposed=true;geometry.dispose();base.material.dispose();}};
+            const insert=prepareRig=>{
               view.placeRetopoCopy(mesh,base);
               const stem=base.name;
               for(let i=2;view.modelRoot.getObjectByName(base.name);i++)base.name=stem+'-'+i;
@@ -366,10 +369,15 @@ export function bindCage(getViewport,notify,checkpoint,create) {
               view.insertLibraryMesh(base,prepareRig);
               checkpoint();
               notify(withRig?'Added quads with copied weights and editable bone keys.':'Added quads beside the source. Save a project to keep both.');
-            }catch(error){
-              if(!base.parent){geometry.dispose();base.material.dispose();}
-              throw error;
-            }
+            };
+            try{
+              if(withRig&&typeof Worker==='function'){
+                const {payload,stillCurrent,finish}=view.captureRetopoRig(mesh,geometry),{source,target,normals}=payload;
+                const buffers=[source.positions,source.indices,source.skinIndices,source.skinWeights,target,normals]
+                  .filter(Boolean).map(data=>data.buffer);
+                runCageWorker({skin:payload},buffers,data=>insert(finish(data.skin)),stillCurrent,cleanup);
+              }else insert(withRig?view.prepareRetopoRig(mesh,geometry):undefined);
+            }catch(error){cleanup();throw error;}
             return;
           }
           try{await create(base);}
