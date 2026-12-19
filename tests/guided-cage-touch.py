@@ -1157,8 +1157,12 @@ with sync_playwright() as p:
         if not page.locator('#cage-panel').is_visible():page.tap('#cage-toggle')
         if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):page.tap('#cage-panel details > summary')
         page.select_option('#cage-voxel-density',density)
+        if os.environ.get('SCULTA_DETAIL_RIG_SURFACE_FIT')=='1':
+            page.check('#cage-voxel-surface')
         click('voxel')
         expect(page.locator('#cage-report')).to_contain_text(f'{quad_count}/{quad_count} quads')
+        if os.environ.get('SCULTA_DETAIL_RIG_SURFACE_FIT')=='1':
+            expect(page.locator('#toast')).to_contain_text('Cage fitted closer')
         click('apply')
         expect(page.locator('[data-cage=insert-rig]')).to_be_enabled()
         worker_skin=os.environ.get('SCULTA_DETAIL_RIG_WORKER')=='1'
