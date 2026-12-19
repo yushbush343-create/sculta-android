@@ -25,6 +25,21 @@ test('sparse remesh welds exact box seams and preserves volume, masks, and face 
  assert.deepEqual(input.positions,sourcePositions);assert.deepEqual(input.indices,sourceIndices);
 });
 
+test('mixed sparse remesh refuses to silently discard a small face set',async()=>{
+ const g=new T.BoxGeometry(2,2,2,8,8,8),faceIds=new Uint8Array(g.index.count/3).fill(2);
+ faceIds[34]=17;
+ const input={positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv.array,faceIds};
+ const source=faceIds.slice(),options={signMode:'scanline',mixedCells:true};
+ await assert.rejects(sparse.runSparsePreviewInWorker([input],16,20000,true,options),/lost a face set.*finer/i);
+ assert.deepEqual(faceIds,source);
+ for(const [resolution,mixedCells] of [[16,false],[24,true]]){
+  const out=await sparse.runSparsePreviewInWorker([input],resolution,20000,true,{...options,mixedCells});
+  assert.deepEqual(new Set(out.faceIds),new Set([2,17]));
+  assert.ok(Math.abs(out.volume-8)<1e-5);
+  assert.equal(out.uv.length,out.positions.length/3*2);
+ }
+});
+
 test('sparse option refuses fusion, open meshes, and outputs over the requested count',()=>{
  const input=box();
  assert.throws(()=>sparse.runSparseRemesh([input,input],16,20000),/one closed mesh/i);

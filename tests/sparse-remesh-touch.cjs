@@ -126,6 +126,47 @@ const server=http.createServer((req,res)=>{
    }
    throw Error('No export snapshot arrived.');
   };
+  if(process.env.SCULTA_SPARSE_SMALL_FACE_SET==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+    const g=new T.BoxGeometry(2,2,2,8,8,8);
+    const source=new T.Mesh(g,new T.MeshStandardMaterial());
+    source.name='FaceSetBox';
+    const packed=new Uint8Array(await new GLTFExporter().parseAsync(source,{binary:true}));
+    await onNativeImport('FaceSetBox.glb','model/gltf-binary',btoa(Array.from(packed,v=>String.fromCharCode(v)).join('')));
+   });
+   await page.tap('#run-button');
+   await page.locator('.scene-item').filter({hasText:'FaceSetBox'}).first().tap();
+   await page.tap('#sculpt-mode-toggle');
+   await page.evaluate(async()=>{
+    const {regions}=await import('/js/regions.mjs');
+    const g=qaView.selectedObject.geometry,ids=new Uint8Array(g.index.count/3).fill(2);
+    ids[34]=17;regions.set(g,{ids,selected:17,hidden:new Set(),only:false});
+    window.readFaceSets=()=>Array.from(regions.get(qaView.selectedObject.geometry).ids);
+   });
+   const capture=async()=>({geometry:await read(),ids:await page.evaluate(()=>readFaceSets())});
+   const original=await capture();
+   await page.tap('#remesh-open');await page.selectOption('#remesh-method','sparse');
+   await page.selectOption('#remesh-sign-mode','scanline');
+   await page.selectOption('#remesh-density','16');await page.check('#remesh-mixed-cells');
+   await page.tap('#remesh-preview');
+   await page.locator('#remesh-result').filter({hasText:/lost a face set.*unchanged/i}).waitFor();
+   assert.ok(await page.locator('#remesh-apply').isHidden());
+   assert.deepEqual(await capture(),original);
+   await page.selectOption('#remesh-density','24');
+   await page.tap('#remesh-preview');await page.locator('#remesh-result').filter({hasText:/Watertight/}).waitFor();
+   await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
+   const edited=await capture();assert.deepEqual(new Set(edited.ids),new Set([2,17]));
+   await page.tap('#undo-button');assert.deepEqual(await capture(),original);
+   await page.tap('#redo-button');assert.deepEqual(await capture(),edited);
+   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
+   await page.evaluate(()=>onNativeImport('Sparse-face-sets.scultaproject','',snapshot));
+   assert.deepEqual(await capture(),edited);
+   assert.deepEqual(errors,[]);
+   console.log('PASS small face set: atomic refusal at 16 cells; retained at 24 with exact history and reopen');
+   return;
+  }
   if(process.env.SCULTA_SPARSE_MIXED_CELLS==='1'||process.env.SCULTA_SPARSE_HIERARCHICAL==='1'){
    const hierarchical=process.env.SCULTA_SPARSE_HIERARCHICAL==='1';
    const combined=hierarchical&&process.env.SCULTA_SPARSE_MIXED_CELLS==='1';

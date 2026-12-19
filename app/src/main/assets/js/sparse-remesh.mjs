@@ -48,6 +48,8 @@ function removeCoincidentCornerFaces(part){
   kept.push(i/3);
  }
  if(kept.length*3===indices.length)return part;
+ if(faceIds&&new Set(kept.map(i=>faceIds[i])).size!==new Set(faceIds).size)
+   throw Error('Coincident corners would remove an entire face set.');
  if(materialIds&&new Set(kept.map(i=>materialIds[i])).size!==new Set(materialIds).size)
    throw Error('Coincident corners would remove an entire material region.');
  const packed=new Uint32Array(kept.length*3);
@@ -101,6 +103,8 @@ function projectAttributes({parts,uvCharts,resolution,projectionBudget,projectio
  const output={...surface,resolution};
  const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds||p.materialIds)?createSurfaceProjection(parts,projectionBudget):undefined);
  transferRegions(parts,output,context);
+ if(parts[0].faceIds&&new Set(output.faceIds).size!==new Set(parts[0].faceIds).size)
+  throw new SparseCapacityError('Sparse remesh lost a face set. Try a finer grid or turn off detail reduction.');
  if(uvCharts){
   transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds,rejectCollapsedUv});
   if(uvCharts.internalSeams)output.wrappedUvSeams=uvCharts.internalSeams;
