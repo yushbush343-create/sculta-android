@@ -567,6 +567,12 @@ const server=http.createServer((req,res)=>{
    await page.locator('#remesh-result').filter({hasText:/Watertight/i}).waitFor().catch(async error=>{
     throw Error(await page.locator('#remesh-result').textContent(),{cause:error});
    });
+   if(process.env.SCULTA_WRAPPED_HINT==='1'){
+    const advisory=await page.locator('#remesh-result').textContent();
+    assert.match(advisory,/Wrapped UV seams detected/);
+    if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/Mixed cells can shift textures/);
+    assert.equal(await page.locator('#remesh-apply').isEnabled(),true);
+   }
    await page.tap('#remesh-apply');
    await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const after=await read();

@@ -137,7 +137,12 @@ export function bindRemeshPanel(getView, notify, protectScene) {
           (data.hierarchicalStats.compactedBlocks?` · ${data.hierarchicalStats.compactedBlocks} compact field blocks`:''):'';
         const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
-        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%`);
+        const uvNotice=data.wrappedUvSeams
+          ? ' · Wrapped UV seams detected. '+(data.mixedCells
+            ? 'Mixed cells can shift textures; compare with Mixed-size surface cells off.'
+            : 'Check texture alignment before applying.')
+          : '';
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvNotice}`);
       };
       // The preview snapshots own these arrays. Apply checks the live geometry versions,
       // while retaining the attribute snapshots to detect in-place paint and UV changes.

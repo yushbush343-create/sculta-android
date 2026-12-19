@@ -75,7 +75,10 @@ function projectAttributes({parts,uvCharts,resolution,projectionBudget,projectio
  const output={...surface,resolution};
  const context=projection??(uvCharts||parts.some(p=>p.mask||p.colors||p.faceIds||p.materialIds)?createSurfaceProjection(parts,projectionBudget):undefined);
  transferRegions(parts,output,context);
- if(uvCharts)transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds});
+ if(uvCharts){
+  transferSparseUv(parts[0],output,uvCharts,retainedCharts,{projection:context,copySourceColors:!!parts[0].materialIds});
+  if(uvCharts.internalSeams)output.wrappedUvSeams=uvCharts.internalSeams;
+ }
  if(context)output.projectionStats=context.stats();
  emit({stage:'attributes',completed:1,total:1});
  return output;
