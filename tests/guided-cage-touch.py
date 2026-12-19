@@ -423,3 +423,33 @@ with sync_playwright() as p:
             click('undo')
             expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
             print('PASS paired a non-convex torus into quads without filling its hole')
+    if os.environ.get('SCULTA_RETOPO_PAIR_RECLAIM')=='1':
+        page.wait_for_selector('#run-button:enabled')
+        page.once('dialog',lambda d:d.accept())
+        page.evaluate('''async ()=>{
+          const T=await import('/vendor/three/build/three.module.js');
+          const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
+          const geometry=new T.BufferGeometry();
+          geometry.setAttribute('position',new T.Float32BufferAttribute([
+            .89,.46,0,-.06,1,0,-.72,.7,0,-.92,-.38,0,.03,-1,0,.88,-.48,0
+          ],3));
+          geometry.setIndex([0,1,2,0,2,3,0,3,4,0,4,5]);
+          const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({side:T.DoubleSide}));
+          mesh.name='PatchQA';
+          const bytes=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
+          await window.onNativeImport('PatchQA.glb','model/gltf-binary',btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+        }''')
+        page.tap('#run-button')
+        scene.filter(has_text='PatchQA').first.tap()
+        if not page.locator('#cage-panel').is_visible():
+            page.tap('#cage-toggle')
+        if not page.locator('#cage-panel details').first.evaluate('e=>e.open'):
+            page.tap('#cage-panel details > summary')
+        click('pair')
+        expect(page.locator('#cage-report')).to_contain_text('2/2 quads')
+        click('apply');click('export')
+        assert page.evaluate("atob(window.data).split(String.fromCharCode(10)).filter(s=>s.startsWith('f ')).length")==2
+        click('undo')
+        expect(page.locator('#cage-report')).to_contain_text('0/0 quads')
+        assert not errors,errors
+        print('PASS paired all four triangles via one local reassignment')

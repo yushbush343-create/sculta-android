@@ -88,3 +88,18 @@ test('a split render seam is not paired when preserving the original UV charts',
  }).sort();
  assert.deepEqual(orient(paired.renderIndices),orient(geometry.index.array));
 });
+
+test('an unmatched face can reclaim a greedy pairing through a valid three-edge swap',async()=>{
+ const {BufferGeometry,Float32BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {pairSourceTriangles}=await import('../app/src/main/assets/js/retopo.mjs');
+ const geometry=new BufferGeometry();
+ geometry.setAttribute('position',new Float32BufferAttribute([
+   .89,.46,0,-.06,1,0,-.72,.7,0,-.92,-.38,0,.03,-1,0,.88,-.48,0
+ ],3));
+ geometry.setIndex([0,1,2,0,2,3,0,3,4,0,4,5]);
+ const draft=pairSourceTriangles(geometry,{keepRenderSeams:true});
+ assert.equal(inspect(draft).quads,2);
+ assert.equal(inspect(draft).winding,0);
+ assert.equal(draft.renderIndices.length,geometry.index.count);
+ assert.deepEqual(pairSourceTriangles(geometry,{keepRenderSeams:true}),draft);
+});

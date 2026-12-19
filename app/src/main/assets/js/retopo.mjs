@@ -138,10 +138,38 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false}={}){
     candidates.push({aFace,bFace,corners,original,score:dot+diagonal/perimeter});
   }
   candidates.sort((a,b)=>b.score-a.score||a.aFace-b.aFace||a.bFace-b.bFace);
-  const selected=new Map(),used=new Set();
-  for(const {aFace,bFace,corners,original} of candidates){
-    if(used.has(aFace)||used.has(bFace))continue;
-    used.add(aFace);used.add(bFace);selected.set(aFace,{corners,original});
+  const adjacent=faces.map(()=>[]),matched=Array(faces.length).fill(null);
+  const other=(choice,face)=>choice.aFace===face?choice.bFace:choice.aFace;
+  const assign=choice=>{matched[choice.aFace]=matched[choice.bFace]=choice;};
+  for(const choice of candidates){
+    const {aFace,bFace}=choice;
+    adjacent[aFace].push(choice);adjacent[bFace].push(choice);
+    if(!matched[aFace]&&!matched[bFace])assign(choice);
+  }
+  // Reclaim two unmatched ends by replacing one greedy pair with two valid pairs.
+  // Every triangle has at most three edge neighbors, so this pass stays linear.
+  for(let face=0;face<faces.length;face++){
+    if(matched[face])continue;
+    let best=null;
+    for(const first of adjacent[face]){
+      const near=other(first,face),middle=matched[near];
+      if(!middle)continue;
+      const far=other(middle,near);
+      for(const last of adjacent[far]){
+        const end=other(last,far);
+        if(end===face||matched[end])continue;
+        const score=first.score+last.score-middle.score;
+        if(!best||score>best.score)best={first,last,score};
+      }
+    }
+    if(best){assign(best.first);assign(best.last);}
+  }
+  const used=new Set(),selected=new Map();
+  for(let face=0;face<faces.length;face++){
+    const choice=matched[face];
+    if(!choice)continue;
+    used.add(face);
+    if(choice.aFace===face)selected.set(face,choice);
   }
   const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i).corners]:used.has(i)?[]:[f])};
   inspect(draft);
