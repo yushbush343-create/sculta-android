@@ -31,14 +31,51 @@ export function matchValidatedMirrorFaces(positions,faces,{axis='x',offset=0,tol
  for(let i=0;i<relative.length;i++)relative[i]/=scale;
  const spatial=new SculptSpatialIndex(relative,radius), partner=new Uint32Array(positions.length/3);
  const onPlane=new Uint8Array(partner.length);
+ let fans,comparisons=0;
+ function incidentFans(){
+  const list=Array.from({length:partner.length},()=>[]);
+  for(const f of triangles)for(let k=0;k<3;k++)list[f[k]].push([f[(k+1)%3],f[(k+2)%3]]);
+  return list;
+ }
+ function nearReflection(from,to){
+  let distance=0;
+  for(let k=0;k<3;k++){
+   const d=(k===lane?-relative[from*3+k]:relative[from*3+k])-relative[to*3+k];
+   distance+=d*d;
+  }
+  return distance<radius*radius;
+ }
+ function matchesFan(source,target){
+  if(!source.length||source.length!==target.length||source.length>64)return false;
+  const taken=new Set();
+  for(const [a,b] of source){
+   let choice=-1;
+   for(let i=0;i<target.length;i++)if(!taken.has(i)){
+    if(++comparisons>100000)throw new Error('Ambiguous mirrored vertex: seam check reached its comparison limit.');
+    const [c,d]=target[i];
+    if(nearReflection(a,d)&&nearReflection(b,c)){
+     if(choice!==-1)return false;
+     choice=i;
+    }
+   }
+   if(choice===-1)return false;
+   taken.add(choice);
+  }
+  return true;
+ }
  for(let v=0;v<partner.length;v++){
   const center=Array.from(relative.subarray(3*v,3*v+3));center[lane]=-center[lane];
-  const matches=spatial.query(center,radius);
+  let matches=spatial.query(center,radius);
   if(!matches.length)throw new Error('Missing mirrored vertex.');
-  if(matches.length!==1)throw new Error('Ambiguous mirrored vertex.');
+  if(matches.length>16)throw new Error('Ambiguous mirrored vertex.');
+  if(matches.length>1){
+   fans??=incidentFans();
+   matches=matches.filter(j=>matchesFan(fans[v],fans[j]));
+   if(matches.length!==1)throw new Error('Ambiguous mirrored vertex.');
+  }
   partner[v]=matches[0];onPlane[v]=Number(matches[0]===v);
  }
- if(partner.some((v,i)=>partner[v]!==i))throw new Error('Mirror partners are not mutually unique.');
+ if(partner.some((v,i)=>partner[v]!==i))throw new Error('Ambiguous mirrored vertex partners are not mutually unique.');
  const oriented=new Set(triangles.map(([a,b,c])=>orientedFaceKey(a,b,c)));
  for(const [a,b,c] of triangles)if(!oriented.has(orientedFaceKey(partner[a],partner[c],partner[b])))
   throw new Error('Missing mirrored face connectivity or reversed winding.');

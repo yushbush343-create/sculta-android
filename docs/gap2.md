@@ -98,6 +98,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Cap each live adaptive undo delta at 1 MiB of typed-array payload, counting both edit directions and every attribute. Refuse the edit before changing the mesh. Chromium’s 19,600-vertex simulated oversized-delta test verifies the refusal is atomic; ordinary dense refine still passes.~~
 - [x] ~~Preserve UV0 and UV1 independently through refine, worker transfer, delta undo, save and export, while checking both chart orientations and protecting boundaries. Chromium verified textured refinements on 25 and 5,041 vertices; Blender reopened the GLB with its embedded texture using the second UV map. Reject tertiary UV sets.~~
 - [x] ~~Validate worker replies before applying topology: enforce operation groups/caps, bounded triangle indices, finite buffers, matching mask and paint/UV attributes, and render-buffer shape. Chromium verifies a malformed result cannot change geometry.~~
+- [x] ~~Disambiguate coincident mirrored seam vertices only when their reflected, oriented incident faces yield unique matches. Bound fan comparisons, reject indistinguishable charts, and verify a live UV seam fixture retains both seam edges and UVs after paired refine and reopening.~~
 - [ ] Verify native Android behavior and expand beyond two UV sets or two mirror axes only with safety coverage.
 - [ ] Extend support beyond indexed static meshes with one UV set and no symmetry.
 - [ ] Extend attribute support and integrate dynamic topology into viewport.
@@ -114,5 +115,5 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Package updated QA build from `50fbedd5fe04506e6c7fe48bde5ff0cc21485c50` (versionCode 8).~~ Same side-by-side app ID and signer as the previous QA build; label, version and app ID are QA-only overrides. APK SHA-256 `07a665258a30e87ab85ab44f433e54fa12fb622ac6a08e4c879cd05b070e7fdd`. Verify four Android JVM tests, signature, alignment and all 132 packaged assets. A 100-vertex saved fixture with UV1 texture and RGBA passed two-axis refine, exact undo/redo and reopening in Chromium.
 - [ ] Install and exercise adaptive refine, file picker, performance and launch on the physical Tecno. No device was attached.
 
-Current verification: 629/629 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
+Current verification: 631/631 Node tests; experimental adaptive refine is integrated for supported static meshes; on-device acceptance and larger-mesh budgets remain open. Generated assets excluded from commits.
 

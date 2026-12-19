@@ -3,8 +3,9 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
 const {chromium}=require('playwright-core');
 const segments=Number(process.env.SCULTA_MIRROR_SEGMENTS??5);
 const axes=Number(process.env.SCULTA_MIRROR_AXES??1);
+const seams=process.env.SCULTA_MIRROR_SEAMS==="1",charts=seams?2:1;
 assert.ok([1,2].includes(axes));
-assert.ok(Number.isInteger(segments)&&segments>=5&&(1<<axes)*segments*segments<=20000);
+assert.ok(Number.isInteger(segments)&&segments>=5&&(1<<axes)*charts*segments*segments<=20000);
 const assets=path.resolve(__dirname,'../app/src/main/assets'), mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{
  const p=path.join(assets,req.url==='/'?'index.html':req.url);
@@ -19,22 +20,26 @@ const server=http.createServer((req,res)=>{
   page.setDefaultTimeout(12000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({n,axes})=>{
+  await page.evaluate(async ({n,axes,charts})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
    const set=ScultaViewport.prototype.setSculptMode;
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaMirrorView=this;return set.apply(this,a);};
-   const p=[],i=[],copies=1<<axes;
-   for(let side=0;side<copies;side++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-    const sx=side&1?-1:1,sy=side&2?-1:1;
-    p.push(sx*(.5+x/(n-1)),axes===2?sy*(.5+y/(n-1)):y/(n-1)-.5,0);
-   }
-   for(let side=0;side<copies;side++)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
-    const a=side*n*n+y*n+x,b=a+1,c=a+n+1,d=a+n;
-    if(side===1||side===2)i.push(a,c,b,a,d,c);else i.push(a,b,c,a,c,d);
-   }
+   const p=[],i=[],uv=[],copies=1<<axes;
+   for(let side=0;side<copies;side++)for(let chart=0;chart<charts;chart++)
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+     const sx=side&1?-1:1,sy=side&2?-1:1;
+     p.push(sx*(.5+chart+x/(n-1)),axes===2?sy*(.5+y/(n-1)):y/(n-1)-.5,0);
+     uv.push(chart?1-x/(n-1):x/(n-1),y/(n-1));
+    }
+   for(let side=0;side<copies;side++)for(let chart=0;chart<charts;chart++)
+    for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
+     const a=(side*charts+chart)*n*n+y*n+x,b=a+1,c=a+n+1,d=a+n;
+     if(side===1||side===2)i.push(a,c,b,a,d,c);else i.push(a,b,c,a,c,d);
+    }
    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(i);g.computeVertexNormals();
+   if(charts>1)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({side:T.DoubleSide}));mesh.name='Mirror fixture';
    const data=new Uint8Array(await new GLTFExporter().parseAsync(mesh,{binary:true}));
    await onNativeImport('Mirror.glb','model/gltf-binary',btoa(Array.from(data,v=>String.fromCharCode(v)).join('')));
@@ -48,7 +53,7 @@ const server=http.createServer((req,res)=>{
     if(axes===2)buildAdaptiveMirror(mesh,{axis:'y'});
     return buildAdaptiveMirror(mesh).partner.length;
    };
-  },{n:segments,axes});
+  },{n:segments,axes,charts});
   await page.tap('#run-button');await page.locator('.scene-item').filter({hasText:'Mirror'}).first().tap();
   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
   await page.check('#sculpt-symmetry-x');
@@ -60,14 +65,15 @@ const server=http.createServer((req,res)=>{
   };
   const read=()=>page.evaluate(()=>{
    const g=qaMirrorView.selectedObject.geometry;
-   return {p:Array.from(g.attributes.position.array),i:Array.from(g.index.array)};
+   return {p:Array.from(g.attributes.position.array),i:Array.from(g.index.array),uv:Array.from(g.attributes.uv?.array??[])};
   });
   assert.equal(await page.locator('#sculpt-adaptive-detail').count(),1,'Adaptive refine needs a detail control.');
   await page.selectOption('#sculpt-adaptive-detail','fine');
+  if(seams)await page.locator('#sculpt-radius').evaluate(e=>{e.value='.2';e.dispatchEvent(new Event('input',{bubbles:true}));});
   const radius=await page.locator('#sculpt-radius').inputValue();
   const rest=await read();await dab();const before=await read();
   assert.notDeepEqual(before.p,rest.p);
-  assert.equal(await page.evaluate(()=>mirrorCheck()),(1<<axes)*segments*segments);
+  assert.equal(await page.evaluate(()=>mirrorCheck()),(1<<axes)*charts*segments*segments);
   assert.equal(await page.locator('#sculpt-adaptive').isEnabled(),true,'Supported mirror axes should allow grouped refine.');
   await page.evaluate(()=>{
    const button=document.querySelector('#sculpt-adaptive'), status=document.querySelector('#sculpt-adaptive-status');
@@ -89,6 +95,16 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('#sculpt-radius').inputValue(),radius);
   const edited=await read();
   assert.notEqual(edited.i.length,before.i.length);
+  if(seams&&segments===5){
+   const end=segments*segments;
+   for(let side=0;side<(1<<axes);side++)for(let row=0;row<segments;row++){
+    const a=side*2*end+row*segments+segments-1,b=side*2*end+end+row*segments;
+    for(const id of [a,b]){
+     assert.deepEqual(edited.p.slice(id*3,id*3+3),before.p.slice(id*3,id*3+3));
+     assert.deepEqual(edited.uv.slice(id*2,id*2+2),before.uv.slice(id*2,id*2+2));
+    }
+   }
+  }
   assert.equal(await page.evaluate(()=>mirrorCheck()),edited.p.length/3);
   await page.tap('#undo-button');assert.deepEqual(await read(),before);
   await page.tap('#redo-button');assert.deepEqual(await read(),edited);

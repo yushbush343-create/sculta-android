@@ -136,3 +136,20 @@ test('two-axis scheduling refuses partial edits and protects a masked fourth par
  assert.equal(protectedMesh.operations,0);assert.equal(protectedMesh.mesh,mesh);
  assert.throws(()=>adaptive.tessellateMirroredSculptRegion(mesh,{...opts,mirror:{axes:[{axis:'x'},{axis:'x'}]}}),/distinct mirror axes/i);
 });
+
+function chartSeam(overlapping=false){
+ const p=[1,0,0,2,0,0,2,1,0,1,1,0];
+ const q=overlapping?p:[.5,0,0,1,0,0,1,1,0,.5,1,0];
+ const positive=[...p,...q];
+ const reflected=positive.map((v,i)=>i%3===0?-v:v);
+ return {positions:Float32Array.from([...positive,...reflected]),
+  indices:Uint32Array.from([0,1,2,0,2,3,4,5,6,4,6,7,8,10,9,8,11,10,12,14,13,12,15,14])};
+}
+test('mirror pairs coincident seam vertices only when their oriented face neighborhoods distinguish them',()=>{
+ const mesh=chartSeam(),info=buildAdaptiveMirror(mesh);
+ assert.deepEqual(Array.from(info.partner),Array.from({length:16},(_,i)=>i^8));
+ assert.deepEqual(mesh,chartSeam());
+});
+test('indistinguishable overlapping mirror charts remain blocked',()=>{
+ assert.throws(()=>buildAdaptiveMirror(chartSeam(true)),/ambiguous mirrored vertex/i);
+});
