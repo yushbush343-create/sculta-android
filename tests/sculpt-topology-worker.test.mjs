@@ -270,3 +270,23 @@ test('packed adaptive requests transfer half-size indices and match the exact le
  validateTopologyWorkerResult(result,mesh,options);
  client.dispose();
 });
+
+test('prewarming only starts one worker and defers data transfer until an actual refine',async()=>{
+ const ports=[],client=new SculptTopologyWorker(()=>{
+  const worker=new TestWorker();ports.push(worker);return worker;
+ });
+ assert.equal(client.prewarm(),true);
+ assert.equal(client.prewarm(),true);
+ assert.equal(ports.length,1);
+ assert.equal(ports[0].packet,undefined);
+ const job=client.run(square(),options);
+ assert.equal(ports.length,1);
+ assert.ok(ports[0].packet.mesh);
+ ports[0].answer({id:ports[0].packet.id,result:runTopologyJob(ports[0].packet)});
+ assert.equal((await job).operations,2);
+ client.dispose();
+ assert.equal(client.prewarm(),false);
+ const broken=new SculptTopologyWorker(()=>{throw Error('no worker');});
+ assert.equal(broken.prewarm(),false);
+ await assert.rejects(broken.run(square(),options),/no worker/i);
+});

@@ -21,6 +21,11 @@ export class SculptTopologyWorker {
   port.addEventListener('error',broken);port.addEventListener('messageerror',broken);
   return port;
  }
+ prewarm(){
+  if(this.#disposed)return false;
+  try{this.#worker??=this.#connect();return true;}
+  catch{return false;}
+ }
  async run(mesh,options){
   if(this.#disposed)throw new Error('Topology worker is disposed.');
   if(this.#job)throw new Error('A topology job is already running.');

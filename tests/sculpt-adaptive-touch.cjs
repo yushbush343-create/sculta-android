@@ -8,6 +8,7 @@ const rgba=process.env.SCULTA_ADAPTIVE_RGBA==="1";
 const rgb=rgba||process.env.SCULTA_ADAPTIVE_RGB==="1";
 const width=rgba?4:3;
 const profile=process.env.SCULTA_ADAPTIVE_PROFILE==="1";
+const trackWorkerWarm=process.env.SCULTA_TOPOLOGY_PREWARM==="1";
 const segments=Number(process.env.SCULTA_ADAPTIVE_SEGMENTS??4);
 assert.ok(Number.isInteger(segments)&&segments>=4&&segments<=100);
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm'};
@@ -27,7 +28,7 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.locator('.scene-item').first().waitFor();
-  await page.evaluate(async ({segments,profile,rgb,textured,width,uv1,packedWire})=>{
+  await page.evaluate(async ({segments,profile,trackWorkerWarm,rgb,textured,width,uv1,packedWire})=>{
    const T=await import('/vendor/three/build/three.module.js');
    const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
    const {ScultaViewport}=await import('/js/viewport.mjs');
@@ -39,6 +40,20 @@ const server=http.createServer((req,res)=>{
       window.adaptiveWire={bytes:indices.byteLength,length:indices.length,owned:transfer.includes(indices.buffer)};
      }
      return post.call(this,packet,transfer);
+    };
+   }
+   if(trackWorkerWarm){
+    const Native=window.Worker;
+    window.topologyPrewarm={created:0,packets:0};
+    window.Worker=class extends Native{
+     constructor(...args){
+      super(...args);this.isTopology=String(args[0]).endsWith('/sculpt-topology-worker.mjs');
+      if(this.isTopology)topologyPrewarm.created++;
+     }
+     postMessage(...args){
+      if(this.isTopology)topologyPrewarm.packets++;
+      return super.postMessage(...args);
+     }
     };
    }
    if(profile){
@@ -174,7 +189,7 @@ const server=http.createServer((req,res)=>{
     await onNativeImport('Smooth-tetra.glb','model/gltf-binary',btoa(String.fromCharCode(...data)));
    };
    await loadAdaptiveFixture(uv1?'secondary':textured?'texture':false,segments,rgb);
-  },{segments,profile,rgb,textured,width,uv1,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
+  },{segments,profile,trackWorkerWarm,rgb,textured,width,uv1,packedWire:process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'});
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
   await page.selectOption('#workspace','sculpt');
@@ -876,10 +891,18 @@ const server=http.createServer((req,res)=>{
     observer.observe(status,{childList:true,subtree:true,characterData:true});
    },{capture:true,once:true});
   });
+  if(trackWorkerWarm){
+   for(let i=0;i<80&&!await page.evaluate(()=>topologyPrewarm.created);i++)await page.waitForTimeout(25);
+   assert.deepEqual(await page.evaluate(()=>topologyPrewarm),{created:1,packets:0});
+  }
   await page.tap('#sculpt-adaptive');
   const result=page.locator('#sculpt-adaptive-status').filter({hasText:/Applied|indexed static mesh/});
   await result.waitFor();
   assert.match(await result.textContent(),/Applied/);
+  if(trackWorkerWarm){
+   assert.deepEqual(await page.evaluate(()=>topologyPrewarm),{created:1,packets:1});
+   console.log('PASS topology worker prewarms without sending mesh data before refine');
+  }
   if(process.env.SCULTA_ADAPTIVE_PACKED_WIRE==='1'){
    if(process.env.SCULTA_ADAPTIVE_SOURCE_PATH)fs.writeFileSync(process.env.SCULTA_ADAPTIVE_SOURCE_PATH,
      Buffer.from(await page.evaluate(()=>window.adaptiveSourceGlb)));

@@ -1111,7 +1111,21 @@ export class ScultaViewport {
     }
     this.hasEdits = true;
     this.onEditChange(this.describeEditState());
-    if(!stroke.maskMode&&this.adaptiveAnchor)this.onAdaptiveStrokeReady?.();
+    if(!stroke.maskMode&&this.adaptiveAnchor){
+      const anchor=this.adaptiveAnchor;
+      const warm=()=>{
+        if(this.disposed||!this.sculptMode||this.adaptiveAnchor!==anchor||this.adaptiveJob||
+           this.sculptStroke||this.selectedObject!==mesh)return;
+        try{this.requireAdaptiveMesh(mesh);}
+        catch{return;}
+        if(mesh.geometry.attributes.position.count>20000||mesh.geometry.index.count>120000)return;
+        this.adaptiveWorker??=new SculptTopologyWorker();
+        this.adaptiveWorker.prewarm?.();
+      };
+      if(typeof requestIdleCallback==='function')requestIdleCallback(warm,{timeout:500});
+      else setTimeout(warm,100);
+      this.onAdaptiveStrokeReady?.();
+    }
     return true;
   }
 
