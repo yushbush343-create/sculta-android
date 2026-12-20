@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BoxGeometry,CapsuleGeometry} from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {BoxGeometry,CapsuleGeometry,TorusGeometry} from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {runSparsePreviewInWorker} from '../app/src/main/assets/js/sparse-remesh.mjs';
 
 test('hierarchical mixed cells project two UVs without moving colors or labels into another material region',async()=>{
@@ -86,3 +86,41 @@ for(const channel of ['mask','red','alpha']){
   assert.ok(Math.max(...result[field])>.7);
  });
 }
+
+test('mixed torus keeps its hole and eliminates wrapped UV collapses in both sampling paths',async()=>{
+ const g=new TorusGeometry(.73,.27,12,28),{position,uv}=g.attributes;
+ const part={positions:position.array.map(x=>Math.abs(x)<1e-7?0:x),indices:g.index.array,
+  uv:uv.array,uvAlt:uv.array.map((v,i)=>i%2?v:1-v)};
+ for(const hierarchicalField of [false,true]){
+  const out=await runSparsePreviewInWorker([part],24,hierarchicalField?3400:32000,true,{hierarchicalField,mixedCells:true,signMode:'scanline'});
+  assert.equal(out.wrappedUvCollapsedFaces,0);
+  assert.equal(out.wrappedUvStretchFaces,0);
+  assert.equal(out.indices.length/3,3328);
+  assert.ok(out.sampleDeviation<.002);
+  assert.ok(Math.abs(out.volume-out.originalVolume)<1e-5);
+ }
+});
+
+test('oblique mixed transitions preserve the signed shell, mirrored UV channels and region pairs',async()=>{
+ const {closedShellSignature}=await import('../app/src/main/assets/js/sparse-adaptive-density.mjs');
+ const g=new BoxGeometry(2,1.5,1,6,6,6).rotateY(.31).translate(-2.3,.7,1.1);
+ const {position,uv}=g.attributes;
+ const materialIds=Uint8Array.from({length:g.index.count/3},(_,i)=>Math.floor(i/72)%2);
+ const faceIds=materialIds.map(x=>x+5);
+ const part={positions:position.array,indices:g.index.array,uv:uv.array,
+  uvAlt:uv.array.map((v,i)=>i%2?v:1-v),faceIds,materialIds,materialCount:2};
+ for(const hierarchicalField of [true,false]){
+  const result=await runSparsePreviewInWorker([part],24,12000,true,{mixedCells:true,signMode:'scanline',hierarchicalField});
+  assert.ok(result.mixedCells.fineCells>0&&result.mixedCells.coarseCells>0);
+  assert.ok(result.faceIds.every((v,i)=>v===result.materialIds[i]+5));
+  assert.equal(new Set(result.materialIds).size,2);
+  assert.ok(result.uvAlt.every((v,i)=>Math.abs(v-(i%2?result.uv[i]:1-result.uv[i]))<1e-6));
+  const ids=new Map(),points=[],idx=result.indices.map(v=>{
+   const point=result.positions.slice(v*3,v*3+3),key=point.join(',');
+   if(!ids.has(key)){ids.set(key,ids.size);points.push(...point);}
+   return ids.get(key);
+  });
+  assert.equal(closedShellSignature(Float32Array.from(points),idx),'2:1');
+  assert.ok(Math.abs(result.volume-3)<1e-5);
+ }
+});

@@ -407,6 +407,37 @@ export function runSparseRemesh(parts,resolution,budget,preserve=false,{onProgre
  return finish(job,voxelizeSparseMesh(job.source,options),preserve,options.onProgress);
 }
 
+// Dual vertices around exact-zero lattice lines may project onto the same
+// UV edge. Reuse the field and projection meter for one bounded alternative.
+async function finishMixed(job,band,preserve,emit,prepared){
+ const charts=job.uvCharts;
+ const retry=!prepared.coarseCells&&!job.sharedShells&&charts?.chartCount===1&&charts.internalSeams;
+ if(retry)job.projection??=createSurfaceProjection(job.parts,job.projectionBudget);
+ const result=finish(job,band,preserve,emit,prepared);
+ if(retry&&result.wrappedUvCollapsedFaces>0){
+  try{
+   emit({stage:'surface',completed:0,total:1});
+   const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,
+    candidateCells:band.cells,maxTriangles:Math.min(40000,job.budget*3),includeShellSignature:true});
+   const sourceShape=job.sourceShape??closedShellSignature(job.source.positions,job.source.indices);
+   if(raw.shellSignature===sourceShape){
+    // Keep the full regular pole repair when it fits. Other wrapped charts
+    // keep the triangle savings requested by choosing mixed extraction.
+    const pole=sourceShape==='2:1'&&charts.poleVertices?.length;
+    const target=pole&&raw.indices.length<=job.budget*3?
+     job.budget:result.indices.length/3;
+    const fitted=await fitSparseTriangleBudget(raw,target,band.voxelSize);
+    const alternative=finish({...job,sourceShape},band,preserve,emit,fitted);
+    if(alternative.wrappedUvCollapsedFaces===0&&alternative.wrappedUvStretchFaces<=result.wrappedUvStretchFaces)
+     return {...alternative,...(pole?{poleUvFallback:true}:{wrappedUvFallback:true}),
+      rawTriangles:raw.indices.length/3,sampleDeviation:fitted.sampleDeviation};
+   }
+  }catch(error){if(!(error instanceof SparseCapacityError))throw error;}
+ }
+ return {...result,mixedCells:mixedCellStats(prepared),rawTriangles:prepared.rawTriangles,
+  sampleDeviation:prepared.sampleDeviation};
+}
+
 export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=false,{onProgress,runShard,signMode='winding',adaptiveDensity=false,localShells=false,mixedCells=false,hierarchicalField=false,projectionBudget}={}){
  const auto=resolution==='auto',attemptedResolutions=[];
  for(const cells of auto?[40,24,16]:[resolution]){
@@ -418,53 +449,21 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    if((hierarchicalField||mixedCells)&&!localShells)job.sharedShells=sharedGridShells(job);
    if(hierarchicalField&&!localShells){
     const {band,surface:prepared,sourceShape}=hierarchicalGrid(job.source,job.plan,cells,budget,mixedCells,options.onProgress,mixedCells?mixedRegionSampler(job):undefined);
-    const emit=options.onProgress,charts=job.uvCharts;
-    const canRetry=mixedCells&&!prepared.coarseCells&&!job.sharedShells&&
-      charts?.chartCount===1&&charts.internalSeams&&charts.poleVertices?.length;
-    // The retry uses the already sampled field and the same projection
-    // meter. Keep the original preview unless the alternative actually
-    // repairs both UV maps within the user's existing work/triangle limits.
-    if(canRetry)job.projection??=createSurfaceProjection(job.parts,job.projectionBudget);
-    const common={hierarchicalStats:band.stats,signingWorkers:1,attemptedResolutions,signMode:'scanline'};
-    const result=finish({...job,sourceShape},band,preserve,emit,prepared);
-    if(canRetry&&result.wrappedUvCollapsedFaces>0){
-     try{
-      emit({stage:'surface',completed:0,total:1});
-      const candidate=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,
-        candidateCells:band.cells,maxTriangles:Math.min(40000,budget*3),includeShellSignature:true});
-      if(candidate.shellSignature===sourceShape&&candidate.indices.length>budget*3){
-       // The dual cells can also flatten entire strips along zero-valued
-       // lattice lines. Fit the regular surface to the original preview size
-       // before projecting, using the same region and projection guards.
-       const target=result.indices.length/3;
-       const fitted=await fitSparseTriangleBudget(candidate,target,band.voxelSize);
-       const reduced=finish({...job,sourceShape},band,preserve,emit,fitted);
-       if(reduced.wrappedUvCollapsedFaces===0&&reduced.wrappedUvStretchFaces<=result.wrappedUvStretchFaces)
-        return {...reduced,...common,poleUvFallback:true,rawTriangles:candidate.indices.length/3,
-         sampleDeviation:fitted.sampleDeviation};
-      }else if(candidate.shellSignature===sourceShape){
-       const regular=finish({...job,sourceShape},band,preserve,emit,candidate);
-       if(regular.wrappedUvCollapsedFaces===0&&regular.wrappedUvStretchFaces<=result.wrappedUvStretchFaces)
-        return {...regular,...common,poleUvFallback:true};
-      }
-     }catch(error){if(!(error instanceof SparseCapacityError))throw error;}
-    }
-    return {...result,...common,
-     ...(mixedCells?{mixedCells:mixedCellStats(prepared),rawTriangles:prepared.rawTriangles,
-       sampleDeviation:prepared.sampleDeviation}:{})};
+    const context={...job,sourceShape};
+    const result=mixedCells?await finishMixed(context,band,preserve,options.onProgress,prepared):
+     finish(context,band,preserve,options.onProgress,prepared);
+    return {...result,hierarchicalStats:band.stats,signingWorkers:1,attemptedResolutions,signMode:'scanline'};
    }
    if(mixedCells&&adaptiveDensity)
     throw Error('Mixed-size cells support no other density mode.');
    if(adaptiveDensity&&!localShells&&job.uvCharts?.internalSeams&&job.uvCharts.chartCount!==1)throw Error('Textured reduction needs a single chart when the source has wrapped seams.');
    if(localShells)return {...await previewShells(job,preserve,{onProgress,runShard,signMode,adaptiveDensity,mixedCells,hierarchicalField}),attemptedResolutions};
    const band=await signSparseField(prepareSparseField(job.source,options),{...options,runShard,createWorker:null});
-   let prepared,rawTriangles,mixedStats;
+   let prepared,rawTriangles;
    if(mixedCells){
     options.onProgress({stage:'surface',completed:0,total:1});
     prepared=reconstructSparseMixedCells(band.field,{origin:band.origin,voxelSize:band.voxelSize,includeShellSignature:true,sampleRegion:mixedRegionSampler(job)});
     if(prepared.indices.length/3>budget)throw new SparseCapacityError('Mixed-size surface exceeds the triangle budget.');
-    mixedStats=mixedCellStats(prepared);
-    rawTriangles=prepared.rawTriangles;
    }else if(adaptiveDensity){
     options.onProgress({stage:'surface',completed:0,total:1});
     const raw=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize});
@@ -477,7 +476,9 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
        sampleSparseUvCharts(job.parts[0],raw,job.uvCharts.triangleChart,job.projection),job.uvCharts.chartCount);
     }else prepared=await fitSparseTriangleBudget(raw,budget,band.voxelSize);
    }
-   return {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,mixedCells:mixedStats,sampleDeviation:prepared?.sampleDeviation,signingWorkers:band.signingWorkers,
+   const preview=mixedCells?await finishMixed(job,band,preserve,options.onProgress,prepared):
+    {...finish(job,band,preserve,options.onProgress,prepared),rawTriangles,sampleDeviation:prepared?.sampleDeviation};
+   return {...preview,signingWorkers:band.signingWorkers,
     parallelFallback:band.parallelFallback,parallelFallbackReason:band.parallelFallbackReason,attemptedResolutions,
     signMode:band.signMode,scanAxis:band.scanAxis,rayTriangleTests:band.rayTriangleTests,windingEvaluations:band.windingEvaluations,alternateQueries:band.alternateQueries};
   }catch(error){

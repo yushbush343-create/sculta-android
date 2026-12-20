@@ -1042,7 +1042,7 @@ const server=http.createServer((req,res)=>{
     assert.match(advisory,/Wrapped UV seams detected/);
     const capFallback=shape==='capsule'&&process.env.SCULTA_CURVED_HIERARCHICAL==='1'&&
      process.env.SCULTA_CURVED_MIXED==='1'&&(!process.env.SCULTA_CURVED_MIXED_LIMIT||process.env.SCULTA_CURVED_MIXED_LIMIT==='1200');
-    if(capFallback){
+    if(capFallback||(shape==='torus'&&process.env.SCULTA_CURVED_MIXED==='1'&&!process.env.SCULTA_CURVED_MIXED_LIMIT)){
      assert.match(advisory,/Used regular surface cells to prevent flattened UVs/);
      assert.doesNotMatch(advisory,/flattened UVs and may smear/);
     }else{
