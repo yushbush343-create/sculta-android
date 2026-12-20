@@ -279,6 +279,33 @@ Progress is 2/30; Phase 3 remains open.
 - Full npm run check passed 1,037/1,037. Simulated touch save/reopen and export passed. Blender independently matched GLB and FBX corner UVs, skin and blink shapes. The detailed facial-clip export needed 100 fewer seam vertices in GLB (2,562 to 2,462) with 31.31% coverage.
 Progress 2/30. Major seams and extreme facial creases still need visual validation; no new Rust, APK or device claim.
 
+### Phase 3 — follow the rest rim when the lids close
+
+- [x] ~~Remove the dive into the nose-side lid corner.~~ The blink pulled every rim vertex to one depth plane through the eye centre. At the nasal canthus that moved the rim back 10.15 mm while its support rows followed by only 22% and 57%, which folded the surface into the corner. The closed rims now meet on one curve: constant height, with depth equal to the rest rim averaged across the upper and lower lid at each X (`closingDepth` in `character-lid-fit.mjs`, used by `deltas` in `performance-face.mjs`). Support-row eases, the closing height, eye clearance, rest geometry and saved projects are unchanged. If a lid has fewer than two vertices the old plane is used.
+- Measured with `node scripts/character-lid-crease.mjs` (six body presets × four face settings, both eyes, 48 closures; the face is almost body-independent, so this is effectively four distinct faces). Fold = angle between the normals of the two triangles on an edge, edges touching the eye patch.
+
+  | metric (degrees) | before `d176932` | after |
+  |---|---|---|
+  | nose corner fold, closed, mean / max | 91.8 / 135.0 | 44.6 / 69.5 |
+  | worst fold added by the blink, mean / max | 98.4 / 132.7 | 66.2 / 104.3 |
+  | p95 fold added by the blink, mean | 53.1 | 28.8 |
+  | rest nose corner fold, max | 29.5 | 29.5 |
+
+- New `tests/character-lid-crease.test.mjs` failed before the change and bounds the table. Two assertions encoded the old single plane and were replaced, not loosened: `original-mouth-topology` now checks the closed rims meet with under 0.1 mm gap instead of equal depth, and the nontrivial-depth guard in `character-lid-depth` went from 1 mm to 0.3 mm because neutral rim motion fell from about 10 mm to 0.44–0.70 mm (its 1e-7 ratio checks are untouched).
+- Verification, desktop only. `npm run check` 1,041/1,041, zero skipped, with the packaged Sculta 0.4.6 WASM (the pinned fork could not be built here: the Rust wasm target download was blocked). Chromium 390×844 touch emulation of `tests/original-face-touch.py` passed project reopen, GLB channels and animated binary FBX for the connected, `SCULTA_LEGACY_LIPS=1` and `SCULTA_JAW_FIT=1` paths. Blender 5.3.1 as the `bpy` module (the earlier records used 4.3.2) ran `tests/character-lid-blender.py` and reproduced the table exactly; the same script fails the old generator. The existing 24 rest-skin intersection check, `original-face-fbx-blender.py` and its `--check-lids` mode (132 outward lid triangles per side) passed. `deltas()` median 1.10 ms before and 0.99 ms after on this desktop.
+- Reproduce: `node scripts/character-lid-crease.mjs`; `node scripts/character-lid-crease.mjs --blender-samples > /tmp/lids.jsonl`, then `blender -b --python-exit-code 1 --python tests/character-lid-blender.py -- /tmp/lids.jsonl`.
+- Visual: matched orthographic renders of the exported closed-lid geometry (front, wireframe and both three-quarter views, neutral and extreme faces) show a much shallower trench, no dark wedge at the nasal canthus and no pointed temporal corners in the extreme face. Radial sliver facets still fan out from both corners, and the closed eye still sits in a shallow groove. These renders came from a separate rasteriser, not the editor viewport; the default editor screenshot at 0.5 s is too small to judge the crease, and a zoomed editor capture did not work (Front reset the camera). Pinched lid, crude eye and hair remain.
+- Still open in Phase 3: the support-row Y motion is uneven at some settings (all features at -1 adds up to 104° at a rim edge; one neutral edge has 6.27 mm of Y beside 0.00 mm), the sliver fans, mouth-corner creases, joint-bend visuals and live rigged subdivision. No APK, emulator or physical-device check was run for this batch.
+
+Progress 2/30. Phase 3 stays open.
+
+### Phase 3 — open-item audit (not a completion)
+
+- Tried and rejected: pulling the two support rows 30% toward the rim's vertical motion. It lowered the mean worst added eyelid fold from 66.2 to 59.9 degrees, but it also made some face settings fail the generation-time blink check, so the generator fell back to different rest geometry (`character-lid-crease` rest checks caught it). Reverted; nothing shipped. The 104-degree worst case at all features -1 is unchanged by it.
+- Mouth, measured not fixed: `node scripts/character-mouth-crease.mjs` reports the worst fold each mouth expression adds. Per face setting (0, -1, +1, blink fixture): Grin 73/18/143/113, Frown 35/11/131/32, AA 96/62/126/40, EE 24/32/132/53, OH 22/33/143/24, MBP 92/82/121/85, Smile jaw correction 23/7/113/15 degrees. At +1 every expression adds over 110 degrees, which points at a few specific triangles in that face's mouth area; no cause was found yet.
+- Android: `gradle help` in this session fails to resolve plugin `com.android.application` 8.7.3 because `plugins.gradle.org`, `repo.maven.apache.org` and `dl.google.com` are refused by the session's network settings, and no Android SDK is installed. No APK, emulator or device result exists for Phase 3.
+- Phase 3 therefore stays open: mouth folds above, eyelid slivers and the 104-degree all -1 case, joint-bend visual quality, live rigged subdivision (unsupported), and the Android build and device checks. Progress 2/30.
+
 ### Phase 4 — proportion-to-mesh and rig checkpoint (still open)
 
 - Added independent 75–125% Hand length and Foot length controls. Every preset uses 100%, preserving the existing rest geometry. `fingertip`/`toe` landmarks now scale hand and foot mesh extension; imported or legacy marks fall back to the previous fixed dimensions. Older recipes without these keys recall at their preset defaults.
