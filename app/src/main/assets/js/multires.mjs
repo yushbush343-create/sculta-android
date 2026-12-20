@@ -15,7 +15,8 @@ export function levelTriangleLimit(state){
 }
 export const MAX_LEVEL = 5;
 const MAX_VERTICES = 60000;
-const LEVEL_ATTRIBUTES=['position','uv','uv1','color'];
+const UV_ATTRIBUTES=['uv','uv1','uv2','uv3'];
+const LEVEL_ATTRIBUTES=['position',...UV_ATTRIBUTES,'color'];
 
 const readGroups=geometry=>geometry.groups.map(({start,count,materialIndex})=>[start,count,materialIndex]);
 function requireLevelGroups(groups,count,materialCount){
@@ -32,9 +33,12 @@ export function startLevels(geometry,mask,{materialCount=0,characterRest=false}=
     throw Error('Select an indexed triangle mesh within the vertex limit.');
   if (Object.keys(geometry.attributes).some(name=>name!=='normal'&&!LEVEL_ATTRIBUTES.includes(name)))
     throw Error('This mesh has unsupported vertex attributes. Export a simplified copy first.');
-  const {uv,uv1,color}=geometry.attributes;
-  if(uv1&&!uv)throw Error('UV1 support requires UV0 on the base mesh.');
-  for(const [name,attr,widths] of [['UV0',uv,[2]],['UV1',uv1,[2]],['Color',color,[3,4]]]){
+  const {color}=geometry.attributes;
+  for(let i=1;i<UV_ATTRIBUTES.length;i++){
+    if(geometry.attributes[UV_ATTRIBUTES[i]]&&!geometry.attributes[UV_ATTRIBUTES[i-1]])
+      throw Error('UV'+i+' support requires UV'+(i-1)+' on the base mesh.');
+  }
+  for(const [name,attr,widths] of [...UV_ATTRIBUTES.map((key,i)=>['UV'+i,geometry.attributes[key],[2]]),['Color',color,[3,4]]]){
     if(attr&&(!widths.includes(attr.itemSize)||attr.count!==position.count))
       throw Error(name+' vertex count or item size does not match mesh positions.');
   }
@@ -268,7 +272,7 @@ export function packLevels(state,{compactDetail=false,compactMasks=false}={}) {
   if(groups)requireLevelGroups(groups,base.index.count,materialCount);
   const patches=compactDetail?state.levels.map(level=>compactLevelDetail(level.detail)):[];
   const inherit=compactMasks?state.levels.map((level,i)=>i>0&&matchesInheritedMask(level,state.levels[i-1].mask)):[];
-  const version=inherit.some(Boolean)?6:patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
+  const version=attributes.uv2?7:inherit.some(Boolean)?6:patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
   return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
     ...(groups?{groups,materialCount}:{}),
     levels:state.levels.map(({geometry,detail,mask,method},i)=>({
@@ -301,9 +305,11 @@ function unpackCompactDetail(patch,size){
 }
 
 export function unpackLevels(data,{materialCount=0,characterRest=false}={}) {
-  if(![1,2,3,4,5,6].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
+  if(![1,2,3,4,5,6,7].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
+  if((data.version===7)!==Boolean(data.attributes?.uv2||data.attributes?.uv3))
+    throw Error('Invalid extended UV multiresolution snapshot version.');
   if(data.version<3&&(data.version===2)!==Boolean(data.attributes?.uv1))
     throw Error('Invalid UV1 multiresolution snapshot version.');
   const geometry=new THREE.BufferGeometry();
@@ -340,7 +346,7 @@ export function unpackLevels(data,{materialCount=0,characterRest=false}={}) {
     }
     restoreRegions(level.geometry,saved.regions);
     if(Object.hasOwn(saved,'maskInherited')){
-      if(data.version!==6||saved.maskInherited!==true||!i||Object.hasOwn(saved,'mask')||!level.mask)
+      if(data.version<6||saved.maskInherited!==true||!i||Object.hasOwn(saved,'mask')||!level.mask)
         throw Error('Invalid inherited subdivision mask.');
     }else if(saved.mask!=null) {
       level.mask=decode(saved.mask,Float32Array,count);

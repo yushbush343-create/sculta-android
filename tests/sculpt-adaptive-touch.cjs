@@ -2915,17 +2915,21 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await mesh(),rounded);
    console.log('PASS live smooth subdivision with stored redo method and exact project reopening');
   }
-  if(process.env.SCULTA_MULTIRES_UV1==='1'){
-   await page.evaluate(()=>loadAdaptiveFixture('secondary'));
+  const multiUV=process.env.SCULTA_MULTIRES_UV3==='1'?3:process.env.SCULTA_MULTIRES_UV1==='1'?1:0;
+  if(multiUV){
+   await page.evaluate(channel=>loadAdaptiveFixture(channel===3?'quaternary':'secondary'),multiUV);
    await page.tap('#run-button');
    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
    await page.tap('#sculpt-mode-toggle');
-   const base=await mesh();assert.ok(base.textured&&base.channel===1&&base.uv1.length>0);
+   const base=await mesh();assert.ok(base.textured&&base.channel===multiUV&&base['uv'+multiUV].length>0);
    await page.tap('#level-add');
    assert.equal(await page.locator('#level-select').inputValue(),'1');
    const subdivided=await mesh();assert.equal(subdivided.idx.length,base.idx.length*4);
-   assert.equal(subdivided.uv1.length,subdivided.p.length/3*2);
-   assert.deepEqual(subdivided.uv1.slice(0,base.uv1.length),base.uv1);
+   for(let i=0;i<=multiUV;i++){
+    const key=i?'uv'+i:'uv';
+    assert.equal(subdivided[key].length,subdivided.p.length/3*2);
+    assert.deepEqual(subdivided[key].slice(0,base[key].length),base[key]);
+   }
    await dab();const fine=await mesh();assert.notDeepEqual(fine.p,subdivided.p);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),base);
    // Undo while viewing the base must still restore the authored fine level.
@@ -2942,9 +2946,10 @@ const server=http.createServer((req,res)=>{
    for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    const glb=Buffer.from(await page.evaluate(()=>window.snapshot),'base64');
    const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12))),p=json.meshes[0].primitives[0];
-   assert.ok(p.attributes.TEXCOORD_0>=0&&p.attributes.TEXCOORD_1>=0);
-   assert.equal(json.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord,1);
-   console.log('PASS multires UV0/UV1 texture, authored-level undo/redo, project reopen and GLB');
+   for(let i=0;i<=multiUV;i++)assert.ok(p.attributes['TEXCOORD_'+i]>=0);
+   assert.equal(json.materials[p.material].pbrMetallicRoughness.baseColorTexture.texCoord,multiUV);
+   if(process.env.SCULTA_MULTIRES_UV_GLB)fs.writeFileSync(process.env.SCULTA_MULTIRES_UV_GLB,glb);
+   console.log('PASS multires UV0–UV'+multiUV+' texture, authored-level undo/redo, project reopen and GLB');
    if(process.env.SCULTA_MULTIRES_MASK_ABSENCE==='1'){
     if((await page.locator('#sculpt-mode-toggle').textContent()).includes('Enter'))await page.tap('#sculpt-mode-toggle');
     await page.selectOption('#level-select','0');

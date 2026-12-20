@@ -179,3 +179,11 @@ Progress 2/30. Continue Phase 3 with region-local protection during extreme comp
 
 - All 1,024 endpoint combinations retained the indexed openings. Nine fewer used the two-axis fallback (16 versus 25). Median generation was 97.57 ms versus 91.21 ms and p95 216.39 ms versus 181.02 ms in separate desktop runs with concurrent verification; measure again on-device before judging the cost.
 Progress 2/30. Continue with the remaining Phase 3 visual anatomy and attribute-safe subdivision checks. A bounded local path preserves unrelated edits in the tested case but is not a general mesh fairing solver or a Rust port.
+
+### Phase 3 — preserve four UV channels in static subdivision
+
+- [x] ~~Keep UV2 and UV3 during static subdivision and project replay.~~ The editor previously rejected a rest mesh with a supported third or fourth imported UV channel. Keep the old face-varying vertex splits, preserve original UV values, interpolate shared edge UVs, and retain all four channels in version 7 snapshots. Snapshots with no extended channels keep their old version; gaps in the channel sequence and mismatched attributes remain errors. No changes to triangle/project limits or live rigged subdivision.
+- `npm run check` with the pinned Android Rust WASM passed 1,030/1,030, zero skips. The new test reproduces the earlier rejection, checks two smooth levels and exact pack/reopen. Existing mask, material grouping, sculpt-layer and older snapshot tests pass.
+- `SCULTA_MULTIRES_UV3=1 SCULTA_MULTIRES_UV_GLB=/tmp/uv.glb node tests/sculpt-adaptive-touch.cjs` passed editor refinement with all four channels, sculpt undo/redo, project reopening, and GLB export. `blender -b -t 2 --python-exit-code 1 --python tests/multires-uv-blender.py -- /tmp/uv.glb` independently verified all four channels and the base-color map on UV3. Extra render-level UV data scales at eight bytes per vertex per additional channel, plus project and GPU copies. No physical-device or APK run in this batch.
+
+Progress 2/30. Next verify topology and attributes for a refined rigged copy before enabling any supported deformation workflow. The existing rest-copy workflow remains safe; live skinned subdivision and overall visual anatomy are still open.
