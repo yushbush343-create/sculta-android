@@ -321,3 +321,23 @@ Progress 2/30. Phase 3 stays open.
 - Tests: `tests/character-morph-flips.test.mjs` (no flipped triangle on 4 settings x slots 2..9; damping only shortens motion). It failed before the change. `npm run check` 1,043/1,043 on the packaged 0.4.6 WASM. Chromium touch flows (connected, legacy lips, jaw fit), the Blender 5.3.1 FBX blend-shape and eyelid checks, and the lid metrics are unchanged.
 - Not fixed: sharp folds. After the guard the +1 face still shows Grin 139, Frown 133, AA 154 (was 126), EE 85, OH 108 degrees (`node scripts/character-mouth-crease.mjs`). A real fix needs re-meshing or fairing the base grid; a single edge flip repairs only about a quarter of the slivers.
 - Phase 3 stays open. Progress 2/30.
+
+### Phase 3 — relax the mouth transition diagonals (partial, not a completion)
+
+- [x] ~~Remove the sliver triangles that shred the mouth under expression.~~ Building on `8bae65b` (which only stopped triangle inversions), the real cause is the connectivity of the three bands between the cheek grid and the vermilion border: its diagonals produce thin triangles that a morph tilts from near flat to 100–160 degrees. `relaxTransition` in `character-face-transition.mjs` flips diagonals in front view (Delaunay criterion) across edges shared by two transition triangles only, keeping both halves front-facing and refusing a duplicate edge. No vertex moves, the triangle count is unchanged (3,200 in the checked fixture), and the perimeter, the lip loops and the eyes are untouched. `connectMouth` calls it once.
+- Measured with `node scripts/character-mouth-slivers.mjs` over the 24 rest skins (six presets x faces 0, -1, +1 and the blink fixture; effectively four distinct faces). Thin triangle = smallest 3D angle under 5 degrees, among triangles touching a mouth-moved vertex. Worst fold = largest angle gained across an edge under one expression at full weight.
+
+  | | before | after |
+  |---|---|---|
+  | thin triangles at face 0 / +1 / -1 / fixture | 7 / 40 / 14 / 8 | 0 / 16 / 8 / 0 |
+  | +1 face worst fold: Grin, Frown, AA | 139, 133, 154 | 43, 44, 32 |
+  | +1 face worst fold: EE, OH, MBP, Smile jaw | 85, 108, 121, 106 | 23, 20, 20, 22 |
+  | default face worst fold: Grin, AA | 73, 65 | 12, 40 |
+
+- Not improved: MBP (lips pressed closed) still adds 92, 73 and 85 degrees at faces 0, -1 and the fixture, and AA reaches 40–51 degrees; closing the lip loop folds the skin at the lip line itself, which this change does not touch. The renders are still faceted.
+- Tests: `tests/character-mouth-slivers.test.mjs` (failed on the previous generator, passes now; also asserts no other face folds more than before). `npm run check` passed 1,054/1,054, zero skipped, on the packaged 0.4.6 WASM (the pinned fork was not built here).
+- Independent checks. Blender 5.3.1 (`bpy` module) via `tests/character-mouth-blender.py` recomputed all 24 skins x 7 targets with its own face angles and agreed with the JS folds to under 0.1 degrees; it accepts the new generator and rejects the previous one. The 24 rest-skin intersection check, `original-face-fbx-blender.py` with `--check-lids` (132 outward lid triangles per side) passed for the connected, legacy-lips and jaw-fit exports. Chromium 390x844 touch emulation of `tests/original-face-touch.py` passed project reopen, GLB channels and animated binary FBX for those three paths.
+- Existing saves: a character saved with the previous generator reopened with this one with byte-identical positions and triangles (saves keep their stored geometry). A freshly generated character has identical vertex positions and the same triangle count; only diagonals differ.
+- Visual: matched renders of the exported geometry (+1 face, Grin and AA, solid and wireframe) go from overlapping shards around the opening to a continuous ring. Rasteriser is a separate matplotlib script, not the editor viewport; no editor close-up was captured.
+- Reproduce: `node scripts/character-mouth-slivers.mjs`; `node scripts/character-mouth-slivers.mjs --blender-samples > /tmp/mouth.jsonl` then `blender -b --python-exit-code 1 --python tests/character-mouth-blender.py -- /tmp/mouth.jsonl`.
+- Still open in Phase 3: MBP and lip-line folds, eyelid corner slivers and the 104 degree all -1 lid case, joint-bend visual quality, live rigged subdivision (unsupported), and the Android build and device checks (the Gradle plugin hosts are refused in this session, so no APK exists). Desktop and Chromium only; no emulator, APK or physical-device result. Progress 2/30; Phase 3 stays open.

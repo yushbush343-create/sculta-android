@@ -40,3 +40,40 @@ export function faceTransition(positions,indices,outer,inner,first,blinkY){
   }
   return {added,faces};
 }
+
+// Flip diagonals in front view so the transition has fewer thin triangles.
+// Only an edge shared by two of these triangles can flip, so the perimeter,
+// the inner rim and every vertex stay exactly where they are. A flip must keep
+// both triangles facing front and must not duplicate an existing edge.
+export function relaxTransition(verts,faces){
+  const tri=[];
+  for(let i=0;i<faces.length;i+=3)tri.push([faces[i],faces[i+1],faces[i+2]]);
+  const xy=v=>[verts[3*v],verts[3*v+1]];
+  const area=(a,b,c)=>{const [ax,ay]=xy(a),[bx,by]=xy(b),[cx,cy]=xy(c);return (bx-ax)*(cy-ay)-(by-ay)*(cx-ax);};
+  const angle=(o,a,b)=>{
+    const [ox,oy]=xy(o),[ax,ay]=xy(a),[bx,by]=xy(b),ux=ax-ox,uy=ay-oy,vx=bx-ox,vy=by-oy;
+    return Math.acos(Math.max(-1,Math.min(1,(ux*vx+uy*vy)/(Math.hypot(ux,uy)*Math.hypot(vx,vy)||1))));
+  };
+  if(tri.some(t=>area(...t)<=0))return faces;
+  for(let pass=0;pass<1000;pass++){
+    const directed=new Map(),edges=new Set();
+    tri.forEach((t,i)=>t.forEach((a,k)=>{
+      const b=t[(k+1)%3];
+      directed.set(a+':'+b,i);
+      edges.add(a<b?a+':'+b:b+':'+a);
+    }));
+    let flipped=false;
+    for(const [key,i] of directed){
+      const [a,b]=key.split(':').map(Number),j=directed.get(b+':'+a);
+      if(j===undefined||a>b)continue;
+      const c=tri[i].find(v=>v!==a&&v!==b),d=tri[j].find(v=>v!==a&&v!==b);
+      if(edges.has(c<d?c+':'+d:d+':'+c))continue;
+      if(angle(c,a,b)+angle(d,a,b)<=Math.PI+1e-9)continue;
+      // The new diagonal runs from d to c; both halves must still face front.
+      if(area(a,d,c)<=0||area(d,b,c)<=0)continue;
+      tri[i]=[a,d,c];tri[j]=[d,b,c];flipped=true;break;
+    }
+    if(!flipped)break;
+  }
+  return tri.flat();
+}

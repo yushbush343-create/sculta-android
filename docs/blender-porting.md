@@ -48,3 +48,5 @@ The closed-lid depth taper uses the existing welded support-row IDs and leaves t
 Character atlas projection now suppresses isolated axis switches using indexed adjacency and a conservative projected-area threshold. It uses original Sculta code and does not add a parameterization library. Existing overlap and exported GLB/FBX verification remain the acceptance gates.
 
 The closed-lid closing curve averages the upper and lower rest rim depth at each X using original Sculta code. It imports no Blender source and adds no dependency; Blender 5.3.1 (`bpy`) was used only to re-measure the folds independently.
+
+The mouth transition diagonal relaxation is an original Delaunay edge-flip pass over Sculta's own triangles; it imports no Blender source. Blender 5.3.1 (`bpy`) only re-measured the folds independently.

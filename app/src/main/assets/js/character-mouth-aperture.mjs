@@ -1,4 +1,4 @@
-import {faceTransition} from './character-face-transition.mjs';
+import {faceTransition,relaxTransition} from './character-face-transition.mjs';
 import {eyeApertures} from './character-eye-aperture.mjs';
 import {faceDepth} from './character-face-geometry.mjs';
 
@@ -47,7 +47,7 @@ export function connectMouth(positions,indices,head,origin,face,points){
     return {id,point:verts.slice(3*id,3*id+3)};
   }),lipEnd);
   verts.push(...transition.added);
-  bridge.push(...transition.faces);
+  bridge.push(...relaxTransition(verts,transition.faces));
   const eyeStart=verts.length/3;
   const eyes=points?eyeApertures(positions,indices,head,points,face,eyeStart):null;
   if(eyes) {
