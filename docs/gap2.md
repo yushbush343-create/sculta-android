@@ -18,7 +18,7 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 10. ~~Surface reconstruction~~ — opt-in uniform and mixed-size extraction with topology checks and independent volume restoration for supported detached solids.
 - [x] 11. ~~Adaptive resolution and attribute reprojection~~ — masks, face sets, RGB/RGBA and up to eight material slots with supported UV0/UV1 maps in sparse remesh; adaptive brush topology separately supports up to four consecutive UV sets (UV0–UV3) with unit coverage. Budget-based global grids and separate-shell resolution verified, connected-solid mixed-size output and hierarchical field sampling feeds mixed coarse/fine output with supported textures on closed solids including oblique region boundaries and wrapped surfaces.
 - [x] 12. ~~Chunk processing~~ — bounded serial and parallel signing, live progress, packed candidates and bitset reconstruction
-- [ ] 13. Parallel operations — opt-in two-worker winding and Scanline signing with serial fallback verified; broader parallel paths pending
+- [x] 13. ~~Parallel operations~~ — bounded winding, Scanline and vertex-range normals with serial recovery
 - [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; broader memory profiling pending
 - [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior remains
 - [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; independent workflow checks remain in Phase 25
@@ -33,6 +33,13 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 13 — deterministic parallel normals (17/25)
+
+The Sparse parallel option also partitions area-weighted normals at 6,000 faces on four or more logical cores. Process disjoint vertex ranges in original face order using the remesh worker and one cancellable sibling. Reuse prepared seam normals. Retain the serial path on missing, truncated, nonfinite or failed replies. Hierarchical sampling remains serial.
+
+- `node --test tests/mesh-render-data.test.mjs` verified identical normals and bounds, an isolated vertex and forced failures. `npm run check` passed 1,004/1,004 without skips.
+- Repeated the Phase 12 Chromium command with exact normal comparisons. Both sign siblings terminated on Cancel. Retry transferred a 41,496-byte position copy and indices to the normal worker, used its result and matched serial geometry, normals and 2,304 ray tests. GLB export succeeded. Serial/parallel preview timings were 900/1,175 ms in this run. Worker startup and copies can outweigh parallelism, so this remains opt-in.
+
 ### Phase 12 — bounded signing waves (16/25)
 
 Schedule by chunk metadata. Snapshot at most 32 blocks per sibling per wave. Keep complete primary ray tiles together. Validate replies into a private sign bitset and commit only after the final wave. Fall back to serial for oversized tiles or invalid replies. The full sparse field remains resident.

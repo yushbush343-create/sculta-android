@@ -1,22 +1,52 @@
+// Partition vertices, preserving the serial order of every incident face.
+export function normalRange(p,indices,start,end){
+ const sum=new Float64Array(end-start),normals=new Float32Array(end-start);
+ function add(offset,x,y,z){
+  if(offset<start||offset>=end)return;
+  const i=offset-start;
+  sum[i]+=x;sum[i+1]+=y;sum[i+2]+=z;
+ }
+ for(let k=0;k<indices.length;k+=3){
+  const a=3*indices[k],b=3*indices[k+1],c=3*indices[k+2];
+  if(Math.max(a,b,c)<start||Math.min(a,b,c)>=end)continue;
+  const ux=p[c]-p[b],uy=p[c+1]-p[b+1],uz=p[c+2]-p[b+2];
+  const vx=p[a]-p[b],vy=p[a+1]-p[b+1],vz=p[a+2]-p[b+2];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  add(a,nx,ny,nz);add(b,nx,ny,nz);add(c,nx,ny,nz);
+ }
+ for(let i=0;i<sum.length;i+=3){
+  const len=Math.hypot(sum[i],sum[i+1],sum[i+2]);
+  if(len)for(let k=0;k<3;k++)normals[i+k]=sum[i+k]/len;
+ }
+ return normals;
+}
+
+export async function prepareParallelRender(mesh,request,minFaces=6000){
+ const serial=()=>({data:prepareMeshRenderData(mesh),parallelNormals:false});
+ if(!request||mesh.normals||mesh.indices.length<3*minFaces)return serial();
+ const {positions,indices}=mesh,start=3*Math.floor(positions.length/6);
+ let task;
+ try{
+  task=request([{values:indices.slice()}],positions.slice(),{operation:'normals',start});
+  const first=normalRange(positions,indices,0,start);
+  const reply=await task.promise,second=reply?.[0]?.values;
+  if(reply?.length!==1||!(second instanceof Float32Array)||second.length!==positions.length-start||
+     !second.every(Number.isFinite))return serial();
+  const normals=new Float32Array(positions.length);
+  normals.set(first);normals.set(second,start);
+  return {data:prepareMeshRenderData({...mesh,normals}),parallelNormals:true};
+ }catch{return serial();}
+ finally{task?.close();}
+}
+
 // Compute area-weighted normals and render bounds away from the UI thread.
 export function prepareMeshRenderData({positions:p,indices,normals:preparedNormals}){
  if(preparedNormals!==undefined&&(!(preparedNormals instanceof Float32Array)||preparedNormals.length!==p.length))
   throw new TypeError('Invalid prepared mesh normals.');
- const normals=preparedNormals??new Float32Array(p.length),sum=preparedNormals?null:new Float64Array(p.length);
- if(sum)for(let k=0;k<indices.length;k+=3){
-  const a=3*indices[k],b=3*indices[k+1],c=3*indices[k+2];
-  const ux=p[c]-p[b],uy=p[c+1]-p[b+1],uz=p[c+2]-p[b+2];
-  const vx=p[a]-p[b],vy=p[a+1]-p[b+1],vz=p[a+2]-p[b+2];
-  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-  sum[a]+=nx;sum[a+1]+=ny;sum[a+2]+=nz;
-  sum[b]+=nx;sum[b+1]+=ny;sum[b+2]+=nz;
-  sum[c]+=nx;sum[c+1]+=ny;sum[c+2]+=nz;
- }
+ const normals=preparedNormals??normalRange(p,indices,0,p.length);
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  for(let i=0;i<p.length;i+=3){
-  const len=sum?Math.hypot(sum[i],sum[i+1],sum[i+2]):0;
   for(let k=0;k<3;k++){
-   if(len)normals[i+k]=sum[i+k]/len;
    min[k]=Math.min(min[k],p[i+k]);max[k]=Math.max(max[k],p[i+k]);
   }
  }

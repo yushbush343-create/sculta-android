@@ -49,7 +49,7 @@ const server=http.createServer((req,res)=>{
       }
       const size=data.triangles.byteLength,owned=transfer.includes(data.triangles.buffer);
       const result=super.postMessage(data,transfer);
-      qaShardTransfers.push({size,blocks:data.blocks.length,owned,detached:data.triangles.byteLength===0});
+      qaShardTransfers.push({size,operation:data.settings.operation??"sign",blocks:data.blocks.length,owned,detached:data.triangles.byteLength===0});
       return result;
      }
      return super.postMessage(data,transfer);
@@ -84,6 +84,7 @@ const server=http.createServer((req,res)=>{
    ScultaViewport.prototype.setSculptMode=function(...a){window.qaView=this;return old.apply(this,a);};
    const apply=ScultaViewport.prototype.applyRemesh;
    ScultaViewport.prototype.applyRemesh=function(job,result){
+    window.qaParallelNormals=result.parallelNormals;
     window.remeshSigning={mode:result.signMode,axis:result.scanAxis,rays:result.rayTriangleTests,winding:result.windingEvaluations,alternate:result.alternateQueries};
     window.remeshProjection=result.projectionStats;
     window.remeshFieldStorage=result.fieldStorage;
@@ -1350,6 +1351,8 @@ const server=http.createServer((req,res)=>{
     await page.tap('#remesh-apply');
     await page.locator('#remesh-dialog').waitFor({state:'hidden'});
     const result=await read(),work=await page.evaluate(()=>remeshSigning);
+    const normalCheck=await page.evaluate(()=>({parallel:qaParallelNormals,values:Array.from(qaView.selectedObject.geometry.attributes.normal.array)}));
+    assert.equal(normalCheck.parallel,parallel);result.normals=normalCheck.values;
     if(parallel){
      assert.equal(JSON.stringify(result)===JSON.stringify(serial),true,'Parallel scanline mesh must match serial exactly.');
      assert.deepEqual(work,serialWork);
@@ -1365,7 +1368,8 @@ const server=http.createServer((req,res)=>{
    }
    if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1'){
     const transferred=await page.evaluate(()=>qaShardTransfers);
-    assert.equal(transferred.length,2);
+    assert.equal(transferred.filter(t=>t.operation==="sign").length,2);
+    assert.equal(transferred.filter(t=>t.operation==="normals").length,1);
     assert.ok(transferred.every(t=>t.blocks>0&&t.blocks<=32),JSON.stringify(transferred));
     assert.ok(transferred.every(t=>t.size>0&&t.owned&&t.detached),JSON.stringify(transferred));
     console.log('PASS owned triangle buffers transferred to sibling signing workers',JSON.stringify(transferred));
