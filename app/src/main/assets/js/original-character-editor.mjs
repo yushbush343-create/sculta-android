@@ -1,3 +1,4 @@
+import {recipe,recipeHistory} from './character-recipe.mjs';
 import { bindOriginalGroom } from './original-groom-editor.mjs';
 import { anatomyGuide, BODY_TYPES } from './anatomy.mjs';
 import { FEATURES } from './facial.mjs';
@@ -12,9 +13,9 @@ const svg=(name,attributes)=>{
   return node;
 };
 
-export function bindOriginalCharacter(createScene, notify) {
+export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   let preview, revision=0;
-  const groom=bindOriginalGroom(spec,clearPreview);
+  const groom=bindOriginalGroom(spec,()=>{clearPreview();remember();});
   const body=el('body'), diagram=el('rig-diagram'), status=el('rig-status');
   const proportions=[...el('proportions').querySelectorAll('[data-body-proportion]')];
   const face=Object.keys(FEATURES).map(name=>{
@@ -94,16 +95,65 @@ export function bindOriginalCharacter(createScene, notify) {
   });
 
   function spec(){
-    if(!['height','hair-length','hair-density'].every(id=>el(id).reportValidity()))return null;
+    if(!['height','hair-length','hair-density','seed'].every(id=>el(id).reportValidity()&&Number.isFinite(el(id).valueAsNumber)))return null;
     return {
       name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,detailHands:el('thumbs').checked,
       proportions:{height:100,...bodyOverrides()},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
       skinTone:el('skin').value,irisColor:el('iris').value,
-      hair:{style:el('hair-style').value,color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
-        strands:el('hair-density').valueAsNumber,curl:el('hair-curl').valueAsNumber/100,edits:groom.edits}
+      hair:{seed:el('seed').valueAsNumber,style:el('hair-style').value,color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
+        strands:el('hair-density').valueAsNumber,curl:el('hair-curl').valueAsNumber/100,edits:structuredClone(groom.edits)}
     };
   }
+
+  const fields=['seed','body','height','thumbs','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
+  const inputs=[...fields,...proportions,...face.map(([,input])=>input)];
+  const current=()=>recipe(spec(),el('motion').value);
+  const history=recipeHistory(current());
+  function sync(){
+    el('undo').disabled=!history.canUndo;
+    el('redo').disabled=!history.canRedo;
+  }
+  function remember(){
+    if(inputs.some(input=>!input.validity.valid||input.value===''))return;
+    history.push(current());sync();
+  }
+  function apply(saved){
+    if(!saved)return;
+    const {spec:s,motion}=saved;
+    const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinTone,s.irisColor,
+      s.hair.style,s.hair.color,Math.round(s.hair.length*100),s.hair.strands,Math.round(s.hair.curl*100),motion,
+      ...proportions.map(input=>s.proportions[input.dataset.bodyProportion]),...face.map(([key])=>Math.round(s.face[key]*100))];
+    // Check the entire imported draft before mutating controls or guide edits.
+    inputs.forEach((input,i)=>{
+      const value=values[i],check=input.cloneNode(true);
+      if(input.type==='checkbox'&&typeof value==='boolean')return;
+      check.value=value;
+      if(check.value!==String(value)||!check.validity.valid)throw Error('These settings do not match the current generator.');
+    });
+    groom.invalidate();clearPreview();
+    inputs.forEach((input,i)=>{
+      if(input.type==='checkbox')input.checked=values[i];
+      else input.value=values[i];
+      if(input.type==='range')display(input);
+    });
+    groom.edits.push(...s.hair.edits);
+    showBodyGuide();showLighting();sync();
+    el('recipe-status').textContent='Settings restored. Preview joints before creating a replacement.';
+  }
+  for(const input of inputs)input.addEventListener('change',remember);
+  el('seed').addEventListener('input',()=>{groom.invalidate();clearPreview();});
+  el('reset').addEventListener('click',remember);
+  el('undo').onclick=()=>apply(history.undo());
+  el('redo').onclick=()=>apply(history.redo());
+  el('recall').onclick=()=>{
+    try{
+      const saved=selection()?.userData?.scultaRecipe;
+      if(saved?.version!==1||!Array.isArray(saved.spec?.hair?.edits))throw Error('Choose a body created with saved generator settings.');
+      apply(recipe(saved.spec,saved.motion));remember();
+    }catch(error){el('recipe-status').textContent=error.message;}
+  };
+  sync();
 
   function updateJointFields(){
     if(!preview)return;
@@ -166,6 +216,7 @@ export function bindOriginalCharacter(createScene, notify) {
       const joints=preview?.key===JSON.stringify(options)?preview.draft.joints:undefined;
       const character=animateCharacter(rigCharacter(createCharacter(options),{joints}),{preset});
       const {root,clips}=buildCharacterExport(character);
+      root.getObjectByName('Body').userData.scultaRecipe=recipe(options,preset);
       await createScene(root,undefined,clips);
     }catch(e){notify(e.message,true);}
     finally{button.disabled=false;}

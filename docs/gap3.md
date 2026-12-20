@@ -19,7 +19,7 @@ Development stays on `gap3`. Base and last verified Gap 2 commit is `dd86dcd6340
 Work in order. Before each implementation record phase-specific research, risks, reference cases and thresholds. Each phase requires editor access, automated regression, independent inspection and history/project checks wherever applicable. Preserve earlier fixtures and record timing, storage and known tradeoffs. Use the same lighting, focal length and poses for visual comparisons. Review silhouettes and landmarks at full size. A technically valid mesh can fail visual review.
 
 - [x] 1. ~~Integration baseline~~ — reproduce the 25-phase head, run regression, measure six templates and inspect actual sculpt, rig, timeline, cage and export workflows.
-- [ ] 2. Character architecture — version recipes, separate anatomy, face, hair, wardrobe and deformation ownership, bound history and seed randomness. Repeated builds, undo/redo and legacy/current reload must reproduce authored data exactly.
+- [x] 2. ~~Character architecture~~ — version recipes, separate anatomy, face, hair, wardrobe and deformation ownership, bound history and seed randomness. Repeated builds, undo/redo and legacy/current reload must reproduce authored data exactly.
 - [ ] 3. Base mesh — audit each opening and weld, design continuous skin with facial and joint loops, unwrap UVs and assign regions. Reject accidental boundaries, inverted or degenerate triangles, pinches and intersections. Compare wireframes, animated bends and two levels of refinement.
 - [ ] 4. Proportions — link stature, head ratio, shoulders, trunk, limbs, pelvis, neck, hands, feet and joint landmarks. Measure requested versus achieved lengths across presets and extremes.
 - [ ] 5. Body morphs — combine mass, local fat, muscularity, skeletal and asymmetric controls with bounded presets and seeded identities. Check compatible topology, repeatability and extreme combinations.
@@ -69,4 +69,13 @@ The complete Gap 2 record contains 25 checked phases. Existing systems include c
 - `SCULTA_CAGE_STRESS_MODES=1 SCULTA_RETOPO_RIG=1 python tests/guided-cage-touch.py` passed cage stress, promotion, rigging, keys, project reopen and animated GLB/FBX. Blender 4.3.2 `tests/character-deform-fbx-blender.py` confirmed evaluated motion in both the 17-bone character and three-bone cage FBX. `python tests/sculpt-layers-touch.py` passed masked rotation, layer history, baking and project recovery.
 - Android Gradle 8.9 offline debug, release and six JVM tests passed. Debug signature, alignment, MainActivity and 156 source assets checked. Physical Tecno testing deferred.
 
-Progress 1/30. Next implement versioned recipe ownership and nondestructive editing with rollback in the Original Character panel.
+## Phase 2 verification
+
+Starting revision `2abbb9dc81ab0f706677c6f20ff70c5a584fc8ca`. Following the separation of authoring controls from evaluated geometry in MPFB and Blender, store version 1 inputs on Body as project metadata. glTF extras allow application-specific data. Other readers need only the evaluated scene. No recipe round trip promised via FBX. Anatomy, face, material and seeded groom settings plus sample motion belong to the recipe. Fitted garments, bind corrections, deformation and user animation remain in their scene systems. Older projects retain saved geometry without inventing settings.
+
+- [x] ~~Isolate generation and preserve edit history.~~ Reproduced aliased face, proportion and groom data changing after creation. Clone at generation and before asynchronous work. Bound guide edits to 64 and undo to 30 steps, with redo discarded on branching. Seed affects hair. Recall validates controls and invalidates stale previews. Rebuilding a scene still requires explicit replacement. Settings undo does not revert independent scene edits.
+- [x] ~~Verify deterministic ownership and persistence.~~ `node --test tests/character-recipe.test.mjs` passed 3/3. `npm run check` passed 1,016/1,016 with zero skips including geometry, weights, animation and legacy saves.
+- [x] ~~Exercise editor and export.~~ Repeat Phase 1 character command with seed 42 set by the test. Chromium verified seed undo/redo, project reopen, recall over seed 99, density 28, undo and redo, authored rig, playback and FBX. Blender 4.3.2 verified 17 bones and evaluated motion. `python tests/wardrobe-touch.py` passed. One concurrent pipeline run missed the cape playback label. Both isolated pipeline runs passed with the assertion intact. Cause unconfirmed. No visual anatomy change claimed.
+- Gradle 8.9 offline testDebugUnitTest (six cached passes), assembleDebug and assembleRelease succeeded. Debug signature, alignment, launcher and all 157 assets verified.
+
+Progress 2/30. Next audit the base mesh and facial openings.

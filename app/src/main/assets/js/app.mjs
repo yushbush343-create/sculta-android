@@ -2014,7 +2014,7 @@ async function createBase(base,animation,clips){
   }finally{setBusy(false);}
 }
 bindBases(createBase,notify);
-bindOriginalCharacter(createBase,notify);
+bindOriginalCharacter(createBase,notify,()=>viewport?.selectedObject);
 
 bindVessel(()=>viewport,createBase);
 bindLandscape(()=>viewport,createBase);

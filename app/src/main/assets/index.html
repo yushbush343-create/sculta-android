@@ -826,6 +826,10 @@
           <details id="original-character">
             <summary>Original character</summary>
             <p>Start with a rigged body, hair, and a two-second wave. Save your current project before replacing the scene.</p>
+            <label>Variation seed <input id="original-seed" required type="number" min="0" max="4294967295" step="1" value="1" inputmode="numeric"></label>
+            <div class="button-row"><button type="button" id="original-undo">Undo settings</button><button type="button" id="original-redo">Redo settings</button></div>
+            <button type="button" id="original-recall">Load settings from selected body</button>
+            <p id="original-recipe-status" role="status">Settings affect the next creation. Existing sculpt edits and animation stay in the scene.</p>
             <label>Body type <select id="original-body"><option value="average">Average</option><option value="slim">Slim</option><option value="athletic">Athletic</option><option value="heavy">Heavy</option><option value="petite">Petite</option><option value="child">Child</option></select></label>
             <label>Height (m) <input id="original-height" type="number" min="0.51" max="2.59" step="0.01" inputmode="decimal" value="1.75"></label>
             <details id="original-proportions">

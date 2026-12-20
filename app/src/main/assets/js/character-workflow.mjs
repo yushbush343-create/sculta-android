@@ -1,3 +1,4 @@
+import {copySpec} from './character-recipe.mjs';
 // Phase 60: original-character production workflow, end to end and without a desktop:
 // createCharacter -> rigCharacter -> animateCharacter -> saveCharacter -> openCharacter -> exportCharacterFbx.
 // Everything is pure data, so it runs the same in the WebView on Android and in the Node tests.
@@ -216,6 +217,7 @@ function characterSurfaces(spec) {
 }
 
 export function createCharacter(spec = {}) {
+  spec=copySpec(spec);
   const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', facialDetails: true, ...spec, hair: { ...DEFAULT_HAIR, ...spec.hair } };
   if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
   if (!/^#[0-9a-f]{6}$/i.test(s.hair.color)) throw new RangeError('Hair color must be a #rrggbb color.');
