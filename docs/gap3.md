@@ -1,0 +1,72 @@
+# Gap 3 — Professional character creation
+
+Development stays on `gap3`. Base and last verified Gap 2 commit is `dd86dcd634031c170ef0da55048c80be91ee90bc`. Use `git log -1 --format=%H -- docs/gap3.md` for the latest verified batch including this file.
+
+## Original requirements
+
+- [ ] Realistic human anatomy generation
+- [ ] Detailed facial feature generation
+- [ ] Advanced character customization
+- [ ] Realistic eyes, teeth, tongue and mouth interiors
+- [ ] Procedural hair grooming and individual hair strands
+- [ ] Muscle and skin deformation simulation
+- [ ] Character base mesh quality
+- [ ] Clothing generation and fitting
+- [ ] Character proportions and anatomical accuracy
+
+## Acceptance plan
+
+Work in order. Before each implementation record phase-specific research, risks, reference cases and thresholds. Each phase requires editor access, automated regression, independent inspection and history/project checks wherever applicable. Preserve earlier fixtures and record timing, storage and known tradeoffs. Use the same lighting, focal length and poses for visual comparisons. Review silhouettes and landmarks at full size. A technically valid mesh can fail visual review.
+
+- [x] 1. ~~Integration baseline~~ — reproduce the 25-phase head, run regression, measure six templates and inspect actual sculpt, rig, timeline, cage and export workflows.
+- [ ] 2. Character architecture — version recipes, separate anatomy, face, hair, wardrobe and deformation ownership, bound history and seed randomness. Repeated builds, undo/redo and legacy/current reload must reproduce authored data exactly.
+- [ ] 3. Base mesh — audit each opening and weld, design continuous skin with facial and joint loops, unwrap UVs and assign regions. Reject accidental boundaries, inverted or degenerate triangles, pinches and intersections. Compare wireframes, animated bends and two levels of refinement.
+- [ ] 4. Proportions — link stature, head ratio, shoulders, trunk, limbs, pelvis, neck, hands, feet and joint landmarks. Measure requested versus achieved lengths across presets and extremes.
+- [ ] 5. Body morphs — combine mass, local fat, muscularity, skeletal and asymmetric controls with bounded presets and seeded identities. Check compatible topology, repeatability and extreme combinations.
+- [ ] 6. Skeleton — locate jaw, skull, spine, ribs, shoulder girdle, pelvis, limb and extremity joints. Check landmark offsets, IK reach, FK and neutral restoration.
+- [ ] 7. Muscle anatomy — model origins, insertions and volumes for neck, face, shoulders, trunk, hips and limbs. Compare surface sections and visible form at multiple contractions.
+- [ ] 8. Soft tissue — blend local fat pads, bony prominences and muscle transitions. Inspect profile continuity and landmark retention across body compositions.
+- [ ] 9. Skull — parameterize cranium, forehead, orbit, zygoma, jaw, chin and neck transition. Compare frontal and profile landmarks across distinct identities.
+- [ ] 10. Facial geometry — construct nostrils and alae, nasal bridge, lip borders, commissures, eyelid folds, brows, cheek and nasolabial transitions, ears and chin. Inspect close-ups and expression loops.
+- [ ] 11. Facial morphs — coordinate bilateral and asymmetric controls. Sweep combinations and verify identity, UV and rig correspondence.
+- [ ] 12. Eyes — fit sclera, iris, pupil, cornea, ducts and lids to orbit. Verify gaze limits, iris controls, blink closure and clearance after head edits.
+- [ ] 13. Oral anatomy — fit individual teeth in both arches, gums, cheeks, palate, tongue and articulated jaw. Check speech poses for exposed holes or penetration.
+- [ ] 14. Extremities — connect fingers, knuckles, nails, toes, feet and refined ears. Inspect joint loops and articulation from multiple views.
+- [ ] 15. Expressions — coordinate FACS-inspired brows, eyelids, gaze, smile, frown, lips and jaw. Test blended timeline keys and independently sample exported shapes.
+- [ ] 16. Skin — generate adjustable pigment, pores, wrinkles, creases, roughness and normals. Compare lit and untextured geometry at multiple resolutions and measure texture costs.
+- [ ] 17. Hair — distribute follicles and guides by scalp region with reproducible density, direction, length, taper, curl and wave. Check root attachment and strand counts.
+- [ ] 18. Grooming — expose comb, brush, smooth, clump, cut, lengthen, curl, part, direction, density, scalp masks and guide editing. Verify exact replay and save/reopen.
+- [ ] 19. Regional hair — grow brows, lashes, mustache, beard, sideburns and optional fine body hair. Inspect regional direction and attachment while posing.
+- [ ] 20. Hair motion — simulate guide stiffness, damping and gravity with scalp and body contacts. Measure penetration, drift, frame cost and LOD transitions during playback.
+- [ ] 21. Muscle motion — drive length, contraction, stretch and bulge from attachments. Measure volume and form across shoulder, elbow, hip, knee and torso movements.
+- [ ] 22. Skin deformation — compare linear and dual-quaternion skinning, surface attachment, pose offsets, collisions and volume constraints. Quantify strain and intersections over pose sweeps.
+- [ ] 23. Correctives — handle elbow, knee, shoulder, hip, wrist, neck and face. Check combinations under morphing and keyframes against uncorrected poses.
+- [ ] 24. Garment construction — generate editable shirt, trousers, shorts, jacket, dress, skirt and footwear panels. Verify seam pairing, thickness, dimensions and mesh validity.
+- [ ] 25. Fitting — project garments, preserve seams, control clearance, layering and local fit. Measure clipping and stretch after changing bodies.
+- [ ] 26. Cloth — compare PBD and XPBD stretch, bend, damping, gravity, pins and body/self contacts. Test animated stability and convergence against time-step and iteration changes.
+- [ ] 27. Mobile interface — organize anatomy, face, materials, hair, wardrobe, presets, seed and preview. Exercise every tool with touch, history and project restoration at phone size.
+- [ ] 28. Interoperability — verify rig, IK/FK, weights, expressions, correctives, clips, hair and cloth. Reopen GLB/FBX in Blender and validate supported Roblox conversion. List unsupported channels and required baking.
+- [ ] 29. Production review — author multiple distinct clothed characters in Sculta. Capture matched front, side, rear, wireframe, face, hair, fit, joint comparisons and animation videos. Inspect and revise generic or distorted results.
+- [ ] 30. Final validation — rerun unit, integration, touch, morphology, deformation, simulation, history, persistence and export suites. Compare timings, memory and images. Build debug and release, check signer, alignment, launcher and assets. Resolve critical regressions.
+
+## Research and reuse boundaries
+
+- [MakeHuman](https://github.com/makehumancommunity/makehuman), [MPFB](https://static.makehumancommunity.org/mpfb/docs/index.html) and [MB-Lab](https://github.com/animate1978/MB-Lab) are workflow references for a shared base, targets, helpers and garment fitting. Use original Sculta topology and data. Review code and individual art licenses separately before any reuse.
+- [Blender relative keys](https://github.com/blender/blender/blob/main/source/blender/blenkernel/intern/key.cc) and [SMPL](https://smpl.is.tue.mpg.de/) motivate separating body identity from pose residuals on consistent vertex indices. Maintain a neutral reference through subdivision and sculpt edits. No model weights, scans, targets or Blender source imported.
+- [Visible Human](https://www.nlm.nih.gov/research/visible/visible_human.html) provides sectional reference. Two subjects cannot define a distribution of body proportions. [FACS](https://www.paulekman.com/facial-action-coding-system/) describes observable actions. Author our own controls and keep manual content out of the app.
+- [glTF 2.0](https://github.com/KhronosGroup/glTF/blob/main/specification/2.0/Specification.adoc) defines the linear skinning and morph exchange baseline. [Dual quaternions](https://www.cs.utah.edu/~ladislav/dq/index.html) merit a twist comparison. Test pose-dependent residuals explicitly because an importer cannot infer Sculta drivers.
+- [XPBD](https://mmacklin.com/xpbd.pdf) describes compliance and accumulated constraint multipliers. Evaluate timestep sensitivity against ordinary PBD for cloth and tissue. Simulate a limited guide set for hair and interpolate render strands. Collision cost and contact stability require separate measurement.
+
+No external assets, datasets, source code or runtime dependencies added. References are for research. Review provenance, redistribution rights and attribution before importing any future resource.
+
+## Phase 1 — audit and verification
+
+The complete Gap 2 record contains 25 checked phases. Existing systems include character-workflow.mjs (generation and snapshot), anatomy.mjs (landmarks), character-head and face/aperture modules, original-groom and hair, autorig and weights, limb corrections, multires and sculpt layers, cage-editor and voxel-quad-cage, character-workflow-export and the editable timeline. Preserve authored geometry on reload. Parameter edits must never silently regenerate over later sculpt or animation work.
+
+- `npm run check` with prepared Gap 2 assets passed 1,013 tests with no skips. Node 22, cached pinned engine and vendor trees, no generated files committed.
+- `node scripts/profile-character-baseline.mjs` measured seven warm generations per preset, seed 42, 64 strands and modeled thumbs. Exact mesh repetition and saved body positions/indices checked. Median ms in average, slim, athletic, heavy, petite and child order were 64.57, 65.57, 52.21, 80.87, 57.95 and 53.28. Mesh typed arrays retained 129,712 bytes each, excluding JS objects and GPU allocations. Detailed Body has 1,555 vertices, 3,042 triangles and 70 boundary edges. Base without facial detail is a single positive Euler-2 shell. Trace the eye and mouth openings before changing connectivity in Phase 3.
+- `SCULTA_HAND_THUMBS=1 SCULTA_ANATOMY_GUIDE=1 SCULTA_HEAD_GUIDE=1 SCULTA_BODY_PROFILE_SCREENSHOT=/tmp/3body.png SCULTA_TEST_FBX=/tmp/3body.fbx python tests/character-pipeline-touch.py` passed creation, fitting, IK/FK, playback, reopen and export. The actual isometric editor image shows a stiff silhouette, narrow limb forms and poorly resolved hands. Selection overlays and framing obscure detail. This baseline fails production visual expectations. No close-up realism conclusion.
+- `SCULTA_CAGE_STRESS_MODES=1 SCULTA_RETOPO_RIG=1 python tests/guided-cage-touch.py` passed cage stress, promotion, rigging, keys, project reopen and animated GLB/FBX. Blender 4.3.2 `tests/character-deform-fbx-blender.py` confirmed evaluated motion in both the 17-bone character and three-bone cage FBX. `python tests/sculpt-layers-touch.py` passed masked rotation, layer history, baking and project recovery.
+- Android Gradle 8.9 offline debug, release and six JVM tests passed. Debug signature, alignment, MainActivity and 156 source assets checked. Physical Tecno testing deferred.
+
+Progress 1/30. Next implement versioned recipe ownership and nondestructive editing with rollback in the Original Character panel.
