@@ -4,16 +4,23 @@ import {faceDepth} from './character-face-geometry.mjs';
 // grid and movable rim. Keep the perimeter welded even at the nasal seam.
 export function faceTransition(positions,indices,outer,inner,first,blinkY){
   const added=[],faces=[],n=outer.length;
+  // Compute the intentional border relief once. Distribute it across the
+  // new support rows instead of putting the full depth step on the last edge.
+  // This is the cubic Hermite step with zero endpoint slopes, not global fairing.
+  const relief=inner.map(({point:[x,y,z]})=>{
+    const source=faceDepth(positions,indices,x,y);
+    return Number.isFinite(source)?z-source:0;
+  });
   let previous=outer;
   for(const t of [.65,.32,0]){
-    const row=[];
+    const row=[],u=1-t,ease=u*u*(3-2*u);
     for(let k=0;k<n;k++){
       if(t===0){row.push(inner[k].id);continue;}
       const i=outer[k]*3;
       const [x,y,z]=inner[k].point.map((v,j)=>v+(positions[i+j]-v)*t);
       const surface=faceDepth(positions,indices,x,y);
       row.push(first+added.length/3);
-      added.push(x,y,Number.isFinite(surface)?surface:z);
+      added.push(x,y,Number.isFinite(surface)?surface+relief[k]*ease:z);
     }
     for(let k=0;k<n;k++){
       const j=(k+1)%n;
