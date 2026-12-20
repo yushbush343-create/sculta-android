@@ -218,3 +218,10 @@ Progress 2/30. Next test whether reducing four-weight truncation by fitting to r
 - Offline candidate: fitting weights on the same four retained bones against isolated ±90° training rotations improved median per-pose p95 error from 0.372 mm to 0.023 mm, but the 47.62 mm peak persisted. Redistributing omitted weights to the closest retained bone also left the peak unchanged. Neither experimental approximation is shipped.
 
 Progress 2/30. Next test a different four-bone selection strategy or a full second-weight-set pipeline; do not change renderer or interchange behavior based only on the offline audit.
+
+### Phase 3 — audit pose-aware four-weight selection
+
+- `node scripts/compare-refined-rig-weights.mjs --fit-four` fits nonnegative normalized weights for each supported four-bone subset against isolated ±90° training poses, then checks the separate 96-pose set. Peak error fell from 47.62 mm to 20.24 mm across the held-out set; 78 poses improved by at least 0.01 mm and six worsened by that threshold. On the heavy 120° shoulder case the peak vertex originally omitted a shoulder influence of 9.54% because a nearby hip narrowly outranked it.
+- An offline prototype only: the worst result remains about 2 cm, the exhaustive search is not a mobile runtime algorithm, and visual quality under general animations is unverified. The renderer continues to use its existing four-weight path. Evaluate eight-weight rendering and matching file support independently, or select a limited safe fallback. No APK or Rust change.
+
+Progress 2/30. Next implement a bounded, independently tested route for additional influences, preserving old assets and refusing unverified export combinations.

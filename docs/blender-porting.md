@@ -32,3 +32,5 @@ The dense rig audit separates subdivision from weight packing. On the default de
 The same offline dense comparison now covers 96 poses across the six templates. Truncation reaches 47.62 mm in the heavy shoulder and over 40 mm in both compound reaches. Do not enable four-slot refinement from the default character alone, or equate eight-slot numerical parity with verified renderer and file-format support.
 
 Sculta now refuses unsupported additional GLB joint/weight sets instead of silently rendering altered animation. This is a format boundary, not an eight-weight integration. Fitting only the existing four chosen joints reduced typical error but did not reduce the 47.62 mm peak; the next experiment must change the candidate joint set or preserve both weight sets end to end.
+
+The offline pose-aware fit measures a path under the four-weight limit without importing Blender source. Re-selecting joints as well as refitting weights reduced peak held-out error from 47.62 mm to 20.24 mm, with regressions in six poses. Do not ship the exhaustive reference as a runtime port or treat it as visual approval.
