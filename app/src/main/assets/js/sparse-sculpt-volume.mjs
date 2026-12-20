@@ -240,6 +240,42 @@ export class SparseSculptVolume {
  applyBlockSigns(block){
   this.#writeBlockSigns(this.#validateBlockSigns(block),block.values);
  }
+ // Schedule by occupancy without allocating dense transfer buffers up front.
+ *signJobs(){
+  for(const chunk of this.#orderedChunks()){
+   const {cx,cy,cz,count}=chunk,origin=[cx*SIDE,cy*SIDE,cz*SIDE];
+   yield {origin,count,snapshot:()=>({origin,count,side:SIDE,values:denseValues(chunk)})};
+  }
+ }
+ // Keep only one bit per sample until every worker packet has passed validation.
+ beginSignBatch(){
+  const pending=new Map();
+  return {
+   stage:block=>{
+    const chunk=this.#validateBlockSigns(block);
+    if(pending.has(chunk))throw Error('Duplicate signed sparse block.');
+    const bits=new Uint32Array(CELLS/32);
+    for(let i=0;i<CELLS;i++){
+     const value=block.values[i];
+     if(value<0||Object.is(value,-0))bits[i>>>5]|=1<<(i&31);
+    }
+    pending.set(chunk,bits);
+   },
+   commit:()=>{
+    if(pending.size!==this.#chunks.size)throw Error('Incomplete sparse sign batch.');
+    for(const [chunk,bits] of pending){
+     const values=chunk.values??chunk.packed;
+     const write=(i,slot)=>{
+      const magnitude=Math.abs(values[slot]);
+      values[slot]=bits[i>>>5]&(1<<(i&31))?-magnitude:magnitude;
+     };
+     if(chunk.values){for(let i=0;i<CELLS;i++)write(i,i);}
+     else packedEntries(chunk,write);
+    }
+    pending.clear();
+   }
+  };
+ }
  applyBatchSigns(blocks){
   const pending=new Map();
   for(const block of blocks){

@@ -17,7 +17,7 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 9. ~~Sparse volumetric representation~~ — bounded signing and hierarchical sampling for one shell and up to eight resolved detached solids on shared or separate grids.
 - [x] 10. ~~Surface reconstruction~~ — opt-in uniform and mixed-size extraction with topology checks and independent volume restoration for supported detached solids.
 - [x] 11. ~~Adaptive resolution and attribute reprojection~~ — masks, face sets, RGB/RGBA and up to eight material slots with supported UV0/UV1 maps in sparse remesh; adaptive brush topology separately supports up to four consecutive UV sets (UV0–UV3) with unit coverage. Budget-based global grids and separate-shell resolution verified, connected-solid mixed-size output and hierarchical field sampling feeds mixed coarse/fine output with supported textures on closed solids including oblique region boundaries and wrapped surfaces.
-- [ ] 12. Chunk processing — bounded signing, live progress and bitset reconstruction coverage verified; broader streaming pending
+- [x] 12. ~~Chunk processing~~ — bounded serial and parallel signing, live progress, packed candidates and bitset reconstruction
 - [ ] 13. Parallel operations — opt-in two-worker winding and Scanline signing with serial fallback verified; broader parallel paths pending
 - [ ] 14. Memory and GPU buffers — compact remesh render indices and off-thread bounds verified; broader memory profiling pending
 - [ ] 15. Unified advanced brush engine — shared catalog and evaluator wired and verified; extended brush behavior remains
@@ -33,6 +33,13 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 12 — bounded signing waves (16/25)
+
+Schedule by chunk metadata. Snapshot at most 32 blocks per sibling per wave. Keep complete primary ray tiles together. Validate replies into a private sign bitset and commit only after the final wave. Fall back to serial for oversized tiles or invalid replies. The full sparse field remains resident.
+
+- `node --test tests/sparse-sign-parallel.test.mjs` passed 11 tests. The 0.07 box previously sent two 52-block packets. With at most 64 concurrent blocks, dense packet payload falls from 212,992 to at most 131,072 bytes plus 6,656 staged sign bytes for 104 blocks. These are buffer sizes, excluding metadata, triangle copies and runtime overhead. Both signing modes matched serial exactly including forced corruption in packet three. `npm run check` passed 1,003/1,003 without skips.
+- `SCULTA_SPARSE_PARALLEL_SCANLINE=1 SCULTA_SPARSE_SHARD_CANCEL=1 SCULTA_SPARSE_SHARD_TRANSFER=1 SCULTA_SPARSE_SCANLINE=1 SCULTA_PARALLEL_GLB=/tmp/s12.glb node tests/sparse-remesh-touch.cjs` verified live cancellation, detached transfers (28 blocks per sibling), unchanged history, retry, identical geometry, 2,304 ray tests and GLB export. One Chromium run took 883 ms serial and 896 ms parallel. No speedup claimed.
+
 ### Phase 11 — wrapped seams and oblique transitions (15/25)
 
 Extended the bounded fallback to both sampling paths. A torus seam intersection can look like a pole. Reserve full-size pole retries for a single positive Euler-2 shell. Retain the mixed triangle target on holed surfaces. Only retry unmerged cells on supported single wrapped charts. Unrepairable distortion still gets a warning. No guarantee for arbitrary charts or open meshes.

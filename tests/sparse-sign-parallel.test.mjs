@@ -131,3 +131,23 @@ test('parallel winding balances large blocks first without changing the curved f
  assert.equal(result.windingEvaluations,serial.windingEvaluations);
  assert.deepEqual([...result.field.samples()],[...serial.field.samples()]);
 });
+
+for(const signMode of ['winding','scanline'])for(const corrupt of [false,true])
+test(`bounded ${signMode} waves preserve serial signs, late corruption=${corrupt}`,async()=>{
+ const source=mesh(),opts={voxelSize:.07,signMode},plan=prepareSparseField(source,opts);
+ const serial=voxelizeSparseMesh(source,opts),sizes=[];
+ const {signSparseBatch}=await import('../app/src/main/assets/js/sparse-sign-core.mjs');
+ let active=0,peak=0;
+ const result=await parallel.signSparseField(plan,{hardwareConcurrency:8,minWinding:0,minScanSamples:0,
+  runShard(blocks,triangles,settings){
+   sizes.push(blocks.length);peak=Math.max(peak,++active);
+   const reply=signSparseBatch(blocks,triangles,settings);
+   if(corrupt&&sizes.length===3)reply[0].values[reply[0].values.findIndex(Number.isFinite)]+=1;
+   return {promise:Promise.resolve(reply),close(){active--;}};
+  }});
+ assert.ok(sizes.length>2&&Math.max(...sizes)<=32,JSON.stringify(sizes));
+ assert.equal(peak,2);assert.equal(active,0);
+ assert.equal(result.parallelFallback,corrupt);
+ assert.deepEqual([...result.field.samples()],[...serial.field.samples()]);
+ assert.equal(result.rayTriangleTests,serial.rayTriangleTests);
+});

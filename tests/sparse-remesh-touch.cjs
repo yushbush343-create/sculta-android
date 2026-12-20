@@ -49,7 +49,7 @@ const server=http.createServer((req,res)=>{
       }
       const size=data.triangles.byteLength,owned=transfer.includes(data.triangles.buffer);
       const result=super.postMessage(data,transfer);
-      qaShardTransfers.push({size,owned,detached:data.triangles.byteLength===0});
+      qaShardTransfers.push({size,blocks:data.blocks.length,owned,detached:data.triangles.byteLength===0});
       return result;
      }
      return super.postMessage(data,transfer);
@@ -1366,6 +1366,7 @@ const server=http.createServer((req,res)=>{
    if(process.env.SCULTA_SPARSE_SHARD_TRANSFER==='1'){
     const transferred=await page.evaluate(()=>qaShardTransfers);
     assert.equal(transferred.length,2);
+    assert.ok(transferred.every(t=>t.blocks>0&&t.blocks<=32),JSON.stringify(transferred));
     assert.ok(transferred.every(t=>t.size>0&&t.owned&&t.detached),JSON.stringify(transferred));
     console.log('PASS owned triangle buffers transferred to sibling signing workers',JSON.stringify(transferred));
    }

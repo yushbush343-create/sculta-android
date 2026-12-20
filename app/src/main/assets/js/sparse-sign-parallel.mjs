@@ -48,50 +48,58 @@ export async function signSparseField(plan,{hardwareConcurrency=globalThis.navig
   // chunks it crosses. Its crossing list is never recomputed by its peer.
   const axis='xyz'.indexOf(scanAxis),tiles=new Map();
   if(!field.hasMultipleRayTiles(axis))return serial();
-  for(const block of field.chunks()){
+  for(const block of field.signJobs()){
    const p=block.origin,key=p[(axis+1)%3]+':'+p[(axis+2)%3];
    if(!tiles.has(key))tiles.set(key,{blocks:[],count:0});
    const tile=tiles.get(key);tile.blocks.push(block);tile.count+=block.count;
   }
   groups=[...tiles.values()];
- }else groups=Array.from(field.chunks(),block=>({blocks:[block],count:block.count}));
+ }else groups=Array.from(field.signJobs(),block=>({blocks:[block],count:block.count}));
  if(groups.length<2)return serial();
  // Start with the largest indivisible jobs to leave fewer stragglers.
  groups.sort((a,b)=>b.count-a.count);
  for(const group of groups){
   const i=weights[0]<=weights[1]?0:1;
-  weights[i]+=group.count;shards[i].push(...group.blocks);
+  if(group.blocks.length>32)return serial();
+  weights[i]+=group.count;
+  const lane=shards[i];
+  if(!lane.length||lane.at(-1).length+group.blocks.length>32)lane.push([]);
+  lane.at(-1).push(...group.blocks);
  }
- const close=()=>{for(const task of tasks){task.promise.catch(()=>{});task.close();}};
+ const close=()=>{for(const task of tasks.splice(0)){task.promise.catch(()=>{});task.close();}};
  let completed=0;
  const progress=()=>onProgress?.({stage:'sign',completed,total:chunks});
  progress();
  try{
-  // Each transfer owns its triangle copy. Keep the plan's source intact
-  // for serial fallback instead of cloning once per worker hop.
-  for(const blocks of shards){
-   const triangles=signTriangles.slice();
-   tasks.push(runShard?runShard(blocks,triangles,settings):sendShard(createWorker(),blocks,triangles,settings));
-  }
-  const results=await Promise.all(tasks.map((task,i)=>task.promise.then(blocks=>{
-   const expected=new Set(shards[i].map(blockKey));
-   if(!Array.isArray(blocks)||blocks.length!==expected.size||blocks.some(block=>!Array.isArray(block?.origin)||
-     !expected.delete(blockKey(block))||!Number.isSafeInteger(block.windingEvaluations)||block.windingEvaluations<0))
-    throw Error('Sparse sign worker returned the wrong blocks.');
-   completed+=blocks.length;progress();return blocks;
-  })));
+  const batch=field.beginSignBatch();
   let windingEvaluations=0,rayTriangleTests=0,alternateQueries=0;
-  const blocks=results.flat();
-  for(const block of blocks){
-   const rays=block.rayTriangleTests??0,alternate=block.alternateQueries??0;
-   if(!Number.isSafeInteger(rays)||rays<0||!Number.isSafeInteger(alternate)||alternate<0)
-    throw Error('Invalid sparse sign worker ray counts.');
-   windingEvaluations+=block.windingEvaluations;rayTriangleTests+=rays;alternateQueries+=alternate;
+  for(let wave=0;wave<Math.max(...shards.map(lane=>lane.length));wave++){
+   const packets=shards.map(lane=>lane[wave]).filter(Boolean);
+   for(const packet of packets){
+    const blocks=packet.map(job=>job.snapshot()),triangles=signTriangles.slice();
+    tasks.push(runShard?runShard(blocks,triangles,settings):sendShard(createWorker(),blocks,triangles,settings));
+   }
+   await Promise.all(tasks.map((task,i)=>task.promise.then(blocks=>{
+    const expected=new Set(packets[i].map(blockKey));
+    if(!Array.isArray(blocks)||blocks.length!==expected.size)throw Error('Wrong sparse sign packet size.');
+    for(const block of blocks){
+     if(!Array.isArray(block?.origin)||!expected.delete(blockKey(block))||
+      !Number.isSafeInteger(block.windingEvaluations)||block.windingEvaluations<0)
+      throw Error('Sparse sign worker returned the wrong blocks.');
+     const rays=block.rayTriangleTests??0,alternate=block.alternateQueries??0;
+     if(!Number.isSafeInteger(rays)||rays<0||!Number.isSafeInteger(alternate)||alternate<0)
+      throw Error('Invalid sparse sign worker ray counts.');
+     batch.stage(block);
+     windingEvaluations+=block.windingEvaluations;rayTriangleTests+=rays;alternateQueries+=alternate;
+    }
+    completed+=blocks.length;progress();
+   })));
+   close();
   }
   if(windingEvaluations>Math.min(samples*triangles,meta.maxWindingEvaluations)||
      rayTriangleTests>2000000||alternateQueries>samples)
    throw Error('Invalid sparse sign worker evaluation count.');
-  field.applyBatchSigns(blocks);
+  batch.commit();
   return compactSignedField({field,...meta,scanAxis,windingEvaluations,rayTriangleTests,alternateQueries,signingWorkers:2,parallelFallback:false},{compactSignedBlocks});
  }catch(error){
   // Validate both shards before applying any signs. Fallback starts from
