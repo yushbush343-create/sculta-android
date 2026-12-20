@@ -1596,7 +1596,9 @@ export class ScultaViewport {
     const materialCount=Array.isArray(mesh.material)?mesh.material.length:0;
     if(Array.isArray(mesh.material)&&!captureProjectMaterialGroups(mesh))
       throw Error('Subdivision needs complete ordered material groups across at most eight slots.');
-    const state = levelsFor.get(mesh) || startLevels(mesh.geometry,mesh.userData.scultaMask,{materialCount});
+    const state = levelsFor.get(mesh) || startLevels(mesh.geometry,mesh.userData.scultaMask,{
+      materialCount,characterRest:mesh.userData.scultaRetopoRigSource==='original-character-body'
+    });
     if((state.materialCount??0)!==materialCount)
       throw Error('Subdivision material groups do not match the existing levels.');
     const next = mesh.geometry.index.count/3*4;
@@ -2013,7 +2015,10 @@ export class ScultaViewport {
         const saved=mesh.userData.scultaLevels;
         delete mesh.userData.scultaLevels;
         if(project){
-          const state=unpackLevels(saved,{materialCount:Array.isArray(mesh.material)?mesh.material.length:0});
+          const state=unpackLevels(saved,{
+            materialCount:Array.isArray(mesh.material)?mesh.material.length:0,
+            characterRest:mesh.userData.scultaRetopoRigSource==='original-character-body'
+          });
           if(Object.hasOwn(saved,'layerPreview')){
             layerPreview=saved.layerPreview;
             if(!Object.hasOwn(mesh.userData,'scultaLayers')||!Number.isInteger(layerPreview)||

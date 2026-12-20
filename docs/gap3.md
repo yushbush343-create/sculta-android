@@ -139,3 +139,11 @@ Progress 2/30. Continue Phase 3 with material regions, anatomical seams, visual 
 - `npm run check` passed 1,025/1,025 with zero skips. Six presets retained indices, positions, bilateral placement and exact colors on reload. Repeat the atlas browser and Blender commands with `SCULTA_SKIN_TINTS=1` set in both environments. Touch recall, undo, redo, saved project and both exported color attributes passed. Inspected the cyan lip diagnostic in Chromium. The color stays on the connected lip rings. Diagnostic colors do not represent realistic skin. QA 45 predates this batch.
 
 Progress 2/30. Next verify the two requested levels of smooth refinement on a rest copy while protecting its rigged source.
+
+### Phase 3 — two smooth sculpt levels
+
+- [x] ~~Refine the detailed character twice without modifying the original rig.~~ Reproduced the 40,000-triangle rejection. Make rest-pose copy in Sculpt, select the copy and choose Smooth. Only the second subdivision of an original character rest copy can reach 54,000 triangles. Retain existing ordinary mesh and project limits, including 60,000 multires triangles across the project. Live subdivision on the skinned original remains unsupported.
+- `npm run check` passed 1,026/1,026, no skips. `SCULTA_LEVEL_PICS=/tmp SCULTA_REFINED_GLB=/tmp/ref.glb python tests/character-refine-touch.py` passed creation with thumbs, smooth levels, undo/redo, project reopening, switching and GLB export. At 3,322 / 13,288 / 53,152 triangles the three levels together retained 3,605,228 bytes of geometry, stencil and level typed arrays after reopening. Excludes JS objects, GPU allocations and temporary buffers.
+- Blender 4.3.2 `tests/character-refine-blender.py -- /tmp/ref.glb` found 17 weighted source groups, wave animation, 26,715 refined vertices and zero nonadjacent intersections on either mesh. Inspected same-camera Chromium screenshots on all levels. The static copy contains the skin only. Empty eye openings are expected without the independent face parts. A crown notch appears on smoothing. The nose, cheek and sockets remain angular.
+
+Progress 2/30. Next investigate the crown fan and joint bends. QA 45 predates this batch.

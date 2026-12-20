@@ -8,6 +8,11 @@ import {validOrderedMaterialGroups} from './project-material-groups.mjs';
 // Keep live geometry out of Three.js userData and ordinary GLB exports.
 export const levelsFor = new WeakMap();
 export const MAX_TRIANGLES = 40000;
+// A detailed 3,322-face character reaches 53,152 faces at level two.
+// Keep the exception inside the existing 60k project and vertex limits.
+export function levelTriangleLimit(state){
+  return state?.characterRest&&state.active===1?54000:MAX_TRIANGLES;
+}
 export const MAX_LEVEL = 5;
 const MAX_VERTICES = 60000;
 const LEVEL_ATTRIBUTES=['position','uv','uv1','color'];
@@ -19,7 +24,7 @@ function requireLevelGroups(groups,count,materialCount){
     throw Error('Invalid subdivision material groups.');
 }
 
-export function startLevels(geometry,mask,{materialCount=0}={}) {
+export function startLevels(geometry,mask,{materialCount=0,characterRest=false}={}) {
   const position=geometry.attributes.position;
   if (!geometry.index || !position || !geometry.index.count || geometry.index.count%3 ||
       position.itemSize!==3 || position.count>MAX_VERTICES ||
@@ -34,7 +39,7 @@ export function startLevels(geometry,mask,{materialCount=0}={}) {
       throw Error(name+' vertex count or item size does not match mesh positions.');
   }
   if(materialCount)requireLevelGroups(readGroups(geometry),geometry.index.count,materialCount);
-  return {active:0,levels:[{geometry,mask}],...(materialCount?{materialCount}:{})};
+  return {active:0,levels:[{geometry,mask}],...(characterRest?{characterRest:true}:{}),...(materialCount?{materialCount}:{})};
 }
 
 export function refreshGeometry(geometry) {
@@ -113,8 +118,9 @@ export function subdivide(state,method='linear',layers) {
   const index=source.index.array, n=source.attributes.position.count;
   const groups=state.materialCount?readGroups(source):null;
   if(groups)requireLevelGroups(groups,index.length,state.materialCount);
-  if(active>=MAX_LEVEL || index.length*4>MAX_TRIANGLES*3)
-    throw Error('Mobile limit reached. Use at most 5 subdivisions and 40,000 triangles.');
+  const limit=levelTriangleLimit(state);
+  if(active>=MAX_LEVEL || index.length*4>limit*3)
+    throw Error('Mobile limit reached. Use at most 5 subdivisions and '+limit.toLocaleString()+' triangles.');
   const edges=new Map(), pairs=[];
   function midpoint(a,b) {
     const key=Math.min(a,b)*n+Math.max(a,b);
@@ -294,7 +300,7 @@ function unpackCompactDetail(patch,size){
   return detail;
 }
 
-export function unpackLevels(data,{materialCount=0}={}) {
+export function unpackLevels(data,{materialCount=0,characterRest=false}={}) {
   if(![1,2,3,4,5,6].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
@@ -318,7 +324,7 @@ export function unpackLevels(data,{materialCount=0}={}) {
   }else if(materialCount||data.groups!==undefined||data.materialCount!==undefined){
     throw Error('Missing or unexpected subdivision material groups.');
   }
-  const state=startLevels(geometry,undefined,{materialCount});
+  const state=startLevels(geometry,undefined,{materialCount,characterRest});
   refreshGeometry(geometry);
   data.levels.forEach((saved,i)=>{
     if(saved.method!=null&&(i===0||data.version<3))throw Error('Invalid saved subdivision method.');

@@ -16,7 +16,7 @@ import {bindPerformance} from './performance-panel.mjs';
 import {nextAction,hasUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
-import {levelsFor,MAX_LEVEL,MAX_TRIANGLES} from './multires.mjs';
+import {levelsFor,MAX_LEVEL,levelTriangleLimit} from './multires.mjs';
 import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
@@ -1749,15 +1749,16 @@ function renderLevels(canSculpt) {
   const layered=layersFor.has(mesh);
   select.disabled=busy||!highest;
   el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
-  const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
+  const budget=levelTriangleLimit(state);
+  const limit=index>=MAX_LEVEL || triangles*4>budget;
   el('level-add').disabled=busy||!triangles||index!==highest||limit;
   el('level-method').disabled=el('level-add').disabled;
   el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
     : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
     : layered ? (index===highest?'Subdivision carries editable layers to the new level.':'Brush edits carry forward; fine layers stay on Level '+highest+'.')
     : index!==highest ? 'Choose the highest level to subdivide again.'
-    : limit ? 'Limit reached · 5 subdivisions or 40,000 triangles per mesh.'
-    : 'Next level · '+(triangles*4).toLocaleString()+' triangles of 40,000';
+    : limit ? 'Limit reached · no further subdivision available.'
+    : 'Next level · '+(triangles*4).toLocaleString()+' triangles of '+budget.toLocaleString();
 }
 
 el('level-select').onchange=event=>{
