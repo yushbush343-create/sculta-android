@@ -1,3 +1,4 @@
+import {faceTransition} from './character-face-transition.mjs';
 import {eyeApertures} from './character-eye-aperture.mjs';
 import {faceDepth} from './character-face-geometry.mjs';
 
@@ -38,8 +39,15 @@ export function connectMouth(positions,indices,head,origin,face,points){
     if(frontArea(a,b,c)<=0||frontArea(b,d,c)<=0) return {positions,indices};
     const e=c+perimeter.length,f=d+perimeter.length;
     if(frontArea(c,d,e)<=0||frontArea(d,f,e)<=0) return {positions,indices};
-    bridge.push(a,b,c,b,d,c,c,d,e,d,f,e);
+    bridge.push(c,d,e,d,f,e);
   }
+  const lipEnd=verts.length/3;
+  const transition=faceTransition(positions,indices,perimeter,perimeter.map((_,k)=>{
+    const id=rimStart+k;
+    return {id,point:verts.slice(3*id,3*id+3)};
+  }),lipEnd);
+  verts.push(...transition.added);
+  bridge.push(...transition.faces);
   const eyeStart=verts.length/3;
   const eyes=points?eyeApertures(positions,indices,head,points,face,eyeStart):null;
   if(eyes) {
@@ -54,7 +62,7 @@ export function connectMouth(positions,indices,head,origin,face,points){
   for(let v=0;v<remap.length;v++) if(remap[v]===0){
     remap[v]=output.length/3;
     output.push(...verts.slice(v*3,v*3+3));
-    colors.push(...(v<rimStart||v>=eyeStart?[1,1,1]:v<rimStart+perimeter.length?[.93,.78,.75]:[.82,.46,.42]));
+    colors.push(...(v<rimStart||v>=lipEnd?[1,1,1]:v<rimStart+perimeter.length?[.93,.78,.75]:[.82,.46,.42]));
   }
   if(eyes) points.eyeRims=eyes.holes.map(ring=>ring.map(i=>remap[i]));
   return {positions:Float32Array.from(output),colors:Float32Array.from(colors),indices:Uint32Array.from(triangles,v=>remap[v])};

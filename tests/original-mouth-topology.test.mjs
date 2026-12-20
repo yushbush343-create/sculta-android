@@ -81,3 +81,21 @@ test('eye size retains both indexed apertures and outward transition triangles',
     }
   }
 });
+
+test('skin transition edges beside eye and lip borders stay local',()=>{
+  for(const face of [{},{eyeSize:1,eyeSpacing:-1,noseWidth:-1,noseLength:1,cheekFullness:1}]){
+    const c=createCharacter({face}),{positions:p,indices}=c.meshes[0];
+    const head=c.marks.crown[1]-c.marks.chin[1];
+    const borders=[...c.facePoints.eyeRims,rim(c).flat()];
+    for(const loop of borders){
+      const ids=new Set(loop);
+      let longest=0;
+      for(let j=0;j<indices.length;j+=3)for(let k=0;k<3;k++){
+        const a=indices[j+k],b=indices[j+(k+1)%3];
+        if(ids.has(a)===ids.has(b))continue;
+        longest=Math.max(longest,Math.hypot(...[0,1].map(i=>p[3*a+i]-p[3*b+i]))/head);
+      }
+      assert.ok(longest>0&&longest<.13,'transition span / head height '+longest);
+    }
+  }
+});

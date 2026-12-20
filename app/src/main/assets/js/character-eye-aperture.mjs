@@ -1,3 +1,4 @@
+import {faceTransition} from './character-face-transition.mjs';
 import {faceDepth} from './character-face-geometry.mjs';
 
 // The eye openings take over two front-grid patches. Their outer edges keep
@@ -27,11 +28,10 @@ export function eyeApertures(positions,indices,head,points,face,firstVertex) {
     }
     const offset=firstVertex+added.length/3;
     holes.push(inner.map((_,i)=>offset+i));
-    for(let i=0;i<ring.length;i++){
-      const j=(i+1)%ring.length;
-      added.push(...inner[i]);
-      faces.push(ring[i],ring[j],offset+i,ring[j],offset+j,offset+i);
-    }
+    const transition=faceTransition(positions,indices,ring,
+      inner.map((point,i)=>({point,id:offset+i})),offset+inner.length);
+    added.push(...inner.flat(),...transition.added);
+    faces.push(...transition.faces);
     for(let y=bottom;y<top;y++) for(let x=left;x<right;x++){
       const i=firstIndex+(y*segments+wrap(x))*6;
       for(let j=0;j<6;j++) cut.push(i+j);

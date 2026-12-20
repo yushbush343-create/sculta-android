@@ -87,3 +87,12 @@ Starting revision `2abbb9dc81ab0f706677c6f20ff70c5a584fc8ca`. Following the sepa
 - Run `SCULTA_TEST_FACE_FBX=/tmp/3lid.fbx SCULTA_FACE_SCREENSHOT=/tmp/3lid.png python tests/original-face-touch.py` and repeat with `SCULTA_LEGACY_LIPS=1`. Chromium passed project reopen, GLB channels and binary FBX for connected and separate lip fixtures. Blender 4.3.2 `tests/original-face-fbx-blender.py` verified sampled expression weights on the connected export. Inspected the actual editor at 0.5 s. The left blink closes but the surface pinches, open eye looks pasted on, mouth has sharp radial folds and hair cards protrude. Visual review fails.
 
 Progress 2/30. Next improve the transition from head grid to facial loops, test compound settings and audit intersections, UVs, regions, bends and refinement.
+
+### Phase 3 — restore supporting skin rows
+
+- [x] ~~Reduce the long facial transition edges.~~ Reproduced a projected span of 19.53% of head height at an eye. Sample two welded rows along each transition from the source cheek and brow. Tested eye and lip aperture neighbors stay below 13% for neutral and the compound blink fixture. The lip aperture already had its own vermilion row.
+- [x] ~~Check nonadjacent triangle intersections on 24 rest skins.~~ `node scripts/character-skin-samples.mjs >/tmp/3skins` then `blender -b -t 2 --python-exit-code 1 --python tests/character-skin-blender.py -- /tmp/3skins` passed in Blender 4.3.2. Six body presets with neutral, all negative, all positive and compound eye settings. Excludes shared vertices, animated poses, accessories and separate face layers.
+- `npm run check` passed 1,018/1,018 without skips. Repeat the connected Chromium and Blender commands above. Project reopen, GLB and animated FBX passed. Same camera at 0.5 s shows fewer radial folds on the cheek and below the mouth. Pinched lid, crude eye and hair remain. Phase 3 stays open.
+- `node scripts/profile-character-baseline.mjs` measured 1,695 vertices, 3,322 triangles, 70 boundary edges and 136,432 retained typed bytes (+6,720). Seven warm median times in Phase 1 order were 61.82, 46.83, 64.84, 74.79, 40.03 and 28.91 ms. Host load varied. No speedup inferred.
+
+Next measure animated eyelid folds, then verify compound transitions, UVs, regions, joint bends and refinement.
