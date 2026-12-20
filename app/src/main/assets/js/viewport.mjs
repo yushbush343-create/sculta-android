@@ -27,6 +27,7 @@ import {visibleBounds} from './visible-bounds.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
+import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
@@ -1899,8 +1900,9 @@ export class ScultaViewport {
 
   async setModel(bytes, options = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
-    const request = this.pendingLoad = Symbol();
     const data = toArrayBuffer(bytes);
+    rejectUnsupportedSkinSets(data);
+    const request = this.pendingLoad = Symbol();
     const gltf = await new Promise((resolve, reject) => {
       this.loader.parse(data, '', resolve, reject);
     });

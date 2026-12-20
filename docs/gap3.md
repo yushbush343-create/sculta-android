@@ -210,3 +210,11 @@ Progress 2/30. Next verify multi-joint and mirrored poses on more presets and ev
 - Reproduce with `node scripts/compare-refined-rig-weights.mjs`. The test retains an explicit failure gate for eight-slot parity. The numerical comparison does not establish visual deformation quality or eight-slot runtime/interchange support. Full npm run check passed 1,031/1,031 with the packaged WASM. No editor or APK change in this batch.
 
 Progress 2/30. Next test whether reducing four-weight truncation by fitting to representative poses meets a held-out deformation budget; keep live skinned subdivision disabled meanwhile.
+
+### Phase 3 — reject lossy multi-weight GLB imports
+
+- Sculta's Three.js skinning and binary FBX paths currently use four weights per vertex. The [glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skinned-mesh-attributes) permits additional sets, but Sculta was accepting such GLBs without preserving their real deformation. Reject the extra set before the loader runs; the open scene stays intact. Ordinary four-weight files use the same loader path as before.
+- `npm run check` passed 1,032/1,032 with packaged Sculta 0.4.6 WASM. `python tests/import-skin-limits-touch.py` uses a real Sculta export with an extra skin set and verifies a clear error and the unchanged open character. No Rust integration, APK or physical device test.
+- Offline candidate: fitting weights on the same four retained bones against isolated ±90° training rotations improved median per-pose p95 error from 0.372 mm to 0.023 mm, but the 47.62 mm peak persisted. Redistributing omitted weights to the closest retained bone also left the peak unchanged. Neither experimental approximation is shipped.
+
+Progress 2/30. Next test a different four-bone selection strategy or a full second-weight-set pipeline; do not change renderer or interchange behavior based only on the offline audit.
