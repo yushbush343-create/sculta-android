@@ -5,7 +5,10 @@ import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow
 import {startLevels,subdivide,predictPositions} from '../app/src/main/assets/js/multires.mjs';
 import {refineCharacterWeights} from './refine-character-weights.mjs';
 
-const character=animateCharacter(rigCharacter(createCharacter({detailHands:true,hair:{strands:1}})));
+const rows=[];
+const presets=['average','slim','athletic','heavy','petite','child'];
+for(const bodyType of presets){
+const character=animateCharacter(rigCharacter(createCharacter({bodyType,detailHands:true,hair:{strands:1}})));
 const {root}=buildCharacterExport(character);
 const body=root.getObjectByName('Body'),source=body.geometry,rest=source.clone();
 const joints=source.attributes.skinIndex.array,weights=source.attributes.skinWeight.array;
@@ -27,12 +30,20 @@ const fields=Array.from({length:boneCount},(_,joint)=>{
 });
 const bind=new T.Vector3(),point=new T.Vector3(),dense=new T.Vector3(),packed=new T.Vector3();
 const matrices=fields.map(()=>new T.Matrix4());
-const ids=['elbow.L','knee.L','shoulder.L','hip.L'];
-const rows=[];
-for(const id of ids){
- const bone=body.skeleton.bones.find(b=>b.userData.scultaBoneId===id),neutral=bone.quaternion.clone();
- for(const degrees of [60,100,120]){
-  bone.quaternion.copy(neutral);bone.rotateZ(degrees*Math.PI/180);
+const poses=[
+  ...['elbow.L','knee.L','shoulder.L','hip.L'].flatMap(id=>[60,100,120].map(degrees=>({id,degrees,turns:[[id,degrees]]}))),
+  {id:'reach.L',degrees:100,turns:[['shoulder.L',100],['elbow.L',-75]]},
+  {id:'reach.R',degrees:100,turns:[['shoulder.R',-100],['elbow.R',75]]},
+  {id:'crouch.L',degrees:105,turns:[['hip.L',-85],['knee.L',105]]},
+  {id:'crouch.R',degrees:105,turns:[['hip.R',85],['knee.R',-105]]}
+];
+for(const {id,degrees,turns} of poses){
+ const resets=[];
+ for(const [key,angle] of turns){
+  const bone=body.skeleton.bones.find(b=>b.userData.scultaBoneId===key);
+  assert.ok(bone,key);resets.push([bone,bone.quaternion.clone()]);
+  bone.rotateZ(angle*Math.PI/180);
+ }
   root.updateMatrixWorld(true);body.skeleton.update();
   matrices.forEach((m,k)=>m.fromArray(body.skeleton.boneMatrices,16*k));
   const errors=packs.map(()=>[]);
@@ -57,11 +68,11 @@ for(const id of ids){
    values.sort((a,b)=>a-b);
    return {slots:slots[i],maxMm:values.at(-1),p95Mm:values[Math.floor(.95*values.length)]};
   });
-  rows.push({id,degrees,stats});
- }
- bone.quaternion.copy(neutral);
+  rows.push({bodyType,id,degrees,stats});
+  for(const [bone,neutral] of resets)bone.quaternion.copy(neutral);
 }
-assert.equal(rows.length,12);
-assert.ok(rows.every(r=>r.stats[1].maxMm<.01), "eight slots must match dense within 0.01 mm in this fixture");
-assert.ok(rows.find(r=>r.id==="shoulder.L"&&r.degrees===120).stats[0].maxMm>10, "fixture must expose the four-slot shoulder error");
+}
+assert.equal(rows.length,96);
+assert.ok(rows.every(r=>r.stats[1].maxMm<.01), "eight slots must match dense within 0.01 mm in the sampled poses");
+assert.ok(rows.find(r=>r.bodyType==='average'&&r.id==="shoulder.L"&&r.degrees===120).stats[0].maxMm>10, "fixture must expose the four-slot shoulder error");
 console.log(JSON.stringify(rows,null,2));

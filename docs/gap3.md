@@ -203,3 +203,10 @@ Progress 2/30. Next compare the bounded fixture against dense deformation, inclu
 - `npm run check` passed 1,031/1,031 with packaged Sculta 0.4.6 WASM. The four-slot FBX remains covered by the existing 17-bone Blender check. No new APK or device run.
 
 Progress 2/30. Next verify multi-joint and mirrored poses on more presets and evaluate whether a four-slot approximation can meet a pose-error budget before any editor integration.
+
+### Phase 3 — scope the refined rig weight error across six presets
+
+- The offline dense comparison now checks 96 poses: six presets, 12 single-joint bends per preset, and left/right compound reaches and crouches. Four-slot error peaked at 47.62 mm (heavy shoulder, 120°); the heavy compound reach peaked at 42.12 mm on the left and 41.16 mm on the right. Eight slots stayed within 0.0001 mm of the dense reference across these samples.
+- Reproduce with `node scripts/compare-refined-rig-weights.mjs`. The test retains an explicit failure gate for eight-slot parity. The numerical comparison does not establish visual deformation quality or eight-slot runtime/interchange support. Full npm run check passed 1,031/1,031 with the packaged WASM. No editor or APK change in this batch.
+
+Progress 2/30. Next test whether reducing four-weight truncation by fitting to representative poses meets a held-out deformation budget; keep live skinned subdivision disabled meanwhile.
