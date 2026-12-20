@@ -142,6 +142,9 @@ with sync_playwright() as p:
         expect(page.locator('#cage-stress-angle-value')).to_have_text('90°')
         text=page.locator('#cage-strain').inner_text()
         assert '0% peak · 0 red edges' not in text,text
+        click('scan-stress')
+        assert int(page.input_value('#cage-stress-angle')) in range(5,121,5)
+        assert '0% peak · 0 red edges' not in page.inner_text('#cage-strain')
         click('export');assert page.evaluate('atob(window.data)')==obj
         page.select_option('#cage-stress-mode','bend')
         page.fill('#cage-stress-angle','60')

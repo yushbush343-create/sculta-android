@@ -28,11 +28,19 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; independent workflow checks remain in Phase 25
 - [x] 21. ~~Anatomical deformation and pose-specific corrective suggestions~~
 - [x] 22. ~~Automatic quad retopology~~ — bounded grid selection and editable quad output
-- [ ] 23. Retopology correction and animation validation
+- [x] 23. ~~Retopology correction and animation validation~~
 - [ ] 24. Mask, symmetry, deformation, stylus and palm rejection reliability
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 23 (23/25)
+
+Show peak bend or twist tests both motions at 5° increments through 120° around the selected axis and displays the highest sampled edge strain. The cage stays editable after leaving preview. This synthetic stress scan does not predict every rig pose.
+
+- `npm run check` passed 1,012/1,012 without skips. The scan matched 48 individual evaluations without changing the input.
+- `SCULTA_CAGE_STRESS_MODES=1 SCULTA_RETOPO_RIG=1 python tests/guided-cage-touch.py` verified preview, unchanged OBJ, promotion, three-bone binding, keying, project reopen and GLB/FBX export. Blender 4.3.2 verified evaluated motion via `tests/character-deform-fbx-blender.py -- /tmp/Sculta-Rigged-QuadCage.fbx 3 Timeline`.
+- `SCULTA_CAGE_INSERT_LOOP=1 SCULTA_CAGE_LOOP_PLACEMENT=1 SCULTA_CAGE_INSERT_LOOP_OBJ=/tmp/g23.obj python tests/guided-cage-touch.py` and Blender `tests/retopo-insert-loop-blender.py -- /tmp/g23.obj` verified two quads sharing one inserted edge without a T-junction.
+
 ### Phase 22 — automatic quad budgets (22/25)
 
 Maximum voxel quads accepts integer face limits 1–2,500. Count output faces independently of the existing point capacity. Manual grids fail over budget. Auto retries coarser validated grids. The panel checks the reply and locks the budget while working. This is a ceiling, not an exact requested count. Thin, open or ambiguous geometry can still be rejected.
@@ -455,7 +463,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Sweep 75–150% spread at 100°, 110° and 120° for both joints across all six presets. Going from default spread to 150% reduced total compressed-face warnings from 79 to 38, but compressed-edge warnings rose from one to three. At 120° the child elbow specifically went from 14 to 13 compressed faces, with one extra compressed edge. Repro: `node scripts/profile-humanoid-deformation.mjs --deep-spread`. Keep spread opt-in and inspect the posed result; pooled counts are not a guarantee of better deformation.~~
 - [x] ~~Compare proposed bend strength and spread at the current pose before applying them. Use a bounded, isolated rig and geometry copy, and report compressed/collapsed faces and edge strain separately. The child fixture showed the measured three-to-one compressed face change without touching the original morph. Chromium verified the preview changes neither playhead nor saved mesh, and actual Apply and reopening still work. Repro: `SCULTA_BEND_COMPARE=1 SCULTA_BEND_SPREAD=1 SCULTA_NATIVE_VOLUME_AUDIT=1` in the limb touch test. The comparison is one pose, not automatic correction for a whole clip.~~
 - [x] ~~Verify the child-elbow correction comparison in the live browser editor. A 100° pose reported two compressed faces without correction and one in the 150% spread proposal; the comparison did not create a morph. Explicit Apply created the corrective and the new spread survived project reopen. Repro: `SCULTA_BEND_COMPARE_CHILD=1` in the limb touch test. Verifies one pose, not a universal body-preset fix.~~
-- [ ] Automatic retopology and animation validation.
+- [x] ~~Automatic retopology and animation validation.~~
 - [x] ~~Audit the full guided-quad source after welding temporary chart seams. Reject holes between projection rays, duplicate faces, invalid winding, disconnected fans, and separate shells without changing the source or existing cage. Chromium verified normal preview and rejection with no cage change. Repro: `SCULTA_RETOPO_BOUNDARY=1` with `tests/guided-cage-touch.py`. Guided mode still requires a single center-visible part.~~
 - [x] ~~Use a bounded triangle tree for 360-quad projection on denser sources. A 21,280-triangle sphere needed 4,470 ray/triangle tests instead of 7,703,360 exhaustive pairs; browser preview produced all 360 quads and discarded cleanly. Repro: `SCULTA_RETOPO_DENSE=1`. Projection and validation still run on the main thread; physical-phone performance is not established.~~
 - [x] ~~Run denser guided previews in a cancellable browser worker. Keep the existing cage visible while computing, cancel on close, and ignore stale replies. Chromium verified a real module worker on the 21,280-triangle input and a cancelled late reply that did not replace the cage. Repro: `SCULTA_RETOPO_DENSE=1 SCULTA_RETOPO_WORKER=1`. Small previews remain synchronous; native WebView timing is still unverified.~~

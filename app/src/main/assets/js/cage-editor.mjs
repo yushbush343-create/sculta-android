@@ -1,6 +1,6 @@
 import {projectMaterialIds} from './project-material-groups.mjs';
 import {regions} from './regions.mjs';
-import {generate,paintBand,bend,captureGuidedGeometry} from './guided.mjs';
+import {generate,paintBand,bend,scanStress,captureGuidedGeometry} from './guided.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
@@ -130,6 +130,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         });
       }
       const info=inspect(display);
+      button('scan-stress').disabled=!!guideJob||!info.lines.length;
       button('repair-winding').disabled=!!preview||!!guideJob||bent.checked||!info.winding||![3,4].includes(ids.length);
       const stress={mode:el('stress-mode').value,degrees:el('stress-angle').valueAsNumber};
       el('stress-mode').disabled=el('stress-angle').disabled=!bent.checked;
@@ -349,6 +350,11 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const action=event.target.dataset.cage;
       if(!action) return;
       try {
+        if(action==='scan-stress'&&!guideJob){
+          const peak=scanStress(preview??cage,geometry,axis.selectedIndex);
+          el('stress-mode').value=peak.mode;el('stress-angle').value=peak.degrees;
+          bent.checked=true;moving=false;return draw();
+        }
         if(action==='cancel'){stopGuide();preview=null;paired=null;bent.checked=false;return draw();}
         if(action==='pair-textured'&&paired){
           const {position,index,pv,iv,indices,renderFaceIds,renderMaterialIds,sourceFaceIds,sourceMaterialIds}=paired;

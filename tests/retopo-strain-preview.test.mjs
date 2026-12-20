@@ -15,3 +15,15 @@ test('retopology stress preview can twist a selected axis and return precisely t
  assert.deepEqual(cage,original);
  assert.throws(()=>bend(cage,geometry,0,{mode:'twist',degrees:160}),/angle/i);
 });
+
+test('stress scan locates the highest strain over both motions without editing the cage',async()=>{
+ const {scanStress}=await import('../app/src/main/assets/js/guided.mjs');
+ const geometry=new BoxGeometry(2,2,2),original=structuredClone(cage);
+ const result=scanStress(cage,geometry,0);
+ const cases=['bend','twist'].flatMap(mode=>Array.from({length:24},(_,i)=>{
+  const degrees=(i+1)*5;
+  return {mode,degrees,peak:bend(cage,geometry,0,{mode,degrees}).peak};
+ }));
+ assert.deepEqual(result,cases.sort((a,b)=>b.peak-a.peak)[0]);
+ assert.deepEqual(cage,original);
+});

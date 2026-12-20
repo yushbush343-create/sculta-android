@@ -175,10 +175,23 @@ export function generate(geometry,axis,bands=paintBand(null,axis,0,0),resolution
 }
 
 // Two rigid transforms blended across the central half of the source.
-export function bend(cage,geometry,axis,{mode='bend',degrees=60}={}) {
+export function bend(cage,geometry,axis,options={}) {
+  return simulate(cage,geometry,axis,options,inspect(cage).lines);
+}
+
+export function scanStress(cage,geometry,axis){
+  const {lines}=inspect(cage);
+  let best;
+  for(const mode of ['bend','twist'])for(let degrees=5;degrees<=120;degrees+=5){
+    const {peak}=simulate(cage,geometry,axis,{mode,degrees},lines);
+    if(!best||peak>best.peak)best={mode,degrees,peak};
+  }
+  return best;
+}
+
+function simulate(cage,geometry,axis,{mode='bend',degrees=60},lines) {
   if(![0,1,2].includes(axis)||!['bend','twist'].includes(mode))throw Error('Invalid retopology stress preview mode or axis.');
   if(!Number.isFinite(degrees)||degrees<0||degrees>120)throw Error('Choose a stress angle from 0° to 120°.');
-  const {lines}=inspect(cage);
   if(degrees===0)return {peak:0,hot:[],points:cage.points.map(p=>p.slice())};
   if(!geometry.boundingBox) geometry.computeBoundingBox();
   const box=geometry.boundingBox,center=box.getCenter(new Vector3());
