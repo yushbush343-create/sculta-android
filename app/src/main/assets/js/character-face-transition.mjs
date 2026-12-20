@@ -45,7 +45,8 @@ export function faceTransition(positions,indices,outer,inner,first,blinkY){
 // Only an edge shared by two of these triangles can flip, so the perimeter,
 // the inner rim and every vertex stay exactly where they are. A flip must keep
 // both triangles facing front and must not duplicate an existing edge.
-export function relaxTransition(verts,faces){
+// `allow` can protect triangles a caller must keep as built.
+export function relaxTransition(verts,faces,allow=()=>true){
   const tri=[];
   for(let i=0;i<faces.length;i+=3)tri.push([faces[i],faces[i+1],faces[i+2]]);
   const xy=v=>[verts[3*v],verts[3*v+1]];
@@ -67,10 +68,10 @@ export function relaxTransition(verts,faces){
       const [a,b]=key.split(':').map(Number),j=directed.get(b+':'+a);
       if(j===undefined||a>b)continue;
       const c=tri[i].find(v=>v!==a&&v!==b),d=tri[j].find(v=>v!==a&&v!==b);
-      if(edges.has(c<d?c+':'+d:d+':'+c))continue;
+      if(edges.has(c<d?c+':'+d:d+':'+c)||!allow(tri[i])||!allow(tri[j]))continue;
       if(angle(c,a,b)+angle(d,a,b)<=Math.PI+1e-9)continue;
       // The new diagonal runs from d to c; both halves must still face front.
-      if(area(a,d,c)<=0||area(d,b,c)<=0)continue;
+      if(area(a,d,c)<=0||area(d,b,c)<=0||!allow([a,d,c])||!allow([d,b,c]))continue;
       tri[i]=[a,d,c];tri[j]=[d,b,c];flipped=true;break;
     }
     if(!flipped)break;

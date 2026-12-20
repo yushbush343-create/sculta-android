@@ -25,8 +25,8 @@ test('the blink adds a bounded fold around each lid',()=>{
     assert.ok(r.worstIncrease<110,
       `${r.bodyType} ${r.setting} side ${r.side}: edge ${r.worstEdge} gains ${r.worstIncrease.toFixed(1)} deg`);
   }
-  assert.ok(mean('worstIncrease')<75,`mean worst added fold ${mean('worstIncrease').toFixed(1)} deg`);
-  assert.ok(mean('p95Increase')<35,`mean p95 added fold ${mean('p95Increase').toFixed(1)} deg`);
+  assert.ok(mean('worstIncrease')<62,`mean worst added fold ${mean('worstIncrease').toFixed(1)} deg`);
+  assert.ok(mean('p95Increase')<24,`mean p95 added fold ${mean('p95Increase').toFixed(1)} deg`);
 });
 
 test('the rest skin is unchanged and the closed rims still meet on one curve',()=>{

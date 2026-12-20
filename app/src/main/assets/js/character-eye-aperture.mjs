@@ -1,4 +1,4 @@
-import {faceTransition} from './character-face-transition.mjs';
+import {faceTransition,relaxTransition} from './character-face-transition.mjs';
 import {faceDepth} from './character-face-geometry.mjs';
 
 // The eye openings take over two front-grid patches. Their outer edges keep
@@ -31,7 +31,10 @@ export function eyeApertures(positions,indices,head,points,face,firstVertex) {
     const transition=faceTransition(positions,indices,ring,
       inner.map((point,i)=>({point,id:offset+i})),offset+inner.length,cy-.008*points.fitScale);
     added.push(...inner.flat(),...transition.added);
-    faces.push(...transition.faces);
+    // Relax the outer bands only: rim triangles carry the blink's diagonals,
+    // and the lid-area fit needs every triangle to keep a support vertex.
+    const verts=Float32Array.from({length:firstVertex*3+added.length},(_,i)=>i<positions.length?positions[i]:i<firstVertex*3?0:added[i-firstVertex*3]);
+    faces.push(...relaxTransition(verts,transition.faces,t=>!t.some(v=>v>=offset&&v<offset+inner.length)&&t.some(v=>v>=offset+inner.length)));
     for(let y=bottom;y<top;y++) for(let x=left;x<right;x++){
       const i=firstIndex+(y*segments+wrap(x))*6;
       for(let j=0;j<6;j++) cut.push(i+j);
