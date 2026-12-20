@@ -262,23 +262,32 @@ export function createCharacter(spec = {}) {
     // spacing, lid and lip dimensions, and leave the neck untouched.
     const requested=body.slice();
     let low=0,high=1;
-    let axis='both';
+    let axis='both',region=null;
+    const limits=[[.10,.35],[.45,.70]];
+    const localized=(id,region)=>{
+      const level=(built.positions[3*id+1]-chinY)/headH;
+      const [min,max]=limits[region];
+      const blend=1-Math.min(1,Math.max(0,min-level,level-max)/.10);
+      return blend*blend*(3-2*blend);
+    };
     const fit=weight=>{
       for(let id=firstVertex;id<firstVertex+vertexCount;id++){
         for(let i=3*id;i<3*id+2;i++){
           const fixed=axis==='vertical'?i===3*id:axis==='horizontal'&&i===3*id+1;
-          body[i]=fixed?requested[i]:built.positions[i]+weight*(requested[i]-built.positions[i]);
+          const spatial=region===null?1:localized(id,region);
+          const influence=1-(1-weight)*spatial;
+          body[i]=fixed||spatial===0?requested[i]:built.positions[i]+influence*(requested[i]-built.positions[i]);
         }
       }
       return sample();
     };
-    // Test each axis independently before reducing both. A brow or chin
-    // limit should leave the jaw and nose widths alone whenever possible.
-    for(const candidate of ['vertical','horizontal']){
-      axis=candidate;
+    // Prefer a bounded correction around one opening before moving the
+    // whole head grid. The global fit remains the fallback for compound conflicts.
+    const candidates=[['vertical',1],['vertical',0],['horizontal',1],['horizontal',0],
+      ['vertical',null],['horizontal',null],['both',null]];
+    for([axis,region] of candidates){
       const {mesh,points}=fit(0);
       if(supportsBlink(mesh,points))break;
-      axis='both';
     }
     // Six bisections bound the fitting work and resolve 1/64 of the range.
     for(let step=0;step<6;step++){

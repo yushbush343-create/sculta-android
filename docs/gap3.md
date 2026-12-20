@@ -171,3 +171,11 @@ Progress 2/30. Continue Phase 3 with matched joint-bend geometry checks and loca
 
 - Full `npm run check` passed 1,028/1,028, none skipped, using the pinned Android Rust WASM build.
 Progress 2/30. Continue Phase 3 with region-local protection during extreme compound controls; keep unsupported live rigged subdivision and visual anatomy gates open.
+
+### Phase 3 — protect unrelated chin controls during brow fitting
+
+- [x] ~~Keep an independently requested chin in the raised-brow regression.~~ At `88bed97` a raised brow with chin length 0.6 shortened the first two head rings by up to 5.76 mm. Try a tapered eyelid or mouth band, one axis at a time, before the existing whole-head fit. The regression now preserves both chin rings exactly while keeping the two indexed eyelid rims and the vertical correction notice. Depth and requested settings remain unchanged. Conflicting compound edits may still fall back to global correction.
+- Full `npm run check` with the pinned Rust WASM passed 1,029/1,029, zero skips. The 24 rest-skin Blender checks passed. `SCULTA_JAW_FIT=1 SCULTA_TEST_FACE_FBX=/tmp/local.fbx SCULTA_FACE_SCREENSHOT=/tmp/local.png python tests/original-face-touch.py` passed editor touch, reopen and both exports. Blender verified animated FBX aperture winding at closure. Matched close-ups still show angular nose and brow shading. No new runtime dependency, Android build, or device claim.
+
+- All 1,024 endpoint combinations retained the indexed openings. Nine fewer used the two-axis fallback (16 versus 25). Median generation was 97.57 ms versus 91.21 ms and p95 216.39 ms versus 181.02 ms in separate desktop runs with concurrent verification; measure again on-device before judging the cost.
+Progress 2/30. Continue with the remaining Phase 3 visual anatomy and attribute-safe subdivision checks. A bounded local path preserves unrelated edits in the tested case but is not a general mesh fairing solver or a Rust port.
