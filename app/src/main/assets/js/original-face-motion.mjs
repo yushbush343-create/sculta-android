@@ -86,6 +86,24 @@ export function fitOriginalFaceDetails(body, marks, blinkTargets = []) {
         attrs[9].setXYZ(i, -.08 * x, -scale * .04 * corner, 0);
       }
     }
+    // A detail triangle can cross the eyelid ridge even with all corners
+    // occluded. Measure its closed centroid and recess the whole patch
+    // uniformly by the worst residual so neighboring faces remain joined.
+    if(eyeCenters && g.index){
+      const clearance=[0,0];
+      for(let i=0;i<g.index.count;i+=3){
+        const ids=[0,1,2].map(k=>g.index.getX(i+k));
+        const side=src.getX(ids[0])<eyeCenters.middle?0:1;
+        const [x,y,z]=[0,1,2].map(axis=>ids.reduce((sum,v)=>
+          sum+src.getComponent(v,axis)+attrs[side].getComponent(v,axis),0)/3);
+        const lid=depth(side,x,y);
+        if(Number.isFinite(lid))clearance[side]=Math.max(clearance[side],z-lid+.01*scale);
+      }
+      for(let i=0;i<src.count;i++){
+        const side=src.getX(i)<eyeCenters.middle?0:1;
+        attrs[side].setZ(i,attrs[side].getZ(i)-clearance[side]);
+      }
+    }
     g.morphTargetsRelative = true;
     g.morphAttributes.position = attrs;
     g.computeBoundingSphere();

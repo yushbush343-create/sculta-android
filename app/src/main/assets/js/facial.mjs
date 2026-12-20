@@ -54,7 +54,9 @@ export function applyFaceFeatures(positions, landmarks, settings, scale, protect
         const d = sub(p, c), w = falloff(len(d), radius);
         if (!w) continue;
         if (f.axis === 'radial') {
-          const l = len(d) || 1;
+          // Use a bounded local scale. A normalized radial offset folds
+          // vertices near the eye centre through their opposite neighbours.
+          const l = radius;
           for (let k = 0; k < 3; k++) out[i + k] += d[k] / l * move * w;
         } else if (f.axis === 'x') {
           // A constant +/- offset folds the dense nose and mouth rows through

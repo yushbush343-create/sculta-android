@@ -28,7 +28,14 @@ try:
         page.select_option('#workspace', 'animate')
         page.tap('#original-character summary')
         page.tap('#original-appearance > summary')
-        for label, value in ([] if os.environ.get('SCULTA_CONNECTED_LIPS') else [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),('Nose width','-100'),('Cheek fullness','100')]):
+        controls = [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),
+                    ('Nose width','-100'),('Cheek fullness','100')]
+        legacy = os.getenv('SCULTA_LEGACY_LIPS')
+        if legacy:
+            controls.append(('Chin length','100'))
+        elif os.getenv('SCULTA_CONNECTED_LIPS'):
+            controls = []
+        for label, value in controls:
             page.locator('#original-face-controls label').filter(has_text=label).locator('input').fill(value)
         page.tap('#original-appearance > summary')
         page.on("dialog", lambda dialog: dialog.accept())
@@ -98,7 +105,7 @@ try:
         weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
         assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth'} <= weights, weights
         body = next(n for n in doc['nodes'] if n.get('name') == 'Body')
-        if os.environ.get('SCULTA_CONNECTED_LIPS'):
+        if not legacy:
             assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
             assert 'Lips' not in weights
             assert tuple(map(len, body['extras']['scultaLandmarks']['eyeRims'])) == (22, 22)

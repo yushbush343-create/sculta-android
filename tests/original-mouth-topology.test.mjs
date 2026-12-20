@@ -58,5 +58,26 @@ test('connected eyelid rims share the skin triangles and independently close in 
       assert.ok(Math.abs(z-p.getZ(first)-out[side].getZ(first))<1e-7);
     }
   }
-  assert.equal(createCharacter({face:{eyeSize:1}}).facePoints.eyeRims,undefined,'invalid transition uses the legacy eyelid');
+  assert.equal(createCharacter({face:{eyeSize:-1,eyeSpacing:-1,browHeight:-1,noseWidth:-1,noseLength:-1,lipFullness:-1,mouthWidth:-1,cheekFullness:-1,jawWidth:-1,chinLength:-1}}).facePoints.eyeRims,undefined,'invalid transition uses the legacy eyelid');
+});
+
+test('eye size retains both indexed apertures and outward transition triangles',()=>{
+  for(const eyeSize of [-1,-.5,0,.5,1]){
+    const c=createCharacter({face:{eyeSize}});
+    const {indices,positions:p}=c.meshes[0];
+    assert.equal(c.facePoints.eyeRims?.length,2,'eye size '+eyeSize);
+    for(const rim of c.facePoints.eyeRims){
+      const ids=new Set(rim);
+      assert.equal(ids.size,22);
+      let count=0;
+      for(let i=0;i<indices.length;i+=3){
+        const [a,b,d]=indices.subarray(i,i+3);
+        if(!ids.has(a)&&!ids.has(b)&&!ids.has(d))continue;
+        const x=v=>p[3*v]-p[3*a],y=v=>p[3*v+1]-p[3*a+1];
+        assert.ok(x(b)*y(d)-x(d)*y(b)>1e-10);
+        count++;
+      }
+      assert.equal(count,44);
+    }
+  }
 });
