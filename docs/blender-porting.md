@@ -36,3 +36,5 @@ Sculta now refuses unsupported additional GLB joint/weight sets instead of silen
 The offline pose-aware fit measures a path under the four-weight limit without importing Blender source. Re-selecting joints as well as refitting weights reduced peak held-out error from 47.62 mm to 20.24 mm, with regressions in six poses. Do not ship the exhaustive reference as a runtime port or treat it as visual approval.
 
 The headless refined GLB fixture now proves that two weight sets can survive the existing exporter and independent Blender import. It does not prove Sculta's importer, skinning shaders, pose diagnostics or project persistence support them. Leave the live editor guard until those paths are verified together.
+
+Binary FBX now has an original Sculta path for fully validated two-set weight data, using the existing cluster representation. It is exercised by an offline fixture only; no extra runtime dependency or permission to enable higher-influence editor imports is implied.

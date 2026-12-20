@@ -1,3 +1,4 @@
+import {collectSkinInfluences} from './skin-influences.mjs';
 import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
@@ -197,8 +198,9 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     const bind=basis.matrix.clone().multiply(obj.bindMatrix);
     const pose=[poseNode(id,bind)];
     if(obj.children.some(child=>child.isBone)) pose.push(poseNode(parent,bind));
-    const groups=bones.map(()=>({vertices:[],weights:[]}));
-    for(let i=0;i<skinIndex.count;i++) for(let j=0;j<4;j++){
+    const extra=g.attributes.JOINTS_1||g.attributes.WEIGHTS_1;
+    const groups=extra?collectSkinInfluences(g,bones.length):bones.map(()=>({vertices:[],weights:[]}));
+    if(!extra)for(let i=0;i<skinIndex.count;i++) for(let j=0;j<4;j++){
       const w=skinWeight.getComponent(i,j);
       if(w>0){
         const group=groups[skinIndex.getComponent(i,j)];

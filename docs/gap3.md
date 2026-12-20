@@ -232,3 +232,11 @@ Progress 2/30. Next implement a bounded, independently tested route for addition
 - This uses the existing GLB exporter and original stencils, not Blender source or a Rust port. No change to Sculta import, shaders, undo, Android builds or public export UI. Sculta still explicitly refuses additional weight sets rather than degrading them. Roblox support is not verified.
 
 Progress 2/30. Next prove a bounded editor representation and matching scene persistence for the second weight set, without weakening the import guard.
+
+### Phase 3 — preserve a second skin set in binary FBX clusters
+
+- Accept complete paired secondary attributes in the FBX writer, validate joint IDs and both sets' combined normalization, and write each influence into its own existing joint cluster. The ordinary four-weight path is unchanged. Do not split normalization across sets or silently drop one. This does not enable importing or editing eight weights in Sculta.
+- `npm run check` passed 1,034/1,034 with packaged Sculta 0.4.6 WASM. `node scripts/refined-rig-fbx.mjs /tmp/extended.fbx --eight` plus `blender -b -t 2 --python-exit-code 1 --python tests/character-refined-rig-blender.py -- /tmp/extended.fbx --eight` preserved 17 bones, up to seven influences and 8,175 moving vertices, matching the eight-slot GLB fixture. The ordinary four-slot FBX also passed. Matched wave views look broadly similar; visible limb transitions still need anatomical review.
+- No new external code, Rust port, APK or physical device test. Next prove import and rendering without renormalizing only the primary set, and keep the safety guard enabled until project reopening and exports pass together.
+
+Progress 2/30; Phase 3 remains open.

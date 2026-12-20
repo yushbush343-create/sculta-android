@@ -5,8 +5,8 @@ import bpy
 
 path=sys.argv[sys.argv.index('--')+1]
 bpy.ops.wm.read_factory_settings(use_empty=True)
-extra=path.endswith('.glb')
-if extra:
+extra=path.endswith('.glb') or '--eight' in sys.argv
+if path.endswith('.glb'):
     bpy.ops.import_scene.gltf(filepath=path)
 else:
     bpy.ops.import_scene.fbx(filepath=path,use_image_search=False,anim_offset=0)
@@ -32,4 +32,4 @@ def sample(frame):
 a,b=sample(0),sample(round(scene.render.fps*.6))
 moved=sum((p-q).length>.003 for p,q in zip(a,b))
 assert moved>=24
-print('PASS refined',('GLB' if extra else 'FBX'),'with 17 bones and',max_influences,'influences:',moved,'vertices moved')
+print('PASS refined',('GLB' if path.endswith('.glb') else 'FBX'),'with 17 bones and',max_influences,'influences:',moved,'vertices moved')

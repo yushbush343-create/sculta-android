@@ -16,7 +16,7 @@ const state=startLevels(rest,undefined,{characterRest:true});
 subdivide(state,'smooth');subdivide(state,'smooth');
 const before=performance.now();
 const output=process.argv[2]||'/tmp/refined-rig.fbx';
-const extra=output.endsWith('.glb');
+const extra=output.endsWith('.glb')||process.argv.includes('--eight');
 const stride=extra?8:4;
 const refined=refineCharacterWeights(state,joints,weights,character.rig.bones.length,{slots:stride});
 const geometry=state.levels[state.active].geometry;
@@ -38,7 +38,7 @@ const details=[]; body.traverse(part=>{if(part.isMesh&&part!==body)details.push(
 for(const part of details)part.removeFromParent();
 console.log(JSON.stringify({vertices:geometry.attributes.position.count,triangles:geometry.index.count/3,
  packedBytes:refined.joints.byteLength+refined.weights.byteLength,evaluationMs:performance.now()-before}));
-if(extra){
+if(output.endsWith('.glb')){
  globalThis.FileReader=class {
   readAsArrayBuffer(blob){
    blob.arrayBuffer().then(result=>{this.result=result;this.onloadend?.();},error=>this.onerror?.(error));
