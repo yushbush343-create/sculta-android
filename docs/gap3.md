@@ -187,3 +187,11 @@ Progress 2/30. Continue with the remaining Phase 3 visual anatomy and attribute-
 - `SCULTA_MULTIRES_UV3=1 SCULTA_MULTIRES_UV_GLB=/tmp/uv.glb node tests/sculpt-adaptive-touch.cjs` passed editor refinement with all four channels, sculpt undo/redo, project reopening, and GLB export. `blender -b -t 2 --python-exit-code 1 --python tests/multires-uv-blender.py -- /tmp/uv.glb` independently verified all four channels and the base-color map on UV3. Extra render-level UV data scales at eight bytes per vertex per additional channel, plus project and GPU copies. No physical-device or APK run in this batch.
 
 Progress 2/30. Next verify topology and attributes for a refined rigged copy before enabling any supported deformation workflow. The existing rest-copy workflow remains safe; live skinned subdivision and overall visual anatomy are still open.
+
+### Phase 3 — two-level refined rig reference fixture
+
+- Build an off-editor copy with the existing Loop stencils and propagate one scalar weight field per joint. Pack the four strongest influences only at the final level, normalize, and leave source weights untouched. The fixture has 26,731 vertices, 53,184 triangles, and 641,544 bytes of packed skin attributes. One desktop run spent 48 ms in the weight evaluator, excluding subdivision and export. This is a verification fixture, not a new editor feature or Rust port.
+- Run `node scripts/refined-rig-fbx.mjs /tmp/refined.fbx`, then `blender -b -t 2 --python-exit-code 1 --python tests/character-refined-rig-blender.py -- /tmp/refined.fbx`. Blender 4.3.2 found 17 bones, normalized nonnegative weights and 7,973 evaluated vertices moving more than 3 mm in the wave. `npm run check` passed 1,031/1,031 with packaged Sculta 0.4.6 WASM; the Android pinned rebuild and APK were not run in this batch.
+- Still unverified: compounded facial morphs, visual quality at deep bends, disagreement against a dense reference, and editor persistence of a refined rig. Do not enable live skinned subdivision from this result. See the [port research](blender-porting.md).
+
+Progress 2/30. Next compare the bounded fixture against dense deformation, including opposing joints and extreme bends, before selecting a Rust stencil and enabling a refined copy workflow.

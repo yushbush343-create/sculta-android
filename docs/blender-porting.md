@@ -22,3 +22,7 @@ The Android editor currently generates characters in JavaScript; Kotlin WebView 
 ### First narrow fix: crown geometry, not a mesh-fairing port
 
 At Android base `0025931dc864d5f25960b9c8459222e72e1153cc`, the entire last ring lies at maximum head height and a rim vertex owns a long diagonal fan. That geometry causes biased refinement and a visible crown corner. Fix the generator locally with a symmetric rounded end and centered apex. Keep the face grid below the upper scalp intact, share the scalp profile with grooming, retain height, and do not regenerate old saves. No solver, worker, GPU pass, or JS-to-WASM copies are needed for this change; re-measure subdivision counts and check topology before considering generic Rust fairing.
+
+### Refined rig verification before integration
+
+The branch now has a headless original Sculta reference for subdividing skin weights: reuse the live Loop position stencil one joint at a time, then pack four influences at the final level. It is not Blender Catmull–Clark, does not use OpenSubdiv, and does not change editor geometry or the WASM boundary. Measure dense-versus-packed deformation error and keep the workflow disabled until justified. See the reproducible FBX and 17-bone Blender check in the Gap 3 roadmap.

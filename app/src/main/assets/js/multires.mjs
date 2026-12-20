@@ -94,7 +94,7 @@ function smoothStencil(source,index,edgeIds){
   return {offset,neighbors,blend,opposite};
 }
 
-function predictPositions(source,pairs,smooth){
+export function predictPositions(source,pairs,smooth){
   const out=interpolate(source,3,pairs);
   if(!smooth)return out;
   const {offset,neighbors,blend,opposite}=smooth;

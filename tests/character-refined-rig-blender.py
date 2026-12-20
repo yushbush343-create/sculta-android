@@ -1,0 +1,28 @@
+"""Validate the headless refined skin, not live editor subdivision."""
+import math
+import sys
+import bpy
+
+path=sys.argv[sys.argv.index('--')+1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.fbx(filepath=path,use_image_search=False,anim_offset=0)
+scene=bpy.context.scene
+body=next(o for o in scene.objects if o.type=='MESH' and o.vertex_groups)
+rig=body.find_armature()
+assert len(body.data.polygons)==53184 and len(body.data.vertices)==26731
+assert len(rig.data.bones)==17
+for v in body.data.vertices:
+    weights=[w.weight for w in v.groups if w.weight>0]
+    assert 1<=len(weights)<=4 and math.isclose(sum(weights),1,abs_tol=1e-5)
+def sample(frame):
+    scene.frame_set(frame)
+    obj=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh=obj.to_mesh()
+    coords=[v.co.copy() for v in mesh.vertices]
+    obj.to_mesh_clear()
+    assert all(math.isfinite(axis) for p in coords for axis in p)
+    return coords
+a,b=sample(0),sample(round(scene.render.fps*.6))
+moved=sum((p-q).length>.003 for p,q in zip(a,b))
+assert moved>=24
+print('PASS refined FBX with 17 bones and normalized weights:',moved,'vertices moved')
