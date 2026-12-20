@@ -165,7 +165,7 @@ test('generated head, hands and shoes have faces over the exposed ends', () => {
     }
     return false;
   };
-  assert.ok(cap(1,yMax),'crown');
+  assert.equal(Array.from(pos).filter((v,i)=>i%3===1&&v===yMax).length,1,'crown apex');
   assert.ok(cap(0,xMax)&&cap(0,-xMax),'hands');
   assert.ok(!cap(1,body.head.neckTop),'the connected neck has no internal cap');
   assert.ok(cap(1,0),'flat soles');

@@ -12,14 +12,14 @@ export function scalpGroom(head,{style='sweep',length,curl=0}){
   if(!['sweep','back','fringe'].includes(style)) throw new RangeError('Choose a supported hairstyle.');
   if(!Number.isFinite(length)||length<=0||!Number.isFinite(curl)||curl<0||curl>1) throw new RangeError('Invalid hair length or curl.');
   const guides=[], scale=head.headH;
-  const layers=[{count:8,v:.80},{count:6,v:.94},{count:4,v:1}];
+  const layers=[{count:8,v:.80},{count:6,v:.94},{count:4,v:.99}];
   for(const [layer,{count,v}] of layers.entries()) for(let j=0;j<count;j++){
     const angle=2*Math.PI*(j+(layer===1?.5:0))/count;
     const x=Math.sin(angle),z=Math.cos(angle);
     const level=layer===0?v-.105*Math.max(0,-z)+.015*Math.max(0,z):v;
     const p=sampleHead(head,level,angle);
     if(layer===2){
-      p[0]*=.46;p[2]*=.46;p[1]+=scale*.047;
+      p[1]+=scale*.013;
     }
     const forward=style==='back'?-.95:style==='fringe'?.84:-.26;
     const side=style==='sweep'?.90:style==='back'?.14:.18;
@@ -56,7 +56,7 @@ export function buildScalpBase(head,style='sweep'){
       const front=Math.cos(theta),side=Math.sin(theta);
       const sweep=style==='sweep'?.032*side*front:0;
       const hairline=.742+.088*Math.max(0,front)-.072*Math.max(0,-front)+sweep+.011*Math.sin(theta*7);
-      const point=sampleHead(head,hairline+(1-hairline)*t,theta);
+      const point=sampleHead(head,hairline+(.99-hairline)*t,theta);
       point[0]+=side*lift*.55;
       point[1]+=lift*(.62+t*.38)+head.headH*.025*(t**3);
       point[2]+=front*lift*.55;
@@ -69,8 +69,8 @@ export function buildScalpBase(head,style='sweep'){
     }
   }
   const center=positions.length/3,ring=rows*(sides+1);
-  const a=sampleHead(head,1,0),b=sampleHead(head,1,Math.PI);
-  positions.push(0,head.chinY+head.headH+lift+head.headH*.073,(a[2]+b[2])*.5);
+  const [x,y,z]=sampleHead(head,1,0);
+  positions.push(x,y+lift+head.headH*.025,z);
   uvs.push(.5,.26);
   for(let col=0;col<sides;col++) indices.push(ring+col,ring+col+1,center);
   return {positions,uvs,indices};

@@ -12,7 +12,7 @@ test('detailed character rest copy supports two smooth levels within the scene b
   g.deleteAttribute('skinIndex');
   const options={characterRest:true};
   const state=startLevels(g,undefined,options);
-  for(const count of [13288,53152]){
+  for(const count of [13296,53184]){
     subdivide(state,'smooth');
     const {geometry}=state.levels.at(-1);
     assert.equal(geometry.index.count/3,count);

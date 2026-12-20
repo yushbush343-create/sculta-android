@@ -77,7 +77,7 @@ try:
         expect(page.locator('#level-select')).to_have_value('2')
         for level in ('0','1','2'):
             page.select_option('#level-select',level)
-            expect(page.locator('#level-stats')).to_contain_text(['3,322','13,288','53,152'][int(level)])
+            expect(page.locator('#level-stats')).to_contain_text(['3,324','13,296','53,184'][int(level)])
             if directory:=os.getenv('SCULTA_LEVEL_PICS'):
                 stats=page.evaluate("""async () => {
                   const {levelsFor}=await import('/js/multires.mjs');
@@ -103,7 +103,7 @@ try:
         data = base64.b64decode(export('glb'))
         size = struct.unpack_from('<I',data,12)[0]
         doc = json.loads(data[20:20+size])
-        for name,count in [('Body',3322),('Body-rest-copy',53152)]:
+        for name,count in [('Body',3324),('Body-rest-copy',53184)]:
             node = next(n for n in doc['nodes'] if n.get('name')==name)
             primitive = doc['meshes'][node['mesh']]['primitives'][0]
             assert doc['accessors'][primitive['indices']]['count']==count*3

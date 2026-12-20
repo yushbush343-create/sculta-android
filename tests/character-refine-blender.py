@@ -9,7 +9,7 @@ bpy.ops.import_scene.gltf(filepath=sys.argv[sys.argv.index('--')+1])
 source=next(o for o in bpy.data.objects if o.type=='MESH' and o.find_armature()==bpy.data.objects['Body'])
 rest=bpy.data.objects['Body-rest-copy']
 assert len(source.vertex_groups)==17 and not rest.vertex_groups
-assert len(source.data.polygons)==3322 and len(rest.data.polygons)==53152
+assert len(source.data.polygons)==3324 and len(rest.data.polygons)==53184
 assert any('wave' in a.name.lower() for a in bpy.data.actions)
 for obj,boundary in [(source,70),(rest,280)]:
     assert obj.data.color_attributes

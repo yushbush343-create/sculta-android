@@ -168,7 +168,7 @@ test('Detail voxel grid preserves a thin-limbed generated humanoid as one closed
  const b=createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}}).meshes[0],g=new BufferGeometry();
  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
  const detail=voxelQuadCage(g,{cells:36}),topology=inspect(detail);
- assert.equal(detail.faces.length,686);
+ assert.equal(detail.faces.length,684);
  assert.equal(detail.points.length-topology.links.size+detail.faces.length,2);
  assert.ok(Math.abs(Math.max(...detail.points.map(p=>p[0]))-Math.max(...b.positions.filter((_,i)=>i%3===0)))<.06);
  assert.ok(Math.min(...detail.points.map(p=>p[1]))<.04);
@@ -245,7 +245,7 @@ test('high-detail voxel grids preserve supported humanoids without raising the t
  const {BufferGeometry,BufferAttribute,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
  const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
  const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
- for(const [bodyType,quads] of [['average',2312],['petite',2396]]){
+ for(const [bodyType,quads] of [['average',2306],['petite',2390]]){
   const source=createCharacter({bodyType,facialDetails:false,hair:{strands:1}});
   const b=source.meshes[0],g=new BufferGeometry();
   g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
@@ -267,7 +267,7 @@ test('high-detail cage resolves the modeled-thumb fixture without weakening coar
  const g=new BufferGeometry(),positions=b.positions.slice(),indices=b.indices.slice();
  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
  assert.throws(()=>voxelQuadCage(g,{cells:24}),/changed the source topology|detail tolerance|ambiguous voxel/i);
- assert.equal(voxelQuadCage(g,{cells:36}).faces.length,690);
+ assert.equal(voxelQuadCage(g,{cells:36}).faces.length,688);
  const result=voxelQuadCage(g,{cells:64});
  assert.equal(result.faces.length,2198);
  const topology=buildSculptConnectivity(Float32Array.from(result.points.flat()),Uint32Array.from(quadPanels(result)));
@@ -400,7 +400,7 @@ test('bounded high-detail origins support the heavy thumb preset while still rej
  assert.throws(()=>voxelQuadCage(child,{cells:64}),/voxel quad budget exceeded/i);
  assert.deepEqual(child.attributes.position.array,source);
  const result=voxelQuadCage(geometry('heavy'),{cells:64});
- assert.equal(result.faces.length,2406);
+ assert.equal(result.faces.length,2404);
  const topology=buildSculptConnectivity(Float32Array.from(result.points.flat()),Uint32Array.from(quadPanels(result)));
  assert.equal(topology.boundaryCount,0);
  assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);

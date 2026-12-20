@@ -1080,7 +1080,7 @@ with sync_playwright() as p:
     heavy=thumbs and os.environ.get('SCULTA_RETOPO_THUMB_HEAVY')=='1'
     high_detail=thumbs or os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY')=='1'
     if os.environ.get('SCULTA_RETOPO_DETAIL_BODY')=='1' or high_detail:
-        density,quad_count=('64',2406 if heavy else 2198) if thumbs else ('64',2312) if high_detail else ('36',686)
+        density,quad_count=('64',2404 if heavy else 2198) if thumbs else ('64',2306) if high_detail else ('36',684)
         page.wait_for_selector('#run-button:enabled')
         page.once('dialog',lambda d:d.accept())
         page.evaluate('''async ({thumbs,bodyType})=>{
@@ -1132,7 +1132,7 @@ with sync_playwright() as p:
     athletic_fit=os.environ.get('SCULTA_DETAIL_RIG_ATHLETIC_FIT')=='1'
     high_rig=athletic_fit or thumb_rig or os.environ.get('SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG')=='1'
     if os.environ.get('SCULTA_DETAIL_BODY_RIG')=='1' or high_rig:
-        density,quad_count=('64',2198) if thumb_rig else ('64',2074) if athletic_fit else ('64',2312) if high_rig else ('36',686)
+        density,quad_count=('64',2198) if thumb_rig else ('64',2074) if athletic_fit else ('64',2306) if high_rig else ('36',684)
         if os.environ.get('SCULTA_DETAIL_RIG_PROFILE')=='1':
             page.evaluate("""async()=>{
               const {ScultaViewport}=await import('/js/viewport.mjs');

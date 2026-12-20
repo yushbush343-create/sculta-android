@@ -8,7 +8,7 @@ import {validOrderedMaterialGroups} from './project-material-groups.mjs';
 // Keep live geometry out of Three.js userData and ordinary GLB exports.
 export const levelsFor = new WeakMap();
 export const MAX_TRIANGLES = 40000;
-// A detailed 3,322-face character reaches 53,152 faces at level two.
+// A detailed 3,324-face character reaches 53,184 faces at level two.
 // Keep the exception inside the existing 60k project and vertex limits.
 export function levelTriangleLimit(state){
   return state?.characterRest&&state.active===1?54000:MAX_TRIANGLES;

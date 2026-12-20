@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "gap3-fairing",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/blenkernel/intern/mesh_fair.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE mesh",
+        "BLI geometry, containers",
+        "Eigen C API"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "independent bounded kernel if needed",
+      "destination": "undecided",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-validation",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/blenkernel/intern/mesh_validate.cc",
+        "source/blender/geometry/intern/mesh_merge_verts.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE mesh, attributes, deform",
+        "DNA",
+        "DEG",
+        "BLI KD tree, tasks, arrays",
+        "CLG",
+        "fmt"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "existing Sculta validation first",
+      "destination": "character verification",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-uv",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/geometry/intern/uv_parametrizer.cc",
+        "source/blender/geometry/intern/uv_pack.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BLI math and packing",
+        "Eigen",
+        "optional SLIM",
+        "MEM",
+        "BKE"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "benchmark before selecting",
+      "destination": "character skin atlas",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-subdivision",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/blenkernel/intern/subdiv_eval.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE mesh, attributes",
+        "BLI task",
+        "MEM",
+        "OpenSubdiv"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "compare independent stencil and C++ interop",
+      "destination": "character refinement",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    }
+  ]
+}

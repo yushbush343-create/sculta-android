@@ -1,0 +1,24 @@
+# Blender-to-Rust integration research
+
+## Intake gate
+
+Pin source and fixture versions. First reproduce the limitation in the live editor. Inventory the data and dependencies crossing the candidate boundary, including licenses. Choose independent implementation, a file-level port, or FFI only after identifying the simplest integration route. Never treat translation or FFI as a license exemption. Record redistribution obligations and get owner approval before changing Sculta's licensing. Do not bring in third-party assets or model data without separate provenance. The [machine-readable register](blender-porting.json) tracks candidates, not imported components.
+
+Sculta Android has a GPLv3 LICENSE; THIRD_PARTY_NOTICES identifies the packaged Sculta engine as GPL-3.0-or-later. The pinned Android Rust workspace also declares GPL-3.0-or-later. The Blender files reviewed below declare GPL-2.0-or-later. No source or dependency has been copied; a direct reuse proposal still needs a complete file/dependency review and a corresponding-source and notices plan. See the [GNU license FAQ](https://www.gnu.org/licenses/gpl-faq.html#AllCompatibility) for version compatibility context.
+
+## Phase 3 candidate review
+
+Blender reference revision: [ce57101c31525613f70da3cd7d652ff7e63460c4](https://github.com/blender/blender/commit/ce57101c31525613f70da3cd7d652ff7e63460c4). Include review below covers direct dependencies only. A full transitive-license inventory is a prerequisite if a candidate is selected for reuse.
+
+| Candidate | Direct dependencies and route | Acceptance check |
+| --- | --- | --- |
+| `blenkernel/intern/mesh_fair.cc` | BKE mesh, BLI geometry and containers, Eigen C API. Prefer an independent, bounded CPU kernel with fixed landmarks if measured facial residuals justify smoothing. Don't link Blender or add a solver for a generator defect. | Same inputs in both implementations; retain exact pins, topology, skin weights and morph correspondence; check nonadjacent intersections, bend/blink poses and memory. |
+| `blenkernel/intern/mesh_validate.cc`, `geometry/intern/mesh_merge_verts.cc` | BKE mesh/attribute/deform, DNA, dependency graph, BLI array/KD tree/task, logging and fmt. Reuse Sculta's validation; no automatic welding of rigged topology before an attribute-safe mapping is proven. | Reject duplicate/inverted/degenerate faces and accidental boundaries without silently changing rig indexes. |
+| `geometry/intern/uv_parametrizer.cc`, `uv_pack.cc` | BLI hull, polyfill, math and packing; Eigen and optional SLIM for parameterization; MEM and BKE global for packing. Measure against existing skin atlas before adding a solver; prefer a narrow original parameterization kernel. | Six presets and extremes: overlaps, area, stretch, density, seams, unchanged welded edit topology, exact GLB/FBX corner correspondence. |
+| `blenkernel/intern/subdiv_eval.cc` | BKE mesh/attribute, BLI task, guarded allocation, OpenSubdiv evaluator/topology C APIs. Compare a Rust refinement stencil with independent Blender/OpenSubdiv results before considering a C++ bridge. Preserve the existing static-rest workflow. | Weighted positions, morph offsets, seams and materials refine consistently; verify posed surfaces, history and saved projects with a hard memory limit. |
+
+The Android editor currently generates characters in JavaScript; Kotlin WebView and bridge handle native file workflows, and the relay/MCP calls editor workflows. The shared Rust engine is a separate repository pinned by `scripts/prepare-engine.sh`, exposed through the WASM C ABI. This task authorizes writes only to Android's `gap3`, not the engine repository. Candidate Rust work must have an approved integration path that can be built from this branch before replacing editor behavior. C2Rust targets C, not a drop-in translator for these C++ files; CXX/bindgen/autocxx wouldn't isolate Blender types, runtime dependencies or GPL obligations.
+
+### First narrow fix: crown geometry, not a mesh-fairing port
+
+At Android base `0025931dc864d5f25960b9c8459222e72e1153cc`, the entire last ring lies at maximum head height and a rim vertex owns a long diagonal fan. That geometry causes biased refinement and a visible crown corner. Fix the generator locally with a symmetric rounded end and centered apex. Keep the face grid below the upper scalp intact, share the scalp profile with grooming, retain height, and do not regenerate old saves. No solver, worker, GPU pass, or JS-to-WASM copies are needed for this change; re-measure subdivision counts and check topology before considering generic Rust fairing.
