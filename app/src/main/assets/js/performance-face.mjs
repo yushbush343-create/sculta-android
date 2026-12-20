@@ -9,6 +9,33 @@ export function validPoints(m){
   return d>1e-6&&m.mouth[1]<Math.min(m.left[1],m.right[1])-.1*d;
 }
 
+// A thin sliver can invert under a sub-millimetre move. Damp the motion of the
+// vertices of any triangle that would invert, or keep under 10% of its rest
+// area, at half or full weight. Safe targets are left untouched.
+export function keepOrientation(g,target,floor=.1){
+  const p=g.attributes.position,ix=g.index,d=target.array,tris=[];
+  const at=(v,k,w)=>p.getComponent(v,k)+w*d[3*v+k];
+  const normal=(t,w)=>{
+    const u=[0,1,2].map(k=>at(t[1],k,w)-at(t[0],k,w)),v=[0,1,2].map(k=>at(t[2],k,w)-at(t[0],k,w));
+    return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+  };
+  for(let i=0;i<ix.count;i+=3){
+    const t=[ix.getX(i),ix.getX(i+1),ix.getX(i+2)];
+    if(!t.some(v=>d[3*v]||d[3*v+1]||d[3*v+2]))continue;
+    const n0=normal(t,0);
+    tris.push({t,n0,rest:n0.reduce((s,x)=>s+x*x,0)});
+  }
+  for(let pass=0;pass<80;pass++){
+    const damp=new Set();
+    for(const {t,n0,rest} of tris)for(const w of [.5,1]){
+      const n=normal(t,w);
+      if(n0.reduce((s,x,j)=>s+x*n[j],0)<floor*rest)t.forEach(v=>damp.add(v));
+    }
+    if(!damp.size)return;
+    for(const v of damp)for(let k=0;k<3;k++)d[3*v+k]*=.85;
+  }
+}
+
 export function deltas(g,marks){
   if(!validPoints(marks)) throw Error('Place the screen-left eye, right eye and mouth below them in front view.');
   const p=g.attributes.position;
@@ -79,6 +106,8 @@ export function deltas(g,marks){
       }
     }
   }
+  // The blink targets keep their exact closure; brow and mouth must not invert.
+  if(g.index)for(const t of out.slice(2))keepOrientation(g,t);
   if(out.some(t=>!t.array.some(x=>Math.abs(x)>1e-8)))
     throw Error('Some features lack vertices. Adjust landmarks or subdivide the face.');
   return out;
