@@ -5,6 +5,7 @@ import {active,faces,sample} from './morph.mjs';
 import {correct,deltas,insertBlink,labels,validPoints} from './performance-face.mjs';
 import {bindVoice,syncVoice} from './voice-guide.mjs';
 import {layersFor} from './sculpt-layers.mjs';
+import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes} from './limb.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
 
@@ -43,7 +44,7 @@ function cancel(){
 function fit(view,m){
   const data=faces.get(m);
   const count=m.morphTargetInfluences?.length||0;
-  if(count&&!data) throw Error('Imported shapes and joint volume correctives need a separate mesh.');
+  if(count&&!data&&!onlyAutoVolumes(m)) throw Error('Imported shapes and joint volume correctives need a separate mesh.');
   if(view.sculptMode||view.paint||view.retopo||view.modifierStacks.get(m.uuid)?.length||
     layersFor.has(m)||levelsFor.has(m)||regions.has(m.geometry)) throw Error('Finish other editing and bake layers first.');
   // Recover markers for unmodified starter meshes saved before landmarks existed.
@@ -67,6 +68,7 @@ function fit(view,m){
   g.morphTargetsRelative=true;
   g.morphAttributes.position??=[];
   const next=data??{active:0,recipes:[],clips:[{name:'Expression',step:false,keyframes:[]}]};
+  for(const slot of data?[]:autoVolumeSlots(m))next.recipes[slot]=CORRECTIVE_RECIPE();
   targets.forEach((target,i)=>{
     g.morphAttributes.position[start+i]=target;
     names[start+i]=target.name;

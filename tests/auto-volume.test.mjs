@@ -59,3 +59,28 @@ test('correctives append after existing shapes and keep their weights',()=>{
   assert.throws(()=>addAutoVolumes(mesh,state),/already/i);
   assert.throws(()=>setVolume(mesh,state,null,0),/automatic/i);
 });
+
+test('exported clips carry corrective weights from imported motion and editable bone keys',async()=>{
+  const {clips}=await import('../app/src/main/assets/js/morph.mjs');
+  const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+  const {mesh,state}=body('average');
+  addAutoVolumes(mesh,state);
+  const elbow=state.bones.get('elbow.L'),slot=mesh.morphTargetDictionary[autoVolumeName('elbow.L')],n=mesh.morphTargetInfluences.length;
+  const bent=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI/2).premultiply(elbow.quaternion.clone()).toArray();
+  const wave=new T.AnimationClip('wave',1,[new T.QuaternionKeyframeTrack(elbow.name+'.quaternion',[0,1],[...elbow.quaternion.toArray(),...bent])]);
+  const root=new T.Group();root.add(mesh);
+  const view={modelRoot:root,riggedMeshes:new Map([[mesh,{...state,tracks:new Map()}]]),animationTracks:new Map(),importedClips:[wave]};
+  const out=clips(view).find(c=>c.name==='wave'),track=out.tracks.find(t=>t.name===mesh.uuid+'.morphTargetInfluences');
+  const track2=out.tracks.find(t=>t.name===`${mesh.uuid}.morphTargetInfluences[${autoVolumeName('elbow.L')}]`);
+  assert.ok(track2,'imported clip gains a per-shape corrective track');
+  assert.ok(!track,'and no whole-array track that would reset facial shapes');
+  assert.equal(track2.values[0],0,'straight at the start');
+  assert.ok(Math.abs(track2.values.at(-1)-1)<1e-5,'full corrective at 90 degrees');
+  assert.ok(!out.tracks.some(t=>t.name.includes(autoVolumeName('knee.L'))),'unmoved joints add nothing');
+  // Editable keys on the same joint feed the timeline track.
+  const rest=state.rig.bones.find(b=>b.id==='elbow.L').restTransform;
+  const editable={objectId:'elbow.L',keyframes:[{time:0,transform:structuredClone(rest)},{time:1,transform:{...structuredClone(rest),quaternion:bent}}]};
+  const view2={...view,importedClips:[],riggedMeshes:new Map([[mesh,{...state,tracks:new Map([['elbow.L',editable]])}]])};
+  const t2=clips(view2).flatMap(c=>c.tracks).find(t=>t.name===mesh.uuid+'.morphTargetInfluences');
+  assert.ok(t2&&Math.abs(t2.values[(t2.times.length-1)*n+slot]-1)<1e-5,'editable bend drives the exported corrective');
+});

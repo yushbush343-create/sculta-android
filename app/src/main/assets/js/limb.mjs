@@ -247,6 +247,17 @@ export function addAutoVolumes(mesh,state,{spread=1.25}={}){
   return true;
 }
 
+// Shape slots that belong to the automatic correctives, and whether a mesh's
+// shapes are only those (so face tools may add expressions after them).
+export function autoVolumeSlots(mesh){
+  return (mesh.userData.scultaVolumes??[]).map(c=>mesh.morphTargetDictionary?.[autoVolumeName(c.id)]).filter(Number.isInteger);
+}
+export function onlyAutoVolumes(mesh){
+  const count=mesh.morphTargetInfluences?.length??0;
+  return count>0&&autoVolumeSlots(mesh).length===count;
+}
+export const CORRECTIVE_RECIPE=()=>['corrective',0,0,0,[0,0,0]];
+
 function driveAutoVolumes(mesh,state){
   for(const config of mesh.userData.scultaVolumes??[]){
     const slot=mesh.morphTargetDictionary?.[autoVolumeName(config.id)];
@@ -309,6 +320,7 @@ function withVolumePreview(mesh,state,chain,review){
   const g=mesh.geometry,count=g.attributes.position.count;
   if(count>15000||(g.index?.count??count)/3>30000||mesh.skeleton.bones.length>128)
     throw Error('Bend comparison supports up to 15,000 vertices, 30,000 triangles and 128 bones.');
+  if(mesh.userData.scultaVolumes)throw Error('This character already has automatic bend correctives.');
   if(mesh.morphTargetInfluences?.length&&!mesh.userData.scultaVolume)
     throw Error('Use a mesh without facial or imported morph targets.');
   const copy=mesh.clone(false),parts=new Map([[mesh,copy]]);

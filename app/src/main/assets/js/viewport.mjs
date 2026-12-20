@@ -16,7 +16,7 @@ import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
-import {driveVolume,validVolumeAxis,validVolumeSpread} from './limb.mjs';
+import {driveVolume,validVolumeAxis,validVolumeSpread,addAutoVolumes,autoVolumeName} from './limb.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -1963,6 +1963,12 @@ export class ScultaViewport {
       }
       const control=mesh.userData.scultaControl;
       if(!project||typeof control?.end!=='string'||typeof control.ik!=='boolean') delete mesh.userData.scultaControl;
+      const volumes=mesh.userData.scultaVolumes;
+      if(!project) delete mesh.userData.scultaVolumes;
+      else if(volumes!==undefined&&(!mesh.isSkinnedMesh||!Array.isArray(volumes)||!volumes.length||volumes.length>4||
+        mesh.userData.scultaVolume!==undefined||volumes.some(c=>typeof c?.id!=='string'||!Number.isFinite(c.amount)||
+        c.amount<0||c.amount>1||!validVolumeAxis(c.axis)||c.spread!==undefined&&!validVolumeSpread(c.spread)||
+        !Number.isInteger(mesh.morphTargetDictionary?.[autoVolumeName(c.id)])))) throw Error('Invalid joint corrective.');
       const volume=mesh.userData.scultaVolume;
       if(!project) delete mesh.userData.scultaVolume;
       else if(volume!==undefined&&(!mesh.isSkinnedMesh||mesh.morphTargetDictionary?.Joint_volume!==0||
@@ -2121,7 +2127,14 @@ export class ScultaViewport {
       throw Error('Project snapshot contains no mesh.');
     }
     if (animation) this.prepareAnimationState(animation.animationTracks, animation.animationTime, animation.rigs);
-    else if(originalRigs.length) this.prepareAnimationState([],0,originalRigs);
+    else if(originalRigs.length){
+      this.prepareAnimationState([],0,originalRigs);
+      // A freshly generated body gets its elbow and knee correctives here,
+      // once its bones exist. Re-imported files keep whatever shapes they carry.
+      for(const [mesh,state] of this.riggedMeshes)
+        if(mesh.userData.scultaAnimationId==='original-character-body'&&!mesh.morphTargetInfluences?.length)
+          addAutoVolumes(mesh,state);
+    }
     if(outfits.length>8) throw Error('Mobile limit of eight outfits per scene.');
     for(const [mesh,settings] of outfits) fitOutfit(mesh,settings);
     this.hasWardrobe=outfits.length>0;
@@ -4045,6 +4058,7 @@ export class ScultaViewport {
       if (new Set(boneObjects.values()).size !== rig.bones.length) throw Error('Ambiguous rig bone links.');
       if(mesh.userData.scultaVolume&&!boneObjects.has(mesh.userData.scultaVolume.id))
         throw Error('Missing corrective joint.');
+      if(mesh.userData.scultaVolumes?.some(c=>!boneObjects.has(c.id)))throw Error('Missing corrective joint.');
       const boneTracks = validateRigAnimationTracks(rig, input.tracks ?? []);
       const helper = new THREE.SkeletonHelper(mesh);
       helper.visible=visibleInScene(mesh);

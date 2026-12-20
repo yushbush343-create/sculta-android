@@ -154,6 +154,8 @@ try:
             assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
             assert 'Lips' not in weights
             assert tuple(map(len, body['extras']['scultaLandmarks']['eyeRims'])) == (22, 22)
+            names = doc['meshes'][body['mesh']].get('extras', {}).get('targetNames', [])
+            assert {'Joint_volume_elbow.L', 'Joint_volume_elbow.R', 'Joint_volume_knee.L', 'Joint_volume_knee.R'} <= set(names), names
         else:
             assert 'Lips' in weights
         fbx = base64.b64decode(export('binaryfbx'))

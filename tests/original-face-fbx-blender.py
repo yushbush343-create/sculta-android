@@ -24,9 +24,30 @@ assert len(skinned.vertex_groups) == 17
 assert 'Blink L' in skinned.data.shape_keys.key_blocks
 if 'Lips' not in bpy.data.objects:
     assert skinned.data.color_attributes
+shape_keys = skinned.data.shape_keys
+def use_take(take):
+    # With bend correctives the body's shapes are animated by more than one
+    # take, and Blender activates only one; select the take under test.
+    action = bpy.data.actions.get(shape_keys.name + '|' + take)
+    if action is None:
+        return False
+    shape_keys.animation_data.action = action
+    if hasattr(shape_keys.animation_data, 'action_slot') and action.slots:
+        shape_keys.animation_data.action_slot = action.slots[0]
+    return True
+use_take('Expression')
 for frame in (0,7,15):
     scene.frame_set(frame)
     assert abs(skinned.data.shape_keys.key_blocks['AA'].value-.6*frame/15)<.002
+if 'Joint_volume_elbow.L' in shape_keys.key_blocks:
+    assert use_take('wave'), 'the motion take animates the bend correctives'
+    peak = {}
+    for frame in range(scene.frame_start, scene.frame_end + 1):
+        scene.frame_set(frame)
+        for name in ('Joint_volume_elbow.L', 'Joint_volume_knee.L'):
+            peak[name] = max(peak.get(name, 0), shape_keys.key_blocks[name].value)
+    assert peak['Joint_volume_elbow.L'] > .05 and peak['Joint_volume_knee.L'] == 0, peak
+    print('PASS: the wave take drives the elbow bend corrective', round(peak['Joint_volume_elbow.L'], 3))
 assert any(o.type == 'ARMATURE' and len(o.data.bones) == 17 for o in scene.objects)
 print('PASS: original face blend shapes and sampled expression weights on a 17-bone skin and its detail meshes')
 

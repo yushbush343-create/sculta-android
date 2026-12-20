@@ -1,7 +1,8 @@
 import {eachOriginalFaceDetail} from './original-face-motion.mjs';
 import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
-import {volumeWeight} from './limb.mjs';
+import {volumeWeight,autoVolumeName} from './limb.mjs';
+import {sampleRigPose} from './rigging-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
 export const faces=new WeakMap();
@@ -46,7 +47,7 @@ export function validate(data,count) {
       if(!Array.isArray(recipe)||recipe[0]!=='performance'||!Array.isArray(recipe[4])) fail();
       continue;
     }
-    if(!Array.isArray(recipe)||recipe.length!==5||!['jaw','blink','brow','smile','round','custom'].includes(recipe[0])||
+    if(!Array.isArray(recipe)||recipe.length!==5||!['jaw','blink','brow','smile','round','custom','corrective'].includes(recipe[0])||
        !recipe.slice(1,4).every(Number.isFinite)||!Array.isArray(recipe[4])||recipe[4].length!==3||!recipe[4].every(Number.isFinite)) fail();
   }
   const names=new Set();
@@ -76,6 +77,53 @@ export function active(mesh) {
   return data?.clips[data.active];
 }
 
+// Automatic correctives are driven by their joints, so exported weights must
+// combine any facial values with the bend weight at each sampled time.
+// shortcut: ignores per-bone rotation limits the viewport clamps to; add them if a generated rig gets limits.
+function correctiveTimes(mesh,s){
+  const times=new Set();
+  for(const c of mesh.userData.scultaVolumes??[]){
+    const track=s.tracks.get(c.id);
+    if(track?.keyframes.length)for(const k of bakeAnimationKeys(track))times.add(k.time);
+  }
+  return times;
+}
+function applyCorrectives(mesh,s,time,values){
+  const pose=new Map(sampleRigPose(s.rig,[...s.tracks.values()],time).map(p=>[p.boneId,p.transform]));
+  for(const c of mesh.userData.scultaVolumes){
+    const slot=mesh.morphTargetDictionary?.[autoVolumeName(c.id)],rest=s.rig.bones.find(b=>b.id===c.id),pose_=pose.get(c.id);
+    if(slot===undefined||!rest||!pose_)continue;
+    values[slot]=volumeWeight(c,rest,new T.Quaternion().fromArray(pose_.quaternion));
+  }
+  return values;
+}
+
+// Imported clips (a generated character's motion) carry their own bone
+// rotations; derive the corrective weights from those for each such clip.
+function importedCorrectives(view,clip){
+  const extra=[];
+  for(const [mesh,s] of view.riggedMeshes??[]){
+    if(!mesh.userData.scultaVolumes||clip.tracks.some(t=>t.name.startsWith(mesh.uuid+'.morphTargetInfluences')||
+      T.PropertyBinding.parseTrackName(t.name).nodeName===mesh.name&&t.name.includes('morphTargetInfluences')))continue;
+    const sources=[];
+    for(const c of mesh.userData.scultaVolumes){
+      const bone=s.bones.get(c.id),rest=s.rig.bones.find(b=>b.id===c.id),slot=mesh.morphTargetDictionary?.[autoVolumeName(c.id)];
+      const track=bone&&clip.tracks.find(t=>{const p=T.PropertyBinding.parseTrackName(t.name);
+        return p.propertyName==='quaternion'&&(p.nodeName===bone.name||p.nodeName===bone.uuid);});
+      if(track&&rest&&slot!==undefined)sources.push({c,rest,slot,at:track.createInterpolant()});
+    }
+    if(!sources.length)continue;
+    // One track per corrective shape, so the clip leaves facial shapes alone.
+    const q=new T.Quaternion();
+    for(const {c,rest,at} of sources){
+      const times=Array.from(at.parameterPositions);
+      extra.push(new T.NumberKeyframeTrack(`${mesh.uuid}.morphTargetInfluences[${autoVolumeName(c.id)}]`,times,
+        times.map(t=>volumeWeight(c,rest,q.fromArray(at.evaluate(t)).normalize()))));
+    }
+  }
+  return extra;
+}
+
 export function clips(view) {
   const shared=[],groups=new Map(),objects=new Map();
   function transform(node,track) {
@@ -94,7 +142,12 @@ export function clips(view) {
       if(!groups.has(clip.name)) groups.set(clip.name,[]);
       const key = (node, values) => groups.get(clip.name).push(new T.NumberKeyframeTrack(node.uuid+'.morphTargetInfluences',
         clip.keyframes.map(k=>k.time),clip.keyframes.flatMap(k=>values(k.values)),clip.step?T.InterpolateDiscrete:T.InterpolateLinear));
-      key(m, values => values);
+      const rigged=m.userData.scultaVolumes&&view.riggedMeshes?.get(m);
+      if(rigged){
+        const times=[...new Set([...clip.keyframes.map(k=>k.time),...correctiveTimes(m,rigged)])].sort((a,b)=>a-b);
+        groups.get(clip.name).push(new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences',times,
+          times.flatMap(t=>applyCorrectives(m,rigged,t,sample(clip,t))),clip.step?T.InterpolateDiscrete:T.InterpolateLinear));
+      }else key(m, values => values);
       const performance = faces.get(m)?.performance;
       if (performance) eachOriginalFaceDetail(m, part => {
         if (part.morphTargetInfluences?.length === labels.length) key(part, values => values.slice(performance.start, performance.start+labels.length));
@@ -104,6 +157,11 @@ export function clips(view) {
   for(const [id,t] of view.animationTracks) transform(objects.get(id),t);
   for(const [mesh,s] of view.riggedMeshes){
     for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
+    if(mesh.userData?.scultaVolumes&&!faces.get(mesh)?.clips.some(c=>c.keyframes.length)){
+      const times=[...correctiveTimes(mesh,s)].sort((a,b)=>a-b),count=mesh.morphTargetInfluences.length;
+      if(times.length)shared.push(new T.NumberKeyframeTrack(mesh.uuid+'.morphTargetInfluences',times,
+        times.flatMap(t=>applyCorrectives(mesh,s,t,new Array(count).fill(0)))));
+    }
     const config=mesh.userData?.scultaVolume;
     const volumeTrack=config&&s.tracks.get(config.id);
     const keys=volumeTrack&&bakeAnimationKeys(volumeTrack);
@@ -113,5 +171,9 @@ export function clips(view) {
       keys.map(k=>k.time),keys.map(k=>volumeWeight(config,rest,new T.Quaternion().fromArray(k.transform.quaternion))),s.tracks.get(config.id).step?T.InterpolateDiscrete:T.InterpolateLinear));
   }
   if(!groups.size&&shared.length) groups.set('Timeline',[]);
-  return (view.importedClips || []).concat([...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks])));
+  const imported=(view.importedClips||[]).map(c=>{
+    const extra=importedCorrectives(view,c);
+    return extra.length?new T.AnimationClip(c.name,c.duration,[...c.tracks,...extra]):c;
+  });
+  return imported.concat([...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks])));
 }
