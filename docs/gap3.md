@@ -298,3 +298,10 @@ Progress 2/30. Major seams and extreme facial creases still need visual validati
 - Still open in Phase 3: the support-row Y motion is uneven at some settings (all features at -1 adds up to 104° at a rim edge; one neutral edge has 6.27 mm of Y beside 0.00 mm), the sliver fans, mouth-corner creases, joint-bend visuals and live rigged subdivision. No APK, emulator or physical-device check was run for this batch.
 
 Progress 2/30. Phase 3 stays open.
+
+### Phase 3 — open-item audit (not a completion)
+
+- Tried and rejected: pulling the two support rows 30% toward the rim's vertical motion. It lowered the mean worst added eyelid fold from 66.2 to 59.9 degrees, but it also made some face settings fail the generation-time blink check, so the generator fell back to different rest geometry (`character-lid-crease` rest checks caught it). Reverted; nothing shipped. The 104-degree worst case at all features -1 is unchanged by it.
+- Mouth, measured not fixed: `node scripts/character-mouth-crease.mjs` reports the worst fold each mouth expression adds. Per face setting (0, -1, +1, blink fixture): Grin 73/18/143/113, Frown 35/11/131/32, AA 96/62/126/40, EE 24/32/132/53, OH 22/33/143/24, MBP 92/82/121/85, Smile jaw correction 23/7/113/15 degrees. At +1 every expression adds over 110 degrees, which points at a few specific triangles in that face's mouth area; no cause was found yet.
+- Android: `gradle help` in this session fails to resolve plugin `com.android.application` 8.7.3 because `plugins.gradle.org`, `repo.maven.apache.org` and `dl.google.com` are refused by the session's network settings, and no Android SDK is installed. No APK, emulator or device result exists for Phase 3.
+- Phase 3 therefore stays open: mouth folds above, eyelid slivers and the 104-degree all -1 case, joint-bend visual quality, live rigged subdivision (unsupported), and the Android build and device checks. Progress 2/30.
