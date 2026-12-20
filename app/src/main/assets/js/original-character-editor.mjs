@@ -219,7 +219,11 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       root.getObjectByName('Body').userData.scultaRecipe=recipe(options,preset);
       await createScene(root,undefined,clips);
       const influence=character.facePoints.gridInfluence;
-      if(influence!==undefined)notify('Facial grid movement limited to '+Math.round(influence*100)+'% to preserve eye and lip openings.');
+      if(influence!==undefined){
+        const axis=character.facePoints.gridAxis;
+        const label=axis==='both'?'Horizontal and vertical':axis==='vertical'?'Vertical':'Horizontal';
+        notify(label+' facial movement limited to '+Math.round(influence*100)+'% to preserve eye and lip openings.');
+      }
     }catch(e){notify(e.message,true);}
     finally{button.disabled=false;}
   };

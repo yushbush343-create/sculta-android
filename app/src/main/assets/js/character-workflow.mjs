@@ -262,14 +262,24 @@ export function createCharacter(spec = {}) {
     // spacing, lid and lip dimensions, and leave the neck untouched.
     const requested=body.slice();
     let low=0,high=1;
+    let axis='both';
     const fit=weight=>{
       for(let id=firstVertex;id<firstVertex+vertexCount;id++){
         for(let i=3*id;i<3*id+2;i++){
-          body[i]=built.positions[i]+weight*(requested[i]-built.positions[i]);
+          const fixed=axis==='vertical'?i===3*id:axis==='horizontal'&&i===3*id+1;
+          body[i]=fixed?requested[i]:built.positions[i]+weight*(requested[i]-built.positions[i]);
         }
       }
       return sample();
     };
+    // Test each axis independently before reducing both. A brow or chin
+    // limit should leave the jaw and nose widths alone whenever possible.
+    for(const candidate of ['vertical','horizontal']){
+      axis=candidate;
+      const {mesh,points}=fit(0);
+      if(supportsBlink(mesh,points))break;
+      axis='both';
+    }
     // Six bisections bound the fitting work and resolve 1/64 of the range.
     for(let step=0;step<6;step++){
       const mid=(low+high)/2;
@@ -280,6 +290,7 @@ export function createCharacter(spec = {}) {
     ({points:facePoints,mesh:skin}=fit(low));
     if(!supportsBlink(skin,facePoints))throw new RangeError('Adjust the face controls to keep the eyelids and lips connected.');
     facePoints.gridInfluence=low;
+    facePoints.gridAxis=axis;
   }
   if (skin.colors) s.connectedLips=true;
   else delete s.connectedLips;

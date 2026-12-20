@@ -4,7 +4,7 @@ import {FEATURES} from '../app/src/main/assets/js/facial.mjs';
 import {createCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 const keys=Object.keys(FEATURES);
 assert.equal(keys.length,10);
-const start=performance.now(),timings=[];
+const start=performance.now(),timings=[],axes={vertical:0,horizontal:0,both:0};
 let limited=0,minimum=1;
 const neutral=createCharacter().facePoints.eyeRims;
 for(let mask=0;mask<2**keys.length;mask++){
@@ -19,6 +19,8 @@ for(let mask=0;mask<2**keys.length;mask++){
     assert.ok(c.meshes[0].positions.every(Number.isFinite));
     if(c.facePoints.gridInfluence!==undefined){
       limited++;
+      assert.ok(Object.hasOwn(axes,c.facePoints.gridAxis));
+      axes[c.facePoints.gridAxis]++;
       minimum=Math.min(minimum,c.facePoints.gridInfluence);
     }
   }catch(error){
@@ -27,5 +29,5 @@ for(let mask=0;mask<2**keys.length;mask++){
   }
 }
 timings.sort((a,b)=>a-b);
-console.log({samples:timings.length,limited,minimum,elapsedMs:performance.now()-start,
+console.log({samples:timings.length,limited,axes,minimum,elapsedMs:performance.now()-start,
   medianMs:timings[Math.floor(timings.length*.5)],p95Ms:timings[Math.floor(timings.length*.95)]});

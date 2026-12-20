@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {animateCharacter,createCharacter,openCharacter,rigCharacter,saveCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
+import {animateCharacter,buildBody,createCharacter,openCharacter,rigCharacter,saveCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 import {deltas} from '../app/src/main/assets/js/performance-face.mjs';
 
@@ -146,5 +146,17 @@ test('compound controls keep the same indexed openings as neutral skin',()=>{
     assert.deepEqual(c.facePoints.eyeRims,neutral.facePoints.eyeRims,'eyes '+mask);
     assert.equal(c.meshes[0].indices.length,neutral.meshes[0].indices.length);
     assert.ok(!c.meshes.some(m=>m.name==='Lips'));
+  }
+});
+
+test('limiting vertical eyelid or chin movement keeps the requested jaw width',()=>{
+  for(const face of [{jawWidth:.6,browHeight:1},{jawWidth:.6,chinLength:1}]){
+    const fitted=createCharacter({face}),raw=createCharacter({face,facialDetails:false});
+    const p=fitted.meshes[0].positions,q=raw.meshes[0].positions;
+    assert.ok(fitted.facePoints.gridInfluence<1);
+    // The first two head rings precede both grid cutouts.
+    const {firstVertex,segments}=buildBody(raw.marks).head;
+    for(let i=firstVertex;i<firstVertex+2*segments;i++)assert.equal(p[3*i],q[3*i]);
+    assert.equal(fitted.facePoints.gridAxis,'vertical');
   }
 });

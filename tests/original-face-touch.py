@@ -31,7 +31,10 @@ try:
         controls = [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),
                     ('Nose width','-100'),('Cheek fullness','100')]
         legacy = os.getenv('SCULTA_LEGACY_PROJECT')
-        if legacy or os.getenv('SCULTA_LEGACY_LIPS'):
+        jaw_fit = os.getenv('SCULTA_JAW_FIT')
+        if jaw_fit:
+            controls = [('Jaw width','60'),('Brow height','100')]
+        elif legacy or os.getenv('SCULTA_LEGACY_LIPS'):
             controls.append(('Chin length','100'))
         elif os.getenv('SCULTA_CONNECTED_LIPS'):
             controls = []
@@ -40,6 +43,8 @@ try:
         page.tap('#original-appearance > summary')
         page.on("dialog", lambda dialog: dialog.accept())
         page.tap('#original-create')
+        if jaw_fit:
+            expect(page.locator('#toast')).to_contain_text('Vertical facial movement limited')
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=12000)
         page.tap('#original-character summary')
 

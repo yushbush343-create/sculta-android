@@ -115,3 +115,11 @@ Progress 2/30. Continue Phase 3 with compound facial transitions, skin UV charts
 - [ ] Deferred device checklist — on Tecno verify upgrade, compound control notice, both blinks, mouth, project reopen and animated export. No physical testing performed.
 
 Progress 2/30. Next localize facial fitting, inspect the mouth crease and continue skin UVs, material regions, bends and refinement.
+
+### Phase 3 — independent horizontal and vertical limits
+
+- [x] ~~Preserve jaw width when a vertical correction suffices.~~ The preceding fitter changed both jaw rings when limiting brow or chin displacement. Test one axis at a time before using the combined fallback. Exact requested X coordinates now survive in both regression fixtures. A limit still affects the entire selected axis.
+- `npm run check` passed 1,021/1,021, no skips. Blender passed the 24 rest skins again. `SCULTA_JAW_FIT=1 SCULTA_TEST_FACE_FBX=/tmp/ax.fbx SCULTA_FACE_SCREENSHOT=/tmp/ax.png python tests/original-face-touch.py` verified the vertical limit notice, touch editing, reopen, GLB and FBX. Blender passed `--check-lids`. The close-up still has severe brow shading, an angular nose and protruding hair. QA 44 predates this change.
+- Repeated `node scripts/check-character-apertures.mjs` on the same 1,024 endpoint combinations. All retained openings. 737 limited vertical movement only, eight horizontal only and 25 both. One axis now retains as little as 7.8125% when preserving the other. Median 104.59 ms, p95 362.98 ms under concurrent load. Further local fitting is needed.
+
+Progress 2/30. Next address overlapping UV projections and low texture utilization. Still open are material regions, visual anatomy, deformation and refinement.
