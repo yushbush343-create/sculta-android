@@ -1,10 +1,13 @@
 // Rest-space skeletal bend diagnostics for the six procedural templates.
 import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
 import {createCharacter,rigCharacter,animateCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 import {prepareSkinnedPoseInspection} from '../app/src/main/assets/js/skinned-pose-diagnostic.mjs';
 
 import {setVolume,driveVolume,suggestVolumeCorrection} from '../app/src/main/assets/js/limb.mjs';
+const meshOutput=process.env.SCULTA_BEND_MESH_JSON;
+const samples=[];
 const sweep=process.argv.includes('--sweep');
 const deep=process.argv.includes('--deep-spread');
 const compare=sweep||deep||process.argv.includes('--corrective');
@@ -24,6 +27,8 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
   const rest=bone.quaternion.clone();
   bone.rotation.z+=degree*Math.PI/180;
   const pose=inspect(true);
+  if(meshOutput)samples.push({bodyType,joint,degree,positions:Array.from(pose.positions),
+   indices:Array.from(mesh.geometry.index.array),neutral:Array.from(neutral.positions)});
   let moved=0;
   for(let i=0;i<pose.positions.length;i+=3)
    if(Math.hypot(...[0,1,2].map(k=>pose.positions[i+k]-neutral.positions[i+k]))>.002)moved++;
@@ -64,3 +69,5 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
  assert.equal(neutral.collapsedFaces,0);
  console.log(JSON.stringify({bodyType,vertices:neutral.vertexCount,actions}));
 }
+
+if(meshOutput)writeFileSync(meshOutput,JSON.stringify(samples));

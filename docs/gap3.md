@@ -156,3 +156,9 @@ Progress 2/30. Next investigate the crown fan and joint bends. QA 45 predates th
 - Chromium touch also verified facial animation and binary FBX; Blender independently checked outward lids and the 17-bone skin. Desktop/simulated results only. The APK build attempt stopped before compilation: Gradle could not resolve Android Gradle Plugin 8.7.3 in the cloud runner. No new physical-device test.
 
 Progress 2/30. Continue Phase 3 with matched joint-bend geometry checks and local facial transitions; assess whether a bounded Rust fairing kernel improves those transitions without muting unaffected controls. Live rigged subdivision remains unsupported.
+
+### Phase 3 — sampled joint-bend checkpoint
+
+- Reproduce with `SCULTA_BEND_MESH_JSON=/tmp/bends.json node scripts/profile-humanoid-deformation.mjs --deep-spread --suggest`, then `blender -b -t 2 --python-exit-code 1 --python tests/character-bends-blender.py -- /tmp/bends.json`. Blender 4.3.2 independently found no nonadjacent intersections in 36 uncorrected poses (left elbow and knee at 100°, 110° and 120° on six presets). The case set and neutral geometry are asserted. Sculta's collapsed-face count stayed at zero. Compressed-face peaks ranged from 8 to 17, and the four strain counts matched the pre-crown baseline in each pose.
+- No editor behavior changed in this checkpoint. The fixture excludes adjacent faces, compound motions, facial detail, clothing and hair. It does not claim production deformation, visual bend quality or device verification.
+- Next Phase 3 action: isolate the remaining visible lid and mouth transition creases with matched close-ups and write a landmark-preserving regression before selecting a fairing kernel. Progress remains 2/30.
