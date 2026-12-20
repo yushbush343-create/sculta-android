@@ -125,7 +125,8 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinAtlas===true,
       s.lipTint??'#ffffff',s.palmTint??'#ffffff',s.soleTint??'#ffffff',s.skinTone,s.irisColor,
       s.hair.style,s.hair.color,Math.round(s.hair.length*100),s.hair.strands,Math.round(s.hair.curl*100),motion,
-      ...proportions.map(input=>s.proportions[input.dataset.bodyProportion]),...face.map(([key])=>Math.round(s.face[key]*100))];
+      ...proportions.map(input=>s.proportions?.[input.dataset.bodyProportion]??BODY_TYPES[s.bodyType]?.[input.dataset.bodyProportion]??100),
+      ...face.map(([key])=>Math.round(s.face[key]*100))];
     // Check the entire imported draft before mutating controls or guide edits.
     inputs.forEach((input,i)=>{
       const value=values[i],check=input.cloneNode(true);
@@ -187,10 +188,11 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     if(!options)return;
     const button=el('show-rig'),requested=revision;button.disabled=true;
     try {
-      const [workflow,api]=await Promise.all([import('./character-workflow.mjs'),import('./autorig.mjs')]);
+      const [workflow,api,anatomy]=await Promise.all([import('./character-workflow.mjs'),import('./autorig.mjs'),import('./anatomy.mjs')]);
       if(requested!==revision) return;
       const character=workflow.createCharacter(options);
       const draft=api.startRigSession(character.meshes[0].positions);
+      draft.joints=anatomy.jointsFromMarks(character.marks,draft.joints);
       preview={draft,api,key:JSON.stringify(options)};
       el('joint').replaceChildren(...Object.keys(draft.joints).map(id=>new Option(id,id)));
       el('rig-fields').disabled=false;

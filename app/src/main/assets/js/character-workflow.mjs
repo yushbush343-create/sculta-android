@@ -3,7 +3,7 @@ import {copySpec} from './character-recipe.mjs';
 // Phase 60: original-character production workflow, end to end and without a desktop:
 // createCharacter -> rigCharacter -> animateCharacter -> saveCharacter -> openCharacter -> exportCharacterFbx.
 // Everything is pure data, so it runs the same in the WebView on Android and in the Node tests.
-import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mjs';
+import { anatomyLandmarks, checkAnatomy, jointsFromMarks, proportionControls } from './anatomy.mjs';
 import { connectMouth } from './character-mouth-aperture.mjs';
 import { applyFaceFeatures } from './facial.mjs';
 import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geometry.mjs';
@@ -88,11 +88,13 @@ function extendThumb(arm,side,height,row,col){
   return arm;
 }
 
-function extendFoot(leg,x,ankle,height){
+function extendFoot(leg,x,ankle,height,footScale=1){
   // Shared downward-facing ankle ring, then an instep and a beveled flat sole.
   // The forefoot extends forward without tilting the ring through the floor.
+  // footScale lengthens the toe/heel reach (Phase 4 feet control); width is unchanged.
   let previous=leg.positions.length/3-RING;
-  for(const [y,toe,heel,width] of [[.72,.097,.028,.034],[.22,.14,.03,.039],[0,.132,.027,.035]]){
+  for(const [y,toe0,heel0,width] of [[.72,.097,.028,.034],[.22,.14,.03,.039],[0,.132,.027,.035]]){
+    const toe=toe0*footScale,heel=heel0*footScale;
     const first=leg.positions.length/3;
     for(let k=0;k<RING;k++){
       const theta=2*Math.PI*k/RING,c=Math.cos(theta),w=width*(.94+.09*(c+1)/2);
@@ -152,12 +154,17 @@ export function buildBody(marks,{detailHands=false}={}) {
   head.vertexCount=surface.positions.length/3;
   parts.push(surface);
   const armLen=P('shoulder.L')[1]-P('wrist.L')[1],sx=P('shoulder.L')[0],y=P('shoulder.L')[1];
+  // Phase 4: hand and foot lengths come from the anatomy landmarks so the
+  // hands/feet controls move the mesh. Missing landmarks (legacy marks)
+  // fall back to the original fixed fractions.
+  const handScale=(P('fingertip.L')?P('wrist.L')[1]-P('fingertip.L')[1]:H*.10)/(H*.10);
+  const footScale=(P('toe.L')?P('toe.L')[2]:H*.17)/(H*.17);
   const crotch=P('crotch.L')[1],thighTop=crotch-H*.028,legStarts=[],armStarts=[];
   for (const s of [1, -1]) {
     // Each arm starts beyond the chest and joins the open torso rim.
     armStarts.push(parts.reduce((n,p)=>n+p.positions.length/3,0));
     const shoulderX=Math.max(sx*.94,widths[2]+H*.01);
-    const armAt=f=>[s*(sx+armLen*f),y,0],handAt=f=>[s*(sx+armLen+H*f),y,0];
+    const armAt=f=>[s*(sx+armLen*f),y,0],handAt=f=>[s*(sx+armLen+H*handScale*f),y,0];
     // Keep the original joint positions, but model distinct biceps, elbows,
     // forearm bellies, narrow wrists, palms and rounded closed hand ends.
     const armProfile=[[.023,.023],[.027,.029],[.020,.0215],[.024,.026],[.015,.020],
@@ -166,13 +173,13 @@ export function buildBody(marks,{detailHands=false}={}) {
     const arm=loft([[s*shoulderX,y-H*.004,0],armAt(.20),armAt(.52),armAt(.65),armAt(1),
       handAt(.032),handAt(.066),handAt(.10)],armProfile,[2,2,2,2,1,2,2],{capEnd:true,
         omit:detailHands?(row,k)=>row===thumbRow&&(k-thumbCol+RING)%RING<4:null});
-    parts.push(detailHands?extendThumb(arm,s,H,thumbRow,thumbCol):arm);
+    parts.push(detailHands?extendThumb(arm,s,H*handScale,thumbRow,thumbCol):arm);
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
     const leg=loft([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
       [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3]);
     legStarts.push(parts.reduce((n,p)=>n+p.positions.length/3,0));
-    parts.push(extendFoot(leg,hx,ankle,H));
+    parts.push(extendFoot(leg,hx,ankle,H,footScale));
   }
   const center=parts.reduce((n,p)=>n+p.positions.length/3,0);
   parts.push({positions:[0,thighTop+H*.009,0],indices:[]});
@@ -368,7 +375,11 @@ function stabilizeTemplateFeet(character,joints,dense,rig){
 
 export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const body = character.meshes[0], session = startRigSession(body.positions);
+  // Generated characters carry anatomy landmarks; use them for proportion-
+  // sensitive joints while retaining mesh-fit arm bend distribution (Phase 4).
+  // Explicitly supplied joints still win.
   if(joints)session.joints=structuredClone(joints);
+  else if(character.marks)session.joints=jointsFromMarks(character.marks,session.joints);
   const issues = validateSkeleton(session.joints, body.positions);
   if (issues.length) throw new RangeError(`Rigging stopped: ${issues[0]}`);
   const { rig, influences } = bindSkeleton(session);
