@@ -225,3 +225,10 @@ Progress 2/30. Next test a different four-bone selection strategy or a full seco
 - An offline prototype only: the worst result remains about 2 cm, the exhaustive search is not a mobile runtime algorithm, and visual quality under general animations is unverified. The renderer continues to use its existing four-weight path. Evaluate eight-weight rendering and matching file support independently, or select a limited safe fallback. No APK or Rust change.
 
 Progress 2/30. Next implement a bounded, independently tested route for additional influences, preserving old assets and refusing unverified export combinations.
+
+### Phase 3 — independently verify additional GLB weight sets
+
+- `node scripts/refined-rig-fbx.mjs /tmp/refined-eight.glb` writes a **headless interoperability fixture** with normalized `JOINTS_0/1` and `WEIGHTS_0/1`. Blender checks it with `blender -b -t 2 --python-exit-code 1 --python tests/character-refined-rig-blender.py -- /tmp/refined-eight.glb`. Blender 4.3.2 preserved seven nonzero influences on the most blended vertex, all 17 bones, 53,184 triangles, and evaluated 8,175 moving vertices in the wave. The four-weight FBX path continues to pass the same independent check.
+- This uses the existing GLB exporter and original stencils, not Blender source or a Rust port. No change to Sculta import, shaders, undo, Android builds or public export UI. Sculta still explicitly refuses additional weight sets rather than degrading them. Roblox support is not verified.
+
+Progress 2/30. Next prove a bounded editor representation and matching scene persistence for the second weight set, without weakening the import guard.

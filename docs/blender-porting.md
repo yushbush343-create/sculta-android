@@ -34,3 +34,5 @@ The same offline dense comparison now covers 96 poses across the six templates. 
 Sculta now refuses unsupported additional GLB joint/weight sets instead of silently rendering altered animation. This is a format boundary, not an eight-weight integration. Fitting only the existing four chosen joints reduced typical error but did not reduce the 47.62 mm peak; the next experiment must change the candidate joint set or preserve both weight sets end to end.
 
 The offline pose-aware fit measures a path under the four-weight limit without importing Blender source. Re-selecting joints as well as refitting weights reduced peak held-out error from 47.62 mm to 20.24 mm, with regressions in six poses. Do not ship the exhaustive reference as a runtime port or treat it as visual approval.
+
+The headless refined GLB fixture now proves that two weight sets can survive the existing exporter and independent Blender import. It does not prove Sculta's importer, skinning shaders, pose diagnostics or project persistence support them. Leave the live editor guard until those paths are verified together.
