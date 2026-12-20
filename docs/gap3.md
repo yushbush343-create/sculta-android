@@ -248,3 +248,10 @@ Progress 2/30; Phase 3 remains open.
 - Do not close Phase 3 from these checks alone. Visible facial pinches in extreme expressions and atlas fragmentation are still open. Live rigged subdivision is not an original requirement of the safe rest-copy workflow and is not claimed as supported. Next verify facial normal continuity and replace any high-distortion charts without changing the welded edit mesh.
 
 Progress 2/30. No APK or device test in this verification batch.
+
+### Phase 3 — improve space usage without changing UV seams
+
+- Try three deterministic packing orders (largest dimension, area, perimeter) and select the largest valid scale. The prior order remains a candidate. The six detailed-hand fixtures all gained atlas coverage: the slim preset increased from 32.92% to 33.83%, and athletic from 34.96% to 35.80%. The slim threshold fails on the old packer. Island count, per-chart shape, corner attributes and welded topology are unchanged. This does not fix chart fragmentation or distortion.
+- `npm run check` passed 1,036/1,036. Repeated the editor's project reopen, tint, GLB and animated FBX workflow and independent Blender UV comparison. The separately configured facial export stayed at 31.42% with exactly matching corners across both formats. No new APK, device, Rust or performance claim.
+
+Progress 2/30. Next isolate the visible skin transition artifacts and continue reducing atlas seams; Phase 3 has not met its visual bar.

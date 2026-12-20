@@ -40,3 +40,5 @@ The headless refined GLB fixture now proves that two weight sets can survive the
 Binary FBX now has an original Sculta path for fully validated two-set weight data, using the existing cluster representation. It is exercised by an offline fixture only; no extra runtime dependency or permission to enable higher-influence editor imports is implied.
 
 The consolidated base-mesh gate uses Sculta's existing half-edge validation rather than bringing in Blender's validation or weld implementation. It requires a single welded surface and the exact intended eyelid and mouth openings. The independent Blender BVH check remains a separate verification step.
+
+Atlas packing now compares three bounded orderings using the existing in-house box packer. This modestly improves area on the six fixtures without moving seam ownership or introducing Blender, Eigen, or SLIM dependencies. It is not a parameterization change.

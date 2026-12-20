@@ -21,6 +21,7 @@ test('skin chart corners cover every triangle without overlap or flipped area',(
       area+=t;
     }
     assert.ok(area>.25,bodyType+' UV utilization '+area);
+    if(bodyType==='slim')assert.ok(area>.335,'alternate packing order recovers unused UV area');
   }
 });
 

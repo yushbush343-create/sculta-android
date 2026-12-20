@@ -34,15 +34,25 @@ export function skinAtlas(geometry){
     }else boxes.push({x,y,w,h,faces});
   }
   charts.forEach(split);
-  boxes.sort((a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h));
-  let lo=0,hi=1/Math.max(boxes[0].w,boxes[0].h),layout;
-  for(let i=0;i<15;i++){
-    const scale=(lo+hi)/2,trial=place(boxes,scale);
-    if(trial){layout=trial;lo=scale;}
-    else hi=scale;
+  const orderings=[
+    (a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h),
+    (a,b)=>b.w*b.h-a.w*a.h,
+    (a,b)=>b.w+b.h-a.w-a.h
+  ];
+  let lo=0,layout,packed;
+  const maximum=1/Math.max(...boxes.map(box=>Math.max(box.w,box.h)));
+  for(const compare of orderings){
+    const ordered=boxes.slice().sort(compare);
+    let low=0,high=maximum,trialLayout;
+    for(let i=0;i<15;i++){
+      const scale=(low+high)/2,trial=place(ordered,scale);
+      if(trial){trialLayout=trial;low=scale;}
+      else high=scale;
+    }
+    if(low>lo){lo=low;layout=trialLayout;packed=ordered;}
   }
   if(!layout)throw Error('Unable to pack skin charts.');
-  for(const [i,box] of boxes.entries()){
+  for(const [i,box] of packed.entries()){
     const slot=layout[i];
     for(const f of box.faces)for(let j=f*6;j<f*6+6;j+=2){
       const u=uv[j]-box.x,v=uv[j+1]-box.y;
