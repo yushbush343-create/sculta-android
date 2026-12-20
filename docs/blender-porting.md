@@ -42,3 +42,5 @@ Binary FBX now has an original Sculta path for fully validated two-set weight da
 The consolidated base-mesh gate uses Sculta's existing half-edge validation rather than bringing in Blender's validation or weld implementation. It requires a single welded surface and the exact intended eyelid and mouth openings. The independent Blender BVH check remains a separate verification step.
 
 Atlas packing now compares three bounded orderings using the existing in-house box packer. This modestly improves area on the six fixtures without moving seam ownership or introducing Blender, Eigen, or SLIM dependencies. It is not a parameterization change.
+
+The closed-lid depth taper uses the existing welded support-row IDs and leaves the fitted closing line unchanged. It does not use Blender shape-key code or a new runtime dependency. The area and visible eye-clearance checks stay independent of the depth regression.

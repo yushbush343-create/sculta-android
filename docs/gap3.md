@@ -255,3 +255,10 @@ Progress 2/30. No APK or device test in this verification batch.
 - `npm run check` passed 1,036/1,036. Repeated the editor's project reopen, tint, GLB and animated FBX workflow and independent Blender UV comparison. The separately configured facial export stayed at 31.42% with exactly matching corners across both formats. No new APK, device, Rust or performance claim.
 
 Progress 2/30. Next isolate the visible skin transition artifacts and continue reducing atlas seams; Phase 3 has not met its visual bar.
+
+### Phase 3 — taper lid depth across the closing support rows
+
+- Previously the lid rim moved backward during closure while both welded support rows stayed at their rest depth. The regression now checks that the rows follow 22% and 57% of their associated rim depth displacement. The signed-area correction still controls XY and the rim closes at its original Y/Z targets. Procedural eye-detail clearance and fitted face tests remain green. This is a local morph change, not general fairing, more realistic eye geometry, or a Rust port.
+- Test with `node --test tests/character-lid-depth.test.mjs tests/original-blink-clearance.test.mjs tests/original-mouth-topology.test.mjs` and repeat the editor facial export with Blender `--check-lids`. Full npm run check passed 1,037/1,037; Chromium touch and Blender FBX kept both eyelids outward. Matched close-ups show only a subtle change. The updated geometry does not remove every crease or solve atlas fragmentation.
+
+Progress stays 2/30 until visual review passes. No new APK or physical-device check.

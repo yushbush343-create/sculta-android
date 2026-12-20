@@ -65,7 +65,16 @@ export function deltas(g,marks){
       out[side].setXYZ(i,0,origin[1]-.008*size-p.getY(i),origin[2]+.005*size-p.getZ(i));
       out[1-side].setXYZ(i,0,0,0);
     }
-    preserveLidArea(g,ring,marks.eyeSupports?.[side],out[side]);
+    const supports=marks.eyeSupports?.[side],shape=out[side];
+    if(preserveLidArea(g,ring,supports,shape)){
+      // Pull the neighboring support rows back with the lid rather than
+      // putting the whole depth change on the last edge. XY and closure
+      // remain exactly those of the constrained blink.
+      for(const [i,id] of ring.entries()){
+        shape.setZ(supports[i][0],.22*shape.getZ(id));
+        shape.setZ(supports[i][1],.57*shape.getZ(id));
+      }
+    }
   }
   if(out.some(t=>!t.array.some(x=>Math.abs(x)>1e-8)))
     throw Error('Some features lack vertices. Adjust landmarks or subdivide the face.');
