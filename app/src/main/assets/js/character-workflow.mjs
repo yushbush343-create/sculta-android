@@ -1,3 +1,4 @@
+import {supportsBlink} from './character-lid-fit.mjs';
 import {copySpec} from './character-recipe.mjs';
 // Phase 60: original-character production workflow, end to end and without a desktop:
 // createCharacter -> rigCharacter -> animateCharacter -> saveCharacter -> openCharacter -> exportCharacterFbx.
@@ -247,9 +248,39 @@ export function createCharacter(spec = {}) {
   const cards = generateCards(group, strands, { budget: 1500-scalp.indices.length/3, cardWidth: group.width });
   const hair=join([scalp,cards]);
   hair.uvs=Float32Array.from([...scalp.uvs,...cards.uvs.map((v,i)=>i%2?.30+v*.70:v)]);
-  const facePoints=originalFaceLandmarks(body,built.indices,landmarks,built.head.headH,s.face);
-  const skin=s.facialDetails && s.connectedLips!==false ? connectMouth(body,built.indices,built.head,facePoints.mouth,s.face,facePoints)
-    : {positions:body,indices:built.indices};
+  const connected=s.facialDetails && s.connectedLips!==false;
+  const sample=()=>{
+    const points=originalFaceLandmarks(body,built.indices,landmarks,headH,s.face);
+    const mesh=connected?connectMouth(body,built.indices,built.head,points.mouth,s.face,points)
+      : {positions:body,indices:built.indices};
+    return {points,mesh};
+  };
+  let {points:facePoints,mesh:skin}=sample();
+  if(connected&&!supportsBlink(skin,facePoints)){
+    // Compound width/chin edits can push the head grid through an aperture.
+    // Back off only in-plane head displacement. Keep requested depth, eye
+    // spacing, lid and lip dimensions, and leave the neck untouched.
+    const requested=body.slice();
+    let low=0,high=1;
+    const fit=weight=>{
+      for(let id=firstVertex;id<firstVertex+vertexCount;id++){
+        for(let i=3*id;i<3*id+2;i++){
+          body[i]=built.positions[i]+weight*(requested[i]-built.positions[i]);
+        }
+      }
+      return sample();
+    };
+    // Six bisections bound the fitting work and resolve 1/64 of the range.
+    for(let step=0;step<6;step++){
+      const mid=(low+high)/2;
+      const {mesh,points}=fit(mid);
+      if(supportsBlink(mesh,points))low=mid;
+      else high=mid;
+    }
+    ({points:facePoints,mesh:skin}=fit(low));
+    if(!supportsBlink(skin,facePoints))throw new RangeError('Adjust the face controls to keep the eyelids and lips connected.');
+    facePoints.gridInfluence=low;
+  }
   if (skin.colors) s.connectedLips=true;
   else delete s.connectedLips;
   const { materials, parts } = characterSurfaces(s);

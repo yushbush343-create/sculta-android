@@ -218,6 +218,8 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       const {root,clips}=buildCharacterExport(character);
       root.getObjectByName('Body').userData.scultaRecipe=recipe(options,preset);
       await createScene(root,undefined,clips);
+      const influence=character.facePoints.gridInfluence;
+      if(influence!==undefined)notify('Facial grid movement limited to '+Math.round(influence*100)+'% to preserve eye and lip openings.');
     }catch(e){notify(e.message,true);}
     finally{button.disabled=false;}
   };

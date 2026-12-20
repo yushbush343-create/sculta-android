@@ -30,8 +30,8 @@ try:
         page.tap('#original-appearance > summary')
         controls = [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),
                     ('Nose width','-100'),('Cheek fullness','100')]
-        legacy = os.getenv('SCULTA_LEGACY_LIPS')
-        if legacy:
+        legacy = os.getenv('SCULTA_LEGACY_PROJECT')
+        if legacy or os.getenv('SCULTA_LEGACY_LIPS'):
             controls.append(('Chin length','100'))
         elif os.getenv('SCULTA_CONNECTED_LIPS'):
             controls = []
@@ -55,6 +55,10 @@ try:
                 page.wait_for_timeout(100)
             raise AssertionError(page.locator('#toast').inner_text())
 
+        if legacy:
+            page.evaluate("async bytes => window.onNativeImport('Legacy.scultaproject','',bytes)",
+                          base64.b64encode(Path(legacy).read_bytes()).decode())
+            expect(page.locator('#toast')).to_contain_text('Opened project')
         page.tap('#facial > summary')
         page.tap('#acting > summary')
         expect(page.locator('#acting-status')).to_contain_text('Landmarks available')

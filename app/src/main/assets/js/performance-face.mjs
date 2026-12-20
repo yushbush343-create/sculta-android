@@ -1,3 +1,4 @@
+import {preserveLidArea,blinkOffset,blinkWeight} from './character-lid-fit.mjs';
 import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
 
 export const labels=['Blink L','Blink R','Lift brows','Grin','Frown','AA','EE','OH','MBP','Smile jaw correction'];
@@ -35,9 +36,9 @@ export function deltas(g,marks){
       const x=(v.x-origin[0])/size,y=(v.y-origin[1])/size,z=(v.z-origin[2])/size;
       const put=(slot,dx,dy,dz=0)=>out[slot].setXYZ(i,dx*size,dy*size,dz*size);
       if(side<2){
-        const eye=range?Number(i<range[1]):Math.max(0,1-(x/.34)**2-(y/.29)**2-(z/.45)**2);
+        const eye=range?Number(i<range[1]):blinkWeight(x,y,z);
         const brow=range?1-eye:Math.max(0,1-(x/.32)**2-((y-.29)/.16)**2-(z/.42)**2);
-        if(eye) put(side,0,(-.93*y+.93*x*x-.024)*eye);
+        if(eye) put(side,0,blinkOffset(x,y,eye));
         if(brow) put(2,0,.14*brow);
         continue;
       }
@@ -133,39 +134,4 @@ export function readVoice(bytes){
     i=start+n+n%2;
   }
   invalid();
-}
-
-
-// Blink leaves X fixed, so projected signed area is linear in the Y deltas.
-// Project only the two support rows onto the area constraints at full
-// closure. Intermediate weights interpolate between the endpoint areas.
-function preserveLidArea(g,ring,rows,target){
-  if(!g.index||!Array.isArray(rows)||rows.length!==ring.length||
-    rows.some(row=>!Array.isArray(row)||row.length!==2))return;
-  const p=g.attributes.position,free=new Set(rows.flat());
-  if(free.size!==2*ring.length||ring.some(i=>free.has(i))||
-    [...free].some(i=>!Number.isInteger(i)||i<0||i>=p.count))return;
-  const constraints=[];
-  for(let i=0;i<g.index.count;i+=3){
-    const a=g.index.getX(i),b=g.index.getX(i+1),c=g.index.getX(i+2);
-    if(!free.has(a)&&!free.has(b)&&!free.has(c))continue;
-    const ids=[a,b,c],x=ids.map(v=>p.getX(v));
-    const grad=[x[2]-x[1],x[0]-x[2],x[1]-x[0]];
-    const area=grad[1]*(p.getY(b)-p.getY(a))+grad[2]*(p.getY(c)-p.getY(a));
-    const norm=ids.reduce((n,v,k)=>n+(free.has(v)?grad[k]**2:0),0);
-    if(area>0&&norm>1e-15)constraints.push({ids,grad,area,norm});
-  }
-  if(constraints.length>6*ring.length)return;
-  for(let pass=0;pass<16;pass++){
-    let changed=false;
-    for(const {ids,grad,area,norm} of constraints){
-      const deficit=ids.reduce((d,v,k)=>d-grad[k]*target.getY(v),-.92*area);
-      if(deficit<area*1e-5)continue;
-      ids.forEach((v,k)=>{
-        if(free.has(v))target.setY(v,target.getY(v)+grad[k]*deficit/norm);
-      });
-      changed=true;
-    }
-    if(!changed)break;
-  }
 }

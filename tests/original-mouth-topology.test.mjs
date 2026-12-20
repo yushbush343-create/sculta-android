@@ -58,7 +58,7 @@ test('connected eyelid rims share the skin triangles and independently close in 
       assert.ok(Math.abs(z-p.getZ(first)-out[side].getZ(first))<1e-7);
     }
   }
-  assert.equal(createCharacter({face:{eyeSize:-1,eyeSpacing:-1,browHeight:-1,noseWidth:-1,noseLength:-1,lipFullness:-1,mouthWidth:-1,cheekFullness:-1,jawWidth:-1,chinLength:-1}}).facePoints.eyeRims,undefined,'invalid transition uses the legacy eyelid');
+  assert.equal(createCharacter({connectedLips:false}).facePoints.eyeRims,undefined,'explicit legacy eyelid');
 });
 
 test('eye size retains both indexed apertures and outward transition triangles',()=>{
@@ -100,8 +100,16 @@ test('skin transition edges beside eye and lip borders stay local',()=>{
   }
 });
 
+const compoundMasks=[0,1023,1,63,256,512,341,682,913,123,778,231];
+function compoundFace(mask){
+  const keys=['eyeSize','eyeSpacing','browHeight','noseWidth','noseLength','lipFullness','mouthWidth','cheekFullness','jawWidth','chinLength'];
+  return Object.fromEntries(keys.map((key,i)=>[key,mask>>i&1?1:-1]));
+}
+
 test('eyelid support triangles stay forward during closure',()=>{
-  for(const face of [...[-1,0,1].flatMap(eyeSize=>[-1,0,1].map(eyeSpacing=>({eyeSize,eyeSpacing}))),{eyeSize:1,eyeSpacing:-1,noseLength:1,noseWidth:-1,cheekFullness:1}]){
+  const sizes=[-1,0,1].flatMap(eyeSize=>[-1,0,1].map(eyeSpacing=>({eyeSize,eyeSpacing})));
+  const extreme={eyeSize:1,eyeSpacing:-1,noseLength:1,noseWidth:-1,cheekFullness:1};
+  for(const face of [...sizes,extreme,...compoundMasks.map(compoundFace)]){
     const c=animateCharacter(rigCharacter(createCharacter({face})));
     const g=buildCharacterExport(c).root.getObjectByName('Body').geometry;
     const p=g.attributes.position,targets=deltas(g,c.facePoints);
@@ -124,5 +132,19 @@ test('eyelid support triangles stay forward during closure',()=>{
         assert.equal(flips.length,0,'inverted projected lid faces at '+t);
       }
     }
+  }
+});
+
+test('compound controls keep the same indexed openings as neutral skin',()=>{
+  const neutral=createCharacter();
+  for(const mask of compoundMasks){
+    const face=compoundFace(mask);
+    const c=createCharacter({face});
+    assert.equal(c.spec.connectedLips,true,'mouth '+mask);
+    if(mask===0)assert.ok(c.facePoints.gridInfluence>0&&c.facePoints.gridInfluence<1);
+    assert.deepEqual(c.spec.face,face);
+    assert.deepEqual(c.facePoints.eyeRims,neutral.facePoints.eyeRims,'eyes '+mask);
+    assert.equal(c.meshes[0].indices.length,neutral.meshes[0].indices.length);
+    assert.ok(!c.meshes.some(m=>m.name==='Lips'));
   }
 });
