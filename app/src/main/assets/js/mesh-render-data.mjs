@@ -49,3 +49,27 @@ export function enclosesMeshPositions(data,positions){
  }
  return true;
 }
+
+// Layer edits already own a tightly packed static position buffer. Refit
+// exact bounds without two general-purpose Three.js attribute traversals.
+export function refitPackedGeometryBounds(geometry){
+ const position=geometry.attributes.position,p=position?.array;
+ const box=geometry.boundingBox,sphere=geometry.boundingSphere;
+ if(!box||!sphere||!(p instanceof Float32Array)||!p.length||position.itemSize!==3||
+    position.normalized||position.isInterleavedBufferAttribute||geometry.morphAttributes.position?.length)return false;
+ let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+ for(let i=0;i<p.length;i+=3){
+  const x=p[i],y=p[i+1],z=p[i+2];
+  minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);
+  maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);maxZ=Math.max(maxZ,z);
+ }
+ const cx=(minX+maxX)*.5,cy=(minY+maxY)*.5,cz=(minZ+maxZ)*.5;
+ let radiusSquared=0;
+ for(let i=0;i<p.length;i+=3){
+  const x=cx-p[i],y=cy-p[i+1],z=cz-p[i+2];
+  radiusSquared=Math.max(radiusSquared,x*x+y*y+z*z);
+ }
+ box.min.set(minX,minY,minZ);box.max.set(maxX,maxY,maxZ);
+ sphere.center.set(cx,cy,cz);sphere.radius=Math.sqrt(radiusSquared);
+ return true;
+}

@@ -1,6 +1,6 @@
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
-import {packMeshRenderIndices,prepareMeshRenderData,enclosesMeshPositions} from './mesh-render-data.mjs';
+import {packMeshRenderIndices,prepareMeshRenderData,enclosesMeshPositions,refitPackedGeometryBounds} from './mesh-render-data.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 import {quadMeshObj} from './quad-tools.mjs';
 import { validateTopologyWorkerResult } from './sculpt-topology-worker.mjs';
@@ -1510,7 +1510,9 @@ export class ScultaViewport {
           this.sculptUploads.mark(position,moved);
           this.sculptNormalCache ??= new SculptNormalCache();
           this.sculptNormalCache.update(geometry,moved,this.sculptUploads);
-          geometry.computeBoundingBox();geometry.computeBoundingSphere();
+          if(!refitPackedGeometryBounds(geometry)){
+            geometry.computeBoundingBox();geometry.computeBoundingSphere();
+          }
         }else{
           pos.set(compose(state));refreshGeometry(mesh.geometry);
         }

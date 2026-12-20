@@ -2325,14 +2325,30 @@ const server=http.createServer((req,res)=>{
     if(process.env.SCULTA_LAYER_LOCAL_OPACITY==='1'){
      await page.selectOption('#layer-index','6');
      if(process.env.SCULTA_LAYER_OPACITY_CACHE==='1')await page.evaluate(()=>{window.layerOpacityCache=qaView.sculptSpatialCache.entry;});
+     await page.evaluate(()=>{
+      const g=qaView.selectedObject.geometry;
+      window.layerBoundScans=0;
+      for(const name of ['computeBoundingBox','computeBoundingSphere']){
+       const fn=g[name];
+       g[name]=function(...args){layerBoundScans++;return fn.apply(this,args);};
+      }
+     });
+     const exactBounds=()=>page.evaluate(()=>{
+      const g=qaView.selectedObject.geometry,expected=g.clone();
+      expected.computeBoundingBox();expected.computeBoundingSphere();
+      const exact=g.boundingBox.equals(expected.boundingBox)&&g.boundingSphere.equals(expected.boundingSphere);
+      expected.dispose();
+      return exact;
+     });
      const before=await mesh(),count=await page.evaluate(()=>layerMetadataNormals);
      await page.evaluate(()=>{
       const el=document.querySelector('#layer-opacity');
       el.value='.35';el.dispatchEvent(new Event('change',{bubbles:true}));
      });
-     const edited=await mesh();assert.notDeepEqual(edited,before);
-     await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
-     await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
+     const edited=await mesh();assert.notDeepEqual(edited,before);assert.equal(await exactBounds(),true);
+     await page.tap('#undo-button');assert.deepEqual(await mesh(),before);assert.equal(await exactBounds(),true);
+     await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);assert.equal(await exactBounds(),true);
+     assert.equal(await page.evaluate(()=>layerBoundScans),0,'Packed local layer edits should bypass generic bounding scans.');
      assert.equal(await page.evaluate(()=>layerMetadataNormals),count,'Localized opacity history must not rebuild all normals.');
      const checked=await page.evaluate(()=>{
       const g=qaView.selectedObject.geometry,entry=qaView.sculptUndoHistory.at(-1),clone=g.clone();
