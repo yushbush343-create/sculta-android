@@ -50,3 +50,11 @@ Character atlas projection now suppresses isolated axis switches using indexed a
 The closed-lid closing curve averages the upper and lower rest rim depth at each X using original Sculta code. It imports no Blender source and adds no dependency; Blender 5.3.1 (`bpy`) was used only to re-measure the folds independently.
 
 The mouth transition diagonal relaxation is an original Delaunay edge-flip pass over Sculta's own triangles; it imports no Blender source. Blender 5.3.1 (`bpy`) only re-measured the folds independently.
+
+### Licensing and build audit, 2026-12-21
+
+Sculta Android is GPL-3.0-or-later (`LICENSE`, `THIRD_PARTY_NOTICES.md`); the reviewed Blender files are GPL-2.0-or-later, which can be redistributed under GPLv3. A file-level translation would therefore not require changing Sculta's license, but it must keep Blender's copyright notices, record revision and paths, and ship source under the GPL. Each candidate's transitive dependencies (for example Eigen, MPL-2.0; OpenSubdiv, Apache-2.0) still need their own check before reuse. No Blender source has been copied.
+
+The pinned Rust fork (`sculta-androidrust` at `00e82449f6bc806a746f0d839e329c84250fed1c`) now builds here with `scripts/prepare-engine.sh` (wasm-release, 1,687,683-byte `sculta.wasm`, SHA-256 `ffbb284c7a8acf284ce5f1dc8f138523832a18c09ad1aba6bf4740c8abeb800b`). `npm run check` passed 1,056/1,056 with zero skips against it at `be2993b`. Changing the Rust fork itself is outside this branch's repository scope until the owner approves.
+
+Fairing experiment: smoothing the blink displacement with uniform-Laplacian fairing (rim and outer grid fixed) made the closed lid worse, not better; see the `gap3-fairing` manifest entry. The current area-preserving lid motion stays.

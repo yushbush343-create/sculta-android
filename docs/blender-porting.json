@@ -20,7 +20,7 @@
       "destination": "undecided",
       "status": "research",
       "source_imported": false,
-      "verification": null,
+      "verification": "2026-12-21: rejected for blink motion. Uniform-Laplacian fairing of the blink deltas on the two support rows, rim and outer grid fixed, measured with scripts/character-lid-crease.mjs over 8 closures (average preset, 4 faces): Z only raised mean worst added fold 58.2 -> 76.0 deg (max 157.3); Y+Z gave 30 front-view triangle flips. Not shipped. Rest-geometry fairing not attempted: it would alter authored identity.",
       "visual_comparison": null,
       "performance": null,
       "sculta_commit": null
