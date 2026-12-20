@@ -1750,11 +1750,11 @@ function renderLevels(canSculpt) {
   select.disabled=busy||!highest;
   el('level-stats').textContent=triangles ? triangles.toLocaleString()+' TRIANGLES' : 'SELECT A MESH';
   const limit=index>=MAX_LEVEL || triangles*4>MAX_TRIANGLES;
-  el('level-add').disabled=busy||!triangles||index!==highest||limit||layered;
+  el('level-add').disabled=busy||!triangles||index!==highest||limit;
   el('level-method').disabled=el('level-add').disabled;
   el('level-next').textContent=!triangles ? 'Select an indexed mesh in Object mode.'
     : !viewport.sculptMode ? 'Enter Sculpt Mode to work with levels.'
-    : layered ? (index===highest?'Bake layers to add a subdivision level.':'Brush edits carry forward; fine layers stay on Level '+highest+'.')
+    : layered ? (index===highest?'Subdivision carries editable layers to the new level.':'Brush edits carry forward; fine layers stay on Level '+highest+'.')
     : index!==highest ? 'Choose the highest level to subdivide again.'
     : limit ? 'Limit reached · 5 subdivisions or 40,000 triangles per mesh.'
     : 'Next level · '+(triangles*4).toLocaleString()+' triangles of 40,000';

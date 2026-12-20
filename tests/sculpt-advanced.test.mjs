@@ -62,17 +62,22 @@ test('custom alpha samples the tangent plane with mirrored handedness',()=>{
   assert.ok(positions[2]>0);
   assert.equal(positions[5],0);
 });
-test('layer editing protects other meshes using the same geometry and blocks topology changes',async()=>{
+test('layer editing protects other meshes using the same geometry and blocks unsupported topology changes',async()=>{
   const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
   const {ScultaViewport}=await import('../app/src/main/assets/js/viewport.mjs');
   const mesh=new T.Mesh(new T.PlaneGeometry()),other=mesh.clone();
   const modelRoot=new T.Group();
   modelRoot.add(mesh,other);
   const view=Object.assign(Object.create(ScultaViewport.prototype),{selectedObject:mesh,modelRoot,sculptMode:true,
+    componentMode:'object',modifierStacks:new Map(),topologyByObject:new Map(),riggedMeshes:new Map(),activePointers:new Map(),
     sculptUndoHistory:[],sculptRedoHistory:[],onEditChange(){},describeEditState(){}});
   view.editLayer('add');
   assert.notEqual(mesh.geometry,other.geometry);
-  assert.throws(()=>view.addSculptLevel(),/Bake/);
+  assert.throws(()=>view.installUV(mesh),/Bake/);
+  view.addSculptLevel();
+  assert.equal(mesh.geometry.index.count,4*other.geometry.index.count);
+  view.undoSculptStroke();
+  assert.equal(mesh.geometry.index.count,other.geometry.index.count);
   assert.throws(()=>view.setComponentMode('face'),/Bake/);
   assert.throws(()=>view.addModifier('mirror'),/Bake/);
 });

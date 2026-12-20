@@ -105,7 +105,7 @@ function predictPositions(source,pairs,smooth){
   return out;
 }
 
-export function subdivide(state,method='linear') {
+export function subdivide(state,method='linear',layers) {
   if(!['linear','smooth'].includes(method))throw Error('Invalid subdivision method.');
   const {levels,active}=state;
   if(active!==levels.length-1) throw Error('Switch to the highest level before subdividing.');
@@ -134,6 +134,24 @@ export function subdivide(state,method='linear') {
   const sourcePositions=attributeData(source.attributes.position);
   const smooth=method==='smooth'?smoothStencil(sourcePositions,index,edges):null;
   const positions=predictPositions(sourcePositions,pairs,smooth);
+  // Both subdivision stencils are linear. Apply the identical weights to
+  // authored displacements, including layers currently hidden or locked.
+  let refined;
+  if(layers){
+    if(positions.length>120000||layers.base.length!==sourcePositions.length)
+      throw Error('Subdivision needs matching layers and at most 40,000 output vertices.');
+    const predict=values=>{
+      if(values.length!==sourcePositions.length)throw Error('Layer subdivision topology changed.');
+      const result=predictPositions(values,pairs,smooth);
+      if(!result.every(Number.isFinite))throw Error('Layer subdivision overflow.');
+      return result;
+    };
+    refined={...layers,base:predict(layers.base),items:layers.items.map(item=>({...item,delta:predict(item.delta)}))};
+    const visible=compose(refined);
+    if(visible.some((value,i)=>Math.abs(value-positions[i])>1e-5*Math.max(1,Math.abs(value))))
+      throw Error('Cannot subdivide this layer stack without changing its visible surface.');
+    positions.set(visible);
+  }
   if(smooth)buildSculptConnectivity(positions,triangles);
   const geometry=new THREE.BufferGeometry();
   geometry.setIndex(new THREE.BufferAttribute(triangles,1));
@@ -149,6 +167,8 @@ export function subdivide(state,method='linear') {
   levels.push({geometry,method,smooth,pairs:new Uint32Array(pairs),detail:new Float64Array(positions.length),
     mask:parent.mask && interpolate(parent.mask,1,pairs)});
   state.active++;
+  if(refined)commitDetail(state,state.active);
+  return refined;
 }
 
 // Rebuild using the same method that created the level, retaining authored detail.

@@ -2200,6 +2200,22 @@ const server=http.createServer((req,res)=>{
    });
    await page.touchscreen.tap(...right);
    await page.tap('#layer-add'); // an empty layer should not become an export channel
+   if(process.env.SCULTA_LAYER_SUBDIVISION){
+    const original=await mesh();
+    await page.selectOption('#level-method',process.env.SCULTA_LAYER_SUBDIVISION);
+    await page.tap('#level-add');
+    const refined=await mesh();
+    assert.equal(refined.idx.length,original.idx.length*4);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
+    await page.evaluate(()=>{window.snapshot=null;});
+    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.waitForFunction(()=>!!window.snapshot);
+    await page.evaluate(()=>onNativeImport('subdivided.scultaproject','',snapshot));
+    await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
+    if(!await page.evaluate(()=>qaView.sculptMode))await page.tap('#sculpt-mode-toggle');
+    assert.deepEqual(await mesh(),refined);
+   }
    const stable=await mesh(),history=await page.evaluate(()=>qaView.sculptUndoHistory.length);
    const save=async(button)=>{
     await page.evaluate(()=>{window.snapshot=null;});

@@ -191,6 +191,10 @@ function* sculptHistoryBuffers(entry){
     yield run.after.buffer;
   }
   if(entry.adaptiveSplitParents)yield entry.adaptiveSplitParents.buffer;
+  if(entry.subdivisionLayers){
+    yield entry.subdivisionLayers.base.buffer;
+    for(const item of entry.subdivisionLayers.items)yield item.delta.buffer;
+  }
   if(entry.layerEdit){
     for(const state of [entry.before,entry.after])if(state){
       yield state.base.buffer;
@@ -1581,7 +1585,7 @@ export class ScultaViewport {
   }
 
   addSculptLevel(mesh = this.selectedObject, record = true, method='linear') {
-    requireBaked(mesh);
+    const subdivisionLayers=layersFor.get(mesh);
     if (!mesh?.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length ||
         this.riggedMeshes.has(mesh.uuid) || this.componentMode !== 'object' ||
         this.modifierStacks.get(mesh.uuid)?.length || this.sculptStroke)
@@ -1599,11 +1603,12 @@ export class ScultaViewport {
       if (other && object !== mesh) total += other.levels.at(-1).geometry.index.count/3;
     });
     if (total > 60000) throw Error('Project limit of 60,000 multiresolution triangles exceeded.');
-    subdivide(state,method);
+    const refined=subdivide(state,method,subdivisionLayers);
+    if(refined)layersFor.set(mesh,refined);
     levelsFor.set(mesh,state);
     this.showSculptLevel(mesh,state.active);
     if (record) {
-      this.recordSculptEdit({mesh,subdivision:true,method});
+      this.recordSculptEdit({mesh,subdivision:true,method,subdivisionLayers});
       this.onEditChange(this.describeEditState());
     }
   }
@@ -1755,7 +1760,10 @@ export class ScultaViewport {
       this.setLayerState(mesh,restoredLayer??(direction==='undo'?entry.before:entry.after),
         entry.layerMetadataOnly,!state?(entry.layerVertices??entry.layerDab?.vertices):undefined);
       this.onLevelChange?.();
-    } else if (entry.subdivision) this.restoreSubdivision(mesh,direction,entry.method);
+    } else if (entry.subdivision) {
+      this.restoreSubdivision(mesh,direction,entry.method);
+      if(direction==='undo'&&entry.subdivisionLayers)layersFor.set(mesh,entry.subdivisionLayers);
+    }
     else if (entry.adaptiveDelta) {
       const data=applySculptTopologyDelta(this.adaptiveMeshData(mesh),entry.adaptiveDelta,direction==='undo'?'before':'after');
       const nextLayers=entry.adaptiveSplitParents&&

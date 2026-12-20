@@ -327,3 +327,25 @@ test('only exactly inherited masks use a compact parent reference in multires pr
   assert.equal(unpackLevels(absent).levels[1].mask,undefined);
   assert.deepEqual(unpackLevels(absent).levels[2].mask,state.levels[2].mask);
 });
+
+for(const method of ['linear','smooth'])test(method+' subdivision keeps visible and hidden sculpt layers editable across history',async()=>{
+ const {layersFor,compose,packLayers,restoreLayers}=await import('../app/src/main/assets/js/sculpt-layers.mjs');
+ const mesh=new T.Mesh(plane()),base=mesh.geometry.attributes.position.array.slice();
+ const view=Object.assign(Object.create(ScultaViewport.prototype),{
+  modelRoot:mesh,selectedObject:mesh,componentMode:'object',modifierStacks:new Map(),
+  topologyByObject:new Map(),riggedMeshes:new Map(),sculptUndoHistory:[],sculptRedoHistory:[],
+  onEditChange(){},describeEditState(){},sculptMode:true,activePointers:new Map()
+ });
+ const delta=new Float32Array(base.length);delta[2]=.5;
+ const layers={base,active:0,items:[{opacity:.5,delta},{opacity:0,hiddenOpacity:.8,locked:true,name:'Hidden',delta:delta.slice()}]};
+ mesh.geometry.attributes.position.array.set(compose(layers));layersFor.set(mesh,layers);
+ view.addSculptLevel(mesh,true,method);
+ const fine=layersFor.get(mesh),pos=mesh.geometry.attributes.position.array;
+ assert.equal(fine.base.length,27);assert.deepEqual(compose(fine),pos);
+ assert.deepEqual(fine.items[1].delta,fine.items[0].delta);
+ assert.equal(fine.items[1].delta[14],.25);
+ assert.deepEqual(restoreLayers(packLayers(fine),pos),fine);
+ view.undoSculptStroke();assert.deepEqual(layersFor.get(mesh),layers);
+ view.redoSculptStroke();assert.deepEqual(layersFor.get(mesh),fine);
+ assert.deepEqual(mesh.geometry.attributes.position.array,pos);
+});
