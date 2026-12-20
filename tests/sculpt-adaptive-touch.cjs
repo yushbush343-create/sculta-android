@@ -323,6 +323,24 @@ const server=http.createServer((req,res)=>{
     if(type==='pointercancel')qaView.handlePointerCancel(event);
     else el.dispatchEvent(event);
    },[type,pointerType,pointerId,pressure,x,buttons,primary]);
+   for(const mode of ['sculpt','paint']){
+    await page.selectOption('#sculpt-mode',mode);
+    const prior=await mesh();
+    await contact('pointerdown','pen',79,.8);
+    assert.notDeepEqual(await mesh(),prior);
+    // The WebView missed the end of the previous contact and reused its id.
+    await contact('pointerdown','pen',79,.6,24);
+    await contact('pointercancel','pen',79,0);
+    assert.deepEqual(await mesh(),prior,'Reused pen ID leaked a '+mode+' dab');
+    await contact('pointerdown','pen',79,.8);
+    await contact('pointerup','pen',79,0);
+    const committed=await mesh();assert.notDeepEqual(committed,prior);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),prior);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),committed);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),prior);
+   }
+   await page.selectOption('#sculpt-mode','sculpt');
+   console.log('PASS reused pen contact cancellation and exact shape/mask history');
    await contact('pointerdown','pen',31,0);
    assert.deepEqual(await mesh(),plain,'Zero pressure must leave geometry unchanged');
    await contact('pointermove','pen',31,.35);
@@ -703,6 +721,15 @@ const server=http.createServer((req,res)=>{
      await contact('pointerup','pen',59,0,35);
      await page.evaluate(()=>qaRestoreJump());
      const interrupted=await mesh();
+     if(segments!==4){
+      await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+      await contact('pointerdown','pen',60,1,-35);
+      await contact('pointerup','pen',60,0,-35);
+      await contact('pointerdown','pen',61,1,35);
+      await contact('pointerup','pen',61,0,35);
+      assert.deepEqual(await mesh(),interrupted,'A discontinuity must paint only the two endpoint footprints.');
+      await page.tap('#undo-button');
+     }else
      assert.equal(interrupted.mask.filter((v,i)=>v!==plain.mask[i]).length,2,
       'Out-of-reach intermediate hits must not stamp fallback faces.');
      await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);

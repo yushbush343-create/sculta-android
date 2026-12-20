@@ -29,10 +29,17 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 21. ~~Anatomical deformation and pose-specific corrective suggestions~~
 - [x] 22. ~~Automatic quad retopology~~ — bounded grid selection and editable quad output
 - [x] 23. ~~Retopology correction and animation validation~~
-- [ ] 24. Mask, symmetry, deformation, stylus and palm rejection reliability
+- [x] 24. ~~Mask, symmetry, deformation, stylus and palm rejection reliability~~
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 24 (24/25)
+
+A repeated primary pen down with the same pointer ID could overwrite an unfinished stroke, leaving deformation outside undo history. Roll back the stale contact before starting its replacement. Chromium reproduced a leaked shape dab before the fix. Both sculpt and mask now cancel and replay exactly.
+
+- `npm run check` passed 1,012/1,012 without skips. Chromium `node tests/sculpt-adaptive-touch.cjs` with `SCULTA_PEN_PALM=1 SCULTA_SCULPT_LOST_CAPTURE=1 SCULTA_MASK_STROKE_GAP=1 SCULTA_MASK_SURFACE_JUMP=1` passed pressure, cancellation, palm rejection and gap checks. Repeated with `SCULTA_ADAPTIVE_SEGMENTS=64 SCULTA_PEN_HOVER_RECOVERY=1 SCULTA_PEN_AFTER_PINCH=1 SCULTA_PEN_COALESCED=1 SCULTA_COINCIDENT_BRUSH_CENTERS=1`. The default two-vertex assertion applies to the coarse plane. The dense case independently matches both complete endpoint dabs (334 changed vertices).
+- `SCULTA_MIRROR_MASK_SHAPE=1 SCULTA_MASK_SPARSE_HISTORY=1 SCULTA_ADAPTIVE_FIRST_MASK=1` verified mirrored box and lasso, 24-byte history and mask absence. `SCULTA_LOCAL_MASK_UPLOADS=1 SCULTA_MASK_RAY_INDEX=1 SCULTA_ADAPTIVE_SEGMENTS=96` verified picking, exact undo and 1,200–1,236 byte mask uploads versus 37,636 bytes full. Simulated input only.
+
 ### Phase 23 (23/25)
 
 Show peak bend or twist tests both motions at 5° increments through 120° around the selected axis and displays the highest sampled edge strain. The cage stays editable after leaving preview. This synthetic stress scan does not predict every rig pose.
@@ -534,7 +541,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Verify the 2,198-quad modeled-thumb cage through independent rig transfer. Chromium verified malformed and stale worker replies cannot insert an object, then saved, reopened, scrubbed the copied 17-bone wave and exported GLB/FBX. Blender verified normalized weights, independent rigs, and actual thumb motion in both formats. Repro: `SCULTA_RETOPO_THUMB_RIG=1 SCULTA_DETAIL_RIG_WORKER=1` with `tests/guided-cage-touch.py`. This is one template and one skeletal clip, not articulated fingers or Roblox verification.~~
 - [x] ~~Project rig weights in a cancellable worker when available, with a synchronous fallback in older WebViews. Snapshot source geometry and rig data, reject stale or malformed replies before insertion, and keep edit history atomic. On the 2,312-quad Cloud Chromium fixture, main-thread capture took 0.6 ms; the prior synchronous bind took 52.6 ms on the same fixture. The worker GLB matched the reference positions, joint indices and weights exactly, and Blender verified the animated FBX. Repro: `SCULTA_DETAIL_RIG_WORKER=1 SCULTA_RETOPO_HIGH_DETAIL_BODY_RIG=1`. This moves projection off-thread; it is not a whole-job or device timing claim.~~
 - [x] ~~Prefer a nearby similarly facing surface when sampling skin weights, rather than grabbing the closer back side of a thin mesh. Limit both search and distance; keep the previous closest-surface answer if no facing match is nearby. Unit regression covers opposite sheets, distance refusal and zero normals. Chromium and Blender reverified the independent 17-bone humanoid cage and its binary FBX wave. This does not replace manual weight corrections.~~
-- [ ] Mask, symmetry, deformation, stylus and palm rejection reliability.
+- [x] ~~Mask, symmetry, deformation, stylus and palm rejection reliability.~~
 - [x] ~~Read bounded coalesced pen samples during live sculpting without changing touch navigation. Keep valid intermediate pressure peaks, ignore other pointer IDs and repeated final samples, and write one undoable stroke. Chromium verified a pressure peak inside a zero-pressure move plus palm and capture-loss regression. Repro: `SCULTA_PEN_PALM=1 SCULTA_PEN_COALESCED=1 SCULTA_SCULPT_LOST_CAPTURE=1`. Hardware verification remains open.~~
 - [x] ~~Reserve the middle coalesced pen sample for the highest pressure seen in up to 32 interior readings, keeping the same four-dab limit and ignoring other pointer IDs. Chromium verified that a peak away from the midpoint affects the real mesh and undoes as one stroke. Repro: `SCULTA_PEN_PALM=1 SCULTA_PEN_COALESCED=1`. Physical stylus verification remains open.~~
 - [x] ~~Give a contacting pen priority over overlapping touch in Sculpt mode. A palm-first mark is rolled back, later palm contacts are ignored, and zero pressure no longer consumes the first dab. Browser pointer simulation verified pressure, takeover, cancellation, undo, and finger recovery. Repro: `SCULTA_PEN_PALM=1`. Hardware stylus verification remains open.~~

@@ -412,6 +412,8 @@ export class ScultaViewport {
       if(pen&&pen[0]!==event.pointerId)return;
       if(event.pointerType==='pen'){
         if(event.button!==0)return;
+        // A new primary contact can reuse a pen ID after a missing up/cancel.
+        if(pen)this.handlePointerCancel(event);
         if(!pen&&this.activePointers.size){
           // Undo any palm-first edit, and require a fresh finger-down after the pen.
           this.cancelShape();
