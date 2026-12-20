@@ -23,3 +23,12 @@ test('alpha stamps and lateral kernels produce distinct brush trials',()=>{
  assert.ok(drag.lateral.some(v=>v>0));
  assert.equal(pixel[16*32+15],255);
 });
+
+test('each catalog brush moves the relief trial at positive pressure and rests at zero',async()=>{
+ const {SCULPT_BRUSH_LIBRARY}=await import('../app/src/main/assets/js/sculpt-brush-library.mjs');
+ for(const {id:brush} of SCULPT_BRUSH_LIBRARY){
+  const recipe={...settings,brush};
+  assert.equal(brushPreview.previewSculptBrush(recipe,[],0).changed,0,brush);
+  assert.ok(brushPreview.previewSculptBrush(recipe,[],.7).changed>0,brush);
+ }
+});

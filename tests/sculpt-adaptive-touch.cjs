@@ -3470,6 +3470,21 @@ const server=http.createServer((req,res)=>{
     await page.tap('#brush-trial-run');
     await page.locator('#brush-trial-status').filter({hasText:/[1-9]\d* sample points moved/}).waitFor();
     assert.ok(await page.locator('#brush-trial-canvas').isVisible());
+    if(process.env.SCULTA_ALL_BRUSH_TRIALS==='1'){
+     const choices=await page.locator('#sculpt-brush option').evaluateAll(list=>list.map(o=>o.value));
+     assert.equal(new Set(choices).size,30);
+     for(const brush of choices){
+      await page.selectOption('#sculpt-brush',brush);
+      await page.evaluate(()=>{document.querySelector('#brush-trial-status').textContent='';});
+      await page.tap('#brush-trial-run');
+      await page.waitForFunction(()=>document.querySelector('#brush-trial-status').textContent.length>0);
+      const message=await page.locator('#brush-trial-status').textContent();
+      assert.match(message,/^[1-9]\d* sample points moved/,brush+' '+message);
+      assert.deepEqual(await mesh(),sceneBefore,brush);
+     }
+     await page.selectOption('#sculpt-brush','draw');
+     console.log('PASS all 30 brush trials produced movement without editing the scene');
+    }
     assert.deepEqual(await mesh(),sceneBefore);
     console.log('PASS pressure-aware brush trial leaves the scene mesh byte-for-byte unchanged');
    }

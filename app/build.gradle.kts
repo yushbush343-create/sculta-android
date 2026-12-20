@@ -37,3 +37,17 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
 }
+
+// Allow local QA builds to upgrade a same-key debug install without
+// changing the release version or the ordinary development build.
+val gap2QaCode = providers.gradleProperty("gap2QaVersionCode")
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    if (gap2QaCode.isPresent) {
+        val code = gap2QaCode.get().toInt()
+        require(code in 8..2100000000)
+        variant.outputs.forEach { output ->
+            output.versionCode.set(code)
+            output.versionName.set("0.4.3-gap2-qa$code")
+        }
+    }
+}

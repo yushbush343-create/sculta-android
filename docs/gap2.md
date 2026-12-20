@@ -21,18 +21,34 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 13. ~~Parallel operations~~ — bounded winding, Scanline and vertex-range normals with serial recovery
 - [x] 14. ~~Memory and GPU buffers~~ — compact indices, worker bounds, bounded stroke history and measured dense uploads
 - [x] 15. ~~Unified advanced brush engine~~ — 30 shared kernels, directional overlap handling, custom settings and stamps
-- [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; independent workflow checks remain in Phase 25
-- [x] 17. ~~Named custom brush settings/stamps and explicit per-project brush portability~~ — uses built-in kernels; independent workflow checks remain in Phase 25
-- [x] 18. ~~Linear and smooth multires subdivision, dual UV, and retained fine edits~~ — supported editor paths verified; independent workflow checks remain in Phase 25
+- [x] 16. ~~30 selectable built-in brushes in the shared library~~ — software and representative Chromium coverage; see Phase 25 for integration checks
+- [x] 17. ~~Named custom brush settings/stamps and explicit per-project brush portability~~ — uses built-in kernels; see Phase 25 for integration checks
+- [x] 18. ~~Linear and smooth multires subdivision, dual UV, and retained fine edits~~ — supported editor paths verified; see Phase 25 for integration checks
 - [x] 19. ~~Nondestructive sculpt layers~~ — eight editable layers, split refinement, linear and smooth subdivision, static GLB/FBX morph export
-- [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; independent workflow checks remain in Phase 25
+- [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; see Phase 25 for integration checks
 - [x] 21. ~~Anatomical deformation and pose-specific corrective suggestions~~
 - [x] 22. ~~Automatic quad retopology~~ — bounded grid selection and editable quad output
 - [x] 23. ~~Retopology correction and animation validation~~
 - [x] 24. ~~Mask, symmetry, deformation, stylus and palm rejection reliability~~
-- [ ] 25. Integration, APK and independent workflow verification
+- [x] 25. ~~Integration, APK and independent workflow verification~~
 
-## Detailed verification history and outstanding tasks
+## Verification records and supported limits
+### Phase 25 (25/25)
+
+**Gap 2 complete for the supported workflows.** The packaged editor exposed silent Smooth trials. The preview used sets where the evaluator expects adjacent vertex arrays. It also used a flat normal that suppressed Tangent relax on the relief tile. Use ordered rows and the actual relief gradient. Every brush now moves the trial at 0.7 pressure and remains still at zero in the regression. A debug-only Gradle property allows a QA upgrade without changing the ordinary release version.
+
+#### Build and integration record
+
+- `npm run check` passed 1,013/1,013 with zero failures and skips. `RUST_TEST_THREADS=1 cargo test --offline --release --locked -p sculta-core -p sculta-lang -p sculta-cli -p sculta-mcp -p sculta-server -p sculta-print` passed 458/458 at `00e82449f6bc806a746f0d839e329c84250fed1c`. The 8,000-sliver timing check took 1.28 s while compiling Android and 0.307 s alone (1 s limit unchanged). The packaged WASM matched the pinned build byte for byte.
+- Gradle 8.9, JDK 17, SDK/build tools 35. `gradle --offline -Pgap2QaVersionCode=43 --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` succeeded, including a forced rebuild and six passing JVM tests. Both APKs passed ZIP integrity, `zipalign -c -P 16 4`, launcher and 156 exact asset checks. Debug passed `apksigner verify --verbose` (v2) and `scripts/verify-upgrade.sh` against QA v42. Both use `dev.sculta.mobile`, launcher `dev.sculta.mobile.MainActivity`. v43 raises the version code from 7 to 43. QA v40 used a separate ID. An unrelated same-ID install with a different signer cannot upgrade in place.
+- Debug SHA-256 `27d622ca3b9526575b07cbd492d0ab6bf45b2988d011412181b33a6ea479bdaa`. Unsigned release SHA-256 `3edde8839b77443844414fc757f501879730e9c959ca6e83bd98efad98b8279e`. No production key used.
+- Extract debug `assets/` into a temporary `app/src/main/` and copy the browser harnesses under its sibling project-root `tests/`. Chromium passed `surface-touch.py`, `sculpt-layers-touch.py` and `SCULTA_BEND_COMPARE_CHILD=1 python tests/limb-touch.py`. Ran `node tests/sculpt-adaptive-touch.cjs` with `SCULTA_CUSTOM_BRUSH=1 SCULTA_BRUSH_TRIAL=1 SCULTA_ALL_BRUSH_TRIALS=1 SCULTA_PORTABLE_BRUSH=1 SCULTA_CUSTOM_BRUSH_PROJECT=1`. All 30 previews moved without editing the scene. Independent JSON inspection confirmed the Taper recipe with 1,024 stamp bytes. Repeated with `SCULTA_MULTIRES_GROUPS=1 SCULTA_COMPACT_MULTIRES=1 SCULTA_MULTIRES_GROUPS_GLB=/tmp/g25final.glb`. Blender 4.3.2 `tests/grouped-multires-blender.py` confirmed 128 triangles, two ordered materials and both texture UV assignments.
+- Repeated the Phase 11 tight capsule browser workflow on QA v43. Blender verified the exported 1,164 triangles remained closed with zero flattened faces, zero of 2,328 UV samples over 1/32 and maximum error 0.01549. See the phase records for matched comparisons and the boundaries of each fixture.
+
+#### Deferred physical checklist
+
+On the Tecno Spark 10 Pro, verify launch and file picking, signed upgrade where applicable, actual pen and palm handling, red mask visibility and protection, dense editing thermals, project recovery and export. No hardware installation, Android runtime or physical performance result is claimed.
+
 ### Phase 24 (24/25)
 
 A repeated primary pen down with the same pointer ID could overwrite an unfinished stroke, leaving deformation outside undo history. Roll back the stale contact before starting its replacement. Chromium reproduced a leaked shape dab before the fix. Both sculpt and mask now cancel and replay exactly.
@@ -573,7 +589,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Build Android QA v11 from `83bdff045a28af029c6fbe27cad8e357193dc956` with 30 built-in brushes and UV0-preserving Sparse preview.~~ Fresh four Android JVM tests passed; previous QA signer, alignment, launcher and 142 bundled assets verified. APK SHA-256: `40fd41ee78ce0890f166fd3c9589aa8c99b76330330d22314ece320f277e5cb4`. The browser-verified textured source project is a separate QA fixture.
 - Deferred, not a completion gate: exercise launch, file picking and touch on the physical Tecno. No device was attached. Keep Android build/JVM and browser workflow checks.
 
-Current verification: 916/916 Node tests; experimental adaptive refine is integrated for supported static meshes; larger-mesh budgets and independent comparisons remain open. Generated assets excluded from commits.
+Historical verification: 916/916 Node tests; experimental adaptive refine is integrated for supported static meshes; larger-mesh budgets and independent comparisons remain open. Generated assets excluded from commits.
 
 
 Android QA v12 was compiled from `b40181e980c61d3dc20d7d8043da9744238fc7ed`. Gradle/JDK 17 passed 4 JVM tests (zero failures/skips); v2 signature matches v11, launcher resolves, and all 143 bundled assets match their inputs. Package `dev.sculta.mobile.gap2qa`, version code 12, SHA-256 `1bb608da6c7b1d6ab958ced35ea2fd80d346b02f91ae7f2878031c0f3595c626`. This build includes sculpt layers and the anatomy/deformation work, not the later guided-quad audit. Physical-device launch and rendering are not verified.
