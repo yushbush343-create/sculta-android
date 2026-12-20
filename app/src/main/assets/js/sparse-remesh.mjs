@@ -397,10 +397,30 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
    if((hierarchicalField||mixedCells)&&!localShells)job.sharedShells=sharedGridShells(job);
    if(hierarchicalField&&!localShells){
     const {band,surface:prepared,sourceShape}=hierarchicalGrid(job.source,job.plan,cells,budget,mixedCells,options.onProgress,mixedCells?mixedRegionSampler(job):undefined);
-    return {...finish({...job,sourceShape},band,preserve,options.onProgress,prepared),hierarchicalStats:band.stats,
+    const emit=options.onProgress,charts=job.uvCharts;
+    const canRetry=mixedCells&&!prepared.coarseCells&&!job.sharedShells&&
+      charts?.chartCount===1&&charts.internalSeams&&charts.poleVertices?.length;
+    // The retry uses the already sampled field and the same projection
+    // meter. Keep the original preview unless the alternative actually
+    // repairs both UV maps within the user's existing work/triangle limits.
+    if(canRetry)job.projection??=createSurfaceProjection(job.parts,job.projectionBudget);
+    const common={hierarchicalStats:band.stats,signingWorkers:1,attemptedResolutions,signMode:'scanline'};
+    const result=finish({...job,sourceShape},band,preserve,emit,prepared);
+    if(canRetry&&result.wrappedUvCollapsedFaces>0){
+     try{
+      emit({stage:'surface',completed:0,total:1});
+      const candidate=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,
+        candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true});
+      if(candidate.shellSignature===sourceShape){
+       const regular=finish({...job,sourceShape},band,preserve,emit,candidate);
+       if(regular.wrappedUvCollapsedFaces===0&&regular.wrappedUvStretchFaces<=result.wrappedUvStretchFaces)
+        return {...regular,...common,poleUvFallback:true};
+      }
+     }catch(error){if(!(error instanceof SparseCapacityError))throw error;}
+    }
+    return {...result,...common,
      ...(mixedCells?{mixedCells:mixedCellStats(prepared),rawTriangles:prepared.rawTriangles,
-       sampleDeviation:prepared.sampleDeviation}:{}),
-     signingWorkers:1,attemptedResolutions,signMode:'scanline'};
+       sampleDeviation:prepared.sampleDeviation}:{})};
    }
    if(mixedCells&&adaptiveDensity)
     throw Error('Mixed-size cells support no other density mode.');

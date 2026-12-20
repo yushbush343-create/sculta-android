@@ -142,7 +142,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
         const boundaryLabel=data.mixedCells?.protectedCells?' · '+data.mixedCells.protectedCells+' kept near attribute boundaries':'';
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
-        const uvRetry=data.uvBudgetRetried?' · Used a '+data.uvBudgetRetried+'-triangle target to avoid collapsed UVs.':'';
+        const uvRetry=data.poleUvFallback?' · Used regular surface cells to prevent flattened UVs.':data.uvBudgetRetried?' · Used a '+data.uvBudgetRetried+'-triangle target to avoid collapsed UVs.':'';
         const uvNotice=data.wrappedUvSeams
           ? ' · Wrapped UV seams detected. '+(data.wrappedUvCollapsedFaces>0
             ? `${data.wrappedUvCollapsedFaces} ${data.wrappedUvCollapsedFaces===1?'face has':'faces have'} flattened UVs and may smear the texture. ` : '')+(data.wrappedUvStretchFaces>0

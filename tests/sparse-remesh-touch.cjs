@@ -1005,6 +1005,7 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#remesh-sign-mode','scanline');
    if(process.env.SCULTA_CURVED_HIERARCHICAL==='1')await page.check('#remesh-hierarchical');
    if(process.env.SCULTA_CURVED_MIXED==='1')await page.check('#remesh-mixed-cells');
+   if(process.env.SCULTA_CURVED_MIXED_LIMIT)await page.fill('#remesh-budget',process.env.SCULTA_CURVED_MIXED_LIMIT);
    if(process.env.SCULTA_CURVED_BUDGET){
     await page.fill('#remesh-budget',process.env.SCULTA_CURVED_BUDGET);
     await page.check('#remesh-adaptive');
@@ -1026,10 +1027,17 @@ const server=http.createServer((req,res)=>{
    if(process.env.SCULTA_WRAPPED_HINT==='1'){
     const advisory=await page.locator('#remesh-result').textContent();
     assert.match(advisory,/Wrapped UV seams detected/);
-    if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/Mixed cells can shift textures/);
-    if(shape==='capsule'&&process.env.SCULTA_CURVED_HIERARCHICAL==='1'){
-     if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/[1-9]\d* (?:face has|faces have) flattened UVs/);
-     else assert.doesNotMatch(advisory,/flattened UVs/);
+    const capFallback=shape==='capsule'&&process.env.SCULTA_CURVED_HIERARCHICAL==='1'&&
+     process.env.SCULTA_CURVED_MIXED==='1'&&!process.env.SCULTA_CURVED_MIXED_LIMIT;
+    if(capFallback){
+     assert.match(advisory,/Used regular surface cells to prevent flattened UVs/);
+     assert.doesNotMatch(advisory,/flattened UVs and may smear/);
+    }else{
+     if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/Mixed cells can shift textures/);
+     if(shape==='capsule'&&process.env.SCULTA_CURVED_HIERARCHICAL==='1'){
+      if(process.env.SCULTA_CURVED_MIXED_LIMIT)assert.match(advisory,/[1-9]\d* (?:face has|faces have) flattened UVs/);
+      else assert.doesNotMatch(advisory,/flattened UVs/);
+     }
     }
     if(process.env.SCULTA_CURVED_BUDGET){
      assert.match(advisory,/Detail reduction can shift the seam/);
@@ -1043,6 +1051,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(after.channel,1);
    assert.notEqual(after.idx.length,before.idx.length);
    if(process.env.SCULTA_CURVED_BUDGET)assert.equal(after.idx.length/3,Number(process.env.SCULTA_CURVED_BUDGET));
+   if(process.env.SCULTA_CURVED_MIXED_LIMIT)assert.ok(after.idx.length/3<=Number(process.env.SCULTA_CURVED_MIXED_LIMIT));
    await page.tap('#undo-button');assert.deepEqual(await read(),before);
    await page.tap('#redo-button');assert.deepEqual(await read(),after);
    if(process.env.SCULTA_CURVED_HIERARCHICAL==='1'){

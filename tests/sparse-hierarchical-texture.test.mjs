@@ -22,7 +22,7 @@ test('hierarchical mixed cells project two UVs without moving colors or labels i
  }
 });
 
-test('wrapped capsule reports flattened UV faces in mixed extraction without changing closed geometry',async()=>{
+test('hierarchical mixed capsule retries regular extraction only when it fits the triangle budget',async()=>{
  const g=new CapsuleGeometry(.5,1,6,24),{position,uv}=g.attributes;
  for(let i=0;i<position.array.length;i++)
   if(Math.abs(position.array[i])<1e-7)position.array[i]=0;
@@ -30,10 +30,22 @@ test('wrapped capsule reports flattened UV faces in mixed extraction without cha
  const part={positions:position.array,indices:g.index.array,uv:uv.array,uvAlt};
  const regular=await runSparsePreviewInWorker([part],16,32000,true,{hierarchicalField:true});
  const mixed=await runSparsePreviewInWorker([part],16,32000,true,{hierarchicalField:true,mixedCells:true});
+ const tight=await runSparsePreviewInWorker([part],16,1200,true,{hierarchicalField:true,mixedCells:true});
+ const limited=await runSparsePreviewInWorker([part],16,32000,true,{hierarchicalField:true,mixedCells:true,projectionBudget:200000});
  assert.equal(regular.indices.length/3,3028);
- assert.equal(mixed.indices.length/3,1164);
- assert.equal(mixed.mixedCells.coarseCells,0);
+ assert.equal(mixed.poleUvFallback,true);
+ assert.deepEqual(mixed.positions,regular.positions);
+ assert.deepEqual(mixed.indices,regular.indices);
+ assert.deepEqual(mixed.uv,regular.uv);
+ assert.deepEqual(mixed.uvAlt,regular.uvAlt);
+ assert.equal(tight.poleUvFallback,undefined);
+ assert.equal(limited.poleUvFallback,undefined);
+ assert.deepEqual(limited.indices,tight.indices);
+ assert.deepEqual(limited.uv,tight.uv);
+ assert.equal(tight.indices.length/3,1164);
+ assert.equal(tight.mixedCells.coarseCells,0);
  assert.ok(Math.abs(mixed.volume-regular.volume)<1e-6);
  assert.equal(regular.wrappedUvCollapsedFaces,0);
- assert.ok(mixed.wrappedUvCollapsedFaces>0);
+ assert.equal(mixed.wrappedUvCollapsedFaces,0);
+ assert.ok(tight.wrappedUvCollapsedFaces>0);
 });
