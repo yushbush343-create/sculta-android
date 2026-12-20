@@ -36,6 +36,38 @@ export function keepOrientation(g,target,floor=.1){
   }
 }
 
+// Half-height of the mouth opening at x, read from the mesh's own boundary
+// near the mouth (normalized like the morph coordinates). Undefined when the
+// mesh has no opening there, e.g. a legacy closed mouth.
+function mouthOpening(g,origin,size){
+  if(!g.index)return;
+  const p=g.attributes.position,ix=g.index,count=new Map();
+  for(let i=0;i<ix.count;i+=3)for(let k=0;k<3;k++){
+    const a=ix.getX(i+k),b=ix.getX(i+(k+1)%3),key=a<b?a+':'+b:b+':'+a;
+    count.set(key,(count.get(key)??0)+1);
+  }
+  const upper=[],lower=[];
+  for(const [key,n] of count){
+    if(n!==1)continue;
+    for(const v of key.split(':').map(Number)){
+      const x=(p.getX(v)-origin[0])/size,y=(p.getY(v)-origin[1])/size,z=(p.getZ(v)-origin[2])/size;
+      if(Math.abs(x)<.65&&Math.abs(y)<.38&&Math.abs(z)<.4)(y>=0?upper:lower).push([x,Math.abs(y)]);
+    }
+  }
+  if(upper.length<4||lower.length<4)return;
+  // Both lips share the two corners, and skin past a corner follows the
+  // corner; the morph's own radial weight fades it out.
+  const all=[...upper,...lower].sort((a,b)=>a[0]-b[0]);
+  for(const side of [upper,lower]){side.push(all[0],all.at(-1));side.sort((a,b)=>a[0]-b[0]);}
+  const at=(side,x)=>{
+    if(x<=side[0][0])return side[0][1];
+    if(x>=side.at(-1)[0])return side.at(-1)[1];
+    const k=side.findIndex(q=>q[0]>=x),[x0,y0]=side[k-1],[x1,y1]=side[k];
+    return y0+(x-x0)/((x1-x0)||1)*(y1-y0);
+  };
+  return (x,y)=>at(y>=0?upper:lower,x);
+}
+
 export function deltas(g,marks){
   if(!validPoints(marks)) throw Error('Place the screen-left eye, right eye and mouth below them in front view.');
   const p=g.attributes.position;
@@ -55,6 +87,7 @@ export function deltas(g,marks){
     return Array.isArray(r)&&r.length===3&&r.every(Number.isInteger)&&0<=r[0]&&r[0]<r[1]&&r[1]<r[2]&&r[2]<=p.count;
   })?marks.parts:null;
   const v=new Vector3();
+  const lip=ranges?undefined:mouthOpening(g,marks.mouth,size);
   for(let i=0;i<p.count;i++){
     v.fromBufferAttribute(p,i);
     for(const [side,key] of ['left','right','mouth'].entries()){
@@ -78,7 +111,9 @@ export function deltas(g,marks){
       if(!teeth) put(5,0,Math.min(0,y-.08)*.78*w);
       put(6,.32*x*w,-.34*y*w);
       put(7,-.36*x*w,.53*y*w,.11*w);
-      put(8,0,-.88*y*w);
+      // Beyond the opening each lip travels only as far as its rim, so the
+      // red lip band moves as a whole instead of folding over itself.
+      put(8,0,-.88*(lip?Math.sign(y)*Math.min(Math.abs(y),lip(x,y)):y)*w);
       put(9,-.08*x*w,-.055*corner,.045*corner);
     }
   }
