@@ -9,13 +9,15 @@ const HALF_WIDTH = { ankle: .03, knee: .045, hip: .095, crotch: .08, waist: .08,
 const LIMITS = { min: 75, max: 125 };
 
 // Percent multipliers relative to the average adult. Each type moves distribution, not just overall size.
+// Hands and feet default to 100 on every preset so existing geometry is preserved;
+// they scale hand and foot length independently of arm and leg length (Phase 4).
 export const BODY_TYPES = Object.freeze({
-  average: { height: 100, shoulders: 100, waist: 100, hips: 100, legs: 100, arms: 100, neck: 100, head: 100 },
-  slim: { height: 102, shoulders: 92, waist: 84, hips: 90, legs: 104, arms: 102, neck: 106, head: 98 },
-  athletic: { height: 102, shoulders: 112, waist: 92, hips: 96, legs: 101, arms: 103, neck: 108, head: 94 },
-  heavy: { height: 98, shoulders: 108, waist: 124, hips: 118, legs: 96, arms: 97, neck: 96, head: 105 },
-  petite: { height: 85, shoulders: 90, waist: 90, hips: 96, legs: 96, arms: 94, neck: 96, head: 108 },
-  child: { height: 78, shoulders: 80, waist: 98, hips: 84, legs: 82, arms: 82, neck: 82, head: 131 }
+  average: { height: 100, shoulders: 100, waist: 100, hips: 100, legs: 100, arms: 100, neck: 100, head: 100, hands: 100, feet: 100 },
+  slim: { height: 102, shoulders: 92, waist: 84, hips: 90, legs: 104, arms: 102, neck: 106, head: 98, hands: 100, feet: 100 },
+  athletic: { height: 102, shoulders: 112, waist: 92, hips: 96, legs: 101, arms: 103, neck: 108, head: 94, hands: 100, feet: 100 },
+  heavy: { height: 98, shoulders: 108, waist: 124, hips: 118, legs: 96, arms: 97, neck: 96, head: 105, hands: 100, feet: 100 },
+  petite: { height: 85, shoulders: 90, waist: 90, hips: 96, legs: 96, arms: 94, neck: 96, head: 108, hands: 100, feet: 100 },
+  child: { height: 78, shoulders: 80, waist: 98, hips: 84, legs: 82, arms: 82, neck: 82, head: 131, hands: 100, feet: 100 }
 });
 
 function percent(value, label) {
@@ -69,13 +71,22 @@ export function anatomyLandmarks(controls = proportionControls(), heightMeters =
   }
   const armLen = .44 * H * c.arms / 100;
   const sh = points['shoulder.L'];
+  // Hand and foot lengths scale independently (Phase 4). The T-pose mesh
+  // extends the hand horizontally and the foot forward by these lengths.
+  const handLen = .10 * H * (c.hands ?? 100) / 100;
+  const footLen = .17 * H * (c.feet ?? 100) / 100;
   const arm = (sign) => {
     const x = sign * (sh[0] + armLen * .1);
-    return { elbow: [x, sh[1] - armLen * .52, 0], wrist: [x, sh[1] - armLen, 0] };
+    const wrist = [x, sh[1] - armLen, 0];
+    return { elbow: [x, sh[1] - armLen * .52, 0], wrist, fingertip: [x, wrist[1] - handLen, 0] };
   };
   const left = arm(1), right = arm(-1);
-  points['elbow.L'] = left.elbow; points['wrist.L'] = left.wrist;
-  points['elbow.R'] = right.elbow; points['wrist.R'] = right.wrist;
+  points['elbow.L'] = left.elbow; points['wrist.L'] = left.wrist; points['fingertip.L'] = left.fingertip;
+  points['elbow.R'] = right.elbow; points['wrist.R'] = right.wrist; points['fingertip.R'] = right.fingertip;
+  for (const side of ['.L', '.R']) {
+    const ankle = points['ankle' + side];
+    points['toe' + side] = [ankle[0], ankle[1], footLen];
+  }
   points.height = H;
   return points;
 }
@@ -94,9 +105,10 @@ export function checkAnatomy(landmarks) {
     }
   }
   if (!(landmarks.chin[1] > landmarks['shoulder.L'][1])) issues.push('Chin is below the shoulders.');
-  for (const name of ['ankle', 'knee', 'hip', 'crotch', 'waist', 'chest', 'shoulder', 'elbow', 'wrist']) {
+  for (const name of ['ankle', 'knee', 'hip', 'crotch', 'waist', 'chest', 'shoulder', 'elbow', 'wrist', 'fingertip', 'toe']) {
     const l = landmarks[name + '.L'], r = landmarks[name + '.R'];
-    if (Math.abs(l[0] + r[0]) > 1e-6 || Math.abs(l[1] - r[1]) > 1e-6) issues.push(`${name} is not mirrored.`);
+    if (!l || !r) continue;
+    if (Math.abs(l[0] + r[0]) > 1e-6 || Math.abs(l[1] - r[1]) > 1e-6 || Math.abs(l[2] - r[2]) > 1e-6) issues.push(`${name} is not mirrored.`);
   }
   const heads = headCount(landmarks);
   if (heads < 5 || heads > 9.5) issues.push(`Height of ${heads.toFixed(1)} heads is outside human range.`);
@@ -104,7 +116,83 @@ export function checkAnatomy(landmarks) {
   if (legs < .4 || legs > .58) issues.push('Leg length is outside the human range.');
   const arm = landmarks['shoulder.L'][1] - landmarks['wrist.L'][1];
   if (arm < .28 * landmarks.height || arm > .5 * landmarks.height) issues.push('Arm length is outside the human range.');
+  if (landmarks['fingertip.L']) {
+    const hand = landmarks['wrist.L'][1] - landmarks['fingertip.L'][1];
+    if (hand < .05 * landmarks.height || hand > .15 * landmarks.height) issues.push('Hand length is outside the human range.');
+  }
+  if (landmarks['toe.L']) {
+    const foot = landmarks['toe.L'][2];
+    if (foot < .10 * landmarks.height || foot > .22 * landmarks.height) issues.push('Foot length is outside the human range.');
+  }
   return issues;
+}
+
+// T-pose rig joints derived from the anatomy landmarks (Phase 4).
+// Generated characters use these so torso, pelvis, neck, head and leg controls
+// move the skeleton. A generated-mesh fit supplies arm elevation and elbow
+// weighting; shoulder width and hand length remain tied to the requested marks.
+// Imported meshes continue to use silhouette inference.
+export function jointsFromMarks(marks, meshFit = null) {
+  const H = marks.height;
+  const crotchY = marks['crotch.L'][1], chestY = marks['chest.L'][1];
+  const shoulderY = marks['shoulder.L'][1], chinY = marks.chin[1];
+  const sx = marks['shoulder.L'][0], hipX = marks['hip.L'][0];
+  const armLen = shoulderY - marks['wrist.L'][1];
+  const neckY = shoulderY + (chinY - shoulderY) * .55;
+  const headY = chinY + (marks.crown[1] - chinY) * .12;
+  const joints = {
+    hips: [0, crotchY, 0],
+    spine: [0, (crotchY + chestY) / 2, 0],
+    chest: [0, chestY, 0],
+    neck: [0, neckY, 0],
+    head: [0, headY, 0],
+  };
+  for (const [side, sign] of [['.L', 1], ['.R', -1]]) {
+    joints['shoulder' + side] = [sign * sx, shoulderY, 0];
+    joints['elbow' + side] = [sign * (sx + armLen * .52), shoulderY, 0];
+    joints['hand' + side] = [sign * (sx + armLen), shoulderY, 0];
+    joints['hip' + side] = [sign * hipX, crotchY, 0];
+    joints['knee' + side] = [sign * hipX, marks['knee.L'][1], 0];
+    joints['foot' + side] = [sign * hipX, marks['ankle.L'][1], 0];
+  }
+  // Start generated arm chains from the silhouette fit so the existing
+  // shoulder bend distribution remains stable; then apply direct landmark
+  // corrections for shoulder width and independently scaled hands.
+  if (meshFit) {
+    for (const name of ['shoulder.L', 'elbow.L', 'hand.L', 'shoulder.R', 'elbow.R', 'hand.R']) {
+      if (meshFit[name]) joints[name] = [...meshFit[name]];
+    }
+    // Keep the shoulder's transverse position tied to its requested landmark;
+    // the fitted elevation/depth and remaining arm joints follow the mesh.
+    for (const side of ['.L', '.R']) {
+      if (joints['shoulder' + side]) {
+        joints['shoulder' + side][0] = marks['shoulder' + side][0];
+        joints['shoulder' + side][2] = marks['shoulder' + side][2];
+      }
+    }
+    // The silhouette fitter estimates the wrist by subtracting a fixed tenth
+    // of stature from the outermost hand vertex. Correct that assumption for
+    // the independent hands control, then keep the fitted elbow ratio.
+    const handLength = marks['fingertip.L']
+      ? marks['wrist.L'][1] - marks['fingertip.L'][1]
+      : .10 * H;
+    const defaultHandLength = .10 * H;
+    for (const [side, sign] of [['.L', 1], ['.R', -1]]) {
+      const shoulder = meshFit['shoulder' + side], elbow = meshFit['elbow' + side], hand = meshFit['hand' + side];
+      if (!shoulder || !elbow || !hand) continue;
+      const handX = hand[0] + sign * (defaultHandLength - handLength);
+      const armSpan = hand[0] - shoulder[0];
+      const elbowRatio = armSpan ? (elbow[0] - shoulder[0]) / armSpan : .515;
+      let elbowX = shoulder[0] + (handX - shoulder[0]) * elbowRatio;
+      const requestedElbowX = marks['shoulder' + side][0] + sign * (marks['shoulder.L'][1] - marks['wrist.L'][1]) * .52;
+      // Small surface-fit residuals remain as before; clamp larger deviations
+      // to the anatomy landmark so compound control extremes stay linked.
+      if (Math.abs(elbowX - requestedElbowX) > .01 * H) elbowX = requestedElbowX;
+      joints['hand' + side] = [handX, hand[1], marks['wrist' + side][2]];
+      joints['elbow' + side] = [elbowX, elbow[1], marks['elbow' + side][2]];
+    }
+  }
+  return joints;
 }
 
 // The Original Character guide is template data, not a measurement of a posed mesh.
