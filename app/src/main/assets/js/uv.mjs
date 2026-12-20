@@ -126,13 +126,13 @@ export function overlaps(uv){
 
 // Split at seams and signed dominant-axis boundaries. Existing UVs join only
 // when both endpoints match in texture space.
-export function unwrap(g,seams=[],existing=false,size=512) {
+export function unwrap(g,seams=[],existing=false,size=512,{projection}={}) {
   const cuts=new Set(seams), links=new Map(), graph=[], uv=new Float32Array(g.index.count*2);
   for(let f=0;f<g.index.count/3;f++) {
     graph.push([]);
     const p=[0,1,2].map(k=>point(g,3*f+k));
     const normal=new Triangle(...p).getNormal(new Vector3()).toArray();
-    const axis=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+    const axis=projection?.[f]??normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
     const sign=Math.sign(normal[axis]);
     for(let e=0;e<3;e++) {
       const i=f*3+e, id=g.index.getX(i);

@@ -262,3 +262,19 @@ Progress 2/30. Next isolate the visible skin transition artifacts and continue r
 - Test with `node --test tests/character-lid-depth.test.mjs tests/original-blink-clearance.test.mjs tests/original-mouth-topology.test.mjs` and repeat the editor facial export with Blender `--check-lids`. Full npm run check passed 1,037/1,037; Chromium touch and Blender FBX kept both eyelids outward. Matched close-ups show only a subtle change. The updated geometry does not remove every crease or solve atlas fragmentation.
 
 Progress stays 2/30 until visual review passes. No new APK or physical-device check.
+
+### Phase 3 — rejected expression-normal experiment
+
+- Tested recomputing bind-space normal deltas for the ten facial morphs and preserving the deltas in the editor project and GLB. The experiment passed its geometry and GLB round-trip checks; Blender still independently verified the position-only FBX blink. In the matched compound-expression close-up, recalculating normals made the raised crease next to the closed lid darker and sharper. The experiment exposed the underlying steep surface rather than fixing it.
+- Do not enable those normal deltas by default. No implementation from the experiment is shipped. Next improve the local triangle geometry and support-row motion at the nose-side lid corner first. Judge the result under matched lighting as well as the outward-face and eye-clearance checks. Atlas fragmentation remains open.
+- A second experiment interpolated the inner support depth between the outer row and the rim. Eye clearance and editor exports passed, but the matched close-up did not show a meaningful improvement. No change from either experiment shipped.
+
+Progress is 2/30; Phase 3 remains open.
+
+### Phase 3 — reduce tiny UV islands at projection switches
+
+- On character export only, a triangle with no same-axis neighbor can adopt a projection shared by two neighbors when it keeps at least 70% of its dominant projected area. The subsequent overlap and winding checks still apply. Ordinary UV editing uses its existing projection path. This changes neither skin vertices nor weights/morphs.
+- `node scripts/check-character-atlas-fragments.mjs` measures the six detailed-hand presets. The average preset went from 97 to 79 islands and from 37 to 20 islands of four triangles or fewer. All six have fewer tiny islands. The slim preset keeps 33.60% coverage (previously 33.83% with the earlier packer). Coverage and layout trade off; chart count alone is not a visual quality claim.
+
+- Full npm run check passed 1,037/1,037. Simulated touch save/reopen and export passed. Blender independently matched GLB and FBX corner UVs, skin and blink shapes. The detailed facial-clip export needed 100 fewer seam vertices in GLB (2,562 to 2,462) with 31.31% coverage.
+Progress 2/30. Major seams and extreme facial creases still need visual validation; no new Rust, APK or device claim.

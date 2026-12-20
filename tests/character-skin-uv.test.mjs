@@ -9,7 +9,7 @@ test('skin chart corners cover every triangle without overlap or flipped area',(
   for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
     const c=animateCharacter(rigCharacter(createCharacter({bodyType,detailHands:true})));
     const g=buildCharacterExport(c).root.getObjectByName('Body').geometry;
-    const {uv}=skinAtlas(g);
+    const {uv,charts}=skinAtlas(g);
     assert.equal(uv.length,g.index.count*2);
     assert.ok(uv.every(v=>v>0&&v<1));
     assert.equal(overlaps(uv),0,bodyType);
@@ -21,7 +21,8 @@ test('skin chart corners cover every triangle without overlap or flipped area',(
       area+=t;
     }
     assert.ok(area>.25,bodyType+' UV utilization '+area);
-    if(bodyType==='slim')assert.ok(area>.335,'alternate packing order recovers unused UV area');
+    if(bodyType==='average')assert.ok(charts.length<90,'an isolated projection switch should not cut a separate island');
+    if(bodyType==="slim")assert.ok(area>.335,"retain recovered UV area after merging fragments");
   }
 });
 

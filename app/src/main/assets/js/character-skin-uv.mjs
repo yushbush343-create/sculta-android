@@ -1,10 +1,10 @@
-import {BufferAttribute,Float32BufferAttribute} from "../vendor/three/build/three.module.js";
+import {BufferAttribute,Float32BufferAttribute,Vector3} from "../vendor/three/build/three.module.js";
 import {unwrap,overlaps} from './uv.mjs';
 
 // Work with face corners so no edit, weight or morph vertex is unwelded.
 export function skinAtlas(geometry){
   if(!geometry.index?.count||geometry.index.count%3||geometry.index.count>30000)throw Error('Skin atlas requires an indexed base mesh within 10,000 triangles.');
-  const {uv,charts}=unwrap(geometry,[],false,1024);
+  const {uv,charts}=unwrap(geometry,[],false,1024,{projection:chartProjection(geometry)});
   const boxes=[];
   function split(faces){
     if(boxes.length>=256)throw Error('Skin atlas exceeds 256 islands.');
@@ -65,6 +65,35 @@ export function skinAtlas(geometry){
     if(!((u-x)*(b-y)>(v-y)*(a-x)))throw Error('Collapsed or inverted skin UV triangle.');
   }
   return {uv,charts:boxes.map(b=>b.faces)};
+}
+
+// Avoid isolated projection switches on gently turning parts of the skin.
+function chartProjection(g){
+ const edges=new Map(),adj=[],normals=[],projection=[];
+ const p=g.attributes.position, a=new Vector3(),b=new Vector3(),c=new Vector3();
+ for(let i=0;i<g.index.count;i+=3){
+  const ids=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)],f=i/3;
+  a.fromBufferAttribute(p,ids[0]);b.fromBufferAttribute(p,ids[1]);c.fromBufferAttribute(p,ids[2]);
+  const n=b.sub(a).cross(c.sub(a)).normalize().toArray();
+  normals.push(n);
+  projection.push(n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs))));
+  adj.push([]);
+  for(let k=0;k<3;k++){
+   const x=ids[k],y=ids[(k+1)%3],key=Math.min(x,y)+':'+Math.max(x,y),previous=edges.get(key);
+   if(previous===undefined)edges.set(key,f);
+   else {adj[f].push(previous);adj[previous].push(f);}
+  }
+ }
+ const result=projection.slice();
+ for(let i=0;i<projection.length;i++){
+  const n=normals[i],axis=projection[i];
+  if(adj[i].some(j=>projection[j]===axis&&n[axis]*normals[j][axis]>0))continue;
+  const neighbor=adj[i].find(j=>adj[i].filter(k=>projection[k]===projection[j]&&normals[k][projection[j]]*n[projection[j]]>0).length>=2);
+  if(neighbor===undefined)continue;
+  const next=projection[neighbor];
+  if(Math.abs(n[next])>=.70*Math.abs(n[axis]))result[i]=next;
+ }
+ return result;
 }
 
 const pad=2/1024;

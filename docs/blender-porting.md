@@ -44,3 +44,5 @@ The consolidated base-mesh gate uses Sculta's existing half-edge validation rath
 Atlas packing now compares three bounded orderings using the existing in-house box packer. This modestly improves area on the six fixtures without moving seam ownership or introducing Blender, Eigen, or SLIM dependencies. It is not a parameterization change.
 
 The closed-lid depth taper uses the existing welded support-row IDs and leaves the fitted closing line unchanged. It does not use Blender shape-key code or a new runtime dependency. The area and visible eye-clearance checks stay independent of the depth regression.
+
+Character atlas projection now suppresses isolated axis switches using indexed adjacency and a conservative projected-area threshold. It uses original Sculta code and does not add a parameterization library. Existing overlap and exported GLB/FBX verification remain the acceptance gates.
