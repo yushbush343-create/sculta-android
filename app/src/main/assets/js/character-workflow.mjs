@@ -7,7 +7,7 @@ import { anatomyLandmarks, checkAnatomy, proportionControls } from './anatomy.mj
 import { connectMouth } from './character-mouth-aperture.mjs';
 import { applyFaceFeatures } from './facial.mjs';
 import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geometry.mjs';
-import { eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb } from './character-materials.mjs';
+import { tintSkinRegions, eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb } from './character-materials.mjs';
 import { editGuide, generateCards, growStrands } from './hair.mjs';
 import { buildScalpBase, scalpGroom } from './original-groom.mjs';
 import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
@@ -292,6 +292,7 @@ export function createCharacter(spec = {}) {
     facePoints.gridInfluence=low;
     facePoints.gridAxis=axis;
   }
+  tintSkinRegions(skin,marks,s);
   if (skin.colors) s.connectedLips=true;
   else delete s.connectedLips;
   const { materials, parts } = characterSurfaces(s);

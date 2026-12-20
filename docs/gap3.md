@@ -132,3 +132,10 @@ Progress 2/30. Next address overlapping UV projections and low texture utilizati
 - Gradle 8.9 offline `-Pgap2QaVersionCode=45` debug and unsigned release passed. Six cached JVM tests, debug signature, alignment, MainActivity and all 160 assets checked. Sculta-gap3-v45-debug.apk SHA-256 `7c2e5d840a2d0d136b67fbc7ee24c4e17bc5ef9104e1d410f6f1541127006e9d`. Inherited version name 0.4.3-gap2-qa45. Device verification deferred.
 
 Progress 2/30. Continue Phase 3 with material regions, anatomical seams, visual quality, joint bends and refinement.
+
+### Phase 3 — skin color regions
+
+- [x] ~~Control lip, palm and sole tint independently on connected skin.~~ Sculta restores multi-material groups only on static meshes. Use linear RGB multipliers on shared skin vertices, with a soft wrist and ankle transition in the rest pose. White keeps the default colors. One shader remains shared. These controls cannot lighten skin or assign separate roughness maps.
+- `npm run check` passed 1,025/1,025 with zero skips. Six presets retained indices, positions, bilateral placement and exact colors on reload. Repeat the atlas browser and Blender commands with `SCULTA_SKIN_TINTS=1` set in both environments. Touch recall, undo, redo, saved project and both exported color attributes passed. Inspected the cyan lip diagnostic in Chromium. The color stays on the connected lip rings. Diagnostic colors do not represent realistic skin. QA 45 predates this batch.
+
+Progress 2/30. Next verify the two requested levels of smooth refinement on a rest copy while protecting its rigged source.

@@ -100,13 +100,14 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,detailHands:el('thumbs').checked,skinAtlas:el('atlas').checked,
       proportions:{height:100,...bodyOverrides()},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
+      lipTint:el('lip-tint').value,palmTint:el('palm-tint').value,soleTint:el('sole-tint').value,
       skinTone:el('skin').value,irisColor:el('iris').value,
       hair:{seed:el('seed').valueAsNumber,style:el('hair-style').value,color:el('hair-color').value,length:el('hair-length').valueAsNumber/100,
         strands:el('hair-density').valueAsNumber,curl:el('hair-curl').valueAsNumber/100,edits:structuredClone(groom.edits)}
     };
   }
 
-  const fields=['seed','body','height','thumbs','atlas','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
+  const fields=['seed','body','height','thumbs','atlas','lip-tint','palm-tint','sole-tint','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
   const inputs=[...fields,...proportions,...face.map(([,input])=>input)];
   const current=()=>recipe(spec(),el('motion').value);
   const history=recipeHistory(current());
@@ -121,7 +122,8 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   function apply(saved){
     if(!saved)return;
     const {spec:s,motion}=saved;
-    const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinAtlas===true,s.skinTone,s.irisColor,
+    const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinAtlas===true,
+      s.lipTint??'#ffffff',s.palmTint??'#ffffff',s.soleTint??'#ffffff',s.skinTone,s.irisColor,
       s.hair.style,s.hair.color,Math.round(s.hair.length*100),s.hair.strands,Math.round(s.hair.curl*100),motion,
       ...proportions.map(input=>s.proportions[input.dataset.bodyProportion]),...face.map(([key])=>Math.round(s.face[key]*100))];
     // Check the entire imported draft before mutating controls or guide edits.

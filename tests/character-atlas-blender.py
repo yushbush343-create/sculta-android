@@ -1,6 +1,7 @@
 """Compare the actual editor GLB and binary FBX by UV corner coordinates."""
 import bpy
 import sys
+import os
 
 files = sys.argv[sys.argv.index('--') + 1:]
 assert len(files) == 2
@@ -15,6 +16,10 @@ for path in files:
     data = skin.data
     assert len(skin.vertex_groups) == 17 and all(v.groups for v in data.vertices)
     assert 'Blink L' in data.shape_keys.key_blocks
+    if os.getenv('SCULTA_SKIN_TINTS'):
+        rgb = data.color_attributes.active_color.data
+        for k in range(3):
+            assert any(c.color[k]<1e-5 and c.color[(k+1)%3]>.1 for c in rgb), (path,k)
     layer = data.uv_layers.active
     assert layer and len(layer.data) == len(data.loops)
     area = 0

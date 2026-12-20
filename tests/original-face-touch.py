@@ -28,6 +28,14 @@ try:
         page.select_option('#workspace', 'animate')
         page.tap('#original-character summary')
         page.tap('#original-appearance > summary')
+        tints = os.getenv('SCULTA_SKIN_TINTS')
+        if tints:
+            page.tap('#original-region-tints summary')
+            for key, value in [('lip','#00ffff'),('palm','#ff00ff'),('sole','#ffff00')]:
+                field = page.locator('#original-'+key+'-tint')
+                field.fill(value)
+                field.dispatch_event('change')
+            page.tap('#original-region-tints summary')
         controls = [('Eye spacing','-100'),('Eye size','100'),('Nose length','100'),
                     ('Nose width','-100'),('Cheek fullness','100')]
         legacy = os.getenv('SCULTA_LEGACY_PROJECT')
@@ -110,6 +118,18 @@ try:
         face_project = export('scultaproject')
         page.evaluate("async bytes => window.onNativeImport('Expressions.scultaproject','',bytes)", face_project)
         expect(page.locator('#toast')).to_contain_text('Opened project')
+        if tints:
+            for panel in ('original-character','original-appearance','original-region-tints'):
+                if not page.locator('#'+panel).evaluate('e=>e.open'):
+                    page.tap('#'+panel+' > summary')
+            page.fill('#original-lip-tint','#ffffff')
+            page.tap('#original-recall')
+            expect(page.locator('#original-lip-tint')).to_have_value('#00ffff')
+            page.tap('#original-undo')
+            expect(page.locator('#original-lip-tint')).to_have_value('#ffffff')
+            page.tap('#original-redo')
+            expect(page.locator('#original-lip-tint')).to_have_value('#00ffff')
+            page.tap('#original-character summary')
         glb = base64.b64decode(export('glb'))
         header_size = struct.unpack_from('<I', glb, 12)[0]
         doc = json.loads(glb[20:20 + header_size])

@@ -100,3 +100,28 @@ export function compareLighting(materials, setups = Object.keys(LIGHTING_SETUPS)
   }
   return { rows, issues };
 }
+
+// Multiplicative tints keep the shared skin shader and welded rig intact.
+// Use rest coordinates so animation never changes a vertex's region.
+export function tintSkinRegions(mesh,marks,spec){
+  const tint=name=>hexToLinearRgb(color(spec[name]??'#ffffff',name));
+  const lip=tint('lipTint'),palm=tint('palmTint'),sole=tint('soleTint');
+  const {positions:p,colors}=mesh;
+  if(!colors)return;
+  const [shoulder,y]=marks['shoulder.L'];
+  const wrist=shoulder+y-marks['wrist.L'][1],h=marks.height;
+  const ramp=x=>{
+    const t=clamp(x,0,1);
+    return t*t*(3-2*t);
+  };
+  for(let i=0;i<p.length;i+=3){
+    // Only the two vermilion rings carry pigment before tinting.
+    const rim=colors[i+1]<1;
+    const palmWeight=ramp((Math.abs(p[i])-wrist)/(.032*h))*ramp(p[i+2]/(.012*h));
+    const soleWeight=ramp(1-p[i+1]/(.45*marks['ankle.L'][1]));
+    if(!rim&&!palmWeight&&!soleWeight)continue;
+    const rgb=rim?lip:palmWeight?palm:sole;
+    const weight=rim?1:palmWeight||soleWeight;
+    for(let k=0;k<3;k++)colors[i+k]*=1+weight*(rgb[k]-1);
+  }
+}
