@@ -64,6 +64,7 @@ export function deltas(g,marks){
       out[side].setXYZ(i,0,origin[1]-.008*size-p.getY(i),origin[2]+.005*size-p.getZ(i));
       out[1-side].setXYZ(i,0,0,0);
     }
+    preserveLidArea(g,ring,marks.eyeSupports?.[side],out[side]);
   }
   if(out.some(t=>!t.array.some(x=>Math.abs(x)>1e-8)))
     throw Error('Some features lack vertices. Adjust landmarks or subdivide the face.');
@@ -132,4 +133,39 @@ export function readVoice(bytes){
     i=start+n+n%2;
   }
   invalid();
+}
+
+
+// Blink leaves X fixed, so projected signed area is linear in the Y deltas.
+// Project only the two support rows onto the area constraints at full
+// closure. Intermediate weights interpolate between the endpoint areas.
+function preserveLidArea(g,ring,rows,target){
+  if(!g.index||!Array.isArray(rows)||rows.length!==ring.length||
+    rows.some(row=>!Array.isArray(row)||row.length!==2))return;
+  const p=g.attributes.position,free=new Set(rows.flat());
+  if(free.size!==2*ring.length||ring.some(i=>free.has(i))||
+    [...free].some(i=>!Number.isInteger(i)||i<0||i>=p.count))return;
+  const constraints=[];
+  for(let i=0;i<g.index.count;i+=3){
+    const a=g.index.getX(i),b=g.index.getX(i+1),c=g.index.getX(i+2);
+    if(!free.has(a)&&!free.has(b)&&!free.has(c))continue;
+    const ids=[a,b,c],x=ids.map(v=>p.getX(v));
+    const grad=[x[2]-x[1],x[0]-x[2],x[1]-x[0]];
+    const area=grad[1]*(p.getY(b)-p.getY(a))+grad[2]*(p.getY(c)-p.getY(a));
+    const norm=ids.reduce((n,v,k)=>n+(free.has(v)?grad[k]**2:0),0);
+    if(area>0&&norm>1e-15)constraints.push({ids,grad,area,norm});
+  }
+  if(constraints.length>6*ring.length)return;
+  for(let pass=0;pass<16;pass++){
+    let changed=false;
+    for(const {ids,grad,area,norm} of constraints){
+      const deficit=ids.reduce((d,v,k)=>d-grad[k]*target.getY(v),-.92*area);
+      if(deficit<area*1e-5)continue;
+      ids.forEach((v,k)=>{
+        if(free.has(v))target.setY(v,target.getY(v)+grad[k]*deficit/norm);
+      });
+      changed=true;
+    }
+    if(!changed)break;
+  }
 }

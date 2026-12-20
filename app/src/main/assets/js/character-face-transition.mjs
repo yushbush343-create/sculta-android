@@ -2,7 +2,7 @@ import {faceDepth} from './character-face-geometry.mjs';
 
 // Restore two rows of the sampled cheek and brow between the original
 // grid and movable rim. Keep the perimeter welded even at the nasal seam.
-export function faceTransition(positions,indices,outer,inner,first){
+export function faceTransition(positions,indices,outer,inner,first,blinkY){
   const added=[],faces=[],n=outer.length;
   let previous=outer;
   for(const t of [.65,.32,0]){
@@ -17,7 +17,17 @@ export function faceTransition(positions,indices,outer,inner,first){
     }
     for(let k=0;k<n;k++){
       const j=(k+1)%n;
-      faces.push(previous[k],previous[j],row[k],previous[j],row[j],row[k]);
+      // At closure both rim endpoints lie on one horizontal line. The
+      // lower lid must connect to a support vertex below that line, and
+      // the upper lid to one above. Switch diagonals at the corners.
+      const a=previous[k],b=previous[j],c=row[k],d=row[j];
+      const dx=inner[j].point[0]-inner[k].point[0];
+      if(t===0 && blinkY!==undefined && dx*(added[3*(b-first)+1]-blinkY)>=0 &&
+          dx*(added[3*(a-first)+1]-blinkY)<0){
+        faces.push(a,b,d,a,d,c);
+      }else{
+        faces.push(a,b,c,b,d,c);
+      }
     }
     previous=row;
   }

@@ -29,7 +29,7 @@ export function eyeApertures(positions,indices,head,points,face,firstVertex) {
     const offset=firstVertex+added.length/3;
     holes.push(inner.map((_,i)=>offset+i));
     const transition=faceTransition(positions,indices,ring,
-      inner.map((point,i)=>({point,id:offset+i})),offset+inner.length);
+      inner.map((point,i)=>({point,id:offset+i})),offset+inner.length,cy-.008*points.fitScale);
     added.push(...inner.flat(),...transition.added);
     faces.push(...transition.faces);
     for(let y=bottom;y<top;y++) for(let x=left;x<right;x++){

@@ -64,6 +64,9 @@ export function connectMouth(positions,indices,head,origin,face,points){
     output.push(...verts.slice(v*3,v*3+3));
     colors.push(...(v<rimStart||v>=lipEnd?[1,1,1]:v<rimStart+perimeter.length?[.93,.78,.75]:[.82,.46,.42]));
   }
-  if(eyes) points.eyeRims=eyes.holes.map(ring=>ring.map(i=>remap[i]));
+  if(eyes){
+    points.eyeRims=eyes.holes.map(ring=>ring.map(i=>remap[i]));
+    points.eyeSupports=eyes.holes.map(ring=>ring.map(i=>[remap[i+ring.length],remap[i+2*ring.length]]));
+  }
   return {positions:Float32Array.from(output),colors:Float32Array.from(colors),indices:Uint32Array.from(triangles,v=>remap[v])};
 }

@@ -29,3 +29,41 @@ for frame in (0,7,15):
     assert abs(skinned.data.shape_keys.key_blocks['AA'].value-.6*frame/15)<.002
 assert any(o.type == 'ARMATURE' and len(o.data.bones) == 17 for o in scene.objects)
 print('PASS: original face blend shapes and sampled expression weights on a 17-bone skin and its detail meshes')
+
+if '--check-lids' in sys.argv:
+    import bmesh
+    # Discover the two openings from connectivity, independent of JS metadata.
+    mesh = skinned.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    basis = mesh.shape_keys.key_blocks['Basis'].data
+    boundary = {v for v in bm.verts if v.is_boundary}
+    rims = []
+    while boundary:
+        component = {boundary.pop()}
+        pending = list(component)
+        while pending:
+            v = pending.pop()
+            for edge in v.link_edges:
+                other = edge.other_vert(v)
+                if edge.is_boundary and other in boundary:
+                    component.add(other)
+                    pending.append(other)
+                    boundary.remove(other)
+        if len(component) == 22:
+            rims.append(component)
+    assert len(rims) == 2
+    for rim in rims:
+        key = 'Blink L' if sum(basis[v.index].co.x for v in rim) < 0 else 'Blink R'
+        closed = mesh.shape_keys.key_blocks[key].data
+        assert max(closed[v.index].co.y for v in rim) - min(closed[v.index].co.y for v in rim) < 1e-6
+        for _ in range(3):
+            patch = {f for v in rim for f in v.link_faces}
+            rim.update(v for f in patch for v in f.verts)
+        assert len(patch) == 132
+        for shape in (basis, closed):
+            for f in patch:
+                a, b, c = [shape[v.index].co for v in f.verts]
+                assert (b - a).cross(c - a).z > 0, (key, f.index)
+    bm.free()
+    print('PASS both FBX eyelids close with 132 outward triangles per side')

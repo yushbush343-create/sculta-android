@@ -99,3 +99,30 @@ test('skin transition edges beside eye and lip borders stay local',()=>{
     }
   }
 });
+
+test('eyelid support triangles stay forward during closure',()=>{
+  for(const face of [...[-1,0,1].flatMap(eyeSize=>[-1,0,1].map(eyeSpacing=>({eyeSize,eyeSpacing}))),{eyeSize:1,eyeSpacing:-1,noseLength:1,noseWidth:-1,cheekFullness:1}]){
+    const c=animateCharacter(rigCharacter(createCharacter({face})));
+    const g=buildCharacterExport(c).root.getObjectByName('Body').geometry;
+    const p=g.attributes.position,targets=deltas(g,c.facePoints);
+    for(const [side,loop] of c.facePoints.eyeRims.entries()){
+      const ids=new Set(loop);
+      const triangles=[];
+      for(let row=0;row<3;row++){
+        const next=new Set();
+        for(let i=0;i<g.index.count;i+=3){
+          const tri=[0,1,2].map(j=>g.index.getX(i+j));
+          if(!tri.some(v=>ids.has(v)))continue;
+          triangles.push(tri);
+          tri.forEach(v=>next.add(v));
+        }
+        next.forEach(v=>ids.add(v));
+      }
+      for(const t of [0,.25,.5,.75,1]){
+        const x=i=>p.getX(i),y=i=>p.getY(i)+t*targets[side].getY(i);
+        const flips=triangles.filter(([a,b,d])=>(x(b)-x(a))*(y(d)-y(a))-(x(d)-x(a))*(y(b)-y(a))<=0);
+        assert.equal(flips.length,0,'inverted projected lid faces at '+t);
+      }
+    }
+  }
+});

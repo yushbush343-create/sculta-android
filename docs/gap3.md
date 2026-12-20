@@ -96,3 +96,11 @@ Progress 2/30. Next improve the transition from head grid to facial loops, test 
 - `node scripts/profile-character-baseline.mjs` measured 1,695 vertices, 3,322 triangles, 70 boundary edges and 136,432 retained typed bytes (+6,720). Seven warm median times in Phase 1 order were 61.82, 46.83, 64.84, 74.79, 40.03 and 28.91 ms. Host load varied. No speedup inferred.
 
 Next measure animated eyelid folds, then verify compound transitions, UVs, regions, joint bends and refinement.
+
+### Phase 3 — blink orientation checkpoint
+
+- [x] ~~Verify projected lid orientation across eye-size and spacing controls.~~ Baseline `04c8297` flipped a corner during closure. Switching the corner diagonal alone still inverted support triangles on the wider grid. Preserve support IDs through landmark editing. Keep rim closure fixed and project vertical support displacements onto signed-area constraints for up to 16 iterations. With fixed X, projected area varies linearly during an isolated blink. This does not prove safety for arbitrary combined expressions or hand-picked landmarks.
+- `node --test tests/{original-mouth-topology,original-blink-clearance}.test.mjs` passed 6/6 including ten settings, two sides and five closure weights. `npm run check` passed 1,019/1,019 with zero skips.
+- `SCULTA_TEST_FACE_FBX=/tmp/reslid.fbx SCULTA_FACE_SCREENSHOT=/tmp/reslid.png python tests/original-face-touch.py` passed Chromium touch editing, reopening and GLB/FBX. `blender -b -t 2 --python-exit-code 1 --python tests/original-face-fbx-blender.py -- /tmp/reslid.fbx --check-lids` independently traced boundaries. Previous export failed Blink R face 3169. New export passed both 132-face patches at rest and closure. Same camera still shows an angular crease and flat eye. No visual acceptance or device claim.
+
+Progress 2/30. Continue Phase 3 with compound facial transitions, skin UV charts and material regions, subdivision and joint bends. Keep the welded topology for weights and sculpting.
