@@ -144,7 +144,8 @@ export function bindRemeshPanel(getView, notify, protectScene) {
         const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
         const uvRetry=data.uvBudgetRetried?' · Used a '+data.uvBudgetRetried+'-triangle target to avoid collapsed UVs.':'';
         const uvNotice=data.wrappedUvSeams
-          ? ' · Wrapped UV seams detected. '+(data.wrappedUvStretchFaces>0
+          ? ' · Wrapped UV seams detected. '+(data.wrappedUvCollapsedFaces>0
+            ? `${data.wrappedUvCollapsedFaces} ${data.wrappedUvCollapsedFaces===1?'face has':'faces have'} flattened UVs and may smear the texture. ` : '')+(data.wrappedUvStretchFaces>0
             ? data.wrappedUvStretchFaces+' faces span over half a UV unit. ' : '')+(data.mixedCells
             ? 'Mixed cells can shift textures; compare with Mixed-size surface cells off.'
             : adaptiveDensity?'Detail reduction can shift the seam; check the texture before applying.'

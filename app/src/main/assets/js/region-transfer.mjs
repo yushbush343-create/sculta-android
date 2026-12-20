@@ -377,35 +377,43 @@ export function transferSparseUv(part,output,{triangleChart,chartCount,chartMate
       }
     }
   }finally{g.dispose();}
-  if(rejectCollapsedUv){
-    const collapsed=(uv,a,b,c)=>Math.abs((uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-
-      (uv[2*b+1]-uv[2*a+1])*(uv[2*c]-uv[2*a]))<1e-10;
+  const uv=Float32Array.from(newUv),uvAlt=part.uvAlt&&Float32Array.from(newUvAlt);
+  if(rejectCollapsedUv||internalSeams){
+    // Test the Float32 values the viewport and exported file will actually use.
+    const collapsed=(uv,a,b,c)=>{
+      const ax=uv[2*a],ay=uv[2*a+1],bx=uv[2*b],by=uv[2*b+1],cx=uv[2*c],cy=uv[2*c+1];
+      return Math.abs((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))<1e-10;
+    };
+    let count=0,stretched=0;
+    const jump=(uv,a,b,c)=>{
+      for(let k=0;k<2;k++){
+        const x=uv[2*a+k],y=uv[2*b+k],z=uv[2*c+k];
+        if(Math.max(x,y,z)-Math.min(x,y,z)>.5)return true;
+      }
+      return false;
+    };
     for(let i=0;i<newIndices.length;i+=3){
       const a=newIndices[i],b=newIndices[i+1],c=newIndices[i+2];
-      if(collapsed(newUv,a,b,c)||newUvAlt.length&&collapsed(newUvAlt,a,b,c))
-        throw new CollapsedSparseUvError('This budget produced collapsed UV triangles. Try a different triangle budget or turn off detail reduction.');
+      if(collapsed(uv,a,b,c)||uvAlt&&collapsed(uvAlt,a,b,c)){
+        if(rejectCollapsedUv)
+          throw new CollapsedSparseUvError('This budget produced collapsed UV triangles. Try a different triangle budget or turn off detail reduction.');
+        count++;
+      }
+      if(internalSeams&&(jump(uv,a,b,c)||uvAlt&&jump(uvAlt,a,b,c)))stretched++;
+    }
+    if(internalSeams){
+      output.wrappedUvCollapsedFaces=count;
+      output.wrappedUvStretchFaces=stretched;
     }
   }
   output.positions=Float32Array.from(newPositions);
   output.normals=Float32Array.from(newNormals);
-  output.uv=Float32Array.from(newUv);
-  if(part.uvAlt)output.uvAlt=Float32Array.from(newUvAlt);
+  output.uv=uv;
+  if(uvAlt)output.uvAlt=uvAlt;
   if(materialIds){
     if(new Set(materialIds).size!==new Set(chartMaterials).size)
       throw new SparseCapacityError('Sparse remesh lost a material region. Use a finer mesh.');
     output.materialIds=materialIds;
-  }
-  if(internalSeams){
-    let stretched=0;
-    for(let slot=0;slot<newIndices.length;slot+=3){
-      const [a,b,c]=newIndices.subarray(slot,slot+3);
-      const jump=uv=>[0,1].some(k=>{
-        const x=uv[2*a+k],y=uv[2*b+k],z=uv[2*c+k];
-        return Math.max(x,y,z)-Math.min(x,y,z)>.5;
-      });
-      if(jump(newUv)||newUvAlt.length&&jump(newUvAlt))stretched++;
-    }
-    output.wrappedUvStretchFaces=stretched;
   }
   output.indices=newIndices;
   if(width)output.colors=Float32Array.from(newColors);

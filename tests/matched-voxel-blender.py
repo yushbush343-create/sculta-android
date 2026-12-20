@@ -32,21 +32,26 @@ def capture(obj, reference):
     reverse=[(Vector(a)-Vector(b)).length for a,b in zip(originals,samples)]
     bm.free()
     uv_error=[]
+    flattened_uv_faces=0
     texel=1/(32 if curved else 48)
     if mesh.uv_layers:
         for t in mesh.loop_triangles:
             point=sum((obj.matrix_world@mesh.vertices[i].co for i in t.vertices),Vector())/3
             near,_,tri_id,_=reference.find_nearest(point)
             a,b,c=reference_pos[tri_id]
+            flattened=False
             for layer in mesh.uv_layers:
                 if layer.name not in reference_uv[tri_id]:continue
+                u,v,w=(layer.data[i].uv for i in t.loops)
+                flattened|=abs((v.x-u.x)*(w.y-u.y)-(v.y-u.y)*(w.x-u.x))<1e-10
                 expect=barycentric_transform(near,a,b,c,*reference_uv[tri_id][layer.name])
                 actual=sum((Vector((layer.data[i].uv.x,layer.data[i].uv.y,0)) for i in t.loops),Vector())/3
                 uv_error.append((actual-expect).length)
+            flattened_uv_faces+=flattened
     slots=[node.image.size[:] for material in mesh.materials if material and material.use_nodes
       for node in material.node_tree.nodes if node.type=='TEX_IMAGE' and node.image]
     return {'verts':len(mesh.vertices),'triangles':len(mesh.loop_triangles),'closedWelded':manifold,'volume':volume,
-        'uvLayers':[layer.name for layer in mesh.uv_layers],'colorLayers':len(mesh.color_attributes),'images':slots,'maxOutToSource':max(distances),
+        'flattenedUvFaces':flattened_uv_faces,'uvLayers':[layer.name for layer in mesh.uv_layers],'colorLayers':len(mesh.color_attributes),'images':slots,'maxOutToSource':max(distances),
         'maxSourceSampleToOut':max(reverse),'maxUvError':max(uv_error,default=None),'overOneTexel':sum(e>texel for e in uv_error),'samples':len(uv_error)}
 
 obj=model(source)
@@ -124,7 +129,7 @@ assert before['images']==sculta['images']==blender['images']
 assert sculta['samples']==2*sculta['triangles']
 assert blender['samples']==2*blender['triangles']
 if mode=='--capsule-hierarchical':
-    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.02
+    assert sculta['overOneTexel']==0 and sculta['maxUvError']<.02 and sculta['flattenedUvFaces']==0
 elif mode=='--capsule-hierarchical-mixed':
     # The coarser mixed result is an explicit speed/detail tradeoff, not seam-exact.
     assert sculta['overOneTexel']<=14 and sculta['maxUvError']<.18

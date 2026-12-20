@@ -1027,6 +1027,10 @@ const server=http.createServer((req,res)=>{
     const advisory=await page.locator('#remesh-result').textContent();
     assert.match(advisory,/Wrapped UV seams detected/);
     if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/Mixed cells can shift textures/);
+    if(shape==='capsule'&&process.env.SCULTA_CURVED_HIERARCHICAL==='1'){
+     if(process.env.SCULTA_CURVED_MIXED==='1')assert.match(advisory,/[1-9]\d* (?:face has|faces have) flattened UVs/);
+     else assert.doesNotMatch(advisory,/flattened UVs/);
+    }
     if(process.env.SCULTA_CURVED_BUDGET){
      assert.match(advisory,/Detail reduction can shift the seam/);
      if(process.env.SCULTA_STRETCH_NOTICE==='1')assert.match(advisory,/[1-9]\d* faces span over half a UV unit/);

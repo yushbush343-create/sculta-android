@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BoxGeometry} from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {BoxGeometry,CapsuleGeometry} from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {runSparsePreviewInWorker} from '../app/src/main/assets/js/sparse-remesh.mjs';
 
 test('hierarchical mixed cells project two UVs without moving colors or labels into another material region',async()=>{
@@ -20,4 +20,20 @@ test('hierarchical mixed cells project two UVs without moving colors or labels i
   assert.equal(Math.floor(2*out.uv[2*v]),material);
   assert.equal(Math.floor(2*out.uvAlt[2*v]),material);
  }
+});
+
+test('wrapped capsule reports flattened UV faces in mixed extraction without changing closed geometry',async()=>{
+ const g=new CapsuleGeometry(.5,1,6,24),{position,uv}=g.attributes;
+ for(let i=0;i<position.array.length;i++)
+  if(Math.abs(position.array[i])<1e-7)position.array[i]=0;
+ const uvAlt=Float32Array.from(uv.array,(v,i)=>i%2?v:1-v);
+ const part={positions:position.array,indices:g.index.array,uv:uv.array,uvAlt};
+ const regular=await runSparsePreviewInWorker([part],16,32000,true,{hierarchicalField:true});
+ const mixed=await runSparsePreviewInWorker([part],16,32000,true,{hierarchicalField:true,mixedCells:true});
+ assert.equal(regular.indices.length/3,3028);
+ assert.equal(mixed.indices.length/3,1164);
+ assert.equal(mixed.mixedCells.coarseCells,0);
+ assert.ok(Math.abs(mixed.volume-regular.volume)<1e-6);
+ assert.equal(regular.wrappedUvCollapsedFaces,0);
+ assert.ok(mixed.wrappedUvCollapsedFaces>0);
 });
