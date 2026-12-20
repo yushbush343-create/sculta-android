@@ -195,3 +195,11 @@ Progress 2/30. Next verify topology and attributes for a refined rigged copy bef
 - Still unverified: compounded facial morphs, visual quality at deep bends, disagreement against a dense reference, and editor persistence of a refined rig. Do not enable live skinned subdivision from this result. See the [port research](blender-porting.md).
 
 Progress 2/30. Next compare the bounded fixture against dense deformation, including opposing joints and extreme bends, before selecting a Rust stencil and enabling a refined copy workflow.
+
+### Phase 3 — measure refined-rig weight truncation
+
+- `node scripts/compare-refined-rig-weights.mjs` now makes the shoulder error reproducible against all stencil-propagated influences, with a normalized dense reference. It checks 12 single-joint bends on the detailed default character. At 120°, four-slot peak errors were 9.40 mm elbow, 13.91 mm knee, 35.76 mm shoulder and 28.23 mm hip. Eight slots matched the dense reference within 0.0001 mm across those rows. The reference uses the same geometry and bind space, so this isolates packing error, not overall anatomical quality.
+- Eight slots are audit-only. They double the packed skin buffers for this fixture from 641,544 to 1,283,088 bytes. Existing renderer, FBX export and project behavior continue to use four; no eight-slot interchange, GPU support, or live rigged subdivision is claimed. Comparing against the reference does not prove the pose itself looks natural.
+- `npm run check` passed 1,031/1,031 with packaged Sculta 0.4.6 WASM. The four-slot FBX remains covered by the existing 17-bone Blender check. No new APK or device run.
+
+Progress 2/30. Next verify multi-joint and mirrored poses on more presets and evaluate whether a four-slot approximation can meet a pose-error budget before any editor integration.

@@ -26,6 +26,14 @@ test('refined character carries normalized skin weights through two bounded leve
   assert.ok(Math.abs(total-1)<1e-6);
  }
  assert.deepEqual(src.attributes.skinWeight.array,original);
+ const eight=refineCharacterWeights(state,src.attributes.skinIndex.array,original,17,{slots:8});
+ assert.equal(eight.weights.length,out.weights.length*2);
+ let extended=0;
+ for(let i=0;i<eight.weights.length;i+=8){
+  assert.ok(Math.abs(eight.weights.subarray(i,i+8).reduce((a,b)=>a+b,0)-1)<1e-6);
+  if(eight.weights[i+4]>0)extended++;
+ }
+ assert.ok(extended>0,'fixture must exercise more than four influences');
  const invalid=original.slice();invalid[0]=NaN;
  assert.throws(()=>refineCharacterWeights(state,src.attributes.skinIndex.array,invalid,17),/skin/i);
 });

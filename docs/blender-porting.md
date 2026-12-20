@@ -26,3 +26,5 @@ At Android base `0025931dc864d5f25960b9c8459222e72e1153cc`, the entire last ring
 ### Refined rig verification before integration
 
 The branch now has a headless original Sculta reference for subdividing skin weights: reuse the live Loop position stencil one joint at a time, then pack four influences at the final level. It is not Blender Catmull–Clark, does not use OpenSubdiv, and does not change editor geometry or the WASM boundary. Measure dense-versus-packed deformation error and keep the workflow disabled until justified. See the reproducible FBX and 17-bone Blender check in the Gap 3 roadmap.
+
+The dense rig audit separates subdivision from weight packing. On the default detailed fixture, four slots produced 35.76 mm of peak shoulder error; eight slots matched the dense reference but double the skin buffers and are not supported by the current editor/export path. Advance the four-slot quality gate or design an explicitly interoperable second weight set before wiring a Rust refinement path. No external source or new dependencies were used.
