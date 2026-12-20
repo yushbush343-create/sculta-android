@@ -22,7 +22,7 @@ test('hierarchical mixed cells project two UVs without moving colors or labels i
  }
 });
 
-test('hierarchical mixed capsule retries regular extraction only when it fits the triangle budget',async()=>{
+test('hierarchical mixed capsule fits regular extraction or keeps the warned mesh if projection work is exhausted',async()=>{
  const g=new CapsuleGeometry(.5,1,6,24),{position,uv}=g.attributes;
  for(let i=0;i<position.array.length;i++)
   if(Math.abs(position.array[i])<1e-7)position.array[i]=0;
@@ -38,14 +38,51 @@ test('hierarchical mixed capsule retries regular extraction only when it fits th
  assert.deepEqual(mixed.indices,regular.indices);
  assert.deepEqual(mixed.uv,regular.uv);
  assert.deepEqual(mixed.uvAlt,regular.uvAlt);
- assert.equal(tight.poleUvFallback,undefined);
+ const starved=await runSparsePreviewInWorker([part],16,1200,true,{hierarchicalField:true,mixedCells:true,projectionBudget:150000});
+ assert.equal(tight.poleUvFallback,true);
  assert.equal(limited.poleUvFallback,undefined);
- assert.deepEqual(limited.indices,tight.indices);
- assert.deepEqual(limited.uv,tight.uv);
+ assert.deepEqual(limited.indices,starved.indices);
+ assert.deepEqual(limited.uv,starved.uv);
  assert.equal(tight.indices.length/3,1164);
- assert.equal(tight.mixedCells.coarseCells,0);
+ assert.equal(starved.mixedCells.coarseCells,0);
+ assert.equal(tight.rawTriangles,3028);
+ assert.equal(starved.wrappedUvCollapsedFaces,92);
+ assert.equal(tight.wrappedUvStretchFaces,0);
+ assert.ok(tight.sampleDeviation<.002);
  assert.ok(Math.abs(mixed.volume-regular.volume)<1e-6);
  assert.equal(regular.wrappedUvCollapsedFaces,0);
  assert.equal(mixed.wrappedUvCollapsedFaces,0);
- assert.ok(tight.wrappedUvCollapsedFaces>0);
+ assert.equal(tight.wrappedUvCollapsedFaces,0);
 });
+
+test('tight mixed pole extraction preserves both UV sets and RGBA without increasing the preview size',async()=>{
+ const g=new CapsuleGeometry(.5,1,6,24),{position,uv}=g.attributes;
+ const positions=position.array.map(x=>Math.abs(x)<1e-7?0:x);
+ const part={positions,indices:g.index.array,uv:uv.array,uvAlt:uv.array.map((v,i)=>i%2?v:1-v),
+  mask:new Float32Array(position.count).fill(.35),colors:new Float32Array(position.count*4).fill(.7)};
+ const preview=projectionBudget=>runSparsePreviewInWorker([part],16,1200,true,
+  {hierarchicalField:true,mixedCells:true,projectionBudget});
+ const out=await preview();
+ assert.equal(out.wrappedUvCollapsedFaces,0);
+ assert.equal(out.wrappedUvStretchFaces,0);
+ assert.ok(out.indices.length/3<=1164);
+ assert.ok(out.uvAlt.every((v,i)=>Math.abs(v-(i%2?out.uv[i]:1-out.uv[i]))<1e-6));
+ assert.ok(out.mask.every(x=>Math.abs(x-.35)<1e-6));
+ assert.ok(out.colors.every(x=>Math.abs(x-.7)<1e-6));
+ assert.ok(Math.abs(out.volume-out.originalVolume)<1e-5);
+});
+
+for(const channel of ['mask','red','alpha']){
+ test('mixed resolution protects a narrow '+channel+' transition without disabling distant merges',async()=>{
+  const g=new BoxGeometry(2,2,2,8,8,8),{position}=g.attributes;
+  const part={positions:position.array,indices:g.index.array};
+  const width=channel==='mask'?1:4,offset=channel==='alpha'?3:0;
+  const values=new Float32Array(position.count*width);
+  values[40*width+offset]=1;
+  const field=channel==='mask'?'mask':'colors';
+  part[field]=values;
+  const result=await runSparsePreviewInWorker([part],16,4000,true,{mixedCells:true,signMode:'scanline'});
+  assert.ok(result.mixedCells.protectedCells>0&&result.mixedCells.coarseCells>0);
+  assert.ok(Math.max(...result[field])>.7);
+ });
+}

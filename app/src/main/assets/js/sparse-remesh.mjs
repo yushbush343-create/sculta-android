@@ -257,12 +257,33 @@ function divideShellBudget(counts,budget){
  return shares.map(share=>share.triangles);
 }
 
-function mixedRegionSampler(job){
+// Keep fine cells on steep paint/alpha/mask transitions. A half-range
+// change within a coarse cell diagonal would disappear at its center.
+function sharpPaintFaces({positions,indices,mask,colors},voxel){
+ if(!mask&&!colors)return;
+ const width=colors?.length/(positions.length/3),limit=8*voxel*voxel;
+ let marked;
+ for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){
+  const a=indices[i+k],b=indices[i+(k+1)%3];
+  const x=positions[3*a]-positions[3*b],y=positions[3*a+1]-positions[3*b+1],z=positions[3*a+2]-positions[3*b+2];
+  if(x*x+y*y+z*z>limit)continue;
+  let sharp=mask&&Math.abs(mask[a]-mask[b])>=.5;
+  for(let c=0;c<width&&!sharp;c++)sharp=Math.abs(colors[a*width+c]-colors[b*width+c])>=.5;
+  if(sharp){
+   (marked??=new Uint8Array(indices.length/3))[i/3]=1;
+   break;
+  }
+ }
+ return marked;
+}
+
+function mixedRegionSampler(job,voxel=job.plan.voxel){
  const part=job.parts[0];
  const triangleChart=job.uvCharts?.chartCount>1?job.uvCharts.triangleChart:undefined;
- if(!triangleChart&&!part.faceIds?.some(v=>v!==part.faceIds[0])&&!part.materialIds?.some(v=>v!==part.materialIds[0]))return;
+ const sharp=sharpPaintFaces(part,voxel);
+ if(!sharp&&!triangleChart&&!part.faceIds?.some(v=>v!==part.faceIds[0])&&!part.materialIds?.some(v=>v!==part.materialIds[0]))return;
  job.projection??=createSurfaceProjection(job.parts,job.projectionBudget);
- return createSparseRegionSampler(part,job.projection,triangleChart);
+ return createSparseRegionSampler(part,job.projection,triangleChart,sharp);
 }
 
 function mixedCellStats({coarseCells,fineCells,protectedCells}){
@@ -289,9 +310,9 @@ async function previewShells(job,preserve,{onProgress,runShard,signMode,adaptive
  const raw=[],rawLimit=adaptiveDensity?40000:job.budget;
  let rawTriangles=0,rawVertices=0,reconstructionTriangles=0;
  const mixedStats={coarseCells:0,fineCells:0,protectedCells:0},hierarchicalStats={};
- const sampleRegion=mixedCells?mixedRegionSampler(job):undefined;
  let signingWorkers=1,windingEvaluations=0,rayTriangleTests=0,parallelFallbackReason;
  for(const [i,{mesh,plan}] of shells.entries()){
+  const sampleRegion=mixedCells?mixedRegionSampler(job,plan.voxel):undefined;
   const emit=event=>onProgress?.({...event,shell:i+1,shellCount:shells.length});
   const options={...samplingOptions({...job,plan},emit),signMode};
   if(rawLimit-reconstructionTriangles<4)throw new SparseCapacityError('Separate shell grids exceed the triangle budget.');
@@ -410,8 +431,18 @@ export async function runSparsePreviewInWorker(parts,resolution,budget,preserve=
      try{
       emit({stage:'surface',completed:0,total:1});
       const candidate=reconstructSparseSurface(band.field,{origin:band.origin,voxelSize:band.voxelSize,
-        candidateCells:band.cells,maxTriangles:budget,includeShellSignature:true});
-      if(candidate.shellSignature===sourceShape){
+        candidateCells:band.cells,maxTriangles:Math.min(40000,budget*3),includeShellSignature:true});
+      if(candidate.shellSignature===sourceShape&&candidate.indices.length>budget*3){
+       // The dual cells can also flatten entire strips along zero-valued
+       // lattice lines. Fit the regular surface to the original preview size
+       // before projecting, using the same region and projection guards.
+       const target=result.indices.length/3;
+       const fitted=await fitSparseTriangleBudget(candidate,target,band.voxelSize);
+       const reduced=finish({...job,sourceShape},band,preserve,emit,fitted);
+       if(reduced.wrappedUvCollapsedFaces===0&&reduced.wrappedUvStretchFaces<=result.wrappedUvStretchFaces)
+        return {...reduced,...common,poleUvFallback:true,rawTriangles:candidate.indices.length/3,
+         sampleDeviation:fitted.sampleDeviation};
+      }else if(candidate.shellSignature===sourceShape){
        const regular=finish({...job,sourceShape},band,preserve,emit,candidate);
        if(regular.wrappedUvCollapsedFaces===0&&regular.wrappedUvStretchFaces<=result.wrappedUvStretchFaces)
         return {...regular,...common,poleUvFallback:true};

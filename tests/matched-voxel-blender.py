@@ -131,8 +131,9 @@ assert blender['samples']==2*blender['triangles']
 if mode=='--capsule-hierarchical':
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.02 and sculta['flattenedUvFaces']==0
 elif mode=='--capsule-hierarchical-mixed':
-    # The coarser mixed result is an explicit speed/detail tradeoff, not seam-exact.
-    assert sculta['overOneTexel']<=14 and sculta['maxUvError']<.18
+    assert sculta['flattenedUvFaces']==0 and sculta['overOneTexel']==0
+    assert sculta['maxUvError']<.016
+    assert sculta['maxOutToSource']<.007 and sculta['maxSourceSampleToOut']<.011
 elif mode in ('--capsule-tight','--sphere'):
     assert sculta['overOneTexel']==0 and sculta['maxUvError']<.02
 elif mode=='--capsule':

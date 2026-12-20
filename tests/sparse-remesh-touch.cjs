@@ -367,10 +367,18 @@ const server=http.createServer((req,res)=>{
      list.color.set('#4a8c87'); m.material=[m.material,list];
      g.clearGroups();g.addGroup(0,oneSide*3,0);g.addGroup(oneSide*3,g.index.count-oneSide*3,1);
     }
+    if(guarded){
+     const T=await import('/vendor/three/build/three.module.js');
+     const count=g.attributes.position.count,colors=new Float32Array(4*count);
+     for(let i=0;i<count;i++)colors.set([i===121?1:0,.45,.65,i===202?0:1],i*4);
+     g.setAttribute('color',new T.BufferAttribute(colors,4));
+     for(const material of qaView.selectedObject.material)material.vertexColors=true;
+     qaView.replaceMask(Float32Array.from({length:count},(_,i)=>i===40?1:0));
+    }
     regions.set(g,{ids,selected:17,hidden:new Set(),only:false});
     window.readFaceSets=()=>{
      const m=qaView.selectedObject,g=m.geometry,state=regions.get(g),groups=g.groups.map(x=>({...x}));
-     return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),ids:Array.from(state.ids),groups};
+     return {p:Array.from(g.attributes.position.array),idx:Array.from(g.index.array),ids:Array.from(state.ids),groups,mask:Array.from(m.userData.scultaMask??[]),colors:Array.from(g.attributes.color?.array??[])};
     };
    },{paired,guarded,side});
    const capture=()=>page.evaluate(()=>readFaceSets());
@@ -393,6 +401,11 @@ const server=http.createServer((req,res)=>{
    await page.tap('#remesh-apply');await page.locator('#remesh-dialog').waitFor({state:'hidden'});
    const edited=await capture();assert.deepEqual(new Set(edited.ids),new Set([2,17]));
    if(paired)assert.deepEqual(pairs(edited),pairs(original));
+   if(guarded){
+    assert.ok(Math.max(...edited.mask)>.7);
+    assert.ok(edited.colors.some((v,i)=>i%4===0&&v>.7));
+    assert.ok(edited.colors.some((v,i)=>i%4===3&&v<.3));
+   }
    await page.tap('#undo-button');assert.deepEqual(await capture(),original);
    await page.tap('#redo-button');assert.deepEqual(await capture(),edited);
    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');await waitSnapshot();
@@ -1028,7 +1041,7 @@ const server=http.createServer((req,res)=>{
     const advisory=await page.locator('#remesh-result').textContent();
     assert.match(advisory,/Wrapped UV seams detected/);
     const capFallback=shape==='capsule'&&process.env.SCULTA_CURVED_HIERARCHICAL==='1'&&
-     process.env.SCULTA_CURVED_MIXED==='1'&&!process.env.SCULTA_CURVED_MIXED_LIMIT;
+     process.env.SCULTA_CURVED_MIXED==='1'&&(!process.env.SCULTA_CURVED_MIXED_LIMIT||process.env.SCULTA_CURVED_MIXED_LIMIT==='1200');
     if(capFallback){
      assert.match(advisory,/Used regular surface cells to prevent flattened UVs/);
      assert.doesNotMatch(advisory,/flattened UVs and may smear/);

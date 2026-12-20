@@ -33,6 +33,13 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 11 — capsule repair and painted transitions
+
+- [x] ~~Protect the tight-budget capsule against flattened UVs.~~ On the 16-cell hierarchical mixed capsule, the 92 flattened dual faces included 12 near the poles and 80 along the body. Reuse the field and projection meter. Bound the temporary regular candidate to three times the requested triangles and at most 40,000. When over budget, reduce it to the original preview count with connectivity, signed shell signature and sampled deviation checks. Accept only zero collapsed UVs without increased stretching. The projection-limited regression retains the warned mesh.
+- [x] ~~Protect narrow mask, RGB and alpha transitions during local coarsening.~~ Keep cells touching source triangles with at least half-range change within a coarse-face diagonal. Chromium with SCULTA_SPARSE_KEEP_BOUNDARIES=1 verified the 1,362-triangle result retained local peaks and face-set/material pairs through undo, redo and reopening.
+- Reproduce via tests/sparse-remesh-touch.cjs with SCULTA_SPARSE_CURVED_MATCH=1 SCULTA_CURVED_CAPSULE=1 SCULTA_CURVED_DENSITY=16 SCULTA_CURVED_HIERARCHICAL=1 SCULTA_CURVED_MIXED=1 SCULTA_WRAPPED_HINT=1 and SCULTA_CURVED_SOURCE_PATH / SCULTA_CURVED_EXPORT_PATH. Add SCULTA_CURVED_MIXED_LIMIT=1200 for the tight case. Blender 4.3.2 tests/matched-voxel-blender.py --capsule-hierarchical-mixed at 0.125 spacing measured 1,164 triangles, 0 collapsed faces and 0/2,328 samples outside 1/32 (previously 92 and 14). Worst UV error 0.01549, sampled output/source distances 0.00668/0.01018 or lower. The uncapped --capsule-hierarchical control retained 3,028 triangles and zero UV outliers. Chromium verified exact history and reopening on both.
+- QA v41 built locally using the pinned WASM and cached dependencies. npm run check passed 997/997 after the 993/993 baseline. Locked release Rust tests passed 458 across core, lang, CLI, MCP, server and print. Gradle 8.9 debug and release assemblies and six JVM tests passed. Debug APK v2 signature, four-byte alignment, launcher dev.sculta.mobile.MainActivity and all 156 assets verified. Physical testing deferred. Remaining Phase 11 work includes wrapped surfaces without radial poles.
+
 
 Base: 691b725. Colab local development; synchronize every verified commit to gap2 only.
 

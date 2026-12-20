@@ -249,11 +249,12 @@ export function transferRegions(parts,output,projection,maxDistance=Infinity) {
 // Assign each target face to a source chart first. Corners on a chart boundary
 // get distinct render vertices but use the same normals of the welded surface.
 // Reuse the same centroid query/tie policy as final reprojection.
-export function createSparseRegionSampler(part,context,triangleChart){
+export function createSparseRegionSampler(part,context,triangleChart,sharpFaces){
   const {faceIds,materialIds}=part;
   const root=context.root,p=new Vector3();
   return point=>{
     const face=closest(root,p.fromArray(point),context.visit).face;
+    if(sharpFaces?.[face.sourceFace])return -2; // Mixed-cell boundary marker.
     return (triangleChart?.[face.sourceFace]??0)*2048+(faceIds?.[face.sourceFace]??0)*8+(materialIds?.[face.sourceFace]??0);
   };
 }
