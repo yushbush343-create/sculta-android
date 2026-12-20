@@ -373,6 +373,30 @@ function stabilizeTemplateFeet(character,joints,dense,rig){
   }
 }
 
+// Eyes, teeth, tongue and hair hang rigidly from the head bone, so the skin
+// around them must move with the skull too. Above the chin the skin follows
+// the head fully; a short band straddling the chin blends into the existing
+// neck weights. Only vertices that head and neck already mostly own change.
+function rigidHead(positions,influences,rig,marks){
+  const head=rig.bones.findIndex(b=>b.id==='head'),neck=rig.bones.findIndex(b=>b.id==='neck');
+  if(head<0||neck<0)return;
+  const chin=marks.chin[1],hh=marks.crown[1]-chin,low=chin-.10*hh,high=chin+.15*hh;
+  influences.forEach((e,i)=>{
+    const y=positions[3*i+1];
+    // Head and neck must already own most of the vertex: a T-pose hand at
+    // chin height, or a shoulder, carries only a trace from smoothing.
+    const own=e.boneIndices.reduce((t,b,k)=>t+(b===head||b===neck?e.weights[k]:0),0);
+    if(y<=low||own<.5)return;
+    const t=Math.min(1,(y-low)/(high-low)),s=t*t*(3-2*t);
+    const w=new Map();
+    e.boneIndices.forEach((b,k)=>w.set(b,(w.get(b)??0)+(1-s)*e.weights[k]));
+    w.set(head,(w.get(head)??0)+s);
+    const top=[...w].sort((a,b)=>b[1]-a[1]).slice(0,4),sum=top.reduce((t,[,v])=>t+v,0);
+    while(top.length<4)top.push([0,0]);
+    e.boneIndices=top.map(([b])=>b);e.weights=top.map(([,v])=>v/sum);
+  });
+}
+
 export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const body = character.meshes[0], session = startRigSession(body.positions);
   // Generated characters carry anatomy landmarks; use them for proportion-
@@ -387,7 +411,9 @@ export function rigCharacter(character, { smooth = 2, joints } = {}) {
   smoothWeights(dense, B, vertexNeighbors(body.indices, body.positions.length / 3), { iterations: smooth, factor: .5 });
   stabilizeTemplatePalms(character,session.joints,dense,rig);
   stabilizeTemplateFeet(character,session.joints,dense,rig);
-  return { ...character, rig, joints: session.joints, influences: toInfluences(dense, B) };
+  const final=toInfluences(dense, B);
+  if(character.marks?.chin&&character.marks?.crown)rigidHead(body.positions,final,rig,character.marks);
+  return { ...character, rig, joints: session.joints, influences: final };
 }
 
 // ---- animate ----------------------------------------------------------------------------------------------------

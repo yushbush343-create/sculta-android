@@ -384,3 +384,25 @@ Verified independently at `3ca80a82cda786480c10ead4a8f809006ebf18a8`, after the 
 - Phase 3's "reject pinches" is therefore not met under deep bends. A fix needs either automatic corrective shapes that coexist with the facial morph targets, or more joint loops and better weights at elbows and knees, and it overlaps the later deformation phase. Not attempted in this batch.
 - Live rigged subdivision: earlier batches compared two refinement levels on a rest copy and an offline refined-rig fixture; the four-weight limit gives 35–47 mm error after refinement, so the roadmap keeps live skinned subdivision unsupported. Recording it as an explicit limitation needs the owner's approval before Phase 3 can close on it.
 - Progress 3/30 (Phases 1, 2 and 4). Phase 3 stays open.
+
+### Phase 3 — editor close-up review and rigid face skin
+
+- Editor viewport close-ups (first in this phase): `tests/original-face-touch.py` in Chromium 390×844 with real two-finger touch gestures (Chrome DevTools `Input.dispatchTouchEvent`: pan, pinch) to frame the face, then captures at 0 s and 0.5 s (Blink L 100% + AA 60%, the test's own keys) on the blink-fixture face. The same gesture script was run on `d176932` and on later commits in separate worktrees, so the views match.
+- Finding: at 0.5 s, `5965f4e` showed a pink shard through the lower lip and a dark nick at the inner corner of the closed eye; neutral was clean. Switching off each of this phase's face changes did not remove them. Bisecting found `fc34cfe` (Phase 4, rig joints from anatomy landmarks) as the first commit showing them; its parent `d176932` is clean. Cause: eyes, teeth, tongue and hair are attached rigidly to the head bone, while the face skin was only 37–57% head weighted (the rest neck and even chest). Moving the head pivot 4.7 cm back and 3.6 cm down widened the existing mismatch until the inner parts came through the skin during body motion.
+- [x] ~~Make the face skin follow the skull.~~ `rigidHead` in `character-workflow.mjs` runs on the final smoothed weights of generated characters: above the chin plus 15% of chin-to-crown height the skin is 100% head, blending with a smoothstep down to 10% below the chin. It changes only vertices that the head and neck already own at least half of, so T-pose hands at chin height (child preset) and shoulders keep their weights. The widest changed vertex is 8 cm from the midline.
+- Tests: `tests/character-head-rigid.test.mjs` (12 preset/face cases plus a neck-blend check) failed before (vertex 4.4 cm above the chin at 46.6% head). `npm run check` 1,069/1,069, zero skipped, on the pinned Rust fork WASM. Chromium flows (connected, legacy lips, jaw fit, body pipeline) passed save/reopen and exports; Blender 5.3.1 passed the face blend shapes, outward lid triangles and the full-body deform check (17 bones). The child-elbow corrective tests still give their recorded counts.
+- Visual: matched editor close-ups at 0.5 s lose the lip shard and the canthus nick; the closed lid has no hard horizontal crease (present on `d176932`). Saved projects keep their stored weights, so a character saved before this fix keeps the drift until it is re-rigged.
+
+### Phase 3 — eyelid rim band: three rejected attempts
+
+- The remaining worst blink fold (103.5 degrees, +1 face, left eye, every preset) is a triangle spanning the upper rim, the lower rim and a support vertex at the outer corner; closing both rims onto one line flattens it.
+- Rejected, all reverted: (1) diagonal flips including rim triangles: every face failed the generator's blink check; (2) support vertices never moving away from the closing line: nose-corner fold max 69.5 -> 93.2, mean worst 58.2 -> 64.6; (3) snapping one rim vertex per corner onto the closing line: mean worst 58.2 -> 83.4. Laplacian fairing of the blink motion was also rejected (see `docs/blender-porting.md`). Recorded as a known limitation of the current lid topology.
+
+### Phase 3 — live rigged subdivision: unsupported (owner approved)
+
+- Static two-level refinement of a rest copy is supported and verified (earlier sections); an offline refined-rig fixture is checked in Blender. Live subdivision of a skinned character stays unsupported because packing refined weights into four influences per vertex gives 35–47 mm error at the shoulder (dense audit above). The owner approved recording this as an explicit limitation on 2026-12-21 rather than enabling it.
+
+### Phase 3 — status after this batch
+
+- Met with evidence: openings and welds audited; continuous skin with facial loops; UVs and regions; no inverted or degenerate triangles under the tested expressions (flip guard plus tests); no rest-skin intersections (Blender); mouth and lip folds reduced; wireframe, two refinement levels and animated bends compared; face skin follows the skull.
+- Not met: deep joint bends pinch at 120 degrees (correctives belong to Phases 21–23 per the master prompt); the eyelid rim band limitation above; no physical-device review. Phase 3 is not marked complete. Progress 3/30 (Phases 1, 2 and 4).
