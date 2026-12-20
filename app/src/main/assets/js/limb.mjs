@@ -210,7 +210,54 @@ export function volumeWeight(config,rest,quaternion){
   return clamp(config.amount,0,1)*Math.min(1,angle/(Math.PI/2));
 }
 
+// Generated characters get one radial volume shape per elbow and knee, each
+// driven by its own joint's bend. The shapes are named, so they can share a
+// mesh with facial expressions; spread 1.25 removed every worse strain
+// category over six presets at 30-120 degrees.
+export const AUTO_VOLUME_CHAINS=[['shoulder.L','elbow.L','hand.L'],['shoulder.R','elbow.R','hand.R'],
+  ['hip.L','knee.L','foot.L'],['hip.R','knee.R','foot.R']];
+export const autoVolumeName=id=>`Joint_volume_${id}`;
+
+export function addAutoVolumes(mesh,state,{spread=1.25}={}){
+  if(!validVolumeSpread(spread))throw Error('Invalid corrective spread.');
+  if(mesh.userData.scultaVolumes)throw Error('Automatic bend correctives are already present.');
+  if(mesh.userData.scultaVolume)throw Error('Remove the manual bend corrective first.');
+  const g=mesh.geometry,existing=g.morphAttributes.position??[];
+  if(existing.length&&!g.morphTargetsRelative)throw Error('Existing shapes must be relative.');
+  const targets=[],configs=[];
+  for(const chain of AUTO_VOLUME_CHAINS){
+    const bones=chain.map(id=>state.bones.get(id)),end=state.rig.bones.find(b=>b.id===chain[2]);
+    if(bones.some(b=>!b)||!end)continue;
+    const zone=jointZone(mesh,bones),delta=corrective(g,{...zone,radius:zone.radius*spread});
+    delta.name=autoVolumeName(chain[1]);
+    const axis=V().fromArray(end.restTransform.position).normalize().toArray();
+    if(!validVolumeAxis(axis))continue;
+    targets.push(delta);configs.push({id:chain[1],amount:1,axis,spread});
+  }
+  if(!targets.length)return false;
+  if(existing.some(a=>targets.some(t=>t.name===a.name)))throw Error('Rename shapes that use a corrective name.');
+  const weights=mesh.morphTargetInfluences?.slice()??[];
+  g.morphTargetsRelative=true;
+  g.morphAttributes.position=[...existing,...targets];
+  mesh.updateMorphTargets();
+  weights.forEach((w,i)=>{mesh.morphTargetInfluences[i]=w;});
+  mesh.userData.scultaVolumes=configs;
+  driveVolume(mesh,state);
+  g.computeBoundingSphere();
+  return true;
+}
+
+function driveAutoVolumes(mesh,state){
+  for(const config of mesh.userData.scultaVolumes??[]){
+    const slot=mesh.morphTargetDictionary?.[autoVolumeName(config.id)];
+    const bone=state.bones?.get(config.id),rest=state.rig?.bones?.find(b=>b.id===config.id);
+    if(slot===undefined||!bone||!rest)continue;
+    mesh.morphTargetInfluences[slot]=volumeWeight(config,rest,bone.quaternion);
+  }
+}
+
 export function driveVolume(mesh,state){
+  driveAutoVolumes(mesh,state);
   const config=mesh.userData.scultaVolume;
   if(!config||mesh.morphTargetInfluences?.length!==1||!Number.isFinite(config.amount)) return;
   const bone=state.bones.get(config.id);
@@ -226,6 +273,7 @@ export function validVolumeSpread(value){
 export function setVolume(mesh,state,chain,amount,{spread=1}={}){
   if(!validVolumeSpread(spread))throw Error('Invalid corrective spread.');
   const g=mesh.geometry;
+  if(mesh.userData.scultaVolumes)throw Error('This character already has automatic bend correctives.');
   if(mesh.morphTargetInfluences?.length&&!mesh.userData.scultaVolume)
     throw Error('Use a mesh without facial or imported morph targets.');
   const zone=amount?jointZone(mesh,chain):null;
