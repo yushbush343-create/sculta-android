@@ -139,6 +139,32 @@ const server=http.createServer((req,res)=>{
   await page.tap('#run-button');
   await page.locator('.scene-item').filter({hasText:'SparseBox'}).first().tap();
   await page.selectOption('#workspace','sculpt');await page.tap('#sculpt-mode-toggle');
+  if(process.env.SCULTA_DENSE_HISTORY==='1'){
+   await page.evaluate(async()=>{
+    const T=await import('/vendor/three/build/three.module.js');
+    const mesh=qaView.selectedObject,g=mesh.geometry=new T.PlaneGeometry(2,2,320,320);
+    const p=g.attributes.position,id=50000;
+    const before=p.array.slice(id*3,id*3+3);
+    p.setZ(id,.125);g.computeVertexNormals();
+    const after=p.array.slice(id*3,id*3+3);
+    qaView.recordSculptEdit({mesh,vertexIndices:new Uint32Array([id]),before,after});
+    window.qaUploads=[];
+    const gl=qaView.renderer.getContext(),upload=gl.bufferSubData.bind(gl);
+    gl.bufferSubData=(target,offset,data,...rest)=>{
+     if(data===p.array)qaUploads.push([offset,rest[1]??data.length]);
+     return upload(target,offset,data,...rest);
+    };
+   });
+   for(const action of ['undo','redo','undo']){
+    await page.tap('#'+action+'-button');
+    await page.waitForFunction(z=>qaView.selectedObject.geometry.attributes.position.getZ(50000)===z,action==='redo'?.125:0);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   }
+   const uploads=await page.evaluate(()=>qaUploads);
+   assert.deepEqual(uploads.slice(-2),[[600000,3],[600000,3]]);
+   console.log('PASS dense history WebGL position uploads',uploads);
+   return;
+  }
   await page.evaluate(()=>{
    const v=qaView,p=v.selectedObject.geometry.attributes.position;
    v.replaceMask(Float32Array.from({length:p.count},(_,i)=>(p.getX(i)+1)/2));

@@ -76,12 +76,25 @@ with sync_playwright() as p:
     def extract_layers(scene):
         return next(n['extras']['scultaLayers'] for n in scene['nodes'] if 'scultaLayers' in n.get('extras',{}))
     def unpack_layers(saved):
-        if saved.pop('version',None)==2:
+        version=saved.pop('version',None)
+        if version in (2,3):
             def floats(value):
                 raw=base64.b64decode(value)
                 return list(struct.unpack('<'+'f'*(len(raw)//4),raw))
             saved['base']=floats(saved['base'])
-            for item in saved['items']: item['delta']=floats(item['delta'])
+            for item in saved['items']:
+                delta=item['delta']
+                if version==3 and isinstance(delta,dict):
+                    values=[0.0]*len(saved['base'])
+                    last=-1
+                    for slot,value in struct.iter_unpack('<If',base64.b64decode(delta['sparse'],validate=True)):
+                        assert last<slot<len(values)
+                        values[slot]=value
+                        last=slot
+                    item['delta']=values
+                else:
+                    item['delta']=floats(delta)
+                assert len(item['delta'])==len(saved['base'])
         return saved
     def layers(encoded):
         return unpack_layers(extract_layers(payload(encoded)[1]))
@@ -119,11 +132,11 @@ with sync_playwright() as p:
     import sys
     if len(sys.argv)>1: Path(sys.argv[1]).write_bytes(glb)
     page.tap('#layer-bake')
-    assert page.inner_text('#layer-count')=='0 / 4'
+    assert page.inner_text('#layer-count')=='0 / 8'
     page.tap('#undo-button')
     assert layers(project())==layers(saved)
     page.tap('#redo-button')
-    assert page.inner_text('#layer-count')=='0 / 4'
+    assert page.inner_text('#layer-count')=='0 / 8'
     page.tap('#reset-button')
     page.evaluate("b=>window.onNativeImport('layers.scultaproject','',b)",saved)
     assert layers(project())==layers(saved)

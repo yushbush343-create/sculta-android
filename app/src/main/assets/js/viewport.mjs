@@ -184,6 +184,8 @@ const maskPreviews = new WeakMap();
 
 const MAX_SCULPT_BUFFER_HISTORY_BYTES=8*1024*1024;
 function* sculptHistoryBuffers(entry){
+  for(const data of [entry.vertexIndices,entry.before,entry.after])
+    if(ArrayBuffer.isView(data))yield data.buffer;
   for(const [,field] of entry.adaptiveDelta??[])for(const run of field.runs){
     yield run.before.buffer;
     yield run.after.buffer;
@@ -1495,6 +1497,20 @@ export class ScultaViewport {
     return true;
   }
 
+  refreshSculptVertices(mesh,vertices) {
+    const geometry=mesh.geometry,position=geometry.attributes.position,moved=new Set(vertices);
+    position.needsUpdate=true;
+    this.sculptSpatialCache?.refit(position,moved);
+    this.sculptMaskRays?.refit(mesh,moved);
+    this.sculptUploads ??= new SculptUploadQueue();
+    this.sculptUploads.mark(position,moved);
+    this.sculptNormalCache ??= new SculptNormalCache();
+    this.sculptNormalCache.update(geometry,moved,this.sculptUploads);
+    if(!refitPackedGeometryBounds(geometry)){
+      geometry.computeBoundingBox();geometry.computeBoundingSphere();
+    }
+  }
+
   setLayerState(mesh,state,metadataOnly=false,vertices) {
     const pos=mesh.geometry.attributes.position.array;
     if(state) {
@@ -1502,17 +1518,7 @@ export class ScultaViewport {
       if(!metadataOnly){
         if(vertices){
           composeLayerVertices(pos,state,vertices);
-          const geometry=mesh.geometry,position=geometry.attributes.position,moved=new Set(vertices);
-          position.needsUpdate=true;
-          this.sculptSpatialCache?.refit(position,moved);
-          this.sculptMaskRays?.refit(mesh,moved);
-          this.sculptUploads ??= new SculptUploadQueue();
-          this.sculptUploads.mark(position,moved);
-          this.sculptNormalCache ??= new SculptNormalCache();
-          this.sculptNormalCache.update(geometry,moved,this.sculptUploads);
-          if(!refitPackedGeometryBounds(geometry)){
-            geometry.computeBoundingBox();geometry.computeBoundingSphere();
-          }
+          this.refreshSculptVertices(mesh,vertices);
         }else{
           pos.set(compose(state));refreshGeometry(mesh.geometry);
         }
@@ -1773,12 +1779,7 @@ export class ScultaViewport {
     } else {
       const position = mesh.geometry.getAttribute('position');
       applySculptHistoryEntry(position.array, entry, direction);
-      position.needsUpdate = true;
-      if(this.sculptMaskRays?.entry?.mesh===mesh)
-        this.sculptMaskRays.refit(mesh,new Set(entry.vertexIndices));
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeBoundingBox();
-      mesh.geometry.computeBoundingSphere();
+      this.refreshSculptVertices(mesh,entry.vertexIndices);
       this.selectionBox?.update();
     }
     if(entry.coarseLayerBase){
