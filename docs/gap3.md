@@ -240,3 +240,11 @@ Progress 2/30. Next prove a bounded editor representation and matching scene per
 - No new external code, Rust port, APK or physical device test. Next prove import and rendering without renormalizing only the primary set, and keep the safety guard enabled until project reopening and exports pass together.
 
 Progress 2/30; Phase 3 remains open.
+
+### Phase 3 — repeat base-mesh acceptance checks on the current branch
+
+- The topology audit verifies one welded, consistently wound surface, exact indexed eyelid boundary loops, the separate mouth boundary and Euler characteristic −1. It distinguishes a missing face, reversed face, or disconnected shell from the three authored openings. Verified on all six presets at minimum, neutral and maximum compound face controls; the independent 24-case Blender rest check also passed. This is a verification tool, not a geometry repair or Rust port.
+- `npm run check` passed 1,036/1,036 with packaged WASM. Repeated the live editor's two smooth levels with undo/redo and project reopen; Blender independently found zero nonadjacent intersections in the 3,324-face source and 53,184-face rest copy. Repeated the live UV and tint export; Blender confirmed 31.42% coverage, matching GLB/FBX corner coordinates, 17 skin groups and blink targets.
+- Do not close Phase 3 from these checks alone. Visible facial pinches in extreme expressions and atlas fragmentation are still open. Live rigged subdivision is not an original requirement of the safe rest-copy workflow and is not claimed as supported. Next verify facial normal continuity and replace any high-distortion charts without changing the welded edit mesh.
+
+Progress 2/30. No APK or device test in this verification batch.

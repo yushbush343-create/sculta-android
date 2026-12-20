@@ -1,6 +1,7 @@
 // Emit the generator's actual indexed skin for independent Blender inspection.
 import {createCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {FEATURES} from '../app/src/main/assets/js/facial.mjs';
+import {auditCharacterSkin} from '../app/src/main/assets/js/character-skin-audit.mjs';
 import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
 
 for(const bodyType of Object.keys(BODY_TYPES)){
@@ -10,6 +11,7 @@ for(const bodyType of Object.keys(BODY_TYPES)){
       : Object.fromEntries(Object.keys(FEATURES).map(k=>[k,setting]));
     const character=createCharacter({bodyType,face,detailHands:true,hair:{strands:1}});
     const {positions,indices}=character.meshes[0];
+    auditCharacterSkin(character.meshes[0],character.facePoints);
     console.log(JSON.stringify({bodyType,setting,positions:Array.from(positions),indices:Array.from(indices)}));
   }
 }
