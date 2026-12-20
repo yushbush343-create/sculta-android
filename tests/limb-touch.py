@@ -55,6 +55,9 @@ with sync_playwright() as p:
           const mesh=childView.selectedObject,bone=mesh.skeleton.bones.find(b=>b.userData.scultaBoneId==='elbow.L');
           bone.rotation.z+=100*Math.PI/180;
         }""")
+        page.tap('[data-joint=suggestVolume]')
+        expect(page.locator('#limb-info')).to_contain_text('Suggested')
+        assert page.evaluate('()=>!childView.selectedObject.userData.scultaVolume')
         page.fill('#limb-volume','100');page.fill('#limb-volume-spread','150')
         page.tap('[data-joint=previewVolume]')
         expect(page.locator('#limb-info')).to_contain_text('Compressed faces 2 → 1')

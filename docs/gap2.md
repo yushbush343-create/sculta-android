@@ -26,13 +26,20 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 18. ~~Linear and smooth multires subdivision, dual UV, and retained fine edits~~ — supported editor paths verified; independent workflow checks remain in Phase 25
 - [x] 19. ~~Nondestructive sculpt layers~~ — eight editable layers, split refinement, linear and smooth subdivision, static GLB/FBX morph export
 - [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; independent workflow checks remain in Phase 25
-- [ ] 21. Anatomical deformation
+- [x] 21. ~~Anatomical deformation and pose-specific corrective suggestions~~
 - [ ] 22. Automatic quad retopology
 - [ ] 23. Retopology correction and animation validation
 - [ ] 24. Mask, symmetry, deformation, stylus and palm rejection reliability
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 21 — pose-specific corrective suggestions (21/25)
+
+Suggest for this pose compares up to 16 strength/spread pairs on one isolated rig. Accept only strictly fewer total warnings with no increase in any monitored face or edge category. Populate controls without applying. Retain settings when no candidate qualifies. Existing comparison and rig limits apply. This does not guarantee strain-free motion elsewhere in a clip.
+
+- `node scripts/profile-humanoid-deformation.mjs --deep-spread --suggest` evaluated six templates, left elbow/knee at 100°, 110° and 120°. Suggestions improved 28 of 36 cases. Compressed faces fell from 163 to 42 in aggregate, compressed edges stayed at zero. Median 15.05 ms and max 145.70 ms in Node. Verified unchanged live positions and exact neutral restoration.
+- `SCULTA_BEND_COMPARE_CHILD=1 python tests/limb-touch.py` verified a suggested setting, unchanged mesh until Apply, explicit comparison and project persistence. `SCULTA_HAND_THUMBS=1 SCULTA_ANATOMY_GUIDE=1 SCULTA_HEAD_GUIDE=1 SCULTA_TEST_FBX=/tmp/g21.fbx python tests/character-pipeline-touch.py` passed creation, proportions, thumbs, rigging, IK/FK, playback and reopen. `blender -b -t 2 --python-exit-code 1 --python tests/character-deform-fbx-blender.py -- /tmp/g21.fbx` verified 17 bones and evaluated vertex movement for the separate wave fixture. `npm run check` passed 1,010/1,010 without skips.
+
 ### Phase 19 — editable layers through subdivision (20/25)
 
 Linear and smooth subdivision now apply the same weights to the neutral base and each authored displacement, retaining hidden and locked layers. Check composition before installation, capture rounding detail, charge the parent stack to history and restore it on undo. UV seam replacement, arbitrary component edits, modifiers and rigging still require baking. Existing static morph export limitations remain.
@@ -362,7 +369,7 @@ Base: 691b725. Colab local development; synchronize every verified commit to gap
 - [x] ~~Skip sculpt composition, normals and bounds when selecting, renaming or locking a layer without changing its shape. Undo/redo of rename and lock use the same metadata-only path; edits that can affect shape still rebuild geometry. Chromium measured five full normal rebuilds before and zero after across a five-action eight-layer fixture, with unchanged geometry and exact project reopen. Repro: `SCULTA_EIGHT_LAYERS=1 SCULTA_LAYER_METADATA_FAST=1`. This is a work count, not an Android timing.~~
 - [x] ~~Recompose only the touched vertices for local sculpt layer strokes and their sparse undo/redo on non-subdivided meshes. Preserve per-layer Float32 rounding and validate the whole patch before writing any position. On 40,000 vertices and eight layers, exact composition of a 128-vertex patch took 3.513→0.025 ms median on desktop. Chromium verified 4,225-vertex history and eight-layer project reopening. Repro: `node scripts/profile-local-layer-compose.mjs`. Dense strokes, subdivision and the normal/bounds refresh retain the full path.~~
 - [x] ~~Use the existing local-normal cache and bounded upload queue when applying sparse layer strokes and history. On a warm 4,225-vertex fixture with a 69-vertex patch, two undo/redo normal rebuilds became zero; Chromium checked every normal against a full recomputation and verified exact position history and reopening. Repro: `SCULTA_LAYER_OPS=1 SCULTA_LAYER_HISTORY_MEMORY=1 SCULTA_LAYER_LOCAL_NORMALS=1`. Cold caches and broad strokes still rebuild normals, and bounds are still fully refreshed.~~
-- [ ] Anatomy tools.
+- [x] ~~Anatomy tools.~~
 - [x] ~~Add a live front proportion guide to the Original Character templates. Its landmarks use the same dimensions as creation; changes to height, width, and preset are previewed without replacing the scene. The mobile-sized character pipeline verifies invalid input, reset, rigging, playback, reopening, and animated FBX. Repro: `SCULTA_ANATOMY_GUIDE=1`.~~
 - [x] ~~Give the six human templates distinct head proportions and an adjustable head-height control. Keep crown height fixed and protect neck clearance; the guide reflects the actual generated dimensions. Chromium verified changing and resetting the control and the complete character pipeline. Existing projects keep their saved geometry. Repro: `SCULTA_ANATOMY_GUIDE=1 SCULTA_HEAD_GUIDE=1`.~~
 - [x] ~~Generate shared rings at the waist, chest, knees, elbows, and wrists instead of overlapping open boundaries. Arms-down rig fitting uses the pelvis center, not the longest-reaching hand. Browser GLB confirmed connected edges after reopening; Blender opened the actual animated FBX and measured skin motion on its 17-bone rig. Repro: `SCULTA_CONTINUOUS_BODY=1 SCULTA_TEST_FBX=/tmp/body.fbx` with the character pipeline, then `blender -b --python-exit-code 1 --python tests/character-deform-fbx-blender.py -- /tmp/body.fbx`. Shoulder, neck, and shoe junctions are not claimed watertight.~~

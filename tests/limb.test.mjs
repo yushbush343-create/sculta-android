@@ -141,7 +141,7 @@ test('compare a proposed bend corrective without changing live mesh, rig, or exi
  const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
  const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
  const {prepareSkinnedPoseInspection}=await import('../app/src/main/assets/js/skinned-pose-diagnostic.mjs');
- const {setVolume,compareVolumeCorrection}=await import('../app/src/main/assets/js/limb.mjs');
+ const {setVolume,compareVolumeCorrection,suggestVolumeCorrection}=await import('../app/src/main/assets/js/limb.mjs');
  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({name:'Child',bodyType:'child',facialDetails:false,hair:{strands:2}}))));
  const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
  const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},chain=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k));
@@ -152,6 +152,10 @@ test('compare a proposed bend corrective without changing live mesh, rig, or exi
  const comparison=compareVolumeCorrection(mesh,state,chain,1,{spread:1.5});
  assert.equal(comparison.current.compressedFaces,3);
  assert.equal(comparison.proposed.compressedFaces,1);
+ const suggestion=suggestVolumeCorrection(mesh,state,chain);
+ assert.ok(suggestion.proposed.compressedFaces<3);
+ for(const key of ["compressedEdges","stretchedEdges","collapsedFaces"])assert.ok(suggestion.proposed[key]<=before[key]);
+ assert.deepEqual(compareVolumeCorrection(mesh,state,chain,suggestion.amount,{spread:suggestion.spread}).proposed,suggestion.proposed);
  assert.deepEqual(inspection(true),before);
  assert.equal(mesh.geometry.morphAttributes.position[0],morph);
  assert.equal(mesh.userData.scultaVolume,config);

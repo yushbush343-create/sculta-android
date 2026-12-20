@@ -255,7 +255,7 @@ export function setVolume(mesh,state,chain,amount,{spread=1}={}){
 }
 
 
-export function compareVolumeCorrection(mesh,state,chain,amount,options){
+function withVolumePreview(mesh,state,chain,review){
   if(!mesh?.isSkinnedMesh||chain?.length!==3||chain.some(b=>!mesh.skeleton.bones.includes(b)))
     throw Error('Choose a supported rig and limb.');
   const g=mesh.geometry,count=g.attributes.position.count;
@@ -282,8 +282,31 @@ export function compareVolumeCorrection(mesh,state,chain,amount,options){
   const copyState={...state,bones},copyChain=chain.map(b=>copy.skeleton.bones[mesh.skeleton.bones.indexOf(b)]);
   try{
     const inspect=prepareSkinnedPoseInspection(copy),current=inspect();
-    setVolume(copy,copyState,copyChain,amount,options);
-    const proposed=inspect();
-    return {current,proposed};
+    return review(current,(amount,options)=>{
+      setVolume(copy,copyState,copyChain,amount,options);
+      return inspect();
+    });
   }finally{copy.geometry.dispose();}
+}
+
+export function compareVolumeCorrection(mesh,state,chain,amount,options){
+  return withVolumePreview(mesh,state,chain,(current,measure)=>({current,proposed:measure(amount,options)}));
+}
+
+// Search a fixed grid at the current pose. Never trade an additional warning
+// in one category for fewer warnings in another. Keep the weakest equal fit.
+export function suggestVolumeCorrection(mesh,state,chain){
+  return withVolumePreview(mesh,state,chain,(current,measure)=>{
+    const keys=['collapsedFaces','compressedFaces','compressedEdges','stretchedEdges'];
+    const score=report=>keys.reduce((sum,key)=>sum+report[key],0);
+    if(!score(current))return null;
+    let best=null;
+    for(const amount of [.25,.5,.75,1])for(const spread of [1,1.25,.75,1.5]){
+      const proposed=measure(amount,{spread});
+      if(keys.some(key=>proposed[key]>current[key])||score(proposed)>=score(best?.proposed??current))continue;
+      best={current,proposed,amount,spread};
+      if(!score(proposed))return best;
+    }
+    return best;
+  });
 }

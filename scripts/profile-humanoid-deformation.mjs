@@ -4,7 +4,7 @@ import {createCharacter,rigCharacter,animateCharacter} from '../app/src/main/ass
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 import {prepareSkinnedPoseInspection} from '../app/src/main/assets/js/skinned-pose-diagnostic.mjs';
 
-import {setVolume,driveVolume} from '../app/src/main/assets/js/limb.mjs';
+import {setVolume,driveVolume,suggestVolumeCorrection} from '../app/src/main/assets/js/limb.mjs';
 const sweep=process.argv.includes('--sweep');
 const deep=process.argv.includes('--deep-spread');
 const compare=sweep||deep||process.argv.includes('--corrective');
@@ -34,6 +34,13 @@ for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
    const parent=joint.startsWith('elbow')?'shoulder.L':'hip.L';
    const end=joint.startsWith('elbow')?'hand.L':'foot.L';
    const chain=[bones.get(parent),bone,bones.get(end)];
+   if(process.argv.includes('--suggest')){
+    const start=performance.now(),match=suggestVolumeCorrection(mesh,state,chain);
+    const result=match?.proposed??pose;
+    for(const key of ['collapsedFaces','compressedFaces','compressedEdges','stretchedEdges'])assert.ok(result[key]<=pose[key]);
+    actions.at(-1).suggestion={ms:performance.now()-start,amount:match?.amount,spread:match?.spread,compressed:result.compressedFaces,tiny:result.compressedEdges};
+    assert.deepEqual(inspect(true).positions,pose.positions);
+   }
    try{
     setVolume(mesh,state,chain,1);driveVolume(mesh,state);
     const corrected=inspect(true);
