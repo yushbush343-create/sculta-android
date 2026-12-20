@@ -27,12 +27,20 @@ Scope update (2026-12-20 PH): physical testing on the Tecno is deferred at the o
 - [x] 19. ~~Nondestructive sculpt layers~~ — eight editable layers, split refinement, linear and smooth subdivision, static GLB/FBX morph export
 - [x] 20. ~~Anatomical templates and live proportion guides~~ — procedural human presets; independent workflow checks remain in Phase 25
 - [x] 21. ~~Anatomical deformation and pose-specific corrective suggestions~~
-- [ ] 22. Automatic quad retopology
+- [x] 22. ~~Automatic quad retopology~~ — bounded grid selection and editable quad output
 - [ ] 23. Retopology correction and animation validation
 - [ ] 24. Mask, symmetry, deformation, stylus and palm rejection reliability
 - [ ] 25. Integration, APK and independent workflow verification
 
 ## Detailed verification history and outstanding tasks
+### Phase 22 — automatic quad budgets (22/25)
+
+Maximum voxel quads accepts integer face limits 1–2,500. Count output faces independently of the existing point capacity. Manual grids fail over budget. Auto retries coarser validated grids. The panel checks the reply and locks the budget while working. This is a ceiling, not an exact requested count. Thin, open or ambiguous geometry can still be rejected.
+
+- `npm run check` passed 1,011/1,011 without skips including manual refusal, malformed and impossible limits and the 1,536-face cube boundary.
+- `SCULTA_RETOPO_VOXEL=1 SCULTA_RETOPO_VOXEL_AUTO=1 SCULTA_RETOPO_VOXEL_PROGRESS=1 SCULTA_AUTO_VOXEL_OBJ=/tmp/g22.obj SCULTA_LIMITED_VOXEL_OBJ=/tmp/g22small.obj python tests/guided-cage-touch.py` passed preview, cancellation, Apply and history. Blender 4.3.2 `tests/voxel-auto-blender.py` verified 1,346 connected outward quads on the default torus and 658 at a 700 limit (`--limited`), both preserving the hole.
+- `SCULTA_RETOPO_VOXEL=1 SCULTA_RETOPO_VOXEL_CAPSULE=1 SCULTA_VOXEL_SURFACE_FIT=1 SCULTA_VOXEL_SOURCE_GLB=/tmp/g22c.glb SCULTA_VOXEL_OBJ=/tmp/g22c.obj python tests/guided-cage-touch.py` passed reopen. `blender -b -t 2 --python-exit-code 1 --python tests/voxel-capsule-quality-blender.py -- /tmp/g22c.glb /tmp/g22c.obj --quadriflow` measured maximum sampled distances from source and back of 0.01451/0.01255 for 552 fitted quads versus 0.01606/0.01202 for 530 QuadriFlow quads (700 requested). Each approach led in one direction on this capsule.
+
 ### Phase 21 — pose-specific corrective suggestions (21/25)
 
 Suggest for this pose compares up to 16 strength/spread pairs on one isolated rig. Accept only strictly fewer total warnings with no increase in any monitored face or edge category. Populate controls without applying. Retain settings when no candidate qualifies. Existing comparison and rig limits apply. This does not guarantee strain-free motion elsewhere in a clip.

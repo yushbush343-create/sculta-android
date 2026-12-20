@@ -93,7 +93,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       if(cage.bands) axis.selectedIndex=cage.bands.axis;
       axis.disabled=!!cage.bands||!!preview||!!guideJob;
       el('resolution').disabled=!!preview||!!guideJob;
-      el('voxel-density').disabled=!!preview||!!guideJob;
+      el('voxel-budget').disabled=el('voxel-density').disabled=!!preview||!!guideJob;
       for(const name of ['voxel-mirror','voxel-mirror-y','voxel-mirror-z'])el(name).disabled=!!preview||!!guideJob;
       el('voxel-relax').disabled=el('voxel-features').disabled=el('voxel-surface').disabled=!!preview||!!guideJob;
       tool.disabled=!!preview||bent.checked||!!guideJob;
@@ -230,6 +230,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
       const {positions,indices}=captureGuidedGeometry(geometry);
       return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,materialIds,
+        voxelBudget:el('voxel-budget').valueAsNumber,
         voxelCells:el('voxel-density').value==='auto'?'auto':+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
         voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked,voxelSurfaceFit:el('voxel-surface').checked},
         indices?[positions.buffer,indices.buffer]:[positions.buffer],data=>showPreview(data.cage,faceIds,materialIds),
@@ -251,6 +252,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
            revision(index)!==indexVersion){onAbandon?.();return draw();}
         if(!stillCurrent()){onAbandon?.();draw();return notify('Source attributes changed. Project again.',true);}
         try{
+          if(message.strategy==='voxel'&&data.cage?.faces?.length>message.voxelBudget)throw Error('Voxel quad budget exceeded.');
           if(data?.error)throw Error(data.error);
           apply(data);
         }catch(error){onAbandon?.();if(view.retopo?.mesh===mesh)draw();notify(error.message,true);}

@@ -462,3 +462,18 @@ test('three Relax passes equal three individual passes as one bounded edit',()=>
  assert.deepEqual(source,before);
  for(const invalid of [0,2.5,6])assert.throws(()=>edit(source,'relax',[],p=>p,{passes:invalid}),/one to five relax passes/i);
 });
+
+test('voxel quad budgets count faces, preserve manual density and restrict Auto output',async()=>{
+ const {TorusGeometry,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {projectGuidedMesh}=await import('../app/src/main/assets/js/guided-quad-worker.mjs');
+ const run=(g,voxelCells,voxelBudget)=>projectGuidedMesh({positions:g.attributes.position.array,indices:g.index.array,
+  strategy:'voxel',voxelCells,voxelBudget});
+ const torus=new TorusGeometry(2,.6,12,16);
+ assert.equal(run(torus,'auto',700).voxelDensity,16);
+ assert.throws(()=>run(torus,24,700),/quad budget/i);
+ for(const bad of [0,2501,600.5,NaN])assert.throws(()=>run(torus,16,bad),/quad budget/i);
+ const box=new BoxGeometry(2,2,2);
+ assert.equal(run(box,'auto',1536).faces.length,1536);
+ assert.equal(run(box,'auto',1535).faces.length,864);
+ assert.throws(()=>run(box,'auto',800),/no safe voxel detail/i);
+});

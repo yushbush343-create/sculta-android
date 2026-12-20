@@ -247,8 +247,9 @@ function buildVoxelQuadGrid(source,cells,axes,relax,featureFit,surfaceFit){
 
 // Generate a new quad cage rather than pairing the existing triangles.
 // Basic Surface Nets reference: https://merl.com/publications/TR99-24
-export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false,surfaceFit=false,onProgress}={}){
+export function voxelQuadCage(geometry,{cells=16,maxFaces=2500,mirrorX=false,mirrorAxes=[],relax=false,featureFit=false,surfaceFit=false,onProgress}={}){
   const auto=cells==='auto';
+  if(!Number.isInteger(maxFaces)||maxFaces<1||maxFaces>2500)throw Error('Choose a whole quad budget from 1 to 2,500.');
   if(!auto&&![12,16,24,36,64].includes(cells))throw Error('Choose 12, 16, 24, 36 or 64 cells for voxel quads, or Auto.');
   if(!Array.isArray(mirrorAxes)||mirrorAxes.length>3||!Array.from(mirrorAxes).every(axis=>['x','y','z'].includes(axis)))
     throw Error('Invalid voxel mirror axis.');
@@ -274,6 +275,7 @@ export function voxelQuadCage(geometry,{cells=16,mirrorX=false,mirrorAxes=[],rel
     if(auto)onProgress?.({stage:'voxel-grid',cells:density,attempt:densityAttempts.length,total:densities.length});
     try{
       const cage=buildVoxelQuadGrid(source,density,axes,relax,featureFit,surfaceFit);
+      if(cage.faces.length>maxFaces)throw new SparseCapacityError('Voxel quad budget exceeded. Increase the limit or choose a coarser grid.');
       cage.points=cage.points.map(p=>p.map((v,i)=>start[i]+v*span));
       return auto?{...cage,voxelDensity:density,densityAttempts}:cage;
     }catch(error){

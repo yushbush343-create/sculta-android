@@ -605,6 +605,12 @@ with sync_playwright() as p:
                 click('apply');click('export')
                 if file:=os.environ.get('SCULTA_AUTO_VOXEL_OBJ'):Path(file).write_text(page.evaluate('atob(window.data)'))
                 click('undo');expect(page.locator('#cage-report')).to_contain_text('658/658 quads')
+                page.fill('#cage-voxel-budget','700')
+                click('voxel');expect(page.locator('#cage-report')).to_contain_text('Auto used 16 cells')
+                assert page.locator('#cage-voxel-budget').is_disabled()
+                click('apply');click('export')
+                if file:=os.environ.get('SCULTA_LIMITED_VOXEL_OBJ'):Path(file).write_text(page.evaluate('atob(window.data)'))
+                click('undo');page.fill('#cage-voxel-budget','2500')
                 page.select_option('#cage-voxel-density','16')
                 print('PASS explicit auto density chooses 24 cells, discloses the result, and preserves manual limits')
             if os.environ.get('SCULTA_RETOPO_VOXEL_MIRROR')=='1':
