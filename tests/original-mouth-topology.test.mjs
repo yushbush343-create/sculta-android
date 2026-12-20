@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {animateCharacter,buildBody,createCharacter,openCharacter,rigCharacter,saveCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 import {deltas} from '../app/src/main/assets/js/performance-face.mjs';
+import {closureGap} from '../scripts/character-lid-crease.mjs';
 
 function rim(c){
   const {indices,positions:p}=c.meshes[0], counts=new Map();
@@ -52,11 +53,14 @@ test('connected eyelid rims share the skin triangles and independently close in 
       assert.equal(counts.get(key),1);
       assert.equal(out[1-side].getY(i),0);
       assert.equal(out[1-side].getZ(i),0);
-      const z=p.getZ(i)+out[side].getZ(i),y=p.getY(i)+out[side].getY(i);
+      const y=p.getY(i)+out[side].getY(i);
       const first=loop[0];
       assert.ok(Math.abs(y-p.getY(first)-out[side].getY(first))<1e-7);
-      assert.ok(Math.abs(z-p.getZ(first)-out[side].getZ(first))<1e-7);
     }
+    // Depth follows one closing curve rather than a single plane, so the
+    // closed upper and lower rims must still meet with no opening.
+    const marks=saved.facePoints,line=marks[side?'right':'left'][1]-.008*marks.fitScale;
+    assert.ok(closureGap(p.array,loop,out[side],line)<1e-4,'closed rims meet on one curve');
   }
   assert.equal(createCharacter({connectedLips:false}).facePoints.eyeRims,undefined,'explicit legacy eyelid');
 });

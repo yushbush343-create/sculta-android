@@ -34,6 +34,34 @@ export function preserveLidArea(g,ring,rows,target){
     ids.reduce((d,v,k)=>d+grad[k]*target.getY(v),area)>.01*area);
 }
 
+// Depth of the curve where the closed upper and lower rims meet. Follow the
+// rest rim, averaged across both lids at each X, rather than one plane through
+// the eye centre: the plane pulled the nasal canthus back about 10 mm and
+// folded the skin into it. Rim vertices on the closing height belong to both
+// lids. Returns undefined when a lid has no vertices so callers can fall back.
+export function closingDepth(ring,x,y,z,line,tolerance){
+  const upper=[],lower=[];
+  for(const i of ring){
+    const point=[x(i),z(i)];
+    if(y(i)>line+tolerance)upper.push(point);
+    else if(y(i)<line-tolerance)lower.push(point);
+    else{upper.push(point);lower.push(point);}
+  }
+  if(upper.length<2||lower.length<2)return undefined;
+  const at=(profile,u)=>{
+    if(u<=profile[0][0])return profile[0][1];
+    for(let k=1;k<profile.length;k++){
+      if(u<=profile[k][0]){
+        const t=(u-profile[k-1][0])/((profile[k][0]-profile[k-1][0])||1);
+        return profile[k-1][1]+t*(profile[k][1]-profile[k-1][1]);
+      }
+    }
+    return profile.at(-1)[1];
+  };
+  for(const profile of [upper,lower])profile.sort((a,b)=>a[0]-b[0]);
+  return u=>(at(upper,u)+at(lower,u))/2;
+}
+
 export const blinkWeight=(x,y,z)=>Math.max(0,1-(x/.34)**2-(y/.29)**2-(z/.45)**2);
 export const blinkOffset=(x,y,weight)=>(-.93*y+.93*x*x-.024)*weight;
 

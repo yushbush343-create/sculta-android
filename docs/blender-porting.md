@@ -46,3 +46,5 @@ Atlas packing now compares three bounded orderings using the existing in-house b
 The closed-lid depth taper uses the existing welded support-row IDs and leaves the fitted closing line unchanged. It does not use Blender shape-key code or a new runtime dependency. The area and visible eye-clearance checks stay independent of the depth regression.
 
 Character atlas projection now suppresses isolated axis switches using indexed adjacency and a conservative projected-area threshold. It uses original Sculta code and does not add a parameterization library. Existing overlap and exported GLB/FBX verification remain the acceptance gates.
+
+The closed-lid closing curve averages the upper and lower rest rim depth at each X using original Sculta code. It imports no Blender source and adds no dependency; Blender 5.3.1 (`bpy`) was used only to re-measure the folds independently.
