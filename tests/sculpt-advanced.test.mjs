@@ -586,3 +586,21 @@ test('layer stroke recomposition can update only touched vertices with exact rou
  assert.throws(()=>composeLayerVertices(previous,invalid,Uint32Array.of(0,1)),/invalid sculpt layer/i);
  assert.deepEqual(previous,snapshot);
 });
+
+test('all brush frames respect reflected vertices at coincident XY centers in either axis order',async()=>{
+ const {SCULPT_BRUSH_LIBRARY}=await import('../app/src/main/assets/js/sculpt-brush-library.mjs');
+ const initial=new Float32Array([.2,.1,.03,-.2,.1,.03,.2,-.1,.03,-.2,-.1,.03]);
+ for(const {id:brush} of SCULPT_BRUSH_LIBRARY){
+  const run=symmetry=>{
+   const positions=initial.slice();
+   applySculptBrushSample({positions,stroke:beginSculptStroke(brush),brush,symmetry,
+    center:[0,0,0],normal:[0,0,1],radius:1,strength:.5,grabDelta:[.1,.2,0],
+    neighbors:[[1,2],[0,3],[3,0],[2,1]],vertexNormals:new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1])});
+   return positions;
+  };
+  const p=run(['x','y']);
+  assert.deepEqual(p,run(['y','x']),brush);
+  for(let i=1;i<4;i++)for(let j=0;j<3;j++)
+   assert.equal(p[3*i+j],p[j]*(j<2&&i&(1<<j)?-1:1),brush);
+ }
+});

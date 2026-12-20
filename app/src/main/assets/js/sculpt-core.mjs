@@ -289,6 +289,16 @@ export function applySculptBrushSample({
     if(spatialIndex)dirty.push(vertex);
     onVertexMoved?.(vertex);
   }
+  // Equal weights must choose corresponding frames on reflected vertices.
+  // Compare axis bits in fixed order even when the user enabled Y before X.
+  const frameRank=(sample,point)=>{
+    let rank=0;
+    for(const axis of mirrorAxes){
+      const mirror=(point[axis]<fixedPlane[axis])!==(origin[axis]<mirrorOrigin[axis]);
+      if((sample.signs[axis]<0)!==mirror)rank|=1<<axis;
+    }
+    return rank;
+  };
   const radiusSquared = brushRadius * brushRadius;
   let changedCount = 0;
   for (let i = 0; i < (candidates?.length ?? vertexCount); i += 1) {
@@ -311,7 +321,8 @@ export function applySculptBrushSample({
       if(strip<=0)continue;
       let weight = (falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge)*(stampWeight?stampWeight(sample.signs,dx,dy,dz):alphaWeight(alpha,1-edge))*strip;
       if(weightPower)weight**=weightPower;
-      if (!best || weight > best.weight) best = { ...sample, weight, across, radial };
+      if (!best || weight > best.weight || (weight===best.weight&&frameRank(sample,point)<frameRank(best,point)))
+        best = { ...sample, weight, across, radial };
     }
     if (!best) continue;
     const influence = brushPressure * best.weight * maskWeight;

@@ -469,10 +469,27 @@ const server=http.createServer((req,res)=>{
     await contact('pointerup','pen',80,0);
     const raised=await mesh();
     assert.notDeepEqual(raised,plain);
-    assert.equal(await page.evaluate(()=>{qaRestoreCoincident();return qaCoincidentQueries;}),1);
+    assert.equal(await page.evaluate(()=>{return qaCoincidentQueries;}),1);
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
     await page.tap('#redo-button');assert.deepEqual(await mesh(),raised);
     await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.selectOption('#sculpt-brush','rotate');
+    await contact('pointerdown','pen',81,1);
+    await contact('pointerup','pen',81,0);
+    const rotated=await mesh();
+    assert.notDeepEqual(rotated,plain);
+    const pairs=new Map();
+    for(let i=0;i<plain.p.length;i+=3){
+     const x=plain.p[i],y=plain.p[i+1],key=Math.abs(x)+':'+Math.abs(y);
+     const point=[Math.abs(rotated.p[i]),Math.abs(rotated.p[i+1]),rotated.p[i+2]];
+     if(pairs.has(key))assert.deepEqual(point,pairs.get(key));
+     pairs.set(key,point);
+    }
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.tap('#redo-button');assert.deepEqual(await mesh(),rotated);
+    await page.tap('#undo-button');assert.deepEqual(await mesh(),plain);
+    await page.selectOption('#sculpt-brush','draw');
+    await page.evaluate(()=>qaRestoreCoincident());
     await page.uncheck('#sculpt-symmetry-x');
     await page.uncheck('#sculpt-symmetry-y');
     console.log('PASS coincident mirror stamps share one active dense query and exact history');
