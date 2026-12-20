@@ -51,6 +51,7 @@ export function buildCharacterExport(character) {
   const body = new T.SkinnedMesh(...surface(meshes[0]));
   body.name = meshes[0].name;
   body.userData.scultaAnimationId = 'original-character-body';
+  if(character.spec?.skinAtlas===true)body.userData.scultaSkinAtlas=1;
   body.userData.scultaOriginalRig = rig.bones;
   if(character.facePoints)body.userData.scultaLandmarks=character.facePoints;
   root.add(body);

@@ -97,7 +97,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   function spec(){
     if(!['height','hair-length','hair-density','seed'].every(id=>el(id).reportValidity()&&Number.isFinite(el(id).valueAsNumber)))return null;
     return {
-      name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,detailHands:el('thumbs').checked,
+      name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,detailHands:el('thumbs').checked,skinAtlas:el('atlas').checked,
       proportions:{height:100,...bodyOverrides()},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
       skinTone:el('skin').value,irisColor:el('iris').value,
@@ -106,7 +106,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     };
   }
 
-  const fields=['seed','body','height','thumbs','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
+  const fields=['seed','body','height','thumbs','atlas','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
   const inputs=[...fields,...proportions,...face.map(([,input])=>input)];
   const current=()=>recipe(spec(),el('motion').value);
   const history=recipeHistory(current());
@@ -121,7 +121,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   function apply(saved){
     if(!saved)return;
     const {spec:s,motion}=saved;
-    const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinTone,s.irisColor,
+    const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinAtlas===true,s.skinTone,s.irisColor,
       s.hair.style,s.hair.color,Math.round(s.hair.length*100),s.hair.strands,Math.round(s.hair.curl*100),motion,
       ...proportions.map(input=>s.proportions[input.dataset.bodyProportion]),...face.map(([key])=>Math.round(s.face[key]*100))];
     // Check the entire imported draft before mutating controls or guide edits.

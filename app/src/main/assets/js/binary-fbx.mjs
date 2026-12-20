@@ -1,3 +1,4 @@
+import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
 import {base64ToBytes} from './core.mjs';
@@ -21,7 +22,7 @@ function model(obj){
     vector(name,transform(k,obj[k].toArray())))),field('Culling','CullingOff')];
 }
 
-function geometry(g,materialCount){
+function geometry(g,materialCount,corners){
   const {position,normal,uv,color}=g.attributes;
   const count=g.index?.count??position.count;
   if(count%3||count>1500000) throw Error('FBX needs a smaller triangulated mesh.');
@@ -41,6 +42,10 @@ function geometry(g,materialCount){
     const a=new Float64Array(attr.count*width);
     for(let i=0;i<a.length;i++) a[i]=i%width<attr.itemSize?attr.getComponent(Math.floor(i/width),i%width):1;
     layer(type,'ByVertice','Direct',field(key,a));
+  }
+  if(corners){
+    layer('UV','ByPolygonVertex','IndexToDirect',field('UV',Float64Array.from(corners)),
+      field('UVIndex',Int32Array.from({length:count},(_,i)=>i)));
   }
   const slots=new Int32Array(count/3);
   if(materialCount>1) for(const group of g.groups){
@@ -177,7 +182,9 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     const attrs=g.attributes;
     const components=3+(attrs.normal?3:0)+(attrs.uv?2:0)+(attrs.color?4:0);
     budget(attrs.position.count*components*8+(g.index?.count??attrs.position.count)*4);
-    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length));
+    const corners=skinCorners(obj);
+    if(corners)budget(corners.length*10);
+    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length,corners));
     link(geo,id);
     shapes(obj,geo);
     for(const mat of [obj.material].flat()) link(material(mat),id);

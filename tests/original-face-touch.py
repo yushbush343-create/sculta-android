@@ -42,6 +42,9 @@ try:
             page.locator('#original-face-controls label').filter(has_text=label).locator('input').fill(value)
         page.tap('#original-appearance > summary')
         page.on("dialog", lambda dialog: dialog.accept())
+        atlas = os.getenv('SCULTA_SKIN_GLB')
+        if atlas:
+            page.locator('#original-atlas').check()
         page.tap('#original-create')
         if jaw_fit:
             expect(page.locator('#toast')).to_contain_text('Vertical facial movement limited')
@@ -114,6 +117,19 @@ try:
         weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
         assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth'} <= weights, weights
         body = next(n for n in doc['nodes'] if n.get('name') == 'Body')
+        if atlas:
+            primitive = doc['meshes'][body['mesh']]['primitives'][0]
+            attrs = primitive['attributes']
+            count = doc['accessors'][attrs['POSITION']]['count']
+            for key in ('TEXCOORD_0', 'WEIGHTS_0', 'JOINTS_0'):
+                assert doc['accessors'][attrs[key]]['count'] == count
+            for target in primitive['targets']:
+                assert doc['accessors'][target['POSITION']]['count'] == count
+            assert page.evaluate('''() => {
+                const g=window.testView.modelRoot.getObjectByName('Body').geometry;
+                return g.attributes.uv ? Infinity : g.attributes.position.count;
+            }''') < count
+            Path(atlas).write_bytes(glb)
         if not legacy:
             assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
             assert 'Lips' not in weights

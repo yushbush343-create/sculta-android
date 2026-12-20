@@ -1,3 +1,4 @@
+import {splitSkinForGlb} from './character-skin-uv.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
 import {packMeshRenderIndices,prepareMeshRenderData,enclosesMeshPositions,refitPackedGeometryBounds} from './mesh-render-data.mjs';
@@ -4292,11 +4293,19 @@ export class ScultaViewport {
       if(project&&state) this.projectOutfits.set(object,state);
       if (object.userData.componentOverlay && object.parent && (project||!isFabric(object))) overlays.push({ object, parent: object.parent });
     });
+    const skinCopies=[];
     this.savingWardrobe=true;
     for (const { object, parent } of overlays) parent.remove(object);
     try {
       const result = await new Promise((resolve, reject) => {
         const exporter = project ? this.projectExporter : this.gltfExporter;
+        if(!project)this.modelRoot.traverseVisible(mesh=>{
+          if(!mesh.isSkinnedMesh)return;
+          const copy=splitSkinForGlb(mesh);
+          if(!copy)return;
+          skinCopies.push({mesh,copy,original:mesh.geometry});
+          mesh.geometry=copy;
+        });
         let root=this.modelRoot;
         const animations=project?[...this.importedClips,...stripSources]:report.animations.filter(a=>!studio||!selected||a.name===selected);
         // Flatten an identity loader wrapper only if no animation binds to it.
@@ -4333,6 +4342,10 @@ export class ScultaViewport {
       return bytes;
     } finally {
       for (const { object, parent } of overlays) parent.add(object);
+      for(const {mesh,copy,original} of skinCopies){
+        if(mesh.geometry===copy)mesh.geometry=original;
+        copy.dispose();
+      }
       this.savingWardrobe=false;
       this.projectOutfits=new WeakMap();
     }
