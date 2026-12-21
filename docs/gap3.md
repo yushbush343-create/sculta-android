@@ -560,3 +560,85 @@ Ruling on the child elbow: see the Phase 3 section for `35668b5`. Phase 3 stays 
 - Past 150 degrees, measured on `a331643` (child and average, left elbow and knee, flexion and local z): at 165 degrees every case has 2–4 turned faces and 27–45 limb self-intersection pairs; at 180 degrees 3–6 turned faces, 60–105 pairs, extensor compression, and one collapsed face on the average elbow about local z. Elbows and knees do not flex that far, but generated rigs have no rotation limits, so the editor can pose it. A 180-degree sample would add 32 shapes and exceed the 128-shape cap with facial shapes; limiting rotation is ruled out for hiding defects. Recorded as a Phase 3 limit.
 - Still open: the Tecno Spark 10 Pro review of deep bends and the face (deferred checklist above); matched eye-corner close-ups for the seam closure; the behaviour past 150 degrees above; GPU cost of the bend shapes on a phone; Chromium flows and the editor GLB/FBX bend comparison need rerunning on this commit.
 - Phase 3 is not marked complete. Progress 3/30 (Phases 1, 2 and 4).
+
+### Phase 3 — deep elbow and knee bends: outer bony point (`fd183b2`; fix, not a completion)
+
+- Problem on `450c9a8`: at 135–150 degrees the wide zone rounded the outside of the bend into an even U, so the elbow read as a bent hose. Measured with the support-function silhouette (`scripts/bend-silhouette.mjs`): elbow outer radius at 135/150 degrees was 1.75–3.12 joint radii, and the outer reach at 135|150 degrees was only 0.895–1.129 of its value at 105 degrees.
+- Change (`joint-bends.mjs`, `BEND_APEX`): during the 150-degree bake only, extensor-side vertices are pushed outwards along the bisector of the two bones. The push is a Gaussian across the joint plane (σ 0.9 × joint radius) and grows smoothly from 105 to 150 degrees: `point = apex × ring × clamp((deg − 105) / 45)`. Elbows use 0.6 × joint radius and knees 0.2. The flexor half and the inside crease are left alone. The 60- and 105-degree shapes are unchanged bit for bit, which the tests check. Nothing else changes: vertex count, weights, shape count and names, bend zone, angle weights, rotation limits and project format. Old projects keep the shapes they were saved with; only newly generated bodies get the point.
+- Rejected on the way:
+  - narrowing the outer zone: volume at 150 degrees fell to between −69% and −85%;
+  - σ 0.6: a single-vertex kink at 135 degrees, with a 67–72 degree turn;
+  - knee apex 0.3 or 0.6: sweep jerk 3.8–5.0 mm, over the 3.5 mm bound.
+
+  | 135–150 degrees, child / average / heavy, both elbows and knees, flexion and local z | `450c9a8` | `fd183b2` |
+  |---|---|---|
+  | elbow outer radius at 135/150 degrees, joint radii | 1.75–3.12 | 0.01–2.49 |
+  | outer reach at 135\|150 vs 105 degrees: elbows / knees | 0.895–1.129 / 0.914–1.129 | 1.270–1.614 / 1.060–1.291 |
+  | worst single-vertex silhouette turn, 120–150 degrees | ≤ 52° | ≤ 60° (test bound 65°) |
+  | volume at 150 degrees, flexion: child / average / heavy elbow | −25.1% / −23.8% / −24.4% | −10.0% / −11.3% / −11.7% |
+  | faces under 35% of rest area; intersecting, turned, collapsed or sliver faces, up to 150 degrees | 0 | 0 |
+  | largest sweep second difference (bound 3.5 mm): child / average / heavy, elbow \| knee | — | 2.11 \| 2.60 / 2.66 \| 3.35 / 2.68 \| 3.29 mm |
+
+- Tests added in `tests/joint-bends.test.mjs`. Both fail on `450c9a8` and pass on `fd183b2`.
+  - **Bony point without a kink.** Six presets × four joints, flexion and local z. At 135 and 150 degrees the outer reach must be at least 1.2× its 105-degree value for elbows and at least 1.0× for knees. The worst vertex turn must stay at or under 65° at 120, 135 and 150 degrees.
+  - **Change confined to the 150-degree targets.** The 60- and 105-degree targets must equal the bake with the point turned off, and the 150-degree target may move only extensor-side vertices.
+- Visual evidence, all in `docs/gap3-evidence/deep-bend/`, rendered from actual Sculta geometry with the same camera, scale and lighting before and after:
+  - **Sheets:** `child-elbow.L-flex.png`, `child-elbow.L-z.png`, `heavy-elbow.R-flex.png` and `average-knee.L-flex.png`. Top row is `450c9a8` and bottom row is `fd183b2`. Columns: profile at 120, 135 and 150 degrees (with wireframe), three-quarter at 135 and 150 degrees, then the whole limb at 150 degrees.
+  - **Scrub:** `scrub.mp4` steps the child left elbow in flexion from 90 to 160 degrees in 2-degree steps. `450c9a8` is on the left and `fd183b2` on the right, each in profile and three-quarter view. Reproduce the images with `node scripts/bend-silhouette.mjs --dump DIR --deg 90,92,…,160 child`, then `node scripts/render-bends.mjs DIR OUT child elbow.L flex 120,135,150` (Playwright Chromium; set `CHROMIUM_EXECUTABLE_PATH` if needed).
+  - **What changes by eye:** the profile now shows a rounded olecranon point where it was an even U, and the forearm and upper arm meet the point at different slopes. Knees change only slightly. The inside crease is the same shallow fold as before. At 160 degrees both versions show the forearm crossing the upper arm (next item).
+- Overbend past 150 degrees, measured separately (`node scripts/bend-silhouette.mjs --over child average heavy`, 1-degree steps to 180):
+  - **First limb self-intersection, unchanged by this fix:**
+    - child elbow.L: local z 154°, flexion 158°
+    - child elbow.R: flexion 158°, local z 157°
+    - average elbows: flexion 157°; elbow.L local z 158°; elbow.R local z 153°
+    - heavy elbows: 154–155°
+    - all knees: 154–155°
+  - **Other first defects:**
+    - first turned faces at 161–164°, unchanged;
+    - extensor compression now starts 1–5° later (164–170°);
+    - the collapsed faces the average elbows had at 174–176° are gone, except the average elbow.L about local z, which still has one at 178°.
+  - **At 165 degrees:** 24–46 intersecting pairs and 0–4 turned faces per case.
+  - **Cause:** the angle weights hold the 150-degree shape past 150, so the correction stops following the joint there. A shape baked exactly at the overbent angle keeps the limb intersection-free to 165–170°, but costs volume (child elbow at 165°: −48% in flexion, −71% about local z).
+  - **Rejected fixes:**
+    - a budget-neutral layout of 6 sectors × 4 angles (60, 105, 150, 170) moved the first intersection to 163–171° but broke the 35% area floor and raised the child knee jerk to 3.65 mm;
+    - a fourth angle on 8 sectors needs 128 correctives, over the 128-shape cap once facial shapes are added;
+    - a rotation cap is ruled out.
+  - **Status:** recorded as a remaining Phase 3 limit, not fixed.
+- Editor round trip in Chromium: run `python3 tests/elbow-bend-touch.py` at a 390×844 touch viewport. It creates a fresh child preset, selects `elbow.L`, and keys flexion as `rig-rotate-y` = −deg.
+  - **Timeline keys:** t = 0 s at 0°, t = 1 s at 120°, t = 2 s at 135° and t = 3 s at 150°.
+  - **Rotation check:** compares the evaluated quaternion against rest by angle and axis, not Euler fields. Measured 0, 120.00, 135.00 and 150.00° at the keys, and 60, 127.5 and 142.5° at 0.5, 1.5 and 2.5 s.
+  - **Weight check:** live corrective weights equal `bendWeights`. `Joint_bend_elbow.L_0_150` reads 0, 0.333, 0.667 and 0.944 at the keys.
+  - **Save and reopen:** identical rotations and weights to 1e-6.
+  - **Exports:** GLB and binary FBX from the editor. Set `SCULTA_ELBOW_PROJECT`, `SCULTA_ELBOW_GLB`, `SCULTA_ELBOW_FBX` and `SCULTA_ELBOW_JSON` to keep the outputs.
+  - **Editable QA project:** `docs/gap3-evidence/deep-bend/child-elbow-bends.scultaproject`, with the keys above.
+- Blender 5.3.1 reimport: `python3 tests/elbow-bend-blender.py -- child-elbow.glb child-elbow.fbx child-elbow.json` passes.
+  - Each file has 96 bend shape keys.
+  - The elbow angle is within 0.05° of 120, 135 and 150 at the keyed frames.
+  - Shape key values match the editor within 2e-3.
+  - Per-shape peak ratios match between the two files.
+  - The evaluated world-space skin differs by 0 µm between GLB and FBX at all three poses.
+  - There are no non-adjacent self-intersections on the whole body.
+- Regressions rechecked on `fd183b2`:
+  - `npm run check` passes 1,087/1,087 with none skipped. The WASM is the pinned Rust-fork engine from `scripts/prepare-engine.sh` (SHA-256 `ffbb284c…b800b`, 1,687,683 bytes); the baseline on `450c9a8` was 1,085/1,085.
+  - Chromium flows pass: `tests/original-face-touch.py` (facial animation, reopen, GLB and FBX) and `tests/character-pipeline-touch.py` (rig, IK/FK, playback, reopen and FBX).
+  - Blender checks pass:
+    - `original-face-fbx-blender.py`, including the wave elbow correctives and both lids closing;
+    - `character-deform-fbx-blender.py`, with 17 bones;
+    - `auto-volume-blender.py`: 108/108 corrected poses are free of self-intersection, while linear blending crosses in 61/108. Two corrected poses touch another part, no more than before.
+- Android QA APK, a debug build of this commit (the APK is not committed):
+  - `gradle testDebugUnitTest assembleDebug` passes 6/6 JVM tests.
+  - Signature: `apksigner verify` succeeds with APK Signature Scheme v2, using a fresh debug key, so back up installed projects first.
+  - Alignment: `zipalign -c -P 16 4` passes.
+  - Packaged assets: 165 assets, including `engine/sculta.wasm` (the same SHA as above) and `js/joint-bends.mjs` with `BEND_APEX`.
+  - Package `dev.sculta.mobile` 0.4.3 (code 7); SHA-256 `e01a0b4f…4bae87`.
+- **Not done:** no emulator or Tecno run. The phone review of deep bends uses the QA project above.
+
+### Phase 3 — status after the bony point
+
+- Met with evidence: deep elbow and knee bends to 150 degrees keep an outer point and a shallow crease without kinks, compression, intersection or pops on the tested presets, joints and directions. Editor keys, save and reopen, and GLB/FBX export of the deep poses are verified.
+- Not met or pending:
+  - overbend past about 153–158 degrees (recorded above);
+  - matched eye-corner close-ups for the seam closure;
+  - GPU cost of the bend shapes on a phone;
+  - the Tecno review of deep bends and the face.
+- Phase 3 is not marked complete. Progress 3/30 (Phases 1, 2 and 4).
