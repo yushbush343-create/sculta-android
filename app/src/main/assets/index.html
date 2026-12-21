@@ -263,6 +263,23 @@
           <div class="sculpt-actions"><button id="render-still">Render PNG</button><button id="render-film">Animated PNG</button></div>
           <small id="studio-info" role="status"></small>
         </details>
+        <section class="sculpt-panel" id="uv-tools" aria-label="UV tools">
+          <div class="sculpt-heading"><span>UV TOOLS</span></div>
+          <small>Unwrap models, rigged monsters and R15 characters in one tap. Colors are baked into a texture that Roblox can use. Undo restores the old surface.</small>
+          <label>Map size <select id="atlas-size"><option>256</option><option>512</option><option selected>1024</option></select></label>
+          <div class="sculpt-actions">
+            <button data-atlas="unwrap:all">Unwrap all parts</button><button data-atlas="unwrap:selected">Unwrap selected</button>
+            <button data-atlas="check">Show map + check</button>
+          </div>
+          <label><input type="checkbox" id="atlas-checker"> Checker on model</label>
+          <canvas id="atlas-map" width="512" height="512" hidden aria-label="UV layout preview"></canvas>
+          <p id="atlas-report" role="status"></p>
+          <div class="sculpt-actions">
+            <button data-atlas="template">Save layout PNG</button><button data-atlas="texture">Save texture PNG</button>
+            <button data-atlas="load">Load painted PNG</button>
+          </div>
+          <small>Paint the saved texture in any image app, then load it back. Parts that share a map update together.</small>
+        </section>
         <section class="sculpt-panel" aria-label="UV and texture paint">
           <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
           <button id="uv-capture">Capture bake source</button>

@@ -264,9 +264,13 @@ Choose **Binary FBX · rigs** and open **Export checks**. Select all clips or on
 
 Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibility matrix](docs/EXPORT_AND_STUDIO.md) for limits and independent import tests.
 
+### UV tools
+
+Open the **UV** workspace. **Unwrap all parts** puts every visible part on one map and bakes its colors into a texture, including rigged monsters and R15 characters. Turn on the checker to look for stretching. Save the texture, paint it in any image app, then use **Load painted PNG**. Connected assistants can use `sculta_unwrap` after you approve it.
+
 ### Monsters
 
-Open **Rig → Monsters** and choose Crawler or Hound. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. It has vertex colors but no UVs yet. Connected assistants can use `sculta_monster` after you approve it on the phone.
+Open **Rig → Monsters** and choose Crawler or Hound. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.
 
 ### R15 starters (Phase 37)
 

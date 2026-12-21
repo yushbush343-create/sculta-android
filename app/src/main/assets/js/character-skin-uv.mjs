@@ -96,8 +96,8 @@ function chartProjection(g){
  return result;
 }
 
-const pad=2/1024;
-function place(boxes,scale){
+export const pad=2/1024;
+export function place(boxes,scale){
   let free=[{x:0,y:0,r:1,b:1}];
   const result=[];
   for(const box of boxes){

@@ -124,6 +124,8 @@ export const SCULTA_TOOLS = [
   tool('monster','Replace the scene with a rigged organic monster. size and bulk are percentages. game detail is about 8,500 triangles, high about 17,500.',{
     kind:choice('Crawler','Hound'),size:{type:'integer',minimum:50,maximum:200},bulk:{type:'integer',minimum:75,maximum:130},
     detail:choice('game','high'),skin:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}},['kind','size','bulk','detail']),
+  tool('unwrap','Unwrap the selected mesh, or all visible parts onto one shared map, and bake their colors into a base color texture. Works on rigged meshes. Replaces existing UVs.',{
+    target:choice('selected','all'),size:{type:'integer',enum:[256,512,1024]}}),
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);
@@ -207,6 +209,8 @@ export async function executeScultaTool(name, args = {}, context) {
       return context.undo();
     case 'sculta_blocky_character':
       return context.blockyCharacter(args);
+    case 'sculta_unwrap':
+      return context.unwrap(args);
     case 'sculta_monster':
       return context.monster(args);
     default:

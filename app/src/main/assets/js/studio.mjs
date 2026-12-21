@@ -138,7 +138,7 @@ export class Studio {
     this.skin.sync(this.view.modelRoot,this.options.skin);
     const weights=this.view.weights;
     if(weights) return weights.preview(()=>renderPreview(this.view,null));
-    renderPreview(this.view,this.modes[this.options.mode]);
+    renderPreview(this.view,this.view.uvChecker??this.modes[this.options.mode]);
   }
 
   dispose() {

@@ -13,7 +13,7 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | 1 | High-quality base mesh generation | 3 | partial — old Phase 3 evidence carries; open items listed under "status after the bony point" |
 | 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | partial — four styles built, integrated and verified in software; Studio import and phone run open (see "Revised Phase 2") |
 | 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | partial — 1 and 2 verified; skeleton landmarks open |
-| 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | partial — Crawler and Hound generated, rigged and verified in software; textures, Studio and phone open (see "Revised Phase 4") |
+| 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | partial — Crawler and Hound generated, rigged and verified in software; Studio and phone open (see "Revised Phase 4") |
 | 5 | Horror creature and ghost generation | — | not started |
 | 6 | Nonhuman anatomical structures | — | not started |
 | 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
@@ -119,7 +119,8 @@ Kinds: Crawler (gaunt, four long limbs, 19 bones; the "four-legged crawling mons
 - [x] Teeth, claws and horns start under the skin; eyes touch their sockets.
 - [x] Thirteen poses per kind at up to about 34° keep inverted and overstretched triangles at or below 0.2%. Larger ranges are not tested.
 - [x] Editor, cancel, project reopen, keyed animation, GLB and FBX export, and the reviewed MCP tool `sculta_monster`.
-- [ ] UVs and textures. The skin has vertex colors only, so preflight still warns "No UV coordinates".
+- [x] UVs and a base color texture, through the UV tools below. A new monster still starts with vertex colors until you tap **Unwrap all parts**.
+- [ ] Normal and roughness detail (Gap 4).
 - [ ] Roblox Studio import and playback.
 - [ ] Physical Tecno Spark 10 Pro run, including build time.
 
@@ -133,6 +134,32 @@ Evidence, by environment:
 - Not run: emulator, physical phone, Roblox Studio, native Rust suites (no Rust changed).
 
 Renders from `scripts/render-monster.py`: [high](gap3-evidence/monster/high.png), [game](gap3-evidence/monster/game.png), [editor](gap3-evidence/monster/editor-hound.png). Visual review: silhouettes, faces and ribs read well. Weak points are the smooth, slightly clay-like skin (needs normal and color maps, Gap 4), rounded elbow and knee tops on the Crawler, and rib and nostril detail softening at game budget.
+
+### UV tools for rigged and static models (owner request, 2026-12-22)
+
+UV work belongs to Gap 4. The owner asked for this tool now, so only this slice of Gap 4 was started. The existing UV and paint panel refuses rigged meshes, and its unwrapper gave the Crawler's three parts 820 islands with about 20% body coverage and four overlapping pairs.
+
+`atlas.mjs` merges faces into nearly flat islands (cheapest merge first, never across a right-angle edge), flattens each on its own plane, splits any overlap, and packs all parts onto one map with the existing skin atlas packer. `uv-tools.mjs` adds the panel in the UV and Paint workspaces.
+
+- [x] One tap for all visible parts or the selected mesh. Rigged parts keep their weights, normals and animation.
+- [x] Material color, vertex colors and any existing base color texture are baked into the new map, so the model looks the same. Vertex colors are then removed, because importers would multiply them again.
+- [x] Checker on the model. It is applied only while drawing, so it cannot reach an export.
+- [x] Layout preview, overlap check, layout PNG, texture PNG, and loading a painted PNG back onto every part that shares the map.
+- [x] Undo and redo, project reopen, GLB, FBX and the reviewed MCP tool `sculta_unwrap`.
+
+| Model | Islands | Map used |
+|---|---|---|
+| Crawler, game | 329 | 44% |
+| Hound, high | 289 | 44% |
+| Brute, 15 parts | 258 | 85% |
+
+The island limit in `tests/atlas.test.mjs` was first guessed at 260 and raised to 350 for monsters after tuning showed fewer islands cost map coverage.
+
+Evidence: `npm run check` 1,114/1,114, 0 skipped. `tests/uv-tools-touch.py` passes in Chromium at phone size, and the monster, blocky, R15, PBR, history and workspace touch tests still pass. `tests/uv-tools-blender.py` in Blender 5.3.1 confirms UVs in range, an intact rig and one embedded picture in each of two GLB and two FBX files. [Screens](gap3-evidence/uv-tools/overview.png).
+
+Not verified: Roblox Studio, physical phone, unwrap time on the Helio G88 (0.7–0.9 s here, on the main thread).
+
+Limits: up to 40,000 triangles at a time. Meshes with shape keys, multiple materials, PBR maps, modifiers, sculpt levels, layers, masks or face sets are skipped with a reason. No manual seams on rigged meshes. Sculta's painter still works on static meshes only; paint rigged textures in another app and load them back.
 
 ## Original requirements
 

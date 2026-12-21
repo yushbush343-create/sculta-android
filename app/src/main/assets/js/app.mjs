@@ -847,6 +847,11 @@ const mcpContext = {
       return {success:true,name:root.name,revision:currentRevision,...inspectR15(viewport.modelRoot)};
     }finally{disposeStarter(root);}
   },
+  unwrap(args) {
+    const result=quickUnwrap(viewport,args);
+    scheduleCheckpoint();
+    return {success:true,...result};
+  },
   async monster(args) {
     const {root,animation}=await monster(args);
     try{
@@ -1937,7 +1942,9 @@ el('cage-rest-copy').onclick=()=>{
 };
 
 import {bindTexture} from './texture-editor.mjs';
+import {bindUvTools,quickUnwrap} from './uv-tools.mjs';
 bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
+bindUvTools(()=>viewport,scheduleCheckpoint,notify);
 el('uv-open').addEventListener('click',()=>{
   if(viewport?.paint && ['clay','solid'].includes(el('studio-mode').value)) {
     el('studio-mode').value='material';

@@ -2274,6 +2274,38 @@ export class ScultaViewport {
     this.selectionBox.update();
   }
 
+  // Swap whole geometry and material pairs as one undo step. Prior buffers stay alive in history.
+  swapSurfaces(next,record=true) {
+    const entry={kind:'surface',hadEdits:this.hasEdits,items:next.map(({mesh})=>({mesh,geometry:mesh.geometry,material:mesh.material}))};
+    for(const {mesh,geometry,material} of next){
+      if(geometry!==mesh.geometry&&!mesh.isSkinnedMesh){
+        const positions=geometry.attributes.position.array,indices=geometry.index.array;
+        this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
+        this.baseMeshesByObject.set(mesh.uuid,{positions:new Float32Array(positions),indices:new Uint32Array(indices)});
+      }
+      mesh.geometry=geometry;
+      mesh.material=material;
+    }
+    if(record){this.editHistory.push(entry);this.trimEditHistory();}
+    this.hasEdits=true;
+    this.selectionBox?.update();
+    this.onEditChange(this.describeEditState());
+    return entry;
+  }
+
+  // A shared atlas has one texture on several parts. Replace it everywhere it is used.
+  replaceSharedMap(texture) {
+    const map=this.selectedObject.material.map,users=[];
+    this.modelRoot.traverse(m=>{if(m.isMesh&&!Array.isArray(m.material)&&m.material.map===map)users.push(m);});
+    if(users.length<2) return false;
+    const copies=new Map();
+    this.swapSurfaces(users.map(mesh=>{
+      if(!copies.has(mesh.material)){const m=mesh.material.clone();m.map=texture;copies.set(mesh.material,m);}
+      return {mesh,geometry:mesh.geometry,material:copies.get(mesh.material)};
+    }));
+    return true;
+  }
+
   installUV(mesh,uv) {
     requireBaked(mesh);
     const old=mesh.geometry;
@@ -2847,6 +2879,7 @@ export class ScultaViewport {
     texture.colorSpace = ['map','emissiveMap'].includes(slot)?THREE.SRGBColorSpace:THREE.NoColorSpace;
     texture.flipY = false;
     texture.needsUpdate = true;
+    if(slot==='map'&&mesh.material.map&&this.replaceSharedMap(texture)) return this.describeMaterial();
     this.recordMaterialHistory(mesh);
     for (const material of this.standardMaterials(mesh)) {
       material[slot] = texture;
@@ -3730,6 +3763,15 @@ export class ScultaViewport {
       this.hasEdits=undo?entry.hadEdits:true;
       this.refreshRemeshSelection(undo?entry.previous:entry.mesh,false);
       if(entry.rig){this.applyAnimationPose(this.animationCurrentTime);this.onAnimationChange(this.describeAnimation());}
+      return true;
+    }
+    if (entry.kind === 'surface') {
+      if(entry.items.some(({mesh})=>this.modelRoot?.getObjectById(mesh.id)!==mesh)) throw Error('Restore the affected parts first.');
+      source.pop();
+      const inverse=this.swapSurfaces(entry.items,false);
+      destination.push(stamp(inverse,entry));
+      this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);
+      this.onEditChange(this.describeEditState());
       return true;
     }
     if (entry.kind === 'remesh') {
