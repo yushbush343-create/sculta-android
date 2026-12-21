@@ -97,3 +97,18 @@ test('exported clips carry corrective weights from imported motion and editable 
   const t2=clips(view2).flatMap(c=>c.tracks).find(t=>t.name===mesh.uuid+'.morphTargetInfluences');
   assert.ok(t2&&Math.abs(t2.values[(t2.times.length-1)*n+slot]-1)<1e-5,'editable bend drives the exported corrective');
 });
+
+test('the headless FBX path adds correctives and bakes their weights from the clip',async()=>{
+  const {exportCharacterBinaryFbx}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+  const character=animateCharacter(rigCharacter(createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}})));
+  const plain=buildCharacterExport(character);
+  assert.equal(plain.root.getObjectByName('Body').morphTargetInfluences,undefined,'the editor path stays without shapes');
+  const {root,clips}=buildCharacterExport(character,{correctives:true}),mesh=root.getObjectByName('Body');
+  assert.deepEqual(Object.keys(mesh.morphTargetDictionary),['elbow.L','elbow.R','knee.L','knee.R'].map(autoVolumeName));
+  const elbow=clips[0].tracks.find(t=>t.name===`${mesh.uuid}.morphTargetInfluences[${autoVolumeName('elbow.L')}]`);
+  // The stock wave swings the left forearm by 0.5 radian: 28.6 / 90 of full weight.
+  assert.ok(elbow&&Math.abs(Math.max(...elbow.values)-.5/(Math.PI/2))<1e-3,'wave drives the elbow corrective');
+  assert.ok(!clips[0].tracks.some(t=>t.name.includes(autoVolumeName('knee.L'))),'still knees add nothing');
+  const bytes=new TextDecoder('latin1').decode(exportCharacterBinaryFbx(character));
+  assert.ok(bytes.includes('Joint_volume_elbow.L'),'FBX carries the corrective channel');
+});

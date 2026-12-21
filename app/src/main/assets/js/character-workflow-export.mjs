@@ -3,6 +3,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import { markOriginalFaceDetail } from './original-face-motion.mjs';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
+import { addAutoVolumes, autoVolumeWeight, autoVolumeName } from './limb.mjs';
 
 function surface({ positions, indices, material, uvs, colors, name, scalpBase }) {
   const geometry = new T.BufferGeometry();
@@ -39,7 +40,9 @@ function surface({ positions, indices, material, uvs, colors, name, scalpBase })
   return [geometry, mat];
 }
 
-export function buildCharacterExport(character) {
+// `correctives` adds the elbow and knee bend shapes and bakes their weights
+// into the clip, as the editor does for a freshly generated character.
+export function buildCharacterExport(character, { correctives = false } = {}) {
   const { rig, influences, clip, meshes } = character;
   if (!rig || !clip) throw new Error('Rig and animate the character before exporting.');
   const frameCount = Math.ceil(clip.duration * 30);
@@ -71,6 +74,7 @@ export function buildCharacterExport(character) {
   }
   root.updateMatrixWorld(true);
   body.bind(new T.Skeleton([...bones.values()]));
+  if (correctives) addAutoVolumes(body, { bones, rig: { bones: rig.bones } });
 
   for (const mesh of meshes.slice(1)) {
     const part = new T.Mesh(...surface(mesh));
@@ -103,11 +107,18 @@ export function buildCharacterExport(character) {
     ]) {
       tracks.push(new Track(`${bone.uuid}.${property}`, times, poses.flatMap(p => p[property])));
     }
+    const config = body.userData.scultaVolumes?.find(c => c.id === editable.track.objectId);
+    if (config) {
+      const rest = rig.bones.find(b => b.id === config.id), q = new T.Quaternion();
+      const values = poses.map(p => autoVolumeWeight(config, rest, q.fromArray(p.quaternion)));
+      if (values.some(Boolean)) tracks.push(new T.NumberKeyframeTrack(
+        `${body.uuid}.morphTargetInfluences[${autoVolumeName(config.id)}]`, times, values));
+    }
   }
   return { root, clips: [new T.AnimationClip(clip.name, clip.duration, tracks)] };
 }
 
 export function exportCharacterBinaryFbx(character, options) {
-  const { root, clips } = buildCharacterExport(character);
+  const { root, clips } = buildCharacterExport(character, { correctives: true });
   return binaryFbx(root, clips, options);
 }
