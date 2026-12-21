@@ -2,6 +2,41 @@
 
 Development stays on `gap3`. Base and last verified Gap 2 commit is `dd86dcd634031c170ef0da55048c80be91ee90bc`. Use `git log -1 --format=%H -- docs/gap3.md` for the latest verified batch including this file.
 
+## Revised scope — Roblox-focused (adopted 2026-12-21)
+
+The owner's revised master prompt narrows Sculta to Roblox asset production. Gap 3 now has 15 phases. The 30-phase plan below stays as the historical record; its evidence is kept and nothing is marked done by being remapped. Gaps 4–12 are planning only on this branch.
+
+Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, with the pinned Rust-fork WASM (SHA-256 `ffbb284c…b800b`) built by `scripts/prepare-engine.sh` in this container. No APK, emulator, phone or Studio run for this entry.
+
+| # | Revised phase | Old phases mapped | Status |
+|---|---|---|---|
+| 1 | High-quality base mesh generation | 3 | partial — old Phase 3 evidence carries; open items listed under "status after the bony point" |
+| 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | not started for Gap 3; R15 bounds/validator exist |
+| 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | partial — 1 and 2 verified; skeleton landmarks open |
+| 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | not started |
+| 5 | Horror creature and ghost generation | — | not started |
+| 6 | Nonhuman anatomical structures | — | not started |
+| 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
+| 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | not started |
+| 9 | Detailed faces, eyes and mouths | 9, 10, 11, 12, 13, 15 | partial — eyelid and mouth work in old Phase 3; teeth/tongue fit open |
+| 10 | Customizable body proportions | 4, 5 | old Phase 4 verified; re-check on revised presets pending |
+| 11 | Scars, wrinkles and surface details | 16 (geometry part; texture part moves to Gap 4) | not started |
+| 12 | Basic clothing and damaged clothing | 24, 25 | partial code in `clothing.mjs`; damaged clothing not started |
+| 13 | Optimized hair and hair cards (optional) | 17, 18, 19 (cards only) | optional; `generateCards` exists, not verified in this scope |
+| 14 | Creature presets and mesh optimization | — | not started |
+| 15 | Complete asset and Roblox validation | 28, 29, 30 | not started; needs Studio import evidence |
+
+Old phases outside the revised Gap 3 scope (kept, not deleted, not claimed):
+
+- 20 hair motion, 21 muscle motion, 26 cloth simulation — deferred (cinematic simulation; prompt §4).
+- 22 skin deformation and 23 correctives — move to Gap 5 (rigging: skin weights, practical corrective deformation). Existing bend correctives, the bony point and their tests stay as regression coverage.
+- 27 mobile interface — moves to Gap 11.
+- 7 muscle anatomy as simulation — deferred; only visible surface form stays in revised Phase 3.
+
+Joint deformation scope (prompt §4): medically exact elbow/knee deformation is no longer a release gate. Recorded supported range: elbow and knee to 150° on the tested presets (see bony-point section). Recorded limit: overbend past about 153–158°, now classified as out of scope (extreme bending) unless a required asset needs it. No test was loosened; the historical bend tests still run. Blocky assets use rigid segmented rigs; organic characters use skeletal skinning.
+
+Revised progress: 0/15 phases complete. Phase 10 has carried evidence awaiting re-check.
+
 ## Original requirements
 
 - [ ] Realistic human anatomy generation
