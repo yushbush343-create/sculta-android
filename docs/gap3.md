@@ -50,6 +50,7 @@ Revised progress: 0/15 phases complete. Phase 10 has carried evidence awaiting r
   - "open or non-manifold edges" on Body and the face parts, from the eye and mouth openings and the separate eye/mouth shells;
   - Studio morph playback unverified (96 shapes).
   Each needs a decision about what a game-ready default is before it is changed.
+- Owner decision (2026-12-21): skin UVs stay opt-in. The "No UV coordinates" Studio warning on a default character is expected and is not a defect; turn on the skin atlas for textured Roblox exports.
 
 ## Original requirements
 
