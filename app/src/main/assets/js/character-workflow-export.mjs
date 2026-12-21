@@ -72,8 +72,14 @@ export function buildCharacterExport(character, { correctives = false } = {}) {
     (parentId ? bones.get(parentId) : body).add(bone);
     bones.set(id, bone);
   }
+  // Studio drops influence on the root bone, so the weighted hips hang under an empty Root at the origin.
+  // Appended last so existing skin indices stay valid.
+  const rootBone = new T.Bone();
+  rootBone.name = 'Root';
+  body.add(rootBone);
+  for (const bone of bones.values()) if (bone.parent === body) rootBone.add(bone);
   root.updateMatrixWorld(true);
-  body.bind(new T.Skeleton([...bones.values()]));
+  body.bind(new T.Skeleton([...bones.values(), rootBone]));
   if (correctives) addAutoVolumes(body, { bones, rig: { bones: rig.bones } });
 
   for (const mesh of meshes.slice(1)) {

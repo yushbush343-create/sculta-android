@@ -17,7 +17,7 @@ test('the reopened character exports a named, weighted skeleton with its own ani
   }
   const { root, clips } = buildCharacterExport(c);
   const body = root.getObjectByName('Body');
-  assert.equal(body.skeleton.bones.length, 17);
+  assert.equal(body.skeleton.bones.length, 18); // 17 rig bones + unweighted Root
   assert.equal(body.geometry.attributes.skinWeight.count, c.influences.length);
   assert.equal(root.getObjectByName('Hair').parent.name, 'head');
   for (const name of ['Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth']) {

@@ -37,6 +37,20 @@ Joint deformation scope (prompt §4): medically exact elbow/knee deformation is 
 
 Revised progress: 0/15 phases complete. Phase 10 has carried evidence awaiting re-check.
 
+### Revised Phase 1 — unweighted Root bone for Studio (fix; not a phase completion)
+
+- Defect: the generated character's root bone was `hips`, at hip height, carrying skin weight on 185 of 1,778 body vertices (average preset). Roblox's rigging guide ([rig a humanoid model](https://create.roblox.com/docs/art/modeling/rig-a-humanoid-model)) says the Root and HumanoidRootNode parent bones "should not have any influences applied to them. Any added influences are dropped when importing into Studio." Sculta's own Studio preflight already warned "Root pivot is off the origin" and "Root has skin influence".
+- Fix: `buildCharacterExport` (used by the editor's Create button and by the headless GLB/FBX export) adds an empty `Root` bone at the origin and parents `hips` under it. It is appended last in the skeleton, so the existing skin indices and animation tracks are unchanged.
+- Test first: `tests/character-studio-root.test.mjs` (average and child) failed before the change and passes after. It checks for a single top bone named `Root` at the origin, no weight on it, and no root warning from the Studio preflight. `tests/character-binary-fbx.test.mjs` now expects 18 bones (17 rig bones plus Root).
+- Regression: `npm run check` 1,089/1,089 pass, 0 skipped, with the pinned fork WASM.
+- Independent check: a GLB written by three's GLTFExporter was parsed by a stand-alone Python reader that doesn't use three.js. It has 18 skin joints, the only top joint is `Root` with translation (0, 0, 0), and 0 of 1,778 body vertices carry `Root` weight.
+- Not verified: Roblox Studio import and playback (no Studio here); Blender reopen (not installed in this container). Projects saved before this change keep the old hierarchy until the character is generated again.
+- Other Studio preflight warnings on the generated character, recorded as open Phase 1 items rather than fixed here:
+  - "No UV coordinates" on Body and the face parts, because the skin UVs are opt-in;
+  - "open or non-manifold edges" on Body and the face parts, from the eye and mouth openings and the separate eye/mouth shells;
+  - Studio morph playback unverified (96 shapes).
+  Each needs a decision about what a game-ready default is before it is changed.
+
 ## Original requirements
 
 - [ ] Realistic human anatomy generation
