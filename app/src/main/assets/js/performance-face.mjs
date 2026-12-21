@@ -12,7 +12,8 @@ export function validPoints(m){
 // A thin sliver can invert under a sub-millimetre move. Damp the motion of the
 // vertices of any triangle that would invert, or keep under 10% of its rest
 // area, at half or full weight. Safe targets are left untouched.
-export function keepOrientation(g,target,floor=.1){
+// `fixed` vertices keep their motion (an exact eyelid closure, for example).
+export function keepOrientation(g,target,floor=.1,fixed=null){
   const p=g.attributes.position,ix=g.index,d=target.array,tris=[];
   const at=(v,k,w)=>p.getComponent(v,k)+w*d[3*v+k];
   const normal=(t,w)=>{
@@ -32,7 +33,9 @@ export function keepOrientation(g,target,floor=.1){
       if(n0.reduce((s,x,j)=>s+x*n[j],0)<floor*rest)t.forEach(v=>damp.add(v));
     }
     if(!damp.size)return;
-    for(const v of damp)for(let k=0;k<3;k++)d[3*v+k]*=.85;
+    let moved=false;
+    for(const v of damp)if(!fixed?.has(v)){for(let k=0;k<3;k++)d[3*v+k]*=.85;moved=true;}
+    if(!moved)return;
   }
 }
 
@@ -141,8 +144,15 @@ export function deltas(g,marks){
       }
     }
   }
-  // The blink targets keep their exact closure; brow and mouth must not invert.
-  if(g.index)for(const t of out.slice(2))keepOrientation(g,t);
+  // Brow and mouth must not invert. The blinks keep their exact rim and
+  // support motion but must not flip the skin around them either: with a
+  // fully raised brow the generic blink lifted the nose bridge until a
+  // triangle there turned over.
+  if(g.index){
+    for(const t of out.slice(2))keepOrientation(g,t);
+    for(const side of [0,1])keepOrientation(g,out[side],.1,
+      new Set([...(marks.eyeRims?.[side]??[]),...(marks.eyeSupports?.[side]??[]).flat()]));
+  }
   if(out.some(t=>!t.array.some(x=>Math.abs(x)>1e-8)))
     throw Error('Some features lack vertices. Adjust landmarks or subdivide the face.');
   return out;

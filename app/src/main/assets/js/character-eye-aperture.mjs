@@ -20,6 +20,15 @@ export function eyeApertures(positions,indices,head,points,face,firstVertex) {
       const x=cx+dx/r,y=cy+dy/r,z=faceDepth(positions,indices,x,y);
       return [x,y,(Number.isFinite(z)?z:cz)+.004*headH];
     });
+    // Put the outer corner's rim vertex on the closing line, so the lids meet
+    // at a shared lateral canthus instead of collapsing a triangle across it.
+    // The nasal corner already closes well and keeps its rim.
+    const line=cy-.008*points.fitScale,mid=(points.left[0]+points.right[0])/2;
+    for(const pick of [Math.abs(points.left[0]-mid)>0&&cx<mid?Math.min:Math.max]){
+      const end=pick(...inner.map(q=>q[0])),k=inner.findIndex(q=>q[0]===end);
+      const x=cx+Math.sign(end-cx)*rx*Math.sqrt(Math.max(0,1-((line-cy)/ry)**2)),z=faceDepth(positions,indices,x,line);
+      inner[k]=[x,line,(Number.isFinite(z)?z:cz)+.004*headH];
+    }
     const area=([ax,ay],[bx,by],[cx,cy])=>(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
     const point=i=>positions.subarray(i*3,i*3+3);
     for(let i=0;i<ring.length;i++){

@@ -47,6 +47,6 @@ with open(sys.argv[sys.argv.index('--') + 1], encoding='utf-8') as samples:
 assert seen == 48, seen
 print(f'{seen} closures: nose corner fold mean {corner_sum / seen:.1f} max {corner_max:.1f}; '
       f'worst added fold mean {worst_sum / seen:.1f} max {worst_max:.1f} deg (Blender {bpy.app.version_string})')
-assert corner_max < 75 and corner_sum / seen < 55, 'nose corner fold too sharp'
-assert worst_max < 110 and worst_sum / seen < 75, 'blink adds too sharp a fold'
+assert corner_max < 60 and corner_sum / seen < 42, 'nose corner fold too sharp'
+assert worst_max < 70 and worst_sum / seen < 52, 'blink adds too sharp a fold'
 print('PASS Blender confirms bounded closed-lid folds')

@@ -446,3 +446,21 @@ Verified independently at `3ca80a82cda786480c10ead4a8f809006ebf18a8`, after the 
 ### Phase 3 — child elbow at 120 degrees: cause recorded
 
 - With correctives the child preset keeps 6 compressed faces at a 120-degree local-z elbow bend (3 in anatomical flexion); adults keep 1. All of them lie in the band between the ring of vertices at the elbow joint and the next ring about 30 mm down the forearm, on the fold side. Widening the corrective (spread 1.5, the validated maximum) only reaches 5. On the short child arm that single band spans the whole inner crease, so it folds below 35% of its rest area. Fixing it needs an extra edge loop at elbows (and likely knees) in the body generator, which changes every character's vertex count, weights, UV atlas and test fingerprints; not done without the owner's approval.
+
+### Phase 3 — outer eye corner on the closing line
+
+- `character-eye-aperture.mjs` now puts the outer corner's rim vertex on the closing line (on the eye ellipse, at the skin depth there). The upper and lower lids then meet at a shared outer corner instead of collapsing a triangle across it. The nose-side corner already closed well and keeps its rim. This supersedes the "+1 outer corner" limitation recorded in the two sections above; the earlier failed snap moved both corners.
+- `node scripts/character-lid-crease.mjs`, 48 closures: worst single fold 105.3 -> 59.7 degrees; mean worst added fold 55.5 -> 48.8; p95 19.9 -> 20.3; nose corner unchanged (mean 39.8, max 56.2); rim gap at closure 0. `tests/character-lid-crease.test.mjs` and `tests/character-lid-blender.py` now bound every closure's worst fold below 70 and the mean below 52; both fail on the previous code.
+- Side effect, wanted: fewer faces need the blink-safety backoff of head-grid edits. Kept grid influence for a fully raised brow 0.66 -> 0.77, and for the jaw-fit face with raised brow 0.69 -> 0.88 (other backoff cases unchanged). A new test pins both.
+- Bug found and fixed on the way: keeping more of the raised brow let the generic blink lift the nose-bridge skin until one triangle turned over (Blender lid check on the jaw-fit editor FBX: Blink L, triangle 2946). The blinks now run the same flip guard as brow and mouth shapes, with the eye rims and support rows exempt so the exact closure is untouched. On the default face it changes no vertex.
+- Visual (Chromium editor viewport, 344x301 capture, Blink L at the 0.5 s frame): the open eye gets a pointed outer corner on the lid line; on the closed default face one thin dark sliver replaces the earlier light wedge below the outer corner. Neither is visible at normal editor zoom, and the hard line across the closed lid is slightly softer.
+- Verification: `npm run check` 1,075/1,075 on the pinned Rust WASM; Blender lid table, 24 rest-skin intersection checks, mouth folds, and the 48 posed auto-volume skins pass; Chromium face flows (jaw-fit, connected, legacy) pass with outward lid triangles in each FBX and the wave elbow corrective at 0.318; body pipeline and 17-bone deform pass.
+
+### Phase 3 — child elbow: extra joint loops rejected, contact limit recorded
+
+- Extra edge loops at elbows and knees (one more arm station at the elbow, the thumb row moved to match, leg spans [4,2,3]) made bends worse: child elbow compressed faces at 120 degrees 6 -> 11, knees 2 -> 5–6. Reverted; the body mesh is unchanged.
+- A stronger corrective (1.3x and 1.6x strength) makes limbs intersect themselves at 120 degrees, including the child's own elbow at 1.3x (Blender BVH check). So the 6 compressed faces on the child elbow are where forearm meets upper arm on a short limb, not a missing correction. Recorded as a Phase 3 limit; anatomical contact handling belongs with the roadmap's corrective and collision work (Phases 21–23).
+
+### Phase 3 — status after this batch
+
+- Not complete. Open: the child-elbow contact limit above, bends past 135 degrees deform as uncorrected skin (by design, to stay intersection-free), and no emulator or physical-device review has happened.
