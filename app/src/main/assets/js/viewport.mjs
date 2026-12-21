@@ -16,7 +16,8 @@ import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
-import {driveVolume,validVolumeAxis,validVolumeSpread,addAutoVolumes,autoVolumeName} from './limb.mjs';
+import {driveVolume,validVolumeAxis,validVolumeSpread,addAutoVolumes,validAutoVolume} from './limb.mjs';
+import {sparseMorphs} from './sparse-morphs.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -270,9 +271,9 @@ export class ScultaViewport {
         const accessor=writer.processAccessor(tangent,g);
         for(const primitive of definition.primitives) primitive.attributes.TANGENT=accessor;
       }
-    }));
+    })).register(sparseMorphs);
     this.projectOutfits=new WeakMap();
-    this.projectExporter = new GLTFExporter().register(() => ({
+    this.projectExporter = new GLTFExporter().register(sparseMorphs).register(() => ({
       writeNode: (object, node) => {
         if(!object.visible)node.extras={...node.extras,scultaHidden:true};
         const wardrobe=this.projectOutfits.get(object);
@@ -1966,9 +1967,8 @@ export class ScultaViewport {
       const volumes=mesh.userData.scultaVolumes;
       if(!project) delete mesh.userData.scultaVolumes;
       else if(volumes!==undefined&&(!mesh.isSkinnedMesh||!Array.isArray(volumes)||!volumes.length||volumes.length>4||
-        mesh.userData.scultaVolume!==undefined||volumes.some(c=>typeof c?.id!=='string'||!Number.isFinite(c.amount)||
-        c.amount<0||c.amount>1||!validVolumeAxis(c.axis)||c.spread!==undefined&&!validVolumeSpread(c.spread)||
-        !Number.isInteger(mesh.morphTargetDictionary?.[autoVolumeName(c.id)])))) throw Error('Invalid joint corrective.');
+        mesh.userData.scultaVolume!==undefined||new Set(volumes.map(c=>c?.id)).size!==volumes.length||
+        volumes.some(c=>!validAutoVolume(c,mesh)))) throw Error('Invalid joint corrective.');
       const volume=mesh.userData.scultaVolume;
       if(!project) delete mesh.userData.scultaVolume;
       else if(volume!==undefined&&(!mesh.isSkinnedMesh||mesh.morphTargetDictionary?.Joint_volume!==0||
@@ -3543,7 +3543,7 @@ export class ScultaViewport {
       for(let i=0;i<count;i++)weights[(i*2+1)*count+i]=1;
       const track=new THREE.NumberKeyframeTrack(result.uuid+'.morphTargetInfluences',times,weights);
       const clip=new THREE.AnimationClip(name+' preview',count,[track]);
-      const bytes=format==='fbx'?binaryFbx(result,[clip]):new Uint8Array(await new GLTFExporter().parseAsync(result,{binary:true,animations:[clip]}));
+      const bytes=format==='fbx'?binaryFbx(result,[clip]):new Uint8Array(await new GLTFExporter().register(sparseMorphs).parseAsync(result,{binary:true,animations:[clip]}));
       if(bytes.byteLength>25*1024*1024)throw Error('Shape preview exceeds the mobile export limit.');
       return {name,bytes,count};
     }finally{disposeObject(result);}
@@ -4356,8 +4356,12 @@ export class ScultaViewport {
       if(!project) {
         const doc=verifyBytes(bytes,'glb');
         const expected=report.animations.filter(a=>!studio||!selected||a.name===selected);
+        // GLTFExporter merges one mesh's per-shape weight tracks into a
+        // single weights channel (bend shapes use one track per shape).
+        const channels=clip=>new Set(clip.tracks.map(t=>{const b=THREE.PropertyBinding.parseTrackName(t.name);
+          return b.propertyName==='morphTargetInfluences'?`${b.nodeName}.weights`:t.name;})).size;
         if((doc.animations?.length||0)!==expected.length ||
-           expected.some((clip,i)=>clip.tracks.length!==doc.animations[i].channels.length))
+           expected.some((clip,i)=>channels(clip)!==doc.animations[i].channels.length))
           throw Error('Animation channels missing from export. Save a project and check hidden targets.');
       }
       return bytes;

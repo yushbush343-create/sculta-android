@@ -59,6 +59,32 @@ function loft(points,radii,spans,{capEnd=false,omit=null}={}){
   }
   return {positions,indices};
 }
+// Edge loops around one knot of a loft (an elbow or knee) at signed
+// multiples of the joint radius along the adjacent spans. Radii are
+// interpolated along each span, so the rest surface is unchanged; the joint
+// gains loops to bend over, and the far part of each span keeps its steps.
+function jointLoops(points,radii,spans,knot,multiples){
+  const pair=r=>Array.isArray(r)?r:[r,r],lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+  const r=pair(radii[knot]),delta=.6*(r[0]+r[1])/2;
+  const P=points.slice(0,knot),R=radii.slice(0,knot),S=spans.slice(0,knot-1);
+  const length=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  const before=multiples.filter(m=>m<0).sort((a,b)=>a-b).map(m=>-m*delta)
+    .filter(d=>d<.75*length(points[knot-1],points[knot]));
+  const after=multiples.filter(m=>m>0).sort((a,b)=>a-b).map(m=>m*delta)
+    .filter(d=>d<.75*length(points[knot],points[knot+1]));
+  // span knot-1 -> knot (P already ends with knot-1)
+  const lenA=length(points[knot-1],points[knot]);
+  before.forEach((d,i)=>{const t=1-d/lenA;P.push(lerp(points[knot-1],points[knot],t));
+    R.push(lerp(pair(radii[knot-1]),pair(radii[knot]),t));S.push(i?1:spans[knot-1]);});
+  S.push(before.length?1:spans[knot-1]);
+  P.push(points[knot]);R.push(radii[knot]);
+  const lenB=length(points[knot],points[knot+1]);
+  after.forEach(d=>{const t=d/lenB;P.push(lerp(points[knot],points[knot+1],t));
+    R.push(lerp(pair(radii[knot]),pair(radii[knot+1]),t));S.push(1);});
+  S.push(after.length?Math.max(1,spans[knot]-1):spans[knot]);
+  P.push(...points.slice(knot+1));R.push(...radii.slice(knot+1));S.push(...spans.slice(knot+1));
+  return {points:P,radii:R,spans:S};
+}
 function extendThumb(arm,side,height,row,col){
   // The front of a palm is a ten-edge socket shared with its skin. Round the
   // thumb as it leaves that rim, rather than overlapping a separate mesh.
@@ -169,15 +195,18 @@ export function buildBody(marks,{detailHands=false}={}) {
     // forearm bellies, narrow wrists, palms and rounded closed hand ends.
     const armProfile=[[.023,.023],[.027,.029],[.020,.0215],[.024,.026],[.015,.020],
       [.012,.023],[.010,.021],[.006,.015]].map(pair=>pair.map(radius=>radius*H));
-    const thumbRow=9,thumbCol=s>0?10:4;
-    const arm=loft([[s*shoulderX,y-H*.004,0],armAt(.20),armAt(.52),armAt(.65),armAt(1),
-      handAt(.032),handAt(.066),handAt(.10)],armProfile,[2,2,2,2,1,2,2],{capEnd:true,
+    const armKnots=jointLoops([[s*shoulderX,y-H*.004,0],armAt(.20),armAt(.52),armAt(.65),armAt(1),
+      handAt(.032),handAt(.066),handAt(.10)],armProfile,[2,2,2,2,1,2,2],2,[-2,-1,1,2]);
+    // The thumb grows from the first palm row (the span that starts at handAt(.032)).
+    const thumbRow=armKnots.spans.slice(0,armKnots.points.length-3).reduce((a,b)=>a+b,0),thumbCol=s>0?10:4;
+    const arm=loft(armKnots.points,armKnots.radii,armKnots.spans,{capEnd:true,
         omit:detailHands?(row,k)=>row===thumbRow&&(k-thumbCol+RING)%RING<4:null});
     parts.push(detailHands?extendThumb(arm,s,H*handScale,thumbRow,thumbCol):arm);
     const hx=s*hipX,knee=P('knee.L')[1],ankle=P('ankle.L')[1];
     const calf=knee+(ankle-knee)*.25;
-    const leg=loft([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
-      [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3]);
+    const legKnots=jointLoops([[hx,thighTop,0],[hx,knee,0],[hx,calf,0],[hx,ankle,0]],
+      [[H*.049,H*.05],[H*.037,H*.04],[H*.047,H*.042],[H*.026,H*.028]],[4,1,3],1,[-2,-1,1,2]);
+    const leg=loft(legKnots.points,legKnots.radii,legKnots.spans);
     legStarts.push(parts.reduce((n,p)=>n+p.positions.length/3,0));
     parts.push(extendFoot(leg,hx,ankle,H,footScale));
   }

@@ -1,7 +1,7 @@
 import {eachOriginalFaceDetail} from './original-face-motion.mjs';
 import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
-import {volumeWeight,autoVolumeWeight,autoVolumeName} from './limb.mjs';
+import {volumeWeight,autoVolumeWeights,autoVolumeNames,MAX_SHAPES} from './limb.mjs';
 import {sampleRigPose} from './rigging-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -39,7 +39,7 @@ export function shape(g,preset,strength,center=.5,span=1,offset=[0,0,0],radius=.
 export function validate(data,count) {
   const fail=()=>{throw Error('Invalid facial clip data. Check target count and keys.');};
   if(!data||!Array.isArray(data.clips)||data.clips.length>16||!Number.isInteger(data.active)||!data.clips[data.active]) fail();
-  if(!count||count>16||!Array.isArray(data.recipes)||data.recipes.length!==count) fail();
+  if(!count||count>MAX_SHAPES||!Array.isArray(data.recipes)||data.recipes.length!==count) fail();
   const perf=data.performance;
   if(perf!==undefined&&(!validPoints(perf?.points)||!Number.isInteger(perf.start)||perf.start<0||perf.start+labels.length>count)) fail();
   for(const [i,recipe] of data.recipes.entries()) {
@@ -80,21 +80,29 @@ export function active(mesh) {
 // Automatic correctives are driven by their joints, so exported weights must
 // combine any facial values with the bend weight at each sampled time.
 // shortcut: ignores per-bone rotation limits the viewport clamps to; add them if a generated rig gets limits.
+// Bend shape weights are not linear in time between keys, so exports also
+// sample every 1/30 s.
+const BEND_RATE=30;
+function denseTimes(times){
+  const sorted=[...times].sort((a,b)=>a-b),out=new Set(sorted);
+  for(let i=1;i<sorted.length;i++)for(let t=sorted[i-1]+1/BEND_RATE;t<sorted[i]-1e-6;t+=1/BEND_RATE)out.add(+t.toFixed(6));
+  return out;
+}
 function correctiveTimes(mesh,s){
   const times=new Set();
   for(const c of mesh.userData.scultaVolumes??[]){
     const track=s.tracks.get(c.id);
     if(track?.keyframes.length)for(const k of bakeAnimationKeys(track))times.add(k.time);
   }
-  return times;
+  return denseTimes(times);
 }
 function applyCorrectives(mesh,s,time,values){
   const pose=new Map(sampleRigPose(s.rig,[...s.tracks.values()],time).map(p=>[p.boneId,p.transform]));
   for(const c of mesh.userData.scultaVolumes){
     const rest=s.rig.bones.find(b=>b.id===c.id),pose_=pose.get(c.id);
     if(!rest||!pose_)continue;
-    const slot=mesh.morphTargetDictionary?.[autoVolumeName(c.id)];
-    if(slot!==undefined)values[slot]=autoVolumeWeight(c,rest,new T.Quaternion().fromArray(pose_.quaternion));
+    const weights=autoVolumeWeights(c,rest,new T.Quaternion().fromArray(pose_.quaternion));
+    autoVolumeNames(c).forEach((n,i)=>{const slot=mesh.morphTargetDictionary?.[n];if(slot!==undefined)values[slot]=weights[i];});
   }
   return values;
 }
@@ -117,10 +125,13 @@ function importedCorrectives(view,clip){
     // One track per corrective shape, so the clip leaves facial shapes alone.
     const q=new T.Quaternion();
     for(const {c,rest,at} of sources){
-      const times=Array.from(at.parameterPositions);
-      const name=autoVolumeName(c.id),values=times.map(t=>autoVolumeWeight(c,rest,q.fromArray(at.evaluate(t)).normalize()));
-      if(mesh.morphTargetDictionary?.[name]!==undefined&&values.some(Boolean))
-        extra.push(new T.NumberKeyframeTrack(`${mesh.uuid}.morphTargetInfluences[${name}]`,times,values));
+      const times=[...denseTimes(at.parameterPositions)].sort((a,b)=>a-b);
+      const weights=times.map(t=>autoVolumeWeights(c,rest,q.fromArray(at.evaluate(t)).normalize()));
+      autoVolumeNames(c).forEach((name,i)=>{
+        const values=weights.map(w=>w[i]);
+        if(mesh.morphTargetDictionary?.[name]!==undefined&&values.some(Boolean))
+          extra.push(new T.NumberKeyframeTrack(`${mesh.uuid}.morphTargetInfluences[${name}]`,times,values));
+      });
     }
   }
   return extra;

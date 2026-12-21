@@ -5,7 +5,7 @@ import {layersFor} from './sculpt-layers.mjs';
 import {active,faces,sample,shape,validate} from './morph.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
-import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes} from './limb.mjs';
+import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes,MAX_SHAPES,MAX_AUTHORED_SHAPES} from './limb.mjs';
 
 const el=id=>document.getElementById('face-'+id);
 const names=m=>Object.keys(m.morphTargetDictionary||{}).sort((a,b)=>m.morphTargetDictionary[a]-m.morphTargetDictionary[b]);
@@ -35,7 +35,7 @@ function addShape(view,m,replace) {
   check(!replace||data.recipes[n][0]!=='corrective','Bend correctives follow their joints and cannot be replaced.');
   const label=el('name').value.trim();
   check(label&&!(label in Object.prototype)&&!labels.some((x,i)=>x===label&&i!==n),'Choose a unique shape name.');
-  check(n<16&&m.geometry.attributes.position.count*(replace?count:count+1)<=1000000,'Shape memory budget exceeded.');
+  check(n-autoVolumeSlots(m).length<MAX_AUTHORED_SHAPES&&n<MAX_SHAPES&&m.geometry.attributes.position.count*(replace?count:count+1)<=1000000,'Shape memory budget exceeded.');
   const settings=recipe();
   const delta=shape(m.geometry,...settings);
   check(delta.array.some(x=>Math.abs(x)>1e-8),'No affected vertices. Check mesh density and face placement.');

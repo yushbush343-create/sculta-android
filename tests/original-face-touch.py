@@ -155,7 +155,14 @@ try:
             assert 'Lips' not in weights
             assert tuple(map(len, body['extras']['scultaLandmarks']['eyeRims'])) == (22, 22)
             names = doc['meshes'][body['mesh']].get('extras', {}).get('targetNames', [])
-            assert {'Joint_volume_elbow.L', 'Joint_volume_elbow.R', 'Joint_volume_knee.L', 'Joint_volume_knee.R'} <= set(names), names
+            # Phase 3 bend shapes: 8 directions x 3 angles per elbow and knee.
+            bends = {f'Joint_bend_{j}_{k}_{a}' for j in ('elbow.L', 'elbow.R', 'knee.L', 'knee.R') for k in range(8) for a in (60, 105, 150)}
+            assert bends <= set(names), sorted(bends - set(names))[:4]
+            primitive = doc['meshes'][body['mesh']]['primitives'][0]
+            targets, count = primitive['targets'], doc['accessors'][primitive['attributes']['POSITION']]['count']
+            sparse = [doc['accessors'][t['POSITION']].get('sparse') for n, t in zip(names, targets) if n in bends]
+            # Each bend shape moves only the skin near one joint, so it is written sparsely.
+            assert all(s and s['count'] < count // 3 for s in sparse), [s and s['count'] for s in sparse][:4]
         else:
             assert 'Lips' in weights
         fbx = base64.b64decode(export('binaryfbx'))

@@ -58,3 +58,7 @@ Sculta Android is GPL-3.0-or-later (`LICENSE`, `THIRD_PARTY_NOTICES.md`); the re
 The pinned Rust fork (`sculta-androidrust` at `00e82449f6bc806a746f0d839e329c84250fed1c`) now builds here with `scripts/prepare-engine.sh` (wasm-release, 1,687,683-byte `sculta.wasm`, SHA-256 `ffbb284c7a8acf284ce5f1dc8f138523832a18c09ad1aba6bf4740c8abeb800b`). `npm run check` passed 1,056/1,056 with zero skips against it at `be2993b`. Changing the Rust fork itself is outside this branch's repository scope until the owner approves.
 
 Fairing experiment: smoothing the blink displacement with uniform-Laplacian fairing (rim and outer grid fixed) made the closed lid worse, not better; see the `gap3-fairing` manifest entry. The current area-preserving lid motion stays.
+
+### Joint deformation, 2026-12-21 (`gap3-joint-deformation`)
+
+Blender's armature "Preserve Volume" (`armature_deform.cc`) and Corrective Smooth (`MOD_correctivesmooth.cc`) at `7f422d1ccdcf2aeb5d788bf551621971a39a131a` were read as references only. Neither result can travel in GLB or FBX, which carry linear skinning and morph weights, and both need BKE/DNA. Sculta instead bakes an independent geometric target (slice bend plus a contact layer at the bisector plane) into 24 morph targets per elbow and knee, written in JavaScript. A Delta Mush prototype was rejected: on 12-sided rings 30–80 mm apart it moved the bend region away from the joint. Nothing was imported, so no license change, notice or transitive audit applies. Candidates and licenses: [gap3-joint-research.md](gap3-joint-research.md).

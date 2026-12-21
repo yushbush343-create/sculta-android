@@ -3,7 +3,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import { markOriginalFaceDetail } from './original-face-motion.mjs';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
-import { addAutoVolumes, autoVolumeWeight, autoVolumeName } from './limb.mjs';
+import { addAutoVolumes, autoVolumeWeights, autoVolumeNames } from './limb.mjs';
 
 function surface({ positions, indices, material, uvs, colors, name, scalpBase }) {
   const geometry = new T.BufferGeometry();
@@ -110,9 +110,11 @@ export function buildCharacterExport(character, { correctives = false } = {}) {
     const config = body.userData.scultaVolumes?.find(c => c.id === editable.track.objectId);
     if (config) {
       const rest = rig.bones.find(b => b.id === config.id), q = new T.Quaternion();
-      const values = poses.map(p => autoVolumeWeight(config, rest, q.fromArray(p.quaternion)));
-      if (values.some(Boolean)) tracks.push(new T.NumberKeyframeTrack(
-        `${body.uuid}.morphTargetInfluences[${autoVolumeName(config.id)}]`, times, values));
+      const weights = poses.map(p => autoVolumeWeights(config, rest, q.fromArray(p.quaternion)));
+      autoVolumeNames(config).forEach((name, i) => {
+        const values = weights.map(w => w[i]);
+        if (values.some(Boolean)) tracks.push(new T.NumberKeyframeTrack(`${body.uuid}.morphTargetInfluences[${name}]`, times, values));
+      });
     }
   }
   return { root, clips: [new T.AnimationClip(clip.name, clip.duration, tracks)] };

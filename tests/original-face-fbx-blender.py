@@ -39,15 +39,17 @@ use_take('Expression')
 for frame in (0,7,15):
     scene.frame_set(frame)
     assert abs(skinned.data.shape_keys.key_blocks['AA'].value-.6*frame/15)<.002
-corrective = [k.name for k in shape_keys.key_blocks if k.name.startswith('Joint_volume_')]
+corrective = [k.name for k in shape_keys.key_blocks if k.name.startswith(('Joint_volume_', 'Joint_bend_'))]
 if corrective:
     assert use_take('wave'), 'the motion take animates the bend correctives'
     peak = {}
     for frame in range(scene.frame_start, scene.frame_end + 1):
         scene.frame_set(frame)
         for joint in ('elbow.L', 'knee.L'):
-            value = sum(shape_keys.key_blocks[n].value for n in corrective if n.startswith('Joint_volume_' + joint))
+            value = max(shape_keys.key_blocks[n].value for n in corrective if n.split('_')[2] == joint)
             peak[joint] = max(peak.get(joint, 0), value)
+    # The wave swings the left forearm 0.5 radian about local z: Phase 3
+    # bend shapes reach 28.6 / 60 = 0.477 (older radial shapes 0.318).
     assert peak['elbow.L'] > .05 and peak['knee.L'] == 0, peak
     print('PASS: the wave take drives the elbow bend correctives', round(peak['elbow.L'], 3))
 assert any(o.type == 'ARMATURE' and len(o.data.bones) == 17 for o in scene.objects)

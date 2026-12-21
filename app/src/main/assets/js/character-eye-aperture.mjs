@@ -15,9 +15,14 @@ export function eyeApertures(positions,indices,head,points,face,firstVertex) {
     for(let y=bottom;y<top;y++) ring.push(at(y,right));
     for(let x=right;x>left;x--) ring.push(at(top,x));
     for(let y=top;y>bottom;y--) ring.push(at(y,left));
-    const inner=ring.map(i=>{
-      const dx=positions[i*3]-cx,dy=positions[i*3+1]-cy,r=Math.hypot(dx/rx,dy/ry);
-      const x=cx+dx/r,y=cy+dy/r,z=faceDepth(positions,indices,x,y);
+    // Each rim vertex lies on the eye ellipse in the direction of its border
+    // vertex. With the largest eyes the border turns away from the eye and
+    // several directions nearly coincide (0.08 mm rim edges at the +1 face),
+    // so keep every angular gap at 40% of the mean or more, in order.
+    const angles=ring.map(i=>Math.atan2((positions[i*3+1]-cy)/ry,(positions[i*3]-cx)/rx));
+    spreadAngles(angles,.4);
+    const inner=angles.map(a=>{
+      const x=cx+rx*Math.cos(a),y=cy+ry*Math.sin(a),z=faceDepth(positions,indices,x,y);
       return [x,y,(Number.isFinite(z)?z:cz)+.004*headH];
     });
     // Put the outer corner's rim vertex on the closing line, so the lids meet
@@ -50,4 +55,29 @@ export function eyeApertures(positions,indices,head,points,face,firstVertex) {
     }
   }
   return {added,faces,holes,cut};
+}
+
+// Widen gaps under `share` of the mean between cyclically ordered angles
+// (either turning direction), keeping their order: repeatedly centre each
+// short gap's ends on its midpoint at the minimum spacing.
+export function spreadAngles(angles,share){
+  const n=angles.length,turn=2*Math.PI,floor=share*turn/n;
+  const up=((a,b)=>((b-a)%turn+turn)%turn);
+  const dir=angles.reduce((s,a,i)=>s+up(a,angles[(i+1)%n]),0)<Math.PI*n?1:-1;
+  const u=[dir*angles[0]];
+  for(let i=1;i<n;i++)u.push(u[i-1]+up(dir*angles[i-1],dir*angles[i]));
+  for(let pass=0;pass<500;pass++){
+    let moved=false;
+    for(let i=0;i<n;i++){
+      const j=(i+1)%n,next=j?u[j]:u[0]+turn;
+      if(next-u[i]>=floor-1e-12)continue;
+      const mid=(u[i]+next)/2,half=floor/2;
+      u[i]=mid-half;
+      if(j)u[j]=mid+half;else u[0]=mid+half-turn;
+      moved=true;
+    }
+    if(!moved)break;
+  }
+  u.forEach((v,i)=>{angles[i]=dir*v;});
+  return angles;
 }

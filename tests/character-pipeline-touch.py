@@ -453,6 +453,14 @@ try:
         expect(page.locator('#joint-info')).to_contain_text('vertices in brush')
         page.tap('[data-joint=undo]')
         page.tap('[data-joint=paint]')
+        page.evaluate("""async()=>{
+          const {ScultaViewport}=await import('/js/viewport.mjs');
+          const describe=ScultaViewport.prototype.describeRig;
+          ScultaViewport.prototype.describeRig=function(...args){
+            window.wardrobeView=this;ScultaViewport.prototype.describeRig=describe;
+            return describe.apply(this,args);
+          };
+        }""")
         page.select_option('#rig-bone','hand.R')
         page.select_option('#rig-bone','elbow.L')
         assert abs(float(page.input_value('#rig-rotate-z')) + 32) < .01, 'Leaving weight paint lost the unkeyed elbow pose'
@@ -460,7 +468,11 @@ try:
         page.tap('#wardrobe summary')
         page.select_option('#wear-hair','none')
         page.locator('#wear-cape').check()
+        # A local autosave exports the scene for a moment; a tap during it must wait, not fail.
+        page.evaluate('window.wardrobeView.savingWardrobe=true')
         page.tap('[data-wear=fit]')
+        page.wait_for_timeout(300)
+        page.evaluate('window.wardrobeView.savingWardrobe=false')
         expect(page.locator('#wear-status')).to_contain_text('Cape')
         page.tap('[data-wear=preview]')
         expect(page.locator('[data-wear=preview]')).to_have_text('Pause preview')

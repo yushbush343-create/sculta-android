@@ -13,7 +13,7 @@ else:
 scene=bpy.context.scene
 body=next(o for o in scene.objects if o.type=='MESH' and o.vertex_groups)
 rig=body.find_armature()
-assert len(body.data.polygons)==53184 and len(body.data.vertices)==26731
+assert len(body.data.polygons)==57792 and len(body.data.vertices)==29035
 assert len(rig.data.bones)==17
 max_influences=0
 for v in body.data.vertices:

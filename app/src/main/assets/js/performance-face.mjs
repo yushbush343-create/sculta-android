@@ -1,4 +1,4 @@
-import {preserveLidArea,blinkOffset,blinkWeight,closingDepth} from './character-lid-fit.mjs';
+import {preserveLidArea,blinkOffset,blinkWeight,closingDepth,seamClosure} from './character-lid-fit.mjs';
 import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
 
 export const labels=['Blink L','Blink R','Lift brows','Grin','Frown','AA','EE','OH','MBP','Smile jaw correction'];
@@ -126,11 +126,12 @@ export function deltas(g,marks){
     const origin=marks[side===0?'left':'right'];
     const depth=closingDepth(ring,i=>p.getX(i),i=>p.getY(i),i=>p.getZ(i),origin[1],.001*size)
       ??(()=>origin[2]+.005*size);
-    for(const i of ring){
-      // Upper and lower rim share one closing curve: constant height and a
-      // shared depth at each X, so a fully closed lid does not show the back
-      // of the eyeball in profile.
-      out[side].setXYZ(i,0,origin[1]-.008*size-p.getY(i),depth(p.getX(i))-p.getZ(i));
+    for(const [k,[from,to,t]] of seamClosure(ring,i=>p.getX(i)).entries()){
+      // Upper and lower rim close onto one polyline: constant height, a
+      // shared depth at each node, so a fully closed lid shows neither the
+      // back of the eyeball in profile nor a slit between the lids.
+      const i=ring[k];
+      out[side].setXYZ(i,from+t*(to-from)-p.getX(i),origin[1]-.008*size-p.getY(i),depth(from)+t*(depth(to)-depth(from))-p.getZ(i));
       out[1-side].setXYZ(i,0,0,0);
     }
     const supports=marks.eyeSupports?.[side],shape=out[side];

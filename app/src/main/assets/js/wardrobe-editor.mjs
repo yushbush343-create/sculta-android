@@ -47,9 +47,14 @@ export function bindWardrobe(getView,save){
   panel().oninput=e=>{
     if(e.target.type==='range') e.target.nextElementSibling.value=e.target.value+'%';
   };
-  panel().onclick=e=>{
+  let waiting=false;
+  panel().onclick=async e=>{
     const op=e.target.dataset.wear;
-    if(!op) return;
+    if(!op||waiting) return;
+    // A local autosave exports the scene for a moment; wait for it instead of refusing the tap.
+    waiting=true;
+    for(let tries=0;getView()?.savingWardrobe&&tries<200;tries++) await new Promise(done=>setTimeout(done,50));
+    waiting=false;
     try{
       const view=getView(),mesh=view?.selectedObject;
       if(!mesh?.isMesh||mesh.isInstancedMesh||view.componentMode!=='object'||view.sculptMode||

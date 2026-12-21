@@ -5,7 +5,7 @@ import {active,faces,sample} from './morph.mjs';
 import {correct,deltas,insertBlink,labels,validPoints} from './performance-face.mjs';
 import {bindVoice,syncVoice} from './voice-guide.mjs';
 import {layersFor} from './sculpt-layers.mjs';
-import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes} from './limb.mjs';
+import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes,MAX_SHAPES,MAX_AUTHORED_SHAPES} from './limb.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
 
@@ -60,7 +60,7 @@ function fit(view,m){
   }
   const points=marks(m),start=data?.performance?.start??count;
   const total=data?.performance?count:count+labels.length;
-  if(total>16||total*m.geometry.attributes.position.count>1000000) throw Error('Need ten available shapes and at most one million total shape vertices.');
+  if(total-autoVolumeSlots(m).length>MAX_AUTHORED_SHAPES||total>MAX_SHAPES||total*m.geometry.attributes.position.count>1000000) throw Error('Need ten available shapes and at most one million total shape vertices.');
   const names=Object.keys(m.morphTargetDictionary??{}).sort((a,b)=>m.morphTargetDictionary[a]-m.morphTargetDictionary[b]);
   if(!data?.performance&&labels.some(name=>names.includes(name))) throw Error('Rename existing shapes that use an expression name.');
   const targets=deltas(m.geometry,points);

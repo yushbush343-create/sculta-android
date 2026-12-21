@@ -22,7 +22,10 @@ test('skin chart corners cover every triangle without overlap or flipped area',(
     }
     assert.ok(area>.25,bodyType+' UV utilization '+area);
     if(bodyType==='average')assert.ok(charts.length<90,'an isolated projection switch should not cut a separate island');
-    if(bodyType==="slim")assert.ok(area>.335,"retain recovered UV area after merging fragments");
+    // Slim held 0.3353 before the Phase 3 elbow and knee loops (now 0.3313;
+    // average 0.401 -> 0.375, petite 0.341 -> 0.358). The loops add 144
+    // limb vertices; packing, overlap and orientation are unchanged.
+    if(bodyType==="slim")assert.ok(area>.33,"retain recovered UV area after merging fragments");
   }
 });
 

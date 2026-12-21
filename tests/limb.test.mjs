@@ -126,13 +126,15 @@ test('a bounded wider bend zone reduces compression on the child elbow without c
  const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
  const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},chain=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k));
  const inspect=prepareSkinnedPoseInspection(mesh);
- chain[1].rotation.z+=100*Math.PI/180;
+ // With the Phase 3 elbow loops the manual shape clears 100 degrees
+ // outright (3 compressed faces before the loops), so compare at 108.
+ chain[1].rotation.z+=108*Math.PI/180;
  setVolume(mesh,state,chain,1);
  const local=inspect(false);
  setVolume(mesh,state,chain,1,{spread:1.5});
  const wide=inspect(false);
  assert.equal(mesh.userData.scultaVolume.spread,1.5);
- assert.equal(local.compressedFaces,3);assert.equal(wide.compressedFaces,1);
+ assert.equal(local.compressedFaces,6);assert.equal(wide.compressedFaces,3);
  assert.equal(wide.collapsedFaces,0);assert.equal(wide.compressedEdges,0);
  assert.throws(()=>setVolume(mesh,state,chain,1,{spread:2.1}),/corrective spread/i);
 });
@@ -145,15 +147,17 @@ test('compare a proposed bend corrective without changing live mesh, rig, or exi
  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({name:'Child',bodyType:'child',facialDetails:false,hair:{strands:2}}))));
  const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
  const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},chain=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k));
- chain[1].rotation.z+=100*Math.PI/180;
+ // 110 degrees on the looped elbow (100 before the loops): the manual shape
+ // leaves compression the suggestion can still reduce.
+ chain[1].rotation.z+=110*Math.PI/180;
  setVolume(mesh,state,chain,1);
  const morph=mesh.geometry.morphAttributes.position[0],config=mesh.userData.scultaVolume;
  const inspection=prepareSkinnedPoseInspection(mesh),before=inspection(true);
  const comparison=compareVolumeCorrection(mesh,state,chain,1,{spread:1.5});
- assert.equal(comparison.current.compressedFaces,3);
- assert.equal(comparison.proposed.compressedFaces,1);
+ assert.equal(comparison.current.compressedFaces,11);
+ assert.equal(comparison.proposed.compressedFaces,8);
  const suggestion=suggestVolumeCorrection(mesh,state,chain);
- assert.ok(suggestion.proposed.compressedFaces<3);
+ assert.ok(suggestion.proposed.compressedFaces<11);
  for(const key of ["compressedEdges","stretchedEdges","collapsedFaces"])assert.ok(suggestion.proposed[key]<=before[key]);
  assert.deepEqual(compareVolumeCorrection(mesh,state,chain,suggestion.amount,{spread:suggestion.spread}).proposed,suggestion.proposed);
  assert.deepEqual(inspection(true),before);
