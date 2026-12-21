@@ -39,15 +39,17 @@ use_take('Expression')
 for frame in (0,7,15):
     scene.frame_set(frame)
     assert abs(skinned.data.shape_keys.key_blocks['AA'].value-.6*frame/15)<.002
-if 'Joint_volume_elbow.L' in shape_keys.key_blocks:
+corrective = [k.name for k in shape_keys.key_blocks if k.name.startswith('Joint_volume_')]
+if corrective:
     assert use_take('wave'), 'the motion take animates the bend correctives'
     peak = {}
     for frame in range(scene.frame_start, scene.frame_end + 1):
         scene.frame_set(frame)
-        for name in ('Joint_volume_elbow.L', 'Joint_volume_knee.L'):
-            peak[name] = max(peak.get(name, 0), shape_keys.key_blocks[name].value)
-    assert peak['Joint_volume_elbow.L'] > .05 and peak['Joint_volume_knee.L'] == 0, peak
-    print('PASS: the wave take drives the elbow bend corrective', round(peak['Joint_volume_elbow.L'], 3))
+        for joint in ('elbow.L', 'knee.L'):
+            value = sum(shape_keys.key_blocks[n].value for n in corrective if n.startswith('Joint_volume_' + joint))
+            peak[joint] = max(peak.get(joint, 0), value)
+    assert peak['elbow.L'] > .05 and peak['knee.L'] == 0, peak
+    print('PASS: the wave take drives the elbow bend correctives', round(peak['elbow.L'], 3))
 assert any(o.type == 'ARMATURE' and len(o.data.bones) == 17 for o in scene.objects)
 print('PASS: original face blend shapes and sampled expression weights on a 17-bone skin and its detail meshes')
 

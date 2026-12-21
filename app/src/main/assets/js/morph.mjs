@@ -1,7 +1,7 @@
 import {eachOriginalFaceDetail} from './original-face-motion.mjs';
 import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
-import {volumeWeight,autoVolumeName} from './limb.mjs';
+import {volumeWeight,autoVolumeWeight,autoVolumeName} from './limb.mjs';
 import {sampleRigPose} from './rigging-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -91,9 +91,10 @@ function correctiveTimes(mesh,s){
 function applyCorrectives(mesh,s,time,values){
   const pose=new Map(sampleRigPose(s.rig,[...s.tracks.values()],time).map(p=>[p.boneId,p.transform]));
   for(const c of mesh.userData.scultaVolumes){
-    const slot=mesh.morphTargetDictionary?.[autoVolumeName(c.id)],rest=s.rig.bones.find(b=>b.id===c.id),pose_=pose.get(c.id);
-    if(slot===undefined||!rest||!pose_)continue;
-    values[slot]=volumeWeight(c,rest,new T.Quaternion().fromArray(pose_.quaternion));
+    const rest=s.rig.bones.find(b=>b.id===c.id),pose_=pose.get(c.id);
+    if(!rest||!pose_)continue;
+    const slot=mesh.morphTargetDictionary?.[autoVolumeName(c.id)];
+    if(slot!==undefined)values[slot]=autoVolumeWeight(c,rest,new T.Quaternion().fromArray(pose_.quaternion));
   }
   return values;
 }
@@ -107,18 +108,19 @@ function importedCorrectives(view,clip){
       T.PropertyBinding.parseTrackName(t.name).nodeName===mesh.name&&t.name.includes('morphTargetInfluences')))continue;
     const sources=[];
     for(const c of mesh.userData.scultaVolumes){
-      const bone=s.bones.get(c.id),rest=s.rig.bones.find(b=>b.id===c.id),slot=mesh.morphTargetDictionary?.[autoVolumeName(c.id)];
+      const bone=s.bones.get(c.id),rest=s.rig.bones.find(b=>b.id===c.id);
       const track=bone&&clip.tracks.find(t=>{const p=T.PropertyBinding.parseTrackName(t.name);
         return p.propertyName==='quaternion'&&(p.nodeName===bone.name||p.nodeName===bone.uuid);});
-      if(track&&rest&&slot!==undefined)sources.push({c,rest,slot,at:track.createInterpolant()});
+      if(track&&rest)sources.push({c,rest,at:track.createInterpolant()});
     }
     if(!sources.length)continue;
     // One track per corrective shape, so the clip leaves facial shapes alone.
     const q=new T.Quaternion();
     for(const {c,rest,at} of sources){
       const times=Array.from(at.parameterPositions);
-      extra.push(new T.NumberKeyframeTrack(`${mesh.uuid}.morphTargetInfluences[${autoVolumeName(c.id)}]`,times,
-        times.map(t=>volumeWeight(c,rest,q.fromArray(at.evaluate(t)).normalize()))));
+      const name=autoVolumeName(c.id),values=times.map(t=>autoVolumeWeight(c,rest,q.fromArray(at.evaluate(t)).normalize()));
+      if(mesh.morphTargetDictionary?.[name]!==undefined&&values.some(Boolean))
+        extra.push(new T.NumberKeyframeTrack(`${mesh.uuid}.morphTargetInfluences[${name}]`,times,values));
     }
   }
   return extra;

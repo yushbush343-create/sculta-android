@@ -247,6 +247,21 @@ export function addAutoVolumes(mesh,state,{spread=1.25}={}){
   return true;
 }
 
+// Weight of an automatic corrective at a pose: the radial bend weight, eased
+// out past 120 degrees so it is gone by 135. Measured in Blender over six
+// presets and two bend directions, full weight is intersection-free at 120
+// degrees, but from 125 degrees inflating the inner crease pushes forearm and
+// upper arm (or calf and thigh) into each other; the largest clean weights
+// were 0.5 at 125 and 0.25 at 130 degrees, and this curve stays under them.
+export function autoVolumeWeight(config,rest,quaternion){
+  const weight=volumeWeight(config,rest,quaternion);
+  if(!weight)return 0;
+  const home=new Quaternion().fromArray(rest.restTransform.quaternion);
+  const before=V().fromArray(config.axis).applyQuaternion(home),after=V().fromArray(config.axis).applyQuaternion(quaternion);
+  const degrees=Math.atan2(before.clone().cross(after).length(),before.dot(after))*180/Math.PI;
+  return weight*(degrees<=120?1:degrees>=135?0:((135-degrees)/15)**2);
+}
+
 // Shape slots that belong to the automatic correctives, and whether a mesh's
 // shapes are only those (so face tools may add expressions after them).
 export function autoVolumeSlots(mesh){
@@ -263,7 +278,7 @@ function driveAutoVolumes(mesh,state){
     const slot=mesh.morphTargetDictionary?.[autoVolumeName(config.id)];
     const bone=state.bones?.get(config.id),rest=state.rig?.bones?.find(b=>b.id===config.id);
     if(slot===undefined||!bone||!rest)continue;
-    mesh.morphTargetInfluences[slot]=volumeWeight(config,rest,bone.quaternion);
+    mesh.morphTargetInfluences[slot]=autoVolumeWeight(config,rest,bone.quaternion);
   }
 }
 
