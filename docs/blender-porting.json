@@ -126,9 +126,9 @@
       "status": "independent implementation shipped",
       "source_imported": false,
       "verification": "2026-12-21: zero limb self-intersections, turned, collapsed or sliver faces and no extensor-side compression for 6 presets x 4 joints at 30-150 degrees of flexion and 16 directions at 90-150 degrees (tests/joint-bends.test.mjs); Blender 5.3.1 BVH: 108/108 corrected posed skins keep the limb free of self-intersection (tests/auto-volume-blender.py); the wave take drives the elbow shapes at 0.477 in Blender FBX imports; GLB and FBX bend shapes agree in Blender (tests/character-atlas-blender.py).",
-      "visual_comparison": "Matched three.js renders (same camera and light) of child and average elbows and the child knee at 60/90/120/150 degrees, before (0d7aa58 radial shapes) and after; recorded in docs/gap3.md.",
+      "visual_comparison": "Matched three.js renders (same camera and light) of child and average elbows and the child knee at 60/90/120/150 degrees, before (0d7aa58 radial shapes) and after; described in docs/gap3.md, images not committed.",
       "performance": "Bake ~1-14 ms per joint on desktop Node; 96 shapes x 1,840 vertices (2.1 MB in JS, about 2.8 MB GPU morph texture); not measured on a device.",
-      "sculta_commit": null
+      "sculta_commit": "35668b5e4186fff4d4c6e674b08303b92395cea4"
     }
   ]
 }
