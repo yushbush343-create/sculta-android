@@ -98,3 +98,52 @@ test('bends keep joint volume, move smoothly and stretch the outer skin within b
     }
   }
 });
+
+test('deep elbow and knee bends keep a bony point on the outside without a kink',async()=>{
+  // At width 3.2 the outside of a deep bend rounded into a hose: the outer
+  // apex reached no further at 135-150 degrees than at 105 (ratio 0.90-1.13).
+  // The 150-degree shapes now raise an olecranon / kneecap point. Bounds:
+  // elbows reach at least 1.2x (now 1.27-1.61), knees at least 1.0x (now
+  // 1.06-1.29), and no single profile vertex turns more than 65 degrees
+  // (now at most 60; 0.6 joint radii along the limb gave a one-vertex kink).
+  const {silhouette}=await import('../scripts/bend-silhouette.mjs');
+  for(const bodyType of Object.keys(BODY_TYPES)){
+    const fx=jointFixture(bodyType,{correctives:'auto'});
+    for(const joint of JOINTS){
+      const region=jointRegion(fx,joint),least=joint.startsWith('elbow')?1.2:1;
+      for(const axis of [FLEX[joint],LOCAL_Z]){
+        const at=deg=>silhouette(fx,region,joint,poseJoint(fx,joint,axis,deg)),base=at(105).outerReach;
+        for(const deg of [120,135,150]){
+          const s=at(deg);
+          if(deg>120)assert.ok(s.outerReach>=least*base,`${bodyType} ${joint} ${axis} ${deg}: outer reach ${s.outerReach} vs ${base} at 105`);
+          assert.ok(s.maxVertexTurnDeg<=65,`${bodyType} ${joint} ${axis} ${deg}: ${s.maxVertexTurnDeg} degrees at one vertex`);
+        }
+      }
+    }
+  }
+});
+
+test('the bony point changes only the 150-degree shapes, on the extensor side',async()=>{
+  const {bakeBendShapes,BEND_ANGLES}=await import('../app/src/main/assets/js/joint-bends.mjs');
+  const {AUTO_VOLUME_CHAINS}=await import('../app/src/main/assets/js/limb.mjs');
+  const {flexorSide}=await import('../scripts/joint-deformation.mjs');
+  const fx=jointFixture('child',{correctives:'none'}),pos=fx.mesh.geometry.attributes.position;
+  for(const chain of AUTO_VOLUME_CHAINS){
+    const rest=fx.state.rig.bones.find(b=>b.id===chain[2]).restTransform;
+    const now=bakeBendShapes(fx.mesh,fx.state.bones,chain,rest),flat=bakeBendShapes(fx.mesh,fx.state.bones,chain,rest,{apex:0});
+    const m=BEND_ANGLES.length,inner=flexorSide(fx,chain[1],FLEX[chain[1]]),c=jointRegion(fx,chain[1]).zone.center;
+    let changed=0;
+    now.targets.forEach((t,s)=>{
+      const deg=BEND_ANGLES[s%m];
+      if(deg<150){assert.deepEqual(t,flat.targets[s],`${chain[1]} shape ${s} (${deg} degrees) changed`);return;}
+      if(s>=m)return;// sector 0 is anatomical flexion: check its flexor half
+      for(let v=0;v<pos.count;v++){
+        const d=Math.hypot(t[3*v]-flat.targets[s][3*v],t[3*v+1]-flat.targets[s][3*v+1],t[3*v+2]-flat.targets[s][3*v+2]);
+        if(!d)continue;changed++;
+        const side=(pos.getX(v)-c.x)*inner.x+(pos.getY(v)-c.y)*inner.y+(pos.getZ(v)-c.z)*inner.z;
+        assert.ok(side<=1e-9,`${chain[1]} vertex ${v} on the flexor side moved ${d}`);
+      }
+    });
+    assert.ok(changed>0,`${chain[1]}: no extensor vertex moved`);
+  }
+});

@@ -124,7 +124,16 @@ function inverse3(m) {
 // faces on the child elbow at 120, six on the average). Over six presets,
 // four joints and 16 bend directions at 90-150 degrees, 2.5 cleared every
 // pose to 120, 3.0 left 4 faces at 135, 3.6 left 2 at 150 and 3.2 left none.
-export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, width = 3.2, layer = .25, gap = .08 } = {}) {
+// The wide zone also rounds the outside of a deep bend into a hose-like U.
+// The 150-degree sample therefore raises a bony point (olecranon, kneecap)
+// of `apex` joint radii on the extensor half at the joint; the flexor half
+// and the 60 and 105 samples are unchanged, so the point blends in from 105
+// degrees with the angle weights. Narrowing the outer zone instead gave a
+// sharper corner but lost volume (child elbow at 150: -25% -> -76%). Knees
+// get a smaller point: at 0.3 the average knee sweep moved 3.8 mm between
+// 5-degree steps (bound 3.5); the kneecap also reads broader.
+export const BEND_APEX = { elbow: .6, knee: .2 };
+export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, width = 3.2, layer = .25, gap = .08, apex = BEND_APEX[chain[1].split('.')[0]] ?? 0 } = {}) {
   const [parentBone, joint, end] = chain.map(id => bones.get(id));
   if (!parentBone || !joint || !end || !restLocal) return null;
   const skeleton = mesh.skeleton, list = skeleton.bones, g = mesh.geometry;
@@ -139,7 +148,7 @@ export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, wid
   const u0 = up.normalize(), f0 = down.normalize(), R = reach * lmin;
   const kParent = list.indexOf(parentBone), subtree = new Set();
   (function walk(b) { subtree.add(list.indexOf(b)); b.children.forEach(walk); })(joint);
-  const region = [], rest = [], axial = [], fall = [];
+  const region = [], rest = [], axial = [], fall = [], radialDir = [];
   const p = new Vector3(), d = new Vector3();
   for (let v = 0; v < pos.count; v++) {
     p.fromBufferAttribute(pos, v);
@@ -150,6 +159,7 @@ export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, wid
     // Skin mostly owned by this limb; partial pelvis or chest weights are fine.
     if (limb <= .5) continue;
     region.push(v); rest.push(p.clone()); axial.push(d.subVectors(p, c0).dot(f0));
+    radialDir.push(d.clone().addScaledVector(f0, -d.dot(f0)).normalize());
     const t = r / R; fall.push(t <= .6 ? 1 : smooth((1 - t) / .4));
   }
   if (!region.length) return null;
@@ -198,6 +208,9 @@ export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, wid
         if (q3.w < 0) axisMesh.negate();
         f.copy(f0).applyQuaternion(q3);
         n.subVectors(f, u0).normalize();
+        // bony point: full at 150, none at 105 and below; `out` is the outer bisector
+        const point = apex * ring * Math.min(1, Math.max(0, (degrees - 105) / 45));
+        const inner = new Vector3().crossVectors(axisMesh, f0).normalize(), out = new Vector3().addVectors(u0, f).normalize().negate();
         const delta = new Float32Array(pos.count * 3), X = new Float64Array(region.length * 3);
         const B = new Float64Array(region.length * 3), inverses = [], pressed = new Uint8Array(region.length);
         region.forEach((v, i) => {
@@ -213,6 +226,10 @@ export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, wid
           // slice bend
           const share = profile((axial[i] / zone + 1) / 2);
           x.subVectors(rest[i], c0).applyQuaternion(rq.setFromAxisAngle(axisMesh, theta * share)).add(c0);
+          // extensor weight: 1 straight across from the fold, 0 at the sides and inside;
+          // 0.9 joint radii along the limb: 0.6 made a one-vertex kink at 135 degrees
+          const ext = point && smooth(Math.min(1, Math.max(0, -radialDir[i].dot(inner))));
+          if (ext) x.addScaledVector(out, point * ext * Math.exp(-((axial[i] / (.9 * ring)) ** 2)));
           x.sub(lbs).multiplyScalar(fall[i]).add(lbs);
           // contact against the bisector plane, eased monotonically
           // The ring at the joint itself turns onto the plane: no side to push it to.
