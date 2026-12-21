@@ -13,7 +13,7 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | 1 | High-quality base mesh generation | 3 | partial — old Phase 3 evidence carries; open items listed under "status after the bony point" |
 | 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | partial — four styles built, integrated and verified in software; Studio import and phone run open (see "Revised Phase 2") |
 | 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | partial — 1 and 2 verified; skeleton landmarks open |
-| 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | not started |
+| 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | partial — Crawler and Hound generated, rigged and verified in software; textures, Studio and phone open (see "Revised Phase 4") |
 | 5 | Horror creature and ghost generation | — | not started |
 | 6 | Nonhuman anatomical structures | — | not started |
 | 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
@@ -35,7 +35,7 @@ Old phases outside the revised Gap 3 scope (kept, not deleted, not claimed):
 
 Joint deformation scope (prompt §4): medically exact elbow/knee deformation is no longer a release gate. Recorded supported range: elbow and knee to 150° on the tested presets (see bony-point section). Recorded limit: overbend past about 153–158°, now classified as out of scope (extreme bending) unless a required asset needs it. No test was loosened; the historical bend tests still run. Blocky assets use rigid segmented rigs; organic characters use skeletal skinning.
 
-Revised progress: 0/15 phases complete. Phase 10 has carried evidence awaiting re-check.
+Revised progress: 0/15 phases complete; 2 and 4 are implemented and wait on Studio and phone checks. Phase 10 has carried evidence awaiting re-check.
 
 ### Revised Phase 1 — unweighted Root bone for Studio (fix; not a phase completion)
 
@@ -105,6 +105,34 @@ Evidence, by environment:
 Renders: [all styles, front, three-quarter, rear and bent](gap3-evidence/blocky/styles.png) from `scripts/render-blocky.py`, and the [editor viewport](gap3-evidence/blocky/editor-toon.png).
 
 Known limits: colors are vertex colors, so check that Studio keeps them on import. Heads are static: no facial poses and no cages, so these suit NPCs and custom characters rather than Marketplace avatars. The small gold cubes are the attachment markers; Roblox only converts them automatically when caging data is present, so remove or convert them in Studio.
+
+### Revised Phase 4 — organic monster generator (implemented; not a phase completion)
+
+`monster.mjs` grows a monster from anatomy volumes along a skeleton: trunk masses, shoulder blades, pelvis crest, spinous processes, muscle bellies, skull, brow, eye sockets, nostrils, cheeks and a separate jaw. A signed distance field blends them, surface nets turn the field into one skin, and the bundled meshoptimizer (MIT, already shipped) reduces it to a triangle budget. Teeth, claws, horns and eyes are separate closed parts on the same skeleton. No external assets.
+
+Kinds: Crawler (gaunt, four long limbs, 19 bones; the "four-legged crawling monster" benchmark) and Hound (horned beast with a tail, 22 bones). Controls: size 50–200%, bulk 75–130%, skin color, game or high detail.
+
+- [x] Body is one closed, outward, manifold piece. `tests/monster.test.mjs` samples eight builds. A one-off sweep of every bulk value (75–130) at both details gave 224/224 clean builds.
+- [x] Studio preflight reports no errors, open edges, non-manifold edges or root weight.
+- [x] Triangles: game 8,428 (Crawler) and 8,668 (Hound); high 17,428 and 17,668.
+- [x] Unweighted Root at the ground, one shared skeleton, four normalized influences or fewer.
+- [x] Teeth, claws and horns start under the skin; eyes touch their sockets.
+- [x] Thirteen poses per kind at up to about 34° keep inverted and overstretched triangles at or below 0.2%. Larger ranges are not tested.
+- [x] Editor, cancel, project reopen, keyed animation, GLB and FBX export, and the reviewed MCP tool `sculta_monster`.
+- [ ] UVs and textures. The skin has vertex colors only, so preflight still warns "No UV coordinates".
+- [ ] Roblox Studio import and playback.
+- [ ] Physical Tecno Spark 10 Pro run, including build time.
+
+Evidence, by environment:
+
+- Node 22: `npm run check` 1,106/1,106 pass, 0 skipped.
+- Browser: `tests/monster-touch.py`, `tests/blocky-touch.py`, `tests/r15-touch.py` and `tests/bases-touch.py` pass in Chromium at phone size with touch and software rendering. Build time there was 1.3 s (Crawler) and 1.8 s (Hound) at game detail. The work runs on the main thread, so expect a visible pause on the Helio G88; not measured.
+- Blender 5.3.1: `tests/monster-blender.py` reopened both GLB and both FBX exports. One armature, all parts manifold, and the keyed forearm moves only its own side.
+- Khronos glTF validator: 0 errors, 0 warnings.
+- Android: unit tests and `assembleDebug` pass; signature, alignment and packaged modules checked.
+- Not run: emulator, physical phone, Roblox Studio, native Rust suites (no Rust changed).
+
+Renders from `scripts/render-monster.py`: [high](gap3-evidence/monster/high.png), [game](gap3-evidence/monster/game.png), [editor](gap3-evidence/monster/editor-hound.png). Visual review: silhouettes, faces and ribs read well. Weak points are the smooth, slightly clay-like skin (needs normal and color maps, Gap 4), rounded elbow and knee tops on the Crawler, and rib and nostril detail softening at game budget.
 
 ## Original requirements
 

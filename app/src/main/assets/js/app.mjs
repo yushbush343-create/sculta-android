@@ -847,6 +847,13 @@ const mcpContext = {
       return {success:true,name:root.name,revision:currentRevision,...inspectR15(viewport.modelRoot)};
     }finally{disposeStarter(root);}
   },
+  async monster(args) {
+    const {root,animation}=await monster(args);
+    try{
+      if(!await createBase(root,animation,undefined,true)) throw Error('The monster was not created.');
+      return {success:true,name:root.name,revision:currentRevision,rig:viewport.describeRig()};
+    }finally{disposeStarter(root);}
+  },
   getStatus() {
     return {
       ready: Boolean(engine && session),
@@ -1963,6 +1970,8 @@ import {bindVessel} from './vessel-editor.mjs';
 import {bindBases} from './base-editor.mjs';
 import {bindR15,disposeStarter} from './r15-editor.mjs';
 import {blocky} from './blocky.mjs';
+import {monster} from './monster.mjs';
+import {bindMonster} from './monster-editor.mjs';
 import {inspectR15} from './r15.mjs';
 async function createBase(base,animation,clips,reviewed=false){
   if(appBusy||!session) throw Error('Wait for the current build.');
@@ -1978,7 +1987,7 @@ async function createBase(base,animation,clips,reviewed=false){
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
     const filename=patch||landscape||vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
-      [base.name,...Object.values(base.userData.scultaBase??base.userData.scultaBlocky??{scale:base.userData.r15Percent})].join('-').replaceAll('#','')+'.glb';
+      [base.name,...Object.values(base.userData.scultaBase??base.userData.scultaBlocky??base.userData.scultaMonster??{scale:base.userData.r15Percent})].join('-').replaceAll('#','')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
     session.tx('reset');
@@ -2006,9 +2015,10 @@ async function createBase(base,animation,clips,reviewed=false){
       return true;
     }
     if(animation){
-      view.selectObject(view.modelRoot.getObjectByName('LowerTorso_Geo').uuid);
-      buildTime.textContent='R15 starter · REV '+(++currentRevision);
-      inspectorOutput.textContent=base.name+' · 15 body parts';
+      const creature=!!base.userData.scultaMonster;
+      view.selectObject(view.modelRoot.getObjectByName(creature?'Body':'LowerTorso_Geo').uuid);
+      buildTime.textContent=(creature?'Monster':'R15 starter')+' · REV '+(++currentRevision);
+      inspectorOutput.textContent=base.name+(creature?' · rigged skin, teeth and eyes':' · 15 body parts');
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
       notify(base.name+' created. Select a bone to pose the character.');
@@ -2032,6 +2042,7 @@ bindLandscape(()=>viewport,createBase);
 bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
+bindMonster(createBase);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{

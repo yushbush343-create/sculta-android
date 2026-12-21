@@ -121,6 +121,9 @@ export const SCULTA_TOOLS = [
   tool('blocky_character','Replace the scene with a rigged blocky R15 character. scale is a percentage. Colors are #rrggbb and default to the style.',{
     style:choice('Classic','Slim','Brute','Toon'),scale:{type:'integer',minimum:85,maximum:125},
     ...Object.fromEntries(['skin','shirt','trousers','hair'].map(key=>[key,{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}]))},['style','scale']),
+  tool('monster','Replace the scene with a rigged organic monster. size and bulk are percentages. game detail is about 8,500 triangles, high about 17,500.',{
+    kind:choice('Crawler','Hound'),size:{type:'integer',minimum:50,maximum:200},bulk:{type:'integer',minimum:75,maximum:130},
+    detail:choice('game','high'),skin:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}},['kind','size','bulk','detail']),
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);

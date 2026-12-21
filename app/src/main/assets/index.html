@@ -815,6 +815,17 @@
             <button id="r15-check">Check current R15 scene</button>
             <p id="r15-report" role="status">Studio import unverified. Outer cages and facial animation are required for a complete avatar.</p>
           </details>
+          <details id="monster">
+            <summary>Monsters</summary>
+            <p>Grow a rigged monster with a closed skin, teeth, claws and eyes. Save a project before replacing your scene.</p>
+            <label>Kind<select id="monster-kind"><option value="Crawler">Crawler · gaunt, four limbs</option><option value="Hound">Hound · horned beast</option></select></label>
+            <label>Size<input id="monster-size" type="range" value="100" min="50" max="200"><output>100%</output></label>
+            <label>Bulk<input id="monster-bulk" type="range" value="100" min="75" max="130"><output>100%</output></label>
+            <label>Skin<input type="color" id="monster-skin"></label>
+            <label>Detail<select id="monster-detail"><option value="game">Game · 8,500 triangles</option><option value="high">High · 17,500 triangles</option></select></label>
+            <button id="monster-create">Create monster</button>
+            <p id="monster-report" role="status">Studio import unverified.</p>
+          </details>
           <details id="base-studio">
             <summary>Character bases</summary>
             <label>Base <select id="base-kind"><option value="human">Scout · Humanoid</option><option value="stylized">Pip · Stylized</option><option value="creature">Reef · Quadruped</option></select></label>

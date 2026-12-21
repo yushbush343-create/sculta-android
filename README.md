@@ -264,6 +264,10 @@ Choose **Binary FBX · rigs** and open **Export checks**. Select all clips or on
 
 Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibility matrix](docs/EXPORT_AND_STUDIO.md) for limits and independent import tests.
 
+### Monsters
+
+Open **Rig → Monsters** and choose Crawler or Hound. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. It has vertex colors but no UVs yet. Connected assistants can use `sculta_monster` after you approve it on the phone.
+
 ### R15 starters (Phase 37)
 
 Open **Rig → Roblox R15 starters & checks**. Choose Harbor or Summit, adjust scale and save the current project before replacing the scene. The starters are original robots in an I-pose with 15 rigidly weighted parts. **Select rig** selects LowerTorso_Geo for bone posing and animation. Save a Sculta project to retain the editable rig and keys.
