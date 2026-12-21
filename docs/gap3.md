@@ -442,3 +442,7 @@ Verified independently at `3ca80a82cda786480c10ead4a8f809006ebf18a8`, after the 
 
 - `buildCharacterExport(character, {correctives: true})` adds the elbow and knee correctives and bakes one per-shape weight track from each joint's sampled pose (same `autoVolumeWeight` as the editor); `exportCharacterBinaryFbx` uses it. The default stays off, because the editor's creation flow calls the same builder and adds the correctives itself once the viewport rig exists.
 - Tests: `tests/auto-volume.test.mjs` checks the four named shapes, the wave's elbow weight (0.318, the 0.5-radian swing over 90 degrees), no knee track, and the channel name in the FBX bytes. `npm run check` 1,074/1,074. Blender 5.3.1 on a headless FBX: four corrective shape keys, elbow peak 0.318, others 0, and the 17-bone deform check passes.
+
+### Phase 3 — child elbow at 120 degrees: cause recorded
+
+- With correctives the child preset keeps 6 compressed faces at a 120-degree local-z elbow bend (3 in anatomical flexion); adults keep 1. All of them lie in the band between the ring of vertices at the elbow joint and the next ring about 30 mm down the forearm, on the fold side. Widening the corrective (spread 1.5, the validated maximum) only reaches 5. On the short child arm that single band spans the whole inner crease, so it folds below 35% of its rest area. Fixing it needs an extra edge loop at elbows (and likely knees) in the body generator, which changes every character's vertex count, weights, UV atlas and test fingerprints; not done without the owner's approval.
