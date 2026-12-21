@@ -14,10 +14,10 @@ test('the fixture covers 24 skins and both eyes',()=>{
 
 test('closing the lids no longer folds the surface into the nasal canthus',()=>{
   for(const r of records){
-    assert.ok(r.cornerClosed<75,
+    assert.ok(r.cornerClosed<60,
       `${r.bodyType} ${r.setting} side ${r.side}: nose corner fold ${r.cornerClosed.toFixed(1)} deg`);
   }
-  assert.ok(mean('cornerClosed')<55,`mean nose corner fold ${mean('cornerClosed').toFixed(1)} deg`);
+  assert.ok(mean('cornerClosed')<42,`mean nose corner fold ${mean('cornerClosed').toFixed(1)} deg`);
 });
 
 test('the blink adds a bounded fold around each lid',()=>{
@@ -25,7 +25,7 @@ test('the blink adds a bounded fold around each lid',()=>{
     assert.ok(r.worstIncrease<110,
       `${r.bodyType} ${r.setting} side ${r.side}: edge ${r.worstEdge} gains ${r.worstIncrease.toFixed(1)} deg`);
   }
-  assert.ok(mean('worstIncrease')<62,`mean worst added fold ${mean('worstIncrease').toFixed(1)} deg`);
+  assert.ok(mean('worstIncrease')<57,`mean worst added fold ${mean('worstIncrease').toFixed(1)} deg`);
   assert.ok(mean('p95Increase')<24,`mean p95 added fold ${mean('p95Increase').toFixed(1)} deg`);
 });
 

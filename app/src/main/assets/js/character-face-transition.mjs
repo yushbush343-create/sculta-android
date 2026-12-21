@@ -29,12 +29,19 @@ export function faceTransition(positions,indices,outer,inner,first,blinkY){
       // the upper lid to one above. Switch diagonals at the corners.
       const a=previous[k],b=previous[j],c=row[k],d=row[j];
       const dx=inner[j].point[0]-inner[k].point[0];
-      if(t===0 && blinkY!==undefined && dx*(added[3*(b-first)+1]-blinkY)>=0 &&
-          dx*(added[3*(a-first)+1]-blinkY)<0){
-        faces.push(a,b,d,a,d,c);
-      }else{
-        faces.push(a,b,c,b,d,c);
+      let swap=t===0 && blinkY!==undefined && dx*(added[3*(b-first)+1]-blinkY)>=0 &&
+          dx*(added[3*(a-first)+1]-blinkY)<0;
+      if(t===0 && blinkY!==undefined){
+        // Keep the diagonal whose smaller triangle stays larger once both
+        // rims close onto the line, so neither lid ties to a support across it.
+        const sa=added.slice(3*(a-first),3*(a-first)+2),sb=added.slice(3*(b-first),3*(b-first)+2);
+        const rc=[inner[k].point[0],blinkY],rd=[inner[j].point[0],blinkY];
+        const area=(p,q,r)=>((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]))/2;
+        const keep=Math.min(area(sa,sb,rc),area(sb,rd,rc)),other=Math.min(area(sa,sb,rd),area(sa,rd,rc));
+        if(Math.abs(other-keep)>1e-12)swap=other>keep;
       }
+      if(swap) faces.push(a,b,d,a,d,c);
+      else faces.push(a,b,c,b,d,c);
     }
     previous=row;
   }
