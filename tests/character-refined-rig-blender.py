@@ -14,7 +14,7 @@ scene=bpy.context.scene
 body=next(o for o in scene.objects if o.type=='MESH' and o.vertex_groups)
 rig=body.find_armature()
 assert len(body.data.polygons)==57792 and len(body.data.vertices)==29035
-assert len(rig.data.bones)==17
+assert len(rig.data.bones)==18
 max_influences=0
 for v in body.data.vertices:
     weights=[w.weight for w in v.groups if w.weight>0]
@@ -32,4 +32,4 @@ def sample(frame):
 a,b=sample(0),sample(round(scene.render.fps*.6))
 moved=sum((p-q).length>.003 for p,q in zip(a,b))
 assert moved>=24
-print('PASS refined',('GLB' if path.endswith('.glb') else 'FBX'),'with 17 bones and',max_influences,'influences:',moved,'vertices moved')
+print('PASS refined',('GLB' if path.endswith('.glb') else 'FBX'),'with 18 bones and',max_influences,'influences:',moved,'vertices moved')

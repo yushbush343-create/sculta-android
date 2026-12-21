@@ -852,6 +852,11 @@ const mcpContext = {
     scheduleCheckpoint();
     return {success:true,...result};
   },
+  clothing(args) {
+    const result=dress(viewport,args);
+    scheduleCheckpoint();
+    return {success:true,...result};
+  },
   async monster(args) {
     const {root,animation}=await monster(args);
     try{
@@ -1979,6 +1984,7 @@ import {bindR15,disposeStarter} from './r15-editor.mjs';
 import {blocky} from './blocky.mjs';
 import {monster} from './monster.mjs';
 import {bindMonster} from './monster-editor.mjs';
+import {bindGarments,dress} from './garment-editor.mjs';
 import {inspectR15} from './r15.mjs';
 async function createBase(base,animation,clips,reviewed=false){
   if(appBusy||!session) throw Error('Wait for the current build.');
@@ -2050,6 +2056,7 @@ bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMonster(createBase);
+bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{

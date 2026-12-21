@@ -2,6 +2,7 @@
 import { Float32BufferAttribute } from '../vendor/three/build/three.module.js';
 import { labels } from './performance-face.mjs';
 import { faceDepth } from './character-face-geometry.mjs';
+import { LOWER, TONGUE } from './character-mouth-interior.mjs';
 
 const eyes = new Set(['Sclera', 'Iris', 'Pupil', 'Cornea']);
 const mouth = new Set(['Lips', 'Mouth', 'Teeth']);
@@ -55,6 +56,10 @@ export function fitOriginalFaceDetails(body, marks, blinkTargets = []) {
     }
     return faceDepth(skin.positions[side],skin.indices,x,y);
   }
+  // Colored teeth mark the full mouth interior; older projects keep their flat patches and shapes.
+  let interior = false;
+  eachOriginalFaceDetail(body, (part, kind) => { if (kind === 'Teeth' && part.geometry.attributes.color) interior = true; });
+  const headH = marks?.fitScale / .44;
   eachOriginalFaceDetail(body, (part, kind) => {
     const old = part.geometry, g = old.clone(), src = g.attributes.position;
     const attrs = labels.map(name => {
@@ -73,6 +78,12 @@ export function fitOriginalFaceDetails(body, marks, blinkTargets = []) {
         const dz=Number.isFinite(closedSkin)
           ? Math.min(-.04*scale,closedSkin-z-.15*scale) : -.25*scale;
         attrs[side].setXYZ(i,0,dy,dz);
+      } else if (interior) {
+        // Match the lower lip, whose rim follows the AA shape in performance-face.mjs.
+        if (src.getY(i) - marks.mouth[1] < LOWER * headH * .97) {
+          const tongue = kind === 'Teeth' && old.attributes.color.getX(i) === TONGUE[0];
+          attrs[5].setY(i, -(tongue ? .013 : .030) * headH);
+        }
       } else {
         const x = src.getX(i) - marks.mouth[0], y = src.getY(i) - marks.mouth[1];
         const corner = Math.min(1, (Math.abs(x) / (.9 * scale)) ** 1.5);

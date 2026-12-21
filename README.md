@@ -268,6 +268,10 @@ Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibi
 
 Open the **UV** workspace. **Unwrap all parts** puts every visible part on one map and bakes its colors into a texture, including rigged monsters and R15 characters. Turn on the checker to look for stretching. Save the texture, paint it in any image app, then use **Load painted PNG**. Connected assistants can use `sculta_unwrap` after you approve it.
 
+### Clothing
+
+Select a rigged human or monster and open **Clothing** in the Animation workspace. Choose a shirt or trousers, a color, how damaged it is and a seed, then add it. The cloth follows the rig. Adding the same type again replaces it. If you reshape the body, add the clothes again. Connected assistants can use `sculta_clothing`.
+
 ### Monsters
 
 Open **Rig → Monsters & ghosts** and choose Crawler, Hound, Demon, Faceless or Spectre. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.

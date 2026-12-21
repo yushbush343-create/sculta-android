@@ -1,3 +1,4 @@
+import {buildMouthInterior} from './character-mouth-interior.mjs';
 import {supportsBlink} from './character-lid-fit.mjs';
 import {copySpec} from './character-recipe.mjs';
 // Phase 60: original-character production workflow, end to end and without a desktop:
@@ -349,7 +350,8 @@ export function createCharacter(spec = {}) {
       { ...parts[0], ...skin },
       { ...parts[1], ...hair, scalpBase:true },
       ...(s.facialDetails ? buildFacialGeometry(body, built.indices, landmarks, built.head.headH, s.face, materials.eyes)
-        .filter((_,i)=>!s.connectedLips||i!==4).map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])
+        .filter((_,i)=>!s.connectedLips||i<4).concat(s.connectedLips?buildMouthInterior(body,built.indices,facePoints.mouth,headH,s.face):[])
+        .map((mesh, i) => ({ ...parts[i + 2], ...mesh })) : [])
     ]
   };
 }
@@ -426,13 +428,29 @@ function rigidHead(positions,influences,rig,marks){
   });
 }
 
+// The silhouette fit reads the elevation of the whole arm. Put elbows and wrists on the arm's own axis.
+function centerArms(joints,{positions:p,indices}){
+  for(const id of ['elbow.L','hand.L','elbow.R','hand.R']){
+    const joint=joints[id],lo=[Infinity,Infinity],hi=[-Infinity,-Infinity];
+    for(let i=0;i<indices.length;i++){
+      const a=3*indices[i],b=3*indices[i%3===2?i-2:i+1],h=p[a]-joint[0],g=p[b]-joint[0];
+      if(h<0===g<0) continue;
+      for(const k of [1,2]){const v=p[a+k]+h/(h-g)*(p[b+k]-p[a+k]);lo[k-1]=Math.min(lo[k-1],v);hi[k-1]=Math.max(hi[k-1],v);}
+    }
+    // Small residuals keep the verified bend shapes; correct only what is visibly off the axis.
+    const center=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2],radius=Math.min(hi[0]-lo[0],hi[1]-lo[1])/2;
+    if(radius>0&&Math.hypot(joint[1]-center[0],joint[2]-center[1])>radius*.24) joints[id]=[joint[0],...center];
+  }
+  return joints;
+}
+
 export function rigCharacter(character, { smooth = 2, joints } = {}) {
   const body = character.meshes[0], session = startRigSession(body.positions);
   // Generated characters carry anatomy landmarks; use them for proportion-
   // sensitive joints while retaining mesh-fit arm bend distribution (Phase 4).
   // Explicitly supplied joints still win.
   if(joints)session.joints=structuredClone(joints);
-  else if(character.marks)session.joints=jointsFromMarks(character.marks,session.joints);
+  else if(character.marks)session.joints=centerArms(jointsFromMarks(character.marks,session.joints),body);
   const issues = validateSkeleton(session.joints, body.positions);
   if (issues.length) throw new RangeError(`Rigging stopped: ${issues[0]}`);
   const { rig, influences } = bindSkeleton(session);

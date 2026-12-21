@@ -47,7 +47,7 @@ try:
         fbx=base64.b64decode(export('binaryfbx'))
         document=json.loads(glb[20:20+int.from_bytes(glb[12:16],'little')])
         clip=next(animation for animation in document['animations'] if animation['name']=='breathing idle')
-        assert len(document['skins'][0]['joints'])==17
+        assert len(document['skins'][0]['joints'])==18
         bones={document['nodes'][ch['target']['node']]['extras']['scultaBoneId'] for ch in clip['channels']}
         assert bones=={'chest','neck','head'},bones
         assert clip['channels'] and b'breathing idle' in fbx

@@ -17,7 +17,7 @@ import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis,validVolumeSpread,addAutoVolumes,validAutoVolume} from './limb.mjs';
-import {sparseMorphs} from './sparse-morphs.mjs';
+import {sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -48,7 +48,7 @@ import { restoreModifiers, createModifier, evaluateModifierStack, updateModifier
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
-import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose } from './rigging-core.mjs';
+import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose, matchesOriginalRig } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, resolveSculptBrushPreset, resolveSculptBrushRadius, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
@@ -271,7 +271,7 @@ export class ScultaViewport {
         const accessor=writer.processAccessor(tangent,g);
         for(const primitive of definition.primitives) primitive.attributes.TANGENT=accessor;
       }
-    })).register(sparseMorphs);
+    })).register(sparseMorphs).register(rootlessSkins);
     this.projectOutfits=new WeakMap();
     this.projectExporter = new GLTFExporter().register(sparseMorphs).register(() => ({
       writeNode: (object, node) => {
@@ -1955,7 +1955,7 @@ export class ScultaViewport {
       const originalRig=mesh.userData.scultaOriginalRig;
       delete mesh.userData.scultaOriginalRig;
       if(imported&&!animation&&mesh.isSkinnedMesh&&mesh.userData.scultaAnimationId==='original-character-body'&&
-         Array.isArray(originalRig)&&originalRig.length===mesh.skeleton.bones.length){
+         matchesOriginalRig(originalRig,mesh.skeleton.bones)){
         originalRigs.push({meshObjectId:mesh.userData.scultaAnimationId,bones:originalRig,tracks:[]});
       }
       if(Object.hasOwn(mesh.userData,'scultaWardrobe')){

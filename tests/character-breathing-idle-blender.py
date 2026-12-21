@@ -12,7 +12,7 @@ else:
 scene=bpy.context.scene
 rig=next(o for o in scene.objects if o.type=='ARMATURE')
 body=max((o for o in scene.objects if o.type=='MESH' and o.vertex_groups),key=lambda o:len(o.data.vertices))
-assert len(rig.data.bones)==17
+assert len(rig.data.bones)==18
 assert any('breathing idle' in action.name.lower() for action in bpy.data.actions)
 
 def positions(frame):

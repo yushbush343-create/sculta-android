@@ -31,7 +31,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_preset',
     'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
     'sculta_transform', 'sculta_sculpt', 'sculta_paint', 'sculta_rig', 'sculta_pose',
-    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_unwrap', 'sculta_rollback'
+    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_clothing', 'sculta_unwrap', 'sculta_rollback'
   ]);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });
@@ -127,4 +127,10 @@ test('unwrap reaches the app and needs review', async () => {
   const args = { target: 'all', size: 512 };
   assert.deepEqual(await executeScultaTool('sculta_unwrap', args, context({ unwrap: (a) => a })), args);
   assert.equal(SCULTA_TOOLS.find((t) => t.name === 'sculta_unwrap').annotations.destructiveHint, true);
+});
+
+test('clothing reaches the app and needs review', async () => {
+  const args = { type: 'shirt', damage: 40, color: '#334455', seed: 2 };
+  assert.deepEqual(await executeScultaTool('sculta_clothing', args, context({ clothing: (a) => a })), args);
+  assert.equal(SCULTA_TOOLS.find((t) => t.name === 'sculta_clothing').annotations.destructiveHint, true);
 });

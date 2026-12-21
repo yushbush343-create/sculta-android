@@ -474,7 +474,7 @@
               <button id="custom-brush-delete" type="button">Remove selected</button>
               <button id="custom-brush-export" type="button">Export selected</button>
               <button id="custom-brush-import" type="button">Import brush</button>
-              <input id="custom-brush-file" type="file" accept=".scultabrush" hidden>
+              <input id="custom-brush-file" type="file" aria-label="Brush file" accept=".scultabrush" hidden>
             </div>
             <p class="modifier-hint">Save your current brush settings and stamp on this device. The three local brush slots still work separately.</p>
             <div class="sculpt-actions">
@@ -937,6 +937,16 @@
             <label><input id="original-atlas" type="checkbox"> Generate skin UVs on GLB and binary FBX export</label>
             <button id="original-create" type="button">Create rigged character</button>
             <p>Use Play to preview the sample animation. Export as a Sculta project to reopen it, or choose Binary FBX to keep the skeleton and animation.</p>
+          </details>
+          <details id="garments">
+            <summary>Clothing</summary>
+            <p>Cut a shirt or trousers to fit the selected rigged character or monster. Raise damage for torn cloth.</p>
+            <label>Garment<select id="garment-type"><option value="shirt">Shirt</option><option value="trousers">Trousers</option></select></label>
+            <label>Color<input id="garment-color" type="color" value="#5b6470"></label>
+            <label>Damage<input id="garment-damage" type="range" min="0" max="100" value="0"><output>0%</output></label>
+            <label>Tear pattern<input id="garment-seed" type="number" min="1" max="9999" step="1" value="1" inputmode="numeric"></label>
+            <button id="garment-add">Add or replace garment</button>
+            <p id="garment-report" role="status"></p>
           </details>
           <details id="wardrobe">
             <summary>Hair &amp; cloth</summary>

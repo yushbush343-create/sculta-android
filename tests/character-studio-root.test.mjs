@@ -17,3 +17,13 @@ for (const bodyType of ['average', 'child']) test(`${bodyType} export has an unw
   const { warnings } = preflight({ modelRoot: root, animationTracks: new Map(), riggedMeshes: new Map() }, 'roblox');
   assert.ok(!warnings.some(x => /Root (pivot|has skin)/.test(x)), warnings.join('\n'));
 });
+
+test('the editor still recognizes the generated rig with the Root bone added',async()=>{
+  const {matchesOriginalRig}=await import('../app/src/main/assets/js/rigging-core.mjs');
+  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({}))));
+  const body=root.getObjectByName('Body'),rig=body.userData.scultaOriginalRig;
+  assert.equal(matchesOriginalRig(rig,body.skeleton.bones),true);
+  assert.equal(matchesOriginalRig(rig,body.skeleton.bones.filter(b=>b.name!=='Root')),true);
+  assert.equal(matchesOriginalRig(rig.slice(1),body.skeleton.bones),false);
+  assert.equal(matchesOriginalRig(undefined,body.skeleton.bones),false);
+});

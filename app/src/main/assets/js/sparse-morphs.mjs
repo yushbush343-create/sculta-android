@@ -40,3 +40,9 @@ export function sparseMorphs(writer) {
   };
   return {};
 }
+
+// GLTFExporter plugin: it names the first bone as each skin's root, which is
+// wrong when Root is listed last. The field is optional, so leave it out.
+export function rootlessSkins(writer) {
+  return { afterParse() { for (const skin of writer.json.skins ?? []) delete skin.skeleton; } };
+}

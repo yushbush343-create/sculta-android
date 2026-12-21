@@ -52,7 +52,7 @@ if corrective:
     # bend shapes reach 28.6 / 60 = 0.477 (older radial shapes 0.318).
     assert peak['elbow.L'] > .05 and peak['knee.L'] == 0, peak
     print('PASS: the wave take drives the elbow bend correctives', round(peak['elbow.L'], 3))
-assert any(o.type == 'ARMATURE' and len(o.data.bones) == 17 for o in scene.objects)
+assert any(o.type == 'ARMATURE' and len(o.data.bones) == 18 for o in scene.objects)
 print('PASS: original face blend shapes and sampled expression weights on a 17-bone skin and its detail meshes')
 
 if '--check-lids' in sys.argv:

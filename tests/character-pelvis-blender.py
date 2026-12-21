@@ -8,7 +8,7 @@ bpy.ops.import_scene.fbx(filepath=sys.argv[-1],use_image_search=False,anim_offse
 scene=bpy.context.scene
 rig=next(o for o in scene.objects if o.type=='ARMATURE')
 body=max((o for o in scene.objects if o.type=='MESH' and o.vertex_groups),key=lambda o:len(o.data.vertices))
-assert len(rig.data.bones)==17
+assert len(rig.data.bones)==18
 points=[body.matrix_world@vertex.co for vertex in body.data.vertices]
 low,high=min(p.z for p in points),max(p.z for p in points)
 height=high-low

@@ -291,6 +291,14 @@ export const CORRECTIVE_RECIPE=()=>['corrective',0,0,0,[0,0,0]];
 // Shapes per mesh: up to 16 authored or facial shapes, plus bend correctives.
 export const MAX_SHAPES=128,MAX_AUTHORED_SHAPES=16;
 
+// A body and the clothes worn on the same bones share one set of bend weights.
+export function withClothes(mesh){
+  const out=[mesh],first=mesh.skeleton?.bones[0];
+  let root=mesh;
+  while(root.parent) root=root.parent;
+  root.traverse(m=>{if(m!==mesh&&m.userData.scultaGarment&&m.skeleton?.bones[0]===first) out.push(m);});
+  return out;
+}
 function driveAutoVolumes(mesh,state){
   for(const config of mesh.userData.scultaVolumes??[]){
     const bone=state.bones?.get(config.id),rest=state.rig?.bones?.find(b=>b.id===config.id);
@@ -301,7 +309,7 @@ function driveAutoVolumes(mesh,state){
 }
 
 export function driveVolume(mesh,state){
-  driveAutoVolumes(mesh,state);
+  for(const m of withClothes(mesh)) driveAutoVolumes(m,state);
   const config=mesh.userData.scultaVolume;
   if(!config||mesh.morphTargetInfluences?.length!==1||!Number.isFinite(config.amount)) return;
   const bone=state.bones.get(config.id);

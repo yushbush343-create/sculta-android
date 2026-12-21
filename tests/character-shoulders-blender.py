@@ -31,7 +31,7 @@ def positions(frame):
     return result
 p,q=positions(0),positions(15)
 assert sum((a-b).length>.015 for a,b in zip(p,q) if .08*height<abs(a.x)<.23*height and a.z>low+.73*height)>=12
-assert len(rig.data.bones)==17
+assert len(rig.data.bones)==18
 print(f'PASS Blender: {checks} neutral shoulder-region faces had no non-neighbor crossings; the wave deformed the joined arm')
 
 if "--profiled-hands" in sys.argv[sys.argv.index("--") + 1:]:

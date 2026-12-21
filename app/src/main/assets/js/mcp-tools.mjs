@@ -124,6 +124,8 @@ export const SCULTA_TOOLS = [
   tool('monster','Replace the scene with a rigged organic monster or ghost. Demon has six arms, Faceless is a shrouded blank-faced ghost, Spectre is translucent and hooded. size and bulk are percentages. game detail is about 8,500 triangles, high about 17,500.',{
     kind:choice('Crawler','Hound','Demon','Faceless','Spectre'),size:{type:'integer',minimum:50,maximum:200},bulk:{type:'integer',minimum:75,maximum:130},
     detail:choice('game','high'),skin:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}},['kind','size','bulk','detail']),
+  tool('clothing','Add or replace a fitted shirt or trousers on the selected rigged character or monster. damage tears the cloth, seed changes the tear pattern.',{
+    type:choice('shirt','trousers'),damage:{type:'integer',minimum:0,maximum:100},color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},seed:{type:'integer',minimum:1,maximum:9999}}),
   tool('unwrap','Unwrap the selected mesh, or all visible parts onto one shared map, and bake their colors into a base color texture. Works on rigged meshes. Replaces existing UVs.',{
     target:choice('selected','all'),size:{type:'integer',enum:[256,512,1024]}}),
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
@@ -209,6 +211,8 @@ export async function executeScultaTool(name, args = {}, context) {
       return context.undo();
     case 'sculta_blocky_character':
       return context.blockyCharacter(args);
+    case 'sculta_clothing':
+      return context.clothing(args);
     case 'sculta_unwrap':
       return context.unwrap(args);
     case 'sculta_monster':

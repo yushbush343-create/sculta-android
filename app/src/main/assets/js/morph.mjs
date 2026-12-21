@@ -1,7 +1,7 @@
 import {eachOriginalFaceDetail} from './original-face-motion.mjs';
 import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
-import {volumeWeight,autoVolumeWeights,autoVolumeNames,MAX_SHAPES} from './limb.mjs';
+import {volumeWeight,autoVolumeWeights,autoVolumeNames,withClothes,MAX_SHAPES} from './limb.mjs';
 import {sampleRigPose} from './rigging-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -111,7 +111,7 @@ function applyCorrectives(mesh,s,time,values){
 // rotations; derive the corrective weights from those for each such clip.
 function importedCorrectives(view,clip){
   const extra=[];
-  for(const [mesh,s] of view.riggedMeshes??[]){
+  for(const [mesh,s] of [...view.riggedMeshes??[]].flatMap(([m,s])=>withClothes(m).map(c=>[c,s]))){
     if(!mesh.userData.scultaVolumes||clip.tracks.some(t=>t.name.startsWith(mesh.uuid+'.morphTargetInfluences')||
       T.PropertyBinding.parseTrackName(t.name).nodeName===mesh.name&&t.name.includes('morphTargetInfluences')))continue;
     const sources=[];
@@ -170,10 +170,10 @@ export function clips(view) {
   for(const [id,t] of view.animationTracks) transform(objects.get(id),t);
   for(const [mesh,s] of view.riggedMeshes){
     for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
-    if(mesh.userData?.scultaVolumes&&!faces.get(mesh)?.clips.some(c=>c.keyframes.length)){
-      const times=[...correctiveTimes(mesh,s)].sort((a,b)=>a-b),count=mesh.morphTargetInfluences.length;
-      if(times.length)shared.push(new T.NumberKeyframeTrack(mesh.uuid+'.morphTargetInfluences',times,
-        times.flatMap(t=>applyCorrectives(mesh,s,t,new Array(count).fill(0)))));
+    for(const m of withClothes(mesh)) if(m.userData?.scultaVolumes&&!faces.get(m)?.clips.some(c=>c.keyframes.length)){
+      const times=[...correctiveTimes(m,s)].sort((a,b)=>a-b),count=m.morphTargetInfluences.length;
+      if(times.length)shared.push(new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences',times,
+        times.flatMap(t=>applyCorrectives(m,s,t,new Array(count).fill(0)))));
     }
     const config=mesh.userData?.scultaVolume;
     const volumeTrack=config&&s.tracks.get(config.id);

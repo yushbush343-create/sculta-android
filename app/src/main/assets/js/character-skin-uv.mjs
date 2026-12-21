@@ -113,15 +113,16 @@ export function place(boxes,scale){
     result.push(slot);
     // Keep maximal free rectangles. They can overlap each other, so
     // subtract each occupied slot from every intersecting rectangle.
-    const next=[];
+    const next=[],cut=new Set(),add=f=>{cut.add(f);next.push(f);};
     for(const f of free){
       if(f.r<=slot.x||f.b<=slot.y||f.x>=slot.r||f.y>=slot.b){next.push(f);continue;}
-      if(f.x<slot.x)next.push({...f,r:slot.x});
-      if(f.y<slot.y)next.push({...f,b:slot.y});
-      if(f.r>slot.r)next.push({...f,x:slot.r});
-      if(f.b>slot.b)next.push({...f,y:slot.b});
+      if(f.x<slot.x)add({...f,r:slot.x});
+      if(f.y<slot.y)add({...f,b:slot.y});
+      if(f.r>slot.r)add({...f,x:slot.r});
+      if(f.b>slot.b)add({...f,y:slot.b});
     }
-    free=next.filter((f,i)=>!next.some((g,j)=>i!==j&&g.x<=f.x&&g.y<=f.y&&g.r>=f.r&&g.b>=f.b&&
+    // Untouched rectangles were already maximal, so only fresh cuts can be redundant.
+    free=next.filter((f,i)=>!cut.has(f)||!next.some((g,j)=>i!==j&&g.x<=f.x&&g.y<=f.y&&g.r>=f.r&&g.b>=f.b&&
       (j<i||g.x<f.x||g.y<f.y||g.r>f.r||g.b>f.b)));
   }
   return result;

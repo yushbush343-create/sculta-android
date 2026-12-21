@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {GLTFLoader} from '../app/src/main/assets/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import {GLTFExporter} from '../app/src/main/assets/vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import {sparseMorphs} from '../app/src/main/assets/js/sparse-morphs.mjs';
+import { sparseMorphs, rootlessSkins } from '../app/src/main/assets/js/sparse-morphs.mjs';
 
 function scene(){
  const n=100,base=Float32Array.from({length:n*3},(_,i)=>Math.sin(i)*.3);
@@ -49,4 +49,14 @@ test('mostly-zero morph targets export as sparse accessors and load back unchang
  assert.equal(sparse.geometry.morphTargetsRelative,true);
  for(let k=0;k<3;k++)
   for(let i=0;i<base.length;i++)assert.ok(Math.abs(loaded[k].array[i]-(expected[k][i]-base[i]))<1e-7,`target ${k} value ${i}`);
+});
+
+test('a skin does not name the hips as its root when the Root bone sits above them',async()=>{
+  const mesh=new T.SkinnedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial()),hips=new T.Bone(),root=new T.Bone(),n=mesh.geometry.attributes.position.count;
+  mesh.geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(n*4),4));
+  mesh.geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(Array.from({length:n*4},(_,i)=>i%4?0:1),4));
+  mesh.add(root);root.add(hips);mesh.bind(new T.Skeleton([hips,root]));
+  const {json}=await roundTrip(new T.Scene().add(mesh),rootlessSkins);
+  assert.equal(json.skins[0].joints.length,2);
+  assert.ok(!('skeleton' in json.skins[0]));
 });

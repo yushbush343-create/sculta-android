@@ -67,7 +67,7 @@ function fingers(d,wrist,tip,side,bone,add,hard){
     const u=i/(d.count-1)-.5,l=d.length*(1-.6*u*u),base=point(tip,-.012,u*d.spread,0);
     const knuckle=point(base,l*.48,u*l*.42,-l*.06),end=point(base,l*.92,u*l*.7,l*.2);
     add(bone,base,knuckle,d.radius*1.25,d.radius*1.05,.014);add(bone,knuckle,end,d.radius*1.08,d.radius*.88,.01);
-    hard.push({bone,color:'claw',points:[point(end,-d.radius*1.2,0,-d.radius*.2),point(end,d.claw*.5,u*d.claw*.2,d.claw*.2),point(end,d.claw*.86,u*d.claw*.3,d.claw*.62)],
+    hard.push({bone,color:'claw',points:[lerp3(end,knuckle,.16),point(end,d.claw*.5,u*d.claw*.2,d.claw*.2),point(end,d.claw*.86,u*d.claw*.3,d.claw*.62)],
       radii:[d.radius*.7,d.radius*.5,0]});
   }
 }
@@ -134,8 +134,9 @@ function shroud(s,bulk,{bone,add,cuts,eyes}){
     // Mirrored lengths keep the outline symmetric.
     const a=(i+.5)/count*Math.PI*2,x=Math.sin(a),z=Math.cos(a),n=Math.min(i,count-1-i),length=.13+.2*Math.abs(Math.sin(n*2.3+.6));
     const [name]=sides.reduce((best,side)=>side[1]*x+side[2]*z>best[1]*x+best[2]*z+1e-9?side:best);
-    const top=[x*r*.84,hem+.12,z*r*.84-.03],low=[x*r*1.04,hem+.12-length*1.15,z*r*1.04-.045];
-    add('Hem'+name,top,low,.042,.014,.03,true);
+    const top=[x*r*.8,hem+.19,z*r*.8-.03],low=[x*r*1.0,hem+.12-length*1.15,z*r*1.0-.045];
+    // Roots sink into the skirt wall so no ring shows where the cloth starts to tear.
+    add('Hem'+name,top,low,.036,.014,.05,true);
   }
   cuts.push({at:[0,hem-.13,-.03],r:r*.86,k:.03,dark:true});
 }

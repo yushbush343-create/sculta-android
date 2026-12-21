@@ -10,18 +10,18 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 
 | # | Revised phase | Old phases mapped | Status |
 |---|---|---|---|
-| 1 | High-quality base mesh generation | 3 | partial — old Phase 3 evidence carries; open items listed under "status after the bony point" |
+| 1 | High-quality base mesh generation | 3 | software criteria met; phone review open (see "Partial phases") |
 | 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | partial — four styles built, integrated and verified in software; Studio import and phone run open (see "Revised Phase 2") |
-| 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | partial — 1 and 2 verified; skeleton landmarks open |
+| 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | software criteria met, skeleton landmarks measured; phone review open (see "Partial phases") |
 | 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | partial — Crawler and Hound generated, rigged and verified in software; Studio and phone open (see "Revised Phase 4") |
 | 5 | Horror creature and ghost generation | — | partial — Demon, Faceless and Spectre generated, rigged and verified in software; Studio and phone open (see "Revised Phase 5") |
 | 6 | Nonhuman anatomical structures | — | not started |
 | 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
 | 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | not started |
-| 9 | Detailed faces, eyes and mouths | 9, 10, 11, 12, 13, 15 | partial — eyelid and mouth work in old Phase 3; teeth/tongue fit open |
-| 10 | Customizable body proportions | 4, 5 | old Phase 4 verified; re-check on revised presets pending |
+| 9 | Detailed faces, eyes and mouths | 9, 10, 11, 12, 13, 15 | software criteria met, modelled teeth, gums and tongue; phone review open (see "Partial phases") |
+| 10 | Customizable body proportions | 4, 5 | complete — re-checked on the revised presets (see "Partial phases") |
 | 11 | Scars, wrinkles and surface details | 16 (geometry part; texture part moves to Gap 4) | not started |
-| 12 | Basic clothing and damaged clothing | 24, 25 | partial code in `clothing.mjs`; damaged clothing not started |
+| 12 | Basic clothing and damaged clothing | 24, 25 | software criteria met, shirt and trousers with damage; Studio and phone open (see "Partial phases") |
 | 13 | Optimized hair and hair cards (optional) | 17, 18, 19 (cards only) | optional; `generateCards` exists, not verified in this scope |
 | 14 | Creature presets and mesh optimization | — | not started |
 | 15 | Complete asset and Roblox validation | 28, 29, 30 | not started; needs Studio import evidence |
@@ -183,6 +183,35 @@ The monster generator now builds upright bodies, extra arm pairs, free hands wit
 Evidence: `npm run check` 1,115/1,115, 0 skipped. `tests/monster-touch.py` and `tests/uv-tools-touch.py` pass in Chromium at phone size. Blender 5.3.1 reopened ten GLB and FBX files. Khronos validator: 0 errors, 0 warnings on five GLBs. Android unit tests, debug build, signature and alignment pass. Emulator, phone and Studio not run.
 
 Renders: [Demon and Faceless](gap3-evidence/horror/demon-faceless.png), [Spectre and Crawler](gap3-evidence/horror/spectre-crawler.png), [editor](gap3-evidence/horror/editor.png). Visual review: the silhouettes, Demon pose, blank skull and hood read clearly. Weak points are the plain torso cloth, a visible ring where the tatters join the skirt, and smooth skin that still needs normal maps.
+
+### Partial phases — 1, 3, 9, 10 and 12 finished in software (2026-12-22)
+
+Phase 10 is complete. The others meet their software criteria but stay open for the checks that need Roblox Studio or the phone. Phases 2, 4 and 5 were already in that state.
+
+- **Phase 1, regression fixed.** Since `8a11674` added the `Root` bone, new humans opened with "NO RIG" and could not be posed, because the loader compared 18 bones with the 17 saved ones. `matchesOriginalRig` in `rigging-core.mjs` now ignores `Root`.
+- **Phase 1, export fixed.** GLB skins named the hips as the skeleton root although `Root` sits above them, which the glTF validator reports as `SKIN_SKELETON_INVALID`. The optional field is now left out (`rootlessSkins`). The dressed human went from 3 errors to 0.
+- **Phase 3.** `tests/character-landmarks.test.mjs` measures how far each spine and limb joint sits from the centre of its limb: at most 21% of the limb radius on six body types and proportion variants (limit 25%). `centerArms` moves an elbow or hand joint only when it is more than 24% off.
+- **Phase 9.** `character-mouth-interior.mjs` replaces the flat teeth with a dark cavity, 10 upper and 10 lower teeth, two gums and a tongue. The lower parts follow the AA jaw shape. Nothing pokes through at rest, AA, OH, MBP or Grin.
+- **Phase 10.** `scripts/check-proportions.mjs` reports 0 mm target error on every preset. The worst elbow residual is 13.32 mm, 0.75% of stature (limit 1%).
+- **Phase 12.** `garments.mjs` cuts a shirt or trousers from the wearer's own skin, so they share its weights. Damage from 0 to 100 tears the hems, then the cloth. Works on humans and monsters, replaces a garment of the same type, and supports undo, projects, GLB, FBX and the `sculta_clothing` MCP tool.
+  - A 100° elbow or knee pushed skin through the cloth, because the body has bend shapes and the cloth did not. Garments now carry the matching 48 shapes, driven live and in exported clips. See `docs/gap3-evidence/partials/bends.png`.
+- **Phase 5 polish.** The ring where the ghosts' tatters joined the skirt is softer. Claws are anchored along their finger, so they stay rooted when the mesh around them shifts.
+- **Speed.** The UV packer gives identical layouts on 240 of 240 cases; unwrapping a dressed Demon fell from 5.6 s to 1.1 s.
+
+Checks:
+
+- `npm run check`: 1,130/1,130, none skipped.
+- Chromium touch suites: 46 of 47 pass. `glb-import-touch.py` was not verified; it needs an animated GLB fixture passed as an argument. `library-touch.py` first failed on an unlabelled hidden file input, now labelled.
+- Bulk sweep of Faceless and Spectre, 75–130% at both budgets: 224 builds, 0 failed.
+- Blender 5.3.1: `tests/garments-blender.py` reopens dressed Human and Demon GLB and FBX with closed cloth on one rig. Seven older character runs pass after their bone count went from 17 to 18 for `Root`; weight groups stay at 17.
+- glTF validator: 0 errors on the dressed human and Demon, and on all five monsters. The human still gives 2,374 warnings (skinned mesh below another node, joints with zero weight).
+- Debug APK: 6 JVM tests, v2 signature and 16 KB alignment pass. SHA-256 `a194fa2c…6a6bef`.
+
+Limits:
+
+- Not run: Roblox Studio, a physical phone, an emulator, the native Rust suites.
+- Overbend past about 153–158 degrees is unchanged.
+- A garment is fitted when it is made. After reshaping the body, add it again. Its 48 bend shapes add memory on the phone, not yet measured there.
 
 ## Original requirements
 
