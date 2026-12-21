@@ -77,6 +77,14 @@ blender -b --python-exit-code 1 -P tests/r15-blender.py
 
 The Harbor test moves and realigns Hat_Att, keys a 60° left arm lift, reloads the project and exports GLB and binary FBX. Blender checks for a single shared armature, all parts and markers, the starting and sampled hand positions, motion of the grip marker and a stationary opposite hand.
 
+Blocky styles (Classic, Slim, Brute, Toon) have their own touch and Blender checks. Set CHROMIUM if it is not on PATH.
+
+```sh
+python tests/blocky-touch.py
+blender -b --python-exit-code 1 -P tests/blocky-blender.py
+python scripts/render-blocky.py /tmp/styles.png
+```
+
 ### Studio and phone record
 
 No Studio import or physical phone run recorded yet. On the Tecno, create each starter, adjust a grip, undo, save, reopen and export. In Studio, record the version, import options, dimensions, body names, attachment conversion, arm movement and any cage or face validation messages for each format. Keep the results separate from general mesh import tests.

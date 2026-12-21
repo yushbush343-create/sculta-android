@@ -1,10 +1,22 @@
 import {starter,inspectR15,markers,locate} from './r15.mjs';
+import {blocky,blockyStyles,blockyColors} from './blocky.mjs';
+
+export function disposeStarter(root){
+  root.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});
+}
 
 export function bindR15(getView,create,save){
   const el=k=>document.getElementById('r15-'+k);
   const report=text=>el('report').textContent=text;
   for(const {name} of markers) el('marker').add(new Option(name,name));
   el('scale').oninput=()=>el('scale').nextElementSibling.value=el('scale').value+'%';
+  function styleColors(){
+    const style=blockyStyles[el('kind').value];
+    el('colors').hidden=!style;
+    if(style) for(const key of blockyColors) el(key).value=style.colors[key];
+  }
+  el('kind').onchange=styleColors;
+  styleColors();
   function check(){
     const root=getView()?.modelRoot;
     if(!root) throw Error('Create or import a scene first.');
@@ -20,11 +32,13 @@ export function bindR15(getView,create,save){
     };
   }
   action('create',async()=>{
-    const {root,animation}=starter(el('kind').value,el('scale').valueAsNumber);
+    const kind=el('kind').value,scale=el('scale').valueAsNumber;
+    const {root,animation}=Object.hasOwn(blockyStyles,kind)?
+      blocky({style:kind,scale,...Object.fromEntries(blockyColors.map(key=>[key,el(key).value]))}):starter(kind,scale);
     try{
       if(await create(root,animation)) check();
     }finally{
-      root.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});
+      disposeStarter(root);
     }
   });
   action('check',check);

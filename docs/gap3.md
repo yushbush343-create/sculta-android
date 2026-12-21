@@ -11,7 +11,7 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | # | Revised phase | Old phases mapped | Status |
 |---|---|---|---|
 | 1 | High-quality base mesh generation | 3 | partial — old Phase 3 evidence carries; open items listed under "status after the bony point" |
-| 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | not started for Gap 3; R15 bounds/validator exist |
+| 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | partial — four styles built, integrated and verified in software; Studio import and phone run open (see "Revised Phase 2") |
 | 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | partial — 1 and 2 verified; skeleton landmarks open |
 | 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | not started |
 | 5 | Horror creature and ghost generation | — | not started |
@@ -68,6 +68,43 @@ Revised progress: 0/15 phases complete. Phase 10 has carried evidence awaiting r
 - Defect fixed: the Studio preflight showed one vague warning, "Open or non-manifold edges. Check watertightness.", for both cases. It now reports open boundary loops and non-manifold edges separately, with counts (for example "Body — 3 open boundary loops"), so intended openings can be told apart from real faults. Test first: a new case in `tests/preflight.test.mjs` failed before the change and passes after.
 - Regression: `npm run check` 1,090/1,090 pass, 0 skipped.
 - Not verified: whether Roblox Studio treats the open shells differently, for example in collision fidelity. No Studio here.
+
+### Revised Phase 2 — blocky and stylized R15 characters (implemented; not a phase completion)
+
+Gap found: the only R15 starters were two rounded robots, so Sculta had no true block character. `blocky.mjs` adds Classic, Slim, Brute and Toon. It reuses the skeleton, 19 markers and validator in `r15.mjs`; the shared rig code moved from `starter` to `assemble` with the robot tests unchanged. Original Sculta geometry, no external assets or code.
+
+Acceptance criteria and results:
+
+- [x] Four distinct silhouettes pass `inspectR15` with no errors at 85, 100 and 125%. The size and triangle limits in that check were compared with the current [Roblox body specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications) on 2026-12-22 and match.
+- [x] Every part is made of closed, flat-shaded boxes with outward faces, weighted rigidly to its own bone. The Studio preflight reports no open edges, non-manifold edges, missing UVs or root weight.
+- [x] No two overlapping faces share a plane at rest (0.004 stud tolerance). This test found several real flicker spots during development (hip, brow/eye, hair), all fixed.
+- [x] Elbows, knees and hips stay filled at every 15° step from 0 to 90°. The lower segment carries a hidden plug past its hinge.
+- [x] Each box face has its own UV rectangle at one texel density per part, upright on the sides, ready for pixel textures. Painting those textures is Gap 4.
+- [x] Skin, shirt, trousers and hair colors are editable and stored in `scultaBlocky` scene data.
+- [x] Editor, project reopen, keyed animation, GLB and FBX export, and the reviewed MCP tool `sculta_blocky_character` with rollback.
+- [ ] Roblox Studio import and playback.
+- [ ] Physical Tecno Spark 10 Pro run.
+
+| Style | Triangles | Height at 100% (studs) |
+|---|---|---|
+| Classic | 468 | 5.42 |
+| Slim | 468 | 5.85 |
+| Brute | 516 | 5.72 |
+| Toon | 540 | 5.29 |
+
+Evidence, by environment:
+
+- Node 22: `npm run check` 1,098/1,098 pass, 0 skipped, on top of `164d3dc` (baseline there was 1,090/1,090).
+- WASM: pinned fork engine rebuilt by `scripts/prepare-engine.sh`, SHA-256 `ffbb284c…b800b`. The native Rust suites were not run; no Rust changed.
+- Browser: `tests/blocky-touch.py` and the earlier `tests/r15-touch.py` pass in Chromium at 390 × 844 with touch (software rendering).
+- Blender 5.3.1: `tests/blocky-blender.py` reopened all four GLB and four FBX exports. Each has one 17-bone armature, 15 parts, UVs and vertex colors, a rigid 90° elbow key and a still opposite hand.
+- Khronos glTF validator: 0 errors and 0 warnings on all four GLBs.
+- Android: `testDebugUnitTest` 6/6 and `assembleDebug` pass with Gradle 8.9 and SDK 35. Debug signature and alignment verified. This local APK has no `cloudflared` binary, so remote MCP access is not available in it.
+- Not run: emulator, physical phone, Roblox Studio.
+
+Renders: [all styles, front, three-quarter, rear and bent](gap3-evidence/blocky/styles.png) from `scripts/render-blocky.py`, and the [editor viewport](gap3-evidence/blocky/editor-toon.png).
+
+Known limits: colors are vertex colors, so check that Studio keeps them on import. Heads are static: no facial poses and no cages, so these suit NPCs and custom characters rather than Marketplace avatars. The small gold cubes are the attachment markers; Roblox only converts them automatically when caging data is present, so remove or convert them in Studio.
 
 ## Original requirements
 

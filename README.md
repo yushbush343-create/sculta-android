@@ -268,6 +268,8 @@ Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibi
 
 Open **Rig → Roblox R15 starters & checks**. Choose Harbor or Summit, adjust scale and save the current project before replacing the scene. The starters are original robots in an I-pose with 15 rigidly weighted parts. **Select rig** selects LowerTorso_Geo for bone posing and animation. Save a Sculta project to retain the editable rig and keys.
 
+The **Blocky** group in the same list adds Classic, Slim, Brute and Toon characters built from sharp boxes. Pick skin, shirt, trousers and hair colors before creating. Connected assistants can do the same with `sculta_blocky_character` after you approve it on the phone.
+
 Use **Select marker** and the Model workspace to move an attachment. Movement is relative to the parent bone. **Realign marker** restores its default position on the rest mesh. Run **Check current R15 scene** to inspect names, body bounds, triangle budgets, the hierarchy, skin weights, marker locations and missing facial targets.
 
 These starters have no cages or facial poses. Roblox Studio import and conversion of markers into attachments remain unverified. See the [R15 test procedure](docs/EXPORT_AND_STUDIO.md#r15-starters).

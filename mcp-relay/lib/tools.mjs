@@ -118,6 +118,9 @@ export const SCULTA_TOOLS = [
   tool('project','Read project name, workspace, playhead and current selection. Use export with scultaproject to download.'),
   tool('landscape_plan','Inspect the scene landscape or default terrain. Optionally test JSON changes to nodes, output, seed, detail, spacing and trees. Return a pasteable graph and repair suggestions without editing.',{changes:{type:'string',minLength:2,maxLength:4096}},[]),
   tool('sequence','Apply 1–12 transforms to the selected object in order. steps is a JSON array of sculta_transform arguments.',{steps:{type:'string',minLength:2,maxLength:2048}}),
+  tool('blocky_character','Replace the scene with a rigged blocky R15 character. scale is a percentage. Colors are #rrggbb and default to the style.',{
+    style:choice('Classic','Slim','Brute','Toon'),scale:{type:'integer',minimum:85,maximum:125},
+    ...Object.fromEntries(['skin','shirt','trousers','hair'].map(key=>[key,{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}]))},['style','scale']),
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);

@@ -798,7 +798,13 @@
           <details id="r15">
             <summary>Roblox R15 starters &amp; checks</summary>
             <p>Start with a rigid I-pose. Select LowerTorso_Geo to animate the shared skeleton. Save a project before replacing your scene.</p>
-            <label>Starter<select id="r15-kind"><option>Harbor</option><option>Summit</option></select></label>
+            <label>Starter<select id="r15-kind"><option>Harbor</option><option>Summit</option><optgroup label="Blocky"><option>Classic</option><option>Slim</option><option>Brute</option><option>Toon</option></optgroup></select></label>
+            <div id="r15-colors" hidden>
+              <label>Skin<input type="color" id="r15-skin"></label>
+              <label>Shirt<input type="color" id="r15-shirt"></label>
+              <label>Trousers<input type="color" id="r15-trousers"></label>
+              <label>Hair<input type="color" id="r15-hair"></label>
+            </div>
             <label>Scale<input id="r15-scale" type="range" value="100" min="85" max="125"><output>100%</output></label>
             <button id="r15-create">Create new R15 scene</button>
             <button id="r15-rig">Select rig</button>

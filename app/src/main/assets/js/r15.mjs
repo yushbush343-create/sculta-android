@@ -93,9 +93,6 @@ export function starter(kind,percent){
     throw Error('Choose an R15 starter and scale from 85 to 125%.');
   const tall=kind==='Summit',leg=tall?1.24:1,w=tall?.9:1;
   const palette=(tall?[0x704ab8,0xffb647,0x211e40,0xffeed0]:[0x158c94,0xf27539,0x14283f,0x91ffea]).map(x=>new T.Color(x));
-  const root=new T.Scene(),rig=new T.Group();
-  root.userData.r15Percent=percent;
-  root.name=kind;rig.name='Skeleton';root.add(rig);
   const vec=(...xyz)=>new T.Vector3(...xyz).multiplyScalar(stud*percent/100);
   const layout={
     LowerTorso:[[0,0,0],[1.6*w,.66,.91],[0,0,0]],
@@ -111,8 +108,19 @@ export function starter(kind,percent){
     layout[side+'LowerLeg']=[[hip,-.26-1.58*leg,0],[.75*w,1.05*leg,.8],[hip,-.26-1.07*leg,0]];
     layout[side+'Foot']=[[hip,-.43-2.08*leg,.16],[.8*w,.48,1.16],[hip,-.26-2.08*leg,0]];
   }
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.51});
+  material.name=kind+' enamel';
+  return assemble({name:kind,percent,material,pivots:Object.fromEntries(parts.map(name=>[name,layout[name][2]])),
+    geometry:(name,index)=>shell(name,vec(...layout[name][0]),vec(...layout[name][1]),index,palette)});
+}
+
+// Rigid parts on one shared R15 skeleton. Pivots are in studs, geometry in meters at the bind pose.
+export function assemble({name:title,percent,material,pivots,geometry}){
+  const root=new T.Scene(),rig=new T.Group();
+  root.userData.r15Percent=percent;
+  root.name=title;rig.name='Skeleton';root.add(rig);
   const bones=[],byName=new Map(),definitions=[];
-  const pivot=name=>vec(...(layout[name]?.[2]??[0,0,0]));
+  const pivot=name=>new T.Vector3(...(pivots[name]??[0,0,0])).multiplyScalar(stud*percent/100);
   for(const [name,parentId] of Object.entries(parents)){
     const b=new T.Bone();
     b.name=b.userData.scultaBoneId=name;
@@ -123,12 +131,8 @@ export function starter(kind,percent){
   }
   root.updateMatrixWorld(true);
   const skeleton=new T.Skeleton(bones);
-  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.51});
-  mat.name=kind+' enamel';
   for(const name of parts){
-    const [center,size]=layout[name];
-    const g=shell(name,vec(...center),vec(...size),bones.indexOf(byName.get(name)),palette);
-    const m=new T.SkinnedMesh(g,mat);
+    const m=new T.SkinnedMesh(geometry(name,bones.indexOf(byName.get(name))),material);
     m.name=name+'_Geo';
     if(name==='LowerTorso') m.userData.scultaAnimationId='r15-body';
     root.add(m);m.bind(skeleton,new T.Matrix4());

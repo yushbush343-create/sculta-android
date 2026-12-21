@@ -839,6 +839,14 @@ function importMesh() {
 
 
 const mcpContext = {
+  // The phone review dialog replaces the usual overwrite prompt.
+  async blockyCharacter(args) {
+    const {root,animation}=blocky(args);
+    try{
+      if(!await createBase(root,animation,undefined,true)) throw Error('The character was not created.');
+      return {success:true,name:root.name,revision:currentRevision,...inspectR15(viewport.modelRoot)};
+    }finally{disposeStarter(root);}
+  },
   getStatus() {
     return {
       ready: Boolean(engine && session),
@@ -1953,10 +1961,12 @@ bindFace(()=>viewport,notify,scheduleCheckpoint);
 
 import {bindVessel} from './vessel-editor.mjs';
 import {bindBases} from './base-editor.mjs';
-import {bindR15} from './r15-editor.mjs';
-async function createBase(base,animation,clips){
+import {bindR15,disposeStarter} from './r15-editor.mjs';
+import {blocky} from './blocky.mjs';
+import {inspectR15} from './r15.mjs';
+async function createBase(base,animation,clips,reviewed=false){
   if(appBusy||!session) throw Error('Wait for the current build.');
-  if((viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
+  if(!reviewed&&(viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
   setBusy(true);
   try{
     await protectScene(false);
@@ -1968,7 +1978,7 @@ async function createBase(base,animation,clips){
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
     const filename=patch||landscape||vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
-      [base.name,...Object.values(base.userData.scultaBase??{scale:base.userData.r15Percent})].join('-')+'.glb';
+      [base.name,...Object.values(base.userData.scultaBase??base.userData.scultaBlocky??{scale:base.userData.r15Percent})].join('-').replaceAll('#','')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
     session.tx('reset');

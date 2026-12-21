@@ -31,7 +31,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_preset',
     'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
     'sculta_transform', 'sculta_sculpt', 'sculta_paint', 'sculta_rig', 'sculta_pose',
-    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_rollback'
+    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_rollback'
   ]);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });
@@ -98,4 +98,16 @@ test('exposes selected-object material settings through MCP', async () => {
   assert.deepEqual(await executeScultaTool('sculta_material_set', { color: '#ff0000', roughness: 0.2 }, ctx), { color: '#ff0000' });
   assert.deepEqual(calls, [{ color: '#ff0000', roughness: 0.2 }]);
   assert.deepEqual(await executeScultaTool('sculta_material_preset', { name: 'metal' }, ctx), { preset: 'metal' });
+});
+
+test('blocky characters reach the app and need review', async () => {
+  const args = { style: 'Toon', scale: 110, shirt: '#112233' };
+  const seen = [];
+  await executeScultaTool('sculta_blocky_character', args, context({ blockyCharacter: async (a) => { seen.push(a); return { success: true }; } }));
+  assert.deepEqual(seen, [args]);
+  const entry = SCULTA_TOOLS.find((t) => t.name === 'sculta_blocky_character');
+  assert.equal(entry.annotations.destructiveHint, true);
+  const { blockyStyles, blockyColors } = await import('../app/src/main/assets/js/blocky.mjs');
+  assert.deepEqual(entry.inputSchema.properties.style.enum, Object.keys(blockyStyles));
+  for (const key of blockyColors) assert.ok(entry.inputSchema.properties[key]);
 });
