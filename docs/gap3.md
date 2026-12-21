@@ -512,7 +512,7 @@ Code and tests landed in `35668b5` on top of `0d7aa58`. This section records tha
 - Twist is ignored: the weights use swing only, so forearm or shin twist adds no corrective.
 - Morph deltas are applied with rest normals; shading of a deep bend is not re-derived from the bent surface.
 - Volume still drops at 150 degrees where the two sides press together (bounded at 75% of linear-skinning loss).
-- Keeping the joint thick stretches the extensor skin: worst edge up to about 2.3× at 150 degrees (test bound 2.5×).
+- Keeping the joint thick stretches the extensor skin: worst edge up to about 2.3× at 150 degrees (test bound 2.5×); 1.6× after the wider bend zone below.
 - GPU cost of 97 morph targets on the 1,840-vertex body (about 180,000 skipped shader iterations per frame) is not measured on a device. Shape memory: about 2.1 MB in JS and 2.8 MB GPU morph texture for the 1,840-vertex body.
 
 - Verification for this documentation batch (no code changed): leftover experiment code (`process.env`, `DBG`, `LAMBDA`, `NASAL`, `SEAM`) was already absent from `character-lid-fit.mjs`, `performance-face.mjs` and `character-eye-aperture.mjs` at `35668b5`. `npm run check` at `35668b5` plus these docs passed 1,084/1,084, zero skipped, in about 43 s, using the packaged `sculta-3d@0.4.6` WASM (SHA-256 `ecc2059dc9b40a2a5a0be4de0147a12227dbd45405714ecfccac6bb23f4513d3`), not the pinned Rust fork. No Chromium or Blender run in this batch. APK not built: this session's network settings refuse `dl.google.com`, so neither the Android SDK nor the Android Gradle plugin can be fetched, and no SDK is installed. No emulator or physical-device run.
@@ -533,3 +533,29 @@ The owner tested `6fe62d4` (docs only on top of `35668b5`) on their own machine 
 - No emulator or phone run.
 
 Ruling on the child elbow: see the Phase 3 section for `35668b5`. Phase 3 stays open at 3/30 until the deep bend looks right on the Tecno.
+
+### Phase 3 — child elbow: spread the bend over a wider zone (fix; not a completion)
+
+- Cause: `bakeBendShapes` (`joint-bends.mjs`) turns each cross-section by a profile across a zone of `width` × the joint's thickest nearby skin. At 1.35 the whole turn was packed into the band just above the elbow, so the flexor skin there had to shorten too fast. The five child-elbow faces at 120 degrees are that band (upper-arm side, 8–14 mm above the joint centre, at 0.29–0.34 of rest area). The average elbow had six. They were not contact: the two sides of the bend were still apart.
+- [x] ~~Remove the non-contact compression in the geometry.~~ Default `width` 1.35 → 3.2. No vertex count, weight, shape count, name, threshold or rotation limit changes, and no test was loosened. Swept over six presets, four joints (16 bend directions on the left joints, 4 on the right) at 90, 120, 135 and 150 degrees: 2.5 cleared every pose up to 120 degrees, 2.8 left 25 faces and 3.0 left 4 at 135, 3.6 left 2 at 150, and 3.2 left none. A thicker contact layer (`layer` 0.35) or longer reach (0.95) at 3.2 was not better.
+
+  | over that sweep | width 1.35 (`403a9a4`) | width 3.2 |
+  |---|---|---|
+  | faces under 35% of rest area, poses to 120 / 135 / 150 degrees | 353 / 737 / 1,334 | 0 / 0 / 0 |
+  | smallest area ratio, poses to 135 degrees | 0.191 | 0.363 |
+  | intersections, turned, collapsed, sliver or extensor-compressed faces | 0 | 0 |
+  | child elbow volume at 150 degrees (linear skinning −83.2%) | −51.7% | −25.1% |
+  | average elbow / child knee volume at 150 degrees | −34.0% / −40.2% | −23.8% / −15.4% |
+  | worst edge stretch at 150 degrees (child, average, heavy) | 1.96–2.26× | 1.50–1.60× |
+  | largest sweep second difference, elbows / knees | 1.70–2.33 / 2.22–2.82 mm | 1.12–1.83 / 1.99–2.51 mm |
+
+- New test in `tests/joint-bends.test.mjs`: no joint face under 35% of rest area on six presets × four joints, flexion and local z, 90–150 degrees. It fails on `403a9a4` (first at the average elbow, 105 degrees, 0.349) and passes now. All earlier joint tests keep their bounds and pass.
+- Cost: bake time unchanged (median 10–15 ms for four joints per preset, desktop Node 22, before and after); shape count, memory and file sizes unchanged.
+- Trade-off to check by eye: the turn now starts further up the upper arm and further down the forearm (the region radius `reach` is unchanged), so a deep bend reads as a rounder curve rather than a tight fold. Node's count of contacts with other body parts, mostly a hand reaching the head in non-anatomical directions, went 7,780 → 7,792 pairs over the sweep; Blender's check below finds no pose worse than before.
+- Verification, this batch: `npm run check` 1,085/1,085, zero skipped, packaged Sculta 0.4.6 WASM. Blender 5.3.1 (`bpy` from PyPI): `tests/auto-volume-blender.py` passed 108/108 corrected poses intersection-free within the limb, 2 corrected poses touching another part, none more than before; `tests/character-deform-fbx-blender.py` passed 17 bones and evaluated deformation on a headless child FBX; that FBX imports with all 96 bend shape keys, and the child elbow 105-degree flexion key moves the same 117 vertices by the same maximum (21.79 mm) as the JS target. Not run: the Chromium touch flows and the editor GLB/FBX comparison (`tests/character-atlas-blender.py` needs the editor exports), because this session cannot download a browser for Playwright. No APK, emulator or physical-device run.
+
+### Phase 3 — status after the wider bend zone
+
+- The child-elbow defect from the owner's ruling is fixed in the geometry: no non-contact compression below 35% on any preset, joint or tested direction up to 150 degrees.
+- Still open: the Tecno Spark 10 Pro review of deep bends and the face (deferred checklist above); matched eye-corner close-ups for the seam closure; nothing measured past 150 degrees; GPU cost of the bend shapes on a phone; Chromium flows and the editor GLB/FBX bend comparison need rerunning on this commit.
+- Phase 3 is not marked complete. Progress 3/30 (Phases 1, 2 and 4).

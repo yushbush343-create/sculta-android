@@ -51,6 +51,22 @@ test('the child elbow at 120 degrees keeps all compression on the flexor side',(
   }
 });
 
+test('no joint skin compresses below 35% of its rest area up to 150 degrees',()=>{
+  // Owner ruling 2026-12-21: bounded inner-bend compression is allowed, but
+  // faces squeezed below 35% that are not in contact are a defect. At width
+  // 1.35 the child elbow had five at 120 degrees in both directions.
+  for(const bodyType of Object.keys(BODY_TYPES)){
+    const fx=jointFixture(bodyType,{correctives:'auto'});
+    for(const joint of JOINTS){
+      const region=jointRegion(fx,joint);
+      for(const axis of [FLEX[joint],LOCAL_Z])for(const deg of [90,105,120,135,150]){
+        const m=measureJointPose(fx,region,poseJoint(fx,joint,axis,deg));
+        assert.equal(m.compressedFaces,0,`${bodyType} ${joint} ${axis} ${deg}: ${m.compressedFaces} faces, smallest ${m.minAreaRatio}`);
+      }
+    }
+  }
+});
+
 test('bends keep joint volume, move smoothly and stretch the outer skin within bounds',async()=>{
   const {sweepSmoothness}=await import('../scripts/joint-deformation.mjs');
   const steps=Array.from({length:31},(_,i)=>i*5);

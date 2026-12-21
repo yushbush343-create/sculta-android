@@ -118,7 +118,13 @@ function inverse3(m) {
 // chain is [parent, joint, child end]. Returns the config and one relative
 // position delta per shape, in bendShapeNames order.
 // The skeleton must be in its rest pose (addAutoVolumes ensures it).
-export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, width = 1.35, layer = .25, gap = .08 } = {}) {
+// width sets the bend zone as a multiple of the joint's thickest nearby skin.
+// At 1.35 the turn was packed into the band just above the elbow, whose
+// flexor skin shortened below 35% of its rest area at 105-135 degrees (five
+// faces on the child elbow at 120, six on the average). Over six presets,
+// four joints and 16 bend directions at 90-150 degrees, 2.5 cleared every
+// pose to 120, 3.0 left 4 faces at 135, 3.6 left 2 at 150 and 3.2 left none.
+export function bakeBendShapes(mesh, bones, chain, restLocal, { reach = .85, width = 3.2, layer = .25, gap = .08 } = {}) {
   const [parentBone, joint, end] = chain.map(id => bones.get(id));
   if (!parentBone || !joint || !end || !restLocal) return null;
   const skeleton = mesh.skeleton, list = skeleton.bones, g = mesh.geometry;
