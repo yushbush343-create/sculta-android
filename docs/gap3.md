@@ -664,3 +664,17 @@ Ruling on the child elbow: see the Phase 3 section for `35668b5`. Phase 3 stays 
   - Eyeballs are not drawn. The eye meshes are children of the head bone, and this offline render does not pose them. Lid clearance over the eye is covered by `tests/original-blink-clearance.test.mjs` and Blender `--check-lids`.
   - Only the left eye is shown; the right eye is covered by the same tests.
 - The seam-closure item now has matched visual evidence. The eyelid rim band limitation and the closing-fold shading recorded above stay open.
+
+### Phase 3 — checkpoint after `189b334` (blocked on the phone; not a completion)
+
+- Done in this session, with evidence above: the deep-bend bony point (`fd183b2`), its editor, Blender, regression and APK verification (`2b06497`), and the matched eye-seam close-ups (`189b334`).
+- Blocked on the device:
+  - the Tecno Spark 10 Pro review in the deferred checklist (deep bends and face);
+  - frame rate and GPU cost with the 96 bend shapes. This container has no KVM, so there is no emulator run, and a desktop software-renderer timing would not stand in for the phone's GPU.
+- Recorded limit, not fixed: overbend past about 153–158 degrees (see the bony-point section). A fix needs either more corrective slots than the 128-shape cap allows with facial shapes, or a different corrective layout. Both are owner decisions.
+- Exact next action for the phone review:
+  1. Build or take the debug APK from `189b334` or later (`gradle testDebugUnitTest assembleDebug` with `ANDROID_HOME` set). Back up projects first, because the debug key is new.
+  2. Install it and open `docs/gap3-evidence/deep-bend/child-elbow-bends.scultaproject`.
+  3. Scrub 0–3 s: the keys are at 1 s (120°), 2 s (135°) and 3 s (150°). Look at the elbow from the side and from three-quarter for pinching, crossing skin and jumps.
+  4. Then run the rest of the deferred checklist, noting the frame rate during playback.
+- Phase 3 is not marked complete. Progress 3/30 (Phases 1, 2 and 4).
