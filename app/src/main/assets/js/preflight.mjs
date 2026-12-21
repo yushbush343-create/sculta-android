@@ -59,7 +59,13 @@ export function preflight(view,format,selected="") {
           edges.set(key,(edges.get(key)||0)+1);
         }
       }
-      if([...edges.values()].some(x=>x!==2)) warn('Open or non-manifold edges. Check watertightness.');
+      // Intended openings (eyes, mouth, hair cards) import fine; non-manifold edges are the real fault.
+      const open=[...edges].filter(([,x])=>x===1).map(([k])=>k.split(',')),many=[...edges.values()].filter(x=>x>2).length;
+      const up=new Map(),find=x=>{while(up.get(x)!==x)up.set(x,x=up.get(up.get(x)));return x;};
+      for(const [a,b] of open){for(const x of [a,b])if(!up.has(x))up.set(x,x);up.set(find(a),find(b));}
+      const loops=new Set([...up.keys()].map(find)).size;
+      if(loops) warn(loops+' open boundary loop'+(loops>1?'s':'')+'. Fine for intended openings; close them for watertight use.');
+      if(many) warn(many+' non-manifold edge'+(many>1?'s':'')+'. Separate or repair them.');
     }
     if(fbx&&g.attributes.color) warn('Vertex colors are omitted.');
     const materials=Array.isArray(m.material)?m.material:[m.material];

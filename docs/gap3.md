@@ -52,6 +52,23 @@ Revised progress: 0/15 phases complete. Phase 10 has carried evidence awaiting r
   Each needs a decision about what a game-ready default is before it is changed.
 - Owner decision (2026-12-21): skin UVs stay opt-in. The "No UV coordinates" Studio warning on a default character is expected and is not a defect; turn on the skin atlas for textured Roblox exports.
 
+### Revised Phase 1 — open-edge audit of the generated character (audit plus warning fix; not a phase completion)
+
+- Measured on the average and child presets with the editor's export (`buildCharacterExport`), merging vertices by position as the Studio preflight does:
+
+  | part | open boundary loops | non-manifold edges | reason |
+  |---|---|---|---|
+  | Body | 3 (mouth 26 vertices, each eye 22) | 0 | intended eye and mouth openings |
+  | Sclera, Iris, Pupil, Cornea | 2 each (one per eye) | 0 | open eye shells |
+  | Mouth | 1 | 0 | mouth interior shell |
+  | Teeth | 6 | 0 | separate tooth pieces |
+  | Hair | 81 | 0 | open strand/card ends |
+
+- No accidental holes. `auditCharacterSkin` already rejects any body opening other than the two eye rims and the mouth at generation time (`tests/character-base-gate.test.mjs`).
+- Defect fixed: the Studio preflight showed one vague warning, "Open or non-manifold edges. Check watertightness.", for both cases. It now reports open boundary loops and non-manifold edges separately, with counts (for example "Body — 3 open boundary loops"), so intended openings can be told apart from real faults. Test first: a new case in `tests/preflight.test.mjs` failed before the change and passes after.
+- Regression: `npm run check` 1,090/1,090 pass, 0 skipped.
+- Not verified: whether Roblox Studio treats the open shells differently, for example in collision fidelity. No Studio here.
+
 ## Original requirements
 
 - [ ] Realistic human anatomy generation
