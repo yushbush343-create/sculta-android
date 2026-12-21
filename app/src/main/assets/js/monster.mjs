@@ -22,7 +22,28 @@ export const monsterKinds={
     skull:{back:[0,1.31,.86],front:[0,1.2,1.2],r:[.122,.054],jaw:[[0,1.2,.92],[0,1.04,1.13]],jawR:[.062,.036],
       eye:[.082,1.345,.985],eyeR:.019,socket:.036},
     teeth:{upper:11,length:.055,radius:.011},ribs:.009,blend:.115,spikes:.05,horns:true,
-    tail:[[0,1.0,-.74],[0,1.02,-.98],[0,.9,-1.2],[0,.82,-1.42]]}
+    tail:[[0,1.0,-.74],[0,1.02,-.98],[0,.9,-1.2],[0,.82,-1.42]]},
+  Demon:{skin:'#7a2f2a',upright:true,ribs:.008,blend:.11,spikes:.04,horns:true,
+    spine:[[0,1.06,0],[0,1.3,.03],[0,1.6,0],[0,1.86,.03],[0,2.0,.1]],
+    torso:[[.15,.135],[.135,.18],[.165,.11],[.088,.08]],chest:.12,
+    arm:[[.27,1.72,-.01],[.57,1.66,-.06],[.76,1.98,.1],[.79,2.08,.14]],armR:[[.098,.062],[.066,.04],[.046,.042]],
+    extraArms:{Mid:[[.25,1.5,0],[.59,1.33,-.03],[.87,1.3,.2],[.94,1.29,.27]],Low:[[.22,1.28,.01],[.45,1.06,-.04],[.55,.86,.2],[.57,.8,.27]]},
+    leg:[[.14,1.0,0],[.23,.58,.13],[.23,.15,-.1],[.24,.05,.06]],legR:[[.135,.08],[.078,.044],[.05,.05]],
+    digits:{count:4,spread:.06,length:.12,radius:.02,claw:.065},
+    skull:{back:[0,2.075,.095],front:[0,1.99,.265],r:[.115,.056],jaw:[[0,1.99,.145],[0,1.85,.255]],jawR:[.047,.032],
+      eye:[.054,2.05,.212],eyeR:.017,socket:.036},
+    teeth:{upper:9,length:.045,radius:.0085},
+    tail:[[0,1.02,-.12],[0,.8,-.36],[0,.62,-.62],[0,.66,-.9]]},
+  Faceless:{skin:'#a9a39a',cloth:'#b8ad95',upright:true,robe:true,blend:.08,
+    spine:[[0,1.02,0],[0,1.26,.02],[0,1.54,0],[0,1.76,.02],[0,1.88,.05]],
+    torso:[[.12,.095],[.095,.13],[.12,.07],[.046,.046]],chest:.09,
+    arm:[[.18,1.58,-.01],[.3,1.2,-.03],[.33,.82,.1],[.335,.73,.13]],armR:[[.058,.042],[.044,.03],[.028,.027]],
+    digits:{count:4,spread:.05,length:.2,radius:.0155,claw:.05}},
+  Spectre:{skin:'#9fc4c9',cloth:'#b9d6d8',upright:true,robe:true,hood:true,opacity:.72,blend:.08,
+    spine:[[0,.98,-.04],[0,1.2,0],[0,1.44,0],[0,1.62,.05],[0,1.72,.1]],
+    torso:[[.13,.11],[.11,.15],[.14,.09],[.07,.07]],chest:.1,
+    arm:[[.19,1.48,0],[.38,1.24,.08],[.36,1.16,.42],[.355,1.14,.51]],armR:[[.082,.07],[.066,.03],[.026,.026]],
+    digits:{count:4,spread:.055,length:.17,radius:.0155,claw:.06}}
 };
 
 const mix=(a,b,t)=>a+(b-a)*t,clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
@@ -37,39 +58,21 @@ function capsule(x,y,z,p){
 }
 const smooth=(a,b,k)=>{const h=Math.max(0,k-Math.abs(a-b));return Math.min(a,b)-h*h/(4*k);};
 
-function anatomy(kind,bulk){
-  const s=monsterKinds[kind],bones=[],volumes=[],cuts=[],hard=[],eyes=[];
-  const bone=(name,parent,at)=>{bones.push({name,parent,at});return name;};
-  const add=(name,a,b,r0,r1,k=.05)=>{
-    const d=[0,1,2].map(i=>b[i]-a[i]);
-    volumes.push({bone:name,a,d,inv:1/Math.max(1e-9,d[0]*d[0]+d[1]*d[1]+d[2]*d[2]),r0,r1,k});
-  };
-  const [hips,spine,chest,neck,head]=s.spine;
-  bone('Root',null,[0,0,0]);bone('Hips','Root',hips);bone('Spine','Hips',spine);bone('Chest','Spine',chest);
-  bone('Neck','Chest',neck);bone('Head','Neck',head);bone('Jaw','Head',s.skull.jaw[0]);
-  ['Hips','Spine','Chest','Neck'].forEach((name,i)=>{
-    const [r0,r1]=s.torso[i];
-    add(name,s.spine[i],s.spine[i+1],r0*bulk,r1*bulk,.08);
-  });
-  // Paired masses give the trunk a real cross-section instead of a tube.
-  for(const x of [-1,1]){
-    add('Chest',[x*.055,chest[1]-.02,chest[2]-.08],[x*.07,chest[1]-.05,chest[2]+.09],s.torso[1][1]*.72*bulk,s.torso[2][0]*.6*bulk,.07);
-    add('Hips',[x*.07,hips[1]+.01,hips[2]-.03],[x*.05,hips[1]+.05,hips[2]+.1],s.torso[0][0]*.72*bulk,s.torso[0][0]*.5*bulk,.07);
+// Free hands: fingers fan out along the hand and curl toward the palm.
+function fingers(d,wrist,tip,side,bone,add,hard){
+  const norm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l);},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const f=norm(tip.map((v,i)=>v-wrist[i])),palm=norm(cross(f,cross(Math.abs(f[1])>.6?[-side,0,.5]:[0,-1,0],f))),across=cross(f,palm);
+  const point=(from,a,b,c)=>from.map((v,i)=>v+f[i]*a+across[i]*b+palm[i]*c);
+  for(let i=0;i<d.count;i++){
+    const u=i/(d.count-1)-.5,l=d.length*(1-.6*u*u),base=point(tip,-.012,u*d.spread,0);
+    const knuckle=point(base,l*.48,u*l*.42,-l*.06),end=point(base,l*.92,u*l*.7,l*.2);
+    add(bone,base,knuckle,d.radius*1.25,d.radius*1.05,.014);add(bone,knuckle,end,d.radius*1.08,d.radius*.88,.01);
+    hard.push({bone,color:'claw',points:[point(end,-d.radius*1.2,0,-d.radius*.2),point(end,d.claw*.5,u*d.claw*.2,d.claw*.2),point(end,d.claw*.86,u*d.claw*.3,d.claw*.62)],
+      radii:[d.radius*.7,d.radius*.5,0]});
   }
-  for(const x of [-1,1]){
-    // Shoulder blades and the crest of the pelvis stand proud of the trunk.
-    const r=s.torso[1][1]*bulk,p=s.torso[0][0]*bulk,sh=s.arm[0];
-    add('Chest',[x*.05,chest[1]+r*.8,chest[2]-.13],[x*sh[0]*.86,sh[1]+.05,sh[2]-.01],.026,.034,.04);
-    add('Hips',[x*.035,hips[1]+p*.93,hips[2]+.1],[x*p*.9,hips[1]+p*.52,hips[2]-.02],.022,.03,.04);
-  }
-  // Spinous processes along the back, fading at both ends.
-  const steps=15;
-  for(let i=0;i<steps;i++){
-    const t=i/(steps-1)*3,seg=Math.min(2,Math.floor(t)),p=lerp3(s.spine[seg],s.spine[seg+1],t-seg);
-    const r=mix(s.torso[seg][0],s.torso[seg][1],t-seg)*bulk,size=s.spikes*(.65+.35*Math.sin(Math.PI*i/(steps-1)));
-    const top=[0,p[1]+r-.008,p[2]],name=['Hips','Spine','Chest'][seg];
-    add(name,top,[0,top[1]+size*.7,top[2]-size*.6],size*.85,size*.45,.02);
-  }
+}
+
+function face(s,{add,cuts,eyes,hard}){
   const k=s.skull;
   add('Head',k.back,k.front,k.r[0],k.r[1],.05);
   add('Head',lerp3(k.back,k.front,-.15),lerp3(k.back,k.front,.3),k.r[0]*.96,k.r[0]*.8,.04);
@@ -101,23 +104,108 @@ function anatomy(kind,bulk){
   row('Head',under(lerp3(k.back,k.front,.45),mix(k.r[0],k.r[1],.45)),[0,k.front[1]-k.r[1]*.72,k.front[2]+k.r[1]*.45],k.r[1]*.8,s.teeth.upper,[0,-1,.12],s.teeth.length);
   const chin=k.jaw[1],mid=lerp3(...k.jaw,.45);
   row('Jaw',[0,mid[1]+k.jawR[0]*.45,mid[2]],[0,chin[1]+k.jawR[1]*.78,chin[2]+k.jawR[1]*.3],k.jawR[1]*1.05,s.teeth.upper-2,[0,.95,.3],s.teeth.length*.8);
+}
 
-  for(const [side,x] of [['Left',1],['Right',-1]]) for(const [names,joints,radii,parent] of [
-    [['UpperArm','Forearm','Hand'],s.arm,s.armR,'Chest'],[['Thigh','Shin','Foot'],s.leg,s.legR,'Hips']]){
+// Ghosts: a blank or hooded head and a torn robe that hangs from the hips on four hem bones.
+function shroud(s,bulk,{bone,add,cuts,eyes}){
+  const [hips,,chest,neck,head]=s.spine,[hx,hy,hz]=head;
+  if(s.hood){
+    add('Head',[0,hy+.03,hz-.03],[0,hy+.05,hz+.03],.15,.145,.05,true);
+    add('Head',[0,hy+.15,hz-.03],[0,hy+.13,hz-.13],.075,.03,.07,true);
+    add('Neck',[0,neck[1]-.06,neck[2]-.02],[0,hy-.06,hz-.02],.15,.13,.07,true);
+    cuts.push({at:[0,hy+.02,hz+.135],r:.115,k:.03,dark:true},{at:[0,hy-.07,hz+.13],r:.08,k:.03,dark:true});
+    // Eyes sit half sunk in the dark back wall of the hood.
+    for(const x of [-1,1]) eyes.push({bone:'Head',at:[x*.04,hy+.036,hz+.028],r:.017});
+  }else{
+    // Stretched, featureless skull: only shallow hollows where a face should be.
+    add('Head',[0,hy+.1,hz-.045],[0,hy+.09,hz+.01],.108,.1,.05);
+    add('Head',[0,hy+.05,hz+.02],[0,hy-.065,hz+.05],.082,.04,.06);
+    for(const x of [-1,1]) add('Head',[x*.058,hy+.02,hz+.055],[x*.066,hy+.03,hz-.02],.024,.028,.04);
+    for(const x of [-1,1]) cuts.push({at:[x*.043,hy+.06,hz+.125],r:.042,k:.03});
+    cuts.push({at:[0,hy-.035,hz+.128],r:.04,k:.03});
+    add('Neck',[0,neck[1]-.05,neck[2]-.02],[0,neck[1]+.015,neck[2]-.025],.095,.07,.04,true);
+  }
+  const waist=hips[1],hem=.42,r=.27*bulk;
+  add('Hips',[0,waist+.02,hips[2]],[0,hem+.12,-.03],.13*bulk,r*.93,.09,true);
+  const sides=[['Front',0,1],['Left',1,0],['Back',0,-1],['Right',-1,0]];
+  for(const [name,x,z] of sides) bone('Hem'+name,'Hips',[x*r*.7,hem+.16,z*r*.7-.03]);
+  const count=26;
+  for(let i=0;i<count;i++){
+    // Mirrored lengths keep the outline symmetric.
+    const a=(i+.5)/count*Math.PI*2,x=Math.sin(a),z=Math.cos(a),n=Math.min(i,count-1-i),length=.13+.2*Math.abs(Math.sin(n*2.3+.6));
+    const [name]=sides.reduce((best,side)=>side[1]*x+side[2]*z>best[1]*x+best[2]*z+1e-9?side:best);
+    const top=[x*r*.84,hem+.12,z*r*.84-.03],low=[x*r*1.04,hem+.12-length*1.15,z*r*1.04-.045];
+    add('Hem'+name,top,low,.042,.014,.03,true);
+  }
+  cuts.push({at:[0,hem-.13,-.03],r:r*.86,k:.03,dark:true});
+}
+
+function anatomy(kind,bulk){
+  const s=monsterKinds[kind],bones=[],volumes=[],cuts=[],hard=[],eyes=[];
+  const bone=(name,parent,at)=>{bones.push({name,parent,at});return name;};
+  const add=(name,a,b,r0,r1,k=.05,cloth=false)=>{
+    const d=[0,1,2].map(i=>b[i]-a[i]);
+    volumes.push({bone:name,a,d,cloth,inv:1/Math.max(1e-9,d[0]*d[0]+d[1]*d[1]+d[2]*d[2]),r0,r1,k});
+  };
+  const [hips,spine,chest,neck,head]=s.spine;
+  bone('Root',null,[0,0,0]);bone('Hips','Root',hips);bone('Spine','Hips',spine);bone('Chest','Spine',chest);
+  bone('Neck','Chest',neck);bone('Head','Neck',head);
+  if(s.skull) bone('Jaw','Head',s.skull.jaw[0]);
+  ['Hips','Spine','Chest','Neck'].forEach((name,i)=>{
+    const [r0,r1]=s.torso[i];
+    add(name,s.spine[i],s.spine[i+1],r0*bulk,r1*bulk,.08,!!s.robe&&i<3);
+  });
+  // Paired masses give the trunk a real cross-section instead of a tube.
+  if(s.upright) for(const x of [-1,1]){
+    const r=s.torso[1][1]*bulk,cloth=!!s.robe,sh=s.arm[0];
+    add('Chest',[x*s.chest*.75,chest[1]-.03,chest[2]+.02],[x*s.chest*.6,chest[1]-.16,chest[2]+.03],r*.66,r*.5,.06,cloth);
+    add('Chest',[x*.03,chest[1]+r*.55,chest[2]-.02],[x*sh[0]*.92,sh[1]+.015,sh[2]],r*.42,r*.36,.06,cloth);
+    add('Hips',[x*s.torso[0][0]*.5*bulk,hips[1]+.03,hips[2]],[x*s.torso[0][0]*.55*bulk,hips[1]-.05,hips[2]],s.torso[0][0]*.72*bulk,s.torso[0][0]*.7*bulk,.07,cloth);
+  }else for(const x of [-1,1]){
+    add('Chest',[x*.055,chest[1]-.02,chest[2]-.08],[x*.07,chest[1]-.05,chest[2]+.09],s.torso[1][1]*.72*bulk,s.torso[2][0]*.6*bulk,.07);
+    add('Hips',[x*.07,hips[1]+.01,hips[2]-.03],[x*.05,hips[1]+.05,hips[2]+.1],s.torso[0][0]*.72*bulk,s.torso[0][0]*.5*bulk,.07);
+  }
+  if(!s.upright) for(const x of [-1,1]){
+    // Shoulder blades and the crest of the pelvis stand proud of the trunk.
+    const r=s.torso[1][1]*bulk,p=s.torso[0][0]*bulk,sh=s.arm[0];
+    add('Chest',[x*.05,chest[1]+r*.8,chest[2]-.13],[x*sh[0]*.86,sh[1]+.05,sh[2]-.01],.026,.034,.04);
+    add('Hips',[x*.035,hips[1]+p*.93,hips[2]+.1],[x*p*.9,hips[1]+p*.52,hips[2]-.02],.022,.03,.04);
+  }
+  // Spinous processes along the back, fading at both ends.
+  const steps=s.spikes?15:0;
+  for(let i=0;i<steps;i++){
+    const t=i/(steps-1)*3,seg=Math.min(2,Math.floor(t)),p=lerp3(s.spine[seg],s.spine[seg+1],t-seg);
+    const r=mix(s.torso[seg][0],s.torso[seg][1],t-seg)*bulk,size=s.spikes*(.65+.35*Math.sin(Math.PI*i/(steps-1)));
+    const name=['Hips','Spine','Chest'][seg],top=s.upright?[0,p[1],p[2]-r+.008]:[0,p[1]+r-.008,p[2]];
+    add(name,top,s.upright?[0,top[1]-size*.35,top[2]-size*.9]:[0,top[1]+size*.7,top[2]-size*.6],size*.85,size*.45,.02);
+  }
+  if(s.skull) face(s,{add,cuts,eyes,hard});
+  else shroud(s,bulk,{bone,add,cuts,eyes});
+
+  const limbs=[[['UpperArm','Forearm','Hand'],s.arm,s.armR,'Chest']];
+  for(const [name,joints] of Object.entries(s.extraArms??{}))
+    limbs.push([['UpperArm','Forearm','Hand'].map(n=>name+n),joints,s.armR.map(r=>r.map(v=>v*.8)),name==='Low'?'Spine':'Chest']);
+  if(s.leg) limbs.push([['Thigh','Shin','Foot'],s.leg,s.legR,'Hips']);
+  for(const [side,x] of [['Left',1],['Right',-1]]) for(const [names,joints,radii,parent] of limbs){
     const p=joints.map(q=>x>0?q:mirrored(q));
+    // Extra shoulders stay rooted in the trunk however lean it is.
+    if(joints!==s.arm&&joints!==s.leg) add(parent,[x*.04,p[0][1],p[0][2]],p[0],.06,.055,.05);
     let last=parent;
     names.forEach((n,i)=>{
       const name=bone(side+n,last,p[i]),[r0,r1]=radii[i],fat=i<2?bulk:1;
       last=name;
-      add(name,p[i],p[i+1],r0*fat,r1*fat,i?.022:.05);
+      // Robes have sleeves down to the wrist, flared at the cuff.
+      const sleeve=!!s.robe&&i<2;
+      add(name,p[i],p[i+1],r0*fat,r1*fat*(sleeve&&i?1.9:1),i?.022:.05,sleeve);
       if(i<2){
         // Muscle belly behind the bone, tendon toward the next joint, then a bony joint.
-        const back=n==='Forearm'||n==='Thigh'?.018:-.018;
+        const back=n.endsWith('Forearm')||n==='Thigh'?.018:-.018;
         const belly=lerp3(p[i],p[i+1],.14),end=lerp3(p[i],p[i+1],.56);
-        add(name,[belly[0],belly[1],belly[2]+back],[end[0],end[1],end[2]+back],r0*.98*fat,r0*.62*fat,.035);
-        add(names[i+1]&&side+names[i+1],p[i+1],p[i+1],r1*1.07,r1*1.07,.03);
+        add(name,[belly[0],belly[1],belly[2]+back],[end[0],end[1],end[2]+back],r0*.98*fat,r0*.62*fat,.035,sleeve);
+        add(side+names[i+1],p[i+1],p[i+1],r1*1.07,r1*1.07,.03,sleeve&&!i);
       }
     });
+    if(s.upright&&!names[0].endsWith('Thigh')){ fingers(s.digits,p[2],p[3],x,last,add,hard); continue; }
     const [wrist,tip]=[p[2],p[3]],d=s.digits,out=[tip[0]-wrist[0],0,tip[2]-wrist[2]],size=Math.hypot(...out),f=out.map(v=>v/size);
     for(let i=0;i<d.count;i++){
       const u=i/(d.count-1)-.5,dir=[f[0]*Math.cos(u)+f[2]*Math.sin(u),0,f[2]*Math.cos(u)-f[0]*Math.sin(u)];
@@ -134,7 +222,7 @@ function anatomy(kind,bulk){
     add(name,s.tail[i],s.tail[i+1],r[i]*bulk,r[i+1]*bulk,.04);
   }
   if(s.horns) for(const x of [-1,1]){
-    const [,y,z]=k.back;
+    const [,y,z]=s.skull.back;
     hard.push({bone:'Head',color:'horn',points:[[x*.07,y+.07,z-.01],[x*.14,y+.16,z-.07],[x*.21,y+.2,z-.2],[x*.23,y+.17,z-.33],[x*.2,y+.17,z-.44]],
       radii:[.036,.032,.025,.015,0]});
   }
@@ -148,9 +236,15 @@ function field({s,volumes,cuts}){
     for(const p of volumes) d=smooth(d,capsule(x,y,z,p),p.k);
     if(s.ribs&&d<.05&&d>-.05){
       // Rib grooves on the flanks only, slanted back and fading at the spine and belly.
-      const along=clamp((z-spine[2]+.06)/.1)*clamp((chest[2]+.1-z)/.1),side=clamp((Math.abs(x)-.035)/.05)*clamp(1-(Math.abs(x)-.19)/.03);
-      const low=clamp((y-chest[1]+.2)/.08);
-      d+=s.ribs*along*side*low*(.5+.5*Math.sin((z+y*.22)*98));
+      const [t,lean,start,end]=s.upright?[y,z,spine[1],chest[1]]:[z,y,spine[2],chest[2]];
+      const along=clamp((t-start+.06)/.1)*clamp((end+.1-t)/.1),side=clamp((Math.abs(x)-.035)/.05)*clamp(1-(Math.abs(x)-.19)/.03);
+      const low=s.upright?clamp((.19-Math.hypot(x,z))/.03+1):clamp((y-chest[1]+.2)/.08);
+      d+=s.ribs*along*side*low*(.5+.5*Math.sin((t+lean*.22)*98));
+    }
+    if(s.robe&&d<.06&&d>-.06){
+      // Vertical folds deepen toward the hem.
+      const depth=clamp((s.spine[0][1]-y)/.5)*clamp((Math.hypot(x,z+.03)-.08)/.06);
+      d+=.011*depth*(1+Math.cos(9*Math.atan2(Math.abs(x),z+.03)));
     }
     for(const c of cuts){
       const e=c.r-Math.hypot(x-c.at[0],y-c.at[1],z-c.at[2]);
@@ -233,15 +327,28 @@ function polygonize(f,volumes,h){
     if(gap(q[0],q[2])<=gap(q[1],q[3])) tri.push(q[0],q[1],q[2],q[0],q[2],q[3]);
     else tri.push(q[1],q[2],q[3],q[1],q[3],q[0]);
   }
-  return {points,tri};
+  return largest(points,tri);
 }
 
-// Blend only between the closest bone and its direct neighbours, so nearby limbs never drag each other.
+// Thin cloth can leave crumbs and sealed bubbles at grid scale. Keep the body, and refuse to hide a real break.
+function largest(points,tri){
+  const up=points.map((_,i)=>i),find=i=>{while(up[i]!==i)i=up[i]=up[up[i]];return i;};
+  for(let i=0;i<tri.length;i+=3){up[find(tri[i+1])]=find(tri[i]);up[find(tri[i+2])]=find(tri[i]);}
+  const count=new Map();
+  points.forEach((_,i)=>count.set(find(i),(count.get(find(i))??0)+1));
+  const [[main],...rest]=[...count].sort((a,b)=>b[1]-a[1]);
+  if(rest.some(([,n])=>n>points.length*.01)) throw Error('The body came apart. Try more bulk.');
+  const ids=new Map(),out=[],next=[];
+  for(const i of tri) if(find(i)===main){if(!ids.has(i)){ids.set(i,out.length);out.push(points[i]);}next.push(ids.get(i));}
+  return {points:out,tri:next};
+}
+
+// Blend only between the closest bone, its parent, children and siblings, so separate limbs never drag each other.
 function bind(point,bones,volumes,blend){
   const near=new Map();
   for(const p of volumes) near.set(p.bone,Math.min(near.get(p.bone)??Infinity,capsule(...point,p)));
   const [first,least]=[...near].reduce((a,b)=>b[1]<a[1]?b:a),parent=Object.fromEntries(bones.map(b=>[b.name,b.parent]));
-  const rows=[...near].filter(([b])=>b===first||parent[b]===first||parent[first]===b)
+  const rows=[...near].filter(([b])=>b===first||parent[b]===first||parent[first]===b||parent[b]===parent[first])
     .map(([b,d])=>[bones.findIndex(q=>q.name===b),clamp(1-(d-least)/blend)**2]).filter(([,w])=>w>.001).sort((a,b)=>b[1]-a[1]).slice(0,4);
   const sum=rows.reduce((t,[,w])=>t+w,0);
   while(rows.length<4) rows.push([0,0]);
@@ -347,20 +454,27 @@ export async function monster({kind,size,bulk,detail,skin}){
 
   const base=new T.Color(skin??s.skin).toArray(),flesh=new T.Color('#5c1f1c').toArray(),dark=new T.Color('#1d1715').toArray();
   const body={...empty(),tri,normals:[]};
-  const k=s.skull,mouth=lerp3(lerp3(k.back,k.front,.62),lerp3(...k.jaw,.6),.5),e=.004;
+  const k=s.skull,mouth=k&&lerp3(lerp3(k.back,k.front,.62),lerp3(...k.jaw,.6),.5),e=.004,cloth=s.cloth&&new T.Color(s.cloth).toArray();
   for(const p of points){
     const [x,y,z]=p;
     const g=[f(x+e,y,z)-f(x-e,y,z),f(x,y+e,z)-f(x,y-e,z),f(x,y,z+e)-f(x,y,z-e)],l=Math.hypot(...g)||1,n=g.map(v=>v/l);
     // Open space along the normal approximates ambient occlusion and darkens folds, sockets and rib gaps.
     const open=clamp((f(x+n[0]*.04,y+n[1]*.04,z+n[2]*.04)/.04-.35)/.6);
     const blotch=noise(x*9+3,y*9,z*9)*.6+noise(x*27,y*27+5,z*27)*.4;
-    let c=base.map((v,i)=>v*mix(.16,1.12,open)*mix(.5,1.32,blotch)*(i?mix(1,.93,blotch):1));
+    let ground=base;
+    if(cloth){
+      const near=[true,false].map(kind=>volumes.reduce((m,p)=>p.cloth===kind?Math.min(m,capsule(x,y,z,p)):m,1));
+      ground=base.map((v,i)=>mix(v,cloth[i],clamp(.5+(near[1]-near[0])/.012)));
+    }
+    let c=ground.map((v,i)=>v*mix(.16,1.12,open)*mix(.5,1.32,blotch)*(i?mix(1,.93,blotch):1));
     // Bruised patches break up the flat skin.
     const bruise=clamp((noise(x*6+11,y*6,z*6+4)-.5)*3.2)*.6;
     c=c.map((v,i)=>v*mix(1,[.72,.42,.45][i],bruise));
-    const belly=clamp(-n[1]*.8),extremity=clamp(1-y/(s.arm[0][1]*.42))*.6;
+    const belly=clamp(-n[1]*.8),extremity=s.robe?0:clamp(1-y/(s.arm[0][1]*.42))*.6;
     c=c.map((v,i)=>mix(mix(v,v*1.25+.01,belly*.5),dark[i],extremity));
-    const wet=clamp(1.35-Math.hypot(x-mouth[0],y-mouth[1],z-mouth[2])/(k.r[0]*.62));
+    // Grave dirt climbs the robe from its hem.
+    if(s.robe&&!s.opacity) c=c.map((v,i)=>mix(v,dark[i],clamp(.95-y/.75)*(.45+.75*blotch)));
+    const wet=mouth?clamp(1.35-Math.hypot(x-mouth[0],y-mouth[1],z-mouth[2])/(k.r[0]*.62)):0;
     c=c.map((v,i)=>mix(v,flesh[i]*mix(.35,1,open),wet));
     for(const cut of plan.cuts) if(cut.dark){
       const inside=clamp(1.7-Math.hypot(x-cut.at[0],y-cut.at[1],z-cut.at[2])/cut.r*1.05);
@@ -396,10 +510,10 @@ export async function monster({kind,size,bulk,detail,skin}){
     definitions.push({name:b.name,id:b.name,parentId:b.parent,restTransform:{position:joints[i].position.toArray(),quaternion:[0,0,0,1],scale:[1,1,1]}});
   });
   root.updateMatrixWorld(true);
-  const skeleton=new T.Skeleton(joints),eyeColor=kind==='Hound'?'#ff5a1f':'#e8efe0';
-  const meshes=[skinMesh('Body',body,new T.MeshStandardMaterial({vertexColors:true,roughness:.62}),scale),
+  const skeleton=new T.Skeleton(joints),eyeColor={Hound:'#ff5a1f',Demon:'#ffc21f',Spectre:'#e9fbff'}[kind]??'#e8efe0';
+  const meshes=[skinMesh('Body',body,new T.MeshStandardMaterial({vertexColors:true,roughness:s.robe?.85:.62,...s.opacity?{transparent:true,opacity:s.opacity,depthWrite:true}:{}}),scale),
     skinMesh('Bone',bony,new T.MeshStandardMaterial({vertexColors:true,roughness:.42}),scale),
-    skinMesh('Eyes',glow,new T.MeshStandardMaterial({color:eyeColor,emissive:eyeColor,emissiveIntensity:kind==='Hound'?.7:.25,roughness:.2}),scale)];
+    ...glow.tri.length?[skinMesh('Eyes',glow,new T.MeshStandardMaterial({color:eyeColor,emissive:eyeColor,emissiveIntensity:kind==='Crawler'?.25:.7,roughness:.2}),scale)]:[]];
   meshes[0].userData.scultaAnimationId='monster-body';
   for(const m of meshes){root.add(m);m.bind(skeleton,new T.Matrix4());}
   root.userData.scultaMonster={kind,size,bulk,detail,...(skin?{skin}:{})};

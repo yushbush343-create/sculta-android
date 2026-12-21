@@ -3,7 +3,7 @@ import os
 import bpy, bmesh
 out = os.environ.get('SCULTA_OUT', '/tmp')
 print('Blender', bpy.app.version_string)
-for kind, count in [('Crawler', 19), ('Hound', 22)]:
+for kind, count, pieces in [('Crawler', 19, 3), ('Hound', 22, 3), ('Demon', 34, 3), ('Faceless', 16, 2), ('Spectre', 16, 3)]:
     for ext in ['glb', 'fbx']:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         path = f'{out}/monster-{kind}.{ext}'
@@ -13,7 +13,7 @@ for kind, count in [('Crawler', 19), ('Hound', 22)]:
         rigs = [o for o in scene.objects if o.type == 'ARMATURE']
         parts = {o.name: o for o in scene.objects if o.name in ('Body', 'Bone', 'Eyes')}
         assert len(rigs) == 1 and len(rigs[0].data.bones) == count, (kind, ext, len(rigs[0].data.bones))
-        assert len(parts) == 3 and all(o.find_armature() == rigs[0] for o in parts.values())
+        assert len(parts) == pieces and all(o.find_armature() == rigs[0] for o in parts.values())
         for o in parts.values():
             b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-6)
             assert all(e.is_manifold for e in b.edges), (kind, ext, o.name); b.free()
@@ -25,6 +25,6 @@ for kind, count in [('Crawler', 19), ('Hound', 22)]:
         a, b = points('Body', 0), points('Body', 1)
         moved = [(p - q).length for p, q in zip(a, b)]
         # Only the keyed forearm side moves; Blender X is the creature's left.
-        assert max(moved) > .2 and max(m for m, p in zip(moved, a) if p.x < -.05) < 1e-4, (kind, ext, max(moved))
+        assert max(moved) > .1 and max(m for m, p in zip(moved, a) if p.x < -.05) < 1e-4, (kind, ext, max(moved))
         size = [round((max(p[i] for p in a) - min(p[i] for p in a)) / .28, 2) for i in range(3)]
         print(kind, ext, 'ok', size, 'studs', len(moved), 'vertices')

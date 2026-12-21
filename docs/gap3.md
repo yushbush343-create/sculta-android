@@ -14,7 +14,7 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | 2 | Blocky and stylized characters | — (R15 work in `r15.mjs`) | partial — four styles built, integrated and verified in software; Studio import and phone run open (see "Revised Phase 2") |
 | 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | partial — 1 and 2 verified; skeleton landmarks open |
 | 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | partial — Crawler and Hound generated, rigged and verified in software; Studio and phone open (see "Revised Phase 4") |
-| 5 | Horror creature and ghost generation | — | not started |
+| 5 | Horror creature and ghost generation | — | partial — Demon, Faceless and Spectre generated, rigged and verified in software; Studio and phone open (see "Revised Phase 5") |
 | 6 | Nonhuman anatomical structures | — | not started |
 | 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
 | 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | not started |
@@ -35,7 +35,7 @@ Old phases outside the revised Gap 3 scope (kept, not deleted, not claimed):
 
 Joint deformation scope (prompt §4): medically exact elbow/knee deformation is no longer a release gate. Recorded supported range: elbow and knee to 150° on the tested presets (see bony-point section). Recorded limit: overbend past about 153–158°, now classified as out of scope (extreme bending) unless a required asset needs it. No test was loosened; the historical bend tests still run. Blocky assets use rigid segmented rigs; organic characters use skeletal skinning.
 
-Revised progress: 0/15 phases complete; 2 and 4 are implemented and wait on Studio and phone checks. Phase 10 has carried evidence awaiting re-check.
+Revised progress: 0/15 phases complete; 2, 4 and 5 are implemented and wait on Studio and phone checks. Phase 10 has carried evidence awaiting re-check.
 
 ### Revised Phase 1 — unweighted Root bone for Studio (fix; not a phase completion)
 
@@ -160,6 +160,29 @@ Evidence: `npm run check` 1,114/1,114, 0 skipped. `tests/uv-tools-touch.py` pass
 Not verified: Roblox Studio, physical phone, unwrap time on the Helio G88 (0.7–0.9 s here, on the main thread).
 
 Limits: up to 40,000 triangles at a time. Meshes with shape keys, multiple materials, PBR maps, modifiers, sculpt levels, layers, masks or face sets are skipped with a reason. No manual seams on rigged meshes. Sculta's painter still works on static meshes only; paint rigged textures in another app and load them back.
+
+### Revised Phase 5 — horror creatures and ghosts (implemented; not a phase completion)
+
+The monster generator now builds upright bodies, extra arm pairs, free hands with curled fingers, robes with torn hems, hoods and translucent skin. Three kinds cover three production benchmarks:
+
+| Kind | Benchmark | Bones | Triangles, game / high |
+|---|---|---|---|
+| Demon | six-armed demon | 34 | 8,956 / 17,956 |
+| Faceless | faceless humanoid ghost | 16 | 7,692 / 16,692 |
+| Spectre | spectral ghost | 16 | 7,852 / 16,852 |
+
+- [x] All Phase 4 checks now run on five kinds: closed single manifold skin, clean preflight, unweighted Root, buried claws and horns, symmetric outline, exact scaling.
+- [x] Ghosts hover just above the ground. Four hem bones let the robe sway. Each Demon arm pair has its own joints.
+- [x] Up to 17 poses per kind keep inverted and overstretched triangles at or below 0.2%. The Demon first failed this between its stacked shoulders. The limit was kept; the shoulders were spread and sibling bones may now share weight.
+- [x] Bulk sweep: every value from 75 to 130 at both details for Demon, Faceless and Spectre (336 builds), and every fifth value for Crawler and Hound (48 builds), all clean. Lean Demons first lost their lower arms; the extra shoulders are now rooted in the trunk at any bulk.
+- [x] The generator drops grid-scale crumbs and sealed bubbles, and stops with an error if a piece larger than 1% comes loose.
+- [x] Editor, reopen, keyed animation, UV unwrap, GLB, FBX and MCP.
+- [ ] Roblox Studio import. The Spectre uses material opacity 0.72; check whether Studio keeps it, or set MeshPart.Transparency by hand.
+- [ ] Physical Tecno Spark 10 Pro run. The Demon is the slowest build: about 4 s here at game detail, on the main thread.
+
+Evidence: `npm run check` 1,115/1,115, 0 skipped. `tests/monster-touch.py` and `tests/uv-tools-touch.py` pass in Chromium at phone size. Blender 5.3.1 reopened ten GLB and FBX files. Khronos validator: 0 errors, 0 warnings on five GLBs. Android unit tests, debug build, signature and alignment pass. Emulator, phone and Studio not run.
+
+Renders: [Demon and Faceless](gap3-evidence/horror/demon-faceless.png), [Spectre and Crawler](gap3-evidence/horror/spectre-crawler.png), [editor](gap3-evidence/horror/editor.png). Visual review: the silhouettes, Demon pose, blank skull and hood read clearly. Weak points are the plain torso cloth, a visible ring where the tatters join the skirt, and smooth skin that still needs normal maps.
 
 ## Original requirements
 

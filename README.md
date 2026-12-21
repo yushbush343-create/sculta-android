@@ -270,7 +270,7 @@ Open the **UV** workspace. **Unwrap all parts** puts every visible part on one m
 
 ### Monsters
 
-Open **Rig → Monsters** and choose Crawler or Hound. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.
+Open **Rig → Monsters & ghosts** and choose Crawler, Hound, Demon, Faceless or Spectre. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.
 
 ### R15 starters (Phase 37)
 

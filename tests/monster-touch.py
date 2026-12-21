@@ -33,7 +33,7 @@ with sync_playwright() as p:
     page.once('dialog', lambda d: d.dismiss())
     page.tap('#monster-create')
     page.wait_for_function("()=>document.querySelector('#monster-report').textContent.includes('Cancelled')")
-    for kind in ['Crawler', 'Hound']:
+    for kind in ['Crawler', 'Hound', 'Demon', 'Faceless', 'Spectre']:
         page.select_option('#monster-kind', kind)
         page.once('dialog', lambda d: d.accept())
         page.tap('#monster-create')
@@ -55,7 +55,7 @@ with sync_playwright() as p:
         saved = export('scultaproject')
         page.evaluate("b=>window.onNativeImport('Monster.scultaproject','',b)", base64.b64encode(saved).decode())
         page.wait_for_selector('#rig-bone:enabled')
-        assert page.locator('#rig-bone option[value=Jaw]').count() == 1
+        assert page.locator('#rig-bone option[value=Head]').count() == 1
         for fmt, ext in [('roblox', 'glb'), ('binaryfbx', 'fbx')]:
             (out / f'monster-{kind}.{ext}').write_bytes(export(fmt))
     page.evaluate("()=>{const e=document.querySelector('#mcp-access');e.value='review';e.dispatchEvent(new Event('change'));}")
