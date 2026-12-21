@@ -642,3 +642,25 @@ Ruling on the child elbow: see the Phase 3 section for `35668b5`. Phase 3 stays 
   - GPU cost of the bend shapes on a phone;
   - the Tecno review of deep bends and the face.
 - Phase 3 is not marked complete. Progress 3/30 (Phases 1, 2 and 4).
+
+### Phase 3 — matched eye-corner close-ups for the seam closure
+
+- The seam closure from `35668b5` (`seamClosure` in `character-lid-fit.mjs`, `spreadAngles` in `character-eye-aperture.mjs`) had test evidence but no matched close-ups. To isolate it, a detached worktree of `2b06497` was patched so both functions return their input unchanged. That restores the pre-`35668b5` closure: each rim vertex closes at its own X, at depth `depth(x)`. The patched tree fails `tests/character-eye-corner.test.mjs` (average default face: lids 0.033 mm apart), as the code before the change did.
+- `node scripts/eye-seam-closeups.mjs REPO OUT [CAMDIR]` measures the slit and renders the left eye at Blink L 0, 50 and 100%. It uses the vendored three.js in Chromium, the same orthographic camera and light for before and after (taken from the "before" rest rim), and draws no eyeball, so a slit reads as a dark line. Run it on the patched worktree first, then on the branch with `CAMDIR` set to the first output.
+
+  | slit between the closed lids, left eye | seam change off | `2b06497` |
+  |---|---|---|
+  | average: default / +1 / −1 / blink fixture | 0.033 / 0.464 / 0.073 / 0.144 mm | 0 / 0 / 0 / 0 |
+  | child: default / +1 / −1 / blink fixture | 0.036 / 0.499 / 0.079 / 0.155 mm | 0 / 0 / 0 / 0 |
+
+- Evidence in `docs/gap3-evidence/eye-seam/`: `sheet-average-1.png`, `sheet-child-1.png` and `sheet-average-0.png`. In each sheet the top row has the seam change off and the bottom row is `2b06497`, all at Blink L 100%. Columns:
+  1. front, with wireframe;
+  2. tight oblique view along the middle of the seam;
+  3. the same view at the outer third;
+  4. tight view from below.
+- What changes by eye: with the seam change off, the +1 faces show a dashed dark line along the closed lid in all three seam views. At `2b06497` the line is gone and the lids meet on one edge. At the default face the 0.03 mm slit is under a pixel at this scale, so the two rows look the same. The soft shading crease along the closed lid line is in both rows; it is the steep closing fold recorded earlier, not the slit.
+- Limits:
+  - These are renders of the exported skin with the editor's material colours, not editor viewport captures.
+  - Eyeballs are not drawn. The eye meshes are children of the head bone, and this offline render does not pose them. Lid clearance over the eye is covered by `tests/original-blink-clearance.test.mjs` and Blender `--check-lids`.
+  - Only the left eye is shown; the right eye is covered by the same tests.
+- The seam-closure item now has matched visual evidence. The eyelid rim band limitation and the closing-fold shading recorded above stay open.
