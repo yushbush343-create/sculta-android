@@ -118,7 +118,8 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     if(materials.has(mat)) return materials.get(mat);
     const id=add('Material',mat.name||'Surface','',[field('Version',int(102)),field('ShadingModel','phong'),
       props(prop('DiffuseColor','Color',...(mat.color?.toArray()??[1,1,1])),prop('Opacity','Number',mat.opacity),
-        prop('Shininess','Number',100*(1-(mat.roughness??.5))**2))]);
+        prop('Shininess','Number',100*(1-(mat.roughness??.5))**2),
+        ...(mat.emissive?.getHex()?[prop('EmissiveColor','Color',...mat.emissive.toArray()),prop('EmissiveFactor','Number',mat.emissiveIntensity)]:[]))]);
     materials.set(mat,id);
     for(const [slot,target] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor']]){
       const tex=mat[slot];

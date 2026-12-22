@@ -88,3 +88,12 @@ test('binary FBX turns stay true between keys when a bone swings past a right an
   assert.ok(worst<T.MathUtils.degToRad(.6),`off by ${T.MathUtils.radToDeg(worst).toFixed(1)} degrees`);
  }
 });
+
+test('binary FBX keeps a glowing material glowing',()=>{
+ const glow=new T.MeshStandardMaterial({emissive:0x80ffff,emissiveIntensity:.7});
+ const text=new TextDecoder().decode(binaryFbx(new T.Mesh(new T.BoxGeometry(),glow),[]));
+ assert.match(text,/EmissiveColor/);
+ assert.match(text,/EmissiveFactor/);
+ const dull=new TextDecoder().decode(binaryFbx(new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial()),[]));
+ assert.doesNotMatch(dull,/Emissive/);
+});
