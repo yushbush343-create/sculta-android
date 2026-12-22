@@ -104,3 +104,25 @@ test('without skin maps hair and clothes keep their colours instead of turning w
   // With maps on the picture brings the colour.
   assert.ok(!createCharacter({...spec,surface:512}).meshes.at(-1).colors);
 });
+
+// Visible skin points that have the cloth just behind them and none in front: the skin shows through.
+function through({parts,body,hidden}){
+  const tri=[];for(const part of parts) if(part.kind!=='hair'&&part.kind!=='hat') for(let i=0;i<part.outerIndices.length;i+=3){const t=new T.Triangle(...[0,1,2].map(k=>at(part.positions,part.outerIndices[i+k])));tri.push({t,c:t.getMidpoint(new T.Vector3()),n:t.getNormal(new T.Vector3())});}
+  const ray=new T.Ray(),hit=new T.Vector3();let bad=0;
+  for(const v of new Set(shownIndices(body.indices,hidden))){
+    const p=at(body.positions,v),n=new T.Vector3().fromArray(body.normals,3*v),near=tri.filter(f=>f.c.distanceToSquared(p)<.0036&&f.n.dot(n)>.5);
+    const cast=(dir,far)=>near.some(f=>{ray.set(p,dir);return ray.intersectTriangle(f.t.a,f.t.b,f.t.c,false,hit)&&hit.distanceTo(p)<far;});
+    if(near.length&&cast(n.clone().negate(),.012)&&!cast(n,.03)){bad++;if(process.env.DBG)console.log(p.toArray().map(x=>x.toFixed(3)).join(" "));}
+  }
+  return bad;
+}
+test('no skin comes through the clothes of the ready-made people',async()=>{
+  const {PEOPLE}=await import('../app/src/main/assets/js/people.mjs'),found={};
+  for(const [name,person] of Object.entries(PEOPLE)){const bad=through(outfit({...person}));if(bad) found[name]=bad;}
+  assert.deepEqual(found,{});
+});
+
+test('a tucked shirt goes under the waistband, which keeps its own shape',()=>{
+  const bottom=ids=>outfit({wear:ids.map(id=>({id}))}).parts.find(p=>p.kind==='bottom').positions;
+  assert.deepEqual(bottom(['tucked-tee','wool-trousers']),bottom(['wool-trousers']));
+});

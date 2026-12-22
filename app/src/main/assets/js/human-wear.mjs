@@ -3,7 +3,7 @@ import {pinnedPoints,pinnedRows,smoothNormals,wearFile} from './human.mjs';
 import {pointColors} from './human-skin.mjs';
 
 // Outer layers first: what lies underneath is pressed flat against the skin it hides.
-const LAYERS=['dress','top','bottom','shoes','hat'],CLEAR=.0035,CELL=.04,REACH=.03;
+const LAYERS=['dress','top','bottom','shoes','hat'],TUCKED=['dress','bottom','top','shoes','hat'],CLEAR=.0035,CELL=.04,REACH=.03;
 const HEX=/^#[0-9a-f]{6}$/i;
 
 function check(spec){
@@ -87,6 +87,37 @@ function under(above,p,clear){
   return best??[0,0,0];
 }
 
+// Cloth only clears the skin at its own points, so a coarse face, or a layer sunk under another, can let skin through.
+// Push those faces out again from every skin point that shows.
+function clearSkin(parts,body,hidden,unit){
+  const {positions:p,normals}=body,scale=unit*10,clear=.001*scale,depth=.015*scale,skin=[...new Set(shownIndices(body.indices,hidden))];
+  for(let pass=0;pass<2;pass++) for(const part of parts){
+    const q=part.positions,ix=part.outerIndices,cells=new Map(),rise=new Map(),key=i=>`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`;
+    for(let t=0;t<ix.length;t+=3){
+      const c=[0,1,2].map(k=>[0,1,2].map(a=>q[3*ix[t+a]+k])),low=c.map(v=>Math.floor((Math.min(...v)-depth)/CELL)),high=c.map(v=>Math.floor((Math.max(...v)+depth)/CELL));
+      for(let x=low[0];x<=high[0];x++) for(let y=low[1];y<=high[1];y++) for(let z=low[2];z<=high[2];z++){const k=`${x},${y},${z}`;if(!cells.has(k)) cells.set(k,[]);cells.get(k).push(t);}
+    }
+    for(const v of skin){
+      const n=[normals[3*v],normals[3*v+1],normals[3*v+2]],o=[0,1,2].map(c=>p[3*v+c]);
+      for(const t of cells.get(o.map(x=>Math.floor(x/CELL)).join())??[]){
+        const [a,b,c]=[0,1,2].map(k=>ix[t+k]),u=[0,1,2].map(k=>q[3*b+k]-q[3*a+k]),w=[0,1,2].map(k=>q[3*c+k]-q[3*a+k]);
+        const face=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...face),dot=(x,y)=>x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
+        if(l<1e-12||dot(face,n)<.5*l) continue; // only cloth that faces the same way as the skin
+        // Where the line along the skin normal meets this face.
+        const d=[0,1,2].map(k=>o[k]-q[3*a+k]),s=dot(d,face)/dot(n,face),h=d.map((x,k)=>x-s*n[k]),uu=dot(u,u),ww=dot(w,w),uw=dot(u,w),det=uu*ww-uw*uw;
+        const i=(ww*dot(h,u)-uw*dot(h,w))/det,j=(uu*dot(h,w)-uw*dot(h,u))/det,up=clear+s;
+        if(i<-.01||j<-.01||i+j>1.01||up<=0||up>depth+clear) continue;
+        // Each demand adds only what the moves so far do not give along this normal.
+        for(const corner of [a,b,c]){const k=key(corner),m=rise.get(k)??[0,0,0],more=up-dot(m,n);if(more>0) rise.set(k,m.map((x,c)=>x+more*n[c]));}
+      }
+    }
+    if(!rise.size) continue;
+    const moves=Array.from({length:part.outer},(_,i)=>rise.get(key(i)));
+    moves.forEach((m,i)=>{if(m) for(let c=0;c<3;c++) q[3*i+c]+=m[c];});
+    part.normals=smoothNormals(q,part.indices);
+  }
+}
+
 export function pressHair(hair,hat,center){
   // Nearest hat surface along the line from the middle of the skull, read from a coarse direction map.
   const S=24,map=new Float32Array(S*S*2).fill(Infinity),slot=(x,y,z)=>{const l=Math.hypot(x,y,z)||1;return [Math.min(S-1,Math.floor((Math.atan2(x,z)/Math.PI+1)/2*S)),Math.min(2*S-1,Math.floor((y/l+1)*S)),l];};
@@ -120,7 +151,8 @@ export function dressHuman(spec,shape,body,skull){
     const q=pinnedPoints(file,shape),indices=Uint32Array.from(file.arrays.index);
     parts.push({...finish(file,{positions:q,indices,outer:q.length/3,faces:indices.length/3},{color:spec.hair.color}),name:'Hair'});
   }
-  for(const kind of LAYERS) for(const item of list){
+  // A tucked shirt goes under the waistband, so the trousers are fitted first.
+  for(const kind of list.some(w=>w.id==='tucked-tee')?TUCKED:LAYERS) for(const item of list){
     const file=wearFile(item.id);
     if(file.kind!==kind) continue;
     const fitted=fit(file,shape,kind==='hat'?new Map():above,item.loose);
@@ -132,6 +164,7 @@ export function dressHuman(spec,shape,body,skull){
   }
   const hidden=[];
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
+  clearSkin(parts.filter(p=>p.kind!=='hair'&&p.kind!=='hat'),body,hidden,shape.unit);
   return {parts,hidden,cover};
 }
 export function shownIndices(indices,hidden){
