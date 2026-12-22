@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';
@@ -74,10 +75,10 @@ test('Original Character manual landmarks accept owned eye/lip layers and retain
   const point=k=>mesh.localToWorld(new T.Vector3(...landmarks[k]));
   pickLandmark(view,{object:new T.Mesh(),point:point('left')});
   assert.match(nodes.get('acting-status').textContent,/Tap the selected face/);
-  pickLandmark(view,{object:root.getObjectByName('Iris'),point:point('left')});
+  pickLandmark(view,{object:root.getObjectByName('Eyes'),point:point('left')});
   assert.match(nodes.get('acting-status').textContent,/screen-right eye/);
-  pickLandmark(view,{object:root.getObjectByName('Sclera'),point:point('right')});
-  pickLandmark(view,{object:root.getObjectByName('Lips'),point:point('mouth')});
+  pickLandmark(view,{object:root.getObjectByName('Teeth'),point:point('right')});
+  pickLandmark(view,{object:root.getObjectByName('Lashes'),point:point('mouth')});
   nodes.get('acting-fit').onclick();
   assert.match(nodes.get('acting-status').textContent,/Fitted ten shapes/);
   assert.equal(faces.get(mesh).performance.points.fitScale,landmarks.fitScale);

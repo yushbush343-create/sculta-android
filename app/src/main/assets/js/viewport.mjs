@@ -1,3 +1,4 @@
+import {loadHuman} from './human.mjs';
 import {splitSkinForGlb} from './character-skin-uv.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
@@ -16,7 +17,7 @@ import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
-import {driveVolume,validVolumeAxis,validVolumeSpread,addAutoVolumes,validAutoVolume} from './limb.mjs';
+import {driveVolume,validVolumeAxis,validVolumeSpread,validAutoVolume} from './limb.mjs';
 import {sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
@@ -1945,6 +1946,10 @@ export class ScultaViewport {
   async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
     // Validate all detail data before replacing the currently open scene.
     restoreProjectMaterialGroups(gltf.scene,gltf.parser?.associations,project);
+    let person=false;
+    gltf.scene.traverse(mesh=>{person||=mesh.userData.scultaRecipe?.spec?.base==='human';});
+    // Its texture map and expressions come from the base file.
+    if(person) await loadHuman();
     const modifiers = new Map();
     const paintData = [],outfits=[],originalRigs=[];
     let selection;
@@ -2129,11 +2134,6 @@ export class ScultaViewport {
     if (animation) this.prepareAnimationState(animation.animationTracks, animation.animationTime, animation.rigs);
     else if(originalRigs.length){
       this.prepareAnimationState([],0,originalRigs);
-      // A freshly generated body gets its elbow and knee correctives here,
-      // once its bones exist. Re-imported files keep whatever shapes they carry.
-      for(const [mesh,state] of this.riggedMeshes)
-        if(mesh.userData.scultaAnimationId==='original-character-body'&&!mesh.morphTargetInfluences?.length)
-          addAutoVolumes(mesh,state);
     }
     if(outfits.length>8) throw Error('Mobile limit of eight outfits per scene.');
     for(const [mesh,settings] of outfits) fitOutfit(mesh,settings);

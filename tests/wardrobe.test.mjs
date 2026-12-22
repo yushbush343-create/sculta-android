@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';

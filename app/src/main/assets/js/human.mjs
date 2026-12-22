@@ -2,13 +2,13 @@
 // scripts/bake-human.py. Shapes are blended, limbs resized along their bones, then scaled to the requested height.
 import {BODY_TYPES,proportionControls} from './anatomy.mjs';
 import {HUMANOID} from './autorig.mjs';
-import {FEATURES} from './facial.mjs';
 import {hexToLinearRgb} from './character-materials.mjs';
 
 export const BUILDS=Object.freeze({
   average:{muscle:.1,weight:0},slim:{muscle:-.15,weight:-.6},athletic:{muscle:.75,weight:-.1},
   heavy:{muscle:.05,weight:.85},petite:{muscle:-.1,weight:-.3},child:{muscle:0,weight:0}
 });
+export const FEATURES=Object.freeze(['eyeSize','eyeSpacing','browHeight','noseWidth','noseLength','lipFullness','mouthWidth','cheekFullness','jawWidth','chinLength']);
 export const BASE_LAYER='#3b4048';
 export const DETAILS=Object.freeze(['game','high']);
 const TYPES={float32:Float32Array,int16:Int16Array,uint16:Uint16Array,uint8:Uint8Array};
@@ -69,7 +69,7 @@ function shapePoints(spec){
       add(`${g}:${key}${v<0?'-':'+'}`,share*Math.abs(v));
   }
   for(const [name,v] of Object.entries(spec.face??{})){
-    if(!FEATURES[name]) throw new RangeError(`Unknown face feature: ${name}.`);
+    if(!FEATURES.includes(name)) throw new RangeError(`Unknown face feature: ${name}.`);
     add(name+(v<0?'-':'+'),Math.abs(amount(v,name)));
   }
   const jointRow=name=>count-names.length+names.indexOf(name);

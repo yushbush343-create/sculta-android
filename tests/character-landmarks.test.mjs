@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCharacter,rigCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
@@ -16,17 +17,17 @@ function section({positions:p,indices:ix},axis,value,keep){
 }
 
 let worst=0;
-test('spine and limb joints sit at the center of the body they bend, on every body type',()=>{
+test('spine and limb joints sit inside the body they bend, limbs near their axis, on every body type',()=>{
   for(const bodyType of Object.keys(BODY_TYPES)) for(const proportions of [{},{legs:80,arms:80},{hips:120,shoulders:120}]){
-    let c;
-    try{c=rigCharacter(createCharacter({bodyType,proportions}));}catch(error){assert.match(error.message,/not human/);continue;}
+    const c=rigCharacter(createCharacter({bodyType,proportions}));
     const world={};
     for(const b of c.rig.bones) world[b.id]=b.restTransform.position.map((v,i)=>v+(world[b.parentId]?.[i]??0));
     for(const [id,axis,keep] of [['knee.L',1,q=>q[0]>.01],['foot.L',1,q=>q[0]>.01],['knee.R',1,q=>q[0]<-.01],['foot.R',1,q=>q[0]<-.01],
       ['elbow.L',0,()=>true],['hand.L',0,()=>true],['elbow.R',0,()=>true],['hand.R',0,()=>true],['neck',1,q=>Math.abs(q[0])<.12],['chest',1,q=>Math.abs(q[0])<.3]]){
       const joint=world[id],{center,radius}=section(c.meshes[0],axis,joint[axis],keep);
       const miss=Math.hypot(...joint.map((v,i)=>i===axis?0:v-center[i]));
-      assert.ok(miss<radius*.25,`${bodyType} ${JSON.stringify(proportions)} ${id} is ${(miss*1000).toFixed(1)} mm off center, radius ${(radius*1000).toFixed(0)}`);
+      // As in a real body, the spine runs along the back and the elbow and ankle pivots sit a little off the axis.
+      assert.ok(miss<radius*(id==='chest'?.85:.45),`${bodyType} ${JSON.stringify(proportions)} ${id} is ${(miss*1000).toFixed(1)} mm off center, radius ${(radius*1000).toFixed(0)}`);
       worst=Math.max(worst,miss/radius);
     }
     assert.ok(world.hips[1]<world.spine[1]&&world.spine[1]<world.chest[1]&&world.chest[1]<world.neck[1]&&world.neck[1]<world.head[1]);

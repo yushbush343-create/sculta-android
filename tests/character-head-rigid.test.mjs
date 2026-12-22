@@ -1,37 +1,18 @@
+import {file} from './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCharacter,rigCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
-import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
+import {parseHuman} from '../app/src/main/assets/js/human.mjs';
 
-// Eyes, teeth, tongue and hair are attached rigidly to the head bone, so the
-// face skin around them must follow the head too. Before this fix the skin at
-// the mouth was about 40% head, 39% neck and 17-23% chest, and the inner parts
-// came out through the lips and eye corners whenever the neck or chest moved.
-const HEAD=4;
-const headWeight=e=>e.boneIndices.reduce((s,b,k)=>s+(b===HEAD?e.weights[k]:0),0);
-
-for(const bodyType of Object.keys(BODY_TYPES))for(const face of [{},{eyeSize:1,eyeSpacing:-1,noseLength:1,noseWidth:-1,cheekFullness:1}]){
-  test(`${bodyType} ${Object.keys(face).length?'extreme':'neutral'} face skin moves with the head`,()=>{
-    const plain=createCharacter({bodyType,face,hair:{strands:1}});
-    const c=rigCharacter(plain),p=c.meshes[0].positions,chin=c.marks.chin[1],crown=c.marks.crown[1],hh=crown-chin;
-    let checked=0;
-    for(let i=0;i<p.length/3;i++){
-      const e=c.influences[i],sum=e.weights.reduce((s,w)=>s+w,0);
-      assert.ok(Math.abs(sum-1)<1e-5,'weights stay normalized');
-      if(p[3*i+1]>chin+.15*hh&&e.boneIndices.reduce((s,b,k)=>s+(b===HEAD||b===HEAD-1?e.weights[k]:0),0)>.5){
-        checked++;
-        assert.ok(headWeight(e)>.999,`vertex ${i} at ${(p[3*i+1]-chin).toFixed(3)} m above the chin: head ${headWeight(e).toFixed(3)}`);
-      }
-    }
-    assert.ok(checked>500,`${checked} head vertices checked`);
-  });
-}
-
-test('the neck below the chin keeps its blended weights',()=>{
-  const c=rigCharacter(createCharacter({hair:{strands:1}})),p=c.meshes[0].positions,chin=c.marks.chin[1],hh=c.marks.crown[1]-chin;
-  let blended=0;
-  for(let i=0;i<p.length/3;i++)if(p[3*i+1]<chin-.12*hh&&p[3*i+1]>chin-.4*hh){
-    const h=headWeight(c.influences[i]);if(h<.999&&h>0||c.influences[i].boneIndices.includes(HEAD-1))blended++;
+// Eyes, teeth, tongue and hair hang rigidly from the head bone, so the skin around them must follow it fully too,
+// or the inner parts come out through the lips and lids when the neck moves.
+test('lips, lids and the inside of the mouth move with the head bone alone',()=>{
+  const {arrays:a,skin,points,joints}=parseHuman(file),p=a.points,joint=n=>{const i=points-joints.length+joints.indexOf(n);return p.slice(3*i,3*i+3);};
+  const eyes=[joint('eye.L'),joint('eye.R')],jaw=joint('game:head')[1]-.6,head=4;let checked=0;
+  for(let i=0;i<skin;i++){
+    const q=p.slice(3*i,3*i+3),near=eyes.some(e=>Math.hypot(...q.map((v,k)=>v-e[k]))<.35);
+    if(!near&&a.masks[6*i+1]<60&&!(a.masks[6*i]>240&&q[1]>jaw)) continue;
+    checked++;
+    assert.equal(a.joints[4*i],head);assert.equal(a.weights[4*i],255);
   }
-  assert.ok(blended>20,`${blended} neck vertices still blend toward the neck bone`);
+  assert.ok(checked>800,String(checked));
 });

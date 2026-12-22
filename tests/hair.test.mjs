@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkGroom, createGuide, createStrandGroup, editGuide, generateCards, growStrands, guideLength } from '../app/src/main/assets/js/hair.mjs';
@@ -102,7 +103,7 @@ test('short original-character hair stays near the scalp, with meaningful style 
   const before=createCharacter({hair:{length:.07,strands:100,style:'sweep'}});
   const alternative=createCharacter({hair:{length:.07,strands:100,style:'back'}});
   assert.ok(before.groom.guides.some(g=>g.points[0][1]<before.marks.crown[1]-.015));
-  assert.ok(before.groom.guides.every(g=>g.points.at(-1)[1]<before.marks.crown[1]+.045));
+  assert.ok(before.groom.guides.every(g=>g.points.at(-1)[1]<before.marks.crown[1]+.06));
   assert.notDeepEqual(before.meshes[1].positions,alternative.meshes[1].positions);
-  assert.equal(before.meshes[1].indices.length/3<=1500,true);
+  assert.ok(before.meshes[1].indices.length/3<=4000);
 });

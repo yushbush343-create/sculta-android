@@ -1,11 +1,10 @@
 import * as T from '../vendor/three/build/three.module.js';
-import {autoVolumeNames} from './limb.mjs';
 
 // Clothes are cut from the wearer's own skin, so they share its weights and follow every pose.
 // Names cover the human rig (shoulder.L, or shoulderL once the editor has loaded it) and the monster rig (LeftUpperArm, LeftShin).
 const cuts={
-  shirt:{name:'Shirt',bones:/^(spine|chest)$|^shoulder[._]?[lr]$|upperarm$/i,bend:/^elbow/,ease:.0085},
-  trousers:{name:'Trousers',bones:/^hips$|^(hip|knee)[._]?[lr]$|thigh$|shin$/i,bend:/^knee/,ease:.0055}
+  shirt:{name:'Shirt',bones:/^(spine|chest)$|^shoulder[._]?[lr]$|upperarm$/i,ease:.0085},
+  trousers:{name:'Trousers',bones:/^hips$|^(hip|knee)[._]?[lr]$|thigh$|shin$/i,ease:.0055}
 };
 const mix=(a,b,t)=>a+(b-a)*t,clamp=x=>Math.min(1,Math.max(0,x));
 const hash=(x,y,z,s)=>{const v=Math.sin(x*127.1+y*311.7+z*74.7+s*19.19)*43758.5453;return v-Math.floor(v);};
@@ -32,7 +31,7 @@ export function garment(body,{type,damage,color,seed}){
     if(ids.has(key)){of.push(ids.get(key));verts[of[i]].n.forEach((v,k,a)=>{a[k]=v+n[k];});continue;}
     const w=new Map();
     for(let k=0;k<4;k++){const v=skinWeight.getComponent(i,k),b=skinIndex.getComponent(i,k);if(v>0)w.set(b,(w.get(b)??0)+v);}
-    ids.set(key,verts.length);of.push(verts.length);verts.push({p,n,w,from:new Map([[i,1]])});
+    ids.set(key,verts.length);of.push(verts.length);verts.push({p,n,w});
   }
   const H=Math.max(...high.map((v,k)=>v-low[k])),own=v=>[...v.w].reduce((s,[b,x])=>s+(worn[b]?x:0),0);
   // Average two vertices of the skin.
@@ -42,7 +41,7 @@ export function garment(body,{type,damage,color,seed}){
       for(const [v,k] of [[a,1-t],[b,t]]) for(const [id,x] of v[key]) out.set(id,(out.get(id)??0)+x*k);
       return out;
     };
-    return {p:a.p.map((v,i)=>mix(v,b.p[i],t)),n:a.n.map((v,i)=>mix(v,b.n[i],t)),w:blend('w'),from:blend('from')};
+    return {p:a.p.map((v,i)=>mix(v,b.p[i],t)),n:a.n.map((v,i)=>mix(v,b.n[i],t)),w:blend('w')};
   };
   let faces=[];
   const ix=body.geometry.index;
@@ -132,28 +131,10 @@ function build(faces,verts,{cut,H,color,seed,damage,body}){
   g.setAttribute('skinIndex',new T.Uint16BufferAttribute(out.skinIndex,4));
   g.setAttribute('skinWeight',new T.Float32BufferAttribute(out.skinWeight,4));
   g.setIndex(tri);g.computeVertexNormals();
-  // The skin swells and folds at a deep elbow or knee bend. The cloth moves by the same amount.
-  const bends=(body.userData.scultaVolumes??[]).filter(c=>cut.bend.test(c.id)),names=bends.flatMap(autoVolumeNames);
-  if(bends.length){
-    g.morphTargetsRelative=true;
-    g.morphAttributes.position=names.map(name=>{
-      const skin=body.geometry.morphAttributes.position[body.morphTargetDictionary[name]],a=new T.Float32BufferAttribute(n*6,3);
-      sheet.forEach((v,i)=>{
-        const d=[0,1,2].map(k=>[...v.from].reduce((s,[j,x])=>s+skin.getComponent(j,k)*x,0));
-        a.setXYZ(i,...d);a.setXYZ(n+i,...d);
-      });
-      a.name=name;
-      return a;
-    });
-  }
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.9});
   material.name=cut.name;
   const mesh=new T.SkinnedMesh(g,material);
   mesh.name=cut.name;
   mesh.bind(body.skeleton,body.bindMatrix.clone());
-  if(bends.length){
-    mesh.userData.scultaVolumes=structuredClone(bends);
-    names.forEach((name,i)=>{mesh.morphTargetInfluences[i]=body.morphTargetInfluences[body.morphTargetDictionary[name]];});
-  }
   return mesh;
 }

@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMANOID, bindSkeleton, inferJoints, moveJoint, previewSkeleton, startRigSession, templateJoints, validateSkeleton } from '../app/src/main/assets/js/autorig.mjs';
 
-import { createCharacter } from '../app/src/main/assets/js/character-workflow.mjs';
 
 const TRUE = {
   hips: [0, .9, 0], spine: [0, 1.08, 0], chest: [0, 1.3, 0], neck: [0, 1.53, 0], head: [0, 1.66, 0],
@@ -133,30 +132,30 @@ test('arms-down starter keeps hands and elbows below shoulders and within an upr
 });
 
 
-function loweredCharacter(bodyType, angles, offset=[0,0,0]) {
-  const { marks, meshes } = createCharacter({ bodyType });
-  const height = marks.height, start = marks['shoulder.L'], sx = start[0], sy = start[1];
+// The T-pose figure above with its arms turned down at the shoulder.
+function loweredCharacter(angles, offset=[0,0,0], girth=1) {
+  const source = figure().positions, height = 1.8, [sx, sy] = TRUE['shoulder.L'];
   const convert = ([x,y,z], sd) => {
     const angle = angles[sd === 1 ? 0 : 1] * Math.PI / 180;
     const delta = (sd * x - sx), dy = y - sy;
     return [sd * (sx + delta * Math.cos(angle) + dy * Math.sin(angle)), sy - delta * Math.sin(angle) + dy * Math.cos(angle), z + delta * .13];
   };
-  const points = meshes[0].positions.slice();
+  const points = source.map((v, i) => i % 3 === 1 ? v : v * (i % 3 === 0 && Math.abs(v) > .3 ? 1 : girth));
   for (let i = 0; i < points.length; i += 3) {
     const p = Array.from(points.subarray(i,i+3));
     const q = p[1] >= sy - height * .034 && Math.abs(p[0]) >= sx - .001 ? convert(p, Math.sign(p[0])) : p;
     points.set(q.map((v,a)=>v+offset[a]),i);
   }
-  const length = sy - marks['wrist.L'][1], arms = {};
-  for (const sd of [1,-1]) for (const [name,along] of [['shoulder',0],['elbow',.52],['hand',1]]) {
+  const length = TRUE['hand.L'][0] - sx, arms = {};
+  for (const sd of [1,-1]) for (const [name,along] of [['shoulder',0],['elbow',.515],['hand',1]]) {
     arms[name + (sd === 1 ? '.L' : '.R')] = convert([sd * (sx + along * length),sy,0],sd).map((v,a)=>v+offset[a]);
   }
   return { positions: points, arms, height };
 }
 
-test('detects lowered arms from the generated mesh, including depth and different side angles', () => {
+test('detects lowered arms including depth and different side angles', () => {
   for (const [body,angles,offset] of [['average',[38,45],[3,-2,1]],['slim',[48,54],[0,0,0]],['heavy',[42,49],[-2,4,-1]]]) {
-    const { positions, arms, height } = loweredCharacter(body,angles,offset);
+    const { positions, arms, height } = loweredCharacter(angles,offset,{average:1,slim:.85,heavy:1.15}[body]);
     const session = startRigSession(positions,'a');
     assert.equal(session.fit,'arms-inferred',body);
     assert.deepEqual(validateSkeleton(session.joints,positions),[]);
@@ -170,7 +169,7 @@ test('detects lowered arms from the generated mesh, including depth and differen
 
 test('uncertain arms-down silhouette keeps an editable template instead of inferring a false pose', () => {
   for(const angles of [[0,0],[0,49],[82,82]]) {
-    const { positions } = loweredCharacter('average',angles);
+    const { positions } = loweredCharacter(angles);
     const session = startRigSession(positions,'a');
     assert.equal(session.fit,'arms-template',angles.join(', '));
     assert.deepEqual(validateSkeleton(session.joints,positions),[]);
@@ -181,7 +180,7 @@ test('uncertain arms-down silhouette keeps an editable template instead of infer
 });
 
 test('arms-down preview fits the separated stance instead of leaving legs at full-width template offsets', () => {
-  const { positions, height } = loweredCharacter('average',[42,42]);
+  const { positions, height } = loweredCharacter([42,42]);
   // Arms and body keep their original width; open the stance and offset each
   // shin differently in depth, like an imported figure standing at rest.
   function offset(x,y) {
@@ -198,29 +197,19 @@ test('arms-down preview fits the separated stance instead of leaving legs at ful
   assert.equal(session.lowerFit,'legs-inferred');
   assert.deepEqual(validateSkeleton(session.joints,positions),[]);
   for (const suffix of ['.L','.R']) for (const [name,level] of [['knee',.28],['foot',.06]]) {
-    const x = (suffix === '.L' ? 1 : -1) * .095 * height;
+    const x = (suffix === '.L' ? 1 : -1) * .13;
     const [dx,dz] = offset(x,height*level), p = session.joints[name+suffix];
     assert.ok(Math.abs(p[0] - x - dx) < height*.024 && Math.abs(p[2]-dz) < height*.026,name+suffix+': '+p.join(','));
   }
 });
 
 test('where the legs meet the centerline the lower fit keeps editable template joints', () => {
-  const { positions, height } = loweredCharacter('average',[42,42]);
+  const { positions, height } = loweredCharacter([42,42]);
   for(let i=0;i<positions.length;i+=3) if(positions[i+1]<height*.49) positions[i]*=.22;
   const session = startRigSession(positions,'a');
   assert.equal(session.lowerFit,'legs-template');
   assert.deepEqual(session.joints['knee.L'],templateJoints(positions)['knee.L']);
   assert.ok(!session.bound);
-});
-
-test('toe slices never stand in for the pelvis of the six original body presets',()=>{
-  for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
-    const {meshes,marks}=createCharacter({bodyType});
-    const positions=meshes[0].positions,joints=inferJoints(positions);
-    assert.deepEqual(validateSkeleton(joints,positions),[],bodyType);
-    assert.ok(Math.abs(joints.hips[1]-marks['hip.L'][1])<.04*marks.height,`${bodyType}: hips landed at ${joints.hips[1]}`);
-    assert.ok(Math.abs(joints['knee.L'][1]-marks['knee.L'][1])<.025*marks.height,`${bodyType}: knee landed at ${joints['knee.L'][1]}`);
-  }
 });
 
 test('an off-center hand does not move the pelvis centerline used for stance fitting', () => {

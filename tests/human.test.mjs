@@ -1,15 +1,13 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
-import {FEATURES} from '../app/src/main/assets/js/facial.mjs';
-import {loadHuman,parseHuman,humanExpressions,humanMarks,humanCorners} from '../app/src/main/assets/js/human.mjs';
+import {file} from './human-base.mjs';
+import {FEATURES,parseHuman,humanExpressions,humanMarks,humanCorners} from '../app/src/main/assets/js/human.mjs';
 import {createCharacter,rigCharacter,animateCharacter,saveCharacter,openCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 
-const file=new Uint8Array(readFileSync(new URL('../app/src/main/assets/human/base.bin',import.meta.url)));
-await loadHuman(file);
-const make=(spec={})=>createCharacter({base:'human',...spec}),types=Object.keys(BODY_TYPES);
+const make=(spec={})=>createCharacter({...spec}),types=Object.keys(BODY_TYPES);
 const span=(p,k)=>{let lo=Infinity,hi=-Infinity;for(let i=k;i<p.length;i+=3){lo=Math.min(lo,p[i]);hi=Math.max(hi,p[i]);}return [lo,hi];};
 function closed(indices){
   const edges=new Map();
@@ -64,7 +62,7 @@ test('the skin is mirrored, the arms lie on the X axis and weights are normalize
 });
 
 test('blinks meet over the eyeball and AA opens the mouth on every body type and extreme face',()=>{
-  const faces=[{},Object.fromEntries(Object.keys(FEATURES).map(k=>[k,1])),Object.fromEntries(Object.keys(FEATURES).map(k=>[k,-1]))];
+  const faces=[{},Object.fromEntries(FEATURES.map(k=>[k,1])),Object.fromEntries(FEATURES.map(k=>[k,-1]))];
   for(const bodyType of types) for(const face of faces){
     const c=make({bodyType,face}),shapes=humanExpressions(c.spec),p=c.meshes[0].positions,ix=c.meshes[0].indices,H=c.marks.height;
     for(const name of ['Body','Teeth','Lashes']){
@@ -129,9 +127,9 @@ test('hair, project files and animated export work on the new base',()=>{
   const c=animateCharacter(rigCharacter(make({bodyType:'petite'}))),again=openCharacter(saveCharacter(c));
   assert.deepEqual(again.meshes[0].positions,c.meshes[0].positions);
   assert.deepEqual(again.influences,c.influences);
-  const {root,clips}=buildCharacterExport(c,{correctives:true}),body=root.getObjectByName('Body');
+  const {root,clips}=buildCharacterExport(c),body=root.getObjectByName('Body');
   assert.equal(body.skeleton.bones.length,18);
-  assert.equal(body.userData.scultaVolumes.length,4);
+  assert.equal(body.geometry.morphAttributes.position,undefined,'elbows and knees bend on the painted weights alone');
   assert.ok(clips[0].tracks.length>1);
 });
 

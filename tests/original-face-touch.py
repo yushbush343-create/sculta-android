@@ -135,7 +135,7 @@ try:
         doc = json.loads(glb[20:20 + header_size])
         expression = next(a for a in doc['animations'] if a['name'] == 'Expression')
         weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
-        assert {'Body', 'Teeth', 'Lashes'} <= weights, weights
+        assert {'Body', 'Teeth', 'Sclera' if legacy else 'Lashes'} <= weights, weights
         body = next(n for n in doc['nodes'] if n.get('name') == 'Body')
         if atlas:
             primitive = doc['meshes'][body['mesh']]['primitives'][0]
@@ -154,17 +154,9 @@ try:
             assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
             assert 'Lips' not in weights
             assert body['extras']['scultaRecipe']['spec']['base'] == 'human'
-            names = doc['meshes'][body['mesh']].get('extras', {}).get('targetNames', [])
-            # Phase 3 bend shapes: 8 directions x 3 angles per elbow and knee.
-            bends = {f'Joint_bend_{j}_{k}_{a}' for j in ('elbow.L', 'elbow.R', 'knee.L', 'knee.R') for k in range(8) for a in (60, 105, 150)}
-            assert bends <= set(names), sorted(bends - set(names))[:4]
-            primitive = doc['meshes'][body['mesh']]['primitives'][0]
-            targets, count = primitive['targets'], doc['accessors'][primitive['attributes']['POSITION']]['count']
-            sparse = [doc['accessors'][t['POSITION']].get('sparse') for n, t in zip(names, targets) if n in bends]
-            # Each bend shape moves only the skin near one joint, so it is written sparsely.
-            assert all(s and s['count'] < count // 3 for s in sparse), [s and s['count'] for s in sparse][:4]
+            assert not [n for n in doc['meshes'][body['mesh']]['extras']['targetNames'] if n.startswith('Joint_bend')]
         else:
-            assert 'Lips' in weights
+            assert 'Mouth' in weights
         fbx = base64.b64decode(export('binaryfbx'))
         assert fbx.startswith(b'Kaydara FBX Binary')
         assert b'BlendShapeChannel' in fbx and b'd|DeformPercent' in fbx

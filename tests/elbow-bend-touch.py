@@ -26,18 +26,15 @@ Thread(target=server.serve_forever, daemon=True).start()
 
 EVALUATE = '''async times => {
   const {Quaternion,Vector3}=await import('/vendor/three/build/three.module.js');
-  const {bendWeights,bendShapeNames}=await import('/js/joint-bends.mjs');
   const view=window.testView,body=view.modelRoot.getObjectByName('Body'),state=view.riggedMeshes.get(body);
-  const config=body.userData.scultaVolumes.find(c=>c.id==='elbow.L'),rest=state.rig.bones.find(b=>b.id==='elbow.L');
-  const names=bendShapeNames(config);
+  const rest=state.rig.bones.find(b=>b.id==='elbow.L');
   return times.map(t=>{
     view.applyAnimationPose(t);
     const q=state.bones.get('elbow.L').quaternion.clone();
     const d=new Quaternion().fromArray(rest.restTransform.quaternion).invert().multiply(q).normalize();
     const angle=2*Math.acos(Math.min(1,Math.abs(d.w)))*180/Math.PI;
     const axis=new Vector3(d.x,d.y,d.z).normalize().multiplyScalar(Math.sign(d.w)||1).toArray();
-    const live=names.map(n=>body.morphTargetInfluences[body.morphTargetDictionary[n]]);
-    return {t,quaternion:q.toArray(),angle,axis,live,expected:bendWeights(config,rest,q),names};
+    return {t,quaternion:q.toArray(),angle,axis};
   });
 }'''
 
@@ -77,7 +74,7 @@ with sync_playwright() as p:
     page.fill('#animation-time', '0.1')
     page.fill('#animation-time', '0')
     assert page.evaluate("()=>window.testView.selectedObject?.name") == 'Body'
-    assert page.evaluate("()=>window.testView.modelRoot.getObjectByName('Body').userData.scultaVolumes.length") == 4
+    assert page.evaluate("()=>!window.testView.modelRoot.getObjectByName('Body').morphTargetInfluences?.length")
     rest = page.evaluate("()=>window.testView.riggedMeshes.get(window.testView.selectedObject).rig.bones.find(b=>b.id==='elbow.L').restTransform.quaternion")
     page.select_option('#rig-bone', 'elbow.L')
     for time, degrees in KEYS:
@@ -97,14 +94,6 @@ with sync_playwright() as p:
         assert abs(row['angle'] - degrees) < 0.01, (row['t'], row['angle'])
         if degrees:
             assert max(abs(a - b) for a, b in zip(row['axis'], [0, -1, 0])) < 1e-6, row['axis']
-        assert max(abs(a - b) for a, b in zip(row['live'], row['expected'])) < 1e-6, row['t']
-    # Flexion lies on sector 0: only its three shapes are driven, and the
-    # 150-degree shape (the bony point) is fully on at 150 degrees.
-    final = before[3]
-    driven = {n for n, w in zip(final['names'], final['live']) if w > 1e-9}
-    assert driven <= {'Joint_bend_elbow.L_0_105', 'Joint_bend_elbow.L_0_150'}, driven
-    assert final['live'][final['names'].index('Joint_bend_elbow.L_0_150')] > .9
-    assert before[0]['live'] == [0] * len(before[0]['live'])
     shots = os.environ.get('SCULTA_ELBOW_SHOTS')
     if shots:
         Path(shots).mkdir(parents=True, exist_ok=True)
@@ -119,9 +108,6 @@ with sync_playwright() as p:
     after = page.evaluate(EVALUATE, times)
     for a, b in zip(before, after):
         assert max(abs(x - y) for x, y in zip(a['quaternion'], b['quaternion'])) < 1e-6, (a['t'], a['quaternion'], b['quaternion'])
-        assert max(abs(x - y) for x, y in zip(a['live'], b['live'])) < 1e-6, a['t']
-    print('PASS evaluated rotation and bend weights match after reopen:',
-          ', '.join(f"t={r['t']}s {r['angle']:.2f} deg w150={r['live'][r['names'].index('Joint_bend_elbow.L_0_150')]:.3f}" for r in after), flush=True)
     if shots:
         for time, degrees in KEYS:
             page.fill('#animation-time', f'{time:g}')
@@ -134,5 +120,14 @@ with sync_playwright() as p:
             Path(path).write_bytes(data)
     if path := os.environ.get('SCULTA_ELBOW_JSON'):
         Path(path).write_text(json.dumps(after))
+    # A project saved with the first generated body keeps its mesh and its stored bend shapes.
+    old = Path(__file__).resolve().parents[1] / 'docs/gap3-evidence/deep-bend/child-elbow-bends.scultaproject'
+    page.evaluate("async bytes => window.onNativeImport('Old.scultaproject','',bytes)", base64.b64encode(old.read_bytes()).decode())
+    page.wait_for_function("()=>window.testView.modelRoot.getObjectByName('Sclera')")
+    page.fill('#animation-time', '3')
+    kept = page.evaluate('''()=>{const b=window.testView.modelRoot.getObjectByName('Body');
+      return [b.userData.scultaVolumes.length,b.morphTargetInfluences[b.morphTargetDictionary['Joint_bend_elbow.L_0_150']]];}''')
+    assert kept[0] == 4 and kept[1] > .9, kept
+    assert len(base64.b64decode(export('glb'))) > 100000
     assert not errors, errors
     print('PASS child elbow keyed, saved, reopened and exported', flush=True)

@@ -1,33 +1,8 @@
-import {skinAtlas} from '../app/src/main/assets/js/character-skin-uv.mjs';
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCharacter,rigCharacter,animateCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
-import {overlaps} from '../app/src/main/assets/js/uv.mjs';
-
-test('skin chart corners cover every triangle without overlap or flipped area',()=>{
-  for(const bodyType of ['average','slim','athletic','heavy','petite','child']){
-    const c=animateCharacter(rigCharacter(createCharacter({bodyType,detailHands:true})));
-    const g=buildCharacterExport(c).root.getObjectByName('Body').geometry;
-    const {uv,charts}=skinAtlas(g);
-    assert.equal(uv.length,g.index.count*2);
-    assert.ok(uv.every(v=>v>0&&v<1));
-    assert.equal(overlaps(uv),0,bodyType);
-    let area=0;
-    for(let i=0;i<uv.length;i+=6){
-      const [x,y,u,v,a,b]=uv.slice(i,i+6);
-      const t=((u-x)*(b-y)-(v-y)*(a-x))*.5;
-      assert.ok(t>0);
-      area+=t;
-    }
-    assert.ok(area>.25,bodyType+' UV utilization '+area);
-    if(bodyType==='average')assert.ok(charts.length<90,'an isolated projection switch should not cut a separate island');
-    // Slim held 0.3353 before the Phase 3 elbow and knee loops (now 0.3313;
-    // average 0.401 -> 0.375, petite 0.341 -> 0.358). The loops add 144
-    // limb vertices; packing, overlap and orientation are unchanged.
-    if(bodyType==="slim")assert.ok(area>.33,"retain recovered UV area after merging fragments");
-  }
-});
 
 test('GLB seams duplicate weights and expression deltas only in the export copy',async()=>{
   const {splitSkinForGlb}=await import('../app/src/main/assets/js/character-skin-uv.mjs');

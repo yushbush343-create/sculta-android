@@ -55,7 +55,7 @@ if corrective:
     assert peak['elbow.L'] > .05 and peak['knee.L'] == 0, peak
     print('PASS: the wave take drives the elbow bend correctives', round(peak['elbow.L'], 3))
 assert any(o.type == 'ARMATURE' and len(o.data.bones) == 18 for o in scene.objects)
-print('PASS: original face blend shapes and sampled expression weights on a 17-bone skin and its detail meshes')
+print('PASS: original face blend shapes and sampled expression weights on an 18-bone skin and its detail meshes')
 
 if '--check-lids' in sys.argv:
     import bmesh

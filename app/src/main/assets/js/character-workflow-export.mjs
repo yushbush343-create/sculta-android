@@ -3,9 +3,8 @@ import * as T from '../vendor/three/build/three.module.js';
 import { markOriginalFaceDetail } from './original-face-motion.mjs';
 import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
-import { addAutoVolumes, autoVolumeWeights, autoVolumeNames } from './limb.mjs';
 
-function surface({ positions, indices, material, uvs, colors, name, scalpBase }) {
+function surface({ positions, indices, material, uvs, colors, name }) {
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
   geometry.setIndex(new T.BufferAttribute(indices, 1));
@@ -17,32 +16,10 @@ function surface({ positions, indices, material, uvs, colors, name, scalpBase })
     roughness: material.roughness, metalness: material.metallic, side: material.transparent ? T.FrontSide : T.DoubleSide,
     opacity: material.opacity ?? 1, transparent: material.transparent ?? false, depthWrite: !material.transparent
   });
-  if(name==='Hair'&&uvs&&!colors&&typeof document!=='undefined'){
-    const image=document.createElement('canvas');
-    image.width=scalpBase?64:32;image.height=scalpBase?128:64;
-    const context=image.getContext('2d'),pixels=context.createImageData(image.width,image.height);
-    for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
-      const v=1-y/(image.height-1),edge=(x+.5)/image.width;
-      const scalp=scalpBase&&v<.29;
-      const t=scalpBase?(v-.30)/.7:v;
-      const strand=Math.sin((x+Math.sin(y*.067)*.63)*2.35)**2;
-      const alpha=scalp?Math.min(1,Math.max(0,(v-.018)*72)):
-        (.45+.55*strand)*Math.max(0,Math.min(1,edge*15,(1-edge)*15,(1-t)*6));
-      const shade=!scalpBase?255:scalp?Math.round(205+strand*38):Math.round(224+strand*31);
-      const i=(y*image.width+x)*4;
-      pixels.data.set([shade,shade,shade,Math.round(255*alpha)],i);
-    }
-    context.putImageData(pixels,0,0);
-    mat.map=new T.CanvasTexture(image);
-    mat.map.colorSpace=T.SRGBColorSpace;
-    mat.alphaTest=.38;
-  }
   return [geometry, mat];
 }
 
-// `correctives` adds the elbow and knee bend shapes and bakes their weights
-// into the clip, as the editor does for a freshly generated character.
-export function buildCharacterExport(character, { correctives = false } = {}) {
+export function buildCharacterExport(character) {
   const { rig, influences, clip, meshes } = character;
   if (!rig || !clip) throw new Error('Rig and animate the character before exporting.');
   const frameCount = Math.ceil(clip.duration * 30);
@@ -80,7 +57,6 @@ export function buildCharacterExport(character, { correctives = false } = {}) {
   for (const bone of bones.values()) if (bone.parent === body) rootBone.add(bone);
   root.updateMatrixWorld(true);
   body.bind(new T.Skeleton([...bones.values(), rootBone]));
-  if (correctives) addAutoVolumes(body, { bones, rig: { bones: rig.bones } });
 
   for (const mesh of meshes.slice(1)) {
     const part = new T.Mesh(...surface(mesh));
@@ -113,20 +89,11 @@ export function buildCharacterExport(character, { correctives = false } = {}) {
     ]) {
       tracks.push(new Track(`${bone.uuid}.${property}`, times, poses.flatMap(p => p[property])));
     }
-    const config = body.userData.scultaVolumes?.find(c => c.id === editable.track.objectId);
-    if (config) {
-      const rest = rig.bones.find(b => b.id === config.id), q = new T.Quaternion();
-      const weights = poses.map(p => autoVolumeWeights(config, rest, q.fromArray(p.quaternion)));
-      autoVolumeNames(config).forEach((name, i) => {
-        const values = weights.map(w => w[i]);
-        if (values.some(Boolean)) tracks.push(new T.NumberKeyframeTrack(`${body.uuid}.morphTargetInfluences[${name}]`, times, values));
-      });
-    }
   }
   return { root, clips: [new T.AnimationClip(clip.name, clip.duration, tracks)] };
 }
 
 export function exportCharacterBinaryFbx(character, options) {
-  const { root, clips } = buildCharacterExport(character, { correctives: true });
+  const { root, clips } = buildCharacterExport(character);
   return binaryFbx(root, clips, options);
 }

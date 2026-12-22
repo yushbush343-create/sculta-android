@@ -2,7 +2,9 @@
 import { Float32BufferAttribute } from '../vendor/three/build/three.module.js';
 import { labels } from './performance-face.mjs';
 import { faceDepth } from './character-face-geometry.mjs';
-import { LOWER, TONGUE } from './character-mouth-interior.mjs';
+
+// Lower-jaw line (in head heights) and tongue color of the mouth interior in projects saved with the first generated body.
+const LOWER = -.0105, TONGUE = [.5, .125, .125];
 
 const eyes = new Set(['Sclera', 'Iris', 'Pupil', 'Cornea']);
 const mouth = new Set(['Lips', 'Mouth', 'Teeth']);

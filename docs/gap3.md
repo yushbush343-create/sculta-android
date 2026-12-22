@@ -19,7 +19,7 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
 | 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | not started |
 | 9 | Detailed faces, eyes and mouths | 9, 10, 11, 12, 13, 15 | software criteria met, modelled teeth, gums and tongue; phone review open (see "Partial phases") |
-| 10 | Customizable body proportions | 4, 5 | complete on the old body; re-measure on the new base (see "Human base replaced") |
+| 10 | Customizable body proportions | 4, 5 | software criteria met on the new body, whose segments are resized to the asked length; phone review open |
 | 11 | Scars, wrinkles and surface details | 16 (geometry part; texture part moves to Gap 4) | not started |
 | 12 | Basic clothing and damaged clothing | 24, 25 | software criteria met, shirt and trousers with damage; Studio and phone open (see "Partial phases") |
 | 13 | Optimized hair and hair cards (optional) | 17, 18, 19 (cards only) | optional; `generateCards` exists, not verified in this scope |
@@ -222,7 +222,7 @@ The lofted body looked wrong however well it passed its tests, so the owner aske
 - New controls: masculine to feminine, muscle, weight, detail and base layer color. The thumbs switch is gone because the hands are modelled.
 - Every body is a smoothed mannequin with a painted tank top and shorts.
 - Projects saved with the old body still open, because their geometry is stored. **Load settings** from an old body creates the new one; its hair-guide edits are dropped.
-- The old generator stays in the code for its tests and older tools. The editor no longer uses it.
+- The old generator was deleted in the next entry.
 
 Evidence: `docs/gap3-evidence/human-base/bodies.png` and `faces.png`, old body at the left. Render again with `scripts/render-human.py`.
 
@@ -241,6 +241,25 @@ Limits:
 - Fingers and toes are modelled but move with the hand and foot. Teeth are plain strips.
 - Trousers can show a sliver of skin at the knee beyond about 100 degrees on heavy bodies.
 - Not run: Roblox Studio, a phone, an emulator, the native Rust suites.
+
+### Old human generator and its bend correctives deleted (owner request, 2026-12-22)
+
+The owner reported that arm bending still looked broken. The cause was mine: the 96 baked elbow and knee correction shapes, made for the old tube limbs, turned the new body's joints into bent hoses. The artist's own weights bend better without them.
+
+- Removed: the lofted head, eye, mouth and body generator, the baked bend shapes, 18 scripts and the tests that measured only that mesh. Git history keeps them.
+- Kept: playback of bend shapes, face shapes and hair stored in older projects. `tests/elbow-bend-touch.py` opens one and checks that they still move.
+- New humans export 96 fewer shapes. Clothing no longer copies them. Clothing added to an old-body project gets none either.
+- Bends render cleanly at 90 and 130 degrees: [elbow point and kneecap, average and heavy](gap3-evidence/human-base/bends.png).
+- `joint-bends.test.mjs` checks how much of the joint's thickness survives at 60, 100 and 130 degrees.
+
+Checks: `npm run check` 1,029/1,029 (112 fewer tests, all for deleted code). Chromium touch suites pass. Blender 5.3.1 reopens the bent, animated, expression and dressed exports; bent skin lands in the same place in GLB and FBX. glTF validator: 0 errors. Debug APK builds.
+
+Limits:
+
+- Past about 120 degrees the forearm presses into the upper arm, and heavy bodies show a small dark speck in the elbow crease.
+- Joints sit where the artist placed them: the spine toward the back and elbows a little off center. `character-landmarks.test.mjs` therefore allows 45% of the limb radius (85% for the chest) instead of 25%.
+- The voxel quad cage refuses this body because its fingers and toes are too fine. Use **Pair existing triangles**. The old tube body hid this.
+- Imported arms-down humans whose thighs touch keep the template leg joints; adjust them before binding.
 
 ## Original requirements
 

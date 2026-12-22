@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {edit, inspect, trace, obj} from '../app/src/main/assets/js/retopo.mjs';
@@ -161,19 +162,6 @@ test('relaxed voxel quads keep the same symmetric topology and improve edge regu
  assert.ok(variance(after)<variance(before)*.97,'Relaxation should reduce relative edge-length variation.');
 });
 
-test('Detail voxel grid preserves a thin-limbed generated humanoid as one closed cage',async()=>{
- const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
- const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
- const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
- const b=createCharacter({bodyType:'average',facialDetails:false,hair:{strands:2}}).meshes[0],g=new BufferGeometry();
- g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
- const detail=voxelQuadCage(g,{cells:36}),topology=inspect(detail);
- assert.equal(detail.faces.length,684);
- assert.equal(detail.points.length-topology.links.size+detail.faces.length,2);
- assert.ok(Math.abs(Math.max(...detail.points.map(p=>p[0]))-Math.max(...b.positions.filter((_,i)=>i%3===0)))<.06);
- assert.ok(Math.min(...detail.points.map(p=>p[1]))<.04);
-});
-
 test('voxel cage can keep exact X, Y and Z mirrors without guessing an asymmetric source',async()=>{
  const {BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
  const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
@@ -239,42 +227,6 @@ test('quad pairs stay inside material slots and report the reordered triangle ma
  assert.ok(inspect(cut).quads<2);
  assert.equal(cut.renderIndices,undefined);
  assert.throws(()=>pairSourceTriangles(g,{materialIds:Uint8Array.of(0)}),/material/i);
-});
-
-test('high-detail voxel grids preserve supported humanoids without raising the triangle budget',async()=>{
- const {BufferGeometry,BufferAttribute,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
- const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
- const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
- for(const [bodyType,quads] of [['average',2306],['petite',2390]]){
-  const source=createCharacter({bodyType,facialDetails:false,hair:{strands:1}});
-  const b=source.meshes[0],g=new BufferGeometry();
-  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
-  const current=voxelQuadCage(g,{cells:64}),stats=inspect(current);
-  assert.equal(current.points.length-stats.links.size+current.faces.length,2);
-  assert.equal(stats.winding,0);
-  assert.equal(current.faces.length,quads);
- }
- assert.throws(()=>voxelQuadCage(new BoxGeometry(2,1,.7),{cells:64}),/quad budget/i);
-});
-
-test('high-detail cage resolves the modeled-thumb fixture without weakening coarser safety guards',async()=>{
- const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
- const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
- const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
- const {quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
- const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
- const b=createCharacter({bodyType:'average',detailHands:true,facialDetails:false,hair:{strands:1}}).meshes[0];
- const g=new BufferGeometry(),positions=b.positions.slice(),indices=b.indices.slice();
- g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
- assert.throws(()=>voxelQuadCage(g,{cells:24}),/changed the source topology|detail tolerance|ambiguous voxel/i);
- assert.equal(voxelQuadCage(g,{cells:36}).faces.length,688);
- const result=voxelQuadCage(g,{cells:64});
- assert.equal(result.faces.length,2198);
- const topology=buildSculptConnectivity(Float32Array.from(result.points.flat()),Uint32Array.from(quadPanels(result)));
- assert.equal(topology.boundaryCount,0);
- assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);
- assert.deepEqual(g.attributes.position.array,positions);
- assert.deepEqual(g.index.array,indices);
 });
 
 const bridgeGap=()=>({
@@ -384,28 +336,6 @@ test('shrinkwrap must not turn an entire quad backwards while retaining its wind
  assert.deepEqual(source,cage);
 });
 
-test('bounded high-detail origins support the heavy thumb preset while still rejecting over-budget child topology',async()=>{
- const {BufferGeometry,BufferAttribute}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
- const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
- const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
- const {quadPanels}=await import('../app/src/main/assets/js/retopo.mjs');
- const {buildSculptConnectivity}=await import('../app/src/main/assets/js/sculpt-connectivity.mjs');
- function geometry(bodyType){
-  const body=createCharacter({bodyType,detailHands:true,facialDetails:false,hair:{strands:1}}).meshes[0];
-  const g=new BufferGeometry();
-  g.setAttribute('position',new BufferAttribute(body.positions,3));g.setIndex(new BufferAttribute(body.indices,1));
-  return g;
- }
- const child=geometry('child'),source=child.attributes.position.array.slice();
- assert.throws(()=>voxelQuadCage(child,{cells:64}),/voxel quad budget exceeded/i);
- assert.deepEqual(child.attributes.position.array,source);
- const result=voxelQuadCage(geometry('heavy'),{cells:64});
- assert.equal(result.faces.length,2404);
- const topology=buildSculptConnectivity(Float32Array.from(result.points.flat()),Uint32Array.from(quadPanels(result)));
- assert.equal(topology.boundaryCount,0);
- assert.equal(topology.vertexCount-topology.edges.length+topology.faces.length,2);
-});
-
 test('explicit auto voxel detail reports its finest acceptable grid without changing manual limits',async()=>{
  const {TorusGeometry,BoxGeometry,PlaneGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
  const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
@@ -476,4 +406,15 @@ test('voxel quad budgets count faces, preserve manual density and restrict Auto 
  assert.equal(run(box,'auto',1536).faces.length,1536);
  assert.equal(run(box,'auto',1535).faces.length,864);
  assert.throws(()=>run(box,'auto',800),/no safe voxel detail/i);
+});
+
+test('the voxel cage refuses a body with separate fingers and leaves it untouched',async()=>{
+ const {BufferGeometry,BufferAttribute,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const b=createCharacter({hair:{strands:1}}).meshes[0],g=new BufferGeometry(),before=b.positions.slice();
+ g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
+ for(const cells of [36,64]) assert.throws(()=>voxelQuadCage(g,{cells}),/coarser voxel size/);
+ assert.deepEqual(g.attributes.position.array,before);
+ assert.throws(()=>voxelQuadCage(new BoxGeometry(2,1,.7),{cells:64}),/quad budget/i);
 });

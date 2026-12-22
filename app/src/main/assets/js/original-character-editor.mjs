@@ -1,8 +1,7 @@
 import {recipe,recipeHistory} from './character-recipe.mjs';
 import { bindOriginalGroom } from './original-groom-editor.mjs';
-import { BUILDS, humanMarks, loadHuman } from './human.mjs';
+import { BUILDS, FEATURES, humanMarks, loadHuman } from './human.mjs';
 import { anatomyGuide, BODY_TYPES } from './anatomy.mjs';
-import { FEATURES } from './facial.mjs';
 import { compareLighting, skinMaterial, SKIN_TONES } from './character-materials.mjs';
 
 const el=id=>document.getElementById('original-'+id);
@@ -19,7 +18,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   const groom=bindOriginalGroom(spec,()=>{clearPreview();remember();});
   const body=el('body'), diagram=el('rig-diagram'), status=el('rig-status');
   const proportions=[...el('proportions').querySelectorAll('[data-body-proportion]')];
-  const face=Object.keys(FEATURES).map(name=>{
+  const face=FEATURES.map(name=>{
     const label=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');
     input.type='range';input.min=-100;input.max=100;input.value=0;
     label.append(labelOf(name),input,out);
@@ -49,7 +48,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       await loadHuman();
       const input=el('height');
       if(!input.validity.valid)throw Error('Enter a valid height from 0.51 to 2.59 m.');
-      const guide=anatomyGuide(body.value,input.valueAsNumber,bodyOverrides(),humanMarks({...spec(),heightMeters:input.valueAsNumber}));
+      const guide=anatomyGuide(humanMarks({...spec(),heightMeters:input.valueAsNumber}));
       const nodes=[svg('line',{x1:90,x2:90,y1:14,y2:268,stroke:'currentColor','stroke-opacity':'.38'})];
       let labelY=0;
       for(const {id,y,width} of guide.rows){
@@ -63,7 +62,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       }
       guideDiagram.replaceChildren(...nodes);
       guideDiagram.removeAttribute('hidden');
-      guideStatus.textContent=guide.height.toFixed(2)+' m · '+guide.heads.toFixed(1)+' heads'+(guide.issues.length?' · '+guide.issues.join(' '):'');
+      guideStatus.textContent=guide.height.toFixed(2)+' m · '+guide.heads.toFixed(1)+' heads';
     }catch(e){
       guideDiagram.setAttribute('hidden','');guideDiagram.replaceChildren();guideStatus.textContent=e.message;
     }
@@ -233,12 +232,6 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       const {root,clips}=buildCharacterExport(character);
       root.getObjectByName('Body').userData.scultaRecipe=recipe(options,preset);
       await createScene(root,undefined,clips);
-      const influence=character.facePoints.gridInfluence;
-      if(influence!==undefined){
-        const axis=character.facePoints.gridAxis;
-        const label=axis==='both'?'Horizontal and vertical':axis==='vertical'?'Vertical':'Horizontal';
-        notify(label+' facial movement limited to '+Math.round(influence*100)+'% to preserve eye and lip openings.');
-      }
     }catch(e){notify(e.message,true);}
     finally{button.disabled=false;}
   };

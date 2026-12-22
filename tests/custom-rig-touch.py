@@ -25,6 +25,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         # Import a Y-up mesh with lowered arms, without any Sculta rig or base metadata.
         bent = os.getenv('SCULTA_BENT_RIG') == '1'
         body = page.evaluate('''async bent => {
+          await (await import('./js/human.mjs')).loadHuman();
           const { createCharacter } = await import('./js/character-workflow.mjs');
           const { Mesh, MeshStandardMaterial, BufferGeometry, Float32BufferAttribute } = await import('./vendor/three/build/three.module.js');
           const { GLTFExporter } = await import('./vendor/three/examples/jsm/exporters/GLTFExporter.js');
@@ -78,7 +79,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.select_option('#custom-rig-pose', 'a')
         page.tap('#custom-rig-start')
         expect(status).to_contain_text('Arm positions estimated from the mesh · ready to bind')
-        expect(status).to_contain_text('Leg stance uses the template' if bent else 'Leg stance estimated from the mesh')
+        # Both bodies' thighs meet at the center, so the legs stay on the editable template (autorig.test.mjs covers estimated legs).
+        expect(status).to_contain_text('Leg stance uses the template')
         expect(page.locator('#rigging-status')).to_have_text('NO RIG')
         page.tap('#custom-rig-cancel')
         expect(status).to_contain_text('No changes')

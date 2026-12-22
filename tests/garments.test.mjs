@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
@@ -6,8 +7,6 @@ import {monster} from '../app/src/main/assets/js/monster.mjs';
 import {animateCharacter,createCharacter,rigCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
 import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
-import {driveVolume} from '../app/src/main/assets/js/limb.mjs';
-import {clips} from '../app/src/main/assets/js/morph.mjs';
 import {atlas,withUV} from '../app/src/main/assets/js/atlas.mjs';
 import {preflight} from '../app/src/main/assets/js/preflight.mjs';
 
@@ -100,36 +99,14 @@ test('clothes follow a bent elbow and knee without the skin breaking through',()
   }
 });
 
-test('clothes carry the bend shapes of the skin below, live and in exported clips',()=>{
-  const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({hair:{strands:2}}))),{correctives:true}),body=root.getObjectByName('Body');
-  const rig={bones:body.userData.scultaOriginalRig},bones=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
-  for(const [id,type,axis,angle] of [['elbow.L','shirt','y',-1.75],['knee.L','trousers','x',1.75]]){
-    const bone=bones.get(id),cloth=garment(body,spec({type})),state={rig,bones,tracks:new Map()};
-    root.add(cloth);bone.rotation[axis]+=angle;
-    driveVolume(body,state);root.updateMatrixWorld(true);body.skeleton.update();
-    for(const [name,slot] of Object.entries(cloth.morphTargetDictionary)) assert.equal(cloth.morphTargetInfluences[slot],body.morphTargetInfluences[body.morphTargetDictionary[name]]);
-    assert.ok(cloth.morphTargetInfluences.some(Boolean),id);
-    const bad=poke(cloth,body,true);
-    assert.ok(bad<.03,`${id} ${bad}`);
-    assert.deepEqual(garment(body,spec({type})).morphTargetInfluences,cloth.morphTargetInfluences,'put on while bent');
-    const rest=rig.bones.find(b=>b.id===id).restTransform,key=(time,quaternion)=>({time,transform:{...rest,quaternion},easing:'linear'});
-    state.tracks.set(id,{objectId:id,keyframes:[key(0,rest.quaternion),key(1,bone.quaternion.toArray())]});
-    const made=clips({modelRoot:root,animationTracks:new Map(),riggedMeshes:new Map([[body,state]]),importedClips:[]});
-    assert.ok(made[0].tracks.some(t=>t.name.startsWith(cloth.uuid+'.morphTargetInfluences')),id+' has no exported bend');
-    bone.rotation[axis]-=angle;root.remove(cloth);
-  }
-});
-
 test('shirt and trousers fit the sculpted human base, at rest and bent',async()=>{
-  const {readFileSync}=await import('node:fs'),{loadHuman}=await import('../app/src/main/assets/js/human.mjs');
-  await loadHuman(new Uint8Array(readFileSync(new URL('../app/src/main/assets/human/base.bin',import.meta.url))));
   for(const [bodyType,figure] of [['average',-1],['heavy',1],['child',0]]){
-    const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({base:'human',bodyType,build:{figure}}))),{correctives:true}),body=root.getObjectByName('Body');
-    const rig={bones:body.userData.scultaOriginalRig},bones=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+    const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({bodyType,build:{figure}})))),body=root.getObjectByName('Body');
+    const bones=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
     for(const [id,type,axis,angle] of [['elbow.L','shirt','y',-1.5],['knee.L','trousers','x',1.5]]){
       const cloth=garment(body,spec({type}));root.add(cloth);root.updateMatrixWorld(true);
       assert.ok(poke(cloth,body)<.01,`${bodyType} ${type} at rest`);
-      bones.get(id).rotation[axis]+=angle;driveVolume(body,{rig,bones,tracks:new Map()});root.updateMatrixWorld(true);body.skeleton.update();
+      bones.get(id).rotation[axis]+=angle;root.updateMatrixWorld(true);body.skeleton.update();
       const bad=poke(cloth,body,true);assert.ok(bad<.04,`${bodyType} ${type} bent ${bad}`);
       bones.get(id).rotation[axis]-=angle;root.remove(cloth);
     }

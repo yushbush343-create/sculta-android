@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
@@ -20,14 +21,11 @@ test('the reopened character exports a named, weighted skeleton with its own ani
   assert.equal(body.skeleton.bones.length, 18); // 17 rig bones + unweighted Root
   assert.equal(body.geometry.attributes.skinWeight.count, c.influences.length);
   assert.equal(root.getObjectByName('Hair').parent.name, 'head');
-  for (const name of ['Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth']) {
+  for (const name of ['Eyes', 'Teeth', 'Lashes']) {
     const feature = root.getObjectByName(name);
     assert.equal(feature.parent.name, 'head');
     assert.ok(text.includes(name + '\0\x01Geometry'), name);
   }
-  const cornea = root.getObjectByName('Cornea').material;
-  assert.equal(cornea.transparent, true);
-  assert.equal(cornea.depthWrite, false);
   const qtrack = clips[0].tracks.find(t => t.name === body.skeleton.getBoneByName('shoulder.L').uuid + '.quaternion');
   const expected = poseAt(c, 7 / 30).find(b => b.boneId === 'shoulder.L').transform.quaternion;
   const got = Array.from(qtrack.createInterpolant().evaluate(7 / 30));

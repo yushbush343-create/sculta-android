@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { animateCharacter, createCharacter, rigCharacter } from '../app/src/main/assets/js/character-workflow.mjs';
@@ -7,7 +8,7 @@ import { preflight } from '../app/src/main/assets/js/preflight.mjs';
 // Studio drops skin influence on the root bone (create.roblox.com/docs/art/modeling/rig-a-humanoid-model).
 for (const bodyType of ['average', 'child']) test(`${bodyType} export has an unweighted Root at the origin for Studio`, () => {
   const c = animateCharacter(rigCharacter(createCharacter({ name: 'R', bodyType })));
-  const { root } = buildCharacterExport(c, { correctives: true });
+  const { root } = buildCharacterExport(c);
   const body = root.getObjectByName('Body'), bones = body.skeleton.bones;
   const top = bones.filter(b => !bones.includes(b.parent));
   assert.deepEqual(top.map(b => b.name), ['Root']);

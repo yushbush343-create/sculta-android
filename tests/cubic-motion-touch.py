@@ -23,6 +23,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
         page.wait_for_selector('.scene-item')
         glb = page.evaluate('''async () => {
+          await (await import('./js/human.mjs')).loadHuman();
           const { animateCharacter, createCharacter, rigCharacter } = await import('./js/character-workflow.mjs');
           const { buildCharacterExport } = await import('./js/character-workflow-export.mjs');
           const { VectorKeyframeTrack, AnimationClip } = await import('./vendor/three/build/three.module.js');

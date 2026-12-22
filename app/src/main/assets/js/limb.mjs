@@ -1,5 +1,5 @@
 import {Vector3,Quaternion,Euler,MathUtils,Float32BufferAttribute,Object3D,Skeleton} from '../vendor/three/build/three.module.js';
-import {bakeBendShapes,bendShapeNames,bendWeights,validBendConfig} from './joint-bends.mjs';
+import {bendShapeNames,bendWeights,validBendConfig} from './joint-bends.mjs';
 import {read,write} from './character.mjs';
 import {prepareSkinnedPoseInspection} from './skinned-pose-diagnostic.mjs';
 import {solveChain,limitCone} from './ik.mjs';
@@ -211,50 +211,11 @@ export function volumeWeight(config,rest,quaternion){
   return clamp(config.amount,0,1)*Math.min(1,angle/(Math.PI/2));
 }
 
-// Generated characters get pose-space bend shapes per elbow and knee
-// (joint-bends.mjs): eight bend directions around the bone at 60, 105 and
-// 150 degrees, driven by the joint's own swing. Projects saved before them
-// keep one radial volume shape per joint (configs without `sectors`).
-export const AUTO_VOLUME_CHAINS=[['shoulder.L','elbow.L','hand.L'],['shoulder.R','elbow.R','hand.R'],
-  ['hip.L','knee.L','foot.L'],['hip.R','knee.R','foot.R']];
+// Projects saved with the first generated body carry bend shapes on elbows and knees. They still play; new bodies
+// bend on their painted weights alone.
 export const autoVolumeName=id=>`Joint_volume_${id}`;
 const isBend=config=>config?.sectors!==undefined;
 export const autoVolumeNames=config=>isBend(config)?bendShapeNames(config):[autoVolumeName(config.id)];
-
-export function addAutoVolumes(mesh,state){
-  if(mesh.userData.scultaVolumes)throw Error('Automatic bend correctives are already present.');
-  if(mesh.userData.scultaVolume)throw Error('Remove the manual bend corrective first.');
-  const g=mesh.geometry,existing=g.morphAttributes.position??[];
-  if(existing.length&&!g.morphTargetsRelative)throw Error('Existing shapes must be relative.');
-  // Bake in the rest pose, then put the pose back.
-  const saved=[...state.bones.values()].map(b=>[b,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
-  const targets=[],configs=[];
-  try{
-    for(const r of state.rig.bones){const b=state.bones.get(r.id);if(!b)continue;
-      b.position.fromArray(r.restTransform.position);b.quaternion.fromArray(r.restTransform.quaternion);b.scale.fromArray(r.restTransform.scale);}
-    for(const chain of AUTO_VOLUME_CHAINS){
-      const end=state.rig.bones.find(b=>b.id===chain[2]);
-      const baked=end&&bakeBendShapes(mesh,state.bones,chain,end.restTransform);
-      if(!baked)continue;
-      bendShapeNames(baked.config).forEach((name,i)=>{const a=new Float32BufferAttribute(baked.targets[i],3);a.name=name;targets.push(a);});
-      configs.push(baked.config);
-    }
-  }finally{
-    for(const [b,p,q,sc] of saved){b.position.copy(p);b.quaternion.copy(q);b.scale.copy(sc);}
-    for(const [b] of saved)if(!saved.some(([o])=>o===b.parent))b.updateWorldMatrix(true,true);
-  }
-  if(!targets.length)return false;
-  if(existing.some(a=>targets.some(t=>t.name===a.name)))throw Error('Rename shapes that use a corrective name.');
-  const weights=mesh.morphTargetInfluences?.slice()??[];
-  g.morphTargetsRelative=true;
-  g.morphAttributes.position=[...existing,...targets];
-  mesh.updateMorphTargets();
-  weights.forEach((w,i)=>{mesh.morphTargetInfluences[i]=w;});
-  mesh.userData.scultaVolumes=configs;
-  driveVolume(mesh,state);
-  g.computeBoundingSphere();
-  return true;
-}
 
 // Weight of a legacy radial corrective at a pose: the radial bend weight,
 // eased out past 120 degrees so it is gone by 135 (the largest clean weights

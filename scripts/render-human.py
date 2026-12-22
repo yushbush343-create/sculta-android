@@ -1,5 +1,5 @@
 """Render characters in Chromium with the app's own three.js. Usage: python scripts/render-human.py out.png cells.json [columns] [chromium path]
-Each cell: {"spec":{...}, "view":"body|face|side|back|hand", "face":[[slot,weight]...], "bones":{"elbow.L":[x,y,z]}, "wear":["shirt","trousers"]}"""
+Each cell: {"spec":{...}, "view":"body|face|side|back|hand|elbow|elbow_tip|knee|knee_front", "face":[[slot,weight]...], "bones":{"elbow.L":[x,y,z]}, "wear":["shirt","trousers"]}"""
 from pathlib import Path
 import functools, http.server, json, shutil, sys, threading
 from playwright.sync_api import sync_playwright
@@ -18,24 +18,26 @@ columns = int(sys.argv[3]) if len(sys.argv) > 3 else len(cells); rows = -(-len(c
 script = """async ([cells,columns,rows,W,H])=>{
   const load=n=>import('/js/'+n+'.mjs'),T=await import('/vendor/three/build/three.module.js');
   const {createCharacter,rigCharacter,animateCharacter}=await load('character-workflow'),{buildCharacterExport}=await load('character-workflow-export');
-  const {loadHuman,humanExpressions}=await load('human'),{garment}=await load('garments'),{driveVolume}=await load('limb');
+  const {loadHuman,humanExpressions}=await load('human'),{garment}=await load('garments');
   await loadHuman();
   const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true});
   renderer.setSize(W*columns,H*rows);renderer.autoClear=false;renderer.setClearColor(0x59616b);renderer.clear();renderer.setScissorTest(true);
   cells.forEach(({spec,view='body',face,bones,wear=[]},n)=>{
     const c=animateCharacter(rigCharacter(createCharacter(spec)));
-    const {root}=buildCharacterExport(c,{correctives:!!bones}),body=root.getObjectByName('Body'),m=c.marks;
+    const {root}=buildCharacterExport(c,{}),body=root.getObjectByName('Body'),m=c.marks;
     if(face&&spec.base==='human'){const e=humanExpressions(c.spec);root.traverse(o=>{if(!e[o.name])return;const p=o.geometry.attributes.position;for(const [k,w] of face)e[o.name][k].forEach((v,i)=>{p.array[i]+=w*v;});o.geometry.computeVertexNormals();});}
     for(const type of wear) root.add(garment(body,{type,damage:0,color:type==='shirt'?'#8a8f86':'#3a4356',seed:2}));
     const byId=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
     for(const [id,r] of Object.entries(bones??{})) byId.get(id).rotation.set(...r);
-    if(bones) driveVolume(body,{bones:byId,rig:{bones:c.rig.bones},tracks:new Map()});
+
     const scene=new T.Scene(),key=new T.DirectionalLight(0xffffff,2.1),rim=new T.DirectionalLight(0xbfd0ff,.7);key.position.set(-2,3,3.4);rim.position.set(3,2,-2);
     scene.add(root,new T.HemisphereLight(0xdfe6f0,0x6a5a50,1.25),key,rim);root.updateMatrixWorld(true);
     const col=n%columns,row=rows-1-Math.floor(n/columns);renderer.setViewport(col*W,row*H,W,H);renderer.setScissor(col*W,row*H,W,H);
     const top=m.crown[1],chin=m.chin[1],headH=top-chin,camera=new T.PerspectiveCamera(24,W/H,.02,30);
     const [dir,target,distance]={body:[[.35,.12,1],[0,top*.5,0],top*2.7],front:[[0,.05,1],[0,top*.5,0],top*2.7],back:[[-.4,.12,-1],[0,top*.5,0],top*2.7],face:[[.42,.06,1],[0,chin+headH*.45,.02],headH*4.6],
-      front_face:[[0,0,1],[0,chin+headH*.45,.02],headH*4.6],eye:[[.15,0,1],[-.03,chin+headH*.52,.05],headH*1.7],side:[[1,.03,.02],[0,chin+headH*.45,.02],headH*4.6],hand:[[.5,1,.8],[m['fingertip.L'][0]+(m['shoulder.L'][1]-m['fingertip.L'][1])-.08*top,m['shoulder.L'][1],0],top*.5]}[view];
+      front_face:[[0,0,1],[0,chin+headH*.45,.02],headH*4.6],eye:[[.15,0,1],[-.03,chin+headH*.52,.05],headH*1.7],elbow:[[.25,.75,1],[m['shoulder.L'][0]+(m['shoulder.L'][1]-m['elbow.L'][1])-.06*top,m['shoulder.L'][1],.05],top*.55],elbow_tip:[[.8,.5,-1],[m['shoulder.L'][0]+(m['shoulder.L'][1]-m['elbow.L'][1])-.04*top,m['shoulder.L'][1],.03],top*.55],knee_front:[[.5,.15,1],[m['knee.L'][0],m['knee.L'][1],0],top*.8],
+      knee:[[1,.1,.35],[m['knee.L'][0],m['knee.L'][1],-.05],top*.8],
+      side:[[1,.03,.02],[0,chin+headH*.45,.02],headH*4.6],hand:[[.5,1,.8],[m['fingertip.L'][0]+(m['shoulder.L'][1]-m['fingertip.L'][1])-.08*top,m['shoulder.L'][1],0],top*.5]}[view];
     const d=new T.Vector3(...dir).normalize();camera.position.set(...target).addScaledVector(d,distance);camera.lookAt(...target);renderer.render(scene,camera);
   });
 }"""

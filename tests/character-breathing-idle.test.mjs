@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {animateCharacter,createCharacter,rigCharacter,poseAt} from '../app/src/main/assets/js/character-workflow.mjs';
