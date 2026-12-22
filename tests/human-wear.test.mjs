@@ -126,3 +126,10 @@ test('a tucked shirt goes under the waistband, which keeps its own shape',()=>{
   const bottom=ids=>outfit({wear:ids.map(id=>({id}))}).parts.find(p=>p.kind==='bottom').positions;
   assert.deepEqual(bottom(['tucked-tee','wool-trousers']),bottom(['wool-trousers']));
 });
+
+test('no foot shows under the shoes',()=>{
+  for(const {id} of cloth.filter(i=>i.kind==='shoes')) for(const figure of [-.9,.9]){
+    const {body,hidden}=outfit({wear:[{id}],build:{figure}}),lowest=Math.min(...[...new Set(shownIndices(body.indices,hidden))].map(i=>body.positions[3*i+1]));
+    assert.ok(lowest>.025,`${id} at ${figure}: skin ${(lowest*1000).toFixed(0)} mm above the floor shows`);
+  }
+});

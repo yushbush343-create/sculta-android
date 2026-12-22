@@ -162,6 +162,8 @@ export function dressHuman(spec,shape,body,skull){
     parts.push(finish(file,fitted,item));
     if(kind==='hat'&&styled&&skull) pressHair(parts[0],fitted,skull);
   }
+  // A foot can reach through the sole of its shoe, where no ray from inside finds cloth, so the bottom of it is left out too.
+  if(list.some(item=>wearFile(item.id).kind==='shoes'&&!item.damage)) body.rows.forEach((row,i)=>{if(body.positions[3*i+1]<.35*shape.unit) cover.add(row);});
   const hidden=[];
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
   clearSkin(parts.filter(p=>p.kind!=='hair'&&p.kind!=='hat'),body,hidden,shape.unit);
