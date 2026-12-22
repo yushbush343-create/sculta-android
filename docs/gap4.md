@@ -297,11 +297,19 @@ The following links pin the material reviewed. These are screening results. GPL 
 ### 29–30 · Multi-part export checkpoint (open, 27/30 overall)
 
 * The texture editor now preserves a reopened project's paint graph when the user opens the editor and saves again without a stroke. The painted-parts option creates one static GLB with four SurfaceAppearance maps per painted part, up to eight parts and 60,000 triangles total. Selected-only export remains the default. Phone and relay schemas expose the same scope. Mirrored tangent splits affect export copies only. Constant vertex tint is baked, varying vertex colors remain unsupported. The stale export check tracks material inputs so two-sided transparent draws no longer invalidate an unchanged assembly.
-* `node --test tests/surface-roblox.test.mjs tests/mcp-access.test.mjs` passed 16/16 with zero skips. The last full run passed 1,079/1,080 before synchronizing the relay schema. Rerun `npm run check` and build QA 57 before release. QA 56 at `b587af1` remains the last verified APK.
+* `npm run check` passed 1,082/1,082 with zero skips after the relay schema sync. The pinned Rust fork passed 458 locked release tests across core, lang, CLI, MCP, server and print. QA 57 passed 8 JVM tests, debug and release builds, debug signing verification, alignment, manifest, launcher and 182 packaged asset comparisons per APK, with cloudflared 2026.12.0 included. SHA-256 signed debug `04f3bac67eea684da8aa166c7879ad32902de86bd34b978e7e940bc7e98f2a9c`, unsigned release `68ffc328dfb745265db79e989f2a91b8cfd4698349e8b6d7b648b6f0e953db3c`. The debug key belongs to the build host, so this APK cannot upgrade an install signed with another key.
 * `python tests/surface-parts-touch.py` verified two painted parts, omission of a third unpainted mesh, matching phone and MCP packages and project restore in mobile Chromium. Blender 4.3.2 with `tests/surface-parts-blender.py` verified transforms, UVs, tangent frames and all eight maps on the bracket and lens.
-* `python tests/surface-props.py --download` uses SHA-256 pins in `tests/surface-props-sources.json` for [Poly Haven CC0](https://polyhaven.com/license) fixtures. Security camera, vintage flashlight and wooden crate completed the Chromium run. Chinese cabinet exceeded the 4 MB MCP response limit. Use the local export path for that fixture and keep the response limit intact. No fixture assets are included in the app.
-* Blender's `tests/surface-props-blender.py` tangent recalculation failed on the authored security camera. Compare microscopic source triangles with the export and check stored tangent frames separately before closing this case. Keep the strict check. Production visual review, Studio checks, character integration and physical measurements remain open.
+* `python tests/surface-props.py --download` uses SHA-256 pins in `tests/surface-props-sources.json` for [Poly Haven CC0](https://polyhaven.com/license) fixtures. All four props completed the Chromium run. The Chinese cabinet project is 5.6 MB, so the script now saves GLB and project files through the Export button (25 MB limit). The 4 MB MCP response limit is unchanged. No fixture assets are included in the app.
+* `python tests/surface-props-blender.py` passed in Blender 5.3.1 for all four props: 12 parts, 139,131 position/UV corners and 48 maps. The camera failure came from two source triangles of about 3.5e-12 m². Blender recalculates no tangent there, on the source GLB and on the export alike. The test now checks every stored tangent for unit length, orthogonality and handedness. It skips recalculation only on faces under 1e-11 m² and requires exactly two in the camera files and none elsewhere. A deliberately corrupted tangent still fails.
 
+| Prop | Parts | Studio ZIP, KB | Export, ms | Peak browser memory, MB |
+|---|---:|---:|---:|---:|
+| Wooden crate | 3 | 440 | 796 | 575 |
+| Vintage flashlight | 2 | 675 | 1761 | 580 |
+| Security camera | 2 | 931 | 1663 | 641 |
+| Chinese cabinet | 5 | 1640 | 1789 | 770 |
+
+* These are single desktop SwiftShader runs with four browsers sharing the CPU. In the viewport the flashlight steel renders almost black and the crate lid shows a dark band. Review both before accepting those benchmark assets. Production visual review, Studio checks, character integration and physical measurements remain open.
 
 ## Production gates
 
