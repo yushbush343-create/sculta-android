@@ -1,0 +1,330 @@
+import {channels,node,registry,GraphHistory} from './surface-graph.mjs';
+import {SurfaceRenderer} from './surface-renderer.mjs';
+import {driftwood} from './surface-presets.mjs';
+
+const make=(tag,cls,text)=>{
+  const item=document.createElement(tag);
+  if(cls)item.className=cls;
+  if(text)item.textContent=text;
+  return item;
+};
+const button=(title,fn,cls)=>{
+  const b=make('button',cls,title);
+  b.onclick=fn;
+  return b;
+};
+const tint=(el,type)=>el.style.setProperty('--wire','var(--c-'+type+')');
+const label=k=>channels[k]??k[0].toUpperCase()+k.slice(1);
+const line=(...parts)=>{
+  const row=make('div','sg-line');
+  row.append(...parts);
+  return row;
+};
+
+export function openSurfaceEditor({graph,channel,size,signal,apply}){
+  const history=new GraphHistory(graph??driftwood());
+  const renderer=new SurfaceRenderer();
+  const dialog=make('dialog');
+  dialog.id='sg-dialog';
+  dialog.setAttribute('aria-labelledby','sg-title');
+  dialog.innerHTML=`
+    <header class="sg-line">
+      <div class="sg-stretch"><strong id="sg-title">Shader graph</strong><small id="sg-info"></small></div>
+      <button id="sg-undo">Undo</button><button id="sg-redo">Redo</button><button id="sg-close">Close</button>
+    </header>
+    <div class="sg-line sg-nav">
+      <select id="sg-kind" aria-label="Node type" class="sg-stretch"></select>
+      <button id="sg-add">+ Add</button>
+      <button id="sg-minus" aria-label="Zoom out">−</button><button id="sg-plus" aria-label="Zoom in">+</button>
+      <button id="sg-fit">Fit</button>
+    </div>
+    <div id="sg-board" aria-label="Graph canvas"><div id="sg-world"></div></div>
+    <div class="sg-line sg-nav">
+      <select id="sg-selection" aria-label="Selected node" class="sg-stretch"></select>
+      <button id="sg-send">Connect</button><button id="sg-delete">Delete</button>
+    </div>
+    <div id="sg-edit">
+      <div id="sg-inspect"></div>
+      <div><button id="sg-swatch" aria-label="Enlarge preview" aria-pressed="false">
+        <canvas id="sg-preview" width="128" height="128"></canvas></button>
+        <span class="sg-preview-note">MAP PREVIEW</span></div>
+    </div>
+    <div id="sg-status" role="status"></div>
+    <footer class="sg-line">
+      <select class="sg-stretch" id="sg-channel" aria-label="Map to apply"></select>
+      <button id="sg-apply">Apply to layer</button>
+    </footer>`;
+  const el=id=>dialog.querySelector('#sg-'+id);
+  const world=el('world'),board=el('board'),inspect=el('inspect');
+  const nodes=()=>history.value.nodes;
+  const find=id=>nodes().find(n=>n.id===id);
+  const spec=n=>registry[n.type];
+  let selected=nodes()[0].id,sending=null,drag=null,job,renderId=0;
+  let zoom=1,x=0,y=0;
+  for(const [key,d] of Object.entries(registry))if(d.output)el('kind').add(new Option(d.title,key));
+  for(const [key,title] of Object.entries(channels))el('channel').add(new Option(title,key));
+  el('channel').value=channel;
+  const message=(text,error=false)=>{
+    el('status').textContent=text;
+    el('status').classList.toggle('sg-error',error);
+  };
+  const fail=error=>message(error.message,true);
+  function close(){
+    job?.abort();
+    ++renderId;
+    renderer.dispose();
+    signal.removeEventListener('abort',close);
+    dialog.close();
+    dialog.remove();
+  }
+  el('close').onclick=close;
+  dialog.oncancel=e=>{e.preventDefault();close();};
+  signal.addEventListener('abort',close,{once:true});
+  async function preview(){
+    const id=++renderId;
+    const ctx=el('preview').getContext('2d');
+    ctx.clearRect(0,0,128,128);
+    el('apply').disabled=true;
+    try{
+      const pixels=await renderer.render(history.value,el('channel').value,128);
+      if(id!==renderId)return;
+      ctx.putImageData(new ImageData(pixels,128),0,0);
+      el('apply').disabled=false;
+      message('Apply replaces the active layer and saves this graph.');
+    }catch(e){if(id===renderId)fail(e);}
+  }
+  el('channel').onchange=preview;
+  el('swatch').onclick=()=>{
+    const b=el('swatch');
+    b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));
+  };
+  el('apply').onclick=async()=>{
+    if(job)return;
+    job=new AbortController();
+    const target=el('channel').value;
+    for(const child of dialog.children)child.inert=child.tagName!=='HEADER';
+    el('undo').disabled=el('redo').disabled=true;
+    el('close').textContent='Cancel';
+    try{
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const pixels=await renderer.render(history.value,target,size,{signal:job.signal,
+        progress:f=>message('Rendering '+Math.round(f*100)+'%')});
+      job.signal.throwIfAborted();
+      apply(history.value,target,pixels);
+      close();
+    }catch(e){
+      if(job.signal.aborted)return;
+      job=null;
+      for(const child of dialog.children)child.inert=false;
+      el('close').textContent='Close';
+      updateButtons();
+      fail(e);
+    }
+  };
+  function updateButtons(){
+    el('undo').disabled=!history.past.length;
+    el('redo').disabled=!history.future.length;
+    el('delete').disabled=!spec(find(selected)).output;
+    el('send').disabled=!sending&&!spec(find(selected)).output;
+    el('send').textContent=sending?'Cancel link':'Connect';
+    el('send').setAttribute('aria-pressed',String(!!sending));
+    el('info').textContent=nodes().length+' NODES · '+size+' PX';
+  }
+  function change(op,focus){
+    try{
+      history.edit(op);
+      if(focus)selected=focus;
+      refresh();
+    }catch(e){draw();details();fail(e);}
+  }
+  function source(id){
+    sending=sending===id?null:id;
+    message(sending?'From '+sending+' · tap a matching input to connect.':'Connection cancelled.');
+    updateButtons();
+    draw();
+  }
+  el('send').onclick=()=>source(sending??selected);
+  function connect(id,port){
+    if(!sending){
+      choose(id);
+      inspect.querySelector('[data-link="'+port+'"]').focus();
+      message('Choose a source or select Default to disconnect.');
+      return;
+    }
+    const from=sending;
+    sending=null;
+    change({id,port,from},id);
+    updateButtons();
+  }
+  function details(){
+    const n=find(selected),d=spec(n);
+    inspect.replaceChildren();
+    for(const [port,type] of Object.entries(d.ports)){
+      const input=button(label(port),()=>connect(n.id,port));
+      input.dataset.input=port;
+      tint(input,type);
+      const select=make('select','sg-stretch');
+      select.setAttribute('aria-label',label(port)+' source');
+      select.dataset.link=port;
+      select.add(new Option(n.type==='surface'?'Off':'Default',''));
+      for(const src of nodes())if(src!==n&&spec(src).output===type)
+        select.add(new Option(src.id+' · '+spec(src).title,src.id));
+      select.value=n.links[port]??'';
+      select.onchange=()=>change({id:n.id,port,from:select.value||null});
+      inspect.append(line(input,select));
+    }
+    for(const [key,field] of Object.entries(d.params)){
+      if(n.links[key])continue;
+      const input=make('input');
+      input.id='sg-p-'+key;
+      input.dataset.param=key;
+      if(typeof field.value==='string')input.type='color';
+      else Object.assign(input,{type:'number',min:field.min,max:field.max,step:field.step});
+      input.value=n.params[key];
+      const title=make('label','sg-stretch',label(key));
+      title.htmlFor=input.id;
+      input.onchange=()=>{
+        const value=input.type==='number'?input.valueAsNumber:input.value;
+        try{
+          history.edit({id:n.id,param:key,value});
+          updateButtons();preview();
+        }catch(e){input.value=find(n.id).params[key];fail(e);}
+      };
+      input.onkeydown=e=>{if(e.key==='Enter')input.blur();};
+      inspect.append(line(title,input));
+    }
+    if(!inspect.childElementCount)inspect.append('This node uses the mesh UVs.');
+  }
+  function transform(){world.style.transform='translate('+x+'px,'+y+'px) scale('+zoom+')';}
+  function zoomAt(factor){
+    const old=zoom,cx=board.clientWidth/2,cy=board.clientHeight/2;
+    zoom=Math.max(.1,Math.min(2,zoom*factor));
+    x=cx-(cx-x)*zoom/old;y=cy-(cy-y)*zoom/old;
+    transform();
+  }
+  function fit(){
+    const minX=Math.min(...nodes().map(n=>n.x)),minY=Math.min(...nodes().map(n=>n.y));
+    const w=Math.max(...nodes().map(n=>n.x+172))-minX;
+    const h=Math.max(...nodes().map(n=>n.y+48+44*(Object.keys(spec(n).ports).length+Number(!!spec(n).output))))-minY;
+    zoom=Math.min(1.15,(board.clientWidth-24)/w,(board.clientHeight-24)/h);
+    x=(board.clientWidth-w*zoom)/2-minX*zoom;y=(board.clientHeight-h*zoom)/2-minY*zoom;
+    transform();
+  }
+  el('minus').onclick=()=>zoomAt(.8);
+  el('plus').onclick=()=>zoomAt(1.25);
+  el('fit').onclick=fit;
+  function choose(id,center=false){
+    selected=id;
+    el('selection').value=id;
+    if(center){
+      const n=find(id);
+      zoom=Math.max(zoom,.9);
+      x=board.clientWidth/2-(n.x+86)*zoom;y=20-n.y*zoom;
+      transform();
+    }
+    details();
+    inspect.scrollTop=0;
+    updateButtons();
+    draw();
+  }
+  el('selection').onchange=e=>choose(e.target.value,true);
+  const svgNS='http://www.w3.org/2000/svg';
+  function draw(){
+    const wires=document.createElementNS(svgNS,'svg');
+    world.replaceChildren(wires);
+    const pos=n=>drag?.id===n.id?drag:n;
+    for(const n of nodes()){
+      const d=spec(n),p=pos(n);
+      const card=make('div','sg-card'+(n.id===selected?' sg-active':''));
+      card.dataset.node=n.id;
+      card.style.left=p.x+'px';
+      card.style.top=p.y+'px';
+      const head=button('',()=>choose(n.id),'sg-handle');
+      head.append(make('span','',d.title),make('small','',n.id));
+      head.onkeydown=e=>{
+        const delta={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+        if(!delta)return;
+        e.preventDefault();
+        const step=e.shiftKey?40:10;
+        change({id:n.id,x:n.x+step*delta[0],y:n.y+step*delta[1]},n.id);
+        world.querySelector('[data-node="'+n.id+'"] .sg-handle')?.focus({preventScroll:true});
+      };
+      card.append(head);
+      Object.entries(d.ports).forEach(([port,type],i)=>{
+        const src=find(n.links[port]);
+        const socket=button((src?'● ':'○ ')+label(port),()=>connect(n.id,port),'sg-socket');
+        socket.dataset.port=port;
+        tint(socket,type);
+        card.append(socket);
+        if(!src)return;
+        const path=document.createElementNS(svgNS,'path');
+        const ax=pos(src).x+170,ay=pos(src).y+68+44*Object.keys(spec(src).ports).length;
+        const bx=p.x+2,by=p.y+68+44*i,bend=Math.max(36,Math.abs(bx-ax)*.45);
+        path.setAttribute('d','M'+ax+' '+ay+' C'+(ax+bend)+' '+ay+' '+(bx-bend)+' '+by+' '+bx+' '+by);
+        tint(path,type);
+        wires.append(path);
+      });
+      if(d.output){
+        const output=button(d.output+' ●',()=>source(n.id),'sg-socket sg-source');
+        tint(output,d.output);
+        output.setAttribute('aria-pressed',String(sending===n.id));
+        card.append(output);
+      }
+      world.append(card);
+    }
+  }
+  board.onpointerdown=e=>{
+    if(job||drag||e.button!==0||e.target.closest('.sg-socket'))return;
+    const id=e.target.closest('.sg-card')?.dataset.node;
+    const point=id?find(id):{x,y};
+    drag={id,pointer:e.pointerId,startX:e.clientX,startY:e.clientY,ox:point.x,oy:point.y,x:point.x,y:point.y};
+    board.setPointerCapture(e.pointerId);
+  };
+  board.onpointermove=e=>{
+    if(!drag||drag.pointer!==e.pointerId)return;
+    const factor=drag.id?zoom:1;
+    drag.x=drag.ox+(e.clientX-drag.startX)/factor;
+    drag.y=drag.oy+(e.clientY-drag.startY)/factor;
+    if(drag.id)draw();
+    else{x=drag.x;y=drag.y;transform();}
+  };
+  board.onpointerup=e=>{
+    if(!drag||drag.pointer!==e.pointerId)return;
+    const last=drag;drag=null;
+    if(last.id){
+      if(Math.hypot(last.x-last.ox,last.y-last.oy)>3)
+        change({id:last.id,x:Math.round(last.x),y:Math.round(last.y)},last.id);
+      else choose(last.id);
+    }
+  };
+  board.onlostpointercapture=()=>{
+    if(drag){drag=null;draw();}
+  };
+  function refresh(){
+    sending=null;
+    if(!find(selected))selected=nodes()[0].id;
+    el('selection').replaceChildren(...nodes().map(n=>new Option(n.id+' · '+spec(n).title,n.id)));
+    choose(selected);
+    preview();
+  }
+  el('undo').onclick=()=>{history.undo();refresh();};
+  el('redo').onclick=()=>{history.redo();refresh();};
+  el('add').onclick=()=>{
+    let i=1;while(find('n'+i))i++;
+    const n=node(el('kind').value,'n'+i,Math.round((board.clientWidth/2-x)/zoom)-86,Math.round((42-y)/zoom));
+    change({add:n},n.id);
+    if(find(n.id))choose(n.id,true);
+  };
+  el('delete').onclick=()=>change({remove:selected});
+  dialog.onkeydown=e=>{
+    if(job||e.target.matches('input,select'))return;
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
+      e.preventDefault();e.stopPropagation();
+      el(e.shiftKey?'redo':'undo').click();
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  refresh();
+  fit();
+}

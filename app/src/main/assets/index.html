@@ -7,6 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
   <title>Sculta Mobile</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./surface-graph.css">
 </head>
 <body>
   <div class="app-shell">
@@ -294,6 +295,7 @@
               <button id="uv-stop" hidden>Cancel bake</button>
               <p id="uv-progress" role="status"></p>
             </details>
+            <button id="uv-graph" data-uv="graph" disabled>Open shader graph</button>
             <details id="uv-nodes">
               <summary>Material nodes</summary>
               <p>Nodes run from top to bottom. Apply replaces the active base color or emission layer.</p>

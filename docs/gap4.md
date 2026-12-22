@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**2/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**4/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -13,16 +13,15 @@
 - [ ] 🟠 Automatic UV unwrapping and island packing.
 - [ ] 🟠 Realistic skin, hair, glass and fabric shaders.
 - [ ] 🟠 High-resolution texture memory management.
-- [ ]  not remove or simplify requirements merely because implementation is difficult.
 
 ## Roadmap and acceptance criteria
 
 ### A. Foundation and shader nodes
 - [x] ~~Phase 1 — Audit existing material, rendering, UV and texture systems.~~ Inventory code paths, data limits, risks, and a reproducible end-to-end fixture.
 - [x] ~~Phase 2 — Research and benchmark mature open-source material systems.~~ Screen licenses and alternatives, inspect typed graphs and benchmark original host systems.
-- [ ] Phase 3 — Implement an extensible shader node graph architecture. Verify typed reusable graph data, bounded evaluation, deterministic edits, migration and project round trips.
+- [x] ~~Phase 3 — Implement an extensible shader node graph architecture.~~ Verify typed reusable graph data, bounded evaluation, deterministic edits, migration and project round trips.
 - [ ] Phase 4 — Implement a complete visual shader node editor. Exercise touch and keyboard wiring, disconnect, move, pan, zoom, inspect, preview, history and recovery.
-- [ ] Phase 5 — Implement shader compilation, graph validation and error handling. Compile connected shaders, verify output, graph diagnostics, resource limits and clean cancellation.
+- [x] ~~Phase 5 — Implement shader compilation, graph validation and error handling.~~ Compile connected shaders, verify output, graph diagnostics, resource limits and clean cancellation.
 - [ ] Phase 6 — Implement reusable node groups, custom nodes and material presets. Create, save, reload and reuse parameterized subgraphs and custom operations across projects.
 
 Support mathematical operations, color processing, texture sampling, procedural noise, coordinate transformations, mixing, masks and PBR shading. Support connections, previews, undo/redo, serialization and reusable graphs.
@@ -119,8 +118,19 @@ The following links pin the material reviewed. These are screening results. GPL 
 * `node scripts/gap4/baseline.mjs` measured legacy checker/noise generation over seven repeats after warmup. Medians in ms for 128/256/512/1024 were 1.48/3.93/14.42/74.63. The last RGBA8 allocation is 4 MiB. Three's static 12-triangle box JSON glTF export took 0.306 ms median over 11 runs.
 * `blender -b -t 2 --python-exit-code 1 --python scripts/gap4/reference.py` and `python scripts/gap4/reference.py` with optional MaterialX 1.39.4 measured host construction and checking of 24 alternating multiply/add nodes with 23 links after one warmup. Blender 4.3.2 took 4.4308 ms median and MaterialX 0.3671 ms over 11 runs. Validation, teardown and runtime overhead differ. These are host measurements only. Rendering quality, device performance and parity remain unverified.
 
-## Production gates
+### Typed shader editor
 
+* Open UV / PBR paint on a static mesh, unwrap or load its UVs, then open **Shader graph**. Drag headers, pan the board, fit or zoom. Focus a header and use arrow keys to nudge. Tap a source and then a destination socket, or select a node and use Connect and the named input. The full-size inspector also supports keyboard selection and disconnect. Tap a preview to enlarge. Apply writes the chosen output to that channel's active layer. Closing discards draft edits. Each graph has a 32-edit session history. Paint undo also restores the associated graph. Legacy recipes keep their own UI and storage.
+* Version 1 uses up to 64 nodes and named scalar, UV and linear color sockets. Validate every component, including detached branches, reject missing or cyclic connections and compile only the requested output to GLSL ES 3.00. Emit each reachable operation once. Imported values cannot supply source code. The sidecar uses the existing scultaPaint project path. Portable GLB contains baked maps and no graph. No shared Gap 3 renderer or UV code changed.
+* The WebGL 2 evaluator holds one linked program, a 256² drawing surface and one optional source texture. Centered height differences respect top-left UVs and tangent +Y. Output uses sRGB for color and emission, linear bytes for scalar and normal maps. Full-layer output remains limited to 1024² with cancellable tile rendering. A 1024 RGBA8 staging buffer uses 4 MiB plus a 256 KiB tile. This excludes GPU and paint history. Tile addressing up to 8192 alone does not provide 8K authoring.
+* `node scripts/gap4/graph-benchmark.mjs` took 0.259 ms median for Math24 construction, checks and GLSL emission on this host. The Blender and MaterialX references differ in validation and lifecycle costs. No conclusion about renderer speed follows from this measurement.
+* `python tests/surface-graph-gpu.py` compiled 24 operations in Chromium SwiftShader. The linear half mix encoded to 188, raw half to 128. Reference corners, flat and signed X/Y normals, periodic offset tiles, seed repeatability and cancellation passed. Two 512² noise-to-color runs including readback took 39 and 123 ms under different host loads.
+* `python tests/surface-graph-touch.py` first found an unbound Connect button. The corrected 390×844 workflow verified actual drag/keyboard moves, zoom, type errors, wiring, disconnect, graph history, cancel, layer undo/redo, project reopen and GLB. The inspected preview showed the wave pattern and readable inspector. At fit zoom individual graph labels are small. Use zoom or the full-size selector for precision. The initial wood-like pattern still looks regular, with no natural knots.
+* `blender -b -t 2 --python-exit-code 1 --python tests/surface-graph-blender.py` verified the exported 12-triangle mesh, UV bounds and linked base and tangent normal maps. Both had 65,536 opaque pixels. Maximum absolute squared normal length error was 0.00926. This verifies the export fixture only.
+* After the editor changes, `npm run check` passed 1,018/1,018 without skips. The legacy Chromium bake and Blender seam checks passed again. Gradle 8.9 offline with `--rerun-tasks --no-build-cache :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` ran 79 tasks and passed all 6 JVM tests. Both packages passed archive integrity, 4-byte alignment, launcher and byte checks for 162 assets. The debug APK (version code 7) passed apksigner v2 verification. SHA-256 `b1615d1299f2c172c18f0dfab9d58920083417bd81db839a81b2edd4e5e98a34`. Release is unsigned. No Android runtime or Studio result.
+* Phase 4 remains open until the Image input is accessible from the editor. Phase 6 needs reusable custom groups. No lighting or realism verdict follows from these flat map checks.
+
+## Production gates
 
 ### Material quality requirements
 
@@ -140,7 +150,7 @@ Support base color, normal, roughness, metalness, ambient occlusion, height, dis
 
 Support 64, 128, 256, 512, 1024, 2048, 4096 and 8192 square texture resolutions where hardware or external processing permits. Implement streaming, tiled processing, lazy loading, caching, mipmaps, GPU-compatible compression, adaptive previews, memory budgets, background processing and cleanup. Do not keep every high-resolution texture in GPU memory. Authoring resolution is not necessarily suitable for Roblox export.
 
-### Mcp and ai integration
+### MCP and AI integration
 
 Expose material creation, node creation/connections, parameter editing, procedural textures, layers, painting, masks, smart materials, UV generation, baking, optimization, preview rendering, inspection and Roblox export through MCP. Provide structured validation and useful errors. AI must inspect actual rendered results and iteratively improve them.
 

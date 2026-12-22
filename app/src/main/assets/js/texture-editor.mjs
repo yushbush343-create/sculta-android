@@ -1,4 +1,5 @@
 import {bake,capture,pattern} from './bake.mjs';
+import {openSurfaceEditor} from './surface-editor.mjs';
 import {nodeEditor} from './material-nodes.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {stamp,evictUndo} from './history.mjs';
@@ -91,7 +92,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     let layers=[],seams=[],undo=[],redo=[],stroke=null;
     const abort=new AbortController();
     const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:abort.signal,capture:true});
-    let pending=false,cancelled=false,recipe=saved?.recipe;
+    let pending=false,cancelled=false,recipe=saved?.recipe,graph=saved?.graph;
+    el('graph').disabled=true;
     const readNodes=nodeEditor(recipe,listen,notify);
     el('progress').textContent='';
     el('stop').hidden=true;
@@ -118,6 +120,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       dst.push(stamp(snapshot(),record));
       current().ctx.putImageData(record.image,0,0);
       recipe=record.recipe;
+      graph=record.graph;
       src.pop();
       sync(); save();
       return true;
@@ -206,7 +209,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }));
       const channels={};
       for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
-      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe});
+      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe,graph});
       view.hasEdits=true;
       checkpoint();
     }
@@ -323,6 +326,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
       selectChannel('map');
       el('channel').disabled=false;
+      el('graph').disabled=false;
       const previous=view.closedPaint;
       if(data && previous?.mesh===mesh && previous.valid()) {
         undo.push(...previous.history.undo);
@@ -391,6 +395,23 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(!uv) {
           if(!['existing','unwrap'].includes(action)) throw Error('Choose UVs first.');
           return await start(action==='existing');
+        }
+        if(action==='graph'){
+          const owner=view.paint;
+          return openSurfaceEditor({graph,channel,size,signal:abort.signal,apply(next,target,pixels){
+            if(owner!==view.paint||!owner.valid()||pending||stroke)throw Error('Texture changed. Reopen the graph.');
+            const state=stacks.get(target);
+            if(state&&!state.layers[target===channel?active:state.active].visible)
+              throw Error('Show the destination layer first.');
+            if(!state)makeChannel(target);
+            selectChannel(target);
+            const before=snapshot();
+            current().ctx.putImageData(new ImageData(pixels,size),0,0);
+            graph=next;
+            stroke={before};
+            sync();
+            finish();
+          }});
         }
         if(action==='bake'||action==='generate') return await generate(action);
         if(action==='existing') return;
@@ -464,7 +485,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
       sync();
     });
-    function snapshot() { return {channel,active,recipe,image:current().ctx.getImageData(0,0,size,size)}; }
+    function snapshot() { return {channel,active,recipe,graph,image:current().ctx.getImageData(0,0,size,size)}; }
     function finish(cancel=false) {
       if(!stroke) return;
       const before=stroke.before;
