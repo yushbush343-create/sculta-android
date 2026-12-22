@@ -6,7 +6,8 @@ import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {loadHuman,loadWear,wearNeeds} from '../app/src/main/assets/js/human.mjs';
 import {createCharacter,rigCharacter,animateCharacter,saveCharacter,openCharacter} from '../app/src/main/assets/js/character-workflow.mjs';
 import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow-export.mjs';
-import {bakeSprings,bindSprings,surfaceOf,validSprings} from '../app/src/main/assets/js/springs.mjs';
+import {PEOPLE} from '../app/src/main/assets/js/people.mjs';
+import {bakeSprings,bindSprings,clipPose,surfaceOf,validSprings} from '../app/src/main/assets/js/springs.mjs';
 
 await loadHuman(file);
 export const person=async extra=>{
@@ -88,4 +89,19 @@ test('the clip, the project and every detail level carry the same chains',async(
   }
   // The light skeleton can have them as well.
   assert.ok(buildCharacterExport(await person({rig:'light'})).root.getObjectByName('Body').userData.scultaSprings.chains.length>=8);
+});
+
+test('walking in a skirt, the knees stay behind the hem',async()=>{
+  for(const who of ['Student','Grandmother']){
+    await loadWear(wearNeeds(PEOPLE[who]),async id=>readWear(id));
+    const {root,clips:[clip]}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter(PEOPLE[who])),{preset:'walk'})),body=root.getObjectByName('Body'),skirt=root.getObjectByName('Skirt'),pose=clipPose(root,clip),v=new T.Vector3(),p=skirt.geometry.attributes.position;
+    let hem=Infinity;for(let i=0;i<p.count;i++) hem=Math.min(hem,p.getY(i));
+    let deep=0,worst=0;
+    for(let k=0;k<31;k++){
+      pose(clip.duration*k/31);root.updateMatrixWorld(true);root.traverse(o=>o.skeleton?.update());const gap=surfaceOf([body]).at();
+      for(let i=0;i<p.count;i++){if(p.getY(i)>hem+.14) continue;skirt.applyBoneTransform(i,v.fromBufferAttribute(p,i)).applyMatrix4(skirt.matrixWorld);const d=-gap(v.x,v.y,v.z);if(d>.006) deep++;worst=Math.max(worst,d);}
+    }
+    console.log(`# ${who} walking, hem points inside the legs: ${deep}, deepest ${(1000*worst).toFixed(0)} mm`);
+    assert.ok(deep<20&&worst<.016,`${who}: ${deep} points, ${(1000*worst).toFixed(0)} mm`);
+  }
 });

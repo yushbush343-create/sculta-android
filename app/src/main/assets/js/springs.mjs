@@ -66,17 +66,20 @@ export function prepareSprings(mesh,data){
     }
   }
   const low=(list,q)=>list.length?list.sort((a,b)=>a-b)[Math.floor(q*(list.length-1))]:0,turnOf=b=>{const m=base.get(b);return m?new Quaternion().setFromRotationMatrix(m):new Quaternion();};
+  // Cloth does not follow its chains exactly: between two of them it is blended and falls inside the chord. A skirt's chains
+  // therefore stand further off than modelled once the legs move, though never further than they were at rest.
+  const clear=(g,thick,spare,ring)=>{const held=Math.min(thick,g-spare);return ring?Math.min(g-5e-4,held+.02):held;};
   // The cloth between two chains must stay off the skin as well: the middle between their links is held like a link of its own.
   const beside=bound.chains.map(()=>[]),between=(i,k)=>Array.from({length:Math.min(restPlace[i].length,restPlace[k].length)-1},(_,j)=>{
     const links_=[i,k].map(c=>links.get(bound.chains[c].bones[j])),thick=(low(links_[0].far,.8)+low(links_[1].far,.8))/2,spare=Math.max(0,Math.min(.1,low(links_[0].room,.1),low(links_[1].room,.1)));
-    return SPOTS.map(t=>Math.min(thick,gapAtRest(...[0,1,2].map(c=>(mix(restPlace[i][j][c],restPlace[i][j+1][c],t)+mix(restPlace[k][j][c],restPlace[k][j+1][c],t))/2))-spare));
+    return SPOTS.map(t=>clear(gapAtRest(...[0,1,2].map(c=>(mix(restPlace[i][j][c],restPlace[i][j+1][c],t)+mix(restPlace[k][j][c],restPlace[k][j+1][c],t))/2)),thick,spare,true));
   });
   bound.chains.forEach((c,i)=>{if(c.next===undefined||c.next===i) return;const keep=between(i,c.next);beside[i].push([c.next,keep]);beside[c.next].push([i,keep]);});
   const parts=bound.chains.map(({bones,swing,gravity},i)=>{
     const n=bones.length,stiff=mix(260,26,swing);
     return {n,gravity,beside:beside[i],rest:turnOf(bones[0].parent).invert(),k:bones.map((_,j)=>stiff*(1-.55*j/n)),
       lens:bones.map((_,j)=>Math.hypot(...[0,1,2].map(c=>restPlace[i][j+1][c]-restPlace[i][j][c]))),
-      keep:[null,...bones.map(b=>{const {a,b:end,far,room}=links.get(b),thick=low(far,.8),spare=Math.max(0,Math.min(.1,low(room,.1)));return SPOTS.map(t=>Math.min(thick,gapAtRest(...a.map((v,c)=>mix(v,end[c],t)))-spare));})]};
+      keep:[null,...bones.map(b=>{const {a,b:end,far,room}=links.get(b),thick=low(far,.8),spare=Math.max(0,Math.min(.1,low(room,.1)));return SPOTS.map(t=>clear(gapAtRest(...a.map((v,c)=>mix(v,end[c],t))),thick,spare,bound.chains[i].next!==undefined));})]};
   });
   return {mesh,geometry:mesh.geometry,root,bound,own,surface,parts};
 }
