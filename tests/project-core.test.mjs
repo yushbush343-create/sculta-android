@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, parseProject, serializeProject, updateProject } from '../app/src/main/assets/js/project-core.mjs';
 
-test('creates a named version-4 project with an optional scene snapshot', () => {
+test('creates a named version-5 project with an optional scene snapshot', () => {
   const project = createProject(
     { name: 'Gear Pair', script: 'units("mm")\nbox(2, 2, 2)', sceneSnapshot: { format: 'glb', data: 'AAECAw==' } },
     { now: '2026-12-11T00:00:00.000Z', id: 'project-1' }
   );
   assert.deepEqual(project, {
     format: 'sculta-project',
-    version: 4,
+    version: 5,
     id: 'project-1',
     name: 'Gear Pair',
     script: 'units("mm")\nbox(2, 2, 2)',
@@ -47,14 +47,14 @@ test('serializes and parses a project without losing its script or scene snapsho
   assert.equal(restored.name, 'My Model');
 });
 
-test('migrates version-1 script-only projects to version 4 without losing content', () => {
+test('migrates version-1 script-only projects to version 5 without losing content', () => {
   const legacy = {
     format: 'sculta-project', version: 1, id: 'legacy-1', name: 'Legacy',
     script: 'box(1,1,1)', createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-02T00:00:00.000Z'
   };
   const migrated = parseProject(legacy);
-  assert.equal(migrated.version, 4);
+  assert.equal(migrated.version, 5);
   assert.equal(migrated.name, 'Legacy');
   assert.equal(migrated.script, 'box(1,1,1)');
   assert.equal(migrated.sceneSnapshot, null);
@@ -94,7 +94,7 @@ test('rejects oversized project names and scripts', () => {
 });
 
 
-test('stores and restores validated animation tracks in version-4 projects', () => {
+test('stores and restores validated animation tracks in version-5 projects', () => {
   const animationTracks = [{
     objectId: 'anim-object-1',
     keyframes: [
@@ -103,7 +103,7 @@ test('stores and restores validated animation tracks in version-4 projects', () 
     ]
   }];
   const project = createProject({ name: 'Animated', script: 'box(1,1,1)', animationTracks, animationTime: 1.25 }, { now: '2026-12-11T00:00:00.000Z', id: 'anim-1' });
-  assert.equal(project.version, 4);
+  assert.equal(project.version, 5);
   assert.deepEqual(project.animationTracks, animationTracks);
   assert.equal(project.animationTime, 1.25);
   assert.deepEqual(parseProject(serializeProject(project)), project);
@@ -116,7 +116,7 @@ test('defaults missing animation data for older projects and rejects malformed t
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
   };
   const migrated = parseProject(legacy);
-  assert.equal(migrated.version, 4);
+  assert.equal(migrated.version, 5);
   assert.deepEqual(migrated.animationTracks, []);
   assert.equal(migrated.animationTime, 0);
   assert.throws(() => createProject({
@@ -126,7 +126,7 @@ test('defaults missing animation data for older projects and rejects malformed t
 });
 
 
-test('stores skeletal rig definitions and bone animation tracks in version-4 projects', () => {
+test('stores skeletal rig definitions and bone animation tracks in version-5 projects', () => {
   const rigs = [{
     meshObjectId: 'mesh-stable-1',
     bones: [
@@ -142,7 +142,7 @@ test('stores skeletal rig definitions and bone animation tracks in version-4 pro
     }]
   }];
   const project = createProject({ name: 'Rigged', script: 'box(1,1,1)', rigs, animationTime: 0.5 }, { id: 'rigged-1', now: '2026-12-11T00:00:00.000Z' });
-  assert.equal(project.version, 4);
+  assert.equal(project.version, 5);
   assert.deepEqual(project.rigs, rigs);
   assert.deepEqual(parseProject(serializeProject(project)), project);
 });
@@ -155,15 +155,65 @@ test('rejects invalid skeletal rig references, duplicate mesh IDs, and unknown b
   assert.throws(() => createProject({ name: 'Bad', script: 'box(1,1,1)', rigs: [{ ...validRig, tracks: [{ objectId: 'missing-bone', keyframes: [] }] }] }), /bone|target/i);
 });
 
-test('migrates version-3 projects to version 4 with no skeletal rig metadata', () => {
+test('migrates version-3 projects to version 5 with no skeletal rig metadata', () => {
   const legacy = {
     format: 'sculta-project', version: 3, id: 'v3', name: 'Old', script: 'box(1,1,1)',
     sceneSnapshot: null, animationTracks: [], animationTime: 0,
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
   };
   const migrated = parseProject(legacy);
-  assert.equal(migrated.version, 4);
+  assert.equal(migrated.version, 5);
   assert.deepEqual(migrated.rigs, []);
+});
+
+test('migrates version-4 projects to version 5 preserving rigs without extensions', () => {
+  const legacyV4 = {
+    format: 'sculta-project', version: 4, id: 'v4', name: 'V4 Rig', script: 'box(1,1,1)',
+    sceneSnapshot: null, animationTracks: [], animationTime: 0,
+    rigs: [{
+      meshObjectId: 'mesh-v4',
+      bones: [{ id: 'root', name: 'Root', parentId: null, restTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+      tracks: []
+    }],
+    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z'
+  };
+  const migrated = parseProject(legacyV4);
+  assert.equal(migrated.version, 5);
+  assert.equal(migrated.rigs.length, 1);
+  assert.equal(migrated.rigs[0].meshObjectId, 'mesh-v4');
+  assert.equal('extension' in migrated.rigs[0], false);
+});
+
+test('preserves validated rig extensions through version-5 save and reopen', () => {
+  const extension = {
+    schema: 'sculta.rig-ext',
+    version: 1,
+    boneMeta: { tip: { side: 'C', tags: ['end'], length: 2 } },
+    constraints: [{ id: 'c1', type: 'hinge', boneId: 'tip', params: { axis: [1, 0, 0], min: 0, max: 2.2 }, enabled: true, influence: 1 }],
+    controls: [],
+    landmarks: {},
+    faceRig: null,
+    correctives: [],
+    retargetMaps: [],
+    targetProfile: 'roblox'
+  };
+  const rigs = [{
+    meshObjectId: 'mesh-ext-1',
+    bones: [
+      { id: 'root', name: 'Root', parentId: null, restTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+      { id: 'tip', name: 'Tip', parentId: 'root', restTransform: { position: [0, 2, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } }
+    ],
+    tracks: [],
+    extension
+  }];
+  const project = createProject({ name: 'Ext Rig', script: 'box(1,1,1)', rigs }, { id: 'ext-1', now: '2026-12-22T00:00:00.000Z' });
+  const restored = parseProject(serializeProject(project));
+  assert.equal(restored.version, 5);
+  assert.deepEqual(restored.rigs[0].extension, extension);
+  assert.throws(() => createProject({
+    name: 'Bad Ext', script: 'box(1,1,1)',
+    rigs: [{ ...rigs[0], extension: { ...extension, constraints: [{ id: 'bad', type: 'hinge', boneId: 'missing', params: {} }] } }]
+  }), /unknown boneId/i);
 });
 
 test('imported clip selection survives edits and defaults safely for legacy data', () => {
