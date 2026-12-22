@@ -66,3 +66,14 @@ test('hair and cloth take any colour and keep their transparency',()=>{
   assert.equal(color.length,2*S*S*4);assert.equal(color[3],255);assert.equal(color[4*(2*S-1)+3],0);
   const teeth=mouthPixels(flat([230,225,215]),{teeth:.5});assert.ok(pixel(teeth)[2]<215-10);
 });
+
+test('the shaved scalp of the source maps is flattened a little past our hairline, colour and relief',()=>{
+  const N=90,sheet=v=>{const a=new Uint8ClampedArray(N*N*4).fill(v);for(let i=3;i<a.length;i+=4) a[i]=255;return a;};
+  const crown=sheet(0);for(let y=0;y<N;y++) for(let x=0;x<30;x++) crown[4*(y*N+x)]=255;
+  const ridged=sheet(128);for(let y=0;y<N;y++) for(let x=0;x<N;x++) for(let k=0;k<3;k++) ridged[4*(y*N+x)+k]=x%4<2?60:196;
+  const dark=sheet(DETAIL-50),{color,normal}=skinPixels({ratios:[dark,dark,dark,dark],heights:[ridged,ridged,ridged,ridged],area:sheet(0),zoneA:sheet(0),zoneB:crown,zoneC:sheet(0),size:N},{tone:'#c18a62',pores:1});
+  const at=x=>[pixel(color,45*N+x)[0],Math.abs(normal[4*(45*N+x)]-128)];
+  const past=at(31),far=at(61);
+  assert.ok(past[0]>far[0]+20,`colour kept past the hairline: ${past[0]} and ${far[0]}`);
+  assert.ok(at(31)[1]<=2&&Math.max(at(60)[1],at(61)[1],at(62)[1])>2,`relief kept past the hairline: ${at(31)[1]}`);
+});

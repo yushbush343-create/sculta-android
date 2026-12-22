@@ -21,15 +21,29 @@ function noise(x,y,s){
 
 // maps: ratios and heights for young man, young woman, old man, old woman; area (R base layer, G lips, B nails);
 // zoneA (R shade, G flush, B palms); zoneB (R scalp, G beard, B joint creases); zoneC (R soles, G eye sockets, B the smaller base layer worn under clothes). All size x size RGBA.
+// The largest red value within r texels, one direction after the other. Running maxima from both ends of each block of
+// 2r+1 give every window in two reads, so the reach costs nothing (van Herk).
+function widen(src,size,r){
+  const n=size*size,a=new Uint8Array(n),out=new Uint8Array(n),m=size+2*r,line=new Uint8Array(m),ahead=line.slice(),back=line.slice(),w=2*r+1;
+  for(let i=0;i<n;i++) a[i]=src[4*i];
+  for(const [from,to,step,next] of [[a,a,1,size],[a,out,size,1]]) for(let l=0;l<size;l++){
+    for(let i=0;i<size;i++) line[r+i]=from[l*next+i*step];
+    for(let i=0;i<m;i++) ahead[i]=i%w?Math.max(ahead[i-1],line[i]):line[i];
+    for(let i=m-1;i>=0;i--) back[i]=i<m-1&&(i+1)%w?Math.max(back[i+1],line[i]):line[i];
+    for(let i=0;i<size;i++) to[l*next+i*step]=Math.max(back[i],ahead[i+2*r]);
+  }
+  return out;
+}
+
 export function skinPixels({ratios,heights,area,zoneA,zoneB,zoneC,size},o={}){
   const tone=colour(o.tone,'Skin color'),cloth=colour(o.baseLayer??BASE_LAYER,'Base layer color'),hair=colour(o.hairColor??'#2b211a','Hair color'),lip=colour(o.lipTint??'#ffffff','Lip tint'),palm=colour(o.palmTint??'#ffffff','Palm tint'),sole=colour(o.soleTint??'#ffffff','Sole tint'),polish=o.nailTint?colour(o.nailTint,'Nail color'):null;
   const [age,scalp,stubble,blush,freckles,grime,tired,pores,wrinkles,oil]=['age','scalp','stubble','blush','freckles','grime','tired','pores','wrinkles','oil'].map(k=>share(o[k]??({pores:.5,oil:.35}[k]),k));
   const f=clamp(o.figure??0),lines=Math.max(age,wrinkles),light=ease(.02,.45,luma(...tone)),chroma=mix(.3,.62,light),seed=o.seed??1;
   const w=[(1-f)*(1-age),f*(1-age),(1-f)*age,f*age],hw=[(1-f)*(1-lines),f*(1-lines),(1-f)*lines,f*lines];
   const n=size*size,color=new Uint8ClampedArray(n*4),normal=new Uint8ClampedArray(n*4),rough=new Uint8ClampedArray(n*4),height=new Float32Array(n),fine=512/size;
-  const knee=Math.max(.7,...tone),lipBase=[.80,.52,.50].map((v,c)=>mix(1,v,mix(.5,1,light))*lip[c]),under=tint=>tone.map((v,c)=>mix(v,[.62,.36,.27][c],.45*(1-light))*tint[c]),palmBase=under(palm),soleBase=under(sole),plainLip=lip.every(v=>v===1);
+  const shaved=widen(zoneB,size,Math.round(size/30)),knee=Math.max(.7,...tone),lipBase=[.80,.52,.50].map((v,c)=>mix(1,v,mix(.5,1,light))*lip[c]),under=tint=>tone.map((v,c)=>mix(v,[.62,.36,.27][c],.45*(1-light))*tint[c]),palmBase=under(palm),soleBase=under(sole),plainLip=lip.every(v=>v===1);
   for(let i=0,q=0;i<n;i++,q+=4){
-    const x=i%size*fine,y=Math.floor(i/size)*fine,layer=o.dressed?zoneC[q+2]/255:area[q]/255,lips=area[q+1]/255,nail=area[q+2]/255,shade=zoneA[q]/255,flush=zoneA[q+1]/255,hand=zoneA[q+2]/255,crown=zoneB[q]/255,beard=zoneB[q+1]/255,crease=zoneB[q+2]/255,foot=zoneC[q]/255,socket=zoneC[q+1]/255;
+    const x=i%size*fine,y=Math.floor(i/size)*fine,layer=o.dressed?zoneC[q+2]/255:area[q]/255,lips=area[q+1]/255,nail=area[q+2]/255,shade=zoneA[q]/255,flush=zoneA[q+1]/255,hand=zoneA[q+2]/255,crown=zoneB[q]/255,bare=shaved[i]/255,beard=zoneB[q+1]/255,crease=zoneB[q+2]/255,foot=zoneC[q]/255,socket=zoneC[q+1]/255;
     let r=0,g=0,b=0,h=0;
     for(let k=0;k<4;k++){
       if(w[k]){r+=w[k]*times[ratios[k][q]];g+=w[k]*times[ratios[k][q+1]];b+=w[k]*times[ratios[k][q+2]];}
@@ -37,8 +51,9 @@ export function skinPixels({ratios,heights,area,zoneA,zoneB,zoneC,size},o={}){
     }
     const y0=luma(r,g,b);
     r=mix(y0,r,chroma);g=mix(y0,g,chroma);b=mix(y0,b,chroma);
-    // The source maps carry a shaved scalp. Flatten it, then shade it in the wearer's own hair colour.
-    if(crown){r=mix(r,1,crown*.92);g=mix(g,1,crown*.92);b=mix(b,1,crown*.92);}
+    // The source maps carry a shaved scalp, reaching a little past ours (behind the ears, the nape). Flatten its colour and
+    // relief over that wider area; only ours is shaded in the wearer's own hair colour.
+    if(bare){r=mix(r,1,bare*.92);g=mix(g,1,bare*.92);b=mix(b,1,bare*.92);h*=1-bare;}
     let cr=r*mix(mix(tone[0],palmBase[0],hand),soleBase[0],foot),cg=g*mix(mix(tone[1],palmBase[1],hand),soleBase[1],foot),cb=b*mix(mix(tone[2],palmBase[2],hand),soleBase[2],foot);
     if(lips){const t=lips*(plainLip?.45:.9),v=plainLip?y0:mix(1,y0,.6);cr=mix(cr,tone[0]*lipBase[0]*v,t);cg=mix(cg,tone[1]*lipBase[1]*v,t);cb=mix(cb,tone[2]*lipBase[2]*v,t);}
     if(nail){cr=mix(cr,polish?polish[0]:mix(cr,.62,.25),nail);cg=mix(cg,polish?polish[1]:mix(cg,.40,.22),nail);cb=mix(cb,polish?polish[2]:mix(cb,.34,.22),nail);}
