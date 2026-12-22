@@ -81,7 +81,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,direct
             mesh=doc['meshes'][next(n['mesh'] for n in doc['nodes'] if n.get('name')=='Hair')]
             primitive=mesh['primitives'][0]
             assert 'TEXCOORD_0' in primitive['attributes']
-            assert doc['accessors'][primitive['indices']]['count']<=4500
+            assert doc['accessors'][primitive['indices']]['count']<=12000
             acc=doc['accessors'][primitive['attributes']['POSITION']]
             view=doc['bufferViews'][acc['bufferView']]
             start=28+size+view.get('byteOffset',0)+acc.get('byteOffset',0)
@@ -97,6 +97,6 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,direct
             panels=''.join(f'<figure><img src="data:image/png;base64,{img}"><figcaption>{name}</figcaption></figure>' for name,img in pictures)
             gallery.set_content('<style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#111a21;color:#e7f4ef;font:15px system-ui}h1{margin:0;font-size:26px}p{margin:6px 0 18px;color:#b0c2bf}main{display:flex;gap:12px}figure{flex:1;margin:0;border:1px solid #365851;border-radius:10px;overflow:hidden}img{width:100%;height:278px;object-fit:cover;display:block}figcaption{padding:11px 12px;font-weight:650}small{display:block;margin-top:12px;color:#b0c2bf}</style>'
                                 '<h1>Sculta · Scalp-fitted hair</h1><p>Same character, length, density, camera, and studio lights.</p><main>'+panels+
-                                '</main><small>Actual Sculta renders after project reopen · 1,500-triangle hair budget</small>')
+                                '</main><small>Actual Sculta renders after project reopen · 4,000-triangle hair budget</small>')
             gallery.screenshot(path=screenshot)
         print('PASS: distinct scalp-fitted grooms, persisted mesh and UVs, and Studio renders')

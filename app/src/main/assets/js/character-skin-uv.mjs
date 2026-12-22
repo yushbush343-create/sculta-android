@@ -1,3 +1,4 @@
+import {humanCorners} from './human.mjs';
 import {BufferAttribute,Float32BufferAttribute,Vector3} from "../vendor/three/build/three.module.js";
 import {unwrap,overlaps} from './uv.mjs';
 
@@ -132,6 +133,8 @@ export function skinCorners(mesh){
   const g=mesh.geometry;
   if(!mesh.isSkinnedMesh||mesh.userData.scultaAnimationId!=='original-character-body'||
      mesh.userData.scultaSkinAtlas!==1||g.attributes.uv)return null;
+  const drawn=g.index&&humanCorners(g.index.array);
+  if(drawn)return drawn;
   if(g.attributes.position.count>10000)throw Error('Use the original base mesh for skin UV export.');
   const {uv}=skinAtlas(g);
   if(overlaps(uv))throw Error('Skin UV charts overlap. Review the character geometry.');

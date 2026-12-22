@@ -120,6 +120,22 @@ test('clothes carry the bend shapes of the skin below, live and in exported clip
   }
 });
 
+test('shirt and trousers fit the sculpted human base, at rest and bent',async()=>{
+  const {readFileSync}=await import('node:fs'),{loadHuman}=await import('../app/src/main/assets/js/human.mjs');
+  await loadHuman(new Uint8Array(readFileSync(new URL('../app/src/main/assets/human/base.bin',import.meta.url))));
+  for(const [bodyType,figure] of [['average',-1],['heavy',1],['child',0]]){
+    const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({base:'human',bodyType,build:{figure}}))),{correctives:true}),body=root.getObjectByName('Body');
+    const rig={bones:body.userData.scultaOriginalRig},bones=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+    for(const [id,type,axis,angle] of [['elbow.L','shirt','y',-1.5],['knee.L','trousers','x',1.5]]){
+      const cloth=garment(body,spec({type}));root.add(cloth);root.updateMatrixWorld(true);
+      assert.ok(poke(cloth,body)<.01,`${bodyType} ${type} at rest`);
+      bones.get(id).rotation[axis]+=angle;driveVolume(body,{rig,bones,tracks:new Map()});root.updateMatrixWorld(true);body.skeleton.update();
+      const bad=poke(cloth,body,true);assert.ok(bad<.04,`${bodyType} ${type} bent ${bad}`);
+      bones.get(id).rotation[axis]-=angle;root.remove(cloth);
+    }
+  }
+});
+
 test('sleeves and legs survive the bone names the editor gives a loaded rig',()=>{
   const [,root]=bodies[0],body=root.getObjectByName('Body'),bones=body.skeleton.bones,names=bones.map(b=>b.name);
   const count=()=>['shirt','trousers'].map(type=>garment(body,spec({type})).geometry.index.count),before=count();

@@ -18,13 +18,9 @@ assert abs(angles[1]-.308332)<.012,angles
 assert abs(angles[2]-1.1)<.012,angles
 print('PASS: reopened touch export in Blender; 18 bones with Root, 17 weight groups, head-bound hair, eased wave', angles)
 
-face_parts={'Sclera','Iris','Pupil','Cornea','Mouth','Teeth'}
-for name in face_parts:
+for name in ('Eyes','Teeth','Lashes'):
     part=bpy.data.objects.get(name)
     assert part and part.type=='MESH' and part.parent==rig and part.parent_bone=='head', name
-cornea=bpy.data.objects['Cornea'].data.materials[0]
-alpha=next(n for n in cornea.node_tree.nodes if n.type=='BSDF_PRINCIPLED').inputs['Alpha'].default_value
-assert abs(alpha-.12)<.001, alpha
-hair=bpy.data.objects['Hair'].data.materials[0]
-assert any(n.type=='TEX_IMAGE' and n.image and tuple(n.image.size)==(64,128) for n in hair.node_tree.nodes)
-print('PASS: head-bound face layers, translucent cornea and embedded hair-card texture')
+    assert part.data.color_attributes, name
+assert bpy.data.objects['Hair'].data.color_attributes and bpy.data.objects['Hair'].data.uv_layers
+print('PASS: head-bound eyes, teeth, lashes and hair with vertex colors')

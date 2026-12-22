@@ -1,5 +1,6 @@
 import {recipe,recipeHistory} from './character-recipe.mjs';
 import { bindOriginalGroom } from './original-groom-editor.mjs';
+import { BUILDS, humanMarks, loadHuman } from './human.mjs';
 import { anatomyGuide, BODY_TYPES } from './anatomy.mjs';
 import { FEATURES } from './facial.mjs';
 import { compareLighting, skinMaterial, SKIN_TONES } from './character-materials.mjs';
@@ -40,13 +41,15 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   showLighting();
 
   const bodyOverrides=()=>Object.fromEntries(proportions.map(input=>[input.dataset.bodyProportion,input.valueAsNumber]));
+  const build=['figure','muscle','weight'].map(name=>[name,el(name)]);
   const guidePanel=el('anatomy-guide'),guideDiagram=el('anatomy-diagram'),guideStatus=el('anatomy-status');
-  function showBodyGuide(){
+  async function showBodyGuide(){
     if(!guidePanel.open)return;
     try {
+      await loadHuman();
       const input=el('height');
       if(!input.validity.valid)throw Error('Enter a valid height from 0.51 to 2.59 m.');
-      const guide=anatomyGuide(body.value,input.valueAsNumber,bodyOverrides());
+      const guide=anatomyGuide(body.value,input.valueAsNumber,bodyOverrides(),humanMarks({...spec(),heightMeters:input.valueAsNumber}));
       const nodes=[svg('line',{x1:90,x2:90,y1:14,y2:268,stroke:'currentColor','stroke-opacity':'.38'})];
       let labelY=0;
       for(const {id,y,width} of guide.rows){
@@ -67,7 +70,6 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   }
   guidePanel.addEventListener('toggle',showBodyGuide);
   el('height').addEventListener('input',showBodyGuide);
-  for(const input of proportions)input.addEventListener('input',showBodyGuide);
   function display(input){input.nextElementSibling.value=input.value+'%';}
   function clearPreview(){
     revision++;
@@ -78,6 +80,10 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   function resetProportions(){
     const preset=BODY_TYPES[body.value];
     for(const input of proportions){input.value=preset[input.dataset.bodyProportion];display(input);}
+    for(const [name,input] of build){
+      if(name!=='figure'){input.value=Math.round(BUILDS[body.value][name]*100);display(input);}
+      input.disabled=body.value==='child';
+    }
     groom.invalidate();clearPreview();showBodyGuide();
   }
   body.onchange=()=>{
@@ -85,19 +91,20 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     resetProportions();
   };
   el('reset').onclick=resetProportions;
-  for(const input of [...proportions,...face.map(([,input])=>input),el('hair-curl')]){
+  for(const input of [...build.map(([,input])=>input),...proportions,...face.map(([,input])=>input),el('hair-curl')]){
     display(input);
-    input.addEventListener('input',()=>{display(input);if(proportions.includes(input)||input===el('hair-curl'))groom.invalidate();clearPreview();});
+    input.addEventListener('input',()=>{display(input);if(!face.some(([,f])=>f===input))groom.invalidate();clearPreview();showBodyGuide();});
   }
   el('hair-style').onchange=()=>{groom.invalidate();clearPreview();};
-  for(const id of ['height','skin','iris','hair-color','hair-length','hair-density','thumbs'])el(id).addEventListener('input',()=>{
+  for(const id of ['height','skin','iris','hair-color','hair-length','hair-density','detail','base-layer'])el(id).addEventListener('input',()=>{
     if(id==='height'||id==='hair-length')groom.invalidate();clearPreview();
   });
 
   function spec(){
     if(!['height','hair-length','hair-density','seed'].every(id=>el(id).reportValidity()&&Number.isFinite(el(id).valueAsNumber)))return null;
     return {
-      name:'OriginalCharacter',bodyType:body.value,heightMeters:el('height').valueAsNumber,detailHands:el('thumbs').checked,skinAtlas:el('atlas').checked,
+      name:'OriginalCharacter',base:'human',bodyType:body.value,heightMeters:el('height').valueAsNumber,detail:el('detail').value,
+      build:Object.fromEntries(build.map(([name,input])=>[name,input.valueAsNumber/100])),baseLayer:el('base-layer').value,skinAtlas:el('atlas').checked,
       proportions:{height:100,...bodyOverrides()},
       face:Object.fromEntries(face.map(([name,input])=>[name,input.valueAsNumber/100])),
       lipTint:el('lip-tint').value,palmTint:el('palm-tint').value,soleTint:el('sole-tint').value,
@@ -107,7 +114,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     };
   }
 
-  const fields=['seed','body','height','thumbs','atlas','lip-tint','palm-tint','sole-tint','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
+  const fields=['seed','body','figure','muscle','weight','detail','base-layer','height','atlas','lip-tint','palm-tint','sole-tint','skin','iris','hair-style','hair-color','hair-length','hair-density','hair-curl','motion'].map(el);
   const inputs=[...fields,...proportions,...face.map(([,input])=>input)];
   const current=()=>recipe(spec(),el('motion').value);
   const history=recipeHistory(current());
@@ -122,7 +129,8 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   function apply(saved){
     if(!saved)return;
     const {spec:s,motion}=saved;
-    const values=[s.hair.seed,s.bodyType,s.heightMeters,s.detailHands,s.skinAtlas===true,
+    const values=[s.hair.seed,s.bodyType,...build.map(([name])=>Math.round((s.build?.[name]??BUILDS[s.bodyType]?.[name]??-1)*100)),s.detail??'game',s.baseLayer??'#3b4048',
+      s.heightMeters,s.skinAtlas===true,
       s.lipTint??'#ffffff',s.palmTint??'#ffffff',s.soleTint??'#ffffff',s.skinTone,s.irisColor,
       s.hair.style,s.hair.color,Math.round(s.hair.length*100),s.hair.strands,Math.round(s.hair.curl*100),motion,
       ...proportions.map(input=>s.proportions?.[input.dataset.bodyProportion]??BODY_TYPES[s.bodyType]?.[input.dataset.bodyProportion]??100),
@@ -140,7 +148,9 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       else input.value=values[i];
       if(input.type==='range')display(input);
     });
-    groom.edits.push(...s.hair.edits);
+    for(const [,input] of build)input.disabled=body.value==='child';
+    // Guide edits from the older hair cannot be mapped onto the sculpted locks.
+    if(s.base==='human')groom.edits.push(...s.hair.edits);
     showBodyGuide();showLighting();sync();
     el('recipe-status').textContent='Settings restored. Preview joints before creating a replacement.';
   }
@@ -188,11 +198,11 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     if(!options)return;
     const button=el('show-rig'),requested=revision;button.disabled=true;
     try {
-      const [workflow,api,anatomy]=await Promise.all([import('./character-workflow.mjs'),import('./autorig.mjs'),import('./anatomy.mjs')]);
+      const [workflow,api]=await Promise.all([import('./character-workflow.mjs'),import('./autorig.mjs'),loadHuman()]);
       if(requested!==revision) return;
       const character=workflow.createCharacter(options);
       const draft=api.startRigSession(character.meshes[0].positions);
-      draft.joints=anatomy.jointsFromMarks(character.marks,draft.joints);
+      draft.joints=structuredClone(character.fitted.joints);
       preview={draft,api,key:JSON.stringify(options)};
       el('joint').replaceChildren(...Object.keys(draft.joints).map(id=>new Option(id,id)));
       el('rig-fields').disabled=false;
@@ -217,6 +227,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     try {
       const {animateCharacter,createCharacter,rigCharacter}=await import('./character-workflow.mjs');
       const {buildCharacterExport}=await import('./character-workflow-export.mjs');
+      await loadHuman();
       const joints=preview?.key===JSON.stringify(options)?preview.draft.joints:undefined;
       const character=animateCharacter(rigCharacter(createCharacter(options),{joints}),{preset});
       const {root,clips}=buildCharacterExport(character);

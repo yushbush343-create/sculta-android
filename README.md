@@ -268,6 +268,10 @@ Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibi
 
 Open the **UV** workspace. **Unwrap all parts** puts every visible part on one map and bakes its colors into a texture, including rigged monsters and R15 characters. Turn on the checker to look for stretching. Save the texture, paint it in any image app, then use **Load painted PNG**. Connected assistants can use `sculta_unwrap` after you approve it.
 
+### Humans
+
+Open **Original character** in the Animation workspace. Pick a body type, then adjust masculine to feminine, muscle, weight, proportions, face, skin, hair and the base layer color. Game detail is about 10,000 triangles and High about 18,000. **Fit expressions** adds ten face shapes. The body comes from MakeHuman's CC0 base mesh; see `app/src/main/assets/licenses/MakeHuman-assets-CC0-1.0.txt`. To rebuild its data file, run `python3 scripts/bake-human.py /path/to/makehuman`.
+
 ### Clothing
 
 Select a rigged human or monster and open **Clothing** in the Animation workspace. Choose a shirt or trousers, a color, how damaged it is and a seed, then add it. The cloth follows the rig. Adding the same type again replaces it. If you reshape the body, add the clothes again. Connected assistants can use `sculta_clothing`.

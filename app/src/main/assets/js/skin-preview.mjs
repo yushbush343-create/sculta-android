@@ -20,7 +20,7 @@ export function skinScatteringDepth(geometry) {
   const index = geometry?.index;
   const corners = index?.count ?? position?.count ?? 0;
   if (!position || !normal || normal.count !== position.count ||
-      !corners || corners % 3 || position.count > 2400 || corners > 12000) return new Uint8Array(0);
+      !corners || corners % 3 || position.count > 10000 || corners > 60000) return new Uint8Array(0);
 
   const box = new Box3().setFromBufferAttribute(position);
   const height = box.max.y - box.min.y;

@@ -1,6 +1,7 @@
 import {fitOriginalFaceDetails,ownsOriginalFaceDetail} from './original-face-motion.mjs';
+import {humanExpressions,loadHuman} from './human.mjs';
 import {baseMesh} from './bases.mjs';
-import {Vector3} from '../vendor/three/build/three.module.js';
+import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
 import {active,faces,sample} from './morph.mjs';
 import {correct,deltas,insertBlink,labels,validPoints} from './performance-face.mjs';
 import {bindVoice,syncVoice} from './voice-guide.mjs';
@@ -41,6 +42,15 @@ function cancel(){
   el('pick').textContent='Place landmarks';
 }
 
+// People made from the sculpted base bring their own expression shapes, as long as the skin keeps its vertices.
+function sculptedShapes(m){
+  const spec=m.userData.scultaRecipe?.spec;
+  if(spec?.base!=='human') return null;
+  const shapes=humanExpressions(spec);
+  if(shapes.Body[0].length!==m.geometry.attributes.position.count*3) return null;
+  return {...shapes,targets:shapes.Body.map((array,i)=>Object.assign(new Float32BufferAttribute(array,3),{name:labels[i]}))};
+}
+
 function fit(view,m){
   const data=faces.get(m);
   const count=m.morphTargetInfluences?.length||0;
@@ -63,7 +73,7 @@ function fit(view,m){
   if(total-autoVolumeSlots(m).length>MAX_AUTHORED_SHAPES||total>MAX_SHAPES||total*m.geometry.attributes.position.count>1000000) throw Error('Need ten available shapes and at most one million total shape vertices.');
   const names=Object.keys(m.morphTargetDictionary??{}).sort((a,b)=>m.morphTargetDictionary[a]-m.morphTargetDictionary[b]);
   if(!data?.performance&&labels.some(name=>names.includes(name))) throw Error('Rename existing shapes that use an expression name.');
-  const targets=deltas(m.geometry,points);
+  const sculpted=sculptedShapes(m),targets=sculpted?.targets??deltas(m.geometry,points);
   const old=m.geometry,g=old.clone();
   g.morphTargetsRelative=true;
   g.morphAttributes.position??=[];
@@ -86,7 +96,7 @@ function fit(view,m){
   m.geometry=g;
   m.updateMorphTargets();
   m.morphTargetInfluences=weights;
-  fitOriginalFaceDetails(m,points,targets);
+  fitOriginalFaceDetails(m,points,targets,sculpted);
   view.updateSculptMaskDisplay(m);
   let shared=false;
   view.modelRoot.traverse(o=>{if(o.geometry===old) shared=true;});
@@ -131,7 +141,11 @@ export function bindActing(getView,changed){
     el('pick').textContent='Cancel placement';
     message('Tap the screen-left eye.');
   });
-  el('fit').onclick=guard((view,m)=>{cancel();fit(view,m);changed(view,m);});
+  el('fit').onclick=async()=>{
+    try{if(getView()?.selectedObject?.userData.scultaRecipe?.spec?.base==='human') await loadHuman();}
+    catch(error){message(error.message);return;}
+    guard((view,m)=>{cancel();fit(view,m);changed(view,m);})();
+  };
   el('focus').onclick=guard((view,m)=>{
     const points=marks(m);
     if(!validPoints(points)) throw Error('Place landmarks first.');

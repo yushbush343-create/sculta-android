@@ -517,12 +517,11 @@ try:
         hair_node=next(n for n in doc['nodes'] if n.get('name')=='Hair')
         hair=doc['meshes'][hair_node['mesh']]['primitives'][0]
         assert 'TEXCOORD_0' in hair['attributes']
-        assert doc['materials'][hair['material']]['alphaMode']=='MASK'
-        assert {'Sclera','Iris','Cornea','Teeth'}<={n.get('name') for n in doc['nodes']}
+        assert 'COLOR_0' in hair['attributes']
+        assert {'Eyes','Lashes','Teeth'}<={n.get('name') for n in doc['nodes']}
         pos = doc['accessors'][doc['meshes'][body_node['mesh']]['primitives'][0]['attributes']['POSITION']]
         assert abs(pos['max'][1] - 1.8) < .001 and abs(pos['min'][1]) < .001, pos
-        expected_width = 2 * (.115 * 1.20 + .44 * .92 + .1) * 1.8
-        assert abs(pos['max'][0] - pos['min'][0] - expected_width) < .002, pos
+        assert abs(pos['max'][0] + pos['min'][0]) < .002 and 1.6 < pos['max'][0] - pos['min'][0] < 2, pos
         if os.environ.get('SCULTA_HAND_THUMBS')=='1':
             view=doc['bufferViews'][pos['bufferView']]
             offset=28+header_size+view.get('byteOffset',0)+pos.get('byteOffset',0)

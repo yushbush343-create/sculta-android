@@ -1,0 +1,48 @@
+"""Render characters in Chromium with the app's own three.js. Usage: python scripts/render-human.py out.png cells.json [columns] [chromium path]
+Each cell: {"spec":{...}, "view":"body|face|side|back|hand", "face":[[slot,weight]...], "bones":{"elbow.L":[x,y,z]}, "wear":["shirt","trousers"]}"""
+from pathlib import Path
+import functools, http.server, json, shutil, sys, threading
+from playwright.sync_api import sync_playwright
+
+assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        if self.path != '/blank': return super().do_GET()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers()
+        self.wfile.write(b'<!doctype html><body style="margin:0"><canvas></canvas>')
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(assets)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+cells = json.loads(sys.argv[2] if sys.argv[2].startswith('[') else Path(sys.argv[2]).read_text())
+columns = int(sys.argv[3]) if len(sys.argv) > 3 else len(cells); rows = -(-len(cells) // columns); W, H = 400, 520
+script = """async ([cells,columns,rows,W,H])=>{
+  const load=n=>import('/js/'+n+'.mjs'),T=await import('/vendor/three/build/three.module.js');
+  const {createCharacter,rigCharacter,animateCharacter}=await load('character-workflow'),{buildCharacterExport}=await load('character-workflow-export');
+  const {loadHuman,humanExpressions}=await load('human'),{garment}=await load('garments'),{driveVolume}=await load('limb');
+  await loadHuman();
+  const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true});
+  renderer.setSize(W*columns,H*rows);renderer.autoClear=false;renderer.setClearColor(0x59616b);renderer.clear();renderer.setScissorTest(true);
+  cells.forEach(({spec,view='body',face,bones,wear=[]},n)=>{
+    const c=animateCharacter(rigCharacter(createCharacter(spec)));
+    const {root}=buildCharacterExport(c,{correctives:!!bones}),body=root.getObjectByName('Body'),m=c.marks;
+    if(face&&spec.base==='human'){const e=humanExpressions(c.spec);root.traverse(o=>{if(!e[o.name])return;const p=o.geometry.attributes.position;for(const [k,w] of face)e[o.name][k].forEach((v,i)=>{p.array[i]+=w*v;});o.geometry.computeVertexNormals();});}
+    for(const type of wear) root.add(garment(body,{type,damage:0,color:type==='shirt'?'#8a8f86':'#3a4356',seed:2}));
+    const byId=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+    for(const [id,r] of Object.entries(bones??{})) byId.get(id).rotation.set(...r);
+    if(bones) driveVolume(body,{bones:byId,rig:{bones:c.rig.bones},tracks:new Map()});
+    const scene=new T.Scene(),key=new T.DirectionalLight(0xffffff,2.1),rim=new T.DirectionalLight(0xbfd0ff,.7);key.position.set(-2,3,3.4);rim.position.set(3,2,-2);
+    scene.add(root,new T.HemisphereLight(0xdfe6f0,0x6a5a50,1.25),key,rim);root.updateMatrixWorld(true);
+    const col=n%columns,row=rows-1-Math.floor(n/columns);renderer.setViewport(col*W,row*H,W,H);renderer.setScissor(col*W,row*H,W,H);
+    const top=m.crown[1],chin=m.chin[1],headH=top-chin,camera=new T.PerspectiveCamera(24,W/H,.02,30);
+    const [dir,target,distance]={body:[[.35,.12,1],[0,top*.5,0],top*2.7],front:[[0,.05,1],[0,top*.5,0],top*2.7],back:[[-.4,.12,-1],[0,top*.5,0],top*2.7],face:[[.42,.06,1],[0,chin+headH*.45,.02],headH*4.6],
+      front_face:[[0,0,1],[0,chin+headH*.45,.02],headH*4.6],eye:[[.15,0,1],[-.03,chin+headH*.52,.05],headH*1.7],side:[[1,.03,.02],[0,chin+headH*.45,.02],headH*4.6],hand:[[.5,1,.8],[m['fingertip.L'][0]+(m['shoulder.L'][1]-m['fingertip.L'][1])-.08*top,m['shoulder.L'][1],0],top*.5]}[view];
+    const d=new T.Vector3(...dir).normalize();camera.position.set(...target).addScaledVector(d,distance);camera.lookAt(...target);renderer.render(scene,camera);
+  });
+}"""
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=sys.argv[4] if len(sys.argv) > 4 else shutil.which('chromium') or '/opt/pw-browsers/chromium', args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+    page = browser.new_page(viewport={'width': W * columns, 'height': H * rows})
+    page.on('pageerror', lambda e: print('ERROR', e))
+    page.goto(f'http://127.0.0.1:{server.server_port}/blank')
+    page.evaluate(script, [cells, columns, rows, W, H])
+    page.screenshot(path=sys.argv[1]); browser.close()

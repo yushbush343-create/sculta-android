@@ -865,6 +865,10 @@
             <button type="button" id="original-recall">Load settings from selected body</button>
             <p id="original-recipe-status" role="status">Settings affect the next creation. Existing sculpt edits and animation stay in the scene.</p>
             <label>Body type <select id="original-body"><option value="average">Average</option><option value="slim">Slim</option><option value="athletic">Athletic</option><option value="heavy">Heavy</option><option value="petite">Petite</option><option value="child">Child</option></select></label>
+            <label>Masculine to feminine <input id="original-figure" type="range" min="-100" max="100" value="-100"><output></output></label>
+            <label>Muscle <input id="original-muscle" type="range" min="-100" max="100" value="10"><output></output></label>
+            <label>Weight <input id="original-weight" type="range" min="-100" max="100" value="0"><output></output></label>
+            <label>Detail <select id="original-detail"><option value="game">Game, about 10,000 triangles</option><option value="high">High, about 18,000 triangles</option></select></label>
             <label>Height (m) <input id="original-height" type="number" min="0.51" max="2.59" step="0.01" inputmode="decimal" value="1.75"></label>
             <details id="original-proportions">
               <summary>Body proportions</summary>
@@ -882,7 +886,7 @@
                 <summary>Front proportion guide</summary>
                 <svg id="original-anatomy-diagram" viewBox="0 0 300 285" role="img" aria-label="Front view of template body landmarks" hidden></svg>
                 <p id="original-anatomy-status" role="status"></p>
-                <p>Template measurements, not measurements of a posed figure or imported mesh.</p>
+                <p>Measured on this body in its rest pose.</p>
               </details>
             </details>
             <details id="original-appearance">
@@ -895,6 +899,7 @@
                 <label>Palms <input id="original-palm-tint" type="color" value="#ffffff"></label>
                 <label>Soles <input id="original-sole-tint" type="color" value="#ffffff"></label>
               </details>
+              <label>Base layer color <input id="original-base-layer" type="color" value="#3b4048"></label>
               <label>Iris color <input id="original-iris" type="color" value="#4a7a8c"></label>
               <details>
                 <summary>Skin under five light setups</summary>
@@ -933,8 +938,7 @@
               <p id="original-rig-status" role="status"></p>
             </details>
             <label>Sample animation <select id="original-motion"><option value="wave">Wave</option><option value="breathing-idle">Breathing idle</option></select></label>
-            <label><input id="original-thumbs" type="checkbox"> Model thumbs on the palms</label>
-            <label><input id="original-atlas" type="checkbox"> Generate skin UVs on GLB and binary FBX export</label>
+            <label><input id="original-atlas" type="checkbox" checked> Include skin UVs in GLB and binary FBX exports</label>
             <button id="original-create" type="button">Create rigged character</button>
             <p>Use Play to preview the sample animation. Export as a Sculta project to reopen it, or choose Binary FBX to keep the skeleton and animation.</p>
           </details>

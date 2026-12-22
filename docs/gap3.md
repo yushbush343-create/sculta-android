@@ -19,7 +19,7 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
 | 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | not started |
 | 9 | Detailed faces, eyes and mouths | 9, 10, 11, 12, 13, 15 | software criteria met, modelled teeth, gums and tongue; phone review open (see "Partial phases") |
-| 10 | Customizable body proportions | 4, 5 | complete — re-checked on the revised presets (see "Partial phases") |
+| 10 | Customizable body proportions | 4, 5 | complete on the old body; re-measure on the new base (see "Human base replaced") |
 | 11 | Scars, wrinkles and surface details | 16 (geometry part; texture part moves to Gap 4) | not started |
 | 12 | Basic clothing and damaged clothing | 24, 25 | software criteria met, shirt and trousers with damage; Studio and phone open (see "Partial phases") |
 | 13 | Optimized hair and hair cards (optional) | 17, 18, 19 (cards only) | optional; `generateCards` exists, not verified in this scope |
@@ -212,6 +212,35 @@ Limits:
 - Not run: Roblox Studio, a physical phone, an emulator, the native Rust suites.
 - Overbend past about 153–158 degrees is unchanged.
 - A garment is fitted when it is made. After reshaping the body, add it again. Its 48 bend shapes add memory on the phone, not yet measured there.
+
+### Human base replaced with an artist-made mesh (owner request, 2026-12-22)
+
+The lofted body looked wrong however well it passed its tests, so the owner asked for a new base. **Original character** now builds from MakeHuman's CC0 mesh, shape targets, rig weights and face pose units (commit `a8bc2d5`). None of MakeHuman's AGPL program code is used.
+
+- `scripts/bake-human.py` writes `assets/human/base.bin` (1.9 MB): T-pose, two detail levels (9,920 and 18,182 triangles), 11 body and 20 face shapes, joints, weights on the same 17 joints, 42 face bones, texture coordinates and shading masks.
+- `human.mjs` blends the shapes, resizes limbs along their bones and scales to the requested height. `human-hair.mjs` grows sculpted locks over the skull.
+- New controls: masculine to feminine, muscle, weight, detail and base layer color. The thumbs switch is gone because the hands are modelled.
+- Every body is a smoothed mannequin with a painted tank top and shorts.
+- Projects saved with the old body still open, because their geometry is stored. **Load settings** from an old body creates the new one; its hair-guide edits are dropped.
+- The old generator stays in the code for its tests and older tools. The editor no longer uses it.
+
+Evidence: `docs/gap3-evidence/human-base/bodies.png` and `faces.png`, old body at the left. Render again with `scripts/render-human.py`.
+
+Checks:
+
+- `npm run check`: 1,141/1,141, none skipped.
+- Chromium touch suites: 46 of 46 run passed, before the final data-file fix below. Five that use the human most were run again after it and pass. Expectations tied to the old mesh (eye patches, alpha hair cards, arm-span formula, triangle counts, two subdivision levels) were rewritten for the new one. `glb-import-touch.py` needs a fixture and was not run.
+- Blender 5.3.1 reopens the animated, expression and dressed exports. glTF validator: 0 errors, 1 warning on the expression export.
+- Debug APK: v2 signature and 16 KB alignment pass.
+- A render caught a chin tear when the mouth opened that the suite had missed. The baked face weights counted one bone more than once. `expressions never tear the skin` now covers it.
+
+Limits:
+
+- Phases 1, 3, 9 and 10 were accepted on the old body. Their joint-centre, lid-crease and proportion measurements have not been repeated on this one.
+- One subdivision level in the editor instead of two, because the base is denser.
+- Fingers and toes are modelled but move with the hand and foot. Teeth are plain strips.
+- Trousers can show a sliver of skin at the knee beyond about 100 degrees on heavy bodies.
+- Not run: Roblox Studio, a phone, an emulator, the native Rust suites.
 
 ## Original requirements
 

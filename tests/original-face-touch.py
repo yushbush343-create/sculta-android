@@ -135,7 +135,7 @@ try:
         doc = json.loads(glb[20:20 + header_size])
         expression = next(a for a in doc['animations'] if a['name'] == 'Expression')
         weights = {doc['nodes'][c['target']['node']]['name'] for c in expression['channels'] if c['target']['path'] == 'weights'}
-        assert {'Body', 'Sclera', 'Iris', 'Pupil', 'Cornea', 'Mouth', 'Teeth'} <= weights, weights
+        assert {'Body', 'Teeth', 'Lashes'} <= weights, weights
         body = next(n for n in doc['nodes'] if n.get('name') == 'Body')
         if atlas:
             primitive = doc['meshes'][body['mesh']]['primitives'][0]
@@ -153,7 +153,7 @@ try:
         if not legacy:
             assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
             assert 'Lips' not in weights
-            assert tuple(map(len, body['extras']['scultaLandmarks']['eyeRims'])) == (22, 22)
+            assert body['extras']['scultaRecipe']['spec']['base'] == 'human'
             names = doc['meshes'][body['mesh']].get('extras', {}).get('targetNames', [])
             # Phase 3 bend shapes: 8 directions x 3 angles per elbow and knee.
             bends = {f'Joint_bend_{j}_{k}_{a}' for j in ('elbow.L', 'elbow.R', 'knee.L', 'knee.R') for k in range(8) for a in (60, 105, 150)}

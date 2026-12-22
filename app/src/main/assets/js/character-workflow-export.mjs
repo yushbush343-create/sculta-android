@@ -17,7 +17,7 @@ function surface({ positions, indices, material, uvs, colors, name, scalpBase })
     roughness: material.roughness, metalness: material.metallic, side: material.transparent ? T.FrontSide : T.DoubleSide,
     opacity: material.opacity ?? 1, transparent: material.transparent ?? false, depthWrite: !material.transparent
   });
-  if(name==='Hair'&&uvs&&typeof document!=='undefined'){
+  if(name==='Hair'&&uvs&&!colors&&typeof document!=='undefined'){
     const image=document.createElement('canvas');
     image.width=scalpBase?64:32;image.height=scalpBase?128:64;
     const context=image.getContext('2d'),pixels=context.createImageData(image.width,image.height);

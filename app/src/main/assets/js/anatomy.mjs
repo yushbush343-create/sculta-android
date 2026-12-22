@@ -196,10 +196,10 @@ export function jointsFromMarks(marks, meshFit = null) {
 }
 
 // The Original Character guide is template data, not a measurement of a posed mesh.
-export function anatomyGuide(type,heightMeters,overrides={}){
+export function anatomyGuide(type,heightMeters,overrides={},measured=null){
   if(!Number.isFinite(heightMeters)||heightMeters<=.5||heightMeters>=2.6)
     throw new RangeError('Enter a valid height from 0.51 to 2.59 m.');
-  const marks=anatomyLandmarks(proportionControls(type,{...overrides,height:100}),heightMeters);
+  const marks=measured??anatomyLandmarks(proportionControls(type,{...overrides,height:100}),heightMeters);
   const rows=['crown','eye','chin','shoulder','chest','waist','crotch','knee','ankle','ground'].map(id=>{
     const point=marks[id]??marks[id+'.L'];
     return {id,y:point?.[1]??0,width:marks[id+'.L']?2*point[0]:2*(HALF_WIDTH[id]??0)*marks.height};

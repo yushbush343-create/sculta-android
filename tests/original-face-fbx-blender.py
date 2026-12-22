@@ -11,6 +11,8 @@ parts = {
     'Cornea': ('Blink L', 1),
     'Mouth': ('AA', .6),
 }
+if 'Lashes' in bpy.data.objects:  # the sculpted base
+    parts = {'Lashes': ('Blink L', 1), 'Teeth': ('AA', .6)}
 for name, (shape, maximum) in parts.items():
     keys = bpy.data.objects[name].data.shape_keys
     assert keys.animation_data.action and 'Expression' in keys.animation_data.action.name

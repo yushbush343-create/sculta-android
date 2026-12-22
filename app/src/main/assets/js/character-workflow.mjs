@@ -1,4 +1,6 @@
 import {buildMouthInterior} from './character-mouth-interior.mjs';
+import {BASE_LAYER,buildHuman} from './human.mjs';
+import {humanHair} from './human-hair.mjs';
 import {supportsBlink} from './character-lid-fit.mjs';
 import {copySpec} from './character-recipe.mjs';
 // Phase 60: original-character production workflow, end to end and without a desktop:
@@ -11,7 +13,7 @@ import { buildFacialGeometry, originalFaceLandmarks } from './character-face-geo
 import { tintSkinRegions, eyeMaterial, skinMaterial, teethMaterial, hexToLinearRgb } from './character-materials.mjs';
 import { editGuide, generateCards, growStrands } from './hair.mjs';
 import { buildScalpBase, scalpGroom } from './original-groom.mjs';
-import { bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
+import { HUMANOID, bindSkeleton, startRigSession, validateSkeleton } from './autorig.mjs';
 import { createRig } from './rigging-core.mjs';
 import { smoothWeights, toDense, toInfluences, vertexNeighbors } from './weights.mjs';
 import { createClip, createEditableTrack, sampleClip, setKeyCurve } from './animation-editor.mjs';
@@ -241,6 +243,16 @@ function characterSurfaces(spec) {
     name, attachment: 'head', material: { name, color: hexToLinearRgb(m.color), roughness: m.roughness, metallic: 0,
       opacity: m.opacity ?? 1, transparent: m.transparent ?? false }
   });
+  if (spec.base === 'human') {
+    // Vertex colors can only darken, so the skin material is bright enough for both the tone and the painted base layer.
+    const tone = hexToLinearRgb(skin.color), cloth = hexToLinearRgb(spec.baseLayer ?? BASE_LAYER);
+    const painted = (name, roughness) => surface(name, { color: '#ffffff', roughness });
+    return { materials: { skin, eyes, teeth }, parts: [
+      { name: 'Body', material: { name: 'Skin', color: tone.map((v, i) => Math.max(v, cloth[i])), roughness: skin.roughness, metallic: 0 } },
+      { name: 'Hair', material: { name: 'Hair', color: [1, 1, 1], roughness: .55, metallic: 0 } },
+      painted('Eyes', .22), painted('Teeth', .45), painted('Lashes', .8)
+    ] };
+  }
   return { materials: { skin, eyes, ...(spec.facialDetails && { teeth }) }, parts: [
     { name: 'Body', material: { name: 'Skin', color: hexToLinearRgb(skin.color), roughness: skin.roughness, metallic: 0 } },
     { name: 'Hair', material: { name: 'Hair', color: spec.hair?.color ? hexToLinearRgb(spec.hair.color) : [.16,.1,.06], roughness: .6, metallic: 0 } },
@@ -254,12 +266,25 @@ function characterSurfaces(spec) {
   ] };
 }
 
+// A person from the sculpted base in human.mjs. `loadHuman()` must have finished.
+function createHuman(s) {
+  const { materials, parts } = characterSurfaces(s);
+  const human = buildHuman({ ...s, skinColor: materials.skin.color, skinMaterial: parts[0].material.color });
+  const { group, mesh: hair } = humanHair(human.head, s.hair);
+  return {
+    spec: s, marks: human.marks, anatomyIssues: [], materials, groom: group, facePoints: human.facePoints,
+    fitted: { joints: human.joints, influences: human.influences },
+    meshes: [human.body, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => ({ ...parts[i], ...mesh }))
+  };
+}
+
 export function createCharacter(spec = {}) {
   spec=copySpec(spec);
   const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', facialDetails: true, ...spec, hair: { ...DEFAULT_HAIR, ...spec.hair } };
   if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
   if (!/^#[0-9a-f]{6}$/i.test(s.hair.color)) throw new RangeError('Hair color must be a #rrggbb color.');
   if (!(s.heightMeters > .5 && s.heightMeters < 2.6)) throw new RangeError('Height must be from 0.5 to 2.6 metres.');
+  if (s.base === 'human') return createHuman(s);
   const controls = proportionControls(s.bodyType, s.proportions), marks = anatomyLandmarks(controls, s.heightMeters);
   const problems = checkAnatomy(marks);
   if (problems.length) throw new RangeError(`These proportions are not human: ${problems[0]}`);
@@ -445,7 +470,15 @@ function centerArms(joints,{positions:p,indices}){
 }
 
 export function rigCharacter(character, { smooth = 2, joints } = {}) {
-  const body = character.meshes[0], session = startRigSession(body.positions);
+  const body = character.meshes[0];
+  if (character.fitted) {
+    // The sculpted base brings its own joints and hand-painted weights; a moved joint keeps the weights.
+    const fit = structuredClone(joints ?? character.fitted.joints), bad = validateSkeleton(fit, body.positions);
+    if (bad.length) throw new RangeError(`Rigging stopped: ${bad[0]}`);
+    const rig = createRig(HUMANOID.map(([id, parentId]) => ({ id, name: id, parentId, position: fit[id].map((v, i) => v - (parentId ? fit[parentId][i] : 0)) })));
+    return { ...character, rig, joints: fit, influences: character.fitted.influences };
+  }
+  const session = startRigSession(body.positions);
   // Generated characters carry anatomy landmarks; use them for proportion-
   // sensitive joints while retaining mesh-fit arm bend distribution (Phase 4).
   // Explicitly supplied joints still win.

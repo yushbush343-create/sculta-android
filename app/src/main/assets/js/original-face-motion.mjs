@@ -6,16 +6,17 @@ import { LOWER, TONGUE } from './character-mouth-interior.mjs';
 
 const eyes = new Set(['Sclera', 'Iris', 'Pupil', 'Cornea']);
 const mouth = new Set(['Lips', 'Mouth', 'Teeth']);
+const extra = new Set(['Eyes', 'Lashes']); // The sculpted base in human.mjs: eyeballs stay still, lashes follow the lids.
 const tag = 'scultaOriginalFaceDetail';
 
 export function markOriginalFaceDetail(part, name) {
-  if (eyes.has(name) || mouth.has(name)) part.userData[tag] = name;
+  if (eyes.has(name) || mouth.has(name) || extra.has(name)) part.userData[tag] = name;
 }
 
 export function ownsOriginalFaceDetail(body, part) {
   if (body.userData.scultaAnimationId !== 'original-character-body' || !part?.isMesh) return false;
   const kind=part.userData[tag];
-  if (!eyes.has(kind) && !mouth.has(kind)) return false;
+  if (!eyes.has(kind) && !mouth.has(kind) && !extra.has(kind)) return false;
   for (let parent=part.parent;parent;parent=parent.parent) if(parent===body)return true;
   return false;
 }
@@ -25,11 +26,23 @@ export function eachOriginalFaceDetail(body, handle) {
   if (body.userData.scultaAnimationId !== 'original-character-body') return;
   body.traverse(part => {
     const kind = part.userData[tag];
-    if (part.isMesh && (eyes.has(kind) || mouth.has(kind))) handle(part, kind);
+    if (part.isMesh && (eyes.has(kind) || mouth.has(kind) || extra.has(kind))) handle(part, kind);
   });
 }
 
-export function fitOriginalFaceDetails(body, marks, blinkTargets = []) {
+export function fitOriginalFaceDetails(body, marks, blinkTargets = [], ready = null) {
+  if (ready) {
+    eachOriginalFaceDetail(body, (part, kind) => {
+      if (!ready[kind] || part.geometry.attributes.position.count * 3 !== ready[kind][0].length) return;
+      const g = part.geometry.clone();
+      g.morphTargetsRelative = true;
+      g.morphAttributes.position = labels.map((name, i) => Object.assign(new Float32BufferAttribute(ready[kind][i], 3), { name }));
+      g.computeBoundingSphere();
+      part.geometry = g;
+      part.updateMorphTargets();
+    });
+    return;
+  }
   // A previous Sculta version produced the same seven meshes without the tag.
   // Retrofit only the complete generated set under this original rig's head.
   if (body.userData.scultaAnimationId === 'original-character-body') {

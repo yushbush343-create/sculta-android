@@ -27,7 +27,6 @@ try:
         page.wait_for_selector('.scene-item')
         page.select_option('#workspace', 'animate')
         page.tap('#original-character summary')
-        page.locator('#original-thumbs').check()
         page.on('dialog', lambda d: d.accept())
         page.tap('#original-create')
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
@@ -47,15 +46,15 @@ try:
             return orig.apply(this,args);
           };
         }""")
-        for level in ('1','2'):
+        for level in ('1',):
             page.tap('#level-add')
             expect(page.locator('#level-select')).to_have_value(level)
             print(level,page.inner_text('#level-stats'),flush=True)
         expect(page.locator('#level-add')).to_be_disabled()
         page.tap('#sculpt-undo')
-        expect(page.locator('#level-select')).to_have_value('1')
+        expect(page.locator('#level-select')).to_have_value('0')
         page.tap('#sculpt-redo')
-        expect(page.locator('#level-select')).to_have_value('2')
+        expect(page.locator('#level-select')).to_have_value('1')
         page.tap('#sculpt-mode-toggle')
         page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.saved=bytes;}}")
 
@@ -74,10 +73,10 @@ try:
         expect(page.locator('#toast')).to_contain_text('Opened project')
         rest.tap()
         page.tap('#sculpt-mode-toggle')
-        expect(page.locator('#level-select')).to_have_value('2')
-        for level in ('0','1','2'):
+        expect(page.locator('#level-select')).to_have_value('1')
+        for level in ('0','1'):
             page.select_option('#level-select',level)
-            expect(page.locator('#level-stats')).to_contain_text(['3,612','14,448','57,792'][int(level)])
+            expect(page.locator('#level-stats')).to_contain_text(['9,920','39,680'][int(level)])
             if directory:=os.getenv('SCULTA_LEVEL_PICS'):
                 stats=page.evaluate("""async () => {
                   const {levelsFor}=await import('/js/multires.mjs');
@@ -103,7 +102,7 @@ try:
         data = base64.b64decode(export('glb'))
         size = struct.unpack_from('<I',data,12)[0]
         doc = json.loads(data[20:20+size])
-        for name,count in [('Body',3612),('Body-rest-copy',57792)]:
+        for name,count in [('Body',9920),('Body-rest-copy',39680)]:
             node = next(n for n in doc['nodes'] if n.get('name')==name)
             primitive = doc['meshes'][node['mesh']]['primitives'][0]
             assert doc['accessors'][primitive['indices']]['count']==count*3
