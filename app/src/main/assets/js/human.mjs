@@ -423,13 +423,17 @@ const partly=([x,y,z,w],t)=>{const l=Math.hypot(x,y,z),a=Math.atan2(l,w)*t;retur
 // Action units of the source face rig, mixed into expressions. "L" is screen left, the character's right.
 const both=(n,v)=>({['Left'+n]:v,['Right'+n]:v}),lips=(n,v)=>({['MouthLeft'+n]:v,['MouthRight'+n]:v});
 export const PERFORMANCE=[
-  {RightUpperLidClosed:1,RightLowerLidUp:.35},{LeftUpperLidClosed:1,LeftLowerLidUp:.35},{...both('InnerBrowUp',1),...both('OuterBrowUp',1)},
-  {...lips('PullUp',.75),...lips('PullSide',.45),...both('CheekUp',.5)},{...lips('PullDown',.9),...both('BrowDown',.35)},{JawDrop:.8},
+  {RightUpperLidClosed:1,RightLowerLidUp:.35},{LeftUpperLidClosed:1,LeftLowerLidUp:.35},{...both('InnerBrowUp',.45),...both('OuterBrowUp',.8)},
+  {UpperLipStretched:.9,...both('CheekUp',.6),NasolabialDeepener:.4,...both('LowerLidUp',.35)},{...lips('PullDown',.9),lowerLipUp:.5,...both('BrowDown',.55),...both('InnerBrowUp',.2)},{JawDrop:.8},
   {...lips('PullSide',.7),JawDrop:.12,lowerLipDown:.35,UpperLipUp:.3},{LipsKiss:.9,JawDrop:.3},{lowerLipUp:.3,lowerLipBackward:.5,UpperLipBackward:.5},{...lips('PullDown',.25)}
 ];
+// "EyeDown/lids" leaves the eyeball itself alone.
 export function facePose(mix){
   const {bones,units}=base.face,out=bones.map(()=>[0,0,0,1]);
-  for(const [name,v] of Object.entries(mix)) for(const [b,q] of Object.entries(units[name]??{})) out[b]=times(partly(q,v),out[b]);
+  for(const [name,v] of Object.entries(mix)){
+    const [unit,only]=name.split('/');
+    for(const [b,q] of Object.entries(units[unit]??{})) if(!only||!bones[b].startsWith('eye.')) out[b]=times(partly(q,v),out[b]);
+  }
   return out;
 }
 // Where each face bone carries a point, for one pose.
@@ -470,6 +474,30 @@ export function humanExpressions(spec,mixes=PERFORMANCE){
     if(beard) out.Beard.push(pinnedDelta(beard,d));
   }
   return out;
+}
+
+// The bones that carry these expressions and how every face mesh hangs on them: rows of [bone, share], the rest stays with the head.
+export function faceRig(spec,mixes){
+  const shape=shapePoints(spec),{p,read,row}=shape,{arrays:a,face}=base,mapped=Boolean(spec.surface),moves=new Set();
+  for(const mix of mixes) facePose(mix).forEach(([x,y,z],i)=>{if(Math.hypot(x,y,z)>1e-5) moves.add(i);});
+  const used=[...moves].sort((x,y)=>x-y),up=b=>{while(b>=0&&!moves.has(b)) b=face.parents[b];return b<0?-1:used.indexOf(b);};
+  const pinned=(pins,shares,whole)=>v=>{
+    const sum=new Map();
+    for(let k=0;k<3;k++) for(let q=4*pins[3*v+k];q<4*pins[3*v+k]+4;q++){const w=a.faceWeights[q]/255*shares[3*v+k]/whole,b=w?up(a.faceJoints[q]):-1;if(b>=0) sum.set(b,(sum.get(b)??0)+w);}
+    return [...sum];
+  };
+  const skin=v=>{const sum=new Map();for(let k=4*v;k<4*v+4;k++){const w=a.faceWeights[k]/255,b=w?up(a.faceJoints[k]):-1;if(b>=0) sum.set(b,(sum.get(b)??0)+w);}return [...sum];};
+  const all=(count,rowOf)=>Array.from({length:count},(_,v)=>rowOf(v)),rows={Body:level(spec.detail??'game',mapped).ids.map(skin)},jaw=used.indexOf(face.bones.indexOf('jaw'));
+  if(mapped){
+    const mouth=wearFile('mouth').arrays.lower;
+    rows.Teeth=all(mouth.length,v=>jaw>=0&&mouth[v]?[[jaw,mouth[v]/255]]:[]);
+    rows.Lashes=faceFiles(spec).flatMap(f=>all(f.arrays.pins.length/3,pinned(f.arrays.pins,f.arrays.weights,4096)));
+  }else{
+    rows.Teeth=[...part(p,'teeth').ids,...part(p,'tongue').ids].map(skin);
+    rows.Lashes=[...part(p,'lashes').ids.map(skin),...all(a.browPins.length/3,pinned(a.browPins,a.browWeights,1))];
+  }
+  if(spec.beard?.id){const f=wearFile(spec.beard.id);rows.Beard=all(f.arrays.pins.length/3,pinned(f.arrays.pins,f.arrays.weights,4096));}
+  return {bones:used.map(i=>({id:face.bones[i],parent:up(face.parents[i]),at:read(row(face.bones[i]))})),rows,pose:mix=>{const pose=facePose(mix);return used.map(i=>pose[i]);}};
 }
 
 // The artist's UV map, one pair per triangle corner, or null once the topology no longer matches.

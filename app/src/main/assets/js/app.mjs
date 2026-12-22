@@ -739,6 +739,7 @@ function checkExport(show=true) {
   const studio=format==='roblox';
   const binary=format==='binaryfbx';
   el('studio-clip-row').hidden=!studio&&!binary;
+  el('face-bones-row').hidden=!studio&&!binary||!viewport?.facesForBones().length;
   el('binary-options').hidden=!binary;
   el('preflight').open=show;
   const out=el('export-report');
@@ -754,7 +755,7 @@ function checkExport(show=true) {
     out.textContent='Scene checks cover GLB, Studio checks and FBX.';
     return;
   }
-  const report=preflight(viewport,format,(studio||binary)?clip.value:'');
+  const report=preflight(viewport,format,(studio||binary)?clip.value:'',!el('face-bones-row').hidden&&el('face-bones').checked);
   const previous=clip.value;
   clip.replaceChildren(new Option('All clips',''),...(report.animations||[]).map(a=>new Option(a.name,a.name)));
   if([...clip.options].some(o=>o.value===previous)) clip.value=previous;
@@ -777,7 +778,12 @@ el('check-export').onclick=async()=>{
   } finally { el('check-export').disabled=false; }
 };
 el('studio-clip').onchange=()=>checkExport();
-el('export-format').addEventListener('change',()=>checkExport(['fbx','binaryfbx','roblox'].includes(el('export-format').value)));
+el('export-format').addEventListener('change',()=>{
+  // Shape keys stay the default for FBX, which also goes to Blender and other tools.
+  el('face-bones').checked=el('export-format').value==='roblox';
+  checkExport(['fbx','binaryfbx','roblox'].includes(el('export-format').value));
+});
+el('face-bones').onchange=()=>checkExport();
 
 async function exportModel() {
   if (!session) return;
@@ -789,6 +795,7 @@ async function exportModel() {
     let bytes;
     let checked;
     viewport?.finishWeightPaint();
+    const faceBones=el('face-bones').checked&&Boolean(viewport?.facesForBones().length);
     if(['glb','fbx'].includes(format)&&viewport?.modelRoot) {
       checked=checkExport(studio||format==='fbx'||el('preflight').open);
       if(checked.errors.length) throw Error(checked.errors[0]);
@@ -798,13 +805,14 @@ async function exportModel() {
       bytes=viewport.exportSelectedQuadObj();
     }else if(studio || (format==='glb'&&viewport?.modelRoot)) {
       if(!viewport?.modelRoot) throw Error('Build a scene to use Studio checks.');
-      bytes=await viewport.exportEditedGlb({studio,selected:studio?el('studio-clip').value:''});
+      bytes=await viewport.exportEditedGlb({studio,selected:studio?el('studio-clip').value:'',faceBones:studio&&faceBones});
     } else if (format === 'fbx') {
       if (!viewport?.modelRoot) throw new Error('Build or import a model in the 3D viewport before exporting FBX.');
-      bytes = binary?binaryFbx(viewport.modelRoot,checked.animations,{
+      const write=clips=>binaryFbx(viewport.modelRoot,clips,{
         axis:el('fbx-axis').value,scale:el('fbx-scale').valueAsNumber,
         selected:el('studio-clip').value,rename:el('fbx-name').value
-      }):viewport.exportFbxBytes();
+      });
+      bytes = !binary?viewport.exportFbxBytes():await viewport.atRest(()=>faceBones?viewport.withFaceBones(checked.animations,write):write(checked.animations));
     } else if (format === 'scultaproject') {
       bytes = await projectFile();
     } else if (viewport?.hasEdits) {

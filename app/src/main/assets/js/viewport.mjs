@@ -21,6 +21,7 @@ import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis,validVolumeSpread,validAutoVolume} from './limb.mjs';
 import {keepFilePictures,keepPictures,sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
 import {firstCopies,joinedNormals} from './seams.mjs';
+import {canMoveOnBones,faceToBones} from './person-face.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -4352,12 +4353,50 @@ export class ScultaViewport {
     return output;
   }
 
-  exportEditedGlb(options) {
+  // Bodies whose expressions can play in Roblox.
+  facesForBones() {
+    const list=[];
+    this.modelRoot?.traverse(m=>{if(canMoveOnBones(m)) list.push(m);});
+    return list;
+  }
+  // Runs `write` with every rig in its rest pose. A file for Roblox must not rest in the middle of a gesture.
+  async atRest(write) {
+    const kept=[],playing=this.animationPlaying;
+    this.animationPlaying=false;
+    for(const [mesh,state] of this.riggedMeshes){
+      for(const bone of mesh.skeleton.bones) kept.push([bone,bone.position.clone(),bone.quaternion.clone(),bone.scale.clone()]);
+      for(const {id,restTransform:{position,quaternion,scale}} of state.rig.bones){
+        const bone=state.bones.get(id);
+        bone.position.fromArray(position);bone.quaternion.fromArray(quaternion);bone.scale.fromArray(scale);
+      }
+      driveFollowers(state.followers);
+    }
+    this.modelRoot.updateMatrixWorld(true);
+    try { return await write(); } finally {
+      for(const [bone,position,quaternion,scale] of kept){bone.position.copy(position);bone.quaternion.copy(quaternion);bone.scale.copy(scale);}
+      this.modelRoot?.updateMatrixWorld(true);
+      this.animationPlaying=playing;
+    }
+  }
+  // Runs `write` with the expressions of these clips on bones, then puts the shape keys back.
+  async withFaceBones(animations, write) {
+    const root=this.modelRoot;
+    for(const body of this.facesForBones()) await prepareHuman(body.userData.scultaRecipe.spec);
+    if(root!==this.modelRoot) throw Error('Scene changed. Retry export.');
+    const face=faceToBones(root,animations);
+    try { return await write(face.clips); } finally { face.restore(); }
+  }
+
+  exportEditedGlb(options={}) {
     // Export temporarily removes overlays. Keep concurrent saves from sharing that window.
     const root=this.modelRoot;
     const task=(this.exportQueue ?? Promise.resolve()).then(() => {
       if(root!==this.modelRoot) throw Error('Scene changed. Retry export.');
-      return this.encodeGlb(options);
+      if(!options.studio) return this.encodeGlb(options);
+      if(!options.faceBones) return this.atRest(()=>this.encodeGlb(options));
+      const {animations,errors}=preflight(this,'roblox',options.selected);
+      if(errors.length) throw Error(errors.join(' '));
+      return this.atRest(()=>this.withFaceBones(animations,clips=>this.encodeGlb({...options,clips})));
     });
     this.exportQueue=task.then(()=>{},()=>{});
     return task;
@@ -4365,10 +4404,11 @@ export class ScultaViewport {
 
   captureStripDraft() { return captureStripDraft(THREE,this.stripDraft); }
 
-  async encodeGlb({ project = false, studio=false, selected='', stripSources=[] } = {}) {
+  async encodeGlb({ project = false, studio=false, selected='', stripSources=[], clips=null } = {}) {
     this.finishWeightPaint();
     const report=project?null:preflight(this,studio?'roblox':'glb',selected);
     if(report?.errors.length) throw Error(report.errors.join(' '));
+    if(clips) report.animations=clips;
     if (!this.modelRoot) throw new Error('Build a model before exporting.');
     this.modelRoot.updateMatrixWorld(true);
     // Viewport-only overlays (including sculpt masks) must never become model geometry.

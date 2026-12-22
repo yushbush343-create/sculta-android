@@ -2,6 +2,8 @@ import {preserveLidArea,blinkOffset,blinkWeight,closingDepth,seamClosure} from '
 import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
 
 export const labels=['Blink L','Blink R','Lift brows','Grin','Frown','AA','EE','OH','MBP','Smile jaw correction'];
+// Slots of the fitted shapes on a mesh: the ten above, then the wider set of a generated person where it was added.
+export const fittedSlots=perf=>perf?[...labels.map((_,i)=>perf.start+i),...Array.from({length:perf.more?.count??0},(_,i)=>perf.more.start+i)]:[];
 export function validPoints(m){
   if(!['left','right','mouth'].every(k=>Array.isArray(m?.[k])&&m[k].length===3&&
     m[k].every(x=>Number.isFinite(x)&&Math.abs(x)<1e8))) return false;

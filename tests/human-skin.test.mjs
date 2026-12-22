@@ -14,6 +14,14 @@ test('unchanged detail gives exactly the chosen skin tone, on every tone',()=>{
   }
 });
 
+test('bright spots on fair skin keep its hue instead of clipping towards green',()=>{
+  for(const tone of ['#f2d3c2','#ead0c4','#c18a62']) for(const up of [15,35,60]){
+    const bright=flat(DETAIL+up),{color}=skinPixels(maps({ratios:[1,2,3,4].map(()=>bright)}),{tone}),[r,g,b]=pixel(color).map(v=>linear(v/255)),t=hex(tone);
+    assert.ok(Math.abs(r/g/(t[0]/t[1])-1)<.04&&Math.abs(b/g/(t[2]/t[1])-1)<.04,`${tone} +${up} became ${pixel(color)}`);
+    assert.ok(g>t[1]*1.004,`${tone} +${up} did not get brighter`);
+  }
+});
+
 test('the base layer always covers its area, whatever the skin maps hold',()=>{
   const half=flat(0);for(let i=0;i<S*S/2;i++) half[4*i]=255;
   const noisy=flat(0);for(let i=0;i<noisy.length;i++) noisy[i]=(i*97)%256;

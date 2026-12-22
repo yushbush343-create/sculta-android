@@ -1,6 +1,6 @@
 import {eachOriginalFaceDetail} from './original-face-motion.mjs';
 import { bakeAnimationKeys } from './animation-core.mjs';
-import {validPoints,labels} from './performance-face.mjs';
+import {fittedSlots,validPoints,labels} from './performance-face.mjs';
 import {volumeWeight,autoVolumeWeights,autoVolumeNames,withClothes,MAX_SHAPES} from './limb.mjs';
 import {sampleRigPose} from './rigging-core.mjs';
 import {followerTracks} from './followers.mjs';
@@ -43,8 +43,12 @@ export function validate(data,count) {
   if(!count||count>MAX_SHAPES||!Array.isArray(data.recipes)||data.recipes.length!==count) fail();
   const perf=data.performance;
   if(perf!==undefined&&(!validPoints(perf?.points)||!Number.isInteger(perf.start)||perf.start<0||perf.start+labels.length>count)) fail();
+  const more=perf?.more;
+  if(more!==undefined&&(!Number.isInteger(more?.start)||!Number.isInteger(more.count)||more.count<1||more.start<0||more.start+more.count>count||
+     more.start<perf.start+labels.length&&more.start+more.count>perf.start)) fail();
+  const fitted=new Set(fittedSlots(perf));
   for(const [i,recipe] of data.recipes.entries()) {
-    if(perf&&i>=perf.start&&i<perf.start+labels.length){
+    if(fitted.has(i)){
       if(!Array.isArray(recipe)||recipe[0]!=='performance'||!Array.isArray(recipe[4])) fail();
       continue;
     }
@@ -164,7 +168,8 @@ export function clips(view) {
       }else key(m, values => values);
       const performance = faces.get(m)?.performance;
       if (performance) eachOriginalFaceDetail(m, part => {
-        if (part.morphTargetInfluences?.length === labels.length) key(part, values => values.slice(performance.start, performance.start+labels.length));
+        const slots=fittedSlots(performance);
+        if (part.morphTargetInfluences?.length === slots.length) key(part, values => slots.map(i => values[i]));
       });
     }
   });

@@ -8,6 +8,8 @@ Needs numpy, scipy, opencv, bpy (ray casts) and node. Only CC0 data is read, no 
 import glob, json, os, re, shutil, struct, subprocess, sys, tempfile
 import numpy as np
 import cv2
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT + '/scripts')
 from human import rig, textures as tx, wear
@@ -126,13 +128,21 @@ def blob(c, r): return np.exp(-(np.linalg.norm((base - c) / r, axis=1)) ** 2)
 eye, jaw = J0['eye.L'], J0['jaw']; tip = base[body][np.argmax(np.where(np.abs(base[body][:, 0]) < .1, base[body][:, 2], -9))]; flush = blob(tip, .22) * .9
 for s in (1, -1): flush = np.maximum(flush, np.maximum(blob([s * .47, (eye[1] + tip[1]) / 2 - .12, tip[2] - .55], [.24, .22, .4]), .8 * np.clip((np.abs(base[:, 0]) - .74) * 6, 0, 1) * (np.abs(base[:, 1] - eye[1] + .1) < .5) * (np.abs(base[:, 0]) < 1.3)))
 masks[:, 4] = flush
+# The mouth cavity has an island of its own on the UV map. Rays leave it between the lips, so occlusion alone would paint it as lit skin.
+join = coo_matrix((np.ones(2 * len(tcorner)), (np.r_[tcorner[:, 0], tcorner[:, 1]], np.r_[tcorner[:, 1], tcorner[:, 2]])), shape=(len(VT),) * 2); island = connected_components(join, directed=False)[1][tcorner[:, 0]]
+deep = np.argmin(np.abs(VT[tcorner].mean(1) - [.875, .92]).sum(1)); cavity = island == island[deep]; rim = np.intersect1d(tri[cavity], tri[~cavity]); inner = np.setdiff1d(tri[cavity], tri[np.isin(tri, rim).any(1)])  # the ring at the lips stays skin
+masks[inner, 0] = 1; masks[np.unique(tri[cavity]), 4] = 0; print('mouth cavity', cavity.sum(), 'triangles')
 hem, armpit, neckline = J0['upperleg01.L'][1] - 1.9, J0['upperarm01.L'][1] - .75, J0['neck01'][1] - .1
 def layer_field(P):
     """A fitted tank top and shorts, so no generated body is ever bare. Positive inside."""
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; limit = 1.42 + np.clip((armpit - y) * 2.5, 0, 4); scoop = np.where(z > 0, .95, .5)
     return np.minimum(np.minimum(y - hem, limit - x), (np.hypot(x / .92, np.minimum(y - neckline, 0) / scoop) - 1) * .8)
 rows = {'base': base, 'normals': normals, 'masks': masks, 'W': W, 'FW': FW, 'full': (rig_names := rig.weights(src, sys.argv[2]))[1], 'light': rig.light(src), **{'shape:' + n: d for n, d in SHAPES.items()}}
-rig_names = rig_names[0]; layer = np.where(np.abs(layer_field(base)) < .06, 0, layer_field(base))
+rig_names = rig_names[0]
+# The teeth hang from the head and the jaw alone, so nothing else may pull the skin around them.
+for k, names in (('full', rig_names), ('light', rig.LIGHT)):
+    v = np.unique(tri[cavity]); m = rows[k][v] * np.isin(names, ['head', 'jaw']); rows[k][v] = m / m.sum(1, keepdims=True)
+layer = np.where(np.abs(layer_field(base)) < .06, 0, layer_field(base))
 
 def cut(tris, uv, level, snap):
     """Split triangles along the hem; new points are blends of two old ones, so every shape still fits."""

@@ -1,6 +1,6 @@
 // Fitted performance shapes for the separate, head-bound facial detail meshes.
 import { Float32BufferAttribute } from '../vendor/three/build/three.module.js';
-import { labels } from './performance-face.mjs';
+import { fittedSlots, labels } from './performance-face.mjs';
 import { faceDepth } from './character-face-geometry.mjs';
 
 // Lower-jaw line (in head heights) and tongue color of the mouth interior in projects saved with the first generated body.
@@ -28,13 +28,13 @@ export function eachOriginalFaceDetail(body, handle) {
   (body.parent ?? body).traverse(part => { if (ownsOriginalFaceDetail(body, part)) handle(part, part.userData[tag]); });
 }
 
-export function fitOriginalFaceDetails(body, marks, blinkTargets = [], ready = null) {
+export function fitOriginalFaceDetails(body, marks, blinkTargets = [], ready = null, names = labels) {
   if (ready) {
     eachOriginalFaceDetail(body, (part, kind) => {
       if (!ready[kind] || part.geometry.attributes.position.count * 3 !== ready[kind][0].length) return;
       const g = part.geometry.clone();
       g.morphTargetsRelative = true;
-      g.morphAttributes.position = labels.map((name, i) => Object.assign(new Float32BufferAttribute(ready[kind][i], 3), { name }));
+      g.morphAttributes.position = names.map((name, i) => Object.assign(new Float32BufferAttribute(ready[kind][i], 3), { name }));
       g.computeBoundingSphere();
       part.geometry = g;
       part.updateMorphTargets();
@@ -156,9 +156,9 @@ function eyePatchCenters(src) {
 
 export function syncOriginalFaceDetails(body, performance) {
   if (!performance) return;
-  const values = body.morphTargetInfluences?.slice(performance.start, performance.start + labels.length);
-  if (values?.length !== labels.length) return;
+  const slots = fittedSlots(performance), values = slots.map(i => body.morphTargetInfluences?.[i]);
+  if (values.some(v => v === undefined)) return;
   eachOriginalFaceDetail(body, part => {
-    if (part.morphTargetInfluences?.length === labels.length) part.morphTargetInfluences = values.slice();
+    if (part.morphTargetInfluences?.length === slots.length) part.morphTargetInfluences = values.slice();
   });
 }

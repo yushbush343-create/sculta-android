@@ -1,5 +1,5 @@
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
-import {bindActing,syncActing} from './acting.mjs';
+import {bindActing,keyGaze,look,syncActing} from './acting.mjs';
 import {correct} from './performance-face.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {active,faces,sample,shape,validate} from './morph.mjs';
@@ -144,13 +144,14 @@ export function bindFace(getView,notify,save) {
       else {
         check(c,'Add a shape first.');
         const time=v.animationCurrentTime;
-        if(op==='zero') m.morphTargetInfluences.fill(0);
+        if(op==='zero'){m.morphTargetInfluences.fill(0);look(v,0,0);}
         if(op==='key'||op==='remove') {
           const next=c.keyframes.filter(k=>Math.abs(k.time-time)>.005);
           if(op==='key') next.push({time,values:m.morphTargetInfluences.slice()});
           else check(next.length<c.keyframes.length,'Move the playhead to a facial key first.');
           check(next.length<=1000,'Clip key limit reached.');
           c.keyframes=next.sort((a,b)=>a.time-b.time);
+          keyGaze(v,time,op==='remove');
         }
         if(op==='copy') {
           clipboard={labels:names(m),clip:structuredClone(c)};

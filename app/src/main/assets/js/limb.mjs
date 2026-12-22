@@ -250,7 +250,7 @@ export function onlyAutoVolumes(mesh){
 }
 export const CORRECTIVE_RECIPE=()=>['corrective',0,0,0,[0,0,0]];
 // Shapes per mesh: up to 16 authored or facial shapes, plus bend correctives.
-export const MAX_SHAPES=128,MAX_AUTHORED_SHAPES=16;
+export const MAX_SHAPES=128,MAX_AUTHORED_SHAPES=48;
 
 // A body and the clothes worn on the same bones share one set of bend weights.
 export function withClothes(mesh){

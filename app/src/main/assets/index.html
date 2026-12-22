@@ -73,6 +73,7 @@
     <details class="sculpt-panel" id="preflight">
       <summary>Export checks</summary>
       <label id="studio-clip-row" hidden>Animation clip <select id="studio-clip"></select></label>
+      <label id="face-bones-row" hidden><input type="checkbox" id="face-bones" checked> Put expressions on bones. Roblox plays bones and ignores shape keys.</label>
       <div id="binary-options" hidden>
         <label>Up axis<select id="fbx-axis"><option>Y</option><option>Z</option></select></label>
         <label>Size multiplier<input id="fbx-scale" type="number" min="0.001" max="1000" step="any" value="1"></label>
@@ -1107,13 +1108,22 @@
             <button id="acting-fit">Fit expressions</button>
             <button id="acting-focus">Frame face</button>
             <p id="acting-status" role="status"></p>
+            <div id="acting-gaze" hidden>
+              <label>Look right to left <input type="range" id="acting-side" min="-100" max="100" value="0"><output></output></label>
+              <label>Look down to up <input type="range" id="acting-rise" min="-100" max="100" value="0"><output></output></label>
+            </div>
             <div id="acting-controls" hidden>
               <div id="acting-sliders"></div>
               <label>Speech shape <select id="acting-speech">
                 <option>Rest</option><option>AA</option><option>EE</option><option>OH</option><option>MBP</option>
               </select></label>
               <button id="acting-blink">Key blink · 230 ms</button>
-              <p>Use Key expression below to record a mix. The smile correction follows Grin and AA together.</p>
+              <p>Use Key expression below to record a mix and the gaze. The smile correction follows Grin and AA together.</p>
+              <details id="acting-more" hidden>
+                <summary>More expressions</summary>
+                <button id="acting-widen">Add 20 more expressions</button>
+                <div id="acting-wide"></div>
+              </details>
               <button id="acting-audio">Load WAV guide</button>
               <button id="acting-bake">New clip from volume</button>
               <button id="acting-clear">Detach audio</button>

@@ -27,7 +27,7 @@ export function skinPixels({ratios,heights,area,zoneA,zoneB,zoneC,size},o={}){
   const f=clamp(o.figure??0),lines=Math.max(age,wrinkles),light=ease(.02,.45,luma(...tone)),chroma=mix(.3,.62,light),seed=o.seed??1;
   const w=[(1-f)*(1-age),f*(1-age),(1-f)*age,f*age],hw=[(1-f)*(1-lines),f*(1-lines),(1-f)*lines,f*lines];
   const n=size*size,color=new Uint8ClampedArray(n*4),normal=new Uint8ClampedArray(n*4),rough=new Uint8ClampedArray(n*4),height=new Float32Array(n),fine=512/size;
-  const lipBase=[.80,.52,.50].map((v,c)=>mix(1,v,mix(.5,1,light))*lip[c]),under=tint=>tone.map((v,c)=>mix(v,[.62,.36,.27][c],.45*(1-light))*tint[c]),palmBase=under(palm),soleBase=under(sole),plainLip=lip.every(v=>v===1);
+  const knee=Math.max(.7,...tone),lipBase=[.80,.52,.50].map((v,c)=>mix(1,v,mix(.5,1,light))*lip[c]),under=tint=>tone.map((v,c)=>mix(v,[.62,.36,.27][c],.45*(1-light))*tint[c]),palmBase=under(palm),soleBase=under(sole),plainLip=lip.every(v=>v===1);
   for(let i=0,q=0;i<n;i++,q+=4){
     const x=i%size*fine,y=Math.floor(i/size)*fine,layer=o.dressed?zoneC[q+2]/255:area[q]/255,lips=area[q+1]/255,nail=area[q+2]/255,shade=zoneA[q]/255,flush=zoneA[q+1]/255,hand=zoneA[q+2]/255,crown=zoneB[q]/255,beard=zoneB[q+1]/255,crease=zoneB[q+2]/255,foot=zoneC[q]/255,socket=zoneC[q+1]/255;
     let r=0,g=0,b=0,h=0;
@@ -53,6 +53,9 @@ export function skinPixels({ratios,heights,area,zoneA,zoneB,zoneC,size},o={}){
     if(grime){const s=noise(x*.03,y*.03,seed+1)*.5+noise(x*.11,y*.11,seed+2)*.3+noise(x*.4,y*.4,seed+3)*.2,t=ease(.62-.35*grime,.86-.2*grime,s+shade*.25)*grime*.75;cr=mix(cr,.045,t);cg=mix(cg,.034,t);cb=mix(cb,.024,t);}
     // Enclosed skin, such as the mouth and eye sockets, falls to near black.
     const inside=1-.85*ease(.86,.97,shade),dim=Math.min(.55,shade)*.75*(1-lips*.6);cr*=inside*(1-dim*.42);cg*=inside*(1-dim*.58);cb*=inside*(1-dim*.62);
+    // Highlights in the detail roll off with their hue. Clipping one channel would turn fair skin green.
+    const top=Math.max(cr,cg,cb);
+    if(top>knee){const k=(knee+(1-knee)*(1-Math.exp((knee-top)/(1-knee))))/top;cr*=k;cg*=k;cb*=k;}
     const weave=.93+.07*((x*2&1)^(y*2&1))+.05*(grain-.5),cover=layer,fold=1-shade*.5;
     cr=mix(cr,cloth[0]*weave*fold,cover);cg=mix(cg,cloth[1]*weave*fold,cover);cb=mix(cb,cloth[2]*weave*fold,cover);
     color[q]=byte(cr);color[q+1]=byte(cg);color[q+2]=byte(cb);color[q+3]=255;

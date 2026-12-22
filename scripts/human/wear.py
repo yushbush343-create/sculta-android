@@ -173,8 +173,9 @@ def prepare(fitter, assets, name, path, gender, opt):
             lower.append(np.round(flag * 255).astype(np.uint8))
         n = len(a['p']); a = {**a, **{k: np.concatenate([a[k], b[k]]) for k in ('p', 'pin', 'w', 'd')}, 'uv': np.concatenate([a['uv'] * [.5, 1], b['uv'] * [.5, 1] + [.5, 0]]), 't': np.concatenate([a['t'], b['t'] + n]), 'lower': np.concatenate(lower)}
         sheet = np.concatenate([tx.small(tx.read(image(folder)), 512), tx.small(tx.read(image(assets + os.path.dirname(opt['join']))), 512)], 1); 
+        # The arch is a little too wide and too far forward for these lips: a grin while speaking pulled them behind the teeth.
         # Deeper inside is darker, and the tongue lies a little lower and further back.
-        tongue = np.arange(len(a['p'])) >= n; move = np.where(tongue[:, None], [0, -.05, -.05], 0); a['p'] = a['p'] + move; a['d'] = a['d'] + move
+        tongue = np.arange(len(a['p'])) >= n; move = np.where(tongue[:, None], [0, -.05, -.08], [0, 0, -.03]) + a['p'] * [-.09, 0, 0]; a['p'] = a['p'] + move; a['d'] = a['d'] + move
         z, on = tx.raster((a['uv'] * [1, .5] + [0, 0])[a['t']], a['p'][a['t']][:, :, 2:3], 1024); z = tx.bleed(z, on, 30)[:512, :, 0]; dark = np.clip((z - .72) / .62, 0, 1); sheet = np.clip(sheet * (.22 + .78 * dark * dark * (3 - 2 * dark))[:, :, None], 0, 255).astype(np.uint8)
         a['out'] = {'': (sheet, 84)}; a['sheet'] = sheet; return a
     if kind in ('brow', 'lash'):

@@ -21,10 +21,10 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.09 Skull | partial | Seven skull and six jaw sliders; landmark comparison open |
 | G3.10 Facial geometry | verified | Alae, lids, lips, ears, folds from the artist base; close-ups reviewed |
 | G3.11 Facial morphs | partial | 35 two-way sliders and 18 uneven ones; full sweep open |
-| G3.12 Eyes | partial | Iris, pupil, cornea, lids; blink closes on 240 random and extreme eyes; gaze limits open |
-| G3.13 Oral anatomy | partial | Separate teeth in both arches, gums, palate, tongue, jaw; speech poses open |
+| G3.12 Eyes | verified | Iris, pupil, cornea, lids; blink closes on 240 random and extreme eyes; gaze stops at 26° sideways, 15° up, 20° down and the lids follow |
+| G3.13 Oral anatomy | verified | 32 separate teeth, gums, palate, tongue, jaw; eleven mouth poses on four faces show no tooth through a lip and no tongue through a tooth |
 | G3.14 Extremities | verified | Every finger joint and the toes bend; nails and creases in the maps |
-| G3.15 Expressions | partial | Ten shapes, keyed and exported; wider set and gaze open |
+| G3.15 Expressions | verified | Ten base shapes, 20 more and four for the lids, plus gaze, all keyed and exported ([sheet](gap3-evidence/people/expressions.jpg)) |
 | G3.16 Skin | verified | Tone, pores, wrinkles, flush, stubble, freckles, grime, roughness and normals at 512 and 1024 |
 | G3.17–19 Hair | partial | 15 card styles, locks, brows, lashes; scalp strands, tools and beards open |
 | G3.20 Hair motion | untested | |
@@ -35,7 +35,7 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.25 Fitting | verified | Under 0.8% of cloth points below visible skin on six bodies; layers, looseness, damage |
 | G3.26 Cloth | partial | Earlier PBD cloth; XPBD comparison open |
 | G3.27 Mobile interface | partial | One panel at 390 px, touch-tested; every tool open |
-| G3.28 Interoperability | partial | GLB and FBX equal the app within 0.001 mm in Blender 5.3.1; Khronos validator 0 errors; Roblox face open |
+| G3.28 Interoperability | partial | GLB and FBX equal the app within 0.001 mm in Blender 5.3.1; Khronos validator 0 errors; expressions convert to bones for Roblox; hair and cloth motion open |
 | G3.29 Production review | partial | [Eight clothed presets](gap3-evidence/people/presets.jpg); matched views and videos open |
 | G3.30 Final validation | partial | Debug build passes; release build and emulator open |
 
@@ -53,6 +53,34 @@ Faults found by running every suite, and fixed with a test first:
 - Two community pieces were removed because their own file header contradicts the CC0 in the pack index. One dress was removed because its halves do not meet.
 
 Evidence: `npm run check` 1,070/1,070, 48 touch suites in Chromium at 390 × 844 with software rendering (`glb-import` needs a fixture path and was not part of the run), Blender 5.3.1 `tests/person-blender.py`, Khronos validator 0 errors, Android unit tests 6/6 and `assembleDebug`. Rust suites were not repeated because no Rust changed. Not run: emulator, phone, Roblox Studio.
+
+### Faces that act, and that Roblox can play (2026-12-22)
+
+What changed for the artist: "Add 20 more expressions" on a generated person, two sliders for where the eyes look, and a "Face on bones" switch in the export panel. Roblox plays bones and ignores shape keys, so with that switch every expression is baked onto up to 48 small bones below the head.
+
+[All expressions and gaze directions](gap3-evidence/people/expressions.jpg), rendered with the app's own three.js.
+
+| Check | Result |
+|---|---|
+| Face on bones against shape keys, Blender 5.3.1, GLB and FBX | mean distance at most 0.30 mm on a key and 0.60 mm between keys, worst single point 3.2 mm |
+| Shape-key FBX against the app | 0.001 mm |
+| Teeth against lips, four faces, eleven mouth poses | none through a lip (test allows two of about 1,360 rays) |
+| Tongue against teeth, three faces, seven poses | no crossing |
+| Roblox GLB | 4.6 MB, four bones per point, Khronos validator 0 errors |
+
+Faults fixed on the way:
+
+- The smile was a pout with raised corners, and while speaking the upper teeth came 2 to 6 mm through the lip. It now widens both lips along the teeth. The dental arch is 9% narrower and sits 3 mm further back.
+- The back of the mouth was painted as lit skin.
+- Fair skin turned green in highlights, because the colour channels clipped one by one.
+- An export made while a pose was on screen froze that pose into every bone without keys. Exports now always rest in the bind pose.
+- A few points deep in the mouth followed the neck by under 1%.
+
+Saved projects keep the shapes they were saved with. "Face on bones" is computed from the current mixes, so a face fitted before this change exports the new smile. MakeHuman's ready-made expression files carry an AGPL header and were not used. The mixes are our own, from the CC0 face units.
+
+Evidence: `npm run check` 1,076/1,076, 49 touch suites in Chromium at 390 × 844 with software rendering, `tests/person-face-blender.py` and `tests/person-blender.py` in Blender 5.3.1, Khronos validator 0 errors, Android unit tests 6/6 and `assembleDebug`. No Rust changed. Not run: emulator, phone, Roblox Studio.
+
+Open: custom shape keys do not play in Roblox and the export says so. The tongue has no expressions of its own. Roblox Studio import is untested.
 
 ## History — Roblox-focused 15 phases (2026-12-21, superseded)
 

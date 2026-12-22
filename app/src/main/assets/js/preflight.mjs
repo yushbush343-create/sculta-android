@@ -5,7 +5,7 @@ import {clips} from './morph.mjs';
 
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
-export function preflight(view,format,selected="") {
+export function preflight(view,format,selected="",faceBones=false) {
   const studio=format==='roblox',fbx=format==='fbx',binary=format==='binaryfbx';
   const errors=[],warnings=[],rows=[],names=new Set();
   const root=view?.modelRoot;
@@ -130,7 +130,7 @@ export function preflight(view,format,selected="") {
     if(bones.size||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
     warnings.push('ASCII FBX · flat normals, first material, no texture images. Units are centimeters.');
   } else if(binary){
-    if(targets) warnings.push('FBX exports position blend shapes. Shape normal targets and Studio playback are not verified.');
+    if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'FBX exports position blend shapes. Roblox ignores them.');
     if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
     warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal and emissive images are embedded.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');
@@ -142,7 +142,7 @@ export function preflight(view,format,selected="") {
   if(studio) {
     if(selected&&animations.some(a=>a.name===selected)) warnings.push('Only '+selected+' will export.');
     else if(animations.length>1||selected) errors.push('Studio expects one animation. Select one clip below.');
-    if(targets) warnings.push('Morph playback in Studio is unverified.');
+    if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'Roblox plays bones and ignores shape keys.');
     warnings.push('Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing.');
   }
   const bounds=errors.length?null:new T.Box3().setFromObject(root).getSize(new T.Vector3());
