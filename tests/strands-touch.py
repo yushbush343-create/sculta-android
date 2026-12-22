@@ -56,7 +56,7 @@ with sync_playwright() as p:
     page.tap('#original-comb-undo'); expect(count).to_contain_text('15 of 200'); assert differs(before, shot()) == 0, 'undo left a trace'
     # Settings history covers strokes too, and beside the head a drag turns the picture instead.
     page.tap('#original-undo'); expect(count).to_contain_text('16 of 200'); page.tap('#original-undo'); expect(count).to_contain_text('15 of 200'); expect(status).to_contain_text('Drag on the hair')
-    view.scroll_into_view_if_needed(); box = view.bounding_box(); facing = shot(); drag((.05, .9), (.4, .9)); assert differs(facing, shot()) > 1; expect(count).to_contain_text('15 of 200')
+    view.scroll_into_view_if_needed(); box = view.bounding_box(); facing = shot(); drag((.05, .08), (.4, .08)); assert differs(facing, shot()) > 1; expect(count).to_contain_text('15 of 200')
     # A cancelled touch leaves nothing behind.
     page.tap('#original-live [data-look=face]'); before = shot(); drag((.4, .25), (.55, .3), hold=True); finger.send('Input.dispatchTouchEvent', {'type': 'touchCancel', 'touchPoints': []}); expect(count).to_contain_text('15 of 200'); assert differs(before, shot()) == 0
 
