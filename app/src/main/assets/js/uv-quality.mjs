@@ -58,7 +58,8 @@ export function uvReport(g,uv,charts,size){
     minDensity=Math.min(minDensity,density);
     maxDensity=Math.max(maxDensity,density);
   }
-  for(const x of uv)padding=Math.min(padding,x,1-x);
+  for(const faces of charts)for(const f of faces)for(let i=f*6;i<f*6+6;i++)
+    padding=Math.min(padding,uv[i],1-uv[i]);
   return {coverage,stretch,minDensity,maxDensity,padding:padding*size,overlaps:overlaps(uv)};
 }
 

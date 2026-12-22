@@ -340,6 +340,22 @@
                 <label><input type="checkbox" data-link-paint="emissiveMap"> Emission <input aria-label="Linked emission" type="color" value="#ff8d37" id="uv-link-emissiveMap"></label>
               </div>
             </details>
+            <details id="uv-pages">
+              <summary>UDIM tiles</summary>
+              <small>Use 256 or 512 px. Move a selected island to a new tile to copy its layers, or to an existing tile to use that artwork. Keep at least one island on each tile. Tile changes start a new paint history.</small>
+              <label>Destination tile <input id="uv-page-id" type="number" min="1001" max="1999" value="1002"></label>
+              <button data-uv="assign-page">Move selected island</button>
+              <div id="uv-tiled" hidden>
+                <label>Occupied tiles <select id="uv-page"></select></label>
+                <div class="sculpt-actions">
+                  <button data-uv="edit-page">Edit tile</button>
+                  <button data-uv="page-obj">Save tiled OBJ</button>
+                  <button data-uv="page-split">Split materials GLB</button>
+                </div>
+                <small>Save PNG writes the current channel and tile. Regular GLB export packs the tiles into one atlas. Keep the Sculta project for editable layers.</small>
+              </div>
+              <small id="uv-page-status" role="status"></small>
+            </details>
             <label>Atlas view<select id="uv-tile"><option value="all">Full map</option><option value="0">Top left</option><option value="1">Top right</option><option value="2">Bottom left</option><option value="3">Bottom right</option></select></label>
             <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
             <div class="sculpt-actions">

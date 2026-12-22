@@ -1,3 +1,6 @@
+import {tileLayout,moveFaces,activeUV,atlasUV,validateLayout,tileUV,extent,blitTile} from './udim.mjs';
+import {pageMesh,splitGLB,tiledOBJ} from './udim-export.mjs';
+import {bytesToBase64} from './core.mjs';
 import {sharpSeams,correctUV,uvReport} from './uv-quality.mjs';
 import {bake,capture,pattern} from './bake.mjs';
 import {layerSettings,stackChange,undoStack,checkGroups} from './texture-stack.mjs';
@@ -8,7 +11,7 @@ import {nodeEditor} from './material-nodes.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
-import {unwrap,pack,densities,balanceDensity,overlaps,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
+import {channels,unwrap,pack,densities,balanceDensity,overlaps,transform,edgeId,paintings,validatePaint,decodePaintLayer} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
 
@@ -232,6 +235,129 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     el('info').textContent='Unwrap a static mesh or use its existing UV map.';
     el('layer').replaceChildren();
 
+    let pages=null;
+    el('tiled').hidden=true;
+    el('page-status').textContent='';
+    const pageNames=['map',...channels];
+    function activeData(){
+      const data={layers:stacks.get('map').encoded,channels:{},recipe,graph,graphPhoto:photo};
+      for(const [name,state] of stacks)if(name!=='map')data.channels[name]=state.encoded;
+      return data;
+    }
+    function initChannels(){
+      const previous=channel;
+      for(const name of pageNames)if(!stacks.has(name)){
+        makeChannel(name);
+        selectChannel(name); draw(); encode();
+      }
+      selectChannel(previous);
+    }
+    function showPage(){
+      const {id,layout}=pages;
+      charts=unwrap(geometry,seams,true,size).charts.filter(faces=>layout.faces[faces[0]]===id);
+      selected=0;
+      uv=activeUV(layout,id);
+      el('tiled').hidden=false;
+      el('page').replaceChildren(...layout.tiles.map(n=>new Option('Tile '+n,n)));
+      el('page').value=id;
+      el('page-status').textContent='Editing '+id+' · '+layout.tiles.length+' of 4 tiles · '+size+' px each';
+    }
+    async function decodePage(data){
+      validatePaint({...data,size,seams:[]});
+      const result=new Map();
+      for(const name of pageNames){
+        const encoded=name==='map'?data.layers:data.channels?.[name];
+        if(!encoded)throw Error('Missing UDIM channel '+name);
+        const layers=await decode(encoded);
+        abort.signal.throwIfAborted();
+        result.set(name,{encoded,layers});
+      }
+      return result;
+    }
+    async function restorePages(layout,id,others,installAtlas=false){
+      if(!layout.tiles.includes(id)||!others||Object.keys(others).length!==layout.tiles.length-1)
+        throw Error('Invalid UDIM pages.');
+      const atlases=new Map(pageNames.map(name=>[name,surface(extent(size))]));
+      const part=surface(size);
+      for(const key of layout.tiles)if(key!==id){
+        const page=await decodePage(others[key]);
+        for(const [name,state] of page){
+          part.clearRect(0,0,size,size);
+          if(name!=='map'){
+            part.fillStyle=stacks.get(name).neutral;
+            part.fillRect(0,0,size,size);
+          }
+          compose(part,state.layers,size);
+          blitTile(atlases.get(name),part.canvas,layout,key);
+        }
+      }
+      if(!view.paint?.valid()||geometry!==mesh.geometry)throw Error('Mesh changed during tile loading.');
+      if(installAtlas){
+        view.installUV(mesh,atlasUV(layout,size));
+        geometry=mesh.geometry;
+      }
+      pages={layout,id,others,atlases};
+      for(const [name,state] of stacks){
+        blitTile(atlases.get(name),state.composite.canvas,layout,id);
+        state.texture.dispose();
+        state.texture.image=atlases.get(name).canvas;
+        state.texture.needsUpdate=true;
+      }
+      showPage();
+    }
+    function resetTileHistory(){
+      undo.length=redo.length=0;
+      view.onHistoryChange?.();
+    }
+    async function changePage(action){
+      pending=true;
+      try{
+        if(action==='assign-page'){
+          const layout=pages?.layout??tileLayout(uv,size);
+          const id=pages?.id??layout.tiles[0],to=+el('page-id').value;
+          const next=moveFaces(layout,charts[selected],to);
+          if(id===to)throw Error('Choose a different tile.');
+          if(!next.tiles.includes(id))throw Error('Leave at least one island on the old tile to keep its paint.');
+          const target=activeUV(next,to);
+          if(overlaps(target))throw Error('Island overlaps the target UVs. Choose another tile.');
+          if(abort.signal.aborted||!view.paint?.valid()||geometry!==mesh.geometry)return;
+          initChannels();
+          encode();
+          const others={...pages?.others};
+          if(!others[to])others[to]=structuredClone(activeData());
+          await restorePages(next,id,others,true);
+          resetTileHistory(); sync(); save();
+          el('page').value=to;
+        }else if(action==='edit-page'){
+          const to=+el('page').value;
+          if(!pages||!pages.layout.tiles.includes(to))throw Error('Select a valid tile.');
+          if(to===pages.id)return;
+          const data=pages.others[to];
+          const page=await decodePage(data);
+          if(geometry!==mesh.geometry||!view.paint?.valid())throw Error('Mesh changed while loading tile.');
+          const others={...pages.others,[pages.id]:activeData()};
+          delete others[to];
+          pages={...pages,id:to,others};
+          for(const [name,state] of page)Object.assign(stacks.get(name),state,{active:0});
+          graph=data.graph; photo=data.graphPhoto; recipe=data.recipe;
+          active=0;
+          showPage();
+          const previous=channel;
+          for(const name of pageNames){selectChannel(name);draw();}
+          selectChannel(previous);
+          resetTileHistory();sync();save();
+        }else{
+          const split=action==='page-split';
+          const bytes=split?await splitGLB(mesh,pages.layout,size,pages.atlases,surface):tiledOBJ(mesh,pages.layout);
+          if(bytes.length>25*1024*1024)throw Error('Export exceeds 25 MiB.');
+          abort.signal.throwIfAborted();
+          window.NativeBridge.saveExport(split?'UDIM-split.glb':'UDIM.obj',split?'model/gltf-binary':'text/plain',bytesToBase64(bytes));
+        }
+      }finally{pending=false;}
+    }
+    function workMesh(){
+      return pages?pageMesh(mesh,pages.layout,pages.id):mesh;
+    }
     el('tile').value='all';
     function tile(){
       const value=el('tile').value;
@@ -247,6 +373,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         composite.fillRect(0,0,size,size);
       }
       compose(composite,layers,size);
+      if(pages)blitTile(pages.atlases.get(channel),composite.canvas,pages.layout,pages.id);
       texture.needsUpdate=true;
       if(abort.signal.aborted) return;
       const crop=tile();
@@ -292,9 +419,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     function save() {
       encode();
-      const channels={};
-      for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
-      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe,graph,graphPhoto:photo});
+      const udim=pages?{version:1,layout:pages.layout,id:pages.id,others:pages.others}:undefined;
+      paintings.set(baseTexture,{size,seams:[...seams],...activeData(),udim});
       view.hasEdits=true;
       checkpoint();
     }
@@ -365,7 +491,12 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     function install(next) {
       el('scan').textContent='';
-      view.installUV(mesh,next);
+      if(pages){
+        const local=pages.layout.local.map((v,k)=>pages.layout.faces[Math.floor(k/6)]===pages.id?next[k]:v);
+        const layout={...pages.layout,local};
+        view.installUV(mesh,atlasUV(layout,size));
+        pages.layout=layout;
+      }else view.installUV(mesh,next);
       geometry=mesh.geometry;
       uv=next;
       draw(); save();
@@ -446,8 +577,13 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(abort.signal.aborted) return;
       }
       const layout=unwrap(geometry,seams,existing,size);
-      if(existing && layout.uv.some(v=>!Number.isFinite(v)||v<0||v>1))
-        throw Error('Tiled UVs are unsupported. Unwrap into a single map first.');
+      const book=data?.udim;
+      if(book){
+        if(book.version!==1)throw Error('Unsupported UDIM version.');
+        validateLayout(book.layout,layout.uv,size);
+      }
+      const imported=!book&&existing&&layout.uv.some(v=>!Number.isFinite(v)||v<0||v>1)
+        ?tileLayout(layout.uv,size):null;
       charts=layout.charts;
       uv=layout.uv;
       map.width=map.height=size;
@@ -476,8 +612,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         draw();
       }
       selectChannel('map');
-      el('channel').disabled=false;
-      el('graph').disabled=false;
+
       const previous=view.closedPaint;
       if(data && previous?.mesh===mesh && previous.valid()) {
         undo.push(...previous.history.undo);
@@ -486,11 +621,24 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       view.closedPaint=null;
       if(!existing) install(uv);
       sync();
+      if(book||imported){
+        initChannels();
+        encode();
+        if(book)await restorePages(book.layout,book.id,book.others);
+        else {
+          const [id,...rest]=imported.tiles;
+          const others=Object.fromEntries(rest.map(key=>[key,structuredClone(activeData())]));
+          await restorePages(imported,id,others,true);
+        }
+        sync();
+      }
+      el('channel').disabled=false;
+      el('graph').disabled=false;
       view.onHistoryChange?.();
       if(!data) save();
     }
     if(saved) {
-      try { await start(true,saved); }
+      try { pending=true; await start(true,saved); pending=false; }
       catch(error) { close(); notify(error.message,true); return; }
       if(abort.signal.aborted) return;
     }
@@ -514,7 +662,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           throw Error('Bake cancelled.');
       }
       try{
-        const pixels=baking?await bake(source,mesh,size,mode,fraction=>{
+        const pixels=baking?await bake(source,workMesh(),size,mode,fraction=>{
           check();
           el('progress').textContent='Baking '+Math.round(fraction*100)+'%';
         },el('supersample').checked):pattern(next,size);
@@ -539,17 +687,20 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(!action||stroke||pending) return;
       try {
         if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
-        if(['unwrap','correct'].includes(action) || (!uv && action==='existing')) {
+        if(['assign-page','unwrap','correct'].includes(action) || (!uv && action==='existing')) {
           await protectScene();
           if(abort.signal.aborted || geometry!==mesh.geometry || stroke) return;
         }
         if(!uv) {
           if(!['existing','unwrap'].includes(action)) throw Error('Choose UVs first.');
-          return await start(action==='existing');
+          pending=true;
+          try{return await start(action==='existing');}finally{pending=false;}
         }
+        if(['assign-page','edit-page','page-split','page-obj'].includes(action))return await changePage(action);
+        if(pages&&action==='unwrap')throw Error('Pack individual tiles or edit seams before creating a tile set.');
         if(action==='graph'){
           const owner=view.paint,stamp=paintings.get(baseTexture);
-          return openSurfaceEditor({mesh,graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
+          return openSurfaceEditor({mesh:workMesh(),graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
             apply(next,maps,png){
               if(owner!==view.paint||!owner.valid()||pending||stroke||paintings.get(baseTexture)!==stamp)
                 throw Error('Texture changed. Reopen the graph.');
@@ -603,7 +754,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           part.drawImage(composite.canvas,-x*size,-y*size);
           return window.NativeBridge.saveExport(channel+'-tile-'+el('tile').value+'.png','image/png',part.canvas.toDataURL().split(',')[1]);
         }
-        if(action==='png') return window.NativeBridge.saveExport(channel==='map'?'base-color.png':channel+'.png','image/png',composite.canvas.toDataURL().split(',')[1]);
+        if(action==='png') return window.NativeBridge.saveExport((channel==='map'?'base-color':channel)+(pages?'.'+pages.id:'')+'.png','image/png',composite.canvas.toDataURL().split(',')[1]);
         if(action==='add'||event.target.closest('#uv-stack'))return layerCommand(action);
         if(action==='undo'||action==='redo')return view.stepHistory(action,'paint');
         return install(transform(uv,charts[selected],action));
@@ -704,6 +855,13 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         hit=view.raycaster.intersectObject(mesh,false)[0];
         if(!hit?.uv){if(stroke)stroke.center=null;return;}
         u=hit.uv.x; v=hit.uv.y;
+        if(pages){
+          if(pages.layout.faces[hit.faceIndex]!==pages.id){
+            if(stroke)stroke.center=stroke.last=null;
+            return;
+          }
+          [u,v]=tileUV(pages.layout,pages.id,size,u,v);
+        }
       }
       if(target===map){
         const crop=tile();
