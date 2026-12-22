@@ -1,0 +1,176 @@
+# Gap 4 · Materials and texturing
+
+**2/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+
+## Original requirements
+
+- [ ] 🔴 Full shader node editor.
+- [ ] 🔴 Procedural material generation.
+- [ ] 🔴 UDIM and multi-tile texture workflows.
+- [ ] 🔴 Substance Painter-style smart materials.
+- [ ] 🟠 Advanced texture baking.
+- [ ] 🟠 Texture layers, blending modes and masks.
+- [ ] 🟠 Automatic UV unwrapping and island packing.
+- [ ] 🟠 Realistic skin, hair, glass and fabric shaders.
+- [ ] 🟠 High-resolution texture memory management.
+- [ ]  not remove or simplify requirements merely because implementation is difficult.
+
+## Roadmap and acceptance criteria
+
+### A. Foundation and shader nodes
+- [x] ~~Phase 1 — Audit existing material, rendering, UV and texture systems.~~ Inventory code paths, data limits, risks, and a reproducible end-to-end fixture.
+- [x] ~~Phase 2 — Research and benchmark mature open-source material systems.~~ Screen licenses and alternatives, inspect typed graphs and benchmark original host systems.
+- [ ] Phase 3 — Implement an extensible shader node graph architecture. Verify typed reusable graph data, bounded evaluation, deterministic edits, migration and project round trips.
+- [ ] Phase 4 — Implement a complete visual shader node editor. Exercise touch and keyboard wiring, disconnect, move, pan, zoom, inspect, preview, history and recovery.
+- [ ] Phase 5 — Implement shader compilation, graph validation and error handling. Compile connected shaders, verify output, graph diagnostics, resource limits and clean cancellation.
+- [ ] Phase 6 — Implement reusable node groups, custom nodes and material presets. Create, save, reload and reuse parameterized subgraphs and custom operations across projects.
+
+Support mathematical operations, color processing, texture sampling, procedural noise, coordinate transformations, mixing, masks and PBR shading. Support connections, previews, undo/redo, serialization and reusable graphs.
+
+### B. Procedural materials
+- [ ] Phase 7 — Procedural noise, patterns and texture generators. Check seeded coherent noise, cells, patterns, transformed coordinates and adjustable scales.
+- [ ] Phase 8 — Realistic PBR material generation. Compare lit multi-map surfaces under fixed lights with reference materials and verify linear values.
+- [ ] Phase 9 — Blocky, pixelated, retro and stylized material generation. Inspect pixel grid alignment, palette, blocks and retro shading across resolutions and exports.
+- [ ] Phase 10 — Procedural wood, metal, concrete, stone, plastic and organic materials. Inspect six material families up close, including independent controls and response under changing light.
+- [ ] Phase 11 — Seamless texture generation and procedural variations. Measure boundary continuity, repeated slabs and cross-resolution agreement for each tileable generator.
+- [ ] Phase 12 — Reference-image-assisted material and texture creation. Derive editable maps and palettes from licensed or user references, verify color handling and provenance.
+
+Support adjustable parameters, deterministic seeds, reusable presets and resolution-independent generation where practical.
+
+### C. Smart materials and texture painting
+- [ ] Phase 13 — Substance Painter-style smart material architecture. Serialize editable stacks with explicit mesh inputs, dependencies and invalidation after topology edits.
+- [ ] Phase 14 — Geometry-aware dirt, rust, scratches, edge wear and weathering. Validate spatial response to curvature, orientation and AO on both recessed and exposed surfaces.
+- [ ] Phase 15 — Texture painting, projection painting and brush controls. Test brush pressure, falloff, seam projection, occlusion, cancellation and stroke replay.
+- [ ] Phase 16 — Texture layers, groups, blending modes and masks. Check group order, blend arithmetic, alpha, masks, undo, save and reload against pixel fixtures.
+- [ ] Phase 17 — Procedural masks, generators and non-destructive filters. Edit and reorder procedural masks and reversible filters without altering source pixels.
+- [ ] Phase 18 — Multi-channel painting and material editing. Paint synchronized channels and verify independent color spaces, undo and persistence.
+
+Smart materials must react to geometry, curvature, orientation and ambient occlusion. Random noise overlays alone are not realistic weathering.
+
+### D. UVs, UDIM and texture baking
+- [ ] Phase 19 — Automatic UV unwrapping and seam management. Test seam add/remove, unwrap quality, shared geometry contract and subdivision retention.
+- [ ] Phase 20 — UV island packing, texel density and distortion correction. Measure utilization, overlap, padding, density and stretch on irregular meshes.
+- [ ] Phase 21 — UDIM and multi-tile texture workflows. Edit, save and reopen multiple real tiles, preserve source UVs and compare atlas and split exports.
+- [ ] Phase 22 — Normal, ambient occlusion, curvature, position and thickness baking. Compare all five fields against known shapes, verify tangent convention and edge padding.
+- [ ] Phase 23 — High-poly to low-poly texture baking. Check correspondence, high-to-low detail and missing hits on aligned and offset pairs.
+- [ ] Phase 24 — Baking validation, cage controls, padding and artifact correction. Exercise custom cages, skew and miss warnings, dilation, repair, undo and stale cancellation.
+
+Preserve full UDIM authoring. Provide Roblox-compatible atlas conversion, material splitting or baking where necessary. Coordinate shared UV and baking implementations with Gap 3.
+
+### E. Advanced shaders and optimization
+- [ ] Phase 25 — Realistic skin and organic surface shaders. Inspect under multiple lights, skin and creature references and baked fallback on supported meshes.
+- [ ] Phase 26 — Realistic hair, glass, fabric and advanced surface shaders. Check anisotropy, transmission and fabric response, portable fallback and source fidelity.
+- [ ] Phase 27 — High-resolution texture processing and memory management. Prove all eight sizes on supported hardware or external workers with bounded tile residency and cancellation.
+- [ ] Phase 28 — Android GPU optimization, adaptive previews and texture caching. Measure frame time, adaptive quality, cache bounds, cleanup and compressed mip behavior.
+
+Provide baked or simplified Roblox-compatible representations of advanced shaders without removing original authoring capabilities.
+
+### F. Integration and validation
+- [ ] Phase 29 — Complete editor, MCP, project storage and Roblox material export integration. Round-trip projects, drive tools via MCP and compare exported static objects in Studio.
+- [ ] Phase 30 — Production asset validation, visual benchmarks, regression testing and Android performance verification. Validate all named assets and device tiers with visual comparisons, regression, profiler and APK records.
+
+## Baseline audit and integration boundary
+
+* `material-core.mjs` supports five presets, tint, emission, opacity and metallic/roughness. Glass uses transparency. The viewport uses Three.js with material, solid, rendered and clay views. Render settings cover lighting, shadows, exposure and blur. PNG output is limited to 2048 and animated PNG to 120 frames.
+* `texture-editor.mjs` targets static indexed meshes of at most 30k triangles with one material. UV paint uses 256/512/1024 surfaces with 6/6/3 layers, five blends and bounded raster undo. Base and emission use sRGB. Roughness, metalness, AO and tangent normals are data maps. `uv.mjs` tracks paintings by base texture. Project snapshots store these in scultaPaint. GLB carries baked maps. Older projects have no graph.
+* `material-nodes.mjs` and `bake.mjs` provide an eight-step scalar recipe with limited backward links, two ramp colors and a local library. Keep those controls and recipes. MCP already exposes material properties and base paint. A typed graph needs named inputs, shared sources and explicit output types.
+* Existing seam cuts, dominant-axis projection, shelf packing and density/overlap checks cover one tile. Aligned high-to-low bake supports 100k source triangles, normal/AO/unsigned curvature, a 90% hit threshold, 2px dilation and up to four samples through 512. These are baselines for phases 19–24.
+* Gap 3 at `afd610d` changes the viewport, UV projection, character UVs, app and MCP. Keep graph processing independent of mesh ownership. Use existing paintings and material channel boundaries. Coordinate any changes to shared UV, subdivision, renderer, baking, character and export code before integration. Do not merge the concurrent branch.
+
+## Research and provenance
+
+The runtime already ships Three r180. Keep its PBR renderer and glTF exporter and feed them ordinary maps. The MIT grant covers commercial use, modification and redistribution with the copyright and permission notice. Local imports are rewritten during preparation. See [notices](../THIRD_PARTY_NOTICES.md). No candidate engine, dataset, AI weights, shader source or texture was added to the runtime.
+
+Blender's node tree separates socket links from default values. MaterialX standard library definitions (add, multiply and mix) give inputs explicit types. Material Maker uses a visual graph over Godot. Adopt named, typed, validated ports and reusable descriptions. Avoid running user code or requiring a native DCC or a second rendering engine inside WebView. Compare compile time separately from evaluation. Babylon and Filament need renderer integration, while FastNoiseLite is a smaller noise candidate. Evaluate true periodicity before choosing a noise library. For UVs compare xatlas chart generation and packing against current cuts on identical inputs. For painting compare grouped compositing with Krita and Pixelorama. Evaluate tiled image processing and KTX2/Basis against peak decoded memory, including WASM overhead.
+
+The following links pin the material reviewed. These are screening results. GPL host tools stay separate. MPL, GPL, bundled code and mixed licenses require per-file review. Apache distributions need license and applicable notices, change marking and patent review. MIT and BSD require retaining notices. Recheck maintenance, exact revision, mobile performance, modification and commercial redistribution rights before any adoption. After two failed repair approaches revisit the architecture and alternatives before patching again.
+
+| Source | License screening | Role |
+|---|---|---|
+| [blender/blender 32f5fdce](https://github.com/blender/blender/blob/32f5fdce0a0a571a39198edf8d7b5d719bf59f2c/COPYING) | GPL | Host benchmark |
+| [RodZill4/material-maker 8ab66fa7](https://github.com/RodZill4/material-maker/blob/8ab66fa760e241a125cfcacf54a204778d349f51/LICENSE.md) | MIT | Research only |
+| [mrdoob/three.js 0af9729d](https://github.com/mrdoob/three.js/blob/0af9729d0c143a86a1d725d6e2c3ad83301f3f34/LICENSE) | MIT | Existing runtime |
+| [AcademySoftwareFoundation/MaterialX 270b5cf2](https://github.com/AcademySoftwareFoundation/MaterialX/blob/270b5cf2ae2be24a3b6ef4b0569f1c93038dda1d/LICENSE) | Apache-2.0 | Host benchmark |
+| [godotengine/godot 01c78350](https://github.com/godotengine/godot/blob/01c78350fd434358c7b3535f085c0edd66b308d3/LICENSE.txt) | MIT | Research only |
+| [BabylonJS/Babylon.js 90e1a051](https://github.com/BabylonJS/Babylon.js/blob/90e1a05123ea2bc5b8ef1bbe03f82c5718ffdb87/license.md) | Apache-2.0 | Research only |
+| [google/filament 3cd45c52](https://github.com/google/filament/blob/3cd45c525741b83078ae0559b2ec213b70f60462/LICENSE) | Apache-2.0 | Research only |
+| [armory3d/armorpaint c592c21d](https://github.com/armory3d/armorpaint/tree/c592c21da588054d8c99e048add7541536c133dc) | Unconfirmed, blocked | Research only |
+| [KDE/krita eac2e5e3](https://github.com/KDE/krita/blob/eac2e5e383a17305d84fa41ab6096540acd820dd/COPYING) | GPLv3 text | Research only |
+| [GNOME/gimp 4280a63c](https://github.com/GNOME/gimp/blob/4280a63c53a09e07a515d644498687e9f9293929/COPYING) | GPLv3 text | Research only |
+| [njbrown/texturelab 9c9665f1](https://github.com/njbrown/texturelab/blob/9c9665f1a4afa10d9b1982871728b94d1076e0c2/LICENSE) | GPL-3.0-or-later | Research only |
+| [Orama-Interactive/Pixelorama 632eaccd](https://github.com/Orama-Interactive/Pixelorama/blob/632eaccd63e831745116fd6c43545b3a22178b18/LICENSE) | MIT | Research only |
+| [jpcy/xatlas f700c779](https://github.com/jpcy/xatlas/blob/f700c7790aaa030e794b52ba7791a05c085faf0c/LICENSE) | MIT | Research only |
+| [libigl/libigl b2f437c6](https://github.com/libigl/libigl/blob/b2f437c666da33cd33908b0726d72a37bf79d3ab/LICENSE.MPL2) | MPL-2.0, modules vary | Research only |
+| [microsoft/UVAtlas 3a7eaedb](https://github.com/microsoft/UVAtlas/blob/3a7eaedb26dec6c1a5b5321692b6da2a6902cd4c/LICENSE) | MIT | Research only |
+| [AcademySoftwareFoundation/OpenImageIO 62a072cf](https://github.com/AcademySoftwareFoundation/OpenImageIO/blob/62a072cfb90b65490f594d1dd359b06a5ca14368/LICENSE.md) | Apache-2.0 | Research only |
+| [AcademySoftwareFoundation/OpenColorIO 056325d8](https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/056325d88424627381572baa039c297ec9411de3/LICENSE) | BSD | Research only |
+| [opencv/opencv 0d32c5d6](https://github.com/opencv/opencv/blob/0d32c5d693dcb7fc148f417f12b5d3d5dc388ca4/LICENSE) | Apache-2.0 | Research only |
+| [BinomialLLC/basis_universal c9891ef6](https://github.com/BinomialLLC/basis_universal/blob/c9891ef68870d5e9e46b4ba73a9d7be960e2a019/LICENSE) | Apache-2.0 | Research only |
+| [KhronosGroup/KTX-Software 7078dfdf](https://github.com/KhronosGroup/KTX-Software/blob/7078dfdfd92dc96cfed93ee26b0197b6477cec73/LICENSE.md) | Mixed, see file | Research only |
+| [Auburn/FastNoiseLite 785f37a9](https://github.com/Auburn/FastNoiseLite/blob/785f37a9ad76e283586a379675085f2063ae03f7/LICENSE) | MIT | Research only |
+| [photopea/UPNG.js 88f504b6](https://github.com/photopea/UPNG.js/blob/88f504b6577b726975f593caa38ba85d327c7c1f/LICENSE) | MIT | Research only |
+
+[OpenMesh](https://www.graphics.rwth-aachen.de/software/openmesh/) needs a pinned distribution review before use. [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambientcg.com/license/) identify CC0 assets. Verify individual files and keep provenance separate from API, logo and site terms.
+
+## Verification record
+
+* Gap 2 baseline using Node 22.24.0, prepared Three r180 and matching Rust fork `00e82449f6bc806a746f0d839e329c84250fed1c`. `npm run check` passed 1,013/1,013. Locked offline release tests passed 458/458 across core, lang, CLI, MCP, server and print. Neither suite skipped a case.
+* `python tests/bake-touch.py` and `blender -b -t 2 --python-exit-code 1 --python tests/bake-blender.py` with isolated output paths exercised the sculpted box, node recipes, history, bake and GLB. Chromium simulated a 390×844 touch screen. Blender 4.3.2 checked UVs, connected tangent normals, 65,536 opaque samples and 720 seam/padding samples.
+* `node scripts/gap4/baseline.mjs` measured legacy checker/noise generation over seven repeats after warmup. Medians in ms for 128/256/512/1024 were 1.48/3.93/14.42/74.63. The last RGBA8 allocation is 4 MiB. Three's static 12-triangle box JSON glTF export took 0.306 ms median over 11 runs.
+* `blender -b -t 2 --python-exit-code 1 --python scripts/gap4/reference.py` and `python scripts/gap4/reference.py` with optional MaterialX 1.39.4 measured host construction and checking of 24 alternating multiply/add nodes with 23 links after one warmup. Blender 4.3.2 took 4.4308 ms median and MaterialX 0.3671 ms over 11 runs. Validation, teardown and runtime overhead differ. These are host measurements only. Rendering quality, device performance and parity remain unverified.
+
+## Production gates
+
+
+### Material quality requirements
+
+Realistic: wood, metal, concrete, stone, brick, glass, plastic, leather, rubber, fabric, skin, hair, bone and organic creature surfaces.
+
+Stylized: blocky, pixel-art, voxel, hand-painted, cartoon, retro horror, low-resolution and stylized PBR materials.
+
+Horror: rotten wood, corrosion, cracked walls, aged wallpaper, dirt, dust, mold, decay, torn fabric, damaged surfaces, creature skin, scars, wrinkles and supernatural effects.
+
+Every material must offer meaningful customization and variation.
+
+### Texture channels
+
+Support base color, normal, roughness, metalness, ambient occlusion, height, displacement, opacity, emission, curvature, thickness, position and material identification masks. Handle color spaces and channel packing correctly. Preserve advanced channels internally even when Roblox cannot directly consume them.
+
+### High-resolution workflows
+
+Support 64, 128, 256, 512, 1024, 2048, 4096 and 8192 square texture resolutions where hardware or external processing permits. Implement streaming, tiled processing, lazy loading, caching, mipmaps, GPU-compatible compression, adaptive previews, memory budgets, background processing and cleanup. Do not keep every high-resolution texture in GPU memory. Authoring resolution is not necessarily suitable for Roblox export.
+
+### Mcp and ai integration
+
+Expose material creation, node creation/connections, parameter editing, procedural textures, layers, painting, masks, smart materials, UV generation, baking, optimization, preview rendering, inspection and Roblox export through MCP. Provide structured validation and useful errors. AI must inspect actual rendered results and iteratively improve them.
+
+### Mandatory benchmark assets
+
+- [ ] Blocky wooden crate with pixelated textures.
+- [ ] Retro horror wall with aged wallpaper.
+- [ ] Realistic wooden wardrobe.
+- [ ] Realistic metal flashlight.
+- [ ] Rusted investigation equipment.
+- [ ] Weathered concrete wall.
+- [ ] Realistic glass window.
+- [ ] Torn fabric.
+- [ ] Realistic leather.
+- [ ] Organic monster skin.
+- [ ] Realistic human skin.
+- [ ] Hair material.
+- [ ] Multi-material mechanical object.
+- [ ] UDIM-textured model.
+- [ ] High-poly to low-poly baked object.
+- [ ] Complete textured horror creature when Gap 3 integration is available.
+
+Record renders, texture maps, graphs, UV layouts, memory, processing time, rendering performance, export results and Roblox appearance. Compare against professional references and original foundations.
+
+### Android performance
+
+Target Tecno Spark 10 Pro, Android 13, Helio G88, Mali-G52 MC2, 8 GB RAM. Provide Low, Medium, High, Maximum and Custom settings. Measure FPS, texture memory, compilation and baking times, responsiveness, thermals and stability. Use optional external processing for desktop-scale workloads. Distinguish physical-device testing from emulator and browser testing.
+
+### Interchange and device checklist
+
+- [ ] Validate color/alpha, tangent +Y normals with tangents, roughness and metalness against [SurfaceAppearance](https://create.roblox.com/docs/reference/engine/classes/SurfaceAppearance) and [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html). Verify linear G roughness/B metalness packing, red occlusion, sRGB color and emission. Bake custom shading for Studio and keep the source graph.
+- [ ] Verify atlas, split and native authoring assets side by side in Roblox Studio. Studio is unavailable on this host.
+- [ ] Verify debug and release packages, signature, alignment, launcher, assets, cancellation, save/reload and memory recovery. Physical Tecno measurements remain deferred and open.
