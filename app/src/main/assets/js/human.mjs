@@ -99,6 +99,64 @@ function lidGap(p){
   for(const [edge,eye,way] of base.lids) gap=Math.min(gap,way*(p[3*edge+1]-p[3*eye+1]));
   return gap;
 }
+// Stacked sliders can pull skin past itself. There every point returns to its rest place among its neighbours, at the size the
+// skin around it has now, until it lies flat again.
+function unfold(p,detail){
+  const q=base.arrays.points,index=base.arrays['index:'+detail],vertex=base.arrays['vertex:'+detail],n=[0,0,0];
+  const gap=(at,v,w)=>Math.hypot(at[3*v]-at[3*w],at[3*v+1]-at[3*w+1],at[3*v+2]-at[3*w+2]);
+  const facing=(at,i)=>{
+    const a=3*vertex[index[i]],b=3*vertex[index[i+1]],c=3*vertex[index[i+2]],ux=at[b]-at[a],uy=at[b+1]-at[a+1],uz=at[b+2]-at[a+2],vx=at[c]-at[a],vy=at[c+1]-at[a+1],vz=at[c+2]-at[a+2];
+    n[0]=uy*vz-uz*vy;n[1]=uz*vx-ux*vz;n[2]=ux*vy-uy*vx;return n;
+  };
+  if(!base.flat?.[detail]){
+    // Lids and ears fold by nature, so they are left alone.
+    const eyes=['eye.L','eye.R'].map(n=>3*jointRow(n)),natural=v=>eyes.some(e=>Math.hypot(q[3*v]-q[e],q[3*v+1]-q[e+1],q[3*v+2]-q[e+2])<.4||Math.abs(q[3*v])>.68&&Math.abs(q[3*v+1]-q[e+1]+.15)<.55),flat=new Float32Array(index.length),around=new Map();
+    for(let i=0;i<index.length;i+=3){
+      const t=[0,1,2].map(k=>vertex[index[i+k]]);if(t.some(natural)) continue;
+      // A sliver points anywhere, so it cannot tell a fold.
+      const long=Math.max(gap(q,t[0],t[1]),gap(q,t[1],t[2]),gap(q,t[2],t[0]));facing(q,i);
+      if(Math.hypot(...n)>.06*long*long) flat.set(n,i);
+      for(let k=0;k<3;k++){if(!around.has(t[k])) around.set(t[k],new Set());around.get(t[k]).add(t[(k+1)%3]).add(t[(k+2)%3]);}
+    }
+    for(const v of [...around.keys()]) if([...around.get(v)].some(natural)) around.delete(v);
+    (base.flat??={})[detail]={flat,around};
+  }
+  const {flat,around}=base.flat[detail];
+  const over=i=>{facing(p,i);return n[0]*flat[i]+n[1]*flat[i+1]+n[2]*flat[i+2]<0;};
+  let faces=null,best=Infinity,stuck=0;
+  for(let pass=0;pass<40;pass++){
+    const loose=new Set(),check=i=>{if(over(i)) for(let k=0;k<3;k++) loose.add(vertex[index[i+k]]);};
+    if(faces) faces.forEach(check);else for(let i=0;i<index.length;i+=3) check(i);
+    if(loose.size<best){best=loose.size;stuck=0;}else stuck++;
+    if(!loose.size||stuck>12) return;
+    for(let ring=0;ring<2;ring++) for(const v of [...loose]) for(const w of around.get(v)??[]) loose.add(w);
+    if(!faces||pass%8===0){
+      // Only the skin around a fold is looked at again.
+      const patch=new Set(loose);for(let ring=0;ring<3;ring++) for(const v of [...patch]) for(const w of around.get(v)??[]) patch.add(w);
+      faces=[];for(let i=0;i<index.length;i+=3) if(patch.has(vertex[index[i]])) faces.push(i);
+    }
+    const moved=[];
+    for(const v of loose){
+      const near=around.get(v);if(!near) continue;
+      let now=0,then=0;for(const w of near) for(const x of around.get(w)??[]){now+=gap(p,w,x);then+=gap(q,w,x);}
+      if(!then) continue;
+      const size=now/then;moved.push([v,[0,1,2].map(c=>{let sum=0;for(const w of near) sum+=p[3*w+c]-size*q[3*w+c];return sum/near.size+size*q[3*v+c];})]);
+    }
+    for(const [v,place] of moved) p.set(place,3*v);
+  }
+}
+// Weights for the size sliders. The chin belongs to the head and the waist to the trunk, or a neighbour's slider pulls them along.
+function sizeWeights(bones){
+  if(base.sizeWeights) return base.sizeWeights;
+  const {arrays:{points:q,lightJoints:j,lightWeights}}=base,w=Uint8Array.from(lightWeights),level=id=>q[3*jointRow('game:'+id)+1],low=level('hip.L'),waist=mix(level('hips'),level('chest'),.42);
+  const [head,neck,legL,legR,hips,spine]=['head','neck','hip.L','hip.R','hips','spine'].map(id=>bones.indexOf(id));
+  for(let i=0;i<base.points;i++){
+    const slot=b=>{for(let k=4*i;k<4*i+4;k++) if(w[k]&&j[k]===b) return k;return -1;},h=slot(head),n=slot(neck),up=ease((q[3*i+1]-low)/(waist-low));
+    if(h>=0&&n>=0){const sum=w[h]+w[n];w[h]=Math.round(sum*ease((w[h]/sum-.1)/.8));w[n]=sum-w[h];}
+    if(up) for(const id of [legL,legR]){const leg=slot(id),trunk=Math.max(slot(hips),slot(spine));if(leg<0||trunk<0) continue;const share=Math.round(w[leg]*up);w[leg]-=share;w[trunk]+=share;}
+  }
+  return base.sizeWeights=w;
+}
 // Every point of the character (skin, garment pins, joints) in metres, feet on the floor, arms on the X axis.
 export function shapePoints(spec){
   if(!DETAILS.includes(spec.detail??'game')) throw new RangeError('Choose game, high, light or far detail.');
@@ -143,7 +201,8 @@ export function shapePoints(spec){
   const r=Object.fromEntries(Object.keys(preset).map(k=>[k,controls[k]/preset[k]]));
   if(Object.entries(r).some(([k,v])=>k!=='height'&&v!==1)){
     const K=structuredClone(J),waistY=mix(J.hips[1],J.chest[1],.42);
-    const girth=y=>y<waistY?mix(r.hips,r.waist,ease((y-J['hip.L'][1])/(waistY-J['hip.L'][1]))):mix(r.waist,r.shoulders,ease((y-waistY)/(J['shoulder.L'][1]-.1-waistY)));
+    // The waist keeps its full width over a short band, so a whole row of points reaches it.
+    const girth=y=>y<waistY?mix(r.hips,r.waist,ease((y-J['hip.L'][1])/(waistY-J['hip.L'][1])/.8)):mix(r.waist,r.shoulders,ease((y-waistY)/(J['shoulder.L'][1]-.1-waistY)*1.15-.15));
     for(const s of ['.L','.R']){
       K['shoulder'+s][0]*=r.shoulders;K['hip'+s][0]*=r.hips;
       for(const [chain,k] of [[['shoulder','elbow','hand'],r.arms],[['hip','knee','foot'],r.legs]])
@@ -163,7 +222,7 @@ export function shapePoints(spec){
       if(part==='neck') return (x,y,z,w)=>{ox+=w*x*mix(r.shoulders,1,ease((y-J['shoulder.L'][1])/.9));oy+=w*(y+(y-from[1])*(r.neck-1));oz+=w*z;};
       return (x,y,z,w)=>{const g=girth(y);ox+=w*x*g;oy+=w*y;oz+=w*(from[2]+(z-from[2])*(1+(g-1)*.7));};
     });
-    const owner=Object.fromEntries(rig.bones.map(([id,,by])=>['rig:'+id,bones.indexOf(by)])),first=count-names.length,{lightJoints:ji,lightWeights:jw}=a;
+    const owner=Object.fromEntries(rig.bones.map(([id,,by])=>['rig:'+id,bones.indexOf(by)])),first=count-names.length,ji=a.lightJoints,jw=sizeWeights(bones);
     for(let i=0;i<count;i++){
       const name=i<first?null:names[i-first];
       if(name?.startsWith('game:')){p.set(K[name.slice(5)],3*i);continue;}
@@ -173,6 +232,7 @@ export function shapePoints(spec){
       p[3*i]=ox;p[3*i+1]=oy;p[3*i+2]=oz;
     }
   }
+  for(const level of new Set(['high',spec.detail??'game'])) unfold(p,level);
   let low=Infinity,high=-Infinity;
   const drawn=a['vertex:'+(spec.detail??'game')];
   for(let i=0;i<drawn.length;i++){const y=p[3*drawn[i]+1];if(y<low) low=y;if(y>high) high=y;}

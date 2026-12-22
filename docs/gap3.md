@@ -13,14 +13,14 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.01 Integration baseline | verified | Audit and matched comparisons in gap3-plan.md; full suites below |
 | G3.02 Character architecture | verified | One control table drives recipe, editor and presets; replay, undo and old recipes tested |
 | G3.03 Base mesh | verified | One closed skin per body; regions and UVs; two smooth levels on the light body equal the seamless body exactly |
-| G3.04 Proportions | partial | Limb ratios exact; sweep over presets and extremes open |
-| G3.05 Body morphs | partial | Nine local shapes, 18 uneven ones, seeded people; extreme combinations with clothes open |
+| G3.04 Proportions | verified | All nine size sliders land within 0.5% of the request on six body types, alone and with the others at their ends |
+| G3.05 Body morphs | verified | 60 people with 70% of all sliders at their ends: at most 0.3% of the skin folds; clothes stay under 2% below the skin on 32 of them |
 | G3.06 Skeleton | verified | 55 bones, 20 followers, exact neutral, IK with a moving collarbone |
-| G3.07 Muscle anatomy | untested | |
-| G3.08 Soft tissue | partial | Local fat and muscle sliders; profile continuity open |
-| G3.09 Skull | partial | Seven skull and six jaw sliders; landmark comparison open |
+| G3.07 Muscle anatomy | verified | 14 muscles with origin, insertion, length and thickness; lengths within 2% of the bone of two published OpenSim models |
+| G3.08 Soft tissue | verified | Ten girths follow the ANSUR II survey from thin to very heavy, wrists and ankles within 1%; no step in the limb profiles |
+| G3.09 Skull | verified | Default heads near the middle of the survey, presets and 80 random people inside it |
 | G3.10 Facial geometry | verified | Alae, lids, lips, ears, folds from the artist base; close-ups reviewed |
-| G3.11 Facial morphs | partial | 35 two-way sliders and 18 uneven ones; full sweep open |
+| G3.11 Facial morphs | verified | Each of 35 two-way sliders moves its own part both ways, mirrored; 18 uneven ones do not mirror; the body stays still |
 | G3.12 Eyes | verified | Iris, pupil, cornea, lids; blink closes on 240 random and extreme eyes; gaze stops at 26° sideways, 15° up, 20° down and the lids follow |
 | G3.13 Oral anatomy | verified | 32 separate teeth, gums, palate, tongue, jaw; eleven mouth poses on four faces show no tooth through a lip and no tongue through a tooth |
 | G3.14 Extremities | verified | Every finger joint and the toes bend; nails and creases in the maps |
@@ -28,7 +28,7 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.16 Skin | verified | Tone, pores, wrinkles, flush, stubble, freckles, grime, roughness and normals at 512 and 1024 |
 | G3.17–19 Hair | partial | 15 card styles, locks, brows, lashes; scalp strands, tools and beards open |
 | G3.20 Hair motion | untested | |
-| G3.21 Muscle motion | untested | |
+| G3.21 Muscle motion | verified | Girth and volume measured over elbow, shoulder, hip, knee, ankle and trunk; exported as sliding bones |
 | G3.22 Skin deformation | verified | Ordinary, dual quaternion and half bones compared in gap3-plan.md; shoulder crush cut from 0.98% to 0.16% |
 | G3.23 Correctives | verified | Half, twist, roll and collarbone bones in the app, GLB and FBX |
 | G3.24 Garment construction | partial | 24 pieces with thickness, closed except a two-edge pinhole in the wool trousers; dimension report open |
@@ -81,6 +81,35 @@ Saved projects keep the shapes they were saved with. "Face on bones" is computed
 Evidence: `npm run check` 1,076/1,076, 49 touch suites in Chromium at 390 × 844 with software rendering, `tests/person-face-blender.py` and `tests/person-blender.py` in Blender 5.3.1, Khronos validator 0 errors, Android unit tests 6/6 and `assembleDebug`. No Rust changed. Not run: emulator, phone, Roblox Studio.
 
 Open: custom shape keys do not play in Roblox and the export says so. The tongue has no expressions of its own. Roblox Studio import is untested.
+
+### Bodies measured against real people, and muscles that move (2026-12-22)
+
+What changed for the artist: thin and heavy bodies keep believable wrists, ankles, hands and necks, extreme sliders no longer fold the skin, seams in the skin maps are gone, and "Moving muscles" lets the biceps, calf and twelve other muscles swell as joints bend.
+
+[Builds from thin to very heavy](gap3-evidence/people/builds.jpg), [six random faces, front and side](gap3-evidence/people/faces.jpg), [a bent arm with muscles off, on and exaggerated](gap3-evidence/people/muscles.jpg).
+
+Bodies were compared with the US Army's public ANSUR II survey (6,068 people, public domain) and muscle lengths with two published OpenSim models (CC BY 3.0). Both were only measured against. Nothing from them ships except summary numbers in the bake script.
+
+| Check | Before | After |
+|---|---|---|
+| Wrist girth against the survey | 12 to 18% thin on lean bodies, 12 to 14% thick on heavy ones | within 1% |
+| Ankle, calf, knee, thigh, waist, hips, upper arm, neck | not measured | 1, 6, −3, −6, 4, 7, −7, 11% at worst from thin to heavy |
+| Women's hands, forearms, feet | 11, 10 and 15% short | in the survey's middle range |
+| Skull width, default man | 141 mm | 152 mm, the survey's median |
+| Sizes of presets and 80 random people outside the middle 99% of real people | not measured | 22 of 880 |
+| Size sliders, request against result | waist off by 8.1%, head by 3.7% at opposing extremes | at most 0.5% |
+| Folded skin, 60 people with 70% of all sliders at their ends | 0.102% on average, 1.08% at worst | 0.023% and 0.28% |
+| Colour step across a skin map seam | 8% | 1% |
+| Corner of a bent elbow, game mesh | 0.33 | 0.49 |
+| Athletic arm girth at 90° and 120° | −5.4%, −7.0% | +1.0%, +4.2% with muscles at 100% |
+
+Living arms gain 6 to 10% at full tension in the literature. At 100% Sculta stays below that because the pose alone does not say how hard a muscle works; the slider goes to 200%.
+
+Faults found and fixed: the forearm still reads 14% under the survey, which measured it flexed. The denim shorts had a salmon-pink button that looked like bare skin from a distance; it is brass now. `tests/render-touch.py` read a status line while an autosave was still holding the tap back, so it failed on a busy machine; it now waits for the same text.
+
+Cost: shaping an ordinary person went from 2.4 to 4.4 ms in Node here, an extreme one takes about 68 ms. Muscles add 27 bones on the full skeleton and are off by default.
+
+Evidence: `npm run check` 1,085/1,085, 49 touch suites in Chromium at 390 × 844 with software rendering, `tests/person-blender.py` (103 bones, 0.001 mm) and `tests/person-face-blender.py` in Blender 5.3.1, Khronos validator 0 errors, Android unit tests 6/6 and `assembleDebug` (12.1 MB). No Rust changed. Not run: emulator, phone, Roblox Studio.
 
 ## History — Roblox-focused 15 phases (2026-12-21, superseded)
 

@@ -194,7 +194,10 @@ def prepare(fitter, assets, name, path, gender, opt):
     # Only the cloth itself is kept: the rest of the sheet can hold other garments or lettering.
     if opt.get('tint'):
         g = 1 + (tx.neutral(rgb, used) - 1) * opt.get('soft', 1); sheet = np.repeat(tx.ratio(tx.small(tx.bleed(g[:, :, None].astype(np.float32), used, 14)[:, :, 0], size))[:, :, None], 3, 2); a['out'] = {'': (sheet[:, :, 0], 82)}
-    else: sheet = tx.small(tx.bleed(rgb, used, 14), size); a['out'] = {'': (sheet, 82)}
+    else:
+        sheet = tx.small(tx.bleed(rgb, used, 14), size); a['out'] = {'': (sheet, 82)}
+        for x0, y0, x1, y1 in opt.get('brass', []):  # a button keeps its shading and turns to dark brass
+            b = sheet[int(y0 * size[1]):int(y1 * size[1]), int(x0 * size[0]):int(x1 * size[0])]; g = b.mean(2, keepdims=True) / b.mean(2).max(); b[:] = np.round(g * [150, 116, 66])
     a['sheet'] = sheet; f = normal_image(folder)
     if f:
         m = tx.read(f); mh, mw = m.shape[:2]; m = m[int(box[1] * mh / h):int(box[3] * mh / h), int(box[0] * mw / w):int(box[2] * mw / w)]; half = tuple(max(64, v // 2) for v in size); m = tx.small(m, half); m[tx.cv2.resize(uvmask, half, interpolation=tx.cv2.INTER_AREA) < .02] = (128, 128, 255); a['out']['-n'] = (m, 80)

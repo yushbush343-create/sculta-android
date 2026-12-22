@@ -12,7 +12,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT + '/scripts')
-from human import rig, textures as tx, wear
+from human import girths, rig, textures as tx, wear
 from human.catalog import FACEWEAR, WEAR
 from human.source import ASYM, BODY, FACE, Source, files
 
@@ -41,6 +41,12 @@ for table in (FACE, BODY):
         for sign, f in zip('-+', ends): add(name + sign, src.MEAN['male'] + files(src, f))
 for name, f in ASYM.items():
     for sign, side in (('-', 'l'), ('+', 'r')): add('uneven:' + name + sign, src.MEAN['male'] + src.target(f'asym/{f}-{side}'))
+
+raw = base; base, SHAPES, JOINTS = girths.settle(src, tri, raw, J0, SHAPES, JOINTS)
+# Above the ears the sculpted skull is 141 mm wide where the survey's median is 152, and the eyes stand at its 18th percentile.
+# The chin comes forward a little, so the lips rest behind the line from nose to chin.
+above = np.clip((base[:, 1] - J0['eye.L'][1] + .2) / .55, 0, 1); above = (above * above * (3 - 2 * above))[:, None]
+base = base + .42 * above * SHAPES['skullWidth+'] + .3 * SHAPES['eyeSpacing+'] + .3 * SHAPES['chinForward+']; J0 = {b: v + .3 * JOINTS['eyeSpacing+'][b] for b, v in J0.items()}
 
 # ---- face rig: which bones turn for each action unit ----
 lines = open(src.data + 'poseunits/face-poseunits.bvh').read().split('MOTION')
@@ -91,10 +97,18 @@ other, by_face = {}, {frozenset(q.tolist()): dict(zip(q.tolist(), c.tolist())) f
 for q, c in zip(quads, FT[G == 'body']):
     m = by_face[frozenset(M[q].tolist())]
     for v, u in zip(q.tolist(), c.tolist()): other[(v, u)] = m[int(M[v])]
+# The skin that forms the corner of a bent elbow or knee stays at every size.
+light = rig.light(src); bony = np.zeros(len(V), bool)
+for bone, joint, end, axis, turn in (('elbow.L', 'lowerarm01.L', 'wrist.L', 'y', -1), ('knee.L', 'lowerleg01.L', 'foot.L', 'x', 1)):
+    for shape in (base, base + SHAPES['m:muscle+'], base + SHAPES['f:weight+']):
+        for angle in (100, 130):
+            d = shape - J0[joint]; down = J0[end] - J0[joint]; long = np.linalg.norm(down); down = down / long; R = rot(axis, turn * angle); far = R @ down
+            out = -(far - down); out /= np.linalg.norm(out); w = light[:, rig.LIGHT.index(bone)][:, None]; reach = (d * (1 - w) + (d @ R.T) * w) @ out
+            reach[~np.isin(np.arange(len(V)), body) | (np.linalg.norm(d, axis=1) > .6 * long) | (V[:, 0] <= 0)] = -9; bony |= reach > reach.max() - .02
 def reduce(want):
     with tempfile.TemporaryDirectory() as tmp:
         a, b = tmp + '/in.json', tmp + '/out.json'
-        json.dump({'indices': inverse.ravel().tolist(), 'positions': mid[ids].ravel().tolist(), 'lock': ((near_eye & (moved > .02)) | (lips > .8))[ids].astype(int).tolist(),
+        json.dump({'indices': inverse.ravel().tolist(), 'positions': mid[ids].ravel().tolist(), 'lock': ((near_eye & (moved > .02)) | (lips > .8) | bony)[ids].astype(int).tolist(),
                    'attributes': (normals * importance[:, None])[ids].ravel().tolist(), 'weights': [.55] * 3, 'targets': want}, open(a, 'w'))
         subprocess.check_call(['node', ROOT + '/scripts/simplify-human.mjs', a, b]); return [np.array(x).reshape(-1, 3) for x in json.load(open(b))]
 LODS = {}
@@ -179,7 +193,7 @@ for name in ('high', 'game'):
 # Two lighter bodies with their own edge loops, from the CC0 low-poly proxies. Their vertices are blends of ours.
 near = cKDTree(base[body])
 for name, proxy in (('light', 'female1605'), ('far', 'proxy741')):
-    c = wear.Clo(f'{ASSETS}sys/proxymeshes/{proxy}/{proxy}.proxy'); P = src.tpose_blend(c.fit(src.MEAN['male']), c.i, c.w); start = len(rows['base']); blend = lambda m: (m[c.i] * c.w[:, :, None]).sum(1)
+    c = wear.Clo(f'{ASSETS}sys/proxymeshes/{proxy}/{proxy}.proxy'); P = src.tpose_blend(c.fit(src.MEAN['male']), c.i, c.w); start = len(rows['base']); blend = lambda m: (m[c.i] * c.w[:, :, None]).sum(1); P = P + blend(rows['base'][:len(raw)] - raw)
     t = c.t + start; uv = c.vt[c.u]; e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]).tolist(); have = set(map(tuple, e)); rim = {j: i for i, j in e if (j, i) not in have}  # walk each opening
     hood = body[near.query(P)[1]]
     for k, m in rows.items(): rows[k] = np.concatenate([m, P if k == 'base' else masks[hood] if k == 'masks' else blend(m) if k != 'normals' else np.zeros((len(P), 3))])
@@ -277,10 +291,10 @@ socket = np.maximum(*[np.exp(-(np.linalg.norm((base[:len(V)] - J0['eye' + s] - [
 P = rows['base'][:len(V)]; soft = lambda d: np.clip(.5 + d / .1, 0, 1)  # what stays painted under a top: a band and shorts
 bust = J0['breast.L'][1]; under = np.maximum(soft(np.minimum(np.minimum(P[:, 1] - bust + .75, bust + .32 - P[:, 1]), 1.5 - np.abs(P[:, 0]))), soft(np.minimum(np.minimum(P[:, 1] - hem, J0['upperleg01.L'][1] + .75 - P[:, 1]), 2.4 - np.abs(P[:, 0]))))
 zones, zhit = paint(np.concatenate([masks[:len(V), [0, 4, 2]], src.zones(base[:len(V)], J0), masks[:len(V), 3:4], socket[:, None], under[:, None]], 1), 512); zones = tx.bleed(zones, zhit)
-S = lambda *n: [f'{ASSETS}sys/skins/{x}.png' for x in n]
+S = lambda *n: [f'{ASSETS}sys/skins/{x}.png' for x in n]; seams = tx.Seams(VT, tcorner, tri)
 for name, paths in {'skin-m': S('young_caucasian_male2/young_lightskinned_male_diffuse2', 'young_asian_male/young_lightskinned_male_diffuse3'), 'skin-f': S('young_caucasian_female2/young_lightskinned_female_diffuse2', 'young_asian_female/young_lightskinned_female_diffuse3'),
                     'skin-mo': S('old_caucasian_male/old_lightskinned_male_diffuse'), 'skin-fo': S('old_caucasian_female/old_lightskinned_female_diffuse')}.items():
-    r, fine, broad = tx.skin(paths, hit, cover); tx.write(f'{OUT}/tex/{name}.webp', tx.ratio(r), 80)
+    r, fine, broad = tx.skin(paths, hit, cover, seams); tx.write(f'{OUT}/tex/{name}.webp', tx.ratio(r), 80)
     tx.write(f'{OUT}/tex/{name}-h.webp', np.clip(128 + fine * 220 + broad * (110 if name.endswith('o') else 25), 0, 255).astype(np.uint8), 78)
 region = lambda n: tx.read(f'{sys.argv[2]}/src/mpfb/data/textures/mpfb_{n}.jpg')[:, :, 0].astype(np.float32) / 255
 steps = lambda a, k: (np.round(np.clip(a, 0, 1) * k) / k * 255).astype(np.uint8)

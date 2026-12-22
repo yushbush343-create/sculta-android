@@ -1,4 +1,5 @@
-import {BASE_LAYER,buildHuman,checkRig,humanRig,shapePoints} from './human.mjs';
+import {BASE_LAYER,boneNames,buildHuman,buildOf,checkRig,humanRig,shapePoints} from './human.mjs';
+import {bodyMuscles,muscleBulk,paintMuscles} from './muscles.mjs';
 import {humanHair} from './human-hair.mjs';
 import {dressHuman,tear} from './human-wear.mjs';
 import {copySpec} from './character-recipe.mjs';
@@ -46,12 +47,20 @@ export function createCharacter(spec = {}) {
   const { group, mesh: locks } = s.hair.id ? { group: null } : humanHair(human.head, s.hair);
   const { parts: worn, hidden } = dressHuman(s, shape, human.body, human.head.center), hair = locks ?? worn.shift();
   if (!locks) parts[1].material = { ...parts[1].material, cutout: .35 };
+  // Moving muscles hold the skin and everything worn over it.
+  let muscles = [];
+  if (s.muscles !== undefined && !(s.muscles >= 0 && s.muscles <= 2)) throw new RangeError('Moving muscles must be from 0 to 2.');
+  if (s.muscles && human.bones) {
+    muscles = bodyMuscles(human.bones, { ...human.body, influences: human.influences }, boneNames('full'), muscleBulk(buildOf(s), s.muscles));
+    human.influences = paintMuscles({ ...human.body, influences: human.influences }, muscles);
+    for (const part of worn) part.influences = paintMuscles(part, muscles);
+  }
   const cloth = worn.map(part => ({ ...part, material: { name: part.name, color: [1, 1, 1], roughness: part.kind === 'shoes' ? .5 : .86, metallic: 0, ...(part.item.damage ? { cutout: .5 } : {}) },
     texture: { ...part.texture, ...(part.item.damage || part.item.dirt ? { finish: (map, width) => tear(map, width, { damage: part.item.damage, dirt: part.item.dirt, seed: s.hair.seed }) } : {}) } }));
   return {
     // Saved geometry, not the recipe, remains authoritative on reopen.
     spec: s, marks: human.marks, materials, groom: group, facePoints: human.facePoints,
-    fitted: { joints: human.joints, influences: human.influences, ...(human.bones ? { bones: human.bones } : {}) },
+    fitted: { joints: human.joints, influences: human.influences, ...(human.bones ? { bones: human.bones } : {}), ...(muscles.length ? { muscles: muscles.map(({ def, place }) => ({ ...def, rest: place.map((v, c) => v - human.bones[def.parent][c]) })) } : {}) },
     meshes: [{ ...human.body, hidden }, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => ({ ...mesh, ...parts[i] })).concat(cloth)
   };
 }
@@ -71,7 +80,7 @@ export function rigCharacter(character, { joints } = {}) {
     extra = { followers: followers.map(({ at: spot, ...def }) => {
       const here = typeof spot === 'string' ? at[spot] : at[spot[0]].map((v, c) => v + (at[spot[1]][c] - v) * spot[2]);
       return { ...def, rest: here.map((v, c) => v - at[def.parent][c]) };
-    }) };
+    }).concat(character.fitted.muscles ?? []) };
   }
   const rig = createRig(bones.map(([id, parentId]) => ({ id, name: id, parentId, position: at[id].map((v, i) => v - (parentId ? at[parentId][i] : 0)) })));
   return { ...character, rig, ...extra, joints: fit, influences: character.fitted.influences };

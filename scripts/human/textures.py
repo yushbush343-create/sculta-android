@@ -48,7 +48,7 @@ def small(a, size):
     return cv2.resize(a, (size, size) if np.isscalar(size) else size, interpolation=cv2.INTER_AREA)
 
 
-def skin(paths, hit, layer, size=1024):
+def skin(paths, hit, layer, seams, size=1024):
     """Average several skins, divide out their base colour, and flatten everything under the painted base layer."""
     a = np.mean([lin(read(p) / 255.) for p in paths], 0).astype(np.float32); n = a.shape[0]
     on = cv2.resize(hit.astype(np.uint8), (n, n)) > 0; cover = cv2.resize(layer, (n, n)); bare = on & (cover < .02)
@@ -56,10 +56,39 @@ def skin(paths, hit, layer, size=1024):
     # Slow drifts of colour and light belong to the photo session. Keep the detail, and let Sculta paint the flush.
     y = np.clip(r @ LUM, 1e-3, None).astype(np.float32); m = on.astype(np.float32); near = np.maximum(blur(m, 70), 1e-3); hue = (r / y[:, :, None]).astype(np.float32)
     slow = np.maximum(blur(hue * m[:, :, None], 70) / near[:, :, None], 1e-3); glow = np.exp(blur(np.log(y) * m, 90) / np.maximum(blur(m, 90), 1e-3)); r = (y / glow ** .75)[:, :, None] * (1 + (hue / slow - 1) * .9)
+    r = seams.heal(r, hit).astype(np.float32)
     lum = np.log(np.clip(a @ LUM, 1e-3, None)).astype(np.float32)
     fine = lum - blur(lum, 5); broad = blur(lum, 1.6) - blur(lum, 22)
     k = np.clip(cv2.dilate(cover, np.ones((25, 25))) * 1.5, 0, 1)[:, :, None]; r = r * (1 - k) + k; fine, broad = fine * (1 - k[:, :, 0]), broad * (1 - k[:, :, 0])
     return small(r, size), small(fine, size), small(broad, size)
+
+
+class Seams:
+    """The photos do not match across their own UV borders. Both sides move to a shared colour, and the change fades out over the skin."""
+    def __init__(self, VT, corner, tri):
+        from scipy.sparse import coo_matrix, diags, identity
+        from scipy.sparse.linalg import splu
+        self.uv, self.corner = VT, corner; used, first = np.unique(corner, return_index=True); self.used = used; owner = tri.ravel()[first]
+        order = np.argsort(owner, kind='stable'); same = np.split(order, np.nonzero(np.diff(owner[order]))[0] + 1); self.copies = [c for c in same if len(c) > 1]
+        at = np.full(len(VT), -1); at[used] = np.arange(len(used)); self.t = at[corner]; e = np.concatenate([self.t[:, [0, 1]], self.t[:, [1, 2]], self.t[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]])
+        A = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(used),) * 2).tocsr(); A.data[:] = 1; pull = diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+        fixed = np.zeros(len(used)); fixed[np.concatenate(self.copies)] = 1; self.fixed = fixed; self.solve = splu((identity(len(used)) * 1.02 - diags(1 - fixed) @ pull - diags(fixed) * .02).tocsc()).solve
+
+    def step(self, r, hit):
+        """Colour of each UV point as the skin around it shows it, and how far its copies are apart."""
+        n = len(r); m = hit.astype(np.float32); blur = lambda x: cv2.GaussianBlur(x, (0, 0), n / 340); L = np.log(np.clip(r, 1e-3, None)).astype(np.float32)
+        L = blur(L * m[:, :, None]) / np.maximum(blur(m), 1e-3)[:, :, None]; q = np.clip((self.uv[self.used] * n).astype(int), 0, n - 1); L = L[q[:, 1], q[:, 0]]
+        shift = np.zeros_like(L)
+        for c in self.copies: shift[c] = L[c].mean(0) - L[c]
+        return shift
+
+    def heal(self, r, hit):
+        n = len(r); on = cv2.resize(hit.astype(np.uint8), (n, n)) > 0; before = self.step(r, on)
+        for _ in range(2):
+            x = self.solve((self.step(r, on) * self.fixed[:, None]).astype(np.float64)); add, inside = raster(self.uv[self.corner], x[self.t], n // 2)
+            r = r * np.exp(cv2.resize(bleed(add, inside, 40), (n, n), interpolation=cv2.INTER_LINEAR))
+        near = self.fixed > 0; print(f'  seams: mean step {100 * np.abs(before[near]).mean():.1f}% to {100 * np.abs(self.step(r, on)[near]).mean():.1f}%, largest {100 * np.abs(before[near]).max():.0f}% to {100 * np.abs(self.step(r, on)[near]).max():.0f}%')
+        return r
 
 
 def neutral(rgb, mask=None):

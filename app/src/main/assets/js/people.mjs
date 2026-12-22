@@ -1,5 +1,5 @@
 // Ready-made people and seeded random ones, as recipes for the person generator.
-import {BODY_SHAPES,FEATURES,UNEVEN} from './human.mjs';
+import {BODY_SHAPES,FACE_GROUPS,FEATURES,UNEVEN} from './human.mjs';
 import {DEFAULTS,toSpec} from './person-controls.mjs';
 
 const make=o=>toSpec({...DEFAULTS,...o});
@@ -24,7 +24,7 @@ export function randomPerson(seed){
   const roots=one([['african',['deep','ebony','brown','brown'],['#120e0d','#1c1512','#2a1c15']],['asian',['fair','light','medium','tan'],['#120f11','#1d1716','#2b201b']],['european',['porcelain','fair','light','medium'],['#2a1e17','#4a3524','#6f4a2c','#8d6a3c','#b08d57','#7a3b1e']],['european',['light','medium','tan'],['#1b1411','#33241b','#4b3626']]]);
   v['ancestry-'+roots[0]]=Math.round(40+r()*60);v.skin=one(roots[1]);v['hair-color']=old&&chance(.75)?one(['#8d8780','#b9b4ac','#d6d1c8']):one(roots[2]);
   v.iris=roots[0]==='european'?one(['#4a7a8c','#5b6b4a','#6b8794','#4b3524','#3a2414']):one(['#2e1c10','#3a2414','#4b3524']);
-  for(const k of FEATURES) v['face-'+k]=k==='eyeOpen'?Math.round(10+r()*45):k==='doubleChin'?Math.max(-20,bell(40)+Math.max(0,v.weight)*.4|0):k==='earPoint'?0:bell(62);
+  for(const k of FEATURES) v['face-'+k]=k==='eyeOpen'?Math.round(10+r()*45):k==='doubleChin'?Math.max(-20,bell(40)+Math.max(0,v.weight)*.4|0):k==='earPoint'?0:bell(FACE_GROUPS.Skull.includes(k)||k==='eyeSpacing'?45:62); // skulls vary less than noses
   for(const k of UNEVEN) v['uneven-'+k]=bell(k==='trunk'?12:26);
   for(const k of BODY_SHAPES) v[k]=bell(35);
   Object.assign(v,{pores:Math.round(30+r()*40),oil:Math.round(15+r()*45),wrinkles:Math.round(Math.max(0,v.age-30)*r()),freckles:chance(.2)?Math.round(r()*70):0,blush:chance(.4)?Math.round(r()*50):0,stubble:!female&&chance(.6)?Math.round(r()*90):0,brow:'brow-'+(1+Math.floor(r()*12)),lash:female?one(['lash-1','lash-2','lash-3']):'lash-1'});

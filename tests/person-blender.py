@@ -11,7 +11,7 @@ for ext in ('glb', 'fbx'):
     if ext == 'glb': bpy.ops.import_scene.gltf(filepath=f'{out}/person-wave.glb')
     else: bpy.ops.import_scene.fbx(filepath=f'{out}/person-wave.fbx', anim_offset=0)
     scene = bpy.context.scene; rigs = [o for o in scene.objects if o.type == 'ARMATURE']
-    assert len(rigs) == 1 and len(rigs[0].data.bones) == 76, [len(r.data.bones) for r in rigs]
+    assert len(rigs) == 1 and len(rigs[0].data.bones) == 103, [len(r.data.bones) for r in rigs]
     parts = {o.name.replace('.', '_'): o for o in scene.objects if o.type == 'MESH' and o.find_armature() == rigs[0]}
     assert set(played) <= set(parts), (ext, sorted(parts), sorted(played))
     worst = {}
@@ -24,4 +24,4 @@ for ext in ('glb', 'fbx'):
             for v in e.data.vertices: tree.insert(e.matrix_world @ v.co, v.index)
             tree.balance(); worst[name] = max(worst.get(name, 0), max(tree.find(Vector((x, -z, y)))[2] for x, y, z in points))
     assert max(worst.values()) < 5e-4, (ext, {k: round(v * 1000, 3) for k, v in worst.items()})
-    print(ext, 'ok,', len(parts), 'parts, 76 bones, farthest point from the app', round(max(worst.values()) * 1000, 3), 'mm')
+    print(ext, 'ok,', len(parts), 'parts, 103 bones, farthest point from the app', round(max(worst.values()) * 1000, 3), 'mm')

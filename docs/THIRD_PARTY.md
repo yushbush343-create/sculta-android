@@ -33,7 +33,17 @@ An item ships only when its pack index and its own file header both say CC0. Pro
 |---|---|
 | Kavan, Collins, O'Sullivan, *Automatic Linearization of Nonlinear Skinning*, 2009 | Half-angle follower bones that bring ordinary skinning close to dual quaternions |
 | Kavan et al., *Skinning with Dual Quaternions*, 2007 | Reference in the deformation report |
+| Constant-volume muscle belly on two attachments, a textbook model | Moving muscles: the belly thickens by the root of how much it shortens |
 | Müller et al., *Position Based Dynamics*, 2007; Macklin et al., *XPBD*, 2016 | Cloth and hair motion comparison |
+
+## Measured against, nothing shipped
+
+| Source | Version | Terms | Used for |
+|---|---|---|---|
+| [ANSUR II](https://www.openlab.psu.edu/ansur2/), US Army Natick, 2012 | public files, 4,082 men and 1,986 women, read from the copy at [senihberkay/us-army-ansur-ii](https://github.com/senihberkay/us-army-ansur-ii) | US Government work approved for public release | Girth trends, lengths and head sizes of real people. The bake and `tests/body-survey.test.mjs` hold a few dozen summary numbers, no records |
+| [opensim-models](https://github.com/opensim-org/opensim-models) `arm26.osim` (adapted from a model by Kate Holzbaur) and `gait2392_thelen2003muscle.osim` (Delp, Loan, Hoy, Zajac, Topp, Rosen, Thelen, Anderson, Seth) | `d9b05d47` | CC BY 3.0, stated in each file | Length of a muscle at each joint angle, as the yardstick in `tests/muscles.test.mjs`. Sculta's attachments are its own, so exported characters carry no attribution duty |
+| [OpenSim](https://pypi.org/project/opensim/) | 4.6 | Apache-2.0 | Reading those lengths, outside the repository |
+| Arm girth relaxed and flexed: [Talavera-Hernández et al. 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC12221942/), [Monterrosa-Quintero et al. 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC13692339/) | — | figures cited | How much an arm swells when flexed |
 
 ## Looked at and not used
 

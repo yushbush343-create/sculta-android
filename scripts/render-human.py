@@ -1,6 +1,6 @@
 """Render characters in Chromium with the app's own three.js. Usage: python scripts/render-human.py out.png cells.json [columns] [chromium path]
 Each cell: {"spec":{...}, "view":"body|front|back|face|side|front_face|eye|mouth|hand|foot|elbow|elbow_tip|knee|knee_front|bust", "label":"...", "wire":true,
-"face":[[slot,weight]...], "mix":{"JawDrop":.6}, "bones":{"elbow.L":[x,y,z]}, "wear":["shirt","trousers"]}"""
+"face":[[slot,weight]...], "mix":{"JawDrop":.6}, "bones":{"elbow.L":[x,y,z]}, "wear":["shirt","trousers"], "zoom":2, "look":[x,y,z] moves the target in metres}"""
 from pathlib import Path
 import functools, http.server, json, shutil, sys, threading
 from playwright.sync_api import sync_playwright
@@ -22,7 +22,7 @@ script = """async ([cells,columns,rows,W,H])=>{
   const {prepareHuman,humanExpressions}=await load('human'),{garment}=await load('garments'),{humanTextures}=await load('human-skin'),{bindFollowers,driveFollowers}=await load('followers');
   const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true});
   renderer.setSize(W*columns,H*rows);renderer.autoClear=false;renderer.setClearColor(0x59616b);renderer.clear();renderer.setScissorTest(true);
-  for(const [n,{spec,view='body',zoom=1,face,mix,bones,wire,wear=[]}] of cells.entries()){
+  for(const [n,{spec,view='body',zoom=1,look=[0,0,0],face,mix,bones,wire,wear=[]}] of cells.entries()){
     await prepareHuman(spec);
     const c=animateCharacter(rigCharacter(createCharacter(spec)));
     const {root}=buildCharacterExport(c,await humanTextures(c.spec,c.meshes)),body=root.getObjectByName('Body'),m=c.marks;
@@ -41,7 +41,7 @@ script = """async ([cells,columns,rows,W,H])=>{
       front_face:[[0,0,1],[0,chin+headH*.45,.02],headH*4.6],eye:[[.15,0,1],[-.03,chin+headH*.52,.05],headH*1.7],mouth:[[.2,-.05,1],[0,chin+headH*.2,.05],headH*1.9],bust:[[.5,.06,1],[0,chin-headH*.25,0],headH*8],foot:[[.6,.55,1],[0,.05*top,.04],top*.55],elbow:[[.25,.75,1],[m['shoulder.L'][0]+(m['shoulder.L'][1]-m['elbow.L'][1])-.06*top,m['shoulder.L'][1],.05],top*.55],elbow_tip:[[.8,.5,-1],[m['shoulder.L'][0]+(m['shoulder.L'][1]-m['elbow.L'][1])-.04*top,m['shoulder.L'][1],.03],top*.55],knee_front:[[.5,.15,1],[m['knee.L'][0],m['knee.L'][1],0],top*.8],
       knee:[[1,.1,.35],[m['knee.L'][0],m['knee.L'][1],-.05],top*.8],
       side:[[1,.03,.02],[0,chin+headH*.45,.02],headH*4.6],hand:[[.5,1,.8],[m['fingertip.L'][0]+(m['shoulder.L'][1]-m['fingertip.L'][1])-.08*top,m['shoulder.L'][1],0],top*.5]}[view];
-    const d=new T.Vector3(...dir).normalize();camera.position.set(...target).addScaledVector(d,distance/zoom);camera.lookAt(...target);renderer.render(scene,camera);
+    const d=new T.Vector3(...dir).normalize();const aim=target.map((v,i)=>v+look[i]);camera.position.set(...aim).addScaledVector(d,distance/zoom);camera.lookAt(...aim);renderer.render(scene,camera);
   }
 }"""
 with sync_playwright() as p:

@@ -60,12 +60,15 @@ with sync_playwright() as p:
     page.select_option('#original-top', 'jacket'); page.select_option('#original-bottom', 'jeans'); assert value('dress') == ''
     page.locator('#original-bottom-damage').evaluate("e=>{e.value=40;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}")
 
+    # Moving muscles are off until asked for.
+    page.locator('#original-rig-preview > summary').tap(); assert value('muscles') == '0'
+    page.locator('#original-muscles').evaluate("e=>{e.value=100;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}")
     start = time.time(); page.tap('#original-create'); page.wait_for_function("()=>document.querySelector('#build-time').textContent.startsWith('Original character')"); made = time.time() - start
     names = page.evaluate("[...document.querySelectorAll('.scene-item')].map(e=>e.textContent)")
     for part in ('Body', 'Hair', 'Eyes', 'Teeth', 'Lashes', 'Field_jacket', 'Jeans', 'Worn_leather_trainers'): assert any(part in n for n in names), (part, names)
     info = page.evaluate("""()=>{const v=window.testView,m=[...v.riggedMeshes.keys()][0],s=v.riggedMeshes.get(m);let tris=0,maps=0;v.modelRoot.traverse(o=>{if(o.isMesh){tris+=o.geometry.index.count/3;maps+=!!o.material.map;}});
       return {rig:s.rig.bones.length,followers:s.followers.length,bones:m.skeleton.bones.length,tris,maps,clip:v.importedClips[0]?.duration};}""")
-    assert (info['rig'], info['followers'], info['bones'], info['clip']) == (55, 20, 76, 2), info
+    assert (info['rig'], info['followers'], info['bones'], info['clip']) == (55, 47, 103, 2), info
     page.wait_for_timeout(400); page.locator('#viewport-canvas').screenshot(path=str(out / 'person-editor.png'))
 
     # The wave as the app plays it, for person-blender.py to compare with what Blender reads from the files.
@@ -78,7 +81,9 @@ with sync_playwright() as p:
 
     # Pose an elbow by its bone: its half bone follows. Then a finger.
     pose = lambda id, r: page.evaluate("""([id,r])=>{const v=window.testView;v.setActiveRigBone(id);v.setActiveRigBoneRotation(r);const s=v.riggedMeshes.get(v.selectedObject);return s.followers.filter(f=>f.def.of===id).map(f=>[f.def.id,...f.bone.quaternion.toArray().map(x=>+x.toFixed(4))]);}""", [id, r])
-    half = pose('elbow.L', [0, -90, 0]); assert half == [['elbowHalf.L', 0, -0.3827, 0, 0.9239]], half
+    half = pose('elbow.L', [0, -90, 0]); assert half[0] == ['elbowHalf.L', 0, -0.3827, 0, 0.9239] and [h[0] for h in half[1:]] == ['biceps.L', 'triceps.L', 'forearm.L'], half
+    slid = page.evaluate("()=>{const v=window.testView,s=v.riggedMeshes.get(v.selectedObject);return Object.fromEntries(s.followers.filter(f=>['biceps.L','triceps.L'].includes(f.def.id)).map(f=>[f.def.id,f.bone.position.toArray().reduce((n,x,i)=>n+(x-f.def.rest[i])*f.def.dir[i],0)]));}")
+    assert slid['biceps.L'] > .008 and -.02 < slid['triceps.L'] < -.001, slid
     pose('index1.R', [0, 0, 40]); page.evaluate("()=>window.testView.setRigBoneKeyframe(0)")
     project = export('scultaproject'); (out / 'person.scultaproject').write_bytes(project)
     # A second save encodes no picture again; on a phone that would stall every autosave.
@@ -94,12 +99,14 @@ with sync_playwright() as p:
     page.wait_for_timeout(4000)
     again = page.evaluate("""()=>{const v=window.testView,m=[...v.riggedMeshes.keys()][0],s=v.riggedMeshes.get(m);let maps=0;v.modelRoot.traverse(o=>{if(o.isMesh) maps+=!!o.material.map;});
       return {rig:s.rig.bones.length,followers:s.followers.length,maps,skin:m.userData.scultaRecipe?.spec.skinTone,keys:[...s.tracks.keys()],covered:m.userData.scultaCovered?.length>0};}""")
-    assert again['rig'] == 55 and again['followers'] == 20 and again['maps'] == info['maps'] and again['skin'] == 'medium' and again['covered'], again
+    assert again['rig'] == 55 and again['followers'] == 47 and again['maps'] == info['maps'] and again['skin'] == 'medium' and again['covered'], again
 
     data = export('glb'); (out / 'person.glb').write_bytes(data); doc, _ = glb(data)
     assert pictures(data) == drawn, 'Reopening changed the stored pictures'
-    assert len(doc['skins'][0]['joints']) == 76 and len(doc['images']) >= 8, (len(doc['skins'][0]['joints']), len(doc.get('images', [])))
+    assert len(doc['skins'][0]['joints']) == 103 and len(doc['images']) >= 8, (len(doc['skins'][0]['joints']), len(doc.get('images', [])))
     moving = {doc['nodes'][c['target']['node']]['name'] for a in doc['animations'] for c in a['channels']}
+    slides = {doc['nodes'][c['target']['node']]['name'].replace('.', '').replace('_', '') for a in doc['animations'] for c in a['channels'] if c['target']['path'] == 'translation'}
+    assert {'bicepsL', 'deltoidL'} <= slides, slides
     assert {'elbowHalf.L', 'clavicleLift.L'} <= {n.replace('_', '.') for n in moving} or {'elbowHalfL', 'clavicleLiftL'} <= moving, moving
     fbx = export('binaryfbx'); (out / 'person.fbx').write_bytes(fbx); assert fbx[:18] == b'Kaydara FBX Binary'
     assert not errors, errors

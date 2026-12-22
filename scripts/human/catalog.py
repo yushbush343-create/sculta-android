@@ -40,7 +40,7 @@ WEAR = {
     # bottoms
     'jeans': (S('male_casualsuit04'), 'male', dict(kind='bottom', label='Jeans', keep=low, clean=[(.63, .015, .725, .08)])),
     'slim-jeans': (S('female_casualsuit01'), 'female', dict(kind='bottom', label='Slim jeans', keep=low, clean=[(.63, .015, .725, .08)])),
-    'shorts': (S('female_casualsuit02'), 'female', dict(kind='bottom', label='Shorts', keep=low, tris=1700)),
+    'shorts': (S('female_casualsuit02'), 'female', dict(kind='bottom', label='Shorts', keep=low, tris=1700, brass=[(.92, 0, 1, .11)])),
     'skirt': (S('female_elegantsuit01'), 'female', dict(kind='bottom', label='Skirt', keep=low, tint=True, hide=.35)),
     'suit-trousers': (S('male_elegantsuit01'), 'male', dict(kind='bottom', label='Suit trousers', keep=low, tris=1900)),
     'wool-trousers': ('more/clothes/toigo_wool_pants/toigo_wool_pants', 'female', dict(kind='bottom', label='Wool trousers', node=1194, tint=True)),

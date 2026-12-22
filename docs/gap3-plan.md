@@ -43,9 +43,9 @@
 1. **Skeleton (6, 14, 22, 23).** 55 posable bones and 20 followers. Exit: followers match their definition live, after reopen and in GLB/FBX; volume at 90–150° no worse than dual quaternion minus one point; neutral pose restores exactly; IK reaches with a moving collarbone; light 17-joint skeleton still available.
 2. **Surface (10, 12, 13, 16, 17, 19).** Textured skin at 512 and 1024, eyes, individual teeth, tongue, brows, lashes, ten hairstyles. Exit: no texture seam visible in a lit close-up; blink covers the eye; jaw opens without skin or teeth crossing; texture cost recorded.
 3. **Wardrobe (24, 25).** Shirt, T-shirt, trousers, shorts, jacket, skirt, dress, overalls, shoes, hat. Exit: closed cloth with thickness, under 2% of sampled cloth points inside the skin on six body types and four poses, damage works.
-4. **Controls (3, 4, 5, 8, 9, 11).** Local shape, skull and asymmetry sliders, seeded identities, 1,866 and 3,634 triangle bodies. Exit: requested against achieved lengths within 1%, all extremes closed, two subdivision levels on the light body.
+4. **Controls (3, 4, 5, 8, 9, 11).** Done 2026-12-22. Local shape, skull and asymmetry sliders, seeded identities, 1,866 and 3,634 triangle bodies. Exit: requested against achieved lengths within 1%, all extremes closed, two subdivision levels on the light body.
 5. **Face (12, 15, 28).** Done 2026-12-22. Gaze with limits, more expressions, bone-driven export for Roblox. Exit: bone face matches the morph face within 1 mm on average.
-6. **Muscle (7, 21).** Named muscles with origin, insertion and flex, as follower bones. Exit: measured bulge and stretch at five joints.
+6. **Muscle (7, 21).** Done 2026-12-22. Named muscles with origin, insertion and flex, as follower bones. Exit: measured bulge and stretch at five joints.
 7. **Grooming (17, 18, 19).** Strands on the new scalp, beard, moustache, sideburns, body hair. Exit: roots on the skin, exact replay, save and reopen.
 8. **Motion (20, 26, creatures).** Spring bones, cloth comparison, creature clips. Exit: loops close, planted feet slide under 1% of body length, penetration measured.
 9. **Editor (27).** One organised panel at phone size, touch-tested.

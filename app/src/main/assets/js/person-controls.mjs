@@ -43,7 +43,8 @@ export const CONTROLS=[
     return [pick(section,kind,`worn.${kind}.id`,label,[['','None'],...named(kind)],start),color(section,kind+'-color',`worn.${kind}.color`,'Color',tint),
       share(section,kind+'-loose',`worn.${kind}.loose`,'Looser fit',0,{scale:1}),share(section,kind+'-damage',`worn.${kind}.damage`,'Damage',0,{scale:1}),share(section,kind+'-dirt',`worn.${kind}.dirt`,'Dirt',0,{scale:1})];
   }),
-  pick('rig','rig','rig','Skeleton',[['full','Full: collarbones, fingers, toes, jaw, eyes'],['light','Light: 17 joints for crowds']])
+  pick('rig','rig','rig','Skeleton',[['full','Full: collarbones, fingers, toes, jaw, eyes'],['light','Light: 17 joints for crowds']]),
+  share('rig','muscles','muscles','Moving muscles, full skeleton only',0,{max:200})
 ];
 export const DEFAULTS=Object.freeze(Object.fromEntries(CONTROLS.map(c=>[c.id,c.type==='select'?String(c.value):c.value])));
 

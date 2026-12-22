@@ -12,12 +12,14 @@ function split(q,[x,y,z]){
 }
 const angleOf=q=>2*Math.atan2(Math.hypot(q.x,q.y,q.z),Math.abs(q.w));
 
-// How far a flex bone has moved, 0 to 1, for the turn of its joint.
-export function flexed(def,q){
-  const angle=2*Math.atan2(q.x*def.axis[0]+q.y*def.axis[1]+q.z*def.axis[2],q.w),turned=((angle+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
-  const t=Math.min(1,Math.max(0,(turned-def.from)/(def.to-def.from)));
-  return t*t*(3-2*t);
+// How much longer a muscle gets when its joint turns. Over a joint it winds up like a rope, otherwise it runs straight.
+export function lengthChange({from,to,wrap},q){
+  if(!wrap) return new Vector3(...to).applyQuaternion(q).distanceTo(new Vector3(...from))-Math.hypot(...to.map((v,i)=>v-from[i]));
+  const angle=2*Math.atan2(q.x*wrap[0]+q.y*wrap[1]+q.z*wrap[2],q.w);
+  return wrap[3]*(angle>Math.PI?angle-2*Math.PI:angle<-Math.PI?angle+2*Math.PI:angle);
 }
+// How far a flex bone slides out. The belly keeps its volume, so it thickens by the root of how much it shortens.
+export const swell=(def,q)=>def.girth*(Math.sqrt(def.belly/Math.min(1.8*def.belly,Math.max(.55*def.belly,def.belly+lengthChange(def,q))))-1);
 export function follow(def,q){
   if(def.kind==='half') return part(q,def.share);
   if(def.kind==='flex') return new Quaternion();
@@ -34,10 +36,10 @@ const keyOf=bone=>bone.userData.scultaBoneId??bone.name;
 const unitAxis=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(Math.hypot(...a)-1)<1e-5;
 export function validFollowers(list,bones){
   if(!Array.isArray(list)||!list.length||list.length>64) return false;
-  const names=new Set(bones.map(keyOf)),ids=new Set(list.map(d=>d?.id)),small=v=>Number.isFinite(v)&&Math.abs(v)<=1;
+  const names=new Set(bones.map(keyOf)),ids=new Set(list.map(d=>d?.id)),small=v=>Number.isFinite(v)&&Math.abs(v)<=1,spot=v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<10);
   return ids.size===list.length&&list.every(d=>KINDS.includes(d?.kind)&&names.has(d.id)&&names.has(d.of)&&!ids.has(d.of)&&
-    (['half','lift'].includes(d.kind)||unitAxis(d.axis))&&Array.isArray(d.rest)&&d.rest.length===3&&d.rest.every(Number.isFinite)&&typeof d.parent==='string'&&names.has(d.parent)&&
-    (d.kind==='lift'?[d.side,d.up,d.down,d.forward].every(small):d.kind==='flex'?unitAxis(d.dir)&&small(d.move)&&Number.isFinite(d.from)&&Number.isFinite(d.to)&&d.to!==d.from:small(d.share)));
+    (['half','lift','flex'].includes(d.kind)||unitAxis(d.axis))&&Array.isArray(d.rest)&&d.rest.length===3&&d.rest.every(Number.isFinite)&&typeof d.parent==='string'&&names.has(d.parent)&&
+    (d.kind==='lift'?[d.side,d.up,d.down,d.forward].every(small):d.kind==='flex'?unitAxis(d.dir)&&small(d.girth)&&d.belly>0&&d.belly<10&&(d.wrap?d.wrap.length===4&&unitAxis(d.wrap.slice(0,3))&&small(d.wrap[3]):spot(d.from)&&spot(d.to)):small(d.share)));
 }
 export function bindFollowers(mesh){
   const list=mesh.userData.scultaFollowers;
@@ -45,7 +47,7 @@ export function bindFollowers(mesh){
   const bones=new Map(mesh.skeleton.bones.map(b=>[keyOf(b),b]));
   return list.map(def=>({def,bone:bones.get(def.id),of:bones.get(def.of)}));
 }
-const place=(def,q)=>def.rest.map((v,i)=>v+def.dir[i]*def.move*flexed(def,q));
+const place=(def,q)=>{const out=swell(def,q);return def.rest.map((v,i)=>v+def.dir[i]*out);};
 export function driveFollowers(links){
   for(const link of links??[]){
     if(link.def.kind==='flex') link.bone.position.fromArray(place(link.def,link.of.quaternion));
