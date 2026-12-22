@@ -142,6 +142,38 @@ float oxide(vec2 p,float s,float seed,float wear){
 // one scale, warp, seed and wear while shaping three distinct responses.
 // Only the selected functions are included in a compiled WebGL program.
 export const materialFields={
+  combedLocks:['Combed locks',58,`
+float filament(float u,float count,float seed){
+  float t=u*count;
+  vec2 k=vec2(floor(t),0.);
+  float a=lattice(k,count,seed),b=lattice(k+vec2(1.,0.),count,seed);
+  return mix(a,b,smoothstep(.06,.94,fract(t)));
+}
+vec3 fiberSample(vec2 p,float s,float seed,float wear){
+  float turn=6.2831853*p.y;
+  float drift=fbm(p*vec2(4.,1.),3.,seed+3.,2,.41)-.5;
+  float bend=wear*(.021*sin(turn)+.015*drift)+.004*cos(2.*turn);
+  float u=p.x+bend;
+  // A clump bends the individual fibers without painting a dark stripe.
+  float bundle=filament(u,s,seed)-.5;
+  float fine=u+.0018*bundle+.0016*sin(turn+drift*5.);
+  float n=4.*s;
+  float strand=filament(fine,n,seed+17.);
+  // Remove slow drift in the optical density of neighboring fibers.
+  float neighbor=.5*(filament(fine-1./n,n,seed+17.)+filament(fine+1./n,n,seed+17.));
+  float flyaway=filament(p.x+.56*bend+.003*sin(turn*2.+drift),3.*s,seed+31.)-.5;
+  float depth=1.02*(strand-neighbor)+.55*flyaway+.14*bundle;
+  float cuticle=fbm(p*vec2(12.,1.),9.,seed+27.,3,.57)-.5;
+  return vec3(.28*exp(-1.56*depth)+.056*cuticle,
+    .47+.43*(strand-.5)+.32*flyaway+.14*bundle+.18*cuticle,
+    .63-.33*depth+.18*cuticle-.14*wear);
+}
+vec3 combedLocks(vec2 p,float s,float seed,float wear){
+  // Average linear light across narrow fibers before quantizing an image.
+  if(resolution>=8.*s)return fiberSample(p,s,seed,wear);
+  vec2 dx=vec2(.25/resolution,0.);
+  return .5*(fiberSample(p-dx,s,seed,wear)+fiberSample(p+dx,s,seed,wear));
+}`],
   slicedOak:['Sliced oak',43,`
 vec3 slicedOak(vec2 p,float s,float seed,float wear){
   // A varying radial cut through a log. Uneven growth and earlywood

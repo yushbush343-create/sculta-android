@@ -58,7 +58,7 @@ function photo(){
 }
 // Pigment, height and microfacet response share a coordinate system while
 // remaining independently routable. Keep older presets and projects stable.
-function layered(type,low,high,rough,relief,cavity,seed,metal=[0,0]){
+export function layered(type,low,high,rough,relief,cavity,seed,metal=[0,0]){
   return graph([
     node(type,'field',0,75,{seed}),
     node('red','pigment',230,0,{}, {color:'field'}),

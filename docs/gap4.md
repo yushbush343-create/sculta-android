@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**25/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**26/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -58,7 +58,7 @@ Preserve full UDIM authoring. Provide Roblox-compatible atlas conversion, materi
 
 ### E. Advanced shaders and optimization
 - [ ] Phase 25 — Realistic skin and organic surface shaders. Inspect under multiple lights, skin and creature references and baked fallback on supported meshes.
-- [ ] Phase 26 — Realistic hair, glass, fabric and advanced surface shaders. Check anisotropy, transmission and fabric response, portable fallback and source fidelity.
+- [x] ~~Phase 26 — Realistic hair, glass, fabric and advanced surface shaders.~~ Check anisotropy, transmission and fabric response, portable fallback and source fidelity.
 - [x] ~~Phase 27 — High-resolution texture processing and memory management.~~ Prove all eight sizes on supported hardware or external workers with bounded tile residency and cancellation.
 - [ ] Phase 28 — Android GPU optimization, adaptive previews and texture caching. Measure frame time, adaptive quality, cache bounds, cleanup and compressed mip behavior.
 
@@ -275,6 +275,14 @@ The following links pin the material reviewed. These are screening results. GPL 
 * These are tuning fixtures, with different artistic targets for the earlier presets. They measure distributions, not corresponding pixels or general realism. Inspected both lights and all crops. Revised repetitive oak rings, regular pores and oversized leather grain. Highlights now follow the raised tread and fine grain. Board seams and grout are intentionally visible. Oak still has straighter grain than the reference, and highlights near sphere poles depend on UV compression. Timings are single desktop software-rendered runs including shader compilation.
 * Ran tests/surface-graph-gpu.py (57 operations), surface-materials.py (22 presets, 110 maps), surface-light.py and surface-finish-touch.py. At 390 × 844 selected, applied, undid, redid, reopened and exported all six on a UV box, then restored the leather project and editable field. With the same output root run blender -b -t 2 --python-exit-code 1 --python tests/surface-finish-blender.py. Blender 4.3.2 independently verified six 12-triangle GLBs, UVs, tangents and color spaces. All 1,966,080 comparisons of 256² map pixels matched within 1e-6 including linear green roughness, blue metalness and red AO.
 * npm run check passed 1,071/1,071 with zero skips. Offline Gradle QA 54 passed 8 JVM tests, debug and release builds, debug signing verification, alignment, manifest, launcher and 181 packaged asset comparisons per APK. SHA-256 signed debug `ed1bfa5bc76804ca6b3f2dbea9bcd7bfed825ad7628a0094650a222ffa9db52f`, unsigned release `6c46c08b95c12dc39b40ff0594e09532c6a39c10fedb3b2a0890725499363599`.
+
+### 26 · Directional fibers on static UVs
+
+* The earlier frequency test missed broad stripes (33.01% of cross-fiber signal energy below 16 cycles at 256²). In addition, the old preset stretched highlights along the grooves. Rechecked [KHR_materials_anisotropy](https://github.com/KhronosGroup/glTF/tree/5fee79829eb718a9a62c5913de82ef0b02f81f05/extensions/2.0/Khronos/KHR_materials_anisotropy). The extension defines the direction of increased roughness perpendicular to grooves. The new V preset uses zero rotation. The U preset rotates the field and lobe by 90°. Legacy graphs still render their explicit settings. The seeded density field subtracts local drift, varies bundle curvature and flyaways and filters narrow fibers across the pixel footprint. Height and cuticle finish are separate.
+* Surface-optics at 256² gave 5.39% broad-band energy, a fine peak/mean of 2.14 and a standard deviation of 9.80 bytes. Changing highlight direction affected 69,037 pixels for V, 69,039 for U. Also rechecked transmission, sheen and clearcoat. Run python tests/surface-locks.py with SCULTA_REFERENCE_REPO pointing to a checkout containing snapshot 51b4c66b8bd0ed70be3d6751f7c006f0585c8247. The read-only fixture uses [MakeHuman CC0 data and attribution](https://github.com/yushbush343-create/sculta-android/blob/51b4c66b8bd0ed70be3d6751f7c006f0585c8247/app/src/main/assets/licenses/MakeHuman-assets-CC0-1.0.txt) for a 4,200-triangle braid in rest space. No character code, data or dependencies entered the APK. The reference views tint the neutral WebP and use the same optics. They are material comparisons, not Gap 3 character renders.
+* Inspected three views and two lights. The first vertical mapping crossed the braid. U follows its long sections and a field scale of 105 separates finer wisps. Some bends show abrupt changes across UV islands. Mean absolute linear RGB difference divided by mean reference light between 256² and 2×2 averaged 512² fell from 9.72% to 1.01% after retuning density and filtering. This compares the two preset revisions with different settings. Static surfaces use tangent-aligned lobes, not curve scattering or automatic per-strand grooming. Animated character integration stays deferred.
+* Ran surface-graph-gpu.py (58 operations), surface-optics.py, surface-locks.py, surface-physical-touch.py and surface-physical-blender.py. Authored and simplified glass, silk and both hair orientations passed touch, undo/redo, exact extension restoration after save and Blender 4.3.2 import. Authored anisotropy was 0.88. The separate baked fallback retained its PBR maps, without directional lobes. For evidence set SCULTA_SURFACE_OUT to the same directory across tests.
+* npm run check passed 1,072/1,072 with zero skips. Offline Gradle QA 55 passed 8 JVM tests, debug and release builds, debug signing verification, alignment, manifest, launcher and 181 packaged asset comparisons per APK. SHA-256 signed debug `dd9f92fbb6ecc45e5dc6e432d26dee1dbca58d3a9fd22e8e33d0061ef45764ca`, unsigned release `0a89f9ba5da4c7c633bc0197c2dce216ce20be48c59ab950957ef0b39689bfc1`.
 
 ## Production gates
 

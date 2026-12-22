@@ -2,7 +2,7 @@
 // GLTFExporter handles the matching KHR_materials extensions in Three r180.
 import * as T from '../vendor/three/build/three.module.js';
 import {node,registry,validateGraph} from './surface-graph.mjs';
-import {finish} from './surface-presets.mjs';
+import {finish,layered} from './surface-presets.mjs';
 
 const scalar=['transmission','ior','thickness','anisotropy','sheen','sheenRoughness','clearcoat','clearcoatRoughness'];
 const rad=Math.PI/180;
@@ -53,20 +53,23 @@ function treated(recipe,properties){
   Object.assign(g.nodes.find(n=>n.type==='surface').params,properties);
   return g;
 }
-function hair(){
-  const g=treated({type:'strands',low:'#0b0605',high:'#944424',rough:[.56,.35],relief:.29,cavity:.78},
-    {anisotropy:.88,fiberAngle:90,clearcoat:.1,clearcoatRoughness:.24});
-  // Independent broad clump shading keeps the narrow ridges out of the pigment map.
-  g.nodes.push(node('strands','clumps',0,170,{scale:12,seed:31,wear:.79}),
-    node('mix','depth',480,0,{b:'#140808'},{a:'color',factor:'clumps'}));
-  const out=g.nodes.find(n=>n.type==='surface');
-  out.links.map='depth';out.x=740;
+function hair(across=false){
+  const g=layered('combedLocks','#130b09','#834a31',[.53,.27],.31,.86,7);
+  if(across){
+    for(const n of g.nodes)n.x+=235;
+    g.nodes.find(n=>n.id==='field').links.uv='grain';
+    g.nodes.unshift(node('transform','grain',0,75,{degrees:90}));
+  }
+  // KHR_materials_anisotropy stretches along the roughness axis.
+  // Vertical fibers run along V, so their specular band spreads along U.
+  Object.assign(g.nodes.find(n=>n.type==='surface').params,
+    {anisotropy:.88,fiberAngle:across?90:0,ior:1.55,clearcoat:.04,clearcoatRoughness:.37});
   return g;
 }
 export const physicalStudio={
   glass:()=>treated({type:'polymer',low:'#cde7e6',high:'#f4ffff',rough:[.035,.105],relief:.007,cavity:.99,settings:{wear:.16}},
     {transmission:.94,ior:1.52,thickness:.22}),
-  hair,
+  hair:()=>hair(),hairAcross:()=>hair(true),
   silk:()=>treated({type:'textile',low:'#130f25',high:'#6b366a',rough:[.69,.44],relief:.15,cavity:.92,settings:{scale:48,wear:.24}},
     {sheen:.83,sheenColor:'#f3acd9',sheenRoughness:.45,anisotropy:.38,fiberAngle:0}),
   satin:()=>treated({type:'brushed',low:'#12333b',high:'#3d767d',rough:[.49,.23],relief:.05,cavity:.88},
@@ -76,7 +79,7 @@ export const physicalStudio={
   bone:()=>treated({type:'fissure',low:'#826547',high:'#e7d7af',rough:[.86,.5],relief:.23,cavity:.82,settings:{wear:.34,scale:9}},
     {ior:1.55,clearcoat:.08,clearcoatRoughness:.38})
 };
-export const physicalNames={glass:'Tinted glass',hair:'Chestnut fibers',silk:'Woven silk',satin:'Teal satin',rubber:'Rubber grip',bone:'Aged bone'};
+export const physicalNames={glass:'Tinted glass',hair:'Chestnut fibers · V',hairAcross:'Chestnut fibers · U',silk:'Woven silk',satin:'Teal satin',rubber:'Rubber grip',bone:'Aged bone'};
 
 export async function portableGLB(mesh){
   const {GLTFExporter}=await import('../vendor/three/examples/jsm/exporters/GLTFExporter.js');

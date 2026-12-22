@@ -39,7 +39,7 @@ with sync_playwright() as p:
         lit.render(35);files.lit=png(lit.canvas);
         lit.render(-65);files.side=png(lit.canvas);
         if(key==='glass')values.transmission=0;
-        else if(key==='hair')values.fiberAngle=0;
+        else if(key==='hair'||key==='hairAcross')values.fiberAngle=values.fiberAngle===0?90:0;
         else if(key==='silk'||key==='satin')values.sheen=0;
         else values.clearcoat=0;
         lit.set(buffers,values);lit.render(35);files.control=png(lit.canvas);
@@ -63,12 +63,21 @@ with sync_playwright() as p:
         assert np.abs(lit-pixels('side')).mean()>0.1
         print(name,'changed pixels',np.count_nonzero(delta.max(axis=2)>0),'max',delta.max(),flush=True)
         assert delta.max()>0
-        if name=='hair':
+        if name in ('hair','hairAcross'):
             col=pixels('map').mean(axis=2)
+            if name=='hairAcross':col=col.T
             hf=np.abs(np.fft.rfft(col-col.mean(axis=1)[:,None],axis=1))[:,32:]
             peak=np.max(hf.mean(axis=0))/hf.mean()
             dx,dy=[np.abs(np.diff(col,axis=i)).mean() for i in (1,0)]
             print('fiber frequency peak ratio',peak,'average slopes',dx,dy,flush=True)
             assert peak<4 and dx>dy*2.5
+            # A few dominant low modes make the whole swatch look striped
+            # even when the earlier fine comb diagnostic passes.
+            power=np.abs(np.fft.rfft(col-col.mean(axis=1)[:,None],axis=1))**2
+            broad=power[:,1:16].sum()/power.sum()
+            print('broad band share',broad,'contrast',col.std(),flush=True)
+            assert broad<.15 and col.std()>7
+            # Tangent-space +U broadens the highlight across +V strands.
+            assert next(n for n in item['graph']['nodes'] if n['type']=='surface')['params']['fiberAngle']==(0 if name=='hair' else 90)
     page.evaluate('finish()')
     print('PASS physical lighting controls, periodic maps and directional structure')

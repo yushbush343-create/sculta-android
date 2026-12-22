@@ -63,7 +63,7 @@ with sync_playwright() as p:
     def extensions(data):
         return material(data).get('extensions',{})
     def act(name):page.tap('[data-uv='+name+']')
-    for name,feature in [('glass','transmission'),('hair','anisotropy'),('silk','sheen')]:
+    for name,feature in [('glass','transmission'),('hair','anisotropy'),('hairAcross','anisotropy'),('silk','sheen')]:
         edit()
         page.tap('#sg-library')
         page.select_option('#sg-shelf','@'+name)
@@ -95,7 +95,9 @@ with sync_playwright() as p:
         act('undo')
         assert image()==base
         page.tap('#uv-open')
-        assert 'KHR_materials_'+feature not in extensions(glb())
+        if name=='hairAcross':
+            assert extensions(glb())['KHR_materials_anisotropy'].get('anisotropyRotation',0)==0
+        else:assert 'KHR_materials_'+feature not in extensions(glb())
         page.tap('#uv-open')
         page.wait_for_selector('#uv-channel:enabled')
         act('redo')
@@ -114,12 +116,15 @@ with sync_playwright() as p:
         (folder/f'{name}.glb').write_bytes(authored)
         ext=extensions(authored)
         assert 'KHR_materials_'+feature in ext,ext
+        if feature=='anisotropy':
+            rotation=ext['KHR_materials_anisotropy'].get('anisotropyRotation',0)
+            assert abs(rotation-(0 if name=='hair' else 1.57079633))<1e-6
         if name=='glass':assert ext['KHR_materials_ior']['ior']==1.61
         saved=export('scultaproject')
         (folder/f'{name}.scultaproject').write_bytes(base64.b64decode(saved))
         restore(saved)
         page.locator('.scene-item').last.tap()
-        assert 'KHR_materials_'+feature in extensions(glb())
+        assert extensions(glb())==ext
         page.tap('#uv-open')
         page.wait_for_selector('#uv-channel:enabled')
         assert image()==changed

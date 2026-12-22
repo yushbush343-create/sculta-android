@@ -33,8 +33,21 @@ test('physical changes preserve maps and factors, undo fully and export simplifi
   assert.deepEqual(readPhysical(physical(glass,before)),before);
   const hair=physical(base,finishFor(physicalStudio.hair()));
   assert.ok(hair.anisotropy>.5);
+  assert.equal(hair.anisotropyRotation,0,'the highlight must run across the vertical grooves');
+  // The previous 90-degree setting still works for existing graphs.
+  physical(hair,finishFor(editGraph(physicalStudio.hair(),{id:'out',param:'fiberAngle',value:90})));
   assert.ok(Math.abs(hair.anisotropyRotation-Math.PI/2)<1e-7);
   const silk=physical(hair,finishFor(physicalStudio.silk()));
   assert.ok(silk.sheen>.3&&silk.transmission===0);
   assert.equal(base.color.getHex(),0x668856);
+});
+
+test('braided cards need the hair texture and anisotropy rotated together across U',()=>{
+  const graph=physicalStudio.hairAcross();
+  const layout=graph.nodes.find(n=>n.type==='transform');
+  assert.equal(layout.params.degrees,90);
+  assert.equal(finishFor(graph).fiberAngle,90);
+  for(const key of ['map','normalMap','aoMap','roughnessMap']){
+    assert.ok(shader(graph,key).order.includes(layout.id));
+  }
 });

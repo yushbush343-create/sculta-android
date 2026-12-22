@@ -2,7 +2,7 @@
 from pathlib import Path
 import bpy,os
 folder=Path(os.environ.get('SCULTA_SURFACE_OUT','/tmp/sculta-surface'))
-for family in ['glass','silk','hair']:
+for family in ['glass','silk','hair','hairAcross']:
     for suffix in ('','-portable'):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=str(folder/(family+suffix+'.glb')))
@@ -15,7 +15,7 @@ for family in ['glass','silk','hair']:
         if family=='glass' and not suffix:
             assert abs(fields['Transmission Weight']-.94)<.001
             assert abs(fields['IOR']-1.61)<.001
-        if family=='hair' and not suffix:assert abs(fields['Anisotropic']-.88)<.001
+        if family in ('hair','hairAcross') and not suffix:assert abs(fields['Anisotropic']-.88)<.001
         if family=='silk' and not suffix:
             assert abs(fields['Anisotropic']-.38)<.001 and fields['Sheen Weight']>.5
         if suffix:
