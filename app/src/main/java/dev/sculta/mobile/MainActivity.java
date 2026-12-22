@@ -33,6 +33,9 @@ import java.net.URL;
 import java.util.UUID;
 import java.security.SecureRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -49,6 +52,8 @@ public final class MainActivity extends Activity {
     private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
     private static final String APP_HOST = "appassets.androidplatform.net";
 
+    private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private byte[] pendingExport;
     private String pendingExportName;
@@ -297,6 +302,37 @@ public final class MainActivity extends Activity {
     }
 
     private final class AndroidBridge {
+        // One bounded request. Never queue a series of full mip chains behind a slow device.
+        @JavascriptInterface
+        public boolean compressSurface(int token, int size, String encoded) {
+            if ((size != 128 && size != 256) || encoded == null
+                    || encoded.length() != ((SurfaceMip.inputBytes(size) + 2) / 3) * 4
+                    || !surfacePending.compareAndSet(false, true)) return false;
+            try {
+                surfaceEncoder.execute(() -> {
+                    String payload = "";
+                    try {
+                        byte[] bytes = SurfaceMip.encode(size, Base64.decode(encoded, Base64.NO_WRAP),
+                                (src, n, dst) -> android.opengl.ETC1.encodeImage(src, n, n, 3, n * 3, dst));
+                        payload = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // The editor falls back to the uncompressed color preview.
+                    } finally {
+                        surfacePending.set(false);
+                    }
+                    String script = "window.onScultaSurfaceETC?.(" + token + ","
+                            + org.json.JSONObject.quote(payload) + ")";
+                    runOnUiThread(() -> {
+                        if (webView != null) webView.evaluateJavascript(script, null);
+                    });
+                });
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                surfacePending.set(false);
+                return false;
+            }
+        }
+
 
         @JavascriptInterface
         public String sampleDeviceLoad() {
@@ -575,6 +611,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        surfaceEncoder.shutdownNow();
         stopMcpTunnelInternal();
         for (CompletableFuture<String> future : pendingMcpRequests.values()) future.completeExceptionally(new IllegalStateException("Sculta activity closed."));
         pendingMcpRequests.clear();

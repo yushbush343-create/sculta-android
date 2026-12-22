@@ -1,3 +1,4 @@
+import {PreviewCache,quality,requestETC} from './surface-cache.mjs';
 import {resolutions,jobFor,renderJob} from './surface-stream.mjs';
 import {bytesToBase64} from './core.mjs';
 import {finishFor,physicalNames,physicalStudio} from './surface-physical.mjs';
@@ -78,6 +79,21 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       <label for="sg-seed">Variations on the current graph</label>
       <div class="sg-line"><input id="sg-seed" class="sg-stretch" type="number" min="0" max="65535" step="1" value="21"><button id="sg-vary">Set seed</button></div>
       <hr>
+      <details id="sg-quality-panel">
+        <summary>Preview quality</summary>
+        <label>Level <select id="sg-quality">
+          <option value="adaptive">Adaptive</option><option value="low">Low</option>
+          <option value="medium">Medium</option><option value="high">High</option>
+          <option value="maximum">Maximum</option><option value="custom">Custom</option>
+        </select></label>
+        <div id="sg-custom-preview" hidden>
+          <label>Graph <select id="sg-sample-size"><option>64</option><option selected>128</option><option>256</option></select></label>
+          <label>Lighting <select id="sg-lit-size"><option>128</option><option selected>256</option><option>512</option></select></label>
+        </div>
+        <label><input type="checkbox" id="sg-etc" checked> Compress opaque color previews on Android</label>
+        <small>Only previews change. Maximum uses full color. Other levels may use lossy ETC when available.</small>
+        <p id="sg-cache-status"></p>
+      </details>
       <details id="sg-export">
         <summary>Export a high-resolution map</summary>
         <p>Render a connected graph output without changing the paint layers. Android PNG files are limited to 25 MiB. A desktop job includes the graph and any required source pixels.</p>
@@ -153,6 +169,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
     ++renderId;
     if(drawer.open)drawer.close();
     if(lit.open)releaseLight();
+    cache.clear();
     renderer.dispose();
     signal.removeEventListener('abort',close);
     dialog.close();
@@ -161,10 +178,52 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   el('close').onclick=close;
   dialog.oncancel=e=>{e.preventDefault();close();};
   signal.addEventListener('abort',close,{once:true});
+  // Inputs are frozen for this editor session. Cache only previews, never
+  // layer writes or high-resolution outputs. The compiled source includes
+  // every connected parameter but excludes purely visual node movement.
+  const cache=new PreviewCache();
+  const qualityKey='sculta.surface.quality.v1';
+  const auto=()=>el('quality').value==='adaptive';
+  const sizes=()=>auto()?[cache.reduced?64:128,cache.reduced?128:256]:
+    quality(el('quality').value,+el('sample-size').value,+el('lit-size').value);
+  function updateQuality(){
+    el('custom-preview').hidden=el('quality').value!=='custom';
+    el('cache-status').textContent='Preview cache · '+Math.round(cache.bytes/1024)+' / 2048 KiB · '+cache.hits+' hits';
+  }
+  try{
+    const data=JSON.parse(localStorage.getItem(qualityKey));
+    if(data&&typeof data.etc==='boolean'&&['adaptive','low','medium','high','maximum','custom'].includes(data.tier)){
+      quality('custom',data.plain,data.lit);
+      el('quality').value=data.tier;
+      el('sample-size').value=data.plain;
+      el('lit-size').value=data.lit;
+      el('etc').checked=data.etc;
+    }
+  }catch{/* Ignore broken or unavailable local settings. */}
+  updateQuality();
+  el('quality-panel').onchange=()=>{
+    updateQuality();
+    try{
+      localStorage.setItem(qualityKey,JSON.stringify({tier:el('quality').value,
+        plain:+el('sample-size').value,lit:+el('lit-size').value,etc:el('etc').checked}));
+    }catch{/* The current session still uses the selected settings. */}
+    preview();
+  };
+  async function sample(name,n,source,signal){
+    const key=n+'/'+shader(history.value,name).source;
+    const cached=cache.get(key);
+    if(cached){updateQuality();return cached;}
+    const start=performance.now();
+    const pixels=await renderer.render(history.value,name,n,{image:source?.image,signal});
+    signal.throwIfAborted();
+    cache.store(key,pixels,performance.now()-start);
+    updateQuality();
+    return pixels;
+  }
   async function preview(){
     const id=++renderId;
     const ctx=el('preview').getContext('2d');
-    ctx.clearRect(0,0,128,128);
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
     el('apply').disabled=true;
     try{
       const source=await input();
@@ -172,9 +231,21 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       const names=targets();
       await provideFields(names);
       if(id!==renderId)return;
-      const pixels=await renderer.render(history.value,names[0],128,{image:source?.image});
+      const [n]=sizes();
+      const draw=(pixels,res)=>{
+        ctx.canvas.width=ctx.canvas.height=res;
+        ctx.putImageData(new ImageData(pixels,res),0,0);
+      };
+      const pixels=await sample(names[0],n,source,lifetime.signal);
       if(id!==renderId)return;
-      ctx.putImageData(new ImageData(pixels,128),0,0);
+      draw(pixels,n);
+      if(auto()&&n===64){
+        await new Promise(resolve=>setTimeout(resolve,150));
+        if(id!==renderId)return;
+        const full=await sample(names[0],128,source,lifetime.signal);
+        if(id!==renderId)return;
+        draw(full,128);
+      }
       el('apply').disabled=false;
       message(names.length===1?'Apply replaces the active layer and saves this graph.':
         'Preview · '+channels[names[0]]+'. Apply replaces active layers in '+names.length+' channels.');
@@ -243,19 +314,25 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       const names=Object.keys(out.links);
       if(!names.length)throw Error('Connect a surface input first.');
       await provideFields(names);
+      const [,n]=sizes();
       for(const name of names){
         await new Promise(resolve=>setTimeout(resolve,0));
         session.signal.throwIfAborted();
         el('loading').textContent=channels[name]+'…';
-        const data=await renderer.render(history.value,name,256,{image:source?.image,signal:session.signal});
-        images[name]=new ImageData(data,256);
+        const data=await sample(name,n,source,session.signal);
+        images[name]=new ImageData(data,n);
       }
       session.signal.throwIfAborted();
       studioPreview=new SampleLight();
-      studioPreview.set(images,finishFor(history.value));
+      let mips;
+      if(el('etc').checked&&images.map&&studioPreview.supportsETC()){
+        mips=await requestETC(images.map,window.NativeBridge,session.signal);
+        session.signal.throwIfAborted();
+      }
+      studioPreview.set(images,finishFor(history.value),mips);
       studioPreview.render(el('angle').valueAsNumber);
       el('subject').append(studioPreview.canvas);
-      el('loading').textContent=names.length+' maps · 256 px · studio lighting';
+      el('loading').textContent=names.length+' maps · '+n+' px · '+(mips?'ETC2 · '+mips.length+' levels':'full color');
     }catch(e){if(!session.signal.aborted)el('loading').textContent=e.message;}
   };
   function updateButtons(){

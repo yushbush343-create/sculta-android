@@ -46,7 +46,10 @@ export class SampleLight {
     this.back.visible=false;
     this.scene.add(this.back);
   }
-  set(images,values=this.standard){
+  supportsETC(){
+    return !!this.renderer.getContext().getExtension('WEBGL_compressed_texture_etc');
+  }
+  set(images,values=this.standard,mips=null){
     const old=this.ball.material;
     const m=physical(old,values);
     if(old!==m){this.ball.material=m;old.dispose();}
@@ -56,7 +59,9 @@ export class SampleLight {
       m[channel]=null;
       const image=images[channel];
       if(!image)continue;
-      const map=new T.Texture(image);
+      const map=channel==='map'&&mips?
+        new T.CompressedTexture(mips,image.width,image.height,T.RGB_ETC2_Format):new T.Texture(image);
+      if(map.isCompressedTexture)map.minFilter=T.LinearMipmapLinearFilter;
       map.colorSpace=['map','emissiveMap'].includes(channel)?T.SRGBColorSpace:T.NoColorSpace;
       map.wrapS=map.wrapT=T.RepeatWrapping;
       map.needsUpdate=true;
