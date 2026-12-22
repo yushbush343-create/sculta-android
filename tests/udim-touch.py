@@ -105,6 +105,10 @@ with sync_playwright() as p:
         assert image()==blue
         save_asset('page-obj','UDIM.obj')
         save_asset('page-split','UDIM-split.glb')
+        page.tap('#uv-studio summary')
+        save_asset('studio','Sculta-Studio.zip')
+        assert '512 px' in page.text_content('#uv-studio-status')
+        assert image()==blue
         page.tap('#uv-open')
         page.locator('#uv-open').evaluate("e=>e.scrollIntoView({block:'center'})")
         page.screenshot(path=folder/'udim-editor.png')

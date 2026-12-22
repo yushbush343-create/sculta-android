@@ -327,6 +327,16 @@
             <button id="uv-graph" data-uv="graph" disabled>Open shader graph</button>
             <button data-uv="portable">Save simple PBR copy</button>
             <small>Static GLB for viewers without physical finishes. Glass uses alpha. Keep the project for the original finish.</small>
+            <details id="uv-studio">
+              <summary>Roblox Studio package</summary>
+              <p>One static mesh with UVs and tangents, four PNG maps and setup instructions. Extract the ZIP and assign the maps to SurfaceAppearance in Studio.</p>
+              <label>Map size limit
+                <select id="uv-budget"><option>256</option><option selected>512</option><option>1024</option></select>
+              </label>
+              <small>Uses the packed atlas for tiles. Keeps the original project. Glass uses alpha and advanced finishes are approximated.</small>
+              <button data-uv="studio">Save Studio ZIP</button>
+              <small role="status" id="uv-studio-status"></small>
+            </details>
             <details id="uv-nodes">
               <summary>Material nodes</summary>
               <p>Nodes run from top to bottom. Apply replaces the active base color or emission layer.</p>

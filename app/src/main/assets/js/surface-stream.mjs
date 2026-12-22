@@ -35,40 +35,44 @@ export function readJob(job){
     fields:plan.fields?decode(job.fields,[64,128,256],'mesh fields'):null};
 }
 
-// PNG 3, lossless 8-bit RGBA with the Sub filter. Use the platform's
+// PNG 3, lossless 8-bit gray, RGB or RGBA with the Sub filter. Use the platform's
 // streaming zlib codec, never a full-size Canvas or an uncompressed Blob.
 const crc=Uint32Array.from({length:256},(_,i)=>{
   for(let j=0;j<8;j++)i=(i&1)?(i>>>1)^0xedb88320:i>>>1;
   return i;
 });
+export function crc32(bytes){
+  let check=-1;
+  for(let i=0;i<bytes.length;i++)check=(check>>>8)^crc[(check^bytes[i])&255];
+  return ~check>>>0;
+}
 function packet(type,payload=new Uint8Array()){
   const bytes=new Uint8Array(payload.length+12),view=new DataView(bytes.buffer);
   view.setUint32(0,payload.length);
   bytes.set(new TextEncoder().encode(type),4);
   bytes.set(payload,8);
-  let check=-1;
-  for(let i=4;i<bytes.length-4;i++)check=(check>>>8)^crc[(check^bytes[i])&255];
-  view.setUint32(bytes.length-4,~check);
+  view.setUint32(bytes.length-4,crc32(bytes.subarray(4,-4)));
   return bytes;
 }
 
-export async function streamPNG(size,color,read,send,progress=()=>{}){
+export async function streamPNG(size,color,read,send,progress=()=>{},components=4){
   checkSize(size);
+  if(![1,3,4].includes(components))throw Error('Invalid PNG channel count.');
   const header=new Uint8Array(13),view=new DataView(header.buffer);
   view.setUint32(0,size); view.setUint32(4,size);
-  header.set([8,6],8);
+  header.set([8,components===4?6:components===3?2:0],8);
   await send(Uint8Array.of(137,80,78,71,13,10,26,10));
   await send(packet('IHDR',header));
   await send(color?packet('sRGB',Uint8Array.of(0)):packet('gAMA',Uint8Array.of(0,1,134,160)));
-  const w=Math.min(256,size),h=Math.min(w,524288/size),stride=size*4+1;
+  const w=Math.min(256,size),h=Math.min(w,524288/size),stride=size*components+1;
   let y=0,tiles=0;
   const input=new ReadableStream({
     pull(controller){
       const strip=new Uint8Array(stride*h);
       for(let x=0;x<size;x+=w){
-        const rgba=read(x,y,w,h);
-        if(rgba?.length!==w*h*4)throw Error('Incomplete texture tile.');
-        for(let j=0;j<h;j++)strip.set(rgba.subarray(j*w*4,(j+1)*w*4),j*stride+1+x*4);
+        const pixels=read(x,y,w,h);
+        if(pixels?.length!==w*h*components)throw Error('Incomplete texture tile.');
+        for(let j=0;j<h;j++)strip.set(pixels.subarray(j*w*components,(j+1)*w*components),j*stride+1+x*components);
         tiles++;
       }
       // Filter after assembly so the first pixel of every tile has its
@@ -76,7 +80,7 @@ export async function streamPNG(size,color,read,send,progress=()=>{}){
       for(let j=0;j<h;j++){
         const offset=j*stride;
         strip[offset]=1;
-        for(let k=offset+stride-1;k>offset+4;k--)strip[k]-=strip[k-4];
+        for(let k=offset+stride-1;k>offset+components;k--)strip[k]-=strip[k-components];
       }
       controller.enqueue(strip);
       y+=h;
@@ -93,7 +97,7 @@ export async function streamPNG(size,color,read,send,progress=()=>{}){
     }
     await send(packet('IEND'));
   }finally{await compressed.cancel().catch(()=>{});}
-  return {tiles,stripBytes:stride*h,tileBytes:w*h*4};
+  return {tiles,stripBytes:stride*h,tileBytes:w*h*components};
 }
 
 export function renderJob(job,send,{signal,progress}={}){

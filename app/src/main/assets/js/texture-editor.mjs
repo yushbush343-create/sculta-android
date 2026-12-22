@@ -108,6 +108,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     let channel='map',baseTexture;
     el('channel').disabled=true;
     el('channel').value='map';
+    el('studio-status').textContent='';
     el('scan').textContent='';
     el('scalar').hidden=true;
     el('tint').hidden=false;
@@ -795,6 +796,21 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
                 throw Error('Texture changed. Reopen the graph.');
               applyBatch(next,maps,png,optics);
             }});
+        }
+        if(action==='studio'){
+          pending=true;
+          const status=el('studio-status');
+          status.textContent='Preparing maps…';
+          try{
+            const {studioPackage}=await import('./surface-roblox.mjs');
+            const {bytes,info}=await studioPackage(mesh,+el('budget').value,abort.signal);
+            abort.signal.throwIfAborted();
+            window.NativeBridge.saveExport('Sculta-Studio.zip','application/zip',bytesToBase64(bytes));
+            status.textContent=info.size+' px · '+info.AlphaMode+' · '+Math.ceil(bytes.length/1024)+' KiB ready';
+          }catch(error){
+            if(!abort.signal.aborted)status.textContent=error.message;
+          }finally{pending=false;}
+          return;
         }
         if(action==='portable'){
           pending=true;
