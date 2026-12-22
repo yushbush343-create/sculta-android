@@ -153,6 +153,16 @@ export function withUV(source,uv){
 const decode=Float32Array.from({length:256},(_,i)=>{const c=i/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
 const encode=c=>255*(c<=.0031308?c*12.92:1.055*Math.max(0,c)**(1/2.4)-.055);
 
+// Grow island colors across the gutters so filtering and mipmaps never pull in the background.
+function pad4(out,queue,tail,size){
+  for(let head=0;head<tail;head++){
+    const at=queue[head],x=at%size;
+    for(const next of [x?at-1:-1,x<size-1?at+1:-1,at-size,at+size]) if(next>=0&&next<size*size&&!out[4*next+3]){
+      out.copyWithin(4*next,4*at,4*at+4);queue[tail++]=next;
+    }
+  }
+}
+
 // Paint material color, vertex colors and any old base color map into the new layout.
 // old is {width,height,data} in sRGB and is read through the mesh's current UVs.
 export function bakeColors(items,size){
@@ -183,12 +193,94 @@ export function bakeColors(items,size){
     }
   }
   if(!tail) throw Error('Nothing to bake.');
-  // Grow island colors across the gutters so filtering and mipmaps never pull in the background.
-  for(let head=0;head<tail;head++){
-    const at=queue[head],x=at%size;
-    for(const next of [x?at-1:-1,x<size-1?at+1:-1,at-size,at+size]) if(next>=0&&next<size*size&&!out[4*next+3]){
-      out.copyWithin(4*next,4*at,4*at+4);queue[tail++]=next;
+  pad4(out,queue,tail,size);
+  return out;
+}
+
+export const detailStyles=['wrinkles','scars','scales'];
+const cell=(x,y,z,s)=>{const v=Math.sin(x*127.1+y*311.7+z*74.7+s*19.19)*43758.5453;return v-Math.floor(v);};
+function noise(x,y,z,s){
+  const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),ease=t=>t*t*(3-2*t),u=ease(x-i),v=ease(y-j),w=ease(z-k);
+  let sum=0;
+  for(let c=0;c<8;c++) sum+=cell(i+(c&1),j+(c>>1&1),k+(c>>2),s)*(c&1?u:1-u)*(c&2?v:1-v)*(c&4?w:1-w);
+  return sum;
+}
+// Skin relief at a point in units of body height. Returns [height, stain]: height bends the light, stain darkens or reddens the color.
+function relief(style,seed,cuts){
+  if(style==='wrinkles') return (x,y,z)=>{
+    const bend=noise(x*14,y*14,z*14,seed)*2.4,ridge=t=>1-Math.abs(2*t-1);
+    const deep=ridge(noise(x*24+bend,y*62,z*24+bend,seed+1))**6,fine=ridge(noise(x*90,y*130+bend,z*90,seed+2))**4;
+    return [-(.0034*deep+.0009*fine),.55*deep+.18*fine];
+  };
+  if(style==='scales') return (x,y,z)=>{
+    const f=46,X=x*f,Y=y*f,Z=z*f,i=Math.floor(X),j=Math.floor(Y),k=Math.floor(Z);
+    let one=9,two=9;
+    for(let a=-1;a<2;a++) for(let b=-1;b<2;b++) for(let c=-1;c<2;c++){
+      const d=Math.hypot(i+a+.15+.7*cell(i+a,j+b,k+c,seed)-X,j+b+.15+.7*cell(i+a,j+b,k+c,seed+5)-Y,k+c+.15+.7*cell(i+a,j+b,k+c,seed+9)-Z);
+      if(d<one){two=one;one=d;}else if(d<two) two=d;
+    }
+    const edge=Math.min(1,(two-one)*3.2);
+    return [.0042*edge*(2-edge),.6*(1-edge)];
+  };
+  // Each scar is a wavering line lying on the skin with a sunk middle and raised lips.
+  return (x,y,z)=>{
+    let height=0,stain=0;
+    for(const {a,d,l,w} of cuts){
+      const px=x-a[0],py=y-a[1],pz=z-a[2],t=(px*d[0]+py*d[1]+pz*d[2])/l;
+      if(t<-.1||t>1.1) continue;
+      const waver=(noise(x*30,y*30,z*30,seed)-.5)*w*2.2,taper=Math.sqrt(Math.max(0,1-(2*t-1)**2)),r=(Math.hypot(px-d[0]*t*l,py-d[1]*t*l,pz-d[2]*t*l)+waver)/(w*(.35+.65*taper)+1e-6);
+      if(r>3.2||!taper) continue;
+      height+=taper*w*(.5*Math.exp(-((r-1.25)**2)*3)-.75*Math.exp(-r*r*2.5));
+      stain=Math.max(stain,taper*Math.exp(-r*r*.55));
+    }
+    return [height,stain];
+  };
+}
+
+// Tangent-space normal map (positive Y) in the same layout as bakeColors. Tints color in place where the relief is deep.
+// The relief follows positions in space, so it runs across seams without a break.
+export function bakeDetail(items,size,{style,strength,seed},color){
+  if(![256,512,1024].includes(size)) throw Error('Choose a 256, 512 or 1024 map.');
+  if(!detailStyles.includes(style)) throw Error('Choose a detail: '+detailStyles.join(', ')+'.');
+  if(!Number.isInteger(strength)||strength<0||strength>100||!Number.isInteger(seed)||seed<1||seed>9999) throw Error('Use a strength from 0 to 100 and a pattern from 1 to 9999.');
+  const out=new Uint8ClampedArray(size*size*4),queue=new Int32Array(size*size),v=()=>new Vector3();
+  let tail=0,low=Infinity,high=-Infinity;
+  for(const {mesh} of items){mesh.geometry.computeBoundingBox();low=Math.min(low,mesh.geometry.boundingBox.min.y);high=Math.max(high,mesh.geometry.boundingBox.max.y);}
+  const unit=1/Math.max(1e-6,high-low),cuts=[];
+  if(style==='scars') for(let i=0;i<28;i++){
+    const {index,attributes:{position:p}}=items[i%items.length].mesh.geometry,r=k=>cell(i,k,3,seed),t=3*Math.floor(r(1)*index.count/3);
+    const [a,b,c]=[0,1,2].map(k=>v().fromBufferAttribute(p,index.getX(t+k))),n=b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    // Lie along the skin, mostly across the limb.
+    const d=v().set(r(2)-.5,(r(3)-.5)*.8,r(4)-.5);
+    d.addScaledVector(n,-d.dot(n)).normalize();
+    const l=.06+.1*r(5);
+    cuts.push({a:a.multiplyScalar(unit).addScaledVector(d,-l/2).toArray(),d:d.toArray(),l,w:.0045+.0045*r(6)});
+  }
+  const at=relief(style,seed,cuts),step=.0011,power=strength/50;
+  for(const {mesh,uv} of items){
+    const {index,attributes:{position}}=mesh.geometry;
+    for(let i=0;i<index.count;i+=3){
+      const [A,B,C]=[0,1,2].map(k=>v().fromBufferAttribute(position,index.getX(i+k)).multiplyScalar(unit)),[x,y,u,w,p,q]=Array.from(uv.subarray(2*i,2*i+6),c=>c*size);
+      const area=(u-x)*(q-y)-(w-y)*(p-x);
+      if(!area) continue;
+      const AB=B.clone().sub(A),AC=C.clone().sub(A);
+      // Directions on the skin that run right and up on the map.
+      const right=AB.clone().multiplyScalar((q-y)/area).addScaledVector(AC,-(w-y)/area).normalize(),up=AB.clone().multiplyScalar((p-x)/area).addScaledVector(AC,-(u-x)/area).normalize();
+      const x1=Math.min(size-1,Math.ceil(Math.max(x,u,p))),y1=Math.min(size-1,Math.ceil(Math.max(y,w,q)));
+      for(let py=Math.max(0,Math.floor(Math.min(y,w,q)));py<=y1;py++) for(let px=Math.max(0,Math.floor(Math.min(x,u,p)));px<=x1;px++){
+        const X=px+.5,Y=py+.5,b=((X-x)*(q-y)-(Y-y)*(p-x))/area,c=((u-x)*(Y-y)-(w-y)*(X-x))/area;
+        if(1-b-c<-1e-6||b<-1e-6||c<-1e-6) continue;
+        const o=4*(py*size+px);
+        if(out[o+3]) continue;
+        const sx=A.x+b*AB.x+c*AC.x,sy=A.y+b*AB.y+c*AC.y,sz=A.z+b*AB.z+c*AC.z,[h,stain]=at(sx,sy,sz);
+        const slope=d=>(at(sx+d.x*step,sy+d.y*step,sz+d.z*step)[0]-h)/step*power,a=-slope(right),e=-slope(up),l=Math.hypot(a,e,1);
+        out[o]=127.5+127.5*a/l;out[o+1]=127.5+127.5*e/l;out[o+2]=127.5+127.5/l;out[o+3]=255;queue[tail++]=py*size+px;
+        if(color) for(let k=0;k<3;k++) color[o+k]*=1-Math.min(1,stain*power*.7)*(style==='scars'?[-.12,.42,.36][k]:.55);
+      }
     }
   }
+  if(!tail) throw Error('Nothing to bake.');
+  pad4(out,queue,tail,size);
+  for(let i=0;i<out.length;i+=4) if(!out[i+3]) out.set([128,128,255,255],i);
   return out;
 }

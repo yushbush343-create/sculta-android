@@ -1,5 +1,5 @@
 import * as T from '../vendor/three/build/three.module.js';
-import {atlas,withUV,bakeColors} from './atlas.mjs';
+import {atlas,withUV,bakeColors,bakeDetail} from './atlas.mjs';
 import {overlaps} from './uv.mjs';
 import {levelsFor} from './multires.mjs';
 import {layersFor} from './sculpt-layers.mjs';
@@ -75,6 +75,47 @@ export function quickUnwrap(view,{target='all',size=1024}={}){
   return {parts:meshes.length,islands,coverage:Math.round(coverage*100),size,skipped};
 }
 
+const corner=({geometry:{index,attributes:{uv}}})=>Float32Array.from({length:index.count*2},(_,i)=>i&1?uv.getY(index.getX(i>>1)):uv.getX(index.getX(i>>1)));
+// Parts drawn on this mesh's map, or just the mesh.
+function sharing(view,mesh){
+  const map=mesh.material.map,parts=[];
+  if(map) view.modelRoot.traverse(m=>{if(m.isMesh&&m.material.map===map&&m.geometry.index&&m.geometry.attributes.uv)parts.push(m);});
+  return parts.length?parts:[mesh];
+}
+
+// Bake relief onto the selected skin through the UVs it already has. Shape keys and weights are untouched.
+export function addDetail(view,{style,strength,seed,size=1024}){
+  const mesh=view?.selectedObject;
+  if(!mesh?.isMesh) throw Error('Select the skin first.');
+  if(view.componentMode!=='object'||view.sculptMode||view.paint||view.weights||view.retopo||view.animationPlaying)
+    throw Error('Stop playback and finish editing in Object mode first.');
+  const name=mesh.name||'Mesh',{uv}=mesh.geometry.attributes;
+  if(Array.isArray(mesh.material)||!mesh.geometry.index) throw Error(name+' needs one material and indexed triangles.');
+  if(!uv) throw Error(name+' has no UVs yet. Unwrap it first.');
+  if(mesh.material.normalMap) throw Error(name+' already has a normal map. Undo it or remove it first.');
+  const parts=sharing(view,mesh);
+  if(parts.some(m=>corner(m).some(c=>!(c>=0&&c<=1)))) throw Error('Some UVs sit outside the map. Unwrap '+name+' again.');
+  const map=mesh.material.map,old=map&&pixels(map),items=parts.map(m=>({mesh:m,uv:corner(m),old})),color=bakeColors(items,size);
+  const normal=bakeDetail([items[parts.indexOf(mesh)]],size,{style,strength,seed},color);
+  const texture=(data,space,label)=>{
+    const c=canvas(size);
+    c.getContext('2d').putImageData(new ImageData(data,size),0,0);
+    const t=new T.CanvasTexture(c);
+    t.flipY=false;t.colorSpace=space;t.name=label;
+    return t;
+  };
+  const base=texture(color,T.SRGBColorSpace,'Atlas'),bumps=texture(normal,T.NoColorSpace,'Detail normal');
+  view.swapSurfaces(parts.map(m=>{
+    const material=m.material.clone(),geometry=m.geometry.clone();
+    material.map=base;material.vertexColors=false;material.color?.set(0xffffff);
+    geometry.deleteAttribute('color');
+    // The map's V runs down, so three's derived tangents need the green channel flipped, as its glTF loader does.
+    if(m===mesh){material.normalMap=bumps;material.normalScale.set(1,-1);}
+    return {mesh:m,geometry,material};
+  }));
+  return {name,style,size,parts:parts.length};
+}
+
 export function bindUvTools(getView,checkpoint,notify){
   const el=key=>document.getElementById('atlas-'+key),report=text=>el('report').textContent=text;
   const checker=new T.MeshStandardMaterial({roughness:.8});
@@ -89,14 +130,11 @@ export function bindUvTools(getView,checkpoint,notify){
     t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(2,2);
     return t;
   }
-  // Parts drawn on the selected mesh's map, or just that mesh.
   function group(){
     const view=getView(),mesh=view?.selectedObject;
     if(!mesh?.isMesh) throw Error('Select a mesh first.');
     if(!mesh.geometry.attributes.uv||!mesh.geometry.index) throw Error((mesh.name||'Mesh')+' has no UVs yet. Unwrap it first.');
-    const map=mesh.material.map,parts=[];
-    if(map) view.modelRoot.traverse(m=>{if(m.isMesh&&m.material.map===map&&m.geometry.index&&m.geometry.attributes.uv)parts.push(m);});
-    return {map,parts:parts.length?parts:[mesh]};
+    return {map:mesh.material.map,parts:sharing(view,mesh)};
   }
   function layout(size,parts,background){
     const c=canvas(size),ctx=c.getContext('2d');
@@ -133,6 +171,13 @@ export function bindUvTools(getView,checkpoint,notify){
       preview();
       report(uv.some(v=>!(v>=0&&v<=1))?'Some UVs sit outside the map.':'Overlapping triangle pairs · '+overlaps(uv)+(parts.length>1?' across '+parts.length+' parts':''));
     },
+    async detail(){
+      report('Baking detail…');
+      await new Promise(done=>setTimeout(done,50));
+      const r=addDetail(getView(),{style:el('style').value,strength:+el('strength').value,seed:+el('seed').value,size:+el('size').value});
+      preview();checkpoint();
+      report(r.name+' has '+r.style+' · color and normal maps at '+r.size+' px');
+    },
     template(){const {parts}=group();save('uv-layout.png',layout(+el('size').value,parts));},
     texture(){
       const {map}=group();
@@ -156,6 +201,7 @@ export function bindUvTools(getView,checkpoint,notify){
     catch(error){report(error.message);notify(error.message,true);}
     finally{event.target.disabled=false;}
   };
+  el('strength').oninput=()=>{el('strength').nextElementSibling.value=el('strength').value+'%';};
   el('checker').onchange=()=>{
     checker.map??=grid();
     const view=getView();

@@ -279,6 +279,11 @@
             <button data-atlas="load">Load painted PNG</button>
           </div>
           <small>Paint the saved texture in any image app, then load it back. Parts that share a map update together.</small>
+          <label>Surface detail <select id="atlas-style"><option value="wrinkles">Wrinkles</option><option value="scars">Scars</option><option value="scales">Scales</option></select></label>
+          <label>Strength <input id="atlas-strength" type="range" min="10" max="100" value="60"><output>60%</output></label>
+          <label>Pattern <input id="atlas-seed" type="number" inputmode="numeric" min="1" max="9999" value="1"></label>
+          <button data-atlas="detail">Add detail to selected</button>
+          <small>Unwrap first, then select the skin. This bakes a normal map and tints the color map. Undo it before trying another style.</small>
         </section>
         <section class="sculpt-panel" aria-label="UV and texture paint">
           <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
@@ -835,11 +840,29 @@
           <details id="monster">
             <summary>Monsters &amp; ghosts</summary>
             <p>Grow a rigged creature with a closed skin and claws. Save a project before replacing your scene.</p>
-            <label>Kind<select id="monster-kind"><option value="Crawler">Crawler · gaunt, four limbs</option><option value="Hound">Hound · horned beast</option><option value="Demon">Demon · six arms</option><option value="Faceless">Faceless · shrouded ghost</option><option value="Spectre">Spectre · hooded, translucent</option></select></label>
+            <label>Start from<select id="monster-preset"><option value="">A plain kind</option></select></label>
+            <label>Kind<select id="monster-kind"><option value="Crawler">Crawler · gaunt, four limbs</option><option value="Hound">Hound · horned beast</option><option value="Demon">Demon · six arms</option><option value="Faceless">Faceless · shrouded ghost</option><option value="Spectre">Spectre · hooded, translucent</option><option value="Spider">Spider · eight legs, six eyes</option></select></label>
             <label>Size<input id="monster-size" type="range" value="100" min="50" max="200"><output>100%</output></label>
             <label>Bulk<input id="monster-bulk" type="range" value="100" min="75" max="130"><output>100%</output></label>
             <label>Skin<input type="color" id="monster-skin"></label>
-            <label>Detail<select id="monster-detail"><option value="game">Game · 8,500 triangles</option><option value="high">High · 17,500 triangles</option></select></label>
+            <label>Detail<select id="monster-detail"><option value="mobile">Mobile · from 4,500 triangles</option><option value="game" selected>Game · from 8,500 triangles</option><option value="high">High · from 17,500 triangles</option></select></label>
+            <details id="monster-shape">
+              <summary>Body parts &amp; proportions</summary>
+              <label>Leg length<input data-monster="legs" id="monster-legs" type="range" min="60" max="150" value="100"><output>100%</output></label>
+              <label>Arm length<input data-monster="arms" id="monster-arms" type="range" min="60" max="150" value="100"><output>100%</output></label>
+              <label>Head size<input data-monster="head" id="monster-head" type="range" min="60" max="160" value="100"><output>100%</output></label>
+              <label>Claw length<input data-monster="claws" id="monster-claws" type="range" min="25" max="300" value="100"><output>100%</output></label>
+              <label>Tentacles<input data-monster="tentacles" id="monster-tentacles" type="range" min="0" max="6" value="0"><output>0</output></label>
+              <label>Wings<select data-monster="wings" id="monster-wings"><option value="">None</option><option value="bat">Bat</option></select></label>
+              <label>Extra arms<select data-monster="pairs" id="monster-pairs"><option value="">As the kind</option><option value="0">None</option><option value="1">One pair</option><option value="2">Two pairs</option></select></label>
+              <label>Horns<select data-monster="horns" id="monster-horns"><option value="">As the kind</option><option value="none">None</option><option value="curved">Curved</option><option value="straight">Straight</option><option value="crown">Crown of spikes</option></select></label>
+              <label>Tail<select data-monster="tail" id="monster-tail"><option value="">As the kind</option><option value="none">None</option><option value="whip">Whip</option><option value="club">Spiked club</option></select></label>
+              <label>Eyes<select data-monster="eyes" id="monster-eyes"><option value="">As the kind</option><option>0</option><option>2</option><option>4</option><option>6</option></select></label>
+              <label>Pupils<select data-monster="pupils" id="monster-pupils"><option value="">None</option><option value="round">Round</option><option value="slit">Slit</option></select></label>
+              <label>Hair<select data-monster="hair" id="monster-hair"><option value="">None</option><option value="long">Long</option><option value="mane">Mane</option></select></label>
+              <label>Asymmetry<input data-monster="asymmetry" id="monster-asymmetry" type="range" min="0" max="100" value="0"><output>0%</output></label>
+              <label>Asymmetry pattern<input data-monster="seed" id="monster-seed" type="number" inputmode="numeric" min="1" max="9999" value="1"></label>
+            </details>
             <button id="monster-create">Create monster</button>
             <p id="monster-report" role="status">Studio import unverified.</p>
           </details>

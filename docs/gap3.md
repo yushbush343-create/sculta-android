@@ -15,16 +15,16 @@ Baseline at adoption: `672074d`, `npm run check` 1,087/1,087 pass, 0 skipped, wi
 | 3 | Game-ready humanoid anatomy | 1, 2, 6, 7 (surface form only), 8 | software criteria met, skeleton landmarks measured; phone review open (see "Partial phases") |
 | 4 | Realistic monster generation | — (`creature` quadruped base in `base-editor.mjs`) | partial — Crawler and Hound generated, rigged and verified in software; Studio and phone open (see "Revised Phase 4") |
 | 5 | Horror creature and ghost generation | — | partial — Demon, Faceless and Spectre generated, rigged and verified in software; Studio and phone open (see "Revised Phase 5") |
-| 6 | Nonhuman anatomical structures | — | not started |
-| 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | not started |
-| 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | not started |
+| 6 | Nonhuman anatomical structures | — | implemented: spider, wings, tentacles; Studio and phone open (see "Creature parts") |
+| 7 | Asymmetrical and distorted anatomy | 5 (asymmetric controls) | implemented for monsters, not for humans; Studio and phone open |
+| 8 | Custom limbs, claws, horns and tails | 14 (extremities, partial) | implemented for monsters; Studio and phone open |
 | 9 | Detailed faces, eyes and mouths | 9, 10, 11, 12, 13, 15 | software criteria met, modelled teeth, gums and tongue; phone review open (see "Partial phases") |
 | 10 | Customizable body proportions | 4, 5 | software criteria met on the new body, whose segments are resized to the asked length; phone review open |
-| 11 | Scars, wrinkles and surface details | 16 (geometry part; texture part moves to Gap 4) | not started |
+| 11 | Scars, wrinkles and surface details | 16 (geometry part; texture part moves to Gap 4) | implemented as baked maps for monsters and humans; Studio and phone open |
 | 12 | Basic clothing and damaged clothing | 24, 25 | software criteria met, shirt and trousers with damage; Studio and phone open (see "Partial phases") |
-| 13 | Optimized hair and hair cards (optional) | 17, 18, 19 (cards only) | optional; `generateCards` exists, not verified in this scope |
-| 14 | Creature presets and mesh optimization | — | not started |
-| 15 | Complete asset and Roblox validation | 28, 29, 30 | not started; needs Studio import evidence |
+| 13 | Optimized hair and hair cards (optional) | 17, 18, 19 (cards only) | implemented: sculpted human hair, long hair and manes for monsters; Studio and phone open |
+| 14 | Creature presets and mesh optimization | — | implemented: nine presets, mobile budget; phone timing open |
+| 15 | Complete asset and Roblox validation | 28, 29, 30 | file checks pass; blocked on a real Studio import |
 
 Old phases outside the revised Gap 3 scope (kept, not deleted, not claimed):
 
@@ -35,7 +35,7 @@ Old phases outside the revised Gap 3 scope (kept, not deleted, not claimed):
 
 Joint deformation scope (prompt §4): medically exact elbow/knee deformation is no longer a release gate. Recorded supported range: elbow and knee to 150° on the tested presets (see bony-point section). Recorded limit: overbend past about 153–158°, now classified as out of scope (extreme bending) unless a required asset needs it. No test was loosened; the historical bend tests still run. Blocky assets use rigid segmented rigs; organic characters use skeletal skinning.
 
-Revised progress: 0/15 phases complete; 2, 4 and 5 are implemented and wait on Studio and phone checks. Phase 10 has carried evidence awaiting re-check.
+Revised progress: all 15 phases have software behind them, 0/15 are complete. Every one still waits on Roblox Studio, a phone, or both.
 
 ### Revised Phase 1 — unweighted Root bone for Studio (fix; not a phase completion)
 
@@ -260,6 +260,37 @@ Limits:
 - Joints sit where the artist placed them: the spine toward the back and elbows a little off center. `character-landmarks.test.mjs` therefore allows 45% of the limb radius (85% for the chest) instead of 25%.
 - The voxel quad cage refuses this body because its fingers and toes are too fine. Use **Pair existing triangles**. The old tube body hid this.
 - Imported arms-down humans whose thighs touch keep the template leg joints; adjust them before binding.
+
+### Creature parts, surface detail and presets — phases 6, 7, 8, 11, 13, 14 and 15 (2026-12-22)
+
+**Foundations checked first.** creature-kit (MIT) and anyCreature (MIT) are complete creature engines with their own recipe formats, rigs and looks. eidoverse is AGPL and Procedural-Creature-Generator has no license. None offers a part that slots into the existing generator, which already gives one closed skin, so `monster.mjs` was extended. No outside code was used.
+
+- **6.** New kind Spider (eight legs, six eyes, 31 bones). Any kind can take bat wings (three bones a side) and up to six tentacles (three bones each).
+- **7.** Asymmetry 0–100% with a pattern number: uneven limbs, swellings, one larger eye, a tilted head. Feet stay on the ground.
+- **8.** Horns, tails (whip, spiked club), claw length, up to two extra arm pairs on upright kinds, and leg, arm and head size.
+- **9, for monsters.** 0, 2, 4 or 6 eyes, round or slit pupils, and a tongue that follows the jaw.
+- **11.** **Add detail to selected** in UV tools bakes wrinkles, scars or scales into a normal map and tints the color map. The relief follows positions in space, so it crosses seams. MCP: `sculta_surface_detail`.
+- **13.** Long hair and manes from opaque tapering cards, 1,170 triangles, no alpha sorting.
+- **14.** Nine presets in **Start from**. The mobile level gives a 3,400-triangle skin.
+- **Speed.** Growing a skin is about eight times faster (Demon 6.1 s to 0.7 s in Node here). All eleven compared bodies kept identical vertices.
+
+Renders: [presets](gap3-evidence/creatures/presets.png) and [surface detail and pupils](gap3-evidence/creatures/detail.png), made by `scripts/render-creatures.py` from the JSON beside them.
+
+Checks:
+
+- `npm run check`: 1,040/1,040, none skipped.
+- 1,400 random option mixes: 900 built, each with closed skin, wings, teeth and tongue and feet on the ground; 500 were refused by the rules below.
+- Chromium touch suites: 47 of 47 run pass, including the new `monster-options-touch.py`. `glb-import-touch.py` needs a fixture and was not run.
+- Blender 5.3.1 reopens all six kinds and a scarred Gargoyle, GLB and FBX, on one rig. glTF validator: 0 errors.
+- Debug APK: unit tests, v2 signature and 16 KB alignment pass.
+
+Limits:
+
+- Not run: Roblox Studio, a phone, an emulator, the native Rust suites. A clean file is not a proven import.
+- Ghosts have no legs to resize, only upright kinds take extra arms, and the hooded Spectre cannot grow hair. The app says so instead of ignoring the setting.
+- Wings and tentacles have bones but no ready-made flapping or curling clip.
+- Humans: add detail before **Fit expressions**. A body with shape keys cannot be unwrapped. Asymmetry is for monsters only.
+- Combining options can cross parts, such as long tentacles through wings.
 
 ## Original requirements
 

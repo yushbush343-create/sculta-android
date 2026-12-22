@@ -1,4 +1,4 @@
-"""Create, pose, reopen and export both monsters by touch, then through reviewed MCP. Needs prepared assets and Playwright Chromium."""
+"""Create, pose, reopen and export every monster by touch, then through reviewed MCP. Needs prepared assets and Playwright Chromium."""
 from pathlib import Path
 import base64, functools, http.server, json, os, shutil, threading
 from playwright.sync_api import sync_playwright
@@ -33,7 +33,7 @@ with sync_playwright() as p:
     page.once('dialog', lambda d: d.dismiss())
     page.tap('#monster-create')
     page.wait_for_function("()=>document.querySelector('#monster-report').textContent.includes('Cancelled')")
-    for kind in ['Crawler', 'Hound', 'Demon', 'Faceless', 'Spectre']:
+    for kind in ['Crawler', 'Hound', 'Demon', 'Faceless', 'Spectre', 'Spider']:
         page.select_option('#monster-kind', kind)
         page.once('dialog', lambda d: d.accept())
         page.tap('#monster-create')

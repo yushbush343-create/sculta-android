@@ -852,6 +852,11 @@ const mcpContext = {
     scheduleCheckpoint();
     return {success:true,...result};
   },
+  surfaceDetail(args) {
+    const result=addDetail(viewport,args);
+    scheduleCheckpoint();
+    return {success:true,...result};
+  },
   clothing(args) {
     const result=dress(viewport,args);
     scheduleCheckpoint();
@@ -1947,7 +1952,7 @@ el('cage-rest-copy').onclick=()=>{
 };
 
 import {bindTexture} from './texture-editor.mjs';
-import {bindUvTools,quickUnwrap} from './uv-tools.mjs';
+import {addDetail,bindUvTools,quickUnwrap} from './uv-tools.mjs';
 bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
 bindUvTools(()=>viewport,scheduleCheckpoint,notify);
 el('uv-open').addEventListener('click',()=>{

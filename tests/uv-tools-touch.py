@@ -77,11 +77,11 @@ with sync_playwright() as p:
     page.tap('[data-atlas="unwrap:all"]')
     page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('islands')")
     print(report())
-    assert '3 parts on one 1024 px map' in report()
+    assert '4 parts on one 1024 px map' in report()
     after = shot('uv-after.png')
     assert difference(before, after) < 1.5, difference(before, after)
     page.tap('[data-atlas="check"]')
-    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('pairs · 0 across 3 parts')")
+    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('pairs · 0 across 4 parts')")
     page.locator('#uv-tools').screenshot(path=str(out / 'uv-panel.png'))
 
     page.tap('#atlas-checker')
@@ -121,7 +121,7 @@ with sync_playwright() as p:
     if not page.locator('.scene-item.selected, .scene-item[aria-selected=true]').count():
         page.locator('.scene-item', has_text='Body').first.click()
     page.tap('[data-atlas="check"]')
-    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('across 3 parts')")
+    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('across 4 parts')")
     page.select_option('#workspace', 'animate')
     page.select_option('#rig-bone', 'LeftForearm')
     page.tap('#rig-keyframe')

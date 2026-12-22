@@ -3,7 +3,7 @@ import os
 import bpy, bmesh
 out = os.environ.get('SCULTA_OUT', '/tmp')
 print('Blender', bpy.app.version_string)
-for kind, count, pieces in [('Crawler', 19, 3), ('Hound', 22, 3), ('Demon', 34, 3), ('Faceless', 16, 2), ('Spectre', 16, 3)]:
+for kind, count, pieces in [('Crawler', 19, 3), ('Hound', 22, 3), ('Demon', 34, 3), ('Faceless', 16, 2), ('Spectre', 16, 3), ('Spider', 31, 3)]:
     for ext in ['glb', 'fbx']:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         path = f'{out}/monster-{kind}.{ext}'

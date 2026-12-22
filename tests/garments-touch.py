@@ -78,7 +78,7 @@ with sync_playwright() as p:
         (out / f'garment-{who}.fbx').write_bytes(export('binaryfbx'))
     page.select_option('#workspace', 'uv')
     page.tap('[data-atlas="unwrap:all"]')
-    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('5 parts on one')")
+    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('6 parts on one')")
     print(page.inner_text('#atlas-report'))
     page.evaluate("()=>{const e=document.querySelector('#mcp-access');e.value='review';e.dispatchEvent(new Event('change'));}")
     page.evaluate("a=>{window.mcp=null;window.__scultaMcpDispatch('sculta_clothing',a,'1');}", {'type': 'trousers', 'damage': 90, 'color': '#224422', 'seed': 9})

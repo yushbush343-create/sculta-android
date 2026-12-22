@@ -121,13 +121,18 @@ export const SCULTA_TOOLS = [
   tool('blocky_character','Replace the scene with a rigged blocky R15 character. scale is a percentage. Colors are #rrggbb and default to the style.',{
     style:choice('Classic','Slim','Brute','Toon'),scale:{type:'integer',minimum:85,maximum:125},
     ...Object.fromEntries(['skin','shirt','trousers','hair'].map(key=>[key,{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}]))},['style','scale']),
-  tool('monster','Replace the scene with a rigged organic monster or ghost. Demon has six arms, Faceless is a shrouded blank-faced ghost, Spectre is translucent and hooded. size and bulk are percentages. game detail is about 8,500 triangles, high about 17,500.',{
-    kind:choice('Crawler','Hound','Demon','Faceless','Spectre'),size:{type:'integer',minimum:50,maximum:200},bulk:{type:'integer',minimum:75,maximum:130},
-    detail:choice('game','high'),skin:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}},['kind','size','bulk','detail']),
+  tool('monster','Replace the scene with a rigged organic monster or ghost. Demon has six arms, Faceless is a shrouded blank-faced ghost, Spectre is translucent and hooded, Spider has eight legs. Everything but kind, size, bulk and detail is optional and defaults to the kind. pairs adds arms to upright kinds. legs, arms, head and claws are percentages. size and bulk are percentages. The skin has 3,400 triangles at mobile, 7,500 at game and 16,500 at high detail.',{
+    kind:choice('Crawler','Hound','Demon','Faceless','Spectre','Spider'),size:{type:'integer',minimum:50,maximum:200},bulk:{type:'integer',minimum:75,maximum:130},
+    detail:choice('mobile','game','high'),skin:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},
+    ...Object.fromEntries(Object.entries({legs:[60,150],arms:[60,150],head:[60,160],claws:[25,300],pairs:[0,2],tentacles:[0,6],asymmetry:[0,100],seed:[1,9999]}).map(([key,[minimum,maximum]])=>[key,{type:'integer',minimum,maximum}])),
+    horns:choice('none','curved','straight','crown'),tail:choice('none','whip','club'),wings:choice('none','bat'),eyes:{type:'integer',enum:[0,2,4,6]},
+    pupils:choice('none','round','slit'),hair:choice('none','long','mane')},['kind','size','bulk','detail']),
   tool('clothing','Add or replace a fitted shirt or trousers on the selected rigged character or monster. damage tears the cloth, seed changes the tear pattern.',{
     type:choice('shirt','trousers'),damage:{type:'integer',minimum:0,maximum:100},color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},seed:{type:'integer',minimum:1,maximum:9999}}),
   tool('unwrap','Unwrap the selected mesh, or all visible parts onto one shared map, and bake their colors into a base color texture. Works on rigged meshes. Replaces existing UVs.',{
     target:choice('selected','all'),size:{type:'integer',enum:[256,512,1024]}}),
+  tool('surface_detail','Bake wrinkles, scars or scales onto the selected skin as a normal map and a color tint. The mesh needs UVs and no normal map.',{
+    style:choice('wrinkles','scars','scales'),strength:{type:'integer',minimum:0,maximum:100},seed:{type:'integer',minimum:1,maximum:9999},size:{type:'integer',enum:[256,512,1024]}}),
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);

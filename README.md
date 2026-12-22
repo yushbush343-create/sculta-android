@@ -266,7 +266,7 @@ Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibi
 
 ### UV tools
 
-Open the **UV** workspace. **Unwrap all parts** puts every visible part on one map and bakes its colors into a texture, including rigged monsters and R15 characters. Turn on the checker to look for stretching. Save the texture, paint it in any image app, then use **Load painted PNG**. Connected assistants can use `sculta_unwrap` after you approve it.
+Open the **UV** workspace. **Unwrap all parts** puts every visible part on one map and bakes its colors into a texture, including rigged monsters and R15 characters. Turn on the checker to look for stretching. Save the texture, paint it in any image app, then use **Load painted PNG**. **Add detail to selected** bakes wrinkles, scars or scales onto an unwrapped skin. Connected assistants can use `sculta_unwrap` and `sculta_surface_detail` after you approve it.
 
 ### Humans
 
@@ -278,7 +278,7 @@ Select a rigged human or monster and open **Clothing** in the Animation workspac
 
 ### Monsters
 
-Open **Rig → Monsters & ghosts** and choose Crawler, Hound, Demon, Faceless or Spectre. Set size, bulk, skin color and detail, then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.
+Open **Rig → Monsters & ghosts** and pick a preset under **Start from** or a plain kind: Crawler, Hound, Demon, Faceless, Spectre or Spider. Set size, bulk, skin color and detail. **Body parts & proportions** adds wings, tentacles, horns, tails, extra arms, eyes, hair and asymmetry. Then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.
 
 ### R15 starters (Phase 37)
 

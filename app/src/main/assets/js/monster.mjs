@@ -43,18 +43,83 @@ export const monsterKinds={
     spine:[[0,.98,-.04],[0,1.2,0],[0,1.44,0],[0,1.62,.05],[0,1.72,.1]],
     torso:[[.13,.11],[.11,.15],[.14,.09],[.07,.07]],chest:.1,
     arm:[[.19,1.48,0],[.38,1.24,.08],[.36,1.16,.42],[.355,1.14,.51]],armR:[[.082,.07],[.066,.03],[.026,.026]],
-    digits:{count:4,spread:.055,length:.17,radius:.0155,claw:.06}}
+    digits:{count:4,spread:.055,length:.17,radius:.0155,claw:.06}},
+  Spider:{skin:'#3d3531',ribs:0,blend:.09,spikes:.03,horns:false,eyes:6,tail:null,
+    spine:[[0,.5,-.3],[0,.52,-.1],[0,.51,.14],[0,.52,.3],[0,.55,.42]],
+    torso:[[.13,.09],[.09,.15],[.14,.08],[.07,.065]],mass:{at:[0,.6,-.6],r:.27},
+    arm:[[.1,.5,.24],[.42,.92,.56],[.7,.12,.92],[.73,.035,1.0]],armR:[[.052,.036],[.038,.027],[.028,.027]],
+    extraArms:{Mid:[[.12,.5,.12],[.6,.96,.26],[1.02,.12,.4],[1.08,.035,.43]],Low:[[.12,.5,.0],[.62,.96,-.16],[1.02,.12,-.3],[1.08,.035,-.33]]},
+    leg:[[.09,.5,-.16],[.46,.95,-.56],[.76,.12,-.98],[.79,.035,-1.05]],legR:[[.05,.034],[.036,.026],[.027,.026]],
+    digits:{count:2,spread:.036,length:.08,radius:.021,claw:.06},
+    skull:{back:[0,.6,.46],front:[0,.55,.62],r:[.115,.066],jaw:[[0,.51,.5],[0,.4,.6]],jawR:[.045,.03],
+      eye:[.05,.61,.585],eyeR:.019,socket:.036},
+    teeth:{upper:9,length:.06,radius:.0095}}
+};
+
+// Optional changes to a kind. Percentages keep the kind's own shape at 100. Anything left out stays as the kind has it.
+export const monsterOptions={
+  legs:{min:60,max:150},arms:{min:60,max:150},head:{min:60,max:160},pairs:{min:0,max:2},claws:{min:25,max:300},
+  horns:{values:['none','curved','straight','crown']},tail:{values:['none','whip','club']},wings:{values:['none','bat']},tentacles:{min:0,max:6},
+  eyes:{values:[0,2,4,6]},pupils:{values:['none','round','slit']},hair:{values:['none','long','mane']},
+  asymmetry:{min:0,max:100},seed:{min:1,max:9999}
+};
+export const monsterPresets={
+  Widow:{kind:'Spider',skin:'#2b2526',legs:115,claws:140},
+  Gargoyle:{kind:'Demon',skin:'#6d7072',pairs:0,wings:'bat',horns:'straight',tail:'club',arms:115},
+  Hellhound:{kind:'Hound',skin:'#3a2420',horns:'crown',hair:'mane',eyes:4,claws:150},
+  Stalker:{kind:'Crawler',skin:'#b3aaa4',legs:120,arms:120,head:85,eyes:0,claws:200},
+  'Deep one':{kind:'Demon',skin:'#4b6a66',pairs:0,tentacles:6,horns:'none',tail:'whip',eyes:4,pupils:'slit'},
+  Mutant:{kind:'Demon',skin:'#8f7a6c',pairs:1,asymmetry:90,seed:12,horns:'none',tail:'none',head:120},
+  'Long hair':{kind:'Faceless',hair:'long',arms:135,claws:170},
+  Reaper:{kind:'Spectre',wings:'bat',horns:'crown',claws:220},
+  Broodling:{kind:'Spider',skin:'#6b4a45',legs:75,head:145,tentacles:3,asymmetry:50,seed:4}
 };
 
 const mix=(a,b,t)=>a+(b-a)*t,clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 const lerp3=(a,b,t)=>[0,1,2].map(i=>mix(a[i],b[i],t));
 const mirrored=([x,y,z])=>[-x,y,z];
+const unit=a=>{const l=Math.hypot(...a);return a.map(v=>v/l);};
+function random(seed){return()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/2**32;};}
+
+// The kind with its proportions, limbs and extras changed. Ankles and grounded wrists stay on the floor; the body above them moves.
+function shaped(kind,o){
+  const s=structuredClone(monsterKinds[kind]),{legs=100,arms=100}=o;
+  if(legs!==100&&!s.leg) throw Error(kind+' has no legs to change.');
+  if(o.pairs&&!s.upright) throw Error('Extra arms need an upright monster. Change pairs or pick another kind.');
+  if(o.hair&&o.hair!=='none'&&s.hood) throw Error(kind+' wears a hood, so hair has no place to grow.');
+  if(o.pairs!==undefined&&s.upright){
+    const {arm,extraArms}=monsterKinds.Demon,names=['Mid','Low'].slice(0,o.pairs);
+    s.extraArms=Object.fromEntries(names.map(n=>[n,extraArms[n].map(p=>p.map((v,i)=>v-arm[0][i]+s.arm[0][i]))]));
+  }
+  const [hips,,chest]=s.spine;
+  if(o.horns) s.horns=o.horns;
+  if(o.tail==='none') s.tail=null;
+  else if(o.tail){
+    s.tail??=[[0,0,-.1],[0,-.14,-.38],[0,-.24,-.68],[0,-.2,-.96]].map(p=>p.map((v,i)=>v+hips[i]));
+    if(o.tail==='whip') s.tail[3]=s.tail[3].map((v,i)=>v+(v-s.tail[2][i])*.7+(i===1?.06:0));
+  }
+  s.digits.claw*=(o.claws??100)/100;
+  const span=l=>l[0][1]-l[2][1],rear=s.leg?span(s.leg)*(legs/100-1):0,front=span(s.arm)*(legs*arms/1e4-1);
+  const lift=z=>s.upright?rear:mix(rear,front,clamp((z-hips[2])/(chest[2]-hips[2])));
+  const k=s.skull,extras=Object.values(s.extraArms??{}),standing=s.upright?[s.leg]:[s.leg,s.arm,...extras];
+  // Read every height before any of them moves.
+  const moves=[...s.spine,...s.tail??[],...k?[k.back,k.front,...k.jaw,k.eye]:[],...s.mass?[s.mass.at]:[],...s.upright?[s.arm,...extras].flat():[]].map(p=>[p,lift(p[2])]);
+  for(const l of standing) if(l){
+    const up=lift(l[0][2]);
+    moves.push([l[0],up],[l[1],(l[1][1]-l[2][1])*up/span(l)]);
+  }
+  for(const [p,up] of moves) p[1]+=up;
+  if(s.upright) for(const l of [s.arm,...extras]) for(const p of l.slice(1)) for(let i=0;i<3;i++) p[i]=l[0][i]+(p[i]-l[0][i])*arms/100;
+  return s;
+}
 
 // Signed distance to a capsule whose radius changes linearly. Slightly conservative on steep tapers.
 function capsule(x,y,z,p){
   const wx=x-p.a[0],wy=y-p.a[1],wz=z-p.a[2],[dx,dy,dz]=p.d;
   const t=clamp((wx*dx+wy*dy+wz*dz)*p.inv);
-  return Math.hypot(wx-dx*t,wy-dy*t,wz-dz*t)-p.r0-(p.r1-p.r0)*t;
+  // Not Math.hypot: this runs tens of millions of times and hypot is several times slower.
+  const ex=wx-dx*t,ey=wy-dy*t,ez=wz-dz*t;
+  return Math.sqrt(ex*ex+ey*ey+ez*ez)-p.r0-(p.r1-p.r0)*t;
 }
 const smooth=(a,b,k)=>{const h=Math.max(0,k-Math.abs(a-b));return Math.min(a,b)-h*h/(4*k);};
 
@@ -72,7 +137,7 @@ function fingers(d,wrist,tip,side,bone,add,hard){
   }
 }
 
-function face(s,{add,cuts,eyes,hard}){
+function face(s,{add,cuts,eyes,hard},count,swell){
   const k=s.skull;
   add('Head',k.back,k.front,k.r[0],k.r[1],.05);
   add('Head',lerp3(k.back,k.front,-.15),lerp3(k.back,k.front,.3),k.r[0]*.96,k.r[0]*.8,.04);
@@ -83,13 +148,17 @@ function face(s,{add,cuts,eyes,hard}){
     add('Head',[x*k.eye[0]*.75,e[1]-.05,e[2]+.035],[x*(k.eye[0]+.03),e[1]-.026,e[2]-.075],.013,.02,.035);
     // Hollow cheeks behind the tooth row.
     cuts.push({at:[x*k.r[0]*1.02,mix(k.back[1],k.jaw[0][1],.92),mix(k.jaw[0][2],k.front[2],.42)],r:k.r[0]*.36,k:.04});
-    cuts.push({at:[e[0]*1.12,e[1],e[2]+.018],r:k.socket,k:.018,dark:true});
-    eyes.push({bone:'Head',at:[e[0]*.98,e[1],e[2]-.006],r:k.eyeR});
+    if(count){
+      cuts.push({at:[e[0]*1.12,e[1],e[2]+.018],r:k.socket*swell(x),k:.018,dark:true});
+      eyes.push({bone:'Head',at:[e[0]*.98,e[1],e[2]-.006],r:k.eyeR*swell(x)});
+    }
     cuts.push({at:[x*.017,k.front[1]+k.r[1]*.5,k.front[2]+k.r[1]*.82],r:.0135,k:.01,dark:true});
     // Mandible branches meeting at the chin.
     add('Jaw',[x*k.r[0]*.62,k.jaw[0][1],k.jaw[0][2]],[x*.02,k.jaw[1][1],k.jaw[1][2]],k.jawR[0]*.62,k.jawR[1],.03);
   }
   add('Jaw',lerp3(...k.jaw,.35),k.jaw[1],k.jawR[0]*.6,k.jawR[1],.03);
+  const tongue=[.1,.45,.8,1.02].map((t,i)=>lerp3(...k.jaw,t).map((v,q)=>v+(q===1?k.jawR[0]*[.45,.75,.8,.62][i]:0)));
+  hard.push({bone:'Jaw',color:'flesh',points:tongue,radii:[.4,.5,.36,0].map(r=>r*k.jawR[0]),flat:.45});
   // Teeth follow the front of the upper and lower jaws.
   const row=(name,from,to,width,count,dir,length)=>{
     for(let i=0;i<count;i++){
@@ -107,7 +176,7 @@ function face(s,{add,cuts,eyes,hard}){
 }
 
 // Ghosts: a blank or hooded head and a torn robe that hangs from the hips on four hem bones.
-function shroud(s,bulk,{bone,add,cuts,eyes}){
+function shroud(s,bulk,{bone,add,cuts,eyes},seen){
   const [hips,,chest,neck,head]=s.spine,[hx,hy,hz]=head;
   if(s.hood){
     add('Head',[0,hy+.03,hz-.03],[0,hy+.05,hz+.03],.15,.145,.05,true);
@@ -115,7 +184,7 @@ function shroud(s,bulk,{bone,add,cuts,eyes}){
     add('Neck',[0,neck[1]-.06,neck[2]-.02],[0,hy-.06,hz-.02],.15,.13,.07,true);
     cuts.push({at:[0,hy+.02,hz+.135],r:.115,k:.03,dark:true},{at:[0,hy-.07,hz+.13],r:.08,k:.03,dark:true});
     // Eyes sit half sunk in the dark back wall of the hood.
-    for(const x of [-1,1]) eyes.push({bone:'Head',at:[x*.04,hy+.036,hz+.028],r:.017});
+    if(seen) for(const x of [-1,1]) eyes.push({bone:'Head',at:[x*.04,hy+.036,hz+.028],r:.017});
   }else{
     // Stretched, featureless skull: only shallow hollows where a face should be.
     add('Head',[0,hy+.1,hz-.045],[0,hy+.09,hz+.01],.108,.1,.05);
@@ -125,6 +194,7 @@ function shroud(s,bulk,{bone,add,cuts,eyes}){
     cuts.push({at:[0,hy-.035,hz+.128],r:.04,k:.03});
     add('Neck',[0,neck[1]-.05,neck[2]-.02],[0,neck[1]+.015,neck[2]-.025],.095,.07,.04,true);
   }
+  for(const cut of cuts) cut.head=true;
   const waist=hips[1],hem=.42,r=.27*bulk;
   add('Hips',[0,waist+.02,hips[2]],[0,hem+.12,-.03],.13*bulk,r*.93,.09,true);
   const sides=[['Front',0,1],['Left',1,0],['Back',0,-1],['Right',-1,0]];
@@ -141,8 +211,76 @@ function shroud(s,bulk,{bone,add,cuts,eyes}){
   cuts.push({at:[0,hem-.13,-.03],r:r*.86,k:.03,dark:true});
 }
 
-function anatomy(kind,bulk){
-  const s=monsterKinds[kind],bones=[],volumes=[],cuts=[],hard=[],eyes=[];
+// The round of the skull that horns and hair grow from.
+function crown(s){
+  const [,hy,hz]=s.spine[4];
+  if(s.skull) return {at:s.skull.back,r:s.skull.r[0]};
+  return s.hood?{at:[0,hy+.06,hz-.02],r:.15}:{at:[0,hy+.1,hz-.045],r:.108};
+}
+// First point of the skin met when walking along dir.
+function surface(f,from,dir,limit=.8){
+  for(let t=0;t<limit;t+=.004){const p=from.map((v,i)=>v+dir[i]*t);if(f(...p)<0) return p;}
+  return null;
+}
+function headExtras(s,plan,count){
+  const {cuts,eyes,hard}=plan,{at,r}=crown(s),horn=(points,radii)=>hard.push({bone:'Head',color:'horn',points:points.map(p=>p.map((v,i)=>v+at[i])),radii});
+  if(s.horns===true||s.horns==='curved') for(const x of [-1,1])
+    horn([[x*.07,.07,-.01],[x*.14,.16,-.07],[x*.21,.2,-.2],[x*.23,.17,-.33],[x*.2,.17,-.44]],[.036,.032,.025,.015,0]);
+  if(s.horns==='straight') for(const x of [-1,1]) horn([[x*r*.45,r*.6,.01],[x*(r*.45+.05),r*.6+.17,-.02],[x*(r*.45+.12),r*.6+.36,-.03]],[.034,.024,0]);
+  if(s.horns==='crown') for(let i=0;i<7;i++){
+    const a=(i-3)*.42,l=.2-.035*Math.abs(i-3),out=[Math.sin(a)*.9,Math.cos(a),-.25];
+    horn([.65,1,1].map((t,j)=>out.map(v=>v*(r*t+[0,l*.45,l][j]))),[.024,.017,0]);
+  }
+  // More pairs climb the brow and temple. Ghosts wear them on the face.
+  const f=field({...plan,s});
+  for(let i=s.skull?1:s.hood?1:0;i<count/2;i++) for(const x of [-1,1]){
+    const k=s.skull,[,hy,hz]=s.spine[4];
+    const dir=k?unit([x*[0,.55,.95][i],[0,.8,.42][i],[0,.62,.45][i]]):[0,0,1];
+    const from=k?lerp3(k.back,k.front,.35).map((v,q)=>v+dir[q]*.3):[x*[.043,.075,.03][i],hy+[.06,.085,.115][i],hz+.3];
+    const hit=surface(f,from,dir.map(v=>-v));
+    if(!hit) continue;
+    const R=(k?.socket??.034)*(s.hood?.5:.72),e=(k?.eyeR??.017)*.78;
+    if(!s.hood) cuts.push({at:hit.map((v,q)=>v+dir[q]*R*.25),r:R,k:.014,dark:true,head:true});
+    eyes.push({bone:'Head',at:hit.map((v,q)=>v-dir[q]*(s.hood?0:R*.6)),r:e,look:dir});
+  }
+}
+// Scale and tilt everything on the head around its joint.
+function reshapeHead({bones,volumes,cuts,eyes,hard},joint,size,tilt){
+  if(size===1&&!tilt) return;
+  const c=Math.cos(tilt)*size,n=Math.sin(tilt)*size,turn=([x,y,z])=>[x*c-y*n,x*n+y*c,z*size];
+  const move=p=>turn(p.map((v,i)=>v-joint[i])).map((v,i)=>v+joint[i]),on=b=>b==='Head'||b==='Jaw';
+  for(const b of bones) if(b.name==='Jaw') b.at=move(b.at);
+  for(const p of volumes) if(on(p.bone)){p.a=move(p.a);p.d=turn(p.d);p.inv/=size*size;p.r0*=size;p.r1*=size;p.k*=size;}
+  for(const p of cuts) if(p.head){p.at=move(p.at);p.r*=size;p.k*=size;}
+  for(const p of eyes){p.at=move(p.at);p.r*=size;}
+  for(const p of hard) if(on(p.bone)){p.points=p.points.map(move);p.radii=p.radii.map(r=>r*size);if(p.seat)p.seat=turn(p.seat);}
+}
+function tentacles(s,count,bulk,bone,add){
+  const chest=s.spine[2],r=s.torso[1][1]*bulk;
+  for(let i=0;i<count;i++){
+    const a=count>1?(i/(count-1)-.5)*2.5:0,sin=Math.sin(a),cos=Math.cos(a),side=sin||.2;
+    const root=s.upright?[sin*r*.6,chest[1]-.08+cos*.12,chest[2]-r*.45]:[sin*r*.55,chest[1]+r*.35*cos,chest[2]-.12-.1*(i%2)];
+    // Out and up first, then the tip curls forward and down.
+    const p=[0,1,2,3,4,5,6].map(k=>{
+      const t=k/6,reach=.95*t,curl=Math.sin(t*Math.PI*.9);
+      return [root[0]+sin*reach*.75+side*.1*curl,root[1]+(s.upright?.2+.55*cos:.75)*reach+.12*curl-.25*t*t,root[2]-(s.upright?.62*curl:.35*curl)+.3*t*t];
+    });
+    let last='Chest';
+    ['A','B','C'].forEach((n,k)=>{
+      last=bone('Tentacle'+(i+1)+n,last,p[2*k]);
+      for(const j of [2*k,2*k+1]) add(last,p[j],p[j+1],mix(.052,.017,j/6),mix(.052,.017,(j+1)/6),j?.02:.05);
+    });
+  }
+}
+// Bat wing joints and finger ends on one side: shoulder, elbow, wrist, fingers, and the edge on the trunk.
+function wingShape(s,x){
+  const chest=s.spine[2],r=s.torso[1][1],from=s.upright?[0,chest[1]+.06,chest[2]-r*.55]:[0,chest[1]+r*.5,chest[2]-.08];
+  const at=(out,lead,back)=>[x*out,from[1]+(s.upright?lead:.42*out+.12*lead),from[2]+(s.upright?-back:lead*.8-back*.3)];
+  return {S:at(.05,0,0),E:at(.42,.4,.2),W:at(.72,.68,.24),tips:[at(1.52,.5,.42),at(1.36,-.2,.5),at(.98,-.52,.44)],heel:at(.52,-.56,.34),root:at(.03,-.42,0)};
+}
+
+function anatomy(kind,bulk,o){
+  const s=shaped(kind,o),odd=(o.asymmetry??0)/100,rand=random(o.seed??1),bones=[],volumes=[],cuts=[],hard=[],eyes=[];
   const bone=(name,parent,at)=>{bones.push({name,parent,at});return name;};
   const add=(name,a,b,r0,r1,k=.05,cloth=false)=>{
     const d=[0,1,2].map(i=>b[i]-a[i]);
@@ -180,15 +318,37 @@ function anatomy(kind,bulk){
     const name=['Hips','Spine','Chest'][seg],top=s.upright?[0,p[1],p[2]-r+.008]:[0,p[1]+r-.008,p[2]];
     add(name,top,s.upright?[0,top[1]-size*.35,top[2]-size*.9]:[0,top[1]+size*.7,top[2]-size*.6],size*.85,size*.45,.02);
   }
-  if(s.skull) face(s,{add,cuts,eyes,hard});
-  else shroud(s,bulk,{bone,add,cuts,eyes});
+  if(s.mass) add('Hips',s.mass.at,[0,s.mass.at[1]-s.mass.r*.1,s.mass.at[2]+s.mass.r*.35],s.mass.r*bulk,s.mass.r*.8*bulk,.09);
+  const count=o.eyes??s.eyes??(kind==='Faceless'?0:2),wink=odd*(rand()<.5?-.35:.35);
+  if(s.skull){
+    face(s,{add,cuts,eyes,hard},count,x=>1+x*wink);
+    for(const cut of cuts) cut.head=true;
+  }else shroud(s,bulk,{bone,add,cuts,eyes},count);
+  headExtras(s,{volumes,cuts,eyes,hard},count);
+  reshapeHead({bones,volumes,cuts,eyes,hard},head,(o.head??100)/100,odd*(rand()*2-1)*.3);
+  // Swellings grow out of one side of the trunk.
+  for(let i=0,n=odd?2+Math.floor(rand()*3):0;i<n;i++){
+    const seg=1+Math.floor(rand()*2),at=lerp3(s.spine[seg],s.spine[seg+1],rand()*.8),turn=rand()*Math.PI*2,r=(.05+.05*rand())*(.4+.6*odd)*bulk;
+    const away=s.torso[seg][0]*bulk*.85,out=s.upright?[Math.sin(turn),.15,Math.cos(turn)*.8]:[Math.sin(turn),Math.abs(Math.cos(turn)),.1];
+    add(['Spine','Chest'][seg-1],at,at.map((v,q)=>v+out[q]*away),r*.8,r,.05,!!s.robe);
+  }
 
   const limbs=[[['UpperArm','Forearm','Hand'],s.arm,s.armR,'Chest']];
   for(const [name,joints] of Object.entries(s.extraArms??{}))
     limbs.push([['UpperArm','Forearm','Hand'].map(n=>name+n),joints,s.armR.map(r=>r.map(v=>v*.8)),name==='Low'?'Spine':'Chest']);
   if(s.leg) limbs.push([['Thigh','Shin','Foot'],s.leg,s.legR,'Hips']);
-  for(const [side,x] of [['Left',1],['Right',-1]]) for(const [names,joints,radii,parent] of limbs){
-    const p=joints.map(q=>x>0?q:mirrored(q));
+  // One side grows what the other loses; grounded ends slide on the floor instead.
+  const growth=limbs.map(()=>odd*(rand()<.5?-1:1)*(.14+.1*rand()));
+  for(const [side,x] of [['Left',1],['Right',-1]]) for(const [index,[names,joints,plain,parent]] of limbs.entries()){
+    const p=joints.map(q=>x>0?[...q]:mirrored(q)),g=growth[index]*x,radii=odd?plain.map(r=>r.map(v=>v*(1+Math.max(-.1,g)*1.3))):plain;
+    if(odd){
+      const slide=[(rand()*2-1)*.07*odd,0,(rand()*2-1)*.09*odd];
+      if(s.upright&&!names[0].endsWith('Thigh')) for(const q of p.slice(1)) for(let i=0;i<3;i++) q[i]=p[0][i]+(q[i]-p[0][i])*(1+g)+slide[i];
+      else{
+        p[1][1]+=(p[1][1]-p[2][1])*g*(s.upright?.3:1);
+        for(const q of p.slice(2)) for(let i=0;i<3;i++) q[i]+=slide[i];
+      }
+    }
     // Extra shoulders stay rooted in the trunk however lean it is.
     if(joints!==s.arm&&joints!==s.leg) add(parent,[x*.04,p[0][1],p[0][2]],p[0],.06,.055,.05);
     let last=parent;
@@ -219,22 +379,36 @@ function anatomy(kind,bulk){
     }
   }
   if(s.tail) for(let i=0;i<3;i++){
-    const name=bone('Tail'+(i+1),i?'Tail'+i:'Hips',s.tail[i]),r=[.075,.05,.034,.012];
+    const name=bone('Tail'+(i+1),i?'Tail'+i:'Hips',s.tail[i]),r={whip:[.06,.042,.028,.015],club:[.08,.058,.045,.045]}[o.tail]??[.075,.05,.034,.012];
     add(name,s.tail[i],s.tail[i+1],r[i]*bulk,r[i+1]*bulk,.04);
   }
-  if(s.horns) for(const x of [-1,1]){
-    const [,y,z]=s.skull.back;
-    hard.push({bone:'Head',color:'horn',points:[[x*.07,y+.07,z-.01],[x*.14,y+.16,z-.07],[x*.21,y+.2,z-.2],[x*.23,y+.17,z-.33],[x*.2,y+.17,z-.44]],
-      radii:[.036,.032,.025,.015,0]});
+  if(o.tail==='club'){
+    const end=s.tail[3],r=.1*bulk;
+    add('Tail3',end,end,r,r,.04);
+    for(let i=0;i<9;i++){
+      const y=1-2*(i+.5)/9,a=i*2.4,out=[Math.sqrt(1-y*y)*Math.cos(a),y,Math.sqrt(1-y*y)*Math.sin(a)];
+      if(end[2]+out[2]*r>end[2]+r*.6) continue;
+      hard.push({bone:'Tail3',color:'claw',points:[.75,1.35,1.8].map(t=>end.map((v,q)=>v+out[q]*r*t)),radii:[.024,.015,0]});
+    }
+  }
+  tentacles(s,o.tentacles??0,bulk,bone,add);
+  if(o.wings==='bat') for(const [side,x] of [['Left',1],['Right',-1]]){
+    const w=wingShape(s,x);
+    bone(side+'Wing','Chest',w.S);bone(side+'WingMid',side+'Wing',w.E);bone(side+'WingTip',side+'WingMid',w.W);
   }
   return {s,bones,volumes,cuts,hard,eyes};
 }
 
 function field({s,volumes,cuts}){
   const [,spine,chest]=s.spine;
-  return (x,y,z)=>{
+  // near() keeps only the volumes that can shape the skin within reach of a point; the slack covers stacked blends.
+  const near=(x,y,z,reach)=>{
+    const far=volumes.map(p=>capsule(x,y,z,p)),least=Math.min(...far);
+    return volumes.filter((p,i)=>far[i]<least+2*reach+p.k+.08);
+  };
+  return Object.assign((x,y,z,parts=volumes)=>{
     let d=1e3;
-    for(const p of volumes) d=smooth(d,capsule(x,y,z,p),p.k);
+    for(const p of parts) d=smooth(d,capsule(x,y,z,p),p.k);
     if(s.ribs&&d<.05&&d>-.05){
       // Rib grooves on the flanks only, slanted back and fading at the spine and belly.
       const [t,lean,start,end]=s.upright?[y,z,spine[1],chest[1]]:[z,y,spine[2],chest[2]];
@@ -248,13 +422,18 @@ function field({s,volumes,cuts}){
       d+=.011*depth*(1+Math.cos(9*Math.atan2(Math.abs(x),z+.03)));
     }
     for(const c of cuts){
-      const e=c.r-Math.hypot(x-c.at[0],y-c.at[1],z-c.at[2]);
+      const cx=x-c.at[0],cy=y-c.at[1],cz=z-c.at[2],e=c.r-Math.sqrt(cx*cx+cy*cy+cz*cz);
       d=-smooth(-d,-e,c.k);
     }
     return d;
-  };
+  },{near});
 }
 
+// Every corner of the grid cell on the same side of the skin.
+function plain(values,o,nx,nxy){
+  const s=values[o]<0;
+  return s===values[o+1]<0&&s===values[o+nx]<0&&s===values[o+nx+1]<0&&s===values[o+nxy]<0&&s===values[o+nxy+1]<0&&s===values[o+nxy+nx]<0&&s===values[o+nxy+nx+1]<0;
+}
 // Fill diagonal-only contacts so no grid face or cell is ambiguous. That keeps the surface manifold.
 function separate(values,[nx,ny,nz]){
   const step=[1,nx,nx*ny],fill=(a,b)=>{values[values[a]<values[b]?a:b]=-1e-3;};
@@ -262,6 +441,7 @@ function separate(values,[nx,ny,nz]){
     changed=false;
     for(let k=0;k<nz-1;k++) for(let j=0;j<ny-1;j++) for(let i=0;i<nx-1;i++){
       const o=i+nx*(j+ny*k);
+      if(plain(values,o,nx,nx*ny)) continue;
       for(let axis=0;axis<3;axis++){
         const u=step[axis],v=step[(axis+1)%3],[a,b,c,d]=[o,o+u,o+u+v,o+v],ia=values[a]<0,ib=values[b]<0;
         if(ia===values[c]<0&&ib===values[d]<0&&ia!==ib){ia?fill(b,d):fill(a,c);changed=true;}
@@ -288,24 +468,26 @@ function polygonize(f,volumes,h){
     lo[i]=Math.min(lo[i],v-r);hi[i]=Math.max(hi[i],v+r);
   }
   // Put x=0 on a grid plane so both halves are sampled alike.
-  const n=lo.map((v,i)=>i?Math.ceil((hi[i]-v)/h)+2:2*(Math.ceil(hi[0]/h)+1)+1);
+  const n=lo.map((v,i)=>i?Math.ceil((hi[i]-v)/h)+2:2*(Math.ceil(Math.max(hi[0],-lo[0])/h)+1)+1);
   lo[0]=-(n[0]-1)/2*h;
   const [nx,ny,nz]=n,at=(i,j,k)=>i+nx*(j+ny*k),values=new Float32Array(nx*ny*nz).fill(1),B=6;
   for(let k0=0;k0<nz;k0+=B) for(let j0=0;j0<ny;j0+=B) for(let i0=0;i0<nx;i0+=B){
-    const half=(B-1)/2,center=f(lo[0]+(i0+half)*h,lo[1]+(j0+half)*h,lo[2]+(k0+half)*h);
+    const half=(B-1)/2,middle=[lo[0]+(i0+half)*h,lo[1]+(j0+half)*h,lo[2]+(k0+half)*h],center=f(...middle);
     // Blends and rib grooves shift the distance by up to a few centimeters.
     if(Math.abs(center)>h*B*.9+.05){
       if(center<0) for(let k=k0;k<Math.min(nz,k0+B);k++) for(let j=j0;j<Math.min(ny,j0+B);j++) for(let i=i0;i<Math.min(nx,i0+B);i++) values[at(i,j,k)]=-1;
       continue;
     }
+    const parts=f.near(...middle,half*h*Math.sqrt(3));
     for(let k=k0;k<Math.min(nz,k0+B);k++) for(let j=j0;j<Math.min(ny,j0+B);j++) for(let i=i0;i<Math.min(nx,i0+B);i++)
-      values[at(i,j,k)]=f(lo[0]+i*h,lo[1]+j*h,lo[2]+k*h);
+      values[at(i,j,k)]=f(lo[0]+i*h,lo[1]+j*h,lo[2]+k*h,parts);
   }
   separate(values,n);
   const cell=new Int32Array(values.length).fill(-1),points=[],tri=[];
   const corners=[0,1,2,3,4,5,6,7].map(c=>[c&1,c>>1&1,c>>2&1]),edges=[];
   for(let a=0;a<8;a++) for(const bit of [1,2,4]) if(!(a&bit)) edges.push([a,a|bit]);
   for(let k=0;k<nz-1;k++) for(let j=0;j<ny-1;j++) for(let i=0;i<nx-1;i++){
+    if(plain(values,at(i,j,k),nx,nx*ny)) continue;
     const v=corners.map(([a,b,c])=>values[at(i+a,j+b,k+c)]);
     let count=0,sum=[0,0,0];
     for(const [a,b] of edges) if(v[a]<0!==v[b]<0){
@@ -384,7 +566,7 @@ function push(out,p,color,bone){
   return out.positions.length/3-1;
 }
 // Closed tapering tube: capped at the root, pointed at the tip.
-function spike(out,{points,radii},bone,color,tip,n=6){
+function spike(out,{points,radii,flat=1},bone,color,tip,n=6){
   const start=out.positions.length/3,axis=new T.Vector3().subVectors(new T.Vector3(...points.at(-1)),new T.Vector3(...points[0])).normalize();
   const u=new T.Vector3().crossVectors(Math.abs(axis.y)<.9?new T.Vector3(0,1,0):new T.Vector3(0,0,1),axis).normalize(),v=new T.Vector3().crossVectors(axis,u);
   const base=push(out,points[0],color,bone);
@@ -393,7 +575,7 @@ function spike(out,{points,radii},bone,color,tip,n=6){
     const tint=color.map((c,q)=>mix(c,tip[q],i/(points.length-1)));
     const ring=radii[i]?Array.from({length:n},(_,k)=>{
       const a=k/n*Math.PI*2;
-      return push(out,p.map((c,q)=>c+radii[i]*(Math.cos(a)*u.getComponent(q)+Math.sin(a)*v.getComponent(q))),tint,bone);
+      return push(out,p.map((c,q)=>c+radii[i]*(Math.cos(a)*u.getComponent(q)+Math.sin(a)*flat*v.getComponent(q))),tint,bone);
     }):[push(out,p,tint,bone)];
     for(let k=0;k<n;k++){
       const l=(k+1)%n;
@@ -405,10 +587,10 @@ function spike(out,{points,radii},bone,color,tip,n=6){
   });
   out.pieces.push([start,out.positions.length/3]);
 }
-function ball(out,{at,r},bone,color){
+function ball(out,{at,r,squash=[1,1,1]},bone,color){
   const g=new T.IcosahedronGeometry(1,0),p=g.attributes.position,start=out.positions.length/3,ids=new Map(),pick=[];
   // Weld, then split once onto the sphere: 80 triangles.
-  const vertex=q=>{const key=q.map(c=>c.toFixed(4)).join();if(!ids.has(key)) ids.set(key,push(out,q.map((c,i)=>at[i]+c*r),color,bone));return ids.get(key);};
+  const vertex=q=>{const key=q.map(c=>c.toFixed(4)).join();if(!ids.has(key)) ids.set(key,push(out,q.map((c,i)=>at[i]+c*r*squash[i]),color,bone));return ids.get(key);};
   const unit=q=>{const l=Math.hypot(...q);return q.map(c=>c/l);};
   for(let i=0;i<p.count;i+=3){
     const t=[0,1,2].map(k=>[p.getX(i+k),p.getY(i+k),p.getZ(i+k)]),m=[0,1,2].map(k=>unit(t[k].map((c,q)=>c+t[(k+1)%3][q])));
@@ -443,19 +625,114 @@ function reduce({points,tri},budget){
   return {points:out,tri:next};
 }
 
-export async function monster({kind,size,bulk,detail,skin}){
+// One thin closed sheet per side with a thickened line along each finger, plus tapering bones.
+function batWings(s,id,base,flesh){
+  const out=empty(),bony=base.map(v=>v*.45),skin=base.map((v,i)=>mix(v*.7,flesh[i],.3)),rows=7,gap=4;
+  for(const [side,x] of [['Left',1],['Right',-1]]){
+    const {S,E,W,tips,heel,root}=wingShape(s,x),[upper,mid,tip,chest]=['Wing','WingMid','WingTip'].map(n=>id(side+n)).concat(id('Chest'));
+    const near=(a,b,d)=>{const n=unit(b.map((v,i)=>v-a[i]));return a.map((v,i)=>v+n[i]*d);};
+    const spokes=[[W,tips[0],tip],[near(W,E,.03),tips[1],tip],[near(W,E,.06),tips[2],tip],[E,heel,mid],[S,root,chest]];
+    const columns=(spokes.length-1)*gap+1,start=out.positions.length/3,first=out.tri.length;
+    const point=(c,j)=>{
+      const g=Math.min(spokes.length-2,Math.floor(c/gap)),v=c/gap-g,t=j/(rows-1)*(1-.2*Math.sin(Math.PI*v));
+      const [a,b]=[spokes[g],spokes[g+1]].map(([from,to])=>{const p=lerp3(from,to,t);p[2]-=.1*Math.sin(Math.PI*t);return p;});
+      const p=lerp3(a,b,v);p[2]-=.05*Math.sin(Math.PI*v)*t;
+      return p;
+    };
+    for(const face of [1,-1]) for(let c=0;c<columns;c++) for(let j=0;j<rows;j++){
+      const p=point(c,j),du=[0,1,2].map(i=>point(Math.min(columns-1,c+1),j)[i]-point(Math.max(0,c-1),j)[i]),dv=[0,1,2].map(i=>point(c,Math.min(rows-1,j+1))[i]-point(c,Math.max(0,j-1))[i]);
+      const n=unit([du[1]*dv[2]-du[2]*dv[1],du[2]*dv[0]-du[0]*dv[2],du[0]*dv[1]-du[1]*dv[0]]),ridge=c%gap===0;
+      const thick=(ridge?mix(.016,.005,j/(rows-1)):.004)*face,g=Math.min(spokes.length-2,Math.floor(c/gap)),v=c/gap-g;
+      const at=p.map((q,i)=>q+n[i]*thick),blotch=noise(p[0]*7,p[1]*7,p[2]*7);
+      push(out,at,(ridge?bony:skin).map(q=>q*(.65+.7*blotch)),spokes[g][2]);
+      const k=out.joints.length-4;
+      if(v&&spokes[g][2]!==spokes[g+1][2]){out.joints[k+1]=spokes[g+1][2];out.weights[k]=1-v;out.weights[k+1]=v;}
+    }
+    const at=(f,c,j)=>start+(f*columns+c)*rows+j,quad=(a,b,c,d)=>out.tri.push(a,b,c,a,c,d);
+    for(let c=0;c<columns-1;c++) for(let j=0;j<rows-1;j++){
+      quad(at(0,c,j),at(0,c+1,j),at(0,c+1,j+1),at(0,c,j+1));
+      quad(at(1,c,j),at(1,c,j+1),at(1,c+1,j+1),at(1,c+1,j));
+    }
+    for(let c=0;c<columns-1;c++){quad(at(1,c,0),at(1,c+1,0),at(0,c+1,0),at(0,c,0));quad(at(0,c,rows-1),at(0,c+1,rows-1),at(1,c+1,rows-1),at(1,c,rows-1));}
+    for(let j=0;j<rows-1;j++){quad(at(0,0,j),at(0,0,j+1),at(1,0,j+1),at(1,0,j));quad(at(1,columns-1,j),at(1,columns-1,j+1),at(0,columns-1,j+1),at(0,columns-1,j));}
+    // Mirroring turns one side inside out.
+    let volume=0;
+    const P=i=>new T.Vector3(...out.positions.slice(3*i,3*i+3)),middle=P(start);
+    for(let i=first;i<out.tri.length;i+=3){const [a,b,c]=[0,1,2].map(q=>P(out.tri[i+q]).sub(middle));volume+=a.dot(b.cross(c));}
+    if(volume<0) for(let i=first;i<out.tri.length;i+=3)[out.tri[i+1],out.tri[i+2]]=[out.tri[i+2],out.tri[i+1]];
+    const beyond=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t)),dark=bony.map(v=>v*.7);
+    spike(out,{points:[S,beyond(S,E,.5),E,beyond(S,E,1.08)],radii:[.055,.04,.036,0]},upper,bony,bony,8);
+    spike(out,{points:[beyond(E,W,-.04),beyond(E,W,.5),W,beyond(E,W,1.35)],radii:[.03,.028,.024,0]},mid,bony,dark,8);
+    for(const [a,b,bone] of spokes.slice(0,4)) spike(out,{points:[0,.35,.7,1.03].map(t=>{const p=beyond(a,b,t);p[2]-=.1*Math.sin(Math.PI*Math.min(1,t));return p;}),radii:[.02,.016,.011,0]},bone,bony,dark,6);
+  }
+  return out;
+}
+// Opaque tapering cards, so no alpha sorting on a phone. Each strand rides on its root's bones.
+function hairCards(s,o,f,weigh){
+  const out=empty(),big=(o.head??100)/100,joint=s.spine[4],c=crown(s),middle=c.at.map((v,i)=>joint[i]+(v-joint[i])*big),mane=o.hair==='mane',count=130,steps=5;
+  const slope=p=>unit([0,1,2].map(i=>{const q=[...p],w=[...p];q[i]+=.004;w[i]-=.004;return f(...q)-f(...w);})),back=s.upright?[0,.35,-1]:[0,1,-.25];
+  for(let i=0;i<count;i++){
+    const a=i*2.39996,u=(i+.5)/count,wild=hash(i,3,7)-.5;
+    let from=middle,dir;
+    if(mane){
+      const path=[s.spine[1],s.spine[2],s.spine[3],middle],t=u*2.999,g=Math.floor(t);
+      from=lerp3(path[g],path[g+1],t-g);dir=unit([Math.sin(a)*.75,back[1],back[2]]);
+    }else{
+      const y=1-u*1.15,r=Math.sqrt(1-y*y);
+      dir=[r*Math.cos(a),y,r*Math.sin(a)];
+      // Leave the face open.
+      if(dir[2]>.45&&y<.75) dir=unit([dir[0],dir[1]+.5,-dir[2]]);
+    }
+    const root=surface(f,from.map((v,q)=>v+dir[q]*.45),dir.map(v=>-v));
+    if(!root) continue;
+    const n=slope(root),length=(mane?.26:.62)*(.8+.4*Math.abs(wild))*(mane?1:big),width=mane?.017:.021,row=weigh(root),shade=.7+.6*hash(i,1,1);
+    const p=[root.map((v,q)=>v-n[q]*.006)];
+    let v=mane?unit([n[0]+wild*.4,n[1],n[2]-.5]):unit([dir[0]+n[0]*.3+wild*.3,-.35,Math.min(dir[2],.2)-.35]);
+    for(let j=1;j<=steps;j++){
+      v=mane?unit([v[0],v[1]-.18,v[2]]):unit([v[0]*.55,v[1]-.55,v[2]*.55]);
+      // Slide along the skin instead of through it, in short steps over the skull.
+      const m=slope(p[j-1]),into=Math.min(0,v[0]*m[0]+v[1]*m[1]+v[2]*m[2]);
+      if(f(...p[j-1])<.03) v=unit(v.map((w,k)=>w-m[k]*into));
+      let q=p[j-1].map((w,k)=>w+v[k]*length*(.4+.3*j)/6.5);
+      for(let k=0;k<3&&f(...q)<.014;k++){const g=slope(q),d=.017-f(...q);q=q.map((w,h)=>w+g[h]*d);}
+      p.push(q);
+    }
+    const start=out.positions.length/3,color=[.032,.021,.017].map(w=>w*shade);
+    p.forEach((q,j)=>{
+      const next=p[Math.min(steps,j+1)],last=p[Math.max(0,j-1)],along=next.map((w,k)=>w-last[k]);
+      const across=unit([along[1]*n[2]-along[2]*n[1]+1e-6,along[2]*n[0]-along[0]*n[2],along[0]*n[1]-along[1]*n[0]]),w=j===steps?0:width*(1-.55*(j/steps)**2);
+      for(const e of w?[-1,1]:[0]){
+        push(out,q.map((t,k)=>t+across[k]*w*e),color.map(t=>t*(1+.9*j/steps)),0);
+        const at=out.joints.length-4;
+        row.forEach(([b,x],k)=>{out.joints[at+k]=b;out.weights[at+k]=x;});
+      }
+      if(j){const b=start+2*j;j===steps?out.tri.push(b-2,b-1,b):out.tri.push(b-2,b-1,b+1,b-2,b+1,b);}
+    });
+  }
+  return out;
+}
+
+const budgets={mobile:3400,game:7500,high:16500};
+export async function monster({kind,size,bulk,detail,skin,...o}){
   if(!Object.hasOwn(monsterKinds,kind)) throw Error('Choose a monster: '+Object.keys(monsterKinds).join(', ')+'.');
   if(!Number.isInteger(size)||size<50||size>200||!Number.isInteger(bulk)||bulk<75||bulk>130)
     throw Error('Use a size from 50 to 200% and a bulk from 75 to 130%.');
-  if(!['game','high'].includes(detail)) throw Error('Choose game or high detail.');
+  if(!Object.hasOwn(budgets,detail)) throw Error('Choose mobile, game or high detail.');
+  for(const [key,value] of Object.entries(o)){
+    const rule=Object.hasOwn(monsterOptions,key)?monsterOptions[key]:null;
+    if(!rule) throw Error('Unknown monster option: '+key+'.');
+    if(value===undefined) delete o[key];
+    else if(rule.values?!rule.values.includes(value):!Number.isInteger(value)||value<rule.min||value>rule.max)
+      throw Error('Set '+key+' to '+(rule.values?rule.values.join(', '):'a whole number from '+rule.min+' to '+rule.max)+'.');
+  }
   if(skin!==undefined&&!/^#[0-9a-f]{6}$/i.test(skin)) throw Error('Use a #rrggbb skin color.');
-  const plan=anatomy(kind,bulk/100),{s,bones,volumes,hard,eyes}=plan,f=field(plan),scale=size/100;
+  const plan=anatomy(kind,bulk/100,o),{s,bones,volumes,hard,eyes}=plan,f=field(plan),scale=size/100;
   await MeshoptSimplifier.ready;
-  const {points,tri}=reduce(polygonize(f,volumes,.0165),detail==='game'?7500:16500);
+  const {points,tri}=reduce(polygonize(f,volumes,.0165),budgets[detail]);
 
   const base=new T.Color(skin??s.skin).toArray(),flesh=new T.Color('#5c1f1c').toArray(),dark=new T.Color('#1d1715').toArray();
   const body={...empty(),tri,normals:[]};
-  const k=s.skull,mouth=k&&lerp3(lerp3(k.back,k.front,.62),lerp3(...k.jaw,.6),.5),e=.004,cloth=s.cloth&&new T.Color(s.cloth).toArray();
+  const k=s.skull,big=(o.head??100)/100,mouth=k&&lerp3(lerp3(k.back,k.front,.62),lerp3(...k.jaw,.6),.5).map((v,i)=>s.spine[4][i]+(v-s.spine[4][i])*big),e=.004,cloth=s.cloth&&new T.Color(s.cloth).toArray();
   for(const p of points){
     const [x,y,z]=p;
     const g=[f(x+e,y,z)-f(x-e,y,z),f(x,y+e,z)-f(x,y-e,z),f(x,y,z+e)-f(x,y,z-e)],l=Math.hypot(...g)||1,n=g.map(v=>v/l);
@@ -475,7 +752,7 @@ export async function monster({kind,size,bulk,detail,skin}){
     c=c.map((v,i)=>mix(mix(v,v*1.25+.01,belly*.5),dark[i],extremity));
     // Grave dirt climbs the robe from its hem.
     if(s.robe&&!s.opacity) c=c.map((v,i)=>mix(v,dark[i],clamp(.95-y/.75)*(.45+.75*blotch)));
-    const wet=mouth?clamp(1.35-Math.hypot(x-mouth[0],y-mouth[1],z-mouth[2])/(k.r[0]*.62)):0;
+    const wet=mouth?clamp(1.35-Math.hypot(x-mouth[0],y-mouth[1],z-mouth[2])/(k.r[0]*.62*big)):0;
     c=c.map((v,i)=>mix(v,flesh[i]*mix(.35,1,open),wet));
     for(const cut of plan.cuts) if(cut.dark){
       const inside=clamp(1.7-Math.hypot(x-cut.at[0],y-cut.at[1],z-cut.at[2])/cut.r*1.05);
@@ -486,8 +763,8 @@ export async function monster({kind,size,bulk,detail,skin}){
     for(const [b,w] of bind(p,bones,volumes,s.blend)){body.joints.push(b);body.weights.push(w);}
   }
   const id=name=>bones.findIndex(b=>b.name===name),tint=v=>new T.Color(v).toArray();
-  const bony=empty(),glow=empty();
-  const shades={tooth:[tint('#8d7a55'),tint('#e6dcc0')],claw:[tint('#2a221d'),tint('#6a5b4a')],horn:[tint('#3a3029'),tint('#a39478')]};
+  const bony=empty(),glow=empty(),moist=empty();
+  const shades={tooth:[tint('#8d7a55'),tint('#e6dcc0')],claw:[tint('#2a221d'),tint('#6a5b4a')],horn:[tint('#3a3029'),tint('#a39478')],flesh:[tint('#5c1f24'),tint('#a8484f')]};
   for(const part of hard){
     if(part.seat){
       // Slide each tooth into the gum; drop it where the jaw has no surface to hold it.
@@ -497,9 +774,15 @@ export async function monster({kind,size,bulk,detail,skin}){
       if(t<=-.05) continue;
       part.points=part.points.map(p=>p.map((v,i)=>v+dir[i]*t));
     }
-    spike(bony,part,id(part.bone),...shades[part.color],part.color==='horn'?9:6);
+    spike(part.color==='flesh'?moist:bony,part,id(part.bone),...shades[part.color],part.color==='horn'?9:part.color==='flesh'?8:6);
   }
-  for(const eye of eyes) ball(glow,eye,id(eye.bone),[1,1,1]);
+  for(const eye of eyes){
+    ball(glow,eye,id(eye.bone),[1,1,1]);
+    if(!o.pupils||o.pupils==='none') continue;
+    const look=unit([eye.look?.[0]??eye.at[0]*2,eye.look?.[1]??0,1]);
+    ball(bony,{at:eye.at.map((v,i)=>v+look[i]*eye.r*.62),r:eye.r*.5,squash:o.pupils==='slit'?[.36,1.3,.9]:[1,1,.9]},id(eye.bone),[.004,.004,.004]);
+  }
+  const wings=o.wings==='bat'?batWings(s,id,base,flesh):null,hair=o.hair&&o.hair!=='none'?hairCards(s,o,f,p=>bind(p,bones,volumes,s.blend)):null;
 
   const root=new T.Scene(),rig=new T.Group();
   root.name=kind;rig.name='Skeleton';root.add(rig);
@@ -511,12 +794,15 @@ export async function monster({kind,size,bulk,detail,skin}){
     definitions.push({name:b.name,id:b.name,parentId:b.parent,restTransform:{position:joints[i].position.toArray(),quaternion:[0,0,0,1],scale:[1,1,1]}});
   });
   root.updateMatrixWorld(true);
-  const skeleton=new T.Skeleton(joints),eyeColor={Hound:'#ff5a1f',Demon:'#ffc21f',Spectre:'#e9fbff'}[kind]??'#e8efe0';
+  const skeleton=new T.Skeleton(joints),eyeColor={Spider:'#d8331f',Hound:'#ff5a1f',Demon:'#ffc21f',Spectre:'#e9fbff'}[kind]??'#e8efe0';
   const meshes=[skinMesh('Body',body,new T.MeshStandardMaterial({vertexColors:true,roughness:s.robe?.85:.62,...s.opacity?{transparent:true,opacity:s.opacity,depthWrite:true}:{}}),scale),
     skinMesh('Bone',bony,new T.MeshStandardMaterial({vertexColors:true,roughness:.42}),scale),
-    ...glow.tri.length?[skinMesh('Eyes',glow,new T.MeshStandardMaterial({color:eyeColor,emissive:eyeColor,emissiveIntensity:kind==='Crawler'?.25:.7,roughness:.2}),scale)]:[]];
+    ...glow.tri.length?[skinMesh('Eyes',glow,new T.MeshStandardMaterial({color:eyeColor,emissive:eyeColor,emissiveIntensity:kind==='Crawler'?.25:.7,roughness:.2}),scale)]:[],
+    ...moist.tri.length?[skinMesh('Mouth',moist,new T.MeshStandardMaterial({vertexColors:true,roughness:.28}),scale)]:[],
+    ...wings?[skinMesh('Wings',wings,new T.MeshStandardMaterial({vertexColors:true,roughness:.6}),scale)]:[],
+    ...hair?[skinMesh('Hair',hair,new T.MeshStandardMaterial({vertexColors:true,roughness:.55,side:T.DoubleSide}),scale)]:[]];
   meshes[0].userData.scultaAnimationId='monster-body';
   for(const m of meshes){root.add(m);m.bind(skeleton,new T.Matrix4());}
-  root.userData.scultaMonster={kind,size,bulk,detail,...(skin?{skin}:{})};
+  root.userData.scultaMonster={kind,size,bulk,detail,...(skin?{skin}:{}),...o};
   return {root,animation:{rigs:[{meshObjectId:'monster-body',bones:definitions,tracks:[]}]},pieces:{Bone:bony.pieces,Eyes:glow.pieces}};
 }

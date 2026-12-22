@@ -20,7 +20,7 @@ function skinned(mesh){
 }
 
 test('each monster body is one closed, outward, manifold skin at every build',async()=>{
-  assert.deepEqual(kinds,['Crawler','Hound','Demon','Faceless','Spectre']);
+  assert.deepEqual(kinds,['Crawler','Hound','Demon','Faceless','Spectre','Spider']);
   for(const kind of kinds) for(const spec of [game(kind),{...game(kind),bulk:75},{...game(kind),bulk:130},{...game(kind),detail:'high'}]){
     const g=(await make(spec)).root.getObjectByName('Body').geometry,ix=g.index.array,p=g.attributes.position,edges=new Map(),up=[...Array(p.count).keys()];
     const find=x=>{while(up[x]!==x)x=up[x]=up[up[x]];return x;};
