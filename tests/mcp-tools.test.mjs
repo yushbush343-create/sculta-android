@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SCULTA_TOOLS, executeScultaTool } from '../app/src/main/assets/js/mcp-tools.mjs';
+import { GAP5_MCP_TOOL_NAMES } from '../app/src/main/assets/js/gap5-rig-host.mjs';
 
 function context(overrides = {}) {
   return {
@@ -31,8 +32,11 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_preset',
     'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
     'sculta_transform', 'sculta_sculpt', 'sculta_paint', 'sculta_rig', 'sculta_pose',
-    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_rollback'
+    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_rollback',
+    ...GAP5_MCP_TOOL_NAMES
   ]);
+  assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
+  assert.equal(SCULTA_TOOLS.length, 62);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });
 

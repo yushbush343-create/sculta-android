@@ -795,3 +795,10 @@ body.focus-view { overflow:hidden; }
   image-rendering: pixelated;
   border-radius: .35rem;
 }
+
+#gap5-rig-panel { margin-top: .75rem; border: 1px solid #35544e; border-radius: .5rem; padding: .5rem; background: #101b1a; }
+#gap5-rig-panel > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: #93eace; }
+#gap5-rig-panel :is(button, select, input) { min-height: 44px; min-width: 44px; border-radius: .4rem; border: 1px solid #486b63; background: #152221; color: #edf9f5; font-size: .95rem; padding: .35rem .6rem; }
+#gap5-rig-panel :focus-visible { outline: 3px solid #72e4bd; }
+#gap5-rig-panel [role="status"] { font-size: .85rem; color: #b7ded2; overflow-wrap: anywhere; }
+

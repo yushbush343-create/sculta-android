@@ -230,3 +230,23 @@ test('G5.06: seeded randomized meshes produce strictly normalized finite weights
     assert.equal(validateSkinBinding(res.value.binding, f.rig).ok, true, `trial ${i}/${method}`);
   }
 });
+
+test('G5.06: embedded .L_/.R_ bone names are side-gated with zero midline leak when boneMeta.side is empty', () => {
+  const spider = getGap5Fixtures().spider;
+  const res = computeAutoWeights(spider.mesh, spider.rig, { method: 'geodesic', sideGate: true });
+  assert.equal(res.ok, true);
+  const { binding } = res.value;
+  let leakWeight = 0;
+  for (let v = 0; v < binding.vertexCount; v++) {
+    const x = spider.mesh.positions[v * 3];
+    if (Math.abs(x) <= 0.05) continue;
+    const base = v * binding.influencesPerVertex;
+    for (let k = 0; k < binding.influencesPerVertex; k++) {
+      const w = binding.weights[base + k];
+      if (w <= 0) continue;
+      const bid = binding.boneIds[binding.indices[base + k]];
+      if ((x > 0.05 && /\.R($|_)/i.test(bid)) || (x < -0.05 && /\.L($|_)/i.test(bid))) leakWeight += w;
+    }
+  }
+  assert.equal(leakWeight, 0);
+});

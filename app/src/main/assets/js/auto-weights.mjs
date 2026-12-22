@@ -62,8 +62,8 @@ function computeBounds(positions) {
 function inferBoneSide(boneId, extension) {
   const extSide = extension?.boneMeta?.[boneId]?.side;
   if (extSide === 'L' || extSide === 'R' || extSide === 'C') return extSide;
-  if (/\.L$/i.test(boneId) || /^Left/i.test(boneId)) return 'L';
-  if (/\.R$/i.test(boneId) || /^Right/i.test(boneId)) return 'R';
+  if (/(?:\.|_)L(?:$|[._\-\d])/i.test(boneId) || /^Left/i.test(boneId)) return 'L';
+  if (/(?:\.|_)R(?:$|[._\-\d])/i.test(boneId) || /^Right/i.test(boneId)) return 'R';
   return 'C';
 }
 

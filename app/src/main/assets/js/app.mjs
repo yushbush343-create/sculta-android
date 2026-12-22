@@ -24,6 +24,7 @@ import {bindMcpEditor} from './mcp-editor.mjs';
 import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
 import { animationTimelineEnd } from './animation-core.mjs';
 import { bindOriginalCharacter } from './original-character-editor.mjs';
+import { bindGap5RigPanel } from './gap5-rig-host.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -2023,6 +2024,7 @@ bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
+bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
   NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
 });
