@@ -1,0 +1,91 @@
+import {readWear} from './human-base.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {loadWear,shapePoints,buildHuman} from '../app/src/main/assets/js/human.mjs';
+import {dressHuman,shownIndices,tear} from '../app/src/main/assets/js/human-wear.mjs';
+import {CATALOGUE} from '../app/src/main/assets/js/human-catalogue.mjs';
+import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
+
+const cloth=CATALOGUE.filter(i=>['top','bottom','dress','shoes','hat'].includes(i.kind));
+await loadWear(CATALOGUE.map(i=>i.id),readWear);
+const spec=extra=>({bodyType:'average',heightMeters:1.75,face:{},surface:512,rig:'full',skinColor:'#c18a62',...extra});
+export function outfit(extra){const s=spec(extra),shape=shapePoints(s),body=buildHuman(s,shape).body;return {...dressHuman(s,shape,body),body,shape,spec:s};}
+const at=(p,i)=>new T.Vector3(p[3*i],p[3*i+1],p[3*i+2]);
+
+function solid(part,label){
+  const weld=new Map(),id=[...Array(part.positions.length/3).keys()].map(i=>{const k=[0,1,2].map(c=>Math.round(part.positions[3*i+c]*1e6)).join();if(!weld.has(k)) weld.set(k,weld.size);return weld.get(k);}),edges=new Set();
+  for(let i=0;i<part.indices.length;i+=3) for(let k=0;k<3;k++) edges.add(id[part.indices[i+k]]+'>'+id[part.indices[i+(k+1)%3]]);
+  let open=0;for(const e of edges){const [a,b]=e.split('>');if(a!==b&&!edges.has(b+'>'+a)) open++;}
+  assert.ok(open<=2,`${label} has ${open} open edges`);
+}
+// Share of outer cloth points more than 2 mm straight under visible skin. Beside the edge of left-out skin there is nothing to be under.
+export function poke({parts,body,hidden},only){
+  const ix=shownIndices(body.indices,hidden),p=body.positions,faces=[];
+  for(let i=0;i<ix.length;i+=3){const t=new T.Triangle(at(p,ix[i]),at(p,ix[i+1]),at(p,ix[i+2])),c=t.getMidpoint(new T.Vector3());faces.push({t,c,r:Math.max(...[t.a,t.b,t.c].map(v=>v.distanceTo(c))),n:t.getNormal(new T.Vector3())});}
+  const cells=new Map(),size=.08,key=v=>[v.x,v.y,v.z].map(c=>Math.floor(c/size));
+  for(const f of faces){const [x,y,z]=key(f.c);for(let i=-1;i<2;i++) for(let j=-1;j<2;j++) for(let k=-1;k<2;k++){const q=[x+i,y+j,z+k].join();if(!cells.has(q)) cells.set(q,[]);cells.get(q).push(f);}}
+  let bad=0,seen=0;const q=new T.Vector3();
+  for(const part of parts) if(!only||part.kind===only) for(let i=0;i<part.outer;i+=3){
+    const v=at(part.positions,i);let best=.05,depth=0;
+    for(const f of cells.get(key(v).join())??[]){if(f.c.distanceTo(v)-f.r>best) continue;f.t.closestPointToPoint(v,q);const d=q.distanceTo(v);if(d<best){best=d;depth=v.clone().sub(q).dot(f.n);if(Math.abs(depth)<d*.999) depth=0;}}
+    seen++;if(depth<-.002) bad++;
+  }
+  return bad/seen;
+}
+
+test('every piece is closed cloth with thickness, sized for Roblox, on the shared bones',()=>{
+  for(const item of cloth){
+    const {parts}=outfit({wear:[{id:item.id}],build:{figure:item.gender==='female'?1:-1}}),[part]=parts;
+    solid(part,item.id);assert.ok(part.indices.length/3<20000&&part.indices.length/3===item.triangles);
+    assert.equal(part.influences.length,part.positions.length/3);
+    for(const {boneIndices,weights} of part.influences) assert.ok(Math.abs(weights.reduce((a,b)=>a+b)-1)<1e-6&&boneIndices.every(b=>b<75));
+    assert.ok(part.positions.every(Number.isFinite)&&part.uvs.every(v=>v>=0&&v<=1)&&part.uvs.length/2===part.positions.length/3);
+  }
+});
+
+test('clothes stay outside the visible skin on every body type and at both ends of the build sliders',()=>{
+  const sets=[['tee','jeans','leather-brown'],['blouse','skirt'],['suit-jacket','suit-trousers','leather-black'],['shift-dress'],['overalls']];
+  const builds=[...Object.keys(BODY_TYPES).map(bodyType=>({bodyType})),{build:{figure:1,weight:1}},{build:{figure:1,muscle:1,bust:1}},{build:{belly:1,seat:1}},{proportions:{shoulders:120,hips:80,arms:110,legs:115}}];
+  let worst=0;
+  for(const [n,b] of builds.entries()) for(const ids of n<6?[sets[n%5],sets[(n+2)%5]]:[sets[n%5]]){const p=poke(outfit({...b,wear:ids.map(id=>({id}))}));worst=Math.max(worst,p);assert.ok(p<.02,`${JSON.stringify(b)} ${ids}: ${(p*100).toFixed(1)}%`);}
+  console.log('# worst share of cloth under skin '+(worst*100).toFixed(2)+'%');
+});
+
+test('covered skin is left out, comes back when undressed, and never leaves a gap at an opening',()=>{
+  const dressed=outfit({wear:[{id:'tee'},{id:'jeans'}]}),bare=outfit({}),shown=shownIndices(dressed.body.indices,dressed.hidden);
+  assert.ok(shown.length<bare.body.indices.length*.8);assert.equal(bare.hidden.length,0);
+  assert.deepEqual([...dressed.body.indices],[...bare.body.indices],'the full skin stays on file');
+  // Skin still reaches two centimetres past every cuff, collar and hem.
+  const rim=new Map();for(let i=0;i<shown.length;i++){const a=dressed.body.rows[shown[i]],b=dressed.body.rows[shown[i%3===2?i-2:i+1]],k=a<b?a+':'+b:b+':'+a;rim.set(k,(rim.get(k)??0)+1);}
+  const edge=[...rim].filter(([,n])=>n===1).map(([k])=>+k.split(':')[0]),tee=dressed.parts.find(p=>p.kind==='top'),cuff=Math.max(...tee.positions.filter((_,i)=>i%3===0));
+  const reach=Math.max(...edge.map(r=>dressed.shape.p[3*r]));
+  assert.ok(reach<cuff-.015,`sleeve skin ends at ${reach}, cuff at ${cuff}`);
+});
+
+test('layers do not fight: a shirt clears the trousers under it, trousers clear the shoes',()=>{
+  const {parts}=outfit({wear:[{id:'tee'},{id:'jeans'},{id:'leather-brown'}]}),by=Object.fromEntries(parts.map(p=>[p.kind,p]));
+  for(const [over,under] of [['top','bottom'],['bottom','shoes']]){
+    const a=by[over],b=by[under],tri=[];for(let i=0;i<a.outerIndices.length;i+=3) tri.push(new T.Triangle(...[0,1,2].map(k=>at(a.positions,a.outerIndices[i+k]))));
+    let bad=0,seen=0;const q=new T.Vector3(),n=new T.Vector3();
+    for(let i=0;i<b.outer;i+=4){const v=at(b.positions,i);let best=.02,depth=0;for(const t of tri){t.closestPointToPoint(v,q);const d=q.distanceTo(v);if(d<best){best=d;t.getNormal(n);depth=v.clone().sub(q).dot(n);if(Math.abs(depth)<d*.999) depth=0;}}if(best<.02){seen++;if(depth>.0015) bad++;}}
+    assert.ok((over!=='top'||seen>20)&&bad<=seen*.04,`${under} through ${over}: ${bad}/${seen}`);
+  }
+});
+
+test('hats press the hair down instead of letting it through',()=>{
+  const plain=outfit({hair:{id:'hair-messy',color:'#333333'}}).parts[0],{parts}=outfit({hair:{id:'hair-messy',color:'#333333'},wear:[{id:'fedora'}]}),hair=parts.find(p=>p.kind==='hair'),hat=parts.find(p=>p.kind==='hat');
+  const top=p=>Math.max(...p.positions.filter((_,i)=>i%3===1));
+  assert.ok(top(hair)<top(hat)-.004&&top(hair)<=top(plain));
+});
+
+test('damage opens repeatable holes that grow, and bad input is refused',()=>{
+  const size=64,cloth=()=>{const a=new Uint8ClampedArray(size*size*4);a.fill(200);for(let i=3;i<a.length;i+=4) a[i]=255;return a;};
+  const holes=(damage,seed=3)=>{const a=tear(cloth(),size,{damage,seed});let n=0;for(let i=3;i<a.length;i+=4) n+=a[i]<128;return n/(size*size);};
+  assert.equal(holes(0),0);assert.ok(holes(30)>.01&&holes(60)>holes(30)*1.3&&holes(100)>holes(60)*1.2&&holes(100)<.6);
+  assert.deepEqual(tear(cloth(),size,{damage:50,seed:3}),tear(cloth(),size,{damage:50,seed:3}));assert.notDeepEqual(tear(cloth(),size,{damage:50,seed:3}),tear(cloth(),size,{damage:50,seed:4}));
+  assert.throws(()=>outfit({wear:[{id:'tee'},{id:'sweater'}]}),/one top/i);
+  assert.throws(()=>outfit({wear:[{id:'shift-dress'},{id:'tee'}]}),/dress/i);
+  assert.throws(()=>outfit({wear:[{id:'tee',damage:120}]}),/damage/i);
+  assert.throws(()=>outfit({wear:[{id:'tee',color:'red'}]}),/color/i);
+});

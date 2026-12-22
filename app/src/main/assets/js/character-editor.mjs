@@ -7,6 +7,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import {createRig} from './rigging-core.mjs';
 import {read,createWeightBrush,weightForBone,mirror,diagnose} from './character.mjs';
 import {cages} from './retopo.mjs';
+import {driveFollowers,movePivot} from './followers.mjs';
 import {fallbackWeightBone} from './weights.mjs';
 import {inspectSkinnedPose,poseSnapshot} from './skinned-pose-diagnostic.mjs';
 
@@ -70,6 +71,7 @@ function rest(mesh,s) {
     b.scale.fromArray(t.scale);
   }
   driveVolume(mesh,s);
+  driveFollowers(s.followers);
   mesh.updateMatrixWorld(true);
   s.skeleton.update();
   mesh.computeBoundingSphere();
@@ -77,7 +79,7 @@ function rest(mesh,s) {
 
 function edit(view,mesh,s,add) {
   const defs=structuredClone(s.rig.bones);
-  const active=defs.find(b=>b.id===s.activeBoneId);
+  const active=defs.find(b=>b.id===s.activeBoneId),before=structuredClone(active);
   const name=el('name').value.trim(), limit=el('limit').valueAsNumber;
   const position=axes.map(a=>el(a).valueAsNumber);
   if(!name||!position.every(Number.isFinite)||!(limit>=0&&limit<=180)) throw Error('Enter a name, three offsets and a limit from 0 to 180.');
@@ -94,7 +96,8 @@ function edit(view,mesh,s,add) {
   const bone=add?new T.Bone():s.bones.get(id);
   bone.name=name;
   Object.assign(bone.userData,{scultaBoneId:id,limit});
-  (s.bones.get(parentId)||mesh).add(bone);
+  if(add||parentId!==before.parentId) (s.bones.get(parentId)||mesh).add(bone);
+  if(!add) movePivot(s.followers,id,before.restTransform.position,position);
   s.bones.set(id,bone);
   s.rig=rig;
   s.activeBoneId=id;

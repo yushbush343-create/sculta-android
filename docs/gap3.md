@@ -2,7 +2,59 @@
 
 Development stays on `gap3`. Base and last verified Gap 2 commit is `dd86dcd634031c170ef0da55048c80be91ee90bc`. Use `git log -1 --format=%H -- docs/gap3.md` for the latest verified batch including this file.
 
-## Revised scope — Roblox-focused (adopted 2026-12-21)
+## Current scope — the original 30 phases (adopted again 2026-12-22)
+
+The owner's full roadmap brings back the original 30 phases and their acceptance criteria ("Acceptance plan" below), plus a separate creature and stylized checklist. The 15-phase table further down is history: nothing here counts as done because an entry there was. The working order is in [gap3-plan.md](gap3-plan.md) and every outside source is in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Statuses: **verified** (criteria met by the named evidence), **partial** (built, some criteria open), **failed**, **blocked**, **untested**. No phase has been run on a phone or in Roblox Studio, so "verified" always means software evidence only.
+
+| Phase | Status | What stands, what is open |
+|---|---|---|
+| G3.01 Integration baseline | verified | Audit and matched comparisons in gap3-plan.md; full suites below |
+| G3.02 Character architecture | verified | One control table drives recipe, editor and presets; replay, undo and old recipes tested |
+| G3.03 Base mesh | verified | One closed skin per body; regions and UVs; two smooth levels on the light body equal the seamless body exactly |
+| G3.04 Proportions | partial | Limb ratios exact; sweep over presets and extremes open |
+| G3.05 Body morphs | partial | Nine local shapes, 18 uneven ones, seeded people; extreme combinations with clothes open |
+| G3.06 Skeleton | verified | 55 bones, 20 followers, exact neutral, IK with a moving collarbone |
+| G3.07 Muscle anatomy | untested | |
+| G3.08 Soft tissue | partial | Local fat and muscle sliders; profile continuity open |
+| G3.09 Skull | partial | Seven skull and six jaw sliders; landmark comparison open |
+| G3.10 Facial geometry | verified | Alae, lids, lips, ears, folds from the artist base; close-ups reviewed |
+| G3.11 Facial morphs | partial | 35 two-way sliders and 18 uneven ones; full sweep open |
+| G3.12 Eyes | partial | Iris, pupil, cornea, lids; blink closes on 240 random and extreme eyes; gaze limits open |
+| G3.13 Oral anatomy | partial | Separate teeth in both arches, gums, palate, tongue, jaw; speech poses open |
+| G3.14 Extremities | verified | Every finger joint and the toes bend; nails and creases in the maps |
+| G3.15 Expressions | partial | Ten shapes, keyed and exported; wider set and gaze open |
+| G3.16 Skin | verified | Tone, pores, wrinkles, flush, stubble, freckles, grime, roughness and normals at 512 and 1024 |
+| G3.17–19 Hair | partial | 15 card styles, locks, brows, lashes; scalp strands, tools and beards open |
+| G3.20 Hair motion | untested | |
+| G3.21 Muscle motion | untested | |
+| G3.22 Skin deformation | verified | Ordinary, dual quaternion and half bones compared in gap3-plan.md; shoulder crush cut from 0.98% to 0.16% |
+| G3.23 Correctives | verified | Half, twist, roll and collarbone bones in the app, GLB and FBX |
+| G3.24 Garment construction | partial | 24 pieces with thickness, closed except a two-edge pinhole in the wool trousers; dimension report open |
+| G3.25 Fitting | verified | Under 0.8% of cloth points below visible skin on six bodies; layers, looseness, damage |
+| G3.26 Cloth | partial | Earlier PBD cloth; XPBD comparison open |
+| G3.27 Mobile interface | partial | One panel at 390 px, touch-tested; every tool open |
+| G3.28 Interoperability | partial | GLB and FBX equal the app within 0.001 mm in Blender 5.3.1; Khronos validator 0 errors; Roblox face open |
+| G3.29 Production review | partial | [Eight clothed presets](gap3-evidence/people/presets.jpg); matched views and videos open |
+| G3.30 Final validation | partial | Debug build passes; release build and emulator open |
+
+### People with skin, clothes and a full skeleton (2026-12-22)
+
+What changed for the artist: the character panel is now one person generator with eight presets, random people, a live preview, 15 hairstyles, 24 clothes, 1K skin and a skeleton with fingers, toes, collarbones, jaw and eyes.
+
+Faults found by running every suite, and fixed with a test first:
+
+- Clothes, hair and skin textures were encoded again at every autosave. On a phone that would stall each edit. Encoded pictures are now kept until they are painted, and pictures from a file are written back byte for byte, so JPEG skin no longer degrades with each save.
+- The smooth brush tore textured skin open along UV seams, by 41 mm in the test. Brushes, shading and subdivision now treat both sides of a seam as one point. Saved subdivision levels from earlier versions keep their shape.
+- Teeth and lashes ignored fitted expressions on the full skeleton.
+- Hair in front of an eye caught the tap when placing face landmarks.
+- Scars and scales were refused on skin that already had relief. They now add to it.
+- Two community pieces were removed because their own file header contradicts the CC0 in the pack index. One dress was removed because its halves do not meet.
+
+Evidence: `npm run check` 1,070/1,070, 48 touch suites in Chromium at 390 × 844 with software rendering (`glb-import` needs a fixture path and was not part of the run), Blender 5.3.1 `tests/person-blender.py`, Khronos validator 0 errors, Android unit tests 6/6 and `assembleDebug`. Rust suites were not repeated because no Rust changed. Not run: emulator, phone, Roblox Studio.
+
+## History — Roblox-focused 15 phases (2026-12-21, superseded)
 
 The owner's revised master prompt narrows Sculta to Roblox asset production. Gap 3 now has 15 phases. The 30-phase plan below stays as the historical record; its evidence is kept and nothing is marked done by being remapped. Gaps 4–12 are planning only on this branch.
 

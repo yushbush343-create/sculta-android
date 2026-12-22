@@ -15,6 +15,7 @@ function blocker(view,mesh){
   if(!mesh.geometry.index||mesh.isInstancedMesh||Array.isArray(m)) return 'needs one material and indexed triangles';
   if(mesh.morphTargetInfluences?.length) return 'has shape keys; use the character skin atlas option';
   if(otherMaps.some(k=>m[k])) return 'has PBR maps tied to its current UVs';
+  if(m.map&&(m.transparent||m.alphaTest)) return 'has a see-through map tied to its current UVs';
   if(view.modifierStacks.get(mesh.uuid)?.length||levelsFor.has(mesh)||layersFor.has(mesh)||regions.has(mesh.geometry)||mesh.userData.scultaMask?.some?.(Boolean))
     return 'has modifiers, sculpt levels, layers, masks or face sets; bake them first';
   return null;
@@ -37,13 +38,13 @@ function choose(view,target){
   return {meshes,skipped:skipped.map(([m,why])=>(m.name||'Mesh')+' '+why)};
 }
 
-function pixels(texture){
+function pixels(texture,size){
   const image=texture?.image;
   if(!image?.width) return undefined;
   const c=document.createElement('canvas');
-  c.width=image.width;c.height=image.height;
+  c.width=size??image.width;c.height=size??image.height;
   const ctx=c.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(image,0,0);
+  ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,c.width,c.height);
   return ctx.getImageData(0,0,c.width,c.height);
 }
 
@@ -83,7 +84,7 @@ function sharing(view,mesh){
   return parts.length?parts:[mesh];
 }
 
-// Bake relief onto the selected skin through the UVs it already has. Shape keys and weights are untouched.
+// Bake relief onto the selected skin through the UVs it already has, on top of relief it already shows. Shape keys and weights are untouched.
 export function addDetail(view,{style,strength,seed,size=1024}){
   const mesh=view?.selectedObject;
   if(!mesh?.isMesh) throw Error('Select the skin first.');
@@ -92,19 +93,19 @@ export function addDetail(view,{style,strength,seed,size=1024}){
   const name=mesh.name||'Mesh',{uv}=mesh.geometry.attributes;
   if(Array.isArray(mesh.material)||!mesh.geometry.index) throw Error(name+' needs one material and indexed triangles.');
   if(!uv) throw Error(name+' has no UVs yet. Unwrap it first.');
-  if(mesh.material.normalMap) throw Error(name+' already has a normal map. Undo it or remove it first.');
   const parts=sharing(view,mesh);
   if(parts.some(m=>corner(m).some(c=>!(c>=0&&c<=1)))) throw Error('Some UVs sit outside the map. Unwrap '+name+' again.');
   const map=mesh.material.map,old=map&&pixels(map),items=parts.map(m=>({mesh:m,uv:corner(m),old})),color=bakeColors(items,size);
-  const normal=bakeDetail([items[parts.indexOf(mesh)]],size,{style,strength,seed},color);
-  const texture=(data,space,label)=>{
+  const normal=bakeDetail([items[parts.indexOf(mesh)]],size,{style,strength,seed},color,pixels(mesh.material.normalMap,size)?.data);
+  const texture=(data,space,label,like)=>{
     const c=canvas(size);
     c.getContext('2d').putImageData(new ImageData(data,size),0,0);
     const t=new T.CanvasTexture(c);
     t.flipY=false;t.colorSpace=space;t.name=label;
+    if(like?.userData.mimeType) t.userData.mimeType=like.userData.mimeType;
     return t;
   };
-  const base=texture(color,T.SRGBColorSpace,'Atlas'),bumps=texture(normal,T.NoColorSpace,'Detail normal');
+  const base=texture(color,T.SRGBColorSpace,'Atlas',map),bumps=texture(normal,T.NoColorSpace,'Detail normal');
   view.swapSurfaces(parts.map(m=>{
     const material=m.material.clone(),geometry=m.geometry.clone();
     material.map=base;material.vertexColors=false;material.color?.set(0xffffff);

@@ -1,0 +1,81 @@
+"""Skin maps and cloth, hair, eye and mouth textures from CC0 images."""
+import numpy as np
+import cv2
+
+lin = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+srgb = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.clip(c, 0, None) ** (1 / 2.4) - .055)
+LUM = np.array([.2126, .7152, .0722])
+# Detail is stored as a ratio to the base colour: 0 to 2 times, gamma 2.2, so 186 means "unchanged".
+ratio = lambda r: np.round(np.clip(r / 2, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
+
+
+def read(path, alpha=False):
+    a = cv2.imread(path, cv2.IMREAD_UNCHANGED); assert a is not None, path
+    if a.dtype != np.uint8: a = (a / 257).astype(np.uint8)
+    if a.ndim == 2: a = np.repeat(a[:, :, None], 3, 2)
+    rgb = a[:, :, [2, 1, 0]]
+    return np.dstack([rgb, a[:, :, 3] if a.shape[2] == 4 else np.full(a.shape[:2], 255, np.uint8)]) if alpha else rgb
+
+
+def write(path, a, quality=82):
+    """quality 101 is lossless, for masks."""
+    a = np.asarray(a); a = a if a.ndim == 2 else a[:, :, [2, 1, 0, 3][:a.shape[2]]]
+    assert cv2.imwrite(path, a, [cv2.IMWRITE_WEBP_QUALITY, quality])
+
+
+def raster(uv, values, size):
+    """Paint per-corner values into texture space. uv (n,3,2) with v down, values (n,3,k)."""
+    out = np.zeros((size, size, values.shape[2]), np.float32); hit = np.zeros((size, size), bool); p = uv * size - .5
+    for q, val in zip(p, values):
+        x0, y0 = np.floor(q.min(0)).astype(int); x1, y1 = np.ceil(q.max(0)).astype(int) + 1; x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, size), min(y1, size)
+        a, b, c = q; d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        if x1 <= x0 or y1 <= y0 or abs(d) < 1e-12: continue
+        X, Y = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
+        u = ((X - a[0]) * (c[1] - a[1]) - (Y - a[1]) * (c[0] - a[0])) / d; v = ((b[0] - a[0]) * (Y - a[1]) - (b[1] - a[1]) * (X - a[0])) / d
+        ok = (u >= -.02) & (v >= -.02) & (u + v <= 1.02)
+        if ok.any(): out[y0:y1, x0:x1][ok] = (val[0] + u[ok][:, None] * (val[1] - val[0]) + v[ok][:, None] * (val[2] - val[0])); hit[y0:y1, x0:x1] |= ok
+    return out, hit
+
+
+def bleed(a, hit, reach=16):
+    """Continue values past the edge of each island so filtering never picks up the background."""
+    d, label = cv2.distanceTransformWithLabels((~hit).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(hit); at = np.zeros(label.max() + 1, int); at[label[ys, xs]] = np.arange(len(ys)); k = at[label]; far = d > reach
+    out = a[ys[k], xs[k]]; out[far] = a[hit].mean(0); return out
+
+
+def small(a, size):
+    return cv2.resize(a, (size, size) if np.isscalar(size) else size, interpolation=cv2.INTER_AREA)
+
+
+def skin(paths, hit, layer, size=1024):
+    """Average several skins, divide out their base colour, and flatten everything under the painted base layer."""
+    a = np.mean([lin(read(p) / 255.) for p in paths], 0).astype(np.float32); n = a.shape[0]
+    on = cv2.resize(hit.astype(np.uint8), (n, n)) > 0; cover = cv2.resize(layer, (n, n)); bare = on & (cover < .02)
+    tone = np.median(a[bare], 0); r = a / tone; blur = lambda x, s: cv2.GaussianBlur(x, (0, 0), s)
+    # Slow drifts of colour and light belong to the photo session. Keep the detail, and let Sculta paint the flush.
+    y = np.clip(r @ LUM, 1e-3, None).astype(np.float32); m = on.astype(np.float32); near = np.maximum(blur(m, 70), 1e-3); hue = (r / y[:, :, None]).astype(np.float32)
+    slow = np.maximum(blur(hue * m[:, :, None], 70) / near[:, :, None], 1e-3); glow = np.exp(blur(np.log(y) * m, 90) / np.maximum(blur(m, 90), 1e-3)); r = (y / glow ** .75)[:, :, None] * (1 + (hue / slow - 1) * .9)
+    lum = np.log(np.clip(a @ LUM, 1e-3, None)).astype(np.float32)
+    fine = lum - blur(lum, 5); broad = blur(lum, 1.6) - blur(lum, 22)
+    k = np.clip(cv2.dilate(cover, np.ones((25, 25))) * 1.5, 0, 1)[:, :, None]; r = r * (1 - k) + k; fine, broad = fine * (1 - k[:, :, 0]), broad * (1 - k[:, :, 0])
+    return small(r, size), small(fine, size), small(broad, size)
+
+
+def neutral(rgb, mask=None):
+    """Grey detail around a mean of one, for cloth and hair that take any colour."""
+    y = lin(rgb / 255.) @ LUM; m = y > 0 if mask is None else mask; return y / max(1e-4, np.median(y[m]))
+
+
+def patch(a, boxes):
+    """Remove logos and lettering: refill each box from the cloth around it, with matching grain."""
+    h, w = a.shape[:2]; out = a.copy()
+    for x0, y0, x1, y1, *shift in boxes:
+        m = np.zeros((h, w), np.uint8); m[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = 255
+        s = 4; low = cv2.inpaint(cv2.resize(out, (w // s, h // s), interpolation=cv2.INTER_AREA), cv2.resize(m, (w // s, h // s), interpolation=cv2.INTER_NEAREST), 6, cv2.INPAINT_TELEA)
+        fill = cv2.resize(low, (w, h), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+        ys, xs = np.nonzero(m); H, W = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1; y, x = ys.min(), xs.min()
+        # Grain comes from the same rows further along the sheet.
+        x2 = min(max(0, x + int((shift[0] if shift else -.2) * w)), w - W); g = out[y:y + H, x2:x2 + W].astype(np.float32); g = np.clip(g - cv2.GaussianBlur(g, (0, 0), 6), -9, 9)
+        fill[y:y + H, x:x + W] += g; soft = cv2.GaussianBlur(m.astype(np.float32) / 255, (0, 0), 3)[:, :, None]; out = np.clip(out * (1 - soft) + fill * soft, 0, 255).astype(np.uint8)
+    return out

@@ -2,17 +2,17 @@ import {inheritRegions, saveRegions, restoreRegions} from './regions.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {joinedNormals,setSoftCopies,softCopies} from './seams.mjs';
 import {compose} from './sculpt-layers.mjs';
 import {validOrderedMaterialGroups} from './project-material-groups.mjs';
 
 // Keep live geometry out of Three.js userData and ordinary GLB exports.
 export const levelsFor = new WeakMap();
 export const MAX_TRIANGLES = 40000;
-// A detailed 3,612-face character (elbow and knee loops included) reaches
-// 57,792 faces at level two. Keep the exception inside the existing 60k
-// project and vertex limits.
+// The light person's 3,634 faces reach 58,144 at level two. Keep the
+// exception inside the existing 60k project and vertex limits.
 export function levelTriangleLimit(state){
-  return state?.characterRest&&state.active===1?58000:MAX_TRIANGLES;
+  return state?.characterRest&&state.active===1?58400:MAX_TRIANGLES;
 }
 export const MAX_LEVEL = 5;
 const MAX_VERTICES = 60000;
@@ -49,7 +49,7 @@ export function startLevels(geometry,mask,{materialCount=0,characterRest=false}=
 
 export function refreshGeometry(geometry) {
   geometry.attributes.position.needsUpdate=true;
-  geometry.computeVertexNormals();
+  joinedNormals(geometry);
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
 }
@@ -74,25 +74,43 @@ function attributeData(attr) {
   return data;
 }
 
-// Loop interior weights, with all open edges pinned to preserve imported seams.
+// Loop interior weights, with all open edges pinned to preserve imported seams and hard edges.
+// `first` names the copies of points that a UV seam split: they follow the stencil of the whole point.
 // Store the index-only stencils for coarse-edit rebuilds; regenerate them on load.
-function smoothStencil(source,index,edgeIds){
-  const topology=buildSculptConnectivity(source,index),n=topology.vertexCount;
-  const count=new Uint32Array(n),pinned=new Uint8Array(n),opposite=new Int32Array(2*edgeIds.size).fill(-1);
+function smoothStencil(source,index,edgeIds,first){
+  const one=v=>first?first[v]:v,topology=buildSculptConnectivity(source,first?index.map(one):index),n=topology.vertexCount;
+  const count=new Uint32Array(n),pinned=new Uint8Array(n),opposite=new Int32Array(2*edgeIds.size).fill(-1),across=new Map();
   for(const {a,b,faces} of topology.edges){
     count[a]++;count[b]++;
     if(faces.length===1){pinned[a]=1;pinned[b]=1;continue;}
-    const e=2*(edgeIds.get(Math.min(a,b)*n+Math.max(a,b))-n);
-    for(let i=0;i<2;i++)opposite[e+i]=topology.faces[faces[i]].find(id=>id!==a&&id!==b);
+    across.set(Math.min(a,b)*n+Math.max(a,b),faces.map(f=>topology.faces[f].find(id=>id!==a&&id!==b)));
   }
-  const offset=new Uint32Array(n+1),blend=new Float64Array(n);
+  for(const [key,id] of edgeIds){
+    const a=one(Math.floor(key/n)),b=one(key%n);
+    across.get(Math.min(a,b)*n+Math.max(a,b))?.forEach((v,i)=>{opposite[2*(id-n)+i]=v;});
+  }
+  const own=new Uint32Array(n+1),offset=new Uint32Array(n+1),blend=new Float64Array(n);
+  for(let v=0;v<n;v++)own[v+1]=own[v]+count[v];
+  const around=new Uint32Array(own[n]),write=own.slice(0,n);
+  for(const {a,b} of topology.edges){around[write[a]++]=b;around[write[b]++]=a;}
   for(let v=0;v<n;v++){
-    offset[v+1]=offset[v]+count[v];
-    if(!pinned[v]&&count[v]>=3)blend[v]=.625-(.375+.25*Math.cos(2*Math.PI/count[v]))**2;
+    const f=one(v);offset[v+1]=offset[v]+count[f];
+    if(!pinned[f]&&count[f]>=3)blend[v]=.625-(.375+.25*Math.cos(2*Math.PI/count[f]))**2;
   }
-  const neighbors=new Uint32Array(offset[n]),write=offset.slice(0,n);
-  for(const {a,b} of topology.edges){neighbors[write[a]++]=b;neighbors[write[b]++]=a;}
+  let neighbors=around;
+  if(first){neighbors=new Uint32Array(offset[n]);for(let v=0;v<n;v++)neighbors.set(around.subarray(own[one(v)],own[one(v)+1]),offset[v]);}
   return {offset,neighbors,blend,opposite};
+}
+// Copies of the finer level: old points keep theirs, and an edge that a seam split has two middles.
+function finerCopies(first,pairs){
+  const n=first.length,out=new Uint32Array(n+pairs.length/2),middle=new Map();
+  out.set(first);
+  for(let i=0;i<pairs.length;i+=2){
+    const a=first[pairs[i]],b=first[pairs[i+1]],key=Math.min(a,b)*n+Math.max(a,b),v=n+i/2;
+    if(!middle.has(key))middle.set(key,v);
+    out[v]=middle.get(key);
+  }
+  return out;
 }
 
 export function predictPositions(source,pairs,smooth){
@@ -143,7 +161,7 @@ export function subdivide(state,method='linear',layers) {
     triangles.set([a,ab,ca, ab,b,bc, ca,bc,c, ab,bc,ca],4*i);
   }
   const sourcePositions=attributeData(source.attributes.position);
-  const smooth=method==='smooth'?smoothStencil(sourcePositions,index,edges):null;
+  const first=softCopies(source),smooth=method==='smooth'?smoothStencil(sourcePositions,index,edges,first):null;
   const positions=predictPositions(sourcePositions,pairs,smooth);
   // Both subdivision stencils are linear. Apply the identical weights to
   // authored displacements, including layers currently hidden or locked.
@@ -163,7 +181,8 @@ export function subdivide(state,method='linear',layers) {
       throw Error('Cannot subdivide this layer stack without changing its visible surface.');
     positions.set(visible);
   }
-  if(smooth)buildSculptConnectivity(positions,triangles);
+  const finer=first&&finerCopies(first,pairs);
+  if(smooth)buildSculptConnectivity(positions,finer?triangles.map(v=>finer[v]):triangles);
   const geometry=new THREE.BufferGeometry();
   geometry.setIndex(new THREE.BufferAttribute(triangles,1));
   // Each parent triangle emits four contiguous children in the same slot.
@@ -173,6 +192,7 @@ export function subdivide(state,method='linear',layers) {
     const attr=source.attributes[name];
     if(name!=='position'&&attr)geometry.setAttribute(name,new THREE.BufferAttribute(interpolate(attributeData(attr),attr.itemSize,pairs),attr.itemSize));
   }
+  setSoftCopies(geometry,finer);
   refreshGeometry(geometry);
   inheritRegions(source,geometry);
   levels.push({geometry,method,smooth,pairs:new Uint32Array(pairs),detail:new Float64Array(positions.length),
@@ -273,8 +293,9 @@ export function packLevels(state,{compactDetail=false,compactMasks=false}={}) {
   if(groups)requireLevelGroups(groups,base.index.count,materialCount);
   const patches=compactDetail?state.levels.map(level=>compactLevelDetail(level.detail)):[];
   const inherit=compactMasks?state.levels.map((level,i)=>i>0&&matchesInheritedMask(level,state.levels[i-1].mask)):[];
-  const version=attributes.uv2?7:inherit.some(Boolean)?6:patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
-  return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),
+  const first=softCopies(base),seams=first&&Uint32Array.from([...first].flatMap((f,i)=>f===i?[]:[i,f]));
+  const version=seams?8:attributes.uv2?7:inherit.some(Boolean)?6:patches.some(Boolean)?5:groups?4:state.levels.some(level=>level.method==='smooth')?3:attributes.uv1?2:1;
+  return {version,active:state.active,attributes,indices:encode(new Uint32Array(base.index.array)),...(seams?{seams:encode(seams)}:{}),
     ...(groups?{groups,materialCount}:{}),
     levels:state.levels.map(({geometry,detail,mask,method},i)=>({
       regions:saveRegions(geometry),...(method==='smooth'?{method}:{}),
@@ -305,11 +326,22 @@ function unpackCompactDetail(patch,size){
   return detail;
 }
 
+function unpackSeams(saved,position){
+  const n=position.count,first=Uint32Array.from({length:n},(_,i)=>i),pairs=decode(saved,Uint32Array,2*n),at=(v,k)=>position.array[3*v+k];
+  for(let i=0;i<pairs.length;i+=2){
+    const [v,f]=[pairs[i],pairs[i+1]];
+    if(!(f<v&&v<n)||first[f]!==f||[0,1,2].some(k=>at(v,k)!==at(f,k)))throw Error('Invalid subdivision seams.');
+    first[v]=f;
+  }
+  return first;
+}
+
 export function unpackLevels(data,{materialCount=0,characterRest=false}={}) {
-  if(![1,2,3,4,5,6,7].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
+  if(![1,2,3,4,5,6,7,8].includes(data?.version) || !Array.isArray(data.levels) || data.levels.length<2 ||
       data.levels.length>MAX_LEVEL+1 || !Number.isInteger(data.active) ||
       data.active<0 || data.active>=data.levels.length) throw Error('Invalid multiresolution snapshot.');
-  if((data.version===7)!==Boolean(data.attributes?.uv2||data.attributes?.uv3))
+  if((data.version===8)!==(data.seams!==undefined))throw Error('Invalid seam multiresolution snapshot version.');
+  if(data.version!==8&&(data.version===7)!==Boolean(data.attributes?.uv2||data.attributes?.uv3))
     throw Error('Invalid extended UV multiresolution snapshot version.');
   if(data.version<3&&(data.version===2)!==Boolean(data.attributes?.uv1))
     throw Error('Invalid UV1 multiresolution snapshot version.');
@@ -324,6 +356,8 @@ export function unpackLevels(data,{materialCount=0,characterRest=false}={}) {
     geometry.setAttribute(name,new THREE.BufferAttribute(array,attr.width));
   }
   geometry.setIndex(new THREE.BufferAttribute(decode(data.indices,Uint32Array,MAX_TRIANGLES*3/4),1));
+  // Snapshots from before seams were joined keep the shape they were saved with.
+  setSoftCopies(geometry,data.seams===undefined?null:unpackSeams(data.seams,geometry.attributes.position));
   if(data.version===4||data.version>=5&&materialCount){
     if(data.materialCount!==materialCount)throw Error('Subdivision material groups do not match the mesh.');
     requireLevelGroups(data.groups,geometry.index.count,materialCount);

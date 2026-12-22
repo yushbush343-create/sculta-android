@@ -1,11 +1,22 @@
-Sculta's human base (assets/human/base.bin) is derived from the MakeHuman base mesh, shape targets,
-default rig weights and face pose units.
+Sculta's generated people (assets/human) are derived from these CC0 1.0 works.
 
-Source: https://github.com/makehumancommunity/makehuman, commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482
-Copyright (C) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier
-These assets were explicitly released as CC0 1.0 Universal in September 2020.
-Changes: T-pose, reduced triangle counts, smoothed anatomy, painted base layer, 17-joint weights.
-No MakeHuman program code (AGPL) is included.
+Body mesh, shape targets, default rig weights and face pose units
+  https://github.com/makehumancommunity/makehuman, commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482
+  Copyright (C) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier. Released as CC0 1.0 in September 2020.
+Game engine rig weights and skin region masks
+  https://github.com/makehumancommunity/mpfb2, commit 30c159e. Data files released as CC0 1.0.
+Hair, clothes, shoes, hats, teeth, tongue, brows, lashes, eyes and skin textures
+  MakeHuman system assets pack, files2.makehumancommunity.org. Released as CC0 1.0 in September 2020.
+T-shirt, sweater, wool trousers, shift and halter dresses
+  MargaretToigo, makehumancommunity.org nodes 1203, 1187, 1194, 1724 and 1853.
+Hair: messy, straight with bangs, shaggy
+  Cortu Johnstone, makehumancommunity.org nodes 2809, 2810 and 2811.
+Hair: combed back, thick
+  culturalibre, makehumancommunity.org nodes 2445 and 2479.
+
+Changes: T-pose, reduced triangle counts, smoothed anatomy, painted base layer, closed cloth with thickness,
+logos and labels painted out, cropped and neutral textures.
+No MakeHuman or MPFB program code (AGPL, GPL) is included.
 
 # Creative Commons CC0 1.0 Universal
 

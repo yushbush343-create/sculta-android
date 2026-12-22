@@ -46,17 +46,26 @@ try:
             controls.append(('Chin length','100'))
         elif os.getenv('SCULTA_CONNECTED_LIPS'):
             controls = []
-        for label, value in controls:
-            page.locator('#original-face-controls label').filter(has_text=label).locator('input').fill(value)
         page.tap('#original-appearance > summary')
+        page.tap('#original-face > summary')
+        for label, value in controls:
+            field = page.locator('#original-face-controls label').filter(has_text=label).locator('input')
+            if not field.is_visible():
+                page.locator('#original-face-controls details').filter(has_text=label).locator('summary').tap()
+            field.fill(value)
+        page.tap('#original-face > summary')
         page.on("dialog", lambda dialog: dialog.accept())
         atlas = os.getenv('SCULTA_SKIN_GLB')
         if atlas:
+            # Without skin maps the UVs are optional.
+            page.tap('#original-appearance > summary')
+            page.select_option('#original-surface','0')
+            page.tap('#original-appearance > summary')
             page.locator('#original-atlas').check()
         page.tap('#original-create')
         if jaw_fit:
             expect(page.locator('#toast')).to_contain_text('Vertical facial movement limited')
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=12000)
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES', timeout=12000)
         page.tap('#original-character summary')
 
         page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.saved=bytes;}}")
@@ -151,7 +160,7 @@ try:
             }''') < count
             Path(atlas).write_bytes(glb)
         if not legacy:
-            assert 'COLOR_0' in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
+            assert ('COLOR_0' if atlas else 'TEXCOORD_0') in doc['meshes'][body['mesh']]['primitives'][0]['attributes']
             assert 'Lips' not in weights
             assert body['extras']['scultaRecipe']['spec']['base'] == 'human'
             assert not [n for n in doc['meshes'][body['mesh']]['extras']['targetNames'] if n.startswith('Joint_bend')]

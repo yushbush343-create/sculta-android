@@ -36,7 +36,7 @@ try:
         page.select_option('#workspace','animate')
         page.tap('#original-character summary')
         page.tap('#original-create')
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES')
         page.tap('#original-character summary')
         page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.saved=bytes;}}")
         page.select_option('#export-format','glb')

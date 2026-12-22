@@ -140,6 +140,24 @@ test('phase 11: baked detail makes a unit normal map and tints the color',async(
   const flat=bakeDetail([{mesh:body,uv}],size,{style:'wrinkles',strength:0,seed:3});
   assert.ok(flat.every((v,i)=>[128,128,255,255][i%4]===v||Math.abs(v-[128,128,255,255][i%4])<=1));
   assert.throws(()=>bakeDetail([{mesh:body,uv}],size,{style:'fur',strength:50,seed:1}));
+  // Skin that already has relief keeps it: slopes add up.
+  const pack=(a,e)=>{const l=Math.hypot(a,e,1);return [127.5+127.5*a/l,127.5+127.5*e/l,127.5+127.5/l,255];};
+  const relief=new Uint8ClampedArray(size*size*4);
+  for(let i=0;i<relief.length;i+=4) relief.set(pack(.3*Math.sin(i),.2),i);
+  const slopes=(m,i)=>{const n=[0,1,2].map(k=>m[i+k]/127.5-1);return [n[0]/n[2],n[1]/n[2]];};
+  const kept=bakeDetail([{mesh:body,uv}],size,{style:'wrinkles',strength:0,seed:3},undefined,relief);
+  // Texels whose center lies in a triangle; the margin around islands repeats their edge.
+  const inside=[];
+  for(let t=0;t<uv.length;t+=6){
+    const [x,y,u,w,p,q]=Array.from(uv.subarray(t,t+6),c=>c*size),X=Math.floor((x+u+p)/3)+.5,Y=Math.floor((y+w+q)/3)+.5,area=(u-x)*(q-y)-(w-y)*(p-x);
+    const b=((X-x)*(q-y)-(Y-y)*(p-x))/area,c=((u-x)*(Y-y)-(w-y)*(X-x))/area;
+    if(b>.05&&c>.05&&b+c<.95) inside.push(4*((Y-.5)*size+X-.5));
+  }
+  assert.ok(inside.length>5000);
+  assert.ok(inside.every(i=>[0,1,2].every(k=>Math.abs(kept[i+k]-relief[i+k])<=1)),'zero strength leaves the relief alone');
+  const alone=bakeDetail([{mesh:body,uv}],size,{style:'wrinkles',strength:60,seed:3}),both=bakeDetail([{mesh:body,uv}],size,{style:'wrinkles',strength:60,seed:3},undefined,relief);
+  for(const i of inside) if(Math.hypot(...slopes(alone,i))<1.5) for(const k of [0,1])
+    assert.ok(Math.abs(slopes(both,i)[k]-slopes(alone,i)[k]-slopes(relief,i)[k])<.06,'slopes add up at '+i);
 });
 
 test('phase 13: hair cards stay in budget and start at the skin',async()=>{

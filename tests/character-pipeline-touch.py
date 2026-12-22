@@ -98,9 +98,15 @@ try:
         page.tap('#original-appearance summary')
         page.select_option('#original-skin','deep')
         assert page.locator('#original-lighting-list li').count()==5
+        page.tap('#original-appearance > summary')
+        page.tap('#original-face > summary')
+        page.locator('#original-face-controls summary').filter(has_text='Nose').tap()
+        page.get_by_role('slider',name='Nose length').fill('50')
+        page.tap('#original-face > summary')
+        page.tap('#original-hair-panel > summary')
+        page.select_option('#original-hair','')
         page.fill('#original-hair-length','15')
         page.fill('#original-hair-density','28')
-        page.get_by_role('slider',name='Nose length').fill('50')
         page.get_by_text('Brush hair guides',exact=True).tap()
         page.tap('#original-groom-show')
         canvas=page.locator('#original-groom-preview')
@@ -136,7 +142,7 @@ try:
         expect(page.locator('#original-groom-status')).to_contain_text('1 guide edit')
         if screenshot:=os.getenv('SCULTA_GROOM_EDIT_SCREENSHOT'):
             canvas.locator('xpath=..').screenshot(path=screenshot)
-        page.tap('#original-appearance > summary')
+        page.tap('#original-hair-panel > summary')
 
         page.tap('#original-rig-preview > summary')
         page.tap('#original-show-rig')
@@ -167,7 +173,7 @@ try:
         page.tap('#original-create')
         expect(page.locator('#imported-clip')).to_contain_text('wave', timeout=16000)
         assert len(confirmations) == 2
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=3000)
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES', timeout=3000)
         if screenshot:=os.environ.get('SCULTA_BODY_PROFILE_SCREENSHOT'):
             page.tap('[data-view=iso]')
             expect(page.locator('#toast')).to_have_css('opacity','0')
@@ -534,7 +540,7 @@ try:
         page.evaluate("async bytes => window.onNativeImport('Original.scultaproject','',bytes)", saved)
         expect(page.locator('#toast')).to_contain_text('Opened project', timeout=16000)
         assert 'wave' in page.locator('#imported-clip').inner_text()
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=3000)
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES', timeout=3000)
         if not page.locator('#original-character').evaluate('e=>e.open'):page.tap('#original-character summary')
         page.fill('#original-seed','99')
         page.tap('#original-recall')
@@ -675,7 +681,7 @@ try:
         page.tap('#run-button')
         expect(page.locator('#toast')).to_contain_text('GLB',timeout=12000)
         page.locator('.scene-item').filter(has_text='Body').first.tap()
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=10000)
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES', timeout=10000)
         assert not errors, errors
         if os.environ.get('SCULTA_HAND_THUMBS')=='1':
             print('PASS modeled thumbs survive the original-character workflow, project reopen and animated FBX',flush=True)

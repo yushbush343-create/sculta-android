@@ -881,30 +881,25 @@
             <p>Save the current project first. Creating a base replaces the scene and script. Use Auto rig before editing the mesh for fitted joints.</p>
           </details>
           <details id="original-character">
-            <summary>Original character</summary>
-            <p>Start with a rigged body, hair, and a two-second wave. Save your current project before replacing the scene.</p>
-            <label>Variation seed <input id="original-seed" required type="number" min="0" max="4294967295" step="1" value="1" inputmode="numeric"></label>
-            <div class="button-row"><button type="button" id="original-undo">Undo settings</button><button type="button" id="original-redo">Redo settings</button></div>
+            <summary>Person generator</summary>
+            <p>Make a dressed, rigged person with a sample animation. Save your current project before replacing the scene.</p>
+            <label>Start from <select id="original-preset"><option value="">Current settings</option></select></label>
+            <div data-controls="seed"></div>
+            <div class="button-row"><button type="button" id="original-random">Random person</button><button type="button" id="original-undo">Undo settings</button><button type="button" id="original-redo">Redo settings</button></div>
             <button type="button" id="original-recall">Load settings from selected body</button>
             <p id="original-recipe-status" role="status">Settings affect the next creation. Existing sculpt edits and animation stay in the scene.</p>
-            <label>Body type <select id="original-body"><option value="average">Average</option><option value="slim">Slim</option><option value="athletic">Athletic</option><option value="heavy">Heavy</option><option value="petite">Petite</option><option value="child">Child</option></select></label>
-            <label>Masculine to feminine <input id="original-figure" type="range" min="-100" max="100" value="-100"><output></output></label>
-            <label>Muscle <input id="original-muscle" type="range" min="-100" max="100" value="10"><output></output></label>
-            <label>Weight <input id="original-weight" type="range" min="-100" max="100" value="0"><output></output></label>
-            <label>Detail <select id="original-detail"><option value="game">Game, about 10,000 triangles</option><option value="high">High, about 18,000 triangles</option></select></label>
-            <label>Height (m) <input id="original-height" type="number" min="0.51" max="2.59" step="0.01" inputmode="decimal" value="1.75"></label>
+            <details id="original-live">
+              <summary>Preview</summary>
+              <canvas id="original-live-view" width="420" height="420" aria-label="Preview of this person. Drag to turn."></canvas>
+              <div class="button-row"><button type="button" data-look="body">Body</button><button type="button" data-look="face">Face</button><button type="button" data-look="back">Back</button></div>
+              <p id="original-live-status" role="status">Follows your settings while this section is open.</p>
+            </details>
+            <div data-controls="main"></div>
             <details id="original-proportions">
               <summary>Body proportions</summary>
-              <label>Shoulder width <input data-body-proportion="shoulders" type="range" min="75" max="125" value="100"><output>100%</output></label>
-              <label>Waist width <input data-body-proportion="waist" type="range" min="75" max="125" value="100"><output>100%</output></label>
-              <label>Hip width <input data-body-proportion="hips" type="range" min="75" max="125" value="100"><output>100%</output></label>
-              <label>Leg length <input data-body-proportion="legs" type="range" min="75" max="122" value="100"><output>100%</output></label>
-              <label>Arm length <input data-body-proportion="arms" type="range" min="75" max="113" value="100"><output>100%</output></label>
-              <label>Hand length <input data-body-proportion="hands" type="range" min="75" max="125" value="100"><output>100%</output></label>
-              <label>Foot length <input data-body-proportion="feet" type="range" min="75" max="125" value="100"><output>100%</output></label>
-              <label>Neck length <input data-body-proportion="neck" type="range" min="75" max="125" value="100"><output>100%</output></label>
-              <label>Head height <input data-body-proportion="head" type="range" min="85" max="135" value="100"><output>100%</output></label>
+              <div data-controls="proportions"></div>
               <button id="original-reset" type="button">Reset to body type</button>
+              <details><summary>Body shape</summary><div data-controls="shapes"></div></details>
               <details id="original-anatomy-guide">
                 <summary>Front proportion guide</summary>
                 <svg id="original-anatomy-diagram" viewBox="0 0 300 285" role="img" aria-label="Front view of template body landmarks" hidden></svg>
@@ -912,41 +907,51 @@
                 <p>Measured on this body in its rest pose.</p>
               </details>
             </details>
+            <details id="original-face">
+              <summary>Face</summary>
+              <details><summary>Ancestry</summary><div data-controls="ancestry"></div></details>
+              <div id="original-face-controls"></div>
+              <details><summary>Uneven features</summary><div data-controls="uneven"></div></details>
+            </details>
             <details id="original-appearance">
-              <summary>Face, skin &amp; hair</summary>
-              <label>Skin tone <select id="original-skin"></select></label>
+              <summary>Skin &amp; eyes</summary>
+              <div data-controls="skin"></div>
               <details id="original-region-tints">
                 <summary>Skin region tints</summary>
                 <p>White preserves the skin tone. Darker colors tint the selected area.</p>
-                <label>Lips <input id="original-lip-tint" type="color" value="#ffffff"></label>
-                <label>Palms <input id="original-palm-tint" type="color" value="#ffffff"></label>
-                <label>Soles <input id="original-sole-tint" type="color" value="#ffffff"></label>
+                <div data-controls="tints"></div>
               </details>
-              <label>Base layer color <input id="original-base-layer" type="color" value="#3b4048"></label>
-              <label>Iris color <input id="original-iris" type="color" value="#4a7a8c"></label>
+              <details><summary>Eyes, brows and teeth</summary><div data-controls="eyes"></div></details>
               <details>
                 <summary>Skin under five light setups</summary>
                 <p>Approximate color preview. This does not change viewport lighting.</p>
                 <ul id="original-lighting-list"></ul>
               </details>
-              <label>Hair shape <select id="original-hair-style"><option value="sweep">Side sweep</option><option value="back">Brushed back</option><option value="fringe">Loose fringe</option></select></label>
-              <label>Hair color <input id="original-hair-color" type="color" value="#6f583e"></label>
-              <label>Hair length (cm) <input id="original-hair-length" type="number" min="2" max="65" step="1" value="12"></label>
-              <label>Hair strands <input id="original-hair-density" type="number" min="1" max="400" step="1" value="80"></label>
-              <label>Hair curl <input id="original-hair-curl" type="range" min="0" max="100" value="0"><output>0%</output></label>
-              <div id="original-face-controls"></div>
-              <details>
-                <summary>Brush hair guides</summary>
-                <button id="original-groom-show" type="button">Preview hair guides</button>
-                <label>Guide <select id="original-groom-guide" disabled></select></label>
-                <label>View <select id="original-groom-view" disabled><option value="front">Front</option><option value="side">Side</option></select></label>
-                <canvas id="original-groom-preview" width="420" height="220" aria-label="Hair brush guide preview" hidden></canvas>
-                <button id="original-groom-reset" type="button">Reset guide edits</button>
-                <p id="original-groom-status" role="status"></p>
-              </details>
+            </details>
+            <details id="original-hair-panel">
+              <summary>Hair</summary>
+              <div data-controls="hair"></div>
+              <div id="original-locks">
+                <div data-controls="locks"></div>
+                <details>
+                  <summary>Brush hair guides</summary>
+                  <button id="original-groom-show" type="button">Preview hair guides</button>
+                  <label>Guide <select id="original-groom-guide" disabled></select></label>
+                  <label>View <select id="original-groom-view" disabled><option value="front">Front</option><option value="side">Side</option></select></label>
+                  <canvas id="original-groom-preview" width="420" height="220" aria-label="Hair brush guide preview" hidden></canvas>
+                  <button id="original-groom-reset" type="button">Reset guide edits</button>
+                  <p id="original-groom-status" role="status"></p>
+                </details>
+              </div>
+            </details>
+            <details id="original-clothes">
+              <summary>Clothes</summary>
+              <div data-controls="wear:top"></div><div data-controls="wear:bottom"></div><div data-controls="wear:dress"></div><div data-controls="wear:shoes"></div><div data-controls="wear:hat"></div>
             </details>
             <details id="original-rig-preview">
-              <summary>Check skeleton before binding</summary>
+              <summary>Skeleton &amp; motion</summary>
+              <div data-controls="rig"></div>
+              <label>Sample animation <select id="original-motion"><option value="wave">Wave</option><option value="breathing-idle">Breathing idle</option></select></label>
               <button id="original-show-rig" type="button">Preview fitted joints</button>
               <svg id="original-rig-diagram" viewBox="0 0 420 220" role="img" aria-label="Front view of fitted joints" hidden></svg>
               <fieldset id="original-rig-fields" disabled>
@@ -960,8 +965,7 @@
               </fieldset>
               <p id="original-rig-status" role="status"></p>
             </details>
-            <label>Sample animation <select id="original-motion"><option value="wave">Wave</option><option value="breathing-idle">Breathing idle</option></select></label>
-            <label><input id="original-atlas" type="checkbox" checked> Include skin UVs in GLB and binary FBX exports</label>
+            <label id="original-atlas-row"><input id="original-atlas" type="checkbox" checked> Include skin UVs in GLB and binary FBX exports</label>
             <button id="original-create" type="button">Create rigged character</button>
             <p>Use Play to preview the sample animation. Export as a Sculta project to reopen it, or choose Binary FBX to keep the skeleton and animation.</p>
           </details>

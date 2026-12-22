@@ -37,7 +37,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,direct
         # Change the style while the first (cold) groom module import is paused.
         page.select_option('#workspace','animate')
         page.tap('#original-character > summary')
-        page.tap('#original-appearance > summary')
+        page.tap('#original-hair-panel > summary')
+        page.select_option('#original-hair','')
         page.get_by_text('Brush hair guides',exact=True).tap()
         def change_during_load(route):
             page.select_option('#original-hair-style','back')
@@ -55,16 +56,19 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,direct
             page.select_option('#workspace','animate')
             if not page.locator('#original-character').evaluate('e=>e.open'):
                 page.tap('#original-character > summary')
-            if not page.locator('#original-appearance').evaluate('e=>e.open'):
-                page.tap('#original-appearance > summary')
+            for panel in ('original-appearance','original-hair-panel'):
+                if not page.locator('#'+panel).evaluate('e=>e.open'):
+                    page.tap('#'+panel+' > summary')
+            page.select_option('#original-hair','')
             page.select_option('#original-hair-style',style)
             page.select_option('#original-skin','light')
             page.fill('#original-hair-length','7')
             page.fill('#original-hair-density','144')
             page.fill('#original-hair-curl','20')
             page.tap('#original-create')
-            expect(page.locator('#original-create')).to_be_enabled()
-            expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
+            # Software rendering draws about 120 slow close-up frames while the pictures load.
+            expect(page.locator('#original-create')).to_be_enabled(timeout=20000)
+            expect(page.locator('#rigging-status')).to_contain_text('55 BONES')
             page.select_option('#workspace','render')
             data=project()
             data['workspace']['position']=[.19,1.70,.43]

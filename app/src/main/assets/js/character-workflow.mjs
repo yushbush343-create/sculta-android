@@ -1,5 +1,6 @@
-import {BASE_LAYER,buildHuman} from './human.mjs';
+import {BASE_LAYER,buildHuman,checkRig,humanRig,shapePoints} from './human.mjs';
 import {humanHair} from './human-hair.mjs';
+import {dressHuman,tear} from './human-wear.mjs';
 import {copySpec} from './character-recipe.mjs';
 import { skinMaterial, hexToLinearRgb } from './character-materials.mjs';
 import { HUMANOID, validateSkeleton } from './autorig.mjs';
@@ -17,7 +18,13 @@ function characterSurfaces(spec) {
   const skin = skinMaterial({ tone: spec.skinTone });
   // Vertex colors can only darken, so the skin material is bright enough for both the tone and the painted base layer.
   const tone = hexToLinearRgb(skin.color), cloth = hexToLinearRgb(spec.baseLayer ?? BASE_LAYER);
-  const painted = (name, roughness) => ({ name, attachment: 'head', material: { name, color: [1, 1, 1], roughness, metallic: 0 } });
+  const painted = (name, roughness, more = {}) => ({ name, attachment: 'head', material: { name, color: [1, 1, 1], roughness, metallic: 0, ...more } });
+  // With skin maps on, colour and roughness come from the textures in human-skin.mjs.
+  if (spec.surface) return { materials: { skin }, parts: [
+    { name: 'Body', material: { name: 'Skin', color: [1, 1, 1], roughness: 1, metallic: 0 } },
+    { name: 'Hair', material: { name: 'Hair', color: [1, 1, 1], roughness: .6, metallic: 0 } },
+    painted('Eyes', .12), painted('Teeth', .3), painted('Lashes', .75, { blend: true })
+  ] };
   return { materials: { skin }, parts: [
     { name: 'Body', material: { name: 'Skin', color: tone.map((v, i) => Math.max(v, cloth[i])), roughness: skin.roughness, metallic: 0 } },
     { name: 'Hair', material: { name: 'Hair', color: [1, 1, 1], roughness: .55, metallic: 0 } },
@@ -25,21 +32,27 @@ function characterSurfaces(spec) {
   ] };
 }
 
-// A person from the sculpted base in human.mjs. `loadHuman()` must have finished.
+// A person from the sculpted base in human.mjs. `prepareHuman(spec)` must have finished.
 export function createCharacter(spec = {}) {
   spec=copySpec(spec);
   const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', ...spec, base: 'human', hair: { ...DEFAULT_HAIR, ...spec.hair } };
+  if (s.surface !== undefined && ![0, 512, 1024].includes(s.surface)) throw new RangeError('Skin maps are 512 or 1024 pixels, or 0 for vertex colors.');
   if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
   if (!/^#[0-9a-f]{6}$/i.test(s.hair.color)) throw new RangeError('Hair color must be a #rrggbb color.');
   if (!(s.heightMeters > .5 && s.heightMeters < 2.6)) throw new RangeError('Height must be from 0.5 to 2.6 metres.');
-  const { materials, parts } = characterSurfaces(s);
-  const human = buildHuman({ ...s, skinColor: materials.skin.color, skinMaterial: parts[0].material.color });
-  const { group, mesh: hair } = humanHair(human.head, s.hair);
+  checkRig(s);
+  const { materials, parts } = characterSurfaces(s), shape = shapePoints(s);
+  const human = buildHuman({ ...s, skinColor: materials.skin.color, skinMaterial: parts[0].material.color }, shape);
+  const { group, mesh: locks } = s.hair.id ? { group: null } : humanHair(human.head, s.hair);
+  const { parts: worn, hidden } = dressHuman(s, shape, human.body, human.head.center), hair = locks ?? worn.shift();
+  if (!locks) parts[1].material = { ...parts[1].material, cutout: .35 };
+  const cloth = worn.map(part => ({ ...part, material: { name: part.name, color: [1, 1, 1], roughness: part.kind === 'shoes' ? .5 : .86, metallic: 0, ...(part.item.damage ? { cutout: .5 } : {}) },
+    texture: { ...part.texture, ...(part.item.damage || part.item.dirt ? { finish: (map, width) => tear(map, width, { damage: part.item.damage, dirt: part.item.dirt, seed: s.hair.seed }) } : {}) } }));
   return {
     // Saved geometry, not the recipe, remains authoritative on reopen.
     spec: s, marks: human.marks, materials, groom: group, facePoints: human.facePoints,
-    fitted: { joints: human.joints, influences: human.influences },
-    meshes: [human.body, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => ({ ...parts[i], ...mesh }))
+    fitted: { joints: human.joints, influences: human.influences, ...(human.bones ? { bones: human.bones } : {}) },
+    meshes: [{ ...human.body, hidden }, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => ({ ...mesh, ...parts[i] })).concat(cloth)
   };
 }
 
@@ -47,10 +60,21 @@ export function createCharacter(spec = {}) {
 
 // The base brings its own joints and artist-painted weights; a moved joint keeps the weights.
 export function rigCharacter(character, { joints } = {}) {
-  const fit = structuredClone(joints ?? character.fitted.joints), bad = validateSkeleton(fit, character.meshes[0].positions);
+  const fit = structuredClone(joints ?? character.fitted.joints), bad = validateSkeleton(fit, character.meshes[0].positions), full = character.fitted.bones;
   if (bad.length) throw new RangeError(`Rigging stopped: ${bad[0]}`);
-  const rig = createRig(HUMANOID.map(([id, parentId]) => ({ id, name: id, parentId, position: fit[id].map((v, i) => v - (parentId ? fit[parentId][i] : 0)) })));
-  return { ...character, rig, joints: fit, influences: character.fitted.influences };
+  let at = fit, bones = HUMANOID, extra = {};
+  if (full) {
+    // Fingers, toes, jaw and the bones that follow others move with the main joint that owns them.
+    const { bones: list, followers } = humanRig(), shift = Object.fromEntries(Object.keys(fit).map(id => [id, fit[id].map((v, c) => v - character.fitted.joints[id][c])]));
+    at = {}; bones = list;
+    for (const [id, , owner] of list) at[id] = full[id].map((v, c) => v + shift[owner][c]);
+    extra = { followers: followers.map(({ at: spot, ...def }) => {
+      const here = typeof spot === 'string' ? at[spot] : at[spot[0]].map((v, c) => v + (at[spot[1]][c] - v) * spot[2]);
+      return { ...def, rest: here.map((v, c) => v - at[def.parent][c]) };
+    }) };
+  }
+  const rig = createRig(bones.map(([id, parentId]) => ({ id, name: id, parentId, position: at[id].map((v, i) => v - (parentId ? at[parentId][i] : 0)) })));
+  return { ...character, rig, ...extra, joints: fit, influences: character.fitted.influences };
 }
 
 // ---- animate ----------------------------------------------------------------------------------------------------
@@ -84,7 +108,8 @@ export function animateCharacter(character,{name,duration,preset='wave'}={}){
     return {...character,clip:createClip(name,tracks)};
   }
   const key = (id, time, angle, axis = [0, 0, 1]) => ({ time, transform: { position: rest(id).position, quaternion: rot(axis, angle), scale: [1, 1, 1] } });
-  const lift = createEditableTrack('shoulder.L', [key('shoulder.L', 0, 0), key('shoulder.L', duration * .25, 1.1), key('shoulder.L', duration * .75, 1.1), key('shoulder.L', duration, 0)]);
+  const high = character.followers ? .85 : 1.1; // the collarbone adds its own share
+  const lift = createEditableTrack('shoulder.L', [key('shoulder.L', 0, 0), key('shoulder.L', duration * .25, high), key('shoulder.L', duration * .75, high), key('shoulder.L', duration, 0)]);
   const swing = createEditableTrack('elbow.L', [key('elbow.L', 0, 0), key('elbow.L', duration * .4, .5), key('elbow.L', duration * .6, -.5), key('elbow.L', duration, 0)]);
   const easedLift = [0, duration * .75].reduce((t, time) => setKeyCurve(t, time, 'easeInOut'), lift);
   return { ...character, clip: createClip(name, [easedLift, swing]) };
@@ -177,6 +202,8 @@ export function saveCharacter(character) {
   if (!character.rig || !character.clip) throw new Error('Rig and animate the character before saving.');
   const doc = {
     format: FORMAT, version: VERSION, spec: character.spec, joints: character.joints, influences: character.influences,
+    ...(character.followers ? { followers: character.followers } : {}),
+    parts: character.meshes.map(({ name, attachment, material, influences }) => ({ name, attachment, material, influences })),
     facePoints:character.facePoints,
     marks:character.marks,
     clip: { name: character.clip.name, tracks: character.clip.tracks.map((t) => ({ track: t.track, curves: t.curves })) }
@@ -195,18 +222,19 @@ export function openCharacter(file) {
   if (doc?.format !== FORMAT) throw new TypeError('This project was not made by the character workflow.');
   if (doc.version !== VERSION) throw new RangeError(`Unsupported character version: ${doc.version}.`);
   const spec = doc.spec;
-  const { materials, parts } = characterSurfaces(spec);
+  const { materials, parts: listed } = characterSurfaces(spec), parts = Array.isArray(doc.parts) ? doc.parts : listed;
   if (parts.length !== json.meshes.length || parts.some((part, i) => part.name !== json.meshes[i].name)) {
     throw new Error('The saved mesh does not match its description.');
   }
   const meshes = parts.map((part, i) => ({ ...part, ...geometry(i) }));
+  for (const m of meshes) if (!m.influences) delete m.influences;
   const tracks = doc.clip.tracks.map((t) => createEditableTrack(t.track.objectId, t.track.keyframes, t.curves));
   const bones = project.rigs.find((entry) => entry.meshObjectId === 'Body')?.bones;
   const rig = createRig(bones);
   if (!Array.isArray(doc.influences) || doc.influences.length !== meshes[0].positions.length / 3) {
     throw new Error('Saved skin weights do not fit this mesh.');
   }
-  return { spec, marks: doc.marks, materials, meshes, rig, facePoints:doc.facePoints, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
+  return { spec, marks: doc.marks, materials, meshes, rig, ...(doc.followers ? { followers: doc.followers } : {}), facePoints:doc.facePoints, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
 }
 
 // ---- export -----------------------------------------------------------------------------------------------------

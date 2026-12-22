@@ -238,8 +238,9 @@ function relief(style,seed,cuts){
 }
 
 // Tangent-space normal map (positive Y) in the same layout as bakeColors. Tints color in place where the relief is deep.
-// The relief follows positions in space, so it runs across seams without a break.
-export function bakeDetail(items,size,{style,strength,seed},color){
+// The relief follows positions in space, so it runs across seams without a break. `under` is relief the skin already has, in the same
+// layout: the slopes of both add up.
+export function bakeDetail(items,size,{style,strength,seed},color,under){
   if(![256,512,1024].includes(size)) throw Error('Choose a 256, 512 or 1024 map.');
   if(!detailStyles.includes(style)) throw Error('Choose a detail: '+detailStyles.join(', ')+'.');
   if(!Number.isInteger(strength)||strength<0||strength>100||!Number.isInteger(seed)||seed<1||seed>9999) throw Error('Use a strength from 0 to 100 and a pattern from 1 to 9999.');
@@ -273,7 +274,8 @@ export function bakeDetail(items,size,{style,strength,seed},color){
         const o=4*(py*size+px);
         if(out[o+3]) continue;
         const sx=A.x+b*AB.x+c*AC.x,sy=A.y+b*AB.y+c*AC.y,sz=A.z+b*AB.z+c*AC.z,[h,stain]=at(sx,sy,sz);
-        const slope=d=>(at(sx+d.x*step,sy+d.y*step,sz+d.z*step)[0]-h)/step*power,a=-slope(right),e=-slope(up),l=Math.hypot(a,e,1);
+        const slope=d=>(at(sx+d.x*step,sy+d.y*step,sz+d.z*step)[0]-h)/step*power,z=under?Math.max(.05,under[o+2]/127.5-1):1,
+          a=(under?(under[o]/127.5-1)/z:0)-slope(right),e=(under?(under[o+1]/127.5-1)/z:0)-slope(up),l=Math.hypot(a,e,1);
         out[o]=127.5+127.5*a/l;out[o+1]=127.5+127.5*e/l;out[o+2]=127.5+127.5/l;out[o+3]=255;queue[tail++]=py*size+px;
         if(color) for(let k=0;k<3;k++) color[o+k]*=1-Math.min(1,stain*power*.7)*(style==='scars'?[-.12,.42,.36][k]:.55);
       }
@@ -281,6 +283,6 @@ export function bakeDetail(items,size,{style,strength,seed},color){
   }
   if(!tail) throw Error('Nothing to bake.');
   pad4(out,queue,tail,size);
-  for(let i=0;i<out.length;i+=4) if(!out[i+3]) out.set([128,128,255,255],i);
+  for(let i=0;i<out.length;i+=4) if(!out[i+3]) out.set(under?under.subarray(i,i+4):[128,128,255,255],i);
   return out;
 }

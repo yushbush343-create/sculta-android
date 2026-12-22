@@ -3,6 +3,7 @@ import { bakeAnimationKeys } from './animation-core.mjs';
 import {validPoints,labels} from './performance-face.mjs';
 import {volumeWeight,autoVolumeWeights,autoVolumeNames,withClothes,MAX_SHAPES} from './limb.mjs';
 import {sampleRigPose} from './rigging-core.mjs';
+import {followerTracks} from './followers.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
 export const faces=new WeakMap();
@@ -169,7 +170,10 @@ export function clips(view) {
   });
   for(const [id,t] of view.animationTracks) transform(objects.get(id),t);
   for(const [mesh,s] of view.riggedMeshes){
+    const from=shared.length;
     for(const [id,t] of s.tracks) transform(s.bones.get(id),t);
+    const turns=new Map(shared.slice(from).filter(t=>t.name.endsWith('.quaternion')).map(t=>[t.name.slice(0,-11),t]));
+    shared.push(...followerTracks(s.followers,bone=>turns.get(bone.uuid)));
     for(const m of withClothes(mesh)) if(m.userData?.scultaVolumes&&!faces.get(m)?.clips.some(c=>c.keyframes.length)){
       const times=[...correctiveTimes(m,s)].sort((a,b)=>a-b),count=m.morphTargetInfluences.length;
       if(times.length)shared.push(new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences',times,
@@ -185,8 +189,12 @@ export function clips(view) {
   }
   if(!groups.size&&shared.length) groups.set('Timeline',[]);
   const imported=(view.importedClips||[]).map(c=>{
-    const extra=importedCorrectives(view,c);
-    return extra.length?new T.AnimationClip(c.name,c.duration,[...c.tracks,...extra]):c;
+    const extra=importedCorrectives(view,c),links=[...view.riggedMeshes??[]].flatMap(([,s])=>s.followers??[]);
+    const own=new Map(c.tracks.map(t=>{const p=T.PropertyBinding.parseTrackName(t.name);return [p.nodeName+'.'+p.propertyName,t];}));
+    // Motion of following bones is worked out again, because the bones that drive them may have been edited.
+    const fresh=followerTracks(links,bone=>own.get(bone.uuid+'.quaternion')??own.get(bone.name+'.quaternion'));
+    const stale=new Set(links.flatMap(({bone})=>['position','quaternion','scale'].flatMap(k=>[bone.uuid+'.'+k,bone.name+'.'+k])));
+    return extra.length||fresh.length?new T.AnimationClip(c.name,c.duration,[...c.tracks.filter(t=>{const p=T.PropertyBinding.parseTrackName(t.name);return !stale.has(p.nodeName+'.'+p.propertyName);}),...extra,...fresh]):c;
   });
   return imported.concat([...groups].map(([name,tracks])=>new T.AnimationClip(name,-1,[...shared,...tracks])));
 }

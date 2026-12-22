@@ -6,6 +6,9 @@ export const SKIN_TONES = Object.freeze({
   porcelain: '#f2d3c2', fair: '#e8bfa2', light: '#d9a583', medium: '#c18a62', tan: '#a8703f', brown: '#8a5733', deep: '#5e3a24', ebony: '#3f281c'
 });
 
+// Not human: for ghosts, the drowned and demons.
+export const UNREAL_TONES = Object.freeze({ ash: '#a59f96', frost: '#93a8b6', moss: '#84906a', crimson: '#742a25' });
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, label, lo, hi) => {
   const n = Number(v);
@@ -25,7 +28,7 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 // Skin: a standard material plus a subsurface tint that reddens the shadow edge and a thin sheen.
 export function skinMaterial({ tone = 'medium', color: custom, roughness = .55, subsurface = .5, blush = 0, oil = .2 } = {}) {
-  const base = custom ? color(custom, 'Skin color') : SKIN_TONES[tone];
+  const base = custom ? color(custom, 'Skin color') : SKIN_TONES[tone] ?? UNREAL_TONES[tone];
   if (!base) throw new RangeError(`Unknown skin tone: ${tone}.`);
   const rgb = mix(hexToRgb(base), [.85, .3, .3], num(blush, 'Blush', 0, 1) * .25);
   const sss = clamp(num(subsurface, 'Subsurface', 0, 1), 0, 1);

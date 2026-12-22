@@ -1,4 +1,5 @@
-import {loadHuman} from './human.mjs';
+import {prepareHuman} from './human.mjs';
+import {bindFollowers,driveFollowers,validFollowers} from './followers.mjs';
 import {splitSkinForGlb} from './character-skin-uv.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
@@ -18,7 +19,8 @@ import { isSequenceClip } from './strip-composer.mjs';
 import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis,validVolumeSpread,validAutoVolume} from './limb.mjs';
-import {sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
+import {keepFilePictures,keepPictures,sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
+import {firstCopies,joinedNormals} from './seams.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
@@ -252,7 +254,7 @@ export class ScultaViewport {
     this.loader = new GLTFLoader(new THREE.LoadingManager().setURLModifier(url => {
       if (/^(blob:|data:)/i.test(url)) return url;
       throw Error('Use a self-contained GLB without external files.');
-    }));
+    })).register(keepFilePictures);
     // Export tangent frames without adding an editable attribute or changing project snapshots.
     this.gltfExporter = new GLTFExporter().register(writer=>({
       writeMesh(mesh,definition){
@@ -272,9 +274,9 @@ export class ScultaViewport {
         const accessor=writer.processAccessor(tangent,g);
         for(const primitive of definition.primitives) primitive.attributes.TANGENT=accessor;
       }
-    })).register(sparseMorphs).register(rootlessSkins);
+    })).register(sparseMorphs).register(rootlessSkins).register(keepPictures);
     this.projectOutfits=new WeakMap();
-    this.projectExporter = new GLTFExporter().register(sparseMorphs).register(() => ({
+    this.projectExporter = new GLTFExporter().register(sparseMorphs).register(keepPictures).register(() => ({
       writeNode: (object, node) => {
         if(!object.visible)node.extras={...node.extras,scultaHidden:true};
         const wardrobe=this.projectOutfits.get(object);
@@ -530,7 +532,7 @@ export class ScultaViewport {
       .filter((hit) => !hit.object.userData.componentOverlay && hit.object.isMesh && visibleInScene(hit.object));
     const hit = hits[0];
     if(organization.get(hit?.object)?.locked) return;
-    if(pickLandmark(this,hit)) return;
+    if(pickLandmark(this,hits)) return;
     if (!hit) {
       if (this.componentMode === 'object') this.selectObject(null);
       else this.clearComponentSelection();
@@ -1027,6 +1029,8 @@ export class ScultaViewport {
     const connect=(a,b)=>{
       if(a<count&&b<count){neighbors[a].add(b);neighbors[b].add(a);}
     };
+    // Copies of a point along a seam share its neighbors on both sides, so they stay together.
+    const first=array?firstCopies(geometry.attributes.position.array):null,one=v=>first?first[v]:v;
     // Visit the original triangle order to keep neighbor sums deterministic.
     if(array){
       const seen=new Set(),numeric=Number.isSafeInteger(count*count);
@@ -1035,13 +1039,14 @@ export class ScultaViewport {
         if(!seen.has(key)){seen.add(key);connect(a,b);}
       };
       for(let i=0;i+2<array.length;i+=3){
-        const a=array[i],b=array[i+1],c=array[i+2];
-        pair(a,b);pair(b,c);pair(c,a);
+        const a=one(array[i]),b=one(array[i+1]),c=one(array[i+2]);
+        if(a!==b)pair(a,b);if(b!==c)pair(b,c);if(c!==a)pair(c,a);
       }
     }else for(let i=0;i+2<count;i+=3){
       connect(i,i+1);connect(i+1,i+2);connect(i+2,i);
     }
     const rows=neighbors.map(items=>[...items]);
+    if(first)for(let i=0;i<count;i++)rows[i]=rows[first[i]];
     this.sculptNeighbors.set(geometry,{index,array,version,count,rows});
     return rows;
   }
@@ -1495,7 +1500,7 @@ export class ScultaViewport {
         if(this.sculptMaskRays?.entry?.mesh===mesh)
           this.sculptMaskRays.refit(mesh,new Set(this.sculptStroke.before.keys()));
         this.sculptSpatialCache?.markCurrent(mesh.geometry.getAttribute('position'),this.sculptStroke.spatialIndex);
-        mesh.geometry.computeVertexNormals();
+        joinedNormals(mesh.geometry);
       }
       mesh.geometry.computeBoundingBox();
       mesh.geometry.computeBoundingSphere();
@@ -1946,10 +1951,10 @@ export class ScultaViewport {
   async prepareModel(gltf, { project = false, imported = false, importedClip = 0, animation } = {}) {
     // Validate all detail data before replacing the currently open scene.
     restoreProjectMaterialGroups(gltf.scene,gltf.parser?.associations,project);
-    let person=false;
-    gltf.scene.traverse(mesh=>{person||=mesh.userData.scultaRecipe?.spec?.base==='human';});
-    // Its texture map and expressions come from the base file.
-    if(person) await loadHuman();
+    const people=[];
+    gltf.scene.traverse(mesh=>{const spec=mesh.userData.scultaRecipe?.spec;if(spec?.base==='human') people.push(spec);});
+    // Their texture map and expressions come from the base files.
+    for(const spec of people) await prepareHuman(spec);
     const modifiers = new Map();
     const paintData = [],outfits=[],originalRigs=[];
     let selection;
@@ -1966,6 +1971,10 @@ export class ScultaViewport {
       if(Object.hasOwn(mesh.userData,'scultaWardrobe')){
         if(project&&mesh.isMesh) outfits.push([mesh,mesh.userData.scultaWardrobe]);
         delete mesh.userData.scultaWardrobe;
+      }
+      if(mesh.userData.scultaFollowers!==undefined&&!(mesh.isSkinnedMesh&&validFollowers(mesh.userData.scultaFollowers,mesh.skeleton.bones))){
+        if(project) throw Error('Invalid follower bones.');
+        delete mesh.userData.scultaFollowers;
       }
       const control=mesh.userData.scultaControl;
       if(!project||typeof control?.end!=='string'||typeof control.ik!=='boolean') delete mesh.userData.scultaControl;
@@ -2354,7 +2363,7 @@ export class ScultaViewport {
       this.topologyByObject.set(object.uuid, buildMeshTopology(positions, indices));
       this.baseMeshesByObject.set(object.uuid, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
       this.modifierStacks.set(object.uuid, []);
-      geometry.computeVertexNormals();
+      joinedNormals(geometry);
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
     } catch (error) {
@@ -2550,7 +2559,7 @@ export class ScultaViewport {
       geometry.boundingBox=new THREE.Box3(new THREE.Vector3(...prepared.min),new THREE.Vector3(...prepared.max));
       geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(...prepared.center),prepared.radius);
     }else{
-      geometry.computeVertexNormals();
+      joinedNormals(geometry);
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
     }
@@ -2648,7 +2657,7 @@ export class ScultaViewport {
       const changed = transformMeshVertices(attribute.array, vertexIds, transform);
       attribute.array.set(changed);
       attribute.needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
+      joinedNormals(mesh.geometry);
       mesh.geometry.computeBoundingBox();
       mesh.geometry.computeBoundingSphere();
       this.refreshComponentOverlay();
@@ -3649,7 +3658,11 @@ export class ScultaViewport {
       Uint32Array.from({length:position.count},(_,i)=>i);
     const skinIndices=new Uint16Array(position.count*4),skinWeights=new Float32Array(skinIndices.length);
     const idForBone=new Map([...state.bones].map(([id,bone])=>[bone,id]));
-    const order=source.skeleton.bones.map(bone=>rig.boneIndexById.get(idForBone.get(bone)));
+    const follow=source.userData.scultaFollowers??[],total=rig.bones.length+follow.length;
+    const order=source.skeleton.bones.map(bone=>{
+      const extra=follow.findIndex(f=>f.id===(bone.userData.scultaBoneId??bone.name));
+      return rig.boneIndexById.get(idForBone.get(bone))??(extra<0?undefined:rig.bones.length+extra);
+    });
     for(let i=0;i<position.count;i++)for(let k=0;k<4;k++){
       const weight=skinWeight.getComponent(i,k),id=order[skinIndex.getComponent(i,k)];
       if(weight>0&&!Number.isInteger(id))throw Error('A weighted joint has no matching editable bone.');
@@ -3658,7 +3671,7 @@ export class ScultaViewport {
     const size=new THREE.Box3().setFromBufferAttribute(position).getSize(new THREE.Vector3());
     const target=rigPositions(geometry.attributes.position),normals=geometry.attributes.normal?rigPositions(geometry.attributes.normal):undefined;
     const maxDistance=Math.max(size.x,size.y,size.z)*.12;
-    const payload={source:{positions,indices,skinIndices,skinWeights,boneCount:rig.bones.length},target,maxDistance,normals};
+    const payload={source:{positions,indices,skinIndices,skinWeights,boneCount:total},target,maxDistance,normals};
     const revision=attr=>attr?.version??attr?.data?.version;
     const snapshot=[position,skinIndex,skinWeight,original.index].map(attr=>[attr,revision(attr)]);
     const sourceRig=state.rig,keys=[...state.tracks],clips=this.importedClips.slice();
@@ -3672,7 +3685,7 @@ export class ScultaViewport {
     const finish=result=>{
       const {skinIndices:joints,skinWeights:weights}=result??{},count=geometry.attributes.position.count;
       if(!(joints instanceof Uint16Array)||!(weights instanceof Float32Array)||
-        joints.length!==count*4||weights.length!==count*4||joints.some(id=>id>=rig.bones.length))
+        joints.length!==count*4||weights.length!==count*4||joints.some(id=>id>=total))
         throw Error('Invalid projected skin weights.');
       for(let i=0;i<weights.length;i+=4){
         const a=weights[i],b=weights[i+1],c=weights[i+2],d=weights[i+3];
@@ -3682,7 +3695,8 @@ export class ScultaViewport {
       geometry.setAttribute('skinIndex',new THREE.BufferAttribute(joints,4));
       geometry.setAttribute('skinWeight',new THREE.BufferAttribute(weights,4));
       return skinned=>{
-        const copy=this.buildRigForMesh(skinned,rig,tracks);
+        if(follow.length) skinned.userData.scultaFollowers=structuredClone(follow);
+        const copy=this.buildRigForMesh(skinned,rig,tracks,follow);
         const nodeIds=new Map(rig.bones.map(({id})=>[state.bones.get(id).uuid,copy.bones.get(id).uuid]));
         copy.retopoClips=retargetCageClips(clips,nodeIds);
         return copy;
@@ -3846,7 +3860,7 @@ export class ScultaViewport {
     return { mesh, session: startRigSession(rigPositions(mesh.geometry.getAttribute('position')), pose) };
   }
 
-  buildRigForMesh(skinned,rig,tracks=new Map()){
+  buildRigForMesh(skinned,rig,tracks=new Map(),follow=skinned.userData.scultaFollowers??[]){
     const boneObjects = new Map();
     for (const definition of rig.bones) {
       const bone = new THREE.Bone();
@@ -3859,15 +3873,22 @@ export class ScultaViewport {
       (parentBone || skinned).add(bone);
       boneObjects.set(definition.id, bone);
     }
+    const helpers=new Map(follow.map(({id,parent,rest})=>{
+      const bone=new THREE.Bone();
+      bone.name=bone.userData.scultaBoneId=id;bone.userData.scultaFollower=true;
+      bone.position.fromArray(rest);boneObjects.get(parent).add(bone);
+      return [id,bone];
+    }));
+    for(const {id,carries=[]} of follow) for(const child of carries) helpers.get(id).add(helpers.get(child)??boneObjects.get(child));
     skinned.updateMatrixWorld(true);
-    const skeleton = new THREE.Skeleton(rig.bones.map((bone) => boneObjects.get(bone.id)));
+    const skeleton = new THREE.Skeleton([...rig.bones.map((bone) => boneObjects.get(bone.id)),...helpers.values()]);
     skinned.bind(skeleton);
     skinned.normalizeSkinWeights();
     skinned.updateMatrixWorld(true);
     const helper = new THREE.SkeletonHelper(skinned);
     helper.material.depthTest = false;
     helper.renderOrder = 30;
-    return {rig,bones:boneObjects,skeleton,helper,tracks,activeBoneId:rig.rootId};
+    return {rig,bones:boneObjects,skeleton,helper,tracks,activeBoneId:rig.rootId,followers:bindFollowers(skinned)};
   }
 
   createAutoRig(boneCount = 3,kind='chain',draft=null) {
@@ -4003,6 +4024,7 @@ export class ScultaViewport {
 
   updateRigPose(mesh,state) {
     driveVolume(mesh,state);
+    driveFollowers(state.followers);
     mesh.updateMatrixWorld(true);
     state.skeleton.update();
     state.helper?.updateMatrixWorld(true);
@@ -4110,7 +4132,7 @@ export class ScultaViewport {
       this.riggedMeshes.set(mesh, {
         rig, bones: boneObjects, skeleton: mesh.skeleton, helper,
         tracks: new Map(boneTracks.map((track) => [track.objectId, track])),
-        activeBoneId: rig.rootId
+        activeBoneId: rig.rootId, followers: bindFollowers(mesh)
       });
     }
     const duration = animationDuration(this.allAnimationTracks());
@@ -4244,6 +4266,7 @@ export class ScultaViewport {
         bone.scale.fromArray(item.transform.scale);
       }
       driveVolume(mesh,state);
+      driveFollowers(state.followers);
       this.modelRoot?.updateMatrixWorld(true);
       state.skeleton.update();
       state.helper?.updateMatrixWorld(true);

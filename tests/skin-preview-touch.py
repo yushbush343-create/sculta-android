@@ -29,11 +29,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.tap('#original-character summary')
         page.tap('#original-appearance > summary')
         page.select_option('#original-skin','tan')
+        page.tap('#original-hair-panel > summary')
+        page.select_option('#original-hair','')
         page.fill('#original-hair-length','6')
         page.fill('#original-hair-curl','75')
         page.once('dialog', lambda dialog: dialog.accept())
         page.tap('#original-create')
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES')
         page.select_option('#workspace', 'render')
         page.tap('[data-view=front]')
         page.tap('#studio > summary')
@@ -70,8 +72,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
             doc = json.loads(raw[20:20+size])
             assert not any('SCULTA' in attr for mesh in doc['meshes'] for primitive in mesh['primitives']
                            for attr in primitive['attributes']), 'Preview lighting leaked into exported vertices'
-            skin = next(material for material in doc['materials'] if material['name']=='Skin')
-            return skin['pbrMetallicRoughness']['baseColorFactor']
+            pbr = next(material for material in doc['materials'] if material['name']=='Skin')['pbrMetallicRoughness']
+            # The tone lives in the color map; glTF leaves a white factor out.
+            picture = doc['bufferViews'][doc['images'][doc['textures'][pbr['baseColorTexture']['index']]['source']]['bufferView']]
+            start = 28+size+picture.get('byteOffset',0)
+            return pbr.get('baseColorFactor',[1,1,1,1]), raw[start:start+picture['byteLength']]
 
         assert base_color(plain_glb)==base_color(tinted_glb)
         with Image.open(BytesIO(a)) as ia, Image.open(BytesIO(b)) as ib:

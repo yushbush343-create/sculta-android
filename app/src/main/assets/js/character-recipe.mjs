@@ -1,9 +1,8 @@
 // Only generator inputs cross this boundary. Rig keys, fitted clothing and
 // sculpt buffers belong to the saved scene and are never regenerated on load.
 export function copySpec(spec){
- const {face={},proportions={},hair={}}=spec;
- return {...spec,...(spec.build?{build:{...spec.build}}:{}),face:{...face},proportions:{...proportions},hair:{...hair,
-  ...(Array.isArray(hair.edits)?{edits:hair.edits.map(edit=>({...edit,delta:edit.delta?.slice()}))}:{})}};
+ const {hair={}}=spec,copy=structuredClone(Object.fromEntries(Object.entries(spec).filter(([,v])=>typeof v!=='function')));
+ return {...copy,face:{...copy.face},proportions:{...copy.proportions},hair:{...copy.hair,...(Array.isArray(hair.edits)?{edits:hair.edits.map(edit=>({...edit,delta:edit.delta?.slice()}))}:{})}};
 }
 
 export function recipe(spec,motion){

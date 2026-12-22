@@ -69,7 +69,7 @@ with sync_playwright() as p:
     page.tap('#original-character summary')
     page.select_option('#original-body', 'child')
     page.tap('#original-create')
-    expect(page.locator('#rigging-status')).to_contain_text('17 BONES', timeout=20000)
+    expect(page.locator('#rigging-status')).to_contain_text('55 BONES', timeout=20000)
     page.tap('#original-character summary')
     page.fill('#animation-time', '0.1')
     page.fill('#animation-time', '0')

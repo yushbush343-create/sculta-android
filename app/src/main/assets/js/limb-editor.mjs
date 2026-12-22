@@ -14,7 +14,8 @@ export const status=text=>el('info').textContent=text;
 
 function ancestry(state){
   const bones=[];
-  for(let b=state.bones.get(el('end').value);b?.isBone&&bones.length<7;b=b.parent) bones.push(b);
+  // A bone that follows others cannot be aimed, so a chain ends below it.
+  for(let b=state.bones.get(el('end').value);b?.isBone&&!b.userData.scultaFollower&&bones.length<7;b=b.parent) bones.push(b);
   return bones;
 }
 export function chainFor(state){
@@ -78,7 +79,7 @@ export function refreshLimb(view,state){
   const mesh=view.selectedObject;
   if(previous!==state.rig){
     previous=state.rig;
-    const options=state.rig.bones.filter(b=>state.bones.get(b.id).parent?.parent?.isBone);
+    const options=state.rig.bones.filter(b=>{const p=state.bones.get(b.id).parent;return p?.parent?.isBone&&!p.userData.scultaFollower&&!p.parent.userData.scultaFollower;});
     el('panel').hidden=!options.length;
     if(!options.length) return;
     el('end').replaceChildren(...options.map(b=>new Option(b.name,b.id)));

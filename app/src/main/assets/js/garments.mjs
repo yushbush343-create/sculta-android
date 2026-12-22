@@ -3,8 +3,8 @@ import * as T from '../vendor/three/build/three.module.js';
 // Clothes are cut from the wearer's own skin, so they share its weights and follow every pose.
 // Names cover the human rig (shoulder.L, or shoulderL once the editor has loaded it) and the monster rig (LeftUpperArm, LeftShin).
 const cuts={
-  shirt:{name:'Shirt',bones:/^(spine|chest)$|^shoulder[._]?[lr]$|upperarm$/i,ease:.0085},
-  trousers:{name:'Trousers',bones:/^hips$|^(hip|knee)[._]?[lr]$|thigh$|shin$/i,ease:.0055}
+  shirt:{name:'Shirt',bones:/^(spine2?|chest)$|^(clavicle(lift)?|shoulder(half|roll)?)[._]?[lr]$|upperarm$/i,ease:.0085},
+  trousers:{name:'Trousers',bones:/^hips$|^(hip(half|roll)?|knee(half)?)[._]?[lr]$|thigh$|shin$/i,ease:.0055}
 };
 const mix=(a,b,t)=>a+(b-a)*t,clamp=x=>Math.min(1,Math.max(0,x));
 const hash=(x,y,z,s)=>{const v=Math.sin(x*127.1+y*311.7+z*74.7+s*19.19)*43758.5453;return v-Math.floor(v);};

@@ -741,6 +741,10 @@ body.focus-view { overflow:hidden; }
 #original-lighting-list i { display:inline-block; width:24px; height:14px; border:1px solid #397a61; border-radius:3px; }
 
 #original-groom-preview { width:100%; max-width:420px; touch-action:none; border-radius:6px; }
+#original-live-view { width:100%; max-width:420px; aspect-ratio:1; touch-action:pan-y; border-radius:6px; }
+#original-character label[hidden], #original-character [hidden] { display:none; }
+#original-character output { min-width:44px; text-align:right; }
+#original-character details details { padding-left:10px; border-left:1px solid #2c4a40; }
 
 #custom-rig-preview { margin-top:10px; }
 #custom-rig-preview fieldset { min-width:0; border:0; padding:6px 0; }

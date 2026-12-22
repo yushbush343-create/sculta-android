@@ -15,21 +15,17 @@ export function markOriginalFaceDetail(part, name) {
   if (eyes.has(name) || mouth.has(name) || extra.has(name)) part.userData[tag] = name;
 }
 
+const detail = part => part?.isMesh && [eyes, mouth, extra].some(set => set.has(part.userData[tag]));
+
+// Do not target a mesh just because it happens to share an object or material name: it hangs from the body's own bones or shares them.
 export function ownsOriginalFaceDetail(body, part) {
-  if (body.userData.scultaAnimationId !== 'original-character-body' || !part?.isMesh) return false;
-  const kind=part.userData[tag];
-  if (!eyes.has(kind) && !mouth.has(kind) && !extra.has(kind)) return false;
-  for (let parent=part.parent;parent;parent=parent.parent) if(parent===body)return true;
-  return false;
+  if (body.userData.scultaAnimationId !== 'original-character-body' || !detail(part)) return false;
+  for (let parent = part.parent; parent; parent = parent.parent) if (parent === body) return true;
+  return Boolean(part.isSkinnedMesh && body.isSkinnedMesh && part.skeleton.bones.includes(body.skeleton.bones[0]));
 }
 
 export function eachOriginalFaceDetail(body, handle) {
-  // Do not target a mesh just because it happens to share an object or material name.
-  if (body.userData.scultaAnimationId !== 'original-character-body') return;
-  body.traverse(part => {
-    const kind = part.userData[tag];
-    if (part.isMesh && (eyes.has(kind) || mouth.has(kind) || extra.has(kind))) handle(part, kind);
-  });
+  (body.parent ?? body).traverse(part => { if (ownsOriginalFaceDetail(body, part)) handle(part, part.userData[tag]); });
 }
 
 export function fitOriginalFaceDetails(body, marks, blinkTargets = [], ready = null) {

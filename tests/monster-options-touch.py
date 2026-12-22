@@ -102,8 +102,14 @@ with sync_playwright() as p:
     state = "()=>{const o={};window.testView.modelRoot.traverse(m=>{if(m.isMesh&&m.material.map)o[m.name]=[!!m.material.normalMap,m.material.normalScale.y];});return o;}"
     kept = page.evaluate(state)
     assert kept['Body'] == [True, -1] and not kept['Bone'][0] and not kept['Wings'][0], kept
+    # A second style goes on top of the first; undo takes them off one at a time.
+    first = page.evaluate("()=>window.testView.modelRoot.getObjectByName('Body').material.normalMap.uuid")
+    page.select_option('#atlas-style', 'wrinkles')
     page.tap('[data-atlas="detail"]')
-    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('already')")
+    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('has wrinkles')")
+    page.evaluate("document.querySelector('#undo-button').click()")
+    page.wait_for_function("id=>window.testView.modelRoot.getObjectByName('Body').material.normalMap.uuid===id", arg=first)
+    page.select_option('#atlas-style', 'scars')
     page.evaluate("document.querySelector('#undo-button').click()")
     page.wait_for_function("()=>!window.testView.modelRoot.getObjectByName('Body').material.normalMap")
     page.evaluate("document.querySelector('#redo-button').click()")
@@ -141,12 +147,17 @@ with sync_playwright() as p:
     page.wait_for_function("()=>window.testView.modelRoot.getObjectByName('Lashes')")
     pick('Body')
     page.select_option('#workspace', 'uv')
-    page.evaluate("document.querySelector('#atlas-report').textContent=''")
     page.tap('[data-atlas="unwrap:all"]')
-    page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('islands')")
+    # Skin with relief and see-through lashes keep their own maps.
+    page.wait_for_function("()=>/Lashes has a see-through map/.test(document.querySelector('#atlas-report').textContent)&&/Body has PBR maps/.test(document.querySelector('#atlas-report').textContent)")
     pick('Body')
+    # Scars go on top of the pores and lines the skin already has.
+    relief = '''()=>{const m=window.testView.modelRoot.getObjectByName('Body').material,c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.drawImage(m.normalMap.image,0,0,256,256);
+      const d=x.getImageData(0,0,256,256).data;let n=0;for(let i=0;i<d.length;i+=4) n+=Math.hypot(d[i]-127.5,d[i+1]-127.5)>3;return n;}'''
+    before = page.evaluate(relief)
     page.tap('[data-atlas="detail"]')
     page.wait_for_function("()=>document.querySelector('#atlas-report').textContent.includes('has scars')")
+    assert page.evaluate(relief) > before > 5000, (before, page.evaluate(relief))
     shot('detail-human.png')
     assert not errors, errors
     browser.close()

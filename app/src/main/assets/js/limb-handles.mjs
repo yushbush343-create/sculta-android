@@ -82,11 +82,12 @@ export function limbHandles(view,context,apply,restore,save){
     if(!matchesDrag(state)) return finish(false);
     projectEvent(e,canvas.getBoundingClientRect());
     if(!ray.ray.intersectPlane(drag.plane,point)) return;
-    const [upper]=state.chain;
-    const local=upper.parent.worldToLocal(point.add(drag.offset)).sub(upper.position);
+    const [upper]=state.chain,goal=point.add(drag.offset).clone();
     const scale=drag.kind==='pole'?.75*state.reach:state.reach;
     drag.changed=true;
-    apply(state,drag.kind,local.multiplyScalar(1/scale).toArray());
+    // A driven collarbone moves with the arm it carries, so settle both together.
+    for(let i=0;i<(upper.parent.userData.scultaFollower?6:1);i++)
+      apply(state,drag.kind,upper.parent.worldToLocal(goal.clone()).sub(upper.position).multiplyScalar(1/scale).toArray());
     sync(context());
   },options);
   for(const type of ['pointerup','pointercancel','lostpointercapture']){

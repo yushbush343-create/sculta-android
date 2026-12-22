@@ -5,6 +5,7 @@ import struct
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
+import re
 from pathlib import Path
 from shutil import which
 from threading import Thread
@@ -29,7 +30,7 @@ try:
         page.tap('#original-character summary')
         page.on('dialog', lambda d: d.accept())
         page.tap('#original-create')
-        expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES')
         page.tap('#original-character summary')
         page.select_option('#workspace','sculpt')
         page.tap('#cage-rest-copy')
@@ -38,6 +39,9 @@ try:
         rest.tap()
         page.tap('#sculpt-mode-toggle')
         page.select_option('#level-method','smooth')
+        # Skin under clothes is left out, so the dressed body is below the base's 9,920 triangles.
+        base = int(re.sub(r'\D','',page.inner_text('#level-stats')))
+        assert 3000 < base < 9920, base
         page.evaluate("""async () => {
           const {ScultaViewport}=await import('/js/viewport.mjs');
           const orig=ScultaViewport.prototype.showSculptLevel;
@@ -76,7 +80,7 @@ try:
         expect(page.locator('#level-select')).to_have_value('1')
         for level in ('0','1'):
             page.select_option('#level-select',level)
-            expect(page.locator('#level-stats')).to_contain_text(['9,920','39,680'][int(level)])
+            expect(page.locator('#level-stats')).to_contain_text(f'{base*4**int(level):,}')
             if directory:=os.getenv('SCULTA_LEVEL_PICS'):
                 stats=page.evaluate("""async () => {
                   const {levelsFor}=await import('/js/multires.mjs');
@@ -102,11 +106,11 @@ try:
         data = base64.b64decode(export('glb'))
         size = struct.unpack_from('<I',data,12)[0]
         doc = json.loads(data[20:20+size])
-        for name,count in [('Body',9920),('Body-rest-copy',39680)]:
+        for name,count in [('Body',base),('Body-rest-copy',4*base)]:
             node = next(n for n in doc['nodes'] if n.get('name')==name)
             primitive = doc['meshes'][node['mesh']]['primitives'][0]
             assert doc['accessors'][primitive['indices']]['count']==count*3
-            assert 'COLOR_0' in primitive['attributes']
+            assert 'TEXCOORD_0' in primitive['attributes'] and 'baseColorTexture' in doc['materials'][primitive['material']]['pbrMetallicRoughness']
             assert ('skin' in node)==(name=='Body')
         assert any(a['name']=='wave' for a in doc['animations'])
         if path:=os.environ.get('SCULTA_REFINED_GLB'):

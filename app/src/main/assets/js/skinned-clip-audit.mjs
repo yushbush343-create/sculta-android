@@ -2,6 +2,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import {prepareSkinnedPoseInspection} from './skinned-pose-diagnostic.mjs';
 import {sampleAnimationTrack} from './animation-core.mjs';
 import {driveVolume} from './limb.mjs';
+import {driveFollowers} from './followers.mjs';
 import {sample as sampleFace} from './morph.mjs';
 import {isSequenceClip} from './strip-composer.mjs';
 
@@ -121,6 +122,7 @@ function nativeSampler({copies,target},state){
   const tracks=[],authored=[];
   const volume=state.rig&&target.userData.scultaVolume?{rig:state.rig,
     bones:new Map([...state.bones].map(([id,bone])=>[id,copies.get(bone)]))}:null;
+  const links=(state.followers??[]).map(l=>({...l,bone:copies.get(l.bone),of:copies.get(l.of)}));
   let duration=0;
   for(const [id,track] of state.tracks){
     const source=state.bones.get(id),bone=copies.get(source);
@@ -141,6 +143,7 @@ function nativeSampler({copies,target},state){
       bone.scale.fromArray(pose.scale);
     }
     if(volume)driveVolume(target,volume);
+    driveFollowers(links);
   }
   return {duration,authored,apply};
 }

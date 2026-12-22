@@ -51,7 +51,7 @@ export function bindOriginalGroom(getSpec,onEdit){
     el('show').disabled=true;
     try{
       const {createCharacter}=await import('./character-workflow.mjs');
-      await (await import('./human.mjs')).loadHuman();
+      await (await import('./human.mjs')).prepareHuman(options);
       if(requested!==revision) return;
       guides=createCharacter(options).groom.guides;
       guide.replaceChildren(...guides.map((_,i)=>new Option('Guide '+(i+1),i)));

@@ -1,5 +1,5 @@
 import {fitOriginalFaceDetails,ownsOriginalFaceDetail} from './original-face-motion.mjs';
-import {humanExpressions,loadHuman} from './human.mjs';
+import {humanExpressions,prepareHuman} from './human.mjs';
 import {baseMesh} from './bases.mjs';
 import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
 import {active,faces,sample} from './morph.mjs';
@@ -16,12 +16,14 @@ const draft=new WeakMap();
 const marks=m=>draft.get(m)??faces.get(m)?.performance?.points??m.userData.scultaLandmarks;
 let picking,previous;
 
-export function pickLandmark(view,hit){
+// Hits come nearest first. Hair or a hat in front of the face is looked through.
+export function pickLandmark(view,hits){
   if(!picking||picking.mesh!==view.selectedObject) return false;
   if(!document.getElementById('acting').getClientRects().length||!document.getElementById('facial').open){
     cancel();return false;
   }
-  if(hit?.object!==picking.mesh&&!ownsOriginalFaceDetail(picking.mesh,hit?.object)){message('Tap the selected face.');return true;}
+  const hit=hits.find(({object})=>object===picking.mesh||ownsOriginalFaceDetail(picking.mesh,object));
+  if(!hit){message('Tap the selected face.');return true;}
   const p=picking.mesh.worldToLocal(hit.point.clone()).toArray();
   picking.list.push(p);
   if(picking.list.length<3) message(picking.list.length===1?'Tap the screen-right eye.':'Tap the mouth center.');
@@ -142,7 +144,8 @@ export function bindActing(getView,changed){
     message('Tap the screen-left eye.');
   });
   el('fit').onclick=async()=>{
-    try{if(getView()?.selectedObject?.userData.scultaRecipe?.spec?.base==='human') await loadHuman();}
+    const made=getView()?.selectedObject?.userData.scultaRecipe?.spec;
+    try{if(made?.base==='human') await prepareHuman(made);}
     catch(error){message(error.message);return;}
     guard((view,m)=>{cancel();fit(view,m);changed(view,m);})();
   };

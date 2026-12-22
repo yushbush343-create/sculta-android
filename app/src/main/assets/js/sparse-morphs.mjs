@@ -46,3 +46,54 @@ export function sparseMorphs(writer) {
 export function rootlessSkins(writer) {
   return { afterParse() { for (const skin of writer.json.skins ?? []) delete skin.skeleton; } };
 }
+
+// Encoded bytes of each picture, kept until it is painted again. Autosave exports the whole scene, and encoding a
+// dozen maps every time would stall a phone. Pictures from a file keep the file's own bytes, so JPEG never degrades.
+const encoded = new WeakMap();
+const keep = (source, key, blob) => encoded.set(source, { ...(encoded.get(source)?.version === source.version && encoded.get(source)), version: source.version, [key]: blob });
+const drawable = image => ['HTMLCanvasElement', 'HTMLImageElement', 'ImageBitmap'].some(k => globalThis[k] && image instanceof globalThis[k]);
+
+// GLTFExporter plugin.
+export function keepPictures(writer) {
+  const plain = writer.processTextureAsync.bind(writer);
+  writer.processTextureAsync = async map => {
+    const { image, source, flipY, userData } = map, type = userData.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png', key = type + ':flipY/' + flipY;
+    const { cache, json, pending } = writer;
+    if (drawable(image) && writer.options.binary && cache.images.get(image)?.[key] === undefined) {
+      const definition = { mimeType: type }, kept = encoded.get(source), version = source.version;
+      if (!cache.images.has(image)) cache.images.set(image, {});
+      cache.images.get(image)[key] = (json.images ??= []).push(definition) - 1;
+      pending.push((async () => {
+        const blob = kept?.version === version && kept[key] || await encode(image, flipY, type);
+        if (source.version === version) keep(source, key, blob);
+        definition.bufferView = await writer.processBufferViewImage(blob);
+      })());
+    }
+    return plain(map);
+  };
+  return {};
+}
+function encode(image, flipY, type) {
+  let canvas = image;
+  if (flipY || !image.toBlob) {
+    canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (flipY) { context.translate(0, canvas.height); context.scale(1, -1); }
+    context.drawImage(image, 0, 0);
+  }
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(Error('A texture could not be encoded.')), type));
+}
+
+// GLTFLoader plugin.
+export function keepFilePictures(parser) {
+  return {
+    name: 'SCULTA_kept_pictures',
+    async afterRoot() {
+      for (const [texture, from] of parser.associations) {
+        const type = texture.isTexture && texture.userData.mimeType, view = parser.json.images?.[parser.json.textures?.[from?.textures]?.source]?.bufferView;
+        if (view !== undefined && ['image/jpeg', 'image/png'].includes(type))
+          keep(texture.source, type + ':flipY/' + texture.flipY, new Blob([await parser.getDependency('bufferView', view)], { type }));
+      }
+    }
+  };
+}
