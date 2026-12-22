@@ -257,8 +257,10 @@ export class ScultaViewport {
       if (/^(blob:|data:)/i.test(url)) return url;
       throw Error('Use a self-contained GLB without external files.');
     })).register(keepFilePictures);
-    // Export tangent frames without adding an editable attribute or changing project snapshots.
-    this.gltfExporter = new GLTFExporter().register(writer=>({
+    // gltfExporter builds meshes the app loads back, so only fileExporter adds tangent frames.
+    const glb=()=>new GLTFExporter().register(sparseMorphs).register(rootlessSkins).register(keepPictures);
+    this.gltfExporter = glb();
+    this.fileExporter = glb().register(writer=>({
       writeMesh(mesh,definition){
         const g=mesh.geometry,mapped=[mesh.material].flat().find(material=>material?.normalMap);
         if(!g.index||g.attributes.tangent||!g.attributes.normal||!g.attributes.uv||!mapped) return;
@@ -282,7 +284,7 @@ export class ScultaViewport {
         const accessor=writer.processAccessor(tangent,g);
         for(const primitive of definition.primitives) primitive.attributes.TANGENT=accessor;
       }
-    })).register(sparseMorphs).register(rootlessSkins).register(keepPictures);
+    }));
     this.projectOutfits=new WeakMap();
     this.projectExporter = new GLTFExporter().register(sparseMorphs).register(keepPictures).register(() => ({
       writeNode: (object, node) => {
@@ -4448,7 +4450,7 @@ export class ScultaViewport {
     for (const { object, parent } of overlays) parent.remove(object);
     try {
       const result = await new Promise((resolve, reject) => {
-        const exporter = project ? this.projectExporter : this.gltfExporter;
+        const exporter = project ? this.projectExporter : this.fileExporter;
         if(!project)this.modelRoot.traverseVisible(mesh=>{
           if(!mesh.isSkinnedMesh)return;
           const copy=splitSkinForGlb(mesh);
