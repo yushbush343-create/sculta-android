@@ -8,6 +8,7 @@ Contract: `app/src/main/assets/js/rig-contract.mjs` (`sculta.rig-ext` v1)
 
 - `app/src/main/assets/js/rigid-bind.mjs`
 - `app/src/main/assets/js/creature-autorig.mjs`
+- `app/src/main/assets/js/auto-weights.mjs`
 
 ---
 
@@ -67,3 +68,37 @@ Contract: `app/src/main/assets/js/rig-contract.mjs` (`sculta.rig-ext` v1)
 ### Open items
 - Single-shell continuous meshes currently use template bounds + side-gated distance weighting; medial-axis / Reeb-graph skeletonization for arbitrary unsegmented sculpted monsters is deferred as an enhancement (or external UniRig bridge).
 - Touch/Playwright verification awaits `rig-binding-panel.mjs` wiring.
+
+---
+
+## G5.06 — Automatic skin weighting
+
+### Module
+- `app/src/main/assets/js/auto-weights.mjs` (pure JS, imports `rig-contract.mjs`, `rigid-bind.mjs`)
+- Tests: `tests/gap5-binding-g506.test.mjs` (8 tests: all 3 methods across organic/quadruped/tentacle, 8-influence simultaneous normalization, narrow air-gap cross-limb leakage test without side-gate, rigid region preservation, benchmark harness against reference + 90° bend target, detached shell + unindexed fallback, pure undo-safe op, 30 seeded random jittered meshes)
+
+### Research & free/OSS alternatives (≥ 3 compared)
+
+| Source / Reference | Version / Ref | License | Commercial Roblox Export OK? | Strengths & Weaknesses vs Sculta |
+|---|---|---|---|---|
+| **libigl — Bounded Biharmonic Weights (BBW)** (`github.com/libigl/libigl`) | `2.x` C++ | MPL-2.0 | Yes (MPL-2.0 file-level copyleft) | Gold-standard smooth, bounded, non-negative variational weights on tet meshes. Requires tetrahedralization + sparse QP solver — heavy for mobile JS runtime; best reserved for optional native/WASM upgrade. |
+| **Geometry Central — Heat Method** (`github.com/nmwsharp/geometry-central`) | MIT C++ | MIT | Yes | Fast sparse linear heat-flow geodesic distance (`Crane et al. 2013/2017`). Inspires Sculta's pure-JS surface geodesic + Laplacian heat smoothing approach without C++/Eigen build overhead. |
+| **Blender Bone Heat / Bone Glow** (`github.com/blender/blender`, `Wareham & Atkinson 2008`) | `4.x / 5.x` reference | GPL-2.0-or-later | Exported assets yes; code GPL | Good organic falloff but famously fails ("Bone Heat Weighting failed") on non-manifold, intersecting, or detached meshes. Sculta explicitly provides per-shell geodesic + fallback recovery to eliminate bind failures. |
+| **Geodesic Voxel Binding** (`Dionne & de Lasa, 2013`) | Paper / algorithm | Academic paper (algorithmic reference) | Yes (independent implementation) | Handles degenerate/multi-shell geometry via voxel grid diffusion. Sculta adds **per-shell sparse voxel scoping** to eliminate coarse-grid aliasing across narrow inter-limb air gaps. |
+
+### Benchmark comparison (same fixture, same rig, same 90° bend)
+
+Fixture: `organicHumanoidA` (534 vertices, 17 bones, `elbow.L` bent 90° about Z):
+
+| Method | Time (ms) | Fallbacks | Midline Leak (`sideGate:true`) | Air-Gap Leak (`sideGate:false`, 0.03 gap) | Mean L1 vs Fixture Ref | Worst Edge Stretch @ 90° |
+|---|---:|---:|---:|---:|---:|---:|
+| `idw` (existing baseline family) | 19.7 | 0 | 0 | 6.2848 | 0.8264 | 1.2975 |
+| `geodesic` (Dijkstra + 6-iter heat) | 53.3 | 0 | 0 | **0.0000** | 0.9464 | **1.1334** |
+| `voxel` (per-shell sparse 3D) | 55.4 | 0 | 0 | **0.0000** | 0.9334 | 1.3435 |
+
+- **Note on `meanL1Error`:** The fixture's built-in `smoothChainBinding` reference uses point-distance IDW (`1/(d+0.04)^2`) rather than segment-distance power-4, so `idw` naturally scores closest to the fixture baseline, while **`geodesic` achieves the lowest deformation stretch (1.1334 vs 1.2975)** and **zero air-gap leakage even without side-gating**.
+- Simultaneous normalization across all slots verified for both 4-slot and 8-slot bindings.
+
+### Open items
+- Large high-poly meshes (> 20k verts) should benchmark Worker offload / sparse typed-array adjacency on Helio G88 hardware.
+- Full cotangent-Laplacian + BBW/WASM solver remains an optional future upgrade.
