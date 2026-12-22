@@ -260,18 +260,24 @@ export class ScultaViewport {
     // Export tangent frames without adding an editable attribute or changing project snapshots.
     this.gltfExporter = new GLTFExporter().register(writer=>({
       writeMesh(mesh,definition){
-        const g=mesh.geometry;
-        if(!g.index||g.attributes.tangent||!g.attributes.normal||!g.attributes.uv||
-           ![mesh.material].flat().some(material=>material?.normalMap)) return;
+        const g=mesh.geometry,mapped=[mesh.material].flat().find(material=>material?.normalMap);
+        if(!g.index||g.attributes.tangent||!g.attributes.normal||!g.attributes.uv||!mapped) return;
         const temp=new THREE.BufferGeometry();
         temp.setIndex(g.index);
         for(const name of ['position','normal','uv']) temp.setAttribute(name,g.attributes[name]);
         temp.computeTangents();
-        const tangent=temp.attributes.tangent;
-        // A collapsed UV triangle has no usable frame. Leave regeneration to the viewer.
+        const tangent=temp.attributes.tangent,normal=g.attributes.normal,n=new THREE.Vector3(),t=new THREE.Vector3();
+        // A file keeps one normal scale, so a map that points up the picture needs the other handedness to look as here.
+        const flip=Math.sign(mapped.normalScale.x*mapped.normalScale.y)||1;
         for(let i=0;i<tangent.count;i++){
-          const norm=Math.hypot(tangent.getX(i),tangent.getY(i),tangent.getZ(i));
-          if(!(Math.abs(norm-1)<1e-4)) return;
+          t.fromBufferAttribute(tangent,i);
+          // Hidden skin and collapsed UVs give no frame. Any unit vector across the normal keeps the file valid.
+          if(Math.abs(t.length()-1)<1e-4) tangent.setW(i,tangent.getW(i)*flip);
+          else{
+            n.fromBufferAttribute(normal,i).normalize();
+            t.set(Math.abs(n.x)<.9?1:0,Math.abs(n.x)<.9?0:1,0).addScaledVector(n,-n.dot(t)).normalize();
+            tangent.setXYZW(i,t.x,t.y,t.z,1);
+          }
         }
         const accessor=writer.processAccessor(tangent,g);
         for(const primitive of definition.primitives) primitive.attributes.TANGENT=accessor;

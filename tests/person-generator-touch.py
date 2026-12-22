@@ -1,6 +1,6 @@
 """The person generator at phone size: presets, random people, preview, clothes, create, pose a finger, save, reopen, export. Needs prepared assets and Playwright Chromium."""
 from pathlib import Path
-import base64, functools, http.server, io, json, os, shutil, threading, time
+import base64, functools, http.server, io, json, os, shutil, struct, threading, time
 from PIL import Image, ImageStat
 from playwright.sync_api import sync_playwright, expect
 
@@ -14,6 +14,28 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 def glb(data):
     size = int.from_bytes(data[12:16], 'little')
     return json.loads(data[20:20 + size]), data[28 + size:]
+
+def tangents(data):
+    """Every normal-mapped part carries tangents, and they point a map's green up the picture, as glTF asks."""
+    doc, blob = glb(data)
+    def read(i):
+        a = doc['accessors'][i]; view = doc['bufferViews'][a['bufferView']]; n = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}[a['type']]; kind = {5123: 'H', 5125: 'I', 5126: 'f'}[a['componentType']]
+        start = view.get('byteOffset', 0) + a.get('byteOffset', 0); step = view.get('byteStride') or n * struct.calcsize(kind)
+        return [struct.unpack_from(f'<{n}{kind}', blob, start + step * k) for k in range(a['count'])]
+    checked = 0
+    for mesh in doc['meshes']:
+        for q in mesh['primitives']:
+            if 'normalTexture' not in doc['materials'][q['material']]: continue
+            at = q['attributes']; assert 'TANGENT' in at, ('no tangents', doc['materials'][q['material']].get('name'))
+            pos, nor, uv, tan = (read(at[k]) for k in ('POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT')); ids = [i for i, in read(q['indices'])]; good = total = 0
+            for a, b, c in zip(ids[::3], ids[1::3], ids[2::3]):
+                e1, e2 = ([pos[j][k] - pos[a][k] for k in range(3)] for j in (b, c)); (u1, v1), (u2, v2) = ((uv[j][0] - uv[a][0], uv[j][1] - uv[a][1]) for j in (b, c))
+                det = u1 * v2 - u2 * v1
+                if abs(det) < 1e-12: continue
+                up = [-(e2[k] * u1 - e1[k] * u2) / det for k in range(3)]; (x, y, z), (tx, ty, tz, w) = nor[a], tan[a]
+                side = w * sum(i * j for i, j in zip((y * tz - z * ty, z * tx - x * tz, x * ty - y * tx), up)); total += 1; good += side > 0
+            assert total and good > .9 * total, ('green points down', doc['materials'][q['material']].get('name'), good, total); checked += 1
+    assert checked >= 3, checked
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
@@ -101,7 +123,7 @@ with sync_playwright() as p:
       return {rig:s.rig.bones.length,followers:s.followers.length,maps,skin:m.userData.scultaRecipe?.spec.skinTone,keys:[...s.tracks.keys()],covered:m.userData.scultaCovered?.length>0};}""")
     assert again['rig'] == 55 and again['followers'] == 47 and again['maps'] == info['maps'] and again['skin'] == 'medium' and again['covered'], again
 
-    data = export('glb'); (out / 'person.glb').write_bytes(data); doc, _ = glb(data)
+    data = export('glb'); (out / 'person.glb').write_bytes(data); doc, _ = glb(data); tangents(data)
     assert pictures(data) == drawn, 'Reopening changed the stored pictures'
     assert len(doc['skins'][0]['joints']) == 103 and len(doc['images']) >= 8, (len(doc['skins'][0]['joints']), len(doc.get('images', [])))
     moving = {doc['nodes'][c['target']['node']]['name'] for a in doc['animations'] for c in a['channels']}
