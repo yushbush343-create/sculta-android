@@ -51,14 +51,13 @@
 9. **Editor (27).** Done 2026-12-23. One organised panel at phone size, touch-tested.
 10. **Review and validation (1, 2, 28, 29, 30).** Benchmark library, matched renders, all suites, debug and release APK, status of every phase.
 
-## Handover (2026-12-23): what is left
+## Handover (2026-12-22): what is left
 
-- **G3.29.** Author several clothed characters and two creatures in the app; matched front, side, rear, wireframe, face, hair, fit and joint views plus clips. `scripts/render-human.py`, `scripts/render-creatures.py` and `scripts/film.py` make them; no picture of an unclothed textured body goes into the repository.
-- Known flaws to fix there: Night nurse has a patchy painted scalp behind the ear under the ponytail and a spot of skin through the tee at the back of the shoulder; Student's knee comes through the skirt hem in a few walking frames; T-shirt shoulders look padded in the T-pose.
-- **G3.28.** One table of what GLB, FBX and Roblox keep and what has to be baked. Facts so far: Roblox plays bones only, one clip per import; "Face on bones" bakes expressions; hair and skirts on bones export as motion; a live cape exports as it hangs; custom shape keys do not play in Roblox; three mapped meshes export without tangents.
-- **G3.30.** All suites once, debug and release build, signer, alignment, launcher and assets. Emulator, phone and Roblox Studio have never been run.
+- **G3.29.** The open flaws listed under "Production review and final run" in [gap3.md](gap3.md).
+- **G3.30.** Emulator, phone and Roblox Studio have never been run. The release APK needs signing with the owner's keystore (`scripts/sign-release.sh`).
+- **G3.28.** Done in [interop.md](interop.md). Roblox statements are from its documentation; import into Studio to confirm them.
 - Smaller open points: no control brings covered skin back after undressing; the voxel quad cage refuses generated people; forearms touch past about 120 degrees on heavy bodies; creature tails and tentacles do not swing while posing by hand.
-- Suites: `npm run check`; `python3 tests/<name>-touch.py` with `CHROMIUM` set, or with the Chromium that Playwright installs; `tests/person-blender.py`, `tests/person-face-blender.py` and `tests/monster-blender.py` read what the person-generator, walk, person-face and monster touch suites leave in `SCULTA_OUT`.
+- Suites: `npm run check`; `python3 tests/<name>-touch.py` with `CHROMIUM` set, or with the Chromium that Playwright installs; `glb-import-touch.py` takes the GLB that `export-roundtrip.py <dir>` writes, then `--multi`; `tests/person-blender.py`, `tests/person-face-blender.py` and `tests/monster-blender.py` read what the person-generator, walk, person-face and monster touch suites leave in `SCULTA_OUT`.
 
 ## What to watch
 

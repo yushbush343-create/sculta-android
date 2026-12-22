@@ -37,9 +37,9 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.25 Fitting | verified | Under 0.8% of cloth points below visible skin on six bodies; layers, looseness, damage |
 | G3.26 Cloth | verified | PBD and XPBD compared over passes, substeps and step length, hanging and walking; the cape now uses XPBD in small steps and rests on clothes and skin |
 | G3.27 Mobile interface | verified | Every character setting moved by touch at 390 px with undo, redo and project reopening; all visible controls of all workspaces reachable; 829 controls used once in four states without an error (section "Every tool under a thumb") |
-| G3.28 Interoperability | partial | GLB and FBX equal the app within 0.001 mm in Blender 5.3.1; Khronos validator 0 errors; expressions convert to bones for Roblox; hair and cloth motion open |
-| G3.29 Production review | partial | [Eight clothed presets](gap3-evidence/people/presets.jpg); matched views and videos open |
-| G3.30 Final validation | partial | Debug build passes; release build and emulator open |
+| G3.28 Interoperability | verified | [One table](interop.md) of what GLB, FBX and Roblox keep and what has to be baked, checked in Blender 5.3.1 and the Khronos validator. Outfit-panel hair and capes export static; Roblox behaviour comes from its documentation, not from Studio |
+| G3.29 Production review | partial | Clothed [presets](gap3-evidence/people/production.jpg) and [two creatures](gap3-evidence/creatures/production.jpg) reviewed and faults fixed; open flaws listed under "Production review and final run" |
+| G3.30 Final validation | partial | Full software run passes; debug and unsigned release APKs built and checked; emulator, phone and Roblox Studio never run |
 
 **Creature and stylized checklist** (no phase of its own)
 
@@ -52,6 +52,37 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | Scars, wounds, wrinkles, damaged and aged clothes, groomed strands, hair cards, presets | verified | Maps for creatures and people, damage and dirt per garment, grown hair as cards |
 | Detailed sculpt to an optimized Roblox mesh, source kept | verified | Voxel and quad retopology with weight transfer; the voxel quad cage still refuses generated people |
 | Benchmark set in Roblox Studio and on the phone | blocked | No Studio or phone here |
+
+### Production review and final run (2026-12-22)
+
+What changed for the artist: skin no longer comes through the clothes of the ready-made people, the scalp behind the ear is even, feet stay inside shoes, knees stay behind a skirt's hem when walking, exported files carry tangents for every mapped mesh, and binary FBX keeps glowing eyes.
+
+One fault was made and fixed the same day: the tangent export also reached the meshes the app builds for itself, and a dressed body then refused smooth levels. `tests/character-refine-touch.py` caught it.
+
+| Check | Result |
+|---|---|
+| `npm run check` | 1,109/1,109 |
+| `tests/*-touch.py`, Chromium at 390 x 844, software rendering | all 55 pass; `character-refine-touch` after the fix above, and the export suites were run again after it |
+| Blender 5.3.1: person, person-face, monster, vessel, export | pass; `export-blender.py` now reads Blender 5's layered actions, same assertions |
+| Rust (core, lang, CLI, MCP, server, print), unchanged code | 458/458 |
+| Android unit tests | 6/6 |
+| Debug APK | built, Android debug certificate, 16 KB alignment passes, launcher `MainActivity`, assets identical to the tree |
+| Release APK | built, **unsigned** (no release keystore), 16 KB alignment passes, not debuggable, assets identical to the tree |
+| Making a ready-made person, Node on the build machine | 0.3 to 0.45 s against 0.2 to 0.3 s at `490a73d` (The drowned about unchanged); peak memory 260 to 270 MB in both. The cost is the extra pass that keeps skin under cloth; phones not measured |
+
+The APKs hold no `cloudflared` binary, as in the CI build. Images were reviewed by eye; no pixel comparison with earlier sheets was made.
+
+A project saved earlier keeps its mesh, clip and materials. Its skirt bones are moved again at playback and export, so a saved skirted character's skirt swings slightly differently.
+
+Open flaws:
+
+- T-shirt shoulders still look padded in the T-pose. The bare body has nearly the same outline.
+- Janitor: the white shirt under the overalls shows through at the lower back and bib.
+- Grandmother's short hair is mottled, and some hairlines are ragged.
+- Some shoes float up to about 2.6 cm above the floor at the heel; trainer soles dip about 1.5 cm below it.
+- Walking: a few hem notches on the Student, a silk cape lets the swinging hand through for a frame or two, and a stiff flap of The drowned's dress sticks out.
+
+Not run: emulator, phone, Roblox Studio.
 
 ### People with skin, clothes and a full skeleton (2026-12-22)
 
