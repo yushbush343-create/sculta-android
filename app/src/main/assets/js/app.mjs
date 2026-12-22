@@ -966,6 +966,15 @@ const mcpContext = {
 };
 
 const dispatchMcp=bindMcpEditor({
+  async prepareSurface(args,verify){
+    const result=await prepareSurface(args,verify);
+    if(result.ready){
+      el('workspace').value='uv';
+      el('workspace').dispatchEvent(new Event('change'));
+    }
+    updateTextureMode();
+    return result;
+  },
   view:()=>viewport,context:mcpContext,busy:()=>appBusy,
   project:()=>({name:el('project-name').value,workspace:el('workspace').value,
     selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
@@ -1928,15 +1937,16 @@ el('cage-rest-copy').onclick=()=>{
 };
 
 import {bindTexture} from './texture-editor.mjs';
-bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
-el('uv-open').addEventListener('click',()=>{
+const prepareSurface=bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
+el('uv-open').addEventListener('click',updateTextureMode);
+function updateTextureMode(){
   if(viewport?.paint && ['clay','solid'].includes(el('studio-mode').value)) {
     el('studio-mode').value='material';
     viewport.studio.update({mode:'material'});
     el('studio-info').textContent='';
   }
   renderMaterialPanel();
-});
+}
 
 el('studio').addEventListener('input',event=>{
   const input=event.target;

@@ -98,6 +98,18 @@ with sync_playwright() as p:
         name='etc' if compressed else 'raw'
         path=folder/('preview-'+name+'.png')
         path.write_bytes(base64.b64decode(frame))
+        page.check('#sg-on-mesh',timeout=2000)
+        def subject():
+            return page.eval_on_selector('#sg-lit canvas','c=>c.toDataURL().split(",")[1]')
+        obj=subject()
+        assert obj!=frame
+        (folder/('mesh-'+name+'.png')).write_bytes(base64.b64decode(obj))
+        page.fill('#sg-turn','-38')
+        assert subject()!=obj
+        page.fill('#sg-turn','35')
+        assert subject()==obj
+        page.uncheck('#sg-on-mesh')
+        assert subject()==frame
         times=page.evaluate("""async()=>{
           const input=document.querySelector('#sg-angle'),gl=document.querySelector('#sg-lit canvas').getContext('webgl2');
           const times=[],rgba=new Uint8Array(4);
@@ -122,6 +134,9 @@ with sync_playwright() as p:
     assert int(hits.split()[-2])>0,hits
     page.tap('#sg-dismiss')
     raw,raw_time=show(False)
+    def mesh(name):
+        return np.asarray(Image.open(folder/('mesh-'+name+'.png')).convert('RGB'),dtype=float)
+    assert abs(mesh('etc')-mesh('raw')).mean()<4
     diff=abs(compressed-raw)
     report={'sdk_ms':durations,'etc_med_ms':etc_time,'raw_med_ms':raw_time,'mean_abs':diff.mean(),'p99':np.percentile(diff,99),'cache':hits}
     print('Measured',report,flush=True)

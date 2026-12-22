@@ -1,3 +1,4 @@
+import {surfaceResult} from '../lib/surface-result.mjs';
 import { randomUUID } from 'node:crypto';
 import { SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
@@ -136,6 +137,8 @@ async function handleToolCall(req, res, rpc, sessionId) {
           ));
           const structured = result.result && typeof result.result === 'object' && !Array.isArray(result.result)
             ? result.result : { value: result.result };
+          const media = surfaceResult(toolName, structured);
+          if (media) return sendJson(res, 200, rpcResult(rpc.id, media));
           return sendJson(res, 200, toolResult(rpc.id, JSON.stringify(structured), structured));
         }
         await new Promise(resolve => setTimeout(resolve, 350));

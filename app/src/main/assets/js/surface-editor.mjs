@@ -69,6 +69,10 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       <div class="sg-line"><strong class="sg-stretch">Lit preview</strong><button id="sg-light-close">Close</button></div>
       <div id="sg-subject"></div>
       <div id="sg-loading" role="status"></div>
+      <label><input type="checkbox" id="sg-on-mesh"> Preview on selected mesh</label>
+      <div id="sg-turn-row" hidden>
+        <label class="sg-line">Turn mesh<input class="sg-stretch" type="range" id="sg-turn" min="-180" max="180" value="35"></label>
+      </div>
       <label class="sg-line">Light angle<input class="sg-stretch" id="sg-angle" type="range" min="-180" max="180" value="35"></label>
     </dialog>
     <dialog id="sg-drawer" aria-label="Shader library">
@@ -303,6 +307,15 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   el('angle').oninput=()=>{
     try{studioPreview?.render(el('angle').valueAsNumber);}catch(e){el('loading').textContent=e.message;}
   };
+  function showSubject(){
+    const use=el('on-mesh').checked;
+    el('turn-row').hidden=!use;
+    studioPreview?.subject(use?mesh:null,el('turn').valueAsNumber);
+    studioPreview?.render(el('angle').valueAsNumber);
+  }
+  el('on-mesh').onchange=el('turn').oninput=()=>{
+    try{showSubject();}catch(e){el('loading').textContent=e.message;}
+  };
   el('light').onclick=async()=>{
     const session=new AbortController();
     lighting=session;
@@ -330,7 +343,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
         session.signal.throwIfAborted();
       }
       studioPreview.set(images,finishFor(history.value),mips);
-      studioPreview.render(el('angle').valueAsNumber);
+      showSubject();
       el('subject').append(studioPreview.canvas);
       el('loading').textContent=names.length+' maps · '+n+' px · '+(mips?'ETC2 · '+mips.length+' levels':'full color');
     }catch(e){if(!session.signal.aborted)el('loading').textContent=e.message;}

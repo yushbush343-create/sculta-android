@@ -1,3 +1,4 @@
+import {surfaceResult} from '../../lib/surface-result.mjs';
 import { randomUUID } from 'node:crypto';
 import { SCULTA_TOOLS } from '../../lib/tools.mjs';
 import {
@@ -96,6 +97,8 @@ async function handlePollingRpc(req, res, rpc, connectCode) {
         }
         const structured = result.result && typeof result.result === 'object' && !Array.isArray(result.result)
           ? result.result : { value: result.result };
+        const media = surfaceResult(name, structured);
+        if (media) return sendJson(res, 200, rpcResult(id, media));
         return sendJson(res, 200, toolResult(id, JSON.stringify(structured), structured));
       }
       await new Promise((resolve) => setTimeout(resolve, 350));

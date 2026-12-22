@@ -91,7 +91,34 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       el('source').textContent=(mesh.name||'Source')+' · '+source.count+' triangles captured';
     }catch(error){notify(error.message,true);}
   };
-  el('open').onclick=async()=>{
+  el('open').onclick=()=>open();
+  return async function prepare(args,verify){
+    const view=getView();
+    if(view.paint?.drawing||document.getElementById('sg-dialog'))throw Error('Close the shader graph and finish painting first.');
+    if(args.mode==='close'){
+      view.paint?.close();
+      return {ready:false};
+    }
+    if(view.paint?.summary().ready){
+      if(args.mode==='unwrap')throw Error('Keep the current paint. Use the editor to repack existing UVs.');
+      return view.paint.summary();
+    }
+    if(args.mode==='unwrap'&&paintings.has(view.selectedObject.material?.map))
+      throw Error('This mesh already has painted layers. Use existing UVs or edit seams in the UV panel.');
+    const wasOpen=!!view.paint;
+    if(!wasOpen)await open(verify);
+    const owner=view.paint;
+    if(!owner)throw Error('Select an editable static mesh with one material and at most 30,000 triangles.');
+    try{
+      verify();
+      if(!owner.summary().ready)await owner.prepare(args,verify);
+      return owner.summary();
+    }catch(error){
+      if(!wasOpen&&owner===view.paint)owner.close();
+      throw error;
+    }
+  };
+  async function open(authorized){
     const view=getView(), mesh=view?.selectedObject;
     if(view?.paint) return view.paint.close();
     if(!mesh?.isMesh || !mesh.geometry.index || mesh.geometry.index.count>90000 ||
@@ -242,7 +269,89 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       sync(); save();
       return true;
     }
-    view.paint={close,mesh,
+    function summary(){
+      if(!uv)return {ready:false};
+      return {ready:true,channel,size,active,channels:[...stacks.keys()],graph:graph??null,
+        tile:pages?.id??null,tiles:pages?.layout.tiles,islands:charts.length,baked:Object.keys(fields),
+        layers:layers.map(l=>({style:l.style,visible:l.visible,blend:l.blend??'source-over',opacity:l.opacity,masked:!!l.mask}))};
+    }
+    function editLayer(args,edit){
+      const {action,channel:name=channel,index,patch,assign,marking}=edit;
+      const state=stacks.get(name);
+      if(!state)throw Error('Channel missing. Apply a graph with this output first.');
+      if(index!==undefined&&!state.layers[index])throw Error('Select an existing layer index.');
+      const previous=channel,prior=active,old=name===channel?active:state.active;
+      try{
+        selectChannel(name);
+        if(index!==undefined)active=index;
+        if(action==='select')return sync();
+        if(action==='style')return changeStack({kind:'style',patch},assign);
+        if(!marking)return layerCommand(action);
+        if(!shown(current()))throw Error('Show the active layer and group first.');
+        const mask=action!=='paint';
+        stroke={before:mask?startMask():snapshot(),mask};
+        const ctx=mask?current().mask:current().ctx;
+        ctx.save();
+        try{
+          if(action==='mask-hide')ctx.globalCompositeOperation='destination-out';
+          dab(ctx,args.u*size,args.v*size,args.radius,mask?'#ffffff':args.color);
+        }finally{ctx.restore();}
+        sync();finish();
+      }catch(error){
+        if(stroke)finish(true);
+        active=old;
+        selectChannel(previous);
+        active=prior;
+        sync();
+        throw error;
+      }
+    }
+    async function materialCommand(name,args,granted){
+      if(pending||stroke||document.getElementById('sg-dialog'))throw Error('Finish painting or close the graph editor.');
+      if(name==='inspect')return summary();
+      if(!uv)throw Error('Choose UVs with sculta_surface_uv.');
+      const owner=view.paint;
+      function check(){
+        granted?.();
+        abort.signal.throwIfAborted();
+        if(view.paint!==owner||view.selectedObject!==mesh||!owner.valid())
+          throw Error('Texture selection changed. Retry the request.');
+      }
+      pending=true;
+      try{
+        const tools=await import('./mcp-surface.mjs');
+        check();
+        if(name==='layer'){
+          editLayer(args,tools.layerEdit(args));
+          return summary();
+        }
+        if(name==='roblox')return await tools.surfaceZip(mesh,args,abort.signal,check);
+        if(name==='bake'){
+          if(['normal','ao','curvature'].includes(args.mode)&&['outside','inside','repair','padding'].some(k=>k in args))
+            throw Error('Use ray-normal, position, height or thickness for projection controls.');
+          const high=args.source==='self'?mesh:view.modelRoot.getObjectByProperty('uuid',args.source);
+          if(!high?.isMesh||high.isSkinnedMesh||high.isInstancedMesh||high.morphTargetInfluences?.some(Boolean)||
+             (high!==mesh&&!view.sceneItems.some(item=>item.type==='Mesh'&&item.id===high.uuid)))
+            throw Error('Choose a static mesh UUID from sculta_scene or self.');
+          const binding=fieldBinding(high);
+          const stats=await generate('bake',{...args,source:capture(high),check(){
+            check();
+            if(!binding.valid())throw Error('Bake source changed.');
+          }});
+          return {...summary(),stats};
+        }
+        if(name!=='preview'&&name!=='apply')throw Error('Unknown material operation.');
+        return await tools.surfaceGraph(args,{mesh:workMesh(),graph,photo,size,signal:abort.signal,check,
+          base:stacks.get('map').composite.canvas,composite:composite.canvas,apply:name==='apply'?applyBatch:null});
+      }finally{pending=false;}
+    }
+    view.paint={close,mesh,summary,materialCommand,
+      async prepare(args,verify){
+        if(uv||pending||stroke)throw Error('Finish the active paint operation.');
+        el('size').value=args.size??'512';
+        pending=true;
+        try{await start(args.mode==='existing',null,verify);}finally{pending=false;}
+      },
       canDab:()=>!!uv&&!pending&&!stroke&&channel==='map'&&shown(current())&&view.paint?.valid(),
       dab:({u,v,radius,color})=>{
         stroke={before:snapshot()};
@@ -621,7 +730,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       stacks.set(name,{layers:decoded,encoded,texture,composite,active:0,neutral,
         color:field==='normal'?'#80c0ee':'#ed3856'});
     }
-    async function start(existing,data) {
+    async function start(existing,data,verify) {
       if(existing&&!geometry.attributes.uv) throw Error('No UVs yet. Choose Unwrap + pack.');
       size=data?.size??Number(el('size').value);
       if(![256,512,1024].includes(size)) throw Error('Invalid map resolution');
@@ -643,6 +752,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         restored.push([name,await decode(encoded),encoded]);
         if(abort.signal.aborted) return;
       }
+      verify?.();
       const layout=unwrap(geometry,seams,existing,size);
       const book=data?.udim;
       if(book){
@@ -705,24 +815,24 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(!data) save();
     }
     if(saved) {
-      try { pending=true; await start(true,saved); pending=false; }
-      catch(error) { close(); notify(error.message,true); return; }
+      try { pending=true; await start(true,saved,authorized); pending=false; }
+      catch(error) { close(); if(authorized)throw error; notify(error.message,true); return; }
       if(abort.signal.aborted) return;
     }
-    async function generate(action){
-      const mode=el('output').value;
+    async function generate(action,request){
+      const mode=request?.mode??el('output').value;
       const output={'ray-normal':'normalMap',normal:'normalMap',ao:'aoMap',curvature:'roughnessMap'}[mode];
       const baking=action==='bake',projection=baking&&!!dataHints[mode];
       const auxiliary=projection&&!output;
-      const frozen=source,outer=cage;
-      const useCage=projection&&el('use-cage').checked;
+      const frozen=request?.source??source,outer=cage;
+      const useCage=!request&&projection&&el('use-cage').checked;
       if(useCage&&!cage)throw Error('Capture an outer cage first.');
       if(baking){
-        if(!source) throw Error('Capture a detailed mesh first.');
-        if(!auxiliary&&channel!==output) throw Error('Select the destination paint channel shown beside the output.');
+        if(!frozen) throw Error('Capture a detailed mesh first.');
+        if(!request&&!auxiliary&&channel!==output) throw Error('Select the destination paint channel shown beside the output.');
         if(overlaps(uv)) throw Error('Resolve UV overlaps before baking.');
       }else if(!['map','emissiveMap'].includes(channel)) throw Error('Select Base color or Emission.');
-      if(!auxiliary&&!shown(current())) throw Error('Show the active layer and group first.');
+      if(!request&&!auxiliary&&!shown(current())) throw Error('Show the active layer and group first.');
       pending=true;
       cancelled=false;
       el('stop').hidden=!baking;
@@ -730,20 +840,28 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       const next=baking?recipe:readNodes();
       const binding=fieldBinding(mesh);
       function check(){
+        request?.check();
         if(abort.signal.aborted||cancelled||geometry!==mesh.geometry||mesh.material.map!==baseTexture||
-           !binding.valid()||source!==frozen||(useCage&&cage!==outer))throw Error('Bake cancelled.');
+           !binding.valid()||(!request&&source!==frozen)||(useCage&&cage!==outer))throw Error('Bake cancelled.');
       }
       try{
         const progress=fraction=>{
           check();
           el('progress').textContent='Baking '+Math.round(fraction*100)+'%';
         };
-        const options={cage:useCage?outer:null,front:el('outside').valueAsNumber/100,back:el('inside').valueAsNumber/100,
+        const options=request?{cage:null,front:(request.outside??10)/100,back:(request.inside??10)/100,
+          padding:request.padding??2,repair:request.repair??0,supersample:request.supersample??false,signal:abort.signal}:
+          {cage:useCage?outer:null,front:el('outside').valueAsNumber/100,back:el('inside').valueAsNumber/100,
           padding:el('gutter').valueAsNumber,repair:el('fill-miss').valueAsNumber,
           supersample:el('supersample').checked,signal:abort.signal};
         const result=projection?await projectBake(frozen,workMesh(),size,mode,options,progress):null;
         const pixels=result?.pixels??(baking?await bake(frozen,workMesh(),size,mode,progress,options.supersample):pattern(next,size));
         check();
+        if(request&&output){
+          applyBatch(graph,new Map([[output,pixels]]),photo);
+          el('progress').textContent='Baked '+mode+' into '+output;
+          return result?.stats;
+        }
         let before;
         if(auxiliary){
           const temp=surface(size);
@@ -764,6 +882,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           const {hits,misses,repaired,padded,skew}=result.stats;
           el('progress').textContent+=' · '+hits+' hit · '+misses+' missed · '+repaired+' repaired · '+padded+' padded · '+skew+' skewed samples';
         }
+        return result?.stats;
       }catch(error){
         if(!abort.signal.aborted) el('progress').textContent=error.message;
         throw error;
@@ -1097,5 +1216,5 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       listen(target,'lostpointercapture',e=>{if(stroke?.id===e.pointerId)finish(true);});
       listen(target,'pointercancel',e=>{ if(stroke?.id===e.pointerId) finish(true); });
     }
-  };
+  }
 }

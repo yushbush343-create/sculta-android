@@ -33,6 +33,8 @@ export class SampleLight {
     this.scene.environment=this.env;
     this.ball=new T.Mesh(new T.SphereGeometry(1,72,48),new T.MeshStandardMaterial());
     this.ball.rotation.y=-Math.PI/2;
+    this.sphere=this.ball.geometry;
+    this.onMesh=false;
     this.scene.add(this.ball);
     this.standard=readPhysical(this.ball.material);
     // A patterned background makes refraction and thickness visible in the swatch.
@@ -50,6 +52,7 @@ export class SampleLight {
     return !!this.renderer.getContext().getExtension('WEBGL_compressed_texture_etc');
   }
   set(images,values=this.standard,mips=null){
+    if(this.onMesh)this.subject(null);
     const old=this.ball.material;
     const m=physical(old,values);
     if(old!==m){this.ball.material=m;old.dispose();}
@@ -72,6 +75,45 @@ export class SampleLight {
     m.emissive.set(m.emissiveMap?0xffffff:0);
     m.needsUpdate=true;
   }
+  // Render graph outputs on the selected UVs without touching the live scene.
+  // Clone once per dialog. Only the object transform changes while orbiting.
+  subject(mesh,turn=35){
+    if(mesh&&!this.sampleGeometry){
+      const src=mesh.geometry;
+      if(!src.attributes.uv||!src.index||src.index.count>90000)
+        throw Error('Unwrap a static mesh before using the mesh preview.');
+      mesh.updateWorldMatrix(true,false);
+      const g=new T.BufferGeometry();
+      g.setIndex(src.index.clone());
+      for(const key of ['position','normal','uv','tangent']){
+        if(src.attributes[key])g.setAttribute(key,src.attributes[key].clone());
+      }
+      g.applyMatrix4(mesh.matrixWorld);
+      if(!g.attributes.normal)g.computeVertexNormals();
+      g.computeBoundingSphere();
+      const {center,radius}=g.boundingSphere;
+      if(!(radius>1e-10&&Number.isFinite(radius)))throw Error('Mesh has no visible extent.');
+      g.translate(-center.x,-center.y,-center.z);
+      g.scale(1/radius,1/radius,1/radius);
+      this.sampleGeometry=g;
+    }
+    this.ball.geometry=mesh?this.sampleGeometry:this.sphere;
+    this.ball.rotation.set(mesh ? .32 : 0,mesh?turn*Math.PI/180:-Math.PI/2,0,'XYZ');
+    if(this.onMesh===!!mesh)return;
+    this.onMesh=!!mesh;
+    for(const key of Object.keys(channels)){
+      const map=this.ball.material[key];
+      if(!map)continue;
+      if(map.isCompressedTexture){
+        // The preview-only ETC pyramid is preflipped during encoding.
+        map.repeat.y=mesh?-1:1;
+        map.offset.y=mesh?1:0;
+      }else{
+        map.flipY=!mesh;
+        map.needsUpdate=true;
+      }
+    }
+  }
   render(angle){
     const a=angle*Math.PI/180;
     this.light.position.set(Math.sin(a),.56,Math.cos(a));
@@ -86,7 +128,8 @@ export class SampleLight {
     this.back.geometry.dispose();
     this.env.dispose();
     this.ball.material.dispose();
-    this.ball.geometry.dispose();
+    this.sphere.dispose();
+    this.sampleGeometry?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
