@@ -64,6 +64,23 @@ function fit(file,shape,above,loose=0){
   return {positions:q,indices:index,outer,faces};
 }
 
+// The pieces ride on skin points, so a sole can end above the floor or under it. Each shoe moves up or down along its
+// length until heel and ball stand on it, and the move fades out up the sides. A raised toe stays raised.
+function stand(p,unit){
+  const SLICES=12,sole=unit*.1,fade=unit*.5;
+  for(const side of [1,-1]){
+    const own=[];for(let i=0;i<p.length;i+=3) if(p[i]*side>0) own.push(i);
+    const back=own.reduce((m,i)=>Math.min(m,p[i+2]),Infinity),length=own.reduce((m,i)=>Math.max(m,p[i+2]),-Infinity)-back,along=i=>(p[i+2]-back)/length;
+    const low=new Array(SLICES).fill(Infinity);for(const i of own){const k=Math.min(SLICES-1,along(i)*SLICES|0);low[k]=Math.min(low[k],p[i+1]);}
+    const contact=(from,to)=>own.reduce((b,i)=>{const t=along(i);return t>=from&&t<=to&&p[i+1]<b.y?{t,y:p[i+1]}:b;},{y:Infinity}),heel=contact(0,.25),ball=contact(.55,.85);
+    for(const i of own){
+      const t=along(i),s=Math.min(SLICES-1,Math.max(0,t*SLICES-.5)),k=Math.min(SLICES-2,s|0),under=low[k]+(low[k+1]-low[k])*(s-k);
+      const drop=Math.min(under,heel.y+(ball.y-heel.y)*Math.min(1,Math.max(0,(t-heel.t)/(ball.t-heel.t))));
+      p[i+1]=Math.max(0,p[i+1]-drop*(1-Math.min(1,Math.max(0,(p[i+1]-drop-sole)/fade))));
+    }
+  }
+}
+
 // Outer cloth so far, as triangles in a grid.
 function record(above,{positions:p,indices:ix,faces}){
   for(let i=0;i<3*faces;i+=3){
@@ -156,6 +173,7 @@ export function dressHuman(spec,shape,body,skull){
     const file=wearFile(item.id);
     if(file.kind!==kind) continue;
     const fitted=fit(file,shape,kind==='hat'?new Map():above,item.loose);
+    if(kind==='shoes') stand(fitted.positions,shape.unit);
     if(kind!=='hat') record(above,fitted);
     // Skin behind torn cloth has to stay.
     if(!item.damage) file.arrays.cover.forEach((bits,i)=>{for(let k=0;k<8;k++) if(bits>>k&1) cover.add(8*i+k);});
