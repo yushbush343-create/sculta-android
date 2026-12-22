@@ -26,3 +26,22 @@ for kind,socket in [('Base',bsdf.inputs['Base Color']),('Normal',normal.inputs['
         assert err<.015
         print('Maximum squared length error',err)
     print('Verified',kind,image.colorspace_settings.name,len(data)//4,'opaque pixels')
+# The standalone GLB must let an independent renderer recover direct color,
+# tangent normals, packed roughness and metalness. AO uses glTF's red channel.
+import json, struct
+blob=(folder/'steel.glb').read_bytes()
+doc=json.loads(blob[20:20+struct.unpack_from('<I',blob,12)[0]])
+mat=doc['materials'][0]
+assert 'occlusionTexture' in mat and 'normalTexture' in mat
+assert 'metallicRoughnessTexture' in mat['pbrMetallicRoughness']
+assert 'TANGENT' in doc['meshes'][0]['primitives'][0]['attributes']
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=str(folder/'steel.glb'))
+obj, = [o for o in bpy.context.scene.objects if o.type=='MESH']
+bsdf, = [n for n in obj.data.materials[0].node_tree.nodes if n.type=='BSDF_PRINCIPLED']
+assert all(bsdf.inputs[name].is_linked for name in ('Metallic','Roughness','Normal','Base Color'))
+packed=bsdf.inputs['Roughness'].links[0].from_node.inputs[0].links[0].from_node.image
+assert packed.colorspace_settings.is_data
+p=packed.pixels[:]
+assert min(p[2::4])>.99 and .18<min(p[1::4])<max(p[1::4])<.56
+print('Verified steel tangent, packed linear roughness and metalness',min(p[1::4]),max(p[1::4]))

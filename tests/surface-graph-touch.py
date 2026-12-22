@@ -56,6 +56,49 @@ with sync_playwright() as p:
         page.tap('#sg-apply')
         page.wait_for_selector('#sg-dialog',state='detached')
     base=image()
+    # Render a complete material in one edit. Undo must restore all old
+    # pixels and remove the newly created material channels together.
+    edit()
+    page.tap('#sg-library')
+    page.select_option('#sg-shelf','@steel')
+    page.tap('#sg-load')
+    page.tap('#sg-light')
+    page.wait_for_selector('#sg-lit canvas')
+    assert page.locator('#sg-lit canvas').bounding_box()['width']<=390
+    page.screenshot(path=folder/'lighting.png')
+    page.tap('#sg-light-close')
+    assert page.locator('#sg-lit canvas').count()==0
+    page.select_option('#sg-channel','all')
+    apply()
+    page.select_option('#uv-channel','map')
+    steel=image()
+    assert steel!=base
+    page.select_option('#uv-channel','metalnessMap')
+    metal=image()
+    assert metal!=steel
+    page.tap('[data-uv=undo]')
+    page.select_option('#uv-channel','map')
+    assert image()==base
+    page.tap('#uv-open')
+    empty=glb()
+    blank=json.loads(empty[20:20+int.from_bytes(empty[12:16],'little')])['materials'][0]
+    assert 'metallicRoughnessTexture' not in blank['pbrMetallicRoughness']
+    assert 'normalTexture' not in blank and 'occlusionTexture' not in blank
+    page.tap('#uv-open')
+    page.wait_for_selector('#uv-channel:enabled')
+    page.tap('[data-uv=redo]')
+    page.select_option('#uv-channel','map')
+    assert image()==steel
+    page.select_option('#uv-channel','metalnessMap')
+    assert image()==metal
+    page.tap('#uv-open')
+    (folder/'steel.glb').write_bytes(glb())
+    (folder/'steel.scultaproject').write_bytes(base64.b64decode(export('scultaproject')))
+    page.tap('#uv-open')
+    page.wait_for_selector('#uv-channel:enabled')
+    page.tap('[data-uv=undo]')
+    page.select_option('#uv-channel','map')
+    assert image()==base
     edit()
     page.screenshot(path=folder/'graph.png')
     assert page.eval_on_selector("#sg-dialog","d=>d.scrollWidth<=d.clientWidth")

@@ -110,11 +110,80 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       el('size').disabled=false;
       preview.clearRect(0,0,map.width,map.height);
     }
+    // A graph write owns one history entry regardless of channel count. An
+    // absent stack is different from a white or black image on a material.
+    function captureBatch(targets){
+      const material=mesh.material;
+      const batch=targets.map(({name,index})=>{
+        const state=stacks.get(name);
+        if(!state){
+          const field=name.slice(0,-3);
+          const original=material[field];
+          return {name,index:0,absent:true,texture:material[name],
+            factor:field==='emissive'?original.clone():original};
+        }
+        const i=index??(name===channel?active:state.active);
+        if(!state.layers[i])throw Error('Layer changed. Reopen texture editing.');
+        return {name,index:i,image:state.layers[i].ctx.getImageData(0,0,size,size)};
+      });
+      return {batch,graph,photo,recipe,channel};
+    }
+    function putBatch(record){
+      for(const {name,index,image,absent,texture:old,factor} of record.batch){
+        if(absent){
+          if(channel===name)selectChannel('map');
+          const state=stacks.get(name);
+          state?.texture.dispose();
+          stacks.delete(name);
+          mesh.material[name]=old;
+          const field=name.slice(0,-3);
+          if(field==='emissive')mesh.material.emissive.copy(factor);
+          if(field==='roughness'||field==='metalness')mesh.material[field]=factor;
+          mesh.material.needsUpdate=true;
+        }else{
+          if(!stacks.has(name))makeChannel(name);
+          selectChannel(name);
+          active=index??active;
+          current().ctx.putImageData(image,0,0);
+          draw();
+          encode();
+        }
+      }
+      selectChannel(stacks.has(record.channel)?record.channel:'map');
+      graph=record.graph;
+      photo=record.photo;
+      recipe=record.recipe;
+      sync();
+    }
+    function applyBatch(next,maps,png){
+      const batch=[];
+      for(const [name,pixels] of maps){
+        const state=stacks.get(name),index=name===channel?active:state?.active??0;
+        if(state&&!state.layers[index].visible)throw Error('Show the '+name+' destination layer first.');
+        batch.push({name,index,image:new ImageData(pixels,size)});
+      }
+      const before=captureBatch(batch);
+      try{putBatch({batch,graph:next,photo:png,recipe,channel:batch[0].name});}
+      catch(error){putBatch(before);throw error;}
+      stroke={before};
+      finish();
+    }
     function replay(direction) {
       if (geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
       const [src,dst]=direction==='undo'?[undo,redo]:[redo,undo];
       if (!src.length || stroke) return false;
       const record=src.at(-1);
+      if(record.batch){
+        if(record.batch.some(t=>t.absent&&stacks.get(t.name)?.layers.length>1))
+          throw Error('This graph created a channel that now has extra layers. Keep those layers or restore the earlier project.');
+        const inverse=captureBatch(record.batch);
+        try{putBatch(record);}
+        catch(error){putBatch(inverse);throw error;}
+        dst.push(stamp(inverse,record));
+        src.pop();
+        save();
+        return true;
+      }
       selectChannel(record.channel??'map');
       active=record.active;
       dst.push(stamp(snapshot(),record));
@@ -204,10 +273,13 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       el('hint').textContent=scalar?'Linear value · black 0 to white 255':
         name==='normalMap'?'Tangent RGB · flat #8080ff · positive Y':'sRGB color';
     }
-    function save() {
+    function encode() {
       stacks.get(channel).encoded=layers.map(l=>({
         visible:l.visible,opacity:l.opacity,blend:l.blend??'source-over',png:l.ctx.canvas.toDataURL()
       }));
+    }
+    function save() {
+      encode();
       const channels={};
       for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
       paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe,graph,graphPhoto:photo});
@@ -398,23 +470,13 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           return await start(action==='existing');
         }
         if(action==='graph'){
-          const owner=view.paint;
+          const owner=view.paint,stamp=paintings.get(baseTexture);
           return openSurfaceEditor({graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
-            apply(next,target,pixels,png){
-            if(owner!==view.paint||!owner.valid()||pending||stroke)throw Error('Texture changed. Reopen the graph.');
-            const state=stacks.get(target);
-            if(state&&!state.layers[target===channel?active:state.active].visible)
-              throw Error('Show the destination layer first.');
-            if(!state)makeChannel(target);
-            selectChannel(target);
-            const before=snapshot();
-            current().ctx.putImageData(new ImageData(pixels,size),0,0);
-            graph=next;
-            photo=png;
-            stroke={before};
-            sync();
-            finish();
-          }});
+            apply(next,maps,png){
+              if(owner!==view.paint||!owner.valid()||pending||stroke||paintings.get(baseTexture)!==stamp)
+                throw Error('Texture changed. Reopen the graph.');
+              applyBatch(next,maps,png);
+            }});
         }
         if(action==='bake'||action==='generate') return await generate(action);
         if(action==='existing') return;
@@ -496,7 +558,10 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(cancel) { layers[before.active].ctx.putImageData(before.image,0,0); draw(); return; }
       view.recordAction(before);
       undo.push(before);
-      if(undo.length>Math.min(12,2097152/(size*size))) evictUndo(view,undo);
+      // Budget for replay as well. An absent layer can become a full RGBA snapshot.
+      const weight=entry=>entry.batch?.length??1;
+      let retained=undo.reduce((n,entry)=>n+weight(entry),0);
+      while(undo.length>1&&retained>Math.min(12,2097152/(size*size)))retained-=weight(evictUndo(view,undo));
       redo.length=0;
       save();
     }
