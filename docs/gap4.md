@@ -1,11 +1,11 @@
 # Gap 4 · Materials and texturing
 
-**23/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**25/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
 - [x] ~~🔴 Full shader node editor.~~ (typed material graph with six PBR outputs)
-- [ ] 🔴 Procedural material generation.
+- [x] ~~🔴 Procedural material generation.~~
 - [x] ~~🔴 UDIM and multi-tile texture workflows.~~ (up to four occupied tiles per material)
 - [x] ~~🔴 Substance Painter-style smart materials.~~ (static single-tile surfaces with reapplication)
 - [x] ~~🟠 Advanced texture baking.~~ (supported static surfaces, same-order cages)
@@ -28,9 +28,9 @@ Support mathematical operations, color processing, texture sampling, procedural 
 
 ### B. Procedural materials
 - [x] ~~Phase 7 — Procedural noise, patterns and texture generators.~~ Check seeded coherent noise, cells, patterns, transformed coordinates and adjustable scales.
-- [ ] Phase 8 — Realistic PBR material generation. Compare lit multi-map surfaces under fixed lights with reference materials and verify linear values.
+- [x] ~~Phase 8 — Realistic PBR material generation.~~ Compare lit multi-map surfaces under fixed lights with reference materials and verify linear values.
 - [x] ~~Phase 9 — Blocky, pixelated, retro and stylized material generation.~~ Inspect pixel grid alignment, palette, blocks and retro shading across resolutions and exports.
-- [ ] Phase 10 — Procedural wood, metal, concrete, stone, plastic and organic materials. Inspect six material families up close, including independent controls and response under changing light.
+- [x] ~~Phase 10 — Procedural wood, metal, concrete, stone, plastic and organic materials.~~ Inspect six material families up close, including independent controls and response under changing light.
 - [x] ~~Phase 11 — Seamless texture generation and procedural variations.~~ Measure boundary continuity, repeated slabs and cross-resolution agreement for each tileable generator.
 - [x] ~~Phase 12 — Reference-image-assisted material and texture creation.~~ Derive editable maps and palettes from licensed or user references, verify color handling and provenance.
 
@@ -256,6 +256,25 @@ The following links pin the material reviewed. These are screening results. GPL 
 * Inspected MCP PNGs and refined a steel candidate at fixed +40° lighting. The first tint introduced a visible warm streak relative to brushed steel. A cooler correction overshot. Four new candidate renders selected #696249 for the low ramp color. Mean RGB in the same central 120×100 patch changed from (115.76, 113.72, 117.13) to (119.93, 119.67, 120.30). Channel range fell from 3.41 to 0.63 bytes on that fixture. The bright studio mesh and darker scene sides show that actual viewport lighting matters. No general quality claim follows from neutral color balance.
 * Also ran mcp-touch, surface-cache-touch, surface-physical-touch, bake-projection-touch, bake-relief-touch, udim-touch and surface-roblox-touch. Mesh rotation changed the rendered image and returning to the sphere restored exact pixels. Compressed and full-color mesh mean difference remained below 4 bytes. The earlier cage cancellation, projection miss handling, saved project, exact UV round trips, glass and fiber exports passed. A deployed relay and Studio import still require an authorized host.
 * npm run check passed 1,065/1,065 with zero skips. Offline Gradle QA 53 passed 8 JVM tests, debug and release builds, debug signing verification, alignment, manifest, launcher and 181 packaged asset comparisons per APK. SHA-256 signed debug `7bf583dffa965a652879dc0a7e9ca9ff60c78654073987fda869b9447404f1c8`, unsigned release `b013102df57fb84c286eb9a0e402ab7d9d8847100a370ae3d8fe02daaae8a13b`.
+
+### 8 and 10 · Reference-calibrated procedural finishes
+
+* Added six new presets to the shader editor and MCP. A field produces three independent values at the same UV. Split and route pigment through a linear color ramp, height through normal and cavity generation, and finish through a roughness ramp. The tread plate also has a varying metal mask. Older recipes and graph files retain their authored settings. Regression tests first failed on missing presets and verify that each edit affects the intended shader.
+* Host-only comparisons use five [Poly Haven](https://polyhaven.com/license) sets, wood_table_001, metal_plate, concrete, marble_01 and brown_leather, plus ambientCG [Plastic006](https://ambientcg.com/view?id=Plastic006) under its [asset license](https://docs.ambientcg.com/license/). Both provide CC0 1.0 asset rights including commercial modification and redistribution without required credit. The site code and branding are excluded. tests/surface-pbr-sources.json pins the 22 source files by HTTPS URL and SHA-256. No third-party texture or generator code ships with the app. The reference rows in the evidence sheets are downsampled CC0 maps and their Sculta renders.
+* With SCULTA_PBR_REFERENCE pointing at a host cache, run python tests/surface-pbr-quality.py --download, then rerun with --baseline in a different SCULTA_SURFACE_OUT directory. The test uses WebGL 2 in Chromium with SwiftShader. Downsample 1024² references to 512², normalize normals, compare with the five authored maps and inspect 288² crops and identical 35° and −65° relights. Missing AO defaults to white, missing metalness to zero. The statistic below averages ten absolute differences in byte units (mean RGB, intensity deviation, roughness mean and deviation, tangent RG deviations, mean metalness and mean occlusion). Individual differences must stay below ten and the average below five. The relight measure is mean absolute RGB change between lights, including the background.
+
+| Material | Earlier preset | New preset | Relight, new / reference | Five maps, ms |
+|---|---:|---:|---:|---:|
+| Oiled oak | 2.78 | 1.00 | 25.28 / 25.30 | 3618 |
+| Worn tread plate | 38.75 | 1.68 | 16.55 / 17.81 | 1907 |
+| Board cast concrete | 22.33 | 1.00 | 23.93 / 23.90 | 3676 |
+| Honed limestone | 22.79 | 0.71 | 19.53 / 19.71 | 2164 |
+| Black ABS | 18.24 | 0.68 | 25.81 / 25.03 | 1914 |
+| Saddle leather | 12.94 | 1.14 | 18.51 / 19.24 | 1996 |
+
+* These are tuning fixtures, with different artistic targets for the earlier presets. They measure distributions, not corresponding pixels or general realism. Inspected both lights and all crops. Revised repetitive oak rings, regular pores and oversized leather grain. Highlights now follow the raised tread and fine grain. Board seams and grout are intentionally visible. Oak still has straighter grain than the reference, and highlights near sphere poles depend on UV compression. Timings are single desktop software-rendered runs including shader compilation.
+* Ran tests/surface-graph-gpu.py (57 operations), surface-materials.py (22 presets, 110 maps), surface-light.py and surface-finish-touch.py. At 390 × 844 selected, applied, undid, redid, reopened and exported all six on a UV box, then restored the leather project and editable field. With the same output root run blender -b -t 2 --python-exit-code 1 --python tests/surface-finish-blender.py. Blender 4.3.2 independently verified six 12-triangle GLBs, UVs, tangents and color spaces. All 1,966,080 comparisons of 256² map pixels matched within 1e-6 including linear green roughness, blue metalness and red AO.
+* npm run check passed 1,071/1,071 with zero skips. Offline Gradle QA 54 passed 8 JVM tests, debug and release builds, debug signing verification, alignment, manifest, launcher and 181 packaged asset comparisons per APK. SHA-256 signed debug `ed1bfa5bc76804ca6b3f2dbea9bcd7bfed825ad7628a0094650a222ffa9db52f`, unsigned release `6c46c08b95c12dc39b40ff0594e09532c6a39c10fedb3b2a0890725499363599`.
 
 ## Production gates
 

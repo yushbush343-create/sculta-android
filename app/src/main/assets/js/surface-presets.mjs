@@ -56,6 +56,30 @@ function photo(){
       aoMap:'cavities',roughnessMap:'finish'})
   ]);
 }
+// Pigment, height and microfacet response share a coordinate system while
+// remaining independently routable. Keep older presets and projects stable.
+function layered(type,low,high,rough,relief,cavity,seed,metal=[0,0]){
+  return graph([
+    node(type,'field',0,75,{seed}),
+    node('red','pigment',230,0,{}, {color:'field'}),
+    node('green','height',230,165,{}, {color:'field'}),
+    node('blue','polish',230,330,{}, {color:'field'}),
+    node('ramp','color',460,0,{low,high},{factor:'pigment'}),
+    node('range','cavities',460,180,{low:cavity,high:1},{a:'height'}),
+    node('range','finish',460,360,{low:rough[0],high:rough[1]},{a:'polish'}),
+    node('range','metal',460,540,{low:metal[0],high:metal[1]},{a:'polish'}),
+    node('surface','out',700,80,{relief},{map:'color',normalMap:'height',aoMap:'cavities',
+      roughnessMap:'finish',metalnessMap:'metal'})
+  ]);
+}
+export const finishes={
+  table:()=>layered('slicedOak','#180703','#582812',[.11,.47],.043,.89,7),
+  tread:()=>layered('raisedPlate','#240e09','#524b26',[.765,.273],.44,.83,43,[.107,.96]),
+  cast:()=>layered('shuttered','#241f19','#a0957f',[.37,.65],.19,.66,11),
+  honey:()=>layered('calcite','#94764c','#cbb998',[.38,.62],.07,.91,23),
+  absBlack:()=>layered('moldedABS','#000103','#1c1e20',[.12,.46],.066,1,13),
+  saddle:()=>layered('hideGrain','#2e1307','#6a3c17',[.27,.95],.208,.75,31)
+};
 export const studio={
   walnut:()=>finish({type:'wood',low:'#35160d',high:'#bd7841',rough:[.64,.36],relief:.13}),
   rosewood:()=>finish({type:'wood',low:'#140608',high:'#62280b',rough:[.43,.065],relief:.037,settings:{seed:81,scale:27,wear:.96}}),
@@ -72,9 +96,11 @@ export const studio={
   pixelWood:()=>finish({type:'plank',low:'#28151e',high:'#f4ae53',rough:[.86,.6],relief:.17,pixel:32,settings:{scale:4}}),
   paper:()=>finish({type:'paper',low:'#301523',high:'#bac08c',rough:[.86,.57],relief:.12,pixel:128,settings:{wear:.87}}),
   voxel:()=>finish({type:'blocks',low:'#191b3e',high:'#7c91ac',rough:[.91,.64],relief:.32,pixel:32,settings:{scale:4}}),
-  photo
+  photo,...finishes
 };
 export const titles={
+  table:'Oiled oak',tread:'Worn tread plate',cast:'Cast concrete',honey:'Honed limestone',
+  absBlack:'Black ABS',saddle:'Saddle leather',
   darkTile:'Pixel weave',rosewood:'Polished rosewood',walnut:'Walnut', steel:'Brushed steel', concrete:'Concrete', slate:'Slate', casing:'Plastic casing',
   leather:'Leather', linen:'Linen', brick:'Brick', creature:'Creature scales', corrosion:'Oxidized steel',
   pixelWood:'Pixel timber', paper:'Retro wallpaper', voxel:'Voxel blocks', photo:'Base image to PBR'

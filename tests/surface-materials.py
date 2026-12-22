@@ -29,7 +29,7 @@ with sync_playwright() as p:
       const ctx=canvas.getContext('2d');
       canvas.width=canvas.height=256;
       const board=document.createElement('canvas');
-      board.width=4*268+12;board.height=4*296+12;
+      board.width=4*268+12;board.height=Math.ceil(Object.keys(studio).length/4)*296+12;
       const c=board.getContext('2d');
       c.fillStyle='#101417';c.fillRect(0,0,board.width,board.height);
       c.font='15px system-ui';c.fillStyle='#effaf8';

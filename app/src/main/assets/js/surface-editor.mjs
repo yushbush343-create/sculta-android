@@ -5,11 +5,12 @@ import {finishFor,physicalNames,physicalStudio} from './surface-physical.mjs';
 import {expandGroup,makeGroup,loadLibrary,storeEntry,referenceImage} from './surface-library.mjs';
 import {weathered} from './surface-weather.mjs';
 import {fieldBinding,geometryMaps} from './surface-fields.mjs';
+import {materialFields} from './surface-patterns.mjs';
 import {shader,channels,node,registry,GraphHistory,describe,freeId} from './surface-graph.mjs';
 import {paletteFromImage,swatches} from './surface-palette.mjs';
 import {SampleLight} from './surface-light.mjs';
 import {SurfaceRenderer} from './surface-renderer.mjs';
-import {driftwood,studio,titles,variation} from './surface-presets.mjs';
+import {driftwood,finishes,studio,titles,variation} from './surface-presets.mjs';
 
 const make=(tag,cls,text)=>{
   const item=document.createElement(tag);
@@ -386,6 +387,8 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   function details(){
     const n=find(selected),d=spec(n);
     inspect.replaceChildren();
+    if(Object.hasOwn(materialFields,n.type))
+      inspect.append(make('small','', 'Separate red for pigment, green for height and blue for finish. Scale and seed are shared across outputs.'));
     if(n.type==='palette'||n.type==='ramp'){
       inspect.append(button('Pick from base',async()=>{
         const target=history.value;
@@ -684,7 +687,8 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
     if(item.type==='group')return add(item);
     history.replace(item);
     selected=item.nodes[0].id;
-    el('channel').value=Object.hasOwn(physicalStudio,selectedItem.slice(1))?'all':'map';
+    el('channel').value=selectedItem.startsWith('@')&&
+      (Object.hasOwn(physicalStudio,selectedItem.slice(1))||Object.hasOwn(finishes,selectedItem.slice(1)))?'all':'map';
     refresh();
     fit();
   };

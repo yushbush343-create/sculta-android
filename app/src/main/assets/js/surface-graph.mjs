@@ -1,4 +1,4 @@
-import {patterns,patternCode} from './surface-patterns.mjs';
+import {patterns,patternCode,materialFields} from './surface-patterns.mjs';
 
 // Graph documents are data. Only this registry can produce shader expressions.
 // Coordinates are top-left, colors are linear inside the graph, scalar fields are unitless.
@@ -45,6 +45,13 @@ export const registry={
   ...Object.fromEntries(Object.entries(patterns).map(([type,[title,freq]])=>[
     type,field(title,{scale:number(freq,1,128,1),seed,wear:number(.55)},
       p=>type+'('+['fract('+p.uv+')',p.scale,p.seed,p.wear].join(',')+')')
+  ])),
+  ...Object.fromEntries(Object.entries(materialFields).map(([type,[title,freq]])=>[
+    type,def(title,'color',coord,{scale:number(freq,1,128,1),seed,wear:number(.55)},
+      p=>'clamp('+type+'('+['fract('+p.uv+')',p.scale,p.seed,p.wear].join(',')+'),0.,1.)')
+  ])),
+  ...Object.fromEntries(['red','green','blue'].map((type,i)=>[
+    type,def('Separate '+type,'scalar',{color:'color'},{color:color('#808080')},p=>p.color+'.'+'rgb'[i])
   ])),
   range:def('Map range','scalar',{a:'scalar'},{a:number(.5),low:number(.2),high:number(.8)},
     p=>'mix('+p.low+','+p.high+',saturate('+p.a+'))'),
@@ -284,6 +291,7 @@ export function shader(g,channel){
   }
   const names=new Map(),lines=[];
   let image=false,pattern=false,fields=false;
+  const functions=new Set();
   for(const n of sorted){
     if(!needed.has(n.id))continue;
     const spec=registry[n.type],args={uv:'st'};
@@ -294,6 +302,7 @@ export function shader(g,channel){
     image||=n.type==='image';
     fields||=!!spec.fields;
     pattern||=Object.hasOwn(patterns,n.type);
+    if(Object.hasOwn(materialFields,n.type))functions.add(materialFields[n.type][2]);
     const type={color:'vec3',scalar:'float',uv:'vec2'}[spec.output];
     lines.push(type+' '+name+'=clamp('+spec.emit(args)+',-65536.0,65536.0);');
   }
@@ -303,7 +312,7 @@ export function shader(g,channel){
     'vec2 d=vec2(1.0/resolution,0.0); vec2 slope=vec2(evaluate(q-d)-evaluate(q+d),evaluate(q+d.yx)-evaluate(q-d.yx));'+
     'vec3 rgb=normalize(vec3(slope*resolution*0.005*'+float(output.params.relief)+',1.0))*0.5+0.5;':
     color?'vec3 rgb=toSRGB(evaluate(q));':'vec3 rgb=vec3(evaluate(q));';
-  return {image,fields,order:[...names.keys()],source:library+(fields?weatherCode:'')+(pattern?patternCode:'')+'\n'+(color?'vec3':'float')+' evaluate(vec2 st){\n'+body+
+  return {image,fields,order:[...names.keys()],source:library+(fields?weatherCode:'')+(pattern?patternCode:'')+[...functions].join('\n')+'\n'+(color?'vec3':'float')+' evaluate(vec2 st){\n'+body+
     '\nvoid main(){vec2 q=(gl_FragCoord.xy+origin)/resolution;'+result+'outPixel=vec4(clamp(rgb,0.0,1.0),1.0);}'};
 }
 

@@ -22,7 +22,7 @@ with sync_playwright() as p:
       const {studio,titles}=await import('./js/surface-presets.mjs');
       const {SampleLight}=await import('./js/surface-light.mjs');
       const scene=new SampleLight(240), sheet=document.createElement('canvas');
-      sheet.width=1000;sheet.height=1100;
+      sheet.width=1000;sheet.height=275*Math.ceil(Object.keys(studio).length/4);
       const ctx=sheet.getContext('2d');
       ctx.fillStyle='#11171a';ctx.fillRect(0,0,1000,1100);
       ctx.font='14px system-ui';ctx.fillStyle='#c9d5d3';
@@ -59,7 +59,7 @@ with sync_playwright() as p:
         ref=Path(os.environ['SCULTA_WOOD_REFERENCE'])
         maps={key:url(ref/('wood-'+suffix+'.jpg')) for key,suffix in
               [('map','diff'),('aoMap','ao'),('normalMap','normal'),('roughnessMap','rough')]}
-        pair=page.evaluate('args=>window.sample(...args)',['Poly Haven · wood_table_001',16,maps,True])
+        pair=page.evaluate('args=>window.sample(...args)',['Poly Haven · wood_table_001',len(page.evaluate('window.items')),maps,True])
         for j,data in enumerate(pair):
             (out/f'reference-{j}.png').write_bytes(base64.b64decode(data.split(',')[1]))
     (out/'lit.png').write_bytes(base64.b64decode(page.evaluate('window.done()')))
