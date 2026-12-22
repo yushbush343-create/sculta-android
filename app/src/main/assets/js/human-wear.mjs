@@ -1,6 +1,7 @@
 // Hair and clothes for generated people: CC0 pieces that ride on three skin points per vertex, so they fit any body.
 import {pinnedPoints,pinnedRows,smoothNormals,wearFile} from './human.mjs';
 import {pointColors} from './human-skin.mjs';
+import {Ray,Triangle,Vector3} from '../vendor/three/build/three.module.js';
 
 // Outer layers first: what lies underneath is pressed flat against the skin it hides.
 const LAYERS=['dress','top','bottom','shoes','hat'],TUCKED=['dress','bottom','top','shoes','hat'],CLEAR=.0035,CELL=.04,REACH=.03;
@@ -206,6 +207,17 @@ export function dressHuman(spec,shape,body,skull){
   }
   // A foot can reach through the sole of its shoe, where no ray from inside finds cloth, so the bottom of it is left out too.
   if(list.some(item=>wearFile(item.id).kind==='shoes'&&!item.damage)) body.rows.forEach((row,i)=>{if(body.positions[3*i+1]<.35*shape.unit) cover.add(row);});
+  // The top of a skirt lies on the skin, which comes through once the two bend a little differently in a pose.
+  for(const part of parts) if(part.id==='skirt'&&!part.item.damage){
+    const {positions:q,outerIndices:ix}=part,scale=shape.unit*10,top=Math.max(...q.filter((_,i)=>i%3===1)),ray=new Ray(),hit=new Vector3();
+    const faces=Array.from({length:ix.length/3},(_,i)=>new Triangle(...[0,1,2].map(k=>new Vector3().fromArray(q,3*ix[3*i+k])))).filter(f=>Math.max(f.a.y,f.b.y,f.c.y)>top-.2*scale);
+    // Cloth straight out from the body's axis, close by.
+    const under=(x,y,z)=>{ray.origin.set(x,y,z);ray.direction.set(x,0,z).normalize();return faces.some(f=>ray.intersectTriangle(f.a,f.b,f.c,false,hit)&&hit.distanceTo(ray.origin)<.03*scale);};
+    body.rows.forEach((row,i)=>{
+      const [x,y,z]=body.positions.subarray(3*i,3*i+3);
+      if(y>top-.15*scale&&Math.abs(x)<.3*scale&&under(x,y,z)&&under(x,y+.01*scale,z)) cover.add(row);
+    });
+  }
   const hidden=[];
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
   clearSkin(parts.filter(p=>p.kind!=='hair'&&p.kind!=='hat'),body,hidden,shape.unit);

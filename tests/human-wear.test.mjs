@@ -6,6 +6,7 @@ import {loadWear,shapePoints,buildHuman,wearFile} from '../app/src/main/assets/j
 import {dressHuman,shownIndices,tear} from '../app/src/main/assets/js/human-wear.mjs';
 import {CATALOGUE} from '../app/src/main/assets/js/human-catalogue.mjs';
 import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
+import {PEOPLE} from '../app/src/main/assets/js/people.mjs';
 
 const cloth=CATALOGUE.filter(i=>['top','bottom','dress','shoes','hat'].includes(i.kind));
 await loadWear(CATALOGUE.map(i=>i.id),readWear);
@@ -161,5 +162,22 @@ test('the shirt inside the overalls stays under the denim',()=>{
   for(const b of [{bodyType:'heavy',heightMeters:1.72},{},{build:{figure:1}},{build:{weight:1}},{build:{muscle:1}}]){
     const {bad,seen}=showsThrough(outfit({...b,wear:[{id:'overalls'}]}).parts[0].positions,index,faces,white);
     assert.ok(seen>100000&&bad<seen*.001,`${JSON.stringify(b)}: white shows through the denim at ${bad} of ${seen} dots`);
+  }
+});
+
+test('no skin is drawn behind the close-fitting top of a skirt, where walking would bring it through',()=>{
+  for(const b of [{...PEOPLE.Student,hair:{}},{build:{figure:1}},{build:{figure:1,weight:1}},{build:{belly:1,seat:1}}]){
+    const {parts:[skirt],body,hidden}=outfit({...b,wear:[{id:'skirt'}]}),faces=[],ix=shownIndices(body.indices,hidden),p=body.positions;
+    for(let i=0;i<skirt.outerIndices.length;i+=3) faces.push(new T.Triangle(...[0,1,2].map(k=>at(skirt.positions,skirt.outerIndices[i+k]))));
+    const top=Math.max(...skirt.positions.filter((_,i)=>i%3===1)),ray=new T.Ray(),hit=new T.Vector3();
+    // Is there cloth straight out from the body's axis, within 2 cm? Skin deeper than that, as in a cleft, cannot come through.
+    const under=q=>{ray.origin.copy(q);ray.direction.set(q.x,0,q.z).normalize();return faces.some(f=>ray.intersectTriangle(f.a,f.b,f.c,false,hit)&&hit.distanceTo(q)<.02);};
+    let bare=0;
+    for(let i=0;i<ix.length;i+=3){
+      const c=new T.Vector3();for(let k=0;k<3;k++) c.add(at(p,ix[i+k]));c.divideScalar(3);
+      // 5 cm and more below the waist: cloth stays in front even 5 cm higher up.
+      if(c.y>top-.1&&Math.abs(c.x)<.3&&under(c)&&under(c.clone().setY(c.y+.05))) bare++;
+    }
+    assert.equal(bare,0,`${JSON.stringify(b)}: ${bare} skin triangles behind the skirt's waist`);
   }
 });
