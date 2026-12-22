@@ -1,4 +1,5 @@
 import {bake,capture,pattern} from './bake.mjs';
+import {brushStamp,visibleProjection} from './texture-brush.mjs';
 import {openSurfaceEditor} from './surface-editor.mjs';
 import {nodeEditor} from './material-nodes.mjs';
 import {layersFor} from './sculpt-layers.mjs';
@@ -26,7 +27,7 @@ function dab(ctx,x,y,r,color=el('scalar').hidden?el('color').value:gray(+el('val
 
 // Flatten each intersecting triangle in its own tangent plane. Map the
 // circular brush through that plane to reach both sides of UV cuts.
-export function project(ctx,g,uv,center,r,size) {
+export function project(ctx,g,uv,center,r,size,visible=null) {
   const p=g.attributes.position, index=g.index;
   const tri=new T.Triangle(), nearest=new T.Vector3();
   for(let i=0;i<index.count;i+=3) {
@@ -34,6 +35,7 @@ export function project(ctx,g,uv,center,r,size) {
     tri.b.fromBufferAttribute(p,index.getX(i+1));
     tri.c.fromBufferAttribute(p,index.getX(i+2));
     if(tri.closestPointToPoint(center,nearest).distanceToSquared(center)>r*r) continue;
+    if(visible&&!visible(nearest,tri.getNormal(new T.Vector3())))continue;
     const x=tri.b.clone().sub(tri.a), w=x.length();
     if(!w) continue;
     x.normalize();
@@ -100,7 +102,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     listen(el('stop'),'click',()=>{cancelled=true;});
     const current=()=>layers[active];
     function close() {
-      if(stroke) finish();
+      if(stroke) finish(true);
       abort.abort();
       if(undo.length||redo.length) view.closedPaint=view.paint;
       view.paint=null;
@@ -245,7 +247,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         preview.fillStyle=(i+Math.floor(i/16))%2?'#ddd':'#555';
         preview.fillRect(i%16*size/16,Math.floor(i/16)*size/16,size/16,size/16);
       }
-      if(el('tool').value!=='paint'||el('check').checked) {
+      if(!['paint','erase'].includes(el('tool').value)||el('check').checked) {
         const marked=new Set(seams);
         for(const [j,faces] of charts.entries()) for(const f of faces) for(let k=0;k<3;k++) {
           const i=f*6+2*k,t=f*6+2*((k+1)%3);
@@ -571,7 +573,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(target===view.canvas) {
         view.raycaster.setFromCamera(new T.Vector2(2*u-1,1-2*v),view.camera);
         hit=view.raycaster.intersectObject(mesh,false)[0];
-        if(!hit?.uv) return;
+        if(!hit?.uv){if(stroke)stroke.center=null;return;}
         u=hit.uv.x; v=hit.uv.y;
       }
       if(target===map){
@@ -607,26 +609,55 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         draw(); return;
       }
       if(!stroke) return;
-      const ctx=current().ctx,r=+el('radius').value,mirror=el('mirror').checked;
-      if(hit && el('projection').value==='surface') {
-        const center=mesh.worldToLocal(hit.point);
-        if(!geometry.boundingSphere) geometry.computeBoundingSphere();
-        const radius=geometry.boundingSphere.radius*r/256;
-        project(ctx,geometry,uv,center,radius,size);
-        if(mirror) { center.x*=-1; project(ctx,geometry,uv,center,radius,size); }
-      } else {
-        const x=u*size,y=v*size;
-        const [a,b]=hit?[x,y]:stroke.last??[x,y];
-        const count=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)*2/r));
-        for(let i=1;i<=count;i++) {
-          const px=a+(x-a)*i/count,py=b+(y-b)*i/count;
-          dab(ctx,px,py,r);
-          if(mirror) dab(ctx,size-px,py,r);
+      if(event.target!==target&&stroke.target!==target)return;
+      const stamp=brushStamp({radius:+el('radius').value,flow:+el('flow').value,
+        pressure:el('pressure').checked,erase:stroke.erase},event);
+      const ctx=current().ctx,r=stamp.radius,mirror=el('mirror').checked;
+      const spacing=+el('spacing').value/100;
+      ctx.save();
+      ctx.globalAlpha=stamp.opacity;
+      ctx.globalCompositeOperation=stamp.erase?'destination-out':'source-over';
+      try{
+        if(hit && el('projection').value==='surface') {
+          const center=mesh.worldToLocal(hit.point);
+          if(!geometry.boundingSphere) geometry.computeBoundingSphere();
+          const radius=geometry.boundingSphere.radius*r/256;
+          const last=stroke.center??center;
+          const steps=Math.max(1,Math.ceil(last.distanceTo(center)/(spacing*radius)));
+          const eye=mesh.worldToLocal(view.camera.getWorldPosition(new T.Vector3()));
+          const seen=el('front').checked?visibleProjection(geometry,eye):null;
+          eye.x=-eye.x;
+          const reflected=mirror&&seen?visibleProjection(geometry,eye):null;
+          // Large jumps can cross a silhouette. Don't draw a chord through the object.
+          for(let i=steps>12?steps:1;i<=steps;i++){
+            const point=last.clone().lerp(center,i/steps);
+            project(ctx,geometry,uv,point,radius,size,seen);
+            if(mirror){point.x*=-1;project(ctx,geometry,uv,point,radius,size,reflected);}
+          }
+          stroke.center=center;
+        } else {
+          const x=u*size,y=v*size;
+          const [a,b]=hit?[x,y]:stroke.last??[x,y];
+          const count=Math.min(512,Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/(spacing*r))));
+          for(let i=1;i<=count;i++) {
+            const px=a+(x-a)*i/count,py=b+(y-b)*i/count;
+            dab(ctx,px,py,r);
+            if(mirror&&Math.abs(px-size*.5)>.01) dab(ctx,size-px,py,r);
+          }
+          stroke.last=[x,y];
         }
-        stroke.last=[x,y];
-      }
+        stroke.touched=true;
+      }finally{ctx.restore();}
       draw();
     }
+    // Releasing a pending capture before the first move can suppress the
+    // lostpointercapture event. Check ownership before committing, too.
+    const checkCapture=e=>{
+      if(stroke?.id===e.pointerId&&!stroke.target.hasPointerCapture(e.pointerId))finish(true);
+    };
+    listen(window,'pointermove',checkCapture);
+    listen(window,'pointerup',checkCapture);
+    listen(window,'blur',e=>{if(e.target===window&&stroke?.id!==undefined)finish(true);});
     for(const target of [map,view.canvas]) {
       listen(target,'pointerdown',event=>{
         if(!uv||pending||el('tool').value==='orbit') return;
@@ -636,15 +667,20 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           close();
           return notify('Mesh or texture changed. Reopen texture editing.',true);
         }
-        if(el('tool').value==='paint') {
+        if(['paint','erase'].includes(el('tool').value)) {
           if(!current().visible) return notify('Show the active layer first.',true);
           target.setPointerCapture(event.pointerId);
-          stroke={id:event.pointerId,before:snapshot()};
+          stroke={id:event.pointerId,target,before:snapshot(),
+            erase:el('tool').value==='erase'||(event.pointerType==='pen'&&!!(event.buttons&32))};
         }
-        sample(event,target);
+        try{sample(event,target);}catch(e){finish(true);notify(e.message,true);}
       });
-      listen(target,'pointermove',e=>{ if(stroke?.id===e.pointerId) sample(e,target); });
-      listen(target,'pointerup',e=>{ if(stroke?.id===e.pointerId) finish(); });
+      listen(target,'pointermove',e=>{
+        if(stroke?.id!==e.pointerId||stroke.target!==target)return;
+        try{sample(e,target);}catch(error){finish(true);notify(error.message,true);}
+      });
+      listen(target,'pointerup',e=>{ if(stroke?.id===e.pointerId) finish(!stroke.touched); });
+      listen(target,'lostpointercapture',e=>{if(stroke?.id===e.pointerId)finish(true);});
       listen(target,'pointercancel',e=>{ if(stroke?.id===e.pointerId) finish(true); });
     }
   };

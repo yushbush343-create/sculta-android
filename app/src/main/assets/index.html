@@ -311,9 +311,16 @@
               <button id="uv-load">Load nodes</button>
               <button id="uv-remove">Remove preset</button>
             </details>
-            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
+            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="erase">Erase</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
             <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
             <label><input type="checkbox" id="uv-check"> Checker</label>
+            <details id="uv-brush">
+              <summary>Paint brush settings</summary>
+              <label>Flow <input id="uv-flow" type="range" min="1" max="100" value="100"></label>
+              <label>Spacing (% of radius) <input id="uv-spacing" type="range" min="10" max="100" value="50"></label>
+              <label><input type="checkbox" id="uv-pressure" checked> Pen pressure controls size and flow</label>
+              <label><input type="checkbox" id="uv-front" checked> Skip hidden and back-facing surfaces</label>
+            </details>
             <label>Atlas view<select id="uv-tile"><option value="all">Full map</option><option value="0">Top left</option><option value="1">Top right</option><option value="2">Bottom left</option><option value="3">Bottom right</option></select></label>
             <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
             <div class="sculpt-actions">

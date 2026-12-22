@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**12/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**13/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -39,7 +39,7 @@ Support adjustable parameters, deterministic seeds, reusable presets and resolut
 ### C. Smart materials and texture painting
 - [x] ~~Phase 13 — Substance Painter-style smart material architecture.~~ Serialize editable stacks with explicit mesh inputs, dependencies and invalidation after topology edits.
 - [x] ~~Phase 14 — Geometry-aware dirt, rust, scratches, edge wear and weathering.~~ Validate spatial response to curvature, orientation and AO on both recessed and exposed surfaces.
-- [ ] Phase 15 — Texture painting, projection painting and brush controls. Test brush pressure, falloff, seam projection, occlusion, cancellation and stroke replay.
+- [x] ~~Phase 15 — Texture painting, projection painting and brush controls.~~ Test brush pressure, falloff, seam projection, occlusion, cancellation and stroke replay.
 - [ ] Phase 16 — Texture layers, groups, blending modes and masks. Check group order, blend arithmetic, alpha, masks, undo, save and reload against pixel fixtures.
 - [ ] Phase 17 — Procedural masks, generators and non-destructive filters. Edit and reorder procedural masks and reversible filters without altering source pixels.
 - [ ] Phase 18 — Multi-channel painting and material editing. Paint synchronized channels and verify independent color spaces, undo and persistence.
@@ -163,6 +163,14 @@ The following links pin the material reviewed. These are screening results. GPL 
 * `node --test tests/surface-fields.test.mjs` covered an exposed panel, flipped panel, sharp box edge, occluded strip, stale mesh, abort, overlap rejection and stack serialization. The first slope pass incorrectly inherited already-dilated alpha. Rebuilding coverage fixed the two-texel orientation border. `python tests/surface-graph-gpu.py` compiled 47 operations and verified that changing geometry alone more than doubled integrated response in each of the five designated mask tests. `npm run check` passed 1,028/1,028, no skips.
 * `python tests/surface-weather.py` applied the graph to an unwrapped box through 390×844 touch Chromium. Cancel left pixels unchanged. Undo, redo and project reopen matched exactly, including recomputed preview and the edited dust parameter. Visual inspection showed a dusty upper face, bright worn edges, patchy rust and fine scores. `blender -b -t 2 --python-exit-code 1 --python tests/surface-weather-blender.py` confirmed linked PBR inputs and brighter top triangle center RGB means 0.514/0.601 versus 0.311/0.331 on the underside. No general weathering realism claim follows from the box.
 * Limits include unsigned curvature, object-only occlusion, constant world up, one target, one UV tile and a 256² geometry mask. Scratches and corrosion grain follow UVs and can change direction across cuts. The studio sphere is a map inspection view. Confirm placement on the actual object. Neither this graph nor the palette picker is included in QA 46.
+
+### Projection brushes and interruption recovery
+
+* **Paint brush settings** adds flow, spacing, optional pen response and camera visibility to existing radius, hardness, local mirror and seam-aware projection. Erase removes the active layer's alpha. An eraser button on a pen also subtracts. Zero and unavailable pressure default to full size. Touch and mouse stay independent of pressure.
+* The optional visibility filter reuses a local-space triangle tree. It checks the nearest stamp point on each candidate face against the camera ray and rejects rear faces and nearer blockers. The legacy sphere projection remains selectable. This is a per-face visibility approximation. It cannot mask every texel on a partly obscured triangle. Spacing interpolates up to 12 surface steps and avoids long chords through the model.
+* A window capture listener initially treated a brush input losing focus as the window losing focus. The strengthened first-stamp test caught this. Limit blur cancellation to the window itself and check pending capture ownership on movement and release, including when the browser emits no lost-capture event. Closing during a stroke restores the pre-stroke pixels.
+* `python tests/texture-brush-touch.py` reproduced missing pen response and lost-capture residue. After correction, Chromium pen input at 0.25 and 1 produced center RGB (250,205,212) and (237,56,86) on white. Radius, rollback, eraser and undo passed. A front-facing layer 0.02 behind another received zero projected texels. `python tests/pbr-touch.py` with isolated output confirmed both sides of a UV seam were painted, five secondary channels reopened and GLB packed G/B bytes 55/196.
+* `npm run check` passed 1,030/1,030, no skips. No physical stylus verification.
 
 ## Production gates
 
