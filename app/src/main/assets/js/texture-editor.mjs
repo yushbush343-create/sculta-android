@@ -1,3 +1,4 @@
+import {sharpSeams,correctUV,uvReport} from './uv-quality.mjs';
 import {bake,capture,pattern} from './bake.mjs';
 import {layerSettings,stackChange,undoStack,checkGroups} from './texture-stack.mjs';
 import {compositor} from './texture-composite.mjs';
@@ -538,7 +539,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(!action||stroke||pending) return;
       try {
         if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
-        if(action==='unwrap' || (!uv && action==='existing')) {
+        if(['unwrap','correct'].includes(action) || (!uv && action==='existing')) {
           await protectScene();
           if(abort.signal.aborted || geometry!==mesh.geometry || stroke) return;
         }
@@ -561,6 +562,18 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           const layout=unwrap(geometry,seams,false,size);
           charts=layout.charts; selected=0;
           return install(layout.uv);
+        }
+        if(action==='sharp'||action==='clear-seams'){
+          seams=action==='sharp'?sharpSeams(geometry,+el('angle').value,seams):[];
+          draw(); save(); return;
+        }
+        if(action==='correct'||action==='quality'){
+          if(action==='correct')install(correctUV(geometry,uv,charts,size));
+          const r=uvReport(geometry,uv,charts,size);
+          el('scan').textContent=(r.coverage*100).toFixed(1)+'% summed area · '+r.overlaps+' overlaps · '+
+            r.stretch.toFixed(2)+'× peak stretch · '+r.padding.toFixed(1)+' px border · '+
+            r.minDensity.toFixed(1)+'–'+r.maxDensity.toFixed(1)+' px per unit';
+          return;
         }
         if(action==='scan'){
           el('scan').textContent='Overlapping triangle pairs · '+overlaps(uv);

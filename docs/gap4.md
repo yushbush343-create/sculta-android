@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**16/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**18/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -10,7 +10,7 @@
 - [x] ~~🔴 Substance Painter-style smart materials.~~ (static single-tile surfaces with reapplication)
 - [ ] 🟠 Advanced texture baking.
 - [x] ~~🟠 Texture layers, blending modes and masks.~~
-- [ ] 🟠 Automatic UV unwrapping and island packing.
+- [x] ~~🟠 Automatic UV unwrapping and island packing.~~ (static texture-editor scope)
 - [ ] 🟠 Realistic skin, hair, glass and fabric shaders.
 - [ ] 🟠 High-resolution texture memory management.
 
@@ -47,8 +47,8 @@ Support adjustable parameters, deterministic seeds, reusable presets and resolut
 Smart materials must react to geometry, curvature, orientation and ambient occlusion. Random noise overlays alone are not realistic weathering.
 
 ### D. UVs, UDIM and texture baking
-- [ ] Phase 19 — Automatic UV unwrapping and seam management. Test seam add/remove, unwrap quality, shared geometry contract and subdivision retention.
-- [ ] Phase 20 — UV island packing, texel density and distortion correction. Measure utilization, overlap, padding, density and stretch on irregular meshes.
+- [x] ~~Phase 19 — Automatic UV unwrapping and seam management.~~ Test seam add/remove, unwrap quality, shared geometry contract and subdivision retention.
+- [x] ~~Phase 20 — UV island packing, texel density and distortion correction.~~ Measure utilization, overlap, padding, density and stretch on irregular meshes.
 - [ ] Phase 21 — UDIM and multi-tile texture workflows. Edit, save and reopen multiple real tiles, preserve source UVs and compare atlas and split exports.
 - [ ] Phase 22 — Normal, ambient occlusion, curvature, position and thickness baking. Compare all five fields against known shapes, verify tangent convention and edge padding.
 - [ ] Phase 23 — High-poly to low-poly texture baking. Check correspondence, high-to-low detail and missing hits on aligned and offset pairs.
@@ -180,6 +180,14 @@ The following links pin the material reviewed. These are screening results. GPL 
 * **Paint brush settings** in Base color can link any combination of roughness, metalness, AO, normal and emission. All channels use the same footprint and one history command. Hidden destination layers are rejected. The secondary composites refresh on release. Project layers carry the resulting pixels. Link controls are editing preferences.
 * `python tests/texture-stack-touch.py` exercised a 390×844 layer stack, opacity of a group with two overlapping opaque marks, deletion/reorder undo, painted mask reopen, generated mask inversion, saturation removal and exact pixel restoration. The inspected panel fit the mobile viewport. `python tests/texture-linked-touch.py` verified six-channel painting, single undo/redo, GLB and project reload. Center bytes were RGB 237/56/86, roughness 61, metalness 184, AO 131, normal 128/192/238 and emission 255/141/55. Pen, closed history, smart materials, reference and shader touch regressions also passed.
 * `npm run check` passed 1,032/1,032, zero skips. The legacy PBR workflow preserved packed RGB 0/55/196 and the high-to-low bake passed independent Blender checks again. Repeat the clean QA build above with version 47. All 79 tasks ran, 6 JVM tests passed, and 171 assets matched in both variants. The verified QA 47 debug APK has SHA-256 `3ffe3d95b5d4091a7c8f2d28bbffe1744472b81fc2f6dbc6df018db0d904bf8f`. Unsigned release SHA-256 `4650e197b3087cfc7f7220897bf01099e00f2a8530a4bcb5d5028db19bcce1ff`. No Studio or physical Android run.
+
+### 19–20 · Static indexed UV editing and independent comparison
+
+* In UV / PBR Paint, choose a layout, then Seams and UV quality. Mark sharp edges by angle in local coordinates, toggle cuts manually or clear them, then unwrap. Existing authored cuts survive automatic marking. Measure layout reports summed UV area, overlap pairs, worst singular value ratio, outer border and density. Correct stretch + pack fits a positive-determinant transform to the area-weighted surface metric per island, rejects a worse peak or mean and normalizes density. It tries edge-aligned and mixed horizontal and vertical shelves with the existing two-pixel padding. Same UV changes as other packing commands apply to painted textures. Unwrap before painting.
+* The original UV helper, shared viewport, subdivision, AO and character implementations remain unmodified. Against Gap 3 at 76e4299 the optional projection argument is not needed. The adapter uses the four-argument unwrap, positional edge IDs and per-corner installUV contract. The static editor's 30k triangle and overlap work limits remain. Extreme charts may need another cut. This corrects affine shear and scale, not arbitrary intrinsic curvature. No claim about live Gap 3 character workflows.
+* Reference driver uses upstream xatlas.h and xatlas.cpp at the MIT revision in the registry, outside the APK. Compile with `g++ -std=c++11 -O2 -pthread -I"$ATLAS" scripts/gap4/xatlas-reference.cpp "$ATLAS/xatlas.cpp" -o /tmp/atlas-check` then `node scripts/gap4/uv-compare.mjs /tmp/atlas-check`. Its chart/pack separation informed the comparison. It can rotate charts and optimize irregular shapes but estimates resolution. Sculta needs an exact square and preservation of artist seams. Same indexed positions, target 512, padding parameter 2. Coverage is triangle area divided by actual output area. Box (3×2×1 rotated 0.44 rad) 53.44% original → 59.22% with uniform orientations → 83.92% mixed, peak stretch 1.1053 → 1.000001 or less. xatlas 81.00% at 506×490, 1.0070. Rotated L 37.71% → 73.83% vs xatlas 74.71% at 517². Zero overlaps throughout. Node warm median over 20 after one warmup 0.75/0.24 ms, xatlas single native invocation 15.46/13.49 ms including initialization. Different startup conditions preclude a speed ranking. These two fixtures do not establish general packing superiority.
+* `node --test tests/uv-quality.test.mjs` 4/4 including mirrored shear, seam removal, 6 charts after subdivision, preserved area, zero overlaps and collapsed input refusal. `python tests/uv-quality-touch.py` on touch Chromium saved and reopened the identical six-island wireframe with all 12 sharp edges. Inspected the red perimeter cuts and uncut diagonals. `blender -b -t 2 --python-exit-code 1 --python tests/uv-quality-blender.py` on its GLB measured 79.9434% coverage at 256², 2 px border, 48.79999–48.80001 px/unit. Layer-stack and linked paint editor checks passed. `npm run check` 1,036/1,036 with no skips.
+
 
 ## Production gates
 

@@ -277,6 +277,17 @@
               <button data-uv="density">Inspect density</button>
               <button data-uv="scan">Check overlaps</button>
             </div>
+            <details>
+              <summary>Seams and UV quality</summary>
+              <label>Edge angle (°)<input id="uv-angle" type="number" min="1" max="180" value="55"></label>
+              <div class="sculpt-actions">
+                <button data-uv="sharp">Mark sharp edges</button>
+                <button data-uv="clear-seams">Clear seams</button>
+                <button data-uv="quality">Measure layout</button>
+                <button data-uv="correct">Correct stretch + pack</button>
+              </div>
+              <small>Mark edges before unwrapping. Correct stretch keeps island cuts and balances scale. Changing UVs moves painted textures.</small>
+            </details>
             <p id="uv-info" role="status">Unwrap a static mesh or use its existing UV map.</p>
             <p id="uv-scan" role="status"></p>
             <label>Paint channel <select id="uv-channel" disabled>
