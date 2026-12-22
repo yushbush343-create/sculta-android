@@ -2,7 +2,7 @@ import {readWear} from './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
-import {loadWear,shapePoints,buildHuman} from '../app/src/main/assets/js/human.mjs';
+import {loadWear,shapePoints,buildHuman,wearFile} from '../app/src/main/assets/js/human.mjs';
 import {dressHuman,shownIndices,tear} from '../app/src/main/assets/js/human-wear.mjs';
 import {CATALOGUE} from '../app/src/main/assets/js/human-catalogue.mjs';
 import {BODY_TYPES} from '../app/src/main/assets/js/anatomy.mjs';
@@ -131,5 +131,35 @@ test('no foot shows under the shoes',()=>{
   for(const {id} of cloth.filter(i=>i.kind==='shoes')) for(const figure of [-.9,.9]){
     const {body,hidden}=outfit({wear:[{id}],build:{figure}}),lowest=Math.min(...[...new Set(shownIndices(body.indices,hidden))].map(i=>body.positions[3*i+1]));
     assert.ok(lowest>.025,`${id} at ${figure}: skin ${(lowest*1000).toFixed(0)} mm above the floor shows`);
+  }
+});
+
+// Looking from eight sides, 2 mm to a dot: a shirt dot with denim less than 3 cm behind it is the shirt showing through.
+function showsThrough(P,index,faces,white){
+  let bad=0,seen=0;
+  for(let a=0;a<8;a++){
+    const cos=Math.cos(a*Math.PI/4),sin=Math.sin(a*Math.PI/4),near=[new Map(),new Map()];
+    for(let t=0;t<index.length/3;t++){
+      const v=[0,1,2].map(k=>index[3*t+k]),layer=v.every(white)?0:t<faces&&!v.some(white)?1:-1;
+      if(layer<0) continue;
+      const [A,B,C]=v.map(i=>[(P[3*i]*cos-P[3*i+2]*sin)/.002,P[3*i+1]/.002,P[3*i]*sin+P[3*i+2]*cos]),det=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);
+      if(!det) continue;
+      for(let x=Math.ceil(Math.min(A[0],B[0],C[0]));x<=Math.max(A[0],B[0],C[0]);x++) for(let y=Math.ceil(Math.min(A[1],B[1],C[1]));y<=Math.max(A[1],B[1],C[1]);y++){
+        const i=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/det,j=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/det;
+        if(i<0||j<0||i+j>1) continue;
+        const key=x+','+y,z=i*A[2]+j*B[2]+(1-i-j)*C[2];
+        if(!(near[layer].get(key)>=z)) near[layer].set(key,z);
+      }
+    }
+    for(const [key,z] of near[1]){seen++;const gap=near[0].get(key)-z;if(gap>0&&gap<.03) bad++;}
+  }
+  return {bad,seen};
+}
+
+test('the shirt inside the overalls stays under the denim',()=>{
+  const {arrays:{color,index},faces}=wearFile('overalls'),white=v=>color[3*v]>150;
+  for(const b of [{bodyType:'heavy',heightMeters:1.72},{},{build:{figure:1}},{build:{weight:1}},{build:{muscle:1}}]){
+    const {bad,seen}=showsThrough(outfit({...b,wear:[{id:'overalls'}]}).parts[0].positions,index,faces,white);
+    assert.ok(seen>100000&&bad<seen*.001,`${JSON.stringify(b)}: white shows through the denim at ${bad} of ${seen} dots`);
   }
 });

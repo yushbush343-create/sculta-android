@@ -104,35 +104,59 @@ function under(above,p,clear){
   return best??[0,0,0];
 }
 
+// Move cloth faces that lie behind a point, or less than `clear` in front of it, along the point's direction.
+// Only faces turned `side` to the direction move: 1 the same way, -1 against it, by at least the cosine `least`.
+function push(part,ix,points,side,least,clear,depth,count){
+  const q=part.positions,cells=new Map(),rise=new Map(),key=i=>`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`;
+  const dot=(x,y)=>x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
+  for(let t=0;t<ix.length;t+=3){
+    const corners=[ix[t],ix[t+1],ix[t+2]],c=corners.map(i=>[q[3*i],q[3*i+1],q[3*i+2]]),low=[0,1,2].map(k=>Math.floor((Math.min(c[0][k],c[1][k],c[2][k])-depth)/CELL)),high=[0,1,2].map(k=>Math.floor((Math.max(c[0][k],c[1][k],c[2][k])+depth)/CELL));
+    const a=c[0],u=c[1].map((x,k)=>x-a[k]),w=c[2].map((x,k)=>x-a[k]),face=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...face);
+    if(l<1e-12) continue;
+    const f={corners,a,u,w,face,l,uu:dot(u,u),ww:dot(w,w),uw:dot(u,w)};
+    for(let x=low[0];x<=high[0];x++) for(let y=low[1];y<=high[1];y++) for(let z=low[2];z<=high[2];z++){const k=`${x},${y},${z}`;if(!cells.has(k)) cells.set(k,[]);cells.get(k).push(f);}
+  }
+  for(const [o,n] of points){
+    for(const {corners,a,u,w,face,l,uu,ww,uw} of cells.get(o.map(x=>Math.floor(x/CELL)).join())??[]){
+      if(side*dot(face,n)<least*l) continue;
+      // Where the line along the direction meets this face.
+      const d=[o[0]-a[0],o[1]-a[1],o[2]-a[2]],s=dot(d,face)/dot(n,face),up=clear+s;
+      if(!(up>0&&up<=depth+clear)) continue;
+      const h=d.map((x,k)=>x-s*n[k]),det=uu*ww-uw*uw;
+      const i=(ww*dot(h,u)-uw*dot(h,w))/det,j=(uu*dot(h,w)-uw*dot(h,u))/det;
+      if(i<-.01||j<-.01||i+j>1.01) continue;
+      // Each demand adds only what the moves so far do not give along this direction.
+      for(const corner of corners){const k=key(corner),m=rise.get(k)??[0,0,0],more=up-dot(m,n);if(more>0) rise.set(k,m.map((x,c)=>x+more*n[c]));}
+    }
+  }
+  if(!rise.size) return;
+  const moves=Array.from({length:count},(_,i)=>rise.get(key(i)));
+  moves.forEach((m,i)=>{if(m) for(let c=0;c<3;c++) q[3*i+c]+=m[c];});
+  part.normals=smoothNormals(q,part.indices);
+}
+
 // Cloth only clears the skin at its own points, so a coarse face, or a layer sunk under another, can let skin through.
 // Push those faces out again from every skin point that shows.
 function clearSkin(parts,body,hidden,unit){
-  const {positions:p,normals}=body,scale=unit*10,clear=.001*scale,depth=.015*scale,skin=[...new Set(shownIndices(body.indices,hidden))];
-  for(let pass=0;pass<2;pass++) for(const part of parts){
-    const q=part.positions,ix=part.outerIndices,cells=new Map(),rise=new Map(),key=i=>`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`;
-    for(let t=0;t<ix.length;t+=3){
-      const c=[0,1,2].map(k=>[0,1,2].map(a=>q[3*ix[t+a]+k])),low=c.map(v=>Math.floor((Math.min(...v)-depth)/CELL)),high=c.map(v=>Math.floor((Math.max(...v)+depth)/CELL));
-      for(let x=low[0];x<=high[0];x++) for(let y=low[1];y<=high[1];y++) for(let z=low[2];z<=high[2];z++){const k=`${x},${y},${z}`;if(!cells.has(k)) cells.set(k,[]);cells.get(k).push(t);}
+  const {positions:p,normals}=body,scale=unit*10,skin=[...new Set(shownIndices(body.indices,hidden))];
+  const points=skin.map(v=>[[p[3*v],p[3*v+1],p[3*v+2]],[normals[3*v],normals[3*v+1],normals[3*v+2]]]);
+  for(let pass=0;pass<2;pass++) for(const part of parts) push(part,part.outerIndices,points,1,.5,.001*scale,.015*scale,part.outer);
+}
+
+// The overalls file holds two layers, white shirt and denim, which the asset and the pushes off the skin let cross.
+// Sink the shirt a little under the denim; the skin below both is left out, so nothing else can show.
+function tuckShirt(part,color,unit){
+  const {positions:q,indices}=part,front=part.outerIndices.length,white=i=>color[3*indices[i]]>150,scale=unit*10,points=[],shirt=[],lining=[];
+  for(let i=0;i<indices.length;i+=3){
+    if(white(i)&&white(i+1)&&white(i+2)) (i<front?shirt:lining).push(indices[i],indices[i+1],indices[i+2]);
+    else if(i<front){
+      const [a,b,c]=[0,1,2].map(k=>[0,1,2].map(c=>q[3*indices[i+k]+c])),u=b.map((v,k)=>v-a[k]),w=c.map((v,k)=>v-a[k]),n=[u[2]*w[1]-u[1]*w[2],u[0]*w[2]-u[2]*w[0],u[1]*w[0]-u[0]*w[1]],l=Math.hypot(...n)||1;
+      for(const [x,y,z] of [[1,1,1],[8,1,1],[1,8,1],[1,1,8],[9,9,2],[2,9,9],[9,2,9]]) points.push([a.map((v,k)=>(v*x+b[k]*y+c[k]*z)/(x+y+z)),n.map(v=>v/l)]);
     }
-    for(const v of skin){
-      const n=[normals[3*v],normals[3*v+1],normals[3*v+2]],o=[0,1,2].map(c=>p[3*v+c]);
-      for(const t of cells.get(o.map(x=>Math.floor(x/CELL)).join())??[]){
-        const [a,b,c]=[0,1,2].map(k=>ix[t+k]),u=[0,1,2].map(k=>q[3*b+k]-q[3*a+k]),w=[0,1,2].map(k=>q[3*c+k]-q[3*a+k]);
-        const face=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...face),dot=(x,y)=>x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
-        if(l<1e-12||dot(face,n)<.5*l) continue; // only cloth that faces the same way as the skin
-        // Where the line along the skin normal meets this face.
-        const d=[0,1,2].map(k=>o[k]-q[3*a+k]),s=dot(d,face)/dot(n,face),h=d.map((x,k)=>x-s*n[k]),uu=dot(u,u),ww=dot(w,w),uw=dot(u,w),det=uu*ww-uw*uw;
-        const i=(ww*dot(h,u)-uw*dot(h,w))/det,j=(uu*dot(h,w)-uw*dot(h,u))/det,up=clear+s;
-        if(i<-.01||j<-.01||i+j>1.01||up<=0||up>depth+clear) continue;
-        // Each demand adds only what the moves so far do not give along this normal.
-        for(const corner of [a,b,c]){const k=key(corner),m=rise.get(k)??[0,0,0],more=up-dot(m,n);if(more>0) rise.set(k,m.map((x,c)=>x+more*n[c]));}
-      }
-    }
-    if(!rise.size) continue;
-    const moves=Array.from({length:part.outer},(_,i)=>rise.get(key(i)));
-    moves.forEach((m,i)=>{if(m) for(let c=0;c<3;c++) q[3*i+c]+=m[c];});
-    part.normals=smoothNormals(q,part.indices);
   }
+  // Only the torso has two layers. The cloth is drawn from both sides, so the lining, which faces inwards, sinks too.
+  const low=Math.min(...shirt.map(i=>q[3*i+1]))-.04*scale,torso=points.filter(([o])=>o[1]>low);
+  for(const [ix,side] of [[shirt,-1],[lining,1]]) push(part,ix,torso,side,.2,.003*scale,.025*scale,q.length/3);
 }
 
 export function pressHair(hair,hat,center){
@@ -185,6 +209,7 @@ export function dressHuman(spec,shape,body,skull){
   const hidden=[];
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
   clearSkin(parts.filter(p=>p.kind!=='hair'&&p.kind!=='hat'),body,hidden,shape.unit);
+  for(const part of parts) if(part.id==='overalls') tuckShirt(part,wearFile(part.id).arrays.color,shape.unit);
   return {parts,hidden,cover};
 }
 export function shownIndices(indices,hidden){
