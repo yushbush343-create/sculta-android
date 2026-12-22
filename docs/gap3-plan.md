@@ -57,7 +57,7 @@
 - **G3.30.** Emulator, phone and Roblox Studio have never been run. The release APK needs signing with the owner's keystore (`scripts/sign-release.sh`).
 - **G3.28.** Done in [interop.md](interop.md). Roblox statements are from its documentation; import into Studio to confirm them.
 - Smaller open points: no control brings covered skin back after undressing; the voxel quad cage refuses generated people; forearms touch past about 120 degrees on heavy bodies; creature tails and tentacles do not swing while posing by hand.
-- Suites: `npm run check`; `python3 tests/<name>-touch.py` with `CHROMIUM` set, or with the Chromium that Playwright installs; `glb-import-touch.py` takes the GLB that `export-roundtrip.py <dir>` writes, then `--multi`; `tests/person-blender.py`, `tests/person-face-blender.py` and `tests/monster-blender.py` read what the person-generator, walk, person-face and monster touch suites leave in `SCULTA_OUT`.
+- Suites: `npm run check`; `python3 tests/<name>-touch.py` with `CHROMIUM` set, or with the Chromium that Playwright installs; `glb-import-touch.py` takes the GLB that `export-roundtrip.py <dir>` writes, then `--multi`; `tests/person-blender.py`, `tests/person-face-blender.py` and `tests/monster-blender.py` read what the person-generator, walk, person-face and monster touch suites leave in `SCULTA_OUT`. `tests/outfit-export-blender.py` reads what `outfit-export-touch.py` leaves there, and `tests/wardrobe-blender.py` runs after `wardrobe-touch.py`.
 
 ## What to watch
 
