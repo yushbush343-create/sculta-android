@@ -62,7 +62,7 @@ One fault was made and fixed the same day: the tangent export also reached the m
 | Check | Result |
 |---|---|
 | `npm run check` | 1,109/1,109 |
-| `tests/*-touch.py`, Chromium at 390 x 844, software rendering | all 55 pass; `character-refine-touch` after the fix above, and the export suites were run again after it |
+| `tests/*-touch.py`, Chromium at 390 x 844, software rendering | all 56 pass; `character-refine-touch` after the fix above, and the export suites were run again after it |
 | Blender 5.3.1: person, person-face, monster, vessel, export | pass; `export-blender.py` now reads Blender 5's layered actions, same assertions |
 | Rust (core, lang, CLI, MCP, server, print), unchanged code | 458/458 |
 | Android unit tests | 6/6 |
