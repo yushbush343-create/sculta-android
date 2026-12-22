@@ -122,6 +122,39 @@ export function tintPixels(data,tint,label='Color'){
   for(let q=0;q<data.length;q+=4){const k=times[data[q]];out[q]=byte(rgb[0]*k);out[q+1]=byte(rgb[1]*k);out[q+2]=byte(rgb[2]*k);out[q+3]=data[q+3];}
   return out;
 }
+// One value from a square of 2r+1, taken across and then down, with the edge repeated.
+function square(src,width,height,r,pick){
+  let from=src;
+  for(const [lines,length,next,step] of [[height,width,width,1],[width,height,1,width]]){
+    const to=new Float32Array(from.length),line=new Float32Array(length+2*r);
+    for(let l=0;l<lines;l++){
+      for(let i=0;i<line.length;i++) line[i]=from[l*next+clamp(i-r,0,length-1)*step];
+      pick(line,to,l*next,step,length,2*r+1);
+    }
+    from=to;
+  }
+  return from;
+}
+const mean=(line,to,at,step,length,w)=>{let sum=0;for(let i=0;i<w-1;i++) sum+=line[i];for(let i=0;i<length;i++){sum+=line[i+w-1];to[at+i*step]=sum/w;sum-=line[i];}};
+const least=(line,to,at,step,length,w)=>{for(let i=0;i<length;i++){let v=line[i];for(let k=1;k<w;k++) v=Math.min(v,line[i+k]);to[at+i*step]=v;}};
+const most=(line,to,at,step,length,w)=>{for(let i=0;i<length;i++){let v=line[i];for(let k=1;k<w;k++) v=Math.max(v,line[i+k]);to[at+i*step]=v;}};
+// The photographed hairstyles keep single wisps and the light of the studio. The alpha test turns the first into ragged
+// pixels at the hairline, and light hair shows the second as patches of dirt.
+export function evenHair(data,width){
+  const height=data.length/4/width,out=new Uint8ClampedArray(data),r=Math.max(1,Math.round(Math.max(width,height)/256));
+  const alpha=new Float32Array(width*height),lit=alpha.slice(),tones=new Uint32Array(256);let kept=0;
+  for(let i=0;i<alpha.length;i++){alpha[i]=data[4*i+3];lit[i]=data[4*i]*alpha[i];if(alpha[i]>=89){tones[data[4*i]]++;kept++;}}
+  let median=0;for(let seen=tones[0];seen<kept/2;) seen+=tones[++median];
+  // Shrinking and growing again drops what is thinner than the square and never paints where there was no hair.
+  const open=square(square(alpha,width,height,r,least),width,height,r,most);
+  const soft=map=>square(square(map,width,height,8*r,mean),width,height,8*r,mean),wide=soft(alpha),shade=soft(lit);
+  for(let i=0,q=0;i<alpha.length;i++,q+=4){
+    const low=wide[i]>.5?shade[i]/wide[i]:median;
+    out[q]=out[q+1]=out[q+2]=data[q]+.8*Math.max(0,median-low);
+    out[q+3]=open[i];
+  }
+  return out;
+}
 // Brows on the left half in the hair colour, lashes on the right half.
 export function facePixels({brow,lash,size},{hairColor='#2b211a',lashColor='#0b0908'}={}){
   const color=new Uint8ClampedArray(size*size*8),tints=[colour(hairColor,'Brow color').map(v=>v*.62),colour(lashColor,'Lash color')];
@@ -175,7 +208,7 @@ export async function humanTextures(spec,parts){
   out.Teeth={map:paper(mouthPixels(pixels('mouth'),spec.mouth),1024)};
   out.Lashes={map:paper(facePixels({brow:pixels(brow),lash:pixels(lash),size:256},{hairColor:spec.brow?.color??hairColor}).color,512)};
   for(const {name,texture:t} of mapped){
-    const {data,width}=got.get(t.id),map=t.tint?tintPixels(data,t.tint):data,normal=got.get(t.id+'-n');
+    const sheet=got.get(t.id),{width}=sheet,data=name==='Hair'&&t.id!=='hair-strands'?evenHair(sheet.data,width):sheet.data,map=t.tint?tintPixels(data,t.tint):data,normal=got.get(t.id+'-n');
     out[name]={map:paper(t.finish?t.finish(map,width):map,width),...(normal?{normal:paper(normal.data,normal.width)}:{})};
   }
   return out;
