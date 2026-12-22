@@ -49,6 +49,10 @@ export const registry={
     p=>'round(saturate('+p.a+')*('+p.levels+'-1.0))/('+p.levels+'-1.0)'),
   luminance:def('Luminance','scalar',{color:'color'},{color:color('#808080')},
     p=>'dot('+p.color+',vec3(0.2126,0.7152,0.0722))'),
+  palette:def('Palette','color',{factor:'scalar'},
+    {factor:number(.5),dark:color('#17212d'),shadow:color('#3e5266'),middle:color('#687c88'),
+      highlight:color('#c5a375'),light:color('#f0e8c8'),steps:number(0,0,1,1)},
+    p=>'palette('+[p.factor,p.dark,p.shadow,p.middle,p.highlight,p.light,p.steps].join(',')+')'),
   ramp:def('Color ramp','color',{factor:'scalar'},{low:color('#27151d'),high:color('#edbb78'),factor:number(.5)},
     p=>'mix('+p.low+','+p.high+',saturate('+p.factor+'))'),
   mix:def('Mix colors','color',{a:'color',b:'color',factor:'scalar'},
@@ -295,6 +299,14 @@ uniform vec2 origin;
 uniform sampler2D photo;
 float saturate(float a){return clamp(a,0.,1.);}
 float safeDiv(float a,float b){return abs(b)<0.00001?0.:a/b;}
+vec3 palette(float f,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e,float steps){
+  float t=saturate(f)*4.;
+  if(steps>.5)t=floor(t+.5);
+  if(t<1.)return mix(a,b,t);
+  if(t<2.)return mix(b,c,t-1.);
+  if(t<3.)return mix(c,d,t-2.);
+  return mix(d,e,t-3.);
+}
 vec3 toSRGB(vec3 c){
   c=clamp(c,0.,1.);
   return mix(1.055*pow(c,vec3(1./2.4))-.055,12.92*c,lessThanEqual(c,vec3(.0031308)));

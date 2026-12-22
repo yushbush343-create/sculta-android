@@ -1,5 +1,6 @@
 import {expandGroup,makeGroup,loadLibrary,storeEntry,referenceImage} from './surface-library.mjs';
 import {channels,node,registry,GraphHistory,describe,freeId} from './surface-graph.mjs';
+import {paletteFromImage,swatches} from './surface-palette.mjs';
 import {SampleLight} from './surface-light.mjs';
 import {SurfaceRenderer} from './surface-renderer.mjs';
 import {driftwood,studio,titles,variation} from './surface-presets.mjs';
@@ -250,6 +251,22 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
   function details(){
     const n=find(selected),d=spec(n);
     inspect.replaceChildren();
+    if(n.type==='palette'||n.type==='ramp'){
+      inspect.append(button('Pick from base',async()=>{
+        const target=history.value;
+        try{
+          reference??=referenceImage(base,photo);
+          const colors=paletteFromImage((await reference).image);
+          if(!dialog.open||job||target!==history.value||selected!==n.id)return;
+          const next=structuredClone(target);
+          const params=next.nodes.find(m=>m.id===n.id).params;
+          if(n.type==='ramp'){params.low=colors[0];params.high=colors[4];}
+          else swatches.forEach((key,i)=>params[key]=colors[i]);
+          history.replace(next);
+          refresh();
+        }catch(e){fail(e);}
+      }));
+    }
     if(n.type==='image'){
       inspect.append('Samples a frozen copy of Base color. Import an image as Base color before opening the graph.');
     }
@@ -280,7 +297,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
       if(typeof field.value==='string')input.type='color';
       else Object.assign(input,{type:'number',min:field.min,max:field.max,step:field.step});
       input.value=n.params[key];
-      const title=make('label','sg-stretch',d.labels?.[key]??label(key));
+      const title=make('label','sg-stretch',d.labels?.[key]??(key==='steps'?'Hard steps (0/1)':label(key)));
       title.htmlFor=input.id;
       input.onchange=()=>{
         const value=input.type==='number'?input.valueAsNumber:input.value;

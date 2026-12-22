@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**9/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**10/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -32,7 +32,7 @@ Support mathematical operations, color processing, texture sampling, procedural 
 - [x] ~~Phase 9 — Blocky, pixelated, retro and stylized material generation.~~ Inspect pixel grid alignment, palette, blocks and retro shading across resolutions and exports.
 - [ ] Phase 10 — Procedural wood, metal, concrete, stone, plastic and organic materials. Inspect six material families up close, including independent controls and response under changing light.
 - [x] ~~Phase 11 — Seamless texture generation and procedural variations.~~ Measure boundary continuity, repeated slabs and cross-resolution agreement for each tileable generator.
-- [ ] Phase 12 — Reference-image-assisted material and texture creation. Derive editable maps and palettes from licensed or user references, verify color handling and provenance.
+- [x] ~~Phase 12 — Reference-image-assisted material and texture creation.~~ Derive editable maps and palettes from licensed or user references, verify color handling and provenance.
 
 Support adjustable parameters, deterministic seeds, reusable presets and resolution-independent generation where practical.
 
@@ -149,6 +149,12 @@ The following links pin the material reviewed. These are screening results. GPL 
 * `npm run check` passed 1,022/1,022. The GPU test exercised all 38 registered operations. Mobile-size Chromium verified five-channel steel apply, exact color and metallic replay across editor close, removal of added channels on undo, light controls and GLB. Blender 4.3.2 confirmed linked PBR inputs, tangent data, packed linear G roughness 0.2471–0.4745 and B metalness 1. The legacy bake and 720 seam/padding checks passed. Gap 3 was inspected read-only at `76e4299`. Its character changes are separate.
 * Gradle 8.9 offline `--no-build-cache --rerun-tasks -Pgap4QaVersionCode=46 :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` ran 79 tasks. `SCULTA_GAP4_QA=46 python scripts/gap4/check-apk.py` verified 6/6 JVM tests, both manifests, launcher, alignment, ZIP integrity, 165 assets and the debug signature. QA 46 is deliberately side by side as **Sculta Materials QA**, package `dev.sculta.mobile.gap4`, so testing cannot replace the active character build or its local projects. Standard builds keep the existing application ID. Debug SHA-256 `7b70df4879137c0b1138230b6b96999e3592bec16858509d75ec0aae7bd2b68a`. Unsigned release SHA-256 `82bb07ebd62cf888ebde4d78365e4a6cab9cb4c750f40dffb2ec8cca805f2ddf`.
 * Phases 7, 9 and 11 pass their generator checks. Keep Phase 8 and 10 realism review open, along with Phase 12 reference palette derivation. Production asset benchmarks, device performance and Studio imports remain separate.
+
+### Reference-assisted materials
+
+* **Load image texture** into Base color before opening the texture editor. Use the Base image to PBR preset for tint, luminance, editable height response, roughness and cavity ranges. Add a Palette node or select a Color ramp and choose **Pick from base** to transfer colors to procedural fields. Palette extraction considers at most 512² pixels and 32,768 color bins. Alpha-weighted median cuts and linear channel means preserve the swatches without retaining the source in a palette-only graph.
+* Research included [Heckbert, Color image quantization for frame buffer display](https://doi.org/10.1145/800064.801294) and [OpenCV's color quantization example](https://docs.opencv.org/4.x/d1/d5c/tutorial_py_kmeans_opencv.html). Deterministic cuts avoid adding an OpenCV runtime or iterative random initialization. Author references stay in their own projects. Lighting and pigments can be confused by a luminance heuristic. It cannot recover physical height or metalness from one photo.
+* `python tests/surface-reference.py` supplied original five-band artwork through the Android image callback in Chromium. It recovered black, blue, red, green and white in linear luminance order. Undo/redo restored the original parameters. The preset preserved exact base pixels and produced linear roughness bytes 217, 208, 192, 135, 102 at the test centers, identical after project reload. A transparent input is rejected. A one-color source is stable. GPU coverage is now 39 operations. `npm run check` passed 1,024 of 1,024 with no skips. QA 46 predates the palette picker.
 
 ## Production gates
 
