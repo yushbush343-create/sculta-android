@@ -5,16 +5,18 @@ Branch: `gap5-skeleton` (local commits only; coordinator merges into `gap5`).
 
 ## Owned phases
 
-- **G5.04** — Custom skeleton generation (`skeleton-edit.mjs`)
-- **G5.05** — Multi-limb and appendage rigging (planned)
-- **G5.09** — Bone constraints and joint limits (planned)
-- **G5.08** — Inverse and forward kinematics (planned)
+- **G5.04** — Custom skeleton generation (`skeleton-edit.mjs`, committed `1fbc4db`)
+- **G5.05** — Multi-limb and appendage rigging (next)
+- **G5.09** — Bone constraints and joint limits (`constraints.mjs`)
+- **G5.08** — Inverse and forward kinematics (`ik-solvers.mjs`)
 
 ## New `node --check` targets
 
 - `app/src/main/assets/js/skeleton-edit.mjs`
+- `app/src/main/assets/js/ik-solvers.mjs`
+- `app/src/main/assets/js/constraints.mjs`
 
-*(Additional modules `constraints.mjs`, `ik-solvers.mjs`, `rig-skeleton-panel.mjs` will be added here as completed.)*
+*(Remaining module `rig-skeleton-panel.mjs` will be added here as completed.)*
 
 ## G5.04 — Custom skeleton generation
 
@@ -47,3 +49,42 @@ Branch: `gap5-skeleton` (local commits only; coordinator merges into `gap5`).
 
 - Unit/fuzz tests: `tests/gap5-skeleton-edit.test.mjs` (13/13 passing, including 500-op seeded randomized fuzz, `project-core.mjs` v5 round-trip, legacy v4 migration, and all 10 Gap 5 procedural archetypes).
 - Open items: UI panel & MCP wiring (`rig-skeleton-panel.mjs`), live Three.js viewport editing bridge, multi-limb/appendage strategies (G5.05), 10-type constraint solver (G5.09), enhanced IK/FK solvers (G5.08).
+
+## G5.08 — Inverse and forward kinematics (`ik-solvers.mjs`)
+
+### Free / OSS alternatives researched
+
+| Source | Version / Ref | License | Commercial Roblox Export OK? | Strengths & Comparison vs Existing Sculta |
+|---|---|---|---|---|
+| [Aristidou & Lasenby FABRIK](https://arxiv.org/abs/1108.0574) (paper / Caliko ref) | 2011 / 2016 model constraints | Academic algorithm (MIT impls available) | Yes | Fast iterative convergence, avoids matrix inversions, robust near singularities. Existing `ik.mjs` already implements unconstrained FABRIK with sphere-intersection fold fallback. `ik-solvers.mjs` extends it with per-joint cone constraints, `pinRoot`, reachability diagnostics, and moving-parent world-space solving. |
+| [Three.js](https://github.com/mrdoob/three.js) `CCDIKSolver` | r180 (vendored omits jsm addons) | MIT | Yes | Good reference for damped Cyclic Coordinate Descent with joint min/max clamps. Because Sculta only vendors `three.core.js`/`three.module.js`, `ik-solvers.mjs` provides a zero-dependency pure JS CCD solver supporting damping, `maxStepAngle`, and cone limits. |
+| [Allen Chou / Norel Swing-Twist Decomposition](https://allenchou.net/2018/05/game-math-swing-twist-interpolation-sterp/) | 2018 formula | Public math technique | Yes | Non-trigonometric projection decomposing quaternion `q = swing * twist` with explicit 180° pure-swing singularity handling. Avoids Euler gimbal artifacts in limb limits. |
+| [Godot Engine](https://github.com/godotengine/godot) | 4.3–4.4+ | MIT | Yes | `SkeletonModifier3D` stack replaces the removed 4.0 `SkeletonModificationStack3D` (which suffered IK lockups in issue #69752). Guides Sculta's separation of pure FK pose evaluation from ordered IK/constraint modifiers. |
+
+### Comparison against existing Sculta code
+
+- Existing `ik.mjs` provides solid pure-array `solveTwoBone`, `solveChain` (FABRIK + fold fallback), `limitCone`, and 2-bone `createLimbControl`/`switchMode`. Existing signatures and tests remain untouched.
+- `ik-solvers.mjs` layers: `swingTwistDecompose` + `clampSwingTwist`, `clampConeDirection`, target-space conversion (`world`/`parent`/`local`/`bone`), `solveTwoBoneIK` (with end orientation, pole continuity when collinear, and `too_far`/`too_close`/`limited` feedback), constrained `solveFABRIK`, damped `solveCCD`, `solveRigChainIK` (arbitrary moving/rotated/scaled parents), and pure pose-preserving `createIKFKSwitchState`/`switchIKFK` with `influence` slerp blending.
+
+### Verification
+
+- `tests/gap5-skeleton-ik.test.mjs`: 6/6 passing (swing-twist + 180° singularity, cone clamping + antiparallel, two-bone singularities/end-orientation/pole-continuity, varying-length FABRIK & CCD with cones, moving-parent rig chain + no-pop FK→IK→FK switching + tentacle FABRIK, 200 seeded random two-bone trials).
+
+## G5.09 — Bone constraints and joint limits (`constraints.mjs`)
+
+### Free / OSS alternatives researched
+
+| Source | Version / Ref | License | Commercial Roblox Export OK? | Strengths & Comparison vs Existing Sculta |
+|---|---|---|---|---|
+| [Blender](https://github.com/blender/blender) Bone Constraints | 5.2 LTS / 5.3.x | GPL-2.0-or-later | Output baked animations OK; GPL code not embeddable | Complete reference for Copy Transforms, Child Of (`parent`), Damped Track (`aim`), Stretch To (volume-preserving `1/sqrt(s)`), Limit Rotation (shear removal), and top-to-bottom stack ordering. |
+| [Godot Engine](https://github.com/godotengine/godot) `SkeletonModifier3D` | 4.3–4.4+ | MIT | Yes | Clear ordered modifier evaluation pass with deterministic execution order across bones. |
+| [Pinocchio](https://github.com/stack-of-tasks/pinocchio) | 4.1.0 | BSD-2-Clause | Yes | Reference for closed-loop/dependency graph rigor; Sculta enforces acyclic dependency graphs via Kahn's topological sort + DFS cycle extraction with clear diagnostics. |
+
+### Comparison against existing Sculta code
+
+- Before G5.09, Sculta had no generalized constraint evaluator (`rig-contract.mjs` defined `CONSTRAINT_TYPES` with 10 types, and `limb.mjs` handled ad-hoc twist/cone clamps only).
+- `constraints.mjs` implements **all 10 contract constraint types** (`hinge`, `swingTwist`, `cone`, `rotationLimit`, `translationLimit`, `aim`, `copyTransform`, `parent`, `ik`, `stretchTo`), exact `eulerXYZFromQuat` inverse of `rig-contract.mjs`, DFS cycle detection, deterministic Kahn topological solve ordering (priority → hierarchy depth → stack index), simultaneous stacked controls, influence blending in `[0, 1]`, multi-pass option, and `bakeConstraintsToTracks` with live-vs-baked residual reporting.
+
+### Verification
+
+- `tests/gap5-skeleton-constraints.test.mjs`: 5/5 passing (Euler round-trip, all 10 types, stacked copy+limit with influence blend, cycle detection & topological ordering, baking + live-vs-baked parity + `project-core.mjs` v5 round-trip).
