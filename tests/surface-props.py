@@ -129,7 +129,12 @@ def exercise(b,name):
         call('surface_uv',{'mode':'close'},True)
         view('painted')
         for fmt in ['glb','scultaproject']:
-            data=base64.b64decode(call('export',{'format':fmt})['data'])
+            # The phone export allows 25 MB. MCP replies stop at 4 MB.
+            page.evaluate('window.saved=null')
+            page.select_option('#export-format',fmt)
+            page.tap('#export-button')
+            page.wait_for_function('()=>window.saved')
+            data=base64.b64decode(page.evaluate('window.saved'))
             (out/(name+'.'+fmt)).write_bytes(data)
             result[fmt+'Bytes']=len(data)
         assert not errors,errors

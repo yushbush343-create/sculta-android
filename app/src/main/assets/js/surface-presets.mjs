@@ -93,7 +93,7 @@ export const studio={
   creature:()=>finish({type:'scales',low:'#112025',high:'#7f9156',rough:[.78,.3],relief:.74}),
   corrosion:corroded,
   darkTile:()=>finish({type:'textile',low:'#161d31',high:'#4a8291',rough:[.86,.68],relief:.28,settings:{scale:11},pixel:64}),
-  pixelWood:()=>finish({type:'plank',low:'#28151e',high:'#f4ae53',rough:[.86,.6],relief:.17,pixel:32,settings:{scale:4}}),
+  pixelWood:()=>finish({type:'plank',low:'#6b3d24',high:'#f4ae53',rough:[.86,.6],relief:.17,pixel:32,settings:{scale:4}}),
   paper:()=>finish({type:'paper',low:'#301523',high:'#bac08c',rough:[.86,.57],relief:.12,pixel:128,settings:{wear:.87}}),
   voxel:()=>finish({type:'blocks',low:'#191b3e',high:'#7c91ac',rough:[.91,.64],relief:.32,pixel:32,settings:{scale:4}}),
   photo,...finishes
