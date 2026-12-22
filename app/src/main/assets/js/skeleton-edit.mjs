@@ -8,6 +8,7 @@ import {
   multiply,
   invert,
   transformPoint,
+  transformDirection,
   worldRestMatrices,
   inverseBindMatrices,
   worldPoseMatrices,
@@ -1100,4 +1101,629 @@ export function exportSkeletonSnapshot(doc) {
     inverseBind: bind.inverseBind,
     attachments: getAttachmentPoints(clean)
   };
+}
+
+// ---------- G5.05: Multi-Root Resolution, Appendages & Solve Ordering ----------
+
+export const APPENDAGE_KINDS = Object.freeze([
+  'arm',
+  'leg',
+  'tail',
+  'wing',
+  'jaw',
+  'tentacle',
+  'spine',
+  'horn',
+  'chain'
+]);
+
+const APPENDAGE_KIND_SET = new Set(APPENDAGE_KINDS);
+
+const APPENDAGE_DEFAULTS = Object.freeze({
+  arm: { segments: 3, length: 0.75, direction: [1, -0.1, 0] },
+  leg: { segments: 3, length: 0.85, direction: [0, -1, 0] },
+  tail: { segments: 5, length: 1.5, direction: [0, -0.15, -1] },
+  wing: { segments: 3, length: 1.3, direction: [0.9, 0.3, -0.2] },
+  jaw: { segments: 1, length: 0.2, direction: [0, -0.3, 1] },
+  tentacle: { segments: 6, length: 1.4, direction: [0, 0.1, -1] },
+  spine: { segments: 3, length: 0.75, direction: [0, 1, 0] },
+  horn: { segments: 2, length: 0.35, direction: [0.25, 0.9, 0.2] },
+  chain: { segments: 4, length: 1.0, direction: [0, 0, -1] }
+});
+
+function normalizeDirVec(v, fallback = [0, 1, 0]) {
+  const arr = v == null ? fallback : cloneVec3(v);
+  const len = Math.hypot(arr[0], arr[1], arr[2]);
+  if (!Number.isFinite(len) || len < 1e-9) {
+    throw new RangeError('Direction vector must be non-zero.');
+  }
+  return [arr[0] / len, arr[1] / len, arr[2] / len];
+}
+
+function normalizeRawBone(raw) {
+  if (!isPlainObject(raw)) {
+    throw new TypeError('Each bone entry must be a plain object.');
+  }
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (!id || id.length > 128) {
+    throw new RangeError('Each bone requires a valid non-empty id (1–128 chars).');
+  }
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 120) : id;
+  const parentId = raw.parentId == null || raw.parentId === '' ? null : String(raw.parentId).trim();
+  const restTransform = normalizeTransform(raw.restTransform ?? {
+    position: raw.position,
+    quaternion: raw.quaternion,
+    scale: raw.scale
+  });
+  return { id, name, parentId, restTransform };
+}
+
+function checkRawHierarchyCycles(bones) {
+  const byId = new Map(bones.map((b) => [b.id, b]));
+  const state = new Map(); // 0=unvisited, 1=visiting, 2=done
+  const visit = (id) => {
+    const s = state.get(id) || 0;
+    if (s === 1) return id;
+    if (s === 2) return null;
+    state.set(id, 1);
+    const b = byId.get(id);
+    if (b && b.parentId !== null) {
+      const hit = visit(b.parentId);
+      if (hit) return hit;
+    }
+    state.set(id, 2);
+    return null;
+  };
+  for (const b of bones) {
+    const hit = visit(b.id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export function resolveMultiRoot(rawBones, options = {}) {
+  try {
+    if (!Array.isArray(rawBones) || rawBones.length === 0) {
+      return failResult([makeIssue('MULTI_ROOT_EMPTY', 'error', 'rawBones must be a non-empty array.')]);
+    }
+    if (!isPlainObject(options)) {
+      return failResult([makeIssue('MULTI_ROOT_INVALID_OPTIONS', 'error', 'options must be a plain object.')]);
+    }
+    const strategy = options.strategy ?? 'reject';
+    if (!['wrap-root', 'select-primary', 'reject'].includes(strategy)) {
+      return failResult([makeIssue('MULTI_ROOT_INVALID_STRATEGY', 'error', `Unsupported root strategy "${String(strategy)}"; expected wrap-root, select-primary, or reject.`)]);
+    }
+    if (rawBones.length > INTERNAL_MAX_BONES) {
+      return failResult([
+        makeIssue('SKEL_MAX_BONES', 'error', `Skeleton exceeds internal app bound of ${INTERNAL_MAX_BONES} bones (not a Roblox platform limit).`)
+      ]);
+    }
+
+    const bones = [];
+    const seenIds = new Set();
+    for (const raw of rawBones) {
+      const norm = normalizeRawBone(raw);
+      if (seenIds.has(norm.id)) {
+        return failResult([makeIssue('SKEL_DUP_ID', 'error', `Duplicate bone ID "${norm.id}".`, { boneId: norm.id })]);
+      }
+      seenIds.add(norm.id);
+      bones.push(norm);
+    }
+
+    for (const b of bones) {
+      if (b.parentId !== null && !seenIds.has(b.parentId)) {
+        return failResult([makeIssue('SKEL_PARENT_MISSING', 'error', `Bone "${b.id}" references missing parent "${b.parentId}".`, { boneId: b.id })]);
+      }
+    }
+
+    const cycleAt = checkRawHierarchyCycles(bones);
+    if (cycleAt) {
+      return failResult([makeIssue('SKEL_CYCLE', 'error', `Hierarchy cycle detected at bone "${cycleAt}".`, { boneId: cycleAt })]);
+    }
+
+    const roots = bones.filter((b) => b.parentId === null);
+    if (roots.length === 0) {
+      return failResult([makeIssue('MULTI_ROOT_NO_ROOT', 'error', 'No root bone found.')]);
+    }
+
+    const tracks = cloneTracks(options.tracks ?? []);
+    const ext = options.extension ? cloneExtension(options.extension) : createRigExtension();
+    const binding = options.binding ?? null;
+
+    if (roots.length === 1) {
+      return validateAndBuild(bones, tracks, ext, binding, [
+        makeIssue('MULTI_ROOT_SINGLE', 'info', `Input already has a single root "${roots[0].id}".`, { boneId: roots[0].id })
+      ]);
+    }
+
+    const rootIds = roots.map((r) => r.id);
+    if (strategy === 'reject') {
+      return failResult([
+        makeIssue(
+          'MULTI_ROOT_REJECTED',
+          'error',
+          `Multiple root bones detected (${rootIds.join(', ')}); choose wrap-root or select-primary strategy.`
+        )
+      ]);
+    }
+
+    if (strategy === 'wrap-root') {
+      if (bones.length + 1 > INTERNAL_MAX_BONES) {
+        return failResult([
+          makeIssue('SKEL_MAX_BONES', 'error', `Wrapping roots exceeds internal app bound of ${INTERNAL_MAX_BONES} bones (not a Roblox platform limit).`)
+        ]);
+      }
+      const requestedId = typeof options.rootId === 'string' && options.rootId.trim() ? options.rootId.trim().slice(0, 128) : 'scene_root';
+      if (seenIds.has(requestedId)) {
+        return failResult([makeIssue('SKEL_DUP_ID', 'error', `Wrapper rootId "${requestedId}" already exists.`, { boneId: requestedId })]);
+      }
+      const rootName = typeof options.rootName === 'string' && options.rootName.trim() ? options.rootName.trim().slice(0, 120) : 'SceneRoot';
+      const rootTransform = normalizeTransform(options.rootTransform ?? {});
+      const rootMatInv = invert(composeMatrix(rootTransform));
+
+      const wrappedBones = [
+        { id: requestedId, name: rootName, parentId: null, restTransform: rootTransform },
+        ...bones.map((b) => {
+          if (b.parentId !== null) return b;
+          const origWorld = composeMatrix(b.restTransform);
+          return {
+            ...b,
+            parentId: requestedId,
+            restTransform: decomposeMatrix(multiply(rootMatInv, origWorld))
+          };
+        })
+      ];
+      return validateAndBuild(wrappedBones, tracks, ext, binding, [
+        makeIssue('MULTI_ROOT_WRAPPED', 'info', `Wrapped ${roots.length} roots (${rootIds.join(', ')}) under "${requestedId}".`, { boneId: requestedId })
+      ]);
+    }
+
+    // select-primary
+    const primaryRootId = options.primaryRootId != null ? String(options.primaryRootId).trim() : roots[0].id;
+    const primary = roots.find((r) => r.id === primaryRootId);
+    if (!primary) {
+      return failResult([makeIssue('MULTI_ROOT_INVALID_PRIMARY', 'error', `primaryRootId "${primaryRootId}" is not one of the candidate roots (${rootIds.join(', ')}).`)]);
+    }
+    const primaryWorldInv = invert(composeMatrix(primary.restTransform));
+    const mergedBones = bones.map((b) => {
+      if (b.parentId !== null || b.id === primaryRootId) return b;
+      const origWorld = composeMatrix(b.restTransform);
+      return {
+        ...b,
+        parentId: primaryRootId,
+        restTransform: decomposeMatrix(multiply(primaryWorldInv, origWorld))
+      };
+    });
+    return validateAndBuild(mergedBones, tracks, ext, binding, [
+      makeIssue('MULTI_ROOT_SELECTED', 'info', `Selected "${primaryRootId}" as primary root and reparented ${roots.length - 1} secondary root(s).`, { boneId: primaryRootId })
+    ]);
+  } catch (err) {
+    return failResult([makeIssue('MULTI_ROOT_FAILED', 'error', err.message)]);
+  }
+}
+
+function buildAppendageConstraints(kind, boneIds, localSegDir, existingConstraintIds) {
+  const created = [];
+  const nextCid = (base) => {
+    const cid = uniqueId(base, existingConstraintIds);
+    existingConstraintIds.add(cid);
+    return cid;
+  };
+  if (kind === 'arm') {
+    created.push({
+      id: nextCid(`${boneIds[0]}_cone`),
+      type: 'cone',
+      boneId: boneIds[0],
+      enabled: true,
+      influence: 1,
+      params: { boneAxis: [...localSegDir], maxAngle: Number((Math.PI * 0.65).toFixed(6)) }
+    });
+    if (boneIds.length >= 2) {
+      created.push({
+        id: nextCid(`${boneIds[1]}_hinge`),
+        type: 'hinge',
+        boneId: boneIds[1],
+        enabled: true,
+        influence: 1,
+        params: { axis: [1, 0, 0], min: 0, max: Number((Math.PI * 0.85).toFixed(6)) }
+      });
+    }
+  } else if (kind === 'leg') {
+    created.push({
+      id: nextCid(`${boneIds[0]}_cone`),
+      type: 'cone',
+      boneId: boneIds[0],
+      enabled: true,
+      influence: 1,
+      params: { boneAxis: [...localSegDir], maxAngle: Number((Math.PI * 0.5).toFixed(6)) }
+    });
+    if (boneIds.length >= 2) {
+      created.push({
+        id: nextCid(`${boneIds[1]}_hinge`),
+        type: 'hinge',
+        boneId: boneIds[1],
+        enabled: true,
+        influence: 1,
+        params: { axis: [1, 0, 0], min: Number((-Math.PI * 0.85).toFixed(6)), max: 0 }
+      });
+    }
+  } else if (kind === 'jaw') {
+    created.push({
+      id: nextCid(`${boneIds[0]}_hinge`),
+      type: 'hinge',
+      boneId: boneIds[0],
+      enabled: true,
+      influence: 1,
+      params: { axis: [1, 0, 0], min: 0, max: Number((Math.PI * 0.35).toFixed(6)) }
+    });
+  } else if (kind === 'wing') {
+    created.push({
+      id: nextCid(`${boneIds[0]}_cone`),
+      type: 'cone',
+      boneId: boneIds[0],
+      enabled: true,
+      influence: 1,
+      params: { boneAxis: [...localSegDir], maxAngle: Number((Math.PI * 0.6).toFixed(6)) }
+    });
+    if (boneIds.length >= 2) {
+      created.push({
+        id: nextCid(`${boneIds[1]}_hinge`),
+        type: 'hinge',
+        boneId: boneIds[1],
+        enabled: true,
+        influence: 1,
+        params: { axis: [0, 1, 0], min: Number((-Math.PI * 0.7).toFixed(6)), max: Number((Math.PI * 0.2).toFixed(6)) }
+      });
+    }
+  } else if (kind === 'tentacle') {
+    for (const bid of boneIds) {
+      created.push({
+        id: nextCid(`${bid}_cone`),
+        type: 'cone',
+        boneId: bid,
+        enabled: true,
+        influence: 1,
+        params: { boneAxis: [...localSegDir], maxAngle: Number((Math.PI * 0.45).toFixed(6)) }
+      });
+    }
+  } else {
+    // tail, spine, horn, chain
+    for (const bid of boneIds) {
+      created.push({
+        id: nextCid(`${bid}_swingTwist`),
+        type: 'swingTwist',
+        boneId: bid,
+        enabled: true,
+        influence: 1,
+        params: {
+          axis: [...localSegDir],
+          maxSwing: Number((Math.PI * 0.35).toFixed(6)),
+          minTwist: Number((-Math.PI * 0.25).toFixed(6)),
+          maxTwist: Number((Math.PI * 0.25).toFixed(6))
+        }
+      });
+    }
+  }
+  return created;
+}
+
+export function addAppendage(doc, options = {}) {
+  try {
+    if (!doc?.rig) return failResult([makeIssue('SKEL_DOC_INVALID', 'error', 'Valid skeleton doc is required.')]);
+    if (!isPlainObject(options)) return failResult([makeIssue('APPENDAGE_INVALID_OPTIONS', 'error', 'Appendage options must be an object.')]);
+
+    const kind = typeof options.kind === 'string' ? options.kind.trim() : '';
+    if (!APPENDAGE_KIND_SET.has(kind)) {
+      return failResult([makeIssue('APPENDAGE_INVALID_KIND', 'error', `Unsupported appendage kind "${String(options.kind)}"; expected one of ${APPENDAGE_KINDS.join(', ')}.`)]);
+    }
+
+    const parentId = typeof options.parentId === 'string' ? options.parentId.trim() : '';
+    if (!parentId || !doc.rig.boneIndexById.has(parentId)) {
+      return failResult([makeIssue('APPENDAGE_PARENT_MISSING', 'error', `Parent bone "${parentId}" does not exist.`, { boneId: parentId || undefined })]);
+    }
+
+    const defaults = APPENDAGE_DEFAULTS[kind];
+    const segments = options.segments === undefined ? defaults.segments : Number(options.segments);
+    if (!Number.isInteger(segments) || segments < 1 || segments > 64) {
+      return failResult([makeIssue('APPENDAGE_INVALID_SEGMENTS', 'error', 'segments must be an integer between 1 and 64.')]);
+    }
+
+    let segLengths;
+    if (Array.isArray(options.segmentLengths)) {
+      if (options.segmentLengths.length !== segments || !options.segmentLengths.every((n) => isFiniteNum(n) && n > 0)) {
+        return failResult([makeIssue('APPENDAGE_INVALID_LENGTH', 'error', 'segmentLengths must be an array of positive finite numbers matching segments.')]);
+      }
+      segLengths = options.segmentLengths.map(Number);
+    } else {
+      const totalLength = options.length === undefined ? defaults.length : Number(options.length);
+      if (!isFiniteNum(totalLength) || totalLength <= 0) {
+        return failResult([makeIssue('APPENDAGE_INVALID_LENGTH', 'error', 'length must be a positive finite number.')]);
+      }
+      segLengths = Array.from({ length: segments }, () => totalLength / segments);
+    }
+
+    const mirror = Boolean(options.mirror);
+    const totalNewBones = segments * (mirror ? 2 : 1);
+    if (doc.rig.bones.length + totalNewBones > INTERNAL_MAX_BONES) {
+      return failResult([
+        makeIssue('SKEL_MAX_BONES', 'error', `Adding ${totalNewBones} appendage bone(s) exceeds internal app bound of ${INTERNAL_MAX_BONES} bones (not a Roblox platform limit).`)
+      ]);
+    }
+
+    let side = options.side ?? (mirror ? 'L' : (kind === 'jaw' || kind === 'tail' || kind === 'spine' ? 'C' : null));
+    if (side !== null && side !== 'L' && side !== 'R' && side !== 'C') {
+      return failResult([makeIssue('APPENDAGE_INVALID_SIDE', 'error', `Invalid side "${String(side)}"; expected 'L', 'R', 'C', or null.`)]);
+    }
+    if (mirror && side !== 'L' && side !== 'R') {
+      side = 'L';
+    }
+
+    const sideSuffix = side === 'L' ? '.L' : side === 'R' ? '.R' : '';
+    const idPrefix = typeof options.idPrefix === 'string' && options.idPrefix.trim() ? options.idPrefix.trim() : kind;
+    const worldDir = normalizeDirVec(options.direction ?? defaults.direction);
+
+    const worldMats = worldRestMatrices(doc.rig);
+    const parentIdx = doc.rig.boneIndexById.get(parentId);
+    const parentWorld = worldMats[parentIdx];
+    const parentWorldInv = invert(parentWorld);
+    const localDir = normalizeDirVec(transformDirection(parentWorldInv, worldDir));
+
+    let firstLocalPos;
+    if (options.worldStart !== undefined) {
+      firstLocalPos = transformPoint(parentWorldInv, cloneVec3(options.worldStart));
+    } else if (options.localStart !== undefined) {
+      firstLocalPos = cloneVec3(options.localStart);
+    } else {
+      firstLocalPos = [
+        localDir[0] * segLengths[0] * 0.5,
+        localDir[1] * segLengths[0] * 0.5,
+        localDir[2] * segLengths[0] * 0.5
+      ];
+    }
+
+    const userTags = Array.isArray(options.tags) && options.tags.every((t) => typeof t === 'string') ? options.tags : [];
+    const tags = [...new Set(['appendage', kind, ...userTags])];
+
+    const existingIds = new Set(doc.rig.bones.map((b) => b.id));
+    const primaryBoneIds = [];
+    let cur = doc;
+    let prevParent = parentId;
+
+    for (let i = 0; i < segments; i++) {
+      const id = uniqueId(`${idPrefix}_${i + 1}${sideSuffix}`, existingIds);
+      existingIds.add(id);
+      primaryBoneIds.push(id);
+      const pos = i === 0
+        ? firstLocalPos
+        : [
+          localDir[0] * segLengths[i - 1],
+          localDir[1] * segLengths[i - 1],
+          localDir[2] * segLengths[i - 1]
+        ];
+      const res = createBone(cur, {
+        id,
+        name: id,
+        parentId: prevParent,
+        restTransform: { position: pos, quaternion: [0, 0, 0, 1], scale: [1, 1, 1] },
+        meta: {
+          side: side ?? undefined,
+          tags: [...tags],
+          length: segLengths[i]
+        }
+      });
+      if (!res.ok) return res;
+      cur = res.value;
+      prevParent = id;
+    }
+
+    const addConstraints = Boolean(options.addConstraints);
+    const createdConstraintIds = [];
+    if (addConstraints) {
+      const ext = cloneExtension(cur.extension);
+      const existingCIds = new Set(ext.constraints.map((c) => c.id));
+      const newConstraints = buildAppendageConstraints(kind, primaryBoneIds, localDir, existingCIds);
+      for (const c of newConstraints) {
+        createdConstraintIds.push(c.id);
+        ext.constraints.push(c);
+      }
+      const rebuilt = validateAndBuild(cloneBonesList(cur.rig), cloneTracks(cur.tracks), ext, cur.binding);
+      if (!rebuilt.ok) return rebuilt;
+      cur = rebuilt.value;
+    }
+
+    // Mirror across YZ plane if requested
+    if (mirror) {
+      const beforeIds = new Set(cur.rig.bones.map((b) => b.id));
+      const beforeConstraintIds = new Set(cur.extension.constraints.map((c) => c.id));
+      const candidateMirrorParent = (parentId.endsWith('.L') || parentId.endsWith('.R'))
+        ? mirrorBoneId(parentId)
+        : parentId;
+      const mirrorParentId = cur.rig.boneIndexById.has(candidateMirrorParent) ? candidateMirrorParent : parentId;
+
+      const mirrorRes = mirrorBoneSubtree(cur, {
+        boneId: primaryBoneIds[0],
+        parentId: mirrorParentId,
+        copyConstraints: addConstraints,
+        copyAnimation: false
+      });
+      if (!mirrorRes.ok) return mirrorRes;
+      cur = mirrorRes.value;
+
+      // Reflect directional cone/swingTwist axes for the mirrored appendage constraints
+      // so rest-pose cones align strictly with the reflected segment directions.
+      if (addConstraints) {
+        const ext = cloneExtension(cur.extension);
+        let touched = false;
+        for (const c of ext.constraints) {
+          if (beforeConstraintIds.has(c.id)) continue;
+          if ((c.type === 'cone' || c.type === 'swingTwist') && c.params) {
+            if (Array.isArray(c.params.boneAxis) && c.params.boneAxis.length === 3) {
+              c.params.boneAxis = mirrorPointX(c.params.boneAxis);
+              touched = true;
+            }
+            if (Array.isArray(c.params.axis) && c.params.axis.length === 3) {
+              c.params.axis = mirrorPointX(c.params.axis);
+              touched = true;
+            }
+          }
+        }
+        if (touched) {
+          const rebuilt = validateAndBuild(cloneBonesList(cur.rig), cloneTracks(cur.tracks), ext, cur.binding);
+          if (!rebuilt.ok) return rebuilt;
+          cur = rebuilt.value;
+        }
+      }
+
+      // Ensure mirrored bones preserve the appendage tag set
+      const mirroredBoneIds = cur.rig.bones.filter((b) => !beforeIds.has(b.id)).map((b) => b.id);
+      if (mirroredBoneIds.length && cur.extension?.boneMeta) {
+        const ext = cloneExtension(cur.extension);
+        for (const bid of mirroredBoneIds) {
+          if (ext.boneMeta[bid] && Array.isArray(ext.boneMeta[bid].tags)) {
+            ext.boneMeta[bid].tags = [...new Set([...ext.boneMeta[bid].tags, 'appendage', kind])];
+          }
+        }
+        const rebuilt = validateAndBuild(cloneBonesList(cur.rig), cloneTracks(cur.tracks), ext, cur.binding);
+        if (!rebuilt.ok) return rebuilt;
+        cur = rebuilt.value;
+      }
+    }
+
+    // Optional caller-provided nested constraints referencing existing/added bones
+    if (Array.isArray(options.constraints) && options.constraints.length > 0) {
+      const ext = cloneExtension(cur.extension);
+      for (const c of options.constraints) ext.constraints.push(structuredClone(c));
+      const rebuilt = validateAndBuild(cloneBonesList(cur.rig), cloneTracks(cur.tracks), ext, cur.binding);
+      if (!rebuilt.ok) return rebuilt;
+      cur = rebuilt.value;
+    }
+
+    return okResult(cur, [
+      makeIssue('APPENDAGE_ADDED', 'info', `Added ${kind} appendage "${idPrefix}" (${totalNewBones} bone(s)).`, { boneId: primaryBoneIds[0] })
+    ]);
+  } catch (err) {
+    return failResult([makeIssue('APPENDAGE_FAILED', 'error', err.message)]);
+  }
+}
+
+function classifyBoneStage(bone, meta, isAppendageDescendant) {
+  if (bone.parentId === null) return { group: 'root', rank: 0 };
+  const tags = Array.isArray(meta?.tags) ? meta.tags : [];
+  if (tags.includes('appendage') || isAppendageDescendant) {
+    return { group: 'appendages', rank: 3 };
+  }
+  const lower = `${bone.id} ${bone.name}`.toLowerCase();
+  if (/^(tail|tentacle|tendril|jaw|horn|cape|cloak|hair|ear|antenna)/.test(lower) || /(tail|tentacle|tendril|jaw|horn)/.test(lower)) {
+    return { group: 'appendages', rank: 3 };
+  }
+  if (/(spine|pelvis|hips|torso|chest|neck|head|abdomen|body)/.test(lower)) {
+    return { group: 'core', rank: 1 };
+  }
+  return { group: 'limbs', rank: 2 };
+}
+
+export function computeAppendageSolveOrder(doc) {
+  try {
+    const rig = doc?.rig ?? doc;
+    if (!rig?.bones?.length) {
+      return failResult([makeIssue('SOLVE_ORDER_INVALID_RIG', 'error', 'A valid rig or skeleton doc is required.')]);
+    }
+    const ext = doc?.extension ?? createRigExtension();
+    const byId = new Map(rig.bones.map((b) => [b.id, b]));
+    const childrenByParent = new Map();
+    for (const b of rig.bones) {
+      if (!childrenByParent.has(b.parentId)) childrenByParent.set(b.parentId, []);
+      childrenByParent.get(b.parentId).push(b.id);
+    }
+
+    // Compute hierarchy depth
+    const depth = new Map();
+    const queue = [{ id: rig.rootId, d: 0 }];
+    while (queue.length) {
+      const { id, d } = queue.shift();
+      depth.set(id, d);
+      for (const cid of childrenByParent.get(id) || []) {
+        queue.push({ id: cid, d: d + 1 });
+      }
+    }
+
+    // Propagate appendage classification downward to descendants
+    const stageById = new Map();
+    const appendageRootByBone = new Map();
+    const walkStage = (id, parentAppRoot) => {
+      const bone = byId.get(id);
+      const meta = ext.boneMeta?.[id] ?? null;
+      const stage = classifyBoneStage(bone, meta, parentAppRoot !== null);
+      stageById.set(id, stage);
+      let curAppRoot = parentAppRoot;
+      if (stage.group === 'appendages' && parentAppRoot === null) {
+        curAppRoot = id;
+      }
+      if (curAppRoot !== null) appendageRootByBone.set(id, curAppRoot);
+      for (const cid of childrenByParent.get(id) || []) {
+        walkStage(cid, curAppRoot);
+      }
+    };
+    walkStage(rig.rootId, null);
+
+    // Deterministic parent-before-child topological ordering sorted by (stageRank, depth, id)
+    const indegree = new Map(rig.bones.map((b) => [b.id, b.parentId ? 1 : 0]));
+    const ready = rig.bones.filter((b) => indegree.get(b.id) === 0).map((b) => b.id);
+    const compare = (a, b) => {
+      const sa = stageById.get(a).rank;
+      const sb = stageById.get(b).rank;
+      if (sa !== sb) return sa - sb;
+      const da = depth.get(a) ?? 0;
+      const db = depth.get(b) ?? 0;
+      if (da !== db) return da - db;
+      return a.localeCompare(b);
+    };
+
+    const boneOrder = [];
+    const groups = { root: [], core: [], limbs: [], appendages: [] };
+    while (ready.length) {
+      ready.sort(compare);
+      const id = ready.shift();
+      boneOrder.push(id);
+      groups[stageById.get(id).group].push(id);
+      for (const cid of childrenByParent.get(id) || []) {
+        const nextDeg = indegree.get(cid) - 1;
+        indegree.set(cid, nextDeg);
+        if (nextDeg === 0) ready.push(cid);
+      }
+    }
+
+    // Group appendage chains by their appendage root bone
+    const appMap = new Map();
+    for (const id of boneOrder) {
+      const appRoot = appendageRootByBone.get(id);
+      if (!appRoot) continue;
+      if (!appMap.has(appRoot)) {
+        const meta = ext.boneMeta?.[appRoot] ?? {};
+        const rootBone = byId.get(appRoot);
+        const kindTag = Array.isArray(meta.tags)
+          ? meta.tags.find((t) => t !== 'appendage' && APPENDAGE_KIND_SET.has(t))
+          : null;
+        appMap.set(appRoot, {
+          rootBoneId: appRoot,
+          parentId: rootBone.parentId,
+          kind: kindTag ?? 'chain',
+          side: meta.side ?? null,
+          boneIds: []
+        });
+      }
+      appMap.get(appRoot).boneIds.push(id);
+    }
+
+    const appendages = [...appMap.values()].sort((a, b) => a.rootBoneId.localeCompare(b.rootBoneId));
+
+    return okResult({
+      rootId: rig.rootId,
+      boneOrder,
+      groups,
+      appendages
+    });
+  } catch (err) {
+    return failResult([makeIssue('SOLVE_ORDER_FAILED', 'error', err.message)]);
+  }
 }

@@ -6,17 +6,17 @@ Branch: `gap5-skeleton` (local commits only; coordinator merges into `gap5`).
 ## Owned phases
 
 - **G5.04** — Custom skeleton generation (`skeleton-edit.mjs`, committed `1fbc4db`)
-- **G5.05** — Multi-limb and appendage rigging (next)
-- **G5.09** — Bone constraints and joint limits (`constraints.mjs`)
-- **G5.08** — Inverse and forward kinematics (`ik-solvers.mjs`)
+- **G5.05** — Multi-limb and appendage rigging (`skeleton-edit.mjs`: `APPENDAGE_KINDS`, `resolveMultiRoot`, `addAppendage`, `computeAppendageSolveOrder`)
+- **G5.09** — Bone constraints and joint limits (`constraints.mjs`, committed `bdc9e4b`)
+- **G5.08** — Inverse and forward kinematics (`ik-solvers.mjs`, committed `bdc9e4b`)
+- **UI/MCP Panel** — `rig-skeleton-panel.mjs` (`SKELETON_MCP_TOOLS` + `registerSkeletonPanel`)
 
 ## New `node --check` targets
 
 - `app/src/main/assets/js/skeleton-edit.mjs`
 - `app/src/main/assets/js/ik-solvers.mjs`
 - `app/src/main/assets/js/constraints.mjs`
-
-*(Remaining module `rig-skeleton-panel.mjs` will be added here as completed.)*
+- `app/src/main/assets/js/rig-skeleton-panel.mjs`
 
 ## G5.04 — Custom skeleton generation
 
@@ -88,3 +88,37 @@ Branch: `gap5-skeleton` (local commits only; coordinator merges into `gap5`).
 ### Verification
 
 - `tests/gap5-skeleton-constraints.test.mjs`: 5/5 passing (Euler round-trip, all 10 types, stacked copy+limit with influence blend, cycle detection & topological ordering, baking + live-vs-baked parity + `project-core.mjs` v5 round-trip).
+
+## G5.05 — Multi-limb and appendage rigging (`skeleton-edit.mjs`)
+
+### Free / OSS alternatives researched
+
+| Source | Version / Ref | License | Commercial Roblox Export OK? | Strengths & Comparison vs Existing Sculta |
+|---|---|---|---|---|
+| [Blender Rigify](https://github.com/blender/blender/tree/main/scripts/addons_core/rigify) | Blender 4.x / 5.x bundled | GPL-2.0-or-later | Output rigs/animations OK; GPL code cannot be embedded | Modular metarig building blocks (`limbs.arm`, `limbs.leg`, `spines.basic_tail`, `skin.basic_chain`, `limbs.super_limb`) for arbitrary multi-limb creatures. Reference architecture only due to GPL/Python runtime. |
+| [mGear Framework](https://github.com/mgear-dev/mgear4) | 4.x | MIT | Yes (Maya plugin; algorithms portable) | Component-based multi-limb/appendage assembly with explicit parent-before-child evaluation order and symmetry mirroring. Good blueprint for tagged appendage chains and deterministic solve stages; Maya runtime itself is not embeddable on Android. |
+| [Godot Engine](https://github.com/godotengine/godot) `Skeleton3D` / `SkeletonModifier3D` | 4.3–4.4+ | MIT | Yes | Deterministic ordered modifier pass across branched hierarchies; enforces single-tree `Skeleton3D` semantics (multi-root imports require explicit root resolution). Matches Sculta's `resolveMultiRoot` strategies (`wrap-root`, `select-primary`, `reject`). |
+| [ozz-animation](https://github.com/guillaumeblanc/ozz-animation) | 0.15.0 | MIT | Yes | Depth-first contiguous runtime joint array guarantees parent-before-child evaluation without recursion or dynamic allocations. Sculta mirrors this invariant via `computeAppendageSolveOrder`. |
+
+### Comparison against existing Sculta code
+
+- Before G5.05, `skeleton-edit.mjs` only supported manual single-bone or linear `createBranchChain` edits on an already single-root rig. There was no multi-root candidate resolution (`wrap-root` / `select-primary` / `reject`), no typed appendage builder with default constraints (`arm`, `leg`, `tail`, `wing`, `jaw`, `tentacle`, `spine`, `horn`, `chain`), and no deterministic stage-grouped solve ordering (`root` → `core` → `limbs` → `appendages`).
+- G5.05 exports `APPENDAGE_KINDS`, `resolveMultiRoot`, `addAppendage`, and `computeAppendageSolveOrder` directly from `app/src/main/assets/js/skeleton-edit.mjs` (matching `tests/gap5-skeleton-appendages.test.mjs` imports and avoiding circular imports with `constraints.mjs`).
+
+### Key design decisions
+
+- **`resolveMultiRoot(rawBones, options)`:** Explicitly handles `wrap-root` (inserts wrapper root, preserves original root world poses even under rotated/translated `rootTransform`), `select-primary` (reparents secondary roots while preserving exact world pose), and `reject` (returns `MULTI_ROOT_REJECTED` listing all candidate roots). Rejects cycles, missing parents, duplicate IDs, and internal 256-bone overflow (explicitly noted as an internal app bound, not a Roblox limit).
+- **`addAppendage(doc, options)`:** Pure `(doc, options) => Result(newDoc)` supporting variable `segmentLengths` or uniform `length / segments`, `worldStart` / `localStart` / default offsets, arbitrary rotated parents via `transformDirection(parentWorldInv, worldDir)`, YZ-plane mirroring (`.L` ↔ `.R`) including reflected `cone`/`swingTwist` constraint axes, cycle-free default constraints using exact `constraints.mjs` parameter names (`hinge`: `min`/`max`, `cone`: `boneAxis`/`maxAngle`, `swingTwist`: `axis`/`maxSwing`/`minTwist`/`maxTwist`), and optional nested caller constraints.
+- **`computeAppendageSolveOrder(doc)`:** Uses Kahn's topological sort prioritized by `(stageRank, depth, id)` where `stageRank` orders `root (0) → core (1) → limbs (2) → appendages (3)`. Strictly guarantees parent-before-child order and groups contiguous appendage subtrees into `appendages`.
+
+### Verification
+
+- `tests/gap5-skeleton-appendages.test.mjs`: 4/4 passing (multi-root strategies + rotated wrap-root + cycle/missing-parent rejection, extra arms/legs/jaw/tail/tentacles/wing with mirror & constraints, nested appendage + mirrored cone axis reflection + strict parent-before-child ordering + doc immutability, `project-core.mjs` v5 round-trip, invalid input rejection).
+
+## UI & MCP integration (`rig-skeleton-panel.mjs`)
+
+- Exports `SKELETON_MCP_TOOLS` (12 tools, validated at module load via `validateMcpToolDefs`) and `registerSkeletonPanel(host)` (guarded via `assertPanelHost`).
+- Tool names: `sculta_skeleton_create_bone`, `sculta_skeleton_rename_bone`, `sculta_skeleton_reparent_bone`, `sculta_skeleton_duplicate_bone`, `sculta_skeleton_mirror_bone`, `sculta_skeleton_delete_bone`, `sculta_skeleton_add_appendage`, `sculta_skeleton_resolve_multi_root`, `sculta_skeleton_solve_ik`, `sculta_skeleton_evaluate_constraints`, `sculta_skeleton_bake_constraints`, `sculta_skeleton_solve_order`.
+- Panel IDs uniquely prefixed with `gap5-rig-skeleton-*`; all interactive controls (`button`, `input`, `select`) enforce `minHeight: 44px` and `minWidth: 44px` mobile touch targets with `role="status"` feedback.
+- `tests/gap5-skeleton-panel.test.mjs`: 2/2 passing (MCP validation + pure handler execution, host guard + unique IDs + 44px touch targets + click flows + `dispose()`).
+- Open items: coordinator wiring into shared `app.mjs`/`mcp-tools.mjs`/`package.json` `node --check`, Playwright mobile touch check under `#gap5-rig-panel`, and real Roblox Studio/Android device checks (blocked in remote Linux VM).
