@@ -311,7 +311,7 @@
               <button id="uv-load">Load nodes</button>
               <button id="uv-remove">Remove preset</button>
             </details>
-            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="erase">Erase</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
+            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="erase">Erase</option><option value="mask-hide">Hide in mask</option><option value="mask-show">Reveal in mask</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
             <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
             <label><input type="checkbox" id="uv-check"> Checker</label>
             <details id="uv-brush">
@@ -320,6 +320,14 @@
               <label>Spacing (% of radius) <input id="uv-spacing" type="range" min="10" max="100" value="50"></label>
               <label><input type="checkbox" id="uv-pressure" checked> Pen pressure controls size and flow</label>
               <label><input type="checkbox" id="uv-front" checked> Skip hidden and back-facing surfaces</label>
+              <div id="uv-links">
+                <p>When painting Base color, also paint these active layers in the same stroke.</p>
+                <label><input type="checkbox" data-link-paint="roughnessMap"> Roughness <input aria-label="Linked roughness" type="number" min="0" max="255" value="165" id="uv-link-roughnessMap"></label>
+                <label><input type="checkbox" data-link-paint="metalnessMap"> Metalness <input aria-label="Linked metalness" type="number" min="0" max="255" value="0" id="uv-link-metalnessMap"></label>
+                <label><input type="checkbox" data-link-paint="aoMap"> Occlusion <input aria-label="Linked AO" type="number" min="0" max="255" value="240" id="uv-link-aoMap"></label>
+                <label><input type="checkbox" data-link-paint="normalMap"> Normal <input aria-label="Linked normal" type="color" value="#80c0ee" id="uv-link-normalMap"></label>
+                <label><input type="checkbox" data-link-paint="emissiveMap"> Emission <input aria-label="Linked emission" type="color" value="#ff8d37" id="uv-link-emissiveMap"></label>
+              </div>
             </details>
             <label>Atlas view<select id="uv-tile"><option value="all">Full map</option><option value="0">Top left</option><option value="1">Top right</option><option value="2">Bottom left</option><option value="3">Bottom right</option></select></label>
             <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
@@ -338,6 +346,37 @@
               <label>Opacity <input id="uv-opacity" type="range" min="0" max="100" value="100"></label>
               <button data-uv="undo">Undo paint</button><button data-uv="redo">Redo paint</button>
             </div>
+            <details id="uv-stack">
+              <summary>Layers, masks and filters</summary>
+              <label>Layer name<input id="uv-name-layer" maxlength="32" data-style="name"></label>
+              <div class="sculpt-actions">
+                <button data-uv="raise">Move up</button><button data-uv="lower">Move down</button>
+                <button data-uv="copy-layer">Duplicate</button><button data-uv="remove-layer">Remove layer</button>
+                <button data-uv="group">Group with below</button><button data-uv="ungroup">Ungroup</button>
+              </div>
+              <div id="uv-group-options" hidden>
+                <label><input id="uv-groupVisible" type="checkbox" data-style="groupVisible"> Show group</label>
+                <label>Group opacity<input id="uv-groupOpacity" type="range" min="0" max="100" data-style="groupOpacity"></label>
+              </div>
+              <p>Use Hide or Reveal in the Tool menu to paint a layer mask. A generator multiplies the painted mask.</p>
+              <label>Mask generator<select id="uv-generator" data-style="generator">
+                <option value="none">None</option><option value="noise">Noise</option>
+                <option value="cells">Cells</option><option value="checker">Checker</option><option value="wave">Bands</option>
+              </select></label>
+              <div id="uv-gen-options" hidden>
+                <label>Scale<input type="number" id="uv-scale" min="1" max="128" data-style="scale"></label>
+                <label>Seed<input type="number" id="uv-seed" min="0" max="65535" data-style="seed"></label>
+                <label>Threshold<input type="range" id="uv-cutoff" min="0" max="100" data-style="cutoff"></label>
+              </div>
+              <label><input type="checkbox" id="uv-invert" data-style="invert"> Invert combined mask</label>
+              <button data-uv="clear-mask">Clear painted mask</button>
+              <div id="uv-color-filters">
+                <label>Brightness<input type="range" min="0" max="200" id="uv-brightness" data-style="brightness"></label>
+                <label>Contrast<input type="range" min="0" max="200" id="uv-contrast" data-style="contrast"></label>
+                <label>Saturation<input type="range" min="0" max="200" id="uv-saturation" data-style="saturation"></label>
+                <button data-uv="reset-adjust">Reset filters</button>
+              </div>
+            </details>
             <small>Tap edges on the map to mark seams, then unwrap again. Finish UV edits before painting. Changing UVs moves the texture on the mesh. Mirror uses local X in 3D and the map center in 2D.</small>
           </div>
         </section>

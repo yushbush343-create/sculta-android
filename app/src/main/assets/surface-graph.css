@@ -88,3 +88,11 @@
 @media(max-height:700px) and (max-width:719px) {
   #sg-dialog #sg-swatch[aria-pressed=false] { max-width:110px; }
 }
+#uv-panel :is(#uv-stack,#uv-brush) label { justify-content:space-between; }
+#uv-panel :is(#uv-stack,#uv-brush) :is(input,select) { min-height:44px; accent-color:var(--accent); }
+#uv-panel :is(#uv-stack,#uv-brush) input[type=checkbox] { width:21px; min-height:21px; }
+#uv-panel :is(#uv-stack,#uv-brush) :is(input[type=number],input[type=text],input:not([type]),select) {
+  background:var(--panel); border:1px solid #425354; color:var(--text); padding:0 8px; border-radius:6px;
+}
+#uv-panel #uv-links input[type=number],#uv-panel #uv-links input[type=color] { max-width:90px; width:33%; }
+#uv-panel :is(#uv-stack,#uv-brush) p { margin:8px 0; color:#b0c2bd; }

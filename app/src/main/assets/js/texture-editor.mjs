@@ -1,4 +1,6 @@
 import {bake,capture,pattern} from './bake.mjs';
+import {layerSettings,stackChange,undoStack,checkGroups} from './texture-stack.mjs';
+import {compositor} from './texture-composite.mjs';
 import {brushStamp,visibleProjection} from './texture-brush.mjs';
 import {openSurfaceEditor} from './surface-editor.mjs';
 import {nodeEditor} from './material-nodes.mjs';
@@ -27,7 +29,7 @@ function dab(ctx,x,y,r,color=el('scalar').hidden?el('color').value:gray(+el('val
 
 // Flatten each intersecting triangle in its own tangent plane. Map the
 // circular brush through that plane to reach both sides of UV cuts.
-export function project(ctx,g,uv,center,r,size,visible=null) {
+export function project(ctx,g,uv,center,r,size,visible=null,targets=[{ctx}]) {
   const p=g.attributes.position, index=g.index;
   const tri=new T.Triangle(), nearest=new T.Vector3();
   for(let i=0;i<index.count;i+=3) {
@@ -49,13 +51,16 @@ export function project(ctx,g,uv,center,r,size,visible=null) {
     const delta=center.clone().sub(tri.a);
     const radius=Math.sqrt(Math.max(0,r*r-delta.dot(tri.getNormal(new T.Vector3()))**2));
     if(!radius) continue;
-    ctx.save();
-    ctx.setTransform(a,b,c,e,u,v);
-    ctx.beginPath();
-    ctx.moveTo(0,0); ctx.lineTo(w,0); ctx.lineTo(d,h); ctx.closePath();
-    ctx.clip();
-    dab(ctx,delta.dot(x),delta.dot(y),radius);
-    ctx.restore();
+    for(const {ctx:dest,color} of targets){
+      dest.save();
+      try{
+        dest.setTransform(a,b,c,e,u,v);
+        dest.beginPath();
+        dest.moveTo(0,0); dest.lineTo(w,0); dest.lineTo(d,h); dest.closePath();
+        dest.clip();
+        dab(dest,delta.dot(x),delta.dot(y),radius,color);
+      }finally{dest.restore();}
+    }
   }
 }
 
@@ -83,7 +88,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     const map=el('map'), preview=map.getContext('2d');
     const saved=paintings.get(mesh.material.map);
     let size,composite,texture,uv,charts,geometry=mesh.geometry,active=0,selected=0;
-    const stacks=new Map();
+    const stacks=new Map(),compose=compositor(surface);
     let channel='map',baseTexture;
     el('channel').disabled=true;
     el('channel').value='map';
@@ -101,6 +106,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     el('stop').hidden=true;
     listen(el('stop'),'click',()=>{cancelled=true;});
     const current=()=>layers[active];
+    const shown=l=>l?.visible&&(!l.style.group||l.style.groupVisible);
     function close() {
       if(stroke) finish(true);
       abort.abort();
@@ -161,7 +167,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       const batch=[];
       for(const [name,pixels] of maps){
         const state=stacks.get(name),index=name===channel?active:state?.active??0;
-        if(state&&!state.layers[index].visible)throw Error('Show the '+name+' destination layer first.');
+        if(state&&!shown(state.layers[index]))throw Error('Show the '+name+' destination layer first.');
         batch.push({name,index,image:new ImageData(pixels,size)});
       }
       const before=captureBatch(batch);
@@ -175,6 +181,15 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       const [src,dst]=direction==='undo'?[undo,redo]:[redo,undo];
       if (!src.length || stroke) return false;
       const record=src.at(-1);
+      if(record.layout){
+        selectChannel(record.channel);
+        const inverse=undoStack(layers,record.layout);
+        active=record.layout.index;
+        dst.push(stamp({channel,layout:inverse},record));
+        src.pop();
+        sync();save();
+        return true;
+      }
       if(record.batch){
         if(record.batch.some(t=>t.absent&&stacks.get(t.name)?.layers.length>1))
           throw Error('This graph created a channel that now has extra layers. Keep those layers or restore the earlier project.');
@@ -198,7 +213,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       return true;
     }
     view.paint={close,mesh,
-      canDab:()=>!!uv&&!pending&&!stroke&&channel==='map'&&current()?.visible&&view.paint?.valid(),
+      canDab:()=>!!uv&&!pending&&!stroke&&channel==='map'&&shown(current())&&view.paint?.valid(),
       dab:({u,v,radius,color})=>{
         stroke={before:snapshot()};
         try{
@@ -230,13 +245,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         composite.fillStyle=stacks.get(channel).neutral;
         composite.fillRect(0,0,size,size);
       }
-      for(const l of layers) if(l.visible) {
-        composite.globalCompositeOperation=l.blend??'source-over';
-        composite.globalAlpha=l.opacity;
-        composite.drawImage(l.ctx.canvas,0,0);
-      }
-      composite.globalCompositeOperation='source-over';
-      composite.globalAlpha=1;
+      compose(composite,layers,size);
       texture.needsUpdate=true;
       if(abort.signal.aborted) return;
       const crop=tile();
@@ -247,7 +256,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         preview.fillStyle=(i+Math.floor(i/16))%2?'#ddd':'#555';
         preview.fillRect(i%16*size/16,Math.floor(i/16)*size/16,size/16,size/16);
       }
-      if(!['paint','erase'].includes(el('tool').value)||el('check').checked) {
+      if(!['paint','erase','mask-hide','mask-show'].includes(el('tool').value)||el('check').checked) {
         const marked=new Set(seams);
         for(const [j,faces] of charts.entries()) for(const f of faces) for(let k=0;k<3;k++) {
           const i=f*6+2*k,t=f*6+2*((k+1)%3);
@@ -277,7 +286,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     function encode() {
       stacks.get(channel).encoded=layers.map(l=>({
-        visible:l.visible,opacity:l.opacity,blend:l.blend??'source-over',png:l.ctx.canvas.toDataURL()
+        style:l.style,maskPng:l.mask?.canvas.toDataURL(),visible:l.visible,opacity:l.opacity,blend:l.blend??'source-over',png:l.ctx.canvas.toDataURL()
       }));
     }
     function save() {
@@ -288,9 +297,65 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       view.hasEdits=true;
       checkpoint();
     }
+    function refreshStyles(){
+      const s=current().style;
+      el('group-options').hidden=!s.group;
+      el('links').hidden=channel!=='map';
+      el('gen-options').hidden=s.generator==='none';
+      el('seed').disabled=!['noise','cells'].includes(s.generator);
+      el('color-filters').hidden=!['map','emissiveMap'].includes(channel);
+      for(const field of el('stack').querySelectorAll('[data-style]')){
+        const k=field.dataset.style;
+        if(field.type==='checkbox')field.checked=s[k];
+        else field.value=k==='groupOpacity'?s[k]*100:s[k];
+      }
+    }
+    function changeStack(op,assign){
+      const entry=stackChange(layers,active,op);
+      active=entry.next;
+      if(assign)Object.assign(current(),assign);
+      try{sync();}
+      catch(e){
+        undoStack(layers,entry);
+        active=entry.index;
+        sync();
+        throw e;
+      }
+      stroke={before:{channel,layout:entry}};
+      finish();
+    }
+    function copyCanvas(src){
+      const ctx=surface(size);
+      if(src)ctx.drawImage(src.canvas??src,0,0);
+      return ctx;
+    }
+    function startMask(){
+      const mask=copyCanvas(current().mask);
+      if(!current().mask){
+        mask.fillStyle='#fff';
+        mask.fillRect(0,0,size,size);
+      }
+      return {channel,layout:stackChange(layers,active,{kind:'mask',mask})};
+    }
+    function layerCommand(action){
+      if(action==='add'||action==='copy-layer'){
+        if(layers.length>=(size===1024?3:6))throw Error('Layer memory limit reached at this resolution.');
+        const copy=action==='copy-layer',src=current();
+        const layer=copy?{...src,ctx:copyCanvas(src.ctx),mask:src.mask&&copyCanvas(src.mask),style:{...src.style}}:
+          {ctx:surface(size),visible:true,opacity:1,style:layerSettings()};
+        return changeStack({kind:'insert',index:copy?active+1:layers.length,layer});
+      }
+      if(action==='remove-layer')return changeStack({kind:'remove'});
+      if(action==='raise'||action==='lower')return changeStack({kind:'move',to:active+(action==='raise'?1:-1)});
+      if(action==='clear-mask')return changeStack({kind:'mask',mask:undefined});
+      if(action==='reset-adjust')return changeStack({kind:'style',patch:{brightness:100,contrast:100,saturation:100}});
+      return changeStack({kind:action});
+    }
     function sync() {
       if(abort.signal.aborted) return draw();
-      el('layer').replaceChildren(...layers.map((_,i)=>new Option('Layer '+(i+1),i)));
+      refreshStyles();
+      el('layer').replaceChildren(...layers.map((l,i)=>new Option(
+        (l.style.group?'G'+l.style.group+' · ':'')+(l.style.name||'Layer '+(i+1))+(l.mask?' · M':''),i)));
       el('layer').value=active;
       el('visible').checked=current().visible;
       el('blend').value=current().blend??'source-over';
@@ -305,12 +370,22 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       draw(); save();
     }
     async function decode(stack){
-      return Promise.all(stack.map(async l=>{
+      return checkGroups(await Promise.all(stack.map(async l=>{
         const image=await decodePaintLayer(l,size);
         const ctx=surface(size);
         ctx.drawImage(image,0,0);
-        return {ctx,visible:!!l.visible,opacity:l.opacity,blend:l.blend??'source-over'};
-      }));
+        const style=layerSettings(l.style);
+        let mask;
+        if(l.maskPng!==undefined){
+          if(typeof l.maskPng!=='string'||l.maskPng.length>size*size*6+2048)throw Error('Invalid layer mask.');
+          if(!l.maskPng.startsWith('data:image/png;base64,iVBORw0KGgo'))throw Error('Invalid layer mask PNG.');
+          const header=new DataView(Uint8Array.from(atob(l.maskPng.slice(22,54)),c=>c.charCodeAt(0)).buffer);
+          if(header.getUint32(16)!==size||header.getUint32(20)!==size)throw Error('Layer mask resolution mismatch.');
+          const bitmap=await decodePaintLayer({opacity:1,png:l.maskPng},size);
+          mask=copyCanvas(bitmap);
+        }
+        return {ctx,mask,style,visible:!!l.visible,opacity:l.opacity,blend:l.blend??'source-over'};
+      })));
     }
     function makeChannel(name,decoded,encoded){
       const material=mesh.material;
@@ -334,7 +409,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
             ctx.putImageData(pixels,0,0);
           }
         }
-        decoded=[{ctx,visible:true,opacity:1}];
+        decoded=[{ctx,visible:true,opacity:1,style:layerSettings()}];
       }
       const composite=surface(size);
       const texture=encoded&&material[name]?.isCanvasTexture?material[name]:new T.CanvasTexture(composite.canvas);
@@ -362,7 +437,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         ctx.fillStyle='#'+mesh.material.color.getHexString();
         ctx.fillRect(0,0,size,size);
         if(mesh.material.map?.image) ctx.drawImage(mesh.material.map.image,0,0,size,size);
-        layers=[{ctx,visible:true,opacity:1}];
+        layers=[{ctx,visible:true,opacity:1,style:layerSettings()}];
       }
       const restored=[];
       for(const [name,encoded] of Object.entries(data?.channels??{})){
@@ -427,7 +502,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(channel!==output) throw Error('Select the destination paint channel shown beside the output.');
         if(overlaps(uv)) throw Error('Resolve UV overlaps before baking.');
       }else if(!['map','emissiveMap'].includes(channel)) throw Error('Select Base color or Emission.');
-      if(!current().visible) throw Error('Show the active layer first.');
+      if(!shown(current())) throw Error('Show the active layer and group first.');
       pending=true;
       cancelled=false;
       el('stop').hidden=!baking;
@@ -516,14 +591,9 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           return window.NativeBridge.saveExport(channel+'-tile-'+el('tile').value+'.png','image/png',part.canvas.toDataURL().split(',')[1]);
         }
         if(action==='png') return window.NativeBridge.saveExport(channel==='map'?'base-color.png':channel+'.png','image/png',composite.canvas.toDataURL().split(',')[1]);
-        if(action==='add') {
-          if(layers.length>=(size===1024?3:6)) throw Error('Layer memory limit reached at this resolution.');
-          layers.push({ctx:surface(size),visible:true,opacity:1});
-          active=layers.length-1;
-        } else if(action==='undo'||action==='redo') {
-          return view.stepHistory(action,'paint');
-        } else return install(transform(uv,charts[selected],action));
-        sync(); save();
+        if(action==='add'||event.target.closest('#uv-stack'))return layerCommand(action);
+        if(action==='undo'||action==='redo')return view.stepHistory(action,'paint');
+        return install(transform(uv,charts[selected],action));
       } catch(error) { notify(error.message,true); }
     });
     listen(el('value'),'input',()=>el('number').value=el('value').value);
@@ -544,26 +614,72 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         return;
       }
       if(id==='uv-layer') active=+el('layer').value;
-      if(id==='uv-opacity'||id==='uv-visible'||id==='uv-blend') {
-        current().blend=el('blend').value;
-        current().opacity=+el('opacity').value/100;
-        current().visible=el('visible').checked;
-        save();
-      }
+      try{
+        const field=event.target,k=field.dataset.style;
+        if(k){
+          const value=field.type==='checkbox'?field.checked:
+            field.type==='number'||field.type==='range'?field.valueAsNumber:field.value;
+          return changeStack({kind:'style',patch:{[k]:k==='groupOpacity'?value/100:value}});
+        }
+        if(id==='uv-opacity'||id==='uv-visible'||id==='uv-blend')
+          return changeStack({kind:'metadata'},{blend:el('blend').value,opacity:+el('opacity').value/100,visible:el('visible').checked});
+      }catch(error){notify(error.message,true);}
       sync();
     });
+    function beginStroke(mask){
+      if(mask)return {before:startMask()};
+      const fields=channel==='map'?[...el('links').querySelectorAll('[data-link-paint]:checked')]:[];
+      if(!fields.length)return {before:snapshot()};
+      const targets=[{name:channel,index:active}];
+      for(const field of fields){
+        const name=field.dataset.linkPaint,state=stacks.get(name),index=state?.active??0;
+        if(state&&!shown(state.layers[index]))
+          throw Error('Show the destination layer for '+name+' first.');
+        const value=el('link-'+name);
+        if(!value.checkValidity()||!value.value)throw Error('Check the linked value for '+name+'.');
+        targets.push({name,index,color:value.type==='color'?value.value:gray(value.valueAsNumber)});
+      }
+      const before=captureBatch(targets);
+      try{
+        for(const t of targets){
+          if(!stacks.has(t.name)){
+            makeChannel(t.name);
+            selectChannel(t.name);
+            draw();
+          }
+          t.ctx=stacks.get(t.name).layers[t.index].ctx;
+        }
+        selectChannel(before.channel);
+        return {before,targets};
+      }catch(e){putBatch(before);throw e;}
+    }
     function snapshot() { return {channel,active,recipe,graph,photo,image:current().ctx.getImageData(0,0,size,size)}; }
     function finish(cancel=false) {
       if(!stroke) return;
-      const before=stroke.before;
+      const {before,targets,mask}=stroke;
       stroke=null;
+      if(targets){
+        if(cancel)return putBatch(before);
+        try{
+          for(const {name} of targets.slice(1)){
+            selectChannel(name);
+            draw();encode();
+          }
+          selectChannel(before.channel);
+          sync();
+        }catch(e){putBatch(before);notify(e.message,true);return;}
+      }
+      if(cancel&&before.layout){undoStack(layers,before.layout);return sync();}
       if(cancel) { layers[before.active].ctx.putImageData(before.image,0,0); draw(); return; }
+      if(mask)sync();
       view.recordAction(before);
       undo.push(before);
       // Budget for replay as well. An absent layer can become a full RGBA snapshot.
-      const weight=entry=>entry.batch?.length??1;
+      const weight=entry=>entry.batch?.length??(!entry.layout?1:
+        ['remove','insert'].includes(entry.layout.action.kind)?2:entry.layout.action.kind==='mask'?1:0);
       let retained=undo.reduce((n,entry)=>n+weight(entry),0);
-      while(undo.length>1&&retained>Math.min(12,2097152/(size*size)))retained-=weight(evictUndo(view,undo));
+      while(undo.length>1&&(undo.length>32||retained>Math.min(12,2097152/(size*size))))
+        retained-=weight(evictUndo(view,undo));
       redo.length=0;
       save();
     }
@@ -612,11 +728,14 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(event.target!==target&&stroke.target!==target)return;
       const stamp=brushStamp({radius:+el('radius').value,flow:+el('flow').value,
         pressure:el('pressure').checked,erase:stroke.erase},event);
-      const ctx=current().ctx,r=stamp.radius,mirror=el('mirror').checked;
+      const ctx=stroke.mask?current().mask:current().ctx,r=stamp.radius,mirror=el('mirror').checked;
       const spacing=+el('spacing').value/100;
-      ctx.save();
-      ctx.globalAlpha=stamp.opacity;
-      ctx.globalCompositeOperation=stamp.erase?'destination-out':'source-over';
+      const targets=stroke.targets??[{ctx}];
+      for(const t of targets){
+        t.ctx.save();
+        t.ctx.globalAlpha=stamp.opacity;
+        t.ctx.globalCompositeOperation=stamp.erase?'destination-out':'source-over';
+      }
       try{
         if(hit && el('projection').value==='surface') {
           const center=mesh.worldToLocal(hit.point);
@@ -631,8 +750,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           // Large jumps can cross a silhouette. Don't draw a chord through the object.
           for(let i=steps>12?steps:1;i<=steps;i++){
             const point=last.clone().lerp(center,i/steps);
-            project(ctx,geometry,uv,point,radius,size,seen);
-            if(mirror){point.x*=-1;project(ctx,geometry,uv,point,radius,size,reflected);}
+            project(ctx,geometry,uv,point,radius,size,seen,targets);
+            if(mirror){point.x*=-1;project(ctx,geometry,uv,point,radius,size,reflected,targets);}
           }
           stroke.center=center;
         } else {
@@ -641,13 +760,15 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           const count=Math.min(512,Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/(spacing*r))));
           for(let i=1;i<=count;i++) {
             const px=a+(x-a)*i/count,py=b+(y-b)*i/count;
-            dab(ctx,px,py,r);
-            if(mirror&&Math.abs(px-size*.5)>.01) dab(ctx,size-px,py,r);
+            for(const t of targets){
+              dab(t.ctx,px,py,r,t.color);
+              if(mirror&&Math.abs(px-size*.5)>.01) dab(t.ctx,size-px,py,r,t.color);
+            }
           }
           stroke.last=[x,y];
         }
         stroke.touched=true;
-      }finally{ctx.restore();}
+      }finally{for(const t of targets)t.ctx.restore();}
       draw();
     }
     // Releasing a pending capture before the first move can suppress the
@@ -667,11 +788,14 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           close();
           return notify('Mesh or texture changed. Reopen texture editing.',true);
         }
-        if(['paint','erase'].includes(el('tool').value)) {
-          if(!current().visible) return notify('Show the active layer first.',true);
+        if(['paint','erase','mask-hide','mask-show'].includes(el('tool').value)) {
+          if(!shown(current())) return notify('Show the active layer and group first.',true);
           target.setPointerCapture(event.pointerId);
-          stroke={id:event.pointerId,target,before:snapshot(),
-            erase:el('tool').value==='erase'||(event.pointerType==='pen'&&!!(event.buttons&32))};
+          const tool=el('tool').value,mask=tool.startsWith('mask-');
+          try{
+            stroke={id:event.pointerId,target,mask,...beginStroke(mask),
+              erase:mask?tool==='mask-hide':tool==='erase'||(event.pointerType==='pen'&&!!(event.buttons&32))};
+          }catch(e){notify(e.message,true);return;}
         }
         try{sample(event,target);}catch(e){finish(true);notify(e.message,true);}
       });

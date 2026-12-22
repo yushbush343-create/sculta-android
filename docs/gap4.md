@@ -1,15 +1,15 @@
 # Gap 4 · Materials and texturing
 
-**13/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**16/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
-- [ ] 🔴 Full shader node editor.
+- [x] ~~🔴 Full shader node editor.~~ (typed material graph with six PBR outputs)
 - [ ] 🔴 Procedural material generation.
 - [ ] 🔴 UDIM and multi-tile texture workflows.
-- [ ] 🔴 Substance Painter-style smart materials.
+- [x] ~~🔴 Substance Painter-style smart materials.~~ (static single-tile surfaces with reapplication)
 - [ ] 🟠 Advanced texture baking.
-- [ ] 🟠 Texture layers, blending modes and masks.
+- [x] ~~🟠 Texture layers, blending modes and masks.~~
 - [ ] 🟠 Automatic UV unwrapping and island packing.
 - [ ] 🟠 Realistic skin, hair, glass and fabric shaders.
 - [ ] 🟠 High-resolution texture memory management.
@@ -40,9 +40,9 @@ Support adjustable parameters, deterministic seeds, reusable presets and resolut
 - [x] ~~Phase 13 — Substance Painter-style smart material architecture.~~ Serialize editable stacks with explicit mesh inputs, dependencies and invalidation after topology edits.
 - [x] ~~Phase 14 — Geometry-aware dirt, rust, scratches, edge wear and weathering.~~ Validate spatial response to curvature, orientation and AO on both recessed and exposed surfaces.
 - [x] ~~Phase 15 — Texture painting, projection painting and brush controls.~~ Test brush pressure, falloff, seam projection, occlusion, cancellation and stroke replay.
-- [ ] Phase 16 — Texture layers, groups, blending modes and masks. Check group order, blend arithmetic, alpha, masks, undo, save and reload against pixel fixtures.
-- [ ] Phase 17 — Procedural masks, generators and non-destructive filters. Edit and reorder procedural masks and reversible filters without altering source pixels.
-- [ ] Phase 18 — Multi-channel painting and material editing. Paint synchronized channels and verify independent color spaces, undo and persistence.
+- [x] ~~Phase 16 — Texture layers, groups, blending modes and masks.~~ Check group order, blend arithmetic, alpha, masks, undo, save and reload against pixel fixtures.
+- [x] ~~Phase 17 — Procedural masks, generators and non-destructive filters.~~ Edit and reorder procedural masks and reversible filters without altering source pixels.
+- [x] ~~Phase 18 — Multi-channel painting and material editing.~~ Paint synchronized channels and verify independent color spaces, undo and persistence.
 
 Smart materials must react to geometry, curvature, orientation and ambient occlusion. Random noise overlays alone are not realistic weathering.
 
@@ -171,6 +171,15 @@ The following links pin the material reviewed. These are screening results. GPL 
 * A window capture listener initially treated a brush input losing focus as the window losing focus. The strengthened first-stamp test caught this. Limit blur cancellation to the window itself and check pending capture ownership on movement and release, including when the browser emits no lost-capture event. Closing during a stroke restores the pre-stroke pixels.
 * `python tests/texture-brush-touch.py` reproduced missing pen response and lost-capture residue. After correction, Chromium pen input at 0.25 and 1 produced center RGB (250,205,212) and (237,56,86) on white. Radius, rollback, eraser and undo passed. A front-facing layer 0.02 behind another received zero projected texels. `python tests/pbr-touch.py` with isolated output confirmed both sides of a UV seam were painted, five secondary channels reopened and GLB packed G/B bytes 55/196.
 * `npm run check` passed 1,030/1,030, no skips. No physical stylus verification.
+
+### Layer groups, masks, reversible filters and linked painting
+
+* **Layers, masks and filters** supports names, duplication, removal, stack moves, grouping with the layer below, group visibility/opacity and ungrouping. Composite each group into a transparent buffer before applying opacity once. Keep the original five blend modes. Group boundaries are explicit. Ungroup before moving between groups. Single-level grouping and the original six layers per channel at 256/512 or three at 1024 are the current limits.
+* Hide and Reveal paint an alpha mask on the active layer. A thresholded noise, cell, checker or wave field multiplies that alpha. Inversion operates on the combined result. The 256² procedural mask is cached independently of the source layer. Brightness, contrast and saturation operate on color and emission through Canvas filters. Filters and masks survive project reload and can be removed without losing the unfiltered pixels. GLB receives flattened texture results.
+* Layer undo holds reversible metadata, detached layers or old masks as needed. Ordering and property changes retain no copies of source pixels. Keep at most 32 commands with the existing pixel budget, retaining the most recent operation if it alone exceeds that budget. Painted masks require an additional RGBA8 canvas, up to 4 MiB for one 1024² mask. Scratch canvases, cached generators and GPU copies are additional costs.
+* **Paint brush settings** in Base color can link any combination of roughness, metalness, AO, normal and emission. All channels use the same footprint and one history command. Hidden destination layers are rejected. The secondary composites refresh on release. Project layers carry the resulting pixels. Link controls are editing preferences.
+* `python tests/texture-stack-touch.py` exercised a 390×844 layer stack, opacity of a group with two overlapping opaque marks, deletion/reorder undo, painted mask reopen, generated mask inversion, saturation removal and exact pixel restoration. The inspected panel fit the mobile viewport. `python tests/texture-linked-touch.py` verified six-channel painting, single undo/redo, GLB and project reload. Center bytes were RGB 237/56/86, roughness 61, metalness 184, AO 131, normal 128/192/238 and emission 255/141/55. Pen, closed history, smart materials, reference and shader touch regressions also passed.
+* `npm run check` passed 1,032/1,032, zero skips. The legacy PBR workflow preserved packed RGB 0/55/196 and the high-to-low bake passed independent Blender checks again. Repeat the clean QA build above with version 47. All 79 tasks ran, 6 JVM tests passed, and 171 assets matched in both variants. The verified QA 47 debug APK has SHA-256 `3ffe3d95b5d4091a7c8f2d28bbffe1744472b81fc2f6dbc6df018db0d904bf8f`. Unsigned release SHA-256 `4650e197b3087cfc7f7220897bf01099e00f2a8530a4bcb5d5028db19bcce1ff`. No Studio or physical Android run.
 
 ## Production gates
 
