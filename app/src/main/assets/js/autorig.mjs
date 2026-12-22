@@ -1,6 +1,15 @@
 // Phase 56: automatic rigging for upright humanoids. Infers joints from a mesh, lets the caller preview
 // and correct them, and only then binds skin weights. Pure math on flat XYZ arrays; joint names match character.mjs.
 import { createRig, normalizeSkinWeights } from './rigging-core.mjs';
+import {
+  createRigExtension,
+  failResult,
+  makeIssue,
+  okResult,
+  validateRigExtension,
+  validateSkinBinding
+} from './rig-contract.mjs';
+import { computeAutoWeights } from './auto-weights.mjs';
 
 export const HUMANOID = Object.freeze([
   ['hips', null], ['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck'],
@@ -378,4 +387,479 @@ export function bindSkeleton(session) {
   const influences = normalizeSkinWeights(rows, rig);
   session.bound = true;
   return { rig, influences };
+}
+
+// ---------- G5.02: Extended Humanoid Landmark Fitting, Confidence & Pure Ops ----------
+
+const FINGER_NAMES = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+const FINGER_Z_OFFSETS = [0.42, 0.22, 0.0, -0.22, -0.4];
+
+function percentileBounds(positions, qLo = 0.02, qHi = 0.98) {
+  const n = positions.length / 3;
+  const xs = new Float64Array(n), ys = new Float64Array(n), zs = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    xs[i] = positions[i * 3];
+    ys[i] = positions[i * 3 + 1];
+    zs[i] = positions[i * 3 + 2];
+  }
+  xs.sort(); ys.sort(); zs.sort();
+  const iLo = Math.max(0, Math.min(n - 1, Math.floor(n * qLo)));
+  const iHi = Math.max(0, Math.min(n - 1, Math.floor(n * qHi)));
+  return {
+    lo: [xs[iLo], ys[iLo], zs[iLo]],
+    hi: [xs[iHi], ys[iHi], zs[iHi]]
+  };
+}
+
+function buildFilteredPositions(positions, coreBounds) {
+  const padY = (coreBounds.hi[1] - coreBounds.lo[1]) * 0.06;
+  const padX = (coreBounds.hi[0] - coreBounds.lo[0]) * 0.08;
+  const padZ = (coreBounds.hi[2] - coreBounds.lo[2]) * 0.15;
+  const kept = [];
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+    if (
+      x >= coreBounds.lo[0] - padX && x <= coreBounds.hi[0] + padX &&
+      y >= coreBounds.lo[1] - padY && y <= coreBounds.hi[1] + padY &&
+      z >= coreBounds.lo[2] - padZ && z <= coreBounds.hi[2] + padZ
+    ) {
+      kept.push(x, y, z);
+    }
+  }
+  return kept.length >= 27 ? new Float32Array(kept) : positions;
+}
+
+function detectPoseFromPositions(positions, lo, hi) {
+  const H = hi[1] - lo[1];
+  const cx = (lo[0] + hi[0]) * 0.5;
+  const upperBand = [];
+  const lowerBand = [];
+  for (let i = 0; i < positions.length; i += 3) {
+    const y = (positions[i + 1] - lo[1]) / H;
+    const ax = Math.abs(positions[i] - cx);
+    if (y >= 0.72 && y <= 0.88) upperBand.push(ax);
+    if (y >= 0.45 && y <= 0.65) lowerBand.push(ax);
+  }
+  const upperMax = upperBand.length ? Math.max(...upperBand) : 0;
+  const lowerMax = lowerBand.length ? Math.max(...lowerBand) : 0;
+  return lowerMax > upperMax * 0.82 ? 'a' : 't';
+}
+
+function buildOptionalJoints(joints, H, opts) {
+  const optional = {};
+  const optionalParents = {};
+  const sideConfidence = {};
+  for (const [sd, sgn] of [['.L', 1], ['.R', -1]]) {
+    if (opts.includeClavicles) {
+      const sh = joints['shoulder' + sd];
+      const ch = joints.chest;
+      optional['clavicle' + sd] = [
+        ch[0] + (sh[0] - ch[0]) * 0.42,
+        sh[1] + H * 0.015,
+        ch[2] + (sh[2] - ch[2]) * 0.5
+      ];
+      optionalParents['clavicle' + sd] = 'chest';
+      sideConfidence['clavicle' + sd] = 0.72;
+    }
+    if (opts.includeToe) {
+      const ft = joints['foot' + sd];
+      optional['toe' + sd] = [ft[0], Math.max(ft[1] - H * 0.02, 0), ft[2] + H * 0.07];
+      optionalParents['toe' + sd] = 'foot' + sd;
+      sideConfidence['toe' + sd] = 0.68;
+    }
+    if (opts.includeFingers) {
+      const ha = joints['hand' + sd];
+      const el = joints['elbow' + sd];
+      const dx = ha[0] - el[0], dy = ha[1] - el[1], dz = ha[2] - el[2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const ux = dx / len, uy = dy / len, uz = dz / len;
+      const fLen = Math.max(H * 0.045, 0.02);
+      for (let fi = 0; fi < FINGER_NAMES.length; fi++) {
+        const fname = FINGER_NAMES[fi];
+        const zOff = FINGER_Z_OFFSETS[fi] * fLen * 0.55;
+        const j1 = `finger_${fname}1${sd}`;
+        const j2 = `finger_${fname}2${sd}`;
+        optional[j1] = [ha[0] + ux * fLen * 0.55, ha[1] + uy * fLen * 0.55, ha[2] + uz * fLen * 0.55 + zOff];
+        optional[j2] = [ha[0] + ux * fLen * 1.1, ha[1] + uy * fLen * 1.1, ha[2] + uz * fLen * 1.1 + zOff];
+        optionalParents[j1] = 'hand' + sd;
+        optionalParents[j2] = j1;
+        sideConfidence[j1] = 0.55;
+        sideConfidence[j2] = 0.48;
+      }
+    }
+  }
+  return { optional, optionalParents, sideConfidence };
+}
+
+export function inferHumanoidLandmarks(positions, options = {}) {
+  if (!positions || typeof positions.length !== 'number' || positions.length < 9 || positions.length % 3 !== 0) {
+    return failResult([makeIssue('HUMANOID_INVALID_MESH', 'error', 'Mesh positions must be a flat XYZ array with >= 3 vertices.')]);
+  }
+  for (let i = 0; i < positions.length; i++) {
+    if (!Number.isFinite(positions[i])) {
+      return failResult([makeIssue('HUMANOID_INVALID_MESH', 'error', `Mesh position component ${i} is non-finite.`)]);
+    }
+  }
+
+  const rawBounds = bounds(positions);
+  const filterOutliers = options.filterOutliers !== undefined ? Boolean(options.filterOutliers) : true;
+  const coreBounds = filterOutliers && positions.length >= 90 ? percentileBounds(positions, 0.03, 0.97) : rawBounds;
+  const fitPos = filterOutliers ? buildFilteredPositions(positions, coreBounds) : positions;
+  const { lo, hi } = bounds(fitPos);
+  const H = hi[1] - lo[1];
+  const W = hi[0] - lo[0];
+  if (H < 1e-6 || W < 1e-6) {
+    return failResult([makeIssue('HUMANOID_DEGENERATE_MESH', 'error', 'Mesh has insufficient size to fit humanoid landmarks.')]);
+  }
+
+  const requestedPose = options.pose ?? 'auto';
+  const poseDetected = requestedPose === 'auto' ? detectPoseFromPositions(fitPos, lo, hi) : requestedPose;
+  if (poseDetected !== 't' && poseDetected !== 'a') {
+    return failResult([makeIssue('HUMANOID_INVALID_POSE', 'error', `Invalid pose "${String(requestedPose)}".`)]);
+  }
+
+  const session = startRigSession(fitPos, poseDetected);
+  const joints = structuredClone(session.joints);
+  const tpl = templateJoints(fitPos);
+  const cx = (lo[0] + hi[0]) * 0.5;
+
+  // Asymmetric mode centers the torso on pelvis/waist vertices and fits each arm's
+  // proximal-to-distal slope and span independently rather than forcing flat mirror symmetry.
+  if (options.asymmetric) {
+    const torsoXs = [];
+    for (let i = 0; i < fitPos.length; i += 3) {
+      const x = fitPos[i], y = fitPos[i + 1];
+      if (y > lo[1] + H * 0.48 && y < lo[1] + H * 0.68 && Math.abs(x - cx) < W * 0.25) {
+        torsoXs.push(x);
+      }
+    }
+    const torsoCx = torsoXs.length >= 8 ? median(torsoXs) : cx;
+    const xShift = torsoCx - cx;
+    if (Math.abs(xShift) > 1e-4 && Math.abs(xShift) < W * 0.12) {
+      for (const id of ['hips', 'spine', 'chest', 'neck', 'head']) {
+        joints[id] = [torsoCx, joints[id][1], joints[id][2]];
+      }
+      for (const [sd, sgn] of [['.L', 1], ['.R', -1]]) {
+        const legPts = [];
+        for (let i = 0; i < fitPos.length; i += 3) {
+          const x = fitPos[i], y = fitPos[i + 1];
+          if ((x - torsoCx) * sgn > 0 && Math.abs(y - joints['knee' + sd][1]) < 0.04 * H) {
+            legPts.push(x);
+          }
+        }
+        if (legPts.length >= 3) {
+          const lx = median(legPts);
+          for (const part of ['hip', 'knee', 'foot']) {
+            joints[part + sd] = [lx, joints[part + sd][1], joints[part + sd][2]];
+          }
+        }
+      }
+    }
+
+    for (const [sd, sgn] of [['.L', 1], ['.R', -1]]) {
+      const armPts = [];
+      for (let i = 0; i < fitPos.length; i += 3) {
+        const x = fitPos[i], y = fitPos[i + 1], z = fitPos[i + 2];
+        const sideDist = (x - torsoCx) * sgn;
+        if (sideDist > W * 0.14 && y > lo[1] + H * 0.45 && y < lo[1] + H * 0.92) {
+          armPts.push([x, y, z, sideDist]);
+        }
+      }
+      if (armPts.length >= 6) {
+        armPts.sort((a, b) => a[3] - b[3]);
+        const minSide = armPts[0][3];
+        const maxSide = armPts[armPts.length - 1][3];
+        const span = Math.max(maxSide - minSide, 1e-4);
+        const prox = armPts.filter((p) => p[3] <= minSide + span * 0.35);
+        const dist = armPts.filter((p) => p[3] >= minSide + span * 0.65);
+        const armY = median(armPts.map((p) => p[1]));
+        const armZ = median(armPts.map((p) => p[2]));
+        const proxX = prox.length ? median(prox.map((p) => p[3])) : minSide;
+        const distX = dist.length ? median(dist.map((p) => p[3])) : maxSide;
+        const proxY = prox.length ? median(prox.map((p) => p[1])) : armY;
+        const distY = dist.length ? median(dist.map((p) => p[1])) : armY;
+        const slope = Math.abs(distX - proxX) > 1e-3 ? (distY - proxY) / (distX - proxX) : 0;
+
+        const shSide = Math.max(Math.abs(joints['shoulder' + sd][0] - torsoCx), minSide * 0.9);
+        const handSide = Math.max(shSide + 0.08 * H, maxSide * 0.98);
+        const shX = torsoCx + sgn * shSide;
+        const handX = torsoCx + sgn * handSide;
+        const clampSlope = Math.max(-2, Math.min(2, slope));
+        const shY = proxY + clampSlope * (shSide - proxX);
+        const haY = poseDetected === 'a' && Math.abs(clampSlope) < 0.08
+          ? armY - H * 0.18
+          : proxY + clampSlope * (handSide - proxX);
+
+        joints['shoulder' + sd] = [shX, shY, armZ];
+        joints['hand' + sd] = [handX, haY, armZ];
+        joints['elbow' + sd] = [(shX + handX) * 0.5, (shY + haY) * 0.5, armZ];
+      }
+    }
+    const avgShY = (joints['shoulder.L'][1] + joints['shoulder.R'][1]) * 0.5;
+    const chestY = avgShY - 0.05 * H;
+    const neckY = avgShY + 0.045 * H;
+    if (chestY > joints.hips[1] + 0.04 * H && neckY < hi[1] - 0.04 * H) {
+      joints.chest = [joints.chest[0], chestY, joints.chest[2]];
+      joints.spine = [joints.spine[0], (joints.hips[1] + chestY) * 0.5, joints.spine[2]];
+      joints.neck = [joints.neck[0], neckY, joints.neck[2]];
+    }
+  }
+
+  // Per-joint confidence heuristic based on how far each joint moved from raw template prior
+  // and whether arm/leg inference succeeded on A-pose.
+  const confidence = {};
+  const lowConfidenceJoints = [];
+  const lowThreshold = options.lowConfidenceThreshold ?? 0.5;
+  for (const [id] of HUMANOID) {
+    const j = joints[id];
+    const t = tpl[id];
+    const moved = Math.hypot(j[0] - t[0], j[1] - t[1], j[2] - t[2]) / H;
+    let conf = 0.65;
+    if (poseDetected === 't') {
+      conf = moved > 0.01 ? 0.86 : 0.45;
+    } else {
+      if (/shoulder|elbow|hand/.test(id)) conf = session.fit === 'arms-inferred' ? 0.88 : 0.42;
+      else if (/hip|knee|foot/.test(id)) conf = session.lowerFit === 'legs-inferred' ? 0.85 : 0.46;
+      else conf = 0.7;
+    }
+    if (options.asymmetric && /shoulder|elbow|hand/.test(id)) conf = Math.min(0.92, conf + 0.04);
+    confidence[id] = Number(conf.toFixed(3));
+    if (conf < lowThreshold) lowConfidenceJoints.push(id);
+  }
+
+  const { optional, optionalParents, sideConfidence } = buildOptionalJoints(joints, H, options);
+  const allLandmarks = { ...joints, ...optional };
+  const allConfidence = { ...confidence, ...sideConfidence };
+  for (const [k, c] of Object.entries(sideConfidence)) {
+    if (c < lowThreshold) lowConfidenceJoints.push(k);
+  }
+
+  const issues = [];
+  if (lowConfidenceJoints.length > 0) {
+    issues.push(makeIssue(
+      'HUMANOID_LOW_CONFIDENCE',
+      'warning',
+      `${lowConfidenceJoints.length} landmarks have low confidence (< ${lowThreshold}); preview and adjust before binding.`
+    ));
+  }
+
+  const boneMeta = {};
+  for (const [id] of HUMANOID) {
+    boneMeta[id] = {
+      side: id.endsWith('.L') ? 'L' : id.endsWith('.R') ? 'R' : 'C',
+      tags: ['humanoid']
+    };
+  }
+  for (const id of Object.keys(optional)) {
+    boneMeta[id] = {
+      side: id.endsWith('.L') ? 'L' : id.endsWith('.R') ? 'R' : 'C',
+      tags: [id.startsWith('finger_') ? 'finger' : id.startsWith('toe') ? 'foot' : 'clavicle']
+    };
+  }
+
+  const extension = createRigExtension({
+    boneMeta,
+    landmarks: allLandmarks,
+    targetProfile: {
+      humanoidPose: poseDetected,
+      asymmetric: Boolean(options.asymmetric),
+      confidence: allConfidence
+    }
+  });
+
+  return okResult({
+    joints,
+    optionalJoints: optional,
+    optionalParents,
+    confidence: allConfidence,
+    lowConfidenceJoints,
+    poseDetected,
+    coreBounds,
+    extension
+  }, issues);
+}
+
+export function editHumanoidLandmarkOp(doc, args = {}) {
+  const { name, position, mirror = false, children = false } = args;
+  if (!doc?.joints || typeof doc.joints !== 'object') {
+    return failResult([makeIssue('HUMANOID_INVALID_DOC', 'error', 'Document must contain joints.')]);
+  }
+  const allJoints = { ...doc.joints, ...(doc.optionalJoints ?? {}) };
+  if (!allJoints[name]) {
+    return failResult([makeIssue('HUMANOID_UNKNOWN_JOINT', 'error', `Unknown humanoid landmark "${String(name)}".`)]);
+  }
+  if (!Array.isArray(position) || position.length !== 3 || !position.every(Number.isFinite)) {
+    return failResult([makeIssue('HUMANOID_INVALID_POS', 'error', 'Landmark position must contain 3 finite numbers.')]);
+  }
+
+  const joints = structuredClone(doc.joints);
+  const optionalJoints = structuredClone(doc.optionalJoints ?? {});
+  const confidence = structuredClone(doc.confidence ?? {});
+  const parentEntries = [
+    ...HUMANOID,
+    ...Object.entries(doc.optionalParents ?? {})
+  ];
+
+  const get = (id) => joints[id] ?? optionalJoints[id];
+  const set = (id, p) => {
+    if (joints[id]) joints[id] = [...p];
+    else if (optionalJoints[id]) optionalJoints[id] = [...p];
+    confidence[id] = 1;
+  };
+
+  const applyMove = (id, p) => {
+    const cur = get(id);
+    if (!cur) return;
+    const delta = [p[0] - cur[0], p[1] - cur[1], p[2] - cur[2]];
+    set(id, p);
+    if (children) {
+      for (const [cid, pid] of parentEntries) {
+        if (pid === id) {
+          const cp = get(cid);
+          if (cp) applyMove(cid, [cp[0] + delta[0], cp[1] + delta[1], cp[2] + delta[2]]);
+        }
+      }
+    }
+  };
+
+  applyMove(name, position);
+  if (mirror && /\.[LR]$/.test(name)) {
+    const other = name.endsWith('.L') ? name.replace('.L', '.R') : name.replace('.R', '.L');
+    const cx = joints.hips?.[0] ?? 0;
+    if (get(other)) applyMove(other, [2 * cx - position[0], position[1], position[2]]);
+  }
+
+  const extension = doc.extension ? structuredClone(doc.extension) : createRigExtension();
+  extension.landmarks = { ...joints, ...optionalJoints };
+  if (extension.targetProfile && typeof extension.targetProfile === 'object') {
+    extension.targetProfile.confidence = structuredClone(confidence);
+  }
+  const lowConfidenceJoints = Object.entries(confidence)
+    .filter(([, c]) => c < 0.5)
+    .map(([id]) => id);
+
+  return okResult({
+    ...doc,
+    joints,
+    optionalJoints,
+    confidence,
+    lowConfidenceJoints,
+    extension
+  });
+}
+
+export function bindHumanoidSession(doc, options = {}) {
+  if (!doc?.mesh?.positions || !doc?.joints) {
+    return failResult([makeIssue('HUMANOID_INVALID_DOC', 'error', 'Document must contain mesh and joints.')]);
+  }
+  const validationIssues = validateSkeleton(doc.joints, doc.mesh.positions);
+  if (validationIssues.length) {
+    return failResult(validationIssues.map((m) => makeIssue('HUMANOID_INVALID_SKELETON', 'error', m)));
+  }
+
+  const includeOptional = Boolean(options.includeFingers || options.includeToe || options.includeClavicles);
+  const jointMap = { ...doc.joints };
+  const boneEntries = [...HUMANOID];
+
+  if (includeOptional && doc.optionalJoints && doc.optionalParents) {
+    for (const [id, parentId] of Object.entries(doc.optionalParents)) {
+      if (!options.includeFingers && id.startsWith('finger_')) continue;
+      if (!options.includeToe && id.startsWith('toe')) continue;
+      if (!options.includeClavicles && id.startsWith('clavicle')) continue;
+      jointMap[id] = doc.optionalJoints[id];
+      boneEntries.push([id, parentId]);
+    }
+  }
+
+  const rig = createRig(boneEntries.map(([id, parentId]) => {
+    const p = jointMap[id];
+    const pp = parentId ? jointMap[parentId] : [0, 0, 0];
+    return {
+      id,
+      name: id,
+      parentId,
+      restTransform: {
+        position: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
+        quaternion: [0, 0, 0, 1],
+        scale: [1, 1, 1]
+      }
+    };
+  }));
+
+  const boneMeta = {};
+  for (const [id] of boneEntries) {
+    boneMeta[id] = {
+      side: id.endsWith('.L') ? 'L' : id.endsWith('.R') ? 'R' : 'C',
+      tags: id.startsWith('finger_') ? ['finger'] : id.startsWith('toe') ? ['foot'] : id.startsWith('clavicle') ? ['clavicle'] : ['humanoid']
+    };
+  }
+  const extension = createRigExtension({
+    boneMeta,
+    landmarks: jointMap,
+    targetProfile: {
+      humanoidPose: doc.poseDetected ?? 't',
+      confidence: doc.confidence ?? {}
+    }
+  });
+  const extCheck = validateRigExtension(rig, extension);
+  if (!extCheck.ok) return failResult(extCheck.issues);
+
+  const method = options.weightMethod ?? 'geodesic';
+  const wRes = computeAutoWeights(doc.mesh, rig, {
+    method,
+    influencesPerVertex: options.influencesPerVertex ?? 4,
+    sideGate: true,
+    extension: extCheck.value
+  });
+  if (!wRes.ok) return wRes;
+  const skinCheck = validateSkinBinding(wRes.value.binding, rig);
+  if (!skinCheck.ok) return failResult(skinCheck.issues);
+
+  return okResult({
+    rig,
+    binding: wRes.value.binding,
+    extension: extCheck.value,
+    weightMethod: method
+  }, wRes.issues);
+}
+
+export function benchmarkHumanoidFixtures(fixtures, options = {}) {
+  const errThreshold = options.correctionThreshold ?? 0.08;
+  const rows = [];
+  for (const f of fixtures) {
+    const t0 = performance.now();
+    const res = inferHumanoidLandmarks(f.mesh.positions, { pose: 'auto', asymmetric: true });
+    const durationMs = performance.now() - t0;
+    if (!res.ok) {
+      rows.push({ name: f.name, ok: false, durationMs, issues: res.issues });
+      continue;
+    }
+    const truth = f.extension?.landmarks ?? {};
+    let sumErr = 0, maxErr = 0, count = 0, correctionsNeeded = 0;
+    for (const [id] of HUMANOID) {
+      if (!truth[id]) continue;
+      const a = res.value.joints[id];
+      const b = truth[id];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      sumErr += d;
+      if (d > maxErr) maxErr = d;
+      if (d > errThreshold) correctionsNeeded++;
+      count++;
+    }
+    const { lo: fLo, hi: fHi } = bounds(f.mesh.positions);
+    const fH = Math.max(fHi[1] - fLo[1], 1e-6);
+    const meanError = count ? sumErr / count : 0;
+    rows.push({
+      name: f.name,
+      ok: true,
+      poseDetected: res.value.poseDetected,
+      meanError: Number(meanError.toFixed(4)),
+      meanErrorRatio: Number((meanError / fH).toFixed(4)),
+      maxError: Number(maxErr.toFixed(4)),
+      correctionsNeeded,
+      lowConfidenceCount: res.value.lowConfidenceJoints.length,
+      durationMs: Number(durationMs.toFixed(3))
+    });
+  }
+  return okResult({ fixtures: rows });
 }

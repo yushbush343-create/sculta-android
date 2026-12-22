@@ -9,6 +9,9 @@ Contract: `app/src/main/assets/js/rig-contract.mjs` (`sculta.rig-ext` v1)
 - `app/src/main/assets/js/rigid-bind.mjs`
 - `app/src/main/assets/js/creature-autorig.mjs`
 - `app/src/main/assets/js/auto-weights.mjs`
+- `app/src/main/assets/js/weight-tools.mjs`
+- `app/src/main/assets/js/rig-binding-panel.mjs`
+- `app/src/main/assets/js/autorig.mjs` (narrow extension, existing signatures preserved)
 
 ---
 
@@ -102,3 +105,75 @@ Fixture: `organicHumanoidA` (534 vertices, 17 bones, `elbow.L` bent 90° about Z
 ### Open items
 - Large high-poly meshes (> 20k verts) should benchmark Worker offload / sparse typed-array adjacency on Helio G88 hardware.
 - Full cotangent-Laplacian + BBW/WASM solver remains an optional future upgrade.
+
+---
+
+## G5.07 — Weight painting precision
+
+### Module
+- `app/src/main/assets/js/weight-tools.mjs` (pure JS, imports `rig-contract.mjs` and reuses `vertexNeighbors`/`fallbackWeightBone` from `weights.mjs` without altering existing `weights.mjs` API or behavior)
+- Tests: `tests/gap5-binding-g507.test.mjs` (8 tests: 5 falloff curves, pure add/subtract/replace + bone locks + protected verts, hidden-surface culling under touch viewDir, end-to-end `paintWeightsOp` front-face + depth culling and locked small-bone packing preservation, smooth/normalize/spatial X-mirror both directions + destination lock respect, barycentric `nearestFace` + `nearestVertex` transfer across different topologies, per-vertex/per-bone inspection + `thermal`/`viridis` heatmaps, malformed input rejection)
+
+### Research & free/OSS alternatives (≥ 3 compared)
+
+| Source / Reference | Version / Ref | License | Commercial Roblox Export OK? | Strengths & Weaknesses vs Sculta |
+|---|---|---|---|---|
+| **Blender Weight Paint & Data Transfer** (`github.com/blender/blender`) | `4.x / 5.x` | GPL-2.0-or-later | Exported assets yes; code GPL | Auto-normalize, vertex group locks, X-mirror, front-face projection, and `Nearest Face Interpolated` transfer. GPL prevents embedding; Sculta implements pure-JS equivalents cleanly. |
+| **Robust Weight Transfer** (`sentfromspacevr/robust-weight-transfer`, SIGGRAPH Asia 2023) | `2023+` | GPL-3.0 | Exported assets yes; code GPL-3.0 | Adds normal-difference & max-distance filtering + weight inpainting over nearest-face transfer. Useful reference for future clothed-character transfer enhancements. |
+| **Existing Sculta `weights.mjs`** (`app/src/main/assets/js/weights.mjs`) | Gap 2 baseline | Repo MIT/project license | Yes | Fast dense float32 add/subtract/replace, smooth, mirror, normalize, poseReport. Lacked bone locks, falloff curve choices, hidden-surface culling, barycentric cross-topology transfer, pure snapshot-safe `SkinBinding` ops, and heatmap RGB generation. |
+
+### Comparison against existing Sculta `weights.mjs`
+- Existing `weights.mjs` remains 100% intact (all 15 existing `tests/weights.test.mjs` tests pass unchanged).
+- `weight-tools.mjs` adds: 5 falloff curves (`cosine`, `linear`, `smoothstep`, `sharp`, `constant`), touch projection with backface + depth culling (`filterVisibleVertices`), bone-level locks (`lockedBones`, preserved during top-K packing in `denseToBinding` and respected in `mirrorWeightsOp`), vertex protection (`protectedVertices`), spatial X-mirroring across `.L`/`.R` and `Left`/`Right` bone pairs with snapshot-safe reads, barycentric `nearestFace` cross-topology transfer with source validation, per-vertex/bone inspection, and `thermal`/`viridis` influence heatmaps.
+- All editing ops return new `SkinBinding` records via pure `(doc, args) => Result<newDoc>` signatures for exact snapshot undo/redo.
+
+### Open items
+- Spatial BVH / grid acceleration for `transferWeightsOp` on meshes > 10k triangles (currently exact brute-force triangle scan).
+- Viewport heatmap shader binding awaits coordinator panel hook wiring.
+
+---
+
+## G5.02 — Automatic humanoid rigging
+
+### Module
+- `app/src/main/assets/js/autorig.mjs` (narrow additive extensions preserving all legacy exports: `HUMANOID`, `templateJoints`, `inferJoints`, `startRigSession`, `validateSkeleton`, etc.)
+- Tests: `tests/gap5-binding-g502.test.mjs` (7 tests: A/B organic humanoids with confidence scores & extension, optional fingers/toe/clavicles + `bindHumanoidSession` contract checks, clothing/accessory outlier robustness, asymmetric body detection without forced mirror symmetry, pure `editHumanoidLandmarkOp` with mirror/children & undo safety, `benchmarkHumanoidFixtures` reporting `meanError`/`meanErrorRatio`/`maxError`/`correctionsNeeded`/`lowConfidenceCount`/`durationMs`, legacy `inferJoints` + malformed input rejection)
+
+### Research & free/OSS alternatives (≥ 3 compared)
+
+| Source / Reference | Version / Ref | License | Commercial Roblox Export OK? | Strengths & Weaknesses vs Sculta |
+|---|---|---|---|---|
+| **MakeHuman / MPFB2** (`github.com/makehumancommunity/mpfb2`) | `2.x` | AGPL-3.0 (code) / CC0 (base assets) | Exported assets yes (CC0 base); AGPL code cannot be embedded | Parametric human body/skeleton templates including fingers, toes, and clavicles. Good anatomical reference, but AGPL + Blender addon runtime prevent embedding in Android WebView. |
+| **Blender Rigify Human Meta-Rig** (`github.com/blender/blender`) | `4.x / 5.x` | GPL-2.0-or-later | Exported assets yes; code GPL | Industry-standard 65+ bone human template with spine, clavicles, fingers, toes, and facial bones. GPL/Blender-only; Sculta mirrors the clean naming/parenting conventions in pure JS. |
+| **Pinocchio** (`Baran & Popović, SIGGRAPH 2007`; `github.com/pmolodo/Pinocchio`) | SIGGRAPH 2007 C++ | Academic / MIT-like notice | Exported rigs yes | Classic geometric template fitting + distance/heat attachment. Heavy C++ mesh embedding step; Sculta adapts percentile outlier filtering + silhouette + asymmetric proximal/distal arm regression directly on vertex arrays in ~3–10 ms. |
+| **Existing Sculta `autorig.mjs`** (`app/src/main/assets/js/autorig.mjs`) | Gap 2 baseline | Repo MIT/project license | Yes | Fast T/A-pose 17-joint silhouette fitting. Lacked confidence scores, outlier clipping for hats/backpacks, optional fingers/toe/clavicles, asymmetric per-side arm/torso fitting, pure undo-safe landmark edits, and benchmark metrics. |
+
+### Benchmark comparison (before vs after asymmetric & outlier refinement)
+
+Command: `inferHumanoidLandmarks(mesh.positions, { pose: 'auto', asymmetric: true })` via `benchmarkHumanoidFixtures`:
+
+| Fixture | Version | Pose | Mean Error | Mean Error / Height | Max Error | Corrections Needed (> 0.08) | Low-Conf Count | Time (ms) |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `organicHumanoidA` (1.74m, symmetric T-pose) | Before | `t` | 0.0464 | — | 0.0784 | 0 | 2 | 8.573 |
+| `organicHumanoidA` (1.74m, symmetric T-pose) | **After** | `t` | **0.0261** | **0.0150** | **0.0696** | **0** | 3 | 10.108 |
+| `organicHumanoidB` (2.12m, `asymX=0.04`, `armDrop=0.08`) | Before | `t` | 0.0944 | — | 0.1876 | 10 | 2 | 2.185 |
+| `organicHumanoidB` (2.12m, `asymX=0.04`, `armDrop=0.08`) | **After** | `t` | **0.0333** | **0.0157** | **0.0871** | **3** | 1 | 2.940 |
+
+- Widening Y outlier padding (`0.04 → 0.06`) preserved real head caps on tall characters while still clipping far-above hat plumes (`+0.55m`) and bulky backpacks (`-0.55m`).
+- Torso-band centerline estimation + proximal/distal arm slope regression + shoulder-relative `chest`/`spine`/`neck` anchoring cut `organicHumanoidB` mean error by **64.7%** (`0.0944 → 0.0333`) and corrections needed from `10 → 3`.
+
+### Open items
+- Finger joint estimation is currently hand-axis parametric (low confidence `0.48–0.55` triggers manual preview warning); volumetric finger-web detection requires high-res hand topology.
+- Visual landmark preview/drag gizmos in the viewport await coordinator panel hook wiring.
+
+---
+
+## Integration panel & MCP hooks (`rig-binding-panel.mjs`)
+
+- Exports `BINDING_MCP_TOOLS` (17 tools, validated via `validateMcpToolDefs`, all `sculta_*` names) and `registerBindingPanel(host)` (guarded via `assertPanelHost`, mounts unique `gap5-rig-binding-*` DOM IDs with `minHeight: 44px` and `minWidth: 44px` on all buttons and selects, disposes cleanly):
+  - G5.01: `sculta_rig_bind_rigid`, `sculta_rig_set_segment_pivot`, `sculta_rig_set_segment_collision`, `sculta_rig_verify_rigid`
+  - G5.02: `sculta_rig_autorig_humanoid`, `sculta_rig_edit_landmark`
+  - G5.03: `sculta_rig_autorig_creature`, `sculta_rig_override_branch`
+  - G5.06: `sculta_rig_auto_weights`, `sculta_rig_benchmark_weights`
+  - G5.07: `sculta_weight_paint`, `sculta_weight_smooth`, `sculta_weight_mirror`, `sculta_weight_normalize`, `sculta_weight_lock_bone`, `sculta_weight_transfer`, `sculta_weight_inspect`
+- Tests: `tests/gap5-binding-panel.test.mjs` (4 tests covering schema validation, `assertPanelHost` guard, end-to-end handler execution + malformed rejection, and mounted DOM unique IDs / ≥44px touch targets / `dispose()`).
