@@ -31,7 +31,7 @@ function link(gl,source){
 // row, so neither image uploads nor readPixels needs an extra full-size flip.
 export class SurfaceRenderer {
   constructor(){
-    const canvas=document.createElement('canvas');
+    const canvas=typeof document==='undefined'?new OffscreenCanvas(extent,extent):document.createElement('canvas');
     canvas.width=canvas.height=extent;
     const gl=canvas.getContext('webgl2',{antialias:false,depth:false,premultipliedAlpha:false});
     if(!gl)throw Error('The graph requires WebGL 2. Close other previews and retry.');

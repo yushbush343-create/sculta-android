@@ -1,3 +1,5 @@
+import {resolutions,jobFor,renderJob} from './surface-stream.mjs';
+import {bytesToBase64} from './core.mjs';
 import {finishFor,physicalNames,physicalStudio} from './surface-physical.mjs';
 import {expandGroup,makeGroup,loadLibrary,storeEntry,referenceImage} from './surface-library.mjs';
 import {weathered} from './surface-weather.mjs';
@@ -76,6 +78,15 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       <label for="sg-seed">Variations on the current graph</label>
       <div class="sg-line"><input id="sg-seed" class="sg-stretch" type="number" min="0" max="65535" step="1" value="21"><button id="sg-vary">Set seed</button></div>
       <hr>
+      <details id="sg-export">
+        <summary>Export a high-resolution map</summary>
+        <p>Render a connected graph output without changing the paint layers. Android PNG files are limited to 25 MiB. A desktop job includes the graph and any required source pixels.</p>
+        <div class="sg-line"><select id="sg-export-channel" class="sg-stretch" aria-label="Output to render"></select>
+          <select id="sg-resolution" aria-label="Export resolution"></select></div>
+        <div class="sg-line"><button id="sg-export-png">Render PNG</button><button id="sg-export-job">Save desktop job</button></div>
+        <button id="sg-cancel-export" hidden>Cancel export</button>
+        <output id="sg-render-status" role="status"></output>
+      </details>
       <label for="sg-name">Save on this device</label>
       <input id="sg-name" maxlength="32" placeholder="Name">
       <button id="sg-save">Save full graph</button>
@@ -114,7 +125,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   const fail=error=>message(error.message,true);
   const lifetime=new AbortController();
   const binding=fieldBinding(mesh);
-  let fields;
+  let fields,fieldBytes;
   function checkBinding(){
     lifetime.signal.throwIfAborted();
     if(!binding.valid())throw Error('Mesh or transform changed. Reopen the graph.');
@@ -130,6 +141,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       }).then(data=>{
         checkBinding();
         renderer.setFields(data,resolution);
+        fieldBytes={data,width:resolution};
       });
     }
     await fields;
@@ -474,6 +486,74 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   el('add').onclick=()=>add(node(el('kind').value,'new'));
   let shelf;
   const drawer=el('drawer');
+  const resolution=el('resolution'),exportChannel=el('export-channel'),streamStatus=el('render-status');
+  resolution.replaceChildren(...resolutions.map(n=>new Option(n+' px',n)));
+  resolution.value='2048';
+  function syncOutputs(){
+    const links=nodes().find(n=>n.type==='surface').links;
+    const connected=Object.keys(channels).filter(key=>links[key]);
+    exportChannel.replaceChildren(...connected.map(k=>new Option(channels[k],k)));
+    if(connected.includes(el('channel').value))exportChannel.value=el('channel').value;
+    streamStatus.textContent='';
+  }
+  let transfer;
+  function cancelTransfer(){transfer?.abort();}
+  drawer.addEventListener('close',cancelTransfer);
+  lifetime.signal.addEventListener('abort',cancelTransfer);
+  el('cancel-export').onclick=cancelTransfer;
+  async function exportGraph(asFile){
+    if(transfer)return;
+    const control=new AbortController(),signal=control.signal;
+    transfer=control;
+    for(const item of drawer.querySelectorAll('input,select,button'))
+      if(!['sg-dismiss','sg-cancel-export'].includes(item.id))item.disabled=true;
+    el('cancel-export').hidden=false;
+    streamStatus.textContent='Preparing sources…';
+    try{
+      const name=exportChannel.value,n=+resolution.value;
+      const source=await input();
+      await provideFields([name]);
+      signal.throwIfAborted();
+      const request=jobFor(history.value,name,n,source?.image,fieldBytes);
+      const prefix='Sculta-'+name+'-'+n;
+      if(!window.NativeBridge?.saveExport)throw Error('Open the Android editor to save files.');
+      if(asFile){
+        const bytes=new TextEncoder().encode(JSON.stringify(request));
+        window.NativeBridge.saveExport(prefix+'.scultasurface','application/json',bytesToBase64(bytes));
+        streamStatus.textContent='Job ready for desktop rendering.';
+        return;
+      }
+      const blocks=[];
+      let total=0;
+      const stats=await renderJob(request,bytes=>{
+        total+=bytes.length;
+        if(total>25*1024*1024)throw Error('PNG exceeds 25 MiB. Save a desktop job or reduce resolution.');
+        blocks.push(bytes);
+      },{signal,progress:f=>{
+        checkBinding();
+        streamStatus.textContent='Rendering '+n+' px · '+Math.floor(100*f)+'%';
+      }});
+      checkBinding();
+      signal.throwIfAborted();
+      const payload=new Uint8Array(total);
+      let offset=0;
+      for(const bytes of blocks){payload.set(bytes,offset);offset+=bytes.length;}
+      blocks.length=0;
+      window.NativeBridge.saveExport(prefix+'.png','image/png',bytesToBase64(payload));
+      streamStatus.textContent='PNG ready · '+stats.tiles+' tiles · '+(total/1048576).toFixed(2)+' MiB';
+    }catch(e){
+      streamStatus.textContent=signal.aborted?'Export cancelled.':e.message;
+    }finally{
+      transfer=null;
+      el('cancel-export').hidden=true;
+      for(const item of drawer.querySelectorAll('input,select,button'))item.disabled=false;
+      el('forget').disabled=!shelf.has(el('shelf').value);
+      el('group').disabled=['surface','group'].includes(find(selected).type);
+    }
+  }
+  el('export-png').onclick=()=>exportGraph(false);
+  el('export-job').onclick=()=>exportGraph(true);
+
   function list(value){
     shelf=loadLibrary(localStorage);
     el('shelf').replaceChildren(new Option('Studio · Wood grain',''),
@@ -482,7 +562,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       ...Object.entries(titles).map(([id,name])=>new Option('Studio · '+name,'@'+id)),
       ...[...shelf].map(([key,preset])=>new Option((preset.type==='group'?'Node · ':'Graph · ')+key,key)));
     el('shelf').value=value??'';
-    el('forget').disabled=!value;
+    el('forget').disabled=!shelf.has(el('shelf').value);
   }
   function leave(){
     drawer.close();
@@ -494,7 +574,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   el('library').onclick=()=>{
     el('group').disabled=['surface','group'].includes(find(selected).type);
     el('group').textContent='Save '+selected+' as node';
-    try{list();drawer.showModal();}catch(e){fail(e);}
+    try{list(el('shelf').value);syncOutputs();drawer.showModal();}catch(e){fail(e);}
   };
   function store(group){
     const title=el('name').value.trim();
