@@ -267,6 +267,8 @@
         <section class="sculpt-panel" aria-label="UV and texture paint">
           <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
           <button id="uv-capture">Capture bake source</button>
+          <button id="uv-capture-cage">Capture projection cage</button>
+          <small id="uv-cage-status" role="status">Optional outer mesh with matching triangle order</small>
           <small id="uv-source" role="status">Select the detailed mesh first. Capture keeps a copy in this session.</small>
           <div id="uv-panel" hidden>
             <div class="sculpt-actions">
@@ -299,8 +301,24 @@
             <small id="uv-hint"></small>
             <details id="uv-baker">
               <summary>Bake surface detail</summary>
-              <p>Align the target with the captured mesh. Use 256, 512 or 1024 px. Larger bakes take longer. Bake replaces the active layer. Add a layer first to keep existing paint.</p>
-              <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option></select></label>
+              <p>Align the target with the captured mesh. Use 256, 512 or 1024 px. Larger bakes take longer. Layer outputs replace the active layer. Data maps save separately in this project. Add a layer first to keep existing paint.</p>
+              <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option>
+                <option value="ray-normal">Cage normal → Normal</option>
+                <option value="position">Position → Data map</option>
+                <option value="height">Height / displacement → Data map</option>
+                <option value="thickness">Thickness → Data map</option>
+              </select></label>
+              <div id="uv-ray-options" hidden>
+                <label>Outside reach (% diagonal)<input type="number" id="uv-outside" value="10" min="0.01" max="100" step="0.1"></label>
+                <label>Inside reach (% diagonal)<input type="number" id="uv-inside" value="10" min="0" max="100" step="0.1"></label>
+                <label>Border padding (px)<input type="number" id="uv-gutter" value="2" min="0" max="16"></label>
+                <label>Fill missed rays (px)<input type="number" id="uv-fill-miss" value="0" min="0" max="2"></label>
+                <label><input type="checkbox" id="uv-use-cage"> Use captured cage for outside reach</label>
+                <small>Use the same triangle order. The cage must enclose the target. More than 10% missed pixels cancels the transfer. Repair extends adjacent valid pixels into misses.</small>
+                <small id="uv-data-hint"></small>
+                <img id="uv-data-preview" alt="Baked linear texture" width="160" height="160" hidden>
+                <button data-uv="save-field" id="uv-save-field" hidden>Save linear PNG</button>
+              </div>
               <label><input type="checkbox" id="uv-supersample"> 4 samples per pixel · up to 512 px</label>
               <button data-uv="bake">Bake layer</button>
               <button id="uv-stop" hidden>Cancel bake</button>

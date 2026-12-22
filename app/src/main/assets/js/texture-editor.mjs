@@ -1,3 +1,5 @@
+import {fieldBinding} from './surface-fields.mjs';
+import {cageSnapshot,projectBake} from './bake-projection.mjs';
 import {tileLayout,moveFaces,activeUV,atlasUV,validateLayout,tileUV,extent,blitTile} from './udim.mjs';
 import {pageMesh,splitGLB,tiledOBJ} from './udim-export.mjs';
 import {bytesToBase64} from './core.mjs';
@@ -69,7 +71,16 @@ export function project(ctx,g,uv,center,r,size,visible=null,targets=[{ctx}]) {
 }
 
 export function bindTexture(getView,notify,checkpoint,protectScene) {
-  let source;
+  let source,cage;
+  el('capture-cage').onclick=()=>{
+    const mesh=getView()?.selectedObject;
+    if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.some(Boolean))
+      return notify('Select a static outer cage.',true);
+    try{
+      cage=cageSnapshot(mesh);
+      el('cage-status').textContent=(mesh.name||'Cage')+' · '+cage.faces+' cage triangles in this session';
+    }catch(error){notify(error.message,true);}
+  };
   el('capture').onclick=()=>{
     const mesh=getView()?.selectedObject;
     if(!mesh?.isMesh||mesh.isInstancedMesh||mesh.isSkinnedMesh||mesh.morphTargetInfluences?.some(Boolean))
@@ -185,6 +196,11 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       const [src,dst]=direction==='undo'?[undo,redo]:[redo,undo];
       if (!src.length || stroke) return false;
       const record=src.at(-1);
+      if(record.auxKey){
+        dst.push(stamp(swapField(record.auxKey,record.prior),record));
+        src.pop(); save();
+        return true;
+      }
       if(record.layout){
         selectChannel(record.channel);
         const inverse=undoStack(layers,record.layout);
@@ -235,12 +251,50 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     el('info').textContent='Unwrap a static mesh or use its existing UV map.';
     el('layer').replaceChildren();
 
+    const dataHints={
+      'ray-normal':'Cage projection writes the active tangent normal layer.',
+      position:'RGB stores world position normalized to the source bounds. Constant axes are mid-gray.',
+      height:'Signed displacement along the projection direction. Mid-gray is zero. Scale is stored with the map.',
+      thickness:'Inward ray length divided by the source diagonal. Use a closed source.'
+    };
+    let fields={};
+    function checkedFields(input){
+      const result={};
+      for(const [key,field] of Object.entries(input??{})){
+        if(!['position','height','thickness'].includes(key)||typeof field?.png!=='string'||
+          !field.png.startsWith('data:image/png;base64,iVBORw0KGgo')||field.png.length>6*(saved?.size??size)**2+2048)
+          throw Error('Invalid baked texture.');
+        const header=new DataView(Uint8Array.from(atob(field.png.slice(22,54)),c=>c.charCodeAt(0)).buffer);
+        if([16,20].some(i=>header.getUint32(i)!==(saved?.size??size)))throw Error('Baked texture dimensions changed.');
+        result[key]=field;
+      }
+      return result;
+    }
+    function showField(){
+      if(abort.signal.aborted)return;
+      const mode=el('output').value,field=fields[mode],preview=el('data-preview');
+      el('ray-options').hidden=!dataHints[mode];
+      el('data-hint').textContent=dataHints[mode]??'';
+      preview.hidden=el('save-field').hidden=!field;
+      if(field)preview.src=field.png;
+      else preview.removeAttribute('src');
+    }
+    showField();
+    listen(el('output'),'change',showField);
+    function swapField(key,field){
+      const before={auxKey:key,prior:fields[key]};
+      fields={...fields};
+      if(field)fields[key]=field;
+      else delete fields[key];
+      showField();
+      return before;
+    }
     let pages=null;
     el('tiled').hidden=true;
     el('page-status').textContent='';
     const pageNames=['map',...channels];
     function activeData(){
-      const data={layers:stacks.get('map').encoded,channels:{},recipe,graph,graphPhoto:photo};
+      const data={baked:fields,layers:stacks.get('map').encoded,channels:{},recipe,graph,graphPhoto:photo};
       for(const [name,state] of stacks)if(name!=='map')data.channels[name]=state.encoded;
       return data;
     }
@@ -264,6 +318,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     async function decodePage(data){
       validatePaint({...data,size,seams:[]});
+      checkedFields(data.baked);
       const result=new Map();
       for(const name of pageNames){
         const encoded=name==='map'?data.layers:data.channels?.[name];
@@ -340,6 +395,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           pages={...pages,id:to,others};
           for(const [name,state] of page)Object.assign(stacks.get(name),state,{active:0});
           graph=data.graph; photo=data.graphPhoto; recipe=data.recipe;
+          fields=checkedFields(data.baked);showField();
           active=0;
           showPage();
           const previous=channel;
@@ -561,6 +617,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       if(![256,512,1024].includes(size)) throw Error('Invalid map resolution');
       if(data) {
         validatePaint(data);
+        fields=checkedFields(data.baked);showField();
         seams=data.seams;
         layers=await decode(data.layers);
         if(abort.signal.aborted) return;
@@ -644,36 +701,59 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     async function generate(action){
       const mode=el('output').value;
-      const output={normal:'normalMap',ao:'aoMap',curvature:'roughnessMap'}[mode];
-      const baking=action==='bake';
+      const output={'ray-normal':'normalMap',normal:'normalMap',ao:'aoMap',curvature:'roughnessMap'}[mode];
+      const baking=action==='bake',projection=baking&&!!dataHints[mode];
+      const auxiliary=projection&&!output;
+      const frozen=source,outer=cage;
+      const useCage=projection&&el('use-cage').checked;
+      if(useCage&&!cage)throw Error('Capture an outer cage first.');
       if(baking){
         if(!source) throw Error('Capture a detailed mesh first.');
-        if(channel!==output) throw Error('Select the destination paint channel shown beside the output.');
+        if(!auxiliary&&channel!==output) throw Error('Select the destination paint channel shown beside the output.');
         if(overlaps(uv)) throw Error('Resolve UV overlaps before baking.');
       }else if(!['map','emissiveMap'].includes(channel)) throw Error('Select Base color or Emission.');
-      if(!shown(current())) throw Error('Show the active layer and group first.');
+      if(!auxiliary&&!shown(current())) throw Error('Show the active layer and group first.');
       pending=true;
       cancelled=false;
       el('stop').hidden=!baking;
       el('progress').textContent=baking?'Baking…':'';
       const next=baking?recipe:readNodes();
+      const binding=fieldBinding(mesh);
       function check(){
-        if(abort.signal.aborted||cancelled||geometry!==mesh.geometry||mesh.material.map!==baseTexture)
-          throw Error('Bake cancelled.');
+        if(abort.signal.aborted||cancelled||geometry!==mesh.geometry||mesh.material.map!==baseTexture||
+           !binding.valid()||source!==frozen||(useCage&&cage!==outer))throw Error('Bake cancelled.');
       }
       try{
-        const pixels=baking?await bake(source,workMesh(),size,mode,fraction=>{
+        const progress=fraction=>{
           check();
           el('progress').textContent='Baking '+Math.round(fraction*100)+'%';
-        },el('supersample').checked):pattern(next,size);
+        };
+        const options={cage:useCage?outer:null,front:el('outside').valueAsNumber/100,back:el('inside').valueAsNumber/100,
+          padding:el('gutter').valueAsNumber,repair:el('fill-miss').valueAsNumber,
+          supersample:el('supersample').checked,signal:abort.signal};
+        const result=projection?await projectBake(frozen,workMesh(),size,mode,options,progress):null;
+        const pixels=result?.pixels??(baking?await bake(frozen,workMesh(),size,mode,progress,options.supersample):pattern(next,size));
         check();
-        const before=snapshot();
-        current().ctx.putImageData(new ImageData(pixels,size),0,0);
-        recipe=next;
+        let before;
+        if(auxiliary){
+          const temp=surface(size);
+          temp.putImageData(new ImageData(pixels,size),0,0);
+          const box=frozen.root.box;
+          before=swapField(mode,{png:temp.canvas.toDataURL(),bounds:[box.min.toArray(),box.max.toArray()],
+            span:frozen.span,scale:(useCage?1:Math.max(options.front,options.back))*frozen.span,stats:result.stats});
+        }else{
+          before=snapshot();
+          current().ctx.putImageData(new ImageData(pixels,size),0,0);
+          recipe=next;
+          draw();
+        }
         stroke={before};
-        draw();
         finish();
-        if(baking) el('progress').textContent='Baked into layer '+(active+1);
+        if(baking)el('progress').textContent=auxiliary?'Baked '+mode+' into project':'Baked into layer '+(active+1);
+        if(result){
+          const {hits,misses,repaired,padded,skew}=result.stats;
+          el('progress').textContent+=' · '+hits+' hit · '+misses+' missed · '+repaired+' repaired · '+padded+' padded · '+skew+' skewed samples';
+        }
       }catch(error){
         if(!abort.signal.aborted) el('progress').textContent=error.message;
         throw error;
@@ -706,6 +786,11 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
                 throw Error('Texture changed. Reopen the graph.');
               applyBatch(next,maps,png);
             }});
+        }
+        if(action==='save-field'){
+          const mode=el('output').value,field=fields[mode];
+          if(!field)throw Error('Bake this data map first.');
+          return window.NativeBridge.saveExport(mode+(pages?'.'+pages.id:'')+'.png','image/png',field.png.split(',')[1]);
         }
         if(action==='bake'||action==='generate') return await generate(action);
         if(action==='existing') return;
