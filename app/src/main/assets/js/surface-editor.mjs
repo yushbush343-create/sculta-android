@@ -1,3 +1,4 @@
+import {finishFor,physicalNames,physicalStudio} from './surface-physical.mjs';
 import {expandGroup,makeGroup,loadLibrary,storeEntry,referenceImage} from './surface-library.mjs';
 import {weathered} from './surface-weather.mjs';
 import {fieldBinding,geometryMaps} from './surface-fields.mjs';
@@ -19,7 +20,8 @@ const button=(title,fn,cls)=>{
   return b;
 };
 const tint=(el,type)=>el.style.setProperty('--wire','var(--c-'+type+')');
-const label=k=>channels[k]??k[0].toUpperCase()+k.slice(1);
+const label=k=>channels[k]??({ior:'Index of refraction',fiberAngle:'Fiber angle (°)',sheenColor:'Sheen color',
+  clearcoatRoughness:'Coat roughness',sheenRoughness:'Sheen roughness'})[k]??k[0].toUpperCase()+k.slice(1);
 const line=(...parts)=>{
   const row=make('div','sg-line');
   row.append(...parts);
@@ -192,7 +194,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       }
       job.signal.throwIfAborted();
       checkBinding();
-      apply(history.value,maps,source?.png);
+      apply(history.value,maps,source?.png,el('channel').value==='all'?finishFor(history.value):null);
       close();
     }catch(e){
       if(job.signal.aborted)return;
@@ -238,7 +240,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       }
       session.signal.throwIfAborted();
       studioPreview=new SampleLight();
-      studioPreview.set(images);
+      studioPreview.set(images,finishFor(history.value));
       studioPreview.render(el('angle').valueAsNumber);
       el('subject').append(studioPreview.canvas);
       el('loading').textContent=names.length+' maps · 256 px · studio lighting';
@@ -321,6 +323,10 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       select.onchange=()=>change({id:n.id,port,from:select.value||null});
       inspect.append(line(input,select));
     }
+    const optics=make('details');
+    if(n.type==='surface'){
+      optics.append(make('summary','','Physical finish'),make('small','','Apply all connected maps to set these properties on the whole material. Thickness uses scene units.'));
+    }
     for(const [key,field] of Object.entries(d.params)){
       if(n.links[key])continue;
       const input=make('input');
@@ -328,7 +334,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
       input.dataset.param=key;
       if(typeof field.value==='string')input.type='color';
       else Object.assign(input,{type:'number',min:field.min,max:field.max,step:field.step});
-      input.value=n.params[key];
+      input.value=n.params[key]??field.value;
       const title=make('label','sg-stretch',d.labels?.[key]??(key==='steps'?'Hard steps (0/1)':label(key)));
       title.htmlFor=input.id;
       input.onchange=()=>{
@@ -336,11 +342,12 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
         try{
           history.edit({id:n.id,param:key,value});
           updateButtons();preview();
-        }catch(e){input.value=find(n.id).params[key];fail(e);}
+        }catch(e){input.value=find(n.id).params[key]??field.value;fail(e);}
       };
       input.onkeydown=e=>{if(e.key==='Enter')input.blur();};
-      inspect.append(line(title,input));
+      (field.optional?optics:inspect).append(line(title,input));
     }
+    if(n.type==='surface')inspect.append(optics);
     if(!inspect.hasChildNodes())inspect.append('This node uses the mesh UVs.');
   }
   function transform(){world.style.transform='translate('+x+'px,'+y+'px) scale('+zoom+')';}
@@ -471,6 +478,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
     shelf=loadLibrary(localStorage);
     el('shelf').replaceChildren(new Option('Studio · Wood grain',''),
       new Option('Smart · Weathered paint','@weather'),
+      ...Object.entries(physicalNames).map(([id,name])=>new Option('Physical · '+name,'@'+id)),
       ...Object.entries(titles).map(([id,name])=>new Option('Studio · '+name,'@'+id)),
       ...[...shelf].map(([key,preset])=>new Option((preset.type==='group'?'Node · ':'Graph · ')+key,key)));
     el('shelf').value=value??'';
@@ -500,13 +508,13 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
   el('group').onclick=()=>store(true);
   el('load').onclick=()=>{
     const selectedItem=el('shelf').value;
-    const item=selectedItem==='@weather'?weathered():selectedItem.startsWith('@')?studio[selectedItem.slice(1)]():
+    const item=selectedItem==='@weather'?weathered():selectedItem.startsWith('@')?(studio[selectedItem.slice(1)]??physicalStudio[selectedItem.slice(1)])():
       structuredClone(shelf.get(selectedItem)??driftwood());
     leave();
     if(item.type==='group')return add(item);
     history.replace(item);
     selected=item.nodes[0].id;
-    el('channel').value='map';
+    el('channel').value=Object.hasOwn(physicalStudio,selectedItem.slice(1))?'all':'map';
     refresh();
     fit();
   };

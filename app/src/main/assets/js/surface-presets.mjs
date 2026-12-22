@@ -11,7 +11,7 @@ export function driftwood(){
 
 // All factory materials expand to ordinary editable graph nodes. Roughness,
 // occlusion and bump have their own ranges instead of reusing albedo bytes.
-function finish({type,low,high,rough,relief,metal=0,cavity=.83,pixel=0,settings={}}){
+export function finish({type,low,high,rough,relief,metal=0,cavity=.83,pixel=0,settings={}}){
   const x=pixel?440:0;
   const field=pixel?'bands':'field';
   const nodes=[

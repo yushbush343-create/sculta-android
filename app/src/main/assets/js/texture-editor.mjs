@@ -1,3 +1,4 @@
+import {physical,readPhysical,portableGLB} from './surface-physical.mjs';
 import {fieldBinding} from './surface-fields.mjs';
 import {cageSnapshot,projectBake} from './bake-projection.mjs';
 import {tileLayout,moveFaces,activeUV,atlasUV,validateLayout,tileUV,extent,blitTile} from './udim.mjs';
@@ -149,7 +150,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(!state.layers[i])throw Error('Layer changed. Reopen texture editing.');
         return {name,index:i,image:state.layers[i].ctx.getImageData(0,0,size,size)};
       });
-      return {batch,graph,photo,recipe,channel};
+      return {batch,graph,photo,recipe,channel,optics:readPhysical(material)};
     }
     function putBatch(record){
       for(const {name,index,image,absent,texture:old,factor} of record.batch){
@@ -173,12 +174,20 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         }
       }
       selectChannel(stacks.has(record.channel)?record.channel:'map');
+      if(record.optics){
+        const prior=mesh.material;
+        const next=physical(prior,record.optics);
+        if(prior!==next){
+          view.retiredMaterials.add(prior);
+          mesh.material=next;
+        }
+      }
       graph=record.graph;
       photo=record.photo;
       recipe=record.recipe;
       sync();
     }
-    function applyBatch(next,maps,png){
+    function applyBatch(next,maps,png,optics){
       const batch=[];
       for(const [name,pixels] of maps){
         const state=stacks.get(name),index=name===channel?active:state?.active??0;
@@ -186,7 +195,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         batch.push({name,index,image:new ImageData(pixels,size)});
       }
       const before=captureBatch(batch);
-      try{putBatch({batch,graph:next,photo:png,recipe,channel:batch[0].name});}
+      try{putBatch({batch,graph:next,photo:png,recipe,channel:batch[0].name,optics});}
       catch(error){putBatch(before);throw error;}
       stroke={before};
       finish();
@@ -781,11 +790,20 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         if(action==='graph'){
           const owner=view.paint,stamp=paintings.get(baseTexture);
           return openSurfaceEditor({mesh:workMesh(),graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
-            apply(next,maps,png){
+            apply(next,maps,png,optics){
               if(owner!==view.paint||!owner.valid()||pending||stroke||paintings.get(baseTexture)!==stamp)
                 throw Error('Texture changed. Reopen the graph.');
-              applyBatch(next,maps,png);
+              applyBatch(next,maps,png,optics);
             }});
+        }
+        if(action==='portable'){
+          pending=true;
+          try{
+            const bytes=await portableGLB(mesh);
+            abort.signal.throwIfAborted();
+            if(bytes.length>25*1024*1024)throw Error('Export exceeds 25 MiB.');
+            return window.NativeBridge.saveExport('Material-PBR.glb','model/gltf-binary',bytesToBase64(bytes));
+          }finally{pending=false;}
         }
         if(action==='save-field'){
           const mode=el('output').value,field=fields[mode];

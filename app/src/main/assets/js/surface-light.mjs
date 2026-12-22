@@ -1,3 +1,4 @@
+import {physical,readPhysical} from './surface-physical.mjs';
 // Isolated material preview. Do not touch the editor's live scene or camera.
 import * as T from '../vendor/three/build/three.module.js';
 import {channels} from './surface-graph.mjs';
@@ -33,9 +34,23 @@ export class SampleLight {
     this.ball=new T.Mesh(new T.SphereGeometry(1,72,48),new T.MeshStandardMaterial());
     this.ball.rotation.y=-Math.PI/2;
     this.scene.add(this.ball);
+    this.standard=readPhysical(this.ball.material);
+    // A patterned background makes refraction and thickness visible in the swatch.
+    const board=new T.DataTexture(new Uint8Array([28,43,57,255,134,184,184,255,134,184,184,255,28,43,57,255]),2,2);
+    board.colorSpace=T.SRGBColorSpace;
+    board.wrapS=board.wrapT=T.RepeatWrapping;
+    board.repeat.set(5,5);
+    board.needsUpdate=true;
+    this.back=new T.Mesh(new T.PlaneGeometry(3,3),new T.MeshBasicMaterial({map:board}));
+    this.back.position.z=-1.15;
+    this.back.visible=false;
+    this.scene.add(this.back);
   }
-  set(images){
-    const m=this.ball.material;
+  set(images,values=this.standard){
+    const old=this.ball.material;
+    const m=physical(old,values);
+    if(old!==m){this.ball.material=m;old.dispose();}
+    this.back.visible=values.transmission>0;
     for(const channel of Object.keys(channels)){
       m[channel]?.dispose();
       m[channel]=null;
@@ -61,6 +76,9 @@ export class SampleLight {
   }
   dispose(){
     this.set({});
+    this.back.material.map.dispose();
+    this.back.material.dispose();
+    this.back.geometry.dispose();
     this.env.dispose();
     this.ball.material.dispose();
     this.ball.geometry.dispose();

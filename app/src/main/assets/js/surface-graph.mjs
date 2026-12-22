@@ -13,9 +13,15 @@ export const channels={
   map:'Base color', roughnessMap:'Roughness', metalnessMap:'Metalness',
   normalMap:'Height → normal', aoMap:'Occlusion', emissiveMap:'Emission'
 };
+const optics=Object.fromEntries(Object.entries({
+  transmission:number(0),ior:number(1.5,1,2.5),thickness:number(0,0,10),
+  anisotropy:number(0),fiberAngle:number(0,-180,180,1),
+  sheen:number(0),sheenColor:color('#ffffff'),sheenRoughness:number(1,.07,1),
+  clearcoat:number(0),clearcoatRoughness:number(0)
+}).map(([key,spec])=>[key,{...spec,optional:true}]));
 export const registry={
   surface:def('PBR surface',null,{map:'color',roughnessMap:'scalar',metalnessMap:'scalar',
-    normalMap:'scalar',aoMap:'scalar',emissiveMap:'color'},{relief:number(1,0,8)}),
+    normalMap:'scalar',aoMap:'scalar',emissiveMap:'color'},{relief:number(1,0,8),...optics}),
   value:def('Value','scalar',{},{value:number(.5,-8,8)},p=>p.value),
   color:def('Color','color',{},{color:color('#72c7ae')},p=>p.color),
   ...Object.fromEntries(['dirt','rust','wear','scratch','dust'].map((type,i)=>{
@@ -181,6 +187,7 @@ function inspect(g){
     record(n.params,Object.keys(def.params),n.id+' parameter');
     for(const [key,spec] of Object.entries(def.params)){
       const v=n.params[key];
+      if(spec.optional&&!Object.hasOwn(n.params,key))continue;
       if(typeof spec.value==='string'?typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v):
         !Number.isFinite(v)||v<spec.min||v>spec.max||(spec.step===1&&!Number.isInteger(v)))
         throw Error(n.id+'.'+key+' requires '+(spec.min===undefined?'a hex color':spec.min+' to '+spec.max));

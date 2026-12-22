@@ -1,7 +1,7 @@
 // Generator fields use normalized, wrapping texture coordinates. The result
 // stays scalar so authors can route it through different color and data ramps.
 export const patterns={
-  plank:['Timber boards',4],blocks:['Beveled blocks',4],
+  strands:['Fiber bundles',62],plank:['Timber boards',4],blocks:['Beveled blocks',4],
   wood:['Knotted timber',18],brushed:['Brushed metal',36],aggregate:['Aggregate',11],
   fissure:['Veined stone',5],polymer:['Molded plastic',19],grainSkin:['Pebbled leather',22],
   textile:['Woven threads',28],masonry:['Brick courses',6],paper:['Damask paper',5],
@@ -78,6 +78,25 @@ float grainSkin(vec2 p,float s,float seed,float wear){
   float d=cellular(q,s,seed);
   float creases=smoothstep(.26,.76,d);
   return saturate(.65-.43*creases+.22*(fbm(p,6.,seed,4,.55)-.5)+micro(p,seed)*(.18+.27*wear));
+}
+// Interpolate seeded fibers across a bundle. Synchronized ridges make
+// a visible comb at small preview sizes, so each width has its own phase.
+float lockValue(float u,float count,float seed){
+  float pos=u*count,id=floor(pos);
+  float a=lattice(vec2(id,0.),count,seed),b=lattice(vec2(id+1.,0.),count,seed);
+  return mix(a,b,smoothstep(.04,.96,fract(pos)));
+}
+float strands(vec2 p,float s,float seed,float wear){
+  float sweep=.027*wear*sin(tau*p.y)+.009*sin(2.*tau*p.y+.48);
+  float flow=fbm(p*vec2(3.,1.),3.,seed+3.,2,.47)-.5;
+  float u=p.x+sweep+wear*.021*flow;
+  // Three independently drifting scales of optical depth. Dense, fine
+  // fibers carry local variation without locking the pigment to ridge pitch.
+  float bundle=lockValue(u,s,seed);
+  float strand=lockValue(u+.003*sin(tau*(p.y+flow)),min(256.,s*4.),seed+17.);
+  float wisp=lockValue(p.x+sweep*.52+.004*cos(tau*(p.y-flow)),min(256.,3.*s),seed+59.);
+  float depth=.45*bundle+1.6*strand+.92*wisp;
+  return saturate(exp(-depth)*1.3+.053*flow);
 }
 float textile(vec2 p,float s,float seed,float wear){
   vec2 q=fract(p)*s*2.;
