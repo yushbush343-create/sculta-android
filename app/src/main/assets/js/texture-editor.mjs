@@ -92,7 +92,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     let layers=[],seams=[],undo=[],redo=[],stroke=null;
     const abort=new AbortController();
     const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:abort.signal,capture:true});
-    let pending=false,cancelled=false,recipe=saved?.recipe,graph=saved?.graph;
+    let pending=false,cancelled=false,recipe=saved?.recipe,graph=saved?.graph,photo=saved?.graphPhoto;
     el('graph').disabled=true;
     const readNodes=nodeEditor(recipe,listen,notify);
     el('progress').textContent='';
@@ -121,6 +121,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       current().ctx.putImageData(record.image,0,0);
       recipe=record.recipe;
       graph=record.graph;
+      photo=record.photo;
       src.pop();
       sync(); save();
       return true;
@@ -209,7 +210,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }));
       const channels={};
       for(const [name,state] of stacks) if(name!=='map') channels[name]=state.encoded;
-      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe,graph});
+      paintings.set(baseTexture,{size,seams:[...seams],layers:stacks.get('map').encoded,channels,recipe,graph,graphPhoto:photo});
       view.hasEdits=true;
       checkpoint();
     }
@@ -398,7 +399,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         }
         if(action==='graph'){
           const owner=view.paint;
-          return openSurfaceEditor({graph,channel,size,signal:abort.signal,apply(next,target,pixels){
+          return openSurfaceEditor({graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
+            apply(next,target,pixels,png){
             if(owner!==view.paint||!owner.valid()||pending||stroke)throw Error('Texture changed. Reopen the graph.');
             const state=stacks.get(target);
             if(state&&!state.layers[target===channel?active:state.active].visible)
@@ -408,6 +410,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
             const before=snapshot();
             current().ctx.putImageData(new ImageData(pixels,size),0,0);
             graph=next;
+            photo=png;
             stroke={before};
             sync();
             finish();
@@ -485,7 +488,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
       sync();
     });
-    function snapshot() { return {channel,active,recipe,graph,image:current().ctx.getImageData(0,0,size,size)}; }
+    function snapshot() { return {channel,active,recipe,graph,photo,image:current().ctx.getImageData(0,0,size,size)}; }
     function finish(cancel=false) {
       if(!stroke) return;
       const before=stroke.before;

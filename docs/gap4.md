@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**4/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**6/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -20,9 +20,9 @@
 - [x] ~~Phase 1 — Audit existing material, rendering, UV and texture systems.~~ Inventory code paths, data limits, risks, and a reproducible end-to-end fixture.
 - [x] ~~Phase 2 — Research and benchmark mature open-source material systems.~~ Screen licenses and alternatives, inspect typed graphs and benchmark original host systems.
 - [x] ~~Phase 3 — Implement an extensible shader node graph architecture.~~ Verify typed reusable graph data, bounded evaluation, deterministic edits, migration and project round trips.
-- [ ] Phase 4 — Implement a complete visual shader node editor. Exercise touch and keyboard wiring, disconnect, move, pan, zoom, inspect, preview, history and recovery.
+- [x] ~~Phase 4 — Implement a complete visual shader node editor.~~ Exercise touch and keyboard wiring, disconnect, move, pan, zoom, inspect, preview, history and recovery.
 - [x] ~~Phase 5 — Implement shader compilation, graph validation and error handling.~~ Compile connected shaders, verify output, graph diagnostics, resource limits and clean cancellation.
-- [ ] Phase 6 — Implement reusable node groups, custom nodes and material presets. Create, save, reload and reuse parameterized subgraphs and custom operations across projects.
+- [x] ~~Phase 6 — Implement reusable node groups, custom nodes and material presets.~~ Create, save, reload and reuse parameterized subgraphs and custom operations across projects.
 
 Support mathematical operations, color processing, texture sampling, procedural noise, coordinate transformations, mixing, masks and PBR shading. Support connections, previews, undo/redo, serialization and reusable graphs.
 
@@ -129,6 +129,13 @@ The following links pin the material reviewed. These are screening results. GPL 
 * `blender -b -t 2 --python-exit-code 1 --python tests/surface-graph-blender.py` verified the exported 12-triangle mesh, UV bounds and linked base and tangent normal maps. Both had 65,536 opaque pixels. Maximum absolute squared normal length error was 0.00926. This verifies the export fixture only.
 * After the editor changes, `npm run check` passed 1,018/1,018 without skips. The legacy Chromium bake and Blender seam checks passed again. Gradle 8.9 offline with `--rerun-tasks --no-build-cache :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` ran 79 tasks and passed all 6 JVM tests. Both packages passed archive integrity, 4-byte alignment, launcher and byte checks for 162 assets. The debug APK (version code 7) passed apksigner v2 verification. SHA-256 `b1615d1299f2c172c18f0dfab9d58920083417bd81db839a81b2edd4e5e98a34`. Release is unsigned. No Android runtime or Studio result.
 * Phase 4 remains open until the Image input is accessible from the editor. Phase 6 needs reusable custom groups. No lighting or realism verdict follows from these flat map checks.
+
+### Reusable shader groups, presets and image input
+
+* In **Library**, save a whole graph or select an operation and save its connected upstream branch as a custom node. Insert it into another graph and connect its typed inputs. The instance exposes editable parameters. Expand restores primitive operations with links intact. Each project embeds its instances independently of the originating device library.
+* Groups contain 1–16 ordinary operations without recursive definitions. The full expanded shader still fits 64 nodes. The local library holds 32 named items up to 1 MiB total, blocks duplicate names and skips malformed entries. Shader strings, plugins and network references are never executed.
+* Import a photo as Base color using the existing material texture picker, or use original paint. The Image operation samples a frozen copy of the existing Base color composite, at most 512². The project keeps the PNG so adjustments do not repeatedly tint prior output. Presets bind to the destination graph's reference. This is a single reference, without arbitrary external file paths.
+* Chromium 390×844 tested saving the Walnut material, wrapping three operations as Veins, editing the instance seed, restoring the original, rendering a tinted reference and matching the exact preview after project reload. A screenshot exposed a clipped toolbar introduced by Library. The corrected grid fits the 390 px viewport and a width assertion guards it. Blender rechecked both maps after tinting. `node --test tests/surface-{graph,library}.test.mjs` passed 8/8, including lossless expansion, corrupt entries, external links, nested groups and limits. The GPU checks passed again. `npm run check` passed 1,021/1,021 with zero skips.
 
 ## Production gates
 

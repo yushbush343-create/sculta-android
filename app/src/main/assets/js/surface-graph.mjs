@@ -58,18 +58,104 @@ function record(obj,fields,label){
     Object.keys(obj).some(k=>!fields.includes(k)))throw Error('Invalid '+label);
 }
 const validId=id=>typeof id==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,30}$/.test(id)&&!Object.hasOwn(Object.prototype,id);
+export const validTitle=s=>typeof s==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,31}$/u.test(s);
+export function freeId(nodes,prefix='n'){
+  const ids=new Set(nodes.map(n=>n.id));
+  let i=1;
+  while(ids.has(prefix+i))i++;
+  return prefix+i;
+}
+
+// A custom node is a portable, non-recursive macro. Its unconnected inputs
+// become ports and its editable constants become parameters on the instance.
+export function describe(n){
+  if(n.type!=='group')return registry[n.type];
+  const ports={},params={},labels={};
+  n.members.forEach((m,i)=>{
+    const d=registry[m.type];
+    for(const [key,value] of Object.entries(d.params)){
+      if(m.links[key])continue;
+      const name='p'+i+'_'+key;
+      params[name]={...value,value:m.params[key]};
+      labels[name]=m.id+' · '+key;
+    }
+    for(const [key,type] of Object.entries(d.ports))if(!m.links[key]){
+      const name='p'+i+'_'+key;
+      ports[name]=type;
+      labels[name]=m.id+' · '+key;
+    }
+  });
+  return {ports,params,labels,title:n.title,output:registry[n.members.at(-1).type].output};
+}
+
+function checkGroup(n){
+  const list=n.members;
+  if(!validTitle(n.title)||!Array.isArray(list)||!list.length||list.length>16||
+    list.some(m=>typeof m?.type!=='string'||!Object.hasOwn(registry,m.type)||m.type==='surface'))
+    throw Error('Use a named group with 1–16 ordinary operations.');
+  inspect(graph([...list,node('surface',freeId(list))]));
+  const needed=new Set([list.at(-1).id]);
+  for(let i=list.length-1;i>=0;i--){
+    const m=list[i];
+    if(!needed.has(m.id))throw Error('Unused or unordered group member.');
+    for(const id of Object.values(m.links))needed.add(id);
+  }
+}
+
+export function makeGroup(g,id,title){
+  const {sorted}=inspect(g);
+  const needed=new Set([id]);
+  for(const n of [...sorted].reverse())if(needed.has(n.id))
+    for(const src of Object.values(n.links))needed.add(src);
+  const members=structuredClone(sorted.filter(n=>needed.has(n.id)));
+  const group={id:freeId(g.nodes,'group'),type:'group',title,members,x:0,y:0,links:{}};
+  checkGroup(group);
+  group.params=Object.fromEntries(Object.entries(describe(group).params).map(([key,p])=>[key,p.value]));
+  return group;
+}
+
+function unpack(g,n){
+  const nodes=g.nodes.filter(m=>m.id!==n.id),ids=new Map();
+  const root=n.members.at(-1);
+  n.members.forEach((member,i)=>{
+    const m=structuredClone(member);
+    m.x=Math.min(16000,Math.max(-16000,n.x+member.x-root.x));
+    m.y=Math.min(16000,Math.max(-16000,n.y+member.y-root.y));
+    m.id=member===root?n.id:freeId([...nodes,n]);
+    ids.set(member.id,m.id);
+    for(const key of Object.keys(m.params))m.params[key]=n.params['p'+i+'_'+key]??m.params[key];
+    for(const key of Object.keys(registry[m.type].ports)){
+      if(m.links[key])m.links[key]=ids.get(m.links[key]);
+      else if(n.links['p'+i+'_'+key])m.links[key]=n.links['p'+i+'_'+key];
+    }
+    nodes.push(m);
+  });
+  return graph(nodes);
+}
+
+export function expandGroup(g,id){
+  const n=inspect(g).byId.get(id);
+  if(n?.type!=='group')throw Error('Choose a group to expand.');
+  return validateGraph(unpack(g,n));
+}
+
 function inspect(g){
   record(g,['version','nodes'],'graph');
   if(g.version!==1||!Array.isArray(g.nodes)||!g.nodes.length||g.nodes.length>64)
     throw Error('Expected a version 1 graph with 1–64 nodes.');
   const byId=new Map(),sorted=[],visiting=new Set(),seen=new Set();
-  let output;
+  let output,cost=0;
+  const fields=['id','type','x','y','params','links'];
   for(const n of g.nodes){
-    record(n,['id','type','x','y','params','links'],'node');
+    const group=n?.type==='group';
+    record(n,group?[...fields,'members','title']:fields,'node');
+    if(group)checkGroup(n);
+    cost+=group?n.members.length:1;
+    if(cost>64)throw Error('The expanded graph exceeds 64 nodes.');
     if(!validId(n.id)||byId.has(n.id))throw Error('Invalid or duplicate node ID.');
-    if(typeof n.type!=='string'||!Object.hasOwn(registry,n.type))throw Error(n.id+' has unknown operation.');
+    if(typeof n.type!=='string'||(!group&&!Object.hasOwn(registry,n.type)))throw Error(n.id+' has unknown operation.');
     if(![n.x,n.y].every(t=>Number.isFinite(t)&&Math.abs(t)<=16000))throw Error('Move closer to the graph center.');
-    const def=registry[n.type];
+    const def=describe(n);
     record(n.links,Object.keys(def.ports),n.id+' port');
     record(n.params,Object.keys(def.params),n.id+' parameter');
     for(const [key,spec] of Object.entries(def.params)){
@@ -90,9 +176,9 @@ function inspect(g){
     if(seen.has(n))return;
     visiting.add(n);
     for(const [key,id] of Object.entries(n.links)){
-      const src=byId.get(id),expected=registry[n.type].ports[key];
+      const src=byId.get(id),expected=describe(n).ports[key];
       if(!src)throw Error(n.id+'.'+key+' references a missing node.');
-      if(registry[src.type].output!==expected)throw Error(n.id+'.'+key+' needs '+expected+'.');
+      if(describe(src).output!==expected)throw Error(n.id+'.'+key+' needs '+expected+'.');
       visit(src);
     }
     visiting.delete(n);
@@ -113,11 +199,11 @@ export function editGraph(g,op){
     const n=next.nodes.find(n=>n.id===op.id);
     if(!n)throw Error('Missing node.');
     if('port' in op){
-      if(!Object.hasOwn(registry[n.type].ports,op.port))throw Error('Unknown input port.');
+      if(!Object.hasOwn(describe(n).ports,op.port))throw Error('Unknown input port.');
       if(op.from===null)delete n.links[op.port];
       else n.links[op.port]=op.from;
     }else if('param' in op){
-      if(!Object.hasOwn(registry[n.type].params,op.param))throw Error('Unknown parameter.');
+      if(!Object.hasOwn(describe(n).params,op.param))throw Error('Unknown parameter.');
       n.params[op.param]=op.value;
     }else {n.x=op.x;n.y=op.y;}
   }
@@ -157,7 +243,12 @@ function literal(v){
   return 'vec3('+rgb.map(x=>float(x<=.04045?x/12.92:((x+.055)/1.055)**2.4)).join(',')+')';
 }
 export function shader(g,channel){
-  const {output,sorted,byId}=inspect(g);
+  let plan=inspect(g);
+  if(g.nodes.some(n=>n.type==='group')){
+    for(const n of g.nodes)if(n.type==='group')g=unpack(g,n);
+    plan=inspect(g);
+  }
+  const {output,sorted,byId}=plan;
   if(!Object.hasOwn(channels,channel)||!output.links[channel])throw Error('Connect a source to '+(channels[channel]??'the output')+'.');
   const root=output.links[channel],needed=new Set([root]);
   for(let i=sorted.length-1;i>=0;i--){

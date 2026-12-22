@@ -1,4 +1,5 @@
-import {channels,node,registry,GraphHistory} from './surface-graph.mjs';
+import {expandGroup,makeGroup,loadLibrary,storeEntry,referenceImage} from './surface-library.mjs';
+import {channels,node,registry,GraphHistory,describe,freeId} from './surface-graph.mjs';
 import {SurfaceRenderer} from './surface-renderer.mjs';
 import {driftwood} from './surface-presets.mjs';
 
@@ -21,7 +22,7 @@ const line=(...parts)=>{
   return row;
 };
 
-export function openSurfaceEditor({graph,channel,size,signal,apply}){
+export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
   const history=new GraphHistory(graph??driftwood());
   const renderer=new SurfaceRenderer();
   const dialog=make('dialog');
@@ -37,6 +38,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
       <button id="sg-add">+ Add</button>
       <button id="sg-minus" aria-label="Zoom out">−</button><button id="sg-plus" aria-label="Zoom in">+</button>
       <button id="sg-fit">Fit</button>
+      <button id="sg-library">Library</button>
     </div>
     <div id="sg-board" aria-label="Graph canvas"><div id="sg-world"></div></div>
     <div class="sg-line sg-nav">
@@ -53,12 +55,31 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
     <footer class="sg-line">
       <select class="sg-stretch" id="sg-channel" aria-label="Map to apply"></select>
       <button id="sg-apply">Apply to layer</button>
-    </footer>`;
+    </footer>
+    <dialog id="sg-drawer" aria-label="Shader library">
+      <div class="sg-line"><strong class="sg-stretch">Shader library</strong><button id="sg-dismiss">Close</button></div>
+      <label for="sg-shelf">Materials and custom nodes</label>
+      <div class="sg-line"><select class="sg-stretch" id="sg-shelf"></select><button id="sg-load">Use</button></div>
+      <button id="sg-forget">Delete saved item</button>
+      <hr>
+      <label for="sg-name">Save on this device</label>
+      <input id="sg-name" maxlength="32" placeholder="Name">
+      <button id="sg-save">Save full graph</button>
+      <button id="sg-group">Save selected branch as node</button>
+      <p>Custom nodes include all upstream operations. Images sample the destination graph’s base reference.</p>
+      <output id="sg-feedback"></output>
+    </dialog>`;
   const el=id=>dialog.querySelector('#sg-'+id);
   const world=el('world'),board=el('board'),inspect=el('inspect');
   const nodes=()=>history.value.nodes;
   const find=id=>nodes().find(n=>n.id===id);
-  const spec=n=>registry[n.type];
+  const spec=describe;
+  let reference;
+  async function input(){
+    if(!nodes().some(n=>n.type==='image'||n.members?.some(m=>m.type==='image')))return;
+    reference??=referenceImage(base,photo);
+    return reference;
+  }
   let selected=nodes()[0].id,sending=null,drag=null,job,renderId=0;
   let zoom=1,x=0,y=0;
   for(const [key,d] of Object.entries(registry))if(d.output)el('kind').add(new Option(d.title,key));
@@ -72,6 +93,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
   function close(){
     job?.abort();
     ++renderId;
+    if(drawer.open)drawer.close();
     renderer.dispose();
     signal.removeEventListener('abort',close);
     dialog.close();
@@ -86,7 +108,9 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
     ctx.clearRect(0,0,128,128);
     el('apply').disabled=true;
     try{
-      const pixels=await renderer.render(history.value,el('channel').value,128);
+      const source=await input();
+      if(id!==renderId)return;
+      const pixels=await renderer.render(history.value,el('channel').value,128,{image:source?.image});
       if(id!==renderId)return;
       ctx.putImageData(new ImageData(pixels,128),0,0);
       el('apply').disabled=false;
@@ -107,10 +131,11 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
     el('close').textContent='Cancel';
     try{
       await new Promise(resolve=>requestAnimationFrame(resolve));
-      const pixels=await renderer.render(history.value,target,size,{signal:job.signal,
+      const source=await input();
+      const pixels=await renderer.render(history.value,target,size,{image:source?.image,signal:job.signal,
         progress:f=>message('Rendering '+Math.round(f*100)+'%')});
       job.signal.throwIfAborted();
-      apply(history.value,target,pixels);
+      apply(history.value,target,pixels,source?.png);
       close();
     }catch(e){
       if(job.signal.aborted)return;
@@ -159,8 +184,16 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
   function details(){
     const n=find(selected),d=spec(n);
     inspect.replaceChildren();
+    if(n.type==='image'){
+      inspect.append('Samples a frozen copy of Base color. Import an image as Base color before opening the graph.');
+    }
+    if(n.type==='group'){
+      inspect.append(button('Expand node',()=>{
+        try{history.replace(expandGroup(history.value,n.id));refresh();fit();}catch(e){fail(e);}
+      }));
+    }
     for(const [port,type] of Object.entries(d.ports)){
-      const input=button(label(port),()=>connect(n.id,port));
+      const input=button(d.labels?.[port]??label(port),()=>connect(n.id,port));
       input.dataset.input=port;
       tint(input,type);
       const select=make('select','sg-stretch');
@@ -181,7 +214,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
       if(typeof field.value==='string')input.type='color';
       else Object.assign(input,{type:'number',min:field.min,max:field.max,step:field.step});
       input.value=n.params[key];
-      const title=make('label','sg-stretch',label(key));
+      const title=make('label','sg-stretch',d.labels?.[key]??label(key));
       title.htmlFor=input.id;
       input.onchange=()=>{
         const value=input.type==='number'?input.valueAsNumber:input.value;
@@ -193,7 +226,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
       input.onkeydown=e=>{if(e.key==='Enter')input.blur();};
       inspect.append(line(title,input));
     }
-    if(!inspect.childElementCount)inspect.append('This node uses the mesh UVs.');
+    if(!inspect.hasChildNodes())inspect.append('This node uses the mesh UVs.');
   }
   function transform(){world.style.transform='translate('+x+'px,'+y+'px) scale('+zoom+')';}
   function zoomAt(factor){
@@ -252,7 +285,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
       card.append(head);
       Object.entries(d.ports).forEach(([port,type],i)=>{
         const src=find(n.links[port]);
-        const socket=button((src?'● ':'○ ')+label(port),()=>connect(n.id,port),'sg-socket');
+        const socket=button((src?'● ':'○ ')+(d.labels?.[port]??label(port)),()=>connect(n.id,port),'sg-socket');
         socket.dataset.port=port;
         tint(socket,type);
         card.append(socket);
@@ -309,15 +342,65 @@ export function openSurfaceEditor({graph,channel,size,signal,apply}){
   }
   el('undo').onclick=()=>{history.undo();refresh();};
   el('redo').onclick=()=>{history.redo();refresh();};
-  el('add').onclick=()=>{
-    let i=1;while(find('n'+i))i++;
-    const n=node(el('kind').value,'n'+i,Math.round((board.clientWidth/2-x)/zoom)-86,Math.round((42-y)/zoom));
+  function add(n){
+    n.id=freeId(nodes());
+    n.x=Math.round((board.clientWidth/2-x)/zoom)-86;
+    n.y=Math.round((42-y)/zoom);
     change({add:n},n.id);
     if(find(n.id))choose(n.id,true);
   };
+  el('add').onclick=()=>add(node(el('kind').value,'new'));
+  let shelf;
+  const drawer=el('drawer');
+  function list(value){
+    shelf=loadLibrary(localStorage);
+    el('shelf').replaceChildren(new Option('Studio · Wood grain',''),
+      ...[...shelf].map(([key,preset])=>new Option((preset.type==='group'?'Node · ':'Graph · ')+key,key)));
+    el('shelf').value=value??'';
+    el('forget').disabled=!value;
+  }
+  function leave(){
+    drawer.close();
+    el('name').value='';
+    el('feedback').textContent='';
+  }
+  el('dismiss').onclick=leave;
+  el('shelf').onchange=()=>{el('forget').disabled=!el('shelf').value;};
+  el('library').onclick=()=>{
+    el('group').disabled=['surface','group'].includes(find(selected).type);
+    el('group').textContent='Save '+selected+' as node';
+    try{list();drawer.showModal();}catch(e){fail(e);}
+  };
+  function store(group){
+    const title=el('name').value.trim();
+    try{
+      storeEntry(localStorage,title,group?makeGroup(history.value,selected,title):history.value);
+      list(title);
+      el('feedback').textContent='Saved '+title+' on this device.';
+    }catch(e){el('feedback').textContent=e.message;}
+  }
+  el('save').onclick=()=>store(false);
+  el('group').onclick=()=>store(true);
+  el('load').onclick=()=>{
+    const item=structuredClone(shelf.get(el('shelf').value)??driftwood());
+    leave();
+    if(item.type==='group')return add(item);
+    history.replace(item);
+    refresh();
+    fit();
+  };
+  el('forget').onclick=()=>{
+    const title=el('shelf').value;
+    if(!title||!confirm('Remove “'+title+'” from this device?'))return;
+    try{
+      storeEntry(localStorage,title,null);
+      list();
+      el('feedback').textContent='Removed '+title+'.';
+    }catch(e){el('feedback').textContent=e.message;}
+  };
   el('delete').onclick=()=>change({remove:selected});
   dialog.onkeydown=e=>{
-    if(job||e.target.matches('input,select'))return;
+    if(job||drawer.open||e.target.matches('input,select'))return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
       e.preventDefault();e.stopPropagation();
       el(e.shiftKey?'redo':'undo').click();
