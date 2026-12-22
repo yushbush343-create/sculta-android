@@ -15,7 +15,7 @@ for who, count in [('Human', 18), ('Demon', 34)]:
         rigs = [o for o in scene.objects if o.type == 'ARMATURE']
         assert len(rigs) == 1 and len(rigs[0].data.bones) == count, (who, ext, [len(r.data.bones) for r in rigs])
         # Blender's glTF importer may rename a skinned mesh to Mesh_N, so pick the clothes by what they are not.
-        clothes = [o for o in scene.objects if o.type == 'MESH' and o.find_armature() and o.name not in ('Body', 'Body.001', 'Mesh_0', 'Bone', 'Eyes')]
+        clothes = [o for o in scene.objects if o.type == 'MESH' and o.find_armature() and o.name not in ('Body', 'Body.001', 'Mesh_0', 'Bone', 'Eyes', 'Mouth')]
         assert len(clothes) == 2, (who, ext, [o.name for o in clothes])
         for o in clothes:
             name = o.name

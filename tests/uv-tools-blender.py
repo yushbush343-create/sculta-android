@@ -3,7 +3,7 @@ import os
 import bpy
 out = os.environ.get('SCULTA_OUT', '/tmp')
 print('Blender', bpy.app.version_string)
-for name, bones, parts in [('Crawler', 19, 3), ('Brute', 17, 15)]:
+for name, bones, parts in [('Crawler', 19, 4), ('Brute', 17, 15)]:
     for ext in ['glb', 'fbx']:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         path = f'{out}/uv-{name}.{ext}'
