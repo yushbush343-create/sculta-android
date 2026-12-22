@@ -63,13 +63,23 @@ with sync_playwright() as p:
     def extensions(data):
         return material(data).get('extensions',{})
     def act(name):page.tap('[data-uv='+name+']')
-    for name,feature in [('glass','transmission'),('hair','anisotropy'),('hairAcross','anisotropy'),('silk','sheen')]:
+    for name,feature in [('skin','clearcoat'),('skinDeep','clearcoat'),('viper','clearcoat'),('glass','transmission'),('hair','anisotropy'),('hairAcross','anisotropy'),('silk','sheen')]:
         edit()
         page.tap('#sg-library')
         page.select_option('#sg-shelf','@'+name)
         page.tap('#sg-load')
         ready()
         assert page.input_value('#sg-channel')=='all'
+        if name=='skin':
+            for field,value in [('scar','0.9'),('wrinkles','0.74')]:
+                page.fill('#sg-p-'+field,value)
+                page.locator('#sg-p-'+field).press('Tab')
+                ready()
+            page.select_option('#sg-selection','color')
+            page.fill('#sg-p-melanin','0.33')
+            page.locator('#sg-p-melanin').press('Tab')
+            ready()
+            page.locator('#sg-inspect').screenshot(path=folder/'skin-controls.png')
         page.select_option('#sg-selection','out')
         page.tap('#sg-inspect details summary')
         if name=='glass':
@@ -95,7 +105,9 @@ with sync_playwright() as p:
         act('undo')
         assert image()==base
         page.tap('#uv-open')
-        if name=='hairAcross':
+        if name in ('skinDeep','viper'):
+            assert extensions(glb())==ext
+        elif name=='hairAcross':
             assert extensions(glb())['KHR_materials_anisotropy'].get('anisotropyRotation',0)==0
         else:assert 'KHR_materials_'+feature not in extensions(glb())
         page.tap('#uv-open')
@@ -103,6 +115,26 @@ with sync_playwright() as p:
         act('redo')
         assert image()==changed
         page.evaluate('window.snapshot=null')
+        if name in ('skin','skinDeep','viper'):
+            import io, zipfile
+            from PIL import Image
+            if not page.eval_on_selector('#uv-studio','e=>e.open'):page.tap('#uv-studio summary')
+            page.select_option('#uv-budget','256')
+            act('studio')
+            page.wait_for_function('()=>!!window.snapshot')
+            package=base64.b64decode(page.evaluate('window.snapshot'))
+            (folder/f'Studio-{name}.zip').write_bytes(package)
+            archive=zipfile.ZipFile(io.BytesIO(package))
+            info=json.loads(archive.read('SurfaceAppearance.json'))
+            assert archive.testzip() is None and info['size']==256 and len(info['maps'])==4
+            for key,file in info['maps'].items():
+                im=Image.open(io.BytesIO(archive.read(file)))
+                assert im.size==(256,256)
+                if key=='ColorMap':
+                    original=Image.open(io.BytesIO(base64.b64decode(changed.split(',')[1])))
+                    assert im.convert('RGB').tobytes()==original.convert('RGB').tobytes()
+                if key=='MetalnessMap':assert im.getextrema()==(0,0)
+            page.evaluate('window.snapshot=null')
         act('portable')
         page.wait_for_function('()=>!!window.snapshot')
         simple=base64.b64decode(page.evaluate('window.snapshot'))
@@ -128,6 +160,13 @@ with sync_playwright() as p:
         page.tap('#uv-open')
         page.wait_for_selector('#uv-channel:enabled')
         assert image()==changed
+        if name=='skin':
+            edit()
+            page.select_option('#sg-selection','field')
+            assert float(page.input_value('#sg-p-scar'))==.9
+            page.select_option('#sg-selection','color')
+            assert float(page.input_value('#sg-p-melanin'))==.33
+            page.tap('#sg-close')
         print('Verified',name,ext,flush=True)
         base=changed
     assert not errors,errors

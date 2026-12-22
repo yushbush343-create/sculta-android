@@ -63,6 +63,13 @@ with sync_playwright() as p:
         assert np.abs(lit-pixels('side')).mean()>0.1
         print(name,'changed pixels',np.count_nonzero(delta.max(axis=2)>0),'max',delta.max(),flush=True)
         assert delta.max()>0
+        if name=='viper':
+            # Empty space between adjacent scales used to expose a flat
+            # triangular patch with field height .1 (AO byte 175).
+            assert not np.any(pixels('aoMap')[:,:,0]<=175)
+        if name in ('skin','skinDeep'):
+            slope=pixels('normalMap')[:,:,:2].std()
+            assert 3<slope<10, (name,slope)
         if name in ('hair','hairAcross'):
             col=pixels('map').mean(axis=2)
             if name=='hairAcross':col=col.T

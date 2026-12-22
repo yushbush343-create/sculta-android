@@ -24,7 +24,7 @@ const button=(title,fn,cls)=>{
   return b;
 };
 const tint=(el,type)=>el.style.setProperty('--wire','var(--c-'+type+')');
-const label=k=>channels[k]??({ior:'Index of refraction',fiberAngle:'Fiber angle (°)',sheenColor:'Sheen color',
+const label=k=>channels[k]??({skinWrap:'Skin wrap · preview',ior:'Index of refraction',fiberAngle:'Fiber angle (°)',sheenColor:'Sheen color',
   clearcoatRoughness:'Coat roughness',sheenRoughness:'Sheen roughness'})[k]??k[0].toUpperCase()+k.slice(1);
 const line=(...parts)=>{
   const row=make('div','sg-line');
@@ -430,7 +430,7 @@ export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,pho
     }
     const optics=make('details');
     if(n.type==='surface'){
-      optics.append(make('summary','','Physical finish'),make('small','','Apply all connected maps to set these properties on the whole material. Thickness uses scene units.'));
+      optics.append(make('summary','','Physical finish'),make('small','','Apply all connected maps to set these properties on the whole material. Thickness uses scene units. Skin wrap affects the lit preview only.'));
     }
     for(const [key,field] of Object.entries(d.params)){
       if(n.links[key])continue;

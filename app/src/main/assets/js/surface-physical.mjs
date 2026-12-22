@@ -16,7 +16,7 @@ export function finishFor(g){
 
 export function readPhysical(m){
   if(!m.isMeshPhysicalMaterial)return {...defaults};
-  return {...Object.fromEntries(scalar.map(k=>[k,m[k]])),fiberAngle:m.anisotropyRotation/rad,
+  return {...defaults,...Object.fromEntries(scalar.map(k=>[k,m[k]])),fiberAngle:m.anisotropyRotation/rad,
     sheenColor:'#'+m.sheenColor.getHexString()};
 }
 
@@ -66,7 +66,24 @@ function hair(across=false){
     {anisotropy:.88,fiberAngle:across?90:0,ior:1.55,clearcoat:.04,clearcoatRoughness:.37});
   return g;
 }
+function skin(deep=false){
+  const g=layered('epidermis','#000000','#ffffff',[.72,.34],.395,.84,deep?31:23);
+  const i=g.nodes.findIndex(n=>n.id==='color');
+  g.nodes[i]=node('skinColor','color',460,0,{melanin:deep ? .79 : .18,flush:deep ? .23 : .42},
+    {pigment:'pigment',vessels:'vessels'});
+  g.nodes.splice(i,0,node('noise','vessels',225,510,{scale:6,octaves:4,seed:71,persistence:.5}));
+  Object.assign(g.nodes.find(n=>n.type==='surface').params,
+    {ior:1.4,skinWrap:.72,sheen:.09,sheenColor:'#f7d7c9',sheenRoughness:.76,clearcoat:.08,clearcoatRoughness:.4});
+  return g;
+}
+function viper(){
+  const g=layered('keeledScales','#201e21','#b5b274',[.74,.30],.74,.65,17);
+  Object.assign(g.nodes.find(n=>n.type==='surface').params,
+    {ior:1.51,clearcoat:.26,clearcoatRoughness:.34});
+  return g;
+}
 export const physicalStudio={
+  skin:()=>skin(),skinDeep:()=>skin(true),viper,
   glass:()=>treated({type:'polymer',low:'#cde7e6',high:'#f4ffff',rough:[.035,.105],relief:.007,cavity:.99,settings:{wear:.16}},
     {transmission:.94,ior:1.52,thickness:.22}),
   hair:()=>hair(),hairAcross:()=>hair(true),
@@ -79,7 +96,7 @@ export const physicalStudio={
   bone:()=>treated({type:'fissure',low:'#826547',high:'#e7d7af',rough:[.86,.5],relief:.23,cavity:.82,settings:{wear:.34,scale:9}},
     {ior:1.55,clearcoat:.08,clearcoatRoughness:.38})
 };
-export const physicalNames={glass:'Tinted glass',hair:'Chestnut fibers · V',hairAcross:'Chestnut fibers · U',silk:'Woven silk',satin:'Teal satin',rubber:'Rubber grip',bone:'Aged bone'};
+export const physicalNames={skin:'Skin · warm',skinDeep:'Skin · deep',viper:'Keeled hide',glass:'Tinted glass',hair:'Chestnut fibers · V',hairAcross:'Chestnut fibers · U',silk:'Woven silk',satin:'Teal satin',rubber:'Rubber grip',bone:'Aged bone'};
 
 export async function portableGLB(mesh){
   const {GLTFExporter}=await import('../vendor/three/examples/jsm/exporters/GLTFExporter.js');

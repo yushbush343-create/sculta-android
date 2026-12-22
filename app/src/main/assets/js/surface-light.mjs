@@ -1,7 +1,34 @@
+import {skinDiffuseShader,skinScatteringDepth} from './skin-preview.mjs';
 import {physical,readPhysical} from './surface-physical.mjs';
 // Isolated material preview. Do not touch the editor's live scene or camera.
 import * as T from '../vendor/three/build/three.module.js';
 import {channels} from './surface-graph.mjs';
+
+// Reuse the shared, energy-normalized wrap response. This hook belongs
+// only to the preview material, never the scene or exported PBR copy.
+function previewSkin(material,uniform){
+  const chunk=skinDiffuseShader(T.ShaderChunk.lights_physical_pars_fragment);
+  if(!chunk.includes('scultaSkinDepth'))throw Error('Skin wrap requires compatible lighting shaders.');
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.scultaSkinDiffusion=uniform;
+    shader.vertexShader='attribute float surfaceDepth; varying float scultaSkinDepth;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nscultaSkinDepth=surfaceDepth;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',chunk);
+  };
+  material.customProgramCacheKey=()=>'sculta-wrap-v1';
+}
+function depthAttribute(geometry,sphere){
+  if(geometry.hasAttribute('surfaceDepth'))return;
+  const count=geometry.attributes.position.count;
+  // Constant sample for the swatch and large meshes. Only inspect bounded
+  // static geometry, and keep the extra attribute on the private copy.
+  const depths=!sphere&&count<=2400&&geometry.index.count<=12000?skinScatteringDepth(geometry):null;
+  const value=new Float32Array(count);
+  if(depths?.length){
+    for(let i=0;i<count;i++)value[i]=.3+.7*depths[i]/255;
+  }else value.fill(.48);
+  geometry.setAttribute('surfaceDepth',new T.BufferAttribute(value,1));
+}
 
 export class SampleLight {
   constructor(size=320){
@@ -37,6 +64,9 @@ export class SampleLight {
     this.onMesh=false;
     this.scene.add(this.ball);
     this.standard=readPhysical(this.ball.material);
+    // Three reuses the compiled program after a slider edit. Keep the same
+    // uniform object for every preview so a nonzero change reaches the GPU.
+    this.wrap={value:0};
     // A patterned background makes refraction and thickness visible in the swatch.
     const board=new T.DataTexture(new Uint8Array([28,43,57,255,134,184,184,255,134,184,184,255,28,43,57,255]),2,2);
     board.colorSpace=T.SRGBColorSpace;
@@ -56,6 +86,14 @@ export class SampleLight {
     const old=this.ball.material;
     const m=physical(old,values);
     if(old!==m){this.ball.material=m;old.dispose();}
+    this.wrap.value=values.skinWrap??0;
+    // Once installed, disable by setting the uniform to zero. Switching
+    // hooks on the same material can reuse a program without its uniforms.
+    if(this.wrap.value&&this.wrappedMaterial!==m){
+      previewSkin(m,this.wrap);
+      this.wrappedMaterial=m;
+      depthAttribute(this.sphere,true);
+    }
     this.back.visible=values.transmission>0;
     for(const channel of Object.keys(channels)){
       m[channel]?.dispose();
@@ -98,6 +136,7 @@ export class SampleLight {
       this.sampleGeometry=g;
     }
     this.ball.geometry=mesh?this.sampleGeometry:this.sphere;
+    if(mesh&&this.wrappedMaterial===this.ball.material)depthAttribute(this.sampleGeometry,false);
     this.ball.rotation.set(mesh ? .32 : 0,mesh?turn*Math.PI/180:-Math.PI/2,0,'XYZ');
     if(this.onMesh===!!mesh)return;
     this.onMesh=!!mesh;

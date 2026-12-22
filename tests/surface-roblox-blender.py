@@ -25,19 +25,25 @@ def load(path):
     return faces
 
 atlas=load(folder/'UDIM-atlas.glb')
-for filename in ['Studio-steel','Studio-steel-full','Studio-glass','Sculta-Studio']:
+for filename in ['Studio-steel','Studio-steel-full','Studio-glass','Sculta-Studio','Studio-skin','Studio-skinDeep','Studio-viper']:
     with zipfile.ZipFile(folder/(filename+'.zip')) as package, tempfile.TemporaryDirectory() as tmp:
         assert package.testzip() is None
         info=json.loads(package.read('SurfaceAppearance.json'))
         src=Path(tmp)/'Mesh.glb'
         src.write_bytes(package.read(src.name))
         actual=load(src)
+        organic=filename in ('Studio-skin','Studio-skinDeep','Studio-viper')
+        if organic:assert actual==load(folder/(filename[7:]+'.glb'))
         for key in ['ColorMap','NormalMap','MetalnessMap','RoughnessMap']:
             path=Path(tmp)/(key+'.png')
             path.write_bytes(package.read(path.name))
             tex=bpy.data.images.load(str(path))
             assert list(tex.size)==[info['size']]*2
             if key!='ColorMap':tex.colorspace_settings.name='Non-Color'
+            if organic:
+                pixels=tex.pixels[:]
+                if key=='MetalnessMap':assert max(pixels[::4])==0.
+                else:assert max(pixels[::4])-min(pixels[::4])>.01
             if key=='MetalnessMap' and 'steel' in filename:
                 assert tex.pixels[0]==1
             if key=='ColorMap':

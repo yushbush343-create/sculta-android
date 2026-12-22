@@ -10,7 +10,7 @@ import threading
 from playwright.sync_api import sync_playwright
 
 ASSETS=Path(__file__).resolve().parents[2]/'app/src/main/assets/js'
-FILES={'surface-stream.mjs','surface-stream-worker.mjs','surface-renderer.mjs','surface-graph.mjs','surface-patterns.mjs','core.mjs'}
+FILES={'surface-stream.mjs','surface-stream-worker.mjs','surface-renderer.mjs','surface-graph.mjs','surface-patterns.mjs','surface-organic.mjs','core.mjs'}
 ORIGIN='https://sculta.invalid/'
 SIZES=(64,128,256,512,1024,2048,4096,8192)
 

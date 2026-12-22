@@ -1,3 +1,4 @@
+import {epidermis,skinColor,keeledScales} from './surface-organic.mjs';
 import {patterns,patternCode,materialFields} from './surface-patterns.mjs';
 
 // Graph documents are data. Only this registry can produce shader expressions.
@@ -17,7 +18,7 @@ const optics=Object.fromEntries(Object.entries({
   transmission:number(0),ior:number(1.5,1,2.5),thickness:number(0,0,10),
   anisotropy:number(0),fiberAngle:number(0,-180,180,1),
   sheen:number(0),sheenColor:color('#ffffff'),sheenRoughness:number(1,.07,1),
-  clearcoat:number(0),clearcoatRoughness:number(0)
+  clearcoat:number(0),clearcoatRoughness:number(0),skinWrap:number(0)
 }).map(([key,spec])=>[key,{...spec,optional:true}]));
 export const registry={
   surface:def('PBR surface',null,{map:'color',roughnessMap:'scalar',metalnessMap:'scalar',
@@ -46,6 +47,14 @@ export const registry={
     type,field(title,{scale:number(freq,1,128,1),seed,wear:number(.55)},
       p=>type+'('+['fract('+p.uv+')',p.scale,p.seed,p.wear].join(',')+')')
   ])),
+  epidermis:{...def('Skin microrelief','color',coord,
+    {scale:number(30,4,128,1),seed,wrinkles:number(.44),pores:number(.54),scar:number(0)},
+    p=>'epidermis('+['fract('+p.uv+')',p.scale,p.seed,p.wrinkles,p.pores,p.scar].join(',')+')'),glsl:epidermis},
+  skinColor:{...def('Skin absorption','color',{pigment:'scalar',vessels:'scalar'},
+    {tone:color('#f4ccbf'),pigment:number(.5),vessels:number(.5),melanin:number(.18),flush:number(.42),diffusion:number(.71)},
+    p=>'skinColor('+[p.tone,p.pigment,p.vessels,p.melanin,p.flush,p.diffusion].join(',')+')'),glsl:skinColor},
+  keeledScales:{...def('Keeled scales','color',coord,{scale:number(11,2,64,1),seed,wear:number(.42)},
+    p=>'keeledScales('+['fract('+p.uv+')',p.scale,p.seed,p.wear].join(',')+')'),glsl:keeledScales},
   ...Object.fromEntries(Object.entries(materialFields).map(([type,[title,freq]])=>[
     type,def(title,'color',coord,{scale:number(freq,1,128,1),seed,wear:number(.55)},
       p=>'clamp('+type+'('+['fract('+p.uv+')',p.scale,p.seed,p.wear].join(',')+'),0.,1.)')
@@ -302,6 +311,7 @@ export function shader(g,channel){
     image||=n.type==='image';
     fields||=!!spec.fields;
     pattern||=Object.hasOwn(patterns,n.type);
+    if(spec.glsl)functions.add(spec.glsl);
     if(Object.hasOwn(materialFields,n.type))functions.add(materialFields[n.type][2]);
     const type={color:'vec3',scalar:'float',uv:'vec2'}[spec.output];
     lines.push(type+' '+name+'=clamp('+spec.emit(args)+',-65536.0,65536.0);');
