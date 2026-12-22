@@ -5,7 +5,7 @@
 import {Matrix4,PropertyBinding,Quaternion,QuaternionKeyframeTrack,Vector3} from '../vendor/three/build/three.module.js';
 import {overlay,thin} from './contact.mjs';
 
-const RATE=30,SUB=4,BEND=1.15,SPOTS=[.4,.7,1],mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const RATE=30,SUB=4,BEND=1.15,HOOP=1.15,SPOTS=[.4,.7,1],mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
 const keyOf=bone=>bone.userData.scultaBoneId??bone.name;
 
 // ---- binding ----------------------------------------------------------------------------------------------------
@@ -75,18 +75,21 @@ export function prepareSprings(mesh,data){
     return SPOTS.map(t=>clear(gapAtRest(...[0,1,2].map(c=>(mix(restPlace[i][j][c],restPlace[i][j+1][c],t)+mix(restPlace[k][j][c],restPlace[k][j+1][c],t))/2)),thick,spare,true));
   });
   bound.chains.forEach((c,i)=>{if(c.next===undefined||c.next===i) return;const keep=between(i,c.next);beside[i].push([c.next,keep]);beside[c.next].push([i,keep]);});
+  // A skirt whose chains all have as many links holds round: how far joint j of a chain and of the one beside it may part.
+  const even=bound.chains.every((c,i)=>c.next===undefined||bound.chains[c.next].bones.length===c.bones.length),hoops=[];
+  if(even) bound.chains.forEach(({next,bones},i)=>{if(next!==undefined&&next!==i) bones.forEach((_,j)=>hoops.push([i,next,3*j+3,HOOP*Math.hypot(...[0,1,2].map(c=>restPlace[i][j+1][c]-restPlace[next][j+1][c]))]));});
   const parts=bound.chains.map(({bones,swing,gravity},i)=>{
     const n=bones.length,stiff=mix(260,26,swing);
     return {n,gravity,beside:beside[i],rest:turnOf(bones[0].parent).invert(),k:bones.map((_,j)=>stiff*(1-.55*j/n)),
       lens:bones.map((_,j)=>Math.hypot(...[0,1,2].map(c=>restPlace[i][j+1][c]-restPlace[i][j][c]))),
       keep:[null,...bones.map(b=>{const {a,b:end,far,room}=links.get(b),thick=low(far,.8),spare=Math.max(0,Math.min(.1,low(room,.1)));return SPOTS.map(t=>clear(gapAtRest(...a.map((v,c)=>mix(v,end[c],t))),thick,spare,bound.chains[i].next!==undefined));})]};
   });
-  return {mesh,geometry:mesh.geometry,root,bound,own,surface,parts};
+  return {mesh,geometry:mesh.geometry,root,bound,own,surface,parts,hoops};
 }
 
 // pose(t) puts every driving bone where it belongs at time t. Returns the turns of all chain bones, and leaves the bones alone.
 export function bakeSprings(mesh,pose,duration,ready=prepareSprings(mesh)){
-  const {bound,root,own,surface,parts}=ready,kept=mesh.skeleton.bones.map(b=>[b,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
+  const {bound,root,own,surface,parts,hoops}=ready,kept=mesh.skeleton.bones.map(b=>[b,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
   const N=Math.max(1,Math.round(duration*RATE)),frames=[],q=new Quaternion(),inverse=new Quaternion(),v=new Vector3();
   const look=()=>{ // where the chains would be if they were stiff
     root.updateMatrixWorld(true);
@@ -106,6 +109,12 @@ export function bakeSprings(mesh,pose,duration,ready=prepareSprings(mesh)){
       seen.fill(0);
       for(let s=1;s<=SUB;s++){
         const t=s/SUB,{gap}=to;
+        // Cloth does not stretch: a chain that the legs push takes its neighbours along. Contact comes after and has the last word.
+        // Most of the pull gives no speed, or the two would keep throwing each other back against the legs.
+        for(const [i,k,o,most] of hoops){
+          const {x,old}=state[i],{x:y,old:other}=state[k],d=Math.hypot(y[o]-x[o],y[o+1]-x[o+1],y[o+2]-x[o+2]);
+          if(d>most) for(let c=0;c<3;c++){const move=(y[o+c]-x[o+c])*(1-most/d)/2;x[o+c]+=move;y[o+c]-=move;old[o+c]+=.75*move;other[o+c]-=.75*move;}
+        }
         state.forEach(({x,old},i)=>{
           const {n,lens,keep,k,gravity,rest,beside}=parts[i],a=from.at[i],b=to.at[i];
           // Gravity as it changed for this chain since the rest pose.

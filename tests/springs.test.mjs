@@ -102,6 +102,26 @@ test('walking in a skirt, the knees stay behind the hem',async()=>{
       for(let i=0;i<p.count;i++){if(p.getY(i)>hem+.14) continue;skirt.applyBoneTransform(i,v.fromBufferAttribute(p,i)).applyMatrix4(skirt.matrixWorld);const d=-gap(v.x,v.y,v.z);if(d>.006) deep++;worst=Math.max(worst,d);}
     }
     console.log(`# ${who} walking, hem points inside the legs: ${deep}, deepest ${(1000*worst).toFixed(0)} mm`);
-    assert.ok(deep<20&&worst<.016,`${who}: ${deep} points, ${(1000*worst).toFixed(0)} mm`);
+    assert.ok(deep<3&&worst<.008,`${who}: ${deep} points, ${(1000*worst).toFixed(0)} mm`);
+  }
+});
+
+// One chain pushed out by a leg while the next one hangs shows as a point in front of the leg or as a flap standing off a dress.
+test('walking, the cloth of a skirt or dress does not stretch between its chains',async()=>{
+  for(const who of ['Student','Grandmother','The drowned']){
+    await loadWear(wearNeeds(PEOPLE[who]),async id=>readWear(id));
+    const {root,clips:[clip]}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter(PEOPLE[who])),{preset:'walk'})),pose=clipPose(root,clip),skirt=root.children.find(m=>['skirt','shift-dress'].includes(m.userData.scultaWear?.id));
+    const p=skirt.geometry.attributes.position,ix=skirt.geometry.index,now=Array.from({length:p.count},()=>new T.Vector3()),ratios=[],at=i=>new T.Vector3().fromBufferAttribute(p,i);
+    let hem=Infinity,top=-Infinity;for(let i=0;i<p.count;i++){hem=Math.min(hem,p.getY(i));top=Math.max(top,p.getY(i));}
+    // Edges of the lower half, long enough to see.
+    const edges=[];for(let f=0;f<ix.count;f+=3) for(let k=0;k<3;k++){const a=ix.getX(f+k),b=ix.getX(f+(k+1)%3),long=at(a).distanceTo(at(b));if(a<b&&long>.006&&(p.getY(a)+p.getY(b))/2<(hem+top)/2) edges.push([a,b,long]);}
+    for(let k=0;k<31;k++){
+      pose(clip.duration*k/31);root.updateMatrixWorld(true);root.traverse(o=>o.skeleton?.update());
+      for(let i=0;i<p.count;i++) skirt.applyBoneTransform(i,now[i].copy(at(i))).applyMatrix4(skirt.matrixWorld);
+      for(const [a,b,long] of edges) ratios.push(now[a].distanceTo(now[b])/long);
+    }
+    ratios.sort((a,b)=>a-b);const most=ratios[Math.floor(.99*(ratios.length-1))];
+    console.log(`# ${who} walking, ${edges.length} hem edges, 99th percentile stretch ${most.toFixed(2)}`);
+    assert.ok(edges.length>100&&most<2,`${who}: ${most.toFixed(2)}`);
   }
 });

@@ -3,7 +3,7 @@ const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
 
 // Chains down through a cloud of points that hangs around an upright axis. Every sector with something long enough gets one.
 export function layChains(points,{name,parent,center:[cx,cz],top,sectors=12,reach=.08,link=.085,most=4,ring=false}){
-  const out=[];
+  const found=[];
   for(let k=0;k<sectors;k++){
     const turn=2*Math.PI*k/sectors,near=[];
     for(let i=0;i<points.length;i+=3){
@@ -14,14 +14,19 @@ export function layChains(points,{name,parent,center:[cx,cz],top,sectors=12,reac
     if(near.length<5) continue;
     near.sort((a,b)=>a[1]-b[1]);
     const low=near[Math.max(2,Math.floor(near.length*.012))][1],long=top-low;if(long<reach) continue;
-    const n=clamp(Math.round(long/link),2,most),joints=[];
+    found.push({k,near,long});
+  }
+  // Chains of a skirt hold each other joint by joint, so all of them have as many links.
+  const links=long=>clamp(Math.round(long/link),2,most),all=ring&&links(found.reduce((s,f)=>s+f.long,0)/found.length);
+  const out=found.map(({k,near,long})=>{
+    const n=all||links(long),joints=[];
     for(let j=0;j<=n;j++){
       const y=top-long*j/n,sum=[0,0,0];let w=0;
       for(const p of near){const e=(p[1]-y)/(.45*long/n),g=Math.exp(-e*e);w+=g;for(let c=0;c<3;c++) sum[c]+=g*p[c];}
       joints.push([sum[0]/w,y,sum[2]/w]);
     }
-    out.push({name:`${name}_${k+1}`,parent,joints});
-  }
+    return {name:`${name}_${k+1}`,parent,joints};
+  });
   // A closed ring of chains, as in a skirt, moves together.
   if(ring&&out.length===sectors) out.forEach((c,i)=>{c.next=(i+1)%sectors;});
   return out;
