@@ -6,7 +6,7 @@ import { compareLighting, skinMaterial } from './character-materials.mjs';
 import { CONTROLS, fromSpec, toSpec, words } from './person-controls.mjs';
 import { CATALOGUE } from './human-catalogue.mjs';
 import { PEOPLE, randomPerson } from './people.mjs';
-import { personPreview } from './person-preview.mjs';
+import { combPanel, personPreview } from './person-preview.mjs';
 
 const el=id=>document.getElementById('original-'+id);
 const axes=['x','y','z'];
@@ -46,7 +46,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
   let preview, revision=0;
   const inputs=drawControls(),all=Object.values(inputs),body=inputs.body, diagram=el('rig-diagram'), status=el('rig-status');
   const groom=bindOriginalGroom(spec,()=>{clearPreview();remember();});
-  const live=personPreview(el('live'),el('live-view'),el('live-status'),spec);
+  const strokes=[],live=personPreview(el('live'),el('live-view'),el('live-status'),spec,combPanel(strokes,()=>{clearPreview();remember();}));
   const proportions=CONTROLS.filter(c=>c.section==='proportions').map(c=>inputs[c.id]);
   el('preset').append(...Object.keys(PEOPLE).map(name=>new Option(name,name)));
   function showLighting(){
@@ -64,8 +64,9 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       const id=inputs[kind].value;
       for(const k of ['color','loose','damage','dirt']) inputs[kind+'-'+k].parentElement.hidden=!id||k==='color'&&!CATALOGUE.find(i=>i.id===id)?.tint;
     }
-    el('locks').hidden=Boolean(inputs.hair.value);
-    const mapped=inputs.surface.value!=='0';
+    const mapped=inputs.surface.value!=='0',grown=mapped&&inputs.hair.value==='strands';
+    el('strands').hidden=!grown;el('locks').hidden=Boolean(inputs.hair.value)&&(mapped||inputs.hair.value!=='strands');el('beard-panel').hidden=!mapped;
+    el('comb').hidden=!grown&&!(mapped&&['beard','moustache','sideburns'].some(k=>inputs[k].valueAsNumber));
     el('atlas-row').hidden=mapped;
     for(const c of CONTROLS) if(['skin','eyes'].includes(c.section)&&!['surface','skin','base-layer','iris'].includes(c.id)) inputs[c.id].parentElement.hidden=!mapped;
     for(const id of ['figure','muscle','weight','age']) inputs[id].disabled=body.value==='child';
@@ -136,6 +137,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     const bad=CONTROLS.map(c=>inputs[c.id]).find(input=>input.type==='number'&&(!input.validity.valid||!Number.isFinite(input.valueAsNumber)));
     if(bad){bad.reportValidity();return null;}
     const s=toSpec(values());
+    if(s.groom&&strokes.length) s.groom.strokes=structuredClone(strokes);
     s.hair.edits=structuredClone(groom.edits);s.skinAtlas=!s.surface&&el('atlas').checked;
     return s;
   }
@@ -159,6 +161,7 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
       if(check.value!==String(value)||!check.validity.valid)throw Error('These settings do not match the current generator.');
     }
     groom.invalidate();
+    strokes.splice(0,strokes.length,...structuredClone(s.groom?.strokes??[]));
     for(const c of CONTROLS){inputs[c.id].value=next[c.id];if(c.type==='range')display(inputs[c.id]);}
     el('motion').value=motion;el('atlas').checked=s.skinAtlas===true||Boolean(s.surface);
     // Guide edits from the older hair cannot be mapped onto the sculpted locks.

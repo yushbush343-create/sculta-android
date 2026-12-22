@@ -894,6 +894,13 @@
               <canvas id="original-live-view" width="420" height="420" aria-label="Preview of this person. Drag to turn."></canvas>
               <div class="button-row"><button type="button" data-look="body">Body</button><button type="button" data-look="face">Face</button><button type="button" data-look="back">Back</button></div>
               <p id="original-live-status" role="status">Follows your settings while this section is open.</p>
+              <div id="original-comb" hidden>
+                <div class="button-row"><button type="button" id="original-comb-on" aria-pressed="false">Comb and cut</button><button type="button" id="original-comb-undo">Undo stroke</button><button type="button" id="original-comb-clear">Clear strokes</button></div>
+                <label>Tool <select id="original-comb-tool"></select></label>
+                <label>Brush size <input id="original-comb-size" type="range" min="4" max="70" value="18"></label>
+                <label>Strength <input id="original-comb-power" type="range" min="10" max="100" value="100"></label>
+                <p id="original-comb-status" role="status"></p>
+              </div>
             </details>
             <div data-controls="main"></div>
             <details id="original-proportions">
@@ -932,6 +939,8 @@
             <details id="original-hair-panel">
               <summary>Hair</summary>
               <div data-controls="hair"></div>
+              <div id="original-strands"><div data-controls="strands"></div><p>Open Preview and tap Comb and cut to groom it by hand.</p></div>
+              <details id="original-beard-panel"><summary>Beard and body hair</summary><div data-controls="beard"></div></details>
               <div id="original-locks">
                 <div data-controls="locks"></div>
                 <details>

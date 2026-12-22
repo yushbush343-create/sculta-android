@@ -19,7 +19,7 @@ PLACES = """async times=>{const {Vector3}=await import('./vendor/three/build/thr
   // The file holds the Expression clip alone, so leave the wave out here too.
   v.importedMixer=null;v.modelRoot.getObjectByName('Body').skeleton.bones.forEach(b=>b.quaternion.identity());
   for(const t of times){v.seekAnimation(t);v.modelRoot.updateMatrixWorld(true);
-    for(const n of ['Body','Teeth','Lashes','Eyes']){const m=v.modelRoot.getObjectByName(n);m.skeleton.update();const used=[...new Set(m.geometry.index.array)],q=new Vector3(),step=Math.ceil(used.length/400);
+    for(const n of ['Body','Teeth','Lashes','Eyes','Beard']){const m=v.modelRoot.getObjectByName(n);m.skeleton.update();const used=[...new Set(m.geometry.index.array)],q=new Vector3(),step=Math.ceil(used.length/400);
       (out[n]??={})[t]=used.filter((_,i)=>i%step===0).map(i=>{m.getVertexPosition(i,q);return q.applyMatrix4(m.matrixWorld).toArray().map(x=>+x.toFixed(6));});}}
   v.importedMixer=wave;return out;}"""
 
@@ -37,7 +37,9 @@ with sync_playwright() as p:
         page.tap('#export-button'); page.wait_for_function('()=>!!window.bytes||document.querySelector("#toast").className.includes("error")')
         assert page.evaluate('!!window.bytes'), page.inner_text('#toast')
         return base64.b64decode(page.evaluate('window.bytes'))
-    page.select_option('#workspace', 'animate'); page.tap('#original-character > summary'); page.tap('#original-create')
+    page.select_option('#workspace', 'animate'); page.tap('#original-character > summary')
+    for k in ('beard', 'moustache'): page.locator('#original-' + k).evaluate("e=>{e.value=80;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}")
+    page.tap('#original-create')
     page.wait_for_function("()=>window.testView?.modelRoot.getObjectByName('Lashes')"); page.wait_for_function("()=>document.querySelector('#build-time').textContent.startsWith('Original character')")
     page.locator('#original-character').evaluate('e=>e.open=false')
 

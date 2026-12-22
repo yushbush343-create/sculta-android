@@ -26,7 +26,7 @@ script = """async ([cells,columns,rows,W,H])=>{
     await prepareHuman(spec);
     const c=animateCharacter(rigCharacter(createCharacter(spec)));
     const {root}=buildCharacterExport(c,await humanTextures(c.spec,c.meshes)),body=root.getObjectByName('Body'),m=c.marks;
-    if(face||mix){const e=mix?humanExpressions(c.spec,[mix]):humanExpressions(c.spec);root.traverse(o=>{if(!e[o.name])return;const p=o.geometry.attributes.position;for(const [k,w] of mix?[[0,1]]:face)e[o.name][k].forEach((v,i)=>{p.array[i]+=w*v;});});}
+    if(face||mix){const beard=c.meshes.find(m=>m.roots),e=mix?humanExpressions(c.spec,[mix],beard):humanExpressions(c.spec,undefined,beard);root.traverse(o=>{if(!e[o.name])return;const p=o.geometry.attributes.position;for(const [k,w] of mix?[[0,1]]:face)e[o.name][k].forEach((v,i)=>{p.array[i]+=w*v;});});}
     for(const type of wear) root.add(garment(body,{type,damage:0,color:type==='shirt'?'#8a8f86':'#3a4356',seed:2}));
     const byId=new Map(body.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
     for(const [id,r] of Object.entries(bones??{})) byId.get(id).rotation.set(...r);

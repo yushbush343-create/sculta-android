@@ -6,12 +6,12 @@ const make=o=>toSpec({...DEFAULTS,...o});
 export const PEOPLE=Object.freeze({
   'Investigator':make({body:'average',figure:-70,age:30,skin:'light','ancestry-european':60,hair:'hair-quiff','hair-color':'#2e221b',top:'jacket',bottom:'jeans',shoes:'leather-brown',stubble:55,iris:'#5b6b4a','face-jawWidth':25,'face-browHeight':-20,'face-eyeOpen':20,tired:35}),
   'Night nurse':make({body:'slim',figure:80,age:15,height:1.68,skin:'brown','ancestry-african':70,hair:'hair-ponytail','hair-color':'#1c1512',top:'tucked-tee','top-color':'#5f8f97',bottom:'wool-trousers','bottom-color':'#5f8f97',shoes:'trainers','shoes-color':'#e4e4e0',iris:'#3a2416','face-lipFullness':20}),
-  'Janitor':make({body:'heavy',figure:-85,age:65,weight:55,height:1.72,skin:'fair',hair:'hair-crop','hair-color':'#8d8780',top:'',bottom:'',dress:'overalls','dress-dirt':45,shoes:'leather-black',stubble:45,wrinkles:60,'face-noseWidth':30,'face-doubleChin':35,'face-eyeOpen':10}),
+  'Janitor':make({body:'heavy',figure:-85,age:65,weight:55,height:1.72,skin:'fair',hair:'hair-crop','hair-color':'#8d8780',top:'',bottom:'',dress:'overalls','dress-dirt':45,shoes:'leather-black',stubble:45,moustache:90,'beard-length':2.2,wrinkles:60,'face-noseWidth':30,'face-doubleChin':35,'face-eyeOpen':10}),
   'Student':make({body:'petite',figure:55,height:1.6,skin:'light','ancestry-asian':90,hair:'hair-bangs','hair-color':'#17141a',top:'sweater','top-color':'#39465e',bottom:'skirt','bottom-color':'#2e3238',shoes:'leather-black',iris:'#33211a'}),
   'Executive':make({body:'average',figure:-90,age:45,skin:'tan',hair:'hair-combed','hair-color':'#3b332e',top:'suit-jacket',bottom:'suit-trousers',shoes:'leather-black',iris:'#4b3524',wrinkles:35}),
   'Grandmother':make({body:'petite',figure:90,age:100,height:1.55,skin:'porcelain',hair:'hair-pixie','hair-color':'#cfcac3',top:'sweater','top-color':'#8a7486',bottom:'skirt','bottom-color':'#4a4650',shoes:'leather-brown',iris:'#6b8794',wrinkles:90,'face-eyeBags':45,'face-doubleChin':30,'face-cheekFullness':-35}),
-  'The drowned':make({body:'slim',figure:60,age:20,height:1.7,skin:'frost',hair:'hair-shaggy','hair-color':'#20262a',top:'',bottom:'',dress:'shift-dress','dress-color':'#d9ddd6','dress-damage':40,'dress-dirt':55,shoes:'',iris:'#cfd8dc',pupil:12,'eye-white':'#c9d2cf',redness:60,tired:100,grime:35,teeth:70,'lip-tint':'#7d90a0','face-cheekFullness':-70,'face-eyeOpen':60}),
-  'Survivor':make({body:'athletic',figure:-60,age:35,skin:'medium',hair:'hair-messy','hair-color':'#4a3b2c',top:'tee','top-color':'#6e6a5c','top-damage':35,'top-dirt':60,bottom:'jeans','bottom-damage':30,'bottom-dirt':50,shoes:'trainers-worn',stubble:80,grime:55,tired:45,iris:'#58714f','uneven-nose':30,'uneven-jaw':20})
+  'The drowned':make({body:'slim',figure:60,age:20,height:1.7,skin:'frost',hair:'strands','strand-style':'middle','strand-length':42,'strand-density':80,'strand-clump':90,'strand-lift':12,'strand-wave':10,'hair-color':'#20262a',top:'',bottom:'',dress:'shift-dress','dress-color':'#d9ddd6','dress-damage':40,'dress-dirt':55,shoes:'',iris:'#cfd8dc',pupil:12,'eye-white':'#c9d2cf',redness:60,tired:100,grime:35,teeth:70,'lip-tint':'#7d90a0','face-cheekFullness':-70,'face-eyeOpen':60}),
+  'Survivor':make({body:'athletic',figure:-60,age:35,skin:'medium',hair:'hair-messy','hair-color':'#4a3b2c',top:'tee','top-color':'#6e6a5c','top-damage':35,'top-dirt':60,bottom:'jeans','bottom-damage':30,'bottom-dirt':50,shoes:'trainers-worn',stubble:80,beard:85,moustache:85,sideburns:80,'beard-length':1.6,grime:55,tired:45,iris:'#58714f','uneven-nose':30,'uneven-jaw':20})
 });
 
 export function randomPerson(seed){
@@ -34,5 +34,8 @@ export function randomPerson(seed){
   else{v.top=female?one(['tee','tucked-tee','blouse','sweater','striped-shirt','jacket']):one(['tee','tucked-tee','striped-shirt','sweater','jacket','suit-jacket']);v.bottom=v.top==='suit-jacket'?'suit-trousers':female?one(['slim-jeans','skirt','leggings','wool-trousers','shorts']):one(['jeans','jeans','wool-trousers']);}
   v.shoes=v.top==='suit-jacket'?'leather-black':one(['trainers','trainers-worn','leather-brown','leather-black']);v.hat=chance(.08)?one(['fedora','fedora-cocked']):'';
   for(const k of ['top','bottom','dress','shoes','hat']) v[k+'-color']=cloth();
+  // Some hair is grown, so no two heads are the same.
+  if(chance(.4)) Object.assign(v,{hair:'strands','strand-style':one(['natural','side','middle','back']),'strand-length':female?Math.round(14+r()*32):Math.round(3+r()*12),'strand-density':Math.round(75+r()*25),'strand-sides':female?100:Math.round(35+r()*65),'strand-curl':roots[0]==='african'?Math.round(60+r()*40):chance(.3)?Math.round(r()*70):0,'strand-wave':Math.round(r()*60),'strand-lift':Math.round(20+r()*40)});
+  if(!female&&chance(.4)) Object.assign(v,{moustache:Math.round(50+r()*50),beard:chance(.75)?Math.round(60+r()*40):0,sideburns:Math.round(r()*90),'beard-length':Math.round(6+r()*r()*60)/10});
   return toSpec(Object.assign(v,{seed}));
 }

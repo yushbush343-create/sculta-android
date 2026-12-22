@@ -151,7 +151,7 @@ def layer_field(P):
     """A fitted tank top and shorts, so no generated body is ever bare. Positive inside."""
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; limit = 1.42 + np.clip((armpit - y) * 2.5, 0, 4); scoop = np.where(z > 0, .95, .5)
     return np.minimum(np.minimum(y - hem, limit - x), (np.hypot(x / .92, np.minimum(y - neckline, 0) / scoop) - 1) * .8)
-rows = {'base': base, 'normals': normals, 'masks': masks, 'W': W, 'FW': FW, 'full': (rig_names := rig.weights(src, sys.argv[2]))[1], 'light': rig.light(src), **{'shape:' + n: d for n, d in SHAPES.items()}}
+rows = {'base': base, 'normals': normals, 'masks': masks, 'zones': src.zones(base, J0)[:, :2], 'W': W, 'FW': FW, 'full': (rig_names := rig.weights(src, sys.argv[2]))[1], 'light': rig.light(src), **{'shape:' + n: d for n, d in SHAPES.items()}}
 rig_names = rig_names[0]
 # The teeth hang from the head and the jaw alone, so nothing else may pull the skin around them.
 for k, names in (('full', rig_names), ('light', rig.LIGHT)):
@@ -269,7 +269,7 @@ for n in ('lashes', 'teeth', 'tongue'): q = helper[n]; pack.put('index:' + n, at
 for name, m in (('', rows['full']), ('light', rows['light'])):
     i, w = rig.top4(m[row_of]); pack.put(name + ('Joints' if name else 'joints'), i); pack.put(name + ('Weights' if name else 'weights'), w)
 i, w = rig.top4(rows['FW'][row_of]); w = np.round(np.take_along_axis(rows['FW'][row_of], i.astype(int), 1) * 255 * (w > 0)).astype(np.uint8); pack.put('faceJoints', i); pack.put('faceWeights', w)
-pack.put('masks', np.round(np.clip(masks[skin], 0, 1) * 255).astype(np.uint8)); pack.put('browIndex', np.array(brow, np.uint16)); pack.put('browPins', at[np.array([p[0] for p in pins])].astype(np.uint16)); pack.put('browWeights', np.array([p[1] for p in pins], np.float32)); pack.put('browOffsets', np.array(offsets, np.float32))
+pack.put('masks', np.round(np.clip(masks[skin], 0, 1) * 255).astype(np.uint8)); pack.put('zones', np.round(np.clip(rows['zones'][skin], 0, 1) * 255).astype(np.uint8)); pack.put('browIndex', np.array(brow, np.uint16)); pack.put('browPins', at[np.array([p[0] for p in pins])].astype(np.uint16)); pack.put('browWeights', np.array([p[1] for p in pins], np.float32)); pack.put('browOffsets', np.array(offsets, np.float32))
 eyeball = np.unique(helper['eyeball']); left = eyeball[base[eyeball][:, 0] > 0]
 # Start clean, so a piece that left the catalogue leaves the app too.
 for d in ('wear', 'tex'): shutil.rmtree(f'{OUT}/{d}', ignore_errors=True); os.makedirs(f'{OUT}/{d}')
@@ -300,5 +300,5 @@ region = lambda n: tx.read(f'{sys.argv[2]}/src/mpfb/data/textures/mpfb_{n}.jpg')
 steps = lambda a, k: (np.round(np.clip(a, 0, 1) * k) / k * 255).astype(np.uint8)
 tx.write(OUT + '/tex/skin-area.webp', np.dstack([steps(tx.small(cover, 1024), 32), steps(tx.small(region('lips'), 1024), 16), steps(tx.small(np.maximum(region('fingernails'), region('toenails')), 1024), 16)]), 101)
 tx.write(OUT + '/tex/skin-zone.webp', steps(np.concatenate([zones[:, :, k:k + 3] for k in (0, 3, 6)], 0), 64), 101)
-wear.face_textures(ASSETS, OUT + '/tex')
+wear.face_textures(ASSETS, OUT + '/tex'); tx.write(OUT + '/tex/hair-strands.webp', tx.strands(), 84)
 total = sum(os.path.getsize(f) for f in glob.glob(OUT + '/**/*', recursive=True) if os.path.isfile(f)); print('all human assets', round(total / 1e6, 2), 'MB in', len(glob.glob(OUT + '/**/*.*', recursive=True)), 'files')

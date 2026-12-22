@@ -3,7 +3,7 @@
 import {Bone,BufferGeometry,Float32BufferAttribute,InterpolateDiscrete,Matrix4,PropertyBinding,Quaternion,QuaternionKeyframeTrack,Skeleton,Uint16BufferAttribute,Vector3} from '../vendor/three/build/three.module.js';
 import {faceRig,PERFORMANCE} from './human.mjs';
 import {faces} from './morph.mjs';
-import {eachOriginalFaceDetail} from './original-face-motion.mjs';
+import {eachOriginalFaceDetail,grownBeard} from './original-face-motion.mjs';
 import {fittedSlots} from './performance-face.mjs';
 
 const both=(n,v)=>({['Left'+n]:v,['Right'+n]:v}),lips=(n,v)=>({['MouthLeft'+n]:v,['MouthRight'+n]:v});
@@ -63,7 +63,7 @@ export function faceToBones(root,clips){
   root.traverse(body=>{
     if(!canMoveOnBones(body)) return;
     const {performance}=faces.get(body),{spec}=body.userData.scultaRecipe,slots=fittedSlots(performance),mixes=[...PERFORMANCE,...wideMixes].slice(0,slots.length);
-    const rig=faceRig(spec,mixes),parts=new Map([['Body',body]]);eachOriginalFaceDetail(body,(part,kind)=>{if(rig.rows[kind]) parts.set(kind,part);});
+    const rig=faceRig(spec,mixes,grownBeard(body)?.roots),parts=new Map([['Body',body]]);eachOriginalFaceDetail(body,(part,kind)=>{if(rig.rows[kind]) parts.set(kind,part);});
     if([...parts].some(([kind,m])=>rig.rows[kind].length!==m.geometry.attributes.position.count)) return;
     const old=body.skeleton,index=id=>old.bones.findIndex(b=>keyOf(b)===id),head=index('head'),jaw=index('jaw'),restOf=i=>new Vector3().setFromMatrixPosition(old.boneInverses[i].clone().invert());
     // The jaw is already a bone of the skeleton. The other face bones hang below it or the head.

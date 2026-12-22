@@ -34,6 +34,8 @@ An item ships only when its pack index and its own file header both say CC0. Pro
 | Kavan, Collins, O'Sullivan, *Automatic Linearization of Nonlinear Skinning*, 2009 | Half-angle follower bones that bring ordinary skinning close to dual quaternions |
 | Kavan et al., *Skinning with Dual Quaternions*, 2007 | Reference in the deformation report |
 | Constant-volume muscle belly on two attachments, a textbook model | Moving muscles: the belly thickens by the root of how much it shortens |
+| Mitchell, *Spectrally Optimal Sampling for Distribution Ray Tracing*, 1991 | Best-candidate sampling: even hair follicles in a fixed order |
+| Kolluri, *Provably Good Moving Least Squares*, 2005 | Height over skin and clothes from points with normals, which hair rests on |
 | Müller et al., *Position Based Dynamics*, 2007; Macklin et al., *XPBD*, 2016 | Cloth and hair motion comparison |
 
 ## Measured against, nothing shipped

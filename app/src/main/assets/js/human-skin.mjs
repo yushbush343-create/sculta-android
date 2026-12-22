@@ -96,6 +96,11 @@ export function eyePixels(src,{iris,pupil=.32,white='#f4efe9',redness=.2,size=25
   return color;
 }
 
+// One colour per point, for characters without pictures.
+export function pointColors(bytes,tint){
+  const rgb=tint?colour(tint,'Color'):null;
+  return Float32Array.from(bytes,(v,i)=>Math.min(1,rgb?rgb[i%3]*times[v]:linear[v]));
+}
 // Grey detail times any colour. Transparency stays.
 export function tintPixels(data,tint,label='Color'){
   const rgb=colour(tint,label),out=new Uint8ClampedArray(data.length);
@@ -134,6 +139,9 @@ function paper(data,width,height=data.length/4/width){
 }
 const rows=(image,from,count)=>image.data.subarray(4*image.width*from,4*image.width*(from+count));
 
+// Skin under grown hair is shaded like its roots, so gaps between cards do not shine.
+const rootShade=({skin,hair,groom:g={}})=>({...(hair?.id==='strands'?{scalp:Math.max(skin?.scalp??0,.35+.6*(g.density??.7))}:{}),...(g.beard?{stubble:Math.max(skin?.stubble??0,g.beard)}:{})});
+
 // Canvases for every mapped part of a character: {map, normal, rough} by mesh name. All pictures load at once, so a slow
 // screen cannot stretch the wait by drawing between them.
 export async function humanTextures(spec,parts){
@@ -146,7 +154,7 @@ export async function humanTextures(spec,parts){
   const got=new Map(await Promise.all(wanted.map(async([name,...at])=>[name,await picture(name,...at)])));
   const pixels=name=>got.get(name)?.data??null,zones=got.get('skin-zone'),child=spec.bodyType==='child';
   const skin=skinPixels({ratios:names.map(pixels),heights:names.map(n=>pixels(n+'-h')),area:pixels('skin-area'),zoneA:rows(zones,0,size),zoneB:rows(zones,size,size),zoneC:rows(zones,2*size,size),size},
-    {tone:spec.skinColor??skinMaterial({tone:spec.skinTone}).color,figure:child?.5:(build.figure+1)/2,age:build.age,hairColor,baseLayer:spec.baseLayer,lipTint:spec.lipTint,palmTint:spec.palmTint,soleTint:spec.soleTint,seed:spec.hair?.seed??1,dressed:parts.some(p=>['top','dress'].includes(p.kind)&&!p.item.damage),...spec.skin,...(child?{stubble:0}:{})});
+    {tone:spec.skinColor??skinMaterial({tone:spec.skinTone}).color,figure:child?.5:(build.figure+1)/2,age:build.age,hairColor,baseLayer:spec.baseLayer,lipTint:spec.lipTint,palmTint:spec.palmTint,soleTint:spec.soleTint,seed:spec.hair?.seed??1,dressed:parts.some(p=>['top','dress'].includes(p.kind)&&!p.item.damage),...spec.skin,...(child?{stubble:0}:{}),...rootShade(spec)});
   out.Body={map:paper(skin.color,size),normal:paper(skin.normal,size),rough:paper(skin.rough,size)};
   out.Eyes={map:paper(eyePixels({data:pixels('eye'),size:512},{iris:spec.irisColor,...spec.eye,size:256}),256)};
   out.Teeth={map:paper(mouthPixels(pixels('mouth'),spec.mouth),1024)};

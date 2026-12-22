@@ -1,5 +1,6 @@
 // Hair and clothes for generated people: CC0 pieces that ride on three skin points per vertex, so they fit any body.
 import {pinnedPoints,pinnedRows,smoothNormals,wearFile} from './human.mjs';
+import {pointColors} from './human-skin.mjs';
 
 // Outer layers first: what lies underneath is pressed flat against the skin it hides.
 const LAYERS=['dress','top','bottom','shoes','hat'],CLEAR=.0035,CELL=.04,REACH=.03;
@@ -86,7 +87,7 @@ function under(above,p,clear){
   return best??[0,0,0];
 }
 
-function pressHair(hair,hat,center){
+export function pressHair(hair,hat,center){
   // Nearest hat surface along the line from the middle of the skull, read from a coarse direction map.
   const S=24,map=new Float32Array(S*S*2).fill(Infinity),slot=(x,y,z)=>{const l=Math.hypot(x,y,z)||1;return [Math.min(S-1,Math.floor((Math.atan2(x,z)/Math.PI+1)/2*S)),Math.min(2*S-1,Math.floor((y/l+1)*S)),l];};
   const {positions:h,indices:ix,faces}=hat;
@@ -109,9 +110,11 @@ export function dressHuman(spec,shape,body,skull){
     const {weights}=file.arrays,normals=smoothNormals(fitted.positions,fitted.indices);
     return {name:file.label.replace(/[^a-z0-9]+/gi,'_'),kind:file.kind,id:file.id,item,positions:fitted.positions,indices:fitted.indices,normals,uvs:Float32Array.from(file.arrays.uv,v=>v/65535),influences:pinnedRows(file.arrays.pins,weights,rig),
       outer:fitted.outer,outerIndices:fitted.indices.subarray(0,3*fitted.faces),
+      ...(spec.surface?{}:{colors:pointColors(file.arrays.color,file.tint?item.color??'#8a8f98':null)}),
       texture:{id:file.id,tint:file.tint?item.color??'#8a8f98':null,normal:Boolean(file.normal)}};
   };
-  if(spec.hair?.id){
+  const styled=spec.hair?.id&&spec.hair.id!=='strands';
+  if(styled){
     const file=wearFile(spec.hair.id);
     if(file.kind!=='hair') throw new RangeError('Choose a hairstyle.');
     const q=pinnedPoints(file,shape),indices=Uint32Array.from(file.arrays.index);
@@ -125,11 +128,11 @@ export function dressHuman(spec,shape,body,skull){
     // Skin behind torn cloth has to stay.
     if(!item.damage) file.arrays.cover.forEach((bits,i)=>{for(let k=0;k<8;k++) if(bits>>k&1) cover.add(8*i+k);});
     parts.push(finish(file,fitted,item));
-    if(kind==='hat'&&spec.hair?.id&&skull) pressHair(parts[0],fitted,skull);
+    if(kind==='hat'&&styled&&skull) pressHair(parts[0],fitted,skull);
   }
   const hidden=[];
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
-  return {parts,hidden};
+  return {parts,hidden,cover};
 }
 export function shownIndices(indices,hidden){
   if(!hidden.length) return indices;

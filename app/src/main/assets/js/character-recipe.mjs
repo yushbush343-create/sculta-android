@@ -1,3 +1,5 @@
+import {checkStrokes} from './strands.mjs';
+
 // Only generator inputs cross this boundary. Rig keys, fitted clothing and
 // sculpt buffers belong to the saved scene and are never regenerated on load.
 export function copySpec(spec){
@@ -13,6 +15,7 @@ export function recipe(spec,motion){
  if(!Array.isArray(edits)||edits.length>64||edits.some(e=>!Number.isInteger(e?.guide)||e.guide<0||
     !Number.isInteger(e.point)||e.point<1||!Array.isArray(e.delta)||e.delta.length!==3||
     !e.delta.every(n=>Number.isFinite(n)&&Math.abs(n)<=10)))throw Error('Invalid guide edits.');
+ if(spec.groom?.strokes) checkStrokes(spec.groom.strokes);
  return {version:1,spec:copySpec(spec),motion};
 }
 

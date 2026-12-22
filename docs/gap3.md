@@ -26,7 +26,9 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.14 Extremities | verified | Every finger joint and the toes bend; nails and creases in the maps |
 | G3.15 Expressions | verified | Ten base shapes, 20 more and four for the lids, plus gaze, all keyed and exported ([sheet](gap3-evidence/people/expressions.jpg)) |
 | G3.16 Skin | verified | Tone, pores, wrinkles, flush, stubble, freckles, grime, roughness and normals at 512 and 1024 |
-| G3.17–19 Hair | partial | 15 card styles, locks, brows, lashes; scalp strands, tools and beards open |
+| G3.17 Hair | verified | Seeded follicles on scalp zones, density, length, taper, curl, wave and five combings; roots on the skin, counts and length tested |
+| G3.18 Grooming | verified | Twelve brushes, sixteen buttons, used by touch at 390 px; live, replayed, saved and reopened strokes give the same points ([sheet](gap3-evidence/people/brushes.jpg)) |
+| G3.19 Regional hair | verified | Moustache, beard, sideburns, forearms and shins grow and follow the jaw and limbs; 12 brows and 3 lash sets from the artist base ([sheet](gap3-evidence/people/beard.jpg)) |
 | G3.20 Hair motion | untested | |
 | G3.21 Muscle motion | verified | Girth and volume measured over elbow, shoulder, hip, knee, ankle and trunk; exported as sliding bones |
 | G3.22 Skin deformation | verified | Ordinary, dual quaternion and half bones compared in gap3-plan.md; shoulder crush cut from 0.98% to 0.16% |
@@ -110,6 +112,36 @@ Faults found and fixed: the forearm still reads 14% under the survey, which meas
 Cost: shaping an ordinary person went from 2.4 to 4.4 ms in Node here, an extreme one takes about 68 ms. Muscles add 27 bones on the full skeleton and are off by default.
 
 Evidence: `npm run check` 1,085/1,085, 49 touch suites in Chromium at 390 × 844 with software rendering, `tests/person-blender.py` (103 bones, 0.001 mm) and `tests/person-face-blender.py` in Blender 5.3.1, Khronos validator 0 errors, Android unit tests 6/6 and `assembleDebug` (12.1 MB). No Rust changed. Not run: emulator, phone, Roblox Studio.
+
+### Hair that grows and can be combed (2026-12-22)
+
+What changed for the artist: "Grown hair" in the person generator, with a "Comb and cut" panel in the preview. Drag on the hair to comb, brush, smooth, clump, cut, lengthen, shorten, curl, straighten, part, turn the growth, thicken, thin out, shave, grow back, or pull one lock. Beards, moustaches, sideburns and hair on forearms and shins have their own sliders. Some presets and random people use them.
+
+[Twelve grooms, front and side](gap3-evidence/people/hair.jpg), [every brush on the same head](gap3-evidence/people/brushes.jpg), [beard and body hair while posing](gap3-evidence/people/beard.jpg).
+
+How it works: follicles come in a fixed seeded order, each new one in the emptiest of six random spots, so more density adds hair without moving any. Guides grow along a direction field, fall under gravity and rest on the head, shoulders and clothes. Each guide becomes one card with a clump of hairs from a texture Sculta paints itself. Brush strokes are stored in the recipe, 200 at most.
+
+| Check | Result |
+|---|---|
+| Roots | on the skin of their region within 0.001 mm |
+| Density | 40% holds the first 40% of the same follicles, point for point |
+| Median length against the slider, seven cases with clothes and other bodies | within 16% (hair is cut at the brows, and lengths vary by 12% on purpose) |
+| Points more than 2 mm inside skin or clothes | under 0.4% |
+| 40 mixed strokes: live, from the recipe, minus one, after JSON, after project reopen | identical |
+| Beard with an open jaw | roots stay within 1.2 mm of their skin, cards stretch by 2.4% at most |
+| Beard on Roblox face bones against shape keys, Blender 5.3.1 | mean 0.30 mm at keys, 0.85 mm between, worst point 3.3 mm |
+| Triangles | at most 20,000 per mesh at every detail level; a default head has 700 cards and 8,400 triangles in game detail |
+| Time in Node here | 40 to 120 ms to grow a head, about 4 ms per comb step |
+
+Faults found on the way and fixed:
+
+- With skin maps off, hair and clothes were plain white. They now use the colour per point that the files already carried.
+- The painted scalp stopped 3 cm above the ear, because the limit that keeps hair off the ears was older than the wider skull.
+- Beards slid with the skin but did not turn with the jaw in shape-key exports.
+
+Evidence: `npm run check` 1,093/1,093, 50 touch suites in Chromium at 390 × 844 with software rendering (new: `tests/strands-touch.py`), `tests/person-blender.py` and `tests/person-face-blender.py` in Blender 5.3.1 with a bearded person, Khronos validator 0 errors. No Rust changed. Not run: emulator, phone, Roblox Studio.
+
+Open: hair is stiff until phase 20. In three.js a card seen from behind is lit from behind, so short hair on the crown looks dark from low angles; how Roblox lights it is unknown.
 
 ## History — Roblox-focused 15 phases (2026-12-21, superseded)
 

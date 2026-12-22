@@ -59,7 +59,7 @@ export function wearFile(id){
   return file;
 }
 // Files a character of this description is made from.
-export const wearNeeds=spec=>[...new Set([...(spec.surface?['mouth',spec.brow?.id??'brow-1',spec.lash?.id??'lash-1']:[]),spec.hair?.id,spec.beard?.id,...(spec.wear??[]).map(w=>w.id)].filter(Boolean))];
+export const wearNeeds=spec=>[...new Set([...(spec.surface?['mouth',spec.brow?.id??'brow-1',spec.lash?.id??'lash-1']:[]),spec.hair?.id,...(spec.wear??[]).map(w=>w.id)].filter(id=>id&&id!=='strands'))];
 export async function prepareHuman(spec={}){await loadHuman();await loadWear(wearNeeds(spec));}
 export const humanRig=()=>ready().rig;
 const ready=()=>{if(!base) throw Error('Load the human base first.');return base;};
@@ -473,6 +473,26 @@ function joinMapped(parts){
   return {positions:Float32Array.from(positions),uvs:Float32Array.from(uvs),indices:Uint32Array.from(indices)};
 }
 
+// The skin as hair sees it: full detail at every level, how strongly hair grows at each point of each region, and the rest
+// shape that seeds the follicles, so a face can change without moving a single root.
+export const HAIR_REGIONS=Object.freeze(['scalp','moustache','sideburns','beard','arms','legs']);
+export function hairGround({p,read,row,H}){
+  const {arrays:a,skin}=ready(),q=a.points;
+  if(!base.hair){
+    const vertex=a['vertex:high'],tri=Uint16Array.from(a['index:high'],i=>vertex[i]),own=Uint16Array.from({length:skin},(_,i)=>i),n=smoothNormals(q.subarray(0,3*skin),tri,own),regions=Object.fromEntries(HAIR_REGIONS.map(k=>[k,new Float32Array(skin)]));
+    const rest=name=>q.subarray(3*jointRow(name),3*jointRow(name)+3),lip=rest('oris05')[1],elbow=rest('rig:elbow.L')[0],hand=rest('rig:hand.L')[0],knee=rest('rig:knee.L')[1],foot=rest('rig:foot.L')[1];
+    for(let i=0;i<skin;i++){
+      const [x,y,z]=[Math.abs(q[3*i]),q[3*i+1],q[3*i+2]],inside=a.masks[6*i]>200||a.masks[6*i+1]>40,face=inside?0:a.zones[2*i+1]/255,over=ease((y-lip+.10)/.08)*ease((.50-x)/.1),side=ease((y-lip-.02)/.1)*ease((x-.6)/.06);
+      regions.scalp[i]=a.zones[2*i]/255;regions.moustache[i]=face*over;regions.sideburns[i]=face*side*(1-over);regions.beard[i]=face*(1-over)*(1-side)*(y<lip-.45?ease((z-.85)/.2):1); // the throat stays clean
+      if(x>elbow+.2&&x<hand-.1) regions.arms[i]=ease((n[3*i+1]+.55)/.7)*ease((x-elbow-.2)/.5);
+      if(y<knee-.25&&y>foot+.6&&x<2.6) regions.legs[i]=ease((knee-.25-y)/.6)*ease((y-foot-.6)/.5);
+    }
+    base.hair={tri,own,regions};
+  }
+  const {tri,own,regions}=base.hair,eye=read(row('eye.L')),mouth=read(row('oris05'));
+  return {points:p,normals:smoothNormals(p.subarray(0,3*skin),tri,own),rest:q,tri,regions,skin,inner:i=>a.masks[6*i]>200,brow:eye[1]+.012*H,front:eye[2],mouth};
+}
+
 const turn=([x,y,z,w],v)=>{
   const t=[2*(y*v[2]-z*v[1]),2*(z*v[0]-x*v[2]),2*(x*v[1]-y*v[0])];
   return [v[0]+w*t[0]+y*t[2]-z*t[1],v[1]+w*t[1]+z*t[0]-x*t[2],v[2]+w*t[2]+x*t[1]-y*t[0]];
@@ -507,11 +527,18 @@ export function faceFrames(pose,pivots){
 }
 const moveBy=({q,t},v)=>turn(q,v).map((x,c)=>x+t[c]);
 
-// Expressions as offsets for every mesh of this character that has a face.
-export function humanExpressions(spec,mixes=PERFORMANCE){
+// Beard cards as [rows, three skin points, two shares] each. Every corner of a card carries the weights of its root.
+function cardPins(roots){
+  const pins=[],weights=[];
+  for(let i=0;i<roots.length;i+=6) for(let k=0;k<2*roots[i];k++){pins.push(roots[i+1],roots[i+2],roots[i+3]);weights.push(roots[i+4],roots[i+5],1-roots[i+4]-roots[i+5]);}
+  return {pins,weights};
+}
+
+// Expressions as offsets for every mesh of this character that has a face. beard: {roots, positions} of a grown one.
+export function humanExpressions(spec,mixes=PERFORMANCE,beard=null){
   const shape=shapePoints(spec),{p,read,row}=shape,{arrays:a,face,points,joints:names}=base,n=points-names.length,mapped=Boolean(spec.surface);
   const pivots=face.bones.map(b=>read(row(b))),{ids}=level(spec.detail??'game',mapped),strips=mapped?null:{Teeth:[...part(p,'teeth').ids,...part(p,'tongue').ids],Lashes:part(p,'lashes').ids};
-  const mouthFile=mapped?wearFile('mouth'):null,mouth=mapped?pinnedPoints(mouthFile,shape):null,fine=mapped?faceFiles(spec):null,beard=spec.beard?.id?wearFile(spec.beard.id):null,jaw=face.bones.indexOf('jaw');
+  const mouthFile=mapped?wearFile('mouth'):null,mouth=mapped?pinnedPoints(mouthFile,shape):null,fine=mapped?faceFiles(spec):null,held=beard&&cardPins(beard.roots),jaw=face.bones.indexOf('jaw');
   const out={Body:[],Teeth:[],Lashes:[],...(beard?{Beard:[]}:{})};
   for(const mix of mixes){
     const frames=faceFrames(facePose(mix),pivots),d=new Float32Array(n*3);
@@ -531,13 +558,22 @@ export function humanExpressions(spec,mixes=PERFORMANCE){
       out.Teeth.push(pick(d,strips.Teeth));
       out.Lashes.push(Float32Array.from([...pick(d,strips.Lashes),...Array.from({length:b.length},(_,i)=>[0,1,2].reduce((s,k)=>s+d[3*b[3*Math.floor(i/3)+k]+i%3]*w[3*Math.floor(i/3)+k],0))]));
     }
-    if(beard) out.Beard.push(pinnedDelta(beard,d));
+    if(beard){
+      const {positions:q}=beard,move=new Float32Array(q.length);
+      for(let i=0;i<q.length/3;i++) for(let k=0;k<3;k++) for(let j=4*held.pins[3*i+k];j<4*held.pins[3*i+k]+4;j++){
+        const w=a.faceWeights[j]/255*held.weights[3*i+k];
+        if(!w) continue;
+        const v=[q[3*i],q[3*i+1],q[3*i+2]],m=moveBy(frames[a.faceJoints[j]],v);
+        for(let c=0;c<3;c++) move[3*i+c]+=w*(m[c]-v[c]);
+      }
+      out.Beard.push(move);
+    }
   }
   return out;
 }
 
 // The bones that carry these expressions and how every face mesh hangs on them: rows of [bone, share], the rest stays with the head.
-export function faceRig(spec,mixes){
+export function faceRig(spec,mixes,roots=null){
   const shape=shapePoints(spec),{p,read,row}=shape,{arrays:a,face}=base,mapped=Boolean(spec.surface),moves=new Set();
   for(const mix of mixes) facePose(mix).forEach(([x,y,z],i)=>{if(Math.hypot(x,y,z)>1e-5) moves.add(i);});
   const used=[...moves].sort((x,y)=>x-y),up=b=>{while(b>=0&&!moves.has(b)) b=face.parents[b];return b<0?-1:used.indexOf(b);};
@@ -556,7 +592,7 @@ export function faceRig(spec,mixes){
     rows.Teeth=[...part(p,'teeth').ids,...part(p,'tongue').ids].map(skin);
     rows.Lashes=[...part(p,'lashes').ids.map(skin),...all(a.browPins.length/3,pinned(a.browPins,a.browWeights,1))];
   }
-  if(spec.beard?.id){const f=wearFile(spec.beard.id);rows.Beard=all(f.arrays.pins.length/3,pinned(f.arrays.pins,f.arrays.weights,4096));}
+  if(roots){const {pins,weights}=cardPins(roots);rows.Beard=all(pins.length/3,pinned(pins,weights,1));}
   return {bones:used.map(i=>({id:face.bones[i],parent:up(face.parents[i]),at:read(row(face.bones[i]))})),rows,pose:mix=>{const pose=facePose(mix);return used.map(i=>pose[i]);}};
 }
 

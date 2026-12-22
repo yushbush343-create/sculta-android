@@ -1,7 +1,8 @@
-import {BASE_LAYER,boneNames,buildHuman,buildOf,checkRig,humanRig,shapePoints} from './human.mjs';
+import {BASE_LAYER,boneNames,buildHuman,buildOf,checkRig,hairGround,humanRig,shapePoints} from './human.mjs';
 import {bodyMuscles,muscleBulk,paintMuscles} from './muscles.mjs';
 import {humanHair} from './human-hair.mjs';
-import {dressHuman,tear} from './human-wear.mjs';
+import {dressHuman,pressHair,tear} from './human-wear.mjs';
+import {growHair,growsHair,hairParts} from './strands.mjs';
 import {copySpec} from './character-recipe.mjs';
 import { skinMaterial, hexToLinearRgb } from './character-materials.mjs';
 import { HUMANOID, validateSkeleton } from './autorig.mjs';
@@ -38,6 +39,8 @@ export function createCharacter(spec = {}) {
   spec=copySpec(spec);
   const s = { name: 'Character', bodyType: 'average', heightMeters: 1.75, proportions: {}, face: {}, skinTone: 'medium', irisColor: '#4a7a8c', ...spec, base: 'human', hair: { ...DEFAULT_HAIR, ...spec.hair } };
   if (s.surface !== undefined && ![0, 512, 1024].includes(s.surface)) throw new RangeError('Skin maps are 512 or 1024 pixels, or 0 for vertex colors.');
+  // Grown hair is painted on cards. Without pictures the sculpted locks stand in.
+  if (!s.surface && s.hair.id === 'strands') s.hair = { ...s.hair, id: undefined };
   if (typeof s.name !== 'string' || !s.name.trim()) throw new TypeError('A character needs a name.');
   if (!/^#[0-9a-f]{6}$/i.test(s.hair.color)) throw new RangeError('Hair color must be a #rrggbb color.');
   if (!(s.heightMeters > .5 && s.heightMeters < 2.6)) throw new RangeError('Height must be from 0.5 to 2.6 metres.');
@@ -45,7 +48,17 @@ export function createCharacter(spec = {}) {
   const { materials, parts } = characterSurfaces(s), shape = shapePoints(s);
   const human = buildHuman({ ...s, skinColor: materials.skin.color, skinMaterial: parts[0].material.color }, shape);
   const { group, mesh: locks } = s.hair.id ? { group: null } : humanHair(human.head, s.hair);
-  const { parts: worn, hidden } = dressHuman(s, shape, human.body, human.head.center), hair = locks ?? worn.shift();
+  const { parts: worn, hidden, cover } = dressHuman(s, shape, human.body, human.head.center);
+  // Grown hair rests on the skin and on whatever is worn over it.
+  let strands = null, grown = [];
+  if (s.surface && growsHair(s)) {
+    strands = growHair(s, hairGround(shape), { center: human.head.center, headH: human.head.headH, covered: cover, cloth: worn.filter(p => !['hair', 'hat'].includes(p.kind)).map(p => ({ points: p.positions.subarray(0, 3 * p.outer), normals: p.normals })) });
+    const hat = worn.find(p => p.kind === 'hat');
+    if (hat) strands.press = top => pressHair(top, { positions: hat.positions, indices: hat.indices, faces: hat.outerIndices.length / 3 }, human.head.center);
+    grown = hairParts(strands, s);
+  }
+  const own = s.hair.id === 'strands', hair = locks ?? (own ? grown.find(p => p.name === 'Hair') : worn.shift());
+  if (own) grown = grown.filter(p => p.name !== 'Hair');
   if (!locks) parts[1].material = { ...parts[1].material, cutout: .35 };
   // Moving muscles hold the skin and everything worn over it.
   let muscles = [];
@@ -53,15 +66,15 @@ export function createCharacter(spec = {}) {
   if (s.muscles && human.bones) {
     muscles = bodyMuscles(human.bones, { ...human.body, influences: human.influences }, boneNames('full'), muscleBulk(buildOf(s), s.muscles));
     human.influences = paintMuscles({ ...human.body, influences: human.influences }, muscles);
-    for (const part of worn) part.influences = paintMuscles(part, muscles);
+    for (const part of [...worn, ...grown.filter(p => p.name === 'Body_hair')]) part.influences = paintMuscles(part, muscles);
   }
   const cloth = worn.map(part => ({ ...part, material: { name: part.name, color: [1, 1, 1], roughness: part.kind === 'shoes' ? .5 : .86, metallic: 0, ...(part.item.damage ? { cutout: .5 } : {}) },
     texture: { ...part.texture, ...(part.item.damage || part.item.dirt ? { finish: (map, width) => tear(map, width, { damage: part.item.damage, dirt: part.item.dirt, seed: s.hair.seed }) } : {}) } }));
   return {
     // Saved geometry, not the recipe, remains authoritative on reopen.
-    spec: s, marks: human.marks, materials, groom: group, facePoints: human.facePoints,
+    spec: s, marks: human.marks, materials, groom: group, ...(strands ? { strands } : {}), facePoints: human.facePoints,
     fitted: { joints: human.joints, influences: human.influences, ...(human.bones ? { bones: human.bones } : {}), ...(muscles.length ? { muscles: muscles.map(({ def, place }) => ({ ...def, rest: place.map((v, c) => v - human.bones[def.parent][c]) })) } : {}) },
-    meshes: [{ ...human.body, hidden }, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => ({ ...mesh, ...parts[i] })).concat(cloth)
+    meshes: [{ ...human.body, hidden }, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => mesh && { ...mesh, ...parts[i] }).filter(Boolean).concat(grown, cloth)
   };
 }
 

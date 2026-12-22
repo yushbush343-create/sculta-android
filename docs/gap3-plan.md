@@ -46,7 +46,7 @@
 4. **Controls (3, 4, 5, 8, 9, 11).** Done 2026-12-22. Local shape, skull and asymmetry sliders, seeded identities, 1,866 and 3,634 triangle bodies. Exit: requested against achieved lengths within 1%, all extremes closed, two subdivision levels on the light body.
 5. **Face (12, 15, 28).** Done 2026-12-22. Gaze with limits, more expressions, bone-driven export for Roblox. Exit: bone face matches the morph face within 1 mm on average.
 6. **Muscle (7, 21).** Done 2026-12-22. Named muscles with origin, insertion and flex, as follower bones. Exit: measured bulge and stretch at five joints.
-7. **Grooming (17, 18, 19).** Strands on the new scalp, beard, moustache, sideburns, body hair. Exit: roots on the skin, exact replay, save and reopen.
+7. **Grooming (17, 18, 19).** Done 2026-12-22. Strands on the new scalp, beard, moustache, sideburns, body hair. Exit: roots on the skin, exact replay, save and reopen.
 8. **Motion (20, 26, creatures).** Spring bones, cloth comparison, creature clips. Exit: loops close, planted feet slide under 1% of body length, penetration measured.
 9. **Editor (27).** One organised panel at phone size, touch-tested.
 10. **Review and validation (1, 2, 28, 29, 30).** Benchmark library, matched renders, all suites, debug and release APK, status of every phase.

@@ -115,8 +115,8 @@ class Source:
         head = sum(self.W[:, self.B.index(b)] for b in self.subtree('head')); x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; on = np.isin(np.arange(len(P)), self.body)
         chin = y[on & (x < .07) & (head > .8) & (z > J['head'][2] + .35)].min(); high = y[on].max() - chin; eye = J['eye.L']
         c = np.array([0, chin + high * .63, (J['head'][2] + eye[2]) / 2 - .055 * high]); d = P - c; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
-        turn = np.degrees(np.abs(np.arctan2(d[:, 0], d[:, 2]))); line = np.interp(turn, [0, 28, 50, 68, 95, 120, 180], [35, 35, 27, 8, 8, -14, -26])  # same line as human-hair.mjs
-        scalp = ease(-5, 6, np.degrees(np.arcsin(d[:, 1])) - line) * ease(.3, .9, head) * (x < 1.0 - .28 * (np.abs(d[:, 1]) < .25))
+        turn = np.degrees(np.abs(np.arctan2(d[:, 0], d[:, 2]))); line = np.interp(turn, [0, 28, 46, 58, 66, 71, 78, 84, 88, 105, 118, 126, 134, 150, 180], [35, 35, 29, 16, 4, -6, -14, -14, -5, -3, -8, -24, -40, -44, -43])  # same line as strands.mjs
+        scalp = ease(-5, 6, np.degrees(np.arcsin(d[:, 1])) - line) * ease(.3, .9, head) * (x < np.where(np.abs(d[:, 1]) < .5, x[on & (np.abs(y - eye[1] - .5) < .1)].max() + .02, 9))  # ears stand out from the skull
         tip = P[on][np.argmax(np.where(x[on] < .1, z[on], -9))]; under = tip[1] - .13; ear = J['head'][2] + .02
         top = under + (eye[1] + .05 - under) * ease(.45, .74, x); beard = ease(-.06, .05, top - y) * ease(-.55, -.2, y - chin) * ease(ear, ear + .18, z) * ease(.1, .5, head) * (1 - .9 * ease(.3, .55, x) * ease(under - .32, under + .05, y) * ease(.74, .6, x))
         W = self.W; b = self.B.index; crease = np.zeros(len(P))

@@ -1,4 +1,4 @@
-import {fitOriginalFaceDetails,ownsOriginalFaceDetail} from './original-face-motion.mjs';
+import {fitOriginalFaceDetails,ownsOriginalFaceDetail,grownBeard} from './original-face-motion.mjs';
 import {humanExpressions,PERFORMANCE,prepareHuman} from './human.mjs';
 import {gazeLids,gazeOf,gazeTurn,WIDE,wideMixes} from './person-face.mjs';
 import {baseMesh} from './bases.mjs';
@@ -51,7 +51,7 @@ function cancel(){
 function sculptedShapes(m,all){
   const spec=m.userData.scultaRecipe?.spec;
   if(spec?.base!=='human') return null;
-  const shapes=humanExpressions(spec,all?[...PERFORMANCE,...wideMixes]:PERFORMANCE),list=all?[...labels,...WIDE.map(([name])=>name)]:labels;
+  const shapes=humanExpressions(spec,all?[...PERFORMANCE,...wideMixes]:PERFORMANCE,grownBeard(m)),list=all?[...labels,...WIDE.map(([name])=>name)]:labels;
   if(shapes.Body[0].length!==m.geometry.attributes.position.count*3) return null;
   return {...shapes,targets:shapes.Body.map((array,i)=>Object.assign(new Float32BufferAttribute(array,3),{name:list[i]}))};
 }

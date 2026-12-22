@@ -8,7 +8,7 @@ const LOWER = -.0105, TONGUE = [.5, .125, .125];
 
 const eyes = new Set(['Sclera', 'Iris', 'Pupil', 'Cornea']);
 const mouth = new Set(['Lips', 'Mouth', 'Teeth']);
-const extra = new Set(['Eyes', 'Lashes']); // The sculpted base in human.mjs: eyeballs stay still, lashes follow the lids.
+const extra = new Set(['Eyes', 'Lashes', 'Beard']); // The sculpted base in human.mjs: eyeballs stay still, lashes follow the lids, a beard its roots.
 const tag = 'scultaOriginalFaceDetail';
 
 export function markOriginalFaceDetail(part, name) {
@@ -26,6 +26,16 @@ export function ownsOriginalFaceDetail(body, part) {
 
 export function eachOriginalFaceDetail(body, handle) {
   (body.parent ?? body).traverse(part => { if (ownsOriginalFaceDetail(body, part)) handle(part, part.userData[tag]); });
+}
+
+// Roots and corners of a grown beard, unless its mesh was changed since.
+export function grownBeard(body) {
+  let beard = null;
+  eachOriginalFaceDetail(body, (part, kind) => {
+    const list = kind === 'Beard' && part.userData.scultaRoots;
+    if (Array.isArray(list) && list.reduce((n, v, i) => i % 6 ? n : n + 2 * v, 0) === part.geometry.attributes.position.count) beard = { roots: list, positions: part.geometry.attributes.position.array };
+  });
+  return beard;
 }
 
 export function fitOriginalFaceDetails(body, marks, blinkTargets = [], ready = null, names = labels) {

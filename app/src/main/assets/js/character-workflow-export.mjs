@@ -104,6 +104,7 @@ export function buildCharacterExport(character, textures = {}) {
   for (const mesh of meshes.slice(1)) {
     const part = mesh.influences ? skinned(mesh, textures[mesh.name]) : new T.Mesh(...surface(mesh, textures[mesh.name]));
     if (mesh.item) part.userData.scultaWear = { id: mesh.id, kind: mesh.kind };
+    if (mesh.roots) part.userData.scultaRoots = mesh.roots;
     part.name = mesh.name;
     markOriginalFaceDetail(part,mesh.name);
     root.add(part);

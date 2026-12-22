@@ -89,3 +89,17 @@ test('damage opens repeatable holes that grow, and bad input is refused',()=>{
   assert.throws(()=>outfit({wear:[{id:'tee',damage:120}]}),/damage/i);
   assert.throws(()=>outfit({wear:[{id:'tee',color:'red'}]}),/color/i);
 });
+
+test('without skin maps hair and clothes keep their colours instead of turning white',async()=>{
+  const {createCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+  const spec={base:'human',bodyType:'average',rig:'full',hair:{seed:1,id:'hair-side',color:'#6f3010'},wear:[{id:'tee',color:'#204080'},{id:'jeans'},{id:'overalls'}].slice(0,2)};
+  const c=createCharacter(spec),mean=m=>[0,1,2].map(k=>{let s=0;for(let i=k;i<m.colors.length;i+=3) s+=m.colors[i];return 3*s/m.colors.length;});
+  const [hair,tee,jeans]=['Hair','T_shirt','Jeans'].map(n=>c.meshes.find(m=>m.name===n||m.name.toLowerCase().includes(n.toLowerCase().replace('_',''))));
+  for(const m of [hair,tee??c.meshes.at(-2),jeans??c.meshes.at(-1)]){assert.equal(m.colors.length,m.positions.length);assert.ok(m.colors.every(v=>v>=0&&v<=1));assert.ok(Math.max(...mean(m))<.6,m.name+' is still white');}
+  assert.ok(mean(hair)[0]>2*mean(hair)[2]);assert.ok(mean(c.meshes.at(-2))[2]>2*mean(c.meshes.at(-2))[0]);
+  // Cards need their picture, so grown hair falls back to sculpted locks.
+  const grown=createCharacter({...spec,hair:{seed:1,id:'strands',color:'#6f3010'},groom:{beard:1}});
+  assert.ok(grown.meshes.find(m=>m.name==='Hair').colors&&!grown.meshes.some(m=>m.texture?.id==='hair-strands'));
+  // With maps on the picture brings the colour.
+  assert.ok(!createCharacter({...spec,surface:512}).meshes.at(-1).colors);
+});

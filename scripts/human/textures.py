@@ -108,3 +108,23 @@ def patch(a, boxes):
         x2 = min(max(0, x + int((shift[0] if shift else -.2) * w)), w - W); g = out[y:y + H, x2:x2 + W].astype(np.float32); g = np.clip(g - cv2.GaussianBlur(g, (0, 0), 6), -9, 9)
         fill[y:y + H, x:x + W] += g; soft = cv2.GaussianBlur(m.astype(np.float32) / 255, (0, 0), 3)[:, :, None]; out = np.clip(out * (1 - soft) + fill * soft, 0, 255).astype(np.uint8)
     return out
+
+
+def strands(width=64, height=512, seed=7):
+    """Eight columns of loose hairs, root at the top: four straight clumps, two curly ones and two with only a few thick hairs.
+    Grey is detail around the hair's own colour, alpha the hair."""
+    rng = np.random.default_rng(seed); grey, alpha = np.zeros((2, height, 8 * width), np.uint8); t = np.linspace(0, 1, 60)
+    for c in range(8):
+        curly, few = c in (4, 5), c > 5; beat = rng.uniform(0, 6.3)
+        for k in range(3 if few else 46):
+            x0 = (.2 + .3 * k if few else rng.uniform(.08, .92)); end = rng.uniform(.62, 1) if k % 3 else rng.uniform(.9, 1); begin = rng.uniform(0, .035); lean, sway, turn = rng.normal(0, .16 if few else .07), rng.uniform(0, .035), rng.uniform(0, 6.3)
+            s = begin + t * (end - begin); x = x0 + (.5 - x0) * .5 * (s / 1.05) ** 2 + lean * s + sway * np.sin(s * 9 + turn)
+            if curly: x = .5 + (x - .5) * .62 + (.06 + .15 * np.minimum(1, s * 4)) * np.sin(s * 34 + beat + .5 * np.sin(turn) + x0)
+            q = np.round(np.stack([(c + np.clip(x, .06, .94)) * width, s * height], 1) * 16).astype(int); light = int(np.clip(rng.normal(186, 34), 96, 255))
+            for i in range(59):
+                a, b = tuple(map(int, q[i])), tuple(map(int, q[i + 1])); thick = (9 if s[i] < .5 * end else 6) if few else 2 if s[i] < .55 * end else 1; shown = int(255 * min(1, (1 - s[i] / end) * 5 + .25))
+                cv2.line(grey, a, b, light, thick + 1, cv2.LINE_AA, 4); y = slice(max(0, a[1] // 16 - 3), b[1] // 16 + 4); one = np.zeros_like(alpha[y]); up = y.start * 16
+                cv2.line(one, (a[0], a[1] - up), (b[0], b[1] - up), shown, thick, cv2.LINE_AA, 4); alpha[y] = np.maximum(alpha[y], one)
+    # Around the hairs the grey runs on, so no dark rim shows where the picture is shrunk.
+    hair = (alpha > 40).astype(np.float32); soft = lambda v: cv2.GaussianBlur(v, (0, 0), 6); near = soft(hair); fill = soft(grey * hair) / np.maximum(near, 1e-3)
+    out = np.where(alpha > 40, grey, np.where(near > .004, fill, 186)).astype(np.uint8); return np.dstack([out, out, out, alpha])
