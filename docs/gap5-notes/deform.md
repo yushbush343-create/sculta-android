@@ -8,6 +8,9 @@ Shared contract: `app/src/main/assets/js/rig-contract.mjs` (read-only).
 - `app/src/main/assets/js/rig-validate.mjs`
 - `app/src/main/assets/js/retarget.mjs`
 - `app/src/main/assets/js/deform-correctives.mjs`
+- `app/src/main/assets/js/roblox-optimize.mjs`
+- `app/src/main/assets/js/face-rig.mjs`
+- `app/src/main/assets/js/rig-deform-panel.mjs`
 
 ---
 
@@ -86,3 +89,60 @@ Shared contract: `app/src/main/assets/js/rig-contract.mjs` (read-only).
 
 - Test suite: `tests/gap5-deform-correctives.test.mjs` (**5/5 passing**).
 - Pure half-angle follower bone (`addHalfAngleFollower`) persists in `extension.correctives` (validated by `validateRigExtension`) and bakes directly to standard skeletal tracks (`bakeCorrectiveTracks`) for glTF/FBX/Roblox export without a competing exporter.
+
+---
+
+## G5.13 — Roblox bone and weight optimization
+
+### Official Roblox Creator Hub Limits Cited
+
+- [General specifications](https://create.roblox.com/docs/art/modeling/specifications): max 4 bone influences per vertex, no Root influences, Root pivot at `[0, 0, 0]`, frozen transforms (rotation `[0, 0, 0]`, scale `[1, 1, 1]`), max 20,000 triangles per individual mesh.
+- [Character body specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications): 15 standard parts; advanced R15 adds up to 37 optional bones/joints (`HumanoidRigDescription` / `DigitsRigDescription`); Marketplace textures ≤ 2048×2048.
+- [Layered accessory specifications](https://create.roblox.com/docs/avatar/layered-accessories/specifications): max 4,000 triangles, max 4 influences per vertex.
+- [EditableMesh Bone API](https://create.roblox.com/docs/reference/engine/classes/EditableMesh): unique bone names, max 100 characters.
+- [Onboarding for artists](https://create.roblox.com/docs/onboarding/artists): MeshPart max 2,048 studs per dimension; Dynamic Head facial animation is joint-based FACS only (no blend shape animation).
+- [Create basic dynamic heads](https://create.roblox.com/docs/art/characters/facial-animation/create-basic-heads): recommended `< 50` face joints, requires `RootFaceJoint` under `Head`, Frame 0 = neutral pose.
+
+### Free / Open-Source Alternatives Researched
+
+| Source | Version / Ref | License | Commercial Roblox Export OK? | Comparison vs. Sculta |
+|---|---|---|---|---|
+| [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) | `v1.3` (`0.23.0` already in repo engine) | MIT | Yes | Vertex fetch, cache, and attribute-preserving mesh simplification. Focuses on geometry/index buffers, not multi-slot bone weight collapse or Roblox root-weight rules. |
+| [KhronosGroup/glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) | `2.0.0-dev.3.10` | Apache-2.0 | Yes | Validates glTF output spec compliance, not Roblox bone pruning, simultaneous >4-slot reduction, or pose-error gating. |
+| [Blender](https://github.com/blender/blender) | 4.3+ / 5.x LTS | GPL-3.0-or-later | Exported assets OK; GPL code not embedded | `Limit Total` weights and `Decimate` operators work interactively on desktop, not inside Sculta Android pure-doc pipelines. |
+
+### Verification Evidence (G5.13)
+
+- Module: `app/src/main/assets/js/roblox-optimize.mjs` + narrow `preflight.mjs` warning for Roblox 100-character bone name limit.
+- Simultaneous all-slot influence collapse verified (`combineInfluencesAcrossAllSlots` merges duplicate bone IDs across ALL 8 slots before keeping top-4 and normalizing once — never normalizes two sets independently).
+- Rejects silent destructive conversion on >20,000-triangle meshes (`ROBLOX_DESTRUCTIVE_ABORT`) and when pose error exceeds caller's budget (`ROBLOX_POSE_ERROR_EXCEEDED`).
+- Preserves attachments and protected bones during `pruneRedundantBones`.
+- Test suite: `tests/gap5-deform-roblox.test.mjs` (**4/4 passing**).
+
+---
+
+## G5.11 — Facial rigging
+
+### Free / Open-Source Alternatives Researched
+
+| Source | Version / Ref | License | Commercial Roblox Export OK? | Comparison vs. Sculta |
+|---|---|---|---|---|
+| [MakeHuman / MPFB2](https://github.com/makehumancommunity/mpfb2) | `2.0.17` (`afb9f53`) | Assets: CC0 1.0; code: GPL | Assets OK; GPL code not embedded | Standard game-engine skeleton/weights under CC0; note MPFB2 issue #169 documents MHX shapekeys are GPL2 and excluded from CC0 assets. |
+| [Roblox Dynamic Heads (FACS)](https://create.roblox.com/docs/avatar/dynamic-heads) | Official spec | Platform standard | Yes | Joint-based FACS control names (`JawDrop`, `LeftEyeClosed`, `RightEyeClosed`, `LeftLipCornerPuller`, etc.) with neutral frame 0. Adopted directly as `facsMap` aliases in `face-rig.mjs`. |
+| [ARKit 52 / FACS Action Units](https://developer.apple.com/documentation/arkit/arfaceanchor/blendshapelocation) | Industry taxonomy | Concept / naming reference | Yes | Normalized `[0..1]` facial channel semantics inspiring Sculta's clamped, retargetable abstract control layer. |
+| [Sculta `facial.mjs`](../../app/src/main/assets/js/facial.mjs) | Gap 2 base | Repo license | Yes | Pure landmark-based vertex sculpting & morph rebasing (preserved intact, 12/12 existing tests passing). New `face-rig.mjs` adds bone-driven jaw/eye/lid/brow/lip rigs, expression blending, limits, FACS aliases, retargeting, and track baking. |
+
+### Verification Evidence (G5.11)
+
+- Module: `app/src/main/assets/js/face-rig.mjs`.
+- Test suite: `tests/gap5-deform-face.test.mjs` (**4/4 passing**).
+- Baked facial tracks match live blended expression evaluation within `maxPosError < 1e-5` and `maxAngleDeg < 0.01°`.
+- Existing `facial.mjs` untouched and all existing tests pass.
+
+---
+
+## UI Panel & MCP Hooks (`rig-deform-panel.mjs`)
+
+- Exports `DEFORM_MCP_TOOLS` (8 tools: `sculta_rig_validate`, `sculta_rig_repair`, `sculta_rig_retarget`, `sculta_rig_compare_skinning`, `sculta_rig_add_follower`, `sculta_rig_roblox_audit`, `sculta_rig_roblox_optimize`, `sculta_rig_face_pose`), validated at load time with `validateMcpToolDefs`.
+- Exports `registerDeformPanel(host)`, guarded with `assertPanelHost`, unique DOM IDs (`gap5-rig-deform-*`), and `minHeight: 44px` touch buttons.
+- Test suite: `tests/gap5-deform-panel.test.mjs` (**2/2 passing**).
