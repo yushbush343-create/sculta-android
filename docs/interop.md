@@ -15,7 +15,7 @@ Sample: generated people (waving, walking, bearded with expressions, grown hair)
 | Clips | All clips | All, or one chosen | Exactly one. Docs: one animation per import, and the Animation Editor imports animation from **FBX** | For several clips, export each. Use binary FBX for the Animation Editor |
 | Generated hair and beard (styled or grown) | Skinned cards | Skinned cards | Skinned cards | Turn on **Make Double Sided** in Studio (docs: off by default) |
 | Loose hair, skirts, dresses | Motion baked into sample clips and hand-keyed Timeline, as bone turns | Same | Same | Nothing for those clips; new animations will not swing them |
-| Outfit panel hair and cape | Static meshes, not skinned: they do **not** follow the clip | Same | Same | Attach or skin them in the other tool; for moving cloth use a generated skirt or dress |
+| Outfit panel hair and cape | Skinned, so they follow the clip: hair from head to chest, cape from chest to hips. No sway | Same | Same | Nothing to follow the body; for swaying cloth use a generated skirt or dress. A rig without those bones keeps them static (the app says so) |
 | Vertex colours | Kept | Kept | Kept (docs: imported) | Nothing |
 | Base colour, normal, emissive maps | Kept, embedded, up to 1024 px here | Kept, embedded | Kept | Docs: normal maps must be OpenGL style, which glTF is |
 | Roughness, metalness, occlusion maps | Kept (roughness and metalness merged) | **Lost** (app says so) | In the file; Studio's handling untested | Use GLB, or set the maps by hand |
@@ -27,6 +27,7 @@ Other formats: **FBX (static ASCII)** refuses rigs, shapes and clips; it holds g
 
 ## Fixed while checking
 
+- Outfit panel hair and cape left as static meshes that stayed behind when the character moved. Checked in Blender 5.3.1 on GLB, Roblox GLB and binary FBX: hair travels 0.65 m and cape 0.21 m over a head turn and a bend, with no edge stretching more than 4 cm.
 - Tangents were left off any mesh with hidden skin or collapsed UVs (skin, jacket, jeans), and where written they pointed a character map's green channel down.
 - Binary FBX dropped glow colour and strength.
 
@@ -36,7 +37,7 @@ Other formats: **FBX (static ASCII)** refuses rigs, shapes and clips; it holds g
 
 ## How to repeat
 
-`SCULTA_OUT=dir` with `tests/person-generator-touch.py`, `walk-touch.py`, `person-face-touch.py` and `monster-touch.py`, then `person-blender.py`, `person-face-blender.py` and `monster-blender.py` in Blender. The other samples were exported by hand-run scripts that are not in the repository.
+`SCULTA_OUT=dir` with `tests/person-generator-touch.py`, `walk-touch.py`, `person-face-touch.py` and `monster-touch.py` and `outfit-export-touch.py`, then `person-blender.py`, `person-face-blender.py`, `monster-blender.py` and `outfit-export-blender.py` in Blender. The other samples were exported by hand-run scripts that are not in the repository.
 
 ## Still unverified
 

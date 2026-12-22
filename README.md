@@ -244,7 +244,7 @@ Mix left and right blinks, brow lift, grin, frown and four speech shapes. AA ope
 
 Select a character in Object mode at rest. Open **Animate → Hair & cloth**, choose ribbon cards or round curves and an optional cape, then tap **Fit & replace**. Refit after changing the settings or body proportions. Try **Preview motion** for wind alone or play the timeline for motion from the rig. **Reset drape** returns the outfit to its initial shape. The scene supports up to eight outfits.
 
-Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB includes the current outfit as static geometry. ASCII FBX omits it. Binary FBX includes a static drape.
+Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB, Roblox GLB and binary FBX skin the current drape to the skeleton, so it follows clips without swaying (on a mesh without a rig, or without those bones, it stays static). ASCII FBX omits it.
 
 With prepared assets run `node --expose-gc tests/wardrobe-benchmark.mjs` for the isolated solver measurement. Run `python tests/wardrobe-touch.py` before `blender -b --python-exit-code 1 -P tests/wardrobe-blender.py` to check the exported sample.
 

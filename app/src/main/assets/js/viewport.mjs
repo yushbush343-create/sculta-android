@@ -17,7 +17,7 @@ import { SculptMaskRayCache } from './sculpt-mask-ray.mjs';
 import { bindSkeleton, rigPositions, startRigSession } from './autorig.mjs';
 import {captureStripDraft,restoreStripDraft} from './strip-draft.mjs';
 import { isSequenceClip } from './strip-composer.mjs';
-import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,syncOutfitPose} from './wardrobe.mjs';
+import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,skinOutfits} from './wardrobe.mjs';
 import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis,validVolumeSpread,validAutoVolume} from './limb.mjs';
 import {keepFilePictures,keepPictures,sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
@@ -4441,13 +4441,13 @@ export class ScultaViewport {
     const overlays = [];
     this.modelRoot.traverse((object) => {
       const state=outfit(object);
-      if(state&&!project) syncOutfitPose(object,state);
       if(project&&state) this.projectOutfits.set(object,state);
       if (object.userData.componentOverlay && object.parent && (project||!isFabric(object))) overlays.push({ object, parent: object.parent });
     });
     const skinCopies=[];
     this.savingWardrobe=true;
     for (const { object, parent } of overlays) parent.remove(object);
+    const restoreOutfits=project?null:skinOutfits(this.modelRoot);
     try {
       const result = await new Promise((resolve, reject) => {
         const exporter = project ? this.projectExporter : this.fileExporter;
@@ -4497,6 +4497,7 @@ export class ScultaViewport {
       }
       return bytes;
     } finally {
+      restoreOutfits?.();
       for (const { object, parent } of overlays) parent.add(object);
       for(const {mesh,copy,original} of skinCopies){
         if(mesh.geometry===copy)mesh.geometry=original;

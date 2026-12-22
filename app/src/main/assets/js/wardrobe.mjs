@@ -170,9 +170,10 @@ function write(p){
   g.computeBoundingSphere();
 }
 
+const boneIndex=(mesh,id)=>mesh.skeleton?.bones.findIndex(b=>b.userData.scultaBoneId===id||b.name===id)??-1;
+
 function pose(mesh,p){
-  const s=mesh.skeleton;
-  const index=s?.bones.findIndex(b=>b.userData.scultaBoneId===p.bone||b.name===p.bone)??-1;
+  const s=mesh.skeleton,index=boneIndex(mesh,p.bone);
   const m=p.mesh.matrix;
   if(index>=0){
     m.copy(mesh.bindMatrixInverse).multiply(s.bones[index].matrixWorld).multiply(s.boneInverses[index]).multiply(mesh.bindMatrix);
@@ -192,10 +193,35 @@ function syncBodyPose(mesh){
     mesh.bindMatrixInverse.copy(mesh.matrixWorld).invert();
 }
 
-// Update attachment transforms for export without advancing or pausing cloth.
-export function syncOutfitPose(mesh,state){
-  syncBodyPose(mesh);
-  for(const p of state.parts) pose(mesh,p);
+export const followsRig=part=>boneIndex(part.parent,live.get(part).parts.find(p=>p.mesh===part).bone)>=0;
+
+// Files have no cloth solver, so panel parts leave as skinned meshes: on the bone they hang from at the top,
+// passing to a lower joint down the drape. Returns a function that puts the live cloth back.
+// shortcut: no sway; to add it, lay spring chains (chains.mjs) through these parts and bake them.
+const HANGS={head:'chest',chest:'hips'};
+export function skinOutfits(root){
+  const owners=[],undo=[];
+  root.traverse(m=>{if(m.isSkinnedMesh&&outfit(m)) owners.push(m);});
+  for(const mesh of owners){
+    const joint=i=>vec().setFromMatrixPosition(mesh.bindMatrix.clone().invert().multiply(mesh.skeleton.boneInverses[i].clone().invert()));
+    for(const p of outfit(mesh).parts){
+      const top=boneIndex(mesh,p.bone);
+      if(top<0) continue; // The app leaves such a part still as well.
+      const low=boneIndex(mesh,HANGS[p.bone]),from=joint(top),way=low<0?vec():joint(low).sub(from),span=way.lengthSq();
+      const geometry=p.mesh.geometry.clone(),joints=new Uint16Array(p.offsets.length*4),weights=new Float32Array(p.offsets.length*4);
+      p.offsets.forEach(({id},i)=>{
+        const down=span?T.MathUtils.clamp(p.tmp.subVectors(p.rest[id],from).dot(way)/span,0,1):0;
+        joints.set([down<1?top:0,down?low:0],i*4);weights.set([1-down,down],i*4);
+      });
+      geometry.setAttribute('skinIndex',new T.BufferAttribute(joints,4));
+      geometry.setAttribute('skinWeight',new T.BufferAttribute(weights,4));
+      const copy=new T.SkinnedMesh(geometry,p.mesh.material);
+      copy.name=p.mesh.name;copy.visible=p.mesh.visible;copy.bind(mesh.skeleton,mesh.bindMatrix);
+      p.mesh.removeFromParent();mesh.add(copy);
+      undo.push(()=>{copy.removeFromParent();mesh.add(p.mesh);geometry.dispose();});
+    }
+  }
+  return ()=>undo.forEach(f=>f());
 }
 
 export function reset(mesh,state){

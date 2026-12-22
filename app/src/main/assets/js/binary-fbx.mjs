@@ -3,7 +3,7 @@ import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
 import {base64ToBytes} from './core.mjs';
-import {isFabric} from './wardrobe.mjs';
+import {isFabric,skinOutfits} from './wardrobe.mjs';
 
 const field=(k,...a)=>n(k,a);
 const props=(...a)=>n('Properties70',[],a);
@@ -79,7 +79,11 @@ function png(texture){
   return base64ToBytes(canvas.toDataURL('image/png').split(',')[1]);
 }
 
-export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
+export function binaryFbx(root,clips,options){
+  const restore=skinOutfits(root);
+  try{return writeFbx(root,clips,options);}finally{restore();}
+}
+function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
   if(!['Y','Z'].includes(axis)||!Number.isFinite(scale)||scale<.001||scale>1000) throw Error('Invalid FBX axis or scale.');
   const chosen=clips.filter(a=>!selected||a.name===selected);
   if(selected&&chosen.length!==1) throw Error('Choose a unique animation clip.');
