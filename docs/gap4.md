@@ -309,7 +309,15 @@ The following links pin the material reviewed. These are screening results. GPL 
 | Security camera | 2 | 931 | 1663 | 641 |
 | Chinese cabinet | 5 | 1640 | 1789 | 770 |
 
-* These are single desktop SwiftShader runs with four browsers sharing the CPU. In the viewport the flashlight steel renders almost black and the crate lid shows a dark band. Review both before accepting those benchmark assets. Production visual review, Studio checks, character integration and physical measurements remain open.
+* These are single desktop SwiftShader runs with four browsers sharing the CPU. Production visual review, Studio checks, character integration and physical measurements remain open.
+
+### 30 · Metal visibility in the Material display
+
+* The flashlight maps were correct. The Material display had only direct lights, so full metals had nothing to reflect. The existing HDR panels are now lent to metallic materials during each draw and weighted by per-pixel metalness. Authored materials and exports never hold them. PNG stills and films use the same path. A steel box still rose from 79.3 to 144.3 mean gray over its center, against an unchanged 147.9 in Rendered HDR.
+* A first version weighted by the material factor only and paled painted wood, because painted materials have factor 1 and a black map. After per-pixel weighting the all-wood cabinet differed from the old view by zero pixels. Devices without EXT_color_buffer_float keep the old direct lighting.
+* The crate lid band is a front lip under 4 px wide in the 256 px UV layout, lying on a plank seam. Pixel timber drew that seam in near-black #28151e. Its darkest step is now #6b3d24 for new applications. Saved graphs keep their colors.
+* `npm run check` passed 1,083/1,083 with zero skips. Twelve Chromium suites (render, Studio, parts, physical, materials, stream, PBR, weather, MCP, cache, UDIM, linked paint) and three Blender checks passed. QA 58 passed 8 JVM tests and all package checks. SHA-256 signed debug `0e089e1484eca021af54227f0c60c718358c9538d6b5bbca828f8e32e830896c`, unsigned release `a613222bb54b31ef2dfe82a7be832cd2378b9f68d39556ca9f2560c63a4a4a9a`.
+* Extra cost of reflections in the Material display is unmeasured on the Mali GPU. Add it to the phase 28 device run.
 
 ## Production gates
 

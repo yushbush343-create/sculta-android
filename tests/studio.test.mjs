@@ -29,7 +29,7 @@ test('clearing normal slot keeps paint and other mesh intact',()=>{
   assert.equal(first.material.normalMap,null);
   assert.ok(second.material.normalMap);
 });
-import {environment,renderPreview} from '../app/src/main/assets/js/studio.mjs';
+import {environment,renderPreview,Studio} from '../app/src/main/assets/js/studio.mjs';
 test('preview restores actual materials even after a render error',()=>{
  const {view,first,second}=fixture();
  const material=first.material,clay=new T.MeshMatcapMaterial();
@@ -37,6 +37,30 @@ test('preview restores actual materials even after a render error',()=>{
  assert.throws(()=>renderPreview(view,clay),/failure/);
  assert.equal(first.material,material);
  assert.equal(second.material,material);
+});
+test('material display lends reflections to metals only and restores authored materials',()=>{
+ const {view,first,second}=fixture();
+ second.material=new T.MeshStandardMaterial({metalness:0});
+ first.material.metalness=1;
+ first.material.envMapIntensity=.7;
+ const own=new T.Texture(),custom=new T.Mesh(first.geometry,new T.MeshStandardMaterial({metalness:1,envMap:own}));
+ const shared=new T.Mesh(first.geometry,[first.material,new T.MeshBasicMaterial()]);
+ view.modelRoot.add(custom,shared);
+ const env=new T.Texture(),studio={view,env,options:{mode:'material'}};
+ const seen=()=>[first.material.envMap,second.material.envMap,custom.material.envMap];
+ const draw=()=>Studio.prototype.reflect.call(studio,()=>{
+  assert.deepEqual(seen(),[env,null,own]);
+  assert.equal(first.material.envMapIntensity,-1);
+ });
+ draw();
+ assert.deepEqual(seen(),[null,null,own]);
+ assert.equal(first.material.envMapIntensity,.7);
+ assert.throws(()=>Studio.prototype.reflect.call(studio,()=>{throw Error('failure')}),/failure/);
+ assert.deepEqual(seen(),[null,null,own]);
+ for(const mode of ['rendered','solid','clay']){
+  studio.options.mode=mode;
+  Studio.prototype.reflect.call(studio,()=>assert.deepEqual(seen(),[null,null,own]));
+ }
 });
 test('HDR panels are deterministic and differ across lighting presets',()=>{
  const samples=name=>environment(name).image.data;

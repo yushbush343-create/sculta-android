@@ -15,7 +15,7 @@ export function restoreStudio(view,options){
 
 // Shift a parallel camera across a disk and offset the projection so the focal plane stays fixed.
 function capture(view,o,width,height,fx,index){
-  const {renderer,scene,camera}=view;
+  const {renderer,scene,camera,studio}=view;
   const canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d');
@@ -34,7 +34,7 @@ function capture(view,o,width,height,fx,index){
     const m=lens.projectionMatrix.elements;
     m[8]=-x*m[0]/focus;m[9]=-y*m[5]/focus;
     lens.projectionMatrixInverse.copy(lens.projectionMatrix).invert();
-    renderer.render(scene,lens);
+    studio.reflect(()=>renderer.render(scene,lens));
     if(renderer.getContext().isContextLost()) throw Error('Graphics memory exhausted. Try a smaller image.');
     ctx.drawImage(renderer.domElement,0,0);
   }
