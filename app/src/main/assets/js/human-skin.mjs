@@ -128,7 +128,8 @@ function square(src,width,height,r,pick){
   for(const [lines,length,next,step] of [[height,width,width,1],[width,height,1,width]]){
     const to=new Float32Array(from.length),line=new Float32Array(length+2*r);
     for(let l=0;l<lines;l++){
-      for(let i=0;i<line.length;i++) line[i]=from[l*next+clamp(i-r,0,length-1)*step];
+      const at=l*next,last=at+(length-1)*step;line.fill(from[at],0,r);line.fill(from[last],r+length);
+      for(let i=0;i<length;i++) line[r+i]=from[at+i*step];
       pick(line,to,l*next,step,length,2*r+1);
     }
     from=to;
@@ -136,8 +137,8 @@ function square(src,width,height,r,pick){
   return from;
 }
 const mean=(line,to,at,step,length,w)=>{let sum=0;for(let i=0;i<w-1;i++) sum+=line[i];for(let i=0;i<length;i++){sum+=line[i+w-1];to[at+i*step]=sum/w;sum-=line[i];}};
-const least=(line,to,at,step,length,w)=>{for(let i=0;i<length;i++){let v=line[i];for(let k=1;k<w;k++) v=Math.min(v,line[i+k]);to[at+i*step]=v;}};
-const most=(line,to,at,step,length,w)=>{for(let i=0;i<length;i++){let v=line[i];for(let k=1;k<w;k++) v=Math.max(v,line[i+k]);to[at+i*step]=v;}};
+const least=(line,to,at,step,length,w)=>{for(let i=0;i<length;i++){let v=line[i];for(let k=1;k<w&&v>0;k++) if(line[i+k]<v) v=line[i+k];to[at+i*step]=v;}};
+const most=(line,to,at,step,length,w)=>{for(let i=0;i<length;i++){let v=line[i];for(let k=1;k<w&&v<255;k++) if(line[i+k]>v) v=line[i+k];to[at+i*step]=v;}};
 // The photographed hairstyles keep single wisps and the light of the studio. The alpha test turns the first into ragged
 // pixels at the hairline, and light hair shows the second as patches of dirt.
 export function evenHair(data,width){
