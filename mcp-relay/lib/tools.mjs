@@ -136,8 +136,8 @@ export const SCULTA_TOOLS = [
   tool('surface_bake','Bake a selected static target from a scene mesh UUID or self. Writes active normal, AO or roughness (curvature) layer or a separate project data map. Reach is percent of source diagonal.',{
     mode:choice('normal','ao','curvature','ray-normal','position','height','thickness'),source:id,
     outside:number(.01,100),inside:number(0,100),padding:integer(0,16),repair:integer(0,2),supersample:{type:'boolean'}},['mode','source']),
-  tool('surface_roblox','Get a static SurfaceAppearance ZIP (base64) from the painted atlas. Set a map size limit to optimize resolution. Use the local ZIP button for larger assets. Studio assignments are manual.',{
-    limit:choice('256','512','1024')},[]),
+  tool('surface_roblox','Get a static SurfaceAppearance ZIP (base64) from the selected painted atlas or up to eight visible painted parts. Set a map size limit to optimize resolution. Use the local ZIP button for larger assets. Studio assignments are manual.',{
+    scope:choice('selected','painted'),limit:choice('256','512','1024')},[]),
   tool('rig','Replace a selected static mesh with a weighted rig.',{kind:choice('chain','human','quad')}),
   tool('pose','Rotate one bone in degrees on the selected rig. Use scene for IDs.',{bone:id,...vector(180)}),
   tool('keyframe','Record or replace a key in seconds for the selected object or active bone.',{target:choice('object','bone'),time:number(0,30)}),

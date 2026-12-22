@@ -325,7 +325,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           editLayer(args,tools.layerEdit(args));
           return summary();
         }
-        if(name==='roblox')return await tools.surfaceZip(mesh,args,abort.signal,check);
+        if(name==='roblox')return await tools.surfaceZip(mesh,args,abort.signal,check,view.modelRoot,paintings);
         if(name==='bake'){
           if(['normal','ao','curvature'].includes(args.mode)&&['outside','inside','repair','padding'].some(k=>k in args))
             throw Error('Use ray-normal, position, height or thickness for projection controls.');
@@ -812,7 +812,11 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       el('channel').disabled=false;
       el('graph').disabled=false;
       view.onHistoryChange?.();
-      if(!data) save();
+      // The project loader registered the decoded GLB texture. Opening it
+      // replaces that texture with a canvas. Carry its editable state across
+      // even when the next action is an export, with no intervening stroke.
+      if(data)paintings.set(baseTexture,data);
+      else save();
     }
     if(saved) {
       try { pending=true; await start(true,saved,authorized); pending=false; }
@@ -916,16 +920,18 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
               applyBatch(next,maps,png,optics);
             }});
         }
-        if(action==='studio'){
+        if(action==='studio'||action==='studio-parts'){
           pending=true;
           const status=el('studio-status');
           status.textContent='Preparing maps…';
           try{
-            const {studioPackage}=await import('./surface-roblox.mjs');
-            const {bytes,info}=await studioPackage(mesh,+el('budget').value,abort.signal);
+            const {studioPackage,studioParts}=await import('./surface-roblox.mjs');
+            const multi=action==='studio-parts',limit=+el('budget').value;
+            const {bytes,info}=multi?await studioParts(view.modelRoot,paintings,limit,abort.signal):
+              await studioPackage(mesh,limit,abort.signal);
             abort.signal.throwIfAborted();
-            window.NativeBridge.saveExport('Sculta-Studio.zip','application/zip',bytesToBase64(bytes));
-            status.textContent=info.size+' px · '+info.AlphaMode+' · '+Math.ceil(bytes.length/1024)+' KiB ready';
+            window.NativeBridge.saveExport(multi?'Sculta-Parts.zip':'Sculta-Studio.zip','application/zip',bytesToBase64(bytes));
+            status.textContent=(multi?info.parts.length+' parts':info.size+' px · '+info.AlphaMode)+' · '+Math.ceil(bytes.length/1024)+' KiB ready';
           }catch(error){
             if(!abort.signal.aborted)status.textContent=error.message;
           }finally{pending=false;}

@@ -117,13 +117,15 @@ export async function surfaceGraph(args,{mesh,graph,photo,base,size,composite,si
   }finally{sample.dispose();}
 }
 
-export async function surfaceZip(mesh,args,signal,check){
-  const {studioPackage}=await import('./surface-roblox.mjs');
+export async function surfaceZip(mesh,args,signal,check,root,paintings){
+  const {studioPackage,studioParts}=await import('./surface-roblox.mjs');
   check();
   // Reserve space for base64 and the MCP envelope on polling transports.
-  const {bytes,info}=await studioPackage(mesh,Number(args.limit??512),signal,3*1024*1024);
+  const multi=args.scope==='painted',limit=Number(args.limit??512),budget=3*1024*1024;
+  const {bytes,info}=multi?await studioParts(root,paintings,limit,signal,budget):
+    await studioPackage(mesh,limit,signal,budget);
   check();
-  return {mimeType:'application/zip',encoding:'base64',filename:'Sculta-Studio.zip',data:bytesToBase64(bytes),info};
+  return {mimeType:'application/zip',encoding:'base64',filename:multi?'Sculta-Parts.zip':'Sculta-Studio.zip',data:bytesToBase64(bytes),info};
 }
 
 export function layerEdit({action,channel,index,...params}){
