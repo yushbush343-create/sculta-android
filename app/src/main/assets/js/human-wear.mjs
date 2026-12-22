@@ -215,7 +215,7 @@ export function dressHuman(spec,shape,body,skull){
     const under=(x,y,z)=>{ray.origin.set(x,y,z);ray.direction.set(x,0,z).normalize();return faces.some(f=>ray.intersectTriangle(f.a,f.b,f.c,false,hit)&&hit.distanceTo(ray.origin)<.03*scale);};
     body.rows.forEach((row,i)=>{
       const [x,y,z]=body.positions.subarray(3*i,3*i+3);
-      if(y>top-.15*scale&&Math.abs(x)<.3*scale&&under(x,y,z)&&under(x,y+.01*scale,z)) cover.add(row);
+      if(!cover.has(row)&&y<top&&y>top-.15*scale&&Math.abs(x)<.3*scale&&under(x,y,z)&&under(x,y+.01*scale,z)) cover.add(row);
     });
   }
   const hidden=[];
