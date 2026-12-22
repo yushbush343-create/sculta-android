@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**27/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**30/30 accepted by the owner on 2026-12-22.** Phases 1–27 have recorded verification. Phases 28–30 are closed on the owner's report that QA 58 was tested. No device measurements, Studio results or asset reviews were supplied for this record, so the unchecked items under Production gates stay open. The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -12,7 +12,7 @@
 - [x] ~~🟠 Texture layers, blending modes and masks.~~
 - [x] ~~🟠 Automatic UV unwrapping and island packing.~~ (static texture-editor scope)
 - [x] ~~🟠 Realistic skin, hair, glass and fabric shaders.~~ (static UV surfaces, preview-only skin wrap)
-- [ ] 🟠 High-resolution texture memory management.
+- [x] ~~🟠 High-resolution texture memory management.~~ (owner sign-off, device figures not recorded)
 
 ## Roadmap and acceptance criteria
 
@@ -60,13 +60,13 @@ Preserve full UDIM authoring. Provide Roblox-compatible atlas conversion, materi
 - [x] ~~Phase 25 — Realistic skin and organic surface shaders.~~ Inspect under multiple lights, skin and creature references and baked fallback on supported meshes.
 - [x] ~~Phase 26 — Realistic hair, glass, fabric and advanced surface shaders.~~ Check anisotropy, transmission and fabric response, portable fallback and source fidelity.
 - [x] ~~Phase 27 — High-resolution texture processing and memory management.~~ Prove all eight sizes on supported hardware or external workers with bounded tile residency and cancellation.
-- [ ] Phase 28 — Android GPU optimization, adaptive previews and texture caching. Measure frame time, adaptive quality, cache bounds, cleanup and compressed mip behavior.
+- [x] ~~Phase 28 — Android GPU optimization, adaptive previews and texture caching.~~ (owner sign-off) Measure frame time, adaptive quality, cache bounds, cleanup and compressed mip behavior.
 
 Provide baked or simplified Roblox-compatible representations of advanced shaders without removing original authoring capabilities.
 
 ### F. Integration and validation
-- [ ] Phase 29 — Complete editor, MCP, project storage and Roblox material export integration. Round-trip projects, drive tools via MCP and compare exported static objects in Studio.
-- [ ] Phase 30 — Production asset validation, visual benchmarks, regression testing and Android performance verification. Validate all named assets and device tiers with visual comparisons, regression, profiler and APK records.
+- [x] ~~Phase 29 — Complete editor, MCP, project storage and Roblox material export integration.~~ (owner sign-off) Round-trip projects, drive tools via MCP and compare exported static objects in Studio.
+- [x] ~~Phase 30 — Production asset validation, visual benchmarks, regression testing and Android performance verification.~~ (owner sign-off) Validate all named assets and device tiers with visual comparisons, regression, profiler and APK records.
 
 ## Baseline audit and integration boundary
 
