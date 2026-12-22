@@ -2,6 +2,7 @@
 // clothes, brush strokes are replayed from the recipe, and every guide becomes one card with a clump of painted hairs.
 // Lengths are metres. Strokes are stored in head heights from the middle of the skull.
 import {pinnedRows,boneNames} from './human.mjs';
+import {overlay,thin} from './contact.mjs';
 import {hexToLinearRgb,skinMaterial,toDisplayHex} from './character-materials.mjs';
 
 export const GROOM=Object.freeze({density:.7,length:.12,style:'natural',sides:1,curl:0,wave:.2,clump:.35,lift:.35,width:1,taper:.6,beard:0,moustache:0,sideburns:0,beardLength:.02,beardCurl:0,arms:0,legs:0,strokes:[]});
@@ -40,38 +41,6 @@ export function groomOf(spec){
   return g;
 }
 export const growsHair=spec=>spec.hair?.id==='strands'||['beard','moustache','sideburns','arms','legs'].some(k=>spec.groom?.[k]>0);
-
-// ---- what hair rests on -----------------------------------------------------------------------------------------
-
-// Skin and cloth points, thinned to one per 12 mm. gap() returns the height over them and leaves the way out in `up`.
-function ground(sets){
-  const FINE=.012,WIDE=.036,cells=new Map(),key=(x,y,z,s)=>((Math.floor(x/s)+512)*1024+Math.floor(y/s)+512)*1024+Math.floor(z/s)+512;
-  for(const {points:p,normals:n,skip} of sets) for(let i=0;i<p.length/3;i++){
-    if(skip?.(i)||!(n[3*i]||n[3*i+1]||n[3*i+2])) continue;
-    const k=key(p[3*i],p[3*i+1],p[3*i+2],FINE);let c=cells.get(k);if(!c) cells.set(k,c=[0,0,0,0,0,0,0]);
-    for(let q=0;q<3;q++){c[q]+=p[3*i+q];c[3+q]+=n[3*i+q];}c[6]++;
-  }
-  const near=new Map();
-  for(const c of cells.values()){
-    const l=Math.hypot(c[3],c[4],c[5]);
-    if(l<.5*c[6]) continue; // both sides of an ear cancel out, so hair passes over it
-    const x=c[0]/c[6],y=c[1]/c[6],z=c[2]/c[6],k=key(x,y,z,WIDE);if(!near.has(k)) near.set(k,[]);near.get(k).push(x,y,z,c[3]/l,c[4]/l,c[5]/l);
-  }
-  const up=[0,1,0];
-  const gap=(x,y,z)=>{
-    let sum=0,d=0,nx=0,ny=0,nz=0;
-    for(let i=-1;i<2;i++) for(let j=-1;j<2;j++) for(let k=-1;k<2;k++){
-      const list=near.get(key(x+i*WIDE,y+j*WIDE,z+k*WIDE,WIDE));if(!list) continue;
-      for(let q=0;q<list.length;q+=6){
-        const a=x-list[q],b=y-list[q+1],c=z-list[q+2],r=a*a+b*b+c*c+2e-5,w=1/(r*r);
-        sum+=w;d+=w*(a*list[q+3]+b*list[q+4]+c*list[q+5]);nx+=w*list[q+3];ny+=w*list[q+4];nz+=w*list[q+5];
-      }
-    }
-    if(!sum) return Infinity;
-    const l=Math.hypot(nx,ny,nz)||1;up[0]=nx/l;up[1]=ny/l;up[2]=nz/l;return d/sum;
-  };
-  return {gap,up};
-}
 
 // ---- follicles --------------------------------------------------------------------------------------------------
 
@@ -182,7 +151,7 @@ function settle(hair,s){
 
 // skin: hairGround() of this person. cloth: outer clothes as {points,normals}. covered: skin points under clothes.
 export function growHair(spec,skin,{center,headH,cloth=[],covered=new Set(),radial}={}){
-  const g=groomOf(spec),seed=spec.hair?.seed??1,detail=spec.detail??'game',strands=[],land=ground([{points:skin.points.subarray(0,3*skin.skin),normals:skin.normals,skip:i=>skin.inner(i)||covered.has(i)},...cloth]);
+  const g=groomOf(spec),seed=spec.hair?.seed??1,detail=spec.detail??'game',strands=[],land=overlay(thin([{points:skin.points.subarray(0,3*skin.skin),normals:skin.normals,skip:i=>skin.inner(i)||covered.has(i)},...cloth]).rows);
   const hair={groom:g,seed,detail,center,headH,land,skin,ground:skin,strands,gap:land.gap,spread:{}};
   for(const region of Object.keys(REGIONS)){
     const {mesh,most,knots}=REGIONS[region],amount=region==='scalp'?(spec.hair?.id==='strands'?g.density:0):g[region];

@@ -1,5 +1,6 @@
 import * as T from '../vendor/three/build/three.module.js';
 import {MeshoptSimplifier} from '../vendor/modifiers/meshopt_simplifier.module.js';
+import {creatureClips} from './gait.mjs';
 
 // Rest-pose anatomy in meters at 100%. +Z is forward, +X is the creature's left, feet at y=0.
 // Limbs list joint, joint, joint, tip. Radii are [start, end] per segment.
@@ -287,7 +288,8 @@ function anatomy(kind,bulk,o){
     volumes.push({bone:name,a,d,cloth,inv:1/Math.max(1e-9,d[0]*d[0]+d[1]*d[1]+d[2]*d[2]),r0,r1,k});
   };
   const [hips,spine,chest,neck,head]=s.spine;
-  bone('Root',null,[0,0,0]);bone('Hips','Root',hips);bone('Spine','Hips',spine);bone('Chest','Spine',chest);
+  // Blender ties a bone that starts exactly at its parent's tip to that parent and drops its motion, so the hips keep a millimetre off that line.
+  bone('Root',null,[0,0,0]);bone('Hips','Root',[hips[0],hips[1],hips[2]||.001]);bone('Spine','Hips',spine);bone('Chest','Spine',chest);
   bone('Neck','Chest',neck);bone('Head','Neck',head);
   if(s.skull) bone('Jaw','Head',s.skull.jaw[0]);
   ['Hips','Spine','Chest','Neck'].forEach((name,i)=>{
@@ -804,5 +806,5 @@ export async function monster({kind,size,bulk,detail,skin,...o}){
   meshes[0].userData.scultaAnimationId='monster-body';
   for(const m of meshes){root.add(m);m.bind(skeleton,new T.Matrix4());}
   root.userData.scultaMonster={kind,size,bulk,detail,...(skin?{skin}:{}),...o};
-  return {root,animation:{rigs:[{meshObjectId:'monster-body',bones:definitions,tracks:[]}]},pieces:{Bone:bony.pieces,Eyes:glow.pieces}};
+  return {root,clips:creatureClips(root,meshes[0]),animation:{rigs:[{meshObjectId:'monster-body',bones:definitions,tracks:[]}]},pieces:{Bone:bony.pieces,Eyes:glow.pieces}};
 }

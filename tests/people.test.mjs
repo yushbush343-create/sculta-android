@@ -39,7 +39,8 @@ test('presets and random people are valid, repeatable and different from each ot
   for(let seed=1;seed<=30;seed++){
     const spec=randomPerson(seed),c=await made(spec);assert.deepEqual(toSpec(fromSpec(spec)),spec,`seed ${seed} does not fit the controls`);
     seen.add(c.meshes[0].positions.slice(3000,3060).join());
-    if(seed<6){const {root}=buildCharacterExport(animateCharacter(rigCharacter(c)));assert.ok(root.getObjectByName('Body').skeleton.bones.length===76);
+    if(seed<6){const {root}=buildCharacterExport(animateCharacter(rigCharacter(c)));// 55 bones, 20 followers, Root, and whatever long hair or a skirt hangs on.
+      const body=root.getObjectByName('Body');assert.equal(body.skeleton.bones.length,76+(body.userData.scultaSprings?.chains.flatMap(c=>c.ids).length??0));
       // glTF asks for joint 0 in slots without weight.
       root.traverse(o=>{const w=o.geometry?.attributes.skinWeight?.array,j=o.geometry?.attributes.skinIndex?.array;if(w) assert.ok(w.every((v,i)=>v||!j[i]),o.name+' names a joint it does not use');});}
   }

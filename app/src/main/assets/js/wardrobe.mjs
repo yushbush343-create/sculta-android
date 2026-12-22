@@ -1,6 +1,6 @@
 import {fabricSettings,makeClothSelfContact} from './clothing.mjs';
 import * as T from '../vendor/three/build/three.module.js';
-import {makeWardrobeCollider} from './wardrobe-collider.mjs';
+import {makeWardrobeCollider,wornOn} from './wardrobe-collider.mjs';
 
 const vec=(...args)=>new T.Vector3(...args);
 const live=new WeakMap();
@@ -41,11 +41,26 @@ function measure(mesh){
     return {quad,r,head:vec(0,shoulders+(quad ? .27+.65*r:.16+1.25*r),quad ? .97+.78*r:0),
       chest:vec(0,shoulders,quad ? .72:0),hips:vec(0,hips,quad?-.76:0),width:.46*spec.width/100};
   }
+  const rigged=backOf(mesh);if(rigged) return rigged;
   mesh.geometry.computeBoundingBox();
   const box=mesh.geometry.boundingBox,mid=box.getCenter(vec()),size=box.getSize(vec()),h=size.y;
   if(!Number.isFinite(h)||h<1e-5||!Number.isFinite(mid.length())) throw Error('Choose an upright character.');
   return {quad:false,r:h*.087,head:mid.clone().setY(box.max.y-h*.10),
     chest:mid.clone().setY(box.max.y-h*.24),hips:mid.clone(),width:Math.min(size.x*.49,h*.155)};
+}
+
+// A rigged humanoid is measured by its shoulder, neck and hip joints, and its back by skin and clothes at rest.
+function backOf(mesh){
+  const bones=mesh.isSkinnedMesh?mesh.skeleton.bones:[],id=b=>b.userData.scultaBoneId??b.name,at=k=>{const i=bones.findIndex(b=>id(b)===k);return i<0?null:vec().setFromMatrixPosition(mesh.skeleton.boneInverses[i].clone().invert());};
+  const [left,right,neck,head,hips,chest]=['shoulder.L','shoulder.R','neck','head','hips','chest'].map(at);
+  if(!left||!right||!neck||!head||!hips||!chest||Math.abs(left.x-right.x)<.05*(neck.y-hips.y)) return null;
+  const wide=Math.abs(left.x-right.x)/2,mid=(left.x+right.x)/2,near=.16*wide,rows=[];
+  for(const {geometry:{attributes:{position:p,skinIndex:j,skinWeight:w}}} of [mesh,...wornOn(mesh)]) for(let i=0;i<p.count;i++){
+    let k=0;for(let q=1;q<4;q++) if(w.getComponent(i,q)>w.getComponent(i,k)) k=q;
+    if(/^(hip|spine|chest|clavicle|shoulder|knee)/.test(id(bones[j.getComponent(i,k)]))&&p.getY(i)<neck.y) rows.push([p.getX(i),p.getY(i),p.getZ(i)]);
+  }
+  const top=x=>rows.reduce((y,r)=>Math.abs(r[0]-x)<near&&r[2]<left.z+near?Math.max(y,r[1]):y,-Infinity),behind=(x,y)=>rows.reduce((z,r)=>(r[0]-x)**2+(r[1]-y)**2<4*near*near?Math.min(z,r[2]):z,Infinity);
+  return rows.length>50&&{quad:false,r:(head.y-neck.y)*1.1,head:head.clone().setY(head.y+.6*(head.y-neck.y)),chest:vec(mid,left.y,left.z),hips,width:1.25*wide,top,behind};
 }
 
 function part(name,bone,color){
@@ -113,11 +128,17 @@ function garment(body,o){
   const p=part(body.quad?'Saddle cloth':'Cape','chest',o.clothColor);
   const cols=17,rows=19,{width,chest,hips}=body;
   const length=chest.distanceTo(hips)*o.drop/100;
+  // Hangs from the top of the shoulders and falls straight down from whatever sticks out furthest behind.
+  const lean=[],gap=.09*width;
   for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
     const t=j/(rows-1),u=i/(cols-1),x=u*2-1;
     const center=chest.clone();
     center.x+=x*width*(.9+.53*t)*o.fit/100;
-    if(body.quad){
+    if(body.behind){
+      const top=j?lean[i][0]:body.top(chest.x+x*width*.9*Math.min(1,o.fit/100))-.3*gap;center.y=top-1.48*length*t;
+      const skin=body.behind(center.x,center.y)-gap,z=Math.min(j?lean[i][1]:Infinity,skin);center.z=Number.isFinite(z)?z:chest.z-.5*width;
+      lean[i]=[top,center.z-.012*width];center.z-=.07*width*t*(1+Math.sin(x*14)); // folds that open towards the hem
+    }else if(body.quad){
       center.z-=length*t;
       center.y+=width*(.95-.63*x*x);
     }else{
@@ -244,30 +265,52 @@ export function fit(mesh,settings){
   return state;
 }
 
+// Two ways to keep links at their length. 'pbd' takes a share of the error away in every pass, so more passes or shorter steps
+// make the same fabric stiffer. 'xpbd' (Macklin 2016) gives every link a compliance instead and spends its passes as small steps
+// (Macklin 2019), so a fabric keeps its character. scripts/measure-cloth.mjs compares them.
+export const SOLVER=Object.freeze({kind:'xpbd',substeps:4,passes:1,rate:60});
+const PBD=Object.freeze({kind:'pbd',substeps:1,passes:4,rate:60});
+// How far a link gives way under load once four passes of the old solver were done with it, in steps of 1/60 s.
+const compliance=share=>{const left=(1-Math.min(1,share))**4;return left/(1-left);};
+
 // Fixed-time Verlet integration with distance, bend, pin and body constraints.
 function step(p,state,surface,time){
-  const {wind,stiffness}=state.settings;
+  const how=p.fabric?state.solver??SOLVER:PBD;
+  for(let n=1;n<=how.substeps;n++) substep(p,state,surface,time,how,60/how.rate/how.substeps,n===how.substeps);
+}
+// h: length of the step in sixtieths of a second.
+function substep(p,state,surface,time,{kind,passes},h,contact){
+  const {wind,stiffness}=state.settings,xpbd=kind==='xpbd';
   const strand=p.bone==='head',scale=state.body.width,fabric=p.fabric;
   const force=p.gravity.set(0,-1,0).transformDirection(p.inverse).multiplyScalar(scale*.006);
   force.x+=scale*.00005*wind*Math.sin(time*4);
   force.z-=scale*.00004*wind*(1+.4*Math.cos(time*7));
+  force.multiplyScalar(h*h);
+  const keep=(fabric?1-fabric.damping:.965)**h,home=((strand ? .035:.003)+stiffness*(strand ? .001:.00015))*h*h;
   for(let i=0;i<p.points.length;i++){
     if(p.fixed[i]) continue;
     const v=p.points[i],old=p.previous[i];
-    const velocity=p.tmp.subVectors(v,old).multiplyScalar(fabric?1-fabric.damping:.965).clampLength(0,scale*.15);
+    const velocity=p.tmp.subVectors(v,old).multiplyScalar(keep).clampLength(0,scale*.15*h);
     old.copy(v);
-    v.add(velocity).add(force).lerp(p.rest[i],(strand ? .035:.003)+stiffness*(strand ? .001:.00015));
+    v.add(velocity).add(force).lerp(p.rest[i],home);
   }
-  for(let pass=0;pass<4;pass++){
-    for(const {i,j,length,weight,bend} of p.links){
+  if(xpbd) for(const link of p.links) link.load=0;
+  for(let pass=0;pass<passes;pass++){
+    for(const link of p.links){
+      const {i,j,length,weight,bend}=link;
       if(p.fixed[i]&&p.fixed[j]) continue;
       const a=p.points[i],b=p.points[j],d=p.tmp.subVectors(b,a),dist=d.length();
       if(dist<1e-10) continue;
-      d.multiplyScalar((1-length/dist)*weight*(fabric?(bend?fabric.bend*2:fabric.stretch):1)*(p.fixed[i]||p.fixed[j]?1:.5));
+      const share=weight*(fabric?(bend?fabric.bend*2:fabric.stretch):1),free=p.fixed[i]||p.fixed[j]?1:2;
+      if(xpbd){
+        const soft=(link.soft??=compliance(share))/(h*h),pull=(length-dist-soft*link.load)/(free+soft);
+        link.load+=pull;d.multiplyScalar(-pull/dist);
+      }else d.multiplyScalar((1-length/dist)*share/free);
       if(!p.fixed[i]) a.add(d);
       if(!p.fixed[j]) b.sub(d);
     }
-    if(pass===3&&p.selfContact){
+    const last=pass===passes-1&&contact;
+    if(last&&p.selfContact){
       const buffer=p.contactPositions;
       for(let i=0;i<p.points.length;i++) p.points[i].toArray(buffer,i*3);
       if(p.selfContact(buffer,fabric.thickness*2*scale/.46))
@@ -275,13 +318,16 @@ function step(p,state,surface,time){
     }
     // One exact contact pass at the end of the constraint solve. The proxy still
     // runs its original four passes on static or over-budget bodies.
-    if(!surface||pass===3) for(let i=0;i<p.points.length;i++) if(!p.fixed[i]){
+    if(!surface||last) for(let i=0;i<p.points.length;i++) if(!p.fixed[i]){
       const v=p.points[i];
       if(surface){
         const hit=p.contact.copy(v).applyMatrix4(p.toBody);
         const previous=p.priorContact.copy(p.previous[i]).applyMatrix4(p.toBody);
-        if(surface.project(hit,fabric?fabric.thickness*scale/.46:scale*.035,scale*.65,previous)){
-          v.copy(hit).applyMatrix4(p.fromBody);
+        if(surface.project(hit,fabric?fabric.thickness*scale/.46:scale*.035,scale*.65,previous,p.away)){
+          hit.applyMatrix4(p.fromBody);
+          // Being pushed out must not throw a point: in short steps that push would be a great speed.
+          if(fabric) p.previous[i].add(hit).sub(v);
+          v.copy(hit);
           if(fabric) p.previous[i].lerp(v,fabric.friction);
         }
       }else{
@@ -293,9 +339,10 @@ function step(p,state,surface,time){
 
 export function advance(mesh,state,elapsed,playing){
   syncBodyPose(mesh);
+  const rate=state.solver?.rate??60;
   state.accumulator=playing?Math.min(.05,state.accumulator+elapsed):0;
-  const steps=Math.floor(state.accumulator*60);
-  state.accumulator-=steps/60;
+  const steps=Math.floor(state.accumulator*rate+1e-9);
+  state.accumulator-=steps/rate;
   let surface;
   if(steps){
     if(state.bodyCollider?.refresh()) surface=state.bodyCollider;
@@ -313,14 +360,15 @@ export function advance(mesh,state,elapsed,playing){
       if(surface){
         p.toBody.copy(p.mesh.matrix);
         p.fromBody.copy(p.toBody).invert();
+        if(p.bone==='chest'&&!state.body.quad) p.away=(p.away??vec()).set(0,0,-1).transformDirection(p.toBody);
       }
       // Sample wind at each fixed substep, even when a display frame groups several.
-      for(let n=0;n<steps;n++) step(p,state,surface,state.time+n/60);
+      for(let n=0;n<steps;n++) step(p,state,surface,state.time+n/rate);
       write(p);
     }
     if(steps||!playing) p.last.copy(p.frame);
   }
-  state.time+=steps/60;
+  state.time+=steps/rate;
 }
 
 // Render from rest without losing a paused simulation or its velocity.

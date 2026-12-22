@@ -95,13 +95,18 @@ def reduce(a, triangles):
         subprocess.check_call(['node', HERE + '/simplify-wear.mjs', f, g]); return take(a, whole(a, np.array(json.load(open(g))).reshape(-1, 3)))
 
 
+def rims(side):
+    """Edges that need a rim. Where a collar meets a shirt three sheets share a line, so edges are counted against their opposites."""
+    return [x for (i, j), e in side.items() for x in e[len(side.get((j, i), ())):]]
+
+
 def solid(a, thickness):
     """A closed shell: the cloth, the same cloth a little further in, and a rim around every opening."""
     w = welded(a['p'], a['t']); n = normals(a['p'], a['t'], w); t, c = a['t'], len(a['p'])
     side = {}
     for f in t:
         for k in range(3): side.setdefault((w[f[k]], w[f[(k + 1) % 3]]), []).append((f[k], f[(k + 1) % 3]))
-    rim = [e[0] for (i, j), e in side.items() if (j, i) not in side]
+    rim = rims(side)
     inner = {**a, 'd': a['d'] - n * thickness, 'p': a['p'] - n * thickness}
     out = {**a, **{k: np.concatenate([a[k], inner[k]]) for k in ('p', 'pin', 'w', 'uv', 'd')}}
     out['t'] = np.concatenate([t, t[:, [0, 2, 1]] + c] + [np.array([[i, i + c, j], [j, i + c, j + c]]) for i, j in rim]); out['rim'] = len(rim); return out
@@ -110,7 +115,7 @@ def solid(a, thickness):
 def closed(a):
     """Open edges, repeated edges."""
     w = welded(a['p'], a['t']); t = w[a['t']]; e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); u, n = np.unique(e, axis=0, return_counts=True)
-    have = set(map(tuple, u.tolist())); return sum((j, i) not in have for i, j in have), int((n > 1).sum())
+    have = dict(zip(map(tuple, u.tolist()), n.tolist())); return sum(max(0, c - have.get((j, i), 0)) for (i, j), c in have.items()), int((n > 1).sum())
 
 
 def crop(a, image, size):
@@ -141,7 +146,7 @@ def inner_shell(a, thickness, share=.4):
     w = welded(a['p'], a['t']); n = normals(a['p'], a['t'], w); t, c = a['t'], len(a['p']); side = {}
     for f in t:
         for k in range(3): side.setdefault((w[f[k]], w[f[(k + 1) % 3]]), []).append((f[k], f[(k + 1) % 3]))
-    rim = [e[0] for (i, j), e in side.items() if (j, i) not in side]
+    rim = rims(side)
     inner = t[:, [0, 2, 1]]
     with tempfile.TemporaryDirectory() as tmp:
         f, g = tmp + '/in.json', tmp + '/out.json'

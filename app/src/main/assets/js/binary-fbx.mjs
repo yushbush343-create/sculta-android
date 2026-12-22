@@ -17,6 +17,12 @@ function transform(key,v){
   return new T.Euler().setFromQuaternion(new T.Quaternion().fromArray(v).normalize(),'ZYX')
     .toArray().slice(0,3).map(T.MathUtils.radToDeg);
 }
+// Two sets of angles give the same turn. This takes the one that lies closer to the key before, so the curve between them does not spin.
+function nearest(before,e){
+  const [a,b]=[e,[e[0]+180,180-e[1],e[2]+180]].map(v=>v.map((x,i)=>x+360*Math.round((before[i]-x)/360))),far=v=>v.reduce((s,x,i)=>s+Math.abs(x-before[i]),0);
+  return far(b)<far(a)?b:a;
+}
+const angles=e=>new T.Quaternion().setFromEuler(new T.Euler(...e.map(T.MathUtils.degToRad),'ZYX'));
 const channels={position:'Lcl Translation',quaternion:'Lcl Rotation',scale:'Lcl Scaling'};
 function model(obj){
   return [field('Version',int(232)),props(...Object.entries(channels).map(([k,name])=>
@@ -266,11 +272,20 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
         byTick.set(ticks(time),time);
       }
       for(const time of track.times) byTick.set(ticks(time),time);
-      samples+=byTick.size*count;
+      const entries=[...byTick].sort((a,b)=>a[1]-b[1]).map(([tick,time])=>({tick,time,value:transform(key,interp.evaluate(time))}));
+      if(key==='quaternion'&&track.getInterpolation()!==T.InterpolateDiscrete){
+        const q=new T.Quaternion();
+        for(let i=1;i<entries.length;i++){
+          const a=entries[i-1],b=entries[i];b.value=nearest(a.value,b.value);
+          // Near the pole 30 keys a second are too few for angles. Halve the step where the curve would leave the real turn.
+          const time=(a.time+b.time)/2;if(b.time-a.time<1/1000) continue;
+          if(angles(a.value.map((v,c)=>(v+b.value[c])/2)).angleTo(q.fromArray(interp.evaluate(time)).normalize())>.005){entries.splice(i,0,{tick:ticks(time),time,value:transform(key,q.toArray())});i--;}
+        }
+      }
+      samples+=entries.length*count;
       if(samples>180000) throw Error('Shorten the animation or export one clip.');
-      const entries=[...byTick].sort((a,b)=>a[1]-b[1]);
-      const values=entries.map(([,time])=>transform(key,interp.evaluate(time)));
-      const keyTime=BigInt64Array.from(entries,([tick])=>tick);
+      const values=entries.map(e=>e.value);
+      const keyTime=BigInt64Array.from(entries,e=>e.tick);
       const makeNode=(name,propsByChannel,parent,property)=>{
         const node=add('AnimationCurveNode',name,'',[props(...propsByChannel)],'AnimCurveNode');
         link(node,layer);link(node,parent,property);
@@ -279,7 +294,6 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
       const makeCurve=(node,i,property,factor=1)=>{
         const data=Float32Array.from(values,v=>v[i]*factor);
         if(!data.every(Number.isFinite)) throw Error('Invalid FBX animation values.');
-        if(key==='quaternion') for(let j=1;j<data.length;j++) data[j]+=360*Math.round((data[j-1]-data[j])/360);
         const curve=add('AnimationCurve','','',[field('Default',data[0]),field('KeyVer',int(4008)),
           field('KeyTime',keyTime),field('KeyValueFloat',data),
           field('KeyAttrFlags',new Int32Array([track.getInterpolation()===T.InterpolateDiscrete?2:4])),

@@ -72,3 +72,19 @@ test('binary FBX writes relative and absolute blend shapes with packed or indexe
   assert.throws(()=>binaryFbx(m,[]),/shape deltas/);
  }
 });
+
+test('binary FBX turns stay true between keys when a bone swings past a right angle',()=>{
+ const m=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial()),N=12,times=Array.from({length:N+1},(_,k)=>k/30);
+ // Past 90 degrees about Y, and right through the pole where X and Z change places.
+ for(const [x,z] of [[.4,-.3],[.02,.01],[0,0]]){
+  const values=times.flatMap((_,k)=>new T.Quaternion().setFromEuler(new T.Euler(x+.02*k,T.MathUtils.degToRad(43+100*k/N),z)).toArray());
+  const track=new T.QuaternionKeyframeTrack(m.uuid+'.quaternion',times,values),raw=Buffer.from(binaryFbx(m,[new T.AnimationClip('Swing',N/30,[track])]));
+  const read=(name,size,get)=>{const out=[];let at=0;const key=Buffer.from(name);while((at=raw.indexOf(key,at))!==-1){const i=at+key.length,count=raw.readUInt32LE(i+1);out.push(Array.from({length:count},(_,n)=>get(i+13+n*size)));at=i;}return out;};
+  const ticks=read('KeyTime',8,i=>Number(raw.readBigInt64LE(i))/46186158000),curves=read('KeyValueFloat',4,i=>raw.readFloatLE(i));
+  assert.equal(curves.length,3);
+  const at=(c,t)=>{const T_=ticks[c];let k=1;while(k<T_.length-1&&T_[k]<t) k++;const s=(t-T_[k-1])/(T_[k]-T_[k-1]);return T.MathUtils.degToRad(curves[c][k-1]+(curves[c][k]-curves[c][k-1])*s);};
+  const true_=track.createInterpolant();let worst=0;
+  for(let t=0;t<N/30;t+=1/240) worst=Math.max(worst,new T.Quaternion().setFromEuler(new T.Euler(at(0,t),at(1,t),at(2,t),'ZYX')).angleTo(new T.Quaternion().fromArray(true_.evaluate(t))));
+  assert.ok(worst<T.MathUtils.degToRad(.6),`off by ${T.MathUtils.radToDeg(worst).toFixed(1)} degrees`);
+ }
+});

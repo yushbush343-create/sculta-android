@@ -2,7 +2,7 @@ import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';
-import {outfit,fit,advance,detach,reset,defaults,resolveCollision} from '../app/src/main/assets/js/wardrobe.mjs';
+import {outfit,fit,advance,detach,reset,defaults,resolveCollision,SOLVER} from '../app/src/main/assets/js/wardrobe.mjs';
 import {Vector3} from '../app/src/main/assets/vendor/three/build/three.module.js';
 test('ellipsoid collision projects out and leaves exterior alone',()=>{
  const center=new Vector3(),radius=new Vector3(1,2,1);
@@ -228,4 +228,32 @@ test('cloth that crosses a thin limb in one step stays on its entry side',async(
  assert.ok(p.z<-.017);
  const missed=new T.Vector3(.14,0,.03);
  assert.equal(collider.project(missed,.005,.2,new T.Vector3(.14,0,-.03)),false);
+});
+
+// A generated person hides the skin below the clothes, which used to leave the cape with a few scraps of skin to land on.
+test('a cape hangs and moves on a dressed person without tearing, sinking in or catching',async()=>{
+ const {readWear}=await import('./human-base.mjs'),{loadWear,wearNeeds}=await import('../app/src/main/assets/js/human.mjs');
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs'),{clipPose,surfaceOf}=await import('../app/src/main/assets/js/springs.mjs');
+ for(const [bodyType,wear] of [['average',['tee','jeans']],['heavy',['jacket','jeans']]]){
+  const spec={name:'P',base:'human',bodyType,detail:'light',surface:512,rig:'light',heightMeters:1.75,hair:{seed:1,id:'hair-crop'},wear:wear.map(id=>({id}))};await loadWear(wearNeeds(spec),async id=>readWear(id));
+  const {root,clips:[walk]}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter(spec)),{preset:'walk'})),body=root.getObjectByName('Body'),move=clipPose(root,walk);
+  assert.ok(body.userData.scultaCovered.length>0);root.updateMatrixWorld(true);
+  const state=fit(body,{...defaults,hair:'none',fabric:'cotton',wind:25}),[p]=state.parts,surface=surfaceOf([body,...root.children.filter(m=>m.userData.scultaWear&&m.userData.scultaWear.kind!=='hair')]),v=new Vector3();
+  const stretch=()=>p.links.filter(l=>l.weight===1).map(l=>p.points[l.i].distanceTo(p.points[l.j])/l.length-1).sort((a,b)=>a-b),under=()=>{root.updateMatrixWorld(true);const gap=surface.at();return p.points.filter(q=>gap(...v.copy(q).applyMatrix4(p.mesh.matrixWorld).toArray())<-.004).length/p.points.length;};
+  assert.ok(under()<.02,`starts ${(100*under()).toFixed(1)}% inside`);
+  for(let i=0;i<120;i++) advance(body,state,1/60,true);
+  let s=stretch();assert.ok(s.at(-1)<.12,`hangs stretched by ${(100*s.at(-1)).toFixed(0)}%`);
+  reset(body,state);let high=0,most=0,deep=0;
+  for(let i=0;i<260;i++){move((i/60)%walk.duration);root.updateMatrixWorld(true);advance(body,state,1/60,true);if(i<60) continue;s=stretch();high=Math.max(high,s[Math.floor(.95*s.length)]);most=Math.max(most,s.at(-1));if(i%9===0) deep=Math.max(deep,under());}
+  assert.equal(state.collisionMode,'skinned');assert.ok(high<.1&&most<.6&&deep<.03,`${bodyType}: 95% under ${(100*high).toFixed(1)}%, most ${(100*most).toFixed(0)}%, ${(100*deep).toFixed(1)}% inside`);
+ }
+});
+
+test('a fabric keeps its length whatever the frame rate, which the old solver could not',async()=>{
+ const mesh=baseMesh({kind:'human'}),hem=solver=>{const state=fit(mesh,{...defaults,hair:'none',fabric:'cotton',wind:0});state.solver=solver;const [p]=state.parts;for(let i=0;i<3*solver.rate;i++) advance(mesh,state,1/solver.rate,true);return Math.min(...p.points.map(v=>v.y));};
+ const spread=l=>Math.max(...l)-Math.min(...l);
+ const now=spread([30,60,120].map(rate=>hem({kind:'xpbd',rate,substeps:240/rate,passes:1}))),before=spread([30,60,120].map(rate=>hem({kind:'pbd',rate,substeps:1,passes:4})));
+ assert.ok(now<.1*before,`hem moves by ${now} m, before ${before} m`);
+ assert.equal(SOLVER.kind,'xpbd');
 });

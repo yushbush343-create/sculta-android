@@ -66,7 +66,9 @@ export function bindOriginalCharacter(createScene, notify, selection=()=>null) {
     }
     const mapped=inputs.surface.value!=='0',grown=mapped&&inputs.hair.value==='strands';
     el('strands').hidden=!grown;el('locks').hidden=Boolean(inputs.hair.value)&&(mapped||inputs.hair.value!=='strands');el('beard-panel').hidden=!mapped;
-    el('comb').hidden=!grown&&!(mapped&&['beard','moustache','sideburns'].some(k=>inputs[k].valueAsNumber));
+    const bearded=['beard','moustache','sideburns'].some(k=>inputs[k].valueAsNumber);
+    for(const id of ['beard-length','beard-curl']) inputs[id].parentElement.hidden=!bearded;
+    el('comb').hidden=!grown&&!(mapped&&bearded);
     el('atlas-row').hidden=mapped;
     for(const c of CONTROLS) if(['skin','eyes'].includes(c.section)&&!['surface','skin','base-layer','iris'].includes(c.id)) inputs[c.id].parentElement.hidden=!mapped;
     for(const id of ['figure','muscle','weight','age']) inputs[id].disabled=body.value==='child';

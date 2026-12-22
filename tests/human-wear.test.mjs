@@ -14,10 +14,11 @@ export function outfit(extra){const s=spec(extra),shape=shapePoints(s),body=buil
 const at=(p,i)=>new T.Vector3(p[3*i],p[3*i+1],p[3*i+2]);
 
 function solid(part,label){
-  const weld=new Map(),id=[...Array(part.positions.length/3).keys()].map(i=>{const k=[0,1,2].map(c=>Math.round(part.positions[3*i+c]*1e6)).join();if(!weld.has(k)) weld.set(k,weld.size);return weld.get(k);}),edges=new Set();
-  for(let i=0;i<part.indices.length;i+=3) for(let k=0;k<3;k++) edges.add(id[part.indices[i+k]]+'>'+id[part.indices[i+(k+1)%3]]);
-  let open=0;for(const e of edges){const [a,b]=e.split('>');if(a!==b&&!edges.has(b+'>'+a)) open++;}
-  assert.ok(open<=2,`${label} has ${open} open edges`);
+  const weld=new Map(),id=[...Array(part.positions.length/3).keys()].map(i=>{const k=[0,1,2].map(c=>Math.round(part.positions[3*i+c]*1e6)).join();if(!weld.has(k)) weld.set(k,weld.size);return weld.get(k);}),edges=new Map();
+  for(let i=0;i<part.indices.length;i+=3) for(let k=0;k<3;k++){const e=id[part.indices[i+k]]+'>'+id[part.indices[i+(k+1)%3]];edges.set(e,(edges.get(e)??0)+1);}
+  // Three sheets can share a line at a collar, so each side of an edge must have as many faces as the other.
+  let open=0;for(const [e,n] of edges){const [a,b]=e.split('>');if(a!==b) open+=Math.max(0,n-(edges.get(b+'>'+a)??0));}
+  assert.equal(open,0,`${label} has ${open} open edges`);
 }
 // Share of outer cloth points more than 2 mm straight under visible skin. Beside the edge of left-out skin there is nothing to be under.
 export function poke({parts,body,hidden},only){

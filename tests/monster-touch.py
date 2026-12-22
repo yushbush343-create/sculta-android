@@ -22,10 +22,13 @@ with sync_playwright() as p:
     page.evaluate("window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b,completeMcpRequest:(id,r)=>window.mcp=r}")
     page.select_option('#workspace', 'animate')
     page.tap('#monster summary')
+    page.evaluate("""async()=>{const {ScultaViewport}=await import('./js/viewport.mjs'),original=ScultaViewport.prototype.setSelection;
+      ScultaViewport.prototype.setSelection=function(...a){window.testView=this;return original.apply(this,a);};}""")
 
-    def export(kind):
+    def export(kind, clip=None):
         page.evaluate('window.bytes=null')
         page.select_option('#export-format', kind)
+        if clip: page.select_option('#studio-clip', clip)
         page.tap('#export-button')
         page.wait_for_function("()=>!!window.bytes||document.querySelector('#export-report').textContent.includes('Fix')")
         return base64.b64decode(page.evaluate('window.bytes'))
@@ -45,6 +48,23 @@ with sync_playwright() as p:
         canvas.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
         page.wait_for_timeout(500)
         canvas.screenshot(path=str(out / f'monster-{kind}.png'))
+        # The second clip travels. It names the speed a game needs, plays, and leaves the app as Blender must find it.
+        travel = 'Glide' if kind in ('Faceless', 'Spectre') else 'Walk'
+        page.select_option('#export-format', 'roblox'); assert page.locator('#studio-clip').input_value() == 'Idle' and 'Only Idle will export' in page.inner_text('#export-report')
+        label = page.locator('#imported-clip option').nth(1).inner_text()
+        assert travel in label and 'WalkSpeed' in label, label
+        page.select_option('#imported-clip', '1')
+        page.tap('#animation-play')
+        page.wait_for_function("()=>Number(document.querySelector('#animation-time').value)>.2")
+        page.tap('#animation-stop')
+        played = page.evaluate('''async()=>{const {Vector3}=await import('./vendor/three/build/three.module.js');const v=window.testView,out={},end=v.importedAction.getClip().duration;
+          for(const t of [0,1/6,1/3,1/2,2/3,5/6].filter(t=>t<end)){v.seekAnimation(t);v.modelRoot.updateMatrixWorld(true);
+            v.modelRoot.traverse(m=>{if(!m.isSkinnedMesh) return;m.skeleton.update();const p=m.geometry.attributes.position,q=new Vector3(),step=Math.ceil(p.count/300);
+              (out[m.name]??={})[t]=Array.from({length:Math.floor(p.count/step)},(_,i)=>{m.applyBoneTransform(i*step,q.fromBufferAttribute(p,i*step));return q.applyMatrix4(m.matrixWorld).toArray().map(x=>+x.toFixed(6));});});}
+          v.seekAnimation(0);return out;}''')
+        (out / f'monster-{kind}-walk.json').write_text(json.dumps(played))
+        for fmt, ext in [('roblox', 'glb'), ('binaryfbx', 'fbx')]:
+            (out / f'monster-{kind}-walk.{ext}').write_bytes(export(fmt, travel))
         page.select_option('#rig-bone', 'LeftForearm')
         page.tap('#rig-keyframe')
         page.fill('#animation-time', '1')
@@ -56,8 +76,9 @@ with sync_playwright() as p:
         page.evaluate("b=>window.onNativeImport('Monster.scultaproject','',b)", base64.b64encode(saved).decode())
         page.wait_for_selector('#rig-bone:enabled')
         assert page.locator('#rig-bone option[value=Head]').count() == 1
+        assert page.locator('#imported-clip option').nth(1).inner_text() == label
         for fmt, ext in [('roblox', 'glb'), ('binaryfbx', 'fbx')]:
-            (out / f'monster-{kind}.{ext}').write_bytes(export(fmt))
+            (out / f'monster-{kind}.{ext}').write_bytes(export(fmt, 'Timeline'))
     page.evaluate("()=>{const e=document.querySelector('#mcp-access');e.value='review';e.dispatchEvent(new Event('change'));}")
     page.evaluate("a=>{window.mcp=null;window.__scultaMcpDispatch('sculta_monster',a,'1');}", {'kind': 'Crawler', 'size': 80, 'bulk': 90, 'detail': 'game', 'skin': '#778877'})
     page.wait_for_selector('#mcp-review[open]')
@@ -65,6 +86,7 @@ with sync_playwright() as p:
     page.wait_for_function('()=>!!window.mcp')
     reply = json.loads(page.evaluate('window.mcp'))
     assert reply['ok'] and reply['result']['name'] == 'Crawler', reply
+    assert [c['name'] for c in reply['result']['clips']] == ['Idle', 'Walk', 'Run', 'Attack'] and reply['result']['clips'][2]['speed'] > reply['result']['clips'][1]['speed'], reply
     assert not errors, errors
     browser.close()
     print('PASS')

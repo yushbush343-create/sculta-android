@@ -64,6 +64,7 @@ with sync_playwright() as p:
     page.tap('#acting-bake')
     print(page.inner_text('#acting-guide'),flush=True)
     assert 'Voice 1' in page.inner_text('#acting-guide')
+    page.tap('#acting-clear'); print(page.inner_text('#acting-guide'),flush=True); assert 'Voice 1' not in page.inner_text('#acting-guide')
     page.fill('#animation-time','0.5')
     assert int(page.input_value('#acting-weight-5'))>80
     page.tap('#animation-play')

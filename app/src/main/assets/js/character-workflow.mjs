@@ -3,6 +3,8 @@ import {bodyMuscles,muscleBulk,paintMuscles} from './muscles.mjs';
 import {humanHair} from './human-hair.mjs';
 import {dressHuman,pressHair,tear} from './human-wear.mjs';
 import {growHair,growsHair,hairParts} from './strands.mjs';
+import {looseParts} from './chains.mjs';
+import {personWalk} from './gait.mjs';
 import {copySpec} from './character-recipe.mjs';
 import { skinMaterial, hexToLinearRgb } from './character-materials.mjs';
 import { HUMANOID, validateSkeleton } from './autorig.mjs';
@@ -68,12 +70,16 @@ export function createCharacter(spec = {}) {
     human.influences = paintMuscles({ ...human.body, influences: human.influences }, muscles);
     for (const part of [...worn, ...grown.filter(p => p.name === 'Body_hair')]) part.influences = paintMuscles(part, muscles);
   }
+  // Long hair and skirts hang on bones of their own.
+  let loose = [];
+  if (s.swing !== undefined && !(s.swing >= 0 && s.swing <= 1)) throw new RangeError('Swing must be from 0 to 1.');
+  if (s.swing) loose = looseParts({ hair, guides: own && hair ? strands.strands.filter(g => g.region === 'scalp' && g.index < 120).flatMap(g => [...g.points]) : null, worn, head: human.head, joints: human.joints, swing: s.swing, first: boneNames(s.rig ?? 'light').length + muscles.length });
   const cloth = worn.map(part => ({ ...part, material: { name: part.name, color: [1, 1, 1], roughness: part.kind === 'shoes' ? .5 : .86, metallic: 0, ...(part.item.damage ? { cutout: .5 } : {}) },
     texture: { ...part.texture, ...(part.item.damage || part.item.dirt ? { finish: (map, width) => tear(map, width, { damage: part.item.damage, dirt: part.item.dirt, seed: s.hair.seed }) } : {}) } }));
   return {
     // Saved geometry, not the recipe, remains authoritative on reopen.
     spec: s, marks: human.marks, materials, groom: group, ...(strands ? { strands } : {}), facePoints: human.facePoints,
-    fitted: { joints: human.joints, influences: human.influences, ...(human.bones ? { bones: human.bones } : {}), ...(muscles.length ? { muscles: muscles.map(({ def, place }) => ({ ...def, rest: place.map((v, c) => v - human.bones[def.parent][c]) })) } : {}) },
+    fitted: { joints: human.joints, influences: human.influences, ...(human.bones ? { bones: human.bones } : {}), ...(muscles.length ? { muscles: muscles.map(({ def, place }) => ({ ...def, rest: place.map((v, c) => v - human.bones[def.parent][c]) })) } : {}), ...(loose.length ? { loose } : {}) },
     meshes: [{ ...human.body, hidden }, hair, human.eyes, human.teeth, human.lashes].map((mesh, i) => mesh && { ...mesh, ...parts[i] }).filter(Boolean).concat(grown, cloth)
   };
 }
@@ -95,6 +101,11 @@ export function rigCharacter(character, { joints } = {}) {
       return { ...def, rest: here.map((v, c) => v - at[def.parent][c]) };
     }).concat(character.fitted.muscles ?? []) };
   }
+  const { loose } = character.fitted, home = full ?? character.fitted.joints;
+  if (loose) extra.springs = loose.map(({ name, parent, joints: p, swing, gravity, next }) => {
+    const step = p.slice(1).map((v, i) => v.map((x, c) => x - p[i][c]));
+    return { ids: step.map((_, i) => `${name}_${i + 1}`), parent, rest: [p[0].map((v, c) => v - home[parent][c]), ...step.slice(0, -1)], tip: step.at(-1), swing, gravity, ...(next === undefined ? {} : { next }) };
+  });
   const rig = createRig(bones.map(([id, parentId]) => ({ id, name: id, parentId, position: at[id].map((v, i) => v - (parentId ? at[parentId][i] : 0)) })));
   return { ...character, rig, ...extra, joints: fit, influences: character.fitted.influences };
 }
@@ -106,7 +117,8 @@ const rot = (axis, angle) => [axis[0] * Math.sin(angle / 2), axis[1] * Math.sin(
 // A two second wave: the left arm lifts and the forearm swings. Bone ids come from the rig, not from a fixed list.
 export function animateCharacter(character,{name,duration,preset='wave'}={}){
   if (!character.rig) throw new Error('Rig the character before animating it.');
-  if(!['wave','breathing-idle'].includes(preset))throw Error('Unknown sample motion.');
+  if(!['wave','breathing-idle','walk'].includes(preset))throw Error('Unknown sample motion.');
+  if(preset==='walk') return walking(character,name??'walk');
   if(duration===undefined)duration=preset==='breathing-idle'?3.6:2;
   if(!Number.isFinite(duration)||duration<=0)throw new RangeError('Duration must be positive.');
   name??=preset==='breathing-idle'?'breathing idle':'wave';
@@ -135,6 +147,16 @@ export function animateCharacter(character,{name,duration,preset='wave'}={}){
   const swing = createEditableTrack('elbow.L', [key('elbow.L', 0, 0), key('elbow.L', duration * .4, .5), key('elbow.L', duration * .6, -.5), key('elbow.L', duration, 0)]);
   const easedLift = [0, duration * .75].reduce((t, time) => setKeyCurve(t, time, 'easeInOut'), lift);
   return { ...character, clip: createClip(name, [easedLift, swing]) };
+}
+
+// A walk in place. The feet move back at motion.speed metres per second while they stand.
+function walking(character,name){
+  const {positions:p}=character.meshes[0],H=character.marks.height,at={},joints=character.rig.bones.map(b=>{const up=b.parentId?at[b.parentId]:[0,0,0];at[b.id]=b.restTransform.position.map((v,c)=>v+up[c]);return [b.id,b.parentId,at[b.id]];});
+  let heel=null,toe=null;
+  for(let i=0;i<p.length;i+=3) if(p[i]>0&&p[i+1]<.012*H){if(!heel||p[i+2]<heel[2]) heel=[p[i],p[i+1],p[i+2]];if(!toe||p[i+2]>toe[2]) toe=[p[i],p[i+1],p[i+2]];}
+  const made=personWalk(joints,{heel,toe},H),rest=id=>character.rig.bones[character.rig.boneIndexById.get(id)].restTransform,root=joints[0][0];
+  const tracks=joints.map(([id])=>id).filter(id=>made.turns.has(id)||id===root).map(id=>createEditableTrack(id,made.times.map((time,k)=>({time,transform:{position:id===root?made.places[k].toArray():rest(id).position,quaternion:(made.turns.get(id)?.[k].toArray())??[0,0,0,1],scale:rest(id).scale}}))));
+  return {...character,clip:createClip(name,tracks),motion:{speed:made.speed}};
 }
 
 export function poseAt(character, time) {
@@ -224,7 +246,7 @@ export function saveCharacter(character) {
   if (!character.rig || !character.clip) throw new Error('Rig and animate the character before saving.');
   const doc = {
     format: FORMAT, version: VERSION, spec: character.spec, joints: character.joints, influences: character.influences,
-    ...(character.followers ? { followers: character.followers } : {}),
+    ...(character.followers ? { followers: character.followers } : {}), ...(character.springs ? { springs: character.springs } : {}),
     parts: character.meshes.map(({ name, attachment, material, influences }) => ({ name, attachment, material, influences })),
     facePoints:character.facePoints,
     marks:character.marks,
@@ -256,7 +278,7 @@ export function openCharacter(file) {
   if (!Array.isArray(doc.influences) || doc.influences.length !== meshes[0].positions.length / 3) {
     throw new Error('Saved skin weights do not fit this mesh.');
   }
-  return { spec, marks: doc.marks, materials, meshes, rig, ...(doc.followers ? { followers: doc.followers } : {}), facePoints:doc.facePoints, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
+  return { spec, marks: doc.marks, materials, meshes, rig, ...(doc.followers ? { followers: doc.followers } : {}), ...(doc.springs ? { springs: doc.springs } : {}), facePoints:doc.facePoints, influences: doc.influences, joints: doc.joints, clip: createClip(doc.clip.name, tracks), project };
 }
 
 // ---- export -----------------------------------------------------------------------------------------------------

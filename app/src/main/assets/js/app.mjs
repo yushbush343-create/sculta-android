@@ -453,8 +453,9 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
   if (clips !== listedClips) {
     listedClips = clips;
     picker.parentElement.hidden = !clips?.length;
+    // Clips that travel say how fast, so a game can move the character without sliding feet.
     picker.replaceChildren(...(clips || []).map((clip, index) =>
-      new Option(`${index + 1}. ${clip.name || 'Untitled'} · ${clip.duration.toFixed(2)}s`, index)));
+      new Option(`${index + 1}. ${clip.name || 'Untitled'} · ${clip.duration.toFixed(2)}s${clip.userData.speed > 0 ? ` · WalkSpeed ${(clip.userData.speed / stud).toFixed(1)}` : ''}`, index)));
   }
   picker.disabled = appBusy || !clips || clips.length < 2;
   if (clips?.length && picker.selectedIndex !== viewport.importedClip) picker.selectedIndex = viewport.importedClip;
@@ -759,6 +760,9 @@ function checkExport(show=true) {
   const previous=clip.value;
   clip.replaceChildren(new Option('All clips',''),...(report.animations||[]).map(a=>new Option(a.name,a.name)));
   if([...clip.options].some(o=>o.value===previous)) clip.value=previous;
+  // Studio takes one clip. With ready-made clips only, that is the one on screen; clips made by hand are for the user to choose from.
+  const open=viewport?.importedClips?.[viewport.importedClip]?.name;
+  if(studio&&!clip.value&&open&&report.animations.length>1&&report.animations.length===viewport.importedClips.length){clip.value=open;return checkExport(show);}
   out.textContent=[report.errors.length?'Export blocked':'No blocking errors',
     ...report.errors,...report.rows,...report.warnings.map(w=>'Note · '+w)].join('\n');
   if(report.errors.length) el('preflight').open=true;
@@ -871,10 +875,10 @@ const mcpContext = {
     return {success:true,...result};
   },
   async monster(args) {
-    const {root,animation}=await monster(args);
+    const {root,animation,clips}=await monster(args);
     try{
-      if(!await createBase(root,animation,undefined,true)) throw Error('The monster was not created.');
-      return {success:true,name:root.name,revision:currentRevision,rig:viewport.describeRig()};
+      if(!await createBase(root,animation,clips,true)) throw Error('The monster was not created.');
+      return {success:true,name:root.name,revision:currentRevision,rig:viewport.describeRig(),clips:clips.map(c=>({name:c.name,seconds:c.duration,...c.userData}))};
     }finally{disposeStarter(root);}
   },
   getStatus() {
@@ -1998,7 +2002,7 @@ import {blocky} from './blocky.mjs';
 import {monster} from './monster.mjs';
 import {bindMonster} from './monster-editor.mjs';
 import {bindGarments,dress} from './garment-editor.mjs';
-import {inspectR15} from './r15.mjs';
+import {inspectR15,stud} from './r15.mjs';
 async function createBase(base,animation,clips,reviewed=false){
   if(appBusy||!session) throw Error('Wait for the current build.');
   if(!reviewed&&(viewport?.modelRoot||editor.value.trim())&&!window.confirm('Replace the current scene and script with '+base.name+'? Save your project first to keep it.')) return;
@@ -2012,13 +2016,14 @@ async function createBase(base,animation,clips,reviewed=false){
     const landscape=base.userData.scultaLandscape;
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
-    const filename=patch||landscape||vessel||panels||clips?base.name+'-'+base.uuid+'.glb':
+    const creature=!!base.userData.scultaMonster,person=clips&&!creature;
+    const filename=patch||landscape||vessel||panels||person?base.name+'-'+base.uuid+'.glb':
       [base.name,...Object.values(base.userData.scultaBase??base.userData.scultaBlocky??base.userData.scultaMonster??{scale:base.userData.r15Percent})].join('-').replaceAll('#','')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
     session.tx('reset');
     editor.value=base.name+' = load("'+filename+'")\n';
-    if(clips) el('project-name').value='Original Character';
+    if(person) el('project-name').value='Original Character';
     updateLineCount();
     persistDraft();
     if(patch||landscape||vessel||panels){
@@ -2030,24 +2035,24 @@ async function createBase(base,animation,clips,reviewed=false){
       notify(patch?'Surface ready.':landscape?'Landscape ready.':panels?'Quad cage ready. Select an edge to cut a loop.':'Vessel created. Save a project to keep the shape and recipe.');
       return true;
     }
-    if(clips){
+    if(person){
+      const [{name,duration}]=clips;
       view.selectObject(view.modelRoot.getObjectByName('Body').uuid);
       buildTime.textContent='Original character · REV '+(++currentRevision);
-      inspectorOutput.textContent='Rigged body and hair · wave, 2 seconds';
+      inspectorOutput.textContent='Rigged body and hair · '+name+', '+duration.toFixed(1)+' seconds';
       el('original-character').open=false;
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
-      notify('Character ready. Play the wave, save a Sculta project, or export Binary FBX.');
+      notify('Character ready. Play the '+name+', save a Sculta project, or export Binary FBX.');
       return true;
     }
     if(animation){
-      const creature=!!base.userData.scultaMonster;
       view.selectObject(view.modelRoot.getObjectByName(creature?'Body':'LowerTorso_Geo').uuid);
       buildTime.textContent=(creature?'Monster':'R15 starter')+' · REV '+(++currentRevision);
       inspectorOutput.textContent=base.name+(creature?' · rigged skin, teeth and eyes':' · 15 body parts');
       if(el('preflight').open) checkExport();
       scheduleCheckpoint();
-      notify(base.name+' created. Select a bone to pose the character.');
+      notify(base.name+(creature?' created. Play a clip, or select a bone to pose it.':' created. Select a bone to pose the character.'));
       return true;
     }
     el('rig-kind').value=base.userData.scultaBase.kind==='creature'?'quad':'human';

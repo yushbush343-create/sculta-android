@@ -1,10 +1,36 @@
-import {Box3,Ray,Triangle,Vector3} from '../vendor/three/build/three.module.js';
+import {Box3,Matrix4,Ray,Triangle,Vector3} from '../vendor/three/build/three.module.js';
+import {surfaceOf} from './springs.mjs';
 
 const MAX_TRIANGLES=12000,MAX_VERTICES=18000,MAX_BONES=128,LEAF_SIZE=8;
+
+// A dressed person: clothes hide the skin below them, so the cape rests on skin and clothes taken together as one soft surface.
+export const wornOn=mesh=>(mesh.parent?.children??[]).filter(m=>m.isSkinnedMesh&&m.skeleton===mesh.skeleton&&m.userData.scultaWear&&m.userData.scultaWear.kind!=='hair');
+function dressed(mesh){
+  const worn=wornOn(mesh);
+  if(!worn.length&&!mesh.userData.scultaCovered) return null;
+  const parts=[mesh,...worn],version=()=>parts.map(m=>m.geometry.uuid+m.geometry.attributes.position.version).join(),q=new Vector3(),way=new Vector3(),out=new Vector3(),back=new Matrix4();
+  let made,surface,gap,size=1;
+  return {
+    refresh(){
+      if(made!==version()){surface=surfaceOf(parts);made=version();}
+      for(const bone of mesh.skeleton.bones) bone.updateWorldMatrix(true,false);
+      gap=surface.at();back.copy(mesh.matrixWorld).invert();size=mesh.matrixWorld.getMaxScaleOnAxis();return surface.points>0;
+    },
+    // away: where a cape has room. Without it an arm that swings back would push the cloth into the gap to the trunk. No push is
+    // longer than 15 mm, so the points around can keep up.
+    project(p,padding,range,previous,away){
+      // Cloth is flat between its points and a jacket is not, so it keeps a little more room.
+      padding+=.006;q.copy(p).applyMatrix4(mesh.matrixWorld);const d=gap(q.x,q.y,q.z)/size;if(!(d<padding)) return false;
+      way.set(...gap.up);if(away){out.copy(away).transformDirection(mesh.matrixWorld);if(way.dot(out)<.3) way.copy(out);}
+      p.copy(q.addScaledVector(way,Math.min(.015,padding-d)*size).applyMatrix4(back));return true;
+    }
+  };
+}
 
 // Keep the topology tree across frames. Refit its bounds from the current skinned
 // positions, so queries see the same surface as the viewport even at bent joints.
 export function makeWardrobeCollider(mesh){
+  const own=mesh.isSkinnedMesh&&dressed(mesh);if(own) return own;
   const g=mesh.geometry,{position,skinIndex,skinWeight}=g.attributes;
   let index=g.index,indexVersion=index?.version;
   const triangles=(index?.count??position?.count)/3;

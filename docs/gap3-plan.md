@@ -35,8 +35,8 @@
 | `js/followers.mjs` | Bones that follow other bones: live pose and baked tracks |
 | `js/human-skin.mjs` | Skin, eye, hair and cloth textures |
 | `js/human-wear.mjs` | Fit pinned assets to a body, hide covered skin, damage |
-| `js/spring.mjs` | Secondary motion for hair, cloth, tails, wings |
-| `js/creature-motion.mjs` | Creature clips with planted feet |
+| `js/chains.mjs`, `js/springs.mjs`, `js/contact.mjs` | Bones for hair and skirts, their motion, and the soft surface they rest on |
+| `js/gait.mjs` | Creature clips and the human walk with planted feet |
 
 ## Order and exit checks
 
@@ -47,9 +47,18 @@
 5. **Face (12, 15, 28).** Done 2026-12-22. Gaze with limits, more expressions, bone-driven export for Roblox. Exit: bone face matches the morph face within 1 mm on average.
 6. **Muscle (7, 21).** Done 2026-12-22. Named muscles with origin, insertion and flex, as follower bones. Exit: measured bulge and stretch at five joints.
 7. **Grooming (17, 18, 19).** Done 2026-12-22. Strands on the new scalp, beard, moustache, sideburns, body hair. Exit: roots on the skin, exact replay, save and reopen.
-8. **Motion (20, 26, creatures).** Spring bones, cloth comparison, creature clips. Exit: loops close, planted feet slide under 1% of body length, penetration measured.
-9. **Editor (27).** One organised panel at phone size, touch-tested.
+8. **Motion (20, 26, creatures).** Done 2026-12-23. Spring bones, cloth comparison, creature clips. Exit: loops close, planted feet slide under 1% of body length, penetration measured.
+9. **Editor (27).** Done 2026-12-23. One organised panel at phone size, touch-tested.
 10. **Review and validation (1, 2, 28, 29, 30).** Benchmark library, matched renders, all suites, debug and release APK, status of every phase.
+
+## Handover (2026-12-23): what is left
+
+- **G3.29.** Author several clothed characters and two creatures in the app; matched front, side, rear, wireframe, face, hair, fit and joint views plus clips. `scripts/render-human.py`, `scripts/render-creatures.py` and `scripts/film.py` make them; no picture of an unclothed textured body goes into the repository.
+- Known flaws to fix there: Night nurse has a patchy painted scalp behind the ear under the ponytail and a spot of skin through the tee at the back of the shoulder; Student's knee comes through the skirt hem in a few walking frames; T-shirt shoulders look padded in the T-pose.
+- **G3.28.** One table of what GLB, FBX and Roblox keep and what has to be baked. Facts so far: Roblox plays bones only, one clip per import; "Face on bones" bakes expressions; hair and skirts on bones export as motion; a live cape exports as it hangs; custom shape keys do not play in Roblox; three mapped meshes export without tangents.
+- **G3.30.** All suites once, debug and release build, signer, alignment, launcher and assets. Emulator, phone and Roblox Studio have never been run.
+- Smaller open points: no control brings covered skin back after undressing; the voxel quad cage refuses generated people; forearms touch past about 120 degrees on heavy bodies; creature tails and tentacles do not swing while posing by hand.
+- Suites: `npm run check`; `python3 tests/<name>-touch.py` with `CHROMIUM` set, or with the Chromium that Playwright installs; `tests/person-blender.py`, `tests/person-face-blender.py` and `tests/monster-blender.py` read what the person-generator, walk, person-face and monster touch suites leave in `SCULTA_OUT`.
 
 ## What to watch
 

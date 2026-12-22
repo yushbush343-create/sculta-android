@@ -5,6 +5,7 @@ import { sampleEditable } from './animation-editor.mjs';
 import { binaryFbx } from './binary-fbx.mjs';
 import { bindFollowers, followerTracks } from './followers.mjs';
 import { shownIndices } from './human-wear.mjs';
+import { bakeSprings, clipPose, springTracks } from './springs.mjs';
 
 // Opaque pictures are stored as JPEG, which keeps projects and exports small. Fine skin relief stays lossless.
 function picture(canvas, color, jpeg) {
@@ -84,6 +85,15 @@ export function buildCharacterExport(character, textures = {}) {
     bones.set(id, bone);
   }
   for (const { id, carries = [] } of character.followers ?? []) for (const child of carries) bones.get(id).add(bones.get(child));
+  // Chains of loose parts: hair on the head, skirts on the hips.
+  for (const { ids, parent, rest } of character.springs ?? []) ids.forEach((id, i) => {
+    const bone = new T.Bone();
+    bone.name = bone.userData.scultaBoneId = id;
+    bone.userData.scultaFollower = true;
+    bone.position.fromArray(rest[i]);
+    bones.get(i ? ids[i - 1] : parent).add(bone);
+    bones.set(id, bone);
+  });
   // Studio drops influence on the root bone, so the weighted hips hang under an empty Root at the origin.
   // Appended last so existing skin indices stay valid.
   const rootBone = new T.Bone();
@@ -138,7 +148,13 @@ export function buildCharacterExport(character, textures = {}) {
   }
   const own = new Map(tracks.filter(t => t.name.endsWith('.quaternion')).map(t => [t.name.slice(0, -11), t]));
   tracks.push(...followerTracks(bindFollowers(body), bone => own.get(bone.uuid)));
-  return { root, clips: [new T.AnimationClip(clip.name, clip.duration, tracks)] };
+  const made = new T.AnimationClip(clip.name, clip.duration, tracks);
+  if (character.motion) made.userData = { loop: true, ...character.motion };
+  if (character.springs) {
+    body.userData.scultaSprings = { chains: character.springs };
+    made.tracks.push(...springTracks(bakeSprings(body, clipPose(root, made), clip.duration)));
+  }
+  return { root, clips: [made] };
 }
 
 export function exportCharacterBinaryFbx(character, options) {

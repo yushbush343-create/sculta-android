@@ -1,5 +1,6 @@
 import {prepareHuman} from './human.mjs';
 import {bindFollowers,driveFollowers,validFollowers} from './followers.mjs';
+import {bindSprings,playSprings,settleSprings,validSprings} from './springs.mjs';
 import {splitSkinForGlb} from './character-skin-uv.mjs';
 import {binaryFbx} from './binary-fbx.mjs';
 import {captureProjectMaterialGroups,projectMaterialIds,restoreProjectMaterialGroups} from './project-material-groups.mjs';
@@ -1976,6 +1977,10 @@ export class ScultaViewport {
       if(mesh.userData.scultaFollowers!==undefined&&!(mesh.isSkinnedMesh&&validFollowers(mesh.userData.scultaFollowers,mesh.skeleton.bones))){
         if(project) throw Error('Invalid follower bones.');
         delete mesh.userData.scultaFollowers;
+      }
+      if(mesh.userData.scultaSprings!==undefined&&!(mesh.isSkinnedMesh&&validSprings(mesh.userData.scultaSprings,mesh.skeleton.bones))){
+        if(project) throw Error('Invalid loose bones.');
+        delete mesh.userData.scultaSprings;
       }
       const control=mesh.userData.scultaControl;
       if(!project||typeof control?.end!=='string'||typeof control.ik!=='boolean') delete mesh.userData.scultaControl;
@@ -4026,6 +4031,8 @@ export class ScultaViewport {
   updateRigPose(mesh,state) {
     driveVolume(mesh,state);
     driveFollowers(state.followers);
+    // Hair settles once the hand pauses, because it has to find its way over the shoulders.
+    if(state.springs){clearTimeout(state.settling);state.settling=setTimeout(()=>{if(this.riggedMeshes.get(mesh)!==state||this.animationPlaying) return;settleSprings(mesh,state);mesh.updateMatrixWorld(true);state.skeleton.update();},150);}
     mesh.updateMatrixWorld(true);
     state.skeleton.update();
     state.helper?.updateMatrixWorld(true);
@@ -4133,7 +4140,7 @@ export class ScultaViewport {
       this.riggedMeshes.set(mesh, {
         rig, bones: boneObjects, skeleton: mesh.skeleton, helper,
         tracks: new Map(boneTracks.map((track) => [track.objectId, track])),
-        activeBoneId: rig.rootId, followers: bindFollowers(mesh)
+        activeBoneId: rig.rootId, followers: bindFollowers(mesh), springs: bindSprings(mesh)
       });
     }
     const duration = animationDuration(this.allAnimationTracks());
@@ -4253,26 +4260,36 @@ export class ScultaViewport {
       object.updateMatrixWorld(true);
     }
     for (const [mesh,state] of this.riggedMeshes) {
-      const pose = sampleRigPose(state.rig, [...state.tracks.values()], time);
-      for (const item of pose) {
-        if(!state.tracks.get(item.boneId)?.keyframes.length) continue;
-        const bone = state.bones.get(item.boneId);
-        bone.position.fromArray(item.transform.position);
-        bone.quaternion.fromArray(item.transform.quaternion);
-        if(Number.isFinite(bone.userData.limit)) {
-          const max=THREE.MathUtils.degToRad(bone.userData.limit);
-          const e=bone.rotation;
-          e.set(...[e.x,e.y,e.z].map(v=>THREE.MathUtils.clamp(v,-max,max)));
-        }
-        bone.scale.fromArray(item.transform.scale);
-      }
-      driveVolume(mesh,state);
-      driveFollowers(state.followers);
+      this.poseRig(mesh,state,time);
+      if(state.springs) playSprings(mesh,state,t=>this.poseRig(mesh,state,t),this.springTime(state),time);
       this.modelRoot?.updateMatrixWorld(true);
       state.skeleton.update();
       state.helper?.updateMatrixWorld(true);
     }
     this.selectionBox?.update();
+  }
+
+  // The length of the clip loose parts are worked out for, or nothing without keys.
+  springTime(state) {
+    return [...state.tracks.values()].some(t=>t.keyframes.length>1)?animationDuration(this.allAnimationTracks()):0;
+  }
+
+  poseRig(mesh,state,time) {
+    const pose = sampleRigPose(state.rig, [...state.tracks.values()], time);
+    for (const item of pose) {
+      if(!state.tracks.get(item.boneId)?.keyframes.length) continue;
+      const bone = state.bones.get(item.boneId);
+      bone.position.fromArray(item.transform.position);
+      bone.quaternion.fromArray(item.transform.quaternion);
+      if(Number.isFinite(bone.userData.limit)) {
+        const max=THREE.MathUtils.degToRad(bone.userData.limit);
+        const e=bone.rotation;
+        e.set(...[e.x,e.y,e.z].map(v=>THREE.MathUtils.clamp(v,-max,max)));
+      }
+      bone.scale.fromArray(item.transform.scale);
+    }
+    driveVolume(mesh,state);
+    driveFollowers(state.followers);
   }
 
   playAnimation(loop = true) {
@@ -4370,6 +4387,7 @@ export class ScultaViewport {
         bone.position.fromArray(position);bone.quaternion.fromArray(quaternion);bone.scale.fromArray(scale);
       }
       driveFollowers(state.followers);
+      for(const {bones} of state.springs?.chains??[]) for(const bone of bones) bone.quaternion.identity();
     }
     this.modelRoot.updateMatrixWorld(true);
     try { return await write(); } finally {

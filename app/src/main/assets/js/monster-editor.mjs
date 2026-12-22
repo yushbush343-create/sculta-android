@@ -38,8 +38,8 @@ export function bindMonster(create){
         detail:el('detail').value,skin:el('skin').value,...options()});
       const seconds=((performance.now()-started)/1000).toFixed(1);
       const triangles=made.root.children.reduce((sum,m)=>sum+(m.geometry?.index.count??0)/3,0);
-      if(await create(made.root,made.animation)) report(made.root.name+' ready · '+triangles+' triangles · '+
-        made.animation.rigs[0].bones.length+' bones · built in '+seconds+' s. Select a bone to pose it.');
+      if(await create(made.root,made.animation,made.clips)) report(made.root.name+' ready · '+triangles+' triangles · '+
+        made.animation.rigs[0].bones.length+' bones · clips '+made.clips.map(c=>c.name).join(', ')+' · built in '+seconds+' s. Pick a clip in the animation timeline, or select a bone to pose it.');
       else report('Cancelled. The scene is unchanged.');
     }catch(error){report(error.message);}
     finally{

@@ -50,7 +50,8 @@ export const CONTROLS=[
       share(section,kind+'-loose',`worn.${kind}.loose`,'Looser fit',0,{scale:1}),share(section,kind+'-damage',`worn.${kind}.damage`,'Damage',0,{scale:1}),share(section,kind+'-dirt',`worn.${kind}.dirt`,'Dirt',0,{scale:1})];
   }),
   pick('rig','rig','rig','Skeleton',[['full','Full: collarbones, fingers, toes, jaw, eyes'],['light','Light: 17 joints for crowds']]),
-  share('rig','muscles','muscles','Moving muscles, full skeleton only',0,{max:200})
+  share('rig','muscles','muscles','Moving muscles, full skeleton only',0,{max:200}),
+  share('rig','swing','swing','Loose hair and skirts, on bones of their own',0)
 ];
 export const DEFAULTS=Object.freeze(Object.fromEntries(CONTROLS.map(c=>[c.id,c.type==='select'?String(c.value):c.value])));
 

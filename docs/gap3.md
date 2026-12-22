@@ -29,17 +29,29 @@ Statuses: **verified** (criteria met by the named evidence), **partial** (built,
 | G3.17 Hair | verified | Seeded follicles on scalp zones, density, length, taper, curl, wave and five combings; roots on the skin, counts and length tested |
 | G3.18 Grooming | verified | Twelve brushes, sixteen buttons, used by touch at 390 px; live, replayed, saved and reopened strokes give the same points ([sheet](gap3-evidence/people/brushes.jpg)) |
 | G3.19 Regional hair | verified | Moustache, beard, sideburns, forearms and shins grow and follow the jaw and limbs; 12 brows and 3 lash sets from the artist base ([sheet](gap3-evidence/people/beard.jpg)) |
-| G3.20 Hair motion | untested | |
+| G3.20 Hair motion | verified | Long hair, skirts and dresses on their own bones, moved in the app and baked into clips; penetration, drift, cost and detail levels measured ([film](gap3-evidence/motion/people.mp4)) |
 | G3.21 Muscle motion | verified | Girth and volume measured over elbow, shoulder, hip, knee, ankle and trunk; exported as sliding bones |
 | G3.22 Skin deformation | verified | Ordinary, dual quaternion and half bones compared in gap3-plan.md; shoulder crush cut from 0.98% to 0.16% |
 | G3.23 Correctives | verified | Half, twist, roll and collarbone bones in the app, GLB and FBX |
-| G3.24 Garment construction | partial | 24 pieces with thickness, closed except a two-edge pinhole in the wool trousers; dimension report open |
+| G3.24 Garment construction | verified | 24 pieces, all closed, about 5 mm thick, seams that stay together; sizes and ease in the garment report below |
 | G3.25 Fitting | verified | Under 0.8% of cloth points below visible skin on six bodies; layers, looseness, damage |
-| G3.26 Cloth | partial | Earlier PBD cloth; XPBD comparison open |
-| G3.27 Mobile interface | partial | One panel at 390 px, touch-tested; every tool open |
+| G3.26 Cloth | verified | PBD and XPBD compared over passes, substeps and step length, hanging and walking; the cape now uses XPBD in small steps and rests on clothes and skin |
+| G3.27 Mobile interface | verified | Every character setting moved by touch at 390 px with undo, redo and project reopening; all visible controls of all workspaces reachable; 829 controls used once in four states without an error (section "Every tool under a thumb") |
 | G3.28 Interoperability | partial | GLB and FBX equal the app within 0.001 mm in Blender 5.3.1; Khronos validator 0 errors; expressions convert to bones for Roblox; hair and cloth motion open |
 | G3.29 Production review | partial | [Eight clothed presets](gap3-evidence/people/presets.jpg); matched views and videos open |
 | G3.30 Final validation | partial | Debug build passes; release build and emulator open |
+
+**Creature and stylized checklist** (no phase of its own)
+
+| Requirement | Status | What stands, what is open |
+|---|---|---|
+| Blocky and stylized characters, custom humanoids | verified | Four R15 styles at three sizes pass the R15 rules; auto rig and custom joints for imported bodies |
+| Monsters, ghosts, demons, quadrupeds, spider | verified | Six kinds, nine presets, one closed skin each |
+| Asymmetry, extra limbs, wings, tentacles, claws, horns, tails | verified | Options per creature, repeatable by seed |
+| Articulation and intersections throughout motion | verified | Idle, Walk, Run, Attack, Glide and Fly clips; planted feet slide under 0.9% of body length; at most 1.5% of the skin inside another part in the worst moment ([film](gap3-evidence/motion/creatures.mp4)) |
+| Scars, wounds, wrinkles, damaged and aged clothes, groomed strands, hair cards, presets | verified | Maps for creatures and people, damage and dirt per garment, grown hair as cards |
+| Detailed sculpt to an optimized Roblox mesh, source kept | verified | Voxel and quad retopology with weight transfer; the voxel quad cage still refuses generated people |
+| Benchmark set in Roblox Studio and on the phone | blocked | No Studio or phone here |
 
 ### People with skin, clothes and a full skeleton (2026-12-22)
 
@@ -141,7 +153,105 @@ Faults found on the way and fixed:
 
 Evidence: `npm run check` 1,093/1,093, 50 touch suites in Chromium at 390 × 844 with software rendering (new: `tests/strands-touch.py`), `tests/person-blender.py` and `tests/person-face-blender.py` in Blender 5.3.1 with a bearded person, Khronos validator 0 errors. No Rust changed. Not run: emulator, phone, Roblox Studio.
 
-Open: hair is stiff until phase 20. In three.js a card seen from behind is lit from behind, so short hair on the crown looks dark from low angles; how Roblox lights it is unknown.
+Open: in three.js a card seen from behind is lit from behind, so short hair on the crown looks dark from low angles; how Roblox lights it is unknown.
+
+### Every tool under a thumb (2026-12-23)
+
+Three new touch suites at 390 × 844 for phase 27:
+
+- `tests/person-tools-touch.py` moves all 156 settings of the person generator, each with undo and redo, then presets, random people, preview, hair guides, joints, creating, saving, reopening and loading the settings back.
+- `tests/character-tools-touch.py` does the same for what no suite had moved before: creature proportions, R15 colours, the loose outfit, clothing colour and tears, joint preview, limb goal, skeleton edits, shape keys, clip and curve edits and the pose library.
+- `tests/tool-reach-touch.py` measures every visible control in every workspace, and `tests/every-control-touch.py` uses each one once in four states (a box, single faces, sculpting, a rigged character) and fails on any error, freeze or raw engine message. 829 controls, no failure.
+
+Faults found and fixed: 35 buttons, lists and headings were under 32 px high, one list was 22 px wide, and the slider for loose hair and skirts had no width at all. Beard length and curl showed although they do nothing without a beard.
+
+Open: about 70 controls outside the character tools have no touch run of their own yet. They appear only inside the remesh dialog, UV painting, sculpt layers and regions, and the MCP review.
+
+Evidence: `npm run check` 1,103/1,103, these four suites and 15 others that use the changed files, Android unit tests 6/6 and `assembleDebug` (12.3 MB). The last run of all 51 older suites was before the four garments were baked again and the control sizes changed. Not run: emulator, phone, Roblox Studio.
+
+### Loose parts, walks, creature clips and cloth (2026-12-23)
+
+What changed for the artist:
+
+- **Loose hair and skirts** (Skeleton & motion): long hair, ponytails, braids, skirts and dresses hang on bones of their own, lag behind the body and rest on skin and clothes. They follow the sample clips and keys set by hand, and export as ordinary bone motion.
+- **Walk** as a sample animation for people. The timeline names the WalkSpeed at which the feet do not slide in Roblox.
+- **Every creature comes with clips**: Idle, Walk, Run and Attack, Glide for ghosts, Fly for bat wings. Tails, tentacles and torn hems trail behind.
+- **Capes** fit dressed people. Before, points of the cape caught on scraps of skin that the clothes left uncovered and stretched to more than four times their length.
+
+Films: [people](gap3-evidence/motion/people.mp4), [creatures](gap3-evidence/motion/creatures.mp4). The floor moves at the clip's own speed, so a sliding foot would show. `scripts/film.py` makes them from the JSON beside them.
+
+How it works: loose parts are chains of up to four bones. Each chain is a Verlet chain whose balance under gravity is the modelled shape, so a body at rest is exactly as made. Links are kept off a soft surface built from the moving skin and clothes, and in a skirt the cloth between two chains is kept off too. The motion is worked out for the whole clip and stored as bone turns. Clips for creatures and the human walk are solved with two-bone inverse kinematics: a foot on the ground moves back exactly as fast as the body travels.
+
+| Hair and skirts, `scripts/measure-springs.mjs` | Stiff | Loose |
+|---|---|---|
+| Hair points more than 5 mm deeper than modelled, head shaken ±40° in 1.2 s, seven styles | 0.0 to 16.4% | 0.4 to 1.9% |
+| The same while nodding | 0.1 to 24.1% | 0.0 to 1.4% |
+| The same while walking | 0.0 to 5.9% | 0.1 to 1.8% |
+| Covered skin that comes through a skirt or dress while walking, five cases | 6.8 to 17.6% | 0.9 to 1.6%, worst moment 3.6% |
+| Drift: one cycle against the next | — | under 4 mm, 16 mm for long loose hair; clips close exactly |
+| Cost in Node here | — | 15 to 180 ms per clip once, 8 µs per frame |
+| Detail levels playing the same clip | — | within 6 mm of each other |
+
+Clips worked out separately per detail level can put a lock on the other side of a shoulder, up to 20 cm apart. Use one clip for all levels.
+
+| Clips, `tests/gait.test.mjs` and `scripts/measure-creatures.mjs` | Result |
+|---|---|
+| Slide of a planted foot, four kinds at two sizes, all clips | at most 0.9% of body length |
+| The same, human walk on four bodies | at most 0.6% of height, head bobs under 4 cm |
+| Skin inside another part of the body, 15 creatures, worst moment of any clip | at most 1.5% of points |
+| GLB and FBX in Blender 5.3.1 against the app: a walking person with loose hair and dress, six creatures | 0.001 mm |
+
+| Cape of 323 points, `scripts/measure-cloth.mjs` | Old solver (PBD, 4 passes) | New solver (XPBD, 4 small steps) |
+|---|---|---|
+| Average stretch while hanging, cotton | 2.9% | 0.9% |
+| The same with 1 and 16 passes or steps | 6.7% and 0.9% | 5.2% and 0.1% |
+| At 30 and 120 steps a second, same work per second for XPBD | 6.5% and 0.9% | 0.9% and 0.3% |
+| Average stretch while walking, cotton, silk, denim, leather | 3.3, 4.2, 2.5, 2.3% | 1.1, 1.2, 0.9, 0.7% |
+| Change of speed from frame to frame, a measure of jitter | 1.1 mm | 0.7 mm |
+| Time per frame in Node here, contact included | 2.5 ms | 2.6 to 3.4 ms |
+
+XPBD is the default for every named fabric. Capes saved with the Legacy fabric keep the old solver and look.
+
+Faults found on the way and fixed, each with a test:
+
+- Binary FBX lost the motion of hips that stand exactly above the root when opened in Blender, because Blender ties such a bone to its parent. Upright creatures now keep a millimetre of distance.
+- FBX rotations near a right angle about Y were up to a degree off between keys. Extra keys are added where 30 a second are too few.
+- Three collars and the wool trousers were open inside the cloth. The earlier test only asked whether an edge had any opposite, and at a collar three sheets share a line. It now counts both sides, and the four pieces were baked again.
+
+Evidence: `npm run check` 1,103/1,103, 51 touch suites in Chromium at 390 × 844 with software rendering (new: `tests/walk-touch.py`), Blender 5.3.1 `person-blender.py`, `person-face-blender.py` and `monster-blender.py`, Khronos validator 0 errors on eight files. No Rust changed. Not run: emulator, phone, Roblox Studio.
+
+**Garment report** (phase 24), `scripts/measure-garments.mjs`, on the average man or woman. Seam pairs are points that the texture map splits in two; they share their weights, so no pose can part them. Ease is the room between cloth and body.
+
+| Piece | Triangles | Length cm (soles for shoes) | Chest / waist / hips or thigh cm | Ease cm | Thickness mm | Seam pairs, widest gap when bent | Open edges |
+|---|---|---|---|---|---|---|---|
+| tee | 2330 | 57 | 119 / 91 / – | 8 / 13 / – | 4.9 | 106, 0.0 mm | 0 |
+| tucked-tee | 2804 | 45 | 98 / – / – | 1 / – / – | 4.8 | 207, 0.0 mm | 0 |
+| striped-shirt | 4682 | 61 | 119 / 93 / – | 7 / 15 / – | 4.9 | 231, 0.0 mm | 0 |
+| sweater | 3776 | 55 | 99 / 80 / – | 2 / 2 / – | 4.9 | 298, 0.0 mm | 0 |
+| jacket | 5578 | 67 | 124 / 112 / 113 | 12 / 33 / 21 | 4.6 | 582, 0.0 mm | 0 |
+| suit-jacket | 5386 | 68 | 120 / 95 / 107 | 8 / 17 / 14 | 4.7 | 447, 0.0 mm | 0 |
+| blouse | 3950 | 51 | 100 / 85 / – | 3 / 7 / – | 5.1 | 209, 0.0 mm | 0 |
+| crop-top | 2616 | 28 | 102 / – / – | 6 / – / – | 5.1 | 104, 0.0 mm | 0 |
+| jeans | 2520 | 96 | – / – / 62 | – / – / 9 | 4.9 | 87, 0.0 mm | 0 |
+| slim-jeans | 2520 | 86 | – / – / 58 | – / – / 7 | 5.0 | 87, 0.0 mm | 0 |
+| shorts | 2514 | 23 | – / – / 59 | – / – / 8 | 4.6 | 163, 0.0 mm | 0 |
+| skirt | 1142 | 44 | – / 82 / 69 | – / 5 / 18 | 4.9 | 28, 0.0 mm | 0 |
+| suit-trousers | 2780 | 99 | – / – / 67 | – / – / 13 | 4.9 | 147, 0.0 mm | 0 |
+| wool-trousers | 3890 | 97 | – / 82 / 67 | – / 5 / 16 | 4.8 | 226, 0.0 mm | 0 |
+| leggings | 2520 | 86 | – / – / 58 | – / – / 7 | 5.0 | 87, 0.0 mm | 0 |
+| overalls | 6738 | 148 | 119 / 88 / 71 | 8 / 10 / 18 | 4.7 | 388, 0.0 mm | 0 |
+| shift-dress | 3672 | 88 | 97 / 87 / 100 | 0 / 9 / 8 | 5.0 | 457, 0.0 mm | 0 |
+| halter-dress | 4154 | 90 | – / 83 / 101 | – / 6 / 8 | 5.0 | 138, 0.0 mm | 0 |
+| leather-brown | 4888 | 28 | – | – | 4.9 | 184, 0.0 mm | 0 |
+| leather-black | 4888 | 29 | – | – | 4.5 | 184, 0.0 mm | 0 |
+| trainers | 4528 | 28 | – | – | 5.2 | 156, 0.0 mm | 0 |
+| trainers-worn | 4528 | 28 | – | – | 5.2 | 156, 0.0 mm | 0 |
+| fedora | 1784 | 11 | – | – | 4.9 | 70, 0.0 mm | 0 |
+| fedora-cocked | 1784 | 12 | – | – | 4.8 | 70, 0.0 mm | 0 |
+
+Every piece can be made looser, damaged by seed, dirtied, and recoloured where the cloth is plain. All follow the body's size sliders.
+
+Open: the live cape is for the editor. It exports as it hangs at that moment; for moving cloth in a game use a skirt or dress. Creatures' tails and tentacles do not swing live while posing, because those bones are the user's to pose.
 
 ## History — Roblox-focused 15 phases (2026-12-21, superseded)
 

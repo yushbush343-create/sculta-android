@@ -744,6 +744,8 @@ body.focus-view { overflow:hidden; }
 #original-live-view { width:100%; max-width:420px; aspect-ratio:1; touch-action:pan-y; border-radius:6px; }
 #original-character label[hidden], #original-character [hidden] { display:none; }
 #original-character output { min-width:44px; text-align:right; }
+/* A long label wraps instead of squeezing its slider away. */
+#original-character input[type="range"] { min-width:140px; }
 #original-character details details { padding-left:10px; border-left:1px solid #2c4a40; }
 
 #custom-rig-preview { margin-top:10px; }
@@ -803,3 +805,14 @@ body.focus-view { overflow:hidden; }
 #atlas-report { white-space:pre-wrap; overflow-wrap:anywhere; min-height:20px; }
 #uv-tools select { min-height:44px; }
 #uv-tools input[type=checkbox] { width:22px; height:22px; }
+
+/* Whatever a thumb uses is at least 40 px high. tests/tool-reach-touch.py measures every control at 390 px. */
+@media (max-width:760px), (pointer:coarse) {
+  :is(#spec-button,#sculpt-adaptive-detail,#sculpt-mode,#extrude-face-button,#inset-face-button,#bevel-edge-button,#material-texture-button,#material-clear-texture,#rig-auto,#rig-bone,#rig-keyframe,#rig-apply-rotation,#animation-keyframe,#animation-play,#animation-stop,#animation-time),
+  .examples-row button, .viewport-toolbar button, button[data-atlas="detail"], .sculpt-symmetry label, label:has(#patch-extend) { min-height:40px; }
+  .viewport-toolbar button { min-width:40px; font-size:10px; }
+  .sculpt-symmetry label { min-width:44px; }
+  label:has(#patch-extend) { display:flex !important; gap:.5rem; align-items:center; }
+  :is(#performance,#effects,#surface,#library,#landscape,#sculpt-brush-trial,#custom-brush-library,#custom-rig-preview) > summary { padding-block:12px; }
+}
+#original-character select { min-width:120px; }

@@ -10,7 +10,7 @@ export function copySpec(spec){
 export function recipe(spec,motion){
  const seed=spec?.hair?.seed;
  if(!Number.isInteger(seed)||seed<0||seed>4294967295)throw Error('Use a whole seed between 0 and 4294967295.');
- if(!['wave','breathing-idle'].includes(motion))throw Error('Invalid sample motion.');
+ if(!['wave','breathing-idle','walk'].includes(motion))throw Error('Invalid sample motion.');
  const edits=spec.hair.edits??[];
  if(!Array.isArray(edits)||edits.length>64||edits.some(e=>!Number.isInteger(e?.guide)||e.guide<0||
     !Number.isInteger(e.point)||e.point<1||!Array.isArray(e.delta)||e.delta.length!==3||
