@@ -1,6 +1,6 @@
 """Render monsters with options. Usage: python scripts/render-creatures.py out.png cells.json columns [chromium path]
 Each cell is a preset name or {"spec":{...}, "view":"body|side|back|face|front|top", "detail":{"style":"scars","strength":60,"seed":1}, "bones":{"LeftWing":[x,y,z]},
-"clip":"Walk", "at":.25 (share of the clip), "label":"...", "zoom":1.2}."""
+"clip":"Walk", "at":.25 (share of the clip), "label":"...", "zoom":1.2, "wire":true}."""
 from pathlib import Path
 import functools, http.server, json, shutil, sys, threading
 from playwright.sync_api import sync_playwright
@@ -21,7 +21,7 @@ script = """async ([cells,columns,rows,W,H])=>{
   const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true}),out=[];
   renderer.setSize(W*columns,H*rows);renderer.autoClear=false;renderer.setClearColor(0x59616b);renderer.clear();renderer.setScissorTest(true);
   for(const [n,cell] of cells.entries()){
-    const {spec:asked,view='body',detail,bones={},clip,at=0,zoom=1}=typeof cell==='string'?{spec:cell}:cell,spec=typeof asked==='string'?monsterPresets[asked]:asked,start=performance.now(),id=JSON.stringify(spec);
+    const {spec:asked,view='body',detail,bones={},clip,at=0,zoom=1,wire}=typeof cell==='string'?{spec:cell}:cell,spec=typeof asked==='string'?monsterPresets[asked]:asked,start=performance.now(),id=JSON.stringify(spec);
     if(!made.has(id)) made.set(id,await monster({size:100,bulk:100,detail:'game',...spec}));
     const {root,clips}=made.get(id),meshes=root.children.filter(m=>m.isSkinnedMesh);
     if(clip){const c=clips.find(c=>c.name===clip);clipPose(root,c)(at*c.duration);}
@@ -33,6 +33,7 @@ script = """async ([cells,columns,rows,W,H])=>{
       meshes.forEach((m,i)=>{m.geometry=withUV(m.geometry,uvs[i]);m.material.vertexColors=false;m.material.map=texture;m.material.color.set(0xffffff);m.material.needsUpdate=true;});
       body.material.normalMap=map(normal,T.NoColorSpace);body.material.normalScale.set(1,-1);
     }
+    for(const m of meshes) m.material.wireframe=!!wire;
     for(const [name,r] of Object.entries(bones)) root.getObjectByName(name).rotation.set(...r);
     const box=new T.Box3();
     for(const m of meshes) box.union(new T.Box3().setFromBufferAttribute(m.geometry.attributes.position));
