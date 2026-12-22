@@ -147,3 +147,25 @@ test('a damaged base file is refused',()=>{
   assert.throws(()=>parseHuman(file.slice(0,8)),/damaged/);
   assert.throws(()=>parseHuman(new Uint8Array(64)),/damaged/);
 });
+
+// Highest skin on slices from beside the neck to the upper arm: a shoulder slopes down or runs level, it never climbs outward.
+function shoulderRise(spec){
+  const c=make({heightMeters:1.75,...spec}),{positions:p,indices:ix}=c.meshes[0],joint=c.marks['shoulder.L'][0];
+  let low=Infinity,rise=0;
+  for(let k=.5;k<=1.601;k+=.1){
+    const x=k*joint;let top=-Infinity;
+    for(let i=0;i<ix.length;i+=3) for(let e=0;e<3;e++){
+      const a=3*ix[i+e],b=3*ix[i+(e+1)%3];
+      if((p[a]-x)*(p[b]-x)<=0&&p[a]!==p[b]) top=Math.max(top,p[a+1]+(x-p[a])/(p[b]-p[a])*(p[b+1]-p[a+1]));
+    }
+    low=Math.min(low,top);rise=Math.max(rise,top-low);
+  }
+  return rise*1000;
+}
+test('the T-pose shoulder has no pad standing above the slope from the neck',()=>{
+  const level=(spec,limit)=>{const mm=shoulderRise(spec);assert.ok(mm<limit,`${JSON.stringify(spec)}: rises ${mm.toFixed(1)} mm`);};
+  for(const bodyType of types) for(const figure of [-1,1]) if(bodyType!=='athletic') level({bodyType,build:{figure}},6);
+  for(const build of [{weight:1},{weight:-1},{age:1}]) level({build},6);
+  // A muscular deltoid does stand out, but not as a shelf: these rose 22 and 27 mm.
+  level({bodyType:'athletic'},10);level({build:{muscle:1}},14);
+});

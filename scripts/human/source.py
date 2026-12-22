@@ -127,6 +127,16 @@ class Source:
         return np.clip(np.stack([scalp * on, beard * on, crease * on], 1), 0, 1)
 
 
+def level_shoulders(P, joint):
+    """Rise to add to the male base in its T-pose, in decimetres; joint is the left shoulder.
+
+    The A-pose slopes evenly from neck to arm, but turning the arm and collarbone up leaves a hollow beside the neck and a pad
+    over the joint. Heights only, so joints, triangles and vertex order stay as they were."""
+    x, y = np.abs(P[:, 0]), P[:, 1]; ease = lambda a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((y - a) / (b - a), 0, 1))
+    rise = np.interp(x, np.arange(3, 16) / 5, [0, .05, .09, .14, .165, .13, .06, 0, -.04, -.04, -.03, -.015, 0])
+    return rise * ease(joint[1], joint[1] + .35) * ease(joint[1] + 1, joint[1] + .7)
+
+
 pair = lambda n: [n.replace('*', 'l'), n.replace('*', 'r')] if '*' in n else [n]
 # Each slider: files for its lower and upper end. '*' stands for both sides; '=0.4' scales a file.
 FACE = {

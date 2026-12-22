@@ -14,7 +14,7 @@ from scipy.spatial import cKDTree
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT + '/scripts')
 from human import girths, rig, textures as tx, wear
 from human.catalog import FACEWEAR, WEAR
-from human.source import ASYM, BODY, FACE, Source, files
+from human.source import ASYM, BODY, FACE, Source, files, level_shoulders
 
 src, ASSETS, OUT = Source(sys.argv[1]), sys.argv[3] + '/', ROOT + '/app/src/main/assets/human'
 V, F, FT, VT, G, B, W, parent = src.V, src.F, src.FT, src.VT, src.G, src.B, src.W, src.parent
@@ -255,7 +255,8 @@ def joint_row(j, r):
     if not rig.side(n) and n not in ('head', 'neck'): p[0] = 0
     return p
 near_full = body[near.query(rows['base'])[1]]
-pack = Pack(); points = np.concatenate([base[row_of], [joint_row(J0, r) for r in joint_names]]); pack.put('points', points.astype(np.float32)); scales = {}
+level = base[row_of].copy(); level[:, 1] += level_shoulders(level, J0['upperarm01.L'])  # last, so triangles, masks and garment offsets stay
+pack = Pack(); points = np.concatenate([level, [joint_row(J0, r) for r in joint_names]]); pack.put('points', points.astype(np.float32)); scales = {}
 for n in SHAPES:
     d = np.concatenate([rows['shape:' + n][row_of], [joint_row(JOINTS[n], r) for r in joint_names]]); some = np.arange(len(d)) if n in DENSE else np.nonzero(np.abs(d).max(1) > 2e-4)[0]; s = np.abs(d).max() / 32767; scales[n] = s
     if n not in DENSE: pack.put('rows:' + n, some.astype(np.uint16))
