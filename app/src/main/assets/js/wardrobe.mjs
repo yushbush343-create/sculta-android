@@ -291,6 +291,39 @@ export function fit(mesh,settings){
   return state;
 }
 
+// Contact of points alone lets a hand slip through between the points of the cloth. So the body's points also push the faces
+// of a cape that has got in front of them. In the cape's own frame the back of the wearer is -z.
+const CELL=.06,REACH=.1,MOST=.02,key=(x,y)=>(Math.floor(x/CELL)+512)*1024+Math.floor(y/CELL)+512;
+function press(p,spots,pad){
+  const e=p.inverse.elements,index=p.mesh.geometry.index,cells=new Map(),push=new Float64Array(p.points.length);
+  let back=-Infinity;for(const v of p.points) back=Math.max(back,v.z);
+  for(let i=0;i<spots.length;i+=6){
+    const a=spots[i],b=spots[i+1],c=spots[i+2],z=e[2]*a+e[6]*b+e[10]*c+e[14];
+    if(z>back+pad) continue;
+    const x=e[0]*a+e[4]*b+e[8]*c+e[12],y=e[1]*a+e[5]*b+e[9]*c+e[13],k=key(x,y);
+    let list=cells.get(k);if(!list) cells.set(k,list=[]);list.push(x,y,z);
+  }
+  for(let f=0;f<index.count;f+=3){
+    const i=p.offsets[index.getX(f)].id,j=p.offsets[index.getX(f+1)].id,k=p.offsets[index.getX(f+2)].id,A=p.points[i],B=p.points[j],C=p.points[k];
+    const area=(B.x-A.x)*(C.y-A.y)-(C.x-A.x)*(B.y-A.y);if(Math.abs(area)<1e-8) continue;
+    for(let gx=Math.floor(Math.min(A.x,B.x,C.x)/CELL);gx<=Math.floor(Math.max(A.x,B.x,C.x)/CELL);gx++)
+    for(let gy=Math.floor(Math.min(A.y,B.y,C.y)/CELL);gy<=Math.floor(Math.max(A.y,B.y,C.y)/CELL);gy++){
+      const list=cells.get((gx+512)*1024+gy+512);if(!list) continue;
+      for(let q=0;q<list.length;q+=3){
+        const x=list[q],y=list[q+1],u=((B.x-x)*(C.y-y)-(C.x-x)*(B.y-y))/area,v=((C.x-x)*(A.y-y)-(A.x-x)*(C.y-y))/area,w=1-u-v;
+        if(u<0||v<0||w<0) continue;
+        const need=u*A.z+v*B.z+w*C.z-list[q+2]+pad;if(need<=0||need>REACH) continue;
+        const a=p.fixed[i]?0:u,b=p.fixed[j]?0:v,c=p.fixed[k]?0:w,all=a*a+b*b+c*c;if(!all) continue;
+        push[i]=Math.max(push[i],need*a/all);push[j]=Math.max(push[j],need*b/all);push[k]=Math.max(push[k],need*c/all);
+      }
+    }
+  }
+  p.points.forEach((v,i)=>{
+    if(!push[i]) return;
+    const move=Math.min(MOST,push[i]);v.z-=move;p.previous[i].z-=move;p.previous[i].lerp(v,p.fabric.friction);
+  });
+}
+
 // Two ways to keep links at their length. 'pbd' takes a share of the error away in every pass, so more passes or shorter steps
 // make the same fabric stiffer. 'xpbd' (Macklin 2016) gives every link a compliance instead and spends its passes as small steps
 // (Macklin 2019), so a fabric keeps its character. scripts/measure-cloth.mjs compares them.
@@ -360,6 +393,7 @@ function substep(p,state,surface,time,{kind,passes},h,contact){
         for(const c of state.colliders) resolveCollision(v,c.center,c.radius);
       }
     }
+    if(last&&fabric&&p.away&&surface?.spots) press(p,surface.spots(),fabric.thickness*scale/.46+.014);
   }
 }
 

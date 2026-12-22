@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';
 import {outfit,fit,advance,detach,reset,defaults,resolveCollision,SOLVER} from '../app/src/main/assets/js/wardrobe.mjs';
-import {Vector3} from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {Ray,Vector3} from '../app/src/main/assets/vendor/three/build/three.module.js';
 test('ellipsoid collision projects out and leaves exterior alone',()=>{
  const center=new Vector3(),radius=new Vector3(1,2,1);
  const p=new Vector3(0,1,0);
@@ -256,4 +256,36 @@ test('a fabric keeps its length whatever the frame rate, which the old solver co
  const now=spread([30,60,120].map(rate=>hem({kind:'xpbd',rate,substeps:240/rate,passes:1}))),before=spread([30,60,120].map(rate=>hem({kind:'pbd',rate,substeps:1,passes:4})));
  assert.ok(now<.1*before,`hem moves by ${now} m, before ${before} m`);
  assert.equal(SOLVER.kind,'xpbd');
+});
+
+// The cape's points are some 6 cm apart, so a hand could swing through between them.
+test('the swinging arms and legs of a walk stay in front of a silk cape',async()=>{
+ const {readWear}=await import('./human-base.mjs'),{loadWear,wearNeeds}=await import('../app/src/main/assets/js/human.mjs');
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs'),{clipPose}=await import('../app/src/main/assets/js/springs.mjs'),{PEOPLE}=await import('../app/src/main/assets/js/people.mjs');
+ for(const who of ['Investigator','Night nurse']){
+  await loadWear(wearNeeds(PEOPLE[who]),async id=>readWear(id));
+  const {root,clips:[walk]}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter(PEOPLE[who])),{preset:'walk'})),body=root.getObjectByName('Body'),move=clipPose(root,walk);
+  const show=t=>{move(t%walk.duration);root.updateMatrixWorld(true);root.traverse(o=>o.skeleton?.update());};
+  show(0);const state=fit(body,{...defaults,hair:'none',fabric:'silk'}),[p]=state.parts,index=p.mesh.geometry.index,position=p.mesh.geometry.attributes.position;
+  for(let k=0;k<120;k++){show(k/60);advance(body,state,1/60,true);}
+  const parts=root.children.filter(m=>m===body||m.userData.scultaWear&&m.userData.scultaWear.kind!=='hair'),ray=new Ray(new Vector3(),new Vector3(0,0,1)),hit=new Vector3();
+  let worst=0,deepest=0;
+  for(let k=120;k<250;k++){
+   show(k/60);advance(body,state,1/60,true);if(k%4) continue;root.updateMatrixWorld(true);
+   const faces=[];for(let f=0;f<index.count;f+=3) faces.push([0,1,2].map(q=>new Vector3().fromBufferAttribute(position,index.getX(f+q)).applyMatrix4(p.mesh.matrixWorld)));
+   let through=0;
+   // A point is through the cape when the cape is in front of it: a ray to the front hits it.
+   for(const m of parts) for(let i=0;i<m.geometry.attributes.position.count;i+=2){
+    m.applyBoneTransform(i,ray.origin.fromBufferAttribute(m.geometry.attributes.position,i));ray.origin.applyMatrix4(m.matrixWorld);
+    for(const [a,b,c] of faces){
+     const o=ray.origin;if(o.x<Math.min(a.x,b.x,c.x)||o.x>Math.max(a.x,b.x,c.x)||o.y<Math.min(a.y,b.y,c.y)||o.y>Math.max(a.y,b.y,c.y)) continue;
+     if(ray.intersectTriangle(a,b,c,false,hit)&&hit.z-o.z>.004){through++;deepest=Math.max(deepest,hit.z-o.z);break;}
+    }
+   }
+   worst=Math.max(worst,through);
+  }
+  console.log(`# ${who} walking, most points through a silk cape ${worst}, deepest ${(1000*deepest).toFixed(0)} mm`);
+  assert.ok(worst<4&&deepest<.008,`${who}: ${worst} points, ${(1000*deepest).toFixed(0)} mm`);
+ }
 });

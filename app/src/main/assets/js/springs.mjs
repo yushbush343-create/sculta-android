@@ -41,7 +41,7 @@ export function surfaceOf(meshes,cell=.02,own=null,near=null){
       }
       const l=Math.hypot(out[3],out[4],out[5])||1;for(let q=0;q<6;q++) now[6*i+q]=q<3?out[q]:out[q]/l;
     }
-    const {gap,up}=overlay(now,.05);return Object.assign(gap,{up});
+    const {gap,up}=overlay(now,.05);return Object.assign(gap,{up,now});
   }};
 }
 

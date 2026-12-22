@@ -11,6 +11,7 @@ function dressed(mesh){
   const parts=[mesh,...worn],version=()=>parts.map(m=>m.geometry.uuid+m.geometry.attributes.position.version).join(),q=new Vector3(),way=new Vector3(),out=new Vector3(),back=new Matrix4();
   let made,surface,gap,size=1;
   return {
+    spots:()=>gap.now, // [x,y,z, nx,ny,nz] in the world
     refresh(){
       if(made!==version()){surface=surfaceOf(parts);made=version();}
       for(const bone of mesh.skeleton.bones) bone.updateWorldMatrix(true,false);
