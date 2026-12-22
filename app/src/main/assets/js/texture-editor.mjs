@@ -471,7 +471,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         }
         if(action==='graph'){
           const owner=view.paint,stamp=paintings.get(baseTexture);
-          return openSurfaceEditor({graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
+          return openSurfaceEditor({mesh,graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
             apply(next,maps,png){
               if(owner!==view.paint||!owner.valid()||pending||stroke||paintings.get(baseTexture)!==stamp)
                 throw Error('Texture changed. Reopen the graph.');

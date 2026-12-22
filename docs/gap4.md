@@ -1,6 +1,6 @@
 # Gap 4 · Materials and texturing
 
-**10/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
+**12/30 verified.** The foundation is Gap 2 at `dd86dcd634031c170ef0da55048c80be91ee90bc` (25/25 recorded). All development here targets `gap4`. The owner authorized using the Gap 4 brief alone. The companion prompt was unavailable.
 
 ## Original requirements
 
@@ -37,8 +37,8 @@ Support mathematical operations, color processing, texture sampling, procedural 
 Support adjustable parameters, deterministic seeds, reusable presets and resolution-independent generation where practical.
 
 ### C. Smart materials and texture painting
-- [ ] Phase 13 — Substance Painter-style smart material architecture. Serialize editable stacks with explicit mesh inputs, dependencies and invalidation after topology edits.
-- [ ] Phase 14 — Geometry-aware dirt, rust, scratches, edge wear and weathering. Validate spatial response to curvature, orientation and AO on both recessed and exposed surfaces.
+- [x] ~~Phase 13 — Substance Painter-style smart material architecture.~~ Serialize editable stacks with explicit mesh inputs, dependencies and invalidation after topology edits.
+- [x] ~~Phase 14 — Geometry-aware dirt, rust, scratches, edge wear and weathering.~~ Validate spatial response to curvature, orientation and AO on both recessed and exposed surfaces.
 - [ ] Phase 15 — Texture painting, projection painting and brush controls. Test brush pressure, falloff, seam projection, occlusion, cancellation and stroke replay.
 - [ ] Phase 16 — Texture layers, groups, blending modes and masks. Check group order, blend arithmetic, alpha, masks, undo, save and reload against pixel fixtures.
 - [ ] Phase 17 — Procedural masks, generators and non-destructive filters. Edit and reorder procedural masks and reversible filters without altering source pixels.
@@ -155,6 +155,14 @@ The following links pin the material reviewed. These are screening results. GPL 
 * **Load image texture** into Base color before opening the texture editor. Use the Base image to PBR preset for tint, luminance, editable height response, roughness and cavity ranges. Add a Palette node or select a Color ramp and choose **Pick from base** to transfer colors to procedural fields. Palette extraction considers at most 512² pixels and 32,768 color bins. Alpha-weighted median cuts and linear channel means preserve the swatches without retaining the source in a palette-only graph.
 * Research included [Heckbert, Color image quantization for frame buffer display](https://doi.org/10.1145/800064.801294) and [OpenCV's color quantization example](https://docs.opencv.org/4.x/d1/d5c/tutorial_py_kmeans_opencv.html). Deterministic cuts avoid adding an OpenCV runtime or iterative random initialization. Author references stay in their own projects. Lighting and pigments can be confused by a luminance heuristic. It cannot recover physical height or metalness from one photo.
 * `python tests/surface-reference.py` supplied original five-band artwork through the Android image callback in Chromium. It recovered black, blue, red, green and white in linear luminance order. Undo/redo restored the original parameters. The preset preserved exact base pixels and produced linear roughness bytes 217, 208, 192, 135, 102 at the test centers, identical after project reload. A transparent input is rejected. A one-color source is stable. GPU coverage is now 39 operations. `npm run check` passed 1,024 of 1,024 with no skips. QA 46 predates the palette picker.
+
+### Mesh-driven material layers
+
+* Library → **Smart · Weathered paint** combines dirt, oxidized metal, exposed edge metal, scratches and dust in five ordered, editable mixes. It also routes masks to roughness, height, occlusion and metallic response. Rewire a mix, change an amount or save the graph. Applying bakes the connected channels to their active layers. A graph saves the operations. The target supplies fresh geometry when the graph opens, including after reload. Reapply after geometry changes to refresh the raster.
+* The design reuses the existing captured triangle tree, unsigned curvature estimate and eight-ray AO baker through their public functions. A separate UV raster interpolates transformed normals to measure world up. Mesh, matrix, position, index, normal and UV revisions invalidate the open binding. The first geometry consumer builds one linear RGBA8 field texture at up to 256², released on close. Its channels are normal change, unoccluded ray fraction, world-up remapped to 0–1 and coverage. Reject overlapping/out-of-tile UVs. Shared UV, baking, character and viewport implementations remain unchanged.
+* `node --test tests/surface-fields.test.mjs` covered an exposed panel, flipped panel, sharp box edge, occluded strip, stale mesh, abort, overlap rejection and stack serialization. The first slope pass incorrectly inherited already-dilated alpha. Rebuilding coverage fixed the two-texel orientation border. `python tests/surface-graph-gpu.py` compiled 47 operations and verified that changing geometry alone more than doubled integrated response in each of the five designated mask tests. `npm run check` passed 1,028/1,028, no skips.
+* `python tests/surface-weather.py` applied the graph to an unwrapped box through 390×844 touch Chromium. Cancel left pixels unchanged. Undo, redo and project reopen matched exactly, including recomputed preview and the edited dust parameter. Visual inspection showed a dusty upper face, bright worn edges, patchy rust and fine scores. `blender -b -t 2 --python-exit-code 1 --python tests/surface-weather-blender.py` confirmed linked PBR inputs and brighter top triangle center RGB means 0.514/0.601 versus 0.311/0.331 on the underside. No general weathering realism claim follows from the box.
+* Limits include unsigned curvature, object-only occlusion, constant world up, one target, one UV tile and a 256² geometry mask. Scratches and corrosion grain follow UVs and can change direction across cuts. The studio sphere is a map inspection view. Confirm placement on the actual object. Neither this graph nor the palette picker is included in QA 46.
 
 ## Production gates
 

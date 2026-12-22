@@ -1,5 +1,7 @@
 import {expandGroup,makeGroup,loadLibrary,storeEntry,referenceImage} from './surface-library.mjs';
-import {channels,node,registry,GraphHistory,describe,freeId} from './surface-graph.mjs';
+import {weathered} from './surface-weather.mjs';
+import {fieldBinding,geometryMaps} from './surface-fields.mjs';
+import {shader,channels,node,registry,GraphHistory,describe,freeId} from './surface-graph.mjs';
 import {paletteFromImage,swatches} from './surface-palette.mjs';
 import {SampleLight} from './surface-light.mjs';
 import {SurfaceRenderer} from './surface-renderer.mjs';
@@ -24,7 +26,7 @@ const line=(...parts)=>{
   return row;
 };
 
-export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
+export function openSurfaceEditor({mesh,graph,channel,size,signal,apply,base,photo}){
   const history=new GraphHistory(graph??driftwood());
   const renderer=new SurfaceRenderer();
   const dialog=make('dialog');
@@ -108,7 +110,31 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
     el('status').classList.toggle('sg-error',error);
   };
   const fail=error=>message(error.message,true);
+  const lifetime=new AbortController();
+  const binding=fieldBinding(mesh);
+  let fields;
+  function checkBinding(){
+    lifetime.signal.throwIfAborted();
+    if(!binding.valid())throw Error('Mesh or transform changed. Reopen the graph.');
+  }
+  async function provideFields(names){
+    checkBinding();
+    if(!names.some(name=>shader(history.value,name).fields))return;
+    if(!fields){
+      const resolution=Math.min(256,size);
+      fields=geometryMaps(mesh,resolution,lifetime.signal,f=>{
+        checkBinding();
+        message('Sampling mesh · '+Math.round(f*100)+'%');
+      }).then(data=>{
+        checkBinding();
+        renderer.setFields(data,resolution);
+      });
+    }
+    await fields;
+    checkBinding();
+  }
   function close(){
+    lifetime.abort();
     job?.abort();
     ++renderId;
     if(drawer.open)drawer.close();
@@ -130,6 +156,8 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
       const source=await input();
       if(id!==renderId)return;
       const names=targets();
+      await provideFields(names);
+      if(id!==renderId)return;
       const pixels=await renderer.render(history.value,names[0],128,{image:source?.image});
       if(id!==renderId)return;
       ctx.putImageData(new ImageData(pixels,128),0,0);
@@ -153,6 +181,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
     try{
       await new Promise(resolve=>requestAnimationFrame(resolve));
       const source=await input();
+      await provideFields(outputs);
       const maps=new Map();
       for(const target of outputs){
         message('Rendering '+channels[target]+'…');
@@ -162,6 +191,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
         maps.set(target,pixels);
       }
       job.signal.throwIfAborted();
+      checkBinding();
       apply(history.value,maps,source?.png);
       close();
     }catch(e){
@@ -198,6 +228,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
       const out=nodes().find(n=>n.type==='surface');
       const names=Object.keys(out.links);
       if(!names.length)throw Error('Connect a surface input first.');
+      await provideFields(names);
       for(const name of names){
         await new Promise(resolve=>setTimeout(resolve,0));
         session.signal.throwIfAborted();
@@ -267,6 +298,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
         }catch(e){fail(e);}
       }));
     }
+    if(d.fields)inspect.append('Samples this mesh’s curvature, exposure or world orientation. Reapply after edits.');
     if(n.type==='image'){
       inspect.append('Samples a frozen copy of Base color. Import an image as Base color before opening the graph.');
     }
@@ -438,6 +470,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
   function list(value){
     shelf=loadLibrary(localStorage);
     el('shelf').replaceChildren(new Option('Studio · Wood grain',''),
+      new Option('Smart · Weathered paint','@weather'),
       ...Object.entries(titles).map(([id,name])=>new Option('Studio · '+name,'@'+id)),
       ...[...shelf].map(([key,preset])=>new Option((preset.type==='group'?'Node · ':'Graph · ')+key,key)));
     el('shelf').value=value??'';
@@ -467,7 +500,7 @@ export function openSurfaceEditor({graph,channel,size,signal,apply,base,photo}){
   el('group').onclick=()=>store(true);
   el('load').onclick=()=>{
     const selectedItem=el('shelf').value;
-    const item=selectedItem.startsWith('@')?studio[selectedItem.slice(1)]():
+    const item=selectedItem==='@weather'?weathered():selectedItem.startsWith('@')?studio[selectedItem.slice(1)]():
       structuredClone(shelf.get(selectedItem)??driftwood());
     leave();
     if(item.type==='group')return add(item);

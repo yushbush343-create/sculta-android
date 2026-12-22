@@ -43,9 +43,25 @@ export class SurfaceRenderer {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   }
+  setFields(data,size){
+    const gl=this.gl;
+    if(![64,128,256].includes(size)||data?.length!==size*size*4)throw Error('Invalid mesh fields.');
+    this.fields??=gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    try{
+      gl.bindTexture(gl.TEXTURE_2D,this.fields);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(data.buffer,data.byteOffset,data.byteLength));
+      if(gl.getError()!==gl.NO_ERROR)throw Error('Mesh field upload failed.');
+    }finally{gl.activeTexture(gl.TEXTURE0);}
+  }
   draw(plan,size,x,y,width,height,image){
     const gl=this.gl;
     if(!gl||gl.isContextLost())throw Error('Preview unavailable. Reopen the graph.');
+    if(plan.fields&&!this.fields)throw Error('Bake the target mesh fields first.');
     if(plan.image&&!image)throw Error('Load a reference image for the Image node.');
     if(this.source!==plan.source){
       const next=link(gl,plan.source);
@@ -53,6 +69,7 @@ export class SurfaceRenderer {
       this.program=next;
       this.source=plan.source;
       gl.useProgram(next);
+      if(plan.fields)gl.uniform1i(gl.getUniformLocation(next,'meshFields'),1);
       this.origin=gl.getUniformLocation(next,'origin');
       this.resolution=gl.getUniformLocation(next,'resolution');
     }
@@ -99,6 +116,7 @@ export class SurfaceRenderer {
     if(!gl)return;
     if(this.program)gl.deleteProgram(this.program);
     gl.deleteTexture(this.texture);
+    if(this.fields)gl.deleteTexture(this.fields);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     this.gl=this.image=null;
   }

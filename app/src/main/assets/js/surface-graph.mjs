@@ -18,6 +18,15 @@ export const registry={
     normalMap:'scalar',aoMap:'scalar',emissiveMap:'color'},{relief:number(1,0,8)}),
   value:def('Value','scalar',{},{value:number(.5,-8,8)},p=>p.value),
   color:def('Color','color',{},{color:color('#72c7ae')},p=>p.color),
+  ...Object.fromEntries(['dirt','rust','wear','scratch','dust'].map((type,i)=>{
+    const title=['Cavity dirt','Rust','Edge wear','Scratches','Settled dust'][i];
+    return [type,{...def(title,'scalar',{},{scale,seed,amount:number(.7)},
+      p=>'weather(st,'+[p.scale,p.seed,p.amount,i].join(',')+')'),fields:true}];
+  })),
+  ...Object.fromEntries(['curvature','exposure','upward'].map((type,i)=>[
+    type,{...def(['Curvature','Occlusion','Facing up'][i],'scalar',{},{},
+      ()=>'texture(meshFields,st).'+['r','g','b'][i]),fields:true}
+  ])),
   uv:def('UV coordinates','uv',{},{},()=> 'st'),
   transform:def('Transform','uv',coord,{repeatX:number(1,-32,32),repeatY:number(1,-32,32),
     degrees:number(0,-180,180,1),x:number(0,-4,4),y:number(0,-4,4)},
@@ -267,7 +276,7 @@ export function shader(g,channel){
     if(needed.has(sorted[i].id))for(const id of Object.values(sorted[i].links))needed.add(id);
   }
   const names=new Map(),lines=[];
-  let image=false,pattern=false;
+  let image=false,pattern=false,fields=false;
   for(const n of sorted){
     if(!needed.has(n.id))continue;
     const spec=registry[n.type],args={uv:'st'};
@@ -276,6 +285,7 @@ export function shader(g,channel){
     const name='v'+names.size;
     names.set(n.id,name);
     image||=n.type==='image';
+    fields||=!!spec.fields;
     pattern||=Object.hasOwn(patterns,n.type);
     const type={color:'vec3',scalar:'float',uv:'vec2'}[spec.output];
     lines.push(type+' '+name+'=clamp('+spec.emit(args)+',-65536.0,65536.0);');
@@ -286,7 +296,7 @@ export function shader(g,channel){
     'vec2 d=vec2(1.0/resolution,0.0); vec2 slope=vec2(evaluate(q-d)-evaluate(q+d),evaluate(q+d.yx)-evaluate(q-d.yx));'+
     'vec3 rgb=normalize(vec3(slope*resolution*0.005*'+float(output.params.relief)+',1.0))*0.5+0.5;':
     color?'vec3 rgb=toSRGB(evaluate(q));':'vec3 rgb=vec3(evaluate(q));';
-  return {image,order:[...names.keys()],source:library+(pattern?patternCode:'')+'\n'+(color?'vec3':'float')+' evaluate(vec2 st){\n'+body+
+  return {image,fields,order:[...names.keys()],source:library+(fields?weatherCode:'')+(pattern?patternCode:'')+'\n'+(color?'vec3':'float')+' evaluate(vec2 st){\n'+body+
     '\nvoid main(){vec2 q=(gl_FragCoord.xy+origin)/resolution;'+result+'outPixel=vec4(clamp(rgb,0.0,1.0),1.0);}'};
 }
 
@@ -297,6 +307,7 @@ out vec4 outPixel;
 uniform float resolution;
 uniform vec2 origin;
 uniform sampler2D photo;
+uniform highp sampler2D meshFields;
 float saturate(float a){return clamp(a,0.,1.);}
 float safeDiv(float a,float b){return abs(b)<0.00001?0.:a/b;}
 vec3 palette(float f,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e,float steps){
@@ -345,3 +356,30 @@ float cellular(vec2 st,float period,float seed){
   }
   return sqrt(d);
 }`;
+
+const weatherCode=`// Field channels are unsigned normal change, unoccluded ray fraction, world
+// up and coverage. Exposure separates worn ridges from dirt in crevices.
+float weather(vec2 st,float freq,float seed,float amount,int kind){
+  vec4 f=texture(meshFields,st);
+  float edge=smoothstep(.02,.44,f.r),pocket=1.-f.g;
+  float up=clamp(f.b*2.-1.,0.,1.);
+  float n=fbm(st,freq,seed,4,.6);
+  float grain=fbm(st,freq*4.,seed+19.,2,.48);
+  float mask=0.;
+  if(kind==0){
+    mask=saturate(1.75*pocket+.12*(1.-up)+.24*edge*pocket)*(.48+.52*grain);
+  }else if(kind==1){
+    float wet=.47*pocket+.21*edge+.15*(1.-up);
+    mask=smoothstep(.97-.38*amount,1.08-.38*amount,n+.22*(grain-.5)+wet);
+  }else if(kind==2){
+    mask=edge*f.g*smoothstep(.04,.64,.72*n+.28*grain);
+  }else if(kind==3){
+    vec2 q=vec2(st.x*3.+st.y,st.y*24.+st.x*2.);
+    float score=fbm(q,freq,seed,2,.51);
+    mask=smoothstep(.67,.82,score)*(.22+.78*edge)*f.g;
+  }else{
+    mask=up*up*(.28+.72*n)*(.6+.4*f.g);
+  }
+  return saturate(mask*amount*f.a);
+}
+`;

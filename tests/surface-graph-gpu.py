@@ -37,6 +37,29 @@ with sync_playwright() as p:
       const p=await render('map',64,{image:source});
       check(pixel(p)==='128,16,0,255'&&pixel(p,p.length-4)==='0,0,255,255','sRGB sampling and origin '+pixel(p));
       g.nodes.pop();
+      const weather=node('dust','mask');
+      const target=node('surface','out',0,0,{}, {roughnessMap:'mask'});
+      const fieldGraph=graph([target,weather]);
+      let missing='';
+      try{await r.render(fieldGraph,'roughnessMap',64);}catch(e){missing=e.message;}
+      check(/mesh fields/.test(missing),'missing fields must fail');
+      const fields=new Uint8ClampedArray(64*64*4);
+      function sample(crease,light,up){
+        for(let i=0;i<fields.length;i+=4)fields.set([crease,light,up,255],i);
+        r.setFields(fields,64);
+      }
+      async function amount(type,curve,light,up){
+        sample(curve,light,up);
+        fieldGraph.nodes[1]=node(type,'mask');
+        const d=await r.render(fieldGraph,'roughnessMap',64);
+        return d.reduce((sum,v,i)=>i%4===0?sum+v:sum,0);
+      }
+      for(const [effect,strong,weak] of [
+        ['dust',[0,255,255],[0,255,0]],['wear',[230,255,128],[0,255,128]],
+        ['scratch',[230,255,128],[0,255,128]],['rust',[230,0,128],[0,255,255]],
+        ['dirt',[0,0,128],[0,255,128]]
+      ])check(await amount(effect,...strong)>await amount(effect,...weak)*2,effect+' geometry ignored');
+      sample(128,128,128);
       for(const [type,spec] of Object.entries(registry)){
         if(type==='surface')continue;
         const added=node(type,'test');
