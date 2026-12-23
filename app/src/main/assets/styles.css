@@ -855,3 +855,8 @@ body.focus-view { overflow:hidden; }
 #animation-file { margin-block:10px; min-width:0; }
 #animation-file summary { padding:12px 0; color:var(--accent); }
 #animation-file :is(button,input) { min-height:44px; min-width:0; max-width:100%; }
+#motion-studio .motion-path{display:block;width:100%;max-width:320px;aspect-ratio:1;touch-action:none;border:1px solid currentColor}
+.motion-path polyline{fill:none;stroke:currentColor}
+.motion-path .before{opacity:.35}
+.motion-path circle{fill:#62e3c3;opacity:.8}
+.motion-path circle.chosen{fill:#ffd166;opacity:1}
