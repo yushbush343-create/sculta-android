@@ -527,9 +527,23 @@ export function generateRagdollFromRig(rig, options = {}) {
       parentWorldInv[2] * a[0] + parentWorldInv[6] * a[1] + parentWorldInv[10] * a[2] + parentWorldInv[14]
     ];
 
-    const segAxis = override?.axis
-      ? vecNormalize(assertFiniteVec(override.axis, 3, `jointOverrides.${body.boneId}.axis`))
-      : (type === 'hinge' ? [1, 0, 0] : vecNormalize(vecSub(body.restWorld.position, parentBody.restWorld.position), [0, 1, 0]));
+    let segAxis;
+    if (override?.axis) {
+      segAxis = vecNormalize(assertFiniteVec(override.axis, 3, `jointOverrides.${body.boneId}.axis`));
+    } else if (type === 'hinge') {
+      const parentSeg = vecNormalize(vecSub(body.restWorld.position, parentBody.restWorld.position), [0, -1, 0]);
+      if (body.anatomicalClass === 'femur') {
+        const radialAxis = vecCross(parentSeg, [0, 1, 0]);
+        segAxis = vecLen(radialAxis) > 1e-4 ? vecNormalize(radialAxis) : [0, 0, 1];
+      } else if (Math.abs(vecDot(parentSeg, [1, 0, 0])) > 0.7) {
+        // Horizontal T-pose limbs (.L along +X, .R along -X) flex forward (+Z) around -Y / +Y.
+        segAxis = parentSeg[0] >= 0 ? [0, -1, 0] : [0, 1, 0];
+      } else {
+        segAxis = [1, 0, 0];
+      }
+    } else {
+      segAxis = vecNormalize(vecSub(body.restWorld.position, parentBody.restWorld.position), [0, 1, 0]);
+    }
     const normal = orthogonalUnit(segAxis);
 
     const joint = {
@@ -1020,93 +1034,815 @@ export function createTimelineAdapter(ragdoll, options = {}) {
   };
 }
 
-// ---------- G7.28: State Machine Controller ----------
+// ---------- G7.28: Articulated Multi-Body XPBD Ragdoll Dynamics & Controller ----------
 
-function defaultSimStep(state, ragdoll, dt, targetWorldPose, opts) {
-  const gravity = opts.gravity;
-  const floorY = opts.floorY;
-  const activeDrive = opts.activeDriveStrength;
-  const nextWorld = {};
-  const nextVel = {};
+function clampNum(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
 
-  for (const b of ragdoll.bodies) {
-    const id = b.boneId;
-    const prevPose = cloneTrs(state.simWorldPose[id]);
-    const prevV = state.velocities[id] ?? { linear: [0, 0, 0], angular: [0, 0, 0] };
+function clampVecLen(v, maxLen) {
+  const len = vecLen(v);
+  if (len <= maxLen || len < 1e-12) return v;
+  const s = maxLen / len;
+  return [v[0] * s, v[1] * s, v[2] * s];
+}
 
-    const linDamp = Math.max(0, 1 - b.linearDamping * dt);
-    const angDamp = Math.max(0, 1 - b.angularDamping * dt);
+function smoothstep01(t) {
+  const c = clampNum(t, 0, 1);
+  return c * c * (3 - 2 * c);
+}
 
-    let v = [
-      (prevV.linear[0] + gravity[0] * dt) * linDamp,
-      (prevV.linear[1] + gravity[1] * dt) * linDamp,
-      (prevV.linear[2] + gravity[2] * dt) * linDamp
+function applyWorldInvInertia(qCol, invI, vec) {
+  const qInv = quatConjugate(qCol);
+  const local = quatRotateVec(qInv, vec);
+  return quatRotateVec(qCol, [local[0] * invI[0], local[1] * invI[1], local[2] * invI[2]]);
+}
+
+function applyWorldInertia(qCol, inertia, vec) {
+  const qInv = quatConjugate(qCol);
+  const local = quatRotateVec(qInv, vec);
+  return quatRotateVec(qCol, [local[0] * inertia[0], local[1] * inertia[1], local[2] * inertia[2]]);
+}
+
+function integrateQuatDelta(q, dTheta, maxStepRad = 0.5) {
+  const ang = vecLen(dTheta);
+  if (!isFiniteNum(ang) || ang < 1e-10) return q;
+  const clamped = ang > maxStepRad ? maxStepRad : ang;
+  const inv = 1 / ang;
+  return quatNormalize(quatMultiply(quatFromAxisAngle([dTheta[0] * inv, dTheta[1] * inv, dTheta[2] * inv], clamped), q));
+}
+
+function decomposeSwingTwist(qDev, axis) {
+  const q = qDev[3] < 0 ? [-qDev[0], -qDev[1], -qDev[2], -qDev[3]] : qDev;
+  const proj = q[0] * axis[0] + q[1] * axis[1] + q[2] * axis[2];
+  const tx = proj * axis[0];
+  const ty = proj * axis[1];
+  const tz = proj * axis[2];
+  const tw = q[3];
+  const tLen = Math.hypot(tx, ty, tz, tw);
+  const qTwist = tLen < 1e-6 ? [0, 0, 0, 1] : [tx / tLen, ty / tLen, tz / tLen, tw / tLen];
+  let qSwing = quatNormalize(quatMultiply(q, quatConjugate(qTwist)));
+  if (qSwing[3] < 0) qSwing = [-qSwing[0], -qSwing[1], -qSwing[2], -qSwing[3]];
+  const twistDot = qTwist[0] * axis[0] + qTwist[1] * axis[1] + qTwist[2] * axis[2];
+  const twistAngle = 2 * Math.atan2(twistDot, clampNum(qTwist[3], -1, 1));
+  return { qSwing, qTwist, twistAngle };
+}
+
+function buildRagdollSolverMeta(ragdoll) {
+  const count = ragdoll.bodies.length;
+  const indexByBoneId = new Map();
+  const rng = createSeededRng((ragdoll.seed ?? 1337) ^ 0x9e3779b9);
+
+  const bodiesMeta = [];
+  for (let i = 0; i < count; i++) {
+    const b = ragdoll.bodies[i];
+    indexByBoneId.set(b.boneId, i);
+    const invMass = 1 / b.mass;
+    // Regularize extreme inertia anisotropy (thin capsules can have 60:1 iTrans/iAxial ratio)
+    // so iterative Gauss-Seidel XPBD joint & contact solves cannot trigger axial spin blowups.
+    const maxI = Math.max(b.inertia[0], b.inertia[1], b.inertia[2], 1e-4);
+    const minSolverI = maxI * 0.28;
+    const solverInertia = [
+      Math.max(b.inertia[0], minSolverI),
+      Math.max(b.inertia[1], minSolverI),
+      Math.max(b.inertia[2], minSolverI)
     ];
-    let omega = vecScale(prevV.angular, angDamp);
-
-    // Optional PD active-ragdoll drive toward animated target orientation.
-    // Uses backward-Euler stabilization: denom = I + kd*dt + kp*dt^2
-    // so light limbs (spider legs, wings, tail tips) cannot explode or overshoot.
-    if (activeDrive > 0 && targetWorldPose?.[id]) {
-      const kp = opts.pdStiffness * activeDrive;
-      const kd = opts.pdDamping * activeDrive;
-      const torque = computePdTorque(prevPose.quaternion, targetWorldPose[id].quaternion, omega, {
-        stiffness: kp,
-        damping: kd,
-        maxTorque: opts.pdMaxTorque
-      });
-      const dt2 = dt * dt;
-      omega = [
-        omega[0] + (torque[0] * dt) / (b.inertia[0] + kd * dt + kp * dt2),
-        omega[1] + (torque[1] * dt) / (b.inertia[1] + kd * dt + kp * dt2),
-        omega[2] + (torque[2] * dt) / (b.inertia[2] + kd * dt + kp * dt2)
+    const invInertia = [1 / solverInertia[0], 1 / solverInertia[1], 1 / solverInertia[2]];
+    const col = b.collider;
+    let boxCorners = null;
+    if (col.shape === 'box') {
+      const [hx, hy, hz] = col.size;
+      boxCorners = [
+        [-hx, -hy, -hz], [hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz],
+        [-hx, -hy, hz], [hx, -hy, hz], [-hx, hy, hz], [hx, hy, hz]
       ];
     }
+    // Subtle deterministic anatomical COM eccentricity (fixed body-local offset acting as a
+    // conservative gravitational potential so upright symmetric/stilt rest poses buckle and
+    // collapse promptly under gravity without ever injecting artificial energy at rest).
+    const isCore = b.anatomicalClass === 'pelvis' || b.anatomicalClass === 'torso'
+      || b.anatomicalClass === 'head' || b.anatomicalClass === 'neck'
+      || b.anatomicalClass === 'abdomen';
+    const eccMag = isCore
+      ? Math.max(0.022, Math.min(0.048, col.radius * 0.30))
+      : Math.min(0.010, col.radius * 0.08);
+    const rx = (rng() - 0.5) * 1.4;
+    const rz = 0.8 + (rng() - 0.5) * 0.8; // Natural anterior (+Z) COM bias for realistic forward/diagonal collapse.
+    const eccNorm = Math.hypot(rx, rz) || 1;
+    const eccentricity = [(rx / eccNorm) * eccMag, 0, (rz / eccNorm) * eccMag];
 
-    let pos = vecAdd(prevPose.position, vecScale(v, dt));
-    const minY = floorY + b.collider.radius * 0.5;
-    if (pos[1] < minY) {
-      pos[1] = minY;
-      if (v[1] < 0) v[1] = -v[1] * b.restitution;
-      const fric = Math.max(0, 1 - b.friction * 8 * dt);
-      v[0] *= fric;
-      v[2] *= fric;
-      omega = vecScale(omega, fric);
+    bodiesMeta.push({
+      index: i,
+      boneId: b.boneId,
+      body: b,
+      isRoot: !b.parentId,
+      mass: b.mass,
+      invMass,
+      inertia: solverInertia,
+      invInertia,
+      localOffset: [...col.localOffset],
+      colQuat: [...col.orientation],
+      shape: col.shape,
+      size: [...col.size],
+      radius: col.radius,
+      halfHeight: col.halfHeight,
+      boxCorners,
+      eccentricity,
+      friction: b.friction,
+      restitution: b.restitution,
+      linearDamping: b.linearDamping,
+      angularDamping: b.angularDamping
+    });
+  }
+
+  // Compute topological depth for each bone so joints are ordered parent-before-child.
+  const depthByBoneId = new Map();
+  const getDepth = (id) => {
+    if (depthByBoneId.has(id)) return depthByBoneId.get(id);
+    const pid = ragdoll.parentMap[id];
+    const d = pid ? getDepth(pid) + 1 : 0;
+    depthByBoneId.set(id, d);
+    return d;
+  };
+  for (const id of ragdoll.boneIds) getDepth(id);
+
+  const jointsMeta = [];
+  for (let i = 0; i < ragdoll.joints.length; i++) {
+    const j = ragdoll.joints[i];
+    const parentIdx = indexByBoneId.get(j.parentBoneId);
+    const childIdx = indexByBoneId.get(j.childBoneId);
+    if (parentIdx === undefined || childIdx === undefined) continue;
+    const pb = ragdoll.bodies[parentIdx];
+    const cb = ragdoll.bodies[childIdx];
+    const pRestInv = quatConjugate(pb.restWorld.quaternion);
+    const qRel0 = quatNormalize(quatMultiply(pRestInv, cb.restWorld.quaternion));
+    const qRel0Inv = quatConjugate(qRel0);
+    const axisParent = vecNormalize(quatRotateVec(pRestInv, j.axis), [1, 0, 0]);
+    const normalParent = vecNormalize(quatRotateVec(pRestInv, j.normal), orthogonalUnit(axisParent));
+    const binormalParent = vecNormalize(vecCross(axisParent, normalParent), [0, 0, 1]);
+
+    jointsMeta.push({
+      index: jointsMeta.length,
+      depth: depthByBoneId.get(j.childBoneId) ?? 1,
+      joint: j,
+      type: j.type,
+      limits: j.limits,
+      parentIdx,
+      childIdx,
+      anchorParentLocal: [...j.anchorParentLocal],
+      anchorChildLocal: [...j.anchorChildLocal],
+      rChildLocal: vecSub(j.anchorChildLocal, cb.collider.localOffset),
+      qRel0,
+      qRel0Inv,
+      axisParent,
+      normalParent,
+      binormalParent,
+      restLength: j.restLength,
+      stiffness: j.stiffness,
+      damping: j.damping
+    });
+  }
+
+  jointsMeta.sort((a, b) => a.depth - b.depth);
+  for (let i = 0; i < jointsMeta.length; i++) jointsMeta[i].index = i;
+
+  return { count, indexByBoneId, bodiesMeta, jointsMeta };
+}
+
+function computeBodyMinSurfaceY(x, qCol, bm) {
+  if (bm.shape === 'capsule') {
+    const axis = quatRotateVec(qCol, [0, 1, 0]);
+    const h = bm.halfHeight;
+    return Math.min(x[1] + axis[1] * h, x[1] - axis[1] * h) - bm.radius;
+  }
+  let minY = Infinity;
+  for (let k = 0; k < 8; k++) {
+    const cOff = quatRotateVec(qCol, bm.boxCorners[k]);
+    const cy = x[1] + cOff[1];
+    if (cy < minY) minY = cy;
+  }
+  return minY;
+}
+
+function computeRagdollKineticEnergy(worldPose, velocities, meta) {
+  let ke = 0;
+  for (let i = 0; i < meta.count; i++) {
+    const bm = meta.bodiesMeta[i];
+    const tr = worldPose[bm.boneId];
+    const vel = velocities[bm.boneId];
+    if (!tr || !vel) continue;
+    const rCom = quatRotateVec(tr.quaternion, bm.localOffset);
+    const vCom = vecAdd(vel.linear, vecCross(vel.angular, rCom));
+    const linE = 0.5 * bm.mass * (vCom[0] * vCom[0] + vCom[1] * vCom[1] + vCom[2] * vCom[2]);
+    const qCol = quatNormalize(quatMultiply(tr.quaternion, bm.colQuat));
+    const Iw = applyWorldInertia(qCol, bm.inertia, vel.angular);
+    const rotE = 0.5 * vecDot(vel.angular, Iw);
+    ke += linE + Math.max(0, rotE);
+  }
+  return ke;
+}
+
+function defaultSimStep(state, ragdoll, dt, targetWorldPose, opts, meta) {
+  const gravity = opts.gravity;
+  const floorY = opts.floorY;
+  const activeDrive = opts.effectiveActiveDrive ?? opts.activeDriveStrength ?? 0;
+  const recoveryAlpha = opts.recoveryAlpha ?? 0;
+  const mode = state.mode;
+  const n = meta.count;
+  const bodiesMeta = meta.bodiesMeta;
+  const jointsMeta = meta.jointsMeta;
+  const jointCount = jointsMeta.length;
+
+  // Fast path: cleanly settled sleeping ragdoll stays still with zero jitter.
+  if (state.sleeping && mode === 'simulation' && activeDrive <= 0) {
+    const stillWorld = {};
+    const zeroVel = {};
+    for (let i = 0; i < n; i++) {
+      const id = bodiesMeta[i].boneId;
+      stillWorld[id] = cloneTrs(state.simWorldPose[id]);
+      zeroVel[id] = { linear: [0, 0, 0], angular: [0, 0, 0] };
+    }
+    return {
+      worldPose: stillWorld,
+      velocities: zeroVel,
+      sleeping: true,
+      settleTimer: state.settleTimer ?? 0
+    };
+  }
+
+  // Convert bone-origin world pose & velocity into COM rigid-body working buffers.
+  const x = new Array(n);
+  const q = new Array(n);
+  const qCol = new Array(n);
+  const scales = new Array(n);
+  const v = new Array(n);
+  const omega = new Array(n);
+  const prevX = new Array(n);
+  const prevQ = new Array(n);
+  const preSolveV = new Array(n);
+  const preSolveOmega = new Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const bm = bodiesMeta[i];
+    const pose = cloneTrs(state.simWorldPose[bm.boneId]);
+    const vel = state.velocities[bm.boneId] ?? { linear: [0, 0, 0], angular: [0, 0, 0] };
+    const rCom = quatRotateVec(pose.quaternion, bm.localOffset);
+    x[i] = vecAdd(pose.position, rCom);
+    q[i] = pose.quaternion;
+    qCol[i] = quatNormalize(quatMultiply(q[i], bm.colQuat));
+    scales[i] = pose.scale;
+    omega[i] = [...vel.angular];
+    v[i] = vecAdd(vel.linear, vecCross(vel.angular, rCom));
+  }
+
+  const substeps = Math.max(4, Math.min(12, Math.ceil(dt * 240)));
+  const h = dt / substeps;
+  const solverIterations = 8;
+  const gravityMag = vecLen(gravity);
+  let anyGroundContactLastSubstep = false;
+
+  for (let sub = 0; sub < substeps; sub++) {
+    // 1. Semi-implicit symplectic velocity update & pose prediction.
+    for (let i = 0; i < n; i++) {
+      const bm = bodiesMeta[i];
+      prevX[i] = [x[i][0], x[i][1], x[i][2]];
+      prevQ[i] = [q[i][0], q[i][1], q[i][2], q[i][3]];
+
+      const linDamp = Math.exp(-Math.max(bm.linearDamping, 0.18) * h);
+      const angDamp = Math.exp(-Math.max(bm.angularDamping, 0.35) * h);
+
+      let vi = [
+        (v[i][0] + gravity[0] * h) * linDamp,
+        (v[i][1] + gravity[1] * h) * linDamp,
+        (v[i][2] + gravity[2] * h) * linDamp
+      ];
+      let wi = vecScale(omega[i], angDamp);
+
+      // Conservative anatomical COM eccentricity gravity torque while elevated (breaks knife-edge
+      // upright equilibrium; fades smoothly to zero once collapsed onto the floor so settled bodies rest cleanly).
+      if (gravityMag > 1e-6) {
+        const heightAboveFloor = x[i][1] - floorY;
+        const elevFactor = clampNum((heightAboveFloor - bm.radius * 1.6) / Math.max(0.08, bm.radius * 1.4), 0, 1);
+        if (elevFactor > 0) {
+          const rEccW = quatRotateVec(q[i], bm.eccentricity);
+          const scaleG = bm.mass * elevFactor;
+          const tauEcc = vecCross(rEccW, [gravity[0] * scaleG, gravity[1] * scaleG, gravity[2] * scaleG]);
+          const dWEcc = vecScale(applyWorldInvInertia(qCol[i], bm.invInertia, tauEcc), h);
+          wi = vecAdd(wi, dWEcc);
+        }
+      }
+
+      // Backward-Euler stabilized PD active-ragdoll / recovery drive.
+      const targetTr = targetWorldPose?.[bm.boneId];
+      if (activeDrive > 0 && targetTr) {
+        const kp = opts.pdStiffness * activeDrive;
+        const kd = opts.pdDamping * activeDrive;
+        const torqueW = computePdTorque(q[i], targetTr.quaternion, wi, {
+          stiffness: kp,
+          damping: kd,
+          maxTorque: opts.pdMaxTorque
+        });
+        const tLoc = quatRotateVec(quatConjugate(qCol[i]), torqueW);
+        const h2 = h * h;
+        const dWLoc = [
+          (tLoc[0] * h) / (bm.inertia[0] + kd * h + kp * h2),
+          (tLoc[1] * h) / (bm.inertia[1] + kd * h + kp * h2),
+          (tLoc[2] * h) / (bm.inertia[2] + kd * h + kp * h2)
+        ];
+        wi = vecAdd(wi, quatRotateVec(qCol[i], dWLoc));
+
+        // During recovery, gently pull root COM toward target animation root with backward-Euler spring.
+        if (recoveryAlpha > 0 && bm.isRoot) {
+          const targetCom = vecAdd(targetTr.position, quatRotateVec(targetTr.quaternion, bm.localOffset));
+          const posErr = vecSub(targetCom, x[i]);
+          const kpLin = 80 * recoveryAlpha;
+          const kdLin = 18 * recoveryAlpha;
+          const denom = bm.mass + kdLin * h + kpLin * h2;
+          const fLin = vecSub(vecScale(posErr, kpLin), vecScale(vi, kdLin));
+          vi = vecAdd(vi, vecScale(fLin, h / denom));
+        }
+      }
+
+      vi = clampVecLen(vi, 60);
+      wi = clampVecLen(wi, 40);
+
+      preSolveV[i] = [vi[0], vi[1], vi[2]];
+      preSolveOmega[i] = [wi[0], wi[1], wi[2]];
+      v[i] = vi;
+      omega[i] = wi;
+
+      x[i] = vecAdd(x[i], vecScale(vi, h));
+      q[i] = quatNormalize(quatMultiply(rotVecToQuat(vecScale(wi, h)), q[i]));
+      qCol[i] = quatNormalize(quatMultiply(q[i], bm.colQuat));
     }
 
-    const dq = rotVecToQuat(vecScale(omega, dt));
-    const quat = quatNormalize(quatMultiply(dq, prevPose.quaternion));
+    // Track accumulated ground contacts & joint limit hits during positional XPBD iterations.
+    const bodyContactAcc = new Array(n);
+    const jointLimitHits = new Array(jointCount);
 
-    nextWorld[id] = { position: pos, quaternion: quat, scale: [...prevPose.scale] };
-    nextVel[id] = { linear: v, angular: omega };
-  }
+    // 2. Iterative XPBD positional & angular constraint projection.
+    for (let iter = 0; iter < solverIterations; iter++) {
+      const forward = (iter & 1) === 0;
 
-  // Distance constraint projection (PBD-like position pass) to keep skeleton joints attached.
-  for (let iter = 0; iter < 3; iter++) {
-    for (const j of ragdoll.joints) {
-      const p = nextWorld[j.parentBoneId];
-      const c = nextWorld[j.childBoneId];
-      if (!p || !c) continue;
-      const delta = vecSub(c.position, p.position);
-      const dist = vecLen(delta);
-      if (dist < 1e-6) continue;
-      const err = dist - j.restLength;
-      if (Math.abs(err) < 1e-5) continue;
-      const dir = vecScale(delta, 1 / dist);
-      const corr = vecScale(dir, err * 0.5 * j.stiffness);
-      p.position = vecAdd(p.position, corr);
-      c.position = vecSub(c.position, corr);
+      // 2a. Parent-child ball-and-socket joint anchor constraints (exact segment length & socket attachment).
+      for (let stepIdx = 0; stepIdx < jointCount; stepIdx++) {
+        const jm = jointsMeta[forward ? stepIdx : jointCount - 1 - stepIdx];
+        const a = jm.parentIdx;
+        const b = jm.childIdx;
+        const ma = bodiesMeta[a];
+        const mb = bodiesMeta[b];
+        const sA = scales[a];
+        const aParentScaled = [
+          jm.anchorParentLocal[0] * sA[0] - ma.localOffset[0],
+          jm.anchorParentLocal[1] * sA[1] - ma.localOffset[1],
+          jm.anchorParentLocal[2] * sA[2] - ma.localOffset[2]
+        ];
+        const rA = quatRotateVec(q[a], aParentScaled);
+        const rB = quatRotateVec(q[b], jm.rChildLocal);
+        const dpX = (x[b][0] + rB[0]) - (x[a][0] + rA[0]);
+        const dpY = (x[b][1] + rB[1]) - (x[a][1] + rA[1]);
+        const dpZ = (x[b][2] + rB[2]) - (x[a][2] + rA[2]);
+        const c = Math.hypot(dpX, dpY, dpZ);
+        if (c < 1e-9) continue;
+
+        const invC = 1 / c;
+        const dir = [dpX * invC, dpY * invC, dpZ * invC];
+        const rnA = vecCross(rA, dir);
+        const rnB = vecCross(rB, dir);
+        const invIrnA = applyWorldInvInertia(qCol[a], ma.invInertia, rnA);
+        const invIrnB = applyWorldInvInertia(qCol[b], mb.invInertia, rnB);
+        const wSum = ma.invMass + mb.invMass + vecDot(rnA, invIrnA) + vecDot(rnB, invIrnB);
+        if (wSum < 1e-12) continue;
+
+        const lambda = c / wSum;
+        const px = dir[0] * lambda;
+        const py = dir[1] * lambda;
+        const pz = dir[2] * lambda;
+        x[a][0] += px * ma.invMass;
+        x[a][1] += py * ma.invMass;
+        x[a][2] += pz * ma.invMass;
+        x[b][0] -= px * mb.invMass;
+        x[b][1] -= py * mb.invMass;
+        x[b][2] -= pz * mb.invMass;
+        q[a] = integrateQuatDelta(q[a], vecScale(invIrnA, lambda));
+        q[b] = integrateQuatDelta(q[b], vecScale(invIrnB, -lambda));
+        qCol[a] = quatNormalize(quatMultiply(q[a], ma.colQuat));
+        qCol[b] = quatNormalize(quatMultiply(q[b], mb.colQuat));
+      }
+
+      // 2b. Joint angular limit projection (hinge & swing-twist cone).
+      for (let stepIdx = 0; stepIdx < jointCount; stepIdx++) {
+        const jm = jointsMeta[forward ? stepIdx : jointCount - 1 - stepIdx];
+        const a = jm.parentIdx;
+        const b = jm.childIdx;
+        const ma = bodiesMeta[a];
+        const mb = bodiesMeta[b];
+
+        const qRel = quatNormalize(quatMultiply(quatConjugate(q[a]), q[b]));
+        let qDev = quatNormalize(quatMultiply(qRel, jm.qRel0Inv));
+        if (qDev[3] < 0) qDev = [-qDev[0], -qDev[1], -qDev[2], -qDev[3]];
+
+        const { qSwing, twistAngle } = decomposeSwingTwist(qDev, jm.axisParent);
+        let qAllowed = null;
+        let hitLimitStop = false;
+
+        if (jm.type === 'hinge') {
+          const clampedPhi = clampNum(twistAngle, jm.limits.min, jm.limits.max);
+          const swingSin = Math.hypot(qSwing[0], qSwing[1], qSwing[2]);
+          const swingAngle = 2 * Math.atan2(swingSin, clampNum(qSwing[3], -1, 1));
+          const phiViol = Math.abs(clampedPhi - twistAngle);
+          if (phiViol > 1e-5 || swingAngle > 1e-5) {
+            qAllowed = quatFromAxisAngle(jm.axisParent, clampedPhi);
+            hitLimitStop = phiViol > 1e-4 || swingAngle > 1e-4;
+          }
+        } else {
+          const clampedTwist = clampNum(twistAngle, -jm.limits.twist, jm.limits.twist);
+          const twistViol = Math.abs(clampedTwist - twistAngle);
+          const swingVec = quatToRotVec(qSwing);
+          const s1 = vecDot(swingVec, jm.normalParent);
+          const s2 = vecDot(swingVec, jm.binormalParent);
+          const lim1 = Math.max(1e-4, jm.limits.swing1);
+          const lim2 = Math.max(1e-4, jm.limits.swing2);
+          const ellipse = Math.hypot(s1 / lim1, s2 / lim2);
+          if (twistViol > 1e-5 || ellipse > 1 + 1e-5) {
+            const qTwistClamped = quatFromAxisAngle(jm.axisParent, clampedTwist);
+            let qSwingClamped = qSwing;
+            if (ellipse > 1) {
+              const k = 1 / ellipse;
+              const clampedVec = [
+                jm.normalParent[0] * (s1 * k) + jm.binormalParent[0] * (s2 * k),
+                jm.normalParent[1] * (s1 * k) + jm.binormalParent[1] * (s2 * k),
+                jm.normalParent[2] * (s1 * k) + jm.binormalParent[2] * (s2 * k)
+              ];
+              qSwingClamped = rotVecToQuat(clampedVec);
+            }
+            qAllowed = quatNormalize(quatMultiply(qSwingClamped, qTwistClamped));
+            hitLimitStop = true;
+          }
+        }
+
+        if (qAllowed) {
+          const qErrLocal = quatNormalize(quatMultiply(qAllowed, quatConjugate(qDev)));
+          const dThetaLocal = quatToRotVec(qErrLocal);
+          const dThetaWorld = quatRotateVec(q[a], dThetaLocal);
+          const theta = vecLen(dThetaWorld);
+          if (theta > 1e-7) {
+            const u = vecScale(dThetaWorld, 1 / theta);
+            const invIuA = applyWorldInvInertia(qCol[a], ma.invInertia, u);
+            const invIuB = applyWorldInvInertia(qCol[b], mb.invInertia, u);
+            const wSum = vecDot(u, invIuA) + vecDot(u, invIuB);
+            if (wSum > 1e-12) {
+              const lambdaAng = theta / wSum;
+              q[a] = integrateQuatDelta(q[a], vecScale(invIuA, -lambdaAng));
+              q[b] = integrateQuatDelta(q[b], vecScale(invIuB, lambdaAng));
+              qCol[a] = quatNormalize(quatMultiply(q[a], ma.colQuat));
+              qCol[b] = quatNormalize(quatMultiply(q[b], mb.colQuat));
+              if (hitLimitStop) {
+                jointLimitHits[jm.index] = u;
+              }
+            }
+          }
+        }
+      }
+
+      // 2c. Ground-plane (floorY) capsule/box contact resolution with live per-point penetration,
+      //     off-center torque & static Coulomb friction.
+      for (let i = 0; i < n; i++) {
+        const bm = bodiesMeta[i];
+        const pointCount = bm.shape === 'capsule' ? 2 : 8;
+        let acc = bodyContactAcc[i];
+
+        for (let k = 0; k < pointCount; k++) {
+          let px, py, pz, pen;
+          if (bm.shape === 'capsule') {
+            const axis = quatRotateVec(qCol[i], [0, 1, 0]);
+            const sign = k === 0 ? bm.halfHeight : -bm.halfHeight;
+            px = x[i][0] + axis[0] * sign;
+            py = x[i][1] + axis[1] * sign - bm.radius;
+            pz = x[i][2] + axis[2] * sign;
+            pen = floorY - py;
+          } else {
+            const cOff = quatRotateVec(qCol[i], bm.boxCorners[k]);
+            px = x[i][0] + cOff[0];
+            py = x[i][1] + cOff[1];
+            pz = x[i][2] + cOff[2];
+            pen = floorY - py;
+          }
+          if (pen <= 0) continue;
+
+          if (!acc) {
+            acc = { totalLambdaN: 0, rxSum: 0, rySum: 0, rzSum: 0, wSum: 0 };
+            bodyContactAcc[i] = acc;
+          }
+
+          const rC = [px - x[i][0], py - x[i][1], pz - x[i][2]];
+          // n = [0, 1, 0], so rC x n = [-rC[2], 0, rC[0]]
+          const rn = [-rC[2], 0, rC[0]];
+          const invIrn = applyWorldInvInertia(qCol[i], bm.invInertia, rn);
+          const wN = bm.invMass + vecDot(rn, invIrn);
+          if (wN < 1e-12) continue;
+
+          const lambdaN = pen / wN;
+          x[i][1] += bm.invMass * lambdaN;
+          q[i] = integrateQuatDelta(q[i], vecScale(invIrn, lambdaN));
+          qCol[i] = quatNormalize(quatMultiply(q[i], bm.colQuat));
+
+          acc.totalLambdaN += lambdaN;
+          acc.rxSum += rC[0] * lambdaN;
+          acc.rySum += rC[1] * lambdaN;
+          acc.rzSum += rC[2] * lambdaN;
+          acc.wSum += lambdaN;
+
+          // Static Coulomb friction via material-point tangential slip cancellation.
+          if (bm.friction > 0) {
+            const rLocal = quatRotateVec(quatConjugate(q[i]), rC);
+            const pPrev = vecAdd(prevX[i], quatRotateVec(prevQ[i], rLocal));
+            const pNow = vecAdd(x[i], quatRotateVec(q[i], rLocal));
+            const slipX = pNow[0] - pPrev[0];
+            const slipZ = pNow[2] - pPrev[2];
+            const slip = Math.hypot(slipX, slipZ);
+            if (slip > 1e-9) {
+              const tx = slipX / slip;
+              const tz = slipZ / slip;
+              const tVec = [tx, 0, tz];
+              const rt = vecCross(rC, tVec);
+              const invIrt = applyWorldInvInertia(qCol[i], bm.invInertia, rt);
+              const wT = bm.invMass + vecDot(rt, invIrt);
+              if (wT > 1e-12) {
+                const lambdaT = slip / wT;
+                const appliedT = Math.min(lambdaT, bm.friction * lambdaN * 1.25);
+                x[i][0] -= bm.invMass * appliedT * tx;
+                x[i][2] -= bm.invMass * appliedT * tz;
+                q[i] = integrateQuatDelta(q[i], vecScale(invIrt, -appliedT));
+                qCol[i] = quatNormalize(quatMultiply(q[i], bm.colQuat));
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. XPBD velocity derivation from physically solved poses (BEFORE split-impulse closure
+    //    and floor-clearance shift so zero phantom lift velocity is ever injected).
+    const invH = 1 / h;
+    for (let i = 0; i < n; i++) {
+      v[i] = [
+        (x[i][0] - prevX[i][0]) * invH,
+        (x[i][1] - prevX[i][1]) * invH,
+        (x[i][2] - prevX[i][2]) * invH
+      ];
+      const dq = quatNormalize(quatMultiply(q[i], quatConjugate(prevQ[i])));
+      omega[i] = vecScale(quatToRotVec(dq), invH);
+    }
+
+    // 3b. Split-impulse position-only exact anchor closure & floor clearance:
+    //     guarantees exact segment lengths (<1e-4 m) and zero floor tunneling without injecting velocity.
+    for (let pass = 0; pass < 6; pass++) {
+      let maxErr = 0;
+      for (let stepIdx = 0; stepIdx < jointCount; stepIdx++) {
+        const jm = jointsMeta[stepIdx];
+        const a = jm.parentIdx;
+        const b = jm.childIdx;
+        const ma = bodiesMeta[a];
+        const mb = bodiesMeta[b];
+        const sA = scales[a];
+        const aParentScaled = [
+          jm.anchorParentLocal[0] * sA[0] - ma.localOffset[0],
+          jm.anchorParentLocal[1] * sA[1] - ma.localOffset[1],
+          jm.anchorParentLocal[2] * sA[2] - ma.localOffset[2]
+        ];
+        const rA = quatRotateVec(q[a], aParentScaled);
+        const rB = quatRotateVec(q[b], jm.rChildLocal);
+        const dpX = (x[b][0] + rB[0]) - (x[a][0] + rA[0]);
+        const dpY = (x[b][1] + rB[1]) - (x[a][1] + rA[1]);
+        const dpZ = (x[b][2] + rB[2]) - (x[a][2] + rA[2]);
+        const err = Math.hypot(dpX, dpY, dpZ);
+        if (err > maxErr) maxErr = err;
+        if (err < 1e-6) continue;
+        const wTot = ma.invMass + mb.invMass;
+        const wa = ma.invMass / wTot;
+        const wb = mb.invMass / wTot;
+        x[a][0] += dpX * wa;
+        x[a][1] += dpY * wa;
+        x[a][2] += dpZ * wa;
+        x[b][0] -= dpX * wb;
+        x[b][1] -= dpY * wb;
+        x[b][2] -= dpZ * wb;
+      }
+      if (maxErr < 1e-5) break;
+    }
+
+    // Exact topological residual closure if any chain still exceeds 0.1 mm.
+    for (let stepIdx = 0; stepIdx < jointCount; stepIdx++) {
+      const jm = jointsMeta[stepIdx];
+      const a = jm.parentIdx;
+      const b = jm.childIdx;
+      const ma = bodiesMeta[a];
+      const sA = scales[a];
+      const aParentScaled = [
+        jm.anchorParentLocal[0] * sA[0] - ma.localOffset[0],
+        jm.anchorParentLocal[1] * sA[1] - ma.localOffset[1],
+        jm.anchorParentLocal[2] * sA[2] - ma.localOffset[2]
+      ];
+      const rA = quatRotateVec(q[a], aParentScaled);
+      const rB = quatRotateVec(q[b], jm.rChildLocal);
+      const targetBX = x[a][0] + rA[0] - rB[0];
+      const targetBY = x[a][1] + rA[1] - rB[1];
+      const targetBZ = x[a][2] + rA[2] - rB[2];
+      const err = Math.hypot(x[b][0] - targetBX, x[b][1] - targetBY, x[b][2] - targetBZ);
+      if (err > 1e-4) {
+        x[b][0] = targetBX;
+        x[b][1] = targetBY;
+        x[b][2] = targetBZ;
+      }
+    }
+
+    // Position-only uniform vertical clearance shift if any collider surface dipped below floorY.
+    let lowestY = Infinity;
+    for (let i = 0; i < n; i++) {
+      const low = computeBodyMinSurfaceY(x[i], qCol[i], bodiesMeta[i]);
+      if (low < lowestY) lowestY = low;
+    }
+    if (lowestY < floorY) {
+      const lift = floorY - lowestY;
+      for (let i = 0; i < n; i++) x[i][1] += lift;
+    }
+
+    // 4. Velocity-level contact pass: restitution, split-impulse depenetration clamp,
+    //    dynamic Coulomb tangential friction, and rolling/micro-jitter damping.
+    anyGroundContactLastSubstep = false;
+    let activeContactBodies = 0;
+    for (let i = 0; i < n; i++) {
+      if (bodyContactAcc[i] && bodyContactAcc[i].wSum > 0) activeContactBodies++;
+    }
+    const perContactWeightShare = activeContactBodies > 0
+      ? (ragdoll.totalMass * Math.abs(gravity[1]) * h) / activeContactBodies
+      : 0;
+
+    for (let i = 0; i < n; i++) {
+      const acc = bodyContactAcc[i];
+      if (!acc || acc.wSum <= 0) continue;
+      anyGroundContactLastSubstep = true;
+      const bm = bodiesMeta[i];
+      const rC = [acc.rxSum / acc.wSum, acc.rySum / acc.wSum, acc.rzSum / acc.wSum];
+
+      const vPre = vecAdd(preSolveV[i], vecCross(preSolveOmega[i], rC));
+      const vnPre = vPre[1];
+      const vCur = vecAdd(v[i], vecCross(omega[i], rC));
+      const vnCur = vCur[1];
+
+      // Restitution only above natural bounce velocity threshold (prevents micro-bounce at rest).
+      const bounceThresh = 0.55;
+      const vnTarget = vnPre < -bounceThresh ? -bm.restitution * vnPre : 0;
+      // Split-impulse clamp: never turn initial/deep depenetration into upward launch velocity.
+      const vnMax = Math.max(vnTarget, Math.max(0, vnPre));
+
+      if (vnCur < vnTarget || vnCur > vnMax) {
+        const desiredVn = vnCur < vnTarget ? vnTarget : vnMax;
+        const dVn = desiredVn - vnCur;
+        const rn = [-rC[2], 0, rC[0]];
+        const invIrn = applyWorldInvInertia(qCol[i], bm.invInertia, rn);
+        const wN = bm.invMass + vecDot(rn, invIrn);
+        if (wN > 1e-12) {
+          const jN = dVn / wN;
+          v[i][1] += bm.invMass * jN;
+          omega[i] = vecAdd(omega[i], vecScale(invIrn, jN));
+        }
+      }
+
+      // Dynamic Coulomb tangential friction impulse at contact point (accounting for articulated load share).
+      const vAfterN = vecAdd(v[i], vecCross(omega[i], rC));
+      const vtSpeed = Math.hypot(vAfterN[0], vAfterN[2]);
+      if (vtSpeed > 1e-8 && bm.friction > 0) {
+        const tx = vAfterN[0] / vtSpeed;
+        const tz = vAfterN[2] / vtSpeed;
+        const tVec = [tx, 0, tz];
+        const rt = vecCross(rC, tVec);
+        const invIrt = applyWorldInvInertia(qCol[i], bm.invInertia, rt);
+        const wT = bm.invMass + vecDot(rt, invIrt);
+        if (wT > 1e-12) {
+          const normalImpulse = Math.max(acc.totalLambdaN * invH, bm.mass * Math.abs(gravity[1]) * h, perContactWeightShare * 0.65);
+          const jMax = bm.friction * normalImpulse;
+          const jT = Math.min(vtSpeed / wT, jMax);
+          v[i][0] -= bm.invMass * jT * tx;
+          v[i][2] -= bm.invMass * jT * tz;
+          omega[i] = vecAdd(omega[i], vecScale(invIrt, -jT));
+        }
+      }
+
+      // Contact rolling/spin damping & near-rest micro-jitter dissipation.
+      const spinDamp = Math.exp(-Math.max(4.0, bm.friction * 11.0) * h);
+      omega[i] = vecScale(omega[i], spinDamp);
+      const linFloorDamp = Math.exp(-Math.max(1.2, bm.friction * 3.5) * h);
+      v[i][0] *= linFloorDamp;
+      v[i][2] *= linFloorDamp;
+      if (vecLen(v[i]) < 0.3 && vecLen(omega[i]) < 0.65) {
+        v[i] = vecScale(v[i], Math.exp(-9.0 * h));
+        omega[i] = vecScale(omega[i], Math.exp(-11.0 * h));
+      }
+    }
+
+    // 5. Velocity-level joint angular damping & limit stop cushioning.
+    for (let stepIdx = 0; stepIdx < jointCount; stepIdx++) {
+      const jm = jointsMeta[stepIdx];
+      const a = jm.parentIdx;
+      const b = jm.childIdx;
+      const ma = bodiesMeta[a];
+      const mb = bodiesMeta[b];
+
+      // Soft biological joint resistance proportional to joint damping.
+      const wRel = vecSub(omega[b], omega[a]);
+      const wRelMag = vecLen(wRel);
+      if (wRelMag > 1e-8) {
+        const dampFraction = Math.min(0.5, (0.4 + jm.damping * 3.2) * h * 10.0);
+        const u = vecScale(wRel, 1 / wRelMag);
+        const invIuA = applyWorldInvInertia(qCol[a], ma.invInertia, u);
+        const invIuB = applyWorldInvInertia(qCol[b], mb.invInertia, u);
+        const wSum = vecDot(u, invIuA) + vecDot(u, invIuB);
+        if (wSum > 1e-12) {
+          const jW = (wRelMag * dampFraction) / wSum;
+          omega[a] = vecAdd(omega[a], vecScale(invIuA, jW));
+          omega[b] = vecSub(omega[b], vecScale(invIuB, jW));
+        }
+      }
+
+      // Cushion angular velocity driving into an active joint limit with dull restitution.
+      const uLim = jointLimitHits[jm.index];
+      if (uLim) {
+        const relRate = vecDot(vecSub(omega[b], omega[a]), uLim);
+        if (relRate < 0) {
+          const limitRestitution = 0.04;
+          const invIuA = applyWorldInvInertia(qCol[a], ma.invInertia, uLim);
+          const invIuB = applyWorldInvInertia(qCol[b], mb.invInertia, uLim);
+          const wSum = vecDot(uLim, invIuA) + vecDot(uLim, invIuB);
+          if (wSum > 1e-12) {
+            const jLim = ((1 + limitRestitution) * (-relRate)) / wSum;
+            omega[a] = vecSub(omega[a], vecScale(invIuA, jLim));
+            omega[b] = vecAdd(omega[b], vecScale(invIuB, jLim));
+          }
+        }
+      }
+    }
+
+    // Safety velocity clamps.
+    for (let i = 0; i < n; i++) {
+      v[i] = clampVecLen(v[i], 60);
+      omega[i] = clampVecLen(omega[i], 40);
     }
   }
 
-  // Re-enforce floor clamp after joint projection.
-  for (const b of ragdoll.bodies) {
-    const pose = nextWorld[b.boneId];
-    const minY = floorY + b.collider.radius * 0.5;
-    if (pose.position[1] < minY) pose.position[1] = minY;
+  // Convert COM state back to bone-origin world pose & velocities, and evaluate sleep/settle.
+  const nextWorld = {};
+  const nextVel = {};
+  let maxLinSpeed = 0;
+  let maxAngSpeed = 0;
+  let totalKE = 0;
+
+  for (let i = 0; i < n; i++) {
+    const bm = bodiesMeta[i];
+    const rCom = quatRotateVec(q[i], bm.localOffset);
+    const pBone = vecSub(x[i], rCom);
+    const vBone = vecSub(v[i], vecCross(omega[i], rCom));
+
+    const linSpd = vecLen(v[i]);
+    const angSpd = vecLen(omega[i]);
+    if (linSpd > maxLinSpeed) maxLinSpeed = linSpd;
+    if (angSpd > maxAngSpeed) maxAngSpeed = angSpd;
+
+    const Iw = applyWorldInertia(qCol[i], bm.inertia, omega[i]);
+    totalKE += 0.5 * bm.mass * linSpd * linSpd + Math.max(0, 0.5 * vecDot(omega[i], Iw));
+
+    nextWorld[bm.boneId] = { position: pBone, quaternion: q[i], scale: [...scales[i]] };
+    nextVel[bm.boneId] = { linear: vBone, angular: omega[i] };
   }
 
-  return { worldPose: nextWorld, velocities: nextVel };
+  let nextSleeping = false;
+  let nextSettleTimer = state.settleTimer ?? 0;
+  if (mode === 'simulation' && activeDrive <= 0 && anyGroundContactLastSubstep) {
+    const specificKE = totalKE / Math.max(1e-6, ragdoll.totalMass);
+    const nearRest = (maxLinSpeed < 0.12 && maxAngSpeed < 0.28)
+      || (specificKE < 0.004 && maxLinSpeed < 0.18 && maxAngSpeed < 0.4);
+    if (nearRest) {
+      nextSettleTimer += dt;
+      if (nextSettleTimer >= 0.28) {
+        nextSleeping = true;
+        for (let i = 0; i < n; i++) {
+          nextVel[bodiesMeta[i].boneId] = { linear: [0, 0, 0], angular: [0, 0, 0] };
+        }
+      }
+    } else {
+      nextSettleTimer = Math.max(0, nextSettleTimer - dt * 2);
+    }
+  } else {
+    nextSettleTimer = 0;
+  }
+
+  return {
+    worldPose: nextWorld,
+    velocities: nextVel,
+    sleeping: nextSleeping,
+    settleTimer: nextSettleTimer
+  };
 }
 
 export function createRagdollController(ragdoll, options = {}) {
@@ -1125,6 +1861,8 @@ export function createRagdollController(ragdoll, options = {}) {
   const activeDriveStrength = options.activeDriveStrength === undefined ? 0 : Math.max(0, Math.min(1, assertFiniteNonNegative(options.activeDriveStrength, 'activeDriveStrength')));
   const customSimStep = typeof options.simStep === 'function' ? options.simStep : null;
 
+  const solverMeta = buildRagdollSolverMeta(ragdoll);
+
   const initialLocal = {};
   for (const id of ragdoll.boneIds) initialLocal[id] = cloneTrs(ragdoll.restTransforms[id]);
   const initialWorld = localPoseToWorldPose(ragdoll, initialLocal);
@@ -1134,6 +1872,8 @@ export function createRagdollController(ragdoll, options = {}) {
     time: 0,
     transitionElapsed: 0,
     blendWeight: 0, // 0 = pure animation, 1 = pure simulation
+    sleeping: false,
+    settleTimer: 0,
     lastAnimLocalPose: structuredClone(initialLocal),
     lastOutputLocalPose: structuredClone(initialLocal),
     simWorldPose: structuredClone(initialWorld),
@@ -1141,6 +1881,11 @@ export function createRagdollController(ragdoll, options = {}) {
     transitionHistory: [{ mode: 'animation', time: 0, reason: 'init' }],
     history: []
   };
+
+  function wake() {
+    state.sleeping = false;
+    state.settleTimer = 0;
+  }
 
   function setMode(nextMode, reason = 'manual') {
     if (!RAGDOLL_STATES.includes(nextMode)) {
@@ -1153,6 +1898,7 @@ export function createRagdollController(ragdoll, options = {}) {
     }
     state.mode = nextMode;
     state.transitionElapsed = 0;
+    wake();
     state.transitionHistory.push({ mode: nextMode, time: state.time, reason });
     return true;
   }
@@ -1168,6 +1914,7 @@ export function createRagdollController(ragdoll, options = {}) {
     } else {
       state.simWorldPose = localPoseToWorldPose(ragdoll, state.lastOutputLocalPose);
     }
+    wake();
     if (blend && state.mode === 'animation') {
       state.blendWeight = 0;
       setMode('blending', 'trigger-blend');
@@ -1180,8 +1927,57 @@ export function createRagdollController(ragdoll, options = {}) {
 
   function triggerRecovery() {
     if (state.mode === 'animation') return state.mode;
+    wake();
     setMode('recovering', 'trigger-recovery');
     return state.mode;
+  }
+
+  function applyImpulse(boneId, impulse, worldPoint = undefined) {
+    const idx = solverMeta.indexByBoneId.get(boneId);
+    if (idx === undefined) {
+      throw new RangeError(`Unknown ragdoll boneId "${String(boneId)}".`);
+    }
+    const J = assertFiniteVec(impulse, 3, 'impulse');
+    const pt = worldPoint === undefined || worldPoint === null
+      ? null
+      : assertFiniteVec(worldPoint, 3, 'worldPoint');
+
+    const bm = solverMeta.bodiesMeta[idx];
+    const pose = cloneTrs(state.simWorldPose[boneId]);
+    const prevVel = state.velocities[boneId] ?? { linear: [0, 0, 0], angular: [0, 0, 0] };
+
+    const rCom = quatRotateVec(pose.quaternion, bm.localOffset);
+    const comPos = vecAdd(pose.position, rCom);
+    const vComOld = vecAdd(prevVel.linear, vecCross(prevVel.angular, rCom));
+
+    const deltaLinear = vecScale(J, bm.invMass);
+    let deltaAngular = [0, 0, 0];
+    if (pt) {
+      const lever = vecSub(pt, comPos);
+      const torqueImpulse = vecCross(lever, J);
+      const qCol = quatNormalize(quatMultiply(pose.quaternion, bm.colQuat));
+      deltaAngular = applyWorldInvInertia(qCol, bm.invInertia, torqueImpulse);
+    }
+
+    const vComNew = clampVecLen(vecAdd(vComOld, deltaLinear), 60);
+    const omegaNew = clampVecLen(vecAdd(prevVel.angular, deltaAngular), 40);
+    const vBoneNew = vecSub(vComNew, vecCross(omegaNew, rCom));
+
+    state.velocities[boneId] = { linear: vBoneNew, angular: omegaNew };
+    wake();
+
+    return {
+      boneId,
+      deltaLinear,
+      deltaAngular,
+      linear: [...vBoneNew],
+      angular: [...omegaNew]
+    };
+  }
+
+  function getKineticEnergy() {
+    if (state.mode === 'animation') return 0;
+    return computeRagdollKineticEnergy(state.simWorldPose, state.velocities, solverMeta);
   }
 
   function step(dt, timelineAdapter = null) {
@@ -1196,24 +1992,46 @@ export function createRagdollController(ragdoll, options = {}) {
 
     if (state.mode === 'animation') {
       state.blendWeight = 0;
+      state.sleeping = false;
+      state.settleTimer = 0;
       state.simWorldPose = structuredClone(animWorld);
       state.lastOutputLocalPose = structuredClone(animLocal);
     } else {
+      // Determine effective backward-Euler PD drive (ramps up smoothly during recovering).
+      let effectiveActiveDrive = activeDriveStrength;
+      let recoveryAlpha = 0;
+      if (state.mode === 'recovering') {
+        const nextElapsed = state.transitionElapsed + stepDt;
+        const tRec = clampNum(nextElapsed / recoveryDuration, 0, 1);
+        recoveryAlpha = smoothstep01(tRec);
+        effectiveActiveDrive = Math.max(activeDriveStrength, 0.25 + 0.75 * recoveryAlpha);
+      }
+
       // Advance simulation while in blending, simulation, or recovering.
       const simResult = customSimStep
         ? customSimStep(structuredClone(state), ragdoll, stepDt, animWorld)
         : defaultSimStep(state, ragdoll, stepDt, animWorld, {
-            gravity, floorY, activeDriveStrength, pdStiffness, pdDamping, pdMaxTorque
-          });
+            gravity,
+            floorY,
+            activeDriveStrength,
+            effectiveActiveDrive,
+            recoveryAlpha,
+            pdStiffness,
+            pdDamping,
+            pdMaxTorque
+          }, solverMeta);
       state.simWorldPose = simResult.worldPose;
       state.velocities = simResult.velocities;
+      if (typeof simResult.sleeping === 'boolean') state.sleeping = simResult.sleeping;
+      if (isFiniteNum(simResult.settleTimer)) state.settleTimer = simResult.settleTimer;
       const simLocal = worldPoseToLocalPose(ragdoll, state.simWorldPose);
 
       if (state.mode === 'blending') {
         state.transitionElapsed += stepDt;
-        state.blendWeight = Math.min(1, state.transitionElapsed / blendDuration);
+        const t = Math.min(1, state.transitionElapsed / blendDuration);
+        state.blendWeight = smoothstep01(t);
         state.lastOutputLocalPose = blendPoses(animLocal, simLocal, state.blendWeight, ragdoll);
-        if (state.blendWeight >= 1 - 1e-9) {
+        if (t >= 1 - 1e-9) {
           state.blendWeight = 1;
           setMode('simulation', 'blend-complete');
         }
@@ -1223,7 +2041,7 @@ export function createRagdollController(ragdoll, options = {}) {
       } else if (state.mode === 'recovering') {
         state.transitionElapsed += stepDt;
         const t = Math.min(1, state.transitionElapsed / recoveryDuration);
-        state.blendWeight = 1 - t;
+        state.blendWeight = 1 - smoothstep01(t);
         state.lastOutputLocalPose = blendPoses(animLocal, simLocal, state.blendWeight, ragdoll);
         if (t >= 1 - 1e-9) {
           state.blendWeight = 0;
@@ -1257,6 +2075,10 @@ export function createRagdollController(ragdoll, options = {}) {
     getCurrentPose: () => structuredClone(state.lastOutputLocalPose),
     getCurrentWorldPose: () => localPoseToWorldPose(ragdoll, state.lastOutputLocalPose),
     getVelocities: () => structuredClone(state.velocities),
+    getKineticEnergy,
+    isSleeping: () => Boolean(state.sleeping),
+    wake,
+    applyImpulse,
     triggerRagdoll,
     triggerRecovery,
     setMode,
@@ -1267,6 +2089,17 @@ export function createRagdollController(ragdoll, options = {}) {
         throw new RangeError('Invalid ragdoll controller snapshot.');
       }
       state = structuredClone(snap);
+      if (typeof state.sleeping !== 'boolean') state.sleeping = false;
+      if (!isFiniteNum(state.settleTimer)) state.settleTimer = 0;
+      if (state.sleeping && state.velocities) {
+        for (const id of ragdoll.boneIds) {
+          const vel = state.velocities[id];
+          if (vel && (vecLen(vel.linear) > 0.05 || vecLen(vel.angular) > 0.1)) {
+            wake();
+            break;
+          }
+        }
+      }
     },
     bake: (bakeOpts = {}) => bakeRagdollToContract(state.history, ragdoll, {
       ...bakeOpts,
