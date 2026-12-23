@@ -56,7 +56,10 @@ try{
  await page.evaluate(()=>{const e=document.querySelector('#pg-instance-wind');e.value='0';e.dispatchEvent(new Event('input',{bubbles:true}));});
  await page.waitForFunction(()=>pgWindUniforms.every(u=>u.value===0));
  await page.locator('#pg-clear-preview').click();assert.equal(await page.evaluate(()=>pgLiveGroup.parent===null),true);
- await button('Bake').click();await page.waitForFunction(()=>document.querySelector('#preview-state').textContent==='LIVE VIEWPORT',{},{timeout:50000});
+ // Deliberately request ZIP during the same task as Bake (before the worker can respond).
+ await page.evaluate(()=>{const root=document.querySelector('#pg-root');[...root.querySelectorAll('button')].find(b=>b.textContent==='Bake').click();document.querySelector('#pg-export-roblox').click();});
+ assert.equal(await page.evaluate(()=>!document.querySelector('#pg-root progress').hidden),true,'ZIP attempt cancelled the active bake.');
+ await page.waitForFunction(()=>document.querySelector('#preview-state').textContent==='LIVE VIEWPORT'&&document.querySelector('#pg-root progress').hidden&&document.querySelector('#inspector-output').textContent.includes('Procedural'),{},{timeout:50000});
  await page.locator('#pg-stud-scale').fill('2');await page.locator('#pg-export-roblox').click();
  await page.waitForFunction(()=>window.lastExport?.name.endsWith('.zip'),{},{timeout:50000});
  const zip=Buffer.from(await page.evaluate(()=>window.lastExport.data),'base64');

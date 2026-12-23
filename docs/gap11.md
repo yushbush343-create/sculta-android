@@ -100,3 +100,9 @@ PG01 real Android baseline; PG34 actual Studio acceptance; PG35 official pinned-
 
 QA70 full frozen source `npm run check` with rebuilt pinned Rust WASM: **1,499/1,499 pass, zero failures/skips** in 274.2 seconds. Wave7 source adds focused geometry, architecture and foliage fixes and is tested separately before the final full run.
 Wave7 combined focused suite: **220/220 pass, zero failures/skips**. Wave8 is final integration/QA, not a new feature expansion.
+
+## Wave 8 final independent QA
+- QA71 source remote 2a5e0b0 (local source tree verified), pinned Rust wasm and 458/458 native tests. Separate signed SDK35/JDK17 manual debug APK version71 SHA256 8ac6d0cb1f9b8db65ac8065a1e90b12e6996d96c5eff5a19a730ac0054543da8, 12,039,072 bytes, all 389 packaged assets exact, JVM 9/9, integrity/alignment/signature/launcher verified.
+- All 41 actual WebGL renders and ZIP packages passed supported software export; 67 registered node types, canonical exact JSON. Geometry independent 90 non-box convex bevel stress cases, mixed-material CSG exact volumes 8.25/.75/7.25, closed topology and vertex color error ≤2.4e-8. Component runs: 70 geometry/preset/project/export; 54 runtime/editor/legacy; 22 architecture/package; 59 foliage/scatter/preset. These suites overlap; do not sum them.
+- Found an integration race: clicking graph ZIP export while a bake was evaluating could cancel the bake. Corrected UI guard and exact baked-view wait; real Chromium test now clicks both in one event turn and verifies bake survives, final GLB and ZIP triangles equal 53,244. This guard follows QA71 snapshot, so QA71 lacks it; rebuild QA72 for the final source.
+- Actual Android device performance and live Studio are not verified; official Gradle dependency acquisition incomplete. Manual SDK APK is verified statically. Supported workflow limits remain explicitly recorded. No other branch modified.

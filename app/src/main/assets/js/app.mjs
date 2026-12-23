@@ -2163,6 +2163,7 @@ pgEditor=mountPgEditor(el('pg-root'),{
 });
 el('pg-clear-preview').onclick=()=>{pgEditor.cancel();clearPgPreview();if(viewport?.modelRoot){viewport.fit();previewState.textContent='LIVE VIEWPORT';}else{previewPlaceholder.hidden=false;previewState.textContent='AWAITING BUILD';}};
 el('pg-export-roblox').onclick=async()=>{
+ if(pgEditor?.busy||appBusy){notify('Wait for the current procedural preview or bake to finish.',true);return;}
  const button=el('pg-export-roblox');button.disabled=true;
  try{
   pgEditor.cancel();clearPgPreview();
