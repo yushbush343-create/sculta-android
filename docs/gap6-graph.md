@@ -40,7 +40,7 @@
 ## Round 4 (review fixes)
 
 - Camera Undo refuses when the sequence was changed outside the panel (for example `sculta_cinematic_set`).
-- Procedural and motion capture bakes release a selected baked clip, so their keys play. The timeline picker gains "Authored keys (no baked clip)"; the choice is saved as a clip index one past the last clip.
+- Procedural and motion capture bakes release a selected baked clip, so their keys play. The timeline picker then shows "Authored keys (no baked clip)"; that state is saved as a clip index one past the last clip.
 - Timeline key-edit undo finds imported clips by object, not index.
 - Open: procedural and motion capture bakes are not on the app-wide Undo. Hand keys made while a baked clip is selected still stay paused.
 - Evidence: `python3 tests/gap6-review-r4.py`.

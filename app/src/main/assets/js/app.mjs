@@ -10,7 +10,6 @@ import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindClipGraph} from './clip-graph-editor.mjs';
 import {installAnimationFile} from './animation-file.mjs';
-import {isSequenceClip} from './strip-composer.mjs';
 import {installMotionStudio} from './motion-studio.mjs';
 import {installProceduralPanel} from './procedural-editor.mjs';
 import {installCinematic} from './cinematic-panel.mjs';
@@ -446,7 +445,7 @@ function renderRigPanel() {
   refreshCharacter(viewport);
 }
 
-let listedClips, cinematic, refreshNla;
+let listedClips, listedReleased, cinematic, refreshNla;
 el('imported-clip').onchange = event => {
   try { viewport.selectImportedClip(Number(event.target.value)); }
   catch (error) { notify(error.message, true); }
@@ -462,14 +461,16 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
   if (!state || !el('animation-time')) return;
   const picker = el('imported-clip');
   const clips = viewport?.importedClips;
-  if (clips !== listedClips) {
+  const released = clips?.length > 0 && viewport.importedClip === clips.length;
+  if (clips !== listedClips || released !== listedReleased) {
     listedClips = clips;
+    listedReleased = released;
     picker.parentElement.hidden = !clips?.length;
     // Clips that travel say how fast, so a game can move the character without sliding feet.
     picker.replaceChildren(...(clips || []).map((clip, index) =>
       new Option(`${index + 1}. ${clip.name || 'Untitled'} · ${clip.duration.toFixed(2)}s${clip.userData.speed > 0 ? ` · WalkSpeed ${(clip.userData.speed / stud).toFixed(1)}` : ''}`, index)));
-    // A baked clip pauses authored keys, so offer a way back to them.
-    if (clips?.some(isSequenceClip)) picker.add(new Option('Authored keys (no baked clip)', clips.length));
+    // A key bake let go of the baked clip that was pausing authored keys.
+    if (released) picker.add(new Option('Authored keys (no baked clip)', clips.length));
   }
   picker.disabled = appBusy || picker.options.length < 2;
   if (clips?.length && picker.selectedIndex !== viewport.importedClip) picker.selectedIndex = viewport.importedClip;
