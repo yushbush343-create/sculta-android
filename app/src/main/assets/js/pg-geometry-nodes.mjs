@@ -26,7 +26,7 @@ export const geometryNodes={
  displace:modify(g.displace,{amplitude:.1,frequency:2}),
  extrude:modify(g.extrude,{faces:[0],distance:.2}),
  inset:modify(g.inset,{faces:[0],distance:.1}),
- bevel:modify(g.bevel,{edges:[0],width:.05}),
+ bevel:modify(g.bevel,{edges:[0],width:.05,mode:'selected'}),
  deleteFaces:modify(g.deleteFaces,{faces:[0]}),
  splitConnected:modify(g.splitConnected,{}),
  cleanup:modify(g.cleanupGeometry,{}),

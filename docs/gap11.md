@@ -2,7 +2,7 @@
 
 Branch: `gap11` only. Owner explicitly chose `merged-gap1-5` at `1d1d51619330e31e879926472e38d7889c2f0826` as the starting point. Gaps 6, 7, 8 are separate branches, not merged here; Gap9/10 absent at preflight. Merge the separate completed gaps only after owner-directed integrated QA. Preserve existing files and project schema.
 
-**Progress: wave 6 software checkpoint; 29/36 phases verified for supported workflows, 7 remain partial or pending.** No physical Android or Roblox Studio result. Full final-source regression and APK in progress.
+**Progress: wave 7 software checkpoint; 32/36 phases verified for supported workflows, 4 remain partial or pending.** No physical Android or Roblox Studio result. Full final-source regression and APK in progress.
 
 ### A. Foundation and node editor
 - [ ] PG-01 — Audit existing procedural systems, dependencies, graph JSON and mobile constraints; establish baselines.
@@ -15,8 +15,8 @@ Branch: `gap11` only. Owner explicitly chose `merged-gap1-5` at `1d1d51619330e31
 ### B. General-purpose procedural geometry
 - [x] ~~PG-07 — Parametric primitives, profiles, curves and mesh attributes.~~
 - [x] ~~PG-08 — Transform, join, split, delete, selection and attribute operations.~~
-- [ ] PG-09 — Extrude, inset, bevel, revolve, loft and sweep.
-- [ ] PG-10 — Boolean/CSG operations, topology cleanup and robust failure handling.
+- [x] ~~PG-09 — Extrude, inset, bevel, revolve, loft and sweep.~~
+- [x] ~~PG-10 — Boolean/CSG operations, topology cleanup and robust failure handling.~~
 - [x] ~~PG-11 — Subdivision, displacement, noise deformation, normals and UV generation.~~
 - [x] ~~PG-12 — Repeat, arrays, instancing, point distribution and instance realization.~~
 - [x] ~~PG-13 — Math, vector, random, noise, conditional and bounded iteration nodes; reusable graph templates.~~
@@ -26,7 +26,7 @@ Branch: `gap11` only. Owner explicitly chose `merged-gap1-5` at `1d1d51619330e31
 - [x] ~~PG-15 — Facades, windows, doors, stairs and modular architectural kits.~~
 - [x] ~~PG-16 — Road splines, junctions, sidewalks, lanes and terrain conformity.~~
 - [x] ~~PG-17 — Street networks, parcels, zoning, density and district rules.~~
-- [ ] PG-18 — Constraint-based floor plans, rooms, corridors and connectivity validation.
+- [x] ~~PG-18 — Constraint-based floor plans, rooms, corridors and connectivity validation.~~
 - [x] ~~PG-19 — Interior furnishing, placement constraints and walkability checks.~~
 - [x] ~~PG-20 — Seeded city generation, landmarks, modular assets, chunking and LOD.~~
 
@@ -75,7 +75,7 @@ Existing terrain graph is unversioned JSON with five operations, LCG scatter and
 - Sources are original or existing pinned dependencies, see gap11-sources.md. No generated runtime/asset dependencies or signing material committed.
 
 ## Remaining open
-PG01 real Android baseline; PG09 concave profiles/bevel junctions; PG10 broader topology/attribute-preserving CSG; PG18 more general constraint layouts; PG34 actual Studio acceptance; PG35 official pinned-engine/mobile profiling; PG36 full final regression and physical/Studio review. No phase is closed solely because unit tests exist. Next: final frozen regression and Android APK, live browser round-trips and continued quality review.
+PG01 real Android baseline; PG34 actual Studio acceptance; PG35 official pinned-engine/mobile profiling; PG36 full final regression and physical/Studio review. No phase is closed solely because unit tests exist. Next: final frozen regression and Android APK, live browser round-trips and continued quality review.
 
 ## Wave 5 verified follow-up
 - PG14 custom convex/concave simple polygon footprints, 3–64 vertices, actual foundations/floors/flat roof/walls/openings; 64 stress cases. Holes and arbitrary pitched roofs not supported.
@@ -89,3 +89,14 @@ PG01 real Android baseline; PG09 concave profiles/bevel junctions; PG10 broader 
 - PG16: bounded general road paths split actual intersections, nonoverlapping junction/approach mesh, sidewalks/lanes and terrain sampling; rejects grade-separated/too-acute/insufficient-clearance cases. Current focused suite confirms all new road tests pass.
 - Manifold Boolean now interpolates compatible RGB vertex properties with UVs; mixed material groups still require matched materials; non-manifold inputs rejected. Concave planar caps verified; arbitrary shared-face bevel junctions remain unsupported.
 - Final current combined focused regression **215/215, zero failures/skips**. Clean original base regression **1325/1325**, packaged WASM. Frozen wave4 full regression was interrupted by execution environment detach before final output, not claimed passed. APK69 and actual rendered evidence already delivered. Current source is later than QA69. Continue frozen QA70 and full integrated regression; do not claim Android/Studio or pinned engine until verified.
+
+## Wave 7 supported workflow closure
+- PG09 all-convex closed polyhedron bevel intersects planes to build adjacent-edge chamfers and valid junctions; UV charts, transformed cube, width/collapse and nonconvex rejection tested. Concave planar loft caps supported. Arbitrary concave selected-edge junction bevel and vertex-color convex bevel remain unsupported; selected mode retains original safety constraints.
+- PG10 Manifold face provenance via reserved IDs preserves distinct source and cutter materials and compatible UV/RGB interpolation; watertight intersection/difference checks pass; unsupported mismatched channels/open or nonmanifold inputs fail closed.
+- PG18 seeded recursive partition search with room dimensions/area, required adjacency, actual shared doors and independent occupancy/walkability validation, bounded 256 attempts and explicit unsatisfiable errors. New apartment benchmark uses constraint layout.
+- Improved medium-density forest crown geometry, 31,740→64,116 tris for mixed forest, 31,760→65,840 swamp, below 95k preset cap. Real instancing/LOD/wind unchanged.
+- QA70 source remote 891819c; pinned Rust source 00e82449f6bc806a746f0d839e329c84250fed1c locked offline build Rust 1.100.1, wasm SHA256 214737b66269aa31aca6daa3d093289dfe4cd428207d4c859126e83482c00ae4; native Rust six-package regression 458/458 pass. Android SDK35/JDK17 manual APK QA70 SHA256 04411a505faebb4adeda7d09ca962ad7fb27947c32ac54d9bd996bc208164d4f, 389 packaged assets exact; JVM 9/9, v2/v3 signing and alignment pass. Official Gradle dependencies unresolved. QA70 predates wave7 changes.
+- QA70 actual Chromium editor, gallery, native bridge, instance terminal and ZIP export pass; 17 logical woodland plants at far tier are 34 triangles, final GLB exactly 24,276 triangles and 15 meshes with UVs in Blender. Actual MCP isolated metrics and access revocation tested in live editor, no scene mutation or page errors. No physical Android or Studio run.
+
+QA70 full frozen source `npm run check` with rebuilt pinned Rust WASM: **1,499/1,499 pass, zero failures/skips** in 274.2 seconds. Wave7 source adds focused geometry, architecture and foliage fixes and is tested separately before the final full run.
+Wave7 combined focused suite: **220/220 pass, zero failures/skips**. Wave8 is final integration/QA, not a new feature expansion.

@@ -89,3 +89,12 @@ test('preview instance packets include deterministic source recipe for lower LOD
  assert.ok(packet.groups.every(g=>g.recipe?.species==='pine'&&Number.isInteger(g.recipe.seed)&&g.recipe.branches===9&&g.recipe.depth===3));
  const groups=new Set(packet.groups.map(g=>g.recipe.seed));assert.equal(groups.size,1);
 });
+test('medium forest tier retains distributed branch foliage within a mobile mesh budget',()=>{
+ for(const species of ['oak','pine','willow']){
+   const g=f.generateTree({species,lod:1,branches:6,depth:2},71),b=g.parts.find(p=>p.material==='bark'),l=g.parts.find(p=>p.material==='leaves');
+   assert.ok(l.indices.length/3>=1200,'underdetailed medium-tier crown '+species);
+   assert.ok(tris(g)<5000,'medium tree exceeds foliage budget '+species);
+   assert.ok(l.indices.length>b.indices.length*.75,'sparse branch foliage '+species);
+   validate(g);
+ }
+});

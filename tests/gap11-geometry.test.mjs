@@ -50,3 +50,32 @@ test('CSG preserves interpolated RGB channels and UV on compatible colored solid
  assert.ok(Math.abs(signedVolume(c)-4)<1e-4);assert.equal(c.parts[0].colors.length,c.parts[0].positions.length);
  for(let i=0;i<c.parts[0].colors.length;i+=3){assert.ok(Math.abs(c.parts[0].colors[i]-(c.parts[0].positions[i]+1)/3)<1e-5);assert.ok(Math.abs(c.parts[0].colors[i+1]-.4)<1e-5);}
 });
+test('CSG retains original face material runs across intersect and difference, with closed result',async()=>{
+ const a=setMaterial(box({width:2,height:2,depth:2}),{material:'redStone',color:[.8,.2,.1]});
+ const b=setMaterial(transform(box({width:2,height:2,depth:2}),{translation:[1,0,0]}),{material:'blueStone',color:[.1,.2,.8]});
+ for(const operation of ['intersect','subtract']){
+  const c=await booleanMesh(a,b,{operation});
+  assert.ok(Math.abs(signedVolume(c)-4)<1e-4);
+  assert.deepEqual(c.parts.map(p=>p.material).sort(),['blueStone','redStone']);
+  assert.equal(validateTopology(c,{closed:true}).boundaryEdges,0);
+  for(const p of c.parts){assert.equal(p.uv.length,p.positions.length/3*2);assert.deepEqual(p.color,p.material==='redStone'?[.8,.2,.1]:[.1,.2,.8]);}
+ }
+ assert.equal(a.parts[0].material,'redStone');assert.equal(b.parts[0].material,'blueStone');
+});
+test('all-convex bevel supports intersecting cube edge junctions, bounded width and UVs',()=>{
+ const original=box({width:2,height:2,depth:2});
+ const c=bevel(original,{mode:'allConvex',width:.2});
+ assert.ok(signedVolume(c)<8&&signedVolume(c)>7);
+ assert.ok(c.parts[0].indices.length>original.parts[0].indices.length);
+ assert.equal(validateTopology(c,{closed:true,tolerance:1e-6}).boundaryEdges,0);
+ assert.equal(c.parts[0].uv.length,c.parts[0].positions.length/3*2);
+ assert.throws(()=>bevel(original,{mode:'allConvex',width:1.1}),/width/i);
+ assert.throws(()=>bevel(grid(),{mode:'allConvex',width:.1}),/closed|boundary/i);
+});
+test('convex bevel preserves nonuniform transformed cube dimensions and arbitrary orientation',()=>{
+ const original=transform(box({width:2,height:3,depth:5}),{rotation:[21,37,-13],translation:[11,2,3]});
+ const c=bevel(original,{mode:'allConvex',width:.1});
+ assert.ok(signedVolume(c)>28&&signedVolume(c)<30);
+ assert.equal(validateTopology(c,{closed:true,tolerance:1e-5}).boundaryEdges,0);
+ for(const x of c.parts[0].uv)assert.ok(Number.isFinite(x));
+});

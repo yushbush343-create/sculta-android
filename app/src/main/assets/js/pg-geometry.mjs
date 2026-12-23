@@ -124,7 +124,68 @@ function edited(g,fn,selection,distance){
 }
 export function extrude(g,{faces=[0],distance=.2}={}){return edited(g,extrudeSelectedFaces,faces,distance)}
 export function inset(g,{faces=[0],distance=.1}={}){return edited(g,insetSelectedFaces,faces,distance)}
-export function bevel(g,{edges=[0],width=.05}={}){return edited(g,bevelSelectedEdges,edges,width)}
+// Simultaneous one-segment chamfer of all convex creases. Intersect the
+// original face halfspaces with edge bisectors, then rebuild planar polygons.
+// This explicitly supports small, closed convex polyhedra (including render
+// seams), not arbitrary concave/partial bevel selections. Source face UVs
+// retain their planar affine chart; newly generated chamfers use local UVs.
+export function bevel(g,{edges=[0],width=.05,mode='selected'}={}){
+ if(mode==='selected')return edited(g,bevelSelectedEdges,edges,width);
+ check(mode==='allConvex','Unknown bevel mode');
+ const m=checkPart(g);check(!m.colors,'Unsupported attribute: convex bevel vertex colors');number(width,1e-7,1e4,'Width');
+ validateTopology(g,{closed:true});
+ check(m.indices.length<=768,'Convex bevel supports at most 256 faces');
+ const V=Array.from({length:m.positions.length/3},(_,k)=>point(m.positions,k)),dot=(a,b)=>a.reduce((v,x,k)=>v+x*b[k],0);
+ const scale=Math.max(1,...V.map(norm)),tol=scale*4e-7;
+ const planes=[],geoEdges=new Map(),canonical=v=>v.map(x=>Math.round(x/tol)).join(':');
+ const sourceUV=(f,p)=>{
+  if(!m.uv)return null;
+  const a=V[f[0]],u=sub(V[f[1]],a),v=sub(V[f[2]],a),r=sub(p,a),uu=dot(u,u),uv=dot(u,v),vv=dot(v,v),den=uu*vv-uv*uv;
+  const y=(dot(u,r)*vv-dot(v,r)*uv)/den,z=(dot(v,r)*uu-dot(u,r)*uv)/den;
+  return [0,1].map(k=>m.uv[2*f[0]+k]+y*(m.uv[2*f[1]+k]-m.uv[2*f[0]+k])+z*(m.uv[2*f[2]+k]-m.uv[2*f[0]+k]));
+ };
+ for(let k=0;k<m.indices.length;k+=3){
+  const f=Array.from(m.indices.subarray(k,k+3)),a=V[f[0]],n=normalized(cross(sub(V[f[1]],a),sub(V[f[2]],a))),d=dot(n,a);
+  check(V.every(v=>dot(n,v)<=d+tol),'Convex bevel requires outward convex mesh');
+  let id=planes.findIndex(q=>dot(n,q.n)>1-1e-9&&Math.abs(d-q.d)<tol*4);
+  if(id<0){id=planes.length;planes.push({n,d,f});}
+  else if(m.uv){const chart=planes[id].f;for(const index of f){const uv=sourceUV(chart,V[index]);check(Math.abs(uv[0]-m.uv[index*2])<=1e-4&&Math.abs(uv[1]-m.uv[index*2+1])<=1e-4,'Convex bevel requires consistent planar UV charts');}}
+  for(let j=0;j<3;j++){const a=V[f[j]],b=V[f[(j+1)%3]],key=[canonical(a),canonical(b)].sort().join('|');if(!geoEdges.has(key))geoEdges.set(key,{a,b,faces:[]});geoEdges.get(key).faces.push(id);}
+ }
+ const faces=planes.length;check(faces>=4&&faces<=48,'Convex bevel face-plane budget exceeded');
+ for(const {a,b,faces:fs} of geoEdges.values()){
+  check(fs.length===2,'Convex bevel requires welded closed edges');
+  if(fs[0]===fs[1])continue;
+  const n1=planes[fs[0]].n,n2=planes[fs[1]].n,n=normalized(n1.map((x,k)=>x+n2[k])),factor=Math.sqrt(Math.max(0,(1-dot(n1,n2))/2));
+  check(norm(n)>0&&factor>1e-7,'Invalid convex crease');
+  check(width<norm(sub(a,b))*.499,'Bevel width too large for crease');
+  const d=dot(n,a)-width*factor;
+  if(!planes.some(q=>dot(n,q.n)>1-1e-9&&Math.abs(d-q.d)<tol*4))planes.push({n,d});
+ }
+ check(planes.length<=96,'Convex bevel plane budget exceeded');
+ const vertices=[];
+ for(let i=0;i<planes.length;i++)for(let j=i+1;j<planes.length;j++)for(let k=j+1;k<planes.length;k++){
+  const a=planes[i],b=planes[j],c=planes[k],bc=cross(b.n,c.n),det=dot(a.n,bc);
+  if(Math.abs(det)<1e-9)continue;
+  const ca=cross(c.n,a.n),ab=cross(a.n,b.n),v=bc.map((x,h)=>(x*a.d+ca[h]*b.d+ab[h]*c.d)/det);
+  if(!planes.every(q=>dot(q.n,v)<=q.d+tol))continue;
+  const q=Array.from(Float32Array.from(v));if(!vertices.some(x=>norm(sub(x,q))<=tol*4))vertices.push(q);
+ }
+ check(vertices.length>=4,'Bevel width collapses solid');
+ const p=[],idx=[],uv=m.uv?[]:null;
+ for(const plane of planes){
+  const {n,d,f}=plane,ring=vertices.filter(v=>Math.abs(dot(n,v)-d)<=tol*2);
+  check(ring.length>=3,'Bevel width eliminates a source or chamfer face');
+  const center=ring.reduce((a,b)=>a.map((v,k)=>v+b[k]/ring.length),[0,0,0]),u=normalized(cross(Math.abs(n[0])<.8?[1,0,0]:[0,1,0],n)),v=cross(n,u);
+  ring.sort((a,b)=>Math.atan2(dot(sub(a,center),v),dot(sub(a,center),u))-Math.atan2(dot(sub(b,center),v),dot(sub(b,center),u)));
+  // Fan from face center ensures even collinear boundary junctions are kept.
+  const base=p.length/3;
+  for(const q of [...ring,center]){p.push(...q);if(uv)uv.push(...(f?sourceUV(f,q):[dot(q,u),dot(q,v)]));}
+  for(let k=0;k<ring.length;k++)idx.push(base+k,base+(k+1)%ring.length,base+ring.length);
+ }
+ const out=validateGeometry({parts:[{...m,...mesh(p,idx,uv)}]});
+ validateTopology(out,{closed:true,tolerance:1e-7});return out;
+}
 export function deleteFaces(g,{faces=[0]}={}){
  const m=checkPart(g),n=m.indices.length/3;check(Array.isArray(faces)&&faces.every(i=>Number.isInteger(i)&&i>=0&&i<n),'Invalid face selection');const skip=new Set(faces),i=new Uint32Array(m.indices.filter((_,k)=>!skip.has(Math.floor(k/3))));
  if(!i.length)return {parts:[]};const p=own(m);p.indices=i;p.normals=normalsFor(p.positions,i);return validateGeometry({parts:[p]})
@@ -187,24 +248,35 @@ export function sweep({path=[[0,0,0],[0,1,0],[1,2,0]],radius=.1,segments=12,caps
 let manifoldPromise;
 export async function booleanMesh(a,b,{operation='add'}={}){
  validateGeometry(a);validateGeometry(b);check(['add','subtract','intersect'].includes(operation),'Invalid Boolean');check(a.parts.length&&b.parts.length,'Boolean input empty');
- // Manifold is already bundled by scripts/prepare-modifiers.sh (Apache-2.0). Multi-part
- // inputs are accepted only with matching material/color; otherwise CSG would lose those.
- const m=[...a.parts,...b.parts],material=m[0].material,color=m[0].color;
- check(m.every(p=>p.material===material&&JSON.stringify(p.color)===JSON.stringify(color)),'Boolean inputs require matching material and color');
+ // Manifold is already bundled (Apache-2.0). Assign distinct original IDs
+ // to input material parts, so CSG retains cutter/source face provenance.
+ const m=[...a.parts,...b.parts];
  check(m.every(p=>!!p.colors===!!m[0].colors),'Boolean inputs require matching vertex color channels');
  check(m.every(p=>!!p.uv===!!m[0].uv),'Boolean inputs require matching UV channels');
  const api=await (manifoldPromise??=(import('../vendor/modifiers/manifold.js').then(async ({default:init})=>{const v=await init();v.setup();return v})));
- const owned=[];
+ const owned=[],original=api.Manifold.reserveIDs(m.length),materials=new Map();
  try{
- function solid(g){const v=g.parts.reduce((a,p)=>a+p.positions.length/3,0),t=g.parts.reduce((a,p)=>a+p.indices.length/3,0);check(v<=30000&&t<=30000,'Boolean supports up to 30,000 triangles/vertices per input');
- const stride=3+(m[0].uv?2:0)+(m[0].colors?3:0),props=new Float32Array(v*stride),index=new Uint32Array(t*3);let base=0,i=0;
- for(const p of g.parts){const n=p.positions.length/3;for(let k=0;k<n;k++){props.set(p.positions.subarray(3*k,3*k+3),(base+k)*stride);if(p.uv)props.set(p.uv.subarray(2*k,2*k+2),(base+k)*stride+3);if(p.colors)props.set(p.colors.subarray(3*k,3*k+3),(base+k)*stride+3+(p.uv?2:0))}for(const k of p.indices)index[i++]=base+k;base+=n}
- const input=new api.Mesh({numProp:stride,vertProperties:props,triVerts:index});const s=new api.Manifold(input.merge());owned.push(s);check(s.status()==='NoError','Boolean requires closed consistently oriented solids: '+s.status());return s
+ function solid(g,offset){const v=g.parts.reduce((a,p)=>a+p.positions.length/3,0),t=g.parts.reduce((a,p)=>a+p.indices.length/3,0);check(v<=30000&&t<=30000,'Boolean supports up to 30,000 triangles/vertices per input');
+ const stride=3+(m[0].uv?2:0)+(m[0].colors?3:0),props=new Float32Array(v*stride),index=new Uint32Array(t*3),runs=[],ids=[];let base=0,i=0;
+ for(let j=0;j<g.parts.length;j++){const p=g.parts[j],n=p.positions.length/3;
+ if(p.indices.length){runs.push(i);const id=original+offset+j;ids.push(id);materials.set(id,{...(p.material===undefined?{}:{material:p.material}),...(p.color===undefined?{}:{color:[...p.color]})});}
+ for(let k=0;k<n;k++){props.set(p.positions.subarray(3*k,3*k+3),(base+k)*stride);if(p.uv)props.set(p.uv.subarray(2*k,2*k+2),(base+k)*stride+3);if(p.colors)props.set(p.colors.subarray(3*k,3*k+3),(base+k)*stride+3+(p.uv?2:0))}for(const k of p.indices)index[i++]=base+k;base+=n}
+ check(ids.length,'Boolean operand has no faces');runs.push(i);
+ const input=new api.Mesh({numProp:stride,vertProperties:props,triVerts:index,runIndex:Uint32Array.from(runs),runOriginalID:Uint32Array.from(ids)});const s=new api.Manifold(input.merge());owned.push(s);check(s.status()==='NoError','Boolean requires closed consistently oriented solids: '+s.status());return s
  }
- const left=solid(a),right=solid(b),out=left[operation](right);owned.push(out);check(out.status()==='NoError','Boolean failed: '+out.status());if(!out.numTri())return {parts:[]};
+ const left=solid(a,0),right=solid(b,a.parts.length),out=left[operation](right);owned.push(out);check(out.status()==='NoError','Boolean failed: '+out.status());if(!out.numTri())return {parts:[]};
  const q=out.getMesh(),p=[],u=m[0].uv?[]:null,colors=m[0].colors?[]:null;budget(q.vertProperties.length/q.numProp,out.numTri());
  for(let k=0;k<q.vertProperties.length;k+=q.numProp){p.push(...q.vertProperties.subarray(k,k+3));if(u)u.push(q.vertProperties[k+3],q.vertProperties[k+4]);if(colors)colors.push(...q.vertProperties.subarray(k+3+(u?2:0),k+6+(u?2:0)))}
- return validateGeometry({parts:[{...mesh(p,q.triVerts,u),...(colors?{colors:Float32Array.from(colors,x=>Math.max(0,Math.min(1,x)))}:{}),...(material===undefined?{}:{material}),...(color===undefined?{}:{color:[...color]})}]});
+ const source={...mesh(p,q.triVerts,u),...(colors?{colors:Float32Array.from(colors,x=>Math.max(0,Math.min(1,x)))}:{})},groups=new Map();
+ check(q.runIndex.length===q.runOriginalID.length+1&&q.runIndex[0]===0&&q.runIndex.at(-1)===q.triVerts.length,'Invalid Boolean face provenance');
+ for(let r=0;r<q.runOriginalID.length;r++){
+ const meta=materials.get(q.runOriginalID[r]),lo=q.runIndex[r],hi=q.runIndex[r+1];check(meta&&hi>=lo&&lo%3===0&&hi%3===0,'Missing Boolean face provenance');
+ if(lo===hi)continue;
+ const key=JSON.stringify(meta);if(!groups.has(key))groups.set(key,{meta,faces:[]});const group=groups.get(key);
+ for(let j=lo;j<hi;j+=3)group.faces.push(j/3);
+ }
+ const parts=Array.from(groups.values(),({meta,faces})=>({...retainFaces(source,faces),...meta}));
+ return validateGeometry({parts});
  }finally{for(const s of owned)s.delete()}
 }
 export function distributePoints(g,{count=10,seed=0}={}){

@@ -106,3 +106,8 @@ test('road network conforms to typed terrain and supports T junction',()=>{
  const g=run(cityNodes,'roadNetwork',{paths:[[[-15,0,0],[15,0,0]],[[0,0,0],[0,0,15]]],width:3,sidewalk:.5,lanes:2},{terrain:t});valid(g);
  assert(g.metadata.junctions.some(j=>j.degree===3));assert(g.parts.every(p=>p.positions.every((v,i)=>i%3!==1||v>=.1)));assert.equal(g.metadata.components,1);
 });
+test('constraint floorplan partitions area, satisfies named adjacency, actual door graph, and rejects impossible constraints',()=>{
+ const p={layout:'constraint',width:16,depth:12,rooms:5,minRoomSize:3,minRoomArea:10,requiredAdjacency:[[0,1],[1,2],[2,3]],furnished:false};
+ const g=run(layoutNodes,'floorPlan',p);valid(g);assert.equal(g.metadata.rooms.length,5);assert.equal(g.metadata.walkability.unreachable.length,0);assert(g.metadata.doors.some(d=>d.connects===1&&d.room===0||d.connects===0&&d.room===1));assert.equal(g.metadata.rooms.reduce((a,r)=>a+(r.x1-r.x0)*(r.z1-r.z0),0),192);
+ assert.deepEqual(g,run(layoutNodes,'floorPlan',p));assert.throws(()=>run(layoutNodes,'floorPlan',{...p,width:8,depth:8,minRoomArea:25}),/constraint|area/i);
+});

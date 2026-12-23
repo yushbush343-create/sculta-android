@@ -29,7 +29,7 @@ export const presets=[
  simple('Urban apartment','Architecture','building',{width:12,depth:11,floors:4,windows:4,roof:'flat',style:'plaster'},23),
  simple('Warehouse','Architecture','building',{footprint:'custom',points:[[-9,-6],[9,-6],[9,2],[3,2],[3,6],[-9,6]],floors:1,windows:4,roof:'flat',style:'brick',detail:2},32),
  simple('Furnished horror house interior','Architecture','horrorHouse',{width:16,depth:13,rooms:6,detail:2,cutaway:true,layout:'staggered'},39),
- simple('Small apartment plan','Architecture','floorPlan',{width:12,depth:10,rooms:4,furnished:true,style:'house'},42),
+ simple('Small apartment plan','Architecture','floorPlan',{width:16,depth:12,rooms:5,furnished:true,style:'house',layout:'constraint',minRoomSize:3,minRoomArea:10,requiredAdjacency:[[0,1],[1,2],[2,3]]},42),
  simple('Modular dungeon','Architecture','floorPlan',{width:22,depth:16,rooms:8,furnished:true,style:'dungeon'},84),
  simple('Stairway module','Architecture','stairs',{width:1.4,height:3.2,run:4.4,steps:16}),
  simple('Winding country road','Roads and cities','road',{points:[[-15,0,-8],[-5,0,-2],[5,0,3],[16,0,12]],width:4,sidewalk:.5,lanes:2}),

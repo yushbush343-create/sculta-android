@@ -137,8 +137,8 @@ export function generateTree(params={},seed=0,signal){
    tubePath(roots,[[0,spec.radius*.25,0],mid,end],[spec.radius*.4,spec.radius*.17,spec.radius*.025],sides,rng,.16);
  }
  if(spec.species!=='dead'&&(spec.season!=='winter'||spec.species==='pine')){
-   for(let i=0;i<visibleTips.length;i+=spec.lod===2?3:spec.lod===1?2:1){
-     const tip=visibleTips[i],count=spec.lod===0?28:spec.lod===1?9:5;
+   for(let i=0;i<visibleTips.length;i+=spec.lod===2?3:1){
+     const tip=visibleTips[i],count=spec.lod===0?28:spec.lod===1?12:5;
      for(let j=0;j<count;j++){
        const az=rng()*TAU,elev=(rng()-.45)*1.5,d=unit([Math.cos(az),elev,Math.sin(az)]),
          l=spec.height*(.064+rng()*.058)*(spec.lod===2?1.1:1);
@@ -148,10 +148,10 @@ export function generateTree(params={},seed=0,signal){
    }
    // Full-detail crowns fill along distal branches, not just isolated terminal
    // clusters. Preserve the authored twig and the lower-quality budget.
-   if(spec.lod===0)for(const s of segments){
+   if(spec.lod<=1)for(const s of segments){
      if(s.level<1)continue;
      const dir=unit(sub(s.b,s.a)),u=unit(cross(dir,Math.abs(dir[1])>.9?[1,0,0]:[0,1,0])),v=cross(dir,u);
-     for(let j=0;j<(s.level===1?6:11);j++){
+     for(let j=0;j<(spec.lod===1?(s.level===1?2:4):(s.level===1?6:11));j++){
        const t=.40+.63*rng(),az=TAU*rng(),radial=add(mul(u,Math.cos(az)),mul(v,Math.sin(az))),
          len=spec.height*(.055+.045*rng()),leafDir=unit(add(mul(dir,.43),radial));
        const along=lerp(s.a,s.b,t),offset=mul(leafDir,len*(.36+rng()*.65)),center=add(along,offset);

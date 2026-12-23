@@ -1,1 +1,1 @@
-export {generateFloorPlan,layoutNodes} from './pg-architecture.mjs';
+export {generateFloorPlan,generateConstraintPlan,layoutNodes} from './pg-architecture.mjs';

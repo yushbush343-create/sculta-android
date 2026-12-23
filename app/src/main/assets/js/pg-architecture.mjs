@@ -258,7 +258,81 @@ export function generateBuilding(params={},seed=0,signal){
 }
 export function generateStairs(params={},signal){let w=bounded(params.width,1.2,.6,10,'Width'),h=bounded(params.height,3,.2,12,'Height'),r=bounded(params.run,4,.4,30,'Run'),n=bounded(params.steps,14,2,80,'Steps',true);let b=new MeshBatch();for(let i=0;i<n;i++){abort(signal);b.box(0,0,(i+.5)*r/n,w,h*(i+1)/n,r/n,'stone');}return{parts:b.parts(),metadata:{kind:'stairs',rise:h/n,tread:r/n,steps:n}}}
 // Original bounded deterministic grid layout with central corridor and clear doorways.
+// Seeded bounded search over recursive rectangular partitions. Adjacency
+// constraints are satisfied by real shared-wall doors, not semantic labels.
+export function generateConstraintPlan(params={},seed=0,signal){
+  const w=bounded(params.width,16,8,64,'Width'),d=bounded(params.depth,12,8,64,'Depth'),count=bounded(params.rooms,5,2,16,'Rooms',true),min=bounded(params.minRoomSize,3,2.5,12,'Minimum room size'),area=bounded(params.minRoomArea,10,6,100,'Minimum room area'),doorWidth=bounded(params.doorWidth,.95,.9,1.4,'Door width'),req=params.requiredAdjacency??[];
+  if(!Array.isArray(req)||req.length>120||req.some(e=>!Array.isArray(e)||e.length!==2||e.some(x=>!Number.isInteger(x)||x<0||x>=count)||e[0]===e[1]))throw Error('Invalid adjacency constraint');
+  if(w*d<area*count||w<min||d<min)throw Error('Room area constraints are unsatisfiable');
+  const rnd=random(seed),thick=.12,wallH=2.7,material=params.style==='dungeon'?'stone':params.style==='horror'?'wood':'plaster',tol=1e-7;
+  const shared=(a,b)=>{
+    if(Math.abs(a.x1-b.x0)<tol||Math.abs(b.x1-a.x0)<tol){const v=Math.abs(a.x1-b.x0)<tol?a.x1:b.x1,l=Math.max(a.z0,b.z0),r=Math.min(a.z1,b.z1);if(r-l>tol)return {axis:'z',v,l,r};}
+    if(Math.abs(a.z1-b.z0)<tol||Math.abs(b.z1-a.z0)<tol){const v=Math.abs(a.z1-b.z0)<tol?a.z1:b.z1,l=Math.max(a.x0,b.x0),r=Math.min(a.x1,b.x1);if(r-l>tol)return {axis:'x',v,l,r};}
+    return null;
+  };
+  let rooms,edges,attempts=0;
+  for(;attempts<256;attempts++){
+    abort(signal);
+    let r=[{x0:-w/2,x1:w/2,z0:-d/2,z1:d/2}],failed=false;
+    while(r.length<count){
+      const options=[];
+      for(let i=0;i<r.length;i++){const q=r[i],W=q.x1-q.x0,D=q.z1-q.z0;
+        if(W>=2*Math.max(min,area/D))options.push([i,'x',Math.max(min,area/D),W]);
+        if(D>=2*Math.max(min,area/W))options.push([i,'z',Math.max(min,area/W),D]);
+      }
+      if(!options.length){failed=true;break;}
+      const [i,axis,low,extent]=options[Math.floor(rnd()*options.length)],q=r[i],cut=low+(extent-2*low)*(.18+.64*rnd());
+      const a={...q},b={...q};if(axis==='x')a.x1=b.x0=q.x0+cut;else a.z1=b.z0=q.z0+cut;r.splice(i,1,a,b);
+    }
+    if(failed)continue;
+    let e=[];for(let i=0;i<r.length;i++)for(let j=0;j<i;j++){const s=shared(r[i],r[j]);if(s)e.push({...s,a:j,b:i});}
+    const eligible=e.filter(s=>s.r-s.l>=doorWidth+.32),match=(a,b)=>eligible.find(s=>s.a===Math.min(a,b)&&s.b===Math.max(a,b));
+    if(req.some(([a,b])=>!match(a,b)))continue;
+    // Required edges + a spanning set establish actual graph connectivity.
+    const connected=new Set([0]),doorEdges=new Set(req.map(([a,b])=>match(a,b)));
+    while(connected.size<count){const options=eligible.filter(s=>connected.has(s.a)!==connected.has(s.b));if(!options.length)break;const s=options[Math.floor(rnd()*options.length)];connected.add(s.a);connected.add(s.b);doorEdges.add(s);}
+    if(connected.size<count)continue;
+    rooms=r.map((q,i)=>({...q,id:i}));edges=e.map(s=>({...s,door:doorEdges.has(s)}));break;
+  }
+  if(!rooms)throw Error('Room adjacency constraints unsatisfiable within 256 partition attempts');
+  const batch=new MeshBatch(),doors=[],furniture=[],walls=[];
+  const wall=(axis,v,l,r)=>{if(r-l<1e-7)return;walls.push({axis,v,l,r});if(axis==='x')batch.box((l+r)/2,0,v,r-l,wallH,thick,material);else batch.box(v,0,(l+r)/2,thick,wallH,r-l,material);};
+  function opening(s,room,connects){
+    const pos=(s.l+s.r)/2,a=pos-doorWidth/2,b=pos+doorWidth/2;
+    wall(s.axis,s.v,s.l,a);wall(s.axis,s.v,b,s.r);
+    if(s.axis==='x')batch.box(pos,2.12,s.v,doorWidth,wallH-2.12,thick,material);else batch.box(s.v,2.12,pos,thick,wallH-2.12,doorWidth,material);
+    doors.push({room,connects,x:s.axis==='x'?pos:s.v,z:s.axis==='x'?s.v:pos,width:doorWidth});
+  }
+  batch.box(0,-.15,0,w,.15,d,'floor');
+  for(const s of edges){if(s.door)opening(s,s.a,s.b);else wall(s.axis,s.v,s.l,s.r);}
+  const entry=rooms.find(r=>Math.abs(r.x0+w/2)<tol);
+  opening({axis:'z',v:-w/2,l:entry.z0,r:entry.z1},entry.id,'outside');
+  wall('z',-w/2,-d/2,entry.z0);wall('z',-w/2,entry.z1,d/2);wall('z',w/2,-d/2,d/2);wall('x',-d/2,-w/2,w/2);wall('x',d/2,-w/2,w/2);
+  if(params.furnished!==false)for(const r of rooms){
+    let fw=.65,fd=.45;
+    const candidates=[[r.x0+.62,r.z0+.55],[r.x1-.62,r.z0+.55],[r.x0+.62,r.z1-.55],[r.x1-.62,r.z1-.55]];
+    const p=candidates.find(([x,z])=>doors.every(q=>Math.hypot(x-q.x,z-q.z)>1.1));if(!p)continue;
+    furniture.push({room:r.id,kind:'table',x:p[0],z:p[1],width:fw,depth:fd});
+    for(const dx of [-.25,.25])for(const dz of [-.16,.16])batch.box(p[0]+dx,0,p[1]+dz,.07,.65,.07,'wood');
+    batch.box(p[0],.65,p[1],fw,.07,fd,'darkWood');
+  }
+  // Independent floor navigability check with expanded wall/furniture collision.
+  const radius=.26,step=.16,cols=Math.ceil(w/step),rows=Math.ceil(d/step),blocked=new Uint8Array(cols*rows),seen=new Uint8Array(cols*rows);
+  const xy=i=>[-w/2+(i%cols+.5)*w/cols,-d/2+(Math.floor(i/cols)+.5)*d/rows];
+  for(let i=0;i<blocked.length;i++){const [x,z]=xy(i);
+    if(walls.some(s=>{const t=s.axis==='x'?x:z,n=s.axis==='x'?z:x;return Math.hypot(n-s.v,Math.max(0,s.l-t,t-s.r))<radius+thick/2;} )||furniture.some(a=>Math.abs(x-a.x)<a.width/2+radius&&Math.abs(z-a.z)<a.depth/2+radius))blocked[i]=1;
+  }
+  const ent=doors.at(-1),ix=Math.floor((ent.x+w/2+.4)/w*cols),iz=Math.floor((ent.z+d/2)/d*rows),start=iz*cols+ix;
+  if(blocked[start])throw Error('Entry clearance blocked');
+  const queue=[start];seen[start]=1;
+  for(let k=0;k<queue.length;k++){const i=queue[k],x=i%cols,z=Math.floor(i/cols);for(const j of [x>0?i-1:-1,x<cols-1?i+1:-1,z>0?i-cols:-1,z<rows-1?i+cols:-1])if(j>=0&&!seen[j]&&!blocked[j]){seen[j]=1;queue.push(j)}}
+  const touched=new Set();for(const i of queue){const [x,z]=xy(i);const r=rooms.find(r=>x>r.x0+radius&&x<r.x1-radius&&z>r.z0+radius&&z<r.z1-radius);if(r)touched.add(r.id);}
+  const unreachable=rooms.filter(r=>!touched.has(r.id)).map(r=>r.id);
+  if(unreachable.length)throw Error('Partition fails independent room clearance check');
+  return{parts:batch.parts(),metadata:{kind:'floorPlan',layout:'constraint',seed,rooms,doors,furniture,requiredAdjacency:req,attempts:attempts+1,walkability:{checked:true,unreachable,accessibleCells:queue.length,radius,resolution:step}}};
+}
 export function generateFloorPlan(params={},seed=0,signal){
+  if(params.layout==='constraint')return generateConstraintPlan(params,seed,signal);
   let w=bounded(params.width,14,8,64,'Width'),d=bounded(params.depth,10,8,64,'Depth'),n=bounded(params.rooms,4,2,20,'Room count',true);
   let style=params.style??'house';if(!['house','horror','dungeon','office'].includes(style))throw Error('Unknown floor plan style');
   const furnished=params.furnished!==false,rand=random(seed),b=new MeshBatch(),rooms=[],doors=[],furniture=[],corridor=bounded(params.corridorWidth,1.6,1.2,3,'Corridor width'),t=.12,h=2.7;
@@ -342,7 +416,7 @@ export function generateFloorPlan(params={},seed=0,signal){
   if(unreachable.length)throw Error('Layout clearance leaves unreachable rooms: '+unreachable.join(','));
   return{parts:b.parts(),metadata:{kind:'floorPlan',seed,style,rooms,doors,furniture,corridor:{x0:-w/2,x1:w/2,z0:-corridor/2,z1:corridor/2},walkable:true,walkability:{checked:true,resolution:grid,radius,unreachable,accessibleCells:queue.length}}};
 }
-export const layoutNodes={floorPlan:{inputs:{},outputs:{geometry:'geometry'},defaults:{width:14,depth:10,rooms:4,style:'house',furnished:true,corridorWidth:1.6,layout:'corridor'},run:({params,seed,signal})=>({geometry:generateFloorPlan(params,seed,signal)})}};
+export const layoutNodes={floorPlan:{inputs:{},outputs:{geometry:'geometry'},defaults:{width:14,depth:10,rooms:4,style:'house',furnished:true,corridorWidth:1.6,layout:'corridor',minRoomSize:3,minRoomArea:10,doorWidth:.95,requiredAdjacency:[]},run:({params,seed,signal})=>({geometry:generateFloorPlan(params,seed,signal)})}};
 
 // Original spline strip roads and seeded grid parcel generation, no map-data dependencies.
 function terrainSample(terrain,x,z,y){
