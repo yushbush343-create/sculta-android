@@ -32,3 +32,15 @@ export function createAnimationLod(){
     get divisor(){return divisor;}
   };
 }
+
+// Adaptive preview: true once playback keeps missing the target frame rate. It holds until playback stops,
+// so a resolution drop cannot flap back and forth.
+export function createPlaybackWatch(){
+  let last=null,late=0,slow=false;
+  return (now,playing,fps)=>{
+    if(!playing){last=null;late=0;slow=false;return false;}
+    if(last!==null) late=Math.max(0,late+(now-last>1250/fps?1:-1));
+    last=now;
+    return slow||=late>=12;
+  };
+}

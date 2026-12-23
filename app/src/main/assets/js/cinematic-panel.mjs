@@ -185,6 +185,8 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
   function stopPreview(){
     playing++;
     if(!preview) return;
+    const shown=getView();
+    if(shown) shown.cinematicPlaying=false;
     cancelAnimationFrame(preview.id);
     preview.source?.stop();
     // A replaced scene keeps its own camera.
@@ -207,6 +209,7 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     const from=time()<sequence.duration?time():0;
     const give=borrowCamera(v);
     preview={root:v.modelRoot,give,saved:give.view,id:0,source:null};
+    v.cinematicPlaying=true;
     showGizmo();
     if(data){
       const at=audioTime(sequence,from),wait=Math.max(0,sequence.audio.offset-from);
