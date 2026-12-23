@@ -36,7 +36,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.locator('.graph-scroll').scroll_into_view_if_needed()
         status=page.locator('#clip-graph output')
         expect(status).to_contain_text('channels')
-        page.tap('#clip-graph details summary')
+        page.tap('#clip-graph [data-box=clean] summary')
         page.select_option('[data-clean=root]',index=1)
         page.tap('[data-do=clean]')
         expect(status).to_contain_text('Created')

@@ -52,12 +52,16 @@ export function bakeGraph(graph,clips) {
     check(work<=12000000,'Graph sample limit exceeded');
   }
 
-  function source(n) {
+  // Clip timing: original (holds the last pose), stretched to the graph, or repeating.
+  const timing=(n,length)=>n.sync==='loop' ? t=>length ? t%length : 0 :
+    n.sync ? t=>(t/duration)*length : t=>Math.min(t,length);
+
+  function source(n,time) {
     const clip=clips[n.clip];
     check(Number.isInteger(n.clip) && n.clip>=0 && clip instanceof T.AnimationClip &&
       Number.isFinite(clip.duration) && clip.duration>=0 && clip.tracks.length>0 && clip.tracks.length<=512 &&
-      (n.sync===undefined || typeof n.sync==='boolean'),'Invalid source clip '+n.id);
-    const pose=new Map();
+      (n.sync===undefined || n.sync==='loop' || typeof n.sync==='boolean'),'Invalid source clip '+n.id);
+    const pose=new Map(), at=time ?? timing(n,clip.duration);
     for (const track of clip.tracks) {
       const {name,times,values,ValueTypeName:type}=track;
       const width=track.getValueSize();
@@ -75,7 +79,7 @@ export function bakeGraph(graph,clips) {
       check(values.every(Number.isFinite),'Invalid values '+name);
       const slot={type,width}, interpolant=track.createInterpolant();
       steps.push(t=>{
-        slot.value=interpolant.evaluate(n.sync ? (t/duration)*clip.duration : Math.min(t,clip.duration));
+        slot.value=interpolant.evaluate(at(t));
       });
       pose.set(name,slot);
     }
@@ -130,9 +134,27 @@ export function bakeGraph(graph,clips) {
         compatible(first,pose);
       }
     }
-    const line=row=>mix(visit(row[x]),visit(row[x+1]),()=>u);
+    const at=n.phase ? phased(n,x,u,y,v,flat) : visit;
+    const line=row=>mix(at(row[x]),at(row[x+1]),()=>u);
     const low=line(n.rows[y]);
     return flat ? low : mix(low,line(n.rows[y+1]),()=>v);
+  }
+
+  // Phase sync: the active clips loop on one shared cycle whose length is their weighted mean.
+  function phased(n,x,u,y,v,flat) {
+    let cycle=0;
+    for (const [row,w] of flat ? [[y,1]] : [[y,1-v],[y+1,v]])
+      for (const [column,k] of [[x,1-u],[x+1,u]]) {
+        const def=definitions.get(n.rows[row][column]);
+        check(def.type==='clip' && clips[def.clip].duration>0,'Phase sync needs clip inputs with a length');
+        cycle+=w*k*clips[def.clip].duration;
+      }
+    const own=new Map();
+    return id=>{
+      const def=definitions.get(id);
+      if (!own.has(id)) own.set(id,source(def,t=>((t/cycle)%1)*clips[def.clip].duration));
+      return own.get(id);
+    };
   }
 
   function visit(id) {
@@ -142,24 +164,29 @@ export function bakeGraph(graph,clips) {
     check(!active.has(id),'Graph cycle at '+id);
     active.add(id);
     let pose;
-    if (n.type==='clip') pose=source(n);
-    else if (n.type==='space') pose=space(n);
-    else {
-      check(['transition','blend','additive'].includes(n.type),'Unknown graph node '+id);
-      if (n.mask!==undefined)
-        check(Array.isArray(n.mask) && n.mask.length>0 && n.mask.length<=512 &&
-          n.mask.every(validName) && new Set(n.mask).size===n.mask.length,'Invalid mask');
-      let weight;
-      if (n.type==='transition') {
-        const start=param(n.start),span=param(n.duration);
-        check(start>=0 && start<=duration && span>0,'Invalid transition time');
-        weight=t=>clamp((t-start)/span);
-      } else {
-        const w=param(n.weight);
-        check(w>=0 && w<=1,'Weight must be between zero and one');
-        weight=()=>w;
+    try {
+      if (n.type==='clip') pose=source(n);
+      else if (n.type==='space') pose=space(n);
+      else {
+        check(['transition','blend','additive'].includes(n.type),'Unknown graph node '+id);
+        if (n.mask!==undefined)
+          check(Array.isArray(n.mask) && n.mask.length>0 && n.mask.length<=512 &&
+            n.mask.every(validName) && new Set(n.mask).size===n.mask.length,'Invalid mask');
+        let weight;
+        if (n.type==='transition') {
+          const start=param(n.start),span=param(n.duration);
+          check(start>=0 && start<=duration && span>0,'Invalid transition time');
+          weight=t=>clamp((t-start)/span);
+        } else {
+          const w=param(n.weight);
+          check(w>=0 && w<=1,'Weight must be between zero and one');
+          weight=()=>w;
+        }
+        pose=mix(visit(n.a),visit(n.b),weight,n.mask,n.type==='additive');
       }
-      pose=mix(visit(n.a),visit(n.b),weight,n.mask,n.type==='additive');
+    } catch (error) {
+      if (!error.node) Object.assign(error,{node:id,message:'Node '+id+': '+error.message});
+      throw error;
     }
     active.delete(id);
     compiled.set(id,pose);

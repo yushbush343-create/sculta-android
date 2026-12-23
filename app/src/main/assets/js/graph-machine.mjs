@@ -25,7 +25,7 @@ export function compileMachine(machine,events=[]) {
   const ids=new Map(),rules=new Map(),nodes=[];
   for (const {id,clip,sync=false} of states) {
     check(validId(id) && !ids.has(id) && Number.isSafeInteger(clip) && clip>=0 &&
-      typeof sync==='boolean','Invalid or duplicate state');
+      (sync==='loop' || typeof sync==='boolean'),'Invalid or duplicate state');
     const key='state'+nodes.length;
     ids.set(id,key);
     rules.set(id,[]);
