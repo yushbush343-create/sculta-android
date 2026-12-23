@@ -162,7 +162,12 @@ export function installKeyTools(parent,api){
     for(const clip of clips.values()) clip.resetDuration();
     const apply=forward=>{
       for(const [map,id,old,next] of maps) map.set(id,forward?next:old);
-      for(const [c,clip] of clips) api.replaceClip(c,forward?clip:before[c]);
+      // Found by object, not index: the clip list can change between an edit and its undo.
+      for(const [c,clip] of clips){
+        const index=view.importedClips.indexOf(forward?before[c]:clip);
+        if(index>=0) api.replaceClip(index,forward?clip:before[c]);
+        else api.say('“'+clip.name+'” is no longer in the scene; its keys were left alone.');
+      }
       view.seekAnimation(view.animationCurrentTime);
     };
     api.perform(()=>apply(true),()=>apply(false));
