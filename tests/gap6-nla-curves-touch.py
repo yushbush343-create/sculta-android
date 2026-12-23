@@ -50,7 +50,9 @@ try:
 
         nla, keys = page.locator('#nla-panel'), page.locator('#nla-keys')
         status = nla.locator(':scope > div > p[role=status]')
-        undo = lambda: nla.get_by_role('button', name='Undo timeline', exact=True).tap()
+        def undo():
+            page.wait_for_timeout(1000)  # a tap right after a touch drag is swallowed by the fling
+            nla.get_by_role('button', name='Undo timeline', exact=True).tap()
 
         def open_keys():
             for panel, summary in ((nla, '#nla-panel > summary'), (keys, '#nla-keys > summary')):

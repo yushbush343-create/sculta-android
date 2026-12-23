@@ -55,6 +55,28 @@ Integration fixes: the WebView now answers `<input type=file>` (motion, cue and 
 
 Results on the merged tree: `npm run check` 1430/1430, zero skips. The 13 animation browser tests in `tests/` (graph, timeline, motion capture, procedural, face, acting, cinema, motion, morph, strip, cubic, history) passed. No Blender, APK, emulator, phone, Studio or Rust run. The per-workstream code was not independently reviewed.
 
+### Second pass · 12/30
+
+The same six workstreams closed listed gaps on `6f9c5e4`; details are under "Round 2" in each notes file. This table replaces the state table above. Evidence is still desktop only (Node, headless Chromium with simulated touch, Blender 5.3.1 where named).
+
+| Phase | State | Main open items |
+|---|---|---|
+| G6.03–09, 11, 12, 16 | Complete on desktop | No device check. Imported and non-active facial clips are not written to animation files; cubic key values cannot be offset. |
+| G6.10 | Partial | Foot-phase sync tried only on one generated creature; skating not measured. |
+| G6.13 | Partial | FBX import tested only on Blender-written binary files; C3D rejected. |
+| G6.14 | Partial | Dropout repair misses its position target (0.01017 against 0.01); kept as a `todo` test. |
+| G6.15, G6.17 | Built, not accepted | Rendered motion not watched; synthetic clips only. |
+| G6.18 | Partial | Morphed export verified through GLB; FBX export of morphs not compared. |
+| G6.19, G6.20 | Built, not accepted | Videos rendered but only reviewed as frames; flat feet, a trailing planted leg and block-edge clipping remain. |
+| G6.21–23 | Partial | No cloth, obstacle avoidance or branching behaviour graph. |
+| G6.24–26 | Partial | Bone faces have no editor control; raised tongue reads poorly from the front; no aligned-speech benchmark. |
+| G6.27–29 | Partial | No phone or Studio check; no off-thread posing or thermal tests. |
+| G6.30 | Open | Not run. |
+
+Generated people with the wider face set now use 43 of 48 authored shape slots (5 free, previously 14). On-device FBX import vendors three 0.180.0 `FBXLoader` and fflate 0.8.2 (MIT). Round 1 timeline multi-select was broken and is fixed.
+
+Results on the merged tree: `npm run check` 1474 pass, 0 fail, 0 skipped, 1 todo of 1475. The 20 browser scripts run for this pass succeeded; one needed a pause before a tap that followed a touch drag. No phone, emulator, Studio or Rust run. The code was not independently reviewed.
+
 ## Original brief
 
 ## 1. Mission and branch rules
@@ -82,24 +104,24 @@ Do not count a phase complete until its implementation, integration and acceptan
 ### A — Foundation and animation graph
 - [x] ~~G6.01 Audit merged foundation: inventory existing timeline, clips, skeletons, morphs, followers, constraints, import/export, MCP and tests; reproduce baseline workflows and performance.~~
 - [x] ~~G6.02 Research and benchmark mature open-source alternatives; document licenses, pinned revisions, quality and integration costs. Select foundations with evidence.~~
-- [ ] G6.03 Unified animation data contract: stable object/bone IDs, bind/rest transforms, units, time in seconds, quaternion conventions, morph channels, versioned serialization and backward compatibility. Round-trip legacy and new projects.
+- [x] ~~G6.03 Unified animation data contract: stable object/bone IDs, bind/rest transforms, units, time in seconds, quaternion conventions, morph channels, versioned serialization and backward compatibility. Round-trip legacy and new projects.~~
 - [x] ~~G6.04 Typed animation graph runtime: clips, parameters, blend nodes, masks, state machines, transitions and validation. Reject cycles where unsupported; deterministic evaluation and bounded resource use.~~
 - [x] ~~G6.05 Touch-friendly visual graph editor: nodes, sockets, connections, zoom/pan, selection, groups, undo/redo, live preview and actionable errors. Verify actual graph edits change playback.~~
-- [ ] G6.06 Graph state machines and blend spaces: 1D/2D blending, transition conditions, exit times, interruption, additive layers and synchronization. Test boundary conditions and transitions without discontinuities.
+- [x] ~~G6.06 Graph state machines and blend spaces: 1D/2D blending, transition conditions, exit times, interruption, additive layers and synchronization. Test boundary conditions and transitions without discontinuities.~~
 
 ### B — Nonlinear editing
 - [x] ~~G6.07 Multitrack NLA timeline: clips, layers, tracks, grouping, selection, trimming, splitting, duplication, snapping and markers. Verify edits survive save/reopen.~~
-- [ ] G6.08 Time remapping: speed, reverse, loops, ping-pong, holds and editable timing curves; preserve source clips and events.
-- [ ] G6.09 Advanced curve editor and dope sheet: stepped, linear, cubic and Bezier interpolation, tangent handles, quaternion continuity, key reduction and multi-key editing.
+- [x] ~~G6.08 Time remapping: speed, reverse, loops, ping-pong, holds and editable timing curves; preserve source clips and events.~~
+- [x] ~~G6.09 Advanced curve editor and dope sheet: stepped, linear, cubic and Bezier interpolation, tangent handles, quaternion continuity, key reduction and multi-key editing.~~
 - [ ] G6.10 Layer blending: override/additive, bone masks, per-channel weights, crossfades and synchronized locomotion. Verify no double transforms or unintended facial changes.
 - [x] ~~G6.11 Animation library: reusable poses, clips, actions, metadata, thumbnails, search, presets, versioned import/export and nondestructive editing.~~
-- [ ] G6.12 Timeline/graph integration: deterministic scrubbing, playback, events, undo/redo, autosave, recovery and offline operation; verify long timelines and repeated edits.
+- [x] ~~G6.12 Timeline/graph integration: deterministic scrubbing, playback, events, undo/redo, autosave, recovery and offline operation; verify long timelines and repeated edits.~~
 
 ### C — Motion capture and interchange
 - [ ] G6.13 Import BVH and supported FBX/glTF/GLB animation; investigate C3D and other useful formats. Validate axes, units, frame rates, hierarchy and malformed files; clearly report unsupported features.
 - [ ] G6.14 Mocap cleanup: noise filtering, spike removal, gap interpolation, resampling and key reduction; quantify motion error against reference data.
 - [ ] G6.15 Skeleton mapping and retargeting: semantic bone maps, rest-pose alignment, scale compensation, twist distribution, missing bones and user overrides. Test differing proportions and hierarchies.
-- [ ] G6.16 Root motion extraction, in-place conversion, trajectory editing and loop closure; prevent double root movement.
+- [x] ~~G6.16 Root motion extraction, in-place conversion, trajectory editing and loop closure; prevent double root movement.~~
 - [ ] G6.17 Foot contact detection and locking: IK targets, pelvis compensation, contact transitions, slope/stair fixtures and measurable foot sliding.
 - [ ] G6.18 Motion interchange round trips: preserve timing, bone motion and supported morphs through external formats and Sculta projects. Compare sampled world-space transforms and deformation, not just file existence.
 
