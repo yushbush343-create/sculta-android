@@ -95,6 +95,30 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
             shots.append(shot)
         assert shots[0] != shots[1], 'the character did not move'
 
+        # Travel path: drag the end point by touch, apply, and see the edit in the result.
+        studio.get_by_text('Travel path', exact=True).tap()
+        studio.locator('[data-p=show]').tap()
+        end = studio.locator('circle[data-point="4"]')
+        expect(end).to_be_visible()
+        end.scroll_into_view_if_needed()
+        box = end.bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        cdp = page.context.new_cdp_session(page)
+        touch = lambda kind, *points: cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': a, 'y': b} for a, b in points]})
+        touch('touchStart', (x, y))
+        for step in (1, 2, 3, 4):
+            touch('touchMove', (x + 15 * step, y))
+        touch('touchEnd')
+        offset = float(studio.locator('[data-p=x]').input_value())
+        assert offset > 0.05, offset
+        expect(studio.locator('[data-p=point]')).to_have_value('4')
+        studio.locator('.motion-path').screenshot(path='/tmp/mocapw/path.png')
+        studio.locator('[data-m=apply]').tap()
+        expect(status).to_contain_text('Travel path edited')
+        line = [l for l in status.inner_text().splitlines() if l.startswith('Travel path edited')][0]
+        assert abs(float(line.split('ends ')[1].split(' X')[0]) - offset) < 0.002, (line, offset)
+        studio.locator('[data-p=reset]').tap()
+        expect(studio.locator('[data-p=x]')).to_have_value('0')
         studio.locator('[data-m=undo]').tap()
         expect(status).to_contain_text('restored')
         studio.locator('[data-m=apply]').tap()

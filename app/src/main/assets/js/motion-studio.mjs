@@ -3,7 +3,8 @@ import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporte
 import { loadMotion, motionFromObject, turnMotion } from './motion-import.mjs';
 import { retargetMotion, mapSkeletons, restFloor } from './motion-retarget.mjs';
 import { removeRange, fillGaps, filterMotion, reduceKeys } from './motion-repair.mjs';
-import { closeLoop, extractRootMotion } from './motion-root.mjs';
+import { closeLoop, extractRootMotion, trajectoryOf } from './motion-root.mjs';
+import { retravel, installPathEditor } from './motion-path.mjs';
 import { lockFeet } from './motion-feet.mjs';
 import { compareMotion } from './motion-core.mjs';
 import { motionToObject } from './motion-export.mjs';
@@ -11,10 +12,10 @@ import { validateRigAnimationTracks } from './rigging-core.mjs';
 
 const fixed = (v, n = 4) => Number(v.toFixed(n));
 
-// Source cleanup → retarget → loop → foot lock → root → key reduction. Never changes its inputs.
+// Source cleanup → retarget → loop → travel path → foot lock → root → key reduction. Never changes its inputs.
 export function buildPerformance(source, rig, options = {}) {
   const { overrides, align = true, repair, spike = 0, smooth = 0, loopBlend = 0, footLock = false,
-    slopePercent = 0, contact = {}, root = 'keep', reduce = false } = options;
+    slopePercent = 0, contact = {}, path = null, root = 'keep', reduce = false } = options;
   const report = [];
   let motion = source;
   if (repair) {
@@ -38,6 +39,12 @@ export function buildPerformance(source, rig, options = {}) {
     const closed = closeLoop(result, hips, { blend: loopBlend });
     result = closed.motion;
     report.push(`Loop gap ${fixed(closed.before.angleDeg, 2)}° → ${fixed(closed.after.angleDeg, 2)}°.`);
+  }
+  if (path) {
+    // Before the foot lock, so planted feet are planted on the edited path.
+    result = retravel(result, hips, path);
+    const end = trajectoryOf(result, hips).at(-1).position;
+    report.push(`Travel path edited; it now ends ${fixed(end[0], 3)} X, ${fixed(end[2], 3)} Z from the start.`);
   }
   if (footLock) {
     const floor = restFloor(rig), slope = (slopePercent || 0) / 100;
@@ -106,6 +113,7 @@ const HTML = `
     <label><input type="checkbox" data-m="align" checked> Match rest pose directions</label>
     <label><input type="checkbox" data-m="reduce"> Reduce keys (0.001 units, 0.5°)</label>
   </details>
+  <div data-m="path"></div>
   <button type="button" data-m="apply">Apply to selected character</button>
   <button type="button" data-m="undo" disabled>Undo apply</button>
   <button type="button" data-m="check" disabled>Check GLB round trip</button>
@@ -115,10 +123,13 @@ export function installMotionStudio({ root, getView, save }) {
   const panel = document.createElement('details');
   panel.id = 'motion-studio';
   panel.innerHTML = HTML;
-  for (const el of panel.querySelectorAll('summary,button,select,input,label')) el.style.minHeight = '44px';
-  for (const el of panel.querySelectorAll('label')) el.style.display = 'block';
   root.after(panel);
   const get = name => panel.querySelector(`[data-m="${name}"]`);
+  // After every child panel exists, so their controls are touch-sized too.
+  const size = () => {
+    for (const el of panel.querySelectorAll('summary,button,select,input,label')) el.style.minHeight = '44px';
+    for (const el of panel.querySelectorAll('label')) el.style.display = 'block';
+  };
   const status = text => { get('status').textContent = text; };
   // file: kept so units, axis and turn can be changed without picking it again.
   let file = null, captured = null, applied = null;
@@ -140,9 +151,23 @@ export function installMotionStudio({ root, getView, save }) {
   const run = action => async () => {
     try { await action(); } catch (error) { status(error.message); }
   };
+  // Everything that shapes the motion before the travel path is edited.
+  const shaping = (motion, mesh, state) => {
+    const from = get('from').value, to = get('to').value;
+    if ((from === '') !== (to === '')) throw new Error('Give both repair times, or neither.');
+    return { overrides: savedOverrides(mesh.userData, motion.rig, state.rig), align: get('align').checked,
+      repair: from === '' ? null : [Number(from), Number(to)], spike: get('spike').valueAsNumber,
+      smooth: get('smooth').valueAsNumber, loopBlend: get('loop').valueAsNumber };
+  };
+  const paths = installPathEditor({ parent: get('path'), onError: status, source: async () => {
+    const motion = await source(), { mesh, state } = target();
+    const out = buildPerformance(motion, state.rig, shaping(motion, mesh, state));
+    return trajectoryOf(out, out.hips);
+  } });
   async function load(name, bytes) {
     file = { name, bytes };
     captured = null;
+    paths.reset();
     get('bones').replaceChildren();
     status(describe(await source()));
   }
@@ -184,6 +209,7 @@ export function installMotionStudio({ root, getView, save }) {
     try { captured = { ...motionFromObject(view.modelRoot, clip), name: clip.name }; }
     finally { view.bindImportedClip(view.importedClip); view.applyAnimationPose(view.animationCurrentTime); }
     file = null;
+    paths.reset();
     get('bones').replaceChildren();
     status(describe(captured));
   });
@@ -222,11 +248,8 @@ export function installMotionStudio({ root, getView, save }) {
   });
   get('apply').onclick = run(async () => {
     const motion = await source(), { view, mesh, state } = target();
-    const from = get('from').value, to = get('to').value;
-    if ((from === '') !== (to === '')) throw new Error('Give both repair times, or neither.');
     const out = buildPerformance(motion, state.rig, {
-      overrides: savedOverrides(mesh.userData, motion.rig, state.rig), align: get('align').checked, repair: from === '' ? null : [Number(from), Number(to)],
-      spike: get('spike').valueAsNumber, smooth: get('smooth').valueAsNumber, loopBlend: get('loop').valueAsNumber,
+      ...shaping(motion, mesh, state), path: paths.value(),
       footLock: get('feet').checked, slopePercent: get('slope').valueAsNumber,
       contact: { toes: get('toes').checked, heightFraction: get('cheight').valueAsNumber / 100,
         speedFraction: get('cspeed').valueAsNumber, minDuration: get('cmin').valueAsNumber }, root: get('root').value, reduce: get('reduce').checked });
@@ -254,6 +277,7 @@ export function installMotionStudio({ root, getView, save }) {
       `Project form: ${project.maxPosition.toExponential(1)} units. Bone motion only; morphs and skinning are not compared here.`);
   });
 
+  size();
   return {
     element: panel,
     // Returns false when there is no rigged character, so the caller keeps its own import path.

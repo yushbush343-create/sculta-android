@@ -11,7 +11,8 @@ import { loadMotion, detectFormat, validateGltf } from '../app/src/main/assets/j
 import { compareMotion, worldOf, poseSampler, timeGrid, quatAngleDeg, tracksFromPoses } from '../app/src/main/assets/js/motion-core.mjs';
 import { retargetMotion, mapSkeletons, semanticRoles } from '../app/src/main/assets/js/motion-retarget.mjs';
 import { removeRange, fillGaps, filterMotion, reduceKeys } from '../app/src/main/assets/js/motion-repair.mjs';
-import { extractRootMotion, applyTrajectory, closeLoop, loopGap } from '../app/src/main/assets/js/motion-root.mjs';
+import { editTrajectory, retravel, controlPoints } from '../app/src/main/assets/js/motion-path.mjs';
+import { extractRootMotion, applyTrajectory, closeLoop, loopGap, trajectoryOf } from '../app/src/main/assets/js/motion-root.mjs';
 import { lockFeet } from '../app/src/main/assets/js/motion-feet.mjs';
 import { solveRigChainIK } from '../app/src/main/assets/js/ik-solvers.mjs';
 import { shiftBone } from '../app/src/main/assets/js/motion-root.mjs';
@@ -275,6 +276,44 @@ test('G6.16 in-place plus trajectory and root-bone travel reproduce the motion o
   const rootZ = worldOf(rig, poseSampler(boned.motion)(2)).positions.get('root')[2];
   assert.ok(Math.abs(rootZ - 1.6 * onRig.scale) < 1e-6, String(rootZ));
   assert.throws(() => extractRootMotion(motion, hips, { mode: 'bone' }), /no root bone/);
+});
+
+test('G6.16 path edits move the points they say, keep the start and never double the travel', async () => {
+  const bound = retargetMotion(await walk(), targetRig({ aPose: false }));
+  const before = trajectoryOf(bound, 'hips'), end = before.at(-1).position;
+  assert.deepEqual(editTrajectory(before).map(s => s.position), before.map(s => s.position));
+  const offsets = [[0, 0], [0, 0], [0.4, 0], [0, 0], [0.1, -0.2]];
+  const out = retravel(bound, 'hips', { offsets }), after = trajectoryOf(out, 'hips');
+  controlPoints(after).forEach((point, i) => controlPoints(before)[i].position.filter((_, k) => k !== 1).forEach((v, n) =>
+    assert.ok(Math.abs(point.position[n * 2] - v - offsets[i][n]) <= 1e-6, `point ${i}`)));
+  assert.deepEqual(after[0].position, [0, 0, 0]);
+  const turned = trajectoryOf(retravel(bound, 'hips', { scale: 2, yawDeg: 90 }), 'hips').at(-1).position;
+  assert.ok(Math.abs(turned[0] - 2 * end[2]) <= 1e-6 && Math.abs(turned[2] + 2 * end[0]) <= 1e-6, turned.join());
+  // Joints other than the travel are untouched: the same pose relative to the hips.
+  for (const time of [0, 0.7, 2]) {
+    const a = worldOf(bound.rig, poseSampler(bound)(time)).positions, b = worldOf(out.rig, poseSampler(out)(time)).positions;
+    for (const [id, p] of a) p.forEach((v, k) => assert.ok(Math.abs((v - a.get('hips')[k]) - (b.get(id)[k] - b.get('hips')[k])) <= 1e-6));
+  }
+  // With a root bone, the edited travel lives there once.
+  const rooted = createRig([{ id: 'root', parentId: null },
+    ...targetRig({ aPose: false }).bones.map(b => b.parentId ? b : { ...b, parentId: 'root' })]);
+  const moved = buildPerformance(await walk(), rooted, { root: 'bone', path: { offsets } });
+  const world = worldOf(rooted, poseSampler(moved)(2)).positions;
+  const unedited = worldOf(rooted, poseSampler(buildPerformance(await walk(), rooted))(2)).positions.get('hips')[2];
+  // The end offset is -0.2: it must appear once, on the root, with the hips riding it.
+  assert.ok(Math.abs(world.get('hips')[2] - (unedited - 0.2)) <= 1e-6, `${world.get('hips')[2]} ${unedited}`);
+  assert.ok(Math.abs(world.get('root')[2] - (unedited - 0.2)) <= 1e-6);
+  assert.throws(() => editTrajectory(before, { scale: NaN }), /numbers/);
+  assert.throws(() => editTrajectory(before, { offsets: [[0, 0]] }), /two points/);
+});
+
+test('G6.16 feet are locked on the edited path, not the old one', async () => {
+  const rig = targetRig({ aPose: false });
+  const out = buildPerformance(await walk(), rig, { path: { scale: 0.6, yawDeg: 30 }, footLock: true,
+    contact: { speedFraction: 0.7 } });
+  const feet = out.report.filter(r => /^foot/.test(r));
+  assert.equal(feet.length, 2, out.report.join(' | '));
+  for (const line of feet) assert.ok(Number(line.match(/→ ([\d.]+)/)[1]) <= 0.0032, line);
 });
 
 test('G6.16 loop closure matches the ends and keeps travel', async () => {
