@@ -21,7 +21,7 @@ export const WIDE=Object.freeze([
   ['Scream',{JawDropStretched:.85,...both('LowerLidUp',.4),...both('InnerBrowUp',.5),...both('UpperLidOpen',.6)}],['Neck strain',lips('Platysma',1)],
   ['Lids down',lids('EyeDown',1)],['Lids up',{...lids('EyeUp',.8),...both('UpperLidOpen',.35)}],['Lids left',lids('EyeturnLeft',1.3)],['Lids right',lids('EyeturnRight',1.3)],
   // New shapes go at the end: sets fitted earlier keep their shorter count.
-  ['Lip to teeth',{lowerLipUp:.7,lowerLipBackward:.8,UpperLipUp:.45}],['Tongue up',{TongueUp:.5,TonguePointUp:.5}],['Upper lip up',{UpperLipUp:1}],
+  ['Lip to teeth',{lowerLipUp:.7,lowerLipBackward:.8,UpperLipUp:.45}],['Tongue up',{TongueUp:.4,TonguePointUp:.4}],['Upper lip up',{UpperLipUp:1}],
   ['Brow up left',{LeftInnerBrowUp:.6,LeftOuterBrowUp:.8}],['Brow up right',{RightInnerBrowUp:.6,RightOuterBrowUp:.8}],
   ['Brow down left',{LeftBrowDown:1}],['Brow down right',{RightBrowDown:1}],['Cheek up left',{LeftCheekUp:1}],['Cheek up right',{RightCheekUp:1}]
 ]);
