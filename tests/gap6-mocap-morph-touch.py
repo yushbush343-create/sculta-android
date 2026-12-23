@@ -1,8 +1,8 @@
-"""G6.18: a rigged character with a face shape, mocap applied, exported by the editor's own Export button.
+"""G6.18: a rigged character with a face shape, mocap applied, exported as GLB and binary FBX by the editor's own Export button.
 
 Vertex positions of the live editor are compared with the exported GLB reloaded by three.js and, with
 `python3 tests/gap6-mocap-morph-touch.py BLENDER_PYTHON`, with Blender (a Python that has bpy, or a
-`blender` binary). Limits fixed before the first run: 1e-5 units (three.js), 1e-4 units (Blender).
+`blender` binary). Limits fixed before the first run: 1e-5 units (three.js), 1e-4 units (Blender; FBX between its keys 1e-3).
 """
 import base64
 from functools import partial
@@ -101,6 +101,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         page.tap('#export-button')
         page.wait_for_function('()=>!!window.bytes')
         glb = page.evaluate('window.bytes')
+        page.evaluate("window.bytes=null")
+        page.select_option('#export-format', 'binaryfbx')
+        page.tap('#export-button')
+        page.wait_for_function('()=>!!window.bytes')
+        fbx = page.evaluate('window.bytes')
         times = [0, 0.5, 31 / 60, 1.3, 2]
         result = page.evaluate('''async ([b, times]) => {
           const T = await import('./vendor/three/build/three.module.js');
@@ -156,6 +161,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         assert abs(result['weights'][0]) < 1e-6 and abs(result['weights'][-1] - 1) < 1e-6, result['weights']
         assert result['worst'] <= 1e-5, result['worst']
         (out / 'editor.glb').write_bytes(base64.b64decode(glb))
+        (out / 'editor.fbx').write_bytes(base64.b64decode(fbx))
         (out / 'editor.json').write_text(json.dumps({'times': times, 'points': result['live']}))
         print('three.js reload PASS', {k: result[k] for k in ('worst', 'vertices', 'shape', 'moved', 'weights', 'clips', 'duration')})
 
