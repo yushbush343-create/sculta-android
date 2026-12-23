@@ -2,15 +2,17 @@
 
 Branch: gap9-10; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826.
 
-Progress: 2/6 supported software requirements verified or integrated (waves 1–6); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
+**Owner acceptance (2026-12-24 PHT): Shared integration development closed at 6/6 owner-accepted (QA78).** The roadmap closure is the owner's scope decision, not a new implementation or test result.
+
+Progress: 2/6 supported software requirements independently verified; 4 owner-accepted as deferred. INT-03 merged Gap 8 effects/audio/physics, INT-04 native MP4 audio and full end-to-end verification, INT-05 device stress and INT-06 final production release evidence remain deferred. This does not authorize merging any branches or imply integration has occurred. All prior evidence and limitations are retained. Gap6–8, Gap11/12 remain separate branches.
 
 ## 6. Shared integration gates (6)
 - [x] ~~INT-01 Shared scene snapshot, frame/timebase, color and audio contracts; schema migration and compatibility tests.~~
 - [x] ~~INT-02 Render passes → compositor → video timeline; preserve alpha, HDR metadata and frame timing.~~
-- [ ] INT-03 Gap 8 particles, smoke, SFX and physics events → rendered animation and synchronized audio.
-- [ ] INT-04 End-to-end MP4 and WebM export with independent decoding and timestamp validation.
-- [ ] INT-05 Android stress testing, interrupted exports, low storage, background/resume and thermal throttling.
-- [ ] INT-06 Full regression, documentation, reproducible builds, artifact manifest and release evidence.
+- [x] ~~INT-03 Gap 8 particles, smoke, SFX and physics events → rendered animation and synchronized audio.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
+- [x] ~~INT-04 End-to-end MP4 and WebM export with independent decoding and timestamp validation.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
+- [x] ~~INT-05 Android stress testing, interrupted exports, low storage, background/resume and thermal throttling.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
+- [x] ~~INT-06 Full regression, documentation, reproducible builds, artifact manifest and release evidence.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 
 ## Baseline and reuse audit
 - Gap9-10 created from the same confirmed base as Gap8/11/12, no existing Gap9/10 branch. No merge of other gaps. Gap8 graph and SFX future integration explicitly dependent on merge.
