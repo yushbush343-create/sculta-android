@@ -110,3 +110,42 @@ test('creating a VFX pacer after a native pause starts suspended until resume', 
   assert.equal(life.paused, false); assert.equal(life.advance(9000), 0);
   life.dispose();
 });
+
+test('pacer diagnostics record work, display gaps and capped preview gaps with auto disabled', async () => {
+  const {createPacer} = await import('../app/src/main/assets/js/vfx-quality.mjs');
+  const doc = new EventTarget(); doc.visibilityState = 'visible';
+  let clock = 0; const p = createPacer(doc, {start:'high',auto:false,frameCap:30,now:()=>clock});
+  for(let i=0;i<120;i++){
+    const t=i*1000/60; clock=t;
+    if(p.shouldFrame(t)){p.begin(t);clock+=2;p.end();}
+  }
+  const q=p.diagnostics();
+  assert.equal(q.work.samples,60);
+  assert.equal(q.work.median,2);
+  assert.equal(q.display.samples,119);
+  assert.ok(Math.abs(q.display.median-1000/60)<1e-8);
+  assert.equal(q.preview.samples,59);
+  assert.ok(Math.abs(q.preview.p95-1000/30)<1e-8);
+  assert.equal(p.profile.name,'high');
+  assert.equal(p.stats().samples,0,'governor remains untouched when disabled');
+  doc.visibilityState='hidden';doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(p.shouldFrame(99999),false);
+  doc.visibilityState='visible';doc.dispatchEvent(new Event('visibilitychange'));
+  clock=100000;assert.ok(p.shouldFrame(clock));assert.equal(p.begin(clock),0);clock+=3;p.end();
+  assert.equal(p.diagnostics().display.samples,q.display.samples);
+  assert.equal(p.diagnostics().preview.samples,q.preview.samples);
+  for(let i=0;i<1000;i++){clock=100100+i*34;p.shouldFrame(clock);p.begin(clock);clock+=1;p.end();}
+  assert.ok(p.diagnostics().work.samples<=240);
+  p.resetClock();assert.equal(p.diagnostics().work.samples,0);
+  p.dispose();
+});
+
+test('estimate budgets known duplicate GPU storage and CPU draw strip buffers', () => {
+  const b=normalizeAsset({id:'budget',emitters:[{id:'a',max:1000,render:{mode:'trail',trailLength:16}}]});
+  const est=estimateMemory(b,'high',{width:1,height:1});
+  // CPU 76-byte pool; native GPU state double-buffer + command + full CPU readback
+  // and CPU fallback drawing, including both JS and uploaded instance records.
+  assert.ok(est.particles >= 1000*(76+148+20+64+112));
+  // 2 vertices × 11 floats, CPU copy and GPU upload, plus trail history.
+  assert.ok(est.trails >= 1000*16*188);
+});

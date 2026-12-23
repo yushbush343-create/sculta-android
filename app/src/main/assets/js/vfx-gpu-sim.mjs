@@ -2,15 +2,17 @@
 // tick. Emission bookkeeping stays on the CPU and mirrors vfx-sim.mjs. That module draws a fixed number of random values per
 // particle and its generator can be entered at any draw, so particle N gets the same values here, in parallel.
 import { LIMITS, createPool, vec } from './vfx-contract.mjs';
+import { normalizeGraph, compileGraph, exposedParameters } from './vfx-graph.mjs';
+import { checkValue } from './vfx-graph-nodes.mjs';
 
 const DT = 1 / 60, WORLD_LIMIT = 1e6, MAX_SEEK = 1200, GOLDEN = 0x6D2B79F5;
 const COMMAND_WORDS = 5; // id + 1, expiry tick, origin xyz
 const ticks = s => Math.round(s * 60);
 
 // One interleaved record per slot. life is 0 in a slot without a live particle; id is the particle id plus 1.
-export const STATE_LAYOUT = Object.freeze({ stride: 60, position: 0, age: 12, velocity: 16, life: 28, previous: 32, size: 44, rotation: 48, spin: 52, id: 56 });
+export const STATE_LAYOUT = Object.freeze({ stride: 64, position: 0, age: 12, velocity: 16, life: 28, previous: 32, size: 44, rotation: 48, spin: 52, id: 56, alpha: 60 });
 const WORDS = STATE_LAYOUT.stride / 4;
-const VARYINGS = ['vPosAge', 'vVelLife', 'vPrevSize', 'vRotSpin', 'vId'];
+const VARYINGS = ['vPosAge', 'vVelLife', 'vPrevSize', 'vRotSpin', 'vId', 'vAlpha'];
 const SHAPE = { point: 0, sphere: 1, box: 2, cone: 3, surface: 4, mesh: 0 };
 const DRAWS = [2, 3, 5, 4, 4]; // random draws per shape before speed, lifetime, size, rotation and spin
 const FORCE = { gravity: 0, drag: 1, wind: 2, noise: 3, turbulence: 4, attract: 5, vortex: 6 };
@@ -18,11 +20,12 @@ const FORCE = { gravity: 0, drag: 1, wind: 2, noise: 3, turbulence: 4, attract: 
 export const VERTEX = `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec4 aPosAge; layout(location=1) in vec4 aVelLife; layout(location=2) in vec4 aPrevSize;
-layout(location=3) in vec2 aRotSpin; layout(location=4) in uint aId; layout(location=5) in uvec2 aCommand; layout(location=6) in vec3 aOrigin;
-out vec4 vPosAge; out vec4 vVelLife; out vec4 vPrevSize; out vec2 vRotSpin; flat out uint vId;
+layout(location=3) in vec2 aRotSpin; layout(location=4) in uint aId; layout(location=5) in uvec2 aCommand; layout(location=6) in vec3 aOrigin; layout(location=7) in float aAlpha;
+out vec4 vPosAge; out vec4 vVelLife; out vec4 vPrevSize; out vec2 vRotSpin; flat out uint vId; out float vAlpha;
 uniform bool uAdvance, uMoved; uniform uint uTick, uSeed, uDraws; uniform int uShape, uForceCount;
 uniform mat3 uWorld, uBasis, uMove; uniform vec3 uMoveFrom, uMoveTo, uExtent, uDrift; uniform float uRadius, uCone;
 uniform vec2 uLife, uSpeed, uSize, uRotation, uSpin;
+uniform float uBirthAlpha, uOpacity; uniform int uCurveCount; uniform vec2 uOpacityCurve[16];
 uniform vec4 uForceA[${LIMITS.forces}], uForceB[${LIMITS.forces}]; uniform vec2 uForceC[${LIMITS.forces}];
 const float DT = 1.0 / 60.0;
 uint draw;
@@ -59,7 +62,18 @@ vec3 noise(vec3 p, bool curl) {
   }
   return sum;
 }
+float opacityAt(float age) {
+  float value = uOpacityCurve[0].y;
+  for (int i=1;i<16;i++) {
+    if (i>=uCurveCount) break;
+    vec2 a=uOpacityCurve[i-1],b=uOpacityCurve[i];
+    value=mix(a.y,b.y,clamp((age-a.x)/(b.x-a.x),0.,1.));
+    if(age<=b.x) break;
+  }
+  return clamp(value*uOpacity,0.,1.);
+}
 void main() {
+  float alpha=aAlpha;
   vec3 p = aPosAge.xyz, v = aVelLife.xyz, q = aPrevSize.xyz; float age = aPosAge.w, life = aVelLife.w, size = aPrevSize.w; vec2 rs = aRotSpin;
   if (uMoved) { p = uMove * (p - uMoveFrom) + uMoveTo; q = uMove * (q - uMoveFrom) + uMoveTo; v = uMove * v; }
   if (aCommand.x == 0u) life = 0.0;
@@ -76,7 +90,7 @@ void main() {
       d = spread();
     }
     p += aOrigin; q = p; v = d * between(uSpeed); age = 0.0; life = between(uLife); size = between(uSize);
-    rs.x = between(uRotation); rs.y = between(uSpin);
+    rs.x = between(uRotation); rs.y = between(uSpin); alpha=uBirthAlpha;
   }
   if (uAdvance && life > 0.0) {
     for (int i = 0; i < uForceCount; i++) {
@@ -90,10 +104,10 @@ void main() {
         if (l < b.w && l >= 1e-6) v += r * (a.w * (1.0 - l / b.w) / l);
       }
     }
-    age += DT; q = p; p += v * DT; rs.x += rs.y * DT;
+    age += DT; if(uCurveCount>0) alpha=opacityAt(min(1.,age/life)); q = p; p += v * DT; rs.x += rs.y * DT;
     if (uTick >= aCommand.y || !(abs(p.x) + abs(p.y) + abs(p.z) < ${WORLD_LIMIT.toFixed(1)})) life = 0.0;
   }
-  vPosAge = vec4(p, age); vVelLife = vec4(v, life); vPrevSize = vec4(q, size); vRotSpin = rs; vId = aCommand.x == 0u ? aId : aCommand.x;
+  vPosAge = vec4(p, age); vVelLife = vec4(v, life); vPrevSize = vec4(q, size); vRotSpin = rs; vId = aCommand.x == 0u ? aId : aCommand.x; vAlpha=alpha;
 }`;
 const FRAGMENT = '#version 300 es\nprecision highp float; out vec4 c; void main() { c = vec4(0.0); }';
 
@@ -180,6 +194,25 @@ const lifeTicks = life => {
   return n;
 };
 
+// Strict lowering of the preset's stateless age-opacity graph. Any other
+// topology, value mode, trigger, or subgraph stays on the CPU.
+export function primaryOpacityGraph(graph, parameters) {
+  if (!graph) return null;
+  try {
+    const g = normalizeGraph(graph), nodes = g.nodes, edges = g.edges;
+    if (Object.keys(g.subgraphs).length || nodes.length!==5 || edges.length!==4) return null;
+    const get=type=>nodes.find(n=>n.type===type), p=get('particle'), c=get('curve'), v=get('parameter'), m=get('math'), a=get('setAlpha');
+    if(!p||!c||!v||!m||!a||m.params.op!=='multiply'||a.params.stage!=='update'||a.params.mode!=='set'||a.params.when===false||v.params.type!=='float'||!Array.isArray(c.params.points))return null;
+    const edge=(from,port,to,input)=>edges.some(e=>e.from[0]===from.id&&e.from[1]===port&&e.to[0]===to.id&&e.to[1]===input);
+    if(!edge(p,'age01',c,'t')||!edge(c,'out',m,'a')||!edge(v,'out',m,'b')||!edge(m,'out',a,'value'))return null;
+    if(c.params.points.length>16 || c.params.points.some((p,i)=>p[1]<0||p[1]>1||!Number.isFinite(p[0])||(i&&Math.fround(p[0])<=Math.fround(c.params.points[i-1][0])))) return null;
+    const spec=exposedParameters(g)[0], declared=parameters.find(x=>x.id===spec.name);
+    if(!declared || declared.type!=='float'||spec.min!==0||spec.max!==1||declared.min!==0||declared.max!==1)return null;
+    const value=checkValue(spec,declared.value??declared.default,spec.name), plan=compileGraph(g,{[spec.name]:value});
+    return {name:spec.name,spec,value,plan,points:c.params.points,uniform:new Float32Array(c.params.points.flat())};
+  }catch{return null;}
+}
+
 // asset must be normalized and free of unsupported features (see vfx-gpu.mjs). Throws if GPU memory or the shader fails.
 export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMITS.total }) {
   for (const [v, name] of [[budget, 'particle budget'], [maxSubsteps, 'substep limit']]) {
@@ -194,7 +227,7 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
   const emitters = asset.emitters.map(def => {
     const seed = (Math.imul(asset.seed, 0x9E3779B1) ^ Math.imul(def.seed, 0x85EBCA6B) ^ nameHash(def.id)) >>> 0, max = def.max;
     const pool = createPool(max), command = new Uint32Array(max * COMMAND_WORDS), shape = SHAPE[def.shape.type];
-    const e = { def, pool, seed, max, shape, draws: DRAWS[shape] + 5, command, origin: new Float32Array(command.buffer), read: 0, count: null, last: null,
+    const e = { def, pool, seed, max, shape, opacity: primaryOpacityGraph(def.graph,asset.parameters), draws: DRAWS[shape] + 5, command, origin: new Float32Array(command.buffer), read: 0, count: null, last: null,
       state: [], vao: [], commands: null, expiry: new Map(), free: null, live: 0, high: 0, lo: Infinity, hi: 0, idle: true, stale: false, shown: 0, movedFrom: null, scratch: null,
       local: place(def.transform.position, def.transform.rotation), delay: ticks(def.delay), length: Math.max(1, ticks(def.duration)) };
     e.bursts = def.spawn.bursts.map(b => ({ tick: Math.min(e.length - 1, ticks(b.time)), count: b.count }));
@@ -207,6 +240,13 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
     return e;
   });
   const byId = new Map(emitters.map(e => [e.def.id, e]));
+  // Expose only pure inspection and route mutations through the simulation,
+  // so the GPU uniform, all matching plans, and fallback asset remain coherent.
+  for(const e of emitters)if(e.opacity)e.graphView=Object.freeze({
+    inspect:(...args)=>e.opacity.plan.inspect(...args),
+    material:null,
+    setParameter:(name,value)=>name===e.opacity.name ? Boolean(changeParameter(name,value)) : false
+  });
   const effectTicks = Math.max(1, ticks(asset.duration));
   const period = emitters.reduce((n, e) => (e.def.loop ? n : Math.max(n, e.delay + e.length)), effectTicks);
   const longest = Math.max(1, ...emitters.map(e => lifeTicks(e.def.init.lifetime[1])));
@@ -229,6 +269,7 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
           gl.bindBuffer(gl.ARRAY_BUFFER, e.state[side]); gl.bufferData(gl.ARRAY_BUFFER, e.max * STATE_LAYOUT.stride, gl.DYNAMIC_COPY);
           [[4, 0], [4, 16], [4, 32], [2, 48]].forEach(([n, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, STATE_LAYOUT.stride, at); });
           gl.enableVertexAttribArray(4); gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_INT, STATE_LAYOUT.stride, STATE_LAYOUT.id);
+          gl.enableVertexAttribArray(7); gl.vertexAttribPointer(7,1,gl.FLOAT,false,STATE_LAYOUT.stride,STATE_LAYOUT.alpha);
           gl.bindBuffer(gl.ARRAY_BUFFER, e.commands);
           gl.enableVertexAttribArray(5); gl.vertexAttribIPointer(5, 2, gl.UNSIGNED_INT, COMMAND_WORDS * 4, 0);
           gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 3, gl.FLOAT, false, COMMAND_WORDS * 4, 8);
@@ -275,6 +316,8 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
       gl.uniform3f(u.uDrift, tick * DT * .31, tick * DT * .43, tick * DT * .37);
       gl.uniform2fv(u.uLife, init.lifetime); gl.uniform2fv(u.uSpeed, init.speed); gl.uniform2fv(u.uSize, init.size);
       gl.uniform2fv(u.uRotation, init.rotation); gl.uniform2fv(u.uSpin, init.spin);
+      gl.uniform1f(u.uBirthAlpha,init.alpha); gl.uniform1f(u.uOpacity,e.opacity?.value??1); gl.uniform1i(u.uCurveCount,e.opacity?.points.length??0);
+      if(e.opacity)gl.uniform2fv(u.uOpacityCurve,e.opacity.uniform);
       if (forces.length) forceUniforms(e);
       gl.bindVertexArray(e.vao[e.read]);
       runFeedback(gl, feedback, e.state[1 - e.read], e.high);
@@ -297,7 +340,7 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
     for (let o = 0; o < u.length; o += WORDS) {
       if (!(f[o + 7] > 0)) continue;
       for (let k = 0; k < 3; k++) { p.position[i * 3 + k] = f[o + k]; p.velocity[i * 3 + k] = f[o + 4 + k]; p.previous[i * 3 + k] = f[o + 8 + k]; }
-      p.age[i] = f[o + 3]; p.life[i] = f[o + 7]; p.size[i] = f[o + 11]; p.rotation[i] = f[o + 12]; p.spin[i] = f[o + 13]; p.id[i] = u[o + 14] - 1;
+      p.age[i] = f[o + 3]; p.life[i] = f[o + 7]; p.size[i] = f[o + 11]; p.rotation[i] = f[o + 12]; p.spin[i] = f[o + 13]; p.id[i] = u[o + 14] - 1; p.color[i*4+3]=f[o+15];
       i++;
     }
     e.shown = i;
@@ -367,16 +410,27 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
     for (const e of emitters) {
       // Fresh storage is zeroed by WebGL, which clears ids left from the last run.
       if (e.high) preserveState(gl, () => { for (const b of e.state) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, e.max * STATE_LAYOUT.stride, gl.DYNAMIC_COPY); } });
-      e.command.fill(0); e.expiry.clear(); e.free = []; e.live = e.high = e.shown = e.hi = 0; e.lo = Infinity; e.idle = true; e.stale = false; e.movedFrom = null;
+      e.opacity?.plan.reset(); e.command.fill(0); e.expiry.clear(); e.free = []; e.live = e.high = e.shown = e.hi = 0; e.lo = Infinity; e.idle = true; e.stale = false; e.movedFrom = null;
       e.count = { id: 0, rate: 0, distance: 0, spawned: 0, dropped: 0 }; e.last = e.world.t;
     }
   }
   const alive = () => { if (disposed) throw new Error('This simulation is disposed.'); };
+  function changeParameter(name,value) {
+    alive();
+    const found=emitters.filter(e=>e.opacity?.name===name),declared=asset.parameters.find(p=>p.id===name);
+    if(!found.length&&!declared)throw new RangeError('Unknown parameter.');
+    if(value===undefined||value===null)throw new RangeError('Invalid parameter value.');
+    const values=found.map(e=>checkValue(e.opacity.spec,value,name));
+    if(declared)checkValue(declared,value,name);
+    found.forEach((e,i)=>{e.opacity.plan.setParameter(name,values[i]);e.opacity.value=values[i];});
+    if(declared)declared.value=value;
+    tainted=true;return found.length;
+  }
   rewind();
 
   return {
     emitters: emitters.map(e => ({ def: e.def, pool: e.pool,
-      get origin() { return [...e.world.t]; },
+      get origin() { return [...e.world.t]; }, get plan(){return e.graphView??null;},
       // For a renderer that draws straight from GPU memory: read again after every step, the buffers swap.
       get gpu() { flush(e); return { buffer: e.state[e.read], layout: STATE_LAYOUT, slots: e.high, live: e.live }; },
       setTransform(position, rotation) {
@@ -431,6 +485,7 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
       tainted = true;
       return spawn(e, count, at, at);
     },
+    setParameter: changeParameter,
     drainEvents: () => [], // birth and death positions stay on the GPU; effects that link events use the CPU
     stats() {
       const sum = key => emitters.reduce((n, e) => n + e.count[key], 0);

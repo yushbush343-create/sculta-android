@@ -105,7 +105,7 @@ test('the pool is unpacked densely from GPU state', () => {
   const words = STATE_LAYOUT.stride / 4;
   gl.onRead = out => {
     const f = new Float32Array(out.buffer), u = new Uint32Array(out.buffer);
-    for (const [slot, life] of [[0, 1], [1, 0], [2, 1]]) { const o = slot * words; f[o] = slot + 10; f[o + 7] = life; u[o + 14] = slot + 1; }
+    for (const [slot, life] of [[0, 1], [1, 0], [2, 1]]) { const o = slot * words; f[o] = slot + 10; f[o + 7] = life; u[o + 14] = slot + 1; f[o+15]=.25; }
   };
   const { pool } = sim.emitters[0];
   assert.equal(pool.count, 2, 'slot 1 has expired');
@@ -209,4 +209,44 @@ test('explosion shock particle coupling deliberately selects the CPU', () => {
  const { sim } = make(asset, fakeGl());
  assert.equal(sim.kind, 'cpu');
  sim.dispose();
+});
+
+test('primary opacity graph lowers only the exact stateless validated pattern', async()=>{
+  const {getPreset}=await import('../app/src/main/assets/js/vfx-presets.mjs');
+  const asset=getPreset('campfire'), main=asset.emitters[0], {primaryOpacityGraph}=await import('../app/src/main/assets/js/vfx-gpu-sim.mjs');
+  assert.ok(primaryOpacityGraph(main.graph,asset.parameters));
+  for(const mutate of [g=>g.nodes.find(n=>n.type==='setAlpha').params.mode='multiply',g=>g.nodes.find(n=>n.type==='setAlpha').params.when=false,g=>g.edges[0].from[1]='age',g=>g.nodes.push({id:'extra',type:'particle'}),g=>g.nodes.find(n=>n.type==='math').params.op='add']){
+    const graph=structuredClone(main.graph);mutate(graph);assert.equal(primaryOpacityGraph(graph,asset.parameters),null);
+  }
+  const standalone=normalizeAsset({emitters:[{...main,collision:{enabled:false},links:[],interaction:{enabled:false},forces:[]}],parameters:asset.parameters});
+  const gl=fakeGl(),sim=createBackend(standalone,{gl,createSimulation,preferred:'gpu'});
+  assert.equal(sim.kind,'gpu');assert.equal(sim.setParameter(asset.parameters[0].id,.25),1);
+  assert.throws(()=>sim.setParameter(asset.parameters[0].id,2),RangeError);sim.step(1/60);
+  assert.equal(sim.emitters[0].plan.material,null);assert.ok(gl.calls.some(c=>c[0]==='uniform1f'&&c[2]===.25));sim.dispose();
+});
+
+test('GPU graph rejects collapsed Float32 key times and keeps CPU exact graph', async()=>{
+  const {getPreset}=await import('../app/src/main/assets/js/vfx-presets.mjs'), asset=getPreset('campfire');
+  asset.emitters[0].graph.nodes.find(n=>n.type==='curve').params.points=[[0,0],[.5,1],[.50000000001,.2],[1,0]];
+  assert.match(unsupportedFeature(asset),/graph/);
+  const s=createBackend(asset,{gl:fakeGl(),createSimulation,preferred:'gpu'});assert.equal(s.kind,'cpu');s.dispose();
+});
+test('native graph plan, simulation edits, reset and context loss share one current value',async()=>{
+  const {getPreset}=await import('../app/src/main/assets/js/vfx-presets.mjs'),asset=getPreset('campfire');
+  asset.emitters=[asset.emitters[0]];asset.volumes=[];asset.emitters[0].collision.enabled=false;asset.emitters[0].links=[];
+  const original=asset.parameters[0].value,gl=fakeGl(),gpu=createBackend(asset,{gl,createSimulation,preferred:'gpu'}),name=asset.parameters[0].id;
+  assert.equal(gpu.kind,'gpu');const plan=gpu.emitters[0].plan;
+  assert.equal(plan.setParameter(name,.4),true);assert.equal(plan.setParameter('missing',0),false);
+  assert.throws(()=>plan.setParameter(name,undefined),RangeError);
+  gpu.step(1/60);assert.ok(gl.calls.some(c=>c[0]==='uniform1f'&&c[2]===.4));
+  gpu.reset();gpu.step(.1);assert.equal(gpu.setParameter(name,.2),1);gpu.step(.1);
+  assert.ok(gl.calls.some(c=>c[0]==='uniform1f'&&c[2]===.2));
+  gl.lose();assert.equal(gpu.kind,'cpu');assert.notEqual(gpu.emitters[0].plan,plan);
+  const p=gpu.emitters[0].pool;assert.ok(p.count>0);
+  // On current CPU graph each live alpha is the curve value times 0.2.
+  for(let i=0;i<p.count;i++)assert.ok(p.color[i*4+3]>0&&p.color[i*4+3]<=.20000001);
+  gpu.reset();gpu.step(.2);const q=gpu.emitters[0].pool;
+  for(let i=0;i<q.count;i++)assert.ok(q.color[i*4+3]>0&&q.color[i*4+3]<=.20000001);
+  assert.equal(asset.parameters[0].value,original); // input is not mutated (campfire base opacity)
+  gpu.dispose();assert.throws(()=>plan.setParameter(name,.8),/disposed/);
 });

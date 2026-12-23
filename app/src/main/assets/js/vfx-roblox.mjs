@@ -4,6 +4,7 @@
 import { normalizeAsset, sampleCurve, sampleGradient } from './vfx-contract.mjs';
 import { createTimelinePlayer, normalizeTimeline, sampleTrack } from './vfx-timeline.mjs';
 import { createSimulation } from './vfx-sim.mjs';
+import { validateGraph } from './vfx-graph.mjs';
 import { simOptions } from './vfx-runtime.mjs';
 import { inspectImage, SHEET_LIMITS, FRAME_ORDERS } from './vfx-assets.mjs';
 import { normalizeMaterial } from './vfx-materials.mjs';
@@ -127,22 +128,25 @@ const SHEET = 1024;
 // Cells per side of the smallest preset grid that holds this many frames.
 export const robloxGrid = frames => [2, 4, 8].find(k => k * k >= frames) ?? 8;
 
-const bakeTime = asset => {
-  const duration = Math.min(asset.duration, LIMIT.life);
+// Keep a delayed one-shot visible when its authored emission extends past the nominal timeline.
+const bakeTime = (asset, emitter = null) => {
+  const horizon = emitter && !emitter.loop ? Math.max(asset.duration, emitter.delay + emitter.duration,
+    ...(asset.loop ? asset.emitters.filter(e => !e.loop).map(e => e.delay + e.duration) : [])) : asset.duration;
+  const duration = Math.min(horizon, LIMIT.life);
   if (!asset.loop) return { duration, start: 0 };
   const settle = Math.min(LIMIT.life, Math.max(0, ...asset.emitters.filter(e => e.enabled).map(e => e.init.lifetime[1])));
   // Whole cycles, so the first picture lines up with the start of the loop.
   return { duration, start: asset.duration > LIMIT.life ? Math.max(settle, 5) : Math.max(1, Math.ceil(settle / duration)) * duration };
 };
 // A dry run of the simulation, watching where the particles of every emitter really go. The outer half percent is left out.
-function measure(asset) {
+function measure(asset, timing = bakeTime(asset)) {
   let player;
   try { player = createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset) }); } catch (error) {
     // A broken node graph must not block the export; the graph is reported as lost anyway.
     if (!asset.emitters.some(e => e.graph)) throw error;
-    return measure({ ...asset, emitters: asset.emitters.map(e => ({ ...e, graph: null })) });
+    return measure({ ...asset, emitters: asset.emitters.map(e => ({ ...e, graph: null })) }, timing);
   }
-  const { duration, start } = bakeTime(asset), seen = asset.emitters.map(() => [[], [], [], []]), every = Math.max(1, Math.round(duration * 2));
+  const { duration, start } = timing, seen = asset.emitters.map(() => [[], [], [], []]), every = Math.max(1, Math.round(duration * 2));
   const steps = Math.ceil((start + duration) * 30);
   for (let i = 1; i <= steps; i++) {
     player.step(1 / 30);
@@ -177,13 +181,15 @@ export function bakeDescriptor(asset, source, { sheet = SHEET, bounds } = {}) {
   const [kind, id] = String(source).split(/:(.*)/s);
   const item = (kind === 'emitter' ? asset.emitters : kind === 'volume' ? asset.volumes : []).find(x => x.id === id);
   if (!item) throw new RangeError('Nothing to bake with that id.');
-  let { duration, start } = bakeTime(asset), loop = asset.loop, view;
+  const timing = bakeTime(asset, kind === 'emitter' ? item : null);
+  let { duration, start } = timing, loop = asset.loop, view;
+  if (kind === 'emitter' && !item.loop && item.delay >= LIMIT.life) throw new RangeError('Delayed emitter starts beyond the 20 second flipbook limit. Export as particles.');
   if (kind === 'volume') {
     const v = normalizeVolume(item);
     view = { center: v.position, width: Math.max(v.size[0], v.size[2]), height: v.size[1] };
     // A blast happens once; there is nothing to settle and no loop to join.
     if (v.kind === 'explosion') { loop = false; start = 0; }
-  } else view = (bounds ?? measure(asset)).get(id);
+  } else view = (bounds ?? measure(asset, timing)).get(id);
   // 10% over the frame limit is played 10% slower rather than dropped to a quarter of the frames.
   const side = [8, 4, 2].find(k => k * k / duration <= (loop ? LIMIT.fps * 1.1 : 60)) ?? 2;
   const count = side * side, cell = sheet / side, padding = Math.max(2, cell / 32), framerate = Math.min(LIMIT.fps, count / duration);
@@ -202,6 +208,12 @@ export function bakeDescriptor(asset, source, { sheet = SHEET, bounds } = {}) {
 export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: baked = {}, flipbooks = [] } = {}) {
   if (!Object.hasOwn(LIMIT.rate, target)) throw new RangeError('Choose desktop or mobile.');
   const asset = checked(input), instances = [], emitters = [], losses = [], bakes = [], images = [], maxRate = LIMIT.rate[target];
+  // The CPU has two clocks: nominal timeline duration and the longer one-shot emitter period.
+  // Quantize emitter timing like the fixed 60Hz CPU simulation, including bursts at the final tick.
+  const tick = seconds => Math.round(seconds * 60), nominal = Math.max(1, tick(asset.duration));
+  const delayTicks = e => tick(e.delay), lengthTicks = e => Math.max(1, tick(e.duration));
+  const period = Math.max(nominal, ...asset.emitters.filter(e => !e.loop).map(e => delayTicks(e) + lengthTicks(e)));
+  const endTime = period / 60;
   const add = (cls, parent, props, extra = {}) => instances.push({ class: cls, parent, props, ...extra });
   const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : null);
   const image = (key, id) => {
@@ -209,8 +221,19 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (!images.some(i => i.key === key)) images.push({ key, file: `Image${String.fromCharCode(65 + images.length % 26).repeat(1 + Math.floor(images.length / 26))}.png` });
     return `image(${luaString(key)})`;
   };
-  let bounds;
-  const describe = source => bakeDescriptor(asset, source, { bounds: source.startsWith('emitter:') ? bounds ??= measure(asset) : undefined });
+  const invalid = asset.emitters.filter(e => e.graph && validateGraph(e.graph).length);
+  const bounds = new Map();
+  const describe = source => {
+    const emitter = source.startsWith('emitter:') ? asset.emitters.find(e => e.id === source.slice(8)) : null;
+    let measured;
+    if (emitter) {
+      const timing = bakeTime(asset, emitter), key = JSON.stringify(timing);
+      if (!bounds.has(key)) bounds.set(key, measure(asset, timing));
+      measured = bounds.get(key);
+    }
+    return bakeDescriptor(asset, source, { bounds: measured });
+  };
+  if (flipbooks.some(s => s.startsWith('emitter:')) && invalid.length) throw new Error('Cannot bake an emitter with an invalid effect graph. Repair the graph first.');
   flipbooks.forEach(describe); // an unknown id must not pass silently
   const flat = source => own(baked, source) || flipbooks.includes(source);
   const part = (name, size, position, m) => add('Part', 0, { Name: luaString(name), Size: call('Vector3', ...size.map(v => Math.max(.05, studs(v)))), Anchored: 'true',
@@ -223,7 +246,7 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
       LightEmission: additive ? '1' : '0', LightInfluence: '0', LockedToPart: 'true', Enabled: 'false' });
     emitters.push({ id: source, inst, delay: 0, active: b.playTime, cycle: b.playTime, loop: asset.loop, rate: 0, bursts: [[0, 1]] });
     losses.push({ emitter: source, feature: 'flipbook', level: 'approximate', detail: 'Plays as one flat picture that faces the camera, seen from the front; nothing passes in front of or behind other particles.' });
-    if (asset.duration > LIMIT.life) losses.push({ emitter: source, feature: 'duration', level: 'lost', detail: 'Only the first 20 seconds fit in a flipbook.' });
+    if (asset.duration > LIMIT.life || (source.startsWith('emitter:') && asset.emitters.some(e => e.id === source.slice(8) && !e.loop && e.delay + e.duration > LIMIT.life))) losses.push({ emitter: source, feature: 'duration', level: 'lost', detail: 'Only the first 20 seconds fit in a flipbook.' });
   };
 
   for (const e of asset.emitters) {
@@ -327,9 +350,9 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
         if ((sheet && book.frames < cols * rows) || f.cycles > 1) lose('material.flipbook', 'approximate', 'Roblox plays every cell once; empty cells and repeats differ.');
       }
       const inst = add('ParticleEmitter', box, props);
-      emitters.push({ id: e.id, inst, delay: e.delay, active: e.duration, loop: asset.loop || e.loop,
-        cycle: e.loop ? e.duration : Math.max(asset.duration, ...asset.emitters.map(x => (x.loop ? 0 : x.delay + x.duration))),
-        rate, bursts: bursts.map(b => [b.time, Math.min(b.count, e.max)]) });
+      emitters.push({ id: e.id, inst, delay: delayTicks(e) / 60, active: lengthTicks(e) / 60, loop: asset.loop || e.loop,
+        cycle: (e.loop ? lengthTicks(e) : period) / 60, stop: e.loop && !asset.loop ? nominal / 60 : null,
+        rate, bursts: bursts.map(b => [Math.min(lengthTicks(e) - 1, tick(b.time)) / 60, Math.min(b.count, e.max)]) });
       if (strip) {
         const half = studs(mean(init.size)) / 2, top = Math.max(1e-6, ...over.size.map(k => k[1]));
         const ends = [-half, half].map((x, i) => add('Attachment', box, { Name: luaString(`Trail${i}`), Position: call('Vector3', x, 0, 0) }));
@@ -350,8 +373,8 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (e.interaction.enabled) lose('interaction', 'lost', 'Particles do not affect each other.');
     if (e.links.length) lose('links', 'lost', 'Particles cannot start other emitters.');
     if (!rate && !bursts.length && asset.emitters.some(x => x.links.some(l => l.emitter === e.id)) && !asset.timeline.triggers.some(t => t.emitter === e.id)) lose('links', 'lost', 'Only other emitters start this one, so it shows nothing.');
-    if (e.graph) lose('graph', 'lost', 'Node graph behaviour is not exported.');
-    if (losses.slice(start).some(l => l.level === 'lost' && BAKEABLE.test(l.feature))) bakes.push(describe(source));
+    if (e.graph) lose('graph', 'lost', invalid.includes(e) ? 'Invalid node graph; repair it before baking. Native graph behaviour is not exported.' : 'Node graph behaviour is not exported.');
+    if (!invalid.length && (e.loop || e.delay < LIMIT.life) && losses.slice(start).some(l => l.level === 'lost' && BAKEABLE.test(l.feature))) bakes.push(describe(source));
   }
   const lose = (feature, level, detail) => losses.push({ emitter: null, feature, level, detail });
   for (const v of asset.volumes) {
@@ -383,7 +406,7 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (t.position) losses.push({ emitter: t.emitter, feature: 'timeline.position', level: 'lost', detail: 'Triggered particles start at the emitter.' });
   }
   triggers.sort((a, b) => a[0] - b[0]);
-  return { name: asset.name, duration: asset.duration, loop: asset.loop, target, instances, emitters, rateKeys, triggers, events, losses, bakes, images };
+  return { name: asset.name, duration: asset.duration, endTime, loop: asset.loop, target, instances, emitters, rateKeys, triggers, events, losses, bakes, images };
 }
 
 const RUNTIME = `
@@ -442,6 +465,7 @@ function Effect.new(parent, origin)
 	function handle:play()
 		self:stop()
 		local mine = run
+		local epoch = os.clock()
 		local function alive()
 			return run == mine and root.Parent ~= nil
 		end
@@ -449,22 +473,26 @@ function Effect.new(parent, origin)
 		for _, e in ipairs(EMITTERS) do
 			task.spawn(function()
 				local emitter = inst[e.inst]
-				task.wait(e.delay)
-				while alive() do
-					local start, nextBurst = os.clock(), 1
-					emitter.Enabled = true
-					while alive() and os.clock() - start < e.cycle do
+				local function emitting()
+					return alive() and (not e.stop or os.clock() - epoch < e.stop - 1e-6)
+				end
+				local start = epoch + e.delay
+				while emitting() do
+					local wait = start - os.clock()
+					if wait > 1e-6 then
+						task.wait(wait)
+					end
+					local nextBurst = 1
+					while emitting() and os.clock() - start < e.cycle - 1e-6 do
 						local t = os.clock() - start
-						while e.bursts[nextBurst] and e.bursts[nextBurst][1] <= t do
+						emitter.Enabled = t < e.active - 1e-6
+						while e.bursts[nextBurst] and e.bursts[nextBurst][1] <= t + 1e-6 do
 							emitter:Emit(e.bursts[nextBurst][2])
 							nextBurst = nextBurst + 1
 						end
-						if t >= e.active then
-							emitter.Enabled = false
-						end
 						task.wait()
 					end
-					if alive() then
+					if emitting() then
 						while e.bursts[nextBurst] do
 							emitter:Emit(e.bursts[nextBurst][2])
 							nextBurst = nextBurst + 1
@@ -473,6 +501,7 @@ function Effect.new(parent, origin)
 					if not e.loop then
 						break
 					end
+					start = start + e.cycle
 				end
 				if alive() then
 					emitter.Enabled = false
@@ -480,10 +509,11 @@ function Effect.new(parent, origin)
 			end)
 		end
 		task.spawn(function()
+			local start = epoch
 			while alive() do
-				local start, nextTrigger = os.clock(), 1
+				local nextTrigger = 1
 				while alive() do
-					local t = math.min(os.clock() - start, DURATION)
+					local t = math.max(0, math.min(os.clock() - start, DURATION))
 					while TRIGGERS[nextTrigger] and TRIGGERS[nextTrigger][1] <= t do
 						emit(TRIGGERS[nextTrigger][2], TRIGGERS[nextTrigger][3])
 						nextTrigger = nextTrigger + 1
@@ -498,6 +528,13 @@ function Effect.new(parent, origin)
 				end
 				if not LOOP then
 					break
+				end
+				start = start + DURATION
+			end
+			if alive() and not LOOP then
+				local wait = END_TIME - (os.clock() - epoch)
+				if wait > 0 then
+					task.wait(wait)
 				end
 			end
 			if alive() then
@@ -525,13 +562,13 @@ return Effect
 
 // A ModuleScript plus the report the export screen must show.
 export function exportRoblox(input, options) {
-  const m = mapToRoblox(input, options), rows = list => `{${list.map(r => `{${r.map(n).join(', ')}}`).join(', ')}}`;
+  const m = mapToRoblox(input, options), rows = list => `{${list.map(r => `{${r.map(tnum).join(', ')}}`).join(', ')}}`;
   const lines = ['-- Generated by Sculta. Put this source in a ModuleScript, then: require(module).new(workspace, CFrame.new(0, 5, 0)):play()',
     '-- Not checked in Roblox Studio. Read the export report for what differs from the preview.',
-    `local NAME = ${luaString(m.name)}`, `local DURATION = ${n(m.duration)}`, `local LOOP = ${m.loop}`,
+    `local NAME = ${luaString(m.name)}`, `local DURATION = ${n(m.duration)}`, `local END_TIME = ${tnum(m.endTime)}`, `local LOOP = ${m.loop}`,
     '-- Upload each picture, then put its image id between the quotes.',
     'local IMAGES = {', ...m.images.map(i => `\t[${luaString(i.key)}] = "", -- ${i.file}`), '}',
-    'local EMITTERS = {', ...m.emitters.map(e => `\t{ inst = ${e.inst}, delay = ${n(e.delay)}, active = ${n(e.active)}, cycle = ${n(e.cycle)}, loop = ${e.loop}, bursts = ${rows(e.bursts)} },`), '}',
+    'local EMITTERS = {', ...m.emitters.map(e => `\t{ inst = ${e.inst}, delay = ${tnum(e.delay)}, active = ${tnum(e.active)}, cycle = ${tnum(e.cycle)}, loop = ${e.loop}, stop = ${e.stop == null ? 'nil' : tnum(e.stop)}, bursts = ${rows(e.bursts)} },`), '}',
     `local STEADY = {${m.instances.flatMap((x, i) => (['Beam', 'Trail', 'PointLight'].includes(x.class) ? [i + 1] : [])).join(', ')}}`,
     `local TRIGGERS = ${rows(m.triggers)}`,
     'local EVENTS = {', ...Object.entries(m.events).map(([name, list]) => `\t[${luaString(name)}] = ${rows(list)},`), '}',

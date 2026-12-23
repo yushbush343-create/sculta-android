@@ -360,8 +360,22 @@ export function createVolumeSolver(input = {}) {
 
     // Solve Poisson equation with Neumann BCs on solid faces
     const invN = 1 / neighborCount;
+    const noSolid = !solid.some(Boolean);
     for (let iter = 0; iter < cfg.iterations; iter++) {
-      if (cfg.pressureSolver === 'jacobi') {
+      // Gap8 gas boxes are usually unobstructed. Without solid voxels the
+      // Neumann substitution is the identity; avoid per-face mask reads.
+      if (noSolid) {
+        const jacobi = cfg.pressureSolver === 'jacobi', out = jacobi ? jacobiScratch : pressure;
+        for (let k = kMin; k <= kMax; k++) for (let j = 1; j <= ny; j++) {
+          let idx = at(1, j, k);
+          for (let i = 1; i <= nx; i++, idx++) {
+            let sum = pressure[idx - 1] + pressure[idx + 1] + pressure[idx - strideY] + pressure[idx + strideY];
+            if (is3D) sum += pressure[idx - strideZ] + pressure[idx + strideZ];
+            out[idx] = (div[idx] + sum) * invN;
+          }
+        }
+        if (jacobi) pressure.set(jacobiScratch);
+      } else if (cfg.pressureSolver === 'jacobi') {
         for (let k = kMin; k <= kMax; k++) {
           for (let j = 1; j <= ny; j++) {
             for (let i = 1; i <= nx; i++) {

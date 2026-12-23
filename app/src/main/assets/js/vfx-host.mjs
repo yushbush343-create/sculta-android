@@ -92,6 +92,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       frameEffect(view, asset);
       status('');
     } catch (error) { status(error.message); return; }
+    let lastDiagnostic = -Infinity;
     const tick = now => {
       raf = requestAnimationFrame(tick);
       if (view.disposed || getViewport() !== view) { start(); return; }
@@ -101,10 +102,14 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         if (pacer.paused) return;
         transport.refresh();
         runtime.frame(dt);
-        const info = runtime.stats();
-        const kind = (info.kind ?? 'cpu').toUpperCase();
-        quality.show(pacer.profile, `Particle simulation: ${kind}. ${info.reason ?? 'No WebGL2 backend available.'}`);
         pacer.end();
+        if (now - lastDiagnostic >= 750) {
+          lastDiagnostic = now;
+          const info = runtime.stats(), d = pacer.diagnostics();
+          const kind = (info.kind ?? 'cpu').toUpperCase();
+          const fmt = q => q.samples ? `${q.median.toFixed(1)}/${q.p95.toFixed(1)} ms` : 'collecting';
+          quality.show(pacer.profile, `Particle simulation: ${kind}. ${info.reason ?? 'No WebGL2 backend available.'} VFX JS work p50/p95 ${fmt(d.work)}; display RAF gap ${fmt(d.display)}; preview update gap ${fmt(d.preview)}.`);
+        }
       } catch (error) { status(error.message); stop(); }
     };
     raf = requestAnimationFrame(tick);

@@ -15,6 +15,7 @@ import { createVfxRenderer, createSceneDepth, createSceneColor } from './js/vfx-
 import { createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture, VFX_MATERIAL_GLSL } from './js/vfx-materials.mjs';
 import { createRuntime, effectBounds } from './js/vfx-runtime.mjs';
 import { createBackend } from './js/vfx-gpu.mjs';
+import { compileGraph } from './js/vfx-graph.mjs';
 import { createSimulation } from './js/vfx-sim.mjs';
 import { getPreset, VFX_PRESETS } from './js/vfx-presets.mjs';
 const W = 256, canvas = document.querySelector('canvas');
@@ -22,7 +23,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
 renderer.setSize(W, W, false);
 let nextId = 1;
-const H = window.H = { THREE, renderer, W, createBackend, createSimulation, normalizeAsset, createVfxRenderer, VFX_PRESETS, createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture,
+const H = window.H = { THREE, renderer, W, getPreset, compileGraph, createBackend, createSimulation, normalizeAsset, createVfxRenderer, VFX_PRESETS, createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture,
   // defs: [{ ...emitter, at: [[x, y, z, extras]] }]. Each particle is placed by hand, so nothing here depends on the simulation.
   stage({ emitters, materials = [], eye = [0, 0, 5], target = [0, 0, 0], background = 0x000000, near = .1, far = 100, ortho = false, solids = [], depth = true, screen = false }) {
     const scene = new THREE.Scene(); scene.background = new THREE.Color(background);
@@ -98,7 +99,7 @@ async function check(name, run, arg) {
     const result = await page.evaluate(run, arg), { url, ...facts } = result;
     if (url) await save(name.split(':')[0].replace(/\W+/g, '-'), url);
     for (const [what, ok] of Object.entries(facts.ok ?? {})) assert.ok(ok, what);
-    if (name.includes('native additive')) {
+    if (name.includes('native additive') || name.includes('native graph alpha')) {
       const probeWarnings = problems.filter(p => /READ-usage buffer was read back without waiting on a fence/.test(p));
       if (probeWarnings.length === 1) {
         console.log('     capability probe:', probeWarnings[0]);
@@ -336,6 +337,20 @@ if (!process.env.PRESETS) {
     const count=(x,y,inside=true) => {let sum=0,n=0;for(let j=0;j<256;j++) for(let i=0;i<256;i++){if((i>=48&&i<208&&j>=48&&j<208)!==inside)continue;const k=(j*256+i)*4;sum+=Math.abs(x[k]-y[k])+Math.abs(x[k+1]-y[k+1]);n++;}return sum/n;};
     const v=[count(baseline,same),count(baseline,bent),count(bent,stable),count(bent,moved),count(baseline,bent,false)];
     return {ok:{identity:v[0]<3,'background moved':v[1]>20,'no feedback':v[2]<.01,'animates':v[3]>10,['outside unchanged '+v]:v[4]<3},note:v.map(x=>+x.toFixed(2))};
+  });
+  await check('G8.09 native graph alpha GPU readback parity',()=>{
+    const asset=H.getPreset('campfire'), e=asset.emitters[0];e.collision.enabled=false;e.interaction.enabled=false;e.links=[];asset.emitters=[e];asset.volumes=[];asset.timeline={};
+    const src=JSON.parse(JSON.stringify(asset)),gl=H.renderer.getContext(),opts={compile:H.compileGraph};
+    const gpu=H.createBackend(src,{gl,createSimulation:H.createSimulation,preferred:'gpu',...opts}),cpu=H.createSimulation(src,opts);
+    const worst=[];const sample=()=>{const a=gpu.emitters[0].pool,b=cpu.emitters[0].pool,ids=new Map(Array.from({length:a.count},(_,i)=>[a.id[i],a.color[i*4+3]]));let d=0;
+      if(a.count!==b.count||b.count===0)throw Error('particle count mismatch');
+      for(let i=0;i<b.count;i++)d=Math.max(d,Math.abs(ids.get(b.id[i])-b.color[i*4+3]));worst.push(d);};
+    for(let i=0;i<40;i++){gpu.step(1/60);cpu.step(1/60);}sample();
+    for(const sim of [gpu,cpu])sim.setParameter(asset.parameters[0].id,.27);
+    for(let i=0;i<20;i++){gpu.step(1/60);cpu.step(1/60);}sample();
+    for(const sim of [gpu,cpu])sim.seek(.5);sample();
+    const reason=gpu.reason,err=gl.getError();gpu.dispose();cpu.dispose();
+    return {ok:{'exact alpha':worst.every(x=>x<2e-5),'gpu':reason.includes('Transform feedback'),'GL':err===0},note:{worst,reason,err}};
   });
   await check('G8.09 native additive billboards draw directly from ping-pong GPU buffers', () => {
     const {THREE,renderer}=H,gl=renderer.getContext(),camera=new THREE.OrthographicCamera(-2,2,2,-2,.1,100);

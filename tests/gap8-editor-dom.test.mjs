@@ -42,7 +42,7 @@ const validate = g => g.nodes.filter(n => n.type === 'add' && !g.edges.some(e =>
 
 function setup(extra = {}) {
   const frames = [], doc = { activeElement: null, createElement: t => new El(doc, t), createElementNS: (_, t) => new El(doc, t), elementFromPoint: () => doc.under,
-    defaultView: { requestAnimationFrame: f => frames.push(f), cancelAnimationFrame: n => { if (n) frames[n - 1] = null; } } };
+    defaultView: Object.assign(new EventTarget(), { requestAnimationFrame: f => frames.push(f), cancelAnimationFrame: n => { if (n) frames[n - 1] = null; } }) };
   const root = new El(doc, 'main'), h = { doc, root, sets: [], previews: [], refuse: false, asset: normalizeAsset({ id: 'fx', emitters: [{ id: 'a', name: '<b>Sparks</b>' }] }) };
   h.editor = mountVfxEditor(root, { getAsset: () => h.asset, setAsset(a, label) { if (h.refuse) throw Error('disk full'); h.asset = a; h.sets.push(label); h.editor.refresh(); },
     NODE_TYPES: TYPES, validate, onPreview: a => h.previews.push(a), ...extra });
@@ -214,4 +214,27 @@ test('focus moves a clipped graph port into the visible graph; wire states are a
   assert.notEqual(world.style.transform, before);
   ports[0].fire('click'); assert.equal(ports[0].getAttribute('aria-pressed'), 'true');
   ports[1].fire('click'); assert.equal(ports[0].getAttribute('aria-pressed'), 'false');
+});
+
+test('native activity pause cancels board and curve gestures even without lostpointercapture', () => {
+  const h = setup(); h.tap('Nodes'); h.tap('Add node'); h.tap('Number');
+  const board=h.all('.vfxe-board')[0], head=h.all('.vfxe-head')[0];
+  const graph=()=>h.asset.emitters[0].graph, before=structuredClone(graph());
+  const touch=(type,target,x,id=1)=>target.fire(type,{pointerId:id,clientX:x,clientY:10,button:0,detail:1,timeStamp:1000+x});
+  touch('pointerdown',head,10);touch('pointermove',board,60);
+  h.doc.defaultView.dispatchEvent(new Event('sculta-native-pause'));
+  touch('pointerdown',head,10,2);touch('pointermove',board,40,2);touch('pointerup',board,40,2);
+  assert.equal(graph().nodes[0].x,before.nodes[0].x+30);
+  h.tap('Emitters'); const group=h.labelled('Size over life');
+  group.querySelectorAll('button').find(b=>b.textContent==='Add point').fire('click');
+  const plot=group.querySelectorAll('.vfxe-plot')[0], beforeCurve=structuredClone(h.asset.emitters[0].over.size);
+  plot.querySelectorAll('.vfxe-hit')[1].fire('pointerdown',{pointerId:1});
+  plot.fire('pointermove',{pointerId:1,clientX:180,clientY:90});
+  h.doc.defaultView.dispatchEvent(new Event('sculta-native-pause'));
+  assert.deepEqual(h.asset.emitters[0].over.size,beforeCurve);
+  const n=h.sets.length;
+  plot.querySelectorAll('.vfxe-hit')[1].fire('pointerdown',{pointerId:2});
+  plot.fire('pointermove',{pointerId:2,clientX:210,clientY:90});
+  plot.fire('pointerup',{pointerId:2});
+  assert.equal(h.sets.length,n+1);h.editor.dispose();
 });

@@ -85,7 +85,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     root.remove(entry.mesh);
     for (const geometry of entry.nativeGeometries.values()) {
       // Simulation owns the transform-feedback buffers. Three otherwise deletes them on geometry disposal.
-      for (const name of ['gPosAge', 'gVelLife', 'gPrevSize', 'gRotation']) geometry.deleteAttribute(name);
+      for (const name of ['gPosAge', 'gVelLife', 'gPrevSize', 'gRotation','gAlpha']) geometry.deleteAttribute(name);
       geometry.dispose();
     }
     entry.geometry.dispose();
@@ -271,7 +271,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       for (const name of ['position','normal','uv']) geometry.setAttribute(name, entry.geometry.getAttribute(name).clone());
       const data = new THREE.GLBufferAttribute(gpu.buffer, 0x1406, 1, 4, emitter.pool.capacity);
       Object.assign(data, { stride: gpu.layout.stride / 4, isInstancedInterleavedBuffer: true, meshPerAttribute: 1 });
-      for (const [name, size, offset] of [['gPosAge',4,0],['gVelLife',4,4],['gPrevSize',4,8],['gRotation',1,12]])
+      for (const [name, size, offset] of [['gPosAge',4,0],['gVelLife',4,4],['gPrevSize',4,8],['gRotation',1,12],['gAlpha',1,15]])
         geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(data,size,offset));
       entry.nativeGeometries.set(gpu.buffer, geometry);
     }

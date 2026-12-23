@@ -13,6 +13,7 @@ attribute vec4 gPosAge;
 attribute vec4 gVelLife;
 attribute vec4 gPrevSize;
 attribute float gRotation;
+attribute float gAlpha;
 uniform vec4 gTint;
 uniform vec4 gSizeCurve[16];
 uniform vec4 gAlphaCurve[16];
@@ -38,7 +39,7 @@ void main() {
 #ifdef GPU_STATE
   float age = clamp(gPosAge.w/max(gVelLife.w,.00001),0.,1.);
   float particleSize = gPrevSize.w*curveValue(gSizeCurve,gCounts.x,age).x;
-  vColor = gTint*vec4(curveValue(gColorCurve,gCounts.z,age),curveValue(gAlphaCurve,gCounts.y,age).x);
+  vColor = vec4(gTint.rgb,gAlpha)*vec4(curveValue(gColorCurve,gCounts.z,age),curveValue(gAlphaCurve,gCounts.y,age).x);
   vLife = vec2(age,0.);
   if(gVelLife.w<=0.||particleSize<=0.||vColor.a<=0.) {
     gl_Position=vec4(2.,2.,2.,1.);vN=vec3(0.);vDistance=0.;return;

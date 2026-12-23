@@ -2,6 +2,8 @@
 import { VOLUME_QUALITY } from './vfx-volume.mjs';
 import { normalizeAsset } from './vfx-contract.mjs';
 import { TierGovernor } from './budget-core.mjs';
+import { STRIDE, STRIP_STRIDE, MAX_STRIP_POINTS } from './vfx-render-geometry.mjs';
+import { STATE_LAYOUT } from './vfx-gpu-sim.mjs';
 
 // Grid cells along the longest side and ray steps behind each volume quality level in vfx-volume.mjs.
 
@@ -50,15 +52,25 @@ export function applyProfile(asset, profile) {
   return { asset: normalizeAsset(a), settings: { profile: p.name, raySteps: p.raySteps, renderScale: p.renderScale } };
 }
 
-// Rough upper bound in bytes, from the pool layout in vfx-contract, the 20 fields volume-solver allocates and
-// typical buffers. It does not see driver overhead, so compare it with a cautious limit.
+// Conservative budget for selected known VFX allocations, including CPU fallback, GPU feedback, and duplicate draw buffers.
+// Excludes driver/JS-object overhead, textures not supplied, and unreported render targets; not a hard upper bound or PSS.
 export function estimateMemory(asset, profile, { width, height, textureBytes = 0 }) {
   if (!(width > 0) || !(height > 0) || !(textureBytes >= 0) || !Number.isFinite(width * height + textureBytes)) throw new RangeError('Invalid view size.');
   const { asset: a, settings } = applyProfile(asset, profile);
   const out = { particles: 0, trails: 0, volumes: 0, targets: 0, textures: textureBytes };
   for (const e of a.emitters) {
-    out.particles += e.max * (76 + 64) + e.shape.points.length * 8 + e.forces.reduce((n, f) => n + f.data.length * 8, 0);
-    if (e.render.mode === 'trail' || e.render.mode === 'ribbon') out.trails += e.max * e.render.trailLength * 32;
+    // Pool 76, GPU double state + GPU and CPU commands (20 each), readback
+    // scratch, both JS and GPU instanced draw buffer, shared render scratch.
+    out.particles += e.max * (76 + STATE_LAYOUT.stride * 3 + 40 + STRIDE * 8 + 68)
+      + e.shape.points.length * 8 + e.forces.reduce((n, f) => n + f.data.length * 8, 0);
+    const single=e.render.mode==='ribbon'||e.render.mode==='beam';
+    if (single || e.render.mode === 'trail') {
+      const points=single?e.max+(e.render.mode==='beam'?3:0):e.render.trailLength;
+      const strips=single?1:Math.min(e.max,Math.floor(MAX_STRIP_POINTS/points));
+      // Two vertices per point, CPU and uploaded copies; 6 indices per segment
+      // conservatively budget 32bit copies; per-trail history plus style/tip metadata.
+      out.trails += strips*points*(STRIP_STRIDE*16+48+(single?0:12)) + (single?0:strips*44);
+    }
   }
   for (const v of a.volumes) {
     const size = v.size ?? [1, 1, 1], cell = Math.max(...size) / v.resolution;
@@ -162,10 +174,22 @@ export function normalizeFrameCap(value = 0) {
 export function createPacer(target, { start = 'medium', auto = true, frameCap = 0, budgetMs = 12, slowMs = 25, now = () => performance.now(), onProfile = () => {}, onPause, onResume } = {}) {
   const governor = createQualityGovernor({ budgetMs, start });
   let began = null, gap = 0, skip = 0, cap = normalizeFrameCap(frameCap);
-  let deadline = null, lastRaf = null, rafGap = null;
-  const clear = () => { began = null; deadline = lastRaf = rafGap = null; gap = 0; };
+  let deadline = null, lastRaf = null, rafGap = null, lastPreview = null;
+  // Separate telemetry from the adaptive governor: fixed-profile benchmarks must
+  // still measure frames. Keep bounded rolling windows; distinguish a selected
+  // preview update from a display RAF and from JS work (none measures GPU time).
+  const series = {work: [], display: [], preview: []};
+  const sample = (name, value) => {
+    if (!Number.isFinite(value) || value <= 0 || value > STALL_MS) return;
+    const a = series[name]; a.push(value); if (a.length > HISTORY) a.shift();
+  };
+  const describe = a => {
+    const sorted = [...a].sort((x,y)=>x-y);
+    return {samples: sorted.length, median: quantile(sorted,.5), p95: quantile(sorted,.95)};
+  };
+  const clear = () => { began = null; deadline = lastRaf = rafGap = lastPreview = null; gap = 0; };
   const life = createLifecycle(target, { onPause: () => { clear(); onPause?.(); }, onResume });
-  function resetClock() { clear(); life.resetClock(); }
+  function resetClock() { clear(); life.resetClock(); for(const a of Object.values(series)) a.length=0; }
   return {
     auto,
     get profile() { return governor.profile; },
@@ -180,6 +204,7 @@ export function createPacer(target, { start = 'medium', auto = true, frameCap = 
       if (life.paused) return false;
       rafGap = lastRaf === null ? 0 : Math.max(0, time - lastRaf);
       lastRaf = time;
+      sample('display',rafGap);
       if (!cap) return true;
       const interval = 1000 / cap;
       if (deadline !== null && time + .01 < deadline) return false;
@@ -191,6 +216,7 @@ export function createPacer(target, { start = 'medium', auto = true, frameCap = 
     },
     begin(time) {
       const dt = life.advance(time), t = now();
+      if(!life.paused){if(lastPreview !== null) sample('preview',time-lastPreview);lastPreview=time;}
       const elapsed = began === null || life.paused ? 0 : t - began;
       gap = rafGap ?? elapsed;
       rafGap = null;
@@ -199,13 +225,15 @@ export function createPacer(target, { start = 'medium', auto = true, frameCap = 
     },
     end() {
       if (began === null) return;
+      const work=now()-began; sample('work',work);
       if (skip > 0) { skip--; return; }
       const threshold = cap ? Math.max(slowMs, 1.5 * 1000 / cap) : slowMs;
-      const next = this.auto ? governor.record(gap > threshold ? gap : now() - began) : null;
+      const next = this.auto ? governor.record(gap > threshold ? gap : work) : null;
       if (next) { skip = 5; onProfile(next); }
     },
     set(value) { governor.set(value); skip = 5; },
     stats: () => governor.stats(),
+    diagnostics: () => Object.fromEntries(Object.entries(series).map(([name, a])=>[name,describe(a)])),
     dispose: () => life.dispose()
   };
 }

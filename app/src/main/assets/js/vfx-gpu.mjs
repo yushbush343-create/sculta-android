@@ -1,11 +1,12 @@
 // Chooses the GPU or CPU particle simulation, says why, and moves to the CPU when the GL context is lost (G8.08).
 import { normalizeAsset } from './vfx-contract.mjs';
-import { createGpuSimulation, buildProgram, preserveState, runFeedback, readBuffer, PROBE } from './vfx-gpu-sim.mjs';
+import { compileGraph } from './vfx-graph.mjs';
+import { createGpuSimulation, buildProgram, preserveState, runFeedback, readBuffer, PROBE, primaryOpacityGraph } from './vfx-gpu-sim.mjs';
 
 // Below this, auto takes the CPU without a trial: its step costs less than the wait for the GPU. See docs/gap8-notes/gpu.md.
 export const AUTO_MIN_PARTICLES = 4096;
 const CATCH_UP = 10; // seconds replayed at most, plus one loop, after a lost context
-const NEEDED = { MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: [15, 'transform feedback components'], MAX_VERTEX_ATTRIBS: [7, 'vertex attributes'], MAX_VERTEX_UNIFORM_VECTORS: [80, 'vertex uniforms'] };
+const NEEDED = { MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: [16, 'transform feedback components'], MAX_VERTEX_ATTRIBS: [8, 'vertex attributes'], MAX_VERTEX_UNIFORM_VECTORS: [100, 'vertex uniforms'] };
 
 export function detectCapabilities(gl) {
   const out = { supported: false, reason: '', webgl2: false, renderer: '', software: false };
@@ -39,7 +40,7 @@ function probe(gl) {
 export function unsupportedFeature(asset) {
   if (asset.volumes.some(v => v.enabled !== false && v.kind === 'explosion' && (v.shock?.push ?? 8) > 0)) return 'Explosion shock coupling runs on the CPU.';
   for (const e of asset.emitters) {
-    const why = e.graph ? 'a particle graph' : e.collision.enabled ? 'collision' : e.interaction.enabled ? 'particle interaction' : e.links.length ? 'linked emitters'
+    const why = e.graph && !primaryOpacityGraph(e.graph,asset.parameters) ? 'a particle graph' : e.collision.enabled ? 'collision' : e.interaction.enabled ? 'particle interaction' : e.links.length ? 'linked emitters'
       : e.forces.some(f => f.type === 'field') ? 'a vector field' : ['surface', 'mesh'].includes(e.shape.type) && (e.shape.points.length || e.shape.follow) ? 'a shape made of triangles' : '';
     if (why) return `Emitter "${e.id}" uses ${why}, which runs on the CPU.`;
   }
@@ -84,6 +85,7 @@ export const simulationFactory = ({ gl, createSimulation, preferred }) => (asset
 export function createBackend(input, { gl, createSimulation, preferred = 'auto', measure = timeBackends, ...options } = {}) {
   if (!['auto', 'gpu', 'cpu'].includes(preferred)) throw new RangeError('Invalid preferred backend.');
   const asset = normalizeAsset(input);
+  if(asset.emitters.some(e=>e.graph)&&!options.compile)options.compile=compileGraph;
   let kind = 'cpu', active = null, offset = 0, lost = false;
   let reason = preferred === 'cpu' ? 'CPU was requested.' : unsupportedFeature(asset) ?? '';
   const size = asset.emitters.reduce((n, e) => n + (e.enabled ? e.max : 0), 0);

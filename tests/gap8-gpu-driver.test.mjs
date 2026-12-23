@@ -10,6 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBackend } from '../app/src/main/assets/js/vfx-gpu.mjs';
 import { STATE_LAYOUT, PROBE } from '../app/src/main/assets/js/vfx-gpu-sim.mjs';
 import { fakeGl, serialize } from './gap8-gpu-fake-gl.mjs';
+import { compileGraph } from '../app/src/main/assets/js/vfx-graph.mjs';
+import { getPreset } from '../app/src/main/assets/js/vfx-presets.mjs';
 import { cases, effect } from './gap8-gpu-cases.mjs';
 
 const simPath = process.env.GAP8_SIM ?? fileURLToPath(new URL('../app/src/main/assets/js/vfx-sim.mjs', import.meta.url));
@@ -31,7 +33,7 @@ const words = STATE_LAYOUT.stride / 4;
 const particles = state => {
   const f = new Float32Array(state.buffer), out = new Map();
   for (let o = 0; o < state.length; o += words) if (f[o + 7] > 0) out.set(state[o + 14] - 1, { position: [...f.slice(o, o + 3)], age: [f[o + 3]], velocity: [...f.slice(o + 4, o + 7)],
-    life: [f[o + 7]], previous: [...f.slice(o + 8, o + 11)], size: [f[o + 11]], rotation: [f[o + 12]], spin: [f[o + 13]] });
+    life: [f[o + 7]], previous: [...f.slice(o + 8, o + 11)], size: [f[o + 11]], rotation: [f[o + 12]], spin: [f[o + 13]], alpha:[f[o+15]] });
   return out;
 };
 for (const [name, one] of Object.entries(cases)) test(`driver matches the CPU: ${name}`, { skip }, t => {
@@ -50,8 +52,28 @@ for (const [name, one] of Object.entries(cases)) test(`driver matches the CPU: $
   assert.deepEqual([...got.keys()].sort((a, b) => a - b), [...pool.id.subarray(0, pool.count)].sort((a, b) => a - b));
   const worst = {};
   for (let i = 0; i < pool.count; i++) for (const [key, values] of Object.entries(got.get(pool.id[i]))) values.forEach((v, k) => {
-    worst[key] = Math.max(worst[key] ?? 0, Math.abs(v - pool[key][i * values.length + k]));
+    worst[key] = Math.max(worst[key] ?? 0, Math.abs(v - (key==='alpha'?pool.color[i*4+3]:pool[key][i * values.length + k])));
   });
   t.diagnostic(`${result.renderer}; ${pool.count} particles; largest difference ${JSON.stringify(worst)}`);
   for (const [key, d] of Object.entries(worst)) assert.ok(d <= tolerance, `${key} differs by ${d}`);
+});
+
+test('GPU driver evaluates native graph alpha, parameter edits, save and seek', {skip},()=>{
+  const asset=getPreset('campfire'), e=asset.emitters[0];e.collision.enabled=false;e.interaction.enabled=false;e.links=[];
+  asset.emitters=[e];asset.volumes=[];asset.timeline={};const gl=fakeGl(),opts={compile:compileGraph};
+  const source=JSON.parse(JSON.stringify(asset)), gpu=createBackend(source,{gl,createSimulation,preferred:'gpu',...opts}),cpu=createSimulation(source,opts);
+  assert.equal(gpu.kind,'gpu',gpu.reason);
+  const name=asset.parameters[0].id;
+  const captures=[];
+  const capture=()=>{gpu.emitters[0].pool.count;const p=cpu.emitters[0].pool;
+    captures.push(new Map(Array.from({length:p.count},(_,i)=>[p.id[i],p.color[i*4+3]])));};
+  for(let i=0;i<40;i++){gpu.step(1/60);cpu.step(1/60);}capture();
+  for(const sim of [gpu,cpu])sim.setParameter(name,.27);
+  for(let i=0;i<20;i++){gpu.step(1/60);cpu.step(1/60);}capture();
+  for(const sim of [gpu,cpu])sim.seek(.5);capture();
+  const result=onDriver(gl);
+  assert.deepEqual(result.errors,[]);assert.equal(result.reads.length,4);
+  for(let i=0;i<captures.length;i++){const got=particles(result.reads[i+1]),want=captures[i];assert.ok(want.size>5);assert.equal(got.size,want.size);
+    for(const [id,v] of want)assert.ok(Math.abs(got.get(id).alpha[0]-v)<2e-5);}
+  gpu.dispose();cpu.dispose();
 });

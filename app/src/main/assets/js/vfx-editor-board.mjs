@@ -235,6 +235,14 @@ export function createBoard(ctx) {
     else return;
     e.preventDefault(); e.stopPropagation();
   });
+  // Android can pause its activity without forwarding pointercancel. Roll
+  // back uncommitted graph edits, release capture and forget every finger.
+  const nativePause = () => {
+    const ids = [...fingers.keys()];
+    fingers.clear(); cancel();
+    for(const id of ids) if(el.hasPointerCapture?.(id)) el.releasePointerCapture(id);
+  };
+  doc.defaultView?.addEventListener?.('sculta-native-pause',nativePause);
   const watch = new ResizeObserver(() => { if (!fitted) open(); });
   watch.observe(el);
 
@@ -257,6 +265,6 @@ export function createBoard(ctx) {
       const zoom = Math.max(view.zoom, 1);
       setView({ zoom, x: el.clientWidth / 2 - ((n.x ?? 0) + CARD_W / 2) * zoom, y: el.clientHeight / 2 - ((n.y ?? 0) + ROW) * zoom });
     },
-    dispose() { watch.disconnect(); }
+    dispose() { watch.disconnect(); doc.defaultView?.removeEventListener?.('sculta-native-pause', nativePause); }
   };
 }

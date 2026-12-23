@@ -19,3 +19,5 @@ Extends existing `createLifecycle`, `createPacer` and `TierGovernor`; no externa
 ## Integrated native lifecycle
 
 Android MainActivity dispatches matching native pause/resume events, and the VFX clock respects native suspension independently of document visibility/manual pause. Global WebView timers, media and MCP are unchanged. Combined production quality/sync/transport tests: 31 passed, no skips. Chromium rain timeline froze at 0.216667s and resumed to 0.466667s; user pause stayed active. Java compiled in a manual debug APK. Physical Android background/thermal behavior remains open.
+
+Third swarm: bounded rolling diagnostic series records VFX JS work, display RAF gap and selected preview update gap independently of auto quality, p50/p95 in ms. Host refreshes every 750ms. Native pause resets timing without including background interval. Known-buffer budget now covers duplicate feedback state, readback and renderer storage conservatively; excludes driver overhead, unknown textures/targets, and is not PSS. No live device FPS inference. Native-pause board and curve gesture rollback verified in real mobile-sized Chromium synthetic event and 35 editor regressions.

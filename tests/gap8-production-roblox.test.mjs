@@ -71,7 +71,7 @@ test('limits are clamped and reported', () => {
 test('every unsupported feature is in the loss report', () => {
   const r = mapToRoblox(normalizeAsset({ id: 'x', emitters: [{ id: 'a', spawn: { perMetre: 3 }, collision: { enabled: true }, interaction: { enabled: true },
     links: [{ on: 'death', emitter: 'b' }], forces: ['wind', 'turbulence', 'vortex', 'attract', 'noise', 'field'].map(type => ({ type, vector: [1, 0, 0] })),
-    render: { mode: 'mesh', soft: 1, sort: true }, shape: { type: 'mesh' }, graph: { version: 1, nodes: [] } }, { id: 'b' }],
+    render: { mode: 'mesh', soft: 1, sort: true }, shape: { type: 'mesh' }, graph: { version: 1, nodes: [], edges: [] } }, { id: 'b' }],
     volumes: [{ id: 'v', type: 'smoke' }], colliders: [{ id: 'c', type: 'plane' }], parameters: [{ id: 'p' }] }));
   for (const f of ['spawn.perMetre', 'collision', 'interaction', 'links', 'forces.turbulence', 'forces.vortex', 'forces.attract', 'forces.noise', 'forces.field',
     'forces.wind', 'render.mesh', 'render.soft', 'render.sort', 'shape.mesh', 'graph', 'volumes', 'colliders', 'parameters', 'seed']) assert.ok(has(r, f), f);

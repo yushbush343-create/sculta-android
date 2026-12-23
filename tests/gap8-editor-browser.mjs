@@ -152,6 +152,22 @@ try {
   assert.ok(inBoard, 'a keyboard-focused port remains visible inside the graph board');
   await button('Fit').tap();
 
+  // Android pause can arrive before the browser forwards a pointercancel.
+  await button('Fit').tap();
+  const beforePause = await graph();
+  const pt = await centre(head(0));
+  await touch('touchStart', pt);
+  await touch('touchMove', [pt[0]+35,pt[1]+30]);
+  await page.evaluate(()=>window.dispatchEvent(new Event('sculta-native-pause')));
+  await touch('touchEnd');
+  assert.deepEqual(await graph(),beforePause,'native pause cancels graph drag');
+  await head(0).tap();
+  await page.locator('.vfxe-board').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal((await graph()).nodes[0].x,beforePause.nodes[0].x+16);
+  await button('Undo').tap();
+  assert.deepEqual(await graph(),beforePause);
+
   // A refused save leaves editor and host agreeing
   const before = await asset();
   await page.evaluate(() => { window.refuse = true; }); await button('Undo').tap();

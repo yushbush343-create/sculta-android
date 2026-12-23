@@ -123,13 +123,17 @@ export function drawFields(root, sections, ctx) {
         const r = picture.getBoundingClientRect(), k = 320 / r.width;
         drag.move((ev.clientX - r.left) * k, (ev.clientY - r.top) * k);
       };
+      const nativePause = () => end({pointerId:e.pointerId,type:'sculta-native-pause'});
       const end = ev => {
         if (ev.pointerId !== e.pointerId) return;
         for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['lostpointercapture', end]]) picture.removeEventListener(n, fn);
+        doc.defaultView?.removeEventListener?.('sculta-native-pause',nativePause);
         active = false;
         drag.end(ev.type !== 'pointerup');
+        if(picture.hasPointerCapture?.(e.pointerId)) picture.releasePointerCapture(e.pointerId);
       };
       for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['lostpointercapture', end]]) picture.addEventListener(n, fn);
+      doc.defaultView?.addEventListener?.('sculta-native-pause',nativePause);
     });
   }
 
