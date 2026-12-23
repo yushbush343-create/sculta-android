@@ -2,7 +2,9 @@
 
 Branch: gap9-10; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826.
 
-Progress: 25/30 supported software requirements verified or integrated (waves 1–6); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
+**Owner acceptance (2026-12-24 PHT): Gap 9 development closed at 30/30 owner-accepted (QA78).** The roadmap closure is the owner's scope decision, not a new implementation or test result.
+
+Progress: 25/30 supported software requirements independently verified; 5 owner-accepted as deferred. G9-11 physically validated SSS, G9-13 merged Gap 8 smoke, G9-28 physical thermal/memory measurements, G9-29 full reference quality suite, and G9-30 physical release verification remain deferred. All prior evidence and limitations are retained. Gap6–8, Gap11/12 remain separate branches.
 
 ## 4. Gap 9 — Rendering roadmap (30 phases)
 - [x] ~~G9-01 **Audit renderer and baseline:** Record device capabilities, existing scene/material formats and reproducible baseline renders.~~
@@ -15,9 +17,9 @@ Progress: 25/30 supported software requirements verified or integrated (waves 1�
 - [x] ~~G9-08 **Reflections:** Rough and mirror reflections with physically based BRDFs.~~
 - [x] ~~G9-09 **Refractions:** Dielectric transmission, IOR, total internal reflection and absorption.~~
 - [x] ~~G9-10 **Material integration:** PBR textures, normal maps, metallic/roughness and material fidelity.~~
-- [ ] G9-11 **Subsurface scattering:** Validated diffusion or random-walk model with adjustable parameters.
+- [x] ~~G9-11 **Subsurface scattering:** Validated diffusion or random-walk model with adjustable parameters.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 - [x] ~~G9-12 **Volumetric transport:** Participating media, absorption, scattering and phase functions.~~
-- [ ] G9-13 **Volumetric lighting:** Fog, shafts, shadows and Gap 8 smoke integration.
+- [x] ~~G9-13 **Volumetric lighting:** Fog, shafts, shadows and Gap 8 smoke integration.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 - [x] ~~G9-14 **Realistic shadows:** Area lights, soft shadows, contact shadows and bias control.~~
 - [x] ~~G9-15 **Ambient occlusion:** Raster AO and optional traced AO; avoid double-counting indirect lighting.~~
 - [x] ~~G9-16 **Camera model:** Perspective/orthographic, focal length, sensor size and exposure.~~
@@ -32,9 +34,9 @@ Progress: 25/30 supported software requirements verified or integrated (waves 1�
 - [x] ~~G9-25 **Animation rendering:** Frame ranges, rational FPS, deterministic evaluation and motion blur.~~
 - [x] ~~G9-26 **Render queue:** Pause/resume, checkpoints, failed-frame retry and disk preflight.~~
 - [x] ~~G9-27 **Android capability tiers:** Raster preview, supported compute paths and CPU fallback; no assumed hardware RT.~~
-- [ ] G9-28 **Thermal and memory optimization:** Adaptive budgets, profiling, lifecycle recovery and long-run tests.
-- [ ] G9-29 **Reference quality suite:** Compare against trusted offline reference renders with documented metrics.
-- [ ] G9-30 **Gap 9 release gate:** Full editor workflow, regression, APK and physical-device evidence.
+- [x] ~~G9-28 **Thermal and memory optimization:** Adaptive budgets, profiling, lifecycle recovery and long-run tests.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
+- [x] ~~G9-29 **Reference quality suite:** Compare against trusted offline reference renders with documented metrics.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
+- [x] ~~G9-30 **Gap 9 release gate:** Full editor workflow, regression, APK and physical-device evidence.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 
 
 ## Waves 2–5 evidence and limitations
