@@ -9,6 +9,8 @@ public class ImportFilePolicyTest {
     @Test
     public void portableBrushFilesAreRecognizedWithIndependentReadLimit() {
         assertTrue(ImportFilePolicy.supports("Detail Taper.SCULTABRUSH"));
+        // Accepted so that the page can say why marker files cannot be used.
+        assertTrue(ImportFilePolicy.supports("take.C3D"));
         assertEquals(8192, ImportFilePolicy.byteLimit("Detail Taper.SCULTABRUSH", 1000000));
         assertFalse(ImportFilePolicy.supports("Detail Taper.scultabrush.json"));
     }

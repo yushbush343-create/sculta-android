@@ -83,6 +83,13 @@ for file in loaders/FBXLoader.js libs/fflate.module.js curves/NURBSCurve.js curv
   install -m 0644 "$TEMP_DIR/three/package/examples/jsm/$file" "$VENDOR/examples/jsm/$file"
 done
 
+# r180 FBXLoader assumes the X, Y and Z curves of a property share their key times. Exporters that drop
+# redundant keys (Blender's default) then lose whole rotations. Give the three curves the same times first.
+FBX_LOADER="$VENDOR/examples/jsm/loaders/FBXLoader.js"
+sed -i 's/this\.parseAnimationCurves( curveNodesMap );/& scultaAlignCurves( curveNodesMap );/' "$FBX_LOADER"
+grep -q 'scultaAlignCurves( curveNodesMap )' "$FBX_LOADER" || { echo "FBXLoader changed; update the curve patch." >&2; exit 1; }
+cat "$ROOT/scripts/fbx-align-curves.js" >> "$FBX_LOADER"
+
 for module in \
   "$VENDOR/examples/jsm/loaders/FBXLoader.js" \
   "$VENDOR/examples/jsm/curves/NURBSCurve.js" \
