@@ -534,14 +534,29 @@ function cardPins(roots){
   return {pins,weights};
 }
 
+// The textured mouth is one file for teeth, gums and tongue. Its pins say which vertices the tongue bones carry: rows of [face bone, share].
+function tongueRows(file){
+  const {arrays:a,face}=base,{pins,weights}=file.arrays;
+  return Array.from({length:pins.length/3},(_,v)=>{
+    const sum=new Map();
+    for(let k=0;k<3;k++) for(let q=4*pins[3*v+k];q<4*pins[3*v+k]+4;q++){
+      const b=a.faceJoints[q],w=a.faceWeights[q]/255*weights[3*v+k]/4096;
+      if(w&&face.bones[b].startsWith('tongue')) sum.set(b,(sum.get(b)??0)+w);
+    }
+    return [...sum];
+  });
+}
+
 // Expressions as offsets for every mesh of this character that has a face. beard: {roots, positions} of a grown one.
 export function humanExpressions(spec,mixes=PERFORMANCE,beard=null){
   const shape=shapePoints(spec),{p,read,row}=shape,{arrays:a,face,points,joints:names}=base,n=points-names.length,mapped=Boolean(spec.surface);
   const pivots=face.bones.map(b=>read(row(b))),{ids}=level(spec.detail??'game',mapped),strips=mapped?null:{Teeth:[...part(p,'teeth').ids,...part(p,'tongue').ids],Lashes:part(p,'lashes').ids};
-  const mouthFile=mapped?wearFile('mouth'):null,mouth=mapped?pinnedPoints(mouthFile,shape):null,fine=mapped?faceFiles(spec):null,held=beard&&cardPins(beard.roots),jaw=face.bones.indexOf('jaw');
+  const mouthFile=mapped?wearFile('mouth'):null,mouth=mapped?pinnedPoints(mouthFile,shape):null,fine=mapped?faceFiles(spec):null,held=beard&&cardPins(beard.roots),jaw=face.bones.indexOf('jaw'),tongue=mapped?tongueRows(mouthFile):null;
   const out={Body:[],Teeth:[],Lashes:[],...(beard?{Beard:[]}:{})};
   for(const mix of mixes){
     const frames=faceFrames(facePose(mix),pivots),d=new Float32Array(n*3);
+    // Only the tongue units move the textured tongue; other mixes leave it riding on the jaw as before.
+    const still=mapped&&Object.keys(mix).some(u=>u.startsWith('Tongue'))?faceFrames(facePose(Object.fromEntries(Object.entries(mix).filter(([u])=>!u.startsWith('Tongue')))),pivots):null;
     for(let i=0;i<n;i++) for(let k=4*i;k<4*i+4;k++){
       const w=a.faceWeights[k]/255;
       if(!w) continue;
@@ -551,7 +566,12 @@ export function humanExpressions(spec,mixes=PERFORMANCE,beard=null){
     out.Body.push(pick(d,ids));
     if(mapped){
       const teeth=new Float32Array(mouth.length);
-      mouthFile.arrays.lower.forEach((low,i)=>{if(!low) return;const v=[mouth[3*i],mouth[3*i+1],mouth[3*i+2]];moveBy(frames[jaw],v).forEach((x,c)=>{teeth[3*i+c]=(x-v[c])*low/255;});});
+      mouthFile.arrays.lower.forEach((low,i)=>{
+        if(!low) return;
+        const v=[mouth[3*i],mouth[3*i+1],mouth[3*i+2]],m=moveBy(frames[jaw],v),own=[...m];
+        if(still) for(const [b,w] of tongue[i]){const was=moveBy(still[b],v);moveBy(frames[b],v).forEach((x,c)=>{own[c]+=w*(x-was[c]);});}
+        own.forEach((x,c)=>{teeth[3*i+c]=(x-v[c])*low/255;});
+      });
       out.Teeth.push(teeth);out.Lashes.push(Float32Array.from(fine.flatMap(f=>[...pinnedDelta(f,d)])));
     }else{
       const {browPins:b,browWeights:w}=a;
@@ -586,14 +606,26 @@ export function faceRig(spec,mixes,roots=null){
   const all=(count,rowOf)=>Array.from({length:count},(_,v)=>rowOf(v)),rows={Body:level(spec.detail??'game',mapped).ids.map(skin)},jaw=used.indexOf(face.bones.indexOf('jaw'));
   if(mapped){
     const mouth=wearFile('mouth').arrays.lower;
-    rows.Teeth=all(mouth.length,v=>jaw>=0&&mouth[v]?[[jaw,mouth[v]/255]]:[]);
+    const tongue=tongueRows(wearFile('mouth'));
+    rows.Teeth=all(mouth.length,v=>{
+      if(jaw<0||!mouth[v]) return [];
+      const sum=new Map(),low=mouth[v]/255;
+      let rest=1;
+      for(const [b,w] of tongue[v]){const to=up(b),share=Math.min(rest,w);rest-=share;sum.set(to,(sum.get(to)??0)+share*low);}
+      sum.set(jaw,(sum.get(jaw)??0)+rest*low);
+      return [...sum].filter(([,w])=>w>0);
+    });
     rows.Lashes=faceFiles(spec).flatMap(f=>all(f.arrays.pins.length/3,pinned(f.arrays.pins,f.arrays.weights,4096)));
   }else{
     rows.Teeth=[...part(p,'teeth').ids,...part(p,'tongue').ids].map(skin);
     rows.Lashes=[...part(p,'lashes').ids.map(skin),...all(a.browPins.length/3,pinned(a.browPins,a.browWeights,1))];
   }
   if(roots){const {pins,weights}=cardPins(roots);rows.Beard=all(pins.length/3,pinned(pins,weights,1));}
-  return {bones:used.map(i=>({id:face.bones[i],parent:up(face.parents[i]),at:read(row(face.bones[i]))})),rows,pose:mix=>{const pose=facePose(mix);return used.map(i=>pose[i]);}};
+  return {bones:used.map(i=>({id:face.bones[i],parent:up(face.parents[i]),at:read(row(face.bones[i]))})),rows,pose:mix=>{
+    // As in the shape keys, the textured tongue answers to the tongue units only.
+    const pose=facePose(mix),own=mapped?facePose(Object.fromEntries(Object.entries(mix).filter(([u])=>u.startsWith('Tongue')))):pose;
+    return used.map(i=>face.bones[i].startsWith('tongue')?own[i]:pose[i]);
+  }};
 }
 
 // The artist's UV map, one pair per triangle corner, or null once the topology no longer matches.

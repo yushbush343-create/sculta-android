@@ -2,7 +2,7 @@
 import {active,faces} from './morph.mjs';
 import {MAX_CUE_BYTES} from './mouth-cues.mjs';
 import {followVoice} from './voice-guide.mjs';
-import {createPerformance,edit,setPoint,presets,SPEECH} from './face-performance.mjs';
+import {createPerformance,edit,setPoint,movePoint,presets,SPEECH,EXTRA} from './face-performance.mjs';
 
 let ui;
 export function syncFacePerformance(){ui?.draw();}
@@ -25,10 +25,10 @@ export function installFacePerformance({getView,changed}){
   const file=make('input',{type:'file',id:'face-perf-file',accept:'.json,application/json'});
   const preset=select('preset',presets),weight=number('weight',.7,.05),start=number('start',0),end=number('end',2),fade=number('fade',.2);
   const layers=make('ul',{id:'face-perf-layers'});
-  const channel=select('channel',SPEECH),time=number('time',0),value=number('value',.5,.05);
+  const channel=select('channel',[...SPEECH,...EXTRA.map(([n])=>n)]),time=number('time',0),value=number('value',.5,.05);
   value.max=weight.max=1;
   const chart=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  for(const [k,v] of Object.entries({id:'face-perf-curve',viewBox:'0 0 300 80',width:'100%',height:'80',preserveAspectRatio:'none',role:'img'})) chart.setAttribute(k,v);
+  for(const [k,v] of Object.entries({id:'face-perf-curve',viewBox:'0 0 300 80',width:'100%',height:'140',preserveAspectRatio:'none',role:'img'})) chart.setAttribute(k,v);
   const status=make('p',{id:'face-perf-status'});status.setAttribute('role','status');
   const build=button('build','Create speech performance'),add=button('add','Add emotion layer'),
     point=button('point','Set curve point'),remove=button('remove','Remove nearest point'),forget=button('forget','Clear hand corrections');
@@ -36,7 +36,7 @@ export function installFacePerformance({getView,changed}){
     label('Emotion',preset),label('Strength 0 to 1',weight),label('From second',start),label('To second',end),label('Fade seconds',fade),add,layers,
     label('Speech curve',channel),chart,label('Point time (s)',time),label('Point value 0 to 1',value),point,remove,forget);
   root.append(make('details',{id:'face-perf'},make('summary',{textContent:'Speech and emotion layers'}),
-    make('p',{textContent:'Paste Rhubarb cue JSON. Speech is blended across neighbouring sounds; emotion and your keyed corrections stay as separate layers. No tongue or teeth shapes.'}),
+    make('p',{textContent:'Paste Rhubarb cue JSON. Speech is blended across neighbouring sounds; emotion and your keyed corrections stay as separate layers. Drag curve points to retime speech. Teeth-on-lip (FV) and tongue (L) need Fit wider set.'}),
     label('Cue JSON file',file),label('Or paste cue JSON',cues),build,tools,status));
 
   const current=()=>{
@@ -60,12 +60,57 @@ export function installFacePerformance({getView,changed}){
     edit(state.clip,state.data.performance,mutate);
     refresh(state,text);
   }
+  const points=perf=>perf.speech[channel.value]??[[0,0]];
+  const span=curve=>Math.max(.1,...curve.map(p=>p[0]));
+  const place=(curve,length)=>curve.map(([t,v])=>[t/length*300,76-v*72]);
+  function plot(curve,length){
+    const spots=place(curve,length);
+    chart.querySelector('polyline').setAttribute('points',spots.map(p=>p.join()).join(' '));
+    // Zero-length strokes stay round although the chart is stretched.
+    chart.querySelector('path').setAttribute('d',spots.map(([x,y])=>'M'+x+' '+y+'h0').join(''));
+  }
+  // Drag a point; the clip is rebuilt once, when the finger lifts.
+  let drag;
+  const toCurve=e=>{
+    const box=chart.getBoundingClientRect();
+    return [(e.clientX-box.left)/box.width*drag.length,(76-(e.clientY-box.top)/box.height*80)/72];
+  };
+  chart.addEventListener('pointerdown',e=>{
+    const perf=active(getView()?.selectedObject)?.perf;
+    if(!perf?.speech||drag) return;
+    const curve=structuredClone(points(perf)),length=span(curve),box=chart.getBoundingClientRect();
+    const away=place(curve,length).map(([x,y])=>Math.hypot(x/300*box.width+box.left-e.clientX,y/80*box.height+box.top-e.clientY));
+    const index=away.indexOf(Math.min(...away));
+    if(away[index]>24) return;
+    e.preventDefault();
+    chart.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,index,curve,length,channel:channel.value,x:e.clientX,y:e.clientY,moved:false};
+    [time.value,value.value]=[curve[index][0],curve[index][1].toFixed(2)];
+  });
+  chart.addEventListener('pointermove',e=>{
+    if(e.pointerId!==drag?.id) return;
+    // A tap only picks the point.
+    if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4) return;
+    drag.moved=true;
+    movePoint(drag.curve,drag.index,...toCurve(e));
+    [time.value,value.value]=[drag.curve[drag.index][0],drag.curve[drag.index][1].toFixed(2)];
+    plot(drag.curve,drag.length);
+  });
+  const release=e=>{
+    if(e.pointerId!==drag?.id) return;
+    const done=drag;
+    drag=null;
+    if(e.type==='pointerup'&&done.moved) guard(state=>change(state,p=>p.speech[done.channel]=done.curve,done.channel+' point moved.'))();
+    else draw();
+  };
+  chart.addEventListener('pointerup',release);
+  chart.addEventListener('pointercancel',release);
   function draw(){
+    if(drag) return;
     const mesh=getView()?.selectedObject,perf=active(mesh)?.perf;
     tools.hidden=!perf?.speech;
     if(tools.hidden){layers.replaceChildren();return;}
-    const curve=perf.speech[channel.value]??[],length=Math.max(.1,...curve.map(p=>p[0]));
-    const at=([t,v])=>[t/length*300,76-v*72];
+    const curve=points(perf),length=span(curve);
     const shape=(tag,attrs)=>{
       const node=document.createElementNS(chart.namespaceURI,tag);
       for(const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
@@ -74,8 +119,10 @@ export function installFacePerformance({getView,changed}){
     chart.setAttribute('aria-label',channel.value+' curve, '+curve.length+' points over '+length.toFixed(2)+' seconds');
     const playhead=Math.min(length,getView().animationCurrentTime)/length*300;
     chart.replaceChildren(
-      shape('polyline',{points:curve.map(p=>at(p).join()).join(' '),fill:'none',stroke:'currentColor','stroke-width':1.5,'vector-effect':'non-scaling-stroke'}),
-      shape('line',{x1:playhead,x2:playhead,y1:0,y2:80,stroke:'currentColor',opacity:.4}));
+      shape('polyline',{fill:'none',stroke:'currentColor','stroke-width':1.5,'vector-effect':'non-scaling-stroke'}),
+      shape('line',{x1:playhead,x2:playhead,y1:0,y2:80,stroke:'currentColor',opacity:.4}),
+      shape('path',{fill:'none',stroke:'currentColor','stroke-width':9,'stroke-linecap':'round','vector-effect':'non-scaling-stroke'}));
+    plot(curve,length);
     // Redraws follow playback, so rebuild the list only when the layers change.
     const key=JSON.stringify(perf.layers);
     if(layers.dataset.key===key&&layers.childElementCount===perf.layers.length) return;
@@ -110,9 +157,9 @@ export function installFacePerformance({getView,changed}){
     status.textContent=chosen.name+' read. Tap Create speech performance.';
   };
   add.onclick=guard(state=>change(state,p=>p.layers.push({preset:preset.value,weight:+weight.value,start:+start.value,end:+end.value,fade:+fade.value}),preset.value+' layer added.'));
-  point.onclick=guard(state=>change(state,p=>setPoint(p.speech[channel.value],+time.value,+value.value),channel.value+' curve edited.'));
+  point.onclick=guard(state=>change(state,p=>setPoint(p.speech[channel.value]??=[[0,0]],+time.value,+value.value),channel.value+' curve edited.'));
   remove.onclick=guard(state=>change(state,p=>{
-    const curve=p.speech[channel.value];
+    const curve=p.speech[channel.value]??[];
     if(curve.length<2) throw Error('A curve needs one point.');
     const near=curve.reduce((best,q,i)=>Math.abs(q[0]-time.value)<Math.abs(curve[best][0]-time.value)?i:best,0);
     curve.splice(near,1);

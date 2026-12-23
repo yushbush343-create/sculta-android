@@ -106,13 +106,24 @@ test('32 separate teeth, and the tongue never cuts one while speaking',async()=>
     for(const f of teeth){const k=f.map(key);for(const v of k) if(!up.has(v)) up.set(v,v);up.set(find(k[0]),find(k[1]));up.set(find(k[1]),find(k[2]));}
     const pieces=Map.groupBy(teeth,f=>find(key(f[0]))),[gums,...crowns]=[...pieces.values()].sort((a,b)=>b.length-a.length);
     assert.equal(crowns.length,32);assert.ok(gums.length>500);
-    for(const name of ['','AA','EE','OH','Scream','Jaw left','Jaw forward']){
-      const d=name&&g.morphAttributes.position[names.indexOf(name)],at=i=>{const v=new T.Vector3().fromBufferAttribute(p,i);return d?v.add(new T.Vector3().fromBufferAttribute(d,i)):v;};
+    // The two speech stand-ins for L and F/V are checked as the mixes the lip sync makes of them.
+    for(const mix of [{},{AA:1},{EE:1},{OH:1},{Scream:1},{'Jaw left':1},{'Jaw forward':1},{'Tongue up':1,AA:.45,EE:.3},{'Lip to teeth':1}]){
+      const name=Object.keys(mix).join('+'),at=i=>{const v=new T.Vector3().fromBufferAttribute(p,i);for(const [n,w] of Object.entries(mix)) v.addScaledVector(new T.Vector3().fromBufferAttribute(g.morphAttributes.position[names.indexOf(n)],i),w);return v;};
       const faces=crowns.flat().map(f=>f.map(at)),boxes=faces.map(f=>new T.Box3().setFromPoints(f)),ray=new T.Ray(),hit=new T.Vector3();
       for(const f of tongue){const v=f.map(at);for(let a=0;a<3;a++){
         const q=v[(a+1)%3],box=new T.Box3().setFromPoints([v[a],q]),length=v[a].distanceTo(q);ray.origin.copy(v[a]);ray.direction.copy(q).sub(v[a]).normalize();
         assert.ok(!faces.some((t,n)=>box.intersectsBox(boxes[n])&&ray.intersectTriangle(...t,false,hit)&&hit.distanceTo(v[a])<length),`${JSON.stringify(extra)} ${name||'rest'}: the tongue cuts a tooth`);
       }}
     }
+  }
+});
+
+test('the tongue rises inside a textured mouth and nothing else in it moves',async()=>{
+  for(const extra of [{},{surface:undefined}]){
+    const {spec}=await fitted(extra);
+    const moved=mix=>{const [d]=humanExpressions(spec,[mix]).Teeth;let n=0,up=0;for(let i=0;i<d.length;i+=3) if(Math.hypot(d[i],d[i+1],d[i+2])>.001){n++;up+=d[i+1];}return {n,up,all:d.length/3};};
+    const tongue=moved(wideMixes[WIDE.findIndex(([n])=>n==='Tongue up')]),jaw=moved({JawDrop:.8});
+    assert.ok(tongue.n>20&&tongue.n<tongue.all&&tongue.up>0,`${tongue.n} of ${tongue.all} vertices, rise ${tongue.up}`);
+    assert.ok(jaw.n>tongue.n);
   }
 });

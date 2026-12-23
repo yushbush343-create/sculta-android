@@ -55,6 +55,25 @@ with sync_playwright() as p:
     page.tap('#face-perf-point')
     assert 'curve edited' in status(),status()
     assert abs(weight(.2,6)-60)<=1
+    # Drag that point up with a finger.
+    chart=page.locator('#face-perf-curve')
+    chart.evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
+    def spot():
+        xy=[tuple(map(float,m.split()[:2])) for m in chart.locator('path').get_attribute('d').replace('h0','').split('M') if m]
+        x,y=min(xy,key=lambda p:abs(p[1]-(76-.6*72)))
+        box=chart.bounding_box()
+        return box['x']+x/300*box['width'],box['y']+y/80*box['height'],box
+    x,y,box=spot()
+    cdp=page.context.new_cdp_session(page)
+    touch=lambda kind,*at:cdp.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':[{'x':a,'y':b} for a,b in zip(at[::2],at[1::2])]})
+    scrolled=page.evaluate('scrollY')
+    touch('touchStart',x,y)
+    for k in range(1,6): touch('touchMove',x,y-k/5*(.3*72/80*box['height']))
+    touch('touchEnd')
+    assert 'point moved' in status(),status()
+    assert page.evaluate('scrollY')==scrolled
+    dragged=weight(.2,6)
+    assert 87<=dragged<=93,dragged
     # Manual correction through the existing Key expression button survives a layer change.
     page.fill('#animation-time','1.5')
     page.fill('#acting-weight-3','90')
@@ -87,7 +106,7 @@ with sync_playwright() as p:
     saved=export('scultaproject')
     page.evaluate("b=>window.onNativeImport('perf.scultaproject','',b)",saved)
     scene.last.tap()
-    assert weight(.66,8)>=95 and weight(1.5,3)==90 and abs(weight(.2,6)-60)<=1
+    assert weight(.66,8)>=95 and weight(1.5,3)==90 and weight(.2,6)==dragged
     assert page.locator('#face-perf-layers li').count()==2
     page.tap('#face-perf-layers button >> nth=1')
     assert 'removed' in status(),status()
@@ -97,4 +116,4 @@ with sync_playwright() as p:
     assert len(doc['meshes'][0]['primitives'][0]['targets'])==10
     assert any(a['name']=='Performance 1' for a in doc['animations'])
     assert not errors,errors
-    print('PASS coarticulated closure and silence, emotion layers, curve edit, hand correction, scrub audio, reopen, GLB')
+    print('PASS coarticulated closure and silence, emotion layers, curve edit and point drag, hand correction, scrub audio, reopen, GLB')

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coarticulate,sampleCurve,setPoint,createPerformance,edit,validatePerformance,TOLERANCE} from '../app/src/main/assets/js/face-performance.mjs';
+import {WIDE} from '../app/src/main/assets/js/person-face.mjs';
+import {movePoint,coarticulate,sampleCurve,setPoint,createPerformance,edit,validatePerformance,TOLERANCE} from '../app/src/main/assets/js/face-performance.mjs';
 import {sample,validate} from '../app/src/main/assets/js/morph.mjs';
 
 // Fitted channels start at slot 1; slot 0 and 11 stand for shapes that are not facial (body correctives).
@@ -81,4 +82,28 @@ test('source clip keys stay, wider slots pad with zero and damaged layer data is
     const bad=structuredClone(clip.perf);damage(bad);
     assert.throws(()=>validatePerformance(bad),/performance/i);
   }
+});
+
+const wideAt=name=>10+1+WIDE.findIndex(([n])=>n===name),wider={start:1,more:{start:11,count:WIDE.length}};
+const long=[...rest.slice(0,11),...Array(WIDE.length).fill(0),.8];
+test('F/V and L get teeth and tongue shapes where the wider set is fitted, and keep the four-channel stand-in elsewhere',()=>{
+  const c=json([cue(0,.4,'G'),cue(.6,1,'H')]);
+  const wide=createPerformance(c,blank(),wider,long),narrow=createPerformance(c,blank(),fitted,rest);
+  assert.ok(sample(wide,.2)[wideAt('Lip to teeth')]>=.99&&sample(wide,.2)[MBP]<.01&&sample(wide,.2)[EE]<.01,'teeth on lip, lips not closed');
+  assert.ok(sample(wide,.8)[wideAt('Tongue up')]>=.99&&sample(wide,.8)[AA]>.4,'tongue up behind an open jaw');
+  assert.ok(Math.abs(sample(narrow,.2)[MBP]-.45)<.02&&Math.abs(sample(narrow,.2)[EE]-.25)<.02);
+  // Projects saved before the two curves existed still load and rebuild.
+  const old=structuredClone(narrow);delete old.perf.speech.FV;delete old.perf.speech.L;
+  assert.doesNotThrow(()=>edit(old,fitted));
+  // A wider set fitted before the new shapes existed has no slot for them.
+  const stale={start:1,more:{start:11,count:24}},kept=createPerformance(c,blank(),stale,long);
+  assert.ok(Math.abs(sample(kept,.2)[MBP]-.45)<.02);
+});
+test('a dragged point stays between its neighbours and in range',()=>{
+  const points=[[0,0],[.5,1],[1,0]];
+  movePoint(points,1,.7,.4);assert.deepEqual(points,[[0,0],[.7,.4],[1,0]]);
+  movePoint(points,1,9,2);assert.deepEqual(points[1],[.983,1]);
+  movePoint(points,1,-1,-1);assert.deepEqual(points[1],[.017,0]);
+  movePoint(points,2,40,.5);assert.deepEqual(points[2],[30,.5]);
+  assert.throws(()=>movePoint(points,3,0,0));assert.throws(()=>movePoint(points,1,NaN,0));
 });

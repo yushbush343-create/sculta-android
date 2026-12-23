@@ -80,7 +80,8 @@ function fit(view,m,all=false){
   const more=all?data?.performance?.more??{start:data?.performance?count:count+labels.length,count:WIDE.length}:undefined,slots=fittedSlots({start,more}),total=Math.max(count,...slots.map(i=>i+1));
   if(total-autoVolumeSlots(m).length>MAX_AUTHORED_SHAPES||total>MAX_SHAPES||total*m.geometry.attributes.position.count>1000000) throw Error(`Need ${slots.length} available shapes and at most one million total shape vertices.`);
   const names=Object.keys(m.morphTargetDictionary??{}).sort((a,b)=>m.morphTargetDictionary[a]-m.morphTargetDictionary[b]);
-  const targets=sculpted?.targets??deltas(m.geometry,points);
+  // A wider set fitted before shapes were appended keeps its own count.
+  const targets=sculpted?.targets.slice(0,slots.length)??deltas(m.geometry,points);
   if(targets.some(({name},i)=>names.includes(name)&&names.indexOf(name)!==slots[i])) throw Error('Rename existing shapes that use an expression name.');
   const old=m.geometry,g=old.clone();
   g.morphTargetsRelative=true;
@@ -159,7 +160,7 @@ export function syncActing(view){
   [...el('sliders').querySelectorAll('input')].forEach((input,i)=>show(input,m.morphTargetInfluences[perf.start+i]));
   el('more').hidden=m.userData.scultaRecipe?.spec?.base!=='human';
   el('widen').hidden=Boolean(perf.more);
-  for(const [i,input] of wide){input.parentElement.hidden=!perf.more;if(perf.more) show(input,m.morphTargetInfluences[perf.more.start+i]);}
+  for(const [i,input] of wide){const fitted=i<(perf.more?.count??0);input.parentElement.hidden=!fitted;if(fitted) show(input,m.morphTargetInfluences[perf.more.start+i]);}
   const speech=m.morphTargetInfluences.slice(perf.start+5,perf.start+9);
   el('speech').selectedIndex=speech.findIndex(v=>v>.5)+1;
 }

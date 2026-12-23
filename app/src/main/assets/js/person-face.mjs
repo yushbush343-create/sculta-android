@@ -19,7 +19,9 @@ export const WIDE=Object.freeze([
   ['Cheeks puffed',{CheeksPump:1}],['Cheeks sucked in',{CheeksSuck:1}],
   ['Jaw left',{ChinLeft:1}],['Jaw right',{ChinRight:1}],['Jaw forward',{ChinForward:1}],['Mouth left',{MouthMoveLeft:1}],['Mouth right',{MouthMoveRight:1}],
   ['Scream',{JawDropStretched:.85,...both('LowerLidUp',.4),...both('InnerBrowUp',.5),...both('UpperLidOpen',.6)}],['Neck strain',lips('Platysma',1)],
-  ['Lids down',lids('EyeDown',1)],['Lids up',{...lids('EyeUp',.8),...both('UpperLidOpen',.35)}],['Lids left',lids('EyeturnLeft',1.3)],['Lids right',lids('EyeturnRight',1.3)]
+  ['Lids down',lids('EyeDown',1)],['Lids up',{...lids('EyeUp',.8),...both('UpperLidOpen',.35)}],['Lids left',lids('EyeturnLeft',1.3)],['Lids right',lids('EyeturnRight',1.3)],
+  // New shapes go at the end: sets fitted earlier keep their shorter count.
+  ['Lip to teeth',{lowerLipUp:.7,lowerLipBackward:.8,UpperLipUp:.45}],['Tongue up',{TongueUp:.5,TonguePointUp:.5}],['Upper lip up',{UpperLipUp:1}]
 ]);
 export const wideMixes=WIDE.map(([,mix])=>mix);
 

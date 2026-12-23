@@ -6,10 +6,14 @@ import {MAX_CUE_BYTES} from './mouth-cues.mjs';
 import {WIDE} from './person-face.mjs';
 
 export const SPEECH=['AA','EE','OH','MBP'];
-const CHANNELS=[...SPEECH,'speaking'],RATE=30,HOLD=.12;
+// Teeth-on-lip and tongue need shapes of the wider set: [curve, shape].
+export const EXTRA=[['FV','Lip to teeth'],['L','Tongue up']];
+const CHANNELS=[...SPEECH,'FV','L','speaking'],RATE=30,HOLD=.12;
 export const TOLERANCE=.02;
-// Rhubarb A–H and X as [AA jaw, EE spread, OH round, MBP closure].
-const TARGETS={A:[0,0,0,1],B:[0,.55,0,0],C:[.35,.6,0,0],D:[1,0,0,0],E:[.35,0,.6,0],F:[0,0,1,0],G:[0,.25,0,.45],H:[.45,.3,0,0],X:[0,0,0,0]};
+// Rhubarb A–H and X as [AA jaw, EE spread, OH round, MBP closure, FV teeth on lip, L tongue up].
+// G and H keep their old EE/MBP stand-in; compose takes it out again where the dedicated shape exists.
+const STAND_IN={EE:.25,MBP:.45};
+const TARGETS={A:[0,0,0,1,0,0],B:[0,.55,0,0,0,0],C:[.35,.6,0,0,0,0],D:[1,0,0,0,0,0],E:[.35,0,.6,0,0,0],F:[0,0,1,0,0,0],G:[0,.25,0,.45,1,0],H:[.45,.3,0,0,0,1],X:[0,0,0,0,0,0]};
 // Dominance after Cohen and Massaro (1993): [strength, lead seconds, trail seconds]. Rounding is heard early.
 const REACH={A:[1,.06,.06],E:[.8,.18,.1],F:[.9,.2,.12],G:[.8,.08,.08],X:[1,.08,.08]};
 const PRESETS={
@@ -73,7 +77,7 @@ export function coarticulate(text){
   const times=[...set].sort((a,b)=>a-b),dense={times};
   for(const n of CHANNELS) dense[n]=[];
   for(const t of times){
-    const sum=[0,0,0,0,0];
+    const sum=[0,0,0,0,0,0,0];
     let total=0,closed=0;
     for(const c of cues){
       const [strength,lead,trail]=REACH[c.value]??[.8,.1,.1];
@@ -82,7 +86,7 @@ export function coarticulate(text){
       const d=strength*(1-gap/reach)**2;
       total+=d;
       TARGETS[c.value].forEach((v,i)=>sum[i]+=d*v);
-      if(c.value!=='X') sum[4]+=d;
+      if(c.value!=='X') sum[6]+=d;
       // Lips must really meet for p, b and m, whatever the neighbours want.
       if(c.value==='A'&&!gap){
         const half=(c.end-c.start)/2;
@@ -93,13 +97,19 @@ export function coarticulate(text){
     const done=t>=ms(end);
     CHANNELS.forEach((n,i)=>{
       let v=done||!total?0:sum[i]/total;
-      if(closed&&i<4) v=v*(1-closed)+TARGETS.A[i]*closed;
+      if(closed&&i<6) v=v*(1-closed)+TARGETS.A[i]*closed;
       dense[n].push(clamp(v));
     });
   }
   return {curves:Object.fromEntries(CHANNELS.map(n=>[n,reduce(times,dense[n])])),dense};
 }
 
+// Dragging keeps the order of points: each stays a frame's half away from its neighbours.
+export function movePoint(points,index,time,value){
+  if(!points[index]||!Number.isFinite(time)||!Number.isFinite(value)) throw Error('Pick a curve point.');
+  const low=index?points[index-1][0]+.017:0,high=index<points.length-1?points[index+1][0]-.017:30;
+  points[index]=[ms(Math.max(low,Math.min(high,time))),clamp(value)];
+}
 export function setPoint(points,time,value){
   if(!Number.isFinite(time)||time<0||time>30||!Number.isFinite(value)) throw Error('Use a time within 30 seconds.');
   time=ms(time);
@@ -117,6 +127,8 @@ export function validatePerformance(perf){
   for(const k of perf.base) if(!time(k?.time)||!Array.isArray(k.values)||!k.values.every(unit)) fail();
   for(const n of CHANNELS){
     const c=perf.speech?.[n];
+    // Saved before these two curves existed.
+    if(c===undefined&&perf.speech&&EXTRA.some(([e])=>e===n)) continue;
     if(!Array.isArray(c)||!c.length||c.length>1500||c.some((p,i)=>!time(p?.[0])||!unit(p[1])||i&&p[0]<=c[i-1][0])) fail();
   }
   for(const l of perf.layers) if(!Object.hasOwn(PRESETS,l?.preset)||!unit(l.weight)||!time(l.start)||!time(l.end)||
@@ -148,7 +160,7 @@ export function compose(perf,fit,count){
   const times=new Set([0]);
   const add=t=>{if(t>=0&&t<=3600) times.add(ms(t));};
   perf.base.forEach(k=>add(k.time));
-  for(const n of CHANNELS) perf.speech[n].forEach(p=>add(p[0]));
+  for(const n of CHANNELS) perf.speech[n]?.forEach(p=>add(p[0]));
   for(const l of perf.layers){
     const fade=Math.min(l.fade,(l.end-l.start)/2);
     [l.start,l.start+fade,l.end-fade,l.end].forEach(add);
@@ -174,8 +186,15 @@ export function compose(perf,fit,count){
       }
     }
     // Speech owns the mouth while talking; expression keeps it in pauses.
-    const talk=sampleCurve(perf.speech.speaking,time);
-    mouth.forEach((slot,i)=>values[slot]=clamp(sampleCurve(perf.speech[SPEECH[i]],time)+values[slot]*(1-talk)));
+    const talk=sampleCurve(perf.speech.speaking,time),said=SPEECH.map(n=>sampleCurve(perf.speech[n],time));
+    for(const [curve,name] of EXTRA){
+      const slot=slotOf(name,fit),points=perf.speech[curve];
+      if(slot<0||slot>=count||!points) continue;
+      const v=sampleCurve(points,time);
+      if(curve==='FV') for(const [n,share] of Object.entries(STAND_IN)) said[SPEECH.indexOf(n)]-=share*v;
+      values[slot]=clamp(v+values[slot]*(1-talk));
+    }
+    mouth.forEach((slot,i)=>values[slot]=clamp(said[i]+values[slot]*(1-talk)));
     const shut=sampleCurve(perf.speech.MBP,time);
     for(const slot of [fit.start+3,fit.start+4]) values[slot]*=1-.5*shut;
     for(const [slot,list] of bySlot) if(slot<count) values[slot]=clamp(corrected(list,time,values[slot]));
