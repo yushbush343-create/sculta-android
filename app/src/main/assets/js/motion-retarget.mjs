@@ -2,7 +2,7 @@
 // and user overrides, on top of retarget.mjs.
 import { retargetPose, buildRetargetMap } from './retarget.mjs';
 import { quaternionBetweenDirs } from './ik-solvers.mjs';
-import { invert, transformPoint } from './rig-contract.mjs';
+import { invert, transformPoint, quatMultiply, quatConjugate, quatNormalize, quatRotateVec } from './rig-contract.mjs';
 import { poseSampler, worldOf, timeGrid, tracksFromPoses } from './motion-core.mjs';
 
 function split(name) {
@@ -109,8 +109,54 @@ export function hipsOf(rig) {
 
 export const restFloor = rig => Math.min(...[...worldOf(rig).positions.values()].map(p => p[1]));
 
+const axisAngle = (axis, angle) => [...axis.map(v => v * Math.sin(angle / 2)), Math.cos(angle / 2)];
+const TWISTED = { upperarm: 'forearm', forearm: 'hand', thigh: 'shin', shin: 'foot' };
+
+// Unmapped bones named "twist" or "roll" on a limb segment take their share of the twist, by how far along
+// the segment they sit. Forearm and shin follow the hand or foot; upper arm and thigh unwind their own roll.
+// The twist bone is a child of the segment, either beside the next joint or between the two.
+export function distributeTwist(rig, poses, mapped = new Set()) {
+  const roles = semanticRoles(rig), byId = new Map(rig.bones.map(b => [b.id, b]));
+  const world = worldOf(rig), twisted = [];
+  for (const bone of rig.bones) {
+    const segment = byId.get(bone.parentId), [kind, side] = (roles.get(segment?.id) ?? '').split('.');
+    if (mapped.has(bone.id) || !TWISTED[kind] || !/twist|roll/i.test(bone.name)) continue;
+    const end = rig.bones.find(b => roles.get(b.id) === `${TWISTED[kind]}.${side}` &&
+      (b.parentId === segment.id || byId.get(b.parentId)?.parentId === segment.id));
+    if (!end || (end.parentId !== segment.id && end.parentId !== bone.id)) continue;
+    const back = quatConjugate(world.rotations.get(segment.id));
+    const local = id => quatRotateVec(back, world.positions.get(id).map((v, k) => v - world.positions.get(segment.id)[k]));
+    const along = local(end.id), length = Math.hypot(...along);
+    if (!(length > 1e-9)) continue;
+    const axis = along.map(v => v / length);
+    const share = Math.min(1, Math.max(0, local(bone.id).reduce((s, v, k) => s + v * axis[k], 0) / length));
+    const distal = kind === 'forearm' || kind === 'shin';
+    let previous = 0;
+    for (const pose of poses) {
+      const driver = distal ? end : segment, rest = driver.restTransform.quaternion, now = pose.get(driver.id).quaternion;
+      // Rotation away from rest, expressed in the segment's own frame.
+      let delta = distal ? quatMultiply(now, quatConjugate(rest)) : quatMultiply(quatConjugate(rest), now);
+      if (distal && end.parentId === bone.id) {
+        const q = bone.restTransform.quaternion;
+        delta = quatMultiply(quatMultiply(q, delta), quatConjugate(q));
+      }
+      let angle = 2 * Math.atan2(delta[0] * axis[0] + delta[1] * axis[1] + delta[2] * axis[2], delta[3]);
+      angle -= 2 * Math.PI * Math.round((angle - previous) / (2 * Math.PI)); // no flips past 180°
+      previous = angle;
+      const t = pose.get(bone.id), old = t.quaternion;
+      t.quaternion = quatNormalize(quatMultiply(axisAngle(axis, angle * (distal ? share : share - 1)), bone.restTransform.quaternion));
+      if (end.parentId === bone.id) { // keep the hand or foot where retargeting put it
+        const child = pose.get(end.id);
+        child.quaternion = quatNormalize(quatMultiply(quatMultiply(quatConjugate(t.quaternion), old), child.quaternion));
+      }
+    }
+    twisted.push(bone.id);
+  }
+  return twisted;
+}
+
 // rootPolicy: 'scaled' keeps travel scaled by hip height, 'inPlace' keeps only height, 'none' holds the hips.
-export function retargetMotion(motion, target, { overrides, align = true, rootPolicy = 'scaled' } = {}) {
+export function retargetMotion(motion, target, { overrides, align = true, rootPolicy = 'scaled', twist = true } = {}) {
   const map = mapSkeletons(motion.rig, target, overrides);
   if (!map.mappings.length) throw new Error('No bones could be matched. Set the bone map by hand.');
   const restAlign = align ? restAlignment(motion.rig, target, map.mappings) : undefined;
@@ -139,7 +185,9 @@ export function retargetMotion(motion, target, { overrides, align = true, rootPo
     }
     return pose;
   });
+  const twisted = twist ? distributeTwist(target, out, new Set(map.mappings.map(m => m.targetId))) : [];
+  const resting = map.unmappedTarget.length - twisted.length;
   return { rig: target, tracks: tracksFromPoses(target, times, out), duration: motion.duration, fps: motion.fps,
-    map, scale, hips: targetHips, warnings: map.unmappedTarget.length ? [`${map.unmappedTarget.length} target bones stay at rest relative to their parent.`] : [] };
+    map, scale, hips: targetHips, twisted, warnings: resting ? [`${resting} target bones stay at rest relative to their parent.`] : [] };
 }
 

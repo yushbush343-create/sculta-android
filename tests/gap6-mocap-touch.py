@@ -11,6 +11,7 @@ from threading import Thread
 from playwright.sync_api import expect, sync_playwright
 
 root = Path(__file__).resolve().parents[1]
+Path('/tmp/mocapw').mkdir(exist_ok=True)
 assets = root / 'app/src/main/assets'
 with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=assets)) as server:
     Thread(target=server.serve_forever, daemon=True).start()
@@ -112,6 +113,25 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.locator('.scene-item').filter(has_text='ImportedBody').first.tap()
         expect(page.locator('#rigging-status')).to_contain_text('17 BONES')
         after = export('glb')
+        # A hand correction made before saving comes back with the project.
+        def head_choice():
+            page.select_option('#workspace', 'animate')
+            if studio.locator('[data-m=map]').is_hidden():
+                studio.get_by_text('Bone map').tap()
+            studio.locator('[data-m=map]').tap()
+            expect(status).to_contain_text('Matched')
+            return studio.locator('select[data-bone=head]')
+        head_choice().select_option('')
+        expect(status).to_contain_text('Matched 16 of 17 bones')
+        kept = export('scultaproject')
+        studio.locator('[data-m=automap]').tap()
+        expect(status).to_contain_text('removed')
+        page.evaluate("b=>window.onNativeImport('walk.scultaproject','',b)", kept)
+        page.locator('.scene-item').filter(has_text='ImportedBody').first.tap()
+        page.evaluate("b=>window.onNativeImport('walk.bvh','',b)", bvh)
+        expect(status).to_contain_text('2 s at 30 fps')
+        expect(head_choice()).to_have_value('')
+        expect(status).to_contain_text('Matched 16 of 17 bones')
         compared = page.evaluate('''async ([a, b]) => {
           const { loadMotion } = await import('./js/motion-import.mjs');
           const { compareMotion, worldOf, poseSampler } = await import('./js/motion-core.mjs');

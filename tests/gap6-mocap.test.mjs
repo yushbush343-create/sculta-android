@@ -16,7 +16,7 @@ import { lockFeet } from '../app/src/main/assets/js/motion-feet.mjs';
 import { solveRigChainIK } from '../app/src/main/assets/js/ik-solvers.mjs';
 import { shiftBone } from '../app/src/main/assets/js/motion-root.mjs';
 import { motionToObject } from '../app/src/main/assets/js/motion-export.mjs';
-import { buildPerformance, checkRoundTrip } from '../app/src/main/assets/js/motion-studio.mjs';
+import { buildPerformance, checkRoundTrip, savedOverrides } from '../app/src/main/assets/js/motion-studio.mjs';
 
 globalThis.FileReader ??= class {
   async readAsArrayBuffer(blob) { this.result = await blob.arrayBuffer(); this.onloadend(); }
@@ -207,6 +207,54 @@ test('G6.15 same skeleton retargets exactly; overrides and missing bones are hon
   const short = createRig(rig.bones.filter(b => !/^(hand|head)/.test(b.id)));
   const out = retargetMotion(motion, short);
   assert.equal(out.tracks.length, short.bones.length);
+});
+
+// The same humanoid, with twist bones a third and half way along the left arm, and one between the right elbow and hand.
+function twistRig() {
+  const base = targetRig({ aPose: false }), at = id => base.bones.find(b => b.id === id).restTransform.position;
+  const part = (from, f) => at(from).map(v => v * f);
+  return createRig([...base.bones.map(b => b.id !== 'hand.R' ? b : { ...b, parentId: 'forearm_twist.R',
+    restTransform: { ...b.restTransform, position: part('hand.R', 0.5) } }),
+    { id: 'upperarm_twist.L', name: 'upperarm_twist.L', parentId: 'shoulder.L', restTransform: { position: part('elbow.L', 1 / 3) } },
+    { id: 'forearm_twist.L', name: 'forearm_twist.L', parentId: 'elbow.L', restTransform: { position: part('hand.L', 0.5) } },
+    { id: 'forearm_twist.R', name: 'forearm_twist.R', parentId: 'elbow.R', restTransform: { position: part('hand.R', 0.5) } }]);
+}
+
+test('G6.15 twist bones take their share of hand and upper arm roll without moving the hand', () => {
+  const source = targetRig({ aPose: false }), times = timeGrid(1, 30);
+  const along = (rig, a, b) => { const w = worldOf(rig).positions; return new T.Vector3(...w.get(b)).sub(new T.Vector3(...w.get(a))).normalize(); };
+  const roll = (bone, from, to, degrees) => ({ objectId: bone, keyframes: times.map(time => ({ time, transform: {
+    position: source.bones.find(b => b.id === bone).restTransform.position, scale: [1, 1, 1],
+    quaternion: new T.Quaternion().setFromAxisAngle(along(source, from, to), degrees * time * Math.PI / 180).toArray() } })) });
+  const motion = { rig: source, duration: 1, fps: 30, tracks: [roll('hand.L', 'elbow.L', 'hand.L', 270),
+    roll('hand.R', 'elbow.R', 'hand.R', 80), roll('shoulder.L', 'shoulder.L', 'elbow.L', 60)] };
+  const rig = twistRig(), plain = retargetMotion(motion, rig, { twist: false }), out = retargetMotion(motion, rig);
+  assert.deepEqual(out.twisted.sort(), ['forearm_twist.L', 'forearm_twist.R', 'upperarm_twist.L']);
+  assert.ok(!out.warnings.length, out.warnings.join());
+  const pose = poseSampler(out), flat = poseSampler(plain);
+  const turned = (id, time) => quatAngleDeg(pose(time).get(id).quaternion, [0, 0, 0, 1]);
+  assert.ok(Math.abs(turned('forearm_twist.L', 0.5) - 67.5) <= 0.01, String(turned('forearm_twist.L', 0.5)));
+  assert.ok(Math.abs(turned('forearm_twist.R', 1) - 40) <= 0.01, String(turned('forearm_twist.R', 1)));
+  assert.ok(Math.abs(turned('upperarm_twist.L', 1) - 40) <= 0.01, String(turned('upperarm_twist.L', 1)));
+  let previous = pose(0).get('forearm_twist.L').quaternion;
+  for (const time of times) {
+    const now = pose(time).get('forearm_twist.L').quaternion;
+    assert.ok(quatAngleDeg(previous, now) <= 135 / 30 + 0.01, `twist jumps at ${time}`);
+    previous = now;
+    const a = worldOf(rig, pose(time)), b = worldOf(rig, flat(time));
+    for (const hand of ['hand.L', 'hand.R']) {
+      assert.ok(quatAngleDeg(a.rotations.get(hand), b.rotations.get(hand)) <= 0.01, `${hand} ${time}`);
+      assert.ok(Math.hypot(...a.positions.get(hand).map((v, k) => v - b.positions.get(hand)[k])) <= 1e-6);
+    }
+  }
+});
+
+test('G6.15 saved bone map takes only pairs that name real bones', async () => {
+  const motion = await walk(), rig = targetRig();
+  const saved = { mixamorigHead: null, mixamorigLeftArm: 'shoulder.R', nope: 'hips', mixamorigNeck: 'nope', mixamorigHips: 7 };
+  assert.deepEqual(savedOverrides({ scultaBoneMap: saved }, motion.rig, rig), { mixamorigHead: null, mixamorigLeftArm: 'shoulder.R' });
+  for (const bad of [undefined, {}, { scultaBoneMap: 'x' }, { scultaBoneMap: [['mixamorigHead', 'head']] }])
+    assert.deepEqual(savedOverrides(bad, motion.rig, rig), {});
 });
 
 test('G6.16 in-place plus trajectory and root-bone travel reproduce the motion once', async () => {

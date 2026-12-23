@@ -31,7 +31,9 @@ export function buildPerformance(source, rig, options = {}) {
   let result = retargetMotion(motion, rig, { overrides, align });
   const { map, hips, scale } = result;
   report.push(`Matched ${map.mappings.length} of ${rig.bones.length} bones; travel scaled by ${fixed(scale, 3)}.`);
-  if (map.unmappedTarget.length) report.push(`At rest: ${map.unmappedTarget.join(', ')}.`);
+  if (result.twisted.length) report.push(`Twist shared with: ${result.twisted.join(', ')}.`);
+  const resting = map.unmappedTarget.filter(id => !result.twisted.includes(id));
+  if (resting.length) report.push(`At rest: ${resting.join(', ')}.`);
   if (loopBlend) {
     const closed = closeLoop(result, hips, { blend: loopBlend });
     result = closed.motion;
@@ -70,6 +72,15 @@ export async function checkRoundTrip(motion) {
   return { glb, project };
 }
 
+// Hand corrections are kept on the character (mesh.userData), so the project file carries them. The data
+// comes from a file: take only {source bone: target bone or null} pairs that name bones of these two rigs.
+export function savedOverrides(userData, source, target) {
+  const saved = userData?.scultaBoneMap;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+  return Object.fromEntries(Object.entries(saved).slice(0, 1024).filter(([from, to]) =>
+    source.boneIndexById.has(from) && (to === null || (typeof to === 'string' && target.boneIndexById.has(to)))));
+}
+
 const HTML = `
   <summary>Motion capture</summary>
   <p>Load BVH or GLB motion, then apply it to the selected rigged character. FBX must be converted on a computer first.</p>
@@ -78,7 +89,7 @@ const HTML = `
   <label>Distance multiplier <input type="number" data-m="scale" value="1" min="0.000001" step="any"></label>
   <label>Up axis <select data-m="up"><option>Y</option><option>Z</option><option>X</option></select></label>
   <label>Turn (degrees) <input type="number" data-m="yaw" value="0" step="15"></label>
-  <details><summary>Bone map</summary><button type="button" data-m="map">Match bones</button><div data-m="bones"></div></details>
+  <details><summary>Bone map</summary><button type="button" data-m="map">Match bones</button><button type="button" data-m="automap">Forget hand corrections</button><div data-m="bones"></div></details>
   <details><summary>Cleanup</summary>
     <label>Repair from (s) <input type="number" data-m="from" min="0" step="any"></label>
     <label>Repair to (s) <input type="number" data-m="to" min="0" step="any"></label>
@@ -110,13 +121,13 @@ export function installMotionStudio({ root, getView, save }) {
   const get = name => panel.querySelector(`[data-m="${name}"]`);
   const status = text => { get('status').textContent = text; };
   // file: kept so units, axis and turn can be changed without picking it again.
-  let file = null, captured = null, overrides = {}, applied = null;
+  let file = null, captured = null, applied = null;
 
   const target = () => {
     const view = getView(), rigs = view?.riggedMeshes;
-    const state = rigs?.get(view.selectedObject) ?? (rigs?.size === 1 ? [...rigs.values()][0] : null);
-    if (!state) throw new Error('Select a rigged character first (Rigging workspace → Auto rig).');
-    return { view, state };
+    const mesh = rigs?.has(view.selectedObject) ? view.selectedObject : rigs?.size === 1 ? [...rigs.keys()][0] : null;
+    if (!mesh) throw new Error('Select a rigged character first (Rigging workspace → Auto rig).');
+    return { view, mesh, state: rigs.get(mesh) };
   };
   const source = async () => {
     const options = { scale: get('scale').valueAsNumber, up: get('up').value, yaw: get('yaw').valueAsNumber };
@@ -132,7 +143,6 @@ export function installMotionStudio({ root, getView, save }) {
   async function load(name, bytes) {
     file = { name, bytes };
     captured = null;
-    overrides = {};
     get('bones').replaceChildren();
     status(describe(await source()));
   }
@@ -153,6 +163,13 @@ export function installMotionStudio({ root, getView, save }) {
     save();
   }
 
+  function keep(view, mesh, overrides) {
+    if (overrides) mesh.userData.scultaBoneMap = overrides;
+    else delete mesh.userData.scultaBoneMap;
+    view.hasEdits = true;
+    save();
+  }
+
   get('file').onchange = run(async () => {
     const picked = get('file').files[0];
     if (!picked) return;
@@ -167,12 +184,12 @@ export function installMotionStudio({ root, getView, save }) {
     try { captured = { ...motionFromObject(view.modelRoot, clip), name: clip.name }; }
     finally { view.bindImportedClip(view.importedClip); view.applyAnimationPose(view.animationCurrentTime); }
     file = null;
-    overrides = {};
     get('bones').replaceChildren();
     status(describe(captured));
   });
   get('map').onclick = run(async () => {
-    const motion = await source(), { state } = target();
+    const motion = await source(), { view, mesh, state } = target();
+    const overrides = savedOverrides(mesh.userData, motion.rig, state.rig);
     const map = mapSkeletons(motion.rig, state.rig, overrides);
     get('bones').replaceChildren(...state.rig.bones.map(bone => {
       const label = document.createElement('label'), select = document.createElement('select');
@@ -186,8 +203,10 @@ export function installMotionStudio({ root, getView, save }) {
       select.onchange = () => {
         // One source drives one target: release this target's old source, then assign.
         const old = mapSkeletons(motion.rig, state.rig, overrides).mappings.find(m => m.targetId === bone.id)?.sourceId;
-        if (old) overrides[old] = null;
-        if (select.value) overrides[select.value] = bone.id;
+        const next = { ...mesh.userData.scultaBoneMap };
+        if (old) next[old] = null;
+        if (select.value) next[select.value] = bone.id;
+        keep(view, mesh, next);
         get('map').click();
       };
       label.append(select);
@@ -195,12 +214,18 @@ export function installMotionStudio({ root, getView, save }) {
     }));
     status(`Matched ${map.mappings.length} of ${state.rig.bones.length} bones.`);
   });
+  get('automap').onclick = run(async () => {
+    const { view, mesh } = target();
+    keep(view, mesh, null);
+    get('bones').replaceChildren();
+    status('Hand corrections removed. Match bones shows the automatic map.');
+  });
   get('apply').onclick = run(async () => {
-    const motion = await source(), { view, state } = target();
+    const motion = await source(), { view, mesh, state } = target();
     const from = get('from').value, to = get('to').value;
     if ((from === '') !== (to === '')) throw new Error('Give both repair times, or neither.');
     const out = buildPerformance(motion, state.rig, {
-      overrides, align: get('align').checked, repair: from === '' ? null : [Number(from), Number(to)],
+      overrides: savedOverrides(mesh.userData, motion.rig, state.rig), align: get('align').checked, repair: from === '' ? null : [Number(from), Number(to)],
       spike: get('spike').valueAsNumber, smooth: get('smooth').valueAsNumber, loopBlend: get('loop').valueAsNumber,
       footLock: get('feet').checked, slopePercent: get('slope').valueAsNumber,
       contact: { toes: get('toes').checked, heightFraction: get('cheight').valueAsNumber / 100,
