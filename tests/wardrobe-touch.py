@@ -2,7 +2,7 @@
 from pathlib import Path
 import functools
 import shutil
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import http.server, threading
 assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(assets))
@@ -46,10 +46,12 @@ with sync_playwright() as p:
         return json.loads(blob[20:20+int.from_bytes(blob[12:16],'little')])
     act('fit')
     assert 'Hair cards' in page.inner_text('#wear-status')
+    expect(page.locator('#wear-contact')).to_contain_text('simplified proxy')
     page.tap('[data-view=front]')
     shot('front')
     page.fill('#wear-wind','90')
     page.select_option('#wear-hair','curves')
+    page.select_option('#wear-fabric','leather')
     act('fit')
     page.tap('[data-view=iso]')
     before=shot('rest')
@@ -58,6 +60,9 @@ with sync_playwright() as p:
     act('preview')
     act('reset')
     page.tap('#rig-auto')
+    act('preview')
+    expect(page.locator('#wear-contact')).to_contain_text('posed mesh surface',timeout=4000)
+    act('reset')
     page.select_option('#rig-bone','head')
     page.tap('#rig-keyframe')
     page.fill('#animation-time','1')
@@ -73,6 +78,7 @@ with sync_playwright() as p:
     scene.last.tap()
     assert page.input_value('#wear-hair')=='curves'
     assert page.input_value('#wear-wind')=='90'
+    assert page.input_value('#wear-fabric')=='leather'
     assert scene.count()==1
     page.fill("#animation-time","0.5")
     glb=base64.b64decode(export('glb'))
@@ -80,10 +86,34 @@ with sync_playwright() as p:
     doc=document(glb)
     print([m.get('name') for m in doc['nodes']],flush=True)
     assert len(doc['meshes'])==3
-    nodes={m.get("name"):m for m in doc["nodes"]}
-    import math
-    assert abs(nodes["Swept curves"].get("rotation",[0]*4)[1]-math.sin(math.radians(7.5)))<0.001, nodes["Swept curves"]
-    assert abs(nodes["Cape"].get("rotation",[0]*4)[1])<0.001
+    # Half-way through the clip the head has turned 15 degrees: the hair's own vertices turn with it, the cape's stay put.
+    turned=page.evaluate("""async data=>{
+      const T=await import('./vendor/three/build/three.module.js');
+      const {GLTFLoader}=await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
+      const gltf=await new GLTFLoader().parseAsync(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer,'');
+      gltf.scene.updateMatrixWorld(true);
+      const result={};
+      gltf.scene.traverse(m=>{
+        if(!m.isSkinnedMesh||!/Cape|Swept/.test(m.name)) return;
+        m.skeleton.update();
+        const {position:p,skinIndex:j,skinWeight:w}=m.geometry.attributes,head=m.skeleton.bones.findIndex(b=>b.name==='head');
+        const pivot=new T.Vector3().setFromMatrixPosition(m.skeleton.boneInverses[head].clone().invert());
+        const top=/Swept/.test(m.name)?head:m.skeleton.bones.findIndex(b=>b.name==='chest');
+        let far=0,angle=NaN;
+        for(let i=0;i<p.count;i++){
+          if(j.getX(i)!==top||w.getX(i)<.999999) continue;
+          const bind=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(m.bindMatrix).sub(pivot),out=Math.hypot(bind.x,bind.z);
+          if(out<=far) continue;
+          far=out;
+          const now=m.getVertexPosition(i,new T.Vector3()).applyMatrix4(m.matrixWorld).sub(pivot);
+          angle=Math.atan2(now.x,now.z)-Math.atan2(bind.x,bind.z);
+          angle=Math.atan2(Math.sin(angle),Math.cos(angle))*180/Math.PI;
+        }
+        result[m.name]=angle;
+      });
+      return result;
+    }""",base64.b64encode(glb).decode())
+    assert abs(turned['Swept_curves']-15)<0.1 and abs(turned['Cape'])<0.1, turned
     assert 'componentOverlay' not in str(doc) and 'scultaWardrobe' not in str(doc)
     act('remove')
     assert len(document(base64.b64decode(export('glb')))['meshes'])==1

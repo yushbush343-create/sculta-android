@@ -36,3 +36,27 @@ test('animated FBX is blocked and truncated GLB rejected',()=>{
  assert.ok(preflight(v,'fbx').errors.length);
  assert.throws(()=>verifyBytes(new Uint8Array(20),'glb'));
 });
+
+test('position shapes pass binary FBX preflight without enabling static FBX',()=>{
+ const v=fixture(),p=v.m.geometry.attributes.position.clone();
+ p.name='Smile';p.setY(0,p.getY(0)+.2);
+ v.m.geometry.morphAttributes.position=[p];
+ v.m.updateMorphTargets();
+ assert.equal(preflight(v,'binaryfbx').errors.length,0);
+ assert.ok(preflight(v,'binaryfbx').warnings.some(s=>s.includes('position blend shapes')));
+ assert.ok(preflight(v,'fbx').errors.some(s=>s.includes('Static FBX')));
+});
+
+test('open boundaries and non-manifold edges are reported separately with counts',()=>{
+ const v=fixture();
+ const two=new T.BufferGeometry().setFromPoints([[0,0,0],[1,0,0],[0,1,0],[5,0,0],[6,0,0],[5,1,0]].map(p=>new T.Vector3(...p)));
+ two.setIndex([0,1,2, 3,4,5]); // two separate triangles: two open loops, nothing non-manifold
+ v.m.geometry=two;
+ const w=preflight(v,'roblox').warnings.join('\n');
+ assert.match(w,/2 open boundary loops/);
+ assert.doesNotMatch(w,/non-manifold/i);
+ const g=new T.BufferGeometry().setFromPoints([[0,0,0],[1,0,0],[0,1,0],[0,0,1],[0,0,-1]].map(p=>new T.Vector3(...p)));
+ g.setIndex([0,1,2, 0,1,3, 0,1,4]); // edge 0-1 shared by three faces
+ v.m.geometry=g;
+ assert.match(preflight(v,'roblox').warnings.join('\n'),/1 non-manifold edge/);
+});

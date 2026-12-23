@@ -1,5 +1,7 @@
+import { SkinPreview } from './skin-preview.mjs';
 import {RectAreaLightUniformsLib} from '../vendor/three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {defaults} from './render-core.mjs';
+import {visibleBounds} from './visible-bounds.mjs';
 let initialized=false;
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -8,6 +10,20 @@ const palettes={
   warm:[0xffd19b,0x9cbfff,0xffebcf,0x291e19],
   cool:[0xb9dfff,0x88aaf0,0xdaefff,0x101b30]
 };
+
+// A negative intensity marks panels lent by Studio.reflect. Weight them by the
+// metalness of each pixel so painted wood, rust or skin keeps its direct light.
+T.ShaderChunk.lights_fragment_maps+=`
+#if defined( USE_ENVMAP ) && defined( STANDARD )
+	if ( envMapIntensity < 0.0 ) {
+		iblIrradiance *= - metalnessFactor;
+		radiance *= - metalnessFactor;
+		#ifdef USE_CLEARCOAT
+			clearcoatRadiance *= - metalnessFactor;
+		#endif
+	}
+#endif
+`;
 
 // Procedural HDR light panels, stored in linear half floats.
 export function environment(name) {
@@ -58,6 +74,7 @@ export function renderPreview(view,override) {
 export class Studio {
   constructor(view) {
     this.view=view;
+    this.skin=new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
     this.hemi=new T.HemisphereLight(0xdcecff,0x29352f,2.1);
     this.lights=[new T.DirectionalLight(),new T.DirectionalLight(),new T.DirectionalLight()];
     this.floor=new T.Mesh(new T.PlaneGeometry(),new T.MeshStandardMaterial({color:0x586064,roughness:.96}));
@@ -78,18 +95,18 @@ export class Studio {
     scene.background.set(bg);
     this.hemi.color.set(sky);
     renderer.toneMappingExposure=o.exposure;
-    const hdr=o.mode==='rendered'&&renderer.extensions.has('EXT_color_buffer_float');
-    if(this.env && (!hdr||this.envName!==o.preset)) {
-      scene.environment=null;
+    const hdr=renderer.extensions.has('EXT_color_buffer_float');
+    const lit=hdr&&['rendered','material'].includes(o.mode);
+    if(this.env && (!lit||this.envName!==o.preset)) {
       this.env.dispose();
       this.env=null;
     }
-    if(hdr&&!this.env) {
+    if(lit&&!this.env) {
       this.envName=o.preset;
-      scene.environment=this.env=environment(o.preset);
+      this.env=environment(o.preset);
     }
-    const box=new T.Box3();
-    if(modelRoot) box.setFromObject(modelRoot);
+    scene.environment=o.mode==='rendered'?this.env??null:null;
+    const box=visibleBounds(modelRoot);
     const sphere=box.getBoundingSphere(new T.Sphere());
     const r=Math.max(sphere.radius,.01), center=sphere.center;
     this.floor.visible=o.ground&&!box.isEmpty();
@@ -132,10 +149,29 @@ export class Studio {
     return o.mode==='rendered'&&!hdr?'HDR unavailable · direct lights active':'';
   }
 
+  // Metals have no diffuse color, so direct lights alone leave them black.
+  // Lend the panels for one draw and keep them out of saved materials.
+  reflect(draw) {
+    const lent=[];
+    try {
+      if(this.env&&this.options.mode==='material') this.view.modelRoot?.traverse(mesh=>{
+        if(mesh.isMesh) for(const m of [mesh.material].flat()) if(m?.isMeshStandardMaterial&&m.metalness>0&&!m.envMap) {
+          lent.push([m,m.envMapIntensity]);
+          m.envMap=this.env;
+          m.envMapIntensity=-1;
+        }
+      });
+      return draw();
+    } finally {
+      for(const [m,intensity] of lent) {m.envMap=null;m.envMapIntensity=intensity;}
+    }
+  }
+
   render() {
+    this.skin.sync(this.view.modelRoot,this.options.skin);
     const weights=this.view.weights;
     if(weights) return weights.preview(()=>renderPreview(this.view,null));
-    renderPreview(this.view,this.modes[this.options.mode]);
+    this.reflect(()=>renderPreview(this.view,this.view.uvChecker??this.modes[this.options.mode]));
   }
 
   dispose() {

@@ -1,6 +1,8 @@
+import { detailStyles } from '../app/src/main/assets/js/atlas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SCULTA_TOOLS, executeScultaTool } from '../app/src/main/assets/js/mcp-tools.mjs';
+import { GAP5_MCP_TOOL_NAMES } from '../app/src/main/assets/js/gap5-rig-host.mjs';
 
 function context(overrides = {}) {
   return {
@@ -30,9 +32,15 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_set',
     'sculta_material_preset',
     'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
-    'sculta_transform', 'sculta_sculpt', 'sculta_paint', 'sculta_rig', 'sculta_pose',
-    'sculta_keyframe', 'sculta_project', 'sculta_rollback'
+    'sculta_transform', 'sculta_sculpt', 'sculta_paint',
+    'sculta_surface_inspect','sculta_surface_preview','sculta_surface_uv','sculta_surface_apply',
+    'sculta_surface_layer','sculta_surface_bake','sculta_surface_roblox','sculta_rig', 'sculta_pose',
+    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_clothing', 'sculta_unwrap', 'sculta_surface_detail', 'sculta_rollback',
+    ...GAP5_MCP_TOOL_NAMES
   ]);
+  assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
+  assert.equal(SCULTA_TOOLS.length, 74); // 37 from Gaps 1 to 4 and 37 from Gap 5
+  assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });
 
@@ -98,4 +106,51 @@ test('exposes selected-object material settings through MCP', async () => {
   assert.deepEqual(await executeScultaTool('sculta_material_set', { color: '#ff0000', roughness: 0.2 }, ctx), { color: '#ff0000' });
   assert.deepEqual(calls, [{ color: '#ff0000', roughness: 0.2 }]);
   assert.deepEqual(await executeScultaTool('sculta_material_preset', { name: 'metal' }, ctx), { preset: 'metal' });
+});
+
+test('blocky characters reach the app and need review', async () => {
+  const args = { style: 'Toon', scale: 110, shirt: '#112233' };
+  const seen = [];
+  await executeScultaTool('sculta_blocky_character', args, context({ blockyCharacter: async (a) => { seen.push(a); return { success: true }; } }));
+  assert.deepEqual(seen, [args]);
+  const entry = SCULTA_TOOLS.find((t) => t.name === 'sculta_blocky_character');
+  assert.equal(entry.annotations.destructiveHint, true);
+  const { blockyStyles, blockyColors } = await import('../app/src/main/assets/js/blocky.mjs');
+  assert.deepEqual(entry.inputSchema.properties.style.enum, Object.keys(blockyStyles));
+  for (const key of blockyColors) assert.ok(entry.inputSchema.properties[key]);
+});
+
+test('monsters reach the app and need review', async () => {
+  const args = { kind: 'Hound', size: 120, bulk: 100, detail: 'game' };
+  const seen = [];
+  await executeScultaTool('sculta_monster', args, context({ monster: async (a) => { seen.push(a); return { success: true }; } }));
+  assert.deepEqual(seen, [args]);
+  const entry = SCULTA_TOOLS.find((t) => t.name === 'sculta_monster');
+  assert.equal(entry.annotations.destructiveHint, true);
+  const { monsterKinds, monsterOptions } = await import('../app/src/main/assets/js/monster.mjs');
+  assert.deepEqual(entry.inputSchema.properties.kind.enum, Object.keys(monsterKinds));
+  for (const [key, rule] of Object.entries(monsterOptions)) {
+    const schema = entry.inputSchema.properties[key];
+    assert.deepEqual(rule.values ? schema.enum : [schema.minimum, schema.maximum], rule.values ?? [rule.min, rule.max], key);
+  }
+});
+
+test('unwrap reaches the app and needs review', async () => {
+  const args = { target: 'all', size: 512 };
+  assert.deepEqual(await executeScultaTool('sculta_unwrap', args, context({ unwrap: (a) => a })), args);
+  assert.equal(SCULTA_TOOLS.find((t) => t.name === 'sculta_unwrap').annotations.destructiveHint, true);
+});
+
+test('surface detail reaches the app and needs review', async () => {
+  const args = { style: 'scars', strength: 60, seed: 2, size: 512 };
+  assert.deepEqual(await executeScultaTool('sculta_surface_detail', args, context({ surfaceDetail: (a) => a })), args);
+  const entry = SCULTA_TOOLS.find((t) => t.name === 'sculta_surface_detail');
+  assert.equal(entry.annotations.destructiveHint, true);
+  assert.deepEqual(entry.inputSchema.properties.style.enum, detailStyles);
+});
+
+test('clothing reaches the app and needs review', async () => {
+  const args = { type: 'shirt', damage: 40, color: '#334455', seed: 2 };
+  assert.deepEqual(await executeScultaTool('sculta_clothing', args, context({ clothing: (a) => a })), args);
+  assert.equal(SCULTA_TOOLS.find((t) => t.name === 'sculta_clothing').annotations.destructiveHint, true);
 });

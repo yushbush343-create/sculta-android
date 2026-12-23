@@ -29,7 +29,7 @@ test('clearing normal slot keeps paint and other mesh intact',()=>{
   assert.equal(first.material.normalMap,null);
   assert.ok(second.material.normalMap);
 });
-import {environment,renderPreview} from '../app/src/main/assets/js/studio.mjs';
+import {environment,renderPreview,Studio} from '../app/src/main/assets/js/studio.mjs';
 test('preview restores actual materials even after a render error',()=>{
  const {view,first,second}=fixture();
  const material=first.material,clay=new T.MeshMatcapMaterial();
@@ -37,6 +37,30 @@ test('preview restores actual materials even after a render error',()=>{
  assert.throws(()=>renderPreview(view,clay),/failure/);
  assert.equal(first.material,material);
  assert.equal(second.material,material);
+});
+test('material display lends reflections to metals only and restores authored materials',()=>{
+ const {view,first,second}=fixture();
+ second.material=new T.MeshStandardMaterial({metalness:0});
+ first.material.metalness=1;
+ first.material.envMapIntensity=.7;
+ const own=new T.Texture(),custom=new T.Mesh(first.geometry,new T.MeshStandardMaterial({metalness:1,envMap:own}));
+ const shared=new T.Mesh(first.geometry,[first.material,new T.MeshBasicMaterial()]);
+ view.modelRoot.add(custom,shared);
+ const env=new T.Texture(),studio={view,env,options:{mode:'material'}};
+ const seen=()=>[first.material.envMap,second.material.envMap,custom.material.envMap];
+ const draw=()=>Studio.prototype.reflect.call(studio,()=>{
+  assert.deepEqual(seen(),[env,null,own]);
+  assert.equal(first.material.envMapIntensity,-1);
+ });
+ draw();
+ assert.deepEqual(seen(),[null,null,own]);
+ assert.equal(first.material.envMapIntensity,.7);
+ assert.throws(()=>Studio.prototype.reflect.call(studio,()=>{throw Error('failure')}),/failure/);
+ assert.deepEqual(seen(),[null,null,own]);
+ for(const mode of ['rendered','solid','clay']){
+  studio.options.mode=mode;
+  Studio.prototype.reflect.call(studio,()=>assert.deepEqual(seen(),[null,null,own]));
+ }
 });
 test('HDR panels are deterministic and differ across lighting presets',()=>{
  const samples=name=>environment(name).image.data;
@@ -76,4 +100,63 @@ test('mirror and undo keep one UV pair per vertex on textured geometry',()=>{
  assert.deepEqual(first.geometry.attributes.uv.array.slice(original.length),original);
  view.undoEdit();
  assert.deepEqual(first.geometry.attributes.uv.array,original);
+});
+
+test('skin diffusion isolates shared materials and keeps one live uniform', async () => {
+  const { SkinPreview } = await import('../app/src/main/assets/js/skin-preview.mjs');
+  const { view, first, second } = fixture();
+  const body = new T.SkinnedMesh(first.geometry, first.material);
+  body.userData.scultaAnimationId = 'original-character-body';
+  view.modelRoot.add(body);
+  const standard = second.material;
+  const preview = new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
+  preview.sync(view.modelRoot, 1);
+  assert.equal(first.material, standard);
+  assert.equal(second.material, standard);
+  assert.notEqual(body.material, standard);
+  const shader = { uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <lights_physical_pars_fragment>' };
+  body.material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /scultaIrradiance/);
+  assert.match(shader.fragmentShader, /directSpecular \+= irradiance/);
+  const previous = body.material;
+  preview.sync(view.modelRoot, 0);
+  assert.equal(body.material, previous);
+  assert.equal(shader.uniforms.scultaSkinDiffusion.value, 0);
+  assert.equal(standard.customProgramCacheKey().includes('skin-preview'), false);
+});
+
+test('skin diffusion follows a replaced original body in the same scene root', async () => {
+  const { SkinPreview } = await import('../app/src/main/assets/js/skin-preview.mjs');
+  const root=new T.Group(), preview=new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
+  const makeBody=()=>{
+    const mesh=new T.SkinnedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+    mesh.userData.scultaAnimationId='original-character-body';
+    return mesh;
+  };
+  const old=makeBody();
+  root.add(old);
+  preview.sync(root,.5);
+  assert.match(old.material.customProgramCacheKey(),/skin-preview/);
+  root.remove(old);
+  const next=makeBody();
+  root.add(next);
+  preview.sync(root,.75);
+  assert.match(next.material.customProgramCacheKey(),/skin-preview/);
+});
+
+test('skin depth responds to surface thickness, without affecting stored geometry', async () => {
+  const { skinScatteringDepth } = await import('../app/src/main/assets/js/skin-preview.mjs');
+  const front=(width)=> {
+    const g=new T.BoxGeometry(1,1,width);
+    const response=skinScatteringDepth(g);
+    const normal=g.getAttribute('normal');
+    const at=Array.from({length:normal.count},(_,i)=>i).filter(i=>normal.getZ(i)>.99);
+    assert.equal(at.length,4);
+    assert.deepEqual(Object.keys(g.attributes),['position','normal','uv']);
+    return at.map(i=>response[i]);
+  };
+  const thin=front(.035), thick=front(.40);
+  assert.ok(thin.every((value,i)=>value>thick[i]+70),[thin,thick]);
+  const open=new T.PlaneGeometry(1,1);
+  assert.ok(skinScatteringDepth(open).every(value=>value===0),'Open surfaces must not brighten without an opposite surface');
 });

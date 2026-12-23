@@ -7,7 +7,7 @@ function validate(tool,args){
   for(const key of required) if(!Object.hasOwn(args,key)) throw Error('Missing '+key);
   for(const [key,value] of Object.entries(args)){
     const spec=Object.hasOwn(properties,key)&&properties[key];
-    if(!spec||(spec.type==='integer'?!Number.isInteger(value):typeof value!==spec.type)||
+    if(!spec||(spec.type==='integer'?!Number.isInteger(value):spec.type==='array'?!Array.isArray(value):typeof value!==spec.type)||
       (spec.enum&&!spec.enum.includes(value))||
       (typeof value==='number'&&(!Number.isFinite(value)||value<spec.minimum||value>spec.maximum))||
       (typeof value==='string'&&(value.length<spec.minLength||value.length>(spec.maxLength??128)||
@@ -19,7 +19,7 @@ function validate(tool,args){
 
 export function createAccess(api){
   let busy=false,backup=null,generation=0;
-  const available=()=>!!backup;
+  const available=()=>backup!==null;
   async function call(name,input={},local=false){
     const tool=SCULTA_TOOLS.find(t=>t.name===name);
     if(!tool) throw Error('Unknown Sculta tool.');
@@ -30,16 +30,38 @@ export function createAccess(api){
     busy=true;
     try{
       const {previewOnly,...args}=input;
-      if(tool.annotations.readOnlyHint) return await api.run(name,args);
+      if(tool.annotations.readOnlyHint){
+        const start=generation;
+        const check=()=>{
+          if(start!==generation||(!local&&api.mode()==='off'))throw Error('Access changed. Request cancelled.');
+        };
+        const result=await api.run(name,args,check);
+        check();
+        return result;
+      }
+      let steps;
+      if(name==='sculta_sequence'){
+        steps=JSON.parse(args.steps);
+        if(!Array.isArray(steps)||!steps.length||steps.length>12) throw Error('Use 1–12 transforms.');
+        for(const step of steps){
+          validate(SCULTA_TOOLS.find(t=>t.name==='sculta_transform'),step);
+          if(Object.hasOwn(step,'previewOnly')) throw Error('Preview the entire sequence.');
+        }
+        args.steps=steps;
+      }
       const target=api.target(),epoch=generation;
       const summary={name,description:tool.description,target,args};
       if(previewOnly) return {...summary,previewOnly:true};
       if(!local&&api.mode()!=='review') throw Error('MCP is read-only. Enable review on the phone.');
       const rollback=name==='sculta_rollback';
-      if(rollback&&!backup) throw Error('No rollback available.');
+      if(rollback&&!available()) throw Error('No rollback available.');
       if(!await api.review(summary)) throw Error('Request declined or expired.');
+      function granted(){
+        if(epoch!==generation||(!local&&api.mode()!=='review'))throw Error('Access changed. Request cancelled.');
+      }
       function verify(){
-        if(epoch!==generation||(!local&&api.mode()!=='review')||target!==api.target())
+        granted();
+        if(target!==api.target())
           throw Error('Access or selection changed. Request cancelled.');
       }
       verify();
@@ -50,7 +72,19 @@ export function createAccess(api){
       }
       const before=await api.snapshot();
       verify();
-      const result=await api.run(name,args);
+      let result;
+      if(steps){
+        try{
+          for(const step of steps){
+            await api.run('sculta_transform',step);
+            if(epoch!==generation||(!local&&api.mode()!=='review')) throw Error('Access changed. Sequence cancelled.');
+          }
+          result={applied:steps.length};
+        }catch(error){
+          await api.restore(before);
+          throw error;
+        }
+      }else result=await api.run(name,args,granted);
       backup=before;
       return result;
     }finally{

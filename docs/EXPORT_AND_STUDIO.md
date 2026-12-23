@@ -7,7 +7,7 @@ Use **Export checks → Check current scene** after editing and before saving. C
 | Sculta project | Embedded scene, script, editable masks, levels, cages and paint layers where present | Editable rigs, keys and expression recipes | Reopen in Sculta. Undo history stays in the current session. |
 | GLB | Visible meshes, normals, UVs and supported PBR images | Skin, position morphs, object and bone transforms, keyed clips | Animated interchange. Image layers flatten. |
 | Roblox Studio checks · GLB | Same geometry with additional checks for general meshes | Choose one clip when multiple clips exist. Other clips stay in the project. | Candidate for Studio testing. Studio support is unconfirmed. |
-| Binary FBX · rigs | Triangles, vertex colors, primary UVs, material groups and embedded base color, normal and emissive PNGs | Skin weights, bind pose, named object and bone clips sampled at 30 fps | Choose Y or Z up and an output scale. Hair and cloth keep a static drape. |
+| Binary FBX · rigs | Triangles, vertex colors, primary UVs, material groups and embedded base color, normal and emissive PNGs | Skin weights, bind pose, named object and bone clips sampled at 30 fps | Choose Y or Z up and an output scale. Outfit hair and cloth follow the skeleton without sway. |
 | Static FBX · ASCII 7.4 | Triangles, flat normals, primary UVs, decomposed world transforms, first material. No embedded images or vertex colors. | Rigged, animated and morph meshes blocked | Static interchange only. Some readers require binary FBX. |
 | Standalone GLB scene | Materials, skin, morphs and supported animation clips | Choose a clip in the timeline. Use the dope sheet for linear or stepped keys. Cubic splines are read-only. | Export GLB or save a project. |
 | GLB in a compound CAD script | Mesh geometry | No editable animation import | Use the project file to resume editing. |
@@ -15,6 +15,8 @@ Use **Export checks → Check current scene** after editing and before saving. C
 GLB and static ASCII FBX use Y up. GLB uses meters and ASCII FBX declares centimeters. A model 2 units tall has different physical sizes in those formats. Check import units and scaling. Preview lights, ground, weight colors and viewport helpers do not ship. The mobile file limit is 25 MB. Keep the editable project separately.
 
 ## Binary FBX checks
+
+On branch `51-60`, select **Animate → Original character** to create a rigged body and a two-second wave. Save a **Sculta project** to reopen it. Use **Binary FBX** to carry the rig, weights and baked wave into another app. The phone-size browser flow is tested; an Android file-picker pass and Roblox Studio import are still open.
 
 Animation selection and the optional clip name apply to this export. A single export can contain several uniquely named takes. Use a separate export for each renamed take. The output uses meters and a root transform for axis and size conversion. The scene check reports dimensions before scaling. Textures use UV0 with no transform and a maximum of 4 megapixels per image. Roughness, metalness and occlusion maps are omitted. Use GLB for these maps and for facial shape keys. Check the receiving app’s vertex color support and inspect fast rotations after sampling.
 
@@ -74,6 +76,14 @@ blender -b --python-exit-code 1 -P tests/r15-blender.py
 ```
 
 The Harbor test moves and realigns Hat_Att, keys a 60° left arm lift, reloads the project and exports GLB and binary FBX. Blender checks for a single shared armature, all parts and markers, the starting and sampled hand positions, motion of the grip marker and a stationary opposite hand.
+
+Blocky styles (Classic, Slim, Brute, Toon) have their own touch and Blender checks. Set CHROMIUM if it is not on PATH.
+
+```sh
+python tests/blocky-touch.py
+blender -b --python-exit-code 1 -P tests/blocky-blender.py
+python scripts/render-blocky.py /tmp/styles.png
+```
 
 ### Studio and phone record
 

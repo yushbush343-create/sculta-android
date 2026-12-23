@@ -4,12 +4,19 @@ import {Vector3,Triangle} from '../vendor/three/build/three.module.js';
 export const paintings=new WeakMap();
 export const channels=['roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 export function validatePaint(data) {
+  const modes=['source-over','multiply','screen','overlay','soft-light'];
+  const checkBlend=layers=>{
+    if(Array.isArray(layers)&&layers.some(l=>!modes.includes(l?.blend??'source-over')))
+      throw Error('Unsupported layer blend mode.');
+  };
+  checkBlend(data?.layers);
   if(data?.recipe!==undefined) validateRecipe(data.recipe);
   const limit = data?.size === 1024 ? 3 : 6;
   if(data?.channels!==undefined){
     if(!data.channels || typeof data.channels!=='object' || Array.isArray(data.channels))
       throw Error('Invalid paint channels.');
     for(const [name,stack] of Object.entries(data.channels)){
+      checkBlend(stack);
       if(!channels.includes(name)||!Array.isArray(stack)||!stack.length||stack.length>limit)
         throw Error('Invalid paint channel layers.');
     }
@@ -119,13 +126,13 @@ export function overlaps(uv){
 
 // Split at seams and signed dominant-axis boundaries. Existing UVs join only
 // when both endpoints match in texture space.
-export function unwrap(g,seams=[],existing=false,size=512) {
+export function unwrap(g,seams=[],existing=false,size=512,{projection}={}) {
   const cuts=new Set(seams), links=new Map(), graph=[], uv=new Float32Array(g.index.count*2);
   for(let f=0;f<g.index.count/3;f++) {
     graph.push([]);
     const p=[0,1,2].map(k=>point(g,3*f+k));
     const normal=new Triangle(...p).getNormal(new Vector3()).toArray();
-    const axis=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+    const axis=projection?.[f]??normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
     const sign=Math.sign(normal[axis]);
     for(let e=0;e<3;e++) {
       const i=f*3+e, id=g.index.getX(i);
@@ -169,4 +176,27 @@ export function transform(input,faces,action,step=.02) {
     uv[2*i]=u; uv[2*i+1]=v;
   }
   return uv;
+}
+
+// Linear texel density is proportional to the square root of the area ratio.
+export function densities(g,uv,charts){
+  return charts.map(faces=>{
+    let surface=0,area=0;
+    for(const f of faces){
+      const i=6*f;
+      surface+=new Triangle(point(g,f*3),point(g,f*3+1),point(g,f*3+2)).getArea();
+      area+=Math.abs((uv[i+2]-uv[i])*(uv[i+5]-uv[i+1])-(uv[i+3]-uv[i+1])*(uv[i+4]-uv[i]))/2;
+    }
+    if(!(surface>0&&area>0)) throw Error('Collapsed island. Unwrap again before balancing.');
+    return Math.sqrt(area/surface);
+  });
+}
+export function balanceDensity(g,input,charts,size){
+  const output=input.slice();
+  densities(g,input,charts).forEach((density,j)=>{
+    const ids=corners(charts[j]);
+    for(const i of ids) for(let k=0;k<2;k++)
+      output[2*i+k]=(input[2*i+k]-input[2*ids[0]+k])/density;
+  });
+  return pack(output,charts,size);
 }

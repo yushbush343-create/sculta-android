@@ -1,3 +1,4 @@
+import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';
@@ -48,4 +49,39 @@ test('audio parser rejects compressed, truncated and oversized audio',()=>{
  wav[20]=3;
  assert.throws(()=>readVoice(wav));
  assert.throws(()=>readVoice(new Uint8Array(7*1024*1024)));
+});
+
+test('Original Character manual landmarks accept owned eye/lip layers and retain the fitted scale',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {bindActing,pickLandmark}=await import('../app/src/main/assets/js/acting.mjs');
+ const {faces}=await import('../app/src/main/assets/js/morph.mjs');
+ const {animateCharacter,createCharacter,rigCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+ const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({face:{eyeSpacing:-1,eyeSize:1}}))));
+ root.updateMatrixWorld(true);
+ const mesh=root.getObjectByName('Body'),landmarks=mesh.userData.scultaLandmarks;
+ const view={selectedObject:mesh,modelRoot:root,componentMode:'object',modifierStacks:new Map(),
+  stopAnimation(){},updateSculptMaskDisplay(){}};
+ const nodes=new Map(),element=()=>({open:true,append(){},getClientRects:()=>[{}]});
+ const before=globalThis.document,beforeWindow=globalThis.window;
+ globalThis.window={};
+ globalThis.document={createElement:element,getElementById:key=>{
+  if(!nodes.has(key))nodes.set(key,element());
+  return nodes.get(key);
+ }};
+ try{
+  bindActing(()=>view,()=>{});
+  nodes.get('acting-pick').onclick();
+  const point=k=>mesh.localToWorld(new T.Vector3(...landmarks[k]));
+  pickLandmark(view,[{object:new T.Mesh(),point:point('left')}]);
+  assert.match(nodes.get('acting-status').textContent,/Tap the selected face/);
+  // A strand of hair in front of the eye does not catch the tap.
+  pickLandmark(view,[{object:new T.Mesh(),point:point('right')},{object:root.getObjectByName('Eyes'),point:point('left')}]);
+  assert.match(nodes.get('acting-status').textContent,/screen-right eye/);
+  pickLandmark(view,[{object:root.getObjectByName('Teeth'),point:point('right')}]);
+  pickLandmark(view,[{object:root.getObjectByName('Lashes'),point:point('mouth')}]);
+  nodes.get('acting-fit').onclick();
+  assert.match(nodes.get('acting-status').textContent,/Fitted ten shapes/);
+  assert.equal(faces.get(mesh).performance.points.fitScale,landmarks.fitScale);
+ } finally { globalThis.document=before; globalThis.window=beforeWindow; }
 });

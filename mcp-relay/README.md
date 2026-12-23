@@ -84,7 +84,7 @@ The relay advertises 23 phone tools in addition to session pairing. Check `scult
 
 **Typical edit.** Call `sculta_scene` and use the mesh UUID with `sculta_select`. Pass `previewOnly: true` to an editing tool to review its parameters and target without executing it. Remove that flag to request a phone decision. The phone shows before and after values for transforms. Other previews describe the operation and its parameters. Re-query mesh IDs after a rebuild, rig or rollback.
 
-**Brushes.** Sculpt uses one dab at normalized viewport coordinates with the origin at top left. Mask and erase affect geometry protection. Paint uses one dab at normalized UV canvas coordinates and a radius in pixels. Open Edit texture on the phone, unwrap or use existing UVs and activate a visible base-color layer first. Inspect `paintReady` on the scene result. Use the phone to prepare a different layer or camera angle.
+**Brushes.** Sculpt uses one dab at normalized viewport coordinates with the origin at top left. Mask and erase affect geometry protection. Paint uses one dab at normalized UV canvas coordinates and a radius in pixels. Open Edit texture on the phone, unwrap or use existing UVs and activate a visible base-color layer first. Inspect `paintReady` on the scene result. The Gap 4 surface tools below also support layer and UV operations.
 
 **Recovery.** Before a write, the phone must be able to save a project within 25 MiB. One in-memory project backup covers the last successful edit. Rollback replaces later local edits too. It does not restore the script engine transaction stack. Save a project for durable recovery. Undo and redo use the same history scopes as the toolbar.
 
@@ -120,3 +120,16 @@ Or from this directory:
 ```bash
 npm test
 ```
+
+### Gap 4 material workflow
+
+Use the matching Gap 4 app and relay together. Select an editable static mesh in Object mode. Edits require Review on the phone. The read-only preview renders pixels without changing the scene. With a polling connection, allow time for the phone review inside the existing 50 second deadline.
+
+1. Call `sculta_surface_inspect` to discover presets, node parameters and ports. Use `sculta_surface_uv` with `{"mode":"unwrap","size":"256"}` for new paint or `{"mode":"existing"}` for an imported or previously painted mesh.
+2. Call `sculta_surface_preview` with `{"preset":"steel","seed":71,"channel":"mesh","angle":40,"turn":35,"size":"256"}`. Inspect the MCP PNG. Try a second light angle. Use `lit` for a sphere or a map name for one graph output. The `committed` option reads the current composited paint channel. Graph previews show prospective graph output without layer blending.
+3. To refine the same candidate, set `changes` to a JSON-encoded array. For example, use `[{"add":{"type":"value","id":"dry","params":{"value":0.42}}},{"id":"out","port":"roughnessMap","from":"dry"},{"id":"color","param":"low","value":"#696249"}]`. Use `sculta_surface_apply` with the preset, seed and changes to replace the active layers of all connected channels together. An explicit graph string can replace the preset. Omit both for the stored graph. Never send shader source.
+4. Use `sculta_surface_layer` to select a zero-based layer or channel, add or copy layers, group, adjust styles, paint and hide or show mask areas. A dab needs u and v in 0–1 and a radius in pixels. Paint additionally requires an RGB hex color. Use the `style` action with generator, scale, seed, cutoff, invert, blend, opacity and filter settings to adjust a layer nondestructively.
+5. Use `sculta_surface_bake` with a source mesh UUID from `sculta_scene` or `self`. Normal and AO write paint channels. Curvature replaces the active roughness layer. Ray-normal, position, height and thickness accept outside/inside reach percentages, padding and repair. Position, height and thickness stay in the Sculta project as data maps. Custom outer cages are configured in the editor.
+6. Inspect the committed result and use `sculta_render` for the live viewport. Request `sculta_surface_roblox` with `{"limit":"256"}` for a static ZIP. Decode structuredContent.data from base64. The response has a 3 MiB binary limit. The local ZIP button allows 25 MiB. Use the Sculta project for source layers and graph. Close texture editing via `sculta_surface_uv` with mode `close`.
+
+The browser and in-memory tests use no deployed relay or real pairing. Studio map assignment is manual. Changing tool schemas in this repository does not upgrade a running deployment.

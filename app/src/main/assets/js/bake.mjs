@@ -101,8 +101,32 @@ function shade(source,hit,mode,n,t,b){
   return Array(3).fill(Math.round(255*value));
 }
 
-export async function bake(source,mesh,size,mode,progress=()=>{}){
-  if(!['normal','ao','curvature'].includes(mode)||size>512) throw Error('Choose a 256 or 512 px map for baking.');
+export async function bake(source,mesh,size,mode,progress=()=>{},supersample=false){
+  if(!['normal','ao','curvature'].includes(mode)||!Number.isInteger(size)||size<1||size>1024) throw Error('Choose a map up to 1024 px for baking.');
+  if(supersample){
+    if(size>512) throw Error('Use 512 px or smaller for four samples per pixel.');
+    const high=await bake(source,mesh,size*2,mode,progress);
+    const low=new Uint8ClampedArray(size*size*4);
+    for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+      const base=8*(y*2*size+x),dst=4*(y*size+x);
+      let samples=0,r=0,g=0,b=0;
+      for(let j=0;j<2;j++) for(let i=0;i<2;i++){
+        const k=base+8*size*j+4*i;
+        if(!high[k+3]) continue;
+        samples++; r+=high[k]; g+=high[k+1]; b+=high[k+2];
+      }
+      if(!samples) continue;
+      r/=samples; g/=samples; b/=samples;
+      if(mode==='normal'){
+        const length=Math.hypot(r-127.5,g-127.5,b-127.5)||1;
+        r=127.5+(r-127.5)*127.5/length;
+        g=127.5+(g-127.5)*127.5/length;
+        b=127.5+(b-127.5)*127.5/length;
+      }
+      low[dst]=r; low[dst+1]=g; low[dst+2]=b; low[dst+3]=255;
+    }
+    return low;
+  }
   const faces=triangles(mesh,true);
   const pixels=new Uint8ClampedArray(size*size*4);
   let covered=0,hits=0,work=0,last=performance.now();
@@ -156,11 +180,11 @@ export async function bake(source,mesh,size,mode,progress=()=>{}){
   return pixels;
 }
 
-export const kinds=['noise','stripes','checker','invert','contrast'];
+export const kinds=['noise','stripes','checker','invert','contrast','rings','mix'];
 export function validateRecipe(r){
   if(![r?.low,r?.high].every(v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v))||
     !Array.isArray(r.nodes)||!r.nodes.length||r.nodes.length>8||
-    r.nodes.some(n=>!kinds.includes(n?.kind)||!Number.isInteger(n.scale)||n.scale<1||n.scale>32))
+    r.nodes.some((n,i)=>(n?.kind==='mix'&&(!Number.isInteger(n.source)||n.source<0||n.source>=i))||!kinds.includes(n?.kind)||!Number.isInteger(n.scale)||n.scale<1||n.scale>32))
     throw Error('Invalid material nodes.');
 }
 export function pattern(recipe,size){
@@ -168,10 +192,14 @@ export function pattern(recipe,size){
   const rgb=s=>s.slice(1).match(/../g).map(v=>parseInt(v,16));
   const a=rgb(recipe.low),b=rgb(recipe.high);
   const data=new Uint8ClampedArray(size*size*4);
+  const outputs=new Float64Array(recipe.nodes.length);
   for(let y=0;y<size;y++) for(let x=0;x<size;x++){
     let value=.5;
-    for(const {kind,scale} of recipe.nodes){
+    let index=0;
+    for(const {kind,scale,source} of recipe.nodes){
       const u=x*scale/size,v=y*scale/size;
+      if(kind==='mix') value+=(outputs[source]-value)*scale/32;
+      if(kind==='rings') value=.5+.5*Math.cos(Math.PI*2*(Math.hypot(u-scale/2,v-scale/2)+value));
       if(kind==='invert') value=1-value;
       if(kind==='contrast') value=Math.max(0,Math.min(1,.5+(value-.5)*scale));
       if(kind==='stripes') value=.5+.5*Math.sin(2*Math.PI*(u+value));
@@ -180,6 +208,7 @@ export function pattern(recipe,size){
         const hash=Math.sin(Math.floor(u)*12.9898+Math.floor(v)*78.233)*43758.5453;
         value=(value+hash-Math.floor(hash))*.5;
       }
+      outputs[index++]=value;
     }
     const i=4*(y*size+x);
     for(let j=0;j<3;j++) data[i+j]=a[j]+value*(b[j]-a[j]);

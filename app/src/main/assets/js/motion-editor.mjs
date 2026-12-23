@@ -1,6 +1,8 @@
-import {upsertKeyframe} from './animation-core.mjs';
+import { mountStripComposer, onPanelOpen } from './strip-composer.mjs';
+import { clips as sceneClips } from './morph.mjs';
+import {bakeAnimationKeys,createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import * as T from '../vendor/three/build/three.module.js';
-import {editChannel,editTransform,propertyOf,poseRows,importedRows,transfer} from './motion.mjs';
+import {cubicTangents,editCubicTangents,isCubicChannel,editChannel,editTransform,propertyOf,poseRows,importedRows,transfer} from './motion.mjs';
 
 const el=id=>document.getElementById('motion-'+id);
 const status=text=>el('status').textContent=text;
@@ -40,18 +42,31 @@ function channels(view){
   return result;
 }
 
-function curve(row,axis){
+function curve(row,axis,activeKey){
   const {t}=row,canvas=el('curve'),ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,640,200);
-  const end=t.times.at(-1)||1,interp=t.createInterpolant();
+  const end=t.times.at(-1)||1;
+  let interpolated=t;
+  if(row.track?.keyframes.some(k=>k.ease)&&!row.track.step){
+    const samples=bakeAnimationKeys(row.track);
+    interpolated=new t.constructor(t.name,samples.map(k=>k.time),samples.flatMap(k=>k.transform[row.property]));
+  }
+  const interp=interpolated.createInterpolant();
   const samples=Array.from({length:321},(_,i)=>interp.evaluate(i*end/320)[axis]);
   const low=Math.min(...samples),high=Math.max(...samples);
   const y=v=>high===low?100:184-168*(v-low)/(high-low);
   ctx.strokeStyle='#74e7c8';ctx.lineWidth=3;ctx.beginPath();
   samples.forEach((v,i)=>ctx.lineTo(8+624*i/320,y(v)));
   ctx.stroke();
-  ctx.fillStyle='#ffc168';
-  for(const time of t.times) ctx.fillRect(624*time/end+4,y(interp.evaluate(time)[axis])-4,8,8);
+  for(const [i,time] of t.times.entries()){
+    const marker=624*time/end+8, center=y(interp.evaluate(time)[axis]), radius=i===activeKey?6:4;
+    if(i===activeKey){
+      ctx.strokeStyle='#54766b';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(marker,12);ctx.lineTo(marker,188);ctx.stroke();
+    }
+    ctx.fillStyle=i===activeKey?'#ffdfac':'#ffc168';
+    ctx.fillRect(marker-radius,center-radius,radius*2,radius*2);
+  }
   el('range').textContent='0–'+end.toFixed(3)+' s · '+low.toFixed(3)+' to '+high.toFixed(3);
 }
 
@@ -77,6 +92,7 @@ export function bindMotion(getView,save){
   let rows=[],root,clip,undo,motion;
   const panel=el('panel'),picker=el('track'),axis=el('axis'),keys=el('key');
   const selected=()=>rows[picker.selectedIndex];
+  const refreshStrips=mountStripComposer(panel,getView,save,T,view=>sceneClips(view).slice(view.importedClips.length));
   let library=[];
   try{
     const data=JSON.parse(localStorage.getItem(key)||'[]');
@@ -91,16 +107,30 @@ export function bindMotion(getView,save){
     el('time').value=row.track?.keyframes[i].time??row.t.times[i];
     el('value').value=row.track?.keyframes[i].transform[row.property][axis.selectedIndex]??
       row.t.createInterpolant().evaluate(row.t.times[i])[axis.selectedIndex];
-    el('step').value=row.t.getInterpolation()===T.InterpolateDiscrete?'step':'linear';
-    curve(row,axis.selectedIndex);
+    const cubic=isCubicChannel(row.t);
+    el('step').value=cubic?'cubic':row.t.getInterpolation()===T.InterpolateDiscrete?'step':'linear';
+    if(cubic){
+      const [incoming,outgoing]=cubicTangents(row.t,i,axis.selectedIndex);
+      el('tangent-in').value=incoming;
+      el('tangent-out').value=outgoing;
+    }
+    for(const [j,v] of (row.track?.keyframes[i]?.ease??[.42,0,.58,1]).entries())el('ease-'+j).value=v;
+    el('ease-fields').hidden=cubic;
+    el('ease-fields').disabled=!row.track||i<0||i>=row.track.keyframes.length-1;
+    curve(row,axis.selectedIndex,i);
   }
   function select(index=0,component=0){
     const row=selected();
     for(const [i,b] of [...el('sheet').children].entries()) b.setAttribute('aria-pressed',i===picker.selectedIndex);
-    const cubic=row?.t.createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline;
+    const cubic=isCubicChannel(row?.t);
+    el('cubic-fields').hidden=!cubic;
+    el('key-edits').hidden=cubic;
+    el('cubic-fields').disabled=!cubic;
+    for(const id of ['time','value','step']) el(id).disabled=!row||cubic;
     for(const name of actions) button(name).disabled=!row||!!cubic;
     if(!row){
       el('time').value=el('value').value='';
+      el('ease-fields').disabled=true;
       keys.replaceChildren();axis.replaceChildren();
       el('curve').getContext('2d').clearRect(0,0,640,200);
       el('range').textContent='Add keys or open an animated GLB.';
@@ -112,7 +142,6 @@ export function bindMotion(getView,save){
     options(keys,Array.from(row.t.times,(t,i)=>(i+1)+' · '+t.toFixed(4)+' s'));
     keys.selectedIndex=Math.max(0,Math.min(index,row.t.times.length-1));
     showKey();
-    if(cubic) status('Cubic spline preview only. Tangents are preserved.');
   }
   function rebuild(index=picker.selectedIndex,k=keys.selectedIndex,c=axis.selectedIndex){
     const view=getView();
@@ -158,12 +187,13 @@ export function bindMotion(getView,save){
   redraw=()=>{
     const view=getView();
     if(!panel.open||!view||view.animationPlaying) return;
+    refreshStrips();
     const current=view.importedClips[view.importedClip];
     if(root!==view.modelRoot||clip!==current||rows.some(r=>r.map&&r.map.get(r.id)!==r.track)||
       rows.length!==(current?.tracks.length??0)+3*(view.animationTracks.size+
         [...view.riggedMeshes.values()].reduce((sum,s)=>sum+s.tracks.size,0))) rebuild();
   };
-  panel.ontoggle=()=>{if(panel.open) rebuild();};
+  onPanelOpen(panel,()=>{rebuild();refreshStrips();});
   picker.onchange=()=>select();
   axis.onchange=showKey;
   el('curve').onclick=e=>{
@@ -184,6 +214,31 @@ export function bindMotion(getView,save){
       if(!view?.modelRoot) throw Error('Build or open a scene first.');
       const mesh=view.selectedObject,state=view.riggedMeshes.get(mesh);
       view.animationPlaying=false;
+      if(action==='ease'||action==='clearEase'){
+        const row=selected(),k=keys.selectedIndex,c=axis.selectedIndex;
+        if(!row?.track||k<0||k>=row.track.keyframes.length-1)throw Error('Select a native key with a following key.');
+        const ease=action==='ease'?[0,1,2,3].map(i=>el('ease-'+i).valueAsNumber):null;
+        const edited=row.track.keyframes.map((key,i)=>i===k?{...key,ease}:key);
+        const next=createAnimationTrack(row.id,edited,action==='ease'?false:row.track.step);
+        install(view,row,next);
+        undo=()=>install(view,{...row,track:next},row.track);
+        view.hasEdits=true;
+        rebuild(picker.selectedIndex,k,c);
+        view.seekAnimation(view.animationCurrentTime);save();
+        return status(ease?'Bézier curve applied to the next segment.':'Selected segment reset to linear.');
+      }
+      if(action==='tangents'){
+        const row=selected(),key=keys.selectedIndex,component=axis.selectedIndex;
+        if(!row?.clip) throw Error('Select an imported cubic-spline track.');
+        const next=editCubicTangents(row.t,{key,component,incoming:el('tangent-in').valueAsNumber,
+          outgoing:el('tangent-out').valueAsNumber});
+        install(view,row,next);
+        undo=()=>install(view,{...row,t:next},row.t);
+        view.hasEdits=true;
+        rebuild(picker.selectedIndex,key,component);
+        view.seekAnimation(view.animationCurrentTime);save();
+        return status('Cubic tangents updated. Key time and value are unchanged.');
+      }
       if(actions.includes(action)||action==='undo'){
         const row=selected();
         let time=view.animationCurrentTime;
@@ -205,7 +260,9 @@ export function bindMotion(getView,save){
         return status('Updated animation at '+time.toFixed(3)+' s.');
       }
       if(action==='capture'){
-        const rows=state?poseRows(state,true):mesh?.skeleton&&clip?importedRows(mesh,clip):[];
+        const native=state?poseRows(state,true):[];
+        const imported=mesh?.skeleton&&clip?importedRows(mesh,clip):[];
+        const rows=[...native,...imported.filter(row=>!native.some(track=>track.id===row.id))];
         if(!rows.length) throw Error('Select a skinned mesh with rotation keys.');
         motion=rows;
         return status('Captured '+rows.length+' rotation tracks for this session.');

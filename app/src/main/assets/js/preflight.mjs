@@ -1,11 +1,11 @@
 import {inspectR15} from './r15.mjs';
-import {isFabric} from './wardrobe.mjs';
+import {isFabric,followsRig} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
 
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
-export function preflight(view,format,selected="") {
+export function preflight(view,format,selected="",faceBones=false) {
   const studio=format==='roblox',fbx=format==='fbx',binary=format==='binaryfbx';
   const errors=[],warnings=[],rows=[],names=new Set();
   const root=view?.modelRoot;
@@ -19,8 +19,7 @@ export function preflight(view,format,selected="") {
   root.traverseVisible(m=>{
     if(!m.isMesh||(m.userData.componentOverlay&&!isFabric(m))) return;
     if(isFabric(m)){
-      if(fbx) { warnings.push('Hair and cloth are omitted from static FBX. Use GLB.');return; }
-      warnings.push(m.name+' exports as a static drape.');
+      warnings.push(m.name+(fbx?' is written as still geometry in static FBX.':followsRig(m)?' is skinned to follow the skeleton in the file, without cloth sway.':' exports as a static drape.'));
     }
     const label=m.name||'Mesh '+(rows.length+1);
     const error=msg=>errors.push(label+' — '+msg);
@@ -59,7 +58,13 @@ export function preflight(view,format,selected="") {
           edges.set(key,(edges.get(key)||0)+1);
         }
       }
-      if([...edges.values()].some(x=>x!==2)) warn('Open or non-manifold edges. Check watertightness.');
+      // Intended openings (eyes, mouth, hair cards) import fine; non-manifold edges are the real fault.
+      const open=[...edges].filter(([,x])=>x===1).map(([k])=>k.split(',')),many=[...edges.values()].filter(x=>x>2).length;
+      const up=new Map(),find=x=>{while(up.get(x)!==x)up.set(x,x=up.get(up.get(x)));return x;};
+      for(const [a,b] of open){for(const x of [a,b])if(!up.has(x))up.set(x,x);up.set(find(a),find(b));}
+      const loops=new Set([...up.keys()].map(find)).size;
+      if(loops) warn(loops+' open boundary loop'+(loops>1?'s':'')+'. Fine for intended openings; close them for watertight use.');
+      if(many) warn(many+' non-manifold edge'+(many>1?'s':'')+'. Separate or repair them.');
     }
     if(fbx&&g.attributes.color) warn('Vertex colors are omitted.');
     const materials=Array.isArray(m.material)?m.material:[m.material];
@@ -83,7 +88,7 @@ export function preflight(view,format,selected="") {
     const morph=m.morphTargetInfluences||[];
     targets+=morph.length;
     if(morph.length!==(g.morphAttributes.position?.length||0)||!finite(morph)||
-      g.morphAttributes.position?.some(a=>a.count!==p.count||!finite(a.array))) error('Shape target mismatch.');
+      g.morphAttributes.position?.some(a=>a.count!==p.count||a.itemSize!==3||!finite(a.array))) error('Shape target mismatch.');
     if(m.isSkinnedMesh) {
       const skeleton=m.skeleton, joints=skeleton?.bones||[],set=new Set(joints);
       for(const joint of joints) bones.add(joint);
@@ -92,6 +97,7 @@ export function preflight(view,format,selected="") {
       const roots=joints.filter(b=>!set.has(b.parent));
       if(roots.length!==1||joints.some(b=>!root.getObjectById(b.id))) error('Disconnected skeleton.');
       if(joints.some(b=>!b.name)||new Set(joints.map(b=>b.name)).size!==joints.length) warn('Empty or duplicate bone names.');
+      if(studio&&joints.some(b=>b.name&&b.name.length>100)) warn('Bone name exceeds Roblox 100-character EditableMesh limit.');
       if(studio&&roots.some(b=>b.position.length()>1e-5)) warn('Root pivot is off the origin.');
       if(studio&&joints.some(b=>b.scale.toArray().some(x=>Math.abs(x-1)>1e-5)||Math.abs(b.quaternion.w)<.99999)) warn('Check frozen joint transforms in bind pose.');
       if(w?.count!==p.count||j?.count!==p.count||w.itemSize!==4||j.itemSize!==4) error('Need four skin slots per vertex.');
@@ -124,7 +130,7 @@ export function preflight(view,format,selected="") {
     if(bones.size||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
     warnings.push('ASCII FBX · flat normals, first material, no texture images. Units are centimeters.');
   } else if(binary){
-    if(targets) errors.push('Binary FBX cannot retain shape targets. Use GLB.');
+    if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'FBX exports position blend shapes. Roblox ignores them.');
     if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
     warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal and emissive images are embedded.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');
@@ -136,7 +142,7 @@ export function preflight(view,format,selected="") {
   if(studio) {
     if(selected&&animations.some(a=>a.name===selected)) warnings.push('Only '+selected+' will export.');
     else if(animations.length>1||selected) errors.push('Studio expects one animation. Select one clip below.');
-    if(targets) warnings.push('Morph playback in Studio is unverified.');
+    if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'Roblox plays bones and ignores shape keys.');
     warnings.push('Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing.');
   }
   const bounds=errors.length?null:new T.Box3().setFromObject(root).getSize(new T.Vector3());

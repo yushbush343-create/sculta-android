@@ -41,7 +41,8 @@ with sync_playwright() as p:
     page.fill('#wear-clothColor','#cd4c2e')
     page.fill('#wear-wind','70')
     page.tap('[data-wear=fit]')
-    assert 'Cape' in page.inner_text('#wear-status')
+    # The tap waits for a running autosave first.
+    page.wait_for_function("()=>document.querySelector('#wear-status').textContent.includes('Cape')")
     page.tap('#rig-auto')
     page.select_option('#rig-bone','head')
     page.tap('#rig-keyframe')

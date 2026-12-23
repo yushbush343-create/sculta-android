@@ -1,0 +1,2 @@
+[{"monster":"Crawler","clip":"Walk","view":"side","label":"Crawler, walk"},{"monster":"Hound","clip":"Run","view":"side","label":"Hound, run"},{"monster":"Demon","clip":"Attack","label":"Demon, attack"},{"monster":"Widow","clip":"Attack","label":"Widow, attack"},
+{"monster":"Gargoyle","clip":"Fly","label":"Gargoyle, fly"},{"monster":"Reaper","clip":"Glide","label":"Reaper, glide"},{"monster":"Deep one","clip":"Walk","label":"Deep one, walk"},{"monster":"Spider","clip":"Run","label":"Spider, run"}]

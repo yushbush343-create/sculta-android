@@ -255,3 +255,32 @@ test('a sparse mask dab falls back to the raycast triangle without painting adja
   applySculptMaskSample({...sample, center:[0,1,0], stroke:beginSculptStroke('sparse')});
   assert.deepEqual([...mask], [0.5,0.5,0.75,0]);
 });
+
+test('mask brush mirrors paint and erase without applying a center sample twice',()=>{
+ const p=Float32Array.of(-1,0,0,0,0,0,1,0,0),mask=new Float32Array(3);
+ const base={mask,positions:p,radius:.2,symmetry:['x'],symmetryOrigin:[0,0,0],strength:.5};
+ applySculptMaskSample({...base,center:[1,0,0],stroke:beginSculptStroke('mask')});
+ assert.deepEqual([...mask],[.5,0,.5]);
+ applySculptMaskSample({...base,center:[0,0,0],stroke:beginSculptStroke('mask')});
+ assert.deepEqual([...mask],[.5,.5,.5]);
+ applySculptMaskSample({...base,center:[-1,0,0],mode:'erase',stroke:beginSculptStroke('mask')});
+ assert.deepEqual([...mask],[.25,.5,.25]);
+});
+
+test('tiny mirrored mask dabs fall back to exact reflected face corners and respect hidden sets',()=>{
+ const positions=Float32Array.of(1,0,0,2,0,0,1,1,0,-1,0,0,-2,0,0,-1,1,0);
+ const mask=new Float32Array(6);
+ const locked=Uint8Array.of(0,0,0,1,0,0);
+ applySculptMaskSample({mask,positions,locked,center:[1.25,.25,0],radius:.05,face:{a:0,b:1,c:2},
+  symmetry:['x'],symmetryOrigin:[0,0,0],stroke:beginSculptStroke('mask')});
+ assert.deepEqual([...mask],[1,1,1,0,1,1]);
+});
+
+test('an indexed mask dab reuses its original query for a hit-face fallback check',()=>{
+ const positions=Float32Array.of(0,0,0,1,0,0,0,1,0),mask=new Float32Array(3);
+ const calls=[], spatialIndex={positions,query(center){calls.push(center);return [0];}};
+ const result=applySculptMaskSample({positions,mask,center:[.02,.02,0],radius:.08,face:{a:0,b:1,c:2},
+   stroke:beginSculptStroke('dense-mask'),spatialIndex});
+ assert.equal(result.changedCount,1);
+ assert.equal(calls.length,1);
+});

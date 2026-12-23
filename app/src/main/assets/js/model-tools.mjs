@@ -1,3 +1,4 @@
+import {panelEdit} from './quad-tools.mjs';
 import {Vector2,Vector3,ShapeUtils} from '../vendor/three/build/three.core.js';
 import {buildMeshTopology,selectedVerticesForComponents} from './mesh-edit-core.mjs';
 
@@ -75,6 +76,12 @@ function split(t,points,tex,edges) {
   }
   const result=[];
   for(const face of t.faces) {
+    const [u,v,w]=face;
+    const x=cuts.get(key(u,v)),y=cuts.get(key(v,w)),z=cuts.get(key(w,u));
+    if(x!==undefined&&y!==undefined&&z!==undefined){
+      result.push([u,x,z],[x,v,y],[z,y,w],[x,y,z]);
+      continue;
+    }
     let pieces=[face];
     for(let j=0;j<3;j++) {
       const a=face[j],b=face[(j+1)%3],mid=cuts.get(key(a,b));
@@ -118,10 +125,31 @@ function checkPatch(t,points,first) {
   }
 }
 
-export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',distance,delta,axis=0,fraction=.5}) {
+export function editMesh({positions,indices,uv,mask},{operation,ids=[],mode='vertex',distance,delta,axis=0,fraction=.5,minEdge=0}) {
   requireEdit(indices.length<=300000,'Use a mesh with at most 100,000 triangles.');
+  if(operation==='cleanup'){
+    requireEdit(!mask?.some(Boolean)&&positions.length%3===0&&indices.length%3===0&&positions.every(Number.isFinite)&&
+      (!uv||uv.length===positions.length/3*2&&uv.every(Number.isFinite)),'Clear masks and check geometry before cleanup.');
+    const canonical=new Map(),seen=new Set(),clean=[];
+    const map=Array.from({length:positions.length/3},(_,i)=>{
+      const key=[positions[i*3],positions[i*3+1],positions[i*3+2],uv?.[2*i],uv?.[2*i+1]].join(',');
+      if(!canonical.has(key)) canonical.set(key,i);
+      return canonical.get(key);
+    });
+    for(let i=0;i<indices.length;i+=3){
+      const face=[map[indices[i]],map[indices[i+1]],map[indices[i+2]]];
+      requireEdit(!face.includes(undefined),'Invalid vertex index.');
+      const key=face.slice().sort((a,b)=>a-b).join(':');
+      if(seen.has(key)) continue;
+      const [a,b,c]=face.map(k=>new Vector3().fromArray(positions,k*3));
+      if(!b.sub(a).cross(c.sub(a)).lengthSq()) continue;
+      seen.add(key);clean.push(...face);
+    }
+    requireEdit(clean.length,'Cleanup would remove every face.');
+    indices=clean;
+  }
   const t=buildMeshTopology(positions,indices);
-  requireEdit(t.edges.every(e=>e.faces.length<=2),'Non-manifold edge. Separate the surfaces first.');
+  requireEdit(operation==='separate'||t.edges.every(e=>e.faces.length<=2),'Non-manifold edge. Separate the surfaces first.');
   requireEdit(!uv || (uv.length===t.vertexCount*2 && uv.every(Number.isFinite)),'Invalid UV data.');
   const points=Array.from({length:t.vertexCount},(_,i)=>new Vector3().fromArray(positions,3*i));
   const tex=uv && points.map((_,i)=>new Vector2().fromArray(uv,2*i));
@@ -131,7 +159,52 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     return directed(t.faces[e.faces[0]],e).reverse();
   };
   let faces=t.faces;
-  if(operation==='loop') {
+  let nextMask;
+  if(operation==='separate'){
+    requireEdit(!mask?.some(Boolean),'Clear masks before separating junctions.');
+    const detached=new Set(t.edges.flatMap(e=>e.faces.slice(2)));
+    const incident=Array.from({length:t.vertexCount},()=>new Set());
+    faces=t.faces.map((f,i)=>{
+      for(const v of f) incident[v].add(i);
+      return f.slice();
+    });
+    // Keep one vertex per connected fan. Isolate excess sheets at branching edges.
+    incident.forEach((remaining,v)=>{
+      let first=true;
+      while(remaining.size){
+        const group=new Set([remaining.values().next().value]);
+        const copy=first?v:points.length;
+        if(!first){points.push(points[v].clone());if(tex) tex.push(tex[v].clone());}
+        first=false;
+        for(const i of group){
+          remaining.delete(i);
+          faces[i][t.faces[i].indexOf(v)]=copy;
+          if(detached.has(i)) continue;
+          for(const edge of t.faceEdges[i]){
+            const e=t.edges[edge];
+            if(e.a===v||e.b===v) for(const f of e.faces) if(!detached.has(f)&&remaining.has(f)) group.add(f);
+          }
+        }
+      }
+    });
+  } else if(operation==='cleanup') { /* Already cleaned before topology validation. */ } else if(operation==='ring'||operation==='slide'){
+    requireEdit(ids.length===1,'Select one edge.');
+    faces=panelEdit(t,points,tex,edges[0],fraction,operation==='slide');
+  } else if(operation==='refine'){
+    requireEdit(ids.length&&ids.every(i=>t.faces[i]),'Select faces to refine.');
+    const selected=new Set(ids.flatMap(i=>t.faceEdges[i]));
+    requireEdit(Number.isFinite(minEdge)&&minEdge>=0,'Enter a nonnegative edge length.');
+    const cuts=Array.from(selected,i=>[t.edges[i],.5]).filter(([e])=>
+      points[e.a].distanceTo(points[e.b])>minEdge);
+    requireEdit(cuts.length,'No edges longer than the threshold.');
+    const count=t.faceCount+cuts.reduce((sum,[e])=>sum+e.faces.length,0);
+    requireEdit(count<=40000&&points.length+cuts.length<=60000,'Refine a smaller area. Limit 40,000 triangles and 60,000 vertices.');
+    if(mask){
+      requireEdit(mask.length===points.length,'Mask size mismatch.');
+      nextMask=Float32Array.from([...mask,...cuts.map(([e])=>(mask[e.a]+mask[e.b])/2)]);
+    }
+    faces=split(t,points,tex,cuts);
+  } else if(operation==='loop') {
     requireEdit(ids.length===1 && edges[0] && [0,1,2].includes(axis),'Choose one edge and a local axis.');
     const coord=i=>points[i].getComponent(axis);
     const {a,b}=edges[0];
@@ -145,8 +218,9 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     requireEdit(cuts.length && fraction>0 && fraction<1,'Choose a cut inside the edge.');
     faces=split(t,points,tex,cuts);
   } else if(operation==='knife') {
-    requireEdit(edges.length===2 && edges[0]!==edges[1] && edges[0]?.faces.some(i=>edges[1]?.faces.includes(i)),
-      'Pick two edges of the same triangle.');
+    requireEdit(edges.length>=2 && new Set(ids).size===ids.length &&
+      edges.every((e,i)=>e && (!i||e.faces.some(f=>edges[i-1].faces.includes(f)))),
+      'Each consecutive pair must share the same triangle.');
     faces=split(t,points,tex,edges.map(e=>[e,fraction]));
   } else if(operation==='fill') {
     requireEdit(ids.length===1,'Select one edge on the hole.');
@@ -214,7 +288,7 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
   }
   const remap=new Map(),xyz=[],st=[];
   points.forEach((p,i)=>{
-    if(!used.has(i) && ['merge','dissolve'].includes(operation)) return;
+    if(!used.has(i) && ['merge','dissolve','cleanup'].includes(operation)) return;
     remap.set(i,xyz.length/3);
     xyz.push(p.x,p.y,p.z);
     if(tex) st.push(tex[i].x,tex[i].y);
@@ -223,7 +297,7 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     uv:tex?new Float32Array(st):undefined};
   const topology=buildMeshTopology(result.positions,result.indices);
   requireEdit(topology.edges.every(e=>e.faces.length<=2),'Edit would create a non-manifold edge.');
-  if(['merge','bridge','fill','dissolve'].includes(operation)) checkFans(topology);
+  if(['merge','bridge','fill','dissolve','cleanup','separate'].includes(operation)) checkFans(topology);
   if(operation==='bridge' || operation==='fill') checkPatch(topology,points,t.faceCount);
   const a=new Vector3(),b=new Vector3(),c=new Vector3();
   for(const [i,j,k] of topology.faces) {
@@ -232,5 +306,5 @@ export function editMesh({positions,indices,uv},{operation,ids=[],mode='vertex',
     c.fromArray(result.positions,k*3);
     requireEdit(b.sub(a).cross(c.sub(a)).lengthSq()>0,'Edit would collapse a triangle.');
   }
-  return {...result,topology};
+  return {...result,topology,mask:nextMask};
 }

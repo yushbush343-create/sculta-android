@@ -1,9 +1,13 @@
+import {recipe} from './effects-core.mjs';
+import {createCustomBrush} from './custom-sculpt-brush.mjs';
+import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
 import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
+import { assertRigExtension } from './rig-contract.mjs';
 
 const FORMAT = 'sculta-project';
-const VERSION = 4;
+const VERSION = 5;
 const MAX_NAME_LENGTH = 120;
 const MAX_SCRIPT_LENGTH = 1_000_000;
 const MAX_SCENE_BASE64_LENGTH = 16 * 1024 * 1024;
@@ -62,7 +66,7 @@ function validateRigs(value) {
     meshIds.add(meshObjectId);
     const rig = createRig(input?.bones);
     const tracks = validateRigAnimationTracks(rig, input?.tracks ?? []);
-    return {
+    const entry = {
       meshObjectId,
       bones: rig.bones.map((bone) => ({
         id: bone.id, name: bone.name, parentId: bone.parentId,
@@ -70,6 +74,10 @@ function validateRigs(value) {
       })),
       tracks
     };
+    if (input?.extension != null) {
+      entry.extension = assertRigExtension(rig, input.extension);
+    }
+    return entry;
   });
 }
 
@@ -85,11 +93,16 @@ function validateSceneSnapshot(value) {
     throw new TypeError('Scene snapshot must use the GLB format.');
   }
   const data = value.data;
-  if (typeof data !== 'string' || !data.length || data.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) {
+  if (typeof data !== 'string' || !data.length || data.length % 4 !== 0) {
     throw new TypeError('Scene snapshot data must be valid base64.');
   }
   if (data.length > MAX_SCENE_BASE64_LENGTH) {
     throw new RangeError('Embedded scene snapshot exceeds the 12 MB mobile safety limit.');
+  }
+  // Scan the payload without a repeated group, which can exhaust the regex stack on large saves.
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  if (/[^A-Za-z0-9+/]/.test(padding ? data.slice(0, -padding) : data)) {
+    throw new TypeError('Scene snapshot data must be valid base64.');
   }
   return { format: 'glb', data };
 }
@@ -101,11 +114,15 @@ function workspace(value) {
       v.every(n => Number.isFinite(n) && Math.abs(n) < 1e12)) ||
       position.every((n,i) => n === target[i])) throw Error('Invalid saved camera.');
   const mode=['all','model','sculpt','uv','paint','rig','animate','render'].includes(value.mode)?{mode:value.mode}:{};
-  return { workspace: { ...mode, ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
+  return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
 }
 
 function clipIndex(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function projectBrush(value){
+  return value==null?null:createCustomBrush(value.name,value.settings,value.stamp);
 }
 
 export function createProject(input, options = {}) {
@@ -122,6 +139,8 @@ export function createProject(input, options = {}) {
     animationTracks: validateAnimationTracks(input.animationTracks),
     ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
+    ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
+    ...(input.sculptBrush==null?{}:{sculptBrush:projectBrush(input.sculptBrush)}),
     animationTime: validateAnimationTime(input.animationTime),
     rigs: validateRigs(input.rigs),
     createdAt: now,
@@ -134,8 +153,14 @@ export function updateProject(project, changes, options = {}) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     throw new TypeError('Project changes are required.');
   }
+  const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
+  const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
+  delete current.stripDraft;
+  delete current.sculptBrush;
   return {
     ...current,
+    ...(stripDraft ? {stripDraft} : {}),
+    ...(sculptBrush?{sculptBrush}:{}),
     ...workspace(changes.workspace),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
@@ -170,7 +195,7 @@ export function parseProject(source) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.format !== FORMAT) {
     throw new TypeError('File is not a Sculta project.');
   }
-  if (![1, 2, 3, VERSION].includes(value.version)) {
+  if (![1, 2, 3, 4, VERSION].includes(value.version)) {
     throw new RangeError(`Unsupported Sculta project version: ${String(value.version)}.`);
   }
   const project = {
@@ -183,8 +208,14 @@ export function parseProject(source) {
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
+    ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
+    ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
-    rigs: value.version < 4 ? [] : validateRigs(value.rigs),
+    rigs: value.version < 4
+      ? []
+      : validateRigs(value.version < 5 && Array.isArray(value.rigs)
+        ? value.rigs.map(({ extension: _ignored, ...rest }) => rest)
+        : value.rigs),
     createdAt: timestamp(value.createdAt),
     updatedAt: timestamp(value.updatedAt)
   };
@@ -192,7 +223,7 @@ export function parseProject(source) {
 }
 
 // SCP5 envelope: magic, metadata length, GLB length and payload checksum.
-// Keep the validated v4 metadata schema without a second base64 copy of the GLB.
+// Keep the validated v5 metadata schema without a second base64 copy of the GLB.
 const MAGIC = 0x35504353;
 export const FILE_LIMIT = 25 * 1024 * 1024;
 function checksum(bytes) {

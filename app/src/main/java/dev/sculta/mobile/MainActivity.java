@@ -33,6 +33,9 @@ import java.net.URL;
 import java.util.UUID;
 import java.security.SecureRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -42,12 +45,15 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
+    private static final int REQUEST_AUDIO = 4118;
     private static final int REQUEST_VOICE = 4104;
     private static final int MAX_IMPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
     private static final String APP_HOST = "appassets.androidplatform.net";
 
+    private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private byte[] pendingExport;
     private String pendingExportName;
@@ -296,6 +302,47 @@ public final class MainActivity extends Activity {
     }
 
     private final class AndroidBridge {
+        // One bounded request. Never queue a series of full mip chains behind a slow device.
+        @JavascriptInterface
+        public boolean compressSurface(int token, int size, String encoded) {
+            if ((size != 128 && size != 256) || encoded == null
+                    || encoded.length() != ((SurfaceMip.inputBytes(size) + 2) / 3) * 4
+                    || !surfacePending.compareAndSet(false, true)) return false;
+            try {
+                surfaceEncoder.execute(() -> {
+                    String payload = "";
+                    try {
+                        byte[] bytes = SurfaceMip.encode(size, Base64.decode(encoded, Base64.NO_WRAP),
+                                (src, n, dst) -> android.opengl.ETC1.encodeImage(src, n, n, 3, n * 3, dst));
+                        payload = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // The editor falls back to the uncompressed color preview.
+                    } finally {
+                        surfacePending.set(false);
+                    }
+                    String script = "window.onScultaSurfaceETC?.(" + token + ","
+                            + org.json.JSONObject.quote(payload) + ")";
+                    runOnUiThread(() -> {
+                        if (webView != null) webView.evaluateJavascript(script, null);
+                    });
+                });
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                surfacePending.set(false);
+                return false;
+            }
+        }
+
+
+        @JavascriptInterface
+        public String sampleDeviceLoad() {
+            int thermal = -1;
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+                if (power != null) thermal = power.getCurrentThermalStatus();
+            }
+            return android.os.Debug.getPss() + "," + thermal;
+        }
 
         @JavascriptInterface
         public String getMcpSettings() {
@@ -352,12 +399,17 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void chooseVoice() {
+        public void chooseVoice() { chooseAudioFile(REQUEST_VOICE); }
+
+        @JavascriptInterface
+        public void chooseEffectsAudio() { chooseAudioFile(REQUEST_AUDIO); }
+
+        private void chooseAudioFile(int request) {
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("audio/*");
-                startActivityForResult(intent, REQUEST_VOICE);
+                startActivityForResult(intent, request);
             });
         }
 
@@ -426,17 +478,18 @@ public final class MainActivity extends Activity {
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
         else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
             importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
-        else if (requestCode == REQUEST_VOICE) new Thread(() -> {
+        else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
             try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("Could not open audio.");
                 byte[] bytes = readLimited(input, 6 * 1024 * 1024, "Choose a WAV under 6 MiB.");
                 String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
-                String script = "window.onNativeVoice && window.onNativeVoice(" + JSONObject.quote(encoded) + ")";
+                String callback = requestCode == REQUEST_AUDIO ? "onNativeEffectsAudio" : "onNativeVoice";
+                String script = "window." + callback + " && window." + callback + "(" + JSONObject.quote(encoded) + ")";
                 runOnUiThread(() -> {
                     if (webView != null) webView.evaluateJavascript(script, null);
                 });
             } catch (IOException | SecurityException error) {
-                notifyPage("onNativeVoiceError", false, error.getMessage());
+                notifyPage(requestCode == REQUEST_AUDIO ? "onNativeEffectsAudioError" : "onNativeVoiceError", false, error.getMessage());
             }
         }, "ScultaVoice").start();
     }
@@ -462,12 +515,11 @@ public final class MainActivity extends Activity {
     private void importFromUri(Uri uri) {
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("The selected file could not be opened.");
-            byte[] bytes = readLimited(input, MAX_IMPORT_BYTES);
             String name = queryDisplayName(uri);
-            String lower = name.toLowerCase();
-            if (!(lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl") || lower.endsWith(".sculta") || lower.endsWith(".scultaproject") || lower.endsWith(".txt"))) {
-                throw new IOException("Supported files: .scultaproject, .sculta, .txt, .glb, .obj, and .stl.");
+            if (!ImportFilePolicy.supports(name)) {
+                throw new IOException("Supported files: .scultaproject, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.");
             }
+            byte[] bytes = readLimited(input, ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
             String mime = getContentResolver().getType(uri);
             String script = "window.onNativeImport && window.onNativeImport(" +
                     JSONObject.quote(name) + "," + JSONObject.quote(mime == null ? "application/octet-stream" : mime) + "," +
@@ -548,7 +600,18 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (webView != null) {
+            // Some WebViews do not forward a pointer cancel when their host
+            // activity pauses. Release unfinished sculpt edits in the editor.
+            webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-pause'))", null);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
+        surfaceEncoder.shutdownNow();
         stopMcpTunnelInternal();
         for (CompletableFuture<String> future : pendingMcpRequests.values()) future.completeExceptionally(new IllegalStateException("Sculta activity closed."));
         pendingMcpRequests.clear();

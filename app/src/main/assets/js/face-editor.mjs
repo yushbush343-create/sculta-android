@@ -1,9 +1,11 @@
-import {bindActing,syncActing} from './acting.mjs';
+import {syncOriginalFaceDetails} from './original-face-motion.mjs';
+import {bindActing,keyGaze,look,syncActing} from './acting.mjs';
 import {correct} from './performance-face.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {active,faces,sample,shape,validate} from './morph.mjs';
 import {levelsFor} from './multires.mjs';
 import {regions} from './regions.mjs';
+import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes,MAX_SHAPES,MAX_AUTHORED_SHAPES} from './limb.mjs';
 
 const el=id=>document.getElementById('face-'+id);
 const names=m=>Object.keys(m.morphTargetDictionary||{}).sort((a,b)=>m.morphTargetDictionary[a]-m.morphTargetDictionary[b]);
@@ -25,14 +27,15 @@ function recipe() {
 function addShape(view,m,replace) {
   const data=faces.get(m), count=m.morphTargetInfluences?.length||0;
   check(!replace||data,'Add a shape first.');
-  check(!count||data,'Imported morph targets cannot be overwritten.');
+  check(!count||data||onlyAutoVolumes(m),'Imported morph targets cannot be overwritten.');
   check(!layersFor.has(m)&&!levelsFor.has(m)&&!regions.has(m.geometry)&&!view.modifierStacks.get(m.uuid)?.length&&!view.sculptMode&&!view.paint&&!view.retopo,
     'Finish sculpt, UV and cage work. Apply modifiers and use a single level without face sets.');
   const n=replace?index():count, labels=names(m);
   check(!replace||data.recipes[n][0]!=='performance','Refit landmark shapes with Fit expressions.');
+  check(!replace||data.recipes[n][0]!=='corrective','Bend correctives follow their joints and cannot be replaced.');
   const label=el('name').value.trim();
   check(label&&!(label in Object.prototype)&&!labels.some((x,i)=>x===label&&i!==n),'Choose a unique shape name.');
-  check(n<16&&m.geometry.attributes.position.count*(replace?count:count+1)<=1000000,'Shape memory budget exceeded.');
+  check(n-autoVolumeSlots(m).length<MAX_AUTHORED_SHAPES&&n<MAX_SHAPES&&m.geometry.attributes.position.count*(replace?count:count+1)<=1000000,'Shape memory budget exceeded.');
   const settings=recipe();
   const delta=shape(m.geometry,...settings);
   check(delta.array.some(x=>Math.abs(x)>1e-8),'No affected vertices. Check mesh density and face placement.');
@@ -51,6 +54,7 @@ function addShape(view,m,replace) {
   m.morphTargetInfluences=weights;
   m.morphTargetInfluences[n]=1;
   const next=data||{active:0,clips:[{name:'Expression',step:false,keyframes:[]}],recipes:[]};
+  for(const slot of data?[]:autoVolumeSlots(m))next.recipes[slot]=CORRECTIVE_RECIPE();
   next.recipes[n]=settings;
   if(!replace) for(const c of next.clips) for(const k of c.keyframes) k.values.push(0);
   faces.set(m,next);
@@ -73,7 +77,7 @@ function selection(m,n=0) {
   el('blend').value=active(m).step?'step':'linear';
   el('name').value=labels[n];
   const [preset,strength,center,height,offset]=data.recipes[n];
-  if(preset==='performance') return;
+  if(preset==='performance'||preset==='corrective') return;
   el('preset').value=preset;
   el('strength').value=Math.round(strength*100);
   el('center').value=Math.round(center*100);
@@ -94,6 +98,8 @@ export function syncFace(view) {
 
 export function bindFace(getView,notify,save) {
   function changed(view) {
+    const body=view.selectedObject;
+    if(body) syncOriginalFaceDetails(body,faces.get(body)?.performance);
     view.hasEdits=true;
     view.onAnimationChange(view.describeAnimation());
     save();
@@ -138,13 +144,14 @@ export function bindFace(getView,notify,save) {
       else {
         check(c,'Add a shape first.');
         const time=v.animationCurrentTime;
-        if(op==='zero') m.morphTargetInfluences.fill(0);
+        if(op==='zero'){m.morphTargetInfluences.fill(0);look(v,0,0);}
         if(op==='key'||op==='remove') {
           const next=c.keyframes.filter(k=>Math.abs(k.time-time)>.005);
           if(op==='key') next.push({time,values:m.morphTargetInfluences.slice()});
           else check(next.length<c.keyframes.length,'Move the playhead to a facial key first.');
           check(next.length<=1000,'Clip key limit reached.');
           c.keyframes=next.sort((a,b)=>a.time-b.time);
+          keyGaze(v,time,op==='remove');
         }
         if(op==='copy') {
           clipboard={labels:names(m),clip:structuredClone(c)};

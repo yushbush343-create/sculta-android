@@ -244,7 +244,7 @@ Mix left and right blinks, brow lift, grin, frown and four speech shapes. AA ope
 
 Select a character in Object mode at rest. Open **Animate → Hair & cloth**, choose ribbon cards or round curves and an optional cape, then tap **Fit & replace**. Refit after changing the settings or body proportions. Try **Preview motion** for wind alone or play the timeline for motion from the rig. **Reset drape** returns the outfit to its initial shape. The scene supports up to eight outfits.
 
-Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB includes the current outfit as static geometry. ASCII FBX omits it. Binary FBX includes a static drape.
+Scout, Pip and Reef use their base measurements. Other meshes assume Y up and a character facing +Z. The hair follows a head bone and the cloth follows a chest bone when available. Approximate body collisions can miss limbs and extreme poses. Projects store the fit settings and restart the simulation on load. GLB, Roblox GLB and binary FBX skin the current drape to the skeleton, so it follows clips without swaying (on a mesh without a rig, or without those bones, it stays static). ASCII FBX omits it.
 
 With prepared assets run `node --expose-gc tests/wardrobe-benchmark.mjs` for the isolated solver measurement. Run `python tests/wardrobe-touch.py` before `blender -b --python-exit-code 1 -P tests/wardrobe-blender.py` to check the exported sample.
 
@@ -264,9 +264,27 @@ Choose **Binary FBX · rigs** and open **Export checks**. Select all clips or on
 
 Use GLB for shape targets, transformed UVs and full PBR maps. See the [compatibility matrix](docs/EXPORT_AND_STUDIO.md) for limits and independent import tests.
 
+### UV tools
+
+Open the **UV** workspace. **Unwrap all parts** puts every visible part on one map and bakes its colors into a texture, including rigged monsters and R15 characters. Turn on the checker to look for stretching. Save the texture, paint it in any image app, then use **Load painted PNG**. **Add detail to selected** bakes wrinkles, scars or scales onto an unwrapped skin. Connected assistants can use `sculta_unwrap` and `sculta_surface_detail` after you approve it.
+
+### Humans
+
+Open **Original character** in the Animation workspace. Pick a body type, then adjust masculine to feminine, muscle, weight, proportions, face, skin, hair and the base layer color. Game detail is about 10,000 triangles and High about 18,000. **Fit expressions** adds ten face shapes. The body comes from MakeHuman's CC0 base mesh; see `app/src/main/assets/licenses/MakeHuman-assets-CC0-1.0.txt`. To rebuild its data file, run `python3 scripts/bake-human.py /path/to/makehuman`.
+
+### Clothing
+
+Select a rigged human or monster and open **Clothing** in the Animation workspace. Choose a shirt or trousers, a color, how damaged it is and a seed, then add it. The cloth follows the rig. Adding the same type again replaces it. If you reshape the body, add the clothes again. Connected assistants can use `sculta_clothing`.
+
+### Monsters
+
+Open **Rig → Monsters & ghosts** and pick a preset under **Start from** or a plain kind: Crawler, Hound, Demon, Faceless, Spectre or Spider. Set size, bulk, skin color and detail. **Body parts & proportions** adds wings, tentacles, horns, tails, extra arms, eyes, hair and asymmetry. Then create. The result is a posable rig with a closed skin, teeth, claws and eyes. Use **UV tools** afterwards to give it a texture. Connected assistants can use `sculta_monster` after you approve it on the phone.
+
 ### R15 starters (Phase 37)
 
 Open **Rig → Roblox R15 starters & checks**. Choose Harbor or Summit, adjust scale and save the current project before replacing the scene. The starters are original robots in an I-pose with 15 rigidly weighted parts. **Select rig** selects LowerTorso_Geo for bone posing and animation. Save a Sculta project to retain the editable rig and keys.
+
+The **Blocky** group in the same list adds Classic, Slim, Brute and Toon characters built from sharp boxes. Pick skin, shirt, trousers and hair colors before creating. Connected assistants can do the same with `sculta_blocky_character` after you approve it on the phone.
 
 Use **Select marker** and the Model workspace to move an attachment. Movement is relative to the parent bone. **Realign marker** restores its default position on the rest mesh. Run **Check current R15 scene** to inspect names, body bounds, triangle budgets, the hierarchy, skin weights, marker locations and missing facial targets.
 
@@ -281,3 +299,12 @@ Drag the outline or adjust **Sample** and **Radius**. The dotted line shows the 
 Save a Sculta project to preserve the recipe. Reopen it, select the vessel and tap **Read selected mesh recipe** to make a variation. The recipe stores the generation settings and contour. Source pixels and subsequent mesh edits are excluded. Export GLB for interchange. The generated mesh uses vertex colors. Unwrap before texture painting. Handles, holes, asymmetric details and arbitrary photo reconstruction are outside this workflow.
 
 Run `python tests/vessel-touch.py` with the browser test dependencies to generate an original reference, project, recipe, render and GLB in /tmp. Then run `blender -b --python-exit-code 1 -P tests/vessel-blender.py` to check scale, vertex colors, closed edges, winding and face area.
+
+### Phases 41–50 — Editing a quad cage and baking a material
+
+1. Save a project copy. Select a convex static mesh in Object mode. In the cage editor, choose the long axis and a budget of 40, 160 or 360 quads. Paint density bands, preview, inspect the bend and apply the cage. **New scene from quads** replaces the scene after confirmation and uses the cage in local coordinates. Save the original if you need its transforms or materials.
+2. In Edge mode, pick a panel boundary and set Cut %. **Quad loop cut** follows opposite edges. **Slide edge** moves toward the first adjacent panel. **Knife** uses the sequence of edges selected with Multi-select. Each consecutive pair must share a triangle. **Preview counts only** calculates the result without applying it. Uncheck it before editing. Undo restores the original buffers. Finish loop work before tools that change triangle order or split seams.
+3. In Face mode, select triangles, enter a minimum edge length in mesh units and tap **Refine faces**. Zero splits all selected edges. Shared edges are split on both sides. Midpoints interpolate UVs and masks. Bake sculpt layers first. In Sculpt, draw an alpha, set pressure and spacing and save a local brush slot.
+4. Mark seams and unwrap before painting. **Inspect density** colors islands by pixels per local unit. **Balance density + pack** rescales islands and replaces the UV layout. Existing paint stays in image space. Save before repacking. **Atlas view** magnifies one quadrant of a single map. **Save tile PNG** exports that quadrant. This does not create UDIMs.
+5. Combine procedural nodes using Rings and Mix. Mix uses the previous output and a numbered earlier node, with scale 1–32 controlling the second input's weight in thirty-seconds. Generate into a layer and choose its blend mode.
+6. Capture the detailed source, then open a spatially aligned low-poly mesh with non-overlapping UVs. Select the indicated channel, add a layer and bake. Use four samples per pixel up to 512 px or one at 1024 px. Export GLB. Run `python tests/bake-touch.py` then `blender -b --python-exit-code 1 -P tests/bake-blender.py` to inspect the regression sample.

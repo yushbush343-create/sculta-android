@@ -184,7 +184,7 @@ test('global history follows mask, move and sculpt order and discards a redo bra
   assert.equal(view.stepHistory('undo'),'viewport');
   assert.equal(mesh.position.x,0);
   assert.equal(view.stepHistory('undo'),'sculpt');
-  assert.equal(mesh.userData.scultaMask[0],0);
+  assert.equal(mesh.userData.scultaMask,undefined);
   assert.equal(view.stepHistory('redo'),'sculpt');
   assert.equal(view.stepHistory('redo'),'viewport');
   assert.equal(mesh.position.x,2);
@@ -213,7 +213,76 @@ test('history traverses a topology change before accessing the old vertex indice
   assert.equal(view.stepHistory('undo'),'sculpt');
   assert.notDeepEqual(mesh.geometry.attributes.position.array,sculpted);
   assert.equal(view.stepHistory('undo'),'sculpt');
-  assert.equal(mesh.userData.scultaMask[0],0);
+  assert.equal(mesh.userData.scultaMask,undefined);
   for (const kind of ['sculpt','sculpt','viewport']) assert.equal(view.stepHistory('redo'),kind);
   assert.deepEqual(mesh.geometry.attributes.position.array,mirrored);
+});
+
+test('clearing an absent sculpt mask leaves the mesh and history untouched',()=>{
+ const {view,mesh}=fixture();
+ assert.equal(view.clearSculptMask(),false);
+ assert.equal(mesh.userData.scultaMask,undefined);
+ assert.equal(view.sculptUndoHistory.length,0);
+});
+
+test('global undo stops at evicted sculpt history rather than undoing an older object edit',()=>{
+ const {view,mesh}=fixture();
+ Object.assign(view,{editHistory:[],componentMode:'object',riggedMeshes:new Map()});
+ view.applyTransform({values:[2,0,0]});
+ for(let i=0;i<31;i++)assert.ok(view.invertSculptMask());
+ for(let i=0;i<30;i++)assert.equal(view.stepHistory('undo'),'sculpt');
+ assert.equal(mesh.userData.scultaMask[0],1,'first mask is intentionally retained in the current state');
+ assert.equal(view.stepHistory('undo'),null);
+ assert.equal(view.undoEdit(),false);
+ assert.equal(mesh.position.x,2);
+ assert.equal(view.stepHistory('redo'),'sculpt');
+ assert.equal(mesh.userData.scultaMask[0],0);
+ assert.equal(view.stepHistory('undo'),'sculpt');
+ assert.equal(view.stepHistory('undo'),null);
+});
+
+test('global undo stops at evicted object history rather than undoing an older sculpt edit',()=>{
+ const {view,mesh,dab}=fixture();
+ Object.assign(view,{editHistory:[],componentMode:'object',riggedMeshes:new Map()});
+ assert.ok(dab('paint',-1,-1,1));
+ for(let i=1;i<=21;i++)view.applyTransform({values:[i,0,0]});
+ for(let i=0;i<20;i++)assert.equal(view.stepHistory('undo'),'viewport');
+ assert.equal(mesh.position.x,1);
+ assert.equal(view.stepHistory('undo'),null);
+ assert.equal(view.undoSculptStroke(),false);
+ assert.equal(mesh.userData.scultaMask[0],1);
+ assert.equal(view.stepHistory('redo'),'viewport');
+ assert.equal(mesh.position.x,3); // The second relative transform adds two.
+});
+
+for(const maskEdit of [false,true])test(`ordinary strokes share the 8 MiB sculpt history limit, mask=${maskEdit}`,()=>{
+ const {view,mesh}=fixture(),count=100000;
+ const per=count*(maskEdit?12:28);
+ for(let i=0;i<10;i++){
+  const before=new Float32Array(count*(maskEdit?1:3));
+  view.recordSculptEdit({mesh,maskEdit,before,after:before.slice(),vertexIndices:new Uint32Array(count),i});
+ }
+ assert.equal(view.sculptUndoHistory.length,Math.floor(8388608/per));
+ assert.equal(view.sculptUndoHistory.at(-1).i,9);
+});
+
+test('dense sculpt history updates local normals and schedules partial GPU uploads',()=>{
+ const {view,mesh}=fixture();
+ const g=mesh.geometry=new THREE.PlaneGeometry(2,2,320,320),p=g.attributes.position;
+ const id=50000;
+ p.setZ(id,.125);
+ g.computeVertexNormals();
+ const after=g.attributes.normal.array.slice(),before=new Float32Array([p.getX(id),p.getY(id),0]);
+ view.recordSculptEdit({mesh,before,after:new Float32Array([...before.slice(0,2),.125]),vertexIndices:new Uint32Array([id])});
+ view.undoSculptStroke();
+ assert.equal(p.getZ(id),0);
+ assert.ok(view.sculptUploads);
+ view.sculptUploads.begin()?.();
+ p.onUploadCallback();g.attributes.normal.onUploadCallback();
+ view.redoSculptStroke();
+ assert.deepEqual(g.attributes.normal.array,after);
+ assert.equal(p.getZ(id),.125);
+ const cleanup=view.sculptUploads.begin();
+ assert.deepEqual(p.updateRanges,[{start:3*id,count:3}]);
+ cleanup();
 });

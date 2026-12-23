@@ -5,11 +5,23 @@ const el=k=>document.getElementById('wear-'+k);
 const report=text=>el('status').textContent=text;
 const preview=()=>panel().querySelector('[data-wear=preview]');
 let last;
+function collisionReadout(state){
+  const line=el('contact');
+  line.hidden=!state;
+  line.textContent=!state?'':state.collisionMode==='skinned'?'Contact: posed mesh surface.':
+    state.bodyCollider&&!state.playing?'Contact: start preview to check the posed surface.':
+    state.bodyCollider?'Contact: simplified proxy until a valid posed surface is restored.':
+    'Contact: simplified proxy. This mesh is unrigged, invalid, or above the detailed collision budget.';
+}
+function watchCollision(state){
+  if(state) state.onCollisionMode=()=>{if(panel().open) collisionReadout(state);};
+  collisionReadout(state);
+}
 export function syncWardrobe(view){
   const mesh=view?.selectedObject;
   if(!panel().open||mesh===last) return;
   const prior=outfit(last);
-  if(prior) prior.playing=false;
+  if(prior){prior.playing=false;prior.onCollisionMode=null;}
   last=mesh;
   const state=outfit(mesh);
   for(const [key,value] of Object.entries(state?.settings??defaults)){
@@ -20,6 +32,7 @@ export function syncWardrobe(view){
     if(field.type==='range') field.nextElementSibling.value=value+'%';
   }
   preview().textContent=state?.playing?'Pause preview':'Preview motion';
+  watchCollision(state);
   report(state?'Outfit fitted.':mesh?.isMesh?'Ready to fit.':'Choose a mesh in the scene.');
 }
 
@@ -27,16 +40,21 @@ export function bindWardrobe(getView,save){
   panel().ontoggle=()=>{
     if(!panel().open){
       const state=outfit(last);
-      if(state) state.playing=false;
+      if(state){state.playing=false;state.onCollisionMode=null;}
       last=null;
     }else syncWardrobe(getView());
   };
   panel().oninput=e=>{
     if(e.target.type==='range') e.target.nextElementSibling.value=e.target.value+'%';
   };
-  panel().onclick=e=>{
+  let waiting=false;
+  panel().onclick=async e=>{
     const op=e.target.dataset.wear;
-    if(!op) return;
+    if(!op||waiting) return;
+    // A local autosave exports the scene for a moment; wait for it instead of refusing the tap.
+    waiting=true;
+    for(let tries=0;getView()?.savingWardrobe&&tries<200;tries++) await new Promise(done=>setTimeout(done,50));
+    waiting=false;
     try{
       const view=getView(),mesh=view?.selectedObject;
       if(!mesh?.isMesh||mesh.isInstancedMesh||view.componentMode!=='object'||view.sculptMode||
@@ -61,6 +79,7 @@ export function bindWardrobe(getView,save){
         if(op==='remove'){detach(mesh);state=null;}
       }
       preview().textContent=state?.playing?'Pause preview':'Preview motion';
+      watchCollision(state);
       report(state?state.parts.map(p=>p.mesh.name+' · '+p.points.length+' particles').join(' / '):'Outfit removed.');
       if(op==='fit'||op==='remove'){
         view.hasEdits=true;

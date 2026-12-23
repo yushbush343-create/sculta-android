@@ -2,12 +2,15 @@ import {planRemesh} from './remesh-core.mjs';
 
 export function bindRemeshPanel(getView, notify, protectScene) {
   const el = key => document.getElementById('remesh-'+key);
-  const dialog = el('dialog');
+  const dialog = el('dialog'),standardWarning=el('warning').textContent;
   let worker, timer, pending;
+  const signing=new Map();
   function stop() {
     clearTimeout(timer);
     worker?.terminate();
     worker = null;
+    for(const signer of signing.values())signer.terminate();
+    signing.clear();
     pending = null;
     el('preview').hidden = false;
     el('apply').hidden = true;
@@ -20,17 +23,38 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     stop();
     el('preview').disabled = true;
     el('plan').textContent = '';
+    const method=el('method').value, sparse=method==='sparse';
+    const signMode=sparse?el('sign-mode').value:'winding';
+    el('sign-row').hidden=!sparse;
+    el('adaptive-row').hidden=!sparse;
+    el('local-shells-row').hidden=!sparse;
+    el('mixed-cells-row').hidden=!sparse;
+    el('hierarchical-row').hidden=!sparse;
+    el('parallel-row').hidden=!sparse;
+    el('warning').textContent=sparse
+      ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and supported textures on UV0/UV1 are projected and may shift. Retains up to eight material slots with supported maps; skin weights are not retained. Thin features can disappear.'
+      : standardWarning;
     try {
       const view = getView();
-      const resolution = Number(el('density').value);
+      if(sparse&&el('scope').value==='all')throw Error('Sparse preview supports one closed mesh. Use Standard for fusion.');
+      const density=el('density');
+      density.querySelector('option[value="auto"]').disabled=!sparse;
+      if(!sparse&&density.value==='auto')density.value='24';
+      const auto=sparse&&density.value==='auto',resolution=auto?'auto':Number(density.value);
       const budget = el('budget').valueAsNumber;
-      const job = view.captureRemesh(el('scope').value === 'all');
-      const plan = planRemesh(job.parts,resolution,budget);
+      const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
+      const adaptiveDensity=sparse&&el('adaptive').checked,localShells=sparse&&el('local-shells').checked;
+      const mixedCells=sparse&&el('mixed-cells').checked,hierarchicalField=sparse&&el('hierarchical').checked;
+      if(hierarchicalField&&(adaptiveDensity||el('parallel').checked))
+        throw Error('Hierarchical sampling cannot combine with flat-detail reduction or parallel signing.');
+      if(mixedCells&&adaptiveDensity)throw Error('Choose mixed-size cells or flat-detail reduction, not both.');
+      const plan = planRemesh(job.parts,auto?16:resolution,budget,{estimateScanlines:!sparse});
       el('name').textContent = view.selectedObject.name || 'Selected mesh';
-      el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      const grid=hierarchicalField&&localShells?'Sample each separated solid independently, using fine samples only near its surface.':hierarchicalField?(mixedCells?'Sample the surface adaptively, then coarsen supported flat patches.':'Check coarse blocks first; use fine cells only near the surface.'):mixedCells&&localShells?'Each separate solid gets its own grid, with larger cells on flat patches.':mixedCells?'Flat patches may use 2× cells; curved areas stay at the chosen density.':localShells?'One grid per solid (2–8 well-separated solids in one mesh).':auto?'Try 40, 24, then 16 cells. Keep the first grid that fits.':`Voxel ${plan.voxel.toPrecision(3)} local units. Box estimate ≈ ${plan.estimate} triangles.`;
+      el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
-      return {job,resolution,budget,preserve:el('volume').checked};
+      return {job,resolution,budget,method,preserve:el('volume').checked,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField,parallel:sparse&&el('parallel').checked};
     } catch(error) { report(error.message,true); }
   }
   function fail(message) {
@@ -40,6 +64,13 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   }
   el('open').onclick = () => {
     el('scope').value = 'one';
+    el('method').value = 'standard';
+    el('parallel').checked = false;
+    el('sign-mode').value='winding';
+    el('adaptive').checked=false;
+    el('local-shells').checked=false;
+    el('mixed-cells').checked=false;
+    el('hierarchical').checked=false;
     dialog.showModal();
     prepare();
   };
@@ -50,25 +81,82 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   el('preview').onclick = () => {
     const request = prepare();
     if (!request) return;
-    const {job,resolution,budget,preserve} = request;
+    const {job,resolution,budget,preserve,method,parallel,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField}=request;
     try {
       const task = new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
       worker = task;
       el('preview').disabled = true;
       report('Building surface… Cancel to stop.');
-      timer = setTimeout(() => fail('Timed out. Try a coarser grid.'),30000);
+      timer = setTimeout(() => { if(worker===task)fail('Timed out. Try a coarser grid.'); },30000);
       task.onerror = () => { if (worker===task) fail('Worker failed. Try a smaller mesh.'); };
+      task.addEventListener('messageerror', () => { if(worker===task)fail('Remesh worker data could not be read.'); });
       task.onmessage = ({data}) => {
         if (worker!==task) return;
+        if (!data||typeof data!=='object')return fail('Remesh worker data could not be read.');
         if (data.error) return fail(data.error);
+        if(Number.isInteger(data.signCancel)){
+          signing.get(data.signCancel)?.terminate();signing.delete(data.signCancel);
+          return;
+        }
+        if(data.signRequest){
+          const {id,blocks,triangles,settings}=data.signRequest;
+          const send=(reply,transfer=[])=>{if(worker===task)task.postMessage({signReply:{id,...reply}},transfer);};
+          if(!parallel||signing.size>=2){send({error:'Parallel signing is unavailable.'});return;}
+          let signer;
+          try{
+            signer=new Worker(new URL('./sparse-sign-worker.mjs',import.meta.url),{type:'module'});
+            signing.set(id,signer);
+            const done=(reply,transfer)=>{
+              if(worker!==task||signing.get(id)!==signer)return;
+              signing.delete(id);signer.terminate();send(reply,transfer);
+            };
+            signer.onmessage=({data:reply})=>done(reply,reply.blocks?.map(block=>block.values.buffer));
+            signer.onerror=()=>done({error:'Sparse sign worker failed.'});
+            signer.onmessageerror=()=>done({error:'Sparse sign worker data could not be read.'});
+            signer.postMessage({blocks,triangles,settings},[triangles.buffer,...blocks.map(block=>block.values.buffer)]);
+          }catch(error){
+            if(signer){signing.delete(id);signer.terminate();}
+            send({error:error.message});
+          }
+          return;
+        }
+        if(data.progress){
+          const {stage,resolution,completed,total,shell,shellCount,visited,processedCells,totalCells}=data.progress;
+          const label={sample:'Sampling triangles',sign:'Classifying sparse blocks',surface:'Building surface',attributes:'Projecting attributes'}[stage];
+          const detail=Number.isInteger(visited)?visited.toLocaleString()+' blocks checked':
+            Number.isInteger(processedCells)?processedCells.toLocaleString()+'/'+totalCells.toLocaleString()+' grid cells processed':completed+'/'+total;
+          if(label)report(`${label} · ${resolution} cells · ${shell?`shell ${shell}/${shellCount} · `:''}${detail}`);
+          return;
+        }
         stop();
         pending = {job,result:data};
         el('preview').hidden = true;
         el('apply').hidden = false;
         const change = Math.round(10000*(data.volume/data.originalVolume-1))/100;
-        report(`Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles · volume change ${change.toFixed(2)}%`);
+        const parallelLabel=data.signMode==='scanline'?' · Scanline signing'+(data.scanAxis?' ('+data.scanAxis.toUpperCase()+')':'')+(data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':''):data.signingWorkers===2?' · 2 signing workers':data.parallelFallback?' · serial fallback':'';
+        if(data.parallelFallbackReason)console.info('Sparse parallel signing:',data.parallelFallbackReason);
+        const gridLabel=data.sharedShellCount?` · ${data.sharedShellCount} solids on one grid`:data.shellVoxels?` · ${data.shellVoxels.length} separate grids (voxel sizes: ${data.shellVoxels.map(v=>v.toPrecision(3)).join(', ')})`:'';
+        const fieldLabel=data.hierarchicalStats?` · Hierarchical field: ${data.hierarchicalStats.samples} signed samples`+
+          (data.hierarchicalStats.analyticSamples?` (${data.hierarchicalStats.analyticSamples} from certified planes)`:'')+
+          (data.hierarchicalStats.compactedBlocks?` · ${data.hierarchicalStats.compactedBlocks} compact field blocks`:''):'';
+        const mixedLabel=data.mixedCells?` · ${data.mixedCells.coarseCells} coarse cells · ${data.mixedCells.fineCells} fine cells`:'';
+        const boundaryLabel=data.mixedCells?.protectedCells?' · '+data.mixedCells.protectedCells+' kept near attribute boundaries':'';
+        const reduced=data.rawTriangles>data.indices.length/3?` · reduced from ${data.rawTriangles} triangles · sampled deviation ${data.sampleDeviation.toPrecision(2)} before volume scaling`:'';
+        const uvRetry=data.poleUvFallback||data.wrappedUvFallback?' · Used regular surface cells to prevent flattened UVs.':data.uvBudgetRetried?' · Used a '+data.uvBudgetRetried+'-triangle target to avoid collapsed UVs.':'';
+        const uvNotice=data.wrappedUvSeams
+          ? ' · Wrapped UV seams detected. '+(data.wrappedUvCollapsedFaces>0
+            ? `${data.wrappedUvCollapsedFaces} ${data.wrappedUvCollapsedFaces===1?'face has':'faces have'} flattened UVs and may smear the texture. ` : '')+(data.wrappedUvStretchFaces>0
+            ? data.wrappedUvStretchFaces+' faces span over half a UV unit. ' : '')+(data.mixedCells
+            ? 'Mixed cells can shift textures; compare with Mixed-size surface cells off.'
+            : adaptiveDensity?'Detail reduction can shift the seam; check the texture before applying.'
+              :'Check texture alignment before applying.')
+          : '';
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+boundaryLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvRetry}${uvNotice}`);
       };
-      task.postMessage({parts:job.parts,resolution,budget,preserve});
+      // The preview snapshots own these arrays. Apply checks the live geometry versions,
+      // while retaining the attribute snapshots to detect in-place paint and UV changes.
+      const transfer=job.parts.flatMap(part=>[part.positions.buffer,part.indices.buffer]);
+      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField},transfer);
     } catch(error) { fail(error.message); }
   };
   el('apply').onclick = async () => {

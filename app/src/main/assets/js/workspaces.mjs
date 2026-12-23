@@ -4,7 +4,7 @@ const help={
   all:'Choose a workspace to narrow the tools. Find takes you to a control without running it.',
   model:'Select an object or mesh components, then transform or add modifiers.',
   sculpt:'Select a static mesh, enter Sculpt Mode and use two fingers to navigate.',
-  uv:'Edit texture to unwrap a mesh. Mark seams before packing islands.',
+  uv:'UV tools unwrap any model or rig in one tap. Edit texture marks seams and paints static meshes.',
   paint:'Edit texture, choose a layer and paint on the surface or UV map.',
   rig:'Select a mesh, choose a skeleton and bind it before painting weights.',
   animate:'Select a mesh or bone and record keyframes at different times.',
@@ -23,13 +23,14 @@ export function bindWorkspaces(view,notify) {
     };
   }
   const panels=[
-    ['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
+    ['#surface',['model']],['#library',['model','paint','render']],['#landscape',['model']],['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
     ['[aria-label="Retopology"]',['model','sculpt']],
     ['[aria-label="Sculpting tools"]',['sculpt']],
+    ['#uv-tools',['paint','uv']],
     ['[aria-label="UV and texture paint"]',['paint','uv']],
     ['.material-panel',['paint','render']],['.rigging-panel',['rig','animate']],
     ['#facial',['animate','rig']],['.animation-panel',['animate']],
-    ['#studio',['render','paint']],['#performance',['render']]
+    ['#effects',['render']],['#studio',['render','paint']],['#performance',['render']]
   ].map(([selector,modes])=>[document.querySelector(selector),modes]);
   for(const [panel] of panels) {
     if(panel.matches('details')) continue;

@@ -93,9 +93,6 @@ export function starter(kind,percent){
     throw Error('Choose an R15 starter and scale from 85 to 125%.');
   const tall=kind==='Summit',leg=tall?1.24:1,w=tall?.9:1;
   const palette=(tall?[0x704ab8,0xffb647,0x211e40,0xffeed0]:[0x158c94,0xf27539,0x14283f,0x91ffea]).map(x=>new T.Color(x));
-  const root=new T.Scene(),rig=new T.Group();
-  root.userData.r15Percent=percent;
-  root.name=kind;rig.name='Skeleton';root.add(rig);
   const vec=(...xyz)=>new T.Vector3(...xyz).multiplyScalar(stud*percent/100);
   const layout={
     LowerTorso:[[0,0,0],[1.6*w,.66,.91],[0,0,0]],
@@ -111,8 +108,19 @@ export function starter(kind,percent){
     layout[side+'LowerLeg']=[[hip,-.26-1.58*leg,0],[.75*w,1.05*leg,.8],[hip,-.26-1.07*leg,0]];
     layout[side+'Foot']=[[hip,-.43-2.08*leg,.16],[.8*w,.48,1.16],[hip,-.26-2.08*leg,0]];
   }
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.51});
+  material.name=kind+' enamel';
+  return assemble({name:kind,percent,material,pivots:Object.fromEntries(parts.map(name=>[name,layout[name][2]])),
+    geometry:(name,index)=>shell(name,vec(...layout[name][0]),vec(...layout[name][1]),index,palette)});
+}
+
+// Rigid parts on one shared R15 skeleton. Pivots are in studs, geometry in meters at the bind pose.
+export function assemble({name:title,percent,material,pivots,geometry}){
+  const root=new T.Scene(),rig=new T.Group();
+  root.userData.r15Percent=percent;
+  root.name=title;rig.name='Skeleton';root.add(rig);
   const bones=[],byName=new Map(),definitions=[];
-  const pivot=name=>vec(...(layout[name]?.[2]??[0,0,0]));
+  const pivot=name=>new T.Vector3(...(pivots[name]??[0,0,0])).multiplyScalar(stud*percent/100);
   for(const [name,parentId] of Object.entries(parents)){
     const b=new T.Bone();
     b.name=b.userData.scultaBoneId=name;
@@ -123,12 +131,8 @@ export function starter(kind,percent){
   }
   root.updateMatrixWorld(true);
   const skeleton=new T.Skeleton(bones);
-  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.51});
-  mat.name=kind+' enamel';
   for(const name of parts){
-    const [center,size]=layout[name];
-    const g=shell(name,vec(...center),vec(...size),bones.indexOf(byName.get(name)),palette);
-    const m=new T.SkinnedMesh(g,mat);
+    const m=new T.SkinnedMesh(geometry(name,bones.indexOf(byName.get(name))),material);
     m.name=name+'_Geo';
     if(name==='LowerTorso') m.userData.scultaAnimationId='r15-body';
     root.add(m);m.bind(skeleton,new T.Matrix4());
@@ -245,11 +249,37 @@ export function inspectR15(root){
     if(name.includes('Grip')&&Math.abs(new T.Vector3(0,1,0).transformDirection(rest).y)>.01)
       fail(name+' grip must be perpendicular to the arm');
   }
+  let outerCages=0;
+  for(const [name,m] of meshes){
+    if(!/_OuterCage$/i.test(name)) continue;
+    outerCages++;
+    const {position,uv}=m.geometry.attributes;
+    if(!position?.count||position.itemSize!==3){fail(name+' missing cage vertices');continue;}
+    if(!uv||uv.itemSize!==2||uv.count!==position.count) fail(name+' missing or mismatched UVs');
+    for(let i=0;i<position.count;i++){
+      if(![position.getX(i),position.getY(i),position.getZ(i)].every(Number.isFinite)) fail(name+' invalid vertex');
+      if(uv&&(!Number.isFinite(uv.getX(i))||!Number.isFinite(uv.getY(i)))) fail(name+' invalid UV');
+    }
+    const index=m.geometry.index;
+    if((index?.count??position.count)%3||index?.count===0) fail(name+' incomplete triangles');
+    if(index) for(let i=0;i<index.count;i++){
+      const v=index.getX(i);
+      if(!Number.isInteger(v)||v<0||v>=position.count){fail(name+' invalid vertex index');break;}
+    }
+  }
   const head=meshes.get('Head_Geo');
   const missing=required.filter(key=>{
     const i=head?.morphTargetDictionary?.[key];
     const target=head?.geometry.morphAttributes.position?.[i];
-    return !Number.isInteger(i)||!target||target.count!==head.geometry.attributes.position?.count;
+    const base=head?.geometry.attributes.position;
+    if(!Number.isInteger(i)||!target||target.itemSize!==3||target.count!==base?.count) return true;
+    let moved=false;
+    for(let v=0;v<target.count;v++) for(let c=0;c<3;c++){
+      const delta=target.getComponent(v,c)-(head.geometry.morphTargetsRelative?0:base.getComponent(v,c));
+      if(!Number.isFinite(delta)) return true;
+      if(Math.abs(delta)>1e-7) moved=true;
+    }
+    return !moved;
   });
-  return {parts:found,attachments,height:total.getSize(new T.Vector3()).y/stud,errors:[...errors],missing};
+  return {parts:found,attachments,outerCages,height:total.getSize(new T.Vector3()).y/stud,errors:[...errors],missing};
 }

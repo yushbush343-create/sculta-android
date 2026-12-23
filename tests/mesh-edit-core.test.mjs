@@ -199,3 +199,13 @@ test('extrude, inset and bevel provide UVs for new vertices',()=>{
     assert.ok(result.uv.every(Number.isFinite));
   }
 });
+
+test('edge table keeps first-seen order across multi-digit vertex IDs and index strings',()=>{
+ const p=new Float32Array(16*3);
+ const t=buildMeshTopology(p,['1','12','3','12','1','15','3','12','14']);
+ assert.deepEqual(t.faceEdges,[[0,1,2],[0,3,4],[1,5,6]]);
+ assert.deepEqual(t.edges.map(({a,b,faces})=>[a,b,faces]),[
+  [1,12,[0,1]],[3,12,[0,2]],[1,3,[0]],[1,15,[1]],[12,15,[1]],[12,14,[2]],[3,14,[2]]
+ ]);
+ assert.throws(()=>buildMeshTopology(p,[1,12,12]),/three distinct vertices/);
+});

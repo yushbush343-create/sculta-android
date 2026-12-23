@@ -19,3 +19,5 @@ Use this workflow for Android changes and coordinated work in the Sculta Rust ch
 ## Handover
 
 Update the roadmap and device checklist. Use Humanizer for clear documentation and Caveman for concise updates without dropping technical facts. Report changes, bugs, commit, APK, patch, verification evidence, limitations and next phase. No external publishing, messaging or merging without user authorization.
+
+After each development batch, commit the project changes, push to GitHub and verify the remote commit. Use a feature branch unless the user requests a merge to main. Exclude local tools, generated dependencies and signing material.

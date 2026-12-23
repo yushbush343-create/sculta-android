@@ -54,11 +54,30 @@ export function saveRegions(g) {
   return {version:1,ids:bytesToBase64(s.ids),selected:s.selected,hidden:[...s.hidden],only:s.only};
 }
 
+// History lives in this editor session. Share immutable face labels across
+// visibility/selection edits; project serialization still uses saveRegions.
+export function captureRegionHistory(g){
+  const state=regions.get(g);
+  if(!state)return;
+  return {ids:state.ids,selected:state.selected,hidden:new Set(state.hidden),only:state.only};
+}
+export function restoreRegionHistory(g,state){
+  if(!state)return clearRegions(g);
+  if(!(state.ids instanceof Uint8Array)||state.ids.length!==g.index?.count/3||
+     !state.ids.includes(state.selected))throw Error('Face set history no longer matches this topology.');
+  clearRegions(g);
+  regions.set(g,{...state,hidden:new Set(state.hidden)});
+}
+
 export function clearRegions(g) {
   const preview=previews.get(g);
   if(preview) {
-    preview.surface.dispose();
-    preview.highlight.geometry.dispose();
+    // The preview owns its indices, not the source vertex buffers. Don't
+    // force those shared attributes to be uploaded again on every selection.
+    for(const cached of [preview.surface,preview.highlight.geometry])if(cached){
+      for(const name of Object.keys(cached.attributes))cached.deleteAttribute(name);
+      cached.dispose();
+    }
     preview.highlight.material.dispose();
     previews.delete(g);
   }
@@ -116,7 +135,7 @@ export function changeRegion(g,operation,mask,value) {
   if(operation==='remove') return clearRegions(g);
   const old=regions.get(g);
   if(!old && operation!=='create') throw Error('Create a face set first.');
-  const ids=old?.ids.slice() || new Uint8Array(g.index.count/3);
+  const ids=old?(operation==='create'?old.ids.slice():old.ids):new Uint8Array(g.index.count/3);
   let selected=old?.selected, only=old?.only || false;
   const hidden=new Set(old?.hidden);
   if(operation==='create') {
@@ -164,17 +183,29 @@ export function inheritRegions(source,target) {
 
 function previewFor(g,state) {
   if(previews.has(g)) return previews.get(g);
-  const visible=[],selected=[];
-  g.index.array.forEach((v,i)=>{
+  const indices=g.index.array,filtered=state.hidden.size>0,visible=filtered?[]:null,selected=[];
+  const offsets=filtered?new Uint32Array(indices.length+1):null;
+  const start=g.drawRange.start,end=start+g.drawRange.count;
+  for(let i=0;i<indices.length;i++){
     const id=state.ids[Math.floor(i/3)];
-    if(!state.hidden.has(id)) {
-      visible.push(v);
-      if(id===state.selected) selected.push(v);
+    if(!state.hidden.has(id)){
+      visible?.push(indices[i]);
+      if(id===state.selected&&i>=start&&i<end)selected.push(indices[i]);
     }
-  });
-  const surface=new T.BufferGeometry();
-  for(const [name,attr] of Object.entries(g.attributes)) surface.setAttribute(name,attr);
-  surface.setIndex(visible);
+    if(offsets)offsets[i+1]=visible.length;
+  }
+  let surface=null;
+  if(filtered){
+    surface=new T.BufferGeometry();
+    for(const [name,attr] of Object.entries(g.attributes))surface.setAttribute(name,attr);
+    surface.setIndex(visible);
+    const at=index=>offsets[Math.max(0,Math.min(indices.length,index))];
+    for(const group of g.groups){
+      const first=at(group.start),last=at(group.start+group.count);
+      if(last>first)surface.addGroup(first,last-first,group.materialIndex);
+    }
+    surface.setDrawRange(at(start),Math.max(0,at(end)-at(start)));
+  }
   const patch=new T.BufferGeometry();
   patch.setAttribute('position',g.attributes.position);
   patch.setIndex(selected);
@@ -187,23 +218,30 @@ function previewFor(g,state) {
   return preview;
 }
 
-// Use display-only indices during this synchronous frame. Exports and picking
-// always see the original triangle order and the complete surface.
+// Use display-only indices when hiding sets. The original groups, indices
+// and draw range remain authoritative for exports, editing and picking.
 export function renderRegion(mesh,draw,overlay) {
-  const g=mesh?.geometry, state=regions.get(g);
+  const g=mesh?.geometry,state=regions.get(g);
   if(!state) return draw();
-  const {surface,highlight}=previewFor(g,state);
-  surface.boundingSphere=g.boundingSphere;
-  const maskIndex=overlay?.geometry.index;
+  const {surface,highlight}=previewFor(g,state),mask=overlay?.geometry;
+  const maskIndex=surface&&mask?.index,range=surface&&mask?{...mask.drawRange}:null;
   try {
-    mesh.geometry=surface;
-    if(overlay) overlay.geometry.setIndex(surface.index);
+    if(surface){
+      surface.boundingSphere=g.boundingSphere;
+      mesh.geometry=surface;
+      if(mask){
+        mask.setIndex(surface.index);
+        mask.setDrawRange(surface.drawRange.start,surface.drawRange.count);
+      }
+    }
     mesh.add(highlight);
     return draw();
   } finally {
     mesh.remove(highlight);
-    mesh.geometry=g;
-    if(overlay) overlay.geometry.setIndex(maskIndex);
+    if(surface){
+      mesh.geometry=g;
+      if(mask){mask.setIndex(maskIndex);mask.setDrawRange(range.start,range.count);}
+    }
   }
 }
 

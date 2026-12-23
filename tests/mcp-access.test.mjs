@@ -43,3 +43,30 @@ test('invalid arguments and concurrent calls cannot edit',async()=>{
  await assert.rejects(pending,/changed/);
  assert.equal(state.count,0);
 });
+test('transform sequence previews, denial, rollback on partial failure and successful undo',async()=>{
+ let value=0,approve=false,fail=true;
+ const access=createAccess({mode:()=>'review',target:()=>'mesh',review:async()=>approve,
+ snapshot:async()=>value,restore:async v=>value=v,changed:()=>{},
+ run:async(name,args)=>{assert.equal(name,'sculta_transform');value+=args.x;if(fail&&value>1) throw Error('blocked');}});
+ const input={steps:JSON.stringify([{operation:'move',x:1,y:0,z:0},{operation:'move',x:2,y:0,z:0}])};
+ await access.call('sculta_sequence',{...input,previewOnly:true});
+ await assert.rejects(access.call('sculta_sequence',input),/declined/);
+ approve=true;
+ await assert.rejects(access.call('sculta_sequence',input),/blocked/);
+ assert.equal(value,0);
+ fail=false;
+ await access.call('sculta_sequence',input);
+ assert.equal(value,3);
+ await access.call('sculta_rollback');
+ assert.equal(value,0);
+ await assert.rejects(access.call('sculta_sequence',{steps:'[{}]'}));
+});
+test('revoking access during a sequence cancels remaining transforms and restores the snapshot',async()=>{
+ let calls=0,restored=false;
+ const access=createAccess({mode:()=>'review',target:()=>'mesh',review:async()=>true,
+ snapshot:async()=>1,restore:async()=>{restored=true;},changed:()=>{},
+ run:async()=>{calls++;access.revoke();}});
+ await assert.rejects(access.call('sculta_sequence',{steps:JSON.stringify([args,args])}),/cancelled/);
+ assert.equal(calls,1);
+ assert.equal(restored,true);
+});

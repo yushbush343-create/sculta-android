@@ -1,7 +1,7 @@
 # Sculta Android — Master Development Roadmap
 
-**Status:** Phase 40 release preparation merged. [Phases 41–80](#planned-phases-4180) are planned, starting with the Android stability audit. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
-**Branch:** `main`
+**Status:** Phase 40 release preparation merged. [Phases 41–50](#planned-phases-4180) have Cloud-tested changes on the feature branch. Phases 51–60 have tested logic modules on branch `51-60`, not yet wired into the UI. Phases 61–80 remain planned. Production signing and device acceptance remain open. The Phase 35 Android character exercise remains open. Dynamic topology remains disabled. Relay deployment, physical phone and Studio checks pending.
+**Branch:** `feature/editor-41-50` based on `main`
 **Scope:** Android app, its viewport/editor integration, geometry engine integration, and the character-asset pipeline.  
 **Planning rule:** Complete and verify one phase before starting the next. Do not treat a feature as complete because its UI exists; it must work on-device, survive save/reopen where applicable, and pass the phase acceptance checks.
 
@@ -527,59 +527,243 @@ The split benchmark uses the existing triangle knife on a voxel surface. It excl
 
 ### Planned phases 41–80
 
-All items below are open. Record test evidence and strike through completed work in this tracker. Keep earlier device checks open until verified. Evaluate proposed libraries for licensing, compatibility and performance on the Tecno Spark 10 Pro before adopting them.
+Strikethrough marks completed implementation or test work. Phone acceptance is tracked separately. Record test evidence and strike through completed work in this tracker. Keep earlier device checks open until verified. Evaluate proposed libraries for licensing, compatibility and performance on the Tecno Spark 10 Pro before adopting them.
 
 #### 41–50 · Professional modeling foundation
 
-- [ ] 41. **Android stability and tool audit** — Exercise every workspace, reproduce reported defects and add regression tests. Prioritize mask protection, import failures, undo and recovery after interrupted saves.
-- [ ] 42. **Mesh architecture and quad topology** — Preserve editable quad connectivity through editing, project reload and triangulated export.
-- [ ] 43. **Professional modeling tools** — Add quad loop cuts, edge sliding and multi-face knife strokes with preview and undo.
-- [ ] 44. **High-density sculpting and dynamic topology** — Profile adaptive subdivision and enforce memory limits while preserving masks.
-- [ ] 45. **Sculpt brushes and detailing** — Support custom brush profiles, alpha stamps and pressure curves.
-- [ ] 46. **Automatic retopology** — Generate quad layouts with density controls and inspect edge flow near joints.
-- [ ] 47. **Professional UV editing** — Visualize distortion, adjust seams and pack islands with consistent texel density.
-- [ ] 48. **Advanced texture painting** — Extend layer blending and test high-resolution and tiled texture workflows within device limits.
-- [ ] 49. **Shader nodes and procedural materials** — Build reusable node graphs with previews and project persistence.
-- [ ] 50. **High-quality texture baking** — Bake high-resolution detail onto simplified meshes and inspect seams in an independent viewer.
+Implementation [2c2ea09](https://github.com/yushbush343-create/sculta-android/commit/2c2ea09). See the [workflow guide](../README.md#phases-4150--editing-a-quad-cage-and-baking-a-material). All ten phases still need a physical Android pass.
+
+- [x] 41. ~~Exercise every workspace in Chromium and fix cancelled brush stamps.~~ Undo, project recovery, mask protection and multi-shell import workflows passed.
+  - [ ] Reproduce interrupted Android saves, native picker failures and mask painting on the Tecno. Audit individual controls beyond the automated workflows.
+- [x] 42. ~~Convert a quad cage to a new editable scene, keep triangle pairs through project reload and repeat a ring cut.~~
+  - [ ] Handle arbitrary imported triangle order and preserve quad identity across operations that reorder faces.
+- [x] 43. ~~Quad loop cuts, first-side edge slide, connected multi-face knife, count preview and undo.~~
+  - [ ] Add a geometric preview and freehand knife input. The current knife connects picked edges.
+- [x] 44. ~~Refine selected faces by edge length, sharing splits and interpolating mask and UV data.~~ Cloud Node measured 262 ms for 9,800 to 39,200 triangles with a constant mask. Peak process RSS was about 140 MiB.
+  - [ ] Profile phone memory before enabling stroke-driven dynamic topology. The current operation is explicit and capped at 40,000 triangles and 60,000 vertices.
+- [x] 45. ~~Three device-local brush slots with custom stamps, pressure curves, spacing and rotation.~~
+  - [ ] Verify physical stylus pressure, cancellation and persistence after Android restarts.
+- [x] 46. ~~Generate 40, 160 or 360 quads on suitable convex volumes, paint density bands and inspect joint strain.~~
+  - [ ] Check edge flow and deformation on a real character. Automatic layouts for branching or concave anatomy remain open.
+- [x] 47. ~~Inspect texel density by island, edit seams and balance density before packing.~~
+  - [ ] Measure within-island angle distortion and check curved seams on the phone.
+- [x] 48. ~~Five layer blend modes, quadrant painting and PNG tile export on a single atlas.~~
+  - [ ] Stress 1024 px multilayer painting under device memory pressure. Independent UDIM tiles remain unsupported.
+- [x] 49. ~~Reusable procedural material graphs with rings, numbered mix inputs, preview, presets and project restoration.~~
+  - [ ] Check saved graphs across Android restarts. Graphs generate textures and do not compile arbitrary shader code.
+- [x] 50. ~~Transfer high-poly detail, bake up to 1024 px, supersample up to 512 px and export valid tangent frames for the regression mesh.~~ Blender 4.3.2 verified 720 seam and padding samples on the box. Khronos GLB validation returned zero warnings and errors.
+  - [ ] Check visible seams on curved assets in an independent viewer and measure Android bake time, cancellation and memory.
+
+**Cloud checks** — 287 JavaScript/WASM tests, 458 Rust tests, four Android unit tests and 29 browser workflows passed. Eight affected workflows passed again after export and cage changes. Debug and release builds passed. The debug APK signature and 82 packaged assets were verified. No physical device was connected.
 
 #### 51–60 · Professional character creation
 
-- [ ] 51. **Human anatomy** — Improve base meshes, landmarks and proportional controls across body types.
-- [ ] 52. **Facial creation** — Refine facial topology and sculptable features while preserving expressions.
-- [ ] 53. **Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups.
-- [ ] 54. **Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards.
-- [ ] 55. **Clothing and simulation** — Fit garments, adjust fabric behavior and test clipping and self-collision.
-- [ ] 56. **Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding.
-- [ ] 57. **IK/FK and constraints** — Add pose-preserving switches, joint limits and target controls.
-- [ ] 58. **Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses.
-- [ ] 59. **Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing.
-- [ ] 60. **Character production workflow** — Create, rig, animate, save, reopen and export an original character entirely on Android.
+Implementation on branch `51-60`. The ten logic modules are in `app/src/main/assets/js`. The original-character workflow is available in the Animate workspace. Checked sub-items record a verified milestone, not production completion. The open items below still need work or device evidence.
+
+- [ ] 51. **Human anatomy** — Improve base meshes, landmarks and proportional controls across body types. Six body types, seven proportion controls, landmark checks and retargeting (`anatomy.mjs`).
+  - [x] ~~Expose six body presets, exact height and individual proportion controls in Original character.~~ Shoulder, waist, hip, leg, arm and neck sliders reset to preset values. Heels meet the floor, and increasing neck length changes the mesh without changing total height. All six presets still bind at the slider limits.
+  - [x] ~~Keep already-saved character meshes when the generator changes.~~ Reopening uses saved positions and triangles instead of requiring a new generator to reproduce them.
+  - [x] ~~Close the visible shoulder and upper-neck openings on new Original Characters.~~ The shoulder starts inside the torso, and both shoulder bases and the upper neck are capped. Mesh parts are not welded.
+  - [ ] Assess the new proportions on the phone. The existing Scout, Pip and Reef base editor is unchanged.
+- [ ] 52. **Facial creation** — Ship connected facial topology and confirm deformation. Mirrored features, expression rebasing and loop checks are implemented.
+  - [x] ~~Expose the ten face controls for newly created Original Characters and reject face loops with missing or coincident vertices.~~
+  - [x] ~~Give generated characters eye and mouth landmarks for Fit expressions.~~ The touch workflow fits ten shapes without tapping landmarks manually.
+  - [x] ~~Animate eye and mouth details with fitted expressions and preserve their tracks in GLB.~~ The original head plus seven detail meshes carry the edited facial performance after project reopen. Re-fit expressions to upgrade earlier generated heads.
+  - [x] ~~Carry animated facial blend shapes into Binary FBX.~~ The same reopened-project export preserves the 17-bone skin and position shapes on the body and detail meshes. Blender evaluated the blink and open-mouth deformation and matching weights at three frames. Shape normals are not exported.
+  - [x] ~~Refine the procedural head and test actual eye/lip rim edges.~~ A denser tapered head gives the width controls room to deform without folding across the centerline. Rim validation checks the edges of generated triangles. Earlier saved geometry is unchanged.
+  - [x] ~~Fix expression fitting with narrow eyes and keep closed blink layers behind the skin.~~ Left and right closure use measured depth on the deformed local head. Re-fit expressions to update earlier saved morph geometry.
+  - [x] ~~Accept attached eye and lip layers when manually placing landmarks on the selected Original Character.~~ Preserve the generated head-scale hint when refitting narrow eyes.
+  - [x] ~~Keep neutral teeth inside the inner lip rim at extreme mouth widths and lip fullness.~~ New characters get the corrected clearance; existing saved meshes are unchanged.
+  - [x] ~~Connect a deformable mouth opening to the skin surface.~~ On supported face settings, cheek and mouth rim triangles share indices and the AA shape moves the rim. Existing saves retain their original meshes.
+  - [x] ~~Connect the colored lip loops and deformable eyelid rims for supported head settings.~~ Lips carry vertex color on the same indexed skin. Two independent rims close at full blink; eyeball layers, cavity and teeth remain separate by design. Project reopen and GLB/FBX keep the connected deformation.
+  - [ ] Expand stitched coverage at extreme slider combinations. The generator falls back to the legacy face if a stitch would fold, and existing project meshes are not regenerated.
+- [ ] 53. **Character materials** — Develop skin, eye and teeth materials and compare them under multiple lighting setups. Eight skin tones, three-layer eyes, teeth wear and a five-setup comparison (`character-materials.mjs`).
+  - [x] ~~Offer all eight skin tones and five lighting swatches in Original Character.~~
+  - [x] ~~Render sclera, iris, pupil, transparent cornea, lips, mouth interior and teeth as separate head-bound meshes.~~ Iris color is editable; Blender verified facial mesh binding and cornea alpha.
+  - [x] ~~Use the correct linear base color and compare skin diffusion under real studio lights.~~ Studio has a direct-light skin diffusion control for original characters. The setting saves with the project; GLB and FBX keep standard materials.
+  - [x] ~~Refresh skin lighting when an Original Character body is replaced inside the same scene.~~ The live uniform still leaves GLB base colors unchanged.
+  - [x] ~~Use rest-mesh surface thickness to control the live skin preview.~~ Inward rays measure local depth; thinner areas get more light wrap. A cached preview texture leaves the model and material exports untouched.
+  - [ ] Compare spatial scattering against Blender under matched lights. The preview is local and uses rest geometry, not volumetric transport or pose-dependent thickness. The five palette swatches remain CPU approximations.
+- [ ] 54. **Hair grooming** — Edit guides and strand groups and generate mobile-friendly hair cards. Length-preserving guide edits, seeded strands and cards held to a triangle budget (`hair.mjs`).
+  - [x] ~~Expose hair color, length, density and curl, and prevent flat/zero-width cards and collapsed guide edits.~~
+  - [x] ~~Brush pinned-root guides from front or side and export UV-mapped alpha hair cards.~~ Touch drag, saved UVs and embedded FBX texture were verified.
+  - [x] ~~Replace the crown-only roots with scalp-fitted side sweep, brushed back and loose fringe.~~ A textured scalp base fills gaps without adding a material pass. Cards keep stable width orientation, and the whole groom still fits 1,500 triangles. Existing saved hair meshes stay unchanged.
+  - [x] ~~Discard a pending guide preview if hairstyle settings change while it loads.~~ Reopening the preview uses the new style.
+  - [x] ~~Cancel an unfinished hair guide drag when switching guides or changing the front/side view.~~ Earlier guide edits remain in place.
+  - [ ] Measure hair-card overdraw on physical Android.
+- [ ] 55. **Clothing and simulation** — Live fabric and contact behavior is browser-verified; complex contact and physical-device verification remain open.
+  - [x] ~~Rebuild garment collision against the skinned mesh when binding a previously dressed static character. Chromium verified the change from proxy to posed surface before reopening.~~
+  - [x] ~~Fix cloth vertices left inside capsule axes and coincident layers that never separated.~~ Reuse adjacency across simulation iterations. The touch test fitted, previewed and removed an outfit from a generated character.
+  - [x] ~~Use the actual posed skinned triangles for local wardrobe contact within the mesh budget.~~ Larger, invalid or static skins use proxies, and the local projection is not a deep-penetration solver.
+  - [x] ~~Sample wind on each fixed simulation step.~~ Matching 30 Hz and 60 Hz runs on the same body now produce the same drape.
+  - [x] ~~Keep live cloth timing and attachment motion intact when saving a project or exporting GLB.~~ Projects still restore garment settings, not transient simulation state.
+  - [x] ~~Use proxy cloth collision when a posed skin has no usable triangles.~~ Surface collision resumes once a valid pose returns.
+  - [x] ~~Refresh cloth collision after a same-size edit to the triangle index buffer.~~ Invalid replacements fall back safely instead of leaving stale triangles active.
+  - [x] ~~Use all five fabric presets and bounded self-contact in the live cape editor.~~ Named presets change stretch, bend, damping and posed-contact clearance. Old projects keep Legacy behavior. The editor reports when contact uses a simplified proxy.
+  - [x] ~~Catch cape particles crossing thin skinned limbs between fixed-step endpoints.~~ A bounded motion sweep detects an entry face even if the endpoint is already outside again. Near misses are unchanged.
+  - [ ] Validate extreme poses and continuous triangle-level self-contact, including meshes above 12,000 triangles, 18,000 vertices or 128 bones. Measure frame times on physical Android; proxies are still intentional beyond the current budget.
+- [ ] 56. **Automatic rigging** — Infer joint positions, preview the skeleton and allow manual corrections before binding. Silhouette-based joints, mirrored manual moves and binding that refuses an invalid skeleton (`autorig.mjs`).
+  - [x] ~~Show the fitted original-character skeleton before binding, accept mirrored joint corrections, and keep the resulting rig editable after Build and project reopen.~~
+  - [x] ~~Preview and manually correct the fit on selected imported or edited humanoid meshes before binding.~~ Front/side views show mesh vertices and the actual joint positions. A T-pose silhouette fit and an arms-down starting template are available for single Y-up bodies up to 60,000 vertices. Invalid or stale previews cannot bind.
+  - [x] ~~Estimate lowered shoulder, elbow, and wrist positions for separated arms.~~ The editor reports whether it fitted the arms or used the editable fallback; the torso and legs still use the starter template.
+  - [x] ~~Fit lateral and depth pivots of clearly separated legs in the arms-down preview.~~ The preview reports whether it fitted the legs or used the editable fallback. Joint heights retain the starter template.
+  - [x] ~~Show the Original Character skeleton diagram and reject pending previews when the body settings change.~~ Joint corrections require a preview of the current character.
+  - [x] ~~Keep dense toe slices from placing the pelvis and knees near the floor.~~ T-pose fitting searches a plausible pelvis band and falls back on sparse silhouettes. All six Original Character presets place hips and knees at plausible heights; existing saved rigs are unchanged.
+  - [x] ~~Keep the arms-down leg fit centered below the pelvis when hands are asymmetric.~~ The fitter uses pelvis samples instead of the full arm span, preserves editable fallback, and keeps knees aligned in the off-center hand test.
+  - [x] ~~Infer a bend for clearly separated arms that descend from shoulder to elbow to wrist.~~ Two fitted segments must agree at the elbow and improve substantially on a straight fit; both sides must validate.
+  - [ ] Extend arbitrary non-T fitting to crossed, occluded and raised arms. Unclear silhouettes still need an explicit manual correction.
+- [ ] 57. **IK/FK and constraints** — The pole-controlled limb path and multi-joint chain controls are live. Device and broader rig cases are not signed off.
+  - [x] ~~Handle straight chains and targets on existing joints without dividing by zero or stretching links. Keep live segment lengths unchanged during the solve.~~
+  - [x] ~~Restore the existing target/pole controls on generated characters and fix degenerate two-bone solves.~~ Touch switched the generated skeleton between IK and FK.
+  - [x] ~~Drag viewport target and pole handles, cancel drags without moving the pose, and keep rest-axis IK twist limits after project reopen.~~ Verified without placing handle geometry into exported scenes.
+  - [x] ~~Cancel a viewport IK drag when its rig or chain changes before release.~~ A canceled drag does not clear unrelated edits.
+  - [x] ~~Keep hard joint stops when a rest-axis twist limit also applies.~~ Reach can be limited rather than exceeding the configured rotation stop.
+  - [x] ~~Connect the chain solver and rest swing cones to the live limb editor.~~ Select two to six adjacent segments per end bone, key the whole chain and reopen the configuration. Two segments retain pole/twist handling; longer chains use an end target and shared cone.
+  - [ ] Check multi-joint controls and constraints with imported rigs and extended poses on Android. Deliberate reach limits and zero/non-unit-scale rejections remain.
+- [ ] 58. **Weight painting** — Normalize, mirror and smooth influences while previewing difficult poses. Add, subtract and replace brushes, smoothing, mirroring and a stretch and collapse pose report (`weights.mjs`).
+  - [x] ~~Keep weights normalized when the supplied root index is fractional. Reject invalid smoothing factors and iteration counts before editing.~~
+  - [x] ~~Expose the existing heat-map and brush on generated characters and add an exact target-weight brush.~~
+  - [x] ~~Allow an exact 0% brush target and keep skin weights normalized.~~ The editor uses a valid alternate influence for a fully weighted root; an edit that a one-bone rig cannot represent is a no-op.
+  - [x] ~~Preserve the pose while previewing rest-pose weight paint.~~ Leaving the tool restores the prior transforms; export ends the temporary preview rather than saving the rest pose.
+  - [x] ~~Reuse neighbors across smoothing stamps, read normalized packed weights, and skip no-op brush history.~~ The synthetic 40,000-vertex Node benchmark produced identical weights and dropped median warm smoothing time from about 71 ms to 1.7 ms per stamp. It does not measure raycasting, rendering, or Android performance.
+  - [x] ~~Use the same fallback bone selection in dense and live weight painting.~~ A full subtract transfers weight to a valid alternate bone and no-op vertices are not counted.
+  - [ ] Check stroke performance and heat-map cost on dense meshes on Android.
+- [ ] 59. **Animation and blending** — Add Bézier editing, clip blending and nonlinear sequencing. Bézier handles, masked pose blending and layered strips with speed, repeat and fades (`animation-editor.mjs`).
+  - [x] ~~Populate the strip source picker on activation. Both the strip picker and the motion track picker now have same-event regression checks.~~
+  - [x] ~~Preserve editable curves in playback and bake the same motion into the original-character export.~~ Sampling keeps authored keys, and held segments switch on the exact next key.
+  - [x] ~~Edit and persist outgoing Bézier handles for native object/bone keys in the Dope sheet; bake the same curve on export.~~ Capturing an original character’s motion also finds its imported wave.
+  - [x] ~~Compose strips on screen with overlap, speed, repeat, fades, weight and masks without replacing the sources.~~ The baked clip saves, reopens, and exports to GLB.
+  - [x] ~~Persist editable strip recipes alongside baked clips.~~ Mixed native and imported source snapshots, timing, weight and masks restore in the composer. Rebaking makes an additional clip; project-only snapshots stay out of standalone exports.
+  - [x] ~~Edit imported cubic-spline tangents and keep the same spline through save, reopen, and GLB export.~~ The Dope sheet edits incoming and outgoing slopes per component, previews the updated curve, and supports undo. Key times, values, and other components are unchanged.
+  - [x] ~~Keep shifted and retimed stepped keys from baking the previous pose at their boundary.~~ Continuous and cubic sources keep their existing sampling path.
+  - [x] ~~Use adjacent representable export times for hold boundaries.~~ Closely spaced stepped keys no longer blur together because of a fixed bake guard interval.
+  - [x] ~~Keep native linear, stepped, and Bézier export times unique when two project keys round to the same Float32 time.~~ Export uses the later authored key without rewriting the editable project.
+  - [ ] Validate longer, nested and repeated animation workflows against the capability gates. The current sequence caps are intentional until load testing supports a change.
+- [ ] 60. **Character production workflow** — Create, rig, animate, save, reopen and export an original character. Phone-size Chromium passes the flow; the Android and Studio acceptance gates are still open.
+  - [x] ~~Retain manually corrected bind poses on reopen and preserve skin, rig and curve motion in Binary FBX.~~ Imported the reopened export in Blender; confirmed 17 bones and weight groups, hair parented to the head and the eased wave. Static ASCII FBX is unchanged.
+  - [x] ~~Keep character export key times unique at Float32 precision.~~ An authored pose wins if it shares a timestamp with an automatic sample.
+  - [x] ~~Save and reopen texture-heavy imported character projects without exhausting the validation stack.~~ The embedded scene keeps the existing size and padding rules. The regression covers the full 12 MiB embedded scene limit.
+  - [x] ~~Remove the dope-sheet and weight-paint disclosure races in the full character flow.~~ Opening the dope sheet exposes its tracks in the same event turn. Closing the weights panel releases the temporary pose before Wardrobe can be used.
+  - [ ] Repeat using the real Android file picker and WebView on the Tecno. Studio import remains unverified. Use a separate QA install when signer compatibility with the existing app is unknown. No GitHub Actions run on this branch was triggered; the APK workflow can run manually.
+
+**Cloud checks** — With the matching WASM and vendor assets present, `npm run check` passed all 390 tests. The 390 × 844 Chromium touch workflow passed create, cancel, playback, save, reopen and animated FBX export. Blender 4.3.2 independently imported that FBX and verified the arm at three frames. No Android build or phone test was run for this batch.
+
+
+**51–60 regression audit**
+
+- [x] ~~Close the exposed crown, hand ends, heels and toes on new original characters.~~ Older projects keep their saved triangles and weights.
+- [x] ~~Preserve skin weights when mirroring a vertex on the centerline.~~ Reject invalid brush coordinates; bind unweighted vertices to the root on conversion instead of collapsing them.
+- [x] ~~Fix fractional-repeat endpoints, zero-weight and fully faded strips, and non-finite timeline inputs.~~ Binary FBX keeps one key per FBX tick, even when authored keys and frame samples coincide.
+- [x] ~~Re-run the original-character touch/export workflow and the regression suite.~~ All 398 checks passed. Six previously saved body presets reopened without changing their geometry or weights. Blender opened the touch export with 17 bones, 17 skin groups, and matching wave poses. No physical Android or Roblox Studio testing in this batch.
+
+
+**51–60 gap pass** — Checked the existing implementation and editor path for each phase. The 390 × 844 touch flow verified creation, appearance controls, mirrored pre-bind correction, editable rig, IK/FK, weight heat map, cloth preview, animated FBX, an authored Bézier key after reopening, and rebuilding from the generated GLB. The reopened GLB timeline kept the eased midpoint. Blender imported the animated FBX with 17 bones, 17 weight groups, head-parented hair, and matching wave poses. All 408 JS/WASM tests passed. No Android APK, physical device checks, or Roblox Studio import were performed.
+
+
+**51–60 remaining editor pass** — Full npm run check: 418 JS/WASM tests passed. Three Chromium touch workflows exercised a brushed groom, pre-bind correction, landmark-fitted expression setup, editable rig and weight view, a skinned cape, native Bézier keys, direct IK handle dragging/cancellation, saved twist limits, and non-destructive strip composition. Blender verified the reopened character FBX (17 bones and groups, matching wave, seven head-bound facial parts, cornea transparency, and embedded hair texture). Sequence save/reopen and GLB export passed separately. No Android APK, physical-device performance or Roblox Studio import checked.
+
+**51–60 follow-up fixes** — 425 JS/WASM checks. Five phone-size Chromium touch tests covered the imported arms-down rig, fitted facial keys, editable sequence reopen and rebake, IK drag/cancel, and the original character save/reopen/export pipeline. Blender verified the reopened character’s skeleton, skin, eased wave, seven head-bound facial layers, cornea transparency, and embedded hair texture. No APK build, Tecno test, or Roblox Studio import was performed.
+
+**51–60 curve, rig and export checks** — Imported cubic tangents survived a phone-sized touch edit, undo, save/reopen, and exact GLB data check. The arms-down preview fitted an imported body and kept corrected joints after reopening. A Binary FBX exported from the touch workflow opened in Blender with animated facial shapes and the 17-bone skin. No Android APK, physical Android test, or Roblox Studio import was run.
+
+**51–60 head, skin and drape audit** — 437 JS/WASM checks passed. Actual Studio PNGs verified the skin control changes lighting without changing GLB base colors and restores after reopening. The new face geometry keeps animated expressions in both GLB and Binary FBX; Blender verified the latter. No Android APK, physical Android profiling, or Roblox Studio import was performed.
+
+**51–60 hair, blink, and stance audit** — 441 JS/WASM checks. Phone-sized Chromium reopened and rendered all three hairstyles with distinct geometry and saved UVs. Extreme narrow-eye expressions were fitted, keyed, saved, reopened and exported; Blender independently opened the Binary FBX. The imported arms-down rig round-trip retained edited joints. No Android APK, on-device performance test or Roblox Studio import in this batch.
+
+**51–60 cloth, IK, and weights audit** — All 445 JS/WASM checks passed. Phone-sized Chromium exercised appearance, rig controls, the weight brush, cloth playback and project reopen, and animation/export. Physical Android testing, a new APK and Roblox Studio import were not performed.
+
+**51–60 preview and timing audit** — 446 JS/WASM checks. Phone-sized Chromium tested hairstyle and skeleton changes during the first preview load, joint correction, project reopen and strip composition. Blender checked the reopened workflow’s animated FBX. No new APK, physical Android test or Roblox Studio import.
+
+**51–60 lower-body, weight paint, and cloth audit** — 448 JS/WASM checks passed. Phone-sized Chromium verified joint placement, paint/pose return, posed export, outfit save/reopen, and import/custom-rig correction. Blender opened the animated FBX. No Android APK, on-device profiling, or Roblox Studio import was tested.
+
+**51–60 brush, lighting, and close-key audit** — 453 JS/WASM checks. Phone-sized Chromium tested weight painting, undo and posed export, Studio skin lighting, and strip composition and reopen. Blender opened the animated FBX. No new Android APK, on-device profiling, or Roblox Studio import.
+
+**51–60 guide, joint stop, and export timing audit** — 455 JS/WASM checks passed. Phone-sized Chromium covered the interrupted hair drag, joint handles, project reopen, and posed export; Blender imported the animated FBX. No new APK, physical Android test or Roblox Studio import.
+
+**51–60 landmark, cloth topology, and native timing audit** — 458 JS/WASM checks passed. Phone-sized Chromium checked expression fitting and project/export, wardrobe playback and reopen, and the original-character workflow. Blender validated animated face exports. No APK build, physical Android test, or Roblox Studio import.
+
+**51–60 textured character save audit** — All 460 JS/WASM checks passed. Phone-sized Chromium saved and reopened the 53-bone Rafi fixture with eight mesh parts, nine embedded images and its 159-channel pose clip. Blender 4.3.2 compared the re-exported GLB against the source: evaluated vertex positions agreed within 0.000001 scene units at four sampled frames. The extra browser checks covered facial keys, skin lighting, grooming, cloth, custom rigging, IK/FK, strip composition and cubic motion. The separate Original Character workflow still created a rig, edited and reopened its motion, and exported a 17-bone animated Binary FBX that played correctly in Blender 4.3.2. No Android APK or physical phone/Studio test was run.
+
+**51–60 skin, face and rig audit** — All 463 JS/WASM checks passed. Phone-sized Chromium verified actual Studio shading at the same camera and lights, saved/reopened the setting, and checked that the GLB base color and vertex attributes stayed standard. The thin/thick test uses equal-height blocks with different depths; an open surface does not gain diffusion. The neutral lip rim and off-center hand cases have repeatable regression fixtures, alongside the face and custom-rig touch workflows. Blender 4.3.2 verified sampled expression weights and the 17-bone skin in the exported FBX. Live Android performance, production face topology and arbitrary pose inference remain open.
+
+**51–60 audit follow-up** — 468 JS/WASM checks, three repeated phone-size character workflow passes, plus targeted wardrobe, multi-joint IK and facial export checks. Blender 4.3.2 read the animated character and facial FBX outputs. These are local browser and Blender results, not Android, Roblox Studio or GitHub Actions results.
+
+**51–60 connected-face, cloth and bent-arm audit** — 471 JS/WASM checks passed. Browser tests exercised dense bent-arm fitting, facial project reopen, and the full character workflow. Blender 4.3.2 verified the animated character and facial FBX exports. The cloth sweep regression uses a synthetic skinned limb. Physical Android performance, real file picker and Roblox Studio import remain separate acceptance checks.
+
+**51–60 Android QA build** — Source commit `2d151409ea1683b32482ff785be9d5536fdf06b3`; built locally with Gradle 8.9 and SDK Build Tools 35.0.0. Four Android JVM unit tests passed; the signed APK launcher manifest and all 107 bundled assets were verified. The QA application ID is `dev.sculta.mobile.qa5160` so it installs separately from the normal app. APK SHA-256: `9dc931a464811ece96cf8771ef5319ed5bc78204412b2a8527c5a524e050b824`. Tecno runtime, Android document picker and Roblox Studio import are still open.
+
+**Character integration follow-up** — The original failing character test from `7b050da` passed unchanged against this build. The current pipeline test also confirmed that Body.position is available immediately. Blender imported the character and facial animation FBX files and the wardrobe GLB.
+
+- [ ] On the Tecno, fit a cape before Auto-rig, start motion preview and check the contact label. Try a straight multi-joint chain with the target at its root and at intermediate joints. Open the motion and strip panels immediately after restoring the project. Compare the animated export in Roblox Studio.
+
+**51–60 capability gates (open)** — A checked item above marks an implemented milestone, not Blender parity. Use the same named inputs, actions, poses and export settings in Sculta and a pinned Blender build; record Blender results rather than assigning an assumed score. Compare the end-to-end workflow on desktop under equivalent conditions and report Tecno results separately. Record median task time, manual corrections, failed round trips and visual defects from three repeat runs; compare technical output before calling a faster workflow a win.
+
+| Phase | Remaining gate and pass evidence |
+| --- | --- |
+| 51 · Anatomy | Run all six body presets and min/max proportions through bind, crouch, reach, save and reopen. Compare landmarks and silhouette from front and side; no ground penetration, exposed seams or visibly collapsed joints. |
+| 52 · Face | Build connected eyelid/lip loops on a test head. Validate mesh adjacency and inspect full blink, asymmetric blink and open-mouth shapes at three strengths; no holes, intersections or missing shapes on GLB/FBX reopen. Compare against a connected Blender shape-key head, not a separate cosmetic layer. |
+| 53 · Materials | Compare three skin tones under key, fill and back lights. Test thin versus thick geometry with the same albedo; the diffusion response should vary with thickness and fall off outside lit areas. Compare to [Blender's Principled skin scattering](https://docs.blender.org/manual/en/latest/render/shader_nodes/shader/principled.html); track real-device cost and verify standard GLB colors stay unchanged. |
+| 54 · Hair | Capture three grooms from front/side/back against light and dark backgrounds. Log visible gaps, triangle count, alpha overdraw and frame times on Tecno at repeatable camera distances. Keep edited guide and card UV round trips exact. |
+| 55 · Clothing | Run cape and costume through idle, turn, reach and rapid direction change. Report visible penetration and p95 frame time with and without cloth on the same device. Exercise seams and inward/outward faces on imported meshes, not only the original body. |
+| 56 · Auto-rig | Test varied proportions in T, A, arms-down, bent and crossed poses. Record endpoint error relative to body height and manual corrections. Low confidence must be visible and keep correction available rather than silently accepting a bad bind. |
+| 57 · IK/FK | Compare frames at switches, hard stops, unreachable targets and a nearly straight limb; verify no visible flip/pop and no constraint violation before and after reopening. |
+| 58 · Weights | Test rigid and blended 40k-vertex cases; check normalized weights, mirror symmetry, seam deformation, undo and p95 touch-to-heat-map latency on the Tecno. The smoothing microbenchmark does not replace this test. |
+| 59 · Animation | Compare native and imported linear/hold/cubic tracks through retiming, masking, overlapping fades and a nested or repeated action. At authored keys and sampled frames, compare transforms before bake and after reopen/export. Measure edits needed to change the sequence without changing source clips. |
+| 60 · Delivery | Repeat a small generated and a textured imported character on the real Android picker/WebView: create or import, edit, play, save, reopen and export. Compare maps, joint names, skin weights, clip samples and morphs in an independent viewer, then import supported assets in Roblox Studio. A browser replay is not a device, APK or Studio result. |
 
 #### 61–70 · Physics, effects and rendering
 
-- [ ] 61. **JoltPhysics integration** — Benchmark a prototype on Android for step time, memory and scene synchronization.
-- [ ] 62. **Rigid bodies and collisions** — Edit colliders, mass and constraints, then replay and reset simulations.
-- [ ] 63. **Particle editor** — Author emitters, lifetime curves and reusable presets with particle limits.
-- [ ] 64. **Advanced visual effects** — Combine timed particle bursts, trails and animated materials.
-- [ ] 65. **Fluid and smoke effects** — Test adjustable simulation resolution and lower-cost fallbacks.
-- [ ] 66. **Audio engine and timeline** — Import, arrange, mix and synchronize multiple tracks with animation.
-- [ ] 67. **Spatial audio** — Attach sources to objects and preview listener position and distance attenuation.
-- [ ] 68. **Cinematic postprocessing** — Add adjustable bloom, depth of field and color grading.
-- [ ] 69. **Lighting and shadows** — Improve shadow quality and indirect lighting within measured frame budgets.
-- [ ] 70. **Rendering and animation export** — Render frame ranges and verify timing, image quality and audio synchronization externally.
+- [ ] 61. **JoltPhysics integration** — ~~Package Jolt locally, run fixed steps in a worker and report step time and WASM heap size.~~ Measure memory and synchronization on Android.
+- [x] ~~62. **Rigid body replay** — Edit the selected mesh’s collider, mass, lift, restitution and world joint. Replay the drop against a floor and restore the original pose.~~
+- [x] ~~63. **Particle editor** — Choose four reusable presets and edit shape, scale, lifetime, end size and particle limit.~~
+- [x] ~~64. **Visual effects** — Combine timed bursts, trails and animated particle colors and glow.~~
+- [x] ~~65. **Smoke** — Choose a 32, 64 or 96 cell grid or a cheaper sprite fallback.~~
+- [x] ~~66. **Audio timeline** — Import WAV tracks and set start time, gain and pan. Mix against the selected animation range.~~
+- [x] ~~67. **Spatial sound** — Attach tracks to the chosen mesh and preview distance attenuation with the camera as listener.~~
+- [x] ~~68. **Postprocessing** — Apply bloom, grading and Studio lens blur to output.~~
+- [ ] 69. **Lighting and shadows** — ~~Adjust indirect and bounce light and adapt shadow resolution to measured render time.~~ Check thermal behavior and sustained frame costs on the target phone.
+- [x] ~~70. **Film export** — Render inclusive frame ranges to indexed MJPEG AVI with stereo PCM. Decode independently and check motion, duration and sound onset.~~
+
+**Scope and verification.** Checkmarks describe the editor workflow tested in Cloud. In Rendering, open Motion & effects. Preview renders offscreen. Replay uses the cached frames and Stop clears them. A project stores one mesh target, one main emitter and up to eight WAV tracks totaling 3 MiB. Recheck the target after changing mesh names or order. Only the chosen body collides with the floor. Smoke and particles are screen composites without depth occlusion. AVI is opaque, up to 512 pixels on the long edge, 120 frames per export, frames 0–359, and 25 MiB. Use a fixed shadow tier for consistent rerenders.
+
+Run `python tests/effects-touch.py` with prepared assets, Playwright, Chromium and FFmpeg. The test uses a simulated Android file bridge, checks project reload, cancellation, preview and replay, then exports frames 3–14 at 12 fps. It checks for 12 visible frames, motion, 24,000 stereo sample pairs and tone onset at 0.25 s within one sample.
+
+**Tecno Spark 10 Pro device checklist**
+
+- [ ] Install the debug APK. Go offline, build a mesh, enable Studio shadows and run a box drop with auto shadows. Record Jolt step time, heap capacity, process memory and frame time before and after ten previews. Check pose restoration after cancel.
+- [ ] Try sparks plus all smoke resolutions and the sprite fallback. Check direction, shadow edges and focus. Repeat a long render and check heat, memory and responsiveness.
+- [ ] Import two WAV files through Android, pan one and attach the other to the mesh. Save and reopen. Compare replay with the exported AVI in an external player and verify synchronization.
 
 #### 71–80 · Advanced creation and production
 
-- [ ] 71. **Geometry nodes** — Build editable procedural geometry graphs with parameter controls and cycle detection.
-- [ ] 72. **Procedural environments** — Generate repeatable layouts from seeds and editable placement rules.
-- [ ] 73. **Terrain and vegetation** — Sculpt terrain and scatter vegetation with density and distance controls.
-- [ ] 74. **Asset library and presets** — Organize, preview and reuse assets across projects with attribution metadata.
-- [ ] 75. **AI-assisted modeling** — Expand reference-guided creation with editable intermediate results and repair suggestions.
-- [ ] 76. **MCP automation** — Expand command coverage and verify multi-step previews, approval, cancellation and rollback.
-- [ ] 77. **Roblox Studio production pipeline** — Verify scale, weights, animation, R15 attachments and cages in Studio.
-- [ ] 78. **Large-scene performance** — Measure memory, frame time and heat with instancing, culling and adaptive detail.
-- [ ] 79. **Mobile interface overhaul** — Validate touch ergonomics, workspace navigation, large text and TalkBack across screen sizes.
-- [ ] 80. **Production validation and release** — Run the full device matrix, verify signed upgrades and project migration, and prepare distribution. Publishing requires separate approval.
+- [x] ~~71. **Terrain geometry nodes** — Edit a JSON height graph with noise, hill, reference, scale and addition nodes. Validate all links, output, bounds and cycles before preview.~~
+- [x] ~~72. **Procedural environments** — Regenerate landscapes from a seed and adjustable placement rules.~~
+- [x] ~~73. **Terrain and vegetation** — Raise or lower terrain by touch or coordinates. Scatter trees with count and spacing controls.~~
+- [x] ~~74. **Asset library and presets** — Save, categorize, preview and reuse attributed static meshes, materials and landscape recipes across projects on one device.~~
+- [x] ~~75. **AI-assisted terrain modeling** — Use a local image as an editable height layer. Let a connected assistant check a proposed graph and get repair suggestions through sculta_landscape_plan.~~
+- [x] ~~76. **MCP automation** — Preview, approve, reject or roll back a sequence of up to 12 transforms on one mesh. Restore the snapshot on failure or revoked access.~~
+- [ ] 77. **Roblox Studio production pipeline** — ~~Run R15 structural checks and independent GLB validation. Detect inactive or invalid facial targets and check visible outer cage vertices, indices and UVs.~~ Verify scale, weights, animation, attachments and cages inside Studio. The starter has no cages or facial poses.
+- [ ] 78. **Large-scene performance** — ~~Benchmark instancing, culling and resolution changes in Chromium. Batch exported trees by tile. Add on-demand device load readings.~~ Measure device memory, frame time and heat over sustained use.
+- [ ] 79. **Mobile interface** — ~~Check landscape widths at 320, 390 and 768 px, large text, coordinate controls and navigation stress. Associate six sliders with their labels.~~ Verify the whole app with Android font scaling and TalkBack.
+- [ ] 80. **Production validation** — ~~Compare debug APK signatures and version codes, run project recovery and reopen earlier version 4 samples.~~ Complete the device matrix, signed release upgrade and migration checks. Publishing requires separate approval.
+
+**Asset library.** In Model, Paint or Rendering, select a mesh in Object mode. Enter a unique name, category and attribution. Save mesh copies one static, single-material mesh with its local scale and textures. Save material uses a sphere preview. Search by category, name, type or credit. Insert mesh adds an independent copy at the scene origin. Apply material replaces the selected material. A textured material needs UVs. Both edits support Undo and Redo.
+
+Each entry is limited to 25 MiB and available device storage. Children, rigs, shape keys, instances, animation and procedural edit histories are outside the static mesh format. Save a project for full scene data. Clearing app storage deletes local library entries. Deleting a library entry leaves inserted copies intact.
+
+**Using Landscape.** Open Model → Landscape. A seed and graph define a 12 × 12 terrain surface. Tap the map or use X and Z percentages to add a stroke. Negative heights lower the ground. Undo restores the previous preview. Create landscape prompts before replacing the scene. Save a Sculta project, then use Read scene recipe to edit the original inputs. Manual mesh edits do not flow back into the graph.
+
+Trace a PNG, JPEG or WebP in Vessel, then tap Use traced image in Landscape. This replaces the draft graph with a 16 × 16 brightness layer and editable scale. Only the sampled layer is stored in a recipe. The library holds 32 named presets locally. Clearing app storage removes these presets.
+
+For a connected assistant, call `sculta_landscape_plan` with optional `changes` encoded as JSON. The tool inspects the created landscape or the default terrain. Paste its returned graph into Preview graph and set seed, grid, spacing and count separately. It cannot see unsaved form changes. For `sculta_sequence`, supply a JSON string of transform objects as `steps`. Set `previewOnly` on the outer request to inspect the ordered operations. The phone requires approval for edits. Deploy the updated relay catalogue separately if using an older hosted relay.
+
+**Device checklist**
+
+- [ ] On the Tecno, save a textured mesh and material, restart, insert in another scene and reopen the saved project. Verify attribution, texture appearance and Undo.
+- [ ] In Performance tap Sample device load before and after sustained navigation. Compare the last five readings. Mean frame interval is derived from viewport FPS. App process PSS excludes separate renderer processes. Android thermal status is a severity level available from Android 10.
+- [ ] On the Tecno, import an image, edit the graph, save a preset, create a landscape and reopen the project offline. Repeat with TalkBack and the largest font setting.
+- [ ] Compare 24 and 96 subdivisions with 500 trees. Record process memory, sustained frame times, heat and recovery after backgrounding. Test a sequence rejection and rollback on the paired phone.
+- [ ] Export the R15 fixture and check Studio import, rig playback and accessory fit. Follow the release checklist before signing or distributing a build.
 
 ### Engineering and release checklist
 
@@ -675,3 +859,26 @@ right = box(2,2,2) | move(1,0,0)
 The app runs strict WASM union followed by `remesh(voxel_size=...)`. Volume compensation uniformly scales the result about the bounds center. Thin details can vanish. The selected base color transfers. From Phase 14, new vertices interpolate mask weights on the nearest source triangle. New face centers take the closest source triangle’s set ID. A single part retains isolation when the selected label survives. Fusion renumbers sets across inputs and reveals all. Thin details and small sets can vanish. UVs, textures, weights and material assignments do not transfer. Apply modifiers first. Use static, indexed, closed leaf meshes without rigs, animation or morph targets. Limits are eight parts, 40,000 input triangles, 120,000 input vertices, three million estimated scanline visits, 40,000 output triangles and a 30-second preview timeout. These limits do not guarantee a fixed peak process size.
 
 **Deferred after Phase 20:** Add user-facing, toggleable Mobile Performance controls under Settings. Do not make this a deliverable of Phases 10–20.
+
+## 3D modeling follow-up · gap1
+
+- [x] ~~Size a static mesh on a local axis, optionally keeping proportions or volume. Rotate about a local center or face center. Align or snap the pivot along a parent axis.~~
+- [x] ~~Create and reopen cubic Bézier and weighted NURBS surface recipes. Insert a revised copy while retaining the original.~~
+- [x] ~~Preview and apply topology cleanup with undo. Recapture a Boolean or Shrinkwrap target without rebuilding the full stack manually.~~
+- [x] ~~Solve and extrude closed XY sketches with saved dimension rules. Add rectangular UV trimming, custom clamped knots and a tangent extension.~~
+- [ ] Arbitrary trim loops, joining independently authored surfaces and persistent multi-object CAD constraints.
+- [x] ~~Follow direct target transforms for Boolean and Shrinkwrap. Split branching edges and disconnected vertex fans.~~
+- [ ] Multi-level dependencies, updates after target geometry edits, general self-intersection repair and watertight reconstruction.
+- [ ] Physical Android verification. Check numeric entry, project reload, undo and redo, large patches and repeated Boolean target edits on the Tecno.
+
+Open **Model → Precision & curved surfaces**. Dimensions are measured in local geometry coordinates including object scale, excluding parent transforms. Locks apply to the current operation. For rotation around an edge-facing side, choose a pivot face axis perpendicular to the rotation axis.
+
+Control points are rows of [x, y, z, weight]. A Bézier patch has 16 unit-weight points. Cubic NURBS accepts square grids from 4 × 4 to 10 × 10 with clamped uniform knots. Choose 2–128 segments per axis. The result is an open triangle mesh. Use Read selected recipe to retrieve the original parameters, then insert a new copy. Later vertex edits do not modify the recipe.
+
+**Clean topology** merges identical positions with matching UVs, drops duplicate and zero-area triangles and removes unused vertices. It can smooth hard edges where duplicate positions share UVs. Use Preview counts only first. For Boolean or Shrinkwrap, choose the desired Target mesh and use Recapture on the modifier card. Enable Follow target transforms for one level of object or precision transforms. Freeze target stops updates. Re-capture after mesh edits. Animation playback does not evaluate live dependencies.
+
+**Sketch workflow.** In Precision & curved surfaces, edit the XY polygon and depth. Points are numbered from zero. Use ["x",0,0] to pin the first X coordinate, ["horizontal",0,1] to match Y coordinates, or ["distance",0,1,3] for a three-unit segment. Solve dimensions updates the draft. Extrude inserts a copy with the solved points and rules. Read selected sketch retrieves them. The solver rejects conflicting or nonconverging input.
+
+**Patch bounds.** Trim values are [U start, U end, V start, V end] in the unit domain. Leave knots null for uniform spacing. For five points along an axis, a custom vector can be [0,0,0,0,0.3,1,1,1,1]. The extension shares the final U column and follows the estimated end tangent.
+
+**Topology.** Split non-manifold junctions separates excess sheets and disconnected fans without deleting faces. It can create open boundaries. Inspect the preview and use Undo if the separation is unwanted. Test on the Tecno with saved projects and recheck exports externally.

@@ -65,6 +65,20 @@ with sync_playwright() as p:
         page.tap('[data-uv='+name+']')
     act('unwrap')
     page.wait_for_selector('#uv-channel:enabled')
+    act('density')
+    assert 'Pixels per local unit' in page.inner_text('#uv-scan')
+    act('balance')
+    page.select_option('#uv-tile','2')
+    page.evaluate('window.snapshot=null')
+    act('tile')
+    assert page.evaluate('()=>!!window.snapshot')
+    from PIL import Image
+    import io
+    tile=Image.open(io.BytesIO(base64.b64decode(page.evaluate("window.snapshot"))))
+    assert tile.size==(128,128)
+    page.select_option('#uv-tile','all')
+    act('add')
+    page.select_option('#uv-blend','multiply')
     page.tap('#uv-nodes summary')
     page.tap('#uv-append')
     page.locator('#uv-chain select').last.select_option('invert')
@@ -74,6 +88,8 @@ with sync_playwright() as p:
     page.tap('[aria-label="Delete node 1"]')
     page.tap('#uv-load')
     assert page.locator('#uv-chain select').count()==3
+    page.locator('#uv-chain select').last.select_option('mix')
+    page.select_option('[aria-label="Mix input 3"]','0')
     act('generate')
     def image():
         return page.evaluate("()=>document.querySelector('#uv-map').toDataURL()")
@@ -81,9 +97,12 @@ with sync_playwright() as p:
     act('undo')
     assert image()!=stone
     act('redo')
+    page.select_option('#uv-layer','1')
     assert image()==stone
+    assert page.input_value('#uv-blend')=='multiply'
     page.tap('#uv-nodes summary')
     page.tap('#uv-baker summary')
+    page.check('#uv-supersample')
     results={}
     for name,channel in [('normal','normalMap'),('ao','aoMap'),('curvature','roughnessMap')]:
         page.select_option('#uv-channel',channel)
@@ -109,8 +128,10 @@ with sync_playwright() as p:
     page.locator('.scene-item').last.tap()
     page.tap('#uv-open')
     page.wait_for_selector('#uv-channel:enabled')
+    page.select_option('#uv-layer','1')
     assert image()==stone
-    assert page.locator('#uv-chain select').count()==3
+    assert page.input_value('#uv-blend')=='multiply'
+    assert page.locator('#uv-chain select').count()==4
     assert page.locator('#uv-library option[value=Stone]').count()==1,page.evaluate('localStorage.getItem("sculta.materials.v1")')
     for channel,value in results.items():
         page.select_option('#uv-channel',channel)
@@ -121,6 +142,7 @@ with sync_playwright() as p:
     n=int.from_bytes(data[12:16],'little')
     doc=json.loads(data[20:20+n])
     mat=doc['materials'][0]
+    assert 'TANGENT' in doc['meshes'][0]['primitives'][0]['attributes']
     assert 'normalTexture' in mat and 'occlusionTexture' in mat
     assert 'metallicRoughnessTexture' in mat['pbrMetallicRoughness']
     from PIL import Image

@@ -68,3 +68,24 @@ test('raised shoulder keeps contact with the upper torso at 60 degrees',()=>{
    assert.ok(arm.boundingBox.min.x<torso.max.x-.01);
  }
 });
+
+test('empty facial targets do not count as motion and broken outer cages are flagged',()=>{
+ const {root}=starter('Harbor',100),head=root.getObjectByName('Head_Geo');
+ const attr=head.geometry.attributes.position.clone();
+ head.morphTargetDictionary={LeftEyeClosed:0};
+ head.geometry.morphTargetsRelative=false;
+ head.geometry.morphAttributes.position=[attr];
+ assert.ok(inspectR15(root).missing.includes('LeftEyeClosed'));
+ attr.setY(0,attr.getY(0)+.01);
+ assert.ok(!inspectR15(root).missing.includes('LeftEyeClosed'));
+ attr.setX(1,NaN);
+ assert.ok(inspectR15(root).missing.includes('LeftEyeClosed'));
+ const cage=head.clone();
+ cage.name='Head_OuterCage';
+ cage.geometry=head.geometry.clone();
+ cage.geometry.deleteAttribute('uv');
+ root.add(cage);
+ const result=inspectR15(root);
+ assert.equal(result.outerCages,1);
+ assert.ok(result.errors.some(x=>x.includes('Head_OuterCage')&&x.includes('UV')));
+});

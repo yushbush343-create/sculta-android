@@ -5,6 +5,7 @@ import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {loadSculta} from '../app/src/main/assets/engine/sculta-edge.mjs';
 import {planRemesh, runRemesh} from '../app/src/main/assets/js/remesh-core.mjs';
 import {ScultaViewport} from '../app/src/main/assets/js/viewport.mjs';
+import {regions} from '../app/src/main/assets/js/regions.mjs';
 
 const engine = await loadSculta(new Response(await readFile(new URL('../app/src/main/assets/engine/sculta.wasm',import.meta.url))));
 function box(x=0, size=2) {
@@ -60,10 +61,46 @@ test('volume compensation and exact scene undo after fusion',()=>{
   });
   view.prepareEditableMeshes();
   a.userData.scultaMask=new Float32Array(a.geometry.attributes.position.count).fill(1);
-  const original=a.geometry;
+  const original=a.geometry,ids=new Uint8Array(a.geometry.index.count/3).fill(1);
+  regions.set(a.geometry,{ids,selected:1,hidden:new Set(),only:false});
   const job=view.captureRemesh(true);
   const result=runRemesh(engine,job.parts,16,20000,true);
+  const livePosition=a.geometry.attributes.position.array;
+  const savedX=livePosition[0];livePosition[0]=savedX+.02;
+  assert.throws(()=>view.applyRemesh(job,result),/positions.*changed.*preview/i);
+  assert.equal(livePosition[0],Math.fround(savedX+.02));
+  assert.deepEqual(root.children,[a,b]);livePosition[0]=savedX;
+  const liveIndex=a.geometry.index.array,savedIndex=liveIndex[0];liveIndex[0]=liveIndex[1];
+  assert.throws(()=>view.applyRemesh(job,result),/triangle indices.*changed.*preview/i);
+  assert.deepEqual(root.children,[a,b]);liveIndex[0]=savedIndex;
   assert.ok(Math.abs(result.volume-1.5)<1e-5);
+  a.userData.scultaMask[0]=.25;
+  assert.throws(()=>view.applyRemesh(job,result),/mask.*changed.*preview/i);
+  assert.deepEqual(root.children,[a,b]);
+  a.userData.scultaMask[0]=1;
+  ids[0]=2;
+  assert.throws(()=>view.applyRemesh(job,result),/face set.*changed.*preview/i);
+  assert.deepEqual(root.children,[a,b]);
+  ids[0]=1;
+  assert.throws(()=>view.applyRemesh(job,{...result,normals:new Float32Array(9)}),/invalid normal buffers/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,renderBounds:{min:[0,0,0],max:[1,1,1],center:[0,NaN,0],radius:1}}),/invalid render bounds/i);
+  const invalidMask=new Float32Array(result.positions.length/3).fill(.5);invalidMask[0]=NaN;
+  assert.throws(()=>view.applyRemesh(job,{...result,mask:invalidMask}),/invalid sculpt mask/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,mask:new Float32Array(1)}),/invalid sculpt mask/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,faceIds:Uint8Array.of(1)}),/invalid face set/i);
+  assert.throws(()=>view.applyRemesh(job,{...result,faceIds:Float32Array.from(result.faceIds)}),/invalid face set/i);
+  assert.equal(view.editHistory.length,0);
+  assert.deepEqual(root.children,[a,b]);
+  const history=view.editHistory.length;
+  for(const renderBounds of [
+    {min:[0,0,0],max:[0,0,0],center:[0,0,0],radius:100},
+    {min:[-10,-10,-10],max:[10,10,10],center:[0,0,0],radius:0},
+  ]){
+    assert.throws(()=>view.applyRemesh(job,{...result,renderBounds}),/invalid render bounds/i);
+    assert.deepEqual(root.children,[a,b]);
+    assert.equal(view.editHistory.length,history);
+  }
+  assert.deepEqual(root.children,[a,b]);
   view.applyRemesh(job,result);
   assert.equal(root.children.length,1);
   assert.equal(view.selectedObject.position.x,2);

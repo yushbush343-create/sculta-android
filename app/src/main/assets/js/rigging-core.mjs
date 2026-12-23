@@ -183,3 +183,8 @@ export function buildVerticalSkinInfluences(positions, rig) {
     ].filter((influence) => influence.weight > 0);
   });
 }
+
+// A generated human exports with Studio's empty Root bone and bones that follow others. Neither is part of the editable rig.
+export function matchesOriginalRig(rig, bones) {
+  return Array.isArray(rig) && rig.length === bones.filter((bone) => bone.name !== 'Root' && !bone.userData?.scultaFollower).length;
+}

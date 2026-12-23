@@ -1,7 +1,9 @@
+import {collectSkinInfluences} from './skin-influences.mjs';
+import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
 import {base64ToBytes} from './core.mjs';
-import {isFabric} from './wardrobe.mjs';
+import {isFabric,skinOutfits} from './wardrobe.mjs';
 
 const field=(k,...a)=>n(k,a);
 const props=(...a)=>n('Properties70',[],a);
@@ -15,13 +17,19 @@ function transform(key,v){
   return new T.Euler().setFromQuaternion(new T.Quaternion().fromArray(v).normalize(),'ZYX')
     .toArray().slice(0,3).map(T.MathUtils.radToDeg);
 }
+// Two sets of angles give the same turn. This takes the one that lies closer to the key before, so the curve between them does not spin.
+function nearest(before,e){
+  const [a,b]=[e,[e[0]+180,180-e[1],e[2]+180]].map(v=>v.map((x,i)=>x+360*Math.round((before[i]-x)/360))),far=v=>v.reduce((s,x,i)=>s+Math.abs(x-before[i]),0);
+  return far(b)<far(a)?b:a;
+}
+const angles=e=>new T.Quaternion().setFromEuler(new T.Euler(...e.map(T.MathUtils.degToRad),'ZYX'));
 const channels={position:'Lcl Translation',quaternion:'Lcl Rotation',scale:'Lcl Scaling'};
 function model(obj){
   return [field('Version',int(232)),props(...Object.entries(channels).map(([k,name])=>
     vector(name,transform(k,obj[k].toArray())))),field('Culling','CullingOff')];
 }
 
-function geometry(g,materialCount){
+function geometry(g,materialCount,corners){
   const {position,normal,uv,color}=g.attributes;
   const count=g.index?.count??position.count;
   if(count%3||count>1500000) throw Error('FBX needs a smaller triangulated mesh.');
@@ -41,6 +49,10 @@ function geometry(g,materialCount){
     const a=new Float64Array(attr.count*width);
     for(let i=0;i<a.length;i++) a[i]=i%width<attr.itemSize?attr.getComponent(Math.floor(i/width),i%width):1;
     layer(type,'ByVertice','Direct',field(key,a));
+  }
+  if(corners){
+    layer('UV','ByPolygonVertex','IndexToDirect',field('UV',Float64Array.from(corners)),
+      field('UVIndex',Int32Array.from({length:count},(_,i)=>i)));
   }
   const slots=new Int32Array(count/3);
   if(materialCount>1) for(const group of g.groups){
@@ -67,12 +79,16 @@ function png(texture){
   return base64ToBytes(canvas.toDataURL('image/png').split(',')[1]);
 }
 
-export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
+export function binaryFbx(root,clips,options){
+  const restore=skinOutfits(root);
+  try{return writeFbx(root,clips,options);}finally{restore();}
+}
+function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
   if(!['Y','Z'].includes(axis)||!Number.isFinite(scale)||scale<.001||scale>1000) throw Error('Invalid FBX axis or scale.');
   const chosen=clips.filter(a=>!selected||a.name===selected);
   if(selected&&chosen.length!==1) throw Error('Choose a unique animation clip.');
   if(rename.trim()&&chosen.length!==1) throw Error('Select one clip before renaming it.');
-  const objects=[],links=[],ids=new Map(),materials=new Map(),textures=new Map();
+  const objects=[],links=[],ids=new Map(),materials=new Map(),textures=new Map(),shapeChannels=new Map();
   let serial=1000n,remaining=25*1024*1024;
   function budget(bytes){
     remaining-=bytes;
@@ -106,7 +122,8 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     if(materials.has(mat)) return materials.get(mat);
     const id=add('Material',mat.name||'Surface','',[field('Version',int(102)),field('ShadingModel','phong'),
       props(prop('DiffuseColor','Color',...(mat.color?.toArray()??[1,1,1])),prop('Opacity','Number',mat.opacity),
-        prop('Shininess','Number',100*(1-(mat.roughness??.5))**2))]);
+        prop('Shininess','Number',100*(1-(mat.roughness??.5))**2),
+        ...(mat.emissive?.getHex()?[prop('EmissiveColor','Color',...mat.emissive.toArray()),prop('EmissiveFactor','Number',mat.emissiveIntensity)]:[]))]);
     materials.set(mat,id);
     for(const [slot,target] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor']]){
       const tex=mat[slot];
@@ -125,6 +142,49 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     return id;
   }
 
+  function shapes(obj,geo){
+    const {geometry:g,morphTargetInfluences:weights,morphTargetDictionary:dictionary}=obj;
+    const targets=g.morphAttributes.position;
+    if(!targets?.length) return;
+    const base=g.attributes.position;
+    if(targets.length!==weights?.length||targets.some(a=>a.itemSize!==3||a.count!==base.count)||
+      !weights.every(w=>Number.isFinite(Math.fround(w*100)))) throw Error('Invalid FBX shape targets.');
+    const labels=Object.keys(dictionary??{}),names=new Set();
+    let blend;
+    const result=targets.map((target,i)=>{
+      const indexes=[],vertices=[];
+      for(let j=0;j<target.count;j++){
+        const x=target.getX(j)-(g.morphTargetsRelative?0:base.getX(j));
+        const y=target.getY(j)-(g.morphTargetsRelative?0:base.getY(j));
+        const z=target.getZ(j)-(g.morphTargetsRelative?0:base.getZ(j));
+        if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)) throw Error('Invalid FBX shape deltas.');
+        if(x||y||z) {
+          budget(28);
+          indexes.push(j);vertices.push(x,y,z);
+        }
+      }
+      // Fitted face layers share weight slots even when a shape doesn't move that part.
+      // Do not emit redundant zero shapes or curves.
+      if(!indexes.length) return null;
+      if(!blend){
+        blend=add('Deformer',obj.name||'Shapes','BlendShape',[field('Version',int(100))]);
+        link(blend,geo);
+      }
+      const label=clean(target.name||labels.find(name=>dictionary[name]===i)||'Shape '+(i+1))||'Shape '+(i+1);
+      let name=label,suffix=1;
+      while(names.has(name)) name=label.slice(0,48)+' '+(++suffix);
+      names.add(name);
+      const weight=weights[i]*100;
+      const channel=add('Deformer',name,'BlendShapeChannel',[field('Version',int(100)),
+        field('DeformPercent',weight),field('FullWeights',new Float64Array([100]))],'SubDeformer');
+      const shape=add('Geometry',name,'Shape',[field('Version',int(100)),field('Indexes',new Int32Array(indexes)),
+        field('Vertices',new Float64Array(vertices))]);
+      link(channel,blend);link(shape,channel);
+      return channel;
+    });
+    shapeChannels.set(obj,result);
+  }
+
   for(const [obj,parent] of ids){
     if(!obj.isMesh) continue;
     const id=obj.isSkinnedMesh&&obj.children.some(c=>c.isBone)?add('Model',obj.name||'Surface','Mesh',model(new T.Object3D())):parent;
@@ -134,25 +194,42 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     const attrs=g.attributes;
     const components=3+(attrs.normal?3:0)+(attrs.uv?2:0)+(attrs.color?4:0);
     budget(attrs.position.count*components*8+(g.index?.count??attrs.position.count)*4);
-    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length));
+    const corners=skinCorners(obj);
+    if(corners)budget(corners.length*10);
+    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length,corners));
     link(geo,id);
+    shapes(obj,geo);
     for(const mat of [obj.material].flat()) link(material(mat),id);
     if(!obj.isSkinnedMesh) continue;
     const skin=add('Deformer','Skin','Skin',[field('Version',int(101))]);
     link(skin,geo);
     const {skinIndex,skinWeight}=g.attributes;
     const {bones,boneInverses}=obj.skeleton;
+    if(!bones?.length||boneInverses?.length!==bones.length) throw Error('Invalid FBX skin skeleton.');
+    if(!skinIndex||!skinWeight||skinIndex.itemSize!==4||skinWeight.itemSize!==4||
+      skinIndex.count!==attrs.position.count||skinWeight.count!==attrs.position.count)
+      throw Error('FBX skinning requires exactly four skinIndex/skinWeight slots per vertex.');
     const poseNode=(node,m)=>n('PoseNode',[],[field('Node',node),field('Matrix',matrix(m))]);
     const bind=basis.matrix.clone().multiply(obj.bindMatrix);
     const pose=[poseNode(id,bind)];
     if(obj.children.some(child=>child.isBone)) pose.push(poseNode(parent,bind));
-    const groups=bones.map(()=>({vertices:[],weights:[]}));
-    for(let i=0;i<skinIndex.count;i++) for(let j=0;j<4;j++){
-      const w=skinWeight.getComponent(i,j);
-      if(w>0){
-        const group=groups[skinIndex.getComponent(i,j)];
-        group.vertices.push(i);group.weights.push(w);
+    const extra=g.attributes.JOINTS_1||g.attributes.WEIGHTS_1;
+    const groups=extra?collectSkinInfluences(g,bones.length):bones.map(()=>({vertices:[],weights:[]}));
+    if(!extra)for(let i=0;i<skinIndex.count;i++){
+      let sum=0;
+      for(let j=0;j<4;j++){
+        const w=skinWeight.getComponent(i,j);
+        const bi=skinIndex.getComponent(i,j);
+        if(!Number.isFinite(w)||w<0) throw Error('Invalid or negative FBX skin weight at vertex '+i+'.');
+        if(w>0){
+          if(!Number.isInteger(bi)||bi<0||bi>=bones.length) throw Error('Out-of-range FBX bone index '+bi+' at vertex '+i+'.');
+          const group=groups[bi];
+          group.vertices.push(i);group.weights.push(w);
+          sum+=w;
+        }
       }
+      if(sum<=0) throw Error('Unassigned FBX skin vertex '+i+'.');
+      if(Math.abs(sum-1)>1e-3) throw Error('Unnormalized FBX skin weights at vertex '+i+'.');
     }
     bones.forEach((bone,k)=>{
       const {vertices,weights}=groups[k];
@@ -182,28 +259,75 @@ export function binaryFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}
     const layer=add('AnimationLayer',name,'',[props()],'AnimLayer');
     link(layer,stack);
     for(const track of clip.tracks){
-      const {nodeName,propertyName:key}=T.PropertyBinding.parseTrackName(track.name);
+      const {nodeName,propertyName:key,propertyIndex}=T.PropertyBinding.parseTrackName(track.name);
       const obj=T.PropertyBinding.findNode(root,nodeName);
-      const channel=channels[key];
-      if(!channel||!ids.has(obj)) throw Error('Unsupported FBX track '+track.name+'. Use GLB.');
-      const node=add('AnimationCurveNode',channel[4],'',[props(...Array.from('XYZ',a=>prop('d|'+a,'Number',0)))],'AnimCurveNode');
-      link(node,layer);link(node,ids.get(obj),channel);
-      const end=track.times.at(-1);
-      const steps=Math.ceil(end*30);
-      samples+=steps+1;
-      if(!Number.isFinite(steps)||samples>180000) throw Error('Shorten the animation or export one clip.');
-      const times=[...new Set([...track.times,...Array.from({length:steps},(_,i)=>i/30)])].sort((a,b)=>a-b);
+      const morph=key==='morphTargetInfluences',channel=channels[key];
+      if((!morph&&!channel)||!ids.has(obj)) throw Error('Unsupported FBX track '+track.name+'. Use GLB.');
       const interp=track.createInterpolant();
-      const values=times.map(t=>transform(key,interp.evaluate(t)));
-      const keyTime=BigInt64Array.from(times,ticks);
-      for(let i=0;i<3;i++){
-        const data=Float32Array.from(values,v=>v[i]);
-        if(key==='quaternion') for(let j=1;j<data.length;j++) data[j]+=360*Math.round((data[j-1]-data[j])/360);
+      let slots;
+      if(morph){
+        const targets=shapeChannels.get(obj);
+        if(!targets) throw Error('Missing FBX shape targets.');
+        if(propertyIndex!==undefined){
+          const index=obj.morphTargetDictionary?.[propertyIndex]??Number(propertyIndex);
+          if(!Number.isInteger(index)||index<0||index>=targets.length||interp.resultBuffer.length!==1)
+            throw Error('Invalid FBX shape animation track.');
+          slots=[targets[index]];
+        }else{
+          if(interp.resultBuffer.length!==targets.length) throw Error('Invalid FBX shape animation track.');
+          slots=targets;
+        }
+        if(!slots.some(Boolean)) continue;
+      }
+      const end=track.times.at(-1);
+      const steps=Math.ceil(end*30),count=morph?slots.filter(Boolean).length:1;
+      if(!Number.isFinite(steps)||samples+steps*count>180000) throw Error('Shorten the animation or export one clip.');
+      const byTick=new Map();
+      // Authored keys are Float32. Use the same precision for frame samples,
+      // then collapse any times that quantize to the same integer FBX tick.
+      for(let i=0;i<steps;i++){
+        const time=Math.fround(i/30);
+        byTick.set(ticks(time),time);
+      }
+      for(const time of track.times) byTick.set(ticks(time),time);
+      const entries=[...byTick].sort((a,b)=>a[1]-b[1]).map(([tick,time])=>({tick,time,value:transform(key,interp.evaluate(time))}));
+      if(key==='quaternion'&&track.getInterpolation()!==T.InterpolateDiscrete){
+        const q=new T.Quaternion();
+        for(let i=1;i<entries.length;i++){
+          const a=entries[i-1],b=entries[i];b.value=nearest(a.value,b.value);
+          // Near the pole 30 keys a second are too few for angles. Halve the step where the curve would leave the real turn.
+          const time=(a.time+b.time)/2;if(b.time-a.time<1/1000) continue;
+          if(angles(a.value.map((v,c)=>(v+b.value[c])/2)).angleTo(q.fromArray(interp.evaluate(time)).normalize())>.005){entries.splice(i,0,{tick:ticks(time),time,value:transform(key,q.toArray())});i--;}
+        }
+      }
+      samples+=entries.length*count;
+      if(samples>180000) throw Error('Shorten the animation or export one clip.');
+      const values=entries.map(e=>e.value);
+      const keyTime=BigInt64Array.from(entries,e=>e.tick);
+      const makeNode=(name,propsByChannel,parent,property)=>{
+        const node=add('AnimationCurveNode',name,'',[props(...propsByChannel)],'AnimCurveNode');
+        link(node,layer);link(node,parent,property);
+        return node;
+      };
+      const makeCurve=(node,i,property,factor=1)=>{
+        const data=Float32Array.from(values,v=>v[i]*factor);
+        if(!data.every(Number.isFinite)) throw Error('Invalid FBX animation values.');
         const curve=add('AnimationCurve','','',[field('Default',data[0]),field('KeyVer',int(4008)),
           field('KeyTime',keyTime),field('KeyValueFloat',data),
           field('KeyAttrFlags',new Int32Array([track.getInterpolation()===T.InterpolateDiscrete?2:4])),
           field('KeyAttrDataFloat',new Float32Array(4)),field('KeyAttrRefCount',new Int32Array([data.length]))],'AnimCurve');
-        link(curve,node,'d|'+'XYZ'[i]);
+        link(curve,node,property);
+      };
+      if(morph){
+        slots.forEach((id,i)=>{
+          if(id===null) return;
+          const property='d|DeformPercent';
+          const node=makeNode('DeformPercent',[prop(property,'Number',values[0][i]*100)],id,'DeformPercent');
+          makeCurve(node,i,property,100);
+        });
+      }else{
+        const node=makeNode(channel[4],Array.from('XYZ',a=>prop('d|'+a,'Number',0)),ids.get(obj),channel);
+        for(let i=0;i<3;i++) makeCurve(node,i,'d|'+'XYZ'[i]);
       }
     }
   }

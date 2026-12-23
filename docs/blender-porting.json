@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "gap3-fairing",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/blenkernel/intern/mesh_fair.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE mesh",
+        "BLI geometry, containers",
+        "Eigen C API"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "independent bounded kernel if needed",
+      "destination": "undecided",
+      "status": "research",
+      "source_imported": false,
+      "verification": "2026-12-21: rejected for blink motion. Uniform-Laplacian fairing of the blink deltas on the two support rows, rim and outer grid fixed, measured with scripts/character-lid-crease.mjs over 8 closures (average preset, 4 faces): Z only raised mean worst added fold 58.2 -> 76.0 deg (max 157.3); Y+Z gave 30 front-view triangle flips. Not shipped. Rest-geometry fairing not attempted: it would alter authored identity.",
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-validation",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/blenkernel/intern/mesh_validate.cc",
+        "source/blender/geometry/intern/mesh_merge_verts.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE mesh, attributes, deform",
+        "DNA",
+        "DEG",
+        "BLI KD tree, tasks, arrays",
+        "CLG",
+        "fmt"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "existing Sculta validation first",
+      "destination": "character verification",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-uv",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/geometry/intern/uv_parametrizer.cc",
+        "source/blender/geometry/intern/uv_pack.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BLI math and packing",
+        "Eigen",
+        "optional SLIM",
+        "MEM",
+        "BKE"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "benchmark before selecting",
+      "destination": "character skin atlas",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-subdivision",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "ce57101c31525613f70da3cd7d652ff7e63460c4",
+      "paths": [
+        "source/blender/blenkernel/intern/subdiv_eval.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE mesh, attributes",
+        "BLI task",
+        "MEM",
+        "OpenSubdiv"
+      ],
+      "transitive_audit": "pending selection",
+      "method": "compare independent stencil and C++ interop",
+      "destination": "character refinement",
+      "status": "research",
+      "source_imported": false,
+      "verification": null,
+      "visual_comparison": null,
+      "performance": null,
+      "sculta_commit": null
+    },
+    {
+      "id": "gap3-joint-deformation",
+      "phase": 3,
+      "reference_repository": "https://github.com/blender/blender",
+      "revision": "7f422d1ccdcf2aeb5d788bf551621971a39a131a",
+      "paths": [
+        "source/blender/blenkernel/intern/armature_deform.cc",
+        "source/blender/modifiers/intern/MOD_correctivesmooth.cc"
+      ],
+      "reference_license": "GPL-2.0-or-later",
+      "direct_dependencies": [
+        "BKE armature, mesh, deform",
+        "DNA",
+        "BLI math, task"
+      ],
+      "transitive_audit": "not required: no Blender source imported",
+      "method": "independent JavaScript bake: slice bend about the joint centre plus a bisector-plane contact layer, stored as 24 morph targets per elbow and knee and driven by the joint swing (Blender's preserve-volume and Corrective Smooth read as references; Delta Mush prototyped and rejected)",
+      "destination": "joint bend shapes (app/src/main/assets/js/joint-bends.mjs, limb.mjs)",
+      "status": "independent implementation shipped",
+      "source_imported": false,
+      "verification": "2026-12-21: zero limb self-intersections, turned, collapsed or sliver faces and no extensor-side compression for 6 presets x 4 joints at 30-150 degrees of flexion and 16 directions at 90-150 degrees (tests/joint-bends.test.mjs); Blender 5.3.1 BVH: 108/108 corrected posed skins keep the limb free of self-intersection (tests/auto-volume-blender.py); the wave take drives the elbow shapes at 0.477 in Blender FBX imports; GLB and FBX bend shapes agree in Blender (tests/character-atlas-blender.py).",
+      "visual_comparison": "Matched three.js renders (same camera and light) of child and average elbows and the child knee at 60/90/120/150 degrees, before (0d7aa58 radial shapes) and after; described in docs/gap3.md, images not committed.",
+      "performance": "Bake ~1-14 ms per joint on desktop Node; 96 shapes x 1,840 vertices (2.1 MB in JS, about 2.8 MB GPU morph texture); not measured on a device.",
+      "sculta_commit": "35668b5e4186fff4d4c6e674b08303b92395cea4"
+    }
+  ]
+}

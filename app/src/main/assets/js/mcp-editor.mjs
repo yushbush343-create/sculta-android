@@ -1,5 +1,8 @@
+import {plan} from './landscape-core.mjs';
 import {createAccess} from './mcp-access.mjs';
 import {executeScultaTool} from './mcp-tools.mjs';
+import {GAP5_MCP_TOOL_NAMES,runGap5McpTool} from './gap5-rig-host.mjs';
+const GAP5_TOOL_SET=new Set(GAP5_MCP_TOOL_NAMES);
 
 const el=key=>document.getElementById('mcp-'+key);
 
@@ -22,9 +25,10 @@ function sculpt(v,a){
   }
 }
 
-function command(v,name,a){
+function command(v,name,a,granted,prepareSurface){
   if(!v?.modelRoot) throw Error('Build or import a scene first.');
   const mesh=v.selectedObject;
+  if(name==='sculta_landscape_plan') return plan(v.modelRoot.getObjectByName('Landscape')?.userData.scultaLandscape,a.changes);
   if(name==='sculta_scene'){
     const items=v.sceneItems.filter(item=>item.type==='Mesh'),start=a.offset??0;
     return {total:items.length,items:items.slice(start,start+50).map(({id,name})=>({id,name})),
@@ -38,6 +42,13 @@ function command(v,name,a){
   if(!mesh?.isMesh||v.componentMode!=='object') throw Error('Select a mesh in Object mode.');
   const xyz=[a.x,a.y,a.z];
   switch(name){
+    case 'sculta_surface_uv':return prepareSurface(a,granted);
+    case 'sculta_surface_inspect':
+    case 'sculta_surface_preview':
+    case 'sculta_surface_roblox':
+    case 'sculta_surface_apply':
+    case 'sculta_surface_layer':
+    case 'sculta_surface_bake':return material(v,name.slice('sculta_surface_'.length),a,granted);
     case 'sculta_transform': v.applyTransform({operation:a.operation,values:xyz});break;
     case 'sculta_sculpt': sculpt(v,a);break;
     case 'sculta_paint':
@@ -54,7 +65,18 @@ function command(v,name,a){
   return {success:true,selected:mesh.uuid};
 }
 
-export function bindMcpEditor({view,context,snapshot,restore,refresh,busy,project}){
+async function material(v,action,args,granted){
+  const owner=v.paint;
+  if(action==='inspect'){
+    const state=await owner?.materialCommand(action,args)??{ready:false};
+    const {describeSurface}=await import('./mcp-surface.mjs');
+    return {...describeSurface(),...state};
+  }
+  if(!owner||owner.mesh!==v.selectedObject)throw Error('Use sculta_surface_uv first.');
+  return owner.materialCommand(action,args,granted);
+}
+
+export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refresh,busy,project}){
   const modal=el('review'),mode=el('access'),undo=el('rollback');
   let deny;
   const access=createAccess({
@@ -99,9 +121,10 @@ export function bindMcpEditor({view,context,snapshot,restore,refresh,busy,projec
       });
     },
     snapshot,restore,
-    async run(name,args){
+    async run(name,args,granted){
       if(name==='sculta_project') return project();
-      return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a)});
+      if(GAP5_TOOL_SET.has(name)) return runGap5McpTool(name,args);
+      return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a,granted,prepareSurface)});
     },
     changed(available){
       undo.disabled=!available;

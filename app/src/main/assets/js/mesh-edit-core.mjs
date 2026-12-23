@@ -37,6 +37,7 @@ export function buildMeshTopology(positionInput, indexInput) {
 
   const edges = [];
   const edgeByKey = new Map();
+  const numericEdgeKey=Number.isSafeInteger(vertexCount*vertexCount);
   const faces = [];
   const faceEdges = Array.from({ length: indexInput.length / 3 }, () => []);
 
@@ -47,7 +48,7 @@ export function buildMeshTopology(positionInput, indexInput) {
       readIndex(indexInput[offset + 1], vertexCount, 'Vertex index'),
       readIndex(indexInput[offset + 2], vertexCount, 'Vertex index')
     ];
-    if (new Set(face).size !== 3) {
+    if (face[0]===face[1]||face[1]===face[2]||face[2]===face[0]) {
       throw new TypeError(`Triangle ${faceIndex} must reference three distinct vertices.`);
     }
     faces.push(face);
@@ -57,7 +58,7 @@ export function buildMeshTopology(positionInput, indexInput) {
       const b = face[(side + 1) % 3];
       const low = Math.min(a, b);
       const high = Math.max(a, b);
-      const key = `${low}:${high}`;
+      const key = numericEdgeKey?low*vertexCount+high:`${low}:${high}`;
       let edgeIndex = edgeByKey.get(key);
       if (edgeIndex === undefined) {
         edgeIndex = edges.length;

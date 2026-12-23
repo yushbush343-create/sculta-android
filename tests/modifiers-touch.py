@@ -73,6 +73,8 @@ with sync_playwright() as p:
     page.locator('.scene-item').filter(has_text='part').last.tap()
     assert page.locator('#mod-target option:checked').inner_text().endswith('cutter')
     add('boolean')
+    cards.first.locator('[data-modifier-action=refresh]').tap()
+    assert 'cutter' in cards.first.inner_text()
     assert cards.count()==1,page.inner_text('#toast')
     cards.first.locator('[data-modifier-prop=operation]').select_option('add')
     assert cards.first.locator('[data-modifier-prop=operation]').input_value()=='add'
@@ -97,6 +99,11 @@ with sync_playwright() as p:
       const mod=v.addModifier('boolean',b.uuid);
       const shape=()=>Array.from(v.selectedObject.geometry.attributes.position.array).join();
       const original=shape();
+      v.changeModifier(mod.id,{live:true});
+      v.setSelection(b);v.applyTransform({values:[.25,0,0]});v.setSelection(a);
+      if(shape()===original) throw Error('Live target did not update');
+      v.stepHistory('undo');
+      if(shape()!==original) throw Error('Live undo failed');
       v.changeModifier(mod.id,{operation:'add'});
       v.stepHistory('undo');
       const count=v.editHistory.length;
