@@ -13,10 +13,20 @@ function ends(root){
   });
   return found.sort((a,b)=>a.name.length-b.name.length);
 }
+const under=(o,top)=>{for(;o;o=o.parent) if(o===top) return true;return false;};
 // The leg's own bones: the foot first, then everything hanging from two joints above it (shin, thigh, toes, helpers).
-function legBones(foot){
+// A shorter leg stops lower, so that it never claims another leg and the body with it.
+function legBones(foot,all){
+  const others=all.filter(e=>!under(e.object,foot)&&!under(foot,e.object)&&
+    (e.object.parent!==foot.parent||LEFT.test(e.name)!==LEFT.test(nameOf(foot))));
+  let top=foot.parent.parent;
+  while(top!==foot&&others.some(e=>under(e.object,top))){
+    let next=foot;
+    while(next.parent!==top) next=next.parent;
+    top=next;
+  }
   const out=[foot];
-  foot.parent.parent.traverse(o=>{if(o!==foot&&(o.isBone||o===foot.parent||o===foot.parent.parent)) out.push(o);});
+  top.traverse(o=>{if(o!==foot&&(o.isBone||o===foot.parent||o===top)) out.push(o);});
   return out;
 }
 
@@ -75,7 +85,7 @@ export function detectPlants(THREE,root,clip,{from=0,to=clip.duration}={}){
     const stands=/foot|ankle/i.test(f.name)||lows[i]<floor+.2*reach[i];
     const found=!taken.has(f.object)&&stands&&stance(i);
     if(!found) return [];
-    const bones=legBones(f.object);
+    const bones=legBones(f.object,all);
     bones.forEach(o=>taken.add(o));
     return [{nodes:bones.map(nameOf),...found}];
   });
