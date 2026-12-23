@@ -66,3 +66,30 @@ Swing and gravity are in the panel. Gravity only acts where the body tilts away 
 ### G6.23: behaviours
 
 A behaviour is a list of steps (length, speed, turn, gesture) that can be added, removed and reordered, with presets. The last bake and up to 16 named behaviours are saved in the project (`project.procedural`), not in localStorage; older localStorage settings are not imported. Settings the form cannot show (legs, constraints, several targets) are kept when a behaviour is loaded and are edited as JSON. There is still no branching behaviour graph, reaction trigger or motion matching. Saving settings has no undo.
+
+## Round 3
+
+Where this section and the text above differ, this one is current.
+
+### G6.19, G6.20: the listed defects
+
+- Feet roll: a bipedal foot with a toe joint lands on its heel (toe up, at most 17°), lies flat, then lifts its heel over planted toes (at most 34°). `report.plants` now lists each contact point with its `local` offset (heel, ankle or toe joint); all are drift-tested. Creature paws have no toe joint and stay flat.
+- Edges: a foot does not land across a step (it shifts along its heading by up to 0.3 leg heights), and a swing is raised where its heel, toes or shin line would enter the ground. Measured penetration of shin, ankle and toe points went from 14 % (stairs) and 25 % (0.22 m block) of leg height to under 1 %. These are bone points, not the mesh surface.
+- Setting off: a planted foot left more than 0.34 leg heights behind steps early. Worst planted lag went from 0.58 to 0.42 leg heights setting off; during run-to-turn it is still 0.54.
+- Arms swing about twice as far and the elbow folds coming forward.
+
+Tolerances: 2 % penetration, 35° arm swing and −8°/+20° foot pitch were chosen before the change; the 0.45 planted-lag bound was read off the new result. The existing drift helper now follows each contact's `local` point.
+
+`tests/procedural-video.py` was rerun (human flat and on the scene ramp and block, Hound, Demon, Spider, Crawler) and reviewed as contact sheets of frames, not played.
+
+### G6.23: branching behaviours and reactions
+
+`procedural-behaviour.mjs`: a step may have a name, **Then** (`walk:3, look:1`, weighted by the seed; `end`, `back`) and **On event** (`hit=flinch`). The clip has a list of events (`hit@3, noise@6`) and a length. Without any of these, a behaviour is the plain list it was. It compiles to segments before planning, so it bakes, saves and loads as before. The preset **Wander and react** shows it. Events are timed by hand: nothing in the scene raises them, and it is not a runtime state machine for a game engine. The editor is the step list, not a node canvas. Motion matching not attempted (no licensed motion database).
+
+### G6.21: obstacle avoidance
+
+**Obstacles → Walk round scene meshes**: meshes rising above a quarter of the character's height are boxes seen from above. The body steers to the clear heading nearest the asked one, slows, stops if there is none, and returns to its asked heading. Limits: axis-aligned boxes; local steering, not path finding, so it stops in dead ends; a mesh the character starts inside is ignored; a ramp taller than the limit is walked round, not up, while avoidance is on; moving characters are not avoided; arms and tail are not checked.
+
+### G6.22: cloth
+
+No new simulation. Checked with `tests/procedural-cloth.py`: a generated person's skirt and hair chains follow a baked walk (and the skirt is in the GLB), and the wardrobe cape, stepped at 30 keys a second, trails 5–12 cm behind the hips. The cape is simulated live only: it is not baked or exported. Seen in headless Chromium at about 1–2 fps: playback time runs on while the cape steps at most 50 ms a frame (`wardrobe.mjs` `advance`), so the cape streams far behind. A phone below 20 fps would show the same; not measured.
