@@ -1,0 +1,111 @@
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.PLAYWRIGHT??'/opt/codex/cua_node/lib/node_modules/playwright');
+const root=resolve('app/src/main/assets');
+const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/pg-editor.css"><style>body{background:#101c24;color:#e1ebeb;margin:6px;font:14px sans-serif}button,input,select,textarea{background:#273c40;color:#edf5ed;border:1px solid #698582;border-radius:5px}</style><div id="app"></div><script type="module">
+import {mountPgEditor} from '/js/pg-editor.mjs';import {geometryToGroup,disposePgGroup} from '/js/pg-host.mjs';import {normalizeGraph,createEvaluator} from '/js/pg-runtime.mjs';import {registry} from '/js/pg-registry.mjs';import * as THREE from '/vendor/three/build/three.module.js';
+const graph={version:1,seed:7,nodes:[{id:'a',type:'box',x:10,y:12,params:{width:1}},{id:'b',type:'transform',x:238,y:12,params:{translation:[0,0,0]}}],edges:[],output:['a','geometry']};
+const evaluator=createEvaluator(registry);window.previews=[];window.bakes=[];window.changes=[];
+window.editor=mountPgEditor(document.querySelector('#app'),{registry,initialGraph:graph,validate:g=>normalizeGraph(g,registry,{allowIncomplete:true}),evaluate:(g,o)=>evaluator.evaluateAsync(g,o),onPreview:v=>{const group=geometryToGroup(THREE,v);previews.push({parts:group.children.length,vertices:group.children.reduce((s,m)=>s+m.geometry.getAttribute('position').count,0)});disposePgGroup(group)},onBake:v=>{const group=geometryToGroup(THREE,v);bakes.push(group.children.length);disposePgGroup(group)},onChange:g=>changes.push(g)});
+</script>`;
+const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');if(url.pathname==='/'){res.setHeader('content-type','text/html');res.end(html);return;}const path=resolve(root,'.'+url.pathname);if(!path.startsWith(root+'/'))throw Error();res.setHeader('content-type',extname(path)==='.css'?'text/css':'text/javascript');res.end(await readFile(path));}catch{res.writeHead(404);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.CHROMIUM??'/usr/bin/chromium',args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.editor);
+ const click=name=>page.getByRole('button',{name,exact:true}).click();
+ await click('Fit');
+ // Real touch: zoom the compact socket to the 44px hit target, then wire it.
+ const outputSocket=page.getByRole('button',{name:'box output geometry geometry',exact:true});
+ const inputSocket=page.getByRole('button',{name:'transform input geometry geometry',exact:true});
+ await outputSocket.tap();await outputSocket.tap();await inputSocket.tap();
+ assert.equal(await page.evaluate(()=>editor.getGraph().edges.length),1);
+ // Reconnect with keyboard as an explicit accessible alternative.
+ await outputSocket.press('Enter');await inputSocket.press('Enter');
+ assert.equal(await page.evaluate(()=>editor.getGraph().edges.length),1);
+ await page.getByRole('button',{name:'Select transform b',exact:true}).press('Enter');
+ await click('Use geometry as output');
+ assert.deepEqual(await page.evaluate(()=>editor.getGraph().output),['b','geometry']);
+ await click('Preview');await page.waitForFunction(()=>previews.length===1);assert.ok(await page.evaluate(()=>previews[0].vertices>0));
+ await click('Undo');assert.deepEqual(await page.evaluate(()=>editor.getGraph().output),['a','geometry']);
+ await click('Redo');assert.deepEqual(await page.evaluate(()=>editor.getGraph().output),['b','geometry']);
+ await page.getByLabel('Graph seed').fill('11');await page.getByLabel('Graph seed').press('Tab');assert.equal(await page.evaluate(()=>editor.getGraph().seed),11);
+ await click('Bake');await page.waitForFunction(()=>bakes.length===1);
+ const before=await page.evaluate(()=>editor.getGraph());
+ await page.getByRole('button',{name:'Select transform b',exact:true}).press('Enter');
+ await page.getByLabel('Node parameter JSON').fill('{"translation":[1,2,3]}');await click('Apply parameters');
+ assert.deepEqual(await page.evaluate(()=>editor.getGraph().nodes[1].params.translation),[1,2,3]);
+ await page.getByLabel('Node parameter JSON').fill('{broken');await click('Apply parameters');
+ assert.deepEqual(await page.evaluate(()=>editor.getGraph().nodes[1].params.translation),[1,2,3]);
+ assert.match(await page.locator('.pg-status').textContent(),/JSON|property/i);
+ // Touch move and cancel, no committed node mutation.
+ const node=page.getByRole('button',{name:'Select transform b',exact:true});
+ await node.scrollIntoViewIfNeeded();const rect=await node.boundingBox();const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+ const cdp=await page.context().newCDPSession(page);
+ const area=await page.locator('.pg-board').boundingBox();const oldZoom=await page.getByLabel('Canvas zoom').textContent();
+ const touch1={x:area.x+80,y:area.y+area.height-20,id:1},touch2={x:area.x+150,y:area.y+area.height-20,id:2};
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[touch1,touch2]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...touch1,x:touch1.x-20},{...touch2,x:touch2.x+20}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ assert.notEqual(await page.getByLabel('Canvas zoom').textContent(),oldZoom);
+ // Restore the fitted view before testing a cancelled move.
+ await click('Fit');await node.scrollIntoViewIfNeeded();const moveRect=await node.boundingBox();const mx=moveRect.x+moveRect.width/2,my=moveRect.y+moveRect.height/2;
+ const snap=await page.evaluate(()=>editor.getGraph().nodes);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:mx,y:my,id:1}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:mx+30,y:my+30,id:1}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+ assert.deepEqual(await page.evaluate(()=>editor.getGraph().nodes),snap);
+ await click('Fit');
+ // Actual reusable subgraph, then reuse it from the live catalog.
+ await page.getByRole('button',{name:'Select transform b',exact:true}).press('Enter');
+ await page.getByLabel('Subgraph name').fill('Shifted');
+ await click('Group selected');
+ assert.ok(await page.evaluate(()=>!!editor.getGraph().subgraphs.Shifted));
+ assert.equal(await page.evaluate(()=>editor.getGraph().nodes.find(n=>n.type==='module.Shifted').type),'module.Shifted');
+ await page.getByRole('button',{name:'Select Shifted group-Shifted',exact:true}).press('Enter');
+ await click('Open subgraph canvas');
+ const modal=page.getByRole('dialog',{name:'Edit reusable subgraph'});
+ await modal.getByRole('button',{name:'Select transform b',exact:true}).press('Enter');
+ await modal.getByLabel('Node parameter JSON').fill('{"translation":[4,5,6]}');
+ await modal.getByRole('button',{name:'Apply parameters',exact:true}).click();
+ await modal.getByRole('button',{name:'Apply subgraph',exact:true}).click();
+ assert.deepEqual(await page.evaluate(()=>editor.getGraph().subgraphs.Shifted.graph.nodes[0].params.translation),[4,5,6]);
+ await page.getByLabel('Search nodes').fill('Shifted');
+ assert.equal(await page.getByLabel('Node type').inputValue(),'module.Shifted');
+ await click('Add node');
+ assert.equal(await page.evaluate(()=>editor.getGraph().nodes.filter(n=>n.type==='module.Shifted').length),2);
+ await click('Undo');
+ await click('Preview');await page.waitForFunction(()=>previews.length===2);
+ // Expose scalar parameter from the source and drive it directly.
+ await page.getByRole('button',{name:'Select box a',exact:true}).press('Enter');
+ await page.getByLabel('Parameter to expose').selectOption('width');
+ await page.getByLabel('Exposed parameter name').fill('Width');
+ await click('Expose parameter');
+ await page.getByLabel('Exposed Width').fill('2.5');await page.getByLabel('Exposed Width').press('Tab');
+ assert.equal(await page.evaluate(()=>editor.getGraph().nodes.find(n=>n.id==='a').params.width),2.5);
+ await page.getByText('Editable preset library',{exact:true}).click();
+ await page.getByLabel('Preset name').fill('Reusable box');await click('Save preset');
+ const saved=await page.evaluate(()=>editor.getGraph());
+ await page.getByLabel('Graph seed').fill('33');await page.getByLabel('Graph seed').press('Tab');
+ await click('Open saved preset');assert.deepEqual(await page.evaluate(()=>editor.getGraph()),saved);
+ const download=page.waitForEvent('download');await click('Export preset');const file=await (await download).path();
+ await page.getByLabel('Saved procedural presets').selectOption('Reusable box');await click('Remove saved preset');
+ await page.getByLabel('Import procedural preset').setInputFiles(file);
+ await page.waitForFunction(()=>document.querySelector('.pg-status').textContent.includes('Imported editable preset'));
+ assert.deepEqual(await page.evaluate(()=>editor.getGraph()),saved);
+ await click('Preview');await page.waitForFunction(()=>previews.length===3);assert.equal(await page.locator('.pg-thumb').isVisible(),true);
+ // A graph can be built from scratch; undo recovers the full recipe.
+ const completeGraph=await page.evaluate(()=>editor.getGraph());
+ await click('New graph');assert.deepEqual(await page.evaluate(()=>editor.getGraph().nodes),[]);
+ await page.getByLabel('Search nodes').fill('box');await click('Add node');
+ assert.equal(await page.evaluate(()=>editor.getGraph().nodes.length),1);
+ assert.equal(await page.evaluate(()=>editor.getGraph().output[1]),'geometry');
+ await click('Undo');await click('Undo');assert.deepEqual(await page.evaluate(()=>editor.getGraph()),completeGraph);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+ if(process.argv[2])await page.screenshot({path:process.argv[2],fullPage:true});
+ assert.deepEqual(errors,[]);console.log('PG editor Chromium: connected graph, selected output, real generated mesh preview and bake, seed, undo/redo, invalid JSON rollback, actual touch socket wiring, pinch zoom, touch cancel, reusable module creation/reuse, exposed parameter, library save/load/export/import, actual geometry thumbnail, no horizontal overflow.');
+}finally{await browser.close();server.close();}

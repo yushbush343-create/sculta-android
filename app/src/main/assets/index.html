@@ -8,6 +8,7 @@
   <title>Sculta Mobile</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./surface-graph.css">
+  <link rel="stylesheet" href="./pg-editor.css">
 </head>
 <body>
   <div class="app-shell">
@@ -738,6 +739,13 @@
             <button id="asset-delete" disabled>Delete</button>
           </div>
           <p id="asset-status" role="status"></p>
+        </details>
+        <details id="procedural" class="sculpt-panel">
+          <summary>Procedural geometry · visual nodes</summary>
+          <p>Build a seeded graph, preview the result, or bake to editable meshes. Preview does not replace your scene.</p>
+          <div id="pg-root"></div>
+          <div class="sculpt-actions"><label><input id="pg-instance-lod" type="checkbox"> Distance foliage LOD</label><label>Foliage wind<input id="pg-instance-wind" type="range" min="0" max="1" step=".05" value="0"></label></div>
+          <div class="sculpt-actions"><button id="pg-clear-preview">Clear preview</button><button id="pg-read-legacy">Migrate selected landscape</button><button id="pg-read-baked">Read baked graph</button><label>Studs per unit<input id="pg-stud-scale" type="number" min=".01" max="100" step=".1" value="1"></label><button id="pg-export-roblox">Export graph Roblox package</button></div>
         </details>
         <details id="landscape" class="sculpt-panel">
           <summary>Landscape · geometry nodes</summary>

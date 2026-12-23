@@ -517,7 +517,7 @@ public final class MainActivity extends Activity {
             if (input == null) throw new IOException("The selected file could not be opened.");
             String name = queryDisplayName(uri);
             if (!ImportFilePolicy.supports(name)) {
-                throw new IOException("Supported files: .scultaproject, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.");
+                throw new IOException("Supported files: .scultaproject, .scultapg, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.");
             }
             byte[] bytes = readLimited(input, ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
             String mime = getContentResolver().getType(uri);

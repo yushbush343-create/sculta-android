@@ -1,3 +1,4 @@
+import {PG_MCP_TOOL_NAMES,runPgMcpTool} from './pg-mcp.mjs';
 import {plan} from './landscape-core.mjs';
 import {createAccess} from './mcp-access.mjs';
 import {executeScultaTool} from './mcp-tools.mjs';
@@ -76,7 +77,7 @@ async function material(v,action,args,granted){
   return owner.materialCommand(action,args,granted);
 }
 
-export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refresh,busy,project}){
+export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refresh,busy,project,proceduralGraph}){
   const modal=el('review'),mode=el('access'),undo=el('rollback');
   let deny;
   const access=createAccess({
@@ -123,6 +124,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
     snapshot,restore,
     async run(name,args,granted){
       if(name==='sculta_project') return project();
+      if(PG_MCP_TOOL_NAMES.includes(name)){granted();const result=await runPgMcpTool(name,args,{getGraph:proceduralGraph});granted();return result;}
       if(GAP5_TOOL_SET.has(name)) return runGap5McpTool(name,args);
       return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a,granted,prepareSurface)});
     },

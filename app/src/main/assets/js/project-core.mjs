@@ -1,3 +1,5 @@
+import {normalizeGraph} from './pg-runtime.mjs';
+import {registry as pgRegistry} from './pg-registry.mjs';
 import {recipe} from './effects-core.mjs';
 import {createCustomBrush} from './custom-sculpt-brush.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
@@ -20,8 +22,8 @@ function normalizeName(value) {
   return name;
 }
 
-function validateScript(value) {
-  if (typeof value !== 'string' || !value.trim()) throw new TypeError('Project script must not be empty.');
+function validateScript(value,allowEmpty=false) {
+  if (typeof value !== 'string' || (!allowEmpty && !value.trim())) throw new TypeError('Project script must not be empty.');
   if (value.length > MAX_SCRIPT_LENGTH) throw new RangeError('Project script is limited to 1 MB.');
   return value;
 }
@@ -117,6 +119,10 @@ function workspace(value) {
   return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
 }
 
+function procedural(value){
+  return value==null?{}:{procedural:normalizeGraph(value,pgRegistry,{allowIncomplete:true})};
+}
+
 function clipIndex(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
@@ -134,10 +140,11 @@ export function createProject(input, options = {}) {
     version: VERSION,
     id,
     name: normalizeName(input.name),
-    script: validateScript(input.script),
+    script: validateScript(input.script,input.procedural!=null),
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
     animationTracks: validateAnimationTracks(input.animationTracks),
     ...workspace(input.workspace),
+    ...procedural(input.procedural),
     importedClip: clipIndex(input.importedClip),
     ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
     ...(input.sculptBrush==null?{}:{sculptBrush:projectBrush(input.sculptBrush)}),
@@ -157,14 +164,17 @@ export function updateProject(project, changes, options = {}) {
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
   delete current.stripDraft;
   delete current.sculptBrush;
+  const graph=Object.hasOwn(changes,'procedural')?changes.procedural:current.procedural;
+  delete current.procedural;
   return {
     ...current,
     ...(stripDraft ? {stripDraft} : {}),
     ...(sculptBrush?{sculptBrush}:{}),
     ...workspace(changes.workspace),
+    ...procedural(graph),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
-    script: validateScript(changes.script ?? current.script),
+    script: validateScript(changes.script ?? current.script,graph!=null),
     sceneSnapshot: Object.prototype.hasOwnProperty.call(changes, 'sceneSnapshot')
       ? validateSceneSnapshot(changes.sceneSnapshot)
       : current.sceneSnapshot,
@@ -203,10 +213,11 @@ export function parseProject(source) {
     version: VERSION,
     id: validateId(value.id),
     name: normalizeName(value.name),
-    script: validateScript(value.script),
+    script: validateScript(value.script,value.procedural!=null),
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     ...workspace(value.workspace),
+    ...procedural(value.procedural),
     importedClip: clipIndex(value.importedClip),
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
     ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),

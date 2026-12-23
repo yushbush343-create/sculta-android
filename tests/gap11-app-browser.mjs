@@ -1,0 +1,61 @@
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.PLAYWRIGHT??'/opt/codex/cua_node/lib/node_modules/playwright');
+const root=resolve('app/src/main/assets');
+const server=createServer(async(req,res)=>{try{
+ const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
+ if(!path.startsWith(root+'/'))throw Error('path');
+ const b=await readFile(path);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'})[extname(path)]??'application/octet-stream');res.end(b);
+ }catch{res.writeHead(404).end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM??'/usr/bin/chromium',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')console.log('console',m.text().slice(0,400));});
+ page.on('dialog',d=>d.accept());
+ await page.addInitScript(()=>{window.NativeBridge={saveExport:(name,mime,data)=>{window.lastExport={name,mime,data};},pickFile:()=>{},loadProject:()=>{},ready:()=>{}};});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
+ await page.waitForFunction(()=>document.querySelector('#pg-root .pg-editor'),{},{timeout:45000});
+ await page.locator('#procedural > summary').click();
+ const panel=page.locator('#pg-root');
+ const select=panel.getByLabel('Procedural presets',{exact:true});
+ await select.selectOption({label:'Brick townhouse'});await panel.getByRole('button',{name:'Load preset',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.pg-status').textContent.includes('Preview ready'),{},{timeout:50000});
+ await page.locator('#viewport').screenshot({path:'/tmp/g11/house-preview.png'});
+ await panel.getByRole('button',{name:'Bake',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#preview-state').textContent==='LIVE VIEWPORT',{},{timeout:50000});
+ await page.locator('#viewport').screenshot({path:'/tmp/g11/house-baked.png'});
+ await page.locator('#export-format').selectOption('scultaproject');
+ await page.locator('#export-button').click();
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.scultaproject'));
+ const exported=await page.evaluate(()=>window.lastExport);
+ const saved=await page.evaluate(async data=>{
+  const {unpackProject}=await import('/js/project-core.mjs');
+  return unpackProject(Uint8Array.from(atob(data),c=>c.charCodeAt(0))).project;
+ },exported.data);
+ assert.equal(saved.procedural.nodes[0].type,'building');
+ await select.selectOption({label:'Broad oak'});await panel.getByRole('button',{name:'Load preset',exact:true}).click();
+ await page.evaluate(async f=>{await window.onNativeImport(f.name,f.mime,f.data);},exported);
+ await page.waitForFunction(()=>document.querySelector('.pg-status'));
+ await page.locator('#pg-read-baked').click();
+ await page.waitForFunction(()=>document.querySelector('.pg-status')?.textContent);
+ await page.locator('#export-format').selectOption('glb');
+ await page.evaluate(()=>{window.lastExport=null});
+ await page.locator('#export-button').click();
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.glb'));
+ const glb=Buffer.from(await page.evaluate(()=>window.lastExport.data),'base64');
+ assert.equal(glb.toString('ascii',0,4),'glTF');
+ const {writeFile}=await import('node:fs/promises');await writeFile('/tmp/g11/house.glb',glb);
+
+ await select.selectOption({label:'Mountain valley'});await panel.getByRole('button',{name:'Load preset',exact:true}).click();await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.pg-status').textContent.includes('Preview ready'),{},{timeout:50000});
+ await page.locator('#viewport').screenshot({path:'/tmp/g11/terrain-preview.png'});
+ await page.locator('#pg-clear-preview').click();
+ assert.deepEqual(errors,[]);
+ console.log('Actual full app worker preview, bake, next preview and clear passed');
+}finally{await browser.close();server.close();}

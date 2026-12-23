@@ -1859,6 +1859,7 @@ export class ScultaViewport {
       this.lastPreviewFrame=next;
     }
     this.controls.update();
+    this.onProceduralFrame?.(now);
     this.updateAnimationPlayback(now);
     this.limbHandles?.sync();
     if(this.hasWardrobe&&!this.savingWardrobe){

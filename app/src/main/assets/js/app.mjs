@@ -1,3 +1,13 @@
+import {createProceduralRobloxPackage} from './pg-roblox.mjs';
+import {instancesToGroup,disposeInstanceGroup,updateInstancePreview} from './pg-instance-preview.mjs';
+import {splitForStudio} from './pg-export.mjs';
+import {registry as pgRegistry} from './pg-registry.mjs';
+import {normalizeGraph as normalizePg} from './pg-runtime.mjs';
+import {legacyToGeometryGraph} from './pg-legacy.mjs';
+import {mountPgEditor} from './pg-editor.mjs';
+import {geometryToGroup,disposePgGroup} from './pg-host.mjs';
+import {evaluateInWorker,disposePgWorker} from './pg-worker-client.mjs';
+import {presets as pgPresets} from './pg-presets.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
@@ -75,6 +85,12 @@ const toast = el('toast');
 let engine = null;
 let session = null;
 let viewport = null;
+let pgEditor=null, pgDraft=null, pgPreview=null, pgHiddenRoot=null, pgHiddenVisibility=true;
+function clearPgPreview(){
+ if(pgPreview){if(pgPreview.userData.scultaProcedural?.instancePreview)disposeInstanceGroup(pgPreview);else disposePgGroup(pgPreview);pgPreview=null;}
+ if(viewport)viewport.onProceduralFrame=null;
+ if(pgHiddenRoot){pgHiddenRoot.visible=pgHiddenVisibility;pgHiddenRoot=null;}
+}
 let viewportLoadError = null;
 let previewUrl = null;
 let toastTimer = null;
@@ -503,6 +519,7 @@ async function ensureViewport() {
 }
 
 function clearPreview() {
+  pgEditor?.cancel();clearPgPreview();
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
   previewImage.removeAttribute('src');
@@ -515,6 +532,7 @@ function clearPreview() {
 }
 
 async function renderCurrent(sceneBytes,animation) {
+  clearPgPreview();
   const activeViewport = await ensureViewport();
   if (activeViewport) {
     try {
@@ -681,7 +699,12 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
   if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
   const root = viewport?.modelRoot, sculptBrush=carriedBrush;
   const draft = root ? viewport.captureStripDraft() : null;
-  const scene = root ? await viewport.exportEditedGlb({ project:true,stripSources:draft.clips }) : null;
+  // Scene preview is never a project object. Temporarily restore authored visibility
+  // while capturing the real model root; preview cleanup may run while export awaits.
+  if(root===pgHiddenRoot&&root) root.visible=pgHiddenVisibility;
+  let scene;
+  try{scene=root?await viewport.exportEditedGlb({project:true,stripSources:draft.clips}):null;}
+  finally{if(root&&root===pgHiddenRoot)root.visible=false;}
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
   const packed = scene && (checkpoint || scene.length > 12 * 1024 * 1024);
   const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
@@ -696,16 +719,17 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     stripDraft: draft?.metadata,
-    sculptBrush,
+    sculptBrush, procedural:pgDraft,
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
   });
-  if (measureOnly) return packageSize(project,scene.length);
+  if (measureOnly) return packageSize(project,scene?.length??0);
   return {project, packageBytes: packed ? packProject(project, scene) : null};
 }
 
 async function openProject(project, bytes) {
   await protectScene();
+  pgEditor?.cancel();clearPgPreview();
   if (bytes || project.sceneSnapshot) {
     const activeViewport = await ensureViewport();
     if (!activeViewport) throw new Error('The interactive viewport is unavailable; this project scene cannot be restored on this device.');
@@ -725,9 +749,10 @@ async function openProject(project, bytes) {
     }
     notify(`Opened project: ${project.name}. Scene, materials, and rigging restored; ${restoredTracks} animation track(s) loaded.`);
   } else {
-    viewport?.clearModel();
-    notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
+    clearPreview();
+    notify(project.procedural?`Opened procedural graph: ${project.name}. Preview or bake the graph.`:`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
   }
+  pgDraft=project.procedural??null;pgEditor?.loadGraph(pgDraft??pgPresets[0].graph);
   carriedBrush=project.sculptBrush??null;showCarriedBrush();applyCarriedBrush();
   editor.value = project.script;
   el('project-name').value = project.name;
@@ -792,6 +817,7 @@ el('face-bones').onchange=()=>checkExport();
 
 async function exportModel() {
   if (!session) return;
+  clearPgPreview();
   const studio=el('export-format').value==='roblox';
   const binary=el('export-format').value==='binaryfbx';
   const quadObj=el('export-format').value==='quadobj';
@@ -1021,7 +1047,7 @@ const dispatchMcp=bindMcpEditor({
   view:()=>viewport,context:mcpContext,busy:()=>appBusy,
   project:()=>({name:el('project-name').value,workspace:el('workspace').value,
     selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
-  snapshot:projectFile,
+  snapshot:projectFile,proceduralGraph:()=>pgEditor?.getGraph()??pgDraft,
   restore:async data=>{
     const {project,bytes}=unpackProject(data);
     await openProject(project,bytes);
@@ -1056,6 +1082,11 @@ window.onNativeImport = async (name, mime, encoded) => {
     if (pendingReset) await pendingReset;
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
+    if(ext==='scultapg'){
+      if(!pgEditor||typeof encoded!=='string'||encoded.length>5592408)throw Error('Invalid procedural preset file.');
+      pgEditor.importPreset(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
+      el('procedural').open=true;return;
+    }
     if(ext==='scultabrush'){
       if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
       importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
@@ -1073,7 +1104,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       notify(`Opened script ${safeName}. Tap Build to run it.`);
       return;
     }
-    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.');
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .scultapg, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
@@ -2030,12 +2061,13 @@ async function createBase(base,animation,clips,reviewed=false){
     const view=await ensureViewport();
     if(!view) throw Error('The interactive viewport is unavailable.');
     const data=new Uint8Array(await view.gltfExporter.parseAsync(base,{binary:true,animations:clips??[]}));
+    const procedural=base.userData.scultaProcedural;
     const patch=base.userData.scultaSurface;
     const landscape=base.userData.scultaLandscape;
     const vessel=base.userData.scultaLathe;
     const panels=base.userData.scultaQuadPanels;
     const creature=!!base.userData.scultaMonster,person=clips&&!creature;
-    const filename=patch||landscape||vessel||panels||person?base.name+'-'+base.uuid+'.glb':
+    const filename=procedural||patch||landscape||vessel||panels||person?base.name+'-'+base.uuid+'.glb':
       [base.name,...Object.values(base.userData.scultaBase??base.userData.scultaBlocky??base.userData.scultaMonster??{scale:base.userData.r15Percent})].join('-').replaceAll('#','')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
@@ -2044,6 +2076,13 @@ async function createBase(base,animation,clips,reviewed=false){
     if(person) el('project-name').value='Original Character';
     updateLineCount();
     persistDraft();
+    if(procedural){
+      view.selectObject(view.sceneItems.find(item=>item.type==='Mesh')?.id);
+      buildTime.textContent=base.name+' · REV '+(++currentRevision);
+      inspectorOutput.textContent=base.name+' · '+procedural.triangles+' triangles';
+      if(el('preflight').open)checkExport();
+      scheduleCheckpoint();notify('Procedural meshes baked. Save the project to retain your graph.');return true;
+    }
     if(patch||landscape||vessel||panels){
       view.selectObject(view.modelRoot.getObjectByName(base.name).uuid);
       buildTime.textContent=base.name+' · REV '+(++currentRevision);
@@ -2088,6 +2127,64 @@ bindOriginalCharacter(createBase,notify,()=>viewport?.selectedObject);
 
 bindVessel(()=>viewport,createBase);
 bindLandscape(()=>viewport,createBase);
+pgEditor=mountPgEditor(el('pg-root'),{
+ registry:pgRegistry,initialGraph:pgPresets[0].graph,presets:pgPresets,
+ validate:g=>normalizePg(g,pgRegistry,{allowIncomplete:true}),
+ onChange:g=>{pgDraft=g;clearPgPreview();if(viewport?.modelRoot)scheduleCheckpoint();else if(session)el('export-button').disabled=false;},
+ evaluate:evaluateInWorker,
+ onImportRequest:globalThis.NativeBridge?.chooseImport?()=>NativeBridge.chooseImport():undefined,
+ onExportPreset:globalThis.NativeBridge?.saveExport?(name,text)=>NativeBridge.saveExport(name,'application/json',bytesToBase64(new TextEncoder().encode(text))):undefined,
+ onPreview:async(geometry,graph,signal)=>{
+  const view=await ensureViewport();if(!view)throw Error('Interactive viewport unavailable.');
+  const THREE=await import('../vendor/three/build/three.module.js');
+  if(signal.aborted)return;
+  const group=geometry.groups?instancesToGroup(THREE,geometry,{name:'Procedural preview',graph}):geometryToGroup(THREE,geometry,{name:'Procedural preview'});
+  if(signal.aborted){if(group.userData.scultaProcedural?.instancePreview)disposeInstanceGroup(group);else disposePgGroup(group);return;}
+  clearPgPreview();pgPreview=group;view.scene.add(group);
+  if(group.userData.scultaProcedural?.instancePreview){
+   const lod=el('pg-instance-lod'),wind=el('pg-instance-wind');
+   view.onProceduralFrame=now=>{if(pgPreview===group)updateInstancePreview(group,view.camera,now/1000,{lod:lod.checked,wind:wind.valueAsNumber});};
+  }
+  if(view.modelRoot){pgHiddenRoot=view.modelRoot;pgHiddenVisibility=pgHiddenRoot.visible;pgHiddenRoot.visible=false;}
+  const bounds=new THREE.Box3().setFromObject(group),sphere=bounds.getBoundingSphere(new THREE.Sphere());
+  if(!bounds.isEmpty()){
+   const r=Math.max(.01,sphere.radius),distance=r/Math.sin(THREE.MathUtils.degToRad(view.camera.fov*.5))*1.4;
+   view.controls.target.copy(sphere.center);view.camera.position.copy(sphere.center).add(new THREE.Vector3(1,.78,1).normalize().multiplyScalar(distance));
+   view.camera.near=Math.max(.001,r/1000);view.camera.far=Math.max(1000,r*1000);view.camera.updateProjectionMatrix();view.controls.minDistance=r/100;view.controls.maxDistance=r*100;view.controls.update();
+  }
+  previewPlaceholder.hidden=true;previewImage.hidden=true;viewportCanvas.hidden=false;previewState.textContent='PROCEDURAL PREVIEW';
+ },
+ onBake:async(geometry,graph,signal)=>{
+  const THREE=await import('../vendor/three/build/three.module.js');if(signal.aborted)return;
+  const group=geometryToGroup(THREE,splitForStudio(geometry),{name:'Procedural',graph});
+  try{clearPgPreview();pgDraft=graph;const made=await createBase(group);if(!made)throw Error('Bake cancelled; current scene kept.');}
+  finally{disposePgGroup(group);}
+ }
+});
+el('pg-clear-preview').onclick=()=>{pgEditor.cancel();clearPgPreview();if(viewport?.modelRoot){viewport.fit();previewState.textContent='LIVE VIEWPORT';}else{previewPlaceholder.hidden=false;previewState.textContent='AWAITING BUILD';}};
+el('pg-export-roblox').onclick=async()=>{
+ const button=el('pg-export-roblox');button.disabled=true;
+ try{
+  pgEditor.cancel();clearPgPreview();
+  const graph=pgEditor.getGraph(), result=await evaluateInWorker(graph,{quality:'final'});
+  const {bytes,manifest}=createProceduralRobloxPackage(result,{name:el('project-name').value||'Procedural',graph,studsPerUnit:el('pg-stud-scale').valueAsNumber});
+  NativeBridge.saveExport('Sculta-Procedural-Roblox.zip','application/zip',bytesToBase64(bytes));
+  notify('Static Roblox package prepared. Import Procedural.glb in Studio and read Manifest.json.');
+ }catch(error){notify(error.message,true);}finally{button.disabled=false;}
+};
+el('pg-read-legacy').onclick=()=>{try{
+ const spec=viewport?.modelRoot?.getObjectByName('Landscape')?.userData.scultaLandscape;
+ if(!spec)throw Error('Open a legacy landscape first.');
+ const graph=legacyToGeometryGraph(spec);pgEditor.loadGraph(graph);pgDraft=graph;scheduleCheckpoint();notify('Legacy landscape recipe migrated without modifying the scene.');
+ }catch(e){notify(e.message,true);}};
+el('pg-read-baked').onclick=()=>{try{
+ let graph;viewport?.modelRoot?.traverse(o=>{graph??=o.userData.scultaProcedural?.graph;});
+ if(!graph)throw Error('No baked procedural recipe in this scene.');
+ pgDraft=normalizePg(graph,pgRegistry,{allowIncomplete:true});pgEditor.loadGraph(pgDraft);scheduleCheckpoint();
+ }catch(e){notify(e.message,true);}};
+el('procedural').addEventListener('toggle',()=>{if(!el('procedural').open){pgEditor.cancel();clearPgPreview();if(viewport?.modelRoot)viewport.fit();}});
+window.addEventListener('sculta-native-pause',()=>{pgEditor?.cancel();disposePgWorker();clearPgPreview();});
+
 bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
