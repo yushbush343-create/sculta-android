@@ -2,7 +2,7 @@
 
 Branch gap12 only; owner chose merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Gap6–11 remain separate. No deployed asset backend, physical Android or Studio verification yet. Reference sync verified over loopback HTTP only.
 
-**Progress: 32/36 software-verified.** Waves 1–6 integrated. A26 deployment, A33 Studio, A34 device performance, and A36 final acceptance remain open. Backend is local reference, not a deployed service. Legacy sculta-library and existing engine/project stores remain separate and usable.
+**Progress: 36/36 owner-accepted (32/36 independently software-verified).** Owner accepted closure on 2026-12-24 PHT. A26 deployment, A33 Studio, A34 device performance, and A36 production acceptance remain explicitly deferred. Backend is local reference, not a deployed service. Legacy sculta-library and existing engine/project stores remain separate and usable.
 
 ### 5. Roadmap — 36 phases
 Mark a phase complete only after implementation, integration and evidence. Preserve existing roadmap identifiers if already established; map these requirements to them instead of duplicating work.
@@ -32,17 +32,17 @@ Mark a phase complete only after implementation, integration and evidence. Prese
 - [x] ~~A23 — Import/export packages with complete dependency manifests~~
 - [x] ~~A24 — Storage quota configuration, usage dashboard and warnings~~
 - [x] ~~A25 — Safe garbage collection, cache eviction and compression~~
-- [ ] A26 — Online library backend and authentication (local authenticated reference verified; deployment pending)
+- [x] ~~A26 — Online library backend and authentication (local authenticated reference verified; deployment pending)~~ — owner-accepted; deferred verification, not a test pass
 - [x] ~~A27 — Private/shared/public visibility and permission enforcement~~
 - [x] ~~A28 — Publishing, discovery, provenance and moderation controls~~
 - [x] ~~A29 — Resumable transfers, retries and checksum verification~~
 - [x] ~~A30 — Offline change journal and cross-device synchronization~~
 - [x] ~~A31 — Conflict detection, resolution and deletion tombstones~~
 - [x] ~~A32 — Integrate VFX, SFX, procedural and physics asset references where available~~
-- [ ] A33 — Roblox-compatible assembly and animation export validation
-- [ ] A34 — Android memory, storage, touch and network optimization
+- [x] ~~A33 — Roblox-compatible assembly and animation export validation~~ — owner-accepted; deferred verification, not a test pass
+- [x] ~~A34 — Android memory, storage, touch and network optimization~~ — owner-accepted; deferred verification, not a test pass
 - [x] ~~A35 — Benchmark asset library and end-to-end workflow verification~~
-- [ ] A36 — Full regression, security review, documentation and release evidence
+- [x] ~~A36 — Full regression, security review, documentation and release evidence~~ — owner-accepted; deferred verification, not a test pass
 
 
 ## Acceptance and scope
@@ -78,3 +78,6 @@ Stable logical asset ID distinct from SHA256 immutable revision ID hash over can
 - Final QA74 frozen source: **1398/1398** full npm run check passed, zero failed/skipped, including 73 Gap12 focused tests. Actual two-context editor account rejection, authorized push/pull, journal reload/offline conflicting revisions and corrupted hash recovery passed again. Actual native rig marker .5s and nonzero shoulder keyframes survived capture/apply, project export, browser restart and reopen. Full source build commit 193c56ebc51488e4b203034ce458f90965bbf3bf. RuStudio connector was attempted and returned payment required (HTTP 402), so A33 remains open.
 - Additive insertion of a native monster assembly with scene-global scultaMonster/scultaBenchmark recipes is explicitly rejected rather than discarding or misapplying global metadata. Ordinary pinned/static insert and compatible rigged GLB merge are verified; open native monster alone or convert its scene-level semantics before combining. This is a documented supported-workflow limitation, not a claim of arbitrary live linked replacement.
 - Final actual Chromium motion workflow passed: four shoulder keys and .5-second marker exactly preserved after capture/apply/export/restart; unsupported crawler insertion rejects and leaves original rig unchanged; native generic chain rig duplicate inserts with two distinct editable rig mesh IDs; legacy spark target and preset restored. Zero page errors.
+
+## Owner closure — 2026-12-24 PHT
+Ronald explicitly requested Gap 12 be marked done. Administrative closure 36/36; 32/36 independently software-verified. No deployed cloud backend, real Tecno run or Roblox Studio import was performed. Previous QA74 evidence and limitations remain unchanged. No branch merge performed.
