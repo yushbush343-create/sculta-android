@@ -59,3 +59,16 @@ test('walk and run of a four-legged creature plant the same feet at the same tim
   assert.ok(apart(phases(root,plain)[1],phases(root,walk)[1])>.2,'the check cannot tell synced from unsynced');
   assert.throws(()=>detectPlants(T,new T.Group(),walk),/left and right foot/);
 });
+
+test('a time on, or a rounding step from, a foot mark maps onto the matching mark',()=>{
+  const strip=plants=>({clip:{index:0,name:'c'},out:1,sync:'g',plants});
+  const base=N.addStrip(N.addTrack(N.addStrip(N.addTrack(N.emptyNla()),'t1',strip([0,.5]))),'t3',strip([.2,.6]));
+  for(let n=1;n<200;n++){
+    const doc=N.updateStrips(base,[base.tracks[0].strips[0].id],{plants:[0,n/200]}),follow=doc.tracks[1].strips[0];
+    const mark=(((n/200)%1)+1)%1;
+    for(const d of [-2,-1,0,1,2]){
+      const t=mark+d*2**-53,got=N.sourceAt(doc,follow,t).time;
+      assert.ok(apart(got,.6)<1e-9,`mark ${n/200}, step ${d}: ${got}`);
+    }
+  }
+});

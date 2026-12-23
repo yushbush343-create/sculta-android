@@ -51,7 +51,7 @@ Drift, unsynced → landing sync → stance sync (bold meets 1%):
 
 | Body | Run weight 0.25 | 0.5 | 0.75 | 1 |
 |---|---|---|---|---|
-| Person | 10.34 → 1.18 → **0.15** | 20.39 → 2.43 → **0.26** | 29.84 → 3.72 → **0.39** | 38.47 → 5.03 → **0.52** |
+| Person | 10.84 → 1.45 → **0.17** | 21.47 → 2.94 → **0.33** | 31.60 → 4.45 → **0.50** | 40.88 → 5.98 → **0.67** |
 | Spider | 5.01 → 1.32 → **0.47** | 9.78 → 2.55 → **0.81** | 14.50 → 3.80 → 1.16 | 19.23 → 5.05 → 1.49 |
 | Demon | 13.94 → 3.29 → **0.54** | 27.70 → 6.76 → 1.09 | 41.07 → 10.36 → 1.64 | 53.39 → 14.01 → 2.19 |
 | Hound | 10.30 → 9.27 → 1.75 | 19.51 → 17.76 → 3.25 | 27.08 → 24.53 → 4.53 | 32.37 → 29.63 → 5.69 |
@@ -61,4 +61,8 @@ The Person pairs the app's walk with one cycle of a procedural run at 3 m/s take
 
 G6.10 stays partial. Why the rest skates (inferred, not isolated by experiment): the follower's hips and spine are timed by landings while each leg is timed by its own stance, so the body motion its feet were solved against no longer matches. Joint angle blending also moves a foot off the straight path. A likely fix is IK foot locking on the baked timeline (`motion-feet.mjs` has the pieces); it is not done.
 
-Also not covered: height. No tolerance was set for it, and stance-synced soles are still up to 8.4% of body size off the walk's floor (Crawler at weight 1; Person 0.8–3.0%). The Crawler's height at weights 0.5–1 got worse than with landing sync. No rendered motion was watched.
+Also not covered: height. No tolerance was set for it, and stance-synced soles are still up to 8.4% of body size off the walk's floor (Crawler at weight 1; Person 0.9–3.4%). The Crawler's height got worse than with landing sync at every weight. No rendered motion was watched.
+
+## Round 4 · rounding at a foot mark
+
+A time a rounding step before a foot mark could map most of a segment away (marks [0, 0.005]: 0.203 instead of 0.6). `warp` now measures every time from the first mark. `tests/gap6-nla-feet.test.mjs` sweeps 199 marks at ±2 rounding steps; it fails on the old `warp` and passes now. The table and height figures above were re-measured with `node --test tests/gap6-nla-skate.test.mjs`; only the Person row moved (cause not isolated), and the same 13 cases stay `todo`.
