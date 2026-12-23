@@ -1,7 +1,8 @@
 // Camera sequence editor. Appends itself to the animation panel; the sequence lives on view.cinematic.
 import {Sphere,Vector3} from '../vendor/three/build/three.module.js';
 import {empty,sample,shotIndex,addKey,removeKey,addCamera,removeCamera,setShot,removeShot,normalize,
-  frame,bake,audioTime,EASING} from './cinematic.mjs';
+  frame,bake,audioTime,EASING,
+  checkAudioFile,checkAudioDuration,trimHistory} from './cinematic.mjs';
 import {cameraGlb,soundtrack} from './cinematic-export.mjs';
 import {createStrip} from './cinematic-strip.mjs';
 import {cameraGizmo,disposeGizmo} from './cinematic-gizmo.mjs';
@@ -13,8 +14,7 @@ import {renderOutput} from './render.mjs';
 import {AnimationPNG} from './render-core.mjs';
 
 const MAX_RENDER_FRAMES=240;
-const MAX_AUDIO_FILE=3*1024*1024,MAX_AUDIO_SECONDS=120,MAX_RENDER_BYTES=25*1024*1024;
-const HISTORY_AUDIO_CHARS=8*1024*1024; // undo may keep about two different audio files
+const MAX_RENDER_BYTES=25*1024*1024;
 
 const toBase64=bytes=>{
   let text='';
@@ -131,9 +131,7 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
   function commit(next){
     const v=view();
     history.push({root:v.modelRoot,value:v.cinematic??null});
-    if(history.length>32) history.shift();
-    const audioChars=()=>[...new Set(history.map(h=>h.value?.audio?.data))].reduce((n,d)=>n+(d?.length??0),0);
-    while(history.length>1&&audioChars()>HISTORY_AUDIO_CHARS) history.shift();
+    trimHistory(history);
     v.cinematic=next;
     v.hasEdits=true;
     save();
@@ -340,11 +338,11 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     if(!file) return;
     try{
       const root=view().modelRoot;
-      if(file.size>MAX_AUDIO_FILE) throw Error('Choose audio up to 3 MiB so it can be saved in the project.');
+      checkAudioFile(file.size);
       const data=toBase64(new Uint8Array(await file.arrayBuffer()));
       const pcm=await decoded(data);
       if(root!==getView()?.modelRoot) return;
-      if(pcm.duration>MAX_AUDIO_SECONDS) throw Error('Choose audio up to 2 minutes.');
+      checkAudioDuration(pcm.duration);
       stopPreview();
       commit(normalize({...current(),audio:{name:file.name.slice(0,128),offset:Number(el('offset').value)||0,duration:pcm.duration,data}}));
       status.textContent=pcm.duration.toFixed(2)+' s audio saved with the project.';

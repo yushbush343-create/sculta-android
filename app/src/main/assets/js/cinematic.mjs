@@ -2,6 +2,18 @@
 // Key times and shot starts share one clock in seconds. Focal length assumes a 24 mm tall sensor.
 export const SENSOR_HEIGHT=24;
 export const LIMITS={seconds:600,cameras:16,keys:256,shots:64,audioChars:4194304}; // base64 of a 3 MiB file
+// Attached audio is saved in the project, so its size, length and undo copies are bounded.
+export const HISTORY_AUDIO_CHARS=8*1024*1024; // about two different audio files
+export function checkAudioFile(bytes){
+  if(bytes>3*1024*1024) throw Error('Choose audio up to 3 MiB so it can be saved in the project.');
+}
+export function checkAudioDuration(seconds){
+  if(!(seconds<=120)) throw Error('Choose audio up to 2 minutes.');
+}
+export function trimHistory(history){
+  const chars=()=>[...new Set(history.map(h=>h.value?.audio?.data))].reduce((n,d)=>n+(d?.length??0),0);
+  while(history.length>32||history.length>1&&chars()>HISTORY_AUDIO_CHARS) history.shift();
+}
 const FPS=[24,30,60],PATHS=['linear','smooth'];
 const EASES={linear:u=>u,in:u=>u*u,out:u=>u*(2-u),inout:u=>u*u*(3-2*u),hold:()=>0};
 export const EASING=Object.keys(EASES);
