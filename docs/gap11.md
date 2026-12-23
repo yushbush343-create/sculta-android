@@ -2,10 +2,10 @@
 
 Branch: `gap11` only. Owner explicitly chose `merged-gap1-5` at `1d1d51619330e31e879926472e38d7889c2f0826` as the starting point. Gaps 6, 7, 8 are separate branches, not merged here; Gap9/10 absent at preflight. Merge the separate completed gaps only after owner-directed integrated QA. Preserve existing files and project schema.
 
-**Progress: eight-wave software delivery; 32/36 phases verified for supported workflows, 4 remain partial or pending.** No physical Android or Roblox Studio result. QA72 guard regression and signed SDK APK verified; QA71 full application regression complete.
+**Status: COMPLETE — 36/36 owner-accepted (2026-12-24 PHT).** Development closes at QA72 by owner request. Technical verification remains 32/36 supported phases; four deferred acceptance gates are listed below. This documentation-only decision does not claim a new test, physical Android launch/performance, official Gradle build, or Roblox Studio import. QA72 guard regression and signed SDK APK verified; QA71 full application regression complete.
 
 ### A. Foundation and node editor
-- [ ] PG-01 — Audit existing procedural systems, dependencies, graph JSON and mobile constraints; establish baselines.
+- [x] ~~PG-01 — Audit existing procedural systems, dependencies, graph JSON and mobile constraints; establish baselines.~~ — OWNER-ACCEPTED, verification deferred.
 - [x] ~~PG-02 — Versioned typed graph schema, validation, migrations and backward compatibility.~~
 - [x] ~~PG-03 — Deterministic evaluator, field semantics, dependency tracking and caching.~~
 - [x] ~~PG-04 — Touch-first visual node canvas, node search and socket connections.~~
@@ -48,9 +48,9 @@ Branch: `gap11` only. Owner explicitly chose `merged-gap1-5` at `1d1d51619330e31
 
 ### F. Production integration and verification
 - [x] ~~PG-33 — Editable procedural preset library, thumbnails, import/export and project integration.~~
-- [ ] PG-34 — Roblox-compatible baked meshes, terrain/placement metadata and optional Luau placement helpers; verify supported import paths, limits and materials.
-- [ ] PG-35 — Android optimization, memory profiling, stress tests, quality tiers and APK build.
-- [ ] PG-36 — End-to-end regression, visual QA, documentation, license audit and physical-device verification status.
+- [x] ~~PG-34 — Roblox-compatible baked meshes, terrain/placement metadata and optional Luau placement helpers; verify supported import paths, limits and materials.~~ — OWNER-ACCEPTED, verification deferred.
+- [x] ~~PG-35 — Android optimization, memory profiling, stress tests, quality tiers and APK build.~~ — OWNER-ACCEPTED, verification deferred.
+- [x] ~~PG-36 — End-to-end regression, visual QA, documentation, license audit and physical-device verification status.~~ — OWNER-ACCEPTED, verification deferred.
 
 
 ## Acceptance
@@ -112,3 +112,6 @@ Wave7 combined focused suite: **220/220 pass, zero failures/skips**. Wave8 is fi
 - Eight waves completed; 32/36 supported phases. PG01 physical baseline, PG34 actual Roblox Studio, PG35 measured device performance/official Gradle build, PG36 final physical and Studio acceptance remain open. Desktop measurements, native JVM/static APK, browser virtual touch, Blender import and package CRC do not prove those gates. No forced merge, other branches untouched.
 - Known supported bounds: graph capped 256 nodes/1024 links, bounded module depth and output sizes; preview/final quality are generation limits not guaranteed frame rates; terrain finite 257² and shared erosion snapshot; custom polygon flat roofs/no holes, general roads reject grade separation/overlapping or too-close paths, bounded adjacency search; convex joined bevel not arbitrary concave partial junctions, compatible CSG channels and closed solids; stylized fauna, preview-only wind/billboards.
 QA72 verified separate signed manual debug APK, version72, 12,039,072 bytes SHA256 `93b6fe31c8dbf8307bd2d0b81ce2bb1182b1f60e9e4759e81e0b7a589758cf85`, pinned WASM, 403 frozen app inputs and 389 packaged assets match, 9/9 JVM tests, ZIP CRC, v2/v3 signatures, alignment and launcher. Same signing key as QA69–71. No official Gradle/physical launch claim. Final commit after QA72 is documentation-only.
+
+## Owner closure (2026-12-24 PHT)
+The owner explicitly requested marking Gap 11 complete after the eight-wave QA72 delivery. All 36 phases are owner-accepted for the current supported scope; 32 are software-verified, four are administratively closed/deferred. PG01: actual device baseline. PG34: live Roblox Studio import/runtime. PG35: actual Android speed, memory, thermal and official Gradle verification. PG36: final physical device/Studio acceptance. Preserve all prior evidence and unsupported cases. No new code, APK or tests were produced by this closure, and no other branch was merged or modified.
