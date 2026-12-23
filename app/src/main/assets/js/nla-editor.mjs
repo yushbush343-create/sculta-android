@@ -6,6 +6,7 @@ import {stamp} from './history.mjs';
 import {onPanelOpen} from './strip-composer.mjs';
 import {installKeyTools,easePad} from './nla-keys.mjs';
 import {installAnimLibrary} from './nla-library.mjs';
+import {detectPlants} from './nla-feet.mjs';
 
 export function node(tag,props={},...children){
   const out=Object.assign(document.createElement(tag),props);
@@ -126,7 +127,7 @@ export function installNla(host){
     const pick=()=>{
       layer=track.id;
       selected=selected.includes(s.id)?selected.filter(id=>id!==s.id):
-        panel.querySelector('[data-multi]')?.checked?[...selected,s.id]:[s.id];
+        panel.querySelector('[name=multi]').checked?[...selected,s.id]:[s.id];
       render();
     };
     const drag=(event,edge)=>{
@@ -224,6 +225,22 @@ export function installNla(host){
     const sync=node('input',{value:s.sync,maxLength:40,name:'sync'});
     sync.onchange=guard(()=>apply('sync',sync.value.trim()));
     inspector.append(field('Sync group',sync));
+    const plants=node('input',{value:s.plants.map(t=>+t.toFixed(3)).join(' '),placeholder:'left right',name:'plants'});
+    plants.onchange=guard(()=>apply('plants',plants.value.trim()?plants.value.trim().split(/\s+/).map(Number):[]));
+    inspector.append(field('Foot plants (source s)',plants),button('Detect foot plants',guard(()=>{
+      const v=view();
+      let next=doc();
+      for(const id of selected){
+        const {strip:row}=N.findStrip(next,id);
+        const found=detectPlants(THREE,v.modelRoot,N.resolveClip(row.clip,v.importedClips),{from:row.in,to:row.out});
+        next=N.updateStrips(next,[id],{plants:found.times});
+      }
+      commit(next);
+      say('Foot plants marked. Strips in one sync group now land the same foot together.');
+    })));
+    const lead=s.sync&&d.tracks.flatMap(t=>t.strips).find(o=>o.sync===s.sync);
+    if(lead&&lead.id!==s.id&&s.plants.length!==lead.plants.length)
+      inspector.append(node('p',{textContent:'Foot sync needs the same number of foot plants on both strips.'}));
     const points=node('input',{value:(s.curve??[]).map(p=>p.u+':'+p.v).join(' '),placeholder:'0:0 0.5:0.8 1:1',name:'curve'});
     points.onchange=guard(()=>apply('curve',N.retypeCurve(s.curve,points.value)));
     inspector.append(field('Timing curve (time:progress)',points));

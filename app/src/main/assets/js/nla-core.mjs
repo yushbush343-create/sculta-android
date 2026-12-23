@@ -13,7 +13,7 @@ const list=(v,max,what)=>Array.isArray(v)&&v.length<=max?v:bad('Invalid or too m
 export const emptyNla=()=>({version:1,name:'Timeline',fps:30,snap:.1,next:1,markers:[],groups:[],tracks:[]});
 
 const STRIP={start:0,in:0,out:1,speed:1,repeat:1,loop:'repeat',reverse:false,holdStart:0,holdEnd:0,
-  head:0,tail:0,blendIn:0,blendOut:0,weight:1,sync:'',mute:false,curve:null,events:[]};
+  head:0,tail:0,blendIn:0,blendOut:0,weight:1,sync:'',mute:false,curve:null,events:[],plants:[]};
 const LIMITS={start:[0,MAX_SECONDS],in:[0,3600],out:[0,3600],speed:[.01,32],repeat:[1,600],holdStart:[0,MAX_SECONDS],
   holdEnd:[0,MAX_SECONDS],head:[0,20000],tail:[0,20000],blendIn:[0,MAX_SECONDS],blendOut:[0,MAX_SECONDS],weight:[0,1]};
 
@@ -51,6 +51,7 @@ function strip(s){
   out.reverse=out.reverse===true;out.mute=out.mute===true;
   text(out.sync,'sync group',40);
   out.curve=curve(out.curve);
+  out.plants=list(out.plants,8,'foot plants').map(t=>num(t,0,3600,'foot plant'));
   out.events=list(out.events,64,'events').map(e=>({time:num(e.time,0,3600,'event time'),name:text(e.name,'event name',64)}));
   return out;
 }
@@ -86,10 +87,31 @@ export const findStrip=(doc,id)=>{
 };
 
 // Strips in one sync group share the first strip's cycle length, so footfalls stay in phase.
+const leadOf=(doc,s)=>s.sync?doc.tracks.flatMap(t=>t.strips).find(o=>o.sync===s.sync):s;
 function cycleOf(doc,s){
-  let lead=s;
-  if(s.sync) lead=doc.tracks.flatMap(t=>t.strips).find(o=>o.sync===s.sync);
+  const lead=leadOf(doc,s);
   return (lead.out-lead.in)/lead.speed;
+}
+
+// Foot plants as fractions of the strip's source cycle, or null when they cannot be used.
+const frac=v=>((v%1)+1)%1;
+function marks(s){
+  const out=(s.plants??[]).map(t=>frac((t-s.in)/(s.out-s.in)));
+  const round=out.reduce((sum,v,i)=>sum+frac(out[(i+1)%out.length]-v),0);
+  return out.length===1||out.length>1&&Math.abs(round-1)<1e-6?out:null;
+}
+// Sync with marks on both strips stretches the follower between them, so the same foot lands together.
+function warpOf(doc,s){
+  const lead=leadOf(doc,s);
+  if(lead===s) return null;
+  const from=marks(lead),to=marks(s);
+  return from&&to&&from.length===to.length&&from.some((v,i)=>v!==to[i])?{from,to}:null;
+}
+function warp(f,from,to){
+  const n=from.length,span=(list,i)=>n>1?frac(list[(i+1)%n]-list[i]):1;
+  let i=0;
+  while(i<n-1&&frac(f-from[i])>=span(from,i)) i++;
+  return frac(to[i]+frac(f-from[i])/span(from,i)*span(to,i));
 }
 const fullLength=(doc,s)=>s.holdStart+cycleOf(doc,s)*s.repeat+s.holdEnd;
 export const stripLength=(doc,s)=>Math.max(0,fullLength(doc,s)-s.head-s.tail);
@@ -122,13 +144,17 @@ export function sourceAt(doc,s,time){
   if(s.curve) f=curveValue(s.curve,f);
   if(s.loop==='pingpong'&&k%2) f=1-f;
   if(s.reverse) f=1-f;
+  const sync=warpOf(doc,s);
+  if(sync) f=warp(f,sync.from,sync.to);
   return {time:s.in+f*(s.out-s.in),influence:Math.max(0,influence)};
 }
 
 // Every timeline time at which the strip shows the given source time.
 export function timelineTimes(doc,s,sourceTime){
-  const span=s.out-s.in,fraction=(sourceTime-s.in)/span;
+  const span=s.out-s.in,sync=warpOf(doc,s);
+  let fraction=(sourceTime-s.in)/span;
   if(fraction<-EPS||fraction>1+EPS) return [];
+  if(sync) fraction=warp(fraction,sync.to,sync.from);
   const cycle=cycleOf(doc,s),length=stripLength(doc,s),result=[];
   for(let k=0;k<Math.ceil(s.repeat);k++){
     let v=Math.min(1,Math.max(0,fraction));
