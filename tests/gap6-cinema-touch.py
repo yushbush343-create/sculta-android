@@ -168,6 +168,18 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         sound = b''.join(blocks(b'01wb'))
         assert len(blocks(b'00dc')) == 25 and len(sound) == 25 * 8000, (len(blocks(b'00dc')), len(sound))
 
+        # Too big or too long audio is refused and the stored file stays.
+        def refused(name, data, message):
+            panel.locator('[data-c=audio]').set_input_files({'name': name, 'mimeType': 'audio/wav', 'buffer': data})
+            expect(status).to_contain_text(message)
+            assert project_json(export_project())['cinematic']['audio'] == stored
+
+        refused('big.wav', bytes(3 * 1024 * 1024 + 1), 'up to 3 MiB')
+        long = io.BytesIO()
+        with wave.open(long, 'wb') as out:
+            out.setnchannels(1); out.setsampwidth(1); out.setframerate(8000); out.writeframes(bytes([128]) * (121 * 8000))
+        refused('long.wav', long.getvalue(), 'up to 2 minutes')
+
         # Drag strip: touch a key and a cut with real pointer events.
         put('offset', .5)
         strip = panel.locator('[data-c=strip]')

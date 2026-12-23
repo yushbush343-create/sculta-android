@@ -1,7 +1,7 @@
 // What leaves the camera sequence: a GLB camera animation and the soundtrack of a render.
 import * as T from '../vendor/three/build/three.module.js';
 import {GLTFExporter} from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
-import {sample,SENSOR_HEIGHT} from './cinematic.mjs';
+import {sample,withoutAudioData,SENSOR_HEIGHT} from './cinematic.mjs';
 import {mix,timeline,toWav} from './audio-core.mjs';
 
 // A cut is two keys this far apart: the old shot's last pose, then the new one.
@@ -43,6 +43,16 @@ export async function cameraGlb(sequence,options){
   const {scene,clip,zoom}=cameraScene(sequence,options);
   const bytes=new Uint8Array(await new GLTFExporter().parseAsync(scene,{binary:true,trs:true,animations:[clip]}));
   return {bytes,zoom};
+}
+
+export function cameraGlbInWorker(sequence,options,
+  create=()=>new Worker(new URL('./cinematic-worker.mjs',import.meta.url),{type:'module'})){
+  const worker=create();
+  return new Promise((resolve,reject)=>{
+    worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+    worker.onerror=event=>reject(Error(event.message||'Camera export failed.'));
+    worker.postMessage({sequence:withoutAudioData(sequence),options});
+  }).finally(()=>worker.terminate());
 }
 
 // 24 kHz stereo WAV exactly as long as `count` frames, with the audio placed at its offset.

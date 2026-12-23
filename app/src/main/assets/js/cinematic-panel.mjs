@@ -3,7 +3,7 @@ import {Sphere,Vector3} from '../vendor/three/build/three.module.js';
 import {empty,sample,shotIndex,addKey,removeKey,addCamera,removeCamera,setShot,removeShot,normalize,
   frame,bake,audioTime,EASING,
   checkAudioFile,checkAudioDuration,trimHistory} from './cinematic.mjs';
-import {cameraGlb,soundtrack} from './cinematic-export.mjs';
+import {cameraGlbInWorker,soundtrack} from './cinematic-export.mjs';
 import {createStrip} from './cinematic-strip.mjs';
 import {cameraGizmo,disposeGizmo} from './cinematic-gizmo.mjs';
 import {movie} from './avi.mjs';
@@ -283,7 +283,8 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
         (sequence.audio&&!pcm?' The audio file is not stored; attach it again to include sound.':'');
     },
     async glb(){
-      const {bytes,zoom}=await cameraGlb(current(),{aspect:view().camera.aspect});
+      status.textContent='Exporting camera GLB…';
+      const {bytes,zoom}=await cameraGlbInWorker(current(),{aspect:view().camera.aspect});
       saveFile('camera.glb','model/gltf-binary',bytes);
       status.textContent='Exported camera GLB.'+(zoom?' glTF cannot animate focal length; values are in the camera extras.':'');
     },
