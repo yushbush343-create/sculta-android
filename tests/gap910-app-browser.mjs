@@ -10,8 +10,8 @@ const panel=page.locator('#production-render');await panel.locator('summary').fi
 await panel.getByLabel('Render width',{exact:true}).fill('64');await panel.getByLabel('Render height',{exact:true}).fill('48');await panel.getByLabel('Render samples',{exact:true}).fill('2');await panel.getByLabel('Render bounces',{exact:true}).fill('3');
 await panel.getByRole('button',{name:'Render now',exact:true}).click();
 await page.waitForFunction(()=>document.querySelector('#production-render-root [role=status]')?.textContent.includes('Rendered 64 × 48'),{},{timeout:60000}).catch(async e=>{console.log(await panel.locator('[role=status]').allTextContents());throw e;});
-await panel.getByRole('button',{name:'Save displayed PNG'}).click();await page.waitForFunction(()=>lastExport?.name.endsWith('.png'));
-let saved=await page.evaluate(()=>lastExport);await writeFile(out+'/actual-render.png',Buffer.from(saved.data,'base64'));
+await panel.getByRole('button',{name:'Save displayed PNG'}).click();await page.waitForFunction(()=>window.lastExport?.name.endsWith('.png'));
+let saved=await page.evaluate(()=>window.lastExport);await writeFile(out+'/actual-render.png',Buffer.from(saved.data,'base64'));
 await panel.getByRole('button',{name:'Add displayed render to timeline'}).click();
 const media=page.locator('#media-sequencer');await media.locator('summary').first().click();await page.waitForFunction(()=>document.querySelector('#media-sequencer-root').textContent.includes('Rendered scene'));
 await media.screenshot({path:out+'/actual-sequencer.png'});
@@ -22,7 +22,7 @@ await page.waitForFunction(()=>document.querySelector('#media-sequencer-root').t
 await media.getByRole('button',{name:'Add tone.wav to timeline',exact:true}).click();await media.getByLabel('Export format').selectOption('webm');
 await media.getByRole('button',{name:'Export video',exact:true}).click();
 await page.waitForFunction(()=>window.lastExport?.name.endsWith('.webm'),{},{timeout:120000}).catch(async e=>{console.log('EXPORT DIAGNOSTIC',await media.locator('[role=status]').allTextContents());throw e;});
-saved=await page.evaluate(()=>lastExport);await writeFile(out+'/actual-sequence.webm',Buffer.from(saved.data,'base64'));
+saved=await page.evaluate(()=>window.lastExport);await writeFile(out+'/actual-sequence.webm',Buffer.from(saved.data,'base64'));
 
 assert.deepEqual(errors,[]);console.log('Actual Sculta editor CPU render, PNG and timeline ingestion passed.');
 }finally{await browser.close();server.close();}

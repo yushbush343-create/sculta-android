@@ -18,3 +18,9 @@ export function encodeAOV(result,pass){
  const meta=encoder.encode(JSON.stringify({version:1,width:result.width,height:result.height,pass,channels,type:data instanceof Uint32Array?'uint32':'float32',byteOrder:'little-endian',colorSpace:['beauty','albedo','emission'].includes(pass)?'linear-srgb':null}));
  const out=new Uint8Array(8+meta.length+data.byteLength),dv=new DataView(out.buffer);out.set(encoder.encode('SAV1'));dv.setUint32(4,meta.length,true);out.set(meta,8);for(let i=0;i<data.length;i++){if(data instanceof Uint32Array)dv.setUint32(8+meta.length+i*4,data[i],true);else dv.setFloat32(8+meta.length+i*4,data[i],true);}return out;
 }
+
+export function createTiledHDR(width,height,{maxBytes=25*1024*1024}={}){
+ fail(Number.isInteger(width)&&Number.isInteger(height)&&width>=8&&height>0&&width<=16384&&height<=16384,'Invalid tiled HDR dimensions.');
+ const head=encoder.encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y '+height+' +X '+width+'\n'),parts=[head];let size=head.length,row=0;
+ return {append(image,y,rows){fail(y===row&&Number.isInteger(rows)&&rows>0&&y+rows<=height,'Out-of-order HDR strip.');const strip=encodeRadianceHDR(image,width,rows),header=encoder.encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y '+rows+' +X '+width+'\n'),data=strip.slice(header.length);size+=data.length;fail(size<=maxBytes,'Tiled HDR exceeds native output budget.');parts.push(data);row+=rows;},finish(){fail(row===height,'Incomplete HDR.');const result=new Uint8Array(size);let at=0;for(const p of parts){result.set(p,at);at+=p.length;}return result;}};
+}

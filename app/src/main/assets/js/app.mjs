@@ -2,7 +2,7 @@ import {encodeRadianceHDR,encodeAOV} from './production-render-formats.mjs';
 import {mountRenderProduction} from './render-production-ui.mjs';
 import {mountMediaSequence} from './media-sequence-ui.mjs';
 import {createProductionMediaHost} from './production-media-host.mjs';
-import {renderProduction,renderCapabilities} from './render-production-host.mjs';
+import {renderProduction,renderCapabilities,renderTiledHDR} from './render-production-host.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
@@ -2124,6 +2124,7 @@ productionRender=mountRenderProduction(el('production-render-root'),{probe:()=>r
  render:async options=>{if(appBusy)throw Error('Wait for current operation.');setBusy(true);try{return await renderProduction(viewport,options.settings,options);}finally{setBusy(false);}},
  onExport:async({canvas})=>{const blob=await new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('PNG encode failed.'))));await saveProduction('Sculta-render.png','image/png',new Uint8Array(await blob.arrayBuffer()));},
  onExportHDR:async({image,result})=>saveProduction('Sculta-linear.hdr','application/octet-stream',encodeRadianceHDR(image,result.width,result.height)),
+ onTiledHDR:async opts=>{if(appBusy)throw Error('Wait for current operation.');setBusy(true);try{const bytes=await renderTiledHDR(viewport,opts.settings,opts);await saveProduction('Sculta-tiled.hdr','application/octet-stream',bytes);}finally{setBusy(false);}},
  onExportAOV:async({result,pass})=>saveProduction('Sculta-'+pass+'.scultaaov','application/octet-stream',encodeAOV(result,pass)),
  onAddRender:async opts=>{await productionHost.addDisplayed(opts);productionSequence?.refresh();},
  renderAnimation:async opts=>{if(appBusy)throw Error('Wait for current operation.');setBusy(true);try{const out=await productionHost.renderAnimation(opts);productionSequence?.refresh();return out;}finally{setBusy(false);}}

@@ -409,6 +409,11 @@ public final class MainActivity extends Activity {
             if (productionClosing || json == null || json.length() > 8192 || (encoded != null && encoded.length() > 47000000)) {
                 productionReply(requestId,false,"Invalid native media request.");return;
             }
+            if ("cancel".equals(operation)) {
+                try { productionEncoder.submit(()->{if(productionSession!=null){productionSession.cancel();productionSession=null;}productionReply(requestId,true,"{}");}); }
+                catch(RuntimeException e){productionReply(requestId,false,"Native media executor unavailable.");}
+                return;
+            }
             if (!productionPending.compareAndSet(false,true)) {productionReply(requestId,false,"Wait for the pending native media step.");return;}
             try { productionEncoder.submit(()->{
               try {
@@ -432,8 +437,6 @@ public final class MainActivity extends Activity {
                       byte[] bytes=readLimited(input,MAX_EXPORT_BYTES);
                       result.put("name","Sculta-sequence.mp4");result.put("mime","video/mp4");result.put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));
                     }finally{movie.delete();}break;
-                  case "cancel":
-                    if(productionSession!=null){productionSession.cancel();productionSession=null;}break;
                   default:throw new IOException("Unknown native media operation.");
                 }
                 productionPending.set(false);productionReply(requestId,true,result.toString());

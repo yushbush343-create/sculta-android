@@ -55,7 +55,7 @@ function pcmBlock(input,start,count,rate,channels){
 let active=false;
 export async function encodeNativeMp4(options){
  const o=normalizeMediaSettings({...options,format:'mp4'}),{audio,frameAt,signal,onProgress}=options,client=options.client??defaultClient(),includeAudio=audio!=null;
- check(!active,'Another native media export is active.');check(typeof frameAt==='function','Frame provider required.');
+ check(o.maxBytes<=25*1024*1024,'Native MP4 bridge output is limited to 25 MiB.');check(!active,'Another native media export is active.');check(typeof frameAt==='function','Frame provider required.');
  if(includeAudio)check(audio.left instanceof Float32Array&&(!audio.right||audio.right instanceof Float32Array)&&(!audio.right||audio.right.length===audio.left.length)&&Number.isInteger(audio.rate)&&audio.rate>0&&audio.left.every(Number.isFinite)&&(!audio.right||audio.right.every(Number.isFinite)),'Invalid audio PCM source.');
  if(signal?.aborted)throw aborted();active=true;let started=false;
  const request=(op,args,bytes)=>client.request(op,args,bytes,{signal});

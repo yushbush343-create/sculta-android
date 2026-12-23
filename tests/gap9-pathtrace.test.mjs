@@ -73,3 +73,36 @@ test('HDR environment importance distribution normalized and strongly favors bri
  for(let i=0;i<5000;i++){const x=sampleEnvironmentLight(scene,rng);if(x.direction[2]<0)bright++;assert.ok(Math.abs(x.pdf-environmentDirectionPdf(scene,x.direction))<1e-8)}
  assert.ok(bright/5000>.8&&bright/5000<.96,bright/5000);
 });
+test('region render matches whole-frame exact coordinates and samples without seams',()=>{
+ const opts={width:12,height:6,seed:17,maxDepth:3,aoSamples:4};const complete=new PathTraceSession(base,opts).renderPass({samples:3}).result();
+ for(const region of [{x:0,y:0,width:6,height:6},{x:6,y:0,width:6,height:6}]){
+ const r=new PathTraceSession(base,{...opts,region}).renderPass({samples:3}).result();
+ assert.equal(r.width,6);assert.equal(r.height,6);assert.equal(r.frameWidth,12);
+ for(let y=0;y<6;y++){assert.deepEqual(r.beauty.subarray(y*24,(y+1)*24),complete.beauty.subarray((y*12+region.x)*4,(y*12+region.x+6)*4));assert.deepEqual(r.ao.subarray(y*6,(y+1)*6),complete.ao.subarray(y*12+region.x,y*12+region.x+6));}}
+ const high=new PathTraceSession(base,{width:7680,height:4320,region:{x:7000,y:4000,width:32,height:32},memoryBudget:4*1024*1024});assert.ok(high.estimatedBytes<4*1024*1024);high.renderPass();
+});
+test('traced AO separate pass, occluding geometry lowers visibility but does not alter beauty when toggled',()=>{
+ const plate={positions:[-5,-5,.5,0,5,.5,5,-5,.5],material:0,objectId:2};
+ const packet={...base,camera:{position:[0,0,.25],forward:[0,0,-1],up:[0,1,0],fov:20},triangles:[tri(0),plate]};
+ const opts={width:4,height:4,seed:1,maxDepth:3};const a=new PathTraceSession(packet,{...opts,aoSamples:64,aoDistance:1}).renderPass({samples:4}).result(),b=new PathTraceSession(packet,opts).renderPass({samples:4}).result();
+ assert.deepEqual(a.beauty,b.beauty);assert.ok(a.ao.every(v=>v<.5));assert.equal(b.ao,undefined);
+});
+test('streamed scanline strips preserve exact full render bytes and await sink backpressure',async()=>{
+ const {renderPathTraceStrips}=await import('../app/src/main/assets/js/pathtrace-worker.mjs');const options={width:7,height:5,samples:3,seed:3,tileSize:2};
+ const full=new PathTraceSession(base,options).renderPass({samples:3}).result();const bytes=[];let expectedY=0,inSink=false;
+ const metrics=await renderPathTraceStrips({id:1,packet:base,options},async r=>{assert.equal(inSink,false);inSink=true;assert.equal(r.y,expectedY);expectedY+=r.height;await Promise.resolve();bytes.push(...r.beauty);inSink=false},{stripHeight:2,yieldControl:()=>Promise.resolve()});
+ assert.deepEqual(Float32Array.from(bytes),full.beauty);assert.equal(metrics.strips,3);assert.equal(metrics.height,5);
+});
+test('finite emissive area geometry casts penumbra while delta point casts a hard shadow',()=>{
+ const quad=(x0,x1,y0,y1,z,material,objectId)=>[
+ {positions:[x0,y0,z,x1,y0,z,x1,y1,z],material,objectId},
+ {positions:[x0,y0,z,x1,y1,z,x0,y1,z],material,objectId}];
+ const camera={position:[0,0,.5],forward:[0,0,-1],up:[0,1,0],orthographic:true,orthoWidth:4,orthoHeight:.2};
+ const mats=[{baseColor:[.9,.9,.9],roughness:1},{baseColor:[0,0,0],roughness:1},{baseColor:[0,0,0],emission:[15,15,15]}];
+ const surfaces=[...quad(-5,5,-5,5,0,0,1),...quad(-5,0,-5,5,1,1,2)];
+ const source={camera,materials:mats,environment:[0,0,0],lights:[],triangles:[...surfaces,...quad(-1,1,-1,1,2,2,3)]};
+ const options={width:9,height:1,seed:23,maxDepth:1};
+ const area=new PathTraceSession(source,options).renderPass({samples:1024}).result().beauty;
+ const point=new PathTraceSession({...source,triangles:surfaces,lights:[{type:'point',position:[0,0,2],color:[40,40,40]}]},options).renderPass({samples:1024}).result().beauty;
+ assert.ok(area[0]<.01);assert.ok(area[32]>.1);assert.ok(area[12]>.05&&area[12]<area[20],JSON.stringify(Array.from(area).filter((_,i)=>i%4===0)));assert.ok(point[8]<.01);assert.ok(point[24]>.1);
+});

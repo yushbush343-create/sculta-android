@@ -1,14 +1,15 @@
 import {muxWebM,muxMp4} from './media-mux.mjs';
 const DEFAULT_LIMIT=25*1024*1024;
 function check(ok,message){if(!ok)throw Error(message);}
-function fpsValue(fps=30){const f=typeof fps==='number'?{num:fps,den:1}:fps;check(Number.isSafeInteger(f?.num)&&Number.isSafeInteger(f?.den)&&f.num>0&&f.den>0&&f.num/f.den>=1&&f.num/f.den<=120,'Invalid rational frame rate.');return {num:f.num,den:f.den};}
-export function frameTimestamp(frame,fps=30){const f=fpsValue(fps);check(Number.isSafeInteger(frame)&&frame>=0&&frame<=1000000,'Invalid frame index.');return Math.round(frame*f.den*1000000/f.num);}
+function fpsValue(fps=30){const f=typeof fps==='number'?{num:fps,den:1}:fps;check(Number.isSafeInteger(f?.num)&&Number.isSafeInteger(f?.den)&&f.num>0&&f.den>0&&f.num<=1000000&&f.den<=1000000&&f.num/f.den>=1&&f.num/f.den<=120,'Invalid rational frame rate.');return {num:f.num,den:f.den};}
+export function frameTimestamp(frame,fps=30){const f=fpsValue(fps);check(Number.isSafeInteger(frame)&&frame>=0&&frame<=1000000,'Invalid frame index.');return Number((BigInt(frame)*BigInt(f.den)*1000000n+BigInt(Math.floor(f.num/2)))/BigInt(f.num));}
 export const frameDuration=(i,fps)=>frameTimestamp(i+1,fps)-frameTimestamp(i,fps);
 export function normalizeMediaSettings(o={}){
  const format=o.format??'webm',width=o.width??640,height=o.height??360,fps=fpsValue(o.fps),frameCount=o.frameCount??1,maxBytes=o.maxBytes??DEFAULT_LIMIT;
  check(['webm','mp4'].includes(format),'Unsupported media export format.');
  check(Number.isInteger(width)&&Number.isInteger(height)&&width>=2&&height>=2&&width%2===0&&height%2===0&&width<=3840&&height<=2160,'Choose positive even media dimensions up to 3840×2160.');
  check(Number.isSafeInteger(frameCount)&&frameCount>=1&&frameCount<=72000,'Frame count exceeds export budget.');
+ check(frameTimestamp(frameCount,fps)<=0xffffffff,'Media duration exceeds supported container timestamp budget.');
  check(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=256*1024*1024,'Invalid media output budget.');
  const videoBitrate=o.videoBitrate??2500000,audioBitrate=o.audioBitrate??128000;
  check(Number.isSafeInteger(videoBitrate)&&videoBitrate>=10000&&videoBitrate<=80000000,'Invalid video bitrate.');
@@ -18,7 +19,7 @@ export function normalizeMediaSettings(o={}){
  return {format,width,height,fps,frameCount,maxBytes,videoBitrate,audioBitrate,audioRate,audioChannels};
 }
 function configs(o,format){
- return {video:{codec:format==='mp4'?'avc1.42001f':'vp8',width:o.width,height:o.height,bitrate:o.videoBitrate,framerate:o.fps.num/o.fps.den,latencyMode:'realtime',hardwareAcceleration:'no-preference',...(format==='mp4'?{avc:{format:'avc'}}:{})},
+ return {video:{codec:format==='mp4'?(o.width*o.height>1280*720||o.width*o.height*o.fps.num/o.fps.den>1280*720*30?'avc1.42002a':'avc1.42001f'):'vp8',width:o.width,height:o.height,bitrate:o.videoBitrate,framerate:o.fps.num/o.fps.den,latencyMode:'realtime',hardwareAcceleration:'no-preference',...(format==='mp4'?{avc:{format:'avc'}}:{})},
  audio:{codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:format==='webm'?48000:o.audioRate,numberOfChannels:o.audioChannels,bitrate:o.audioBitrate}};
 }
 async function support(Encoder,config){if(typeof Encoder?.isConfigSupported!=='function')return false;try{return !!(await Encoder.isConfigSupported(config)).supported;}catch{return false;}}

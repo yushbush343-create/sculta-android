@@ -171,12 +171,13 @@ export function updateProject(project, changes, options = {}) {
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
   delete current.stripDraft;
   delete current.sculptBrush;
+  const production=Object.hasOwn(changes,'production')?productionExtension(changes.production):productionExtension(current.production);delete current.production;
   return {
     ...current,
     ...(stripDraft ? {stripDraft} : {}),
     ...(sculptBrush?{sculptBrush}:{}),
     ...workspace(changes.workspace),
-    ...productionExtension(changes.production),
+    ...production,
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
     script: validateScript(changes.script ?? current.script),

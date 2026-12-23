@@ -170,30 +170,38 @@ function trace(scene,ray,rng,maxDepth){
  if(Math.max(...throughput)<1e-8)break;last={point:s.point,pdf:b.pdf,delta:b.delta};ray={origin:offset(s,b.direction),direction:b.direction};
  }return [...result,scene.transparentBackground&&!covered?0:1];
 }
+function traceAO(scene,s,samples,distance,rng){
+ const n=s.g,t=unit(cross(Math.abs(n[2])>.99?[0,1,0]:[0,0,1],n)),b=cross(n,t);
+ let visible=0;for(let i=0;i<samples;i++){const z=Math.sqrt(rng()),r=Math.sqrt(1-z*z),phi=2*Math.PI*rng(),wi=add(mul(n,z),add(mul(t,r*Math.cos(phi)),mul(b,r*Math.sin(phi))));
+ if(!surfaceHit(scene,{origin:offset(s,wi),direction:wi},rng,distance))visible++}
+ return visible/samples;
+}
 export class PathTraceSession{
- constructor(packet,{width,height,seed=1,maxDepth=6,adaptive=null,memoryBudget=256*1024*1024}={}){
- if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>maxPixels||!Number.isInteger(maxDepth)||maxDepth<1||maxDepth>32)throw Error('Invalid render dimensions/depth');
- const size=width*height;
+ constructor(packet,{width,height,seed=1,maxDepth=6,adaptive=null,memoryBudget=256*1024*1024,region=null,aoSamples=0,aoDistance=1}={}){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>16384||height>16384||!Number.isInteger(maxDepth)||maxDepth<1||maxDepth>32)throw Error('Invalid render dimensions/depth');
+ const area=region??{x:0,y:0,width,height};if(![area.x,area.y,area.width,area.height].every(Number.isInteger)||area.x<0||area.y<0||area.width<1||area.height<1||area.x+area.width>width||area.y+area.height>height||area.width*area.height>maxPixels)throw Error('Invalid render region');
+ if(!Number.isInteger(aoSamples)||aoSamples<0||aoSamples>1024||!Number.isFinite(aoDistance)||aoDistance<=0)throw Error('Invalid AO settings');
+ const size=area.width*area.height;
  // Includes accumulator, AOVs, variance, final copies plus conservative triangle BVH estimate.
  const textureBytes=new Set();let bytes=0;for(const m of packet.materials??[])for(const k of ['map','roughnessMap','metalnessMap','normalMap','emissiveMap','alphaMap'])if(m[k]?.data&&!textureBytes.has(m[k].data)){textureBytes.add(m[k].data);bytes+=m[k].data.byteLength}
  if(packet.environmentMap?.data&&!textureBytes.has(packet.environmentMap.data))bytes+=packet.environmentMap.data.byteLength+packet.environmentMap.width*packet.environmentMap.height*8;
  const estimatedBytes=size*180+(packet.triangles?.length??0)*1200+bytes;
  if(!Number.isSafeInteger(memoryBudget)||memoryBudget<1||estimatedBytes>memoryBudget)throw Error('Path trace memory budget exceeded');
  if(adaptive&&(!Number.isInteger(adaptive.minSamples)||adaptive.minSamples<4||adaptive.minSamples>4096||!Number.isFinite(adaptive.relativeError)||adaptive.relativeError<.001||adaptive.relativeError>1||!Number.isFinite(adaptive.absoluteError??.001)||(adaptive.absoluteError??.001)<0||(adaptive.absoluteError??.001)>1))throw Error('Invalid adaptive settings');
- this.adaptive=adaptive;this.estimatedBytes=estimatedBytes;this.scene=createTraceScene(packet);this.width=width;this.height=height;this.seed=seed>>>0;this.maxDepth=maxDepth;
+ this.adaptive=adaptive;this.estimatedBytes=estimatedBytes;this.scene=createTraceScene(packet);this.width=area.width;this.height=area.height;this.frameWidth=width;this.frameHeight=height;this.originX=area.x;this.originY=area.y;this.aoSamples=aoSamples;this.aoDistance=aoDistance;this.ao=aoSamples?new Float32Array(size):null;this.seed=seed>>>0;this.maxDepth=maxDepth;
  this.sums=new Float64Array(size*4);this.count=new Uint32Array(size);this.depth=new Float32Array(size);this.normals=new Float32Array(size*3);this.albedo=new Float32Array(size*4);this.emission=new Float32Array(size*4);this.objectIds=new Uint32Array(size);this.aovDone=new Uint8Array(size);this.mean=new Float64Array(size);this.m2=new Float64Array(size);this.converged=new Uint8Array(size);this.convergedPixels=0;
  }
  renderPass({samples=1,tile={x:0,y:0,width:this.width,height:this.height},signal}={}){
  const {x,y,width,height}=tile;if(![x,y,width,height,samples].every(Number.isInteger)||x<0||y<0||width<1||height<1||x+width>this.width||y+height>this.height||samples<1||samples>4096)throw Error('Invalid tile or sample count');
- for(let j=y;j<y+height;j++)for(let i=x;i<x+width;i++){if(signal?.aborted)throw Error('Render aborted');const p=j*this.width+i;
- if(!this.aovDone[p]){const ray=primaryRay(this.scene.camera,i,j,this.width,this.height,()=>.5),h=surfaceHit(this.scene,ray,()=>.5);if(h){this.depth[p]=h.t;this.normals.set(h.n,p*3);this.albedo.set([...h.m.baseColor,1],p*4);this.emission.set([...h.m.emission,1],p*4);this.objectIds[p]=h.triangle.objectId}this.aovDone[p]=1}
- for(let s=0;s<samples&&!this.converged[p];s++){if(signal?.aborted)throw Error('Render aborted');const rng=rngFor(this.seed,p,this.count[p]),ray=primaryRay(this.scene.camera,i,j,this.width,this.height,rng),color=trace(this.scene,ray,rng,this.maxDepth);for(let c=0;c<4;c++)this.sums[p*4+c]+=color[c];this.count[p]++;const lum=.2126*color[0]+.7152*color[1]+.0722*color[2],d=lum-this.mean[p];this.mean[p]+=d/this.count[p];this.m2[p]+=d*(lum-this.mean[p]);
+ for(let j=y;j<y+height;j++)for(let i=x;i<x+width;i++){if(signal?.aborted)throw Error('Render aborted');const p=j*this.width+i,gx=i+this.originX,gy=j+this.originY,gp=gy*this.frameWidth+gx;
+ if(!this.aovDone[p]){const ray=primaryRay(this.scene.camera,gx,gy,this.frameWidth,this.frameHeight,()=>.5),h=surfaceHit(this.scene,ray,()=>.5);if(h){this.depth[p]=h.t;this.normals.set(h.n,p*3);this.albedo.set([...h.m.baseColor,1],p*4);this.emission.set([...h.m.emission,1],p*4);this.objectIds[p]=h.triangle.objectId;if(this.ao)this.ao[p]=traceAO(this.scene,h,this.aoSamples,this.aoDistance,rngFor(this.seed^0x75693d,gp,0))}else if(this.ao)this.ao[p]=1;this.aovDone[p]=1}
+ for(let s=0;s<samples&&!this.converged[p];s++){if(signal?.aborted)throw Error('Render aborted');const rng=rngFor(this.seed,gp,this.count[p]),ray=primaryRay(this.scene.camera,gx,gy,this.frameWidth,this.frameHeight,rng),color=trace(this.scene,ray,rng,this.maxDepth);for(let c=0;c<4;c++)this.sums[p*4+c]+=color[c];this.count[p]++;const lum=.2126*color[0]+.7152*color[1]+.0722*color[2],d=lum-this.mean[p];this.mean[p]+=d/this.count[p];this.m2[p]+=d*(lum-this.mean[p]);
  if(this.adaptive&&this.count[p]>=this.adaptive.minSamples){const se=Math.sqrt(Math.max(0,this.m2[p])/(this.count[p]-1)/this.count[p]);if(1.96*se<=(this.adaptive.absoluteError??.001)+Math.abs(this.mean[p])*this.adaptive.relativeError){this.converged[p]=1;this.convergedPixels++}}
  }
  }return this;
  }
  result(){const beauty=new Float32Array(this.sums.length),variance=new Float32Array(this.count.length);let samples=Infinity,maxSamples=0,totalSamples=0;for(let p=0;p<this.count.length;p++){samples=Math.min(samples,this.count[p]);maxSamples=Math.max(maxSamples,this.count[p]);totalSamples+=this.count[p];variance[p]=this.count[p]>1?Math.max(0,this.m2[p])/(this.count[p]-1):0;for(let c=0;c<4;c++)beauty[p*4+c]=this.sums[p*4+c]/(this.count[p]||1)}
- return {width:this.width,height:this.height,samples,maxSamples,meanSamples:totalSamples/this.count.length,convergedPixels:this.convergedPixels,estimatedBytes:this.estimatedBytes,sampleCounts:this.count.slice(),variance,beauty,depth:this.depth.slice(),normals:this.normals.slice(),albedo:this.albedo.slice(),emission:this.emission.slice(),objectIds:this.objectIds.slice()};
+ return {width:this.width,height:this.height,frameWidth:this.frameWidth,frameHeight:this.frameHeight,x:this.originX,y:this.originY,...(this.ao?{ao:this.ao.slice()}:{}),samples,maxSamples,meanSamples:totalSamples/this.count.length,convergedPixels:this.convergedPixels,estimatedBytes:this.estimatedBytes,sampleCounts:this.count.slice(),variance,beauty,depth:this.depth.slice(),normals:this.normals.slice(),albedo:this.albedo.slice(),emission:this.emission.slice(),objectIds:this.objectIds.slice()};
  }
 }
 // Measure reference agreement in linear RGB; ignore alpha, require finite data.

@@ -116,7 +116,7 @@ export function* renderAudioBlocks(project,assets,{rate=48000,durationTicks,bloc
    for(const {tr,clips,gain,pan,effect} of tracks){let a=0,b=0;
     let spatialGain=1,p=pan(t);
     if(tr.spatial){const at=positionAt?.(tr.spatial.object,t/AUDIO_TICKS)??tr.spatial.position;if(at){const l={...listener,position:listener.object?positionAt?.(listener.object,t/AUDIO_TICKS)??listener.position:listener.position};const rel=relative(l,at);spatialGain=attenuation(tr.spatial.model??'inverse',rel.distance,tr.spatial);p=clamp(p+rel.pan,-1,1)}}
-    
+
     for(const x of clips){if(frame<x.from||frame>=x.to)continue;const local=t-x.start,src=(x.source+(x.c.reverse?(x.duration-local)*x.speed:local*x.speed))/AUDIO_TICKS*x.a.rate-(x.c.reverse?1:0);
       if(src<0||src>=x.a.channels[0].length)continue;
       const fade=Math.min(1,x.fadeIn?local/x.fadeIn:1,x.fadeOut?(x.duration-local)/x.fadeOut:1),w=x.gain(local)*fade*(x.a.channels.length===2?Math.SQRT2:1),cp=clamp(p+(x.c.pan??0),-1,1),ca=(cp+1)*Math.PI/4;

@@ -2,7 +2,7 @@
 
 Branch: gap9-10; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826.
 
-Progress: 2/6 supported software requirements verified or integrated (waves 1–5); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
+Progress: 2/6 supported software requirements verified or integrated (waves 1–6); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
 
 ## 6. Shared integration gates (6)
 - [x] ~~INT-01 Shared scene snapshot, frame/timebase, color and audio contracts; schema migration and compatibility tests.~~
@@ -22,3 +22,8 @@ Progress: 2/6 supported software requirements verified or integrated (waves 1–
 
 ## Integrated milestone
 59 focused tests on frozen wave5 source passed; actual browser CPU rendering → compositor → timeline → VP8/Opus WebM with audio independently decoded; HDR output independently decoded. Source pinned Rust 00e82449 rebuilt with Rust1.89, SHA256 2eb8f20ce8784a1a91410f96c33f5a85165781ce82730f6c8c14cc6aa3117775. Full frozen regression and QA APK underway. No physical Android/Studio or merged Gap8 claim.
+
+## Wave 6
+Base corrected dependency setup: 1325/1325 existing tests passed (packaged WASM). First full wave5 run got gait module missing due QA script cp -a following source symlink incorrectly; fixed packaging to cp -aL, isolated gait rerun 4/4 pass. Final isolated regression underway.
+- Checkpoint f0ab38169aaf658f2839ea8464e2fa1ae314194e pushed to gap9-10 only. QA76 frozen source manual SDK35/JDK17 verified: 386 packaged assets exact, unchanged source, ZIP CRC, alignment, v2/v3, launcher dev.sculta.mobile.gap910; 11/11 JVM. SHA256 4384d5bcdc792b75b819c5c67a1ec6c08c40af4f56cf26376d4d878b36a05f51. 13,570,905 bytes. No physical execution.
+- Pinned Rust1.89 offline WASM SHA as above. Native Rust 1.89 existing fuzz chain seed48 exceeded its 20s watchdog, abort (not waived). Official Rust1.100.1 serial rerun underway. No claim tests pass until verified.

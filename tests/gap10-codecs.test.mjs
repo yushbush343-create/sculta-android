@@ -57,3 +57,9 @@ test('MP4 handles packet table lengths over JavaScript spread argument limit',()
  const blob=muxMp4({width:16,height:16,video:[packet(0,2800000000,[0,0,0,1,0x65])],audio:samples,duration:2800000000,videoConfig:Uint8Array.of(1,66,0,31,0xff,0xe1,0,1,0x67,1,0,1,0x68),audioConfig:Uint8Array.of(0x11,0x90),maxBytes:4*1024*1024});
  assert(blob.size>count);
 });
+test('media duration and rational timebase are numerically bounded',()=>{
+ assert.throws(()=>normalizeMediaSettings({fps:1,frameCount:72000}),/duration/i);
+ assert.equal(normalizeMediaSettings({fps:30,frameCount:18000}).frameCount,18000);
+ const f={num:3000000000000001,den:100000000000000};
+ assert.throws(()=>frameTimestamp(99999,f),/rational/i);
+});

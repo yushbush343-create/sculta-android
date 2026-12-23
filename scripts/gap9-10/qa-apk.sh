@@ -21,7 +21,7 @@ MAIN="$ROOT/app/src/main"; TEST="$ROOT/app/src/test/java"
 # full npm examples tree for desktop tests; never package unreferenced examples.
 ASSETS="$OUT/assets"
 mkdir -p "$ASSETS"
-cp -a "$MAIN/assets/." "$ASSETS/"
+cp -aL "$MAIN/assets/." "$ASSETS/"
 THREE="$ASSETS/vendor/three"
 if [[ -d "$THREE" ]]; then
   mkdir -p "$OUT/three-runtime"

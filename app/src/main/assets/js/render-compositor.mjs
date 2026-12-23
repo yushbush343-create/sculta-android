@@ -1,6 +1,6 @@
 // Independent, linear-light CPU compositor. Straight-alpha inputs and outputs;
 // filtering is performed in premultiplied space. No renderer state mutation.
-const types={beauty:'image',albedo:'image',emission:'image',lighting:'image',depth:'scalar',normal:'vector',normals:'vector',objectId:'id',objectIds:'id',sampleCounts:'scalar',variance:'scalar'};
+const types={beauty:'image',albedo:'image',emission:'image',lighting:'image',depth:'scalar',normal:'vector',normals:'vector',objectId:'id',objectIds:'id',sampleCounts:'scalar',variance:'scalar',ao:'scalar'};
 const aliases={normal:'normals',normals:'normal',objectId:'objectIds',objectIds:'objectId'};
 const specs={
  pass:{inputs:{},params:{pass:'beauty'}},

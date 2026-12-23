@@ -2,14 +2,14 @@
 
 Branch: gap9-10; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826.
 
-Progress: 23/30 supported software requirements verified or integrated (waves 1–5); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
+Progress: 24/30 supported software requirements verified or integrated (waves 1–6); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
 
 ## 5. Gap 10 — Video and audio roadmap (30 phases)
 - [x] ~~G10-01 **Media architecture:** Audit timeline, Gap 8 SFX, codecs and storage; define shared timebase.~~
 - [x] ~~G10-02 **Media ingest:** Import video/audio/images with metadata and robust malformed-input handling.~~
 - [ ] G10-03 **MP4/H.264 export:** Use supported MediaCodec or licensed compatible encoder and muxer; validate output.
 - [x] ~~G10-04 **WebM export:** VP8/VP9 with compatible audio and container; capability-based fallback.~~
-- [ ] G10-05 **Audio formats:** WAV, FLAC, MP3, AAC/M4A, Ogg Vorbis and Opus where supported; report unsupported variants.
+- [x] ~~G10-05 **Audio formats:** WAV, FLAC, MP3, AAC/M4A, Ogg Vorbis and Opus where supported; report unsupported variants.~~
 - [x] ~~G10-06 **Timeline model:** Non-destructive clips, tracks, rational timestamps and project serialization.~~
 - [x] ~~G10-07 **Visual sequence editor:** Touch-friendly timeline, zoom, snapping, selection and undo.~~
 - [x] ~~G10-08 **Clip editing:** Trim, split, ripple, roll, slip and slide operations.~~
@@ -44,3 +44,14 @@ Progress: 23/30 supported software requirements verified or integrated (waves 1�
 - Actual Sculta editor CPU render to timeline, audio WAV imported and added, exported 640×360 VP8/Opus 5s WebM independently FFmpeg decoded. Audio DSP: bounded deterministic block mixer, waveform, gain/pan/solo/mute, buses, EQ/compressor/limiter/delay/reverb, automation, static spatial attenuation; user controls live; device latency/drift not verified. Gap8 SFX branch not integrated.
 - Work-in-progress 10-minute stress, real 720p/1080p/24/30 FPS; 25MiB export and full PCM memory caps documented. No claim arbitrary long/mobile thermal.
 - Commands: node --test tests/gap10*.test.mjs tests/gap910*.test.mjs; node tests/gap10-codecs-browser.mjs; node tests/gap10-sequence-ui-browser.mjs; node tests/gap910-media-browser.mjs; node tests/gap910-app-browser.mjs.
+
+## Wave 6
+- Actual independent FFmpeg-generated WAV, FLAC, MP3, AAC/M4A, Ogg Vorbis and Opus fixture ingests passed desktop Chromium decoding. Supported codec varies on Android. The source asset stores actual decoded sample duration (Vorbis padding differs from nominal); no assumption of all variants.
+- Real 10-minute 64×36 24fps VP8/Opus mono WebM: 14,400 frames, 600s, 1,123,635 bytes, every PTS within .51ms, full FFmpeg decode and seek599s, abort frame8. Desktop elapsed43.26s, JS heap 1.39→17.65MB, excludes native/GPU. Eight actual 720p/1080p short24/30fps VP8/Opus & H264 video-only outputs independently decoded, exact duration/frame counts, WebM48,000 stereo PCM frames, peak observed JS heap13MB, desktop encode1.81–16.23s. Still compressed packet buffering, not direct-disk streaming or full-HD ten-minute end-to-end Android. G10-24 open.
+- Proxy actual encode stores verified hash linked to original with timing validation, preview prefers proxy/fallback original and export always uses original. UI resolution/rational FPS, cancel and waveform playhead tested. Actual proxy preview/export after restart still pending.
+- Native cancellation now queues serialized cleanup before pending guard; no failed cancellation leaves an active session deliberately. Hardware AAC+H264 remains unrun; browser AAC encoding unsupported here. Device gate remains open.
+
+## Wave 7
+- Media storage budget configurable 1 MiB–1 GiB (default128MiB, max25MiB per imported file), atomic dedupe and exact relink; refuse decrease below usage, unused current-project references may be removed with undo; no unsafe global deletion while other projects may still refer to bytes.
+- Actual configurable 24/25/30/29.97/23.976/60/custom frame rates, output dimensions, bitrate, audio rate/channel/bitrate; mono mixdown, WAV exact range cut and ZIP stems with CRC and bounded size, native cancellation queue fix. Browser WebM platform Opus encodes 48kHz regardless of chosen source mix sample rate, MP4 uses requested supported rate.
+- Focused aggregate 66/66 passed after wave7 changes. Actual media app export passes; proxy/relink end-to-end test in progress.
