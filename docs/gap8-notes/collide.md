@@ -1,42 +1,72 @@
 # Gap 8: collisions and interaction
 
-Files: `app/src/main/assets/js/vfx-collide.mjs`, `tests/gap8-collide.test.mjs`, `tests/gap8-collide-interact.test.mjs`.
-Command: `node --test tests/gap8-collide*.test.mjs`. First run, before the module existed: 0 pass, 2 fail (`ERR_MODULE_NOT_FOUND`).
-Now: 43 pass, 0 fail. Node only; no browser, phone, GPU or Roblox check was run.
+Files: `app/src/main/assets/js/vfx-collide.mjs`, `tests/gap8-collide*.test.mjs` (4 files).
+Command: `node --test tests/gap8-collide*.test.mjs`: 65 pass, 0 fail. All `gap8-*.test.mjs`: 292 pass, 0 fail.
+Checked in Node and, for timing and the scene builder, in headless Chromium. No phone. The phase text of the master prompt was not
+available in this worktree, so the gates below are the gaps listed in `docs/gap8.md` and round 1.
 
-## G8.14 collisions: VERIFIED in Node, UNVERIFIED on a device and with the real `vfx-sim.mjs`
-`createColliders(defs)` validates the list (at most 32, unique ids, unknown fields rejected) and returns `collide(pool, def, dt, emit)`.
+## G8.14 collisions: module gaps closed; IN PROGRESS until wired and run on a phone
+`createColliders(defs)` returns `{collide(pool, def, dt, emit, time), setTransform(id, position, rotation, over)}`.
 
 | type | fields (defaults) |
 |---|---|
-| all | `id`, `type`, optional `name`, `enabled` (true) |
+| all | `id`, `type`, optional `name`, `enabled` (true), `response`, `restitution`, `friction` (replace the emitter's setting), `motion` |
 | `plane` | `position` [0,0,0], `normal` [0,1,0]; solid behind the plane, infinite |
 | `sphere` | `position`, `radius` (1); solid |
 | `box` | `position`, `extent` half sizes ([.5,.5,.5]), `rotation` XYZ Euler radians in three.js order; solid |
-| `mesh` | `points`, flat triangle list x,y,z in world space; two-sided shell, counter-clockwise is the front. 33 333 triangles over all meshes |
+| `mesh` | `points`, flat triangle list in world space; two-sided shell, counter-clockwise is the front. 33 333 triangles over all meshes |
 
-`meshCollider(id, positions, index, matrixElements)` turns scene geometry into a `mesh` def. `normalizeCollider(def)` validates one def.
+- Moving, authored: `motion: {keys: [[t, x, y, z, rx, ry, rz], ...], loop}`, 2 to 64 absolute poses in effect time. A function of time, so seek is
+  exact (tested with the real simulation). A loop whose last pose differs from the first jumps without pushing.
+- Moving, from outside: `setTransform(id, position, rotation, over)`, for a bone or scene object. Call it once per frame with `over` = frame time;
+  `over` 0 places it without pushing. Not replayed by seek, like emitter transforms. For a mesh or plane the pose applies to its points or normal.
+- Each particle is swept in the moving collider's own frame, so neither passes through the other; surface velocity goes into bounce, friction and
+  stick (stuck particles ride along). Tested: slabs at 3600 m/s, a tumbling closed box, a platform closing on a floor.
+- Local-space emitters: `vfx-sim.mjs` keeps every pool in world space, so world colliders are already right for them (tested with the real
+  simulation). One hole is left, see wiring 3.
+- `sceneCollider(object3D, {id, maxTriangles = 20000, skip})` builds one mesh collider from all visible meshes: nested and mirrored transforms,
+  skinning, morphs, instances. Above the limit it merges nearby vertices (120 000 to under 5 000 triangles in the test, within 5% of the radius).
+  Tested with the real three.js. It is a snapshot: rebuild it after an edit. A skinned mesh that keeps animating needs primitive colliders
+  moved by `setTransform`.
+- Up to four contacts a step, motion left after that is dropped. Impacts under 0.5 m/s settle without repeated events. `stick` has no hidden state.
 
-- The particle's sphere (`collision.radius`) is swept from `pool.previous` to `pool.position`. Up to four contacts a step; motion left after that is dropped.
-- Triangles sit in a median-split bounding volume hierarchy. Test: 20 000 triangles, under 60 triangle tests per particle.
-- `bounce` uses restitution and Coulomb friction (tangential change is at most friction x normal change). `stick` holds position with no hidden
-  state, so snapshots and seek stay exact. `kill` emits, then calls `pool.kill`.
-- Resting or sliding contact emits no repeated events. Impacts under 0.5 m/s settle.
+Limits: boxes grow with square corners; a gap narrower than the particle is not a passage; a collider should turn less than about half a radian per step.
 
-What the simulation must do: set `previous` to the start-of-step position (and to the spawn position at birth), and keep pool positions in
-collider space. `emit` runs before a kill, so `index` is valid only inside the callback.
+## G8.15 interaction: module gaps closed; IN PROGRESS until wired and run on a phone
+`interact(pool, def, dt, others = [])`: hashed grid, velocity only, mean of `(1 - q) * separation` away and `4q(1 - q) * attraction` towards.
+- Cross-emitter: `others` are pools whose particles also count as neighbours; they are only read. One-way or mutual. Same caps: `neighbours`
+  (at most 32) and `MAX_CHECKS` (256) per particle.
+- Above `FULL_RATE` (8000 particles in one emitter) particles take turns: each is updated every 2nd to 4th step with a proportionally larger push. The turn comes
+  from age and id, so seek stays exact. Visible effect: slightly coarser jostling in very large crowds.
 
-Missing: moving colliders (rebuild with `createColliders`, contact velocity is not transferred), per-collider response overrides,
-transforming colliders into `space: 'local'` emitters. Boxes grow with square corners, so a large particle meets a box corner slightly early.
-A gap narrower than the particle's diameter is not a supported passage.
+## Performance
+CPU time per step, 25 000 particles, old and new code on the same shared 4-core machine at load 35 to 40 (Node, not a phone). Ratios are more
+reliable than milliseconds.
 
-## G8.15 interaction: VERIFIED in Node, UNVERIFIED on a device
-`interact(pool, def, dt)` uses a hashed grid with cells of `interaction.radius`, sorted into reused arrays. It changes velocity only. Acceleration is the mean over
-the neighbours found: `(1 - q) * separation` away and `4q(1 - q) * attraction` towards, q = distance / radius.
-Each particle stops at `interaction.neighbours` neighbours or `MAX_CHECKS` (256) candidates. 25 000 particles on one spot stay within 33 checks each.
-In very dense cells the candidates are a repeatable sample, so the result there is approximate. It works within one emitter only.
+| case | before | after |
+|---|---|---|
+| interaction, 8 neighbours, sparse to dense | 9 to 50 ms | 4 to 11 ms |
+| interaction, 32 neighbours, worst density | 138 ms | 23 ms |
+| 8 spheres and boxes, bounce / stick | 29 / 59 ms | 7 / 11 ms |
+| 20 000-triangle mesh, everything resting on it, bounce / stick | 48 to 67 / 38 to 40 ms | 29 to 32 / 19 to 27 ms |
 
-Timing on the build machine (not a phone), 25 000 particles: interaction about 22 to 42 ms, collision with 20 000 triangles about 9 to 38 ms. Use lower counts on phones.
+Headless Chromium, whole simulation step at 25 000: interaction median 9 ms (p95 16); a 17 030-triangle mesh median 27 ms (p95 56), over a 60 fps frame.
+Proposed budget (unproven on a phone): interaction up to 25 000 and primitives up to 25 000 on the desktop; mesh colliders up to 10 000 colliding
+particles (median 17 ms on the loaded machine) and 20 000 triangles. On a phone start at 5 000 colliding or interacting particles and 5 000
+triangles, then measure. Rerun on a quiet machine: the script pattern is in `tests/gap8-sim-bench.test.mjs` with `collide` and `interact` passed in.
+
+## Wiring needed
+1. `vfx-sim.mjs`, `advance`: pass the start-of-step time: `collide(pool, def, dt, e.collided, time)`. Without it authored motion stands still.
+2. `vfx-contract.mjs`: `interaction.with`: up to 4 other emitter ids, checked like `links`. `vfx-sim.mjs`, `tickOnce`: before any `advance`, run
+   `interact(e.pool, e.def, FIXED_STEP, pools of e.def.interaction.with)` for every active emitter, and remove the call from `advance`.
+3. `vfx-sim.mjs`, `relocate`: a moved local emitter shifts `position` and `previous` together, so its particles can be carried through a thin
+   mesh. Fix: leave `previous` unshifted, mark the emitter as carried, and skip the `previous = position` copy in the next `advance`.
+4. `vfx-runtime.mjs`: `createColliders([...asset.colliders, scene].filter(Boolean))` with `scene = sceneCollider(modelRoot, {skip})` from the host (never
+   the particle draw root), rebuilt when the model changes, not saved in the asset. Keep the returned object to call `setTransform`.
+5. `vfx-gpu.mjs` already sends collision and interaction to the CPU; nothing to change. Editor: fields for `response`, `restitution`, `friction`, `motion`, `with`.
+
+Phone gate (BLOCKED here): with 1, 2 and 4 wired, play "Rain with splashes" and "Debris explosion" over a sculpted model, move a collider, and
+read the frame time at 5 000 particles.
 
 ## Reuse decision
 `sculpt-spatial.mjs` was not reused: it keys cells by string and stores Sets, too slow to rebuild each step. `three-mesh-bvh` is not used because this module must run

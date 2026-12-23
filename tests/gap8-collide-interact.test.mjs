@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeEmitter, createPool, rng } from '../app/src/main/assets/js/vfx-contract.mjs';
-import { interact, MAX_CHECKS } from '../app/src/main/assets/js/vfx-collide.mjs';
+import { interact, FULL_RATE, MAX_CHECKS } from '../app/src/main/assets/js/vfx-collide.mjs';
 
 const def = i => normalizeEmitter({ id: 'e', interaction: { enabled: true, radius: 1, ...i } });
 const make = points => { const p = createPool(points.length); points.forEach((q, i) => { p.spawn(); p.position.set(q, i * 3); p.id[i] = i + 1; }); return p; };
@@ -30,13 +30,43 @@ test('neighbours are found across cell borders and negative coordinates', () => 
   }
 });
 test('25 000 coincident particles stay linear, finite and spread out', () => {
-  const p = make(Array(25000).fill([1, 1, 1])), checks = interact(p, def({ separation: 5, neighbours: 32 }), 1 / 60);
-  assert.ok(checks <= 25000 * 33, `${checks} checks`);
+  const p = make(Array(25000).fill([1, 1, 1])), d = def({ separation: 5, neighbours: 32 });
+  for (let step = 0; step < 4; step++) { // above FULL_RATE particles take turns; four steps cover everyone once
+    const checks = interact(p, d, 1 / 60);
+    assert.ok(checks > 0 && checks <= 25000 * 33 / 4, `${checks} checks`);
+    for (let i = 0; i < 25000; i++) p.age[i] += 1 / 60;
+  }
   assert.ok(p.velocity.every(Number.isFinite));
   const mean = [0, 0, 0]; let moved = 0;
   for (let i = 0; i < 25000; i++) { const v = [...p.velocity.slice(i * 3, i * 3 + 3)]; if (Math.hypot(...v) > .01) moved++; v.forEach((x, k) => { mean[k] += x / 25000; }); }
   assert.equal(moved, 25000);
   assert.ok(Math.hypot(...mean) < .005);
+});
+test('taking turns gives the same total push as updating every step', () => {
+  const r = rng(9), n = FULL_RATE * 2, pts = Array.from({ length: n }, () => [0, 1, 2].map(() => r() * 25));
+  const all = make(pts), half = createPool(n / 2), rest = createPool(n / 2), d = def({ separation: 1, neighbours: 32 });
+  for (let step = 0; step < 2; step++) { interact(all, d, 1 / 60); for (let i = 0; i < n; i++) all.age[i] += 1 / 60; }
+  // The same crowd as two emitters that feel each other: both stay at the full rate.
+  pts.forEach((q, i) => { const p = i < n / 2 ? half : rest, k = p.spawn(); p.position.set(q, k * 3); });
+  for (let step = 0; step < 2; step++) { interact(half, d, 1 / 60, [rest]); interact(rest, d, 1 / 60, [half]); }
+  for (let k = 0; k < n * 3; k++) assert.ok(Math.abs(all.velocity[k] - (k < n * 1.5 ? half.velocity[k] : rest.velocity[k - n * 1.5])) < 1e-5);
+});
+test('emitters push each other, one way or both ways, and other pools are only read', () => {
+  const a = make([[0, 0, 0]]), b = make([[.4, 0, 0]]), d = def({ separation: 10 });
+  interact(a, d, .1, [b]);
+  assert.ok(a.velocity[0] < -.1);
+  assert.deepEqual([...b.velocity], [0, 0, 0]);
+  interact(b, d, .1, [a]);
+  assert.ok(Math.abs(a.velocity[0] + b.velocity[0]) < 1e-6);
+  assert.deepEqual([...a.position, ...b.position], [0, 0, 0, Math.fround(.4), 0, 0]);
+  assert.equal(interact(createPool(4), d, .1, [a]), 0);
+});
+test('two emitters on one spot separate, and a dense neighbour emitter cannot make the work quadratic', () => {
+  const a = make([[0, 0, 0]]), b = make([[0, 0, 0]]), other = { ...def({ separation: 10 }), id: 'f' };
+  interact(a, def({ separation: 10 }), .1, [b]); interact(b, other, .1, [a]);
+  assert.notDeepEqual(a.velocity, b.velocity);
+  const crowd = make(Array(25000).fill([1.9, .01, .01])), few = make(Array(1000).fill([.01, .01, .01]));
+  assert.ok(interact(few, def({ separation: 1, neighbours: 32 }), 1 / 60, [crowd]) <= 1000 * MAX_CHECKS);
 });
 test('a crowd just outside the radius cannot make the work quadratic', () => {
   // Two tight piles in neighbouring cells, further apart than the radius: every candidate across is a miss.
