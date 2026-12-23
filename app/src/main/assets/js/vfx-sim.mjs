@@ -35,8 +35,30 @@ function spread(d, angle, rand) {
   const u = side(d), v = cross(d, u), x = s * Math.cos(a), y = s * Math.sin(a);
   return d.map((n, k) => n * c + u[k] * x + v[k] * y);
 }
-// Returns sample(rand) -> [localPosition, localDirection].
-function shapeSampler(shape) {
+// Packs a triangle list as corner, two edges, unit normal and running area (13 numbers each). `into` is reused when it fits.
+// from {m, t}: the list is in world space, so take that placement back out.
+const TRI = 13, MAX_SURFACE = 30000;
+function packTriangles(points, into, from) {
+  const data = into?.length >= points.length / 9 * TRI ? into : new Float64Array(points.length / 9 * TRI), p = Array(9);
+  let area = 0, count = 0;
+  for (let i = 0; i < points.length; i += 9) {
+    for (let k = 0; k < 9; k++) p[k] = points[i + k];
+    if (from) for (let c = 0; c < 9; c += 3) {
+      const { m, t } = from, x = p[c] - t[0], y = p[c + 1] - t[1], z = p[c + 2] - t[2];
+      for (let k = 0; k < 3; k++) p[c + k] = m[k] * x + m[k + 3] * y + m[k + 6] * z;
+    }
+    const ex = p[3] - p[0], ey = p[4] - p[1], ez = p[5] - p[2], fx = p[6] - p[0], fy = p[7] - p[1], fz = p[8] - p[2];
+    const x = ey * fz - ez * fy, y = ez * fx - ex * fz, z = ex * fy - ey * fx, l = Math.hypot(x, y, z), at = count * TRI;
+    if (!(l > 1e-12)) continue;
+    data[at] = p[0]; data[at + 1] = p[1]; data[at + 2] = p[2];
+    data[at + 3] = ex; data[at + 4] = ey; data[at + 5] = ez; data[at + 6] = fx; data[at + 7] = fy; data[at + 8] = fz;
+    data[at + 9] = x / l; data[at + 10] = y / l; data[at + 11] = z / l; data[at + 12] = area += l;
+    count++;
+  }
+  return { data, count, area };
+}
+// Returns sample(rand) -> [localPosition, localDirection]. surface: packed triangles that replace shape.points.
+function shapeSampler(shape, surface) {
   const { type, radius, extent, angle, points } = shape, dir = unit(shape.direction);
   if (type === 'sphere') return rand => {
     const y = rand() * 2 - 1, a = rand() * Math.PI * 2, s = Math.sqrt(1 - y * y), d = [s * Math.cos(a), y, s * Math.sin(a)], r = radius * Math.cbrt(rand());
@@ -50,24 +72,18 @@ function shapeSampler(shape) {
       return [u.map((n, k) => n * x + v[k] * y), spread(dir, angle, rand)];
     };
   }
-  if (type === 'surface' && !points.length) return rand => [[(rand() * 2 - 1) * extent[0], 0, (rand() * 2 - 1) * extent[2]], spread(dir, angle, rand)];
+  if (type === 'surface' && !points.length && !surface) return rand => [[(rand() * 2 - 1) * extent[0], 0, (rand() * 2 - 1) * extent[2]], spread(dir, angle, rand)];
   if (type === 'surface' || type === 'mesh') {
-    const tris = [];
-    let area = 0;
-    for (let i = 0; i < points.length; i += 9) {
-      const a = points.slice(i, i + 3), e = [0, 1, 2].map(k => points[i + 3 + k] - a[k]), f = [0, 1, 2].map(k => points[i + 6 + k] - a[k]);
-      const n = cross(e, f), l = Math.hypot(...n);
-      if (l > 1e-12) tris.push({ a, e, f, n: n.map(x => x / l), end: area += l });
-    }
-    if (tris.length) return rand => {
+    const { data: t, count, area } = surface ?? packTriangles(points);
+    if (count) return rand => {
       const at = rand() * area;
-      let lo = 0, hi = tris.length - 1;
-      while (lo < hi) { const mid = lo + hi >> 1; if (tris[mid].end > at) hi = mid; else lo = mid + 1; }
-      const { a, e, f, n } = tris[lo];
+      let lo = 0, hi = count - 1;
+      while (lo < hi) { const mid = lo + hi >> 1; if (t[mid * TRI + 12] > at) hi = mid; else lo = mid + 1; }
+      const o = lo * TRI;
       let u = rand(), v = rand();
       if (u + v > 1) { u = 1 - u; v = 1 - v; }
       // 'surface' launches along the triangle normal, 'mesh' along shape.direction.
-      return [a.map((x, k) => x + e[k] * u + f[k] * v), spread(type === 'surface' ? n : dir, angle, rand)];
+      return [[0, 1, 2].map(k => t[o + k] + t[o + 3 + k] * u + t[o + 6 + k] * v), spread(type === 'surface' ? [t[o + 9], t[o + 10], t[o + 11]] : dir, angle, rand)];
     };
   }
   return rand => [[0, 0, 0], spread(dir, angle, rand)];
@@ -101,6 +117,20 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     const next = moved(e.local, position, rotation);
     if (same(next, e.local)) return;
     e.local = next; relocate([e]);
+  },
+  // Replaces the triangles of a surface or mesh emitter, for example each frame from a skinned mesh. Living particles stay
+  // where they are. Emitter space, or world space with {world: true}; the numbers are copied. null: the authored triangles.
+  setSurface(points, { world = false } = {}) {
+    alive();
+    const { shape } = e.def;
+    if (!['surface', 'mesh'].includes(shape.type)) throw new TypeError('Only surface and mesh emitters take a surface.');
+    if (points !== null) {
+      if (!(Array.isArray(points) || ArrayBuffer.isView(points)) || !(points.length <= MAX_SURFACE) || points.length % 9) throw new RangeError(`A surface takes whole triangles, at most ${MAX_SURFACE} numbers.`);
+      for (let i = 0; i < points.length; i++) if (!Number.isFinite(points[i])) throw new RangeError('Invalid surface point.');
+      e.surface = packTriangles(points, e.surface?.data, world ? e.world : null);
+    } else e.surface = null;
+    e.sample = shapeSampler(shape, e.surface);
+    changed();
   } }));
   const effectTicks = Math.max(1, ticks(asset.duration));
   // One-shot emitters replay each period; it is long enough for every one of them to finish.
@@ -114,9 +144,10 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     push({ type, emitter: e.def.id, position, time: tick * FIXED_STEP });
   }
   function push(event) { if (events.length < EVENT_CAP) events.push(event); else eventsDropped++; }
+  // The past was played with other settings: a seek has to replay it.
+  function changed() { snapshots = []; interval = 60; if (tick) tainted = true; }
   function relocate(list) {
-    snapshots = []; interval = 60;
-    if (tick) tainted = true;
+    changed();
     for (const e of list) {
       const a = e.world, b = e.world = compose(root, e.local);
       if (!tick) e.last = b.t;
@@ -248,7 +279,7 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
       for (let i = 0; i < n; i++) tickOnce();
       return n;
     },
-    // Rebuilds the authored effect at time t with the current transforms; past triggers and movement are not replayed.
+    // Rebuilds the authored effect at time t with the current transforms, surfaces and parameters; past triggers and movement are not replayed.
     seek(t) {
       alive();
       if (!Number.isFinite(t) || t < 0 || t > MAX_SEEK) throw new RangeError('Invalid seek time.');
@@ -277,6 +308,24 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
       if (!e.def.enabled) return 0;
       tainted = true;
       return spawn(e, count, at, at);
+    },
+    // Changes an exposed graph parameter while playing; returns how many emitters use it. A refused value changes nothing.
+    setParameter(id, value) {
+      alive();
+      const plans = emitters.map(e => e.plan).filter(p => p?.setParameter), old = params[id];
+      let used = 0;
+      try { for (const p of plans) if (p.setParameter(id, value)) used++; }
+      catch (error) { for (const p of plans) p.setParameter(id, old); throw error; }
+      if (!used && !Object.hasOwn(params, id)) throw new RangeError('Unknown parameter.');
+      params[id] = value;
+      changed();
+      return used;
+    },
+    // Sends a named event to every graph's Receive event nodes, on the next tick.
+    fire(name) {
+      alive();
+      for (const e of emitters) e.plan?.trigger?.(name, tick * FIXED_STEP);
+      tainted = true;
     },
     drainEvents() { const out = events; events = []; return out; },
     stats() {
