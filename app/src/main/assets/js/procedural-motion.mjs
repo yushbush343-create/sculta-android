@@ -104,7 +104,7 @@ export function proceduralMotion(source,spec={}){
   for(const l of legs){
     const pts=l.bones.map(id=>rig.rest.get(id).p);l.foot=pts.at(-1);l.reach=pts.slice(1).reduce((n,p,i)=>n+p.distanceTo(pts[i]),0);l.tall=pts[0].y-floor;
     // Which way the middle joint bends at rest; a straight leg bends its knee forward.
-    const line=pts.at(-1).clone().sub(pts[0]).normalize(),off=pts[1].clone().sub(pts[0]);off.sub(line.multiplyScalar(off.dot(line)));
+    const line=l.line=pts.at(-1).clone().sub(pts[0]).normalize(),off=pts[1].clone().sub(pts[0]);off.sub(line.clone().multiplyScalar(off.dot(line)));
     l.bend=off.length()>.03*l.reach?off.normalize():FWD.clone();
   }
   const L=legs.reduce((n,l)=>n+l.tall,0)/legs.length;if(!(L>1e-3)) throw Error('Legs need height above the ground.');
@@ -123,7 +123,7 @@ export function proceduralMotion(source,spec={}){
   let phi=0,steps=0,minPlanted=legs.length;
   for(let k=0;k<=N;k++){
     const t=duration*k/N,b=bodyAt(t),speed=Math.max(b.v,Math.abs(b.w)*radius),froude=speed*speed/(G*L),running=ease((froude-.35)/.3);
-    const duty=num(spec.duty,mix(pairs===1?.62:.66,pairs===1?.38:pairs===2?.46:.55,running),.2,.9,'Duty');
+    const duty=num(spec.duty,mix(pairs===1?.62:.66,pairs===1?.28:pairs===2?.46:.55,running),.2,.9,'Duty');
     const stride=L*clamp(2.3*froude**.3,.4,3);let period=clamp(stride/Math.max(speed,1e-3),.35,1.1);period=Math.min(period,1.1*L/(duty*Math.max(speed,1e-3)));
     if(k) phi+=duration/N/period;
     state.forEach((s,i)=>{
@@ -134,18 +134,17 @@ export function proceduralMotion(source,spec={}){
         next.at.x+=jx;next.at.z+=jz;next.at.y=land(next.at.x,next.at.z)+leg.foot.y;return next;
       };
       if(s.swing){
-        if(u<duty&&s.swing.w>.5){s.at=s.swing.to;s.yaw=s.swing.yaw1;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
-        else{
-          if(u>=duty) s.swing.w=Math.max(s.swing.w,(u-duty)/(1-duty));else s.swing.w=Math.min(1,s.swing.w+duration/N/period/(1-duty));
-          const next=aim();s.swing.to=next.at;s.swing.yaw1=next.yaw;
-          if(s.swing.w>=1){s.at=next.at;s.yaw=next.yaw;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
-        }
+        // Progress follows the clock but never jumps: a change of gait moves the clock, not the foot.
+        const step=duration/N/period/(1-duty),w=s.swing.w;
+        s.swing.w=Math.min(1,u>=duty?clamp((u-duty)/(1-duty),w+.5*step,w+1.25*step):w+1.25*step);
+        const next=aim();s.swing.to=next.at;s.swing.yaw1=next.yaw;
+        if(s.swing.w>=1){s.at=next.at;s.yaw=next.yaw;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
       }else if(k&&(u>=duty&&u<duty+.5*(1-duty)&&cycle!==s.cycle||
           Math.hypot(spot(leg,t).at.x-s.at.x,spot(leg,t).at.z-s.at.z)>.6*L)){ // left far behind: step early
         s.cycle=cycle;
         const next=aim(),jitter=.04*L*variation,jx=jitter*(rnd()*2-1),jz=jitter*(rnd()*2-1);
         if(Math.hypot(next.at.x-s.at.x,next.at.z-s.at.z)>.04*L||Math.abs(next.yaw-s.yaw)>.12){
-          s.swing={w:0,jx,jz,from:s.at,to:next.at,yaw0:s.yaw,yaw1:next.yaw,lift:L*mix(.1,.22,running)*(1+.2*variation*(rnd()*2-1))};
+          s.swing={w:0,jx,jz,from:s.at,to:next.at,yaw0:s.yaw,yaw1:next.yaw,lift:L*mix(.1,pairs===1?.3:.18,running)*(1+.2*variation*(rnd()*2-1))};
           plants.push({...open[i],to:t});open[i]=null;steps++;
         }
       }
@@ -157,7 +156,7 @@ export function proceduralMotion(source,spec={}){
       return {at,yaw:mix(yaw0,yaw1,e),down:w<=0}; // the frame a foot lifts still belongs to its stance
     });
     minPlanted=Math.min(minPlanted,feet.filter(f=>f.down).length);
-    frames.push({t,b,feet,phi,running,speed});
+    frames.push({t,b,feet,phi,running,speed,duty});
   }
   open.forEach(p=>p&&plants.push({...p,to:duration}));
 
@@ -190,19 +189,21 @@ export function proceduralMotion(source,spec={}){
     }else throw Error('Gestures are wave, nod, shake and flinch.');
   }
 
-  const upper=frames.map(({t,b,phi,running,speed})=>{
+  const upper=frames.map(({t,b,phi,running,speed,duty})=>{
     rig.reset();
     const r=rig.local.get(root),stepping=clamp(speed/Math.sqrt(G*L)*2),breath=Math.sin(TAU*t/3.6+phase0);
     r.p.copy(b.place(r.p));r.q.premultiply(b.q);
-    r.p.y+=stepping*L*mix(.015,.035,running)*Math.sin(TAU*2*phi);
+    // Two legs: a walker is highest at mid-stance, a runner lowest there and highest in flight.
+    r.p.y+=stepping*L*(pairs===1?mix(.015,-.035,running)*Math.cos(TAU*(2*phi-duty)):mix(.015,.035,running)*Math.sin(TAU*2*phi));
     spine.forEach(id=>bend(id,V(1,0,0),(.02*breath*(1-stepping)+(pairs===1?.14*running:0))/spine.length,b));
     for(const id of arms){
       const elbow=rig.kids.get(id)[0],now=rig.world(elbow).p.sub(rig.world(id).p).normalize(),x=side(id);
       if(now.y>-.6) rig.turnWorld(id,arc(now,V(x*.18,-1,0).applyQuaternion(b.q))); // arms held out come down
-      bend(id,V(1,0,0),x*mix(.35,.7,running)*stepping*Math.cos(TAU*phi),b);
-      if(running) bend(elbow,V(1,0,0),-.9*running,b);
+      bend(id,V(1,0,0),x*mix(.35,.6,running)*stepping*Math.cos(TAU*phi),b);
+      if(running) bend(elbow,V(1,0,0),-1.4*running,b);
     }
-    for(const id of tails) bend(id,UP,tailSway*Math.PI/180*(.4+.6*stepping)*Math.sin(TAU*(mix(.4*t,phi,stepping))-.9*depth(id,tails))-clamp(b.w,-1,1)*.12,b);
+    // Two waves are blended, not their phases: the clocks can be many turns apart, which would whip the tail round at every start.
+    for(const id of tails){const wave=c=>Math.sin(TAU*c-.9*depth(id,tails));bend(id,UP,tailSway*Math.PI/180*(.4+.6*stepping)*mix(wave(.4*t),wave(phi),stepping)-clamp(b.w,-1,1)*.12,b);}
     for(const id of wings) bend(id,FWD,side(id)*flap*Math.PI/180*Math.sin(TAU*hz*t-.8*depth(id,wings)),b);
     gesture(t,b);
     if(look&&head.length){
@@ -241,8 +242,10 @@ export function proceduralMotion(source,spec={}){
   frames.forEach(({t,b,feet},k)=>{
     pose(k);rig.local.get(root).p.y-=drop[k];
     legs.forEach((leg,i)=>{
-      const f=feet[i],mid=rig.world(leg.bones[1]).p;
-      reachChain(rig,leg.bones,f.at,mid.addScaledVector(leg.bend.clone().applyQuaternion(b.q),2*leg.reach));
+      // The knee's side turns with the leg's own line, so it cannot flip when the leg swings towards that side.
+      const f=feet[i],hip=rig.world(leg.bones[0]).p,turn=arc(leg.line.clone().applyQuaternion(b.q),f.at.clone().sub(hip));
+      const pole=hip.clone().addScaledVector(leg.bend.clone().applyQuaternion(b.q).applyQuaternion(turn),2*leg.reach);
+      reachChain(rig,leg.bones,f.at,pole);
       if(f.down) short=Math.max(short,rig.world(leg.bones.at(-1)).p.distanceTo(f.at));
       // The sole stays level with the ground it stands on and keeps the heading it landed with.
       const e=.05,n=V(-(land(f.at.x+e,f.at.z)-land(f.at.x-e,f.at.z))/(2*e),1,-(land(f.at.x,f.at.z+e)-land(f.at.x,f.at.z-e))/(2*e)).normalize();

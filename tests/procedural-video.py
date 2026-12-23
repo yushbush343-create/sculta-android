@@ -1,0 +1,64 @@
+"""Acceptance video for G6.19/20: bakes start, walk, run, turn and stop on a human and creatures in the app and renders
+every frame with a camera that follows from the side. usage: python3 tests/procedural-video.py OUT [name...]
+Writes OUT/<name>.mp4 (real time), OUT/<name>-slow.mp4 (quarter speed) and OUT/<name>/NNNN.png."""
+import base64, functools, http.server, json, os, shutil, subprocess, sys, threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
+out = Path(sys.argv[1]); names = sys.argv[2:] or ['Human', 'Hound', 'Demon', 'Spider', 'Crawler']
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args): pass
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(assets)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+TRIP = [{'duration': .8, 'speed': 0}, {'duration': 2.5, 'speed': 1.1}, {'duration': 2.2, 'speed': 3.2}, {'duration': 2, 'speed': 1, 'turn': 60},
+        {'duration': 1.5, 'speed': 0}, {'duration': 2, 'speed': 0, 'turn': 90}, {'duration': 1, 'speed': 0}]
+RENDER = """async([frame,fps,yawView])=>{const v=window.testView,s=[...v.riggedMeshes.values()][0],THREE=await import('./vendor/three/build/three.module.js');
+  v.seekAnimation(frame/fps);v.modelRoot.updateMatrixWorld(true);
+  const root=[...s.bones.values()][0],p=root.getWorldPosition(new THREE.Vector3());
+  if(!window.cam){const box=new THREE.Box3().setFromObject(v.modelRoot),size=box.getSize(new THREE.Vector3());window.cam={tall:Math.max(size.y,size.z*.7,size.x*.6),mid:(box.min.y+box.max.y)/2,low:box.min.y};
+    const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle='#777';g.fillRect(0,0,256,256);g.fillStyle='#555';g.fillRect(0,0,128,128);g.fillRect(128,128,128,128);
+    const tex=new THREE.CanvasTexture(c);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(100,100);
+    const floor=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshBasicMaterial({map:tex}));floor.rotation.x=-Math.PI/2;floor.position.y=box.min.y-.002;v.scene.add(floor);
+    v.renderer.setPixelRatio(1);v.renderer.setSize(480,360,false);}
+  const c=window.cam,cam=new THREE.PerspectiveCamera(35,4/3,.01,200),d=c.tall*2.6;
+  cam.position.set(p.x+Math.sin(yawView)*d,c.mid+c.tall*.35,p.z+Math.cos(yawView)*d);cam.lookAt(p.x,c.mid,p.z);
+  v.renderer.render(v.scene,cam);return v.renderer.domElement.toDataURL('image/png').split(',')[1];}"""
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),
+        args=['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+    for name in names:
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page.set_default_timeout(600000)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.wait_for_selector('#run-button:enabled')
+        page.evaluate("""async()=>{const {ScultaViewport}=await import('./js/viewport.mjs'),original=ScultaViewport.prototype.setSelection;
+          ScultaViewport.prototype.setSelection=function(...a){window.testView=this;return original.apply(this,a);};}""")
+        page.select_option('#workspace', 'animate')
+        if name == 'Human':
+            page.click('#original-character summary')
+            page.once('dialog', lambda d: d.accept())
+            page.click('#original-create')
+        else:
+            page.click('#monster summary')
+            page.select_option('#monster-kind', name)
+            if name == 'Demon':
+                page.click('#monster-shape summary'); page.select_option('#monster-wings', 'bat')
+            page.once('dialog', lambda d: d.accept())
+            page.click('#monster-create')
+        page.wait_for_function('()=>window.testView?.riggedMeshes.size>0')
+        page.wait_for_timeout(3000)
+        info = page.evaluate("""async(segments)=>{const {proceduralMotion}=await import('./js/procedural-motion.mjs'),v=window.testView,s=[...v.riggedMeshes.values()][0];
+          const made=proceduralMotion(s.rig,{segments,seed:1,variation:.2});s.tracks.clear();for(const t of made.tracks) s.tracks.set(t.objectId,t);
+          const r=made.report;return {duration:made.duration,legs:r.legs.map(l=>l.at(-1)),steps:r.steps,short:r.short,legHeight:r.legHeight,maxDrop:r.maxDrop,bones:s.rig.bones.map(b=>b.id)};}""", TRIP)
+        print(name, json.dumps(info), flush=True)
+        folder = out / name; folder.mkdir(parents=True, exist_ok=True)
+        for f in range(int(info['duration'] * 30) + 1):
+            (folder / f'{f:04d}.png').write_bytes(base64.b64decode(page.evaluate(RENDER, [f, 30, 1.45])))
+        for suffix, rate in (('', 30), ('-slow', 7.5)):
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(rate), '-i', str(folder / '%04d.png'), '-r', '30', '-pix_fmt', 'yuv420p', str(out / f'{name}{suffix}.mp4')], check=True)
+        assert not errors, errors
+        page.close()
+    browser.close()

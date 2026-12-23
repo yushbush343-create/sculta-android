@@ -139,3 +139,18 @@ test('Gap 5 constraints apply before the feet are planted',()=>{
   for(const k of made.tracks.find(t=>t.objectId==='spine').keyframes) assert.ok(Math.abs(k.transform.quaternion[3])>1-1e-6,'spine held');
   assert.ok(drift(rig,proceduralMotion(rig,spec))<=.005*L);
 });
+
+// Set from what a sprinting foot can do at 30 keys a second: no joint may change its step relative to the body by more than
+// 0.4 leg heights in one key, and a tail tip by no more than 0.15.
+test('changes of gait move no joint in a jump',async()=>{
+  const trip=[[.8,0,0],[2.5,1.1,0],[2.2,3.2,0],[2,1,60],[1.5,0,0],[2,0,90],[1,0,0]].map(([duration,speed,turn])=>({duration,speed,turn}));
+  for(const kind of ['Hound','Crawler']){
+    const rig=makeRig((await monster({kind,size:100,bulk:100,detail:'mobile'})).animation.rigs[0].bones),made=proceduralMotion(rig,{segments:trip,variation:.2});
+    const frames=Array.from({length:361},(_,k)=>{const p=fk(rig,made.tracks,k/30),root=p.at(rig.bones[0].id);return rig.bones.map(b=>p.at(b.id).map((v,c)=>v-root[c]));});
+    for(let k=1;k<360;k++) rig.bones.forEach((b,i)=>{
+      const jump=Math.hypot(...frames[k][i].map((v,c)=>frames[k+1][i][c]-2*v+frames[k-1][i][c]))/made.report.legHeight;
+      assert.ok(jump<=(/^Tail/.test(b.id)?.15:.4),`${kind} ${b.id} jumps ${jump.toFixed(2)} leg heights at key ${k}`);
+    });
+  }
+});
+
