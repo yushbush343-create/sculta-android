@@ -68,3 +68,11 @@ Limits:
 * Saved corrections are keyed by source bone name and do not join undo history.
 * BVH root position channels are added to the root `OFFSET` (the three.js convention). Blender treats them as absolute: a BVH with a non-zero root offset imports raised by that offset. Retargeting cancels it; the joint-marker import does not.
 * Not verified: physical phone, Android file picker, APK build, Roblox Studio.
+
+## Round 4
+
+* **G6.14.** The round 2 "unmet target" no longer applies: the least-jerk fill gives 0.00118 units on that fixture (target 0.01), 0.0018 at worst for an 8-key thigh hole anywhere in the stride, and 0.53° at worst with ±0.1° noise. The `todo` marker is gone. The phase keeps the detection limits listed above.
+* **G6.17 foot-leaving fix.** Blending around a contact now fades the offset the joint had at that end of the contact, instead of aiming at the planted point, which dragged a leaving foot backwards. The new test fails without the fix (0.048 units pulled).
+* **G6.15/17 rendered motion.** `python3 tests/gap6-mocap-video.py OUTPUT_DIR` renders the source, the retarget and the foot-locked retarget. Inspected: every fifth frame of the foot-locked clip, and frames 0–31 consecutively (side view) of both clips. Planted ankle drift is 0.0003 units locked against 0.048 unlocked; the mesh goes at most 0.0005 below the floor. No crossed or flipped limbs seen.
+* **Seen and not fixed.** The knee flicks back and forth at toe-off. It is in the unlocked retarget too (largest frame-to-frame velocity change 0.084 units) and foot lock makes it larger (0.112, frame 3), holding the foot while the source has started to move. The trailing foot and shin look bent and pointed: the 17-bone rig has no toe bone and uses automatic weights.
+* Real-time playback was not watched by a person, and the clip is synthetic, so G6.15 and G6.17 are still not accepted on real capture.

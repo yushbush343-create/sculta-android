@@ -52,19 +52,26 @@ const smoothWeight = (times, i, [a, b], blend) => {
   return u * u * (3 - 2 * u);
 };
 
-// The strongest nearby contact decides each frame's correction: lock(span) is the planted point.
+// lock(span) is the planted point. Inside a contact the joint goes there. Around it, the offset the joint had
+// at that end of the contact fades out: aiming at the planted point itself would drag a leaving foot backwards.
+// Between two close contacts the offsets cross-fade, the nearer one dominating.
 function corrections(times, positions, spans, lock, blend) {
-  const weight = times.map(() => 0), delta = times.map(() => [0, 0, 0]);
+  const weight = times.map(() => 0), delta = times.map(() => [0, 0, 0]), total = times.map(() => 0);
   for (const span of spans) {
     const planted = lock(span);
     times.forEach((_, i) => {
       const w = smoothWeight(times, i, span, blend);
-      if (w <= weight[i]) return;
-      weight[i] = w;
-      delta[i] = planted.map((v, k) => w * (v - positions[i][k]));
+      if (!w || weight[i] === 1) return;
+      const from = positions[Math.min(span[1], Math.max(span[0], i))];
+      const offset = planted.map((v, k) => v - from[k]);
+      weight[i] = Math.max(weight[i], w);
+      if (w === 1) { delta[i] = offset; total[i] = 0; return; }
+      const share = w / (1 - w);
+      delta[i] = delta[i].map((v, k) => (v * total[i] + offset[k] * share) / (total[i] + share));
+      total[i] += share;
     });
   }
-  return { weight, delta };
+  return { weight, delta: delta.map((d, i) => weight[i] === 1 ? d : d.map(v => v * weight[i])) };
 }
 
 // ground(x, z) → floor height, so slopes and stairs work. Thresholds default to fractions of body height.

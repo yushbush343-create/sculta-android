@@ -463,6 +463,23 @@ test('G6.17 foot locking removes measured sliding within 0.2% of height', () => 
   assert.equal(out.unreachedFrames, 0);
 });
 
+// Seen in rendered video as a knee that twitched backwards just after toe-off. Limits fixed before the fix: 1 mm.
+test('G6.17 a foot leaving its contact is not pulled back towards the planted spot', () => {
+  const motion = sliding(() => 0, 0);
+  const creepThenGo = t => 0.1 * t + 8 * Math.max(0, t - 0.5) ** 2;
+  for (const key of motion.tracks[0].keyframes) key.transform.position[2] = creepThenGo(key.time);
+  const floor = worldOf(motion.rig).positions.get('foot.L')[1] - footRest();
+  const out = lockFeet(motion, { ground: () => floor });
+  const [, end] = out.report[0].contacts[0];
+  const times = timeGrid(1, 30), z = m => { const sample = poseSampler(m); return times.map(t => worldOf(m.rig, sample(t)).positions.get('foot.L')[2]); };
+  const source = z(motion), locked = z(out.motion), at = times.findIndex(t => Math.abs(t - end) < 1e-9);
+  assert.ok(end > 0.3 && end < 0.8, String(end));
+  for (let i = at + 1; i < times.length; i++) {
+    assert.ok(locked[i] >= locked[i - 1] - 0.001, `backwards at ${times[i]}: ${locked[i] - locked[i - 1]}`);
+    assert.ok(Math.abs(locked[i] - source[i]) <= Math.abs(locked[at] - source[at]) + 0.001, `pulled ${locked[i] - source[i]} at ${times[i]}`);
+  }
+});
+
 test('G6.17 slope and stair ground: planted feet follow the surface and the pelvis drops', () => {
   for (const [name, ground] of [['slope', (x, z) => 0.3 * z - 0.03], ['stairs', x => x > 0 ? -0.06 : 0]]) {
     const out = lockFeet(sliding(() => 0, 0.1), { ground, height: 0.2 });
