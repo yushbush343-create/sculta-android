@@ -29,6 +29,17 @@ function curve(points){
   });
 }
 
+// Typed "time:progress" points. An ease belongs to the segment that starts at its point, so it follows
+// the point with the same time, or the same position when only times were edited.
+export function retypeCurve(old,typed){
+  if(!typed.trim()) return null;
+  const points=typed.trim().split(/\s+/).map(pair=>{const [u,v]=pair.split(':').map(Number);return {u,v};});
+  return points.map((p,i)=>{
+    const from=old?.find(o=>o.u===p.u)??(old?.length===points.length&&!points.some(q=>q.u===old[i].u)?old[i]:null);
+    return from?.ease?{...p,ease:from.ease.slice()}:p;
+  });
+}
+
 function strip(s){
   const out={id:text(s?.id,'strip id'),clip:{index:num(s.clip?.index,0,9999,'clip index'),name:text(s.clip?.name,'clip name',512)}};
   for(const [key,initial] of Object.entries(STRIP)){

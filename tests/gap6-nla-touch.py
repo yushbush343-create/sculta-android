@@ -48,7 +48,45 @@ try:
         expect(strips.nth(0)).to_have_css('position', 'absolute')
         expect(strips.nth(0)).to_have_css('height', '44px')
         first = strips.nth(0).get_attribute('aria-label')
+
+        # Real touch drags on a handle pad, given as fractions of the pad with y upwards.
+        cdp = page.context.new_cdp_session(page)
+        def drag_handle(canvas, start, end):
+            canvas.scroll_into_view_if_needed()
+            r = canvas.bounding_box()
+            point = lambda p: {'x': r['x'] + p[0] * r['width'], 'y': r['y'] + (1 - p[1]) * r['height']}
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [point(start)]})
+            for i in (1, 2, 3, 4):
+                cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [
+                    point([a + (b - a) * i / 4 for a, b in zip(start, end)])]})
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        def numbers(locator):
+            return [float(v) for v in locator.input_value().split()]
+        def close(actual, wanted):
+            assert len(actual) == len(wanted) and all(abs(a - b) <= .02 for a, b in zip(actual, wanted)), (actual, wanted)
+
+        # G6.08: ease any segment by dragging, then retype the points and keep the eases.
+        if strips.nth(0).get_attribute('aria-pressed') != 'true':
+            strips.nth(0).tap()
+        box('curve').fill('0:0 0.5:0.5 1:1')
+        box('curve').blur()
+        timing = nla.get_by_label('Timing ease', exact=True).first
+        drag_handle(timing, (.33, .33), (.6, .1))
+        close(numbers(box('ease')), [.6, .1, .67, .67])
+        box('segment').select_option('1')
+        close(numbers(box('ease')), [.33, .33, .67, .67])
+        drag_handle(timing, (.67, .67), (.2, .9))
+        close(numbers(box('ease')), [.33, .33, .2, .9])
+        box('curve').fill('0:0 0.4:0.7 1:1')
+        box('curve').blur()
+        close(numbers(box('ease')), [.33, .33, .2, .9])
+        box('segment').select_option('0')
+        close(numbers(box('ease')), [.6, .1, .67, .67])
+        for _ in range(4):
+            tap('Undo timeline')
+        expect(box('curve')).to_have_value('')
         # Drag the strip with a real pointer, then undo through the main Undo button.
+        strips.nth(0).scroll_into_view_if_needed()
         rect = strips.nth(0).bounding_box()
         page.mouse.move(rect['x'] + 40, rect['y'] + 20)
         page.mouse.down()

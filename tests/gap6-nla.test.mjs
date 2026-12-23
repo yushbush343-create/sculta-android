@@ -193,3 +193,17 @@ test('library assets are portable, versioned, searchable and applied without edi
     JSON.stringify({format:'sculta-animation-assets',version:1,assets:[{...asset,image:'javascript:alert(1)'}]})])
     assert.throws(()=>L.parseAssets(bad));
 });
+
+test('retyping timing points keeps each segment ease, and any segment can be eased',()=>{
+  const e=[.42,0,.58,1],f=[.1,.2,.3,.4];
+  const old=[{u:0,v:0,ease:e},{u:.5,v:.8,ease:f},{u:1,v:1}];
+  // Same times, new progress values: eases stay.
+  assert.deepEqual(N.retypeCurve(old,'0:0 0.5:0.6 1:1'),[{u:0,v:0,ease:e},{u:.5,v:.6,ease:f},{u:1,v:1}]);
+  // A moved point keeps its ease by position when the count is unchanged.
+  assert.deepEqual(N.retypeCurve(old,'0:0 0.4:0.8 1:1')[1],{u:.4,v:.8,ease:f});
+  // An inserted point has no ease; the others are matched by time.
+  assert.deepEqual(N.retypeCurve(old,'0:0 0.25:0.5 0.5:0.8 1:1').map(p=>p.ease),[e,undefined,f,undefined]);
+  assert.equal(N.retypeCurve(old,'  '),null);
+  assert.deepEqual(N.retypeCurve(null,'0:0 1:1'),[{u:0,v:0},{u:1,v:1}]);
+  near(x(one({curve:[{u:0,v:0},{u:.5,v:.5,ease:e},{u:1,v:1}]}),.625),5+5*.129,.02);
+});

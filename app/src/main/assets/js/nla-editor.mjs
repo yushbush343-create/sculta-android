@@ -31,7 +31,7 @@ export function installNla(host){
   host.after.after(panel);
   const view=()=>host.view();
   document.head.append(node('link',{rel:'stylesheet',href:'./nla.css'}));
-  let root=null,listed=null,selected=[],layer=null,zoom=60,time=0,lastPlayed=null;
+  let root=null,listed=null,selected=[],layer=null,segment=0,zoom=60,time=0,lastPlayed=null;
   const say=message=>{status.textContent=message;};
   const doc=()=>view().nlaDraft??N.emptyNla();
   const output=()=>'Sequence: '+doc().name+' (timeline)';
@@ -225,13 +225,17 @@ export function installNla(host){
     sync.onchange=guard(()=>apply('sync',sync.value.trim()));
     inspector.append(field('Sync group',sync));
     const points=node('input',{value:(s.curve??[]).map(p=>p.u+':'+p.v).join(' '),placeholder:'0:0 0.5:0.8 1:1',name:'curve'});
-    points.onchange=guard(()=>apply('curve',points.value.trim()?points.value.trim().split(/\s+/).map(pair=>{
-      const [u,v]=pair.split(':').map(Number);return {u,v};
-    }):null));
+    points.onchange=guard(()=>apply('curve',N.retypeCurve(s.curve,points.value)));
     inspector.append(field('Timing curve (time:progress)',points));
-    inspector.append(easePad(s.curve?.[0]?.ease??[.33,.33,.67,.67],'Timing ease, first segment',guard(ease=>{
-      const curve=structuredClone(s.curve??[{u:0,v:0},{u:1,v:1}]);
-      curve[0].ease=ease;
+    const shape=s.curve??[{u:0,v:0},{u:1,v:1}];
+    segment=Math.min(segment,shape.length-2);
+    const which=select(shape.slice(1).map((p,i)=>[(i+1)+': '+shape[i].u+' to '+p.u,i]),segment);
+    which.name='segment';
+    which.onchange=()=>{segment=+which.value;render();};
+    inspector.append(field('Eased segment',which));
+    inspector.append(easePad(shape[segment].ease??[.33,.33,.67,.67],'Timing ease',guard(ease=>{
+      const curve=structuredClone(shape);
+      curve[segment].ease=ease;
       apply('curve',curve);
     })));
     const eventName=node('input',{maxLength:64,value:'event'});
