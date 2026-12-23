@@ -42,14 +42,14 @@ export async function inspectProductionMedia(bytes,{name='Media',signal,stillSec
 }
 export function createMediaProvider(store,{maxCache=2}={}){
  // Cache at most two decoded raster/video sources; release URL and bitmap on eviction.
- const cache=new Map();let busy=false;
+ const cache=new Map();let tail=Promise.resolve();
  async function get(asset,signal){let v=cache.get(asset.hash);if(v){cache.delete(asset.hash);cache.set(asset.hash,v);return v;}
   const row=await store.get(asset.hash);fail(row,'Missing media: '+asset.name+'; relink exact source.');
   if(asset.kind==='image'||asset.kind==='render'){const image=await createImageBitmap(new Blob([row.bytes],{type:row.mime}));v={image,cleanup:()=>image.close()};}
   else v=await openVideo(row,signal);
   cache.set(asset.hash,v);while(cache.size>maxCache){const [key,old]=cache.entries().next().value;cache.delete(key);old.cleanup();}return v;}
- return {async frame(asset,tick,{signal}={}){fail(!busy,'Concurrent media decoding is not supported.');busy=true;try{const v=await get(asset,signal);if(signal?.aborted)throw Error('Media cancelled.');let source=v.image;
- if(v.video){const video=v.video,t=Math.min(Math.max(0,tick/TIMEBASE),Math.max(0,video.duration-.00001));if(video.readyState<2)await waitEvent(video,'loadeddata',signal);if(Math.abs(video.currentTime-t)>1e-6){const done=waitEvent(video,'seeked',signal);video.currentTime=t;await done;}source=video;}
+ return {frame(asset,tick,{signal}={}){const task=tail.then(async()=>{if(signal?.aborted)throw Error('Media cancelled.');const v=await get(asset,signal);if(signal?.aborted)throw Error('Media cancelled.');let source=v.image;
+ if(v.video){const video=v.video,t=Math.min(Math.max(0,tick/TIMEBASE),Math.max(0,video.duration-.00001));if(video.readyState<2)await waitEvent(video,'loadeddata',signal);if(video.seeking)await waitEvent(video,'seeked',signal);if(Math.abs(video.currentTime-t)>1e-6){const done=waitEvent(video,'seeked',signal);video.currentTime=t;await done;}source=video;}
  const width=source.videoWidth??source.width,height=source.videoHeight??source.height,canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0);return{width,height,rgba:ctx.getImageData(0,0,width,height).data};
- }finally{busy=false;}},async pcm(asset){const row=await store.get(asset.hash);fail(row,'Missing audio: '+asset.name);return pcmFor(row.bytes,row.mime);},dispose(){for(const v of cache.values())v.cleanup();cache.clear();}};
+ });tail=task.catch(()=>{});return task;},async pcm(asset){const row=await store.get(asset.hash);fail(row,'Missing audio: '+asset.name);return pcmFor(row.bytes,row.mime);},dispose(){for(const v of cache.values())v.cleanup();cache.clear();}};
 }

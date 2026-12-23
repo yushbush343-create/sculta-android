@@ -2,7 +2,7 @@
 
 Branch: gap9-10; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826.
 
-Progress: 24/30 supported software requirements verified or integrated (waves 1–6); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
+Progress: 25/30 supported software requirements verified or integrated (waves 1–7); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
 
 ## 5. Gap 10 — Video and audio roadmap (30 phases)
 - [x] ~~G10-01 **Media architecture:** Audit timeline, Gap 8 SFX, codecs and storage; define shared timebase.~~
@@ -16,7 +16,7 @@ Progress: 24/30 supported software requirements verified or integrated (waves 1�
 - [x] ~~G10-09 **Multi-track video:** Layer ordering, opacity, transforms and compositing integration.~~
 - [x] ~~G10-10 **Transitions:** Crossfade, wipes and configurable transitions.~~
 - [x] ~~G10-11 **Video effects:** Color correction, speed changes, reverse and keyframed parameters.~~
-- [ ] G10-12 **Proxy workflow:** Generate proxies, relink originals and preserve exact timing.
+- [x] ~~G10-12 **Proxy workflow:** Generate proxies, relink originals and preserve exact timing.~~
 - [x] ~~G10-13 **Waveform editing:** Peak caches, zoom, selection, cuts and non-destructive fades.~~
 - [x] ~~G10-14 **Audio tracks:** Independent sources, mute, solo, pan, gain and routing.~~
 - [x] ~~G10-15 **Audio mixer:** Buses, meters, clipping prevention and master output.~~
@@ -55,3 +55,5 @@ Progress: 24/30 supported software requirements verified or integrated (waves 1�
 - Media storage budget configurable 1 MiB–1 GiB (default128MiB, max25MiB per imported file), atomic dedupe and exact relink; refuse decrease below usage, unused current-project references may be removed with undo; no unsafe global deletion while other projects may still refer to bytes.
 - Actual configurable 24/25/30/29.97/23.976/60/custom frame rates, output dimensions, bitrate, audio rate/channel/bitrate; mono mixdown, WAV exact range cut and ZIP stems with CRC and bounded size, native cancellation queue fix. Browser WebM platform Opus encodes 48kHz regardless of chosen source mix sample rate, MP4 uses requested supported rate.
 - Focused aggregate 66/66 passed after wave7 changes. Actual media app export passes; proxy/relink end-to-end test in progress.
+
+- Real proxy workflow: generated second SHA256 blob, saved/reopened project, deleted original in disposable test IndexedDB, preview still used proxy, final export rejected missing original; wrong relink rejected, exact restored. Waveform/play clock and export cancellation passed; final 64×48 VP8/Opus stereo 48kHz WebM 1.000s independently decoded. Serialized provider queue prevents overlapping seeks; aborted decode and two successive queued decodes passed.
