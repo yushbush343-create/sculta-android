@@ -109,11 +109,11 @@ const EFFECTS = [
     emitters: [
       { id: 'arc', name: 'Main arc', max: 18, duration: 1.2, transform: at(-1, 1, 0), shape: { type: 'mesh', points: [2, -.12, -.08, 2, .12, -.08, 2.05, 0, .14] },
         spawn: { rate: 0, bursts: [0, .09, .16, .5, .58, .93].map(time => ({ time, count: 3 })) },
-        init: { lifetime: [.05, .09], speed: [0, 1.5], size: [.03, .05], color: [.55, .8, 1] }, forces: [noise(90, 6)],
+        init: { lifetime: [.05, .09], speed: [0, 1.5], size: [.09, .14], color: [.55, .8, 1] }, forces: [noise(90, 6)],
         over: { alpha: pop, color: [[0, 2, 2, 2], [1, .3, .5, 1.6]] }, render: { mode: 'beam', material: 'bolt', blend: 'additive', emissive: 14 } },
       { id: 'branch', name: 'Branches', max: 60, duration: 1.2, transform: at(-.3, 1, 0), shape: { type: 'sphere', radius: .1 },
         spawn: { rate: 0, bursts: [.1, .52, .95].map(time => ({ time, count: 18 })) }, links: [{ on: 'death', emitter: 'spatter', count: 1 }],
-        init: { lifetime: [.08, .16], speed: [2, 6], size: [.012, .02], color: [.4, .6, 1] }, forces: [noise(40, 9)], over: { alpha: pop },
+        init: { lifetime: [.08, .16], speed: [2, 6], size: [.04, .06], color: [.4, .6, 1] }, forces: [noise(40, 9)], over: { alpha: pop },
         render: { mode: 'ribbon', material: 'bolt', blend: 'additive', emissive: 9, trailLength: 12 } },
       { id: 'flash', name: 'Terminal glow', max: 8, duration: 1.2, transform: at(1, 1, 0), spawn: { rate: 0, bursts: [0, .5, .93].map(time => ({ time, count: 2 })) },
         shape: { type: 'point' }, init: { lifetime: [.08, .14], speed: [0, 0], size: [.5, .8], color: [.35, .5, 1], alpha: .6 }, over: { size: [[0, 1], [1, .3]] },
@@ -127,7 +127,7 @@ const EFFECTS = [
     materials: [spark('spark'), soft('ember', { over: { emissive: [[0, 3], [.4, .5], [1, 0]] } })],
     emitters: [
       { id: 'grind', name: 'Grinder sparks', max: 420, duration: 2, transform: at(0, 1, 0), shape: { type: 'cone', radius: .02, angle: .35, direction: [1, .5, 0] },
-        spawn: { rate: 220, bursts: [{ time: .6, count: 60 }, { time: 1.3, count: 40 }] }, init: { lifetime: [.5, 1.4], speed: [4, 9], size: [.008, .018] },
+        spawn: { rate: 220, bursts: [{ time: .6, count: 60 }, { time: 1.3, count: 40 }] }, init: { lifetime: [.5, 1.4], speed: [4, 9], size: [.025, .05] },
         forces: [fall, drag(.4)], collision: { enabled: true, restitution: .45, friction: .2, radius: .01 },
         over: { color: [[0, 2, 1.8, 1.3], [.4, 1.6, .7, .15], [1, .5, .06, .01]], alpha: [[0, 1], [.7, 1], [1, 0]] },
         links: [{ on: 'death', emitter: 'embers', count: 1 }], render: { material: 'spark', blend: 'additive', emissive: 10, stretch: 2.5 } },
@@ -140,7 +140,7 @@ const EFFECTS = [
     materials: [spark('streak', { alpha: .7 }), book('ripple', 4, 2, { type: 'ring' }), soft('drop', { alpha: .8 })],
     emitters: [
       { id: 'drops', name: 'Falling drops', max: 900, duration: 4, transform: at(0, 7, 0), shape: { type: 'box', extent: [6, .2, 6], direction: [.08, -1, 0], angle: .02 },
-        spawn: { rate: 750 }, init: { lifetime: [1.1, 1.2], speed: [8, 10], size: [.012, .02], color: [.6, .7, .85], alpha: .45 }, forces: [fall],
+        spawn: { rate: 750 }, init: { lifetime: [1.1, 1.2], speed: [8, 10], size: [.025, .04], color: [.6, .7, .85], alpha: .45 }, forces: [fall],
         over: { alpha: [[0, 1], [1, 1]] }, collision: { enabled: true, response: 'kill', radius: .01 },
         links: [{ on: 'collide', emitter: 'ripples', count: 1 }, { on: 'collide', emitter: 'crown', count: 2 }], render: { material: 'streak', stretch: 5 } },
       { id: 'ripples', name: 'Ripples', max: 340, duration: 4, shape: { type: 'point' }, spawn: { rate: 0 },

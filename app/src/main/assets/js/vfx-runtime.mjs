@@ -11,6 +11,32 @@ import { applyProfile } from './vfx-quality.mjs';
 
 export const simOptions = asset => ({ collide: createColliders(asset.colliders).collide, interact, compile: compileGraph });
 
+// Where an effect happens, in metres, so the camera can be pointed at it. Sculpted models are often a few
+// centimetres across while effects are metres. A short dry run; stray sparks are left out by the percentiles.
+export function effectBounds(source) {
+  const { asset } = applyProfile(source, 'low');
+  const sim = createSimulation(asset, simOptions(asset)), seen = [[], [], []];
+  for (let i = 1; i <= 90; i++) {
+    sim.step(1 / 30);
+    if (i % 15) continue;
+    for (const { pool } of sim.emitters) for (let p = 0; p < pool.count; p++) for (let k = 0; k < 3; k++) seen[k].push(pool.position[p * 3 + k]);
+  }
+  sim.dispose();
+  const low = [], high = [];
+  for (let k = 0; k < 3; k++) {
+    seen[k].sort((a, b) => a - b);
+    const at = q => (seen[k].length ? seen[k][Math.floor(q * (seen[k].length - 1))] : 0);
+    low[k] = at(.05); high[k] = at(.95);
+    for (const v of asset.volumes) {
+      const c = v.position?.[k] ?? 0, half = (v.size?.[k] ?? 0) / 2;
+      low[k] = Math.min(low[k], c - half); high[k] = Math.max(high[k], c + half);
+    }
+  }
+  const radius = Math.max(.1, Math.hypot(...high.map((v, k) => v - low[k])) / 2);
+  // Weather and sparks are tiny specks seen from far enough to fit them all, so stand closer.
+  return { center: low.map((v, k) => (v + high[k]) / 2), radius: asset.volumes.length ? radius : Math.min(radius, 3.5) };
+}
+
 export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium' }) {
   const { asset } = applyProfile(source, quality);
   const player = createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset) });

@@ -103,7 +103,7 @@ void main() {
   float wrap = dot(normalize(normalV), (viewMatrix * vec4(uLightDir, 0.0)).xyz) * 0.5 + 0.5;
   light = uAmbient + uLightColor * wrap * wrap;
 #endif
-  gl_FragColor = vec4(tex.rgb * vColor.rgb * (light + uEmissive), 1.0);
+  gl_FragColor = vec4(tex.rgb * vColor.rgb * (light + uEmissive * .15), 1.0); // full strength washed every hot colour out to white
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   // All three modes share one blend state: src * 1 + dst * (1 - src.a).
