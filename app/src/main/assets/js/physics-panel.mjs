@@ -26,6 +26,8 @@ import {
   measureSceneComplexity,
   resolveProfile
 } from './physics-perf.mjs';
+import { createRigidWorld } from './physics-world.mjs';
+import { BAKE_LIMITS, bakeRigidBodyTrack } from './physics-bake.mjs';
 
 const BODY_MODE_SET = new Set(BODY_MODES);
 const COLLIDER_SHAPE_SET = new Set(COLLIDER_SHAPES);
@@ -35,8 +37,346 @@ function isFiniteNum(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+function isPositiveNum(v) {
+  return isFiniteNum(v) && v > 0;
+}
+
 function isVec3(v) {
   return Array.isArray(v) && v.length === 3 && v.every(isFiniteNum);
+}
+
+function isPositiveVec3(v) {
+  return Array.isArray(v) && v.length === 3 && v.every(isPositiveNum);
+}
+
+function isValidQuat(v) {
+  return Array.isArray(v) && v.length === 4 && v.every(isFiniteNum) && Math.hypot(...v) >= 1e-6;
+}
+
+function clampNum(v, lo, hi, fallback) {
+  if (!isFiniteNum(v)) return fallback;
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function adaptSceneBodyForWorld(body, collider) {
+  const mode = BODY_MODE_SET.has(body.mode) ? body.mode : 'dynamic';
+  const rawShape = body.shape ?? collider?.shape ?? 'box';
+  const shape = rawShape === 'sphere' ? 'sphere' : 'box';
+
+  let halfExtents = [0.5, 0.5, 0.5];
+  if (isPositiveVec3(body.halfExtents)) {
+    halfExtents = [...body.halfExtents];
+  } else if (isPositiveVec3(body.size)) {
+    halfExtents = body.size.map((s) => s * 0.5);
+  } else if (isPositiveVec3(collider?.halfExtents)) {
+    halfExtents = [...collider.halfExtents];
+  } else if (isPositiveVec3(collider?.size)) {
+    halfExtents = collider.size.map((s) => s * 0.5);
+  } else if (isPositiveNum(body.radius ?? collider?.radius)) {
+    const r = body.radius ?? collider.radius;
+    halfExtents = [r, r, r];
+  }
+
+  let radius = 0.5;
+  if (isPositiveNum(body.radius)) {
+    radius = body.radius;
+  } else if (isPositiveNum(collider?.radius)) {
+    radius = collider.radius;
+  } else if (isPositiveVec3(body.size)) {
+    radius = Math.max(...body.size) * 0.5;
+  } else if (isPositiveVec3(collider?.size)) {
+    radius = Math.max(...collider.size) * 0.5;
+  }
+
+  const groupRaw = body.group ?? body.collisionGroup ?? 1;
+  const maskRaw = body.mask ?? body.collisionMask ?? 0xffff;
+
+  return {
+    id: String(body.id),
+    mode,
+    shape,
+    halfExtents,
+    radius,
+    mass: isPositiveNum(body.mass) ? Math.min(1e6, body.mass) : 1,
+    position: isVec3(body.position) ? [...body.position] : [0, 0, 0],
+    rotation: isValidQuat(body.rotation) ? [...body.rotation] : [0, 0, 0, 1],
+    linearVelocity: isVec3(body.linearVelocity) ? [...body.linearVelocity] : [0, 0, 0],
+    angularVelocity: isVec3(body.angularVelocity) ? [...body.angularVelocity] : [0, 0, 0],
+    gravityScale: clampNum(body.gravityScale, -100, 100, 1),
+    linearDamping: clampNum(body.linearDamping, 0, 100, 0),
+    angularDamping: clampNum(body.angularDamping, 0, 100, 0.05),
+    friction: clampNum(body.friction, 0, 10, 0.5),
+    restitution: clampNum(body.restitution, 0, 1, 0),
+    group: Number.isInteger(groupRaw) && groupRaw >= 0 && groupRaw <= 0xffffffff ? groupRaw : 1,
+    mask: Number.isInteger(maskRaw) && maskRaw >= 0 && maskRaw <= 0xffffffff ? maskRaw : 0xffff,
+    allowSleep: body.allowSleep !== false
+  };
+}
+
+export function createWorldFromPhysicsScene(scene) {
+  const safeScene = snapshotScene(scene ?? createPhysicsScene());
+  const colliderByBody = new Map();
+  for (const col of safeScene.colliders ?? []) {
+    if (!col || typeof col.bodyId !== 'string') continue;
+    const prev = colliderByBody.get(col.bodyId);
+    if (!prev || (prev.isSensor && !col.isSensor)) {
+      colliderByBody.set(col.bodyId, col);
+    }
+  }
+  const seen = new Set();
+  const bodies = [];
+  for (const b of safeScene.bodies ?? []) {
+    if (!b || typeof b.id !== 'string' || !b.id.trim() || seen.has(b.id)) continue;
+    seen.add(b.id);
+    bodies.push(adaptSceneBodyForWorld(b, colliderByBody.get(b.id)));
+  }
+  const fixedDt = clampNum(safeScene.fixedDt, 1e-4, 0.1, 1 / 60);
+  const maxSubsteps = Number.isInteger(safeScene.maxSubsteps) ? Math.max(1, Math.min(32, safeScene.maxSubsteps)) : 4;
+  const gravity = isVec3(safeScene.gravity) ? [...safeScene.gravity] : [0, -9.81, 0];
+  return createRigidWorld({
+    seed: safeScene.seed ?? 1337,
+    fixedDt,
+    maxSubsteps,
+    gravity,
+    bodies
+  });
+}
+
+export function syncWorldToScene(world, scene) {
+  const next = snapshotScene(scene ?? createPhysicsScene());
+  const byId = new Map((world?.bodies?.() ?? []).map((b) => [b.id, b]));
+  next.bodies = next.bodies.map((b) => {
+    const wb = byId.get(b.id);
+    if (!wb) return b;
+    return {
+      ...b,
+      position: [...wb.position],
+      rotation: [...wb.rotation],
+      linearVelocity: [...wb.linearVelocity],
+      angularVelocity: [...wb.angularVelocity],
+      sleeping: Boolean(wb.sleeping)
+    };
+  });
+  return next;
+}
+
+export function formatLiveBodySummary(scene) {
+  const bodies = Array.isArray(scene?.bodies) ? scene.bodies : [];
+  const dynamic = bodies.filter((b) => b && b.mode === 'dynamic' && isVec3(b.position));
+  const list = (dynamic.length ? dynamic : bodies.filter((b) => b && isVec3(b.position))).slice(0, 3);
+  if (!list.length) return '';
+  return list.map((b) => `${b.id} y=${b.position[1].toFixed(3)}m`).join(', ');
+}
+
+function dist3(a, b) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+export function runPhysicsBake(scene, args = {}) {
+  const clonedScene = snapshotScene(scene ?? createPhysicsScene());
+  const targetKind = args.targetKind ?? 'object';
+  const topologyChanging = Boolean(args.topologyChanging);
+  const fps = args.fps === undefined ? 30 : Number(args.fps);
+  const startTime = args.startTime === undefined ? 0 : Number(args.startTime);
+  const durationSec = args.endTime !== undefined
+    ? Number(args.endTime) - startTime
+    : Number(args.durationSec ?? 2);
+  const endTime = args.endTime !== undefined ? Number(args.endTime) : startTime + durationSec;
+
+  if (!isFiniteNum(fps) || fps <= 0 || fps > BAKE_LIMITS.maxFps) {
+    return failResult([makePhysicsIssue('BAKE_FPS_INVALID', 'error', `fps must be in (0, ${BAKE_LIMITS.maxFps}].`)]);
+  }
+  if (!isFiniteNum(startTime) || !isFiniteNum(endTime) || startTime < 0 || endTime < startTime) {
+    return failResult([makePhysicsIssue('BAKE_TIME_INVALID', 'error', 'Invalid bake time range: endTime must be >= startTime >= 0.')]);
+  }
+  const duration = endTime - startTime;
+  const requestedTargetId = typeof args.targetId === 'string' ? args.targetId.trim() : '';
+
+  try {
+    createBakeSampleContract({
+      targetKind,
+      targetId: requestedTargetId || 'all',
+      space: args.space ?? 'local',
+      units: 'm',
+      fps,
+      startTime: 0,
+      endTime: duration,
+      topologyChanging,
+      provenance: { solver: 'sculta-rigid-world', seed: clonedScene.seed, profile: clonedScene.qualityProfile }
+    });
+  } catch (err) {
+    return failResult([makePhysicsIssue('BAKE_CONTRACT_ERROR', 'error', err.message)]);
+  }
+
+  let targetBodies = [];
+  if (!requestedTargetId || requestedTargetId === '*' || requestedTargetId === 'all' || requestedTargetId === 'scene') {
+    const dyn = clonedScene.bodies.filter((b) => b && b.mode === 'dynamic');
+    targetBodies = dyn.length ? dyn : clonedScene.bodies.filter(Boolean);
+  } else {
+    const match = clonedScene.bodies.find((b) => b && b.id === requestedTargetId);
+    if (!match) {
+      return failResult([makePhysicsIssue('PHYS_BODY_NOT_FOUND', 'error', `Bake target body "${requestedTargetId}" not found.`)]);
+    }
+    targetBodies = [match];
+  }
+
+  if (!targetBodies.length) {
+    return failResult([makePhysicsIssue('PHYS_BAKE_NO_TARGETS', 'error', 'No rigid bodies available to bake.')]);
+  }
+
+  const rolloutWorld = createWorldFromPhysicsScene(clonedScene);
+  const dt = rolloutWorld.fixedDt;
+  const maxTotalSteps = BAKE_LIMITS.maxSamples * 4;
+
+  // Advance to startTime if baking a slice starting after t=0.
+  let guardSteps = 0;
+  while (rolloutWorld.time + 1e-9 < startTime && guardSteps < maxTotalSteps) {
+    rolloutWorld.stepFixed(dt);
+    guardSteps += 1;
+  }
+
+  const samplesById = new Map(targetBodies.map((b) => [b.id, []]));
+  const recordSample = () => {
+    const t = rolloutWorld.time;
+    for (const b of targetBodies) {
+      const wb = rolloutWorld.getBody(b.id);
+      if (!wb) continue;
+      samplesById.get(b.id).push({
+        time: t,
+        position: [...wb.position],
+        quaternion: [...wb.rotation],
+        scale: [1, 1, 1]
+      });
+    }
+  };
+
+  recordSample();
+  let simSteps = 0;
+  const neededSteps = Math.max(duration > 0 ? 1 : 0, Math.ceil((endTime - rolloutWorld.time) / dt - 1e-9));
+  if (neededSteps > maxTotalSteps) {
+    return failResult([makePhysicsIssue('BAKE_DURATION_LIMIT', 'error', 'Bake rollout exceeds maximum step limit.')]);
+  }
+  while (rolloutWorld.time < endTime - 1e-9 && simSteps < maxTotalSteps) {
+    rolloutWorld.stepFixed(dt);
+    simSteps += 1;
+    recordSample();
+  }
+
+  const tracks = [];
+  const perBody = {};
+  let totalKeys = 0;
+  let totalDense = 0;
+  let maxPosError = 0;
+  let maxRotError = 0;
+  let maxScaleError = 0;
+  let maxDisplacement = 0;
+  let maxNetDisplacement = 0;
+  let primaryStartY = null;
+  let primaryEndY = null;
+  let primaryDy = 0;
+
+  try {
+    for (const body of targetBodies) {
+      const samples = samplesById.get(body.id);
+      const baked = bakeRigidBodyTrack({
+        targetId: body.id,
+        samples,
+        fps,
+        startTime,
+        endTime,
+        space: args.space ?? 'local',
+        tolerances: args.tolerances,
+        reduce: args.reduce,
+        solver: 'sculta-rigid-world',
+        seed: clonedScene.seed
+      });
+      tracks.push(baked.track);
+      totalKeys += baked.metrics.keyCount;
+      totalDense += baked.metrics.denseCount;
+      maxPosError = Math.max(maxPosError, baked.metrics.position);
+      maxRotError = Math.max(maxRotError, baked.metrics.rotation);
+      maxScaleError = Math.max(maxScaleError, baked.metrics.scale);
+
+      const keys = baked.track.keyframes;
+      const firstPos = keys[0]?.transform?.position ?? [0, 0, 0];
+      const lastPos = keys[keys.length - 1]?.transform?.position ?? firstPos;
+      const netDisp = dist3(firstPos, lastPos);
+      let peakDisp = netDisp;
+      for (const kf of keys) {
+        const d = dist3(firstPos, kf.transform.position);
+        if (d > peakDisp) peakDisp = d;
+      }
+      const dy = lastPos[1] - firstPos[1];
+      if (primaryStartY === null) {
+        primaryStartY = firstPos[1];
+        primaryEndY = lastPos[1];
+        primaryDy = dy;
+      }
+      maxDisplacement = Math.max(maxDisplacement, peakDisp);
+      maxNetDisplacement = Math.max(maxNetDisplacement, netDisp);
+      perBody[body.id] = {
+        keyCount: baked.metrics.keyCount,
+        denseCount: baked.metrics.denseCount,
+        maxPosError: baked.metrics.position,
+        maxRotError: baked.metrics.rotation,
+        displacement: peakDisp,
+        netDisplacement: netDisp,
+        startY: firstPos[1],
+        endY: lastPos[1],
+        dy
+      };
+    }
+
+    const contract = createBakeSampleContract({
+      targetKind,
+      targetId: targetBodies.length === 1 ? targetBodies[0].id : (requestedTargetId || 'all'),
+      space: args.space ?? 'local',
+      units: 'm',
+      fps,
+      startTime: 0,
+      endTime: duration,
+      topologyChanging,
+      interpolation: 'linear',
+      maxError: maxPosError,
+      provenance: {
+        solver: 'sculta-rigid-world',
+        seed: clonedScene.seed,
+        profile: clonedScene.qualityProfile,
+        bakedBy: 'sculta.physics-bake',
+        trackCount: tracks.length,
+        denseSamples: totalDense,
+        keyframes: totalKeys,
+        maxPositionError: maxPosError,
+        maxRotationErrorRad: maxRotError,
+        maxScaleError: maxScaleError,
+        displacement: maxDisplacement
+      },
+      tracks
+    });
+
+    const metrics = {
+      trackCount: tracks.length,
+      keyCount: totalKeys,
+      keyframeCount: totalKeys,
+      denseCount: totalDense,
+      maxPosError,
+      maxRotError,
+      maxScaleError,
+      position: maxPosError,
+      rotation: maxRotError,
+      scale: maxScaleError,
+      displacement: maxDisplacement,
+      netDisplacement: maxNetDisplacement,
+      startY: primaryStartY ?? 0,
+      endY: primaryEndY ?? 0,
+      dy: primaryDy,
+      perBody
+    };
+
+    return okResult({ contract, bake: contract, tracks, metrics });
+  } catch (err) {
+    return failResult([makePhysicsIssue('BAKE_CONTRACT_ERROR', 'error', err.message)]);
+  }
 }
 
 function getSceneFromCtx(ctx) {
@@ -559,8 +899,13 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
     description: 'Start live physics simulation playback.',
     inputSchema: { type: 'object', properties: {} },
     handler(ctx) {
-      if (typeof ctx?.play === 'function') ctx.play();
-      return okResult({ state: 'playing' });
+      const out = typeof ctx?.play === 'function' ? ctx.play() : null;
+      return okResult({
+        state: 'playing',
+        running: true,
+        stepCount: Number.isInteger(out?.stepCount) ? out.stepCount : 0,
+        ...(out && typeof out === 'object' ? { result: out } : {})
+      });
     }
   },
   {
@@ -568,8 +913,13 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
     description: 'Pause live physics simulation playback.',
     inputSchema: { type: 'object', properties: {} },
     handler(ctx) {
-      if (typeof ctx?.pause === 'function') ctx.pause();
-      return okResult({ state: 'paused' });
+      const out = typeof ctx?.pause === 'function' ? ctx.pause() : null;
+      return okResult({
+        state: 'paused',
+        running: false,
+        stepCount: Number.isInteger(out?.stepCount) ? out.stepCount : 0,
+        ...(out && typeof out === 'object' ? { result: out } : {})
+      });
     }
   },
   {
@@ -580,12 +930,28 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
       properties: { steps: { type: 'number' } }
     },
     handler(ctx, args = {}) {
-      const steps = Math.max(1, Math.min(240, Math.floor(args.steps ?? 1)));
+      const rawSteps = Number(args.steps ?? 1);
+      const steps = Math.max(1, Math.min(240, Math.floor(Number.isFinite(rawSteps) ? rawSteps : 1)));
       if (typeof ctx?.step === 'function') {
         const out = ctx.step(steps);
-        return okResult({ steps, result: out ?? null });
+        const scene = out?.scene?.schema === 'sculta.physics-scene' ? out.scene : getSceneFromCtx(ctx);
+        const stepCount = Number.isInteger(out?.stepCount) ? out.stepCount : steps;
+        const dt = isFiniteNum(out?.dt) ? out.dt : scene.fixedDt;
+        const bodies = Array.isArray(out?.bodies) ? out.bodies : scene.bodies;
+        return okResult({ steps, stepCount, dt, bodies, scene, result: out ?? null });
       }
-      return okResult({ steps, result: null });
+      const scene = getSceneFromCtx(ctx);
+      const world = createWorldFromPhysicsScene(scene);
+      world.stepN(steps);
+      const nextScene = syncWorldToScene(world, scene);
+      if (typeof ctx?.setScene === 'function') {
+        ctx.setScene(nextScene, { label: `step:${steps}` });
+      } else if (ctx && typeof ctx === 'object' && 'scene' in ctx) {
+        ctx.scene = nextScene;
+      }
+      const bodies = world.bodies();
+      const out = { stepCount: world.stepCount, steps, dt: world.fixedDt, bodies, scene: nextScene };
+      return okResult({ steps, stepCount: out.stepCount, dt: out.dt, bodies, scene: nextScene, result: out });
     }
   },
   {
@@ -597,9 +963,19 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
       if (blocked) return blocked;
       if (typeof ctx?.reset === 'function') {
         const out = ctx.reset();
-        return okResult({ reset: true, scene: out ?? getSceneFromCtx(ctx) });
+        const scene = out?.schema === 'sculta.physics-scene'
+          ? out
+          : (out?.scene?.schema === 'sculta.physics-scene' ? out.scene : getSceneFromCtx(ctx));
+        return okResult({
+          reset: true,
+          running: false,
+          stepCount: Number.isInteger(out?.stepCount) ? out.stepCount : 0,
+          bodies: Array.isArray(out?.bodies) ? out.bodies : scene.bodies,
+          scene
+        });
       }
-      return okResult({ reset: true, scene: getSceneFromCtx(ctx) });
+      const scene = getSceneFromCtx(ctx);
+      return okResult({ reset: true, running: false, stepCount: 0, bodies: scene.bodies, scene });
     }
   },
   {
@@ -643,23 +1019,24 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
     handler(ctx, args = {}) {
       const blocked = checkApproval(ctx, 'sculta_phys_bake');
       if (blocked) return blocked;
-      const scene = getSceneFromCtx(ctx);
-      try {
-        const contract = createBakeSampleContract({
-          targetKind: args.targetKind ?? 'object',
-          targetId: args.targetId,
-          space: 'local',
-          units: 'm',
-          fps: args.fps ?? 30,
-          startTime: 0,
-          endTime: Math.max(0, Number(args.durationSec ?? 2)),
-          topologyChanging: Boolean(args.topologyChanging),
-          provenance: { solver: 'sculta-phys-panel', seed: scene.seed, profile: scene.qualityProfile }
-        });
-        return okResult({ bake: contract });
-      } catch (err) {
-        return failResult([makePhysicsIssue('BAKE_CONTRACT_ERROR', 'error', err.message)]);
+      if (typeof ctx?.bake === 'function') {
+        const out = ctx.bake(args);
+        if (out && typeof out === 'object' && typeof out.ok === 'boolean') return out;
+        if (out && typeof out === 'object') {
+          return okResult({
+            contract: out.contract ?? out.bake ?? null,
+            bake: out.contract ?? out.bake ?? null,
+            tracks: Array.isArray(out.tracks) ? out.tracks : [],
+            metrics: out.metrics ?? null
+          });
+        }
       }
+      const scene = getSceneFromCtx(ctx);
+      const res = runPhysicsBake(scene, args);
+      if (res.ok && typeof ctx?.addBakedClip === 'function') {
+        ctx.addBakedClip(res.value.tracks, res.value.contract);
+      }
+      return res;
     }
   },
   {
@@ -752,12 +1129,35 @@ export function registerPhysicsPanel(host) {
   let running = false;
   let debugViz = false;
   let stepCount = 0;
+  let localWorld = null;
+  let localLoopHandle = null;
+  let localLoopKind = null;
+  let localLastFrameTime = null;
+  let unsubscribeHostStep = null;
 
   const setStatus = (msg) => {
     if (statusEl) statusEl.textContent = msg;
   };
 
   const getCurrentScene = () => snapshotScene(host.getScene() ?? createPhysicsScene());
+
+  const stopLocalLoop = () => {
+    if (localLoopHandle !== null) {
+      if (localLoopKind === 'raf' && typeof globalThis.cancelAnimationFrame === 'function') {
+        globalThis.cancelAnimationFrame(localLoopHandle);
+      } else if (localLoopKind === 'interval') {
+        clearInterval(localLoopHandle);
+      }
+      localLoopHandle = null;
+      localLoopKind = null;
+    }
+    localLastFrameTime = null;
+  };
+
+  const statusSuffix = (sceneOverride) => {
+    const summary = formatLiveBodySummary(sceneOverride ?? getCurrentScene());
+    return summary ? ` (${summary})` : '';
+  };
 
   const applySceneEdit = (nextScene, label) => {
     const res = validatePhysicsScene(nextScene);
@@ -769,6 +1169,10 @@ export function registerPhysicsPanel(host) {
     if (undoStack.length > 50) undoStack.shift();
     redoStack.length = 0;
     host.setScene(res.value, { label });
+    localWorld = null;
+    if (stepCount === 0 && !running) {
+      initialSnapshot = snapshotScene(res.value);
+    }
     renderBodies();
     return res;
   };
@@ -827,31 +1231,166 @@ export function registerPhysicsPanel(host) {
 
   let multiSelectEnabled = false;
 
+  const stepLocalWorld = (n = 1) => {
+    const steps = Math.max(1, Math.min(240, Math.floor(Number.isFinite(Number(n)) ? Number(n) : 1)));
+    const cur = getCurrentScene();
+    if (!localWorld) {
+      if (stepCount === 0) initialSnapshot = snapshotScene(cur);
+      localWorld = createWorldFromPhysicsScene(cur);
+    }
+    localWorld.stepN(steps);
+    const nextScene = syncWorldToScene(localWorld, cur);
+    stepCount = localWorld.stepCount;
+    host.setScene(nextScene, { label: `sim-step:${steps}`, fromSim: true });
+    return { stepCount, steps, dt: localWorld.fixedDt, bodies: localWorld.bodies(), scene: nextScene };
+  };
+
+  if (typeof host.onStep === 'function') {
+    unsubscribeHostStep = host.onStep((info) => {
+      if (!info) return;
+      if (Number.isInteger(info.stepCount)) stepCount = info.stepCount;
+      if (typeof info.running === 'boolean') running = info.running;
+      const summary = formatLiveBodySummary(info.scene ?? getCurrentScene());
+      const suffix = summary ? ` (${summary})` : '';
+      if (info.event === 'reset') {
+        renderBodies();
+        syncInspector();
+        setStatus(`Reset to initial snapshot${suffix}`);
+      } else if (info.event === 'pause') {
+        setStatus(`Paused (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+      } else if (info.event === 'play') {
+        setStatus(`Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+      } else if (info.event === 'bake' && info.metrics) {
+        setStatus(`Baked ${info.targetId ?? 'scene'}: ${info.metrics.keyCount} keyframe(s), disp=${info.metrics.displacement.toFixed(3)}m`);
+      } else {
+        setStatus(running ? `Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})` : `Stepped to ${stepCount}${suffix}`);
+      }
+    });
+  }
+
   const actions = {
     play() {
       running = true;
-      host.play?.();
-      setStatus(`Playing (steps: ${stepCount})`);
+      if (typeof host.play === 'function') {
+        const res = host.play();
+        if (Number.isInteger(res?.stepCount)) stepCount = res.stepCount;
+        const summary = formatLiveBodySummary(res?.scene ?? getCurrentScene());
+        setStatus(`Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+        return res;
+      }
+      if (localLoopHandle === null) {
+        if (stepCount === 0) initialSnapshot = getCurrentScene();
+        if (!localWorld) localWorld = createWorldFromPhysicsScene(getCurrentScene());
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+          const tick = (now) => {
+            if (!running) return;
+            const ts = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
+            const dt = localLastFrameTime == null ? localWorld.fixedDt : Math.min(0.1, Math.max(0, (ts - localLastFrameTime) / 1000));
+            localLastFrameTime = ts;
+            const r = localWorld.step(dt > 0 ? dt : localWorld.fixedDt);
+            if (r.steps > 0) {
+              const nextScene = syncWorldToScene(localWorld, getCurrentScene());
+              stepCount = localWorld.stepCount;
+              host.setScene(nextScene, { label: `sim-step:${r.steps}`, fromSim: true });
+              const summary = formatLiveBodySummary(nextScene);
+              setStatus(`Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+            }
+            if (running) {
+              localLoopKind = 'raf';
+              localLoopHandle = globalThis.requestAnimationFrame(tick);
+            }
+          };
+          localLoopKind = 'raf';
+          localLoopHandle = globalThis.requestAnimationFrame(tick);
+        } else {
+          const ms = Math.max(4, Math.round(localWorld.fixedDt * 1000));
+          localLoopKind = 'interval';
+          localLoopHandle = setInterval(() => {
+            if (!running) return;
+            const out = stepLocalWorld(1);
+            const summary = formatLiveBodySummary(out.scene);
+            setStatus(`Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+          }, ms);
+          if (typeof localLoopHandle?.unref === 'function') localLoopHandle.unref();
+        }
+      }
+      const summary = formatLiveBodySummary(getCurrentScene());
+      setStatus(`Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+      return { running, stepCount };
     },
     pause() {
       running = false;
-      host.pause?.();
-      setStatus(`Paused (steps: ${stepCount})`);
+      stopLocalLoop();
+      if (typeof host.pause === 'function') {
+        const res = host.pause();
+        if (Number.isInteger(res?.stepCount)) stepCount = res.stepCount;
+        const summary = formatLiveBodySummary(res?.scene ?? getCurrentScene());
+        setStatus(`Paused (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+        return res;
+      }
+      const summary = formatLiveBodySummary(getCurrentScene());
+      setStatus(`Paused (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
+      return { running, stepCount };
     },
-    step() {
-      stepCount += 1;
-      host.step?.(1);
-      setStatus(`Stepped to ${stepCount}`);
+    step(n = 1) {
+      const steps = Math.max(1, Math.min(240, Math.floor(Number.isFinite(Number(n)) ? Number(n) : 1)));
+      if (running) {
+        running = false;
+        stopLocalLoop();
+        host.pause?.();
+      }
+      if (typeof host.step === 'function') {
+        const res = host.step(steps);
+        if (Number.isInteger(res?.stepCount)) stepCount = res.stepCount;
+        else stepCount += steps;
+        const scene = res?.scene?.schema === 'sculta.physics-scene' ? res.scene : getCurrentScene();
+        setStatus(`Stepped to ${stepCount}${statusSuffix(scene)}`);
+        return res;
+      }
+      const out = stepLocalWorld(steps);
+      setStatus(`Stepped to ${stepCount}${statusSuffix(out.scene)}`);
+      return out;
     },
     reset() {
       running = false;
+      stopLocalLoop();
       stepCount = 0;
-      const restored = restoreScene(initialSnapshot);
-      host.setScene(restored, { label: 'reset' });
-      host.reset?.();
+      localWorld = null;
+      let restoredScene = null;
+      if (typeof host.reset === 'function') {
+        const res = host.reset();
+        restoredScene = res?.schema === 'sculta.physics-scene'
+          ? res
+          : (res?.scene?.schema === 'sculta.physics-scene' ? res.scene : getCurrentScene());
+      } else {
+        restoredScene = restoreScene(initialSnapshot);
+        host.setScene(restoredScene, { label: 'reset' });
+      }
       renderBodies();
       syncInspector();
-      setStatus('Reset to initial snapshot.');
+      setStatus(`Reset to initial snapshot${statusSuffix(restoredScene)}`);
+      return restoredScene;
+    },
+    bake(opts = {}) {
+      const scene = getCurrentScene();
+      const firstSelected = selectedIds.values().next().value;
+      const firstDynamic = scene.bodies.find((b) => b && b.mode === 'dynamic')?.id;
+      const targetId = opts.targetId ?? firstSelected ?? firstDynamic ?? 'all';
+      const bakeArgs = { targetId, targetKind: 'object', fps: 30, durationSec: 2, ...opts };
+      const res = typeof host.bake === 'function'
+        ? host.bake(bakeArgs)
+        : runPhysicsBake(scene, bakeArgs);
+      if (typeof host.bake !== 'function' && res?.ok && typeof host.addBakedClip === 'function') {
+        host.addBakedClip(res.value.tracks, res.value.contract);
+      }
+      if (!res?.ok) {
+        const msg = res?.issues?.map((i) => i.message).join(' ') || 'Bake failed.';
+        setStatus(`Bake error: ${msg}`);
+        return res;
+      }
+      const m = res.value.metrics;
+      setStatus(`Baked ${targetId}: ${m.keyCount} keyframe(s), disp=${m.displacement.toFixed(3)}m`);
+      return res;
     },
     undo() {
       if (typeof host.undo === 'function') {
@@ -863,6 +1402,7 @@ export function registerPhysicsPanel(host) {
         setStatus('Nothing to undo.');
         return false;
       }
+      localWorld = null;
       renderBodies();
       syncInspector();
       setStatus('Undid last change.');
@@ -878,6 +1418,7 @@ export function registerPhysicsPanel(host) {
         setStatus('Nothing to redo.');
         return false;
       }
+      localWorld = null;
       renderBodies();
       syncInspector();
       setStatus('Redid change.');
@@ -946,7 +1487,7 @@ export function registerPhysicsPanel(host) {
     const buttons = [
       ['gap7-physics-play-btn', 'Play', actions.play],
       ['gap7-physics-pause-btn', 'Pause', actions.pause],
-      ['gap7-physics-step-btn', 'Step', actions.step],
+      ['gap7-physics-step-btn', 'Step', () => actions.step(1)],
       ['gap7-physics-reset-btn', 'Reset', actions.reset],
       ['gap7-physics-undo-btn', 'Undo', actions.undo],
       ['gap7-physics-redo-btn', 'Redo', actions.redo],
@@ -971,10 +1512,10 @@ export function registerPhysicsPanel(host) {
     }
     container.appendChild(ctrlRow);
 
-    // Debug & multi-select toggles
+    // Debug, multi-select, and bake controls
     const toggleRow = doc.createElement('div');
     toggleRow.style.display = 'grid';
-    toggleRow.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+    toggleRow.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))';
     toggleRow.style.gap = '6px';
 
     debugBtnEl = doc.createElement('button');
@@ -997,8 +1538,16 @@ export function registerPhysicsPanel(host) {
       setStatus(`Multi-select: ${multiSelectEnabled ? 'on' : 'off'}`);
     });
 
+    const bakeBtn = doc.createElement('button');
+    bakeBtn.id = 'gap7-physics-bake-btn';
+    bakeBtn.type = 'button';
+    bakeBtn.textContent = 'Bake';
+    styleTouchControl(bakeBtn);
+    bakeBtn.addEventListener('click', () => actions.bake());
+
     toggleRow.appendChild(debugBtnEl);
     toggleRow.appendChild(multiBtn);
+    toggleRow.appendChild(bakeBtn);
     container.appendChild(toggleRow);
 
     // Body add/remove + list
@@ -1119,6 +1668,11 @@ export function registerPhysicsPanel(host) {
     id: 'gap7-physics-editor',
     tools: PHYSICS_MCP_TOOLS,
     selectBody,
+    play: actions.play,
+    pause: actions.pause,
+    step: actions.step,
+    reset: actions.reset,
+    bake: actions.bake,
     getState() {
       return {
         running,
@@ -1137,6 +1691,11 @@ export function registerPhysicsPanel(host) {
       return valid;
     },
     dispose() {
+      running = false;
+      stopLocalLoop();
+      unsubscribeHostStep?.();
+      unsubscribeHostStep = null;
+      host.pause?.();
       container?.remove?.();
       container = null;
       statusEl = null;
