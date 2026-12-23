@@ -1,0 +1,262 @@
+// Procedural locomotion and pose control on a Sculta rig, baked to ordinary parent-local tracks.
+// The whole clip is planned offline: each footfall is aimed where the body will be mid-stance, and a planted foot keeps one
+// world place until it lifts. Scene units are meters, +Y up, +Z forward, +X left (rig-contract conventions).
+import {Quaternion,Vector3} from '../vendor/three/build/three.module.js';
+import {solveChainIK,clampConeDirection} from './ik-solvers.mjs';
+import {evaluateConstraints} from './constraints.mjs';
+import {createAnimationTrack} from './animation-core.mjs';
+
+const TAU=2*Math.PI,G=9.81,V=(x=0,y=0,z=0)=>new Vector3(x,y,z),UP=V(0,1,0),FWD=V(0,0,1);
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>{t=clamp(t);return t*t*(3-2*t);},frac=v=>v-Math.floor(v);
+const about=(axis,angle)=>new Quaternion().setFromAxisAngle(axis,angle);
+const arc=(from,to)=>new Quaternion().setFromUnitVectors(from.clone().normalize(),to.clone().normalize());
+const random=seed=>()=>{let t=seed=seed+0x6D2B79F5|0;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
+const num=(v,d,min,max,name)=>{v??=d;if(!Number.isFinite(v)||v<min||v>max) throw Error(`${name} must be from ${min} to ${max}.`);return v;};
+
+// ---- skeleton ---------------------------------------------------------------------------------------------------
+
+function skeleton(rig){
+  const byId=new Map(rig.bones.map(b=>[b.id,b])),kids=new Map(rig.bones.map(b=>[b.id,[]])),order=[],local=new Map();
+  for(const b of rig.bones){
+    if(b.restTransform.scale.some(s=>Math.abs(s-1)>1e-6)) throw Error('Procedural motion needs bones at scale 1.');
+    if(b.parentId) kids.get(b.parentId).push(b.id);
+  }
+  const visit=id=>{order.push(id);kids.get(id).forEach(visit);};rig.bones.filter(b=>!b.parentId).forEach(b=>visit(b.id));
+  const reset=()=>{for(const id of order){const r=byId.get(id).restTransform;local.set(id,{p:V(...r.position),q:new Quaternion(...r.quaternion)});}};
+  // World place and turn of a bone in the pose as it is now.
+  const world=id=>{const chain=[];for(let b=byId.get(id);b;b=byId.get(b.parentId)) chain.push(b.id);const p=V(),q=new Quaternion();for(let i=chain.length-1;i>=0;i--){const l=local.get(chain[i]);p.add(l.p.clone().applyQuaternion(q));q.multiply(l.q);}return {p,q};};
+  const up=id=>byId.get(id).parentId?world(byId.get(id).parentId).q:new Quaternion();
+  const turnWorld=(id,delta)=>{const u=up(id),w=u.clone().multiply(local.get(id).q);local.get(id).q.copy(u.invert().multiply(delta.clone().multiply(w))).normalize();};
+  const setWorld=(id,q)=>local.get(id).q.copy(up(id).invert().multiply(q)).normalize();
+  reset();
+  const rest=new Map(order.map(id=>[id,world(id)]));
+  return {byId,kids,order,local,rest,reset,world,turnWorld,setWorld,parent:id=>byId.get(id)?.parentId};
+}
+
+// Bends a chain so its last joint reaches a place, with the Gap 5 solvers. `pole` is the side the middle joint bends to.
+function reachChain(rig,ids,target,pole,weight=1){
+  const points=ids.map(id=>rig.world(id).p.toArray());
+  const solved=solveChainIK(points,target.toArray(),{pole:pole?.toArray(),previousMid:points[1],iterations:48,tolerance:1e-5});
+  if(!solved.ok) throw Error(solved.issues[0].message);
+  for(let i=0;i+1<ids.length;i++){
+    const at=rig.world(ids[i]).p,now=rig.world(ids[i+1]).p.sub(at),want=V(...solved.value.points[i+1]).sub(at);
+    if(now.lengthSq()>1e-12&&want.lengthSq()>1e-12) rig.turnWorld(ids[i],new Quaternion().slerp(arc(now,want),weight));
+  }
+}
+
+const chainOf=(rig,ids)=>{
+  if(!Array.isArray(ids)||ids.length<3||ids.some((id,i)=>!rig.byId.has(id)||i&&rig.parent(id)!==ids[i-1])) throw Error('A leg or arm chain needs three or more bones, each the child of the one before: '+ids);
+  return ids;
+};
+
+// Legs found by shape: a chain that ends near the ground, with two bones above it. Toes stay on the foot.
+function legsOf(rig){
+  const ys=rig.order.map(id=>rig.rest.get(id).p.y),low=Math.min(...ys),tall=Math.max(...ys)-low,near=id=>rig.rest.get(id).p.y<low+.16*tall,out=new Map();
+  for(const leaf of rig.order){
+    if(rig.kids.get(leaf).length||/tail|wing|tentacle|hem|hair/i.test(leaf)) continue;
+    let tip=leaf;while(rig.parent(tip)&&near(rig.parent(tip))) tip=rig.parent(tip);
+    const mid=rig.parent(tip),top=mid&&rig.parent(mid);
+    // The ankle or wrist may stand well off the ground (paws, hocks), but never near the height of its hip.
+    if(top&&rig.parent(top)&&rig.rest.get(tip).p.y-low<.45*(rig.rest.get(top).p.y-low)) out.set(tip,[top,mid,tip]);
+  }
+  return [...out.values()].map(bones=>({bones}));
+}
+export const findLegs=rig=>legsOf(skeleton(rig));
+
+function ground(t={kind:'flat'}){
+  if(t.kind==='flat'||!t.kind) return ()=>0;
+  const start=num(t.start,0,-100,100,'Terrain start');
+  if(t.kind==='slope'){const k=Math.tan(num(t.angle,10,-30,30,'Slope angle')*Math.PI/180);return (x,z)=>k*Math.max(0,z-start);}
+  if(t.kind==='stairs'){const rise=num(t.rise,.15,-.4,.4,'Stair rise'),run=num(t.run,.3,.1,2,'Stair run');return (x,z)=>z<start?0:rise*(Math.floor((z-start)/run)+1);}
+  throw Error('Terrain is flat, slope or stairs.');
+}
+
+// Body travel over time: speed and turn rate approach what each segment asks for no faster than the acceleration.
+function travel(segments,accel,dt){
+  const path=[];let x=0,z=0,yaw=0,v=0,w=0,t=0,end=0;
+  for(const s of segments) end+=s.duration;
+  const toward=(now,want,most)=>now+clamp(want-now,-most,most);
+  for(let i=0;t<=end+3;i++,t=i*dt){
+    let at=0,seg=segments.at(-1);for(const s of segments){at+=s.duration;if(t<at){seg=s;break;}}
+    path.push({x,z,yaw,v,w,seg});
+    v=toward(v,seg.speed,accel*dt);w=toward(w,seg.turn*Math.PI/180,4*dt);
+    yaw+=w*dt;x+=v*Math.sin(yaw)*dt;z+=v*Math.cos(yaw)*dt;
+  }
+  return {end,at:time=>{const f=clamp(time/dt,0,path.length-1),i=Math.min(path.length-2,Math.floor(f)),u=f-i,a=path[i],b=path[i+1];return {x:mix(a.x,b.x,u),z:mix(a.z,b.z,u),yaw:mix(a.yaw,b.yaw,u),v:mix(a.v,b.v,u),w:mix(a.w,b.w,u),seg:a.seg};}};
+}
+
+const box=(values,n)=>{ // never below the input: widest neighbour first, then the mean
+  const wide=values.map((_,i)=>Math.max(...values.slice(Math.max(0,i-n),i+n+1)));
+  return wide.map((_,i)=>{const part=wide.slice(Math.max(0,i-n),i+n+1);return part.reduce((a,b)=>a+b,0)/part.length;});
+};
+const mean=(values,n)=>values.map((_,i)=>{const part=values.slice(Math.max(0,i-n),i+n+1);return part.reduce((a,b)=>a+b,0)/part.length;});
+
+// spec: {segments:[{duration,speed,turn,gesture}], seed, variation, accel, legs:[{bones,phase}], terrain, look:{target,weight},
+// aim:[{bone,target,weight}], reach:[{bone,target,weight}], balance, tail, flap:{degrees,hz}, constraints}
+export function proceduralMotion(source,spec={}){
+  const rig=skeleton(source),fps=num(spec.fps,30,15,60,'Frame rate'),variation=num(spec.variation,0,0,1,'Variation'),rnd=random(Math.trunc(num(spec.seed,1,0,2**31,'Seed')));
+  if(!Array.isArray(spec.segments)||!spec.segments.length||spec.segments.length>32) throw Error('Give 1 to 32 segments.');
+  const segments=spec.segments.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
+  const total=segments.reduce((n,s)=>n+s.duration,0);if(total>60) throw Error('Keep a procedural clip to 60 seconds.');
+  const legs=(spec.legs??legsOf(rig)).map(l=>({...l,bones:[...chainOf(rig,l.bones)]}));
+  if(!legs.length) throw Error('No legs found. Name the leg chains in "legs".');
+  const floor=Math.min(...legs.map(l=>rig.rest.get(l.bones.at(-1)).p.y)),land=ground(spec.terrain),root=rig.order[0];
+  for(const l of legs){
+    const pts=l.bones.map(id=>rig.rest.get(id).p);l.foot=pts.at(-1);l.reach=pts.slice(1).reduce((n,p,i)=>n+p.distanceTo(pts[i]),0);l.tall=pts[0].y-floor;
+    // Which way the middle joint bends at rest; a straight leg bends its knee forward.
+    const line=pts.at(-1).clone().sub(pts[0]).normalize(),off=pts[1].clone().sub(pts[0]);off.sub(line.multiplyScalar(off.dot(line)));
+    l.bend=off.length()>.03*l.reach?off.normalize():FWD.clone();
+  }
+  const L=legs.reduce((n,l)=>n+l.tall,0)/legs.length;if(!(L>1e-3)) throw Error('Legs need height above the ground.');
+  const centre=legs.reduce((a,l)=>a.add(l.foot),V()).divideScalar(legs.length).setY(0);
+  // Phase offsets: two legs alternate, four walk in lateral sequence and trot, more walk as alternating sets.
+  const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2);
+  byZ.forEach((l,i)=>{const p=Math.floor(i/2),left=l.foot.x>0;l.pair=p;l.walk=pairs===2?(p?0:.25)+(left?0:.5):frac((p%2?.5:0)+(left?0:.5));l.run=pairs===2?frac((p?.5:0)+(left?0:.5)):l.walk;if(l.phase!==undefined){l.walk=l.run=num(l.phase,0,0,1,'Phase');}});
+
+  const accel=num(spec.accel,2.5,.1,20,'Acceleration'),path=travel(segments,accel,1/120),duration=path.end,N=Math.max(1,Math.round(duration*fps));
+  const bodyAt=t=>{const b=path.at(t),q=about(UP,b.yaw);return {...b,q,place:p=>p.clone().sub(centre).applyQuaternion(q).add(centre).add(V(b.x,0,b.z))};};
+  const spot=(leg,t)=>{const b=bodyAt(t),at=b.place(V(leg.foot.x,0,leg.foot.z));at.y=land(at.x,at.z)+leg.foot.y;return {at,yaw:b.yaw};};
+
+  // ---- footfalls
+  const radius=Math.max(...legs.map(l=>Math.hypot(l.foot.x-centre.x,l.foot.z-centre.z))),state=legs.map(l=>({...spot(l,0),cycle:-1,swing:null}));
+  const frames=[],plants=[],open=state.map((s,i)=>({bone:legs[i].bones.at(-1),from:0,at:s.at.toArray()}));
+  let phi=0,steps=0,minPlanted=legs.length;
+  for(let k=0;k<=N;k++){
+    const t=duration*k/N,b=bodyAt(t),speed=Math.max(b.v,Math.abs(b.w)*radius),froude=speed*speed/(G*L),running=ease((froude-.35)/.3);
+    const duty=num(spec.duty,mix(pairs===1?.62:.66,pairs===1?.38:pairs===2?.46:.55,running),.2,.9,'Duty');
+    const stride=L*clamp(2.3*froude**.3,.4,3);let period=clamp(stride/Math.max(speed,1e-3),.35,1.1);period=Math.min(period,1.1*L/(duty*Math.max(speed,1e-3)));
+    if(k) phi+=duration/N/period;
+    state.forEach((s,i)=>{
+      const leg=legs[i],beat=phi+mix(leg.walk,leg.run,running),u=frac(beat),cycle=Math.floor(beat);
+      // The swing follows the gait clock, so a change of speed never loses a step. Its landing is re-aimed until it touches down.
+      const aim=()=>{
+        const next=spot(leg,t+(1-(s.swing?.w??0))*(1-duty)*period+duty*period/2),{jx,jz}=s.swing??{jx:0,jz:0};
+        next.at.x+=jx;next.at.z+=jz;next.at.y=land(next.at.x,next.at.z)+leg.foot.y;return next;
+      };
+      if(s.swing){
+        if(u<duty&&s.swing.w>.5){s.at=s.swing.to;s.yaw=s.swing.yaw1;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
+        else{
+          if(u>=duty) s.swing.w=Math.max(s.swing.w,(u-duty)/(1-duty));else s.swing.w=Math.min(1,s.swing.w+duration/N/period/(1-duty));
+          const next=aim();s.swing.to=next.at;s.swing.yaw1=next.yaw;
+          if(s.swing.w>=1){s.at=next.at;s.yaw=next.yaw;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
+        }
+      }else if(k&&(u>=duty&&u<duty+.5*(1-duty)&&cycle!==s.cycle||
+          Math.hypot(spot(leg,t).at.x-s.at.x,spot(leg,t).at.z-s.at.z)>.6*L)){ // left far behind: step early
+        s.cycle=cycle;
+        const next=aim(),jitter=.04*L*variation,jx=jitter*(rnd()*2-1),jz=jitter*(rnd()*2-1);
+        if(Math.hypot(next.at.x-s.at.x,next.at.z-s.at.z)>.04*L||Math.abs(next.yaw-s.yaw)>.12){
+          s.swing={w:0,jx,jz,from:s.at,to:next.at,yaw0:s.yaw,yaw1:next.yaw,lift:L*mix(.1,.22,running)*(1+.2*variation*(rnd()*2-1))};
+          plants.push({...open[i],to:t});open[i]=null;steps++;
+        }
+      }
+    });
+    const feet=state.map((s,i)=>{
+      if(!s.swing) return {at:s.at,yaw:s.yaw,down:true};
+      const {w,from,to,yaw0,yaw1,lift}=s.swing,e=ease(w),at=from.clone().lerp(to,e),arch=Math.sin(Math.PI*w);
+      at.y=Math.max(at.y,land(at.x,at.z)+legs[i].foot.y)+lift*arch;
+      return {at,yaw:mix(yaw0,yaw1,e),down:w<=0}; // the frame a foot lifts still belongs to its stance
+    });
+    minPlanted=Math.min(minPlanted,feet.filter(f=>f.down).length);
+    frames.push({t,b,feet,phi,running,speed});
+  }
+  open.forEach(p=>p&&plants.push({...p,to:duration}));
+
+  // ---- upper body
+  const named=re=>rig.order.filter(id=>re.test(rig.byId.get(id).name)||re.test(id)),used=new Set(legs.flatMap(l=>l.bones));
+  const spine=named(/^(spine\d*|chest)$/i),head=named(/^(neck|head)$/i),arms=named(/^(left|right)?(upperarm|shoulder)(\.[lr])?$/i).filter(id=>!used.has(id)&&rig.kids.get(id).length);
+  const tails=named(/^tail/i),wings=named(/wing/i),depth=(id,list)=>{let n=0;for(let p=rig.parent(id);list.includes(p);p=rig.parent(p)) n++;return n;};
+  const tailSway=num(spec.tail,14,0,60,'Tail sway'),flap=num(spec.flap?.degrees,wings.length?8:0,0,80,'Flap'),hz=num(spec.flap?.hz,1.2,.1,6,'Flap rate'),phase0=variation*rnd()*TAU;
+  const point=(v,name)=>{if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite)) throw Error(name+' needs a target [x,y,z].');return V(...v);};
+  const hold=(c,name)=>{if(!rig.byId.has(c.bone)||!rig.parent(c.bone)) throw Error(name+' needs a bone with a parent.');return {bone:c.bone,target:point(c.target,name),weight:num(c.weight,1,0,1,name+' weight')};};
+  const look=spec.look&&{target:point(spec.look.target,'Look-at'),weight:num(spec.look.weight,1,0,1,'Look weight')};
+  const aim=(spec.aim??[]).map(c=>hold(c,'Aim')),reach=(spec.reach??[]).map(c=>{const h=hold(c,'Reach'),mid=rig.parent(h.bone);return {...h,chain:chainOf(rig,[rig.parent(mid),mid,h.bone])};});
+  const balance=num(spec.balance,0,0,1,'Balance');
+  const move=(id,q)=>rig.local.get(id).q.multiply(q);
+  // A turn given in body axes, applied at a bone however its own axes lie.
+  const bend=(id,axis,angle,b)=>rig.turnWorld(id,about(axis.clone().applyQuaternion(b.q),angle));
+  const side=id=>Math.sign(rig.rest.get(id).p.x-centre.x)||1;
+
+  let segStart=0;const spans=segments.map(s=>({...s,from:segStart,to:segStart+=s.duration}));
+  function gesture(t,b){
+    const s=spans.find(s=>t<s.to)??spans.at(-1);if(!s.gesture) return;
+    const u=clamp((t-s.from)/s.duration),on=ease(u/.25)*(1-ease((u-.75)/.25));
+    if(s.gesture==='nod') head.forEach(id=>bend(id,V(1,0,0),.22*on*Math.sin(TAU*2*u),b));
+    else if(s.gesture==='shake') head.forEach(id=>bend(id,UP,.3*on*Math.sin(TAU*2*u),b));
+    else if(s.gesture==='flinch'){const hit=ease(u/.08)*(1-ease((u-.12)/.6));spine.forEach(id=>bend(id,V(1,0,0),-.25*hit,b));head.forEach(id=>bend(id,UP,.25*hit,b));}
+    else if(s.gesture==='wave'){
+      const arm=arms.at(-1),elbow=arm&&rig.kids.get(arm)[0],hand=elbow&&rig.kids.get(elbow)[0];if(!hand) return;
+      const x=side(arm),aimAt=(id,child,way)=>{const now=rig.world(child).p.sub(rig.world(id).p);rig.turnWorld(id,new Quaternion().slerp(arc(now,way.applyQuaternion(b.q)),on));};
+      aimAt(arm,elbow,V(x,.25,.2));const swing=.5*Math.sin(TAU*3*u);aimAt(elbow,hand,V(x*swing,1,.15));
+    }else throw Error('Gestures are wave, nod, shake and flinch.');
+  }
+
+  const upper=frames.map(({t,b,phi,running,speed})=>{
+    rig.reset();
+    const r=rig.local.get(root),stepping=clamp(speed/Math.sqrt(G*L)*2),breath=Math.sin(TAU*t/3.6+phase0);
+    r.p.copy(b.place(r.p));r.q.premultiply(b.q);
+    r.p.y+=stepping*L*mix(.015,.035,running)*Math.sin(TAU*2*phi);
+    spine.forEach(id=>bend(id,V(1,0,0),(.02*breath*(1-stepping)+(pairs===1?.14*running:0))/spine.length,b));
+    for(const id of arms){
+      const elbow=rig.kids.get(id)[0],now=rig.world(elbow).p.sub(rig.world(id).p).normalize(),x=side(id);
+      if(now.y>-.6) rig.turnWorld(id,arc(now,V(x*.18,-1,0).applyQuaternion(b.q))); // arms held out come down
+      bend(id,V(1,0,0),x*mix(.35,.7,running)*stepping*Math.cos(TAU*phi),b);
+      if(running) bend(elbow,V(1,0,0),-.9*running,b);
+    }
+    for(const id of tails) bend(id,UP,tailSway*Math.PI/180*(.4+.6*stepping)*Math.sin(TAU*(mix(.4*t,phi,stepping))-.9*depth(id,tails))-clamp(b.w,-1,1)*.12,b);
+    for(const id of wings) bend(id,FWD,side(id)*flap*Math.PI/180*Math.sin(TAU*hz*t-.8*depth(id,wings)),b);
+    gesture(t,b);
+    if(look&&head.length){
+      // Shared by neck and head, never further than 70 degrees from straight ahead. The last joint closes what is left.
+      for(const [i,id] of head.entries()){
+        const w=rig.world(id),ahead=FWD.clone().applyQuaternion(b.q),now=FWD.clone().applyQuaternion(w.q.multiply(rig.rest.get(id).q.clone().invert()));
+        const want=V(...clampConeDirection(look.target.clone().sub(w.p).normalize().toArray(),ahead.toArray(),1.22));
+        rig.turnWorld(id,new Quaternion().slerp(arc(now,want),look.weight/(head.length-i)));
+      }
+    }
+    for(const a of aim){const p=rig.parent(a.bone),at=rig.world(p).p;rig.turnWorld(p,new Quaternion().slerp(arc(rig.world(a.bone).p.sub(at),a.target.clone().sub(at)),a.weight));}
+    for(const c of reach){const [a,mid]=c.chain,pole=rig.world(mid).p.add(V(side(a)*L,-L,-L).applyQuaternion(b.q));reachChain(rig,c.chain,c.target,pole,c.weight);}
+    if(spec.constraints?.length){
+      const solved=evaluateConstraints(source,new Map([...rig.local].map(([id,l])=>[id,{position:l.p.toArray(),quaternion:l.q.toArray(),scale:[1,1,1]}])),spec.constraints);
+      if(!solved.ok) throw Error(solved.issues[0].message);
+      for(const [id,tr] of solved.value.poseMap){rig.local.get(id).p.fromArray(tr.position);rig.local.get(id).q.fromArray(tr.quaternion);}
+    }
+    let lean=[0,0];
+    if(balance){ // the body's mass over the standing feet; mass is taken to lie along the bones
+      const com=V();let mass=0;for(const id of rig.order){const p=rig.parent(id);if(!p) continue;const a=rig.world(p).p,c=rig.world(id).p,m=a.distanceTo(c);com.addScaledVector(a.add(c),m/2);mass+=m;}
+      com.divideScalar(mass||1);const at=b.place(centre.clone());
+      lean=[clamp((at.x-com.x)*balance,-.2*L,.2*L),clamp((at.z-com.z)*balance,-.2*L,.2*L)];
+    }
+    return {pose:new Map([...rig.local].map(([id,l])=>[id,{p:l.p.clone(),q:l.q.clone()}])),lean};
+  });
+  const leanX=mean(upper.map(u=>u.lean[0]),4),leanZ=mean(upper.map(u=>u.lean[1]),4);
+  const rise=mean(frames.map(f=>f.feet.reduce((n,x)=>n+land(x.at.x,x.at.z),0)/legs.length),6);
+  const pose=k=>{for(const [id,l] of upper[k].pose){rig.local.get(id).p.copy(l.p);rig.local.get(id).q.copy(l.q);}const r=rig.local.get(root).p;r.x+=leanX[k];r.z+=leanZ[k];r.y+=rise[k];};
+
+  // ---- hips low enough for every foot, then the legs
+  const need=frames.map(({feet},k)=>{
+    pose(k);
+    return Math.max(0,...legs.map((l,i)=>{if(!feet[i].down) return 0;const h=rig.world(l.bones[0]).p,f=feet[i].at,d=Math.hypot(h.x-f.x,h.z-f.z),R=.998*l.reach;return d<R?h.y-f.y-Math.sqrt(R*R-d*d):h.y-f.y-.2*l.reach;}));
+  });
+  const drop=box(need,Math.round(fps/8)),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
+  frames.forEach(({t,b,feet},k)=>{
+    pose(k);rig.local.get(root).p.y-=drop[k];
+    legs.forEach((leg,i)=>{
+      const f=feet[i],mid=rig.world(leg.bones[1]).p;
+      reachChain(rig,leg.bones,f.at,mid.addScaledVector(leg.bend.clone().applyQuaternion(b.q),2*leg.reach));
+      if(f.down) short=Math.max(short,rig.world(leg.bones.at(-1)).p.distanceTo(f.at));
+      // The sole stays level with the ground it stands on and keeps the heading it landed with.
+      const e=.05,n=V(-(land(f.at.x+e,f.at.z)-land(f.at.x-e,f.at.z))/(2*e),1,-(land(f.at.x,f.at.z+e)-land(f.at.x,f.at.z-e))/(2*e)).normalize();
+      const tilt=n.y>.8?arc(UP,n):new Quaternion(); // a stair edge is not a slope
+      rig.setWorld(leg.bones.at(-1),tilt.multiply(about(UP,f.yaw)).multiply(rig.rest.get(leg.bones.at(-1)).q));
+    });
+    for(const [id,list] of keys){
+      const l=rig.local.get(id),q=l.q.clone().normalize(),last=list.at(-1)?.transform.quaternion;
+      if(last&&q.x*last[0]+q.y*last[1]+q.z*last[2]+q.w*last[3]<0) q.set(-q.x,-q.y,-q.z,-q.w);
+      list.push({time:t,transform:{position:l.p.toArray(),quaternion:q.toArray(),scale:[1,1,1]}});
+    }
+  });
+  // A bone that never moves needs only its ends.
+  const still=list=>list.every(k=>k.transform.position.every((v,i)=>Math.abs(v-list[0].transform.position[i])<1e-9)&&k.transform.quaternion.every((v,i)=>Math.abs(v-list[0].transform.quaternion[i])<1e-9));
+  const tracks=[...keys].map(([id,list])=>createAnimationTrack(id,still(list)?[list[0],list.at(-1)]:list));
+  return {tracks,duration,fps,ground:land,report:{legs:legs.map(l=>l.bones),legHeight:L,steps,plants:plants.filter(p=>p.to>p.from),minPlanted,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
+}
