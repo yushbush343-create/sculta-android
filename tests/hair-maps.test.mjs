@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {evenHair} from '../app/src/main/assets/js/human-skin.mjs';
+import {readWear} from './human-base.mjs';
+import {loadWear,shapePoints,buildHuman} from '../app/src/main/assets/js/human.mjs';
+import {dressHuman} from '../app/src/main/assets/js/human-wear.mjs';
+import {CATALOGUE} from '../app/src/main/assets/js/human-catalogue.mjs';
 
 const skip=spawnSync('ffmpeg',['-version']).status===0?false:'ffmpeg is not installed';
 function read(name){
@@ -58,5 +62,19 @@ test('hairlines end in an outline, not in loose pixels',{skip},()=>{
     assert.ok(now<=edge&&count<=pieces,`${name}: outline ${now.toFixed(2)}, ${count} pieces`);
     // Cards mapped into the gaps of the picture must stay unseen.
     assert.ok(done.data.every((v,i)=>i%4!==3||v<=image.data[i]),`${name} gained cover`);
+  }
+});
+
+test('no hairstyle has faces lit from behind, which draw as black triangles',async()=>{
+  await loadWear(CATALOGUE.map(i=>i.id),readWear);
+  for(const {id} of CATALOGUE.filter(i=>i.kind==='hair')){
+    const spec={bodyType:'average',heightMeters:1.75,face:{},surface:512,rig:'full',skinColor:'#c18a62',hair:{id}},shape=shapePoints(spec);
+    const {positions:p,indices:ix,normals:n}=dressHuman(spec,shape,buildHuman(spec,shape).body).parts[0];
+    let dark=0;
+    for(let t=0;t<ix.length;t+=3){
+      const [a,b,c]=[0,1,2].map(k=>3*ix[t+k]),u=[0,1,2].map(k=>p[b+k]-p[a+k]),v=[0,1,2].map(k=>p[c+k]-p[a+k]),face=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      if([0,1,2].reduce((s,k)=>s+face[k]*(n[a+k]+n[b+k]+n[c+k]),0)<=0) dark++;
+    }
+    assert.ok(dark<.03*ix.length/3,`${id}: ${(300*dark/ix.length).toFixed(1)}% of its faces are lit from behind`);
   }
 });

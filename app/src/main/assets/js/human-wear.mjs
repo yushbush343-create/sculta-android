@@ -184,6 +184,15 @@ function tuckSock(part,unit){
   return sock;
 }
 
+// The thick style is solid leaves wound either way. Turn every face away from the skin it rides on.
+function faceOut(q,indices,foot){
+  for(let t=0;t<indices.length;t+=3){
+    const [a,b,c]=[0,1,2].map(k=>3*indices[t+k]),u=[0,1,2].map(k=>q[b+k]-q[a+k]),v=[0,1,2].map(k=>q[c+k]-q[a+k]),out=[0,1,2].map(k=>q[a+k]+q[b+k]+q[c+k]-foot[a+k]-foot[b+k]-foot[c+k]);
+    if((u[1]*v[2]-u[2]*v[1])*out[0]+(u[2]*v[0]-u[0]*v[2])*out[1]+(u[0]*v[1]-u[1]*v[0])*out[2]<0) [indices[t+1],indices[t+2]]=[indices[t+2],indices[t+1]];
+  }
+  return true;
+}
+
 export function pressHair(hair,hat,center){
   // Nearest hat surface along the line from the middle of the skull, read from a coarse direction map.
   const S=24,map=new Float32Array(S*S*2).fill(Infinity),slot=(x,y,z)=>{const l=Math.hypot(x,y,z)||1;return [Math.min(S-1,Math.floor((Math.atan2(x,z)/Math.PI+1)/2*S)),Math.min(2*S-1,Math.floor((y/l+1)*S)),l];};
@@ -215,7 +224,11 @@ export function dressHuman(spec,shape,body,skull){
     const file=wearFile(spec.hair.id);
     if(file.kind!=='hair') throw new RangeError('Choose a hairstyle.');
     const q=pinnedPoints(file,shape),indices=Uint32Array.from(file.arrays.index);
-    parts.push({...finish(file,{positions:q,indices,outer:q.length/3,faces:indices.length/3},{color:spec.hair.color}),name:'Hair'});
+    const solid=file.id==='hair-thick'&&faceOut(q,indices,feet(file,shape));
+    const part={...finish(file,{positions:q,indices,outer:q.length/3,faces:indices.length/3},{color:spec.hair.color}),name:'Hair'};
+    // Its leaves lie back to back, so a normal shared by place cancels to black.
+    if(solid) part.normals=smoothNormals(q,indices,Uint32Array.from({length:q.length/3},(_,i)=>i));
+    parts.push(part);
   }
   // A tucked shirt goes under the waistband, so the trousers are fitted first.
   for(const kind of list.some(w=>w.id==='tucked-tee')?TUCKED:LAYERS) for(const item of list){
