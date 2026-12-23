@@ -156,6 +156,23 @@ export async function importSpriteSheet(bytes, options, { decode = decodeInBrows
 export const sheetMaterial = (sheet, id = sheet.id) => ({ id, name: sheet.name, blend: sheet.blend, texture: { type: 'sheet', sheet: sheet.id, premultiplied: sheet.premultiplied },
   flipbook: { cols: sheet.cols, rows: sheet.rows, frames: sheet.frames, fps: sheet.fps } });
 
+// What a project stores for a sheet: the original file and how to read it, so nothing is lost by encoding it again.
+export function sheetRecord(bytes, sheet) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  const { id, name, cols, rows, frames, fps, colorSpace, blend, premultiplied, source } = sheet;
+  return { options: { id, name, cols, rows, frames, fps, colorSpace, blend, alpha: premultiplied ? 'premultiplied' : 'straight', order: source.order, licence: source.licence },
+    data: `data:image/${source.format};base64,${btoa(binary)}` };
+}
+// Gives the same answer as importSpriteSheet. Records come from project files, so they are checked like any import.
+export async function restoreSheet(record, tools) {
+  const match = typeof record?.data === 'string' && record.data.length <= SHEET_LIMITS.bytes * 1.4 && /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(record.data);
+  let bytes;
+  try { bytes = Uint8Array.from(atob(match[1]), c => c.charCodeAt(0)); }
+  catch { return { ok: false, sheet: null, diagnostics: [issue('error', 'record-invalid', 'The saved sprite sheet cannot be read.')] }; }
+  return importSpriteSheet(bytes, record.options, tools);
+}
+
 // shortcut: a 2D canvas stores premultiplied pixels, so colour under alpha 0 is lost and faint pixels lose precision;
 // pass a real decoder for glowing premultiplied art.
 async function decodeInBrowser(bytes, { format, width, height }) {
