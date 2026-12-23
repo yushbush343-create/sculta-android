@@ -1,11 +1,11 @@
 // Gap 8 (G8.05): the node board. Touch, mouse and keyboard input; every change goes out through ctx.commit(graph, label).
-import { CARD_W, ROW, describeType, moveNodes, connect, zoomAt, pinch, fitView, nodesInBox } from './vfx-editor-state.mjs';
+import { CARD_W, ROW, cardHeight, boxOf, freeSpot, moveNodes, connect, zoomAt, pinch, fitView, nodesInBox } from './vfx-editor-state.mjs';
 import { make, svg } from './vfx-editor-fields.mjs';
 
 const typeClass = t => /^\w+$/.test(t ?? '') ? 'vfxe-t-' + t.toLowerCase() : '';
 const curve = ([a, b], [c, d]) => { const k = Math.max(30, Math.abs(c - a) / 2); return `M${a} ${b}C${a + k} ${b} ${c - k} ${d} ${c} ${d}`; };
 
-// ctx: { doc, types, graph(), issues(), selection:Set, multi(), commit, preview, onSelect(), say(text, bad), validate, zoomed(zoom) }
+// ctx: { doc, types, nodePorts, describe(node), graph(), issues(), selection:Set, multi(), commit, onSelect(), say(text, bad), validate, zoomed(zoom) }
 export function createBoard(ctx) {
   const { doc, selection } = ctx, cards = new Map(), fingers = new Map();
   const wires = svg(doc, 'g'), ghost = svg(doc, 'path', { class: 'vfxe-wire vfxe-ghost' });
@@ -23,10 +23,12 @@ export function createBoard(ctx) {
   };
   const local = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const toWorld = ([x, y]) => [(x - view.x) / view.zoom, (y - view.y) / view.zoom];
+  // Sockets as drawn. Working them out again for every wire of a drag would be slow.
+  const shape = n => cards.get(n.id)?.t ?? ctx.describe(n);
   const portAt = ([id, name], out) => {
     const n = graph()?.nodes.find(m => m.id === id);
     if (!n) return null;
-    const i = describeType(ctx.types, n.type)[out ? 'outputs' : 'inputs'].findIndex(p => p.name === name);
+    const i = shape(n)[out ? 'outputs' : 'inputs'].findIndex(p => p.name === name);
     return i < 0 ? null : [(n.x ?? 0) + (out ? CARD_W : 0), (n.y ?? 0) + ROW * (i + 1.5)];
   };
   const place = () => {
@@ -37,7 +39,7 @@ export function createBoard(ctx) {
     wires.replaceChildren(...(graph()?.edges ?? []).flatMap(e => {
       const a = portAt(e.from, true), b = portAt(e.to, false);
       if (!a || !b) return [];
-      const type = describeType(ctx.types, graph().nodes.find(n => n.id === e.from[0]).type).outputs.find(p => p.name === e.from[1])?.type;
+      const type = shape(graph().nodes.find(n => n.id === e.from[0])).outputs.find(p => p.name === e.from[1])?.type;
       return [svg(doc, 'path', { d: curve(a, b), class: 'vfxe-wire ' + typeClass(type) })];
     }));
   };
@@ -47,8 +49,8 @@ export function createBoard(ctx) {
     ghost.setAttribute('d', wire.out ? curve(a, point) : curve(point, a));
   };
 
-  function card(n) {
-    const t = describeType(ctx.types, n.type), side = (list, out) => make(doc, 'div', { className: out ? 'vfxe-outs' : 'vfxe-ins' },
+  function card(n, t, key) {
+    const side = (list, out) => make(doc, 'div', { className: out ? 'vfxe-outs' : 'vfxe-ins' },
       ...list.map(p => {
         const b = make(doc, 'button', { type: 'button', className: 'vfxe-port ' + typeClass(p.type), textContent: p.label ?? p.name,
           'aria-label': `${t.label} ${out ? 'output' : 'input'} ${p.label ?? p.name}${p.type ? ', ' + p.type : ''}` });
@@ -58,7 +60,7 @@ export function createBoard(ctx) {
     const el = make(doc, 'div', { className: 'vfxe-card' }, make(doc, 'button', { type: 'button', className: 'vfxe-head', textContent: t.label }),
       make(doc, 'div', { className: 'vfxe-ports' }, side(t.inputs, false), side(t.outputs, true)));
     el.dataset.node = n.id;
-    return { el, type: n.type };
+    return { el, t, key };
   }
   function draw() {
     const nodes = ctx.graph()?.nodes ?? [], issues = ctx.issues(), alive = new Set(nodes.map(n => n.id));
@@ -66,14 +68,15 @@ export function createBoard(ctx) {
     for (const id of [...selection]) if (!alive.has(id)) selection.delete(id);
     if (wire && !alive.has(wire.port[0])) wire = null;
     for (const n of nodes) {
+      const t = ctx.describe(n), key = JSON.stringify([n.type, t.label, ...[t.inputs, t.outputs].map(side => side.map(p => [p.name, p.label, p.type]))]);
       let c = cards.get(n.id);
-      if (c?.type !== n.type) { c?.el.remove(); c = card(n); cards.set(n.id, c); world.append(c.el); }
+      if (c?.key !== key) { c?.el.remove(); c = card(n, t, key); cards.set(n.id, c); world.append(c.el); }
       const bad = issues.filter(i => i.nodeId === n.id).map(i => i.message), head = c.el.firstElementChild;
       c.el.classList.toggle('vfxe-bad', bad.length > 0);
       c.el.classList.toggle('vfxe-on', selection.has(n.id));
       head.setAttribute('aria-pressed', selection.has(n.id));
       head.title = bad.join(' ');
-      head.setAttribute('aria-label', describeType(ctx.types, n.type).label + (bad.length ? `, problem: ${bad.join(' ')}` : ''));
+      head.setAttribute('aria-label', c.t.label + (bad.length ? `, problem: ${bad.join(' ')}` : ''));
       for (const b of c.el.querySelectorAll('.vfxe-port')) {
         b.classList.toggle('vfxe-pending', !!wire && wire.port[0] === n.id && wire.port[1] === b.dataset.port && wire.out === !!b.dataset.out);
         b.classList.toggle('vfxe-target', !!wire && wire.out !== !!b.dataset.out && wire.port[0] !== n.id);
@@ -87,14 +90,14 @@ export function createBoard(ctx) {
   function fit() {
     if (!el.clientWidth) return;
     fitted = true;
-    setView(fitView(ctx.graph()?.nodes ?? [], ctx.types, el.clientWidth, el.clientHeight));
+    setView(fitView(ctx.graph()?.nodes ?? [], shape, el.clientWidth, el.clientHeight));
   }
-  // Opens big graphs at their first corner, large enough to tap. The Fit button shows everything.
+  // Opens big graphs at their first corner, at full size. The Fit button shows everything.
   function open() {
     fit();
-    if (!fitted || view.zoom >= .7) return;
+    if (!fitted || view.zoom >= 1) return;
     const least = k => Math.min(...ctx.graph().nodes.map(n => n[k] ?? 0));
-    setView({ zoom: .7, x: 24 - least('x') * .7, y: 24 - least('y') * .7 });
+    setView({ zoom: 1, x: 24 - least('x'), y: 24 - least('y') });
   }
 
   function select(ids, add) {
@@ -112,7 +115,7 @@ export function createBoard(ctx) {
     else {
       try {
         const [from, to] = a.out ? [a.port, b.port] : [b.port, a.port];
-        ctx.commit(connect(ctx.graph(), from, to, ctx.types, ctx.validate), 'Connect nodes');
+        ctx.commit(connect(ctx.graph(), from, to, ctx.types, ctx.validate, ctx.nodePorts), 'Connect nodes');
       } catch (error) { ctx.say(error.message, true); }
     }
     draw();
@@ -125,11 +128,17 @@ export function createBoard(ctx) {
   }
   function cancel() {
     drag = null; wire = null; lasso.hidden = true;
-    ctx.preview(ctx.graph());
     draw();
   }
-  function tap(target, add) {
-    const p = portOf(target), c = target.closest?.('.vfxe-card');
+  // finger: where a finger tapped. Sockets are 44 px at 100%, so a tap on a smaller one first zooms in on it.
+  function tap(target, add, finger) {
+    const c = target.closest?.('.vfxe-card'), small = finger && view.zoom < 1 && c, p = small && add ? null : portOf(target);
+    if (small && !add && (p || view.zoom < .5)) {
+      if (!p) select([c.dataset.node], false);
+      setView(zoomAt({ ...view, x: view.x + el.clientWidth / 2 - finger[0], y: view.y + el.clientHeight / 2 - finger[1] }, 1 / view.zoom, el.clientWidth / 2, el.clientHeight / 2));
+      if (p) ctx.say('Zoomed in. Tap the socket now.');
+      return;
+    }
     if (p) tapPort(p);
     else if (c) select([c.dataset.node], add);
     else if (wire) cancel();
@@ -186,10 +195,10 @@ export function createBoard(ctx) {
     const d = drag;
     if (e.type === 'pointercancel') return cancel();
     drag = null; lasso.hidden = true;
-    if (!d.started) return tap(d.target, d.add);
+    if (!d.started) return tap(d.target, d.add, e.pointerType !== 'mouse' && e.pointerType && d.start);
     if (d.kind === 'move') ctx.commit(d.moved, 'Move nodes');
     if (d.kind === 'lasso') {
-      const ids = nodesInBox(ctx.graph()?.nodes ?? [], ctx.types, toWorld(d.start), toWorld(local(e)));
+      const ids = nodesInBox(ctx.graph()?.nodes ?? [], shape, toWorld(d.start), toWorld(local(e)));
       ids.forEach(id => selection.add(id)); ctx.onSelect();
     }
     if (d.kind === 'wire') {
@@ -217,16 +226,18 @@ export function createBoard(ctx) {
     zoom: factor => setView(zoomAt(view, factor, el.clientWidth / 2, el.clientHeight / 2)),
     // Another emitter's graph: forget the old view and any half-made wire.
     reopen() { fitted = false; wire = null; drag = null; selection.clear(); },
-    // World position for a new card: the middle of what is visible, stepped until it covers no other card exactly.
-    spot() {
-      let [x, y] = toWorld([el.clientWidth / 2, el.clientHeight / 2]).map(Math.round);
-      x -= CARD_W / 2; y -= ROW;
-      while (ctx.graph()?.nodes.some(n => Math.abs(n.x - x) < 24 && Math.abs(n.y - y) < 24)) { x += 24; y += 48; }
-      return [x, y];
+    // World position for a new card: near the top of what is visible, below any card already there.
+    spot(t) {
+      const [x, y] = toWorld([el.clientWidth / 2, 24]);
+      return freeSpot(ctx.graph()?.nodes ?? [], shape, x - CARD_W / 2, y, cardHeight(t));
+    },
+    reveal(id) {
+      const [x0, y0, x1, y1] = boxOf(ctx.graph().nodes.find(n => n.id === id), shape), { x, y, zoom } = view;
+      if (x0 * zoom + x < 0 || y0 * zoom + y < 0 || x1 * zoom + x > el.clientWidth || y1 * zoom + y > el.clientHeight) this.centre(id);
     },
     centre(id) {
       const n = ctx.graph().nodes.find(m => m.id === id);
-      const zoom = Math.max(view.zoom, .8);
+      const zoom = Math.max(view.zoom, 1);
       setView({ zoom, x: el.clientWidth / 2 - ((n.x ?? 0) + CARD_W / 2) * zoom, y: el.clientHeight / 2 - ((n.y ?? 0) + ROW) * zoom });
     },
     dispose() { watch.disconnect(); }

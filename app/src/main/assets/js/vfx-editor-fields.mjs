@@ -1,6 +1,6 @@
 // Gap 8 (G8.05): draws inspector layouts from vfx-editor-layout.mjs. Asset text only ever goes through textContent or value.
 import { sampleGradient } from './vfx-contract.mjs';
-import { setIn, setRange, addPoint, movePoint, removePoint, toHex, fromHex } from './vfx-editor-state.mjs';
+import { getIn, setIn, putIn, setRange, addPoint, movePoint, removePoint, toHex, fromHex, moveKey } from './vfx-editor-state.mjs';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const clamp = (v, lo, hi) => Math.min(hi ?? Infinity, Math.max(lo ?? -Infinity, v));
@@ -23,14 +23,16 @@ export function svg(doc, tag, attrs = {}, ...children) {
   return el;
 }
 
-// ctx: { doc, get(path), commit(path, value, label), preview(path, value), open:Set }. Returns sync(), which reloads every value.
+// ctx: { doc, asset(), commit(next, label), preview(make), guard, choose(value), open:Set }. next and make turn an effect into the edited one.
+// A field works on its path, or on read(asset) and apply(asset, value) when it has them. Returns sync(), which reloads every value.
 export function drawFields(root, sections, ctx) {
   const { doc } = ctx, syncs = [];
   const h = (tag, props, ...c) => make(doc, tag, props, ...c);
 
   function field(f) {
-    const get = () => f.stale ? f.fallback : ctx.get(f.path) ?? f.fallback, scale = f.scale ?? 1;
-    const commit = v => ctx.commit(f.path, v, f.label);
+    const get = () => f.read ? f.read(ctx.asset()) : f.stale ? f.fallback : getIn(ctx.asset(), f.path) ?? f.fallback, scale = f.scale ?? 1;
+    const put = v => asset => f.apply ? f.apply(asset, v) : putIn(asset, f.path, v);
+    const commit = v => ctx.commit(put(v), f.label), preview = v => ctx.preview(put(v));
     // One number box. read/write work in stored units; the box shows value * scale.
     const box = (label, read, write, lo = f.min, hi = f.max) => {
       const input = h('input', { type: 'number', step: 'any', inputMode: 'decimal', 'aria-label': label });
@@ -50,10 +52,11 @@ export function drawFields(root, sections, ctx) {
     switch (f.kind) {
       case 'note': return h('p', { className: 'vfxe-note', textContent: f.label });
       case 'add': return h('button', { type: 'button', className: 'vfxe-wide', textContent: f.label,
-        onclick: () => commit([...ctx.get(f.path), structuredClone(f.make)]) });
+        onclick: () => commit([...get(), structuredClone(f.make)]) });
+      case 'button': return h('button', { type: 'button', className: 'vfxe-wide', textContent: f.label, onclick: () => f.act ? ctx.act(f.act) : commit() });
       case 'item': return h('div', { className: 'vfxe-item' }, h('strong', { textContent: f.label }), h('button', {
         type: 'button', textContent: 'Remove', 'aria-label': 'Remove ' + f.label.toLowerCase(),
-        onclick: () => ctx.commit(f.remove, ctx.get(f.remove).filter((_, i) => i !== f.index), 'Remove ' + f.label.toLowerCase())
+        onclick: () => ctx.commit(asset => f.apply ? f.apply(asset) : putIn(asset, f.remove, (getIn(asset, f.remove) ?? f.fallback).filter((_, i) => i !== f.index)), 'Remove ' + f.label.toLowerCase())
       }));
       case 'check': {
         const input = h('input', { type: 'checkbox', onchange: () => commit(input.checked) });
@@ -61,7 +64,7 @@ export function drawFields(root, sections, ctx) {
         return h('label', { className: 'vfxe-check' }, input, h('span', { textContent: f.label }));
       }
       case 'select': {
-        const input = h('select', { 'aria-label': f.label, onchange: () => commit(f.options[input.selectedIndex][0]) },
+        const input = h('select', { 'aria-label': f.label, onchange: () => f.choose ? ctx.choose(f.options[input.selectedIndex][0]) : commit(f.options[input.selectedIndex][0]) },
           ...f.options.map(([, text]) => h('option', { textContent: text })));
         syncs.push(() => { input.selectedIndex = f.options.findIndex(o => o[0] === get()); });
         return line(input);
@@ -76,7 +79,7 @@ export function drawFields(root, sections, ctx) {
       case 'number': return line(box(f.label, get, commit));
       case 'slider': {
         const input = h('input', { type: 'range', min: f.min, max: f.max, step: (f.max - f.min) / 200, 'aria-label': f.label,
-          oninput: () => { number.value = show(input.valueAsNumber * scale); ctx.preview(f.path, input.valueAsNumber); },
+          oninput: () => { number.value = show(input.valueAsNumber * scale); preview(input.valueAsNumber); },
           onchange: () => commit(input.valueAsNumber) });
         const number = box(f.label + ' value', get, commit);
         syncs.push(() => { input.value = get(); });
@@ -84,12 +87,14 @@ export function drawFields(root, sections, ctx) {
       }
       case 'vector': return line(...get().map((_, i) => box(`${f.label} ${'XYZW'[i] ?? i + 1}`, () => get()[i], v => commit(setIn(get(), [i], v)))));
       case 'range': return line(...['least', 'most'].map((word, i) => box(`${f.label} ${word}`, () => get()[i], v => commit(setRange(get(), i, v)))));
-      case 'color': return line(...color(f.label, get, v => ctx.preview(f.path, v), commit));
-      default: return points(f, get, commit, line);
+      case 'color': return line(...color(f.label, get, preview, commit, f.top));
+      case 'keys': return keys(f, get, commit, preview);
+      default: return points(f, get, commit, preview);
     }
   }
 
-  function color(label, get, preview, commit) {
+  // top 1 is for colours that cannot glow: they get no brightness box.
+  function color(label, get, preview, commit, top = 16) {
     const swatch = h('input', { type: 'color', 'aria-label': label,
       oninput: () => preview(fromHex(swatch.value, toHex(get()).intensity)),
       onchange: () => commit(fromHex(swatch.value, toHex(get()).intensity)) });
@@ -99,11 +104,57 @@ export function drawFields(root, sections, ctx) {
         commit(get().map(c => Math.min(16, c / now * v)));
       } });
     syncs.push(() => { const c = toHex(get()); swatch.value = c.hex; bright.value = show(c.intensity); });
-    return [swatch, bright];
+    return top > 1 ? [swatch, bright] : [swatch];
+  }
+
+  // Drags one of a picture's dots. begin(index) -> {move(x, y), end(cancelled)} in picture units, or null.
+  function dragDots(picture, begin) {
+    picture.addEventListener('pointerdown', e => {
+      const dot = e.target.closest('.vfxe-dot'), drag = dot && begin(Number(dot.dataset.i));
+      if (!drag) return;
+      e.preventDefault();
+      picture.setPointerCapture(e.pointerId);
+      const move = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        const r = picture.getBoundingClientRect(), k = 320 / r.width;
+        drag.move((ev.clientX - r.left) * k, (ev.clientY - r.top) * k);
+      };
+      const end = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) picture.removeEventListener(n, fn);
+        drag.end(ev.type === 'pointercancel');
+      };
+      for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) picture.addEventListener(n, fn);
+    });
+  }
+
+  // A track's keys on a time line. The fields below it do the same with typing.
+  function keys(f, get, commit, preview) {
+    const M = 24, X = t => M + t / f.duration * (320 - 2 * M), dots = svg(doc, 'g');
+    const picture = svg(doc, 'svg', { viewBox: '0 0 320 48', class: 'vfxe-plot', 'aria-hidden': 'true' },
+      svg(doc, 'line', { x1: M, x2: 320 - M, y1: 24, y2: 24, class: 'vfxe-line' }), dots);
+    const place = list => dots.replaceChildren(...list.map((k, i) => svg(doc, 'g', { class: 'vfxe-dot' + (i === f.chosen ? ' vfxe-on' : ''), 'data-i': i,
+      transform: `translate(${X(k.time)} 24)` }, svg(doc, 'circle', { r: 22, class: 'vfxe-hit' }), svg(doc, 'circle', { r: 8 }))));
+    dragDots(picture, i => {
+      const start = get();
+      let live = start, from = null;
+      return { move(x) {
+        // Finger jitter during a tap must not move the key.
+        if (live === start && Math.abs(x - (from ??= x)) < 6) return;
+        live = moveKey(start, i, (x - M) / (320 - 2 * M) * f.duration, f.duration);
+        place(live); preview(live);
+      }, end(cancelled) {
+        if (cancelled) { place(start); preview(start); return; }
+        if (live !== start) commit(live);
+        ctx.choose(i);
+      } };
+    });
+    syncs.push(() => place(get()));
+    return picture;
   }
 
   // Curve and gradient editor. Everything a drag can do is also possible with the boxes below the picture.
-  function points(f, get, commit) {
+  function points(f, get, commit, preview) {
     const isCurve = f.kind === 'curve', W = 320, H = isCurve ? 140 : 64, M = 14, id = 'vfxe-g' + ++serial;
     let chosen = 0, live = null, top = 1, bottom = 0;
     const now = () => live ?? get(), at = () => now()[Math.min(chosen, now().length - 1)];
@@ -122,7 +173,7 @@ export function drawFields(root, sections, ctx) {
     const time = box('time', () => now()[chosen][0], v => put(movePoint(now(), chosen, v, now()[chosen][1], f.min, f.max)));
     const value = isCurve ? box('value', () => now()[chosen][1], v => put(movePoint(now(), chosen, now()[chosen][0], v, f.min, f.max))) : null;
     const recolor = c => setIn(now(), [chosen], [at()[0], ...c]);
-    const swatches = isCurve ? [value.input] : color(f.label + ' colour', () => at().slice(1), c => ctx.preview(f.path, recolor(c)), c => put(recolor(c)));
+    const swatches = isCurve ? [value.input] : color(f.label + ' colour', () => at().slice(1), c => preview(recolor(c)), c => put(recolor(c)));
     const add = h('button', { type: 'button', textContent: 'Add point', onclick: () => ctx.guard(() => {
       const next = addPoint(now()); chosen = next.index; put(next.points);
     }) });
@@ -151,27 +202,19 @@ export function drawFields(root, sections, ctx) {
       time.input.disabled = remove.disabled = end;
       time.sync(); value?.sync();
     }
-    picture.addEventListener('pointerdown', e => {
-      const dot = e.target.closest('.vfxe-dot');
-      if (!dot || live) return;
-      e.preventDefault();
-      chosen = Number(dot.dataset.i); live = get(); sync(); colorSync();
-      picture.setPointerCapture(e.pointerId);
-      const start = live, move = ev => {
-        if (ev.pointerId !== e.pointerId) return;
-        const r = picture.getBoundingClientRect(), k = W / r.width;
-        const v = bottom + (H - M - (ev.clientY - r.top) * k) / (H - 2 * M) * (top - bottom);
-        live = movePoint(live, chosen, ((ev.clientX - r.left) * k - M) / (W - 2 * M), v, f.min, f.max);
-        sync(); ctx.preview(f.path, live);
-      };
-      const end = ev => {
-        if (ev.pointerId !== e.pointerId) return;
-        for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) picture.removeEventListener(n, fn);
+    dragDots(picture, i => {
+      if (live) return null;
+      chosen = i; live = get(); sync(); colorSync();
+      const start = live;
+      return { move(x, y) {
+        const v = bottom + (H - M - y) / (H - 2 * M) * (top - bottom);
+        live = movePoint(live, chosen, (x - M) / (W - 2 * M), v, f.min, f.max);
+        sync(); preview(live);
+      }, end(cancelled) {
         const done = live; live = null;
-        if (ev.type === 'pointercancel') { ctx.preview(f.path, start); sync(); }
+        if (cancelled) { preview(start); sync(); }
         else if (done !== start) commit(done);
-      };
-      for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) picture.addEventListener(n, fn);
+      } };
     });
     // color() registers its own sync before this one; a new chosen point has to refresh it too.
     const mine = syncs.at(-1), colorSync = () => { if (!isCurve) mine(); };

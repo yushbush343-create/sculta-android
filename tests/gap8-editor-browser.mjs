@@ -1,5 +1,5 @@
 // Manual touch check, not part of `npm test`: node tests/gap8-editor-browser.mjs [screenshot-folder]
-// Needs an installed Playwright with Chromium (PLAYWRIGHT=/path/to/playwright). Uses the app's own CSP and styles with a stub host.
+// Needs Playwright (PLAYWRIGHT=/path/to/playwright) and Chromium (CHROMIUM=/path/to/binary, or Playwright's own). Uses the app's own CSP and styles with a stub host.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -31,7 +31,7 @@ const server = createServer(async (q, r) => {
   } catch { r.writeHead(404).end(); }
 }).listen(0, '127.0.0.1');
 await new Promise(ok => server.once('listening', ok));
-const browser = await chromium.launch({ channel: 'chromium' });
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM, args: ['--no-sandbox', '--headless=old'] } : { channel: 'chromium' });
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage(), problems = [];
@@ -44,8 +44,8 @@ try {
   const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   const swipe = async (from, to) => {
     await touch('touchStart', from);
-    for (let i = 1; i <= 6; i++) await touch('touchMove', [0, 1].map(k => from[k] + (to[k] - from[k]) * i / 6));
-    await touch('touchEnd');
+    for (let i = 1; i <= 6; i++) { await touch('touchMove', [0, 1].map(k => from[k] + (to[k] - from[k]) * i / 6)); await page.waitForTimeout(16); }
+    await page.waitForTimeout(60); await touch('touchEnd'); // slow like a finger, or Chromium takes the next tap as stopping a fling
   };
   const asset = () => page.evaluate(() => window.asset), graph = async () => (await asset()).emitters[0].graph;
   const button = name => page.getByRole('button', { name, exact: true });
@@ -103,19 +103,24 @@ try {
   assert.equal(await page.locator('.vfxe-card.vfxe-bad').count(), 1);
   const port = async (i, side, n = 0) => centre(card(i).locator(side + ' .vfxe-port').nth(n));
   const tapAt = p => page.touchscreen.tap(...p);
-  await tapAt(await port(0, '.vfxe-outs')); await tapAt(await port(1, '.vfxe-ins', 1));
+  // A socket drawn below full size zooms in on the first tap and acts on the next.
+  const tapPort = async (...where) => {
+    await button('Fit').tap(); await tapAt(await port(...where));
+    if (/Zoomed in/.test(await page.locator('.vfxe-status').textContent())) await tapAt(await port(...where));
+  };
+  await tapPort(0, '.vfxe-outs'); await tapPort(1, '.vfxe-ins', 1);
   assert.deepEqual((await graph()).edges, [{ from: ['n1', 'out'], to: ['n2', 'b'] }]);
   assert.equal(await page.locator('.vfxe-card.vfxe-bad').count(), 0);
-  await swipe(await port(1, '.vfxe-outs'), await port(2, '.vfxe-ins'));
+  await button('Fit').tap(); await swipe(await port(1, '.vfxe-outs'), await port(2, '.vfxe-ins'));
   assert.equal((await graph()).edges.length, 2);
-  await tapAt(await port(0, '.vfxe-outs')); await tapAt(await port(2, '.vfxe-ins', 1));
+  await tapPort(0, '.vfxe-outs'); await tapPort(2, '.vfxe-ins', 1); await button('Fit').tap();
   assert.equal((await graph()).edges.length, 3, 'this stub validator accepts float to vec3');
   await checkSizes('nodes'); await shot('nodes');
   const zoom = () => page.locator('.vfxe-zoom').textContent().then(parseFloat), z0 = await zoom(), n0 = await graph();
   const [cx, cy] = [board.x + 195, board.y + 200];
   await touch('touchStart', [cx - 30, cy]); await touch('touchStart', [cx - 30, cy], [cx + 30, cy]);
-  for (let i = 1; i <= 5; i++) await touch('touchMove', [cx - 30 - i * 9, cy], [cx + 30 + i * 9, cy]);
-  await touch('touchEnd');
+  for (let i = 1; i <= 5; i++) { await touch('touchMove', [cx - 30 - i * 9, cy], [cx + 30 + i * 9, cy]); await page.waitForTimeout(16); }
+  await page.waitForTimeout(60); await touch('touchEnd');
   assert.ok(await zoom() > z0 * 1.5, 'pinch zooms'); assert.deepEqual(await graph(), n0, 'pinch edits nothing');
   await button('Fit').tap();
   await button('Select several').tap();

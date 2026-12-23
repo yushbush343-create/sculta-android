@@ -1,7 +1,11 @@
 // Gap 8 (G8.05): what the inspector shows, as data. vfx-editor-fields.mjs draws it.
-// Field: {kind, path, label, ...}. Only fields that affect the chosen shape, force or render mode are listed.
+// Field: {kind, path, label, ...}, or read(asset) and apply(asset, value) instead of a path. Only fields that affect the chosen shape, force or render mode are listed.
 import { SHAPES, FORCES, RENDER_MODES, BLEND_MODES, LIMITS, normalizeEmitter } from './vfx-contract.mjs';
-import { describeType, paramDefault } from './vfx-editor-state.mjs';
+import { VOLUME_KINDS, VOLUME_EVENTS, VOLUME_QUALITY, normalizeVolume } from './vfx-volume.mjs';
+import { TEXTURE_TYPES, FLIPBOOK_MODES, normalizeMaterial } from './vfx-materials.mjs';
+import { normalizeCollider } from './vfx-collide.mjs';
+import { isAnimatable, removeKey } from './vfx-timeline.mjs';
+import { describeNode, getIn, setIn, paramDefault, removeForce, setColliderType, setVolumeKind, aimTrack, addKey, parameterList, setParameter } from './vfx-editor-state.mjs';
 
 const DEG = 180 / Math.PI;
 const title = s => { const t = String(s).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -42,7 +46,7 @@ export function emitterLayout(asset, id) {
       radius: number([...p, 'radius'], 'Reach (m)', 0, 1e4),
       scale: number([...p, 'scale'], 'Noise scale', 0, 100)
     };
-    return [row(['forces'], k, 'Force ' + (k + 1)), f('select', [...p, 'type'], 'Kind', { options: names(FORCES) }),
+    return [{ ...row(['forces'], k, 'Force ' + (k + 1)), apply: a => removeForce(a, id, k) }, f('select', [...p, 'type'], 'Kind', { options: names(FORCES) }),
       ...FORCE_FIELDS[x.type].map(n => all[n]),
       ...(x.type === 'field' && !x.data.length ? [{ kind: 'note', label: 'This field has no vector data yet, so it does nothing. Data comes from an imported effect.' }] : [])];
   };
@@ -136,11 +140,12 @@ export function emitterLayout(asset, id) {
 }
 
 const NUMERIC = ['float', 'number', 'scalar', 'int', 'integer'];
-export function nodeLayout(asset, emitterId, nodeId, types) {
-  const i = asset.emitters.findIndex(e => e.id === emitterId), graph = asset.emitters[i]?.graph;
+// view: the main graph or a subgraph (see viewOf); at: where its nodes are inside the emitter's graph.
+export function nodeLayout(asset, emitterId, nodeId, types, { view, at = [], nodePorts } = {}) {
+  const i = asset.emitters.findIndex(e => e.id === emitterId), graph = view ?? asset.emitters[i]?.graph;
   const k = graph?.nodes.findIndex(n => n.id === nodeId) ?? -1;
   if (k < 0) return [];
-  const own = graph.nodes[k].params ?? {}, t = describeType(types, graph.nodes[k].type);
+  const own = graph.nodes[k].params ?? {}, t = describeNode(types, graph, graph.nodes[k], nodePorts);
   const control = (name, spec) => {
     // An 'any' value takes the type chosen in the node's own 'type' setting.
     const p = spec.type === 'any' ? { ...spec, type: own.type ?? t.params.type?.default } : spec;
@@ -149,8 +154,9 @@ export function nodeLayout(asset, emitterId, nodeId, types) {
     const shape = v => Array.isArray(v) ? v.length : typeof v;
     const stale = spec.type === 'any' && stored !== undefined && fallback !== undefined && shape(stored) !== shape(fallback);
     const value = stale ? fallback : stored ?? fallback;
-    const field = { path: ['emitters', i, 'graph', 'nodes', k, 'params', name], label: String(p.label ?? title(name)),
+    const field = { path: ['emitters', i, 'graph', ...at, 'nodes', k, 'params', name], label: String(p.label ?? title(name)),
       min: p.min ?? -1e4, max: p.max ?? 1e4, whole: p.type === 'int' || p.type === 'integer', fallback, ...(stale && { stale }) };
+    if (name === 'graph' && graph.nodes[k].type === 'subgraph') return { ...field, label: 'Subgraph', kind: 'select', options: Object.keys(graph.subgraphs ?? {}).map(id => [id, id]) };
     if (Array.isArray(p.options)) return { ...field, kind: 'select', options: p.options.map(o => Array.isArray(o) ? o : [o, title(o)]) };
     if (p.type === 'bool' || p.type === 'boolean' || typeof value === 'boolean') return { ...field, kind: 'check' };
     if (Array.isArray(value?.[0])) return { ...field, kind: value[0].length === 2 ? 'curve' : 'gradient' };
@@ -164,4 +170,193 @@ export function nodeLayout(asset, emitterId, nodeId, types) {
   const free = t.inputs.filter(p => !wired(p.name) && (p.default !== undefined || p.type === 'any'));
   return [{ key: 'node', title: t.label, fields: Object.entries(t.params).map(([name, p]) => control(name, p)) },
     ...(free.length ? [{ key: 'inputs', title: 'Inputs without a wire', fields: free.map(p => control(p.name, p)) }] : [])];
+}
+
+// ---- the lists kept by other modules. Each layout takes (asset, id) and shows what the module would use for a missing setting. ----
+const quiet = fn => { try { return fn(); } catch { return null; } };
+const broken = [{ key: 'broken', title: 'Problem', fields: [{ kind: 'note', label: 'This entry has settings that cannot be read, so it is not used. Delete it, or undo the change that broke it.' }] }];
+// Field maker for one entry: at is its place in the effect, full its settings with every default filled in.
+const maker = (at, full) => {
+  const f = (kind, path, label, more) => ({ kind, path: [...at, ...path], label, fallback: getIn(full, path), ...more });
+  return { f, number: (path, label, min, max, more) => f('number', path, label, { min, max, ...more }),
+    vector: (path, label, min = -1e4, max = 1e4, more) => f('vector', path, label, { min, max, ...more }), slider: (path, label, min, max, more) => f('slider', path, label, { min, max, ...more }) };
+};
+// 'material2' without a name reads as 'Material 2'.
+export const itemName = (item, word) => item.name ?? `${word} ${item.id.replace(/^[a-z]+(?=\d+$)/, '')}`;
+const nameField = (at, item, word) => ({ kind: 'text', path: [...at, 'name'], label: 'Name', max: 80, fallback: itemName(item, word) });
+
+export function colliderLayout(asset, id) {
+  const i = asset.colliders.findIndex(c => c.id === id), raw = asset.colliders[i], full = raw && quiet(() => normalizeCollider(raw));
+  if (!full) return raw ? broken : [];
+  const at = ['colliders', i], { f, number, vector } = maker(at, full), { type } = full;
+  return [{ key: 'collider', title: 'Collider', fields: [
+    nameField(at, raw, 'Collider'),
+    ...(type === 'mesh' ? [{ kind: 'note', label: `A mesh of ${full.points.length / 9} triangles. Its shape comes from the model it was made from.` }]
+      : [f('select', ['type'], 'Shape', { options: [['plane', 'Ground or wall'], ['sphere', 'Sphere'], ['box', 'Box']], apply: (a, v) => setIn(a, at, setColliderType(a.colliders[i], v)) }),
+        vector(['position'], 'Position (m)')]),
+    ...(type === 'plane' ? [vector(['normal'], 'Facing')] : []),
+    ...(type === 'sphere' ? [number(['radius'], 'Radius (m)', 1e-4, 1e4)] : []),
+    ...(type === 'box' ? [vector(['extent'], 'Half size (m)', 1e-4, 1e4), vector(['rotation'], 'Rotation (°)', -1e4, 1e4, { scale: DEG })] : []),
+    ...(asset.emitters.some(e => e.collision.enabled) ? [] : [{ kind: 'note', label: 'No emitter collides yet. Turn on "Collide with the scene" for an emitter.' }])
+  ] }];
+}
+
+export function volumeLayout(asset, id) {
+  const i = asset.volumes.findIndex(v => v.id === id), raw = asset.volumes[i], full = raw && quiet(() => normalizeVolume(raw));
+  if (!full) return raw ? broken : [];
+  const at = ['volumes', i], { f, number, vector, slider } = maker(at, full), { kind } = full, still = kind === 'cloud' || kind === 'fog', blast = kind === 'explosion', burns = blast || kind === 'fire';
+  const row = (list, k, label) => ({ kind: 'item', label, remove: [...at, list], index: k, fallback: full[list] });
+  return [
+    { key: 'volume', title: 'Volume', fields: [
+      nameField(at, raw, 'Volume'),
+      f('select', ['kind'], 'Kind', { options: names(VOLUME_KINDS), apply: (a, v) => setIn(a, at, setVolumeKind(a.volumes[i], v)) }),
+      f('select', ['quality'], 'Quality', { options: names(Object.keys(VOLUME_QUALITY)) }),
+      vector(['position'], 'Centre (m)'), vector(['size'], 'Size (m)', .05, 1000),
+      number(['delay'], 'Start delay (s)', 0, 600), number(['duration'], 'Length (s)', .05, 600),
+      vector(['wind'], 'Wind (m/s)', -100, 100),
+      number(['seed'], 'Random seed', 0, 2 ** 31, { whole: true })
+    ] },
+    { key: 'look', title: 'Look', fields: [
+      f('color', ['color'], 'Colour', { top: 1 }),
+      number(['extinction'], 'Thickness per metre', 0, 1000),
+      ...(burns ? [number(['emission'], 'Flame brightness', 0, 1000)] : []),
+      slider(['anisotropy'], 'Light passes through', -.9, .9), slider(['fade'], 'Fade at the box edge', 0, .5)
+    ] },
+    still ? { key: 'cover', title: 'Cover', fields: [
+      slider(['coverage'], 'Coverage', 0, 1), slider(['softness'], 'Softness', .01, 1), slider(['patchiness'], 'Patchiness', 0, 1),
+      number(['scale'], 'Patch size (m)', .01, 1000), number(['churn'], 'Change over time', -100, 100), number(['falloff'], 'Thinner with height', 0, 100), number(['density'], 'Density', 0, 50)
+    ] } : { key: 'source', title: 'Source', fields: [
+      vector(['source', 'position'], 'Offset from centre (m)'), number(['source', 'radius'], 'Radius (m)', .001, 500), number(['source', 'speed'], 'Speed (m/s)', -100, 100),
+      number(['density'], 'Smoke added', 0, 50), ...(burns ? [number(['fuel'], 'Fuel added', 0, 50)] : []), slider(['heat'], 'Heat', 0, 2)
+    ] },
+    ...(still ? [] : [{ key: 'motion', title: 'Motion', fields: [
+      f('select', ['boundary'], 'Box sides', { options: [['closed', 'Closed'], ['open-top', 'Open at the top'], ['open', 'Open']] }),
+      number(['buoyancy'], 'Smoke lift', 0, 40), number(['heatLift'], 'Heat lift', 0, 40), slider(['vorticity'], 'Swirl', 0, 50), slider(['turbulence'], 'Turbulence', 0, 20),
+      slider(['dissipation'], 'Smoke fades', 0, 10), slider(['cooling'], 'Heat fades', 0, 20)
+    ] }]),
+    ...(blast ? [{ key: 'blast', title: 'Blasts', fields: [
+      ...full.bursts.flatMap((t, k) => [row('bursts', k, 'Blast ' + (k + 1)), number(['bursts', k], `Blast ${k + 1} time (s)`, 0, 600)]),
+      ...(full.bursts.length < LIMITS.bursts ? [f('add', ['bursts'], 'Add blast', { make: 1 })] : []),
+      number(['shock', 'radius'], 'Shock reach (m)', 0, 1000), number(['shock', 'duration'], 'Shock length (s)', .02, 10), number(['shock', 'push'], 'Shock push', 0, 1000)
+    ] }] : []),
+    ...(still ? [] : [{ key: 'volume-links', title: 'Trigger emitters', fields: [
+      ...full.links.flatMap((_, k) => [row('links', k, 'Trigger ' + (k + 1)),
+        f('select', ['links', k, 'on'], 'When the volume', { options: VOLUME_EVENTS.map(v => [v, { ignite: 'Starts', shock: 'Sends its shock', burnout: 'Burns out' }[v]]) }),
+        f('select', ['links', k, 'emitter'], 'Emit from', { options: asset.emitters.map(e => [e.id, e.name]) }),
+        number(['links', k, 'count'], 'Particles', 1, 1000, { whole: true })]),
+      ...(!asset.emitters.length ? [{ kind: 'note', label: 'Add an emitter to trigger it from this volume.' }]
+        : full.links.length < LIMITS.links ? [f('add', ['links'], 'Add trigger', { make: { on: 'ignite', emitter: asset.emitters[0].id, count: 20 } })] : [])
+    ] }])
+  ];
+}
+
+// sheets: { id: sheet } of imported sprite sheets.
+export function materialLayout(asset, id, { sheets = {}, emitter } = {}) {
+  const i = asset.materials.findIndex(m => m.id === id), raw = asset.materials[i], full = raw && quiet(() => normalizeMaterial(raw));
+  if (!full) return raw ? broken : [];
+  const at = ['materials', i], { f, number, vector, slider } = maker(at, full), t = full.texture, book = full.flipbook, sheet = t.type === 'sheet';
+  const toggle = (key, label, on) => ({ kind: 'check', label, read: a => getIn(a, [...at, key]) != null, apply: (a, v) => setIn(a, [...at, key], v ? on : null), id });
+  const pictures = [...TEXTURE_TYPES.filter(x => x !== 'sheet').map(x => [x, title(x)]), ...Object.values(sheets).map(s => ['sheet:' + s.id, 'Sheet: ' + s.name]),
+    ...(sheet && !Object.hasOwn(sheets, t.sheet) ? [['sheet:' + t.sheet, 'Missing sheet: ' + t.sheet]] : [])];
+  const setPicture = (a, v) => {
+    const s = v.startsWith('sheet:') ? sheets[v.slice(6)] : null, { flipbook, texture, ...rest } = a.materials[i];
+    if (v.startsWith('sheet:') && !s) return a;
+    return setIn(a, at, { ...rest, texture: s ? { type: 'sheet', sheet: s.id, premultiplied: s.premultiplied } : { ...(texture?.type !== 'sheet' && texture), type: v },
+      flipbook: s ? { cols: s.cols, rows: s.rows, frames: s.frames, fps: s.fps } : null });
+  };
+  return [
+    { key: 'material', title: 'Material', fields: [
+      nameField(at, raw, 'Material'),
+      { kind: 'select', label: 'Picture', options: pictures, read: a => { const x = a.materials[i].texture; return x?.type === 'sheet' ? 'sheet:' + x.sheet : x?.type ?? 'glow'; }, apply: setPicture, id },
+      ...(sheet && !Object.hasOwn(sheets, t.sheet) ? [{ kind: 'note', label: 'This sprite sheet is not in the project, so particles draw as soft dots. Import it again.' }] : []),
+      f('color', ['tint'], 'Tint'), slider(['alpha'], 'Opacity', 0, 1), f('select', ['blend'], 'Blend', { options: names(BLEND_MODES) }),
+      ...(emitter ? [emitter.render.material === id ? { kind: 'note', label: `Used by ${emitter.name}.` }
+        : { kind: 'button', label: `Use for ${emitter.name}`, apply: a => ({ ...a, emitters: a.emitters.map(e => e.id === emitter.id ? setIn(e, ['render', 'material'], id) : e) }) }] : [])
+    ] },
+    ...(sheet || t.type === 'white' ? [] : [{ key: 'picture', title: 'Picture', fields: [
+      f('select', ['texture', 'size'], 'Pixels', { options: [32, 64, 128, 256, 512].map(n => [n, String(n)]) }),
+      number(['texture', 'scale'], 'Detail size', 1, 32, { whole: true }), number(['texture', 'octaves'], 'Detail layers', 1, 6, { whole: true }),
+      slider(['texture', 'gain'], 'Fine detail', 0, 1), number(['texture', 'seed'], 'Random seed', 0, 2 ** 31, { whole: true })] }]),
+    ...(['smoke', 'ring', 'sheet'].includes(t.type) ? [{ key: 'flipbook', title: 'Flipbook', fields: [
+      ...(sheet ? [{ kind: 'note', label: book ? `${book.cols} by ${book.rows} cells, from the sheet.` : 'The whole sheet is one picture.' }] : [toggle('flipbook', 'Animate the picture', { cols: 4, rows: 4 })]),
+      ...(book ? [
+        ...(sheet ? [] : [number(['flipbook', 'cols'], 'Columns', 1, 64, { whole: true }), number(['flipbook', 'rows'], 'Rows', 1, 64, { whole: true })]),
+        number(['flipbook', 'frames'], 'Frames', 1, Math.min(256, book.cols * book.rows), { whole: true }),
+        f('select', ['flipbook', 'mode'], 'Play', { options: FLIPBOOK_MODES.map(v => [v, { life: 'Once over life', loop: 'Loop', random: 'One random frame' }[v]]) }),
+        ...(book.mode === 'life' ? [number(['flipbook', 'cycles'], 'Times over life', 1, 32, { whole: true })] : []),
+        ...(book.mode === 'loop' ? [number(['flipbook', 'fps'], 'Frames per second', 0, 240), f('check', ['flipbook', 'randomStart'], 'Start at a random frame')] : []),
+        f('check', ['flipbook', 'blend'], 'Blend between frames')] : [])] }] : []),
+    { key: 'uv', title: 'Picture position', fields: [vector(['uv', 'scale'], 'Repeat', -64, 64), vector(['uv', 'offset'], 'Offset', -64, 64), vector(['uv', 'scroll'], 'Scroll per second', -64, 64)] },
+    { key: 'material-over', title: 'Change over life', fields: [
+      f('gradient', ['over', 'color'], 'Material colour'), f('curve', ['over', 'alpha'], 'Material opacity', { min: 0, max: 1 }), f('curve', ['over', 'emissive'], 'Material glow', { min: 0, max: 20 }),
+      toggle('ramp', 'Recolour by brightness', [[0, 0, 0, 0], [1, 1, 1, 1]]), ...(full.ramp ? [f('gradient', ['ramp'], 'Brightness colours')] : [])] },
+    { key: 'dissolve', title: 'Dissolve', fields: [f('curve', ['over', 'dissolve'], 'Dissolved over life', { min: 0, max: 1 }),
+      slider(['dissolve', 'edge'], 'Edge width', .001, 1), number(['dissolve', 'scale'], 'Hole detail', .1, 64), f('color', ['dissolve', 'color'], 'Edge colour')] },
+    { key: 'distortion', title: 'Distortion', fields: [f('select', ['distortion', 'mode'], 'Bends', { options: [['uv', 'The picture'], ['screen', 'What is behind it']] }),
+      slider(['distortion', 'strength'], 'Bend strength', 0, 1), number(['distortion', 'scale'], 'Wave detail', .1, 64), number(['distortion', 'speed'], 'Wave speed', -20, 20),
+      f('curve', ['over', 'distortion'], 'Bend over life', { min: 0, max: 1 })] }
+  ];
+}
+
+// The emitter settings a track can change, as the emitter page shows them.
+export function animatableSettings(asset, id) {
+  return emitterLayout(asset, id).flatMap(s => s.fields.filter(f => f.path && isAnimatable(f.path.slice(2).join('.'))).map(field => {
+    const path = field.path.slice(2);
+    return { path: path.join('.'), field, label: path[0] === 'forces' ? `Force ${path[1] + 1}: ${field.label}` : field.label };
+  }));
+}
+const eases = [['', 'Steady'], ['0.42,0,1,1', 'Slow start'], ['0,0,0.58,1', 'Slow end'], ['0.42,0,0.58,1', 'Slow start and end']];
+export function trackLayout(asset, id, { chosen = 0 } = {}) {
+  const i = asset.timeline.tracks?.findIndex(t => t.id === id) ?? -1, track = asset.timeline.tracks?.[i];
+  if (!track) return [];
+  const at = ['timeline', 'tracks', i], settings = animatableSettings(asset, track.emitter), here = settings.find(s => s.path === track.path);
+  const k = Math.min(chosen, track.keys.length - 1), key = [...at, 'keys', k], value = track.keys[k].value, ease = track.keys[k].ease?.join() ?? '';
+  const first = v => settings.find(s => s.path === track.path && v === track.emitter)?.path ?? animatableSettings(asset, v)[0].path;
+  return [{ key: 'track', title: 'Track', fields: [
+    { kind: 'select', label: 'Emitter', options: asset.emitters.map(e => [e.id, e.name]), read: a => a.timeline.tracks[i].emitter, apply: (a, v) => aimTrack(a, i, v, first(v)), id },
+    { kind: 'select', label: 'Setting', options: [...settings.map(s => [s.path, s.label]), ...(here ? [] : [[track.path, track.path]])], read: a => a.timeline.tracks[i].path, apply: (a, v) => aimTrack(a, i, a.timeline.tracks[i].emitter, v), id },
+    { kind: 'check', path: [...at, 'step'], label: 'Jump between keys', fallback: false },
+    { kind: 'keys', path: [...at, 'keys'], label: 'Move key', duration: asset.duration, chosen: k },
+    { kind: 'select', label: 'Key', options: track.keys.map((_, n) => [n, `Key ${n + 1}`]), choose: true, read: () => k, k },
+    { kind: 'number', path: [...key, 'time'], label: 'Key time (s)', min: 0, max: asset.duration },
+    { ...(here?.field ?? { kind: Array.isArray(value) ? 'vector' : 'number', min: -1e4, max: 1e4 }), path: [...key, 'value'], label: here?.label ?? 'Value' },
+    ...(track.step || k === track.keys.length - 1 ? [] : [{ kind: 'select', label: 'Move to the next key', options: [...eases, ...(eases.some(e => e[0] === ease) ? [] : [[ease, 'Custom']])],
+      read: a => a.timeline.tracks[i].keys[k]?.ease?.join() ?? '', apply: (a, v) => {
+        const { ease: old, ...rest } = getIn(a, key);
+        return setIn(a, key, v ? { ...rest, ease: v.split(',').map(Number) } : rest);
+      }, k, id }]),
+    { kind: 'button', label: 'Add key', apply: a => setIn(a, at, addKey(a.timeline.tracks[i], a.duration).track) },
+    ...(track.keys.length > 1 ? [{ kind: 'button', label: `Delete key ${k + 1}`, apply: a => setIn(a, at, removeKey(a.timeline.tracks[i], a.timeline.tracks[i].keys[k].time)) }] : [])
+  ] }];
+}
+export function triggerLayout(asset, id) {
+  const i = asset.timeline.triggers?.findIndex(t => t.id === id) ?? -1, t = asset.timeline.triggers?.[i];
+  if (!t) return [];
+  const at = ['timeline', 'triggers', i], timed = t.time != null;
+  return [{ key: 'trigger', title: 'Trigger', fields: [
+    { kind: 'select', path: [...at, 'emitter'], label: 'Emit from', options: asset.emitters.map(e => [e.id, e.name]) },
+    { kind: 'number', path: [...at, 'count'], label: 'Particles', min: 1, max: asset.emitters.find(e => e.id === t.emitter)?.max ?? 1, whole: true, fallback: 1 },
+    { kind: 'select', label: 'When', options: [['time', 'At a time'], ['event', 'On a named event']], read: a => a.timeline.triggers[i].time != null ? 'time' : 'event', id,
+      apply: (a, v) => { const { time, event, ...rest } = a.timeline.triggers[i]; return setIn(a, at, { ...rest, ...(v === 'time' ? { time: 0 } : { event: 'event' }) }); } },
+    timed ? { kind: 'number', path: [...at, 'time'], label: 'Time (s)', min: 0, max: asset.duration }
+      : { kind: 'text', path: [...at, 'event'], label: 'Event name', max: 64 },
+    { kind: 'check', label: 'At its own place', read: a => a.timeline.triggers[i].position != null, apply: (a, v) => setIn(a, [...at, 'position'], v ? [0, 0, 0] : null), id },
+    ...(t.position ? [{ kind: 'vector', path: [...at, 'position'], label: 'Place (m)', min: -1e4, max: 1e4 }] : [])
+  ] }];
+}
+
+export function parameterLayout(asset, id, { emitter } = {}) {
+  const p = parameterList(asset).find(x => x.id === id);
+  if (!p) return [];
+  const field = (kind, key, label, more) => ({ kind, label, read: a => parameterList(a).find(x => x.id === id)?.[key], apply: (a, v) => setParameter(a, id, { [key]: v }), id, ...more });
+  const value = p.type === 'bool' ? ['check', {}] : p.type === 'color' ? ['color', {}] : p.type === 'vec3' ? ['vector', { min: -1e6, max: 1e6 }]
+    : [p.max - p.min <= 1000 && p.max > p.min ? 'slider' : 'number', { min: p.min, max: p.max }];
+  return [{ key: 'parameter', title: 'Parameter', fields: [
+    field('text', 'id', 'Parameter name', { max: 48 }),
+    field('select', 'type', 'Kind', { options: [['float', 'Number'], ['vec3', 'Vector'], ['color', 'Colour'], ['bool', 'On or off']] }),
+    field(value[0], 'value', 'Value in this effect', value[1]),
+    ...(p.type === 'float' ? [field('number', 'min', 'Least', { min: -1e6, max: p.max }), field('number', 'max', 'Most', { min: p.min, max: 1e6 })] : []),
+    { kind: 'note', label: p.emitters ? `Read by the nodes of ${[...p.emitters].join(', ')}.` : 'No node reads this yet.' },
+    ...(emitter && !p.emitters?.has(emitter.name) ? [{ kind: 'button', label: `Add its node to ${emitter.name}`, act: 'place' }] : [])
+  ] }];
 }

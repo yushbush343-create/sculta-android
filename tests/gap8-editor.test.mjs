@@ -2,7 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeAsset, normalizeEmitter, LIMITS } from '../app/src/main/assets/js/vfx-contract.mjs';
 import * as S from '../app/src/main/assets/js/vfx-editor-state.mjs';
-import { emitterLayout, effectLayout, nodeLayout, layoutKey } from '../app/src/main/assets/js/vfx-editor-layout.mjs';
+import * as L from '../app/src/main/assets/js/vfx-editor-layout.mjs';
+import { NODE_TYPES, nodePorts, validateGraph, compileGraph } from '../app/src/main/assets/js/vfx-graph.mjs';
+import { normalizeVolume, VOLUME_KINDS } from '../app/src/main/assets/js/vfx-volume.mjs';
+import { normalizeMaterial, TEXTURE_TYPES } from '../app/src/main/assets/js/vfx-materials.mjs';
+import { normalizeTimeline } from '../app/src/main/assets/js/vfx-timeline.mjs';
+import { VFX_PRESETS, getPreset } from '../app/src/main/assets/js/vfx-presets.mjs';
+import { importSpriteSheet, sheetRecord, restoreSheet } from '../app/src/main/assets/js/vfx-assets.mjs';
+const { emitterLayout, effectLayout, nodeLayout, layoutKey } = L;
 
 const TYPES = {
   num: { label: 'Number', category: 'Input', outputs: [{ name: 'out', type: 'float' }], params: { value: { type: 'float', default: 2, min: 0, max: 5 } } },
@@ -147,9 +154,9 @@ test('pan and pinch keep the point under the fingers fixed', () => {
   const p = S.pinch(v, [[0, 0], [100, 0]], [[10, 10], [210, 10]]);
   assert.equal(p.zoom, 2);
   assert.equal((50 - v.x) / v.zoom, (110 - p.x) / p.zoom);
-  const f = S.fitView([{ type: 'num', x: 0, y: 0 }, { type: 'num', x: 1000, y: 500 }], TYPES, 390, 400);
+  const f = S.fitView([{ type: 'num', x: 0, y: 0 }, { type: 'num', x: 1000, y: 500 }], n => S.describeType(TYPES, n.type), 390, 400);
   assert.ok(f.zoom < .4 && f.zoom >= .2);
-  assert.deepEqual(S.nodesInBox([{ id: 'q', type: 'num', x: 0, y: 0 }, { id: 'r', type: 'num', x: 900, y: 0 }], TYPES, [50, 50], [-5, -5]), ['q']);
+  assert.deepEqual(S.nodesInBox([{ id: 'q', type: 'num', x: 0, y: 0 }, { id: 'r', type: 'num', x: 900, y: 0 }], n => S.describeType(TYPES, n.type), [50, 50], [-5, -5]), ['q']);
 });
 
 test('inspector covers every authorable emitter field in the contract', () => {
@@ -209,4 +216,121 @@ test('the graph module spelling works: titles, port maps, value defaults, typed 
   g = S.connect(g, ['n2', 'out'], ['n1', 'value'], REAL);
   assert.equal(g.edges.length, 2);
   assert.deepEqual(layout(g)[1], ['check'], 'a wired input has no box');
+});
+
+test('every material, volume and collider setting has a control, and every default is accepted', () => {
+  const paths = (make, layout, normalize, skip) => {
+    const seen = new Set(), want = [], walk = (v, p) => { if (v && typeof v === 'object' && !Array.isArray(v)) for (const k in v) walk(v[k], [...p, k]); else want.push(p.join('.')); };
+    for (const item of make) {
+      layout(item).forEach(s => s.fields.forEach(f => f.path && seen.add(f.path.slice(2).filter(k => typeof k !== 'number').join('.'))));
+      walk(normalize(item), []);
+    }
+    assert.deepEqual([...new Set(want)].filter(k => !skip.includes(k) && !seen.has(k)), []);
+  };
+  const one = (key, layout) => item => { const sections = layout(asset({ [key]: [item] }), item.id); assert.notEqual(sections[0].key, 'broken'); return sections; };
+  paths(VOLUME_KINDS.map(kind => ({ id: 'v', kind })), one('volumes', L.volumeLayout), normalizeVolume, ['id', 'enabled', 'resolution', 'iterations', 'raySteps', 'shadowSteps', 'links']);
+  const book = { cols: 4, rows: 4 };
+  paths([...TEXTURE_TYPES.filter(t => t !== 'sheet').map(type => ({ id: 'm', texture: { type }, ramp: [[0, 0, 0, 0], [1, 1, 1, 1]] })), ...['life', 'loop'].map(mode => ({ id: 'm', texture: { type: 'smoke' }, flipbook: { ...book, mode } }))],
+    one('materials', L.materialLayout), normalizeMaterial, ['id', 'texture.type', 'flipbook']);
+  assert.equal(L.colliderLayout(asset({ colliders: [{ id: 'c', type: 'box' }] }), 'c')[0].fields.filter(f => f.path?.[0] === 'colliders').length, 5);
+  assert.equal(L.colliderLayout(asset({ colliders: [{ id: 'c', type: 'cone' }] }), 'c')[0].key, 'broken');
+});
+
+test('the store refuses a section its own module would refuse, but not because of an older problem', () => {
+  const s = S.createStore(asset({ colliders: [{ id: 'old', type: 'cone' }], volumes: [{ id: 'v', kind: 'explosion' }] }));
+  assert.equal(s.commit(S.setIn(s.asset, ['name'], 'Fine'), 'Name'), true);
+  assert.throws(() => s.commit(S.setIn(s.asset, ['volumes', 0, 'size'], [0, 1, 1]), 'Bad'), /v: Invalid volume size/);
+  s.commit(S.putIn(s.asset, ['volumes', 0, 'bursts', 0], .5), 'Blast');
+  assert.deepEqual(s.asset.volumes[0].bursts, [.5], 'a list left out by a preset is filled in before one entry changes');
+  assert.equal(s.asset.volumes[0].size, undefined);
+});
+
+test('changing a kind drops settings the new one refuses', () => {
+  const a = asset({ colliders: [{ id: 'c', type: 'sphere', radius: 2, position: [1, 2, 3], enabled: false }], volumes: [{ id: 'v', kind: 'fire', fuel: 9, position: [0, 5, 0] }] });
+  assert.deepEqual(S.setColliderType(a.colliders[0], 'plane'), { id: 'c', type: 'plane', enabled: false, position: [1, 2, 3] });
+  assert.deepEqual(S.setVolumeKind(a.volumes[0], 'fog'), { id: 'v', kind: 'fog', position: [0, 5, 0] });
+});
+
+test('tracks: add, aim, key and move, and they follow deleted forces, emitters and materials', () => {
+  let a = asset({ duration: 2, emitters: [{ id: 'a', forces: [{ type: 'gravity' }, { type: 'drag' }] }, { id: 'b' }], volumes: [{ id: 'v', links: [{ emitter: 'b' }] }],
+    materials: [{ id: 'm' }] });
+  const settings = L.animatableSettings(a, 'a');
+  assert.ok(settings.some(x => x.path === 'forces.1.strength' && x.label === 'Force 2: Strength'));
+  a = S.addTrack(a, a.emitters[0], settings).asset; a = S.addTrack(a, a.emitters[0], settings).asset;
+  assert.notEqual(a.timeline.tracks[0].path, a.timeline.tracks[1].path);
+  a = S.aimTrack(a, 1, 'a', 'forces.1.strength');
+  let track = S.addKey(a.timeline.tracks[1], 2);
+  assert.deepEqual([track.index, track.track.keys.map(k => k.time)], [1, [0, 1, 2]]);
+  const moved = S.moveKey(track.track.keys, 1, 9, 2);
+  assert.ok(moved[1].time < 2 && moved[1].time > 1.9);
+  a = S.setIn(a, ['timeline', 'tracks', 1], { ...track.track, keys: moved });
+  for (const t of a.timeline.tracks) assert.equal(L.trackLayout(a, t.id)[0].key, 'track');
+  const less = S.removeForce(a, 'a', 0);
+  assert.equal(less.timeline.tracks[1].path, 'forces.0.strength'); normalizeTimeline(less.timeline, normalizeAsset(less));
+  assert.equal(S.removeForce(a, 'a', 1).timeline.tracks.length, 1);
+  assert.deepEqual(S.removeEmitter(a, 'a').timeline.tracks, []);
+  assert.deepEqual(S.removeEmitter(a, 'b').volumes[0].links, []);
+  a = S.setIn(a, ['emitters', 0, 'render', 'material'], 'm');
+  assert.equal(S.removeItem(a, ['materials'], 'm').emitters[0].render.material, null);
+});
+
+const P = (name, params) => ({ id: 'p', type: 'parameter', params: { name, type: 'float', value: 2, min: 0, max: 5, ...params }, x: 0, y: 0 });
+const G = (nodes, subgraphs = {}, edges = []) => ({ version: 1, nodes, edges, subgraphs });
+test('parameters come from nodes in every graph and stay in step with them', () => {
+  let a = asset({ emitters: [{ id: 'a', graph: G([], { s: G([P('heat')]) }) }, { id: 'b', graph: G([P('heat')]) }] });
+  assert.deepEqual(S.parameterList(a).map(p => [p.id, p.value, [...p.emitters]]), [['heat', 2, ['a', 'b']]]);
+  a = S.setParameter(a, 'heat', { value: 4 });
+  assert.equal(a.parameters[0].value, 4); assert.equal(a.emitters[1].graph.nodes[0].params.value, 2, 'the node keeps its own value');
+  a = S.setParameter(a, 'heat', { id: 'warmth' });
+  assert.equal(a.emitters[0].graph.subgraphs.s.nodes[0].params.name, 'warmth');
+  a = S.setParameter(a, 'warmth', { type: 'color' });
+  assert.deepEqual([a.parameters[0].value, a.emitters[1].graph.nodes[0].params.type], [[1, 1, 1], 'color']);
+  assert.throws(() => S.setParameter(a, 'warmth', { id: 'two words' }), /name/);
+  assert.equal('emitters' in a.parameters[0], false);
+  // A value the node no longer accepts would stop the effect.
+  const bad = S.tidy(S.setIn(a, ['parameters', 0, 'value'], 3));
+  assert.deepEqual(bad.parameters[0].value, [1, 1, 1]);
+  compileGraph(bad.emitters[1].graph, { warmth: bad.parameters[0].value });
+});
+
+test('subgraphs: sockets, editing inside, renaming and removal', () => {
+  const io = [{ id: 'i', type: 'input', params: { name: 'size', type: 'float' }, x: 0, y: 0 }, { id: 'o', type: 'output', params: { name: 'result', type: 'vec3' }, x: 300, y: 0 }];
+  const g = G([{ id: 'c', type: 'subgraph', params: { graph: 'puff' }, x: 0, y: 0 }, { id: 'n', type: 'float', params: {}, x: 0, y: 0 }, { id: 'v', type: 'setVelocity', params: {}, x: 0, y: 0 }], { puff: G(io) });
+  const t = S.describeNode(NODE_TYPES, g, g.nodes[0], nodePorts);
+  assert.deepEqual([t.label, t.inputs.map(p => [p.name, p.type]), t.outputs.map(p => [p.name, p.type])], ['puff', [['size', 'float']], [['result', 'vec3']]]);
+  let next = S.connect(g, ['n', 'out'], ['c', 'size'], NODE_TYPES, validateGraph, nodePorts);
+  next = S.connect(next, ['c', 'result'], ['v', 'value'], NODE_TYPES, validateGraph, nodePorts);
+  assert.throws(() => S.connect(next, ['c', 'result'], ['c', 'size'], NODE_TYPES, validateGraph, nodePorts));
+  const inside = S.addNode(S.viewOf(next, 'puff'), 'noise' in NODE_TYPES ? 'noise' : 'time', 0, 0, NODE_TYPES).graph;
+  next = S.putView(next, 'puff', inside);
+  assert.equal(next.subgraphs.puff.nodes.length, 3); assert.equal(next.nodes.length, 3);
+  next = S.renameSubgraph(next, 'puff', 'cloud');
+  assert.equal(next.nodes[0].params.graph, 'cloud'); assert.deepEqual(validateGraph(next), []);
+  assert.throws(() => S.removeSubgraph(next, 'cloud'), /use/);
+  assert.deepEqual(S.removeSubgraph(S.removeNodes(next, new Set(['c'])), 'cloud').subgraphs, {});
+  const a = asset({ emitters: [{ id: 'a', graph: next }] });
+  const f = nodeLayout(a, 'a', 'i', NODE_TYPES, { view: S.viewOf(next, 'cloud'), at: ['subgraphs', 'cloud'], nodePorts })[0].fields[0];
+  assert.equal(S.getIn(a, f.path), 'size');
+});
+
+test('every bundled preset is laid out and survives an edit of each section', () => {
+  for (const { id } of VFX_PRESETS) {
+    const s = S.createStore(getPreset(id)), a = s.asset;
+    assert.deepEqual(S.sectionProblems(a), [], id);
+    for (const [key, layout] of [['materials', L.materialLayout], ['volumes', L.volumeLayout], ['colliders', L.colliderLayout]]) for (const item of a[key]) {
+      for (const section of layout(a, item.id)) for (const f of section.fields) if (f.path && f.fallback != null && !['item', 'add'].includes(f.kind)) {
+        assert.deepEqual(S.sectionProblems(S.tidy(f.apply ? f.apply(a, S.getIn(a, f.path) ?? f.fallback) : S.putIn(a, f.path, S.getIn(a, f.path) ?? f.fallback))), [], `${id} ${f.label}`);
+      }
+    }
+  }
+});
+
+test('a saved sheet record gives the same sheet back, and a damaged one is reported', async () => {
+  const chunk = (type, body) => { const n = Buffer.alloc(4); n.writeUInt32BE(body.length); return Buffer.concat([n, Buffer.from(type), body, Buffer.alloc(4)]); };
+  const bytes = new Uint8Array(Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000004000000020806000000', 'hex')), chunk('IDAT', Buffer.alloc(70000, 7)), chunk('IEND', Buffer.alloc(0))]));
+  const tools = { decode: async (_, { width, height }) => ({ width, height, rgba: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => i * 7) }) };
+  const { sheet } = await importSpriteSheet(bytes, { id: 's', name: 'S', cols: 2, rows: 1, order: 'column', blend: 'premultiplied', alpha: 'premultiplied', fps: 12, licence: 'mine' }, tools);
+  const record = JSON.parse(JSON.stringify(sheetRecord(bytes, sheet)));
+  assert.deepEqual((await restoreSheet(record, tools)).sheet, sheet);
+  for (const bad of [null, {}, { ...record, data: 'https://example.com/a.png' }, { ...record, data: record.data.slice(0, 60) }, { data: record.data }]) assert.equal((await restoreSheet(bad, tools)).ok, false);
 });
