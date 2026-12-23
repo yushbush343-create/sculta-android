@@ -79,6 +79,24 @@ with sync_playwright() as p:
     page.evaluate("window.testView.seekAnimation(5)")
     page.locator('#viewport-canvas').screenshot(path='/tmp/procedural-hound-ramp.png')
     page.evaluate("window.testView.seekAnimation(0)")
+    # A branching behaviour reacts to its event; a tall box in the way is walked round.
+    page.select_option('[name=preset]', 'wander')
+    page.select_option('[name=terrain]', 'flat')
+    page.tap('#procedural-panel [data-do=bake]')
+    expect(status).to_contain_text('Steps taken: walk')
+    assert 'flinch' in status.inner_text(), status.inner_text()
+    print(status.inner_text())
+    page.evaluate("""async()=>{const T=await import('./vendor/three/build/three.module.js'),v=window.testView;v.modelRoot.getObjectByName('Ramp').removeFromParent();
+      const box=new T.Mesh(new T.BoxGeometry(1,1.2,.5),new T.MeshStandardMaterial({color:'#866'}));box.name='Crate';box.position.set(.1,.6,3.5);v.modelRoot.add(box);}""")
+    page.select_option('[name=preset]', 'walk')
+    page.select_option('[name=avoid]', 'yes')
+    page.tap('#procedural-panel [data-do=bake]')
+    expect(status).to_contain_text('Baked')
+    path = page.evaluate("""()=>{const v=window.testView,s=[...v.riggedMeshes.values()][0],out=[];for(let t=0;t<=6;t+=.1){v.seekAnimation(t);const q=s.bones.get('Root').position;out.push([q.x,q.z]);}v.seekAnimation(0);return out;}""")
+    assert max(abs(x) for x, z in path) > .5 and path[-1][1] > 4.5, path[::6]
+    assert not any(-.4 < x < .6 and 3.25 < z < 3.75 for x, z in path), path
+    page.fill('[name=name]', 'Round the crate')
+    page.tap('#procedural-panel [data-do=keep]')
     before = page.evaluate(keys)
     def export(fmt):
         page.evaluate('window.bytes=null')
@@ -90,8 +108,9 @@ with sync_playwright() as p:
     page.evaluate("b=>window.onNativeImport('Hound.scultaproject','',b)", saved)
     page.wait_for_selector('#rig-bone:enabled')
     assert page.evaluate(keys) == before
-    assert page.evaluate("window.testView.procedural.saved.map(b=>b.name)") == ['Up the ramp']
+    assert page.evaluate("window.testView.procedural.saved.map(b=>b.name)") == ['Up the ramp', 'Round the crate']
     assert page.evaluate("Object.keys(localStorage).filter(k=>k.includes('procedural'))") == []
+    page.select_option('[name=saved]', 'Up the ramp')
     page.tap('#procedural-panel [data-do=load]')
     expect(steps).to_have_count(2)
     assert page.input_value('[name=terrain]') == 'scene' and steps.nth(1).locator('[name=s-gesture]').input_value() == 'nod'

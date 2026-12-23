@@ -5,6 +5,7 @@ import {Quaternion,Vector3} from '../vendor/three/build/three.module.js';
 import {solveChainIK,clampConeDirection} from './ik-solvers.mjs';
 import {evaluateConstraints} from './constraints.mjs';
 import {createAnimationTrack} from './animation-core.mjs';
+import {compileBehaviour} from './procedural-behaviour.mjs';
 
 const TAU=2*Math.PI,G=9.81,V=(x=0,y=0,z=0)=>new Vector3(x,y,z),UP=V(0,1,0),FWD=V(0,0,1);
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>{t=clamp(t);return t*t*(3-2*t);},frac=v=>v-Math.floor(v);
@@ -72,15 +73,42 @@ function ground(t={kind:'flat'},height){
   throw Error('Terrain is flat, slope, stairs or scene.');
 }
 
+// How far a straight walk from (x,z) goes, up to `far`, before it enters one of the boxes [x0,z0,x1,z1].
+function clearAhead(boxes,x,z,heading,far){
+  const dx=Math.sin(heading),dz=Math.cos(heading);
+  for(const [x0,z0,x1,z1] of boxes){
+    let near=0,leave=far;
+    for(const [from,way,low,high] of [[x,dx,x0,x1],[z,dz,z0,z1]]){
+      if(Math.abs(way)<1e-9){if(from<=low||from>=high) leave=-1;continue;}
+      const a=(low-from)/way,b=(high-from)/way;near=Math.max(near,Math.min(a,b));leave=Math.min(leave,Math.max(a,b));
+    }
+    if(near<leave) far=near;
+  }
+  return far;
+}
+
 // Body travel over time: speed and turn rate approach what each segment asks for no faster than the acceleration.
-function travel(segments,accel,dt){
-  const path=[];let x=0,z=0,yaw=0,v=0,w=0,t=0,end=0;
+// boxes: what to walk round, already widened by the body, in the path's own coordinates.
+function travel(segments,accel,dt,boxes=[]){
+  const path=[];let x=0,z=0,yaw=0,asked=0,v=0,w=0,turning=0,side=1,t=0,end=0;
   for(const s of segments) end+=s.duration;
   const toward=(now,want,most)=>now+clamp(want-now,-most,most);
   for(let i=0;t<=end+3;i++,t=i*dt){
     let at=0,seg=segments.at(-1);for(const s of segments){at+=s.duration;if(t<at){seg=s;break;}}
     path.push({x,z,yaw,v,w,seg});
-    v=toward(v,seg.speed,accel*dt);w=toward(w,seg.turn*Math.PI/180,4*dt);
+    let speed=seg.speed;turning=toward(turning,seg.turn*Math.PI/180,4*dt);asked+=turning*dt;w=turning;
+    if(boxes.length){
+      // Head as near to the asked way as there is room for, staying on the same side of what is in front.
+      const far=Math.max(1,1.3*v);let open=null;
+      if(clearAhead(boxes,x,z,asked,far)>=far) open=asked;
+      else for(let k=1;k<=24&&open===null;k++) for(const s of [side,-side]){const h=asked+s*k*Math.PI/24;if(clearAhead(boxes,x,z,h,far)>=far){open=h;side=s;break;}}
+      const want=open??asked,off=Math.atan2(Math.sin(want-yaw),Math.cos(want-yaw));
+      w=Math.abs(off)<1e-9&&Math.abs(yaw-asked)<1e-9?turning:clamp(off/dt,-2.6,2.6);
+      // Slows for a sharp corner, and stops short of what it cannot go round.
+      speed=open===null?0:speed*clamp(1.3-Math.abs(off),.25,1);
+      speed=Math.min(speed,Math.sqrt(2*accel*Math.max(0,clearAhead(boxes,x,z,yaw,far)-.05)));
+    }
+    v=toward(v,speed,(boxes.length&&speed<v?4*accel:accel)*dt);
     yaw+=w*dt;x+=v*Math.sin(yaw)*dt;z+=v*Math.cos(yaw)*dt;
   }
   return {end,at:time=>{const f=clamp(time/dt,0,path.length-1),i=Math.min(path.length-2,Math.floor(f)),u=f-i,a=path[i],b=path[i+1];return {x:mix(a.x,b.x,u),z:mix(a.z,b.z,u),yaw:mix(a.yaw,b.yaw,u),v:mix(a.v,b.v,u),w:mix(a.w,b.w,u),seg:a.seg};}};
@@ -94,11 +122,12 @@ const mean=(values,n)=>values.map((_,i)=>{const part=values.slice(Math.max(0,i-n
 
 // spec: {segments:[{duration,speed,turn,gesture}], seed, variation, accel, legs:[{bones,phase}], terrain, look:{target,weight},
 // aim:[{bone,target,weight}], reach:[{bone,target,weight}], balance, tail, flap:{degrees,hz}, constraints}
-// {height}: the ground (x,z)=>y under terrain {kind:'scene'}, from procedural-terrain.mjs.
-export function proceduralMotion(source,spec={},{height}={}){
+// {height}: the ground (x,z)=>y under terrain {kind:'scene'}; {obstacles}: boxes [x0,z0,x1,z1] walked round when spec.avoid.
+// Both come from procedural-terrain.mjs. Segments may branch and react to events (procedural-behaviour.mjs).
+export function proceduralMotion(source,spec={},{height,obstacles=[]}={}){
   const rig=skeleton(source),fps=num(spec.fps,30,15,60,'Frame rate'),variation=num(spec.variation,0,0,1,'Variation'),rnd=random(Math.trunc(num(spec.seed,1,0,2**31,'Seed')));
   if(!Array.isArray(spec.segments)||!spec.segments.length||spec.segments.length>32) throw Error('Give 1 to 32 segments.');
-  const segments=spec.segments.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
+  const compiled=compileBehaviour(spec),segments=compiled.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
   const total=segments.reduce((n,s)=>n+s.duration,0);if(total>60) throw Error('Keep a procedural clip to 60 seconds.');
   const legs=(spec.legs??legsOf(rig)).map(l=>({...l,bones:[...chainOf(rig,l.bones)]}));
   if(!legs.length) throw Error('No legs found. Name the leg chains in "legs".');
@@ -124,7 +153,11 @@ export function proceduralMotion(source,spec={},{height}={}){
   const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2);
   byZ.forEach((l,i)=>{const p=Math.floor(i/2),left=l.foot.x>0;l.pair=p;l.walk=pairs===2?(p?0:.25)+(left?0:.5):frac((p%2?.5:0)+(left?0:.5));l.run=pairs===2?frac((p?.5:0)+(left?0:.5)):l.walk;if(l.phase!==undefined){l.walk=l.run=num(l.phase,0,0,1,'Phase');}});
 
-  const accel=num(spec.accel,2.5,.1,20,'Acceleration'),path=travel(segments,accel,1/120),duration=path.end,N=Math.max(1,Math.round(duration*fps));
+  const accel=num(spec.accel,2.5,.1,20,'Acceleration');
+  const wide=Math.max(...legs.map(l=>Math.abs(l.foot.x-centre.x)))+.18*L;
+  // A box the character already stands in is what it stands on, not something to walk round.
+  const boxes=spec.avoid?obstacles.map(([x0,z0,x1,z1])=>[x0-wide-centre.x,z0-wide-centre.z,x1+wide-centre.x,z1+wide-centre.z]).filter(b=>!(b[0]<0&&b[2]>0&&b[1]<0&&b[3]>0)):[];
+  const path=travel(segments,accel,1/120,boxes),duration=path.end,N=Math.max(1,Math.round(duration*fps));
   const bodyAt=t=>{const b=path.at(t),q=about(UP,b.yaw);return {...b,q,place:p=>p.clone().sub(centre).applyQuaternion(q).add(centre).add(V(b.x,0,b.z))};};
   const spot=(leg,t)=>{const b=bodyAt(t),at=b.place(V(leg.foot.x,0,leg.foot.z));at.y=land(at.x,at.z)+leg.foot.y;return {at,yaw:b.yaw};};
 
@@ -326,5 +359,5 @@ export function proceduralMotion(source,spec={},{height}={}){
   // A bone that never moves needs only its ends.
   const still=list=>list.every(k=>k.transform.position.every((v,i)=>Math.abs(v-list[0].transform.position[i])<1e-9)&&k.transform.quaternion.every((v,i)=>Math.abs(v-list[0].transform.quaternion[i])<1e-9));
   const tracks=[...keys].map(([id,list])=>createAnimationTrack(id,still(list)?[list[0],list.at(-1)]:list));
-  return {tracks,duration,fps,ground:land,report:{legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
+  return {tracks,duration,fps,ground:land,report:{path:compiled.map(s=>s.name).filter(Boolean),legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
 }

@@ -7,31 +7,52 @@ import {heightField} from './procedural-terrain.mjs';
 import {proceduralData} from './procedural-project.mjs';
 import {keyStamp,STALE_UNDO} from './channel-ownership.mjs';
 
+// Fields only a branching behaviour has.
+const GRAPH=[['name','Name','walk'],['next','Then','walk:3, look:1'],['on','On event','hit=flinch']];
 const step=(duration,speed=0,turn=0,gesture='')=>({duration,speed,turn,...(gesture?{gesture}:{})});
 const PRESETS={trip:['Start, walk, stop',[step(1),step(3.5,1.2),step(1.5)]],walk:['Walk',[step(6,1.2)]],run:['Run',[step(6,3.2)]],
-  turn:['Turn in place',[step(4,0,90),step(1)]],idle:['Idle',[step(6)]],greet:['Walk up and wave',[step(3,1.1),step(1),step(2.5,0,0,'wave'),step(1)]]};
+  turn:['Turn in place',[step(4,0,90),step(1)]],idle:['Idle',[step(6)]],greet:['Walk up and wave',[step(3,1.1),step(1),step(2.5,0,0,'wave'),step(1)]],
+  wander:['Wander and react',[{...step(2,1),name:'walk',next:'walk:3, look:1',on:'hit=flinch'},{...step(1.5,0,0,'nod'),name:'look',next:'walk'},{...step(.8,0,0,'flinch'),name:'flinch',next:'back'}],{events:'hit@3',length:10}]};
 const GESTURES=[['','None'],['wave','Wave'],['nod','Nod'],['shake','Head shake'],['flinch','Flinch']];
 const TERRAIN={flat:{kind:'flat'},slope:{kind:'slope',angle:10,start:.5},stairs:{kind:'stairs',rise:.12,run:.35,start:.5},scene:{kind:'scene'}};
 
-// The scene's static meshes as ground, in the space the rig's root bone is placed in, with the character's soles at y = 0.
-export function sceneGround(root,mesh,{bones,rig}){
+// The scene's static meshes, with the matrix that places each in the space the rig's root bone is placed in, and the
+// character's own box there (its soles are at box.min.y).
+function scenery(root,mesh,{bones,rig}){
   root.updateMatrixWorld(true);
-  const rootBone=bones.get(rig.bones.find(b=>!b.parentId).id),into=new Matrix4().copy((rootBone.parent??root).matrixWorld).invert(),p=new Vector3();
+  const rootBone=bones.get(rig.bones.find(b=>!b.parentId).id),into=new Matrix4().copy((rootBone.parent??root).matrixWorld).invert();
   mesh.geometry.computeBoundingBox();
-  const box=mesh.geometry.boundingBox.clone().applyMatrix4(new Matrix4().multiplyMatrices(into,mesh.matrixWorld)),floor=box.min.y,list=[];
+  const box=mesh.geometry.boundingBox.clone().applyMatrix4(new Matrix4().multiplyMatrices(into,mesh.matrixWorld)),list=[];
   root.traverseVisible(m=>{
     if(!m.isMesh||m.isSkinnedMesh||m.isInstancedMesh) return;
-    for(let a=m;a;a=a.parent) if(a.isBone||a===mesh) return; // eyes and claws ride on the character; they are not ground
-    const {position}=m.geometry.attributes,index=m.geometry.index,place=new Matrix4().multiplyMatrices(into,m.matrixWorld),flip=place.determinant()<0;
+    for(let a=m;a;a=a.parent) if(a.isBone||a===mesh) return; // eyes and claws ride on the character; they are not scenery
+    list.push({m,place:new Matrix4().multiplyMatrices(into,m.matrixWorld)});
+  });
+  return {box,list};
+}
+// The scenery as ground, with the character's soles at y = 0.
+export function sceneGround(root,mesh,state){
+  const {box,list:meshes}=scenery(root,mesh,state),floor=box.min.y,list=[],p=new Vector3();
+  for(const {m,place} of meshes){
+    const {position}=m.geometry.attributes,index=m.geometry.index,flip=place.determinant()<0;
     const count=index?index.count:position.count;
     if(list.length+3*count>9*300000) throw Error('The scene has too many triangles for terrain.');
     for(let i=0;i+2<count;i+=3) for(const k of flip?[0,2,1]:[0,1,2]){
       p.fromBufferAttribute(position,index?index.getX(i+k):i+k).applyMatrix4(place);list.push(p.x,p.y-floor,p.z);
     }
-  });
+  }
   if(!list.length) throw Error('There is no ground in the scene: add a plain mesh under or ahead of the character.');
   // Anything higher than half the character is overhead, not ground.
   return heightField(list,{ceiling:.5*(box.max.y-box.min.y)});
+}
+// What is too tall to step onto, as boxes [x0,z0,x1,z1] seen from above: more than a quarter of the character high.
+// shortcut: each mesh counts as its box along the axes, so a slanted wall blocks more than it fills; use its outline if that matters.
+export function sceneObstacles(root,mesh,state){
+  const {box,list}=scenery(root,mesh,state),tall=box.max.y-box.min.y;
+  return list.flatMap(({m,place})=>{
+    m.geometry.computeBoundingBox();const b=m.geometry.boundingBox.clone().applyMatrix4(place);
+    return b.max.y-box.min.y>.25*tall&&b.min.y-box.min.y<tall?[[b.min.x,b.min.z,b.max.x,b.max.z]]:[];
+  });
 }
 
 export function installProceduralPanel({view,save,panel=document.querySelector('#procedural-panel')}){
@@ -45,11 +66,14 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     <div class="graph-fields">${select('preset','Start from',[['','Choose…'],...Object.entries(PRESETS).map(([v,[t]])=>[v,t])])}</div>
     <ol class="procedural-steps" aria-label="Behaviour steps"></ol>
     <div class="graph-actions"><button data-do="add">Add step</button></div>
+    <div class="graph-fields"><label>Events<input name="events" maxlength="400" placeholder="hit@2.5, noise@6"></label><label>Clip length (s)<input name="length" type="number" min="0.1" max="60" step="0.5" placeholder="10"></label></div>
+    <p class="graph-help">To branch or react, name steps. Then picks what follows, by weight (end stops, back resumes what was interrupted). On event jumps when an event above happens during the step.</p>
     <div class="graph-fields">
       ${select('terrain','Ground',[['flat','Flat'],['slope','Slope 10°'],['stairs','Stairs'],['scene','Scene meshes']])}
       ${number('seed','Seed',1,0,999999,1)}
       ${number('variation','Variation (0–1)',.3,0,1,.1)}
       ${number('balance','Balance (0–1)',0,0,1,.1)}
+      ${select('avoid','Obstacles',[['','Ignore'],['yes','Walk round scene meshes']])}
       ${select('mode','Target pose',[['','None'],['look','Look at'],['reach','Reach with selected bone'],['aim','Aim selected bone']])}
       ${number('x','Target X',0,-100,100,.1)}${number('y','Target Y',1.5,-100,100,.1)}${number('z','Target Z',2,-100,100,.1)}
     </div>
@@ -68,10 +92,15 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     list.replaceChildren(...steps.map((s,i)=>{
       const row=document.createElement('li');
       row.innerHTML=`<div class="graph-fields">${number('s-duration','Length (s)',0,.1,60,.1)}${number('s-speed','Speed (m/s)',0,0,12,.1)}${number('s-turn','Turn (°/s)',0,-180,180,5)}${select('s-gesture','Gesture',GESTURES)}</div>
+        <div class="graph-fields">${GRAPH.map(([key,label,hint])=>`<label>${label}<input name="s-${key}" maxlength="${key==='name'?40:400}" placeholder="${hint}"></label>`).join('')}</div>
         <div class="graph-actions"><button data-step="up" ${i?'':'disabled'}>Move up</button><button data-step="remove" ${steps.length>1?'':'disabled'}>Remove</button></div>`;
       for(const key of ['duration','speed','turn','gesture']){
         const input=row.querySelector(`[name=s-${key}]`);input.value=s[key]??(key==='gesture'?'':0);input.setAttribute('aria-label',`Step ${i+1} ${key}`);
         input.onchange=()=>{if(key==='gesture'){if(input.value) s.gesture=input.value;else delete s.gesture;}else s[key]=input.valueAsNumber;};
+      }
+      for(const [key] of GRAPH){
+        const input=row.querySelector(`[name=s-${key}]`);input.value=s[key]??'';input.setAttribute('aria-label',`Step ${i+1} ${key}`);
+        input.oninput=()=>{const value=input.value.trim();if(value) s[key]=value;else delete s[key];};
       }
       row.querySelector('[data-step=up]').onclick=()=>{[steps[i-1],steps[i]]=[steps[i],steps[i-1]];drawSteps();};
       row.querySelector('[data-step=remove]').onclick=()=>{steps.splice(i,1);drawSteps();};
@@ -80,9 +109,10 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
   }
   // Puts settings into the form. What the form has no field for (legs, constraints, several targets …) is kept as it is.
   function show(settings){
-    const {segments,seed=1,variation=0,balance=0,terrain,...rest}=settings;
+    const {segments,seed=1,variation=0,balance=0,terrain,avoid,events='',length='',...rest}=settings;
     steps=segments.map(s=>({...s}));extra=rest;drawSteps();
     Object.assign(field('seed'),{value:seed});field('variation').value=variation;field('balance').value=balance;field('terrain').value=terrain?.kind??'flat';
+    field('avoid').value=avoid?'yes':'';field('events').value=events;field('length').value=length;
     if(terrain&&JSON.stringify(terrain)!==JSON.stringify(TERRAIN[terrain.kind])) extra.terrain=terrain;
     field('mode').value='';
     const [mode,target]=rest.look?['look',rest.look.target]:rest.reach?.length===1?['reach',rest.reach[0].target]:rest.aim?.length===1?['aim',rest.aim[0].target]:[];
@@ -108,6 +138,9 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
   function spec(state){
     const n=name=>field(name).valueAsNumber,kind=field('terrain').value;
     const out={...extra,segments:steps.map(s=>({...s})),seed:n('seed'),variation:n('variation'),balance:n('balance'),terrain:extra.terrain?.kind===kind?extra.terrain:TERRAIN[kind]};
+    if(field('avoid').value) out.avoid=true;
+    if(field('events').value.trim()) out.events=field('events').value.trim();
+    if(field('length').value) out.length=n('length');
     const mode=field('mode').value,target=['x','y','z'].map(n);
     for(const key of ['look','reach','aim']) if(key===mode||extra[key]?.length===1||key==='look') delete out[key];
     if(mode==='look') out.look={...extra.look,target};
@@ -153,13 +186,15 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     bake(settings){
       const {v,mesh,state}=rigged();settings??=spec(state);
       const height=settings.terrain?.kind==='scene'?sceneGround(v.modelRoot,mesh,state):undefined;
-      const made=proceduralMotion(state.rig,settings,{height}),r=made.report;
+      const obstacles=settings.avoid?sceneObstacles(v.modelRoot,mesh,state):[];
+      const made=proceduralMotion(state.rig,settings,{height,obstacles}),r=made.report;
       apply(v,state,made.tracks);keep(v,{last:settings});
-      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`;
+      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'');
     },
     'bake-json'(){const settings=JSON.parse(text.value);actions.bake(settings);show(settings);}
   };
-  field('preset').onchange=()=>{const preset=PRESETS[field('preset').value];if(preset){steps=preset[1].map(s=>({...s}));drawSteps();}};
+  field('preset').onchange=()=>{const preset=PRESETS[field('preset').value];
+    if(preset){steps=preset[1].map(s=>({...s}));field('events').value=preset[2]?.events??'';field('length').value=preset[2]?.length??'';drawSteps();}};
   for(const button of body.querySelectorAll('[data-do]')) button.onclick=()=>{try{actions[button.dataset.do]();}catch(error){status.textContent=error.message;}};
   for(const event of ['pointerdown','focusin']) panel.addEventListener(event,sync,true);
   panel.addEventListener('toggle',sync);
