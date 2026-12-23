@@ -10,11 +10,7 @@ const { page, errors, close } = await open();
 page.on('console', m => { if (m.text().startsWith('  ')) console.log(m.text()); });
 const js = 'text/javascript', here = f => path.join(import.meta.dirname, f);
 await page.route('**/js/gap8-gpu-cases.mjs', async r => r.fulfill({ contentType: js, body: await readFile(here('gap8-gpu-cases.mjs'), 'utf8') }));
-// The preview runtime with its simulation replaced by the backend: the wiring that docs/gap8-notes/gpu.md asks for.
-const runtime = await readFile(here('../app/src/main/assets/js/vfx-runtime.mjs'), 'utf8');
-const wired = runtime.includes('simulationFactory') ? runtime.replace('simulationFactory({ gl, createSimulation })', 'simulationFactory({ gl, createSimulation, preferred: globalThis.backend })') : `import { simulationFactory } from './vfx-gpu.mjs';\n` + runtime.replace('createTimelinePlayer(asset, { createSimulation,', 'createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: renderer.getContext(), createSimulation, preferred: globalThis.backend }),');
-assert.match(wired, /simulationFactory\(/);
-await page.route('**/js/vfx-runtime-wired.mjs', r => r.fulfill({ contentType: js, body: wired }));
+// Exercise the production runtime and its real explicit backend option.
 
 try {
   await page.evaluate(async () => {
@@ -109,14 +105,13 @@ try {
 
   // The real preview: scene, renderer and camera of its own, same pixels from either backend.
   const drawn = await page.evaluate(async () => {
-    const [THREE, { createRuntime }, { getPreset }, { normalizeAsset }] = await Promise.all(['../vendor/three/build/three.module.js', './vfx-runtime-wired.mjs', './vfx-presets.mjs', './vfx-contract.mjs'].map(m => import(new URL(m, new URL('./js/', location)).href)));
+    const [THREE, { createRuntime }, { getPreset }, { normalizeAsset }] = await Promise.all(['../vendor/three/build/three.module.js', './vfx-runtime.mjs', './vfx-presets.mjs', './vfx-contract.mjs'].map(m => import(new URL(m, new URL('./js/', location)).href)));
     const render = async (asset, backend, lose) => {
-      globalThis.backend = backend;
       const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, .05, 100);
       renderer.setSize(360, 360); scene.background = new THREE.Color(0x223344);
       scene.add(new THREE.Mesh(new THREE.BoxGeometry(.3, .3, .3), new THREE.MeshBasicMaterial({ color: 0x996633 })));
       camera.position.set(0, 1.4, 5); camera.lookAt(0, .9, 0);
-      const run = createRuntime({ THREE, scene, camera, renderer, asset, quality: 'high' }), gl = renderer.getContext(), kinds = [];
+      const run = createRuntime({ THREE, scene, camera, renderer, asset, quality: 'high', backend }), gl = renderer.getContext(), kinds = [];
       const start = performance.now(), loop = n => { for (let i = 0; i < n; i++) { run.frame(1 / 60); renderer.render(scene, camera); } kinds.push(run.stats().kind); console.log(`  drawing ${asset.id} ${kinds}: ${Math.round(performance.now() - start)} ms`); };
       loop(90);
       if (lose) { await loseAndRestore(gl, when => { if (when === 'lost') loop(10); }); loop(10); }

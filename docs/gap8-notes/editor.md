@@ -132,3 +132,10 @@ This patch was used for the passing run (`git apply` from the repository root):
 
 ## Reuse
 Independently implemented; no third-party code. `surface-graph.css` was the visual reference.
+
+## Capture loss and keyboard focus reliability (software verification)
+Three new regression tests initially failed on the merged swarm base: losing graph pointer capture blocked subsequent strokes; losing curve capture left the live edit active and prevented future drags; keyboard focus could reach graph controls clipped outside the node board. Pointer-capture loss now cancels the current gesture, restores uncommitted geometry/preview and releases its state. Graph sockets expose the pending wire via aria-pressed, and keyboard focus pans/zooms to bring an offscreen control into view without editing the graph. A second finger cannot initiate a concurrent curve/timeline drag.
+
+- `node --test tests/gap8-editor*.test.mjs`: 34/34 passed, including all three new regressions.
+- `PLAYWRIGHT=/path/to/playwright CHROMIUM=/path/to/chromium node tests/gap8-editor-browser.mjs`: PASS at 390×844, real desktop Chromium, production panel with a stub host. Touch gesture/44px control checks and the newly added clipped-port keyboard focus check passed. This is not a physical phone or TalkBack test.
+- Remaining: use an actual Android screen reader and physical input to confirm announcements, capture interruption and touch navigation; collect device-specific baseline timings for Phase 01. Neither phase is marked complete by these software checks.

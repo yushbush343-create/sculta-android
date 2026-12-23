@@ -12,7 +12,7 @@ export function createBoard(ctx) {
   const world = make(doc, 'div', { className: 'vfxe-world' }, svg(doc, 'svg', { class: 'vfxe-wires', 'aria-hidden': 'true' }, wires, ghost));
   const lasso = make(doc, 'div', { className: 'vfxe-lasso', hidden: true });
   const hint = make(doc, 'p', { className: 'vfxe-empty', textContent: 'No nodes yet. This emitter uses its plain settings. Add a node to build a graph.' });
-  const el = make(doc, 'div', { className: 'vfxe-board', tabIndex: 0, role: 'group', 'aria-label': 'Node board. Drag to pan, pinch to zoom.' }, hint, world, lasso);
+  const el = make(doc, 'div', { className: 'vfxe-board', tabIndex: 0, role: 'group', 'aria-label': 'Node board. Drag to pan, pinch to zoom. Tab to focus nodes and ports, Enter to select or wire, Escape to cancel.' }, hint, world, lasso);
   let view = { x: 0, y: 0, zoom: 1 }, drag = null, wire = null, fitted = false, lastPointer = -1e9;
 
   const graph = () => drag?.moved ?? ctx.graph();
@@ -78,7 +78,9 @@ export function createBoard(ctx) {
       head.title = bad.join(' ');
       head.setAttribute('aria-label', c.t.label + (bad.length ? `, problem: ${bad.join(' ')}` : ''));
       for (const b of c.el.querySelectorAll('.vfxe-port')) {
-        b.classList.toggle('vfxe-pending', !!wire && wire.port[0] === n.id && wire.port[1] === b.dataset.port && wire.out === !!b.dataset.out);
+        const pending = !!wire && wire.port[0] === n.id && wire.port[1] === b.dataset.port && wire.out === !!b.dataset.out;
+        b.classList.toggle('vfxe-pending', pending);
+        b.setAttribute('aria-pressed', pending);
         b.classList.toggle('vfxe-target', !!wire && wire.out !== !!b.dataset.out && wire.port[0] !== n.id);
       }
     }
@@ -193,7 +195,7 @@ export function createBoard(ctx) {
     if (drag?.kind === 'pinch') { if (!fingers.size) drag = null; return; }
     if (drag?.id !== e.pointerId) return;
     const d = drag;
-    if (e.type === 'pointercancel') return cancel();
+    if (e.type !== 'pointerup') return cancel();
     drag = null; lasso.hidden = true;
     if (!d.started) return tap(d.target, d.add, e.pointerType !== 'mouse' && e.pointerType && d.start);
     if (d.kind === 'move') ctx.commit(d.moved, 'Move nodes');
@@ -208,6 +210,21 @@ export function createBoard(ctx) {
   };
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
+  el.addEventListener('lostpointercapture', release);
+  // Keyboard and assistive-technology focus can reach clipped cards. Bring
+  // the focused control into view without changing the graph or scrolling the
+  // surrounding panel; pointer-driven focus must not move the board mid-drag.
+  el.addEventListener('focusin', e => {
+    if (fingers.size || !e.target.closest?.('.vfxe-card')) return;
+    const bounds = el.getBoundingClientRect(), item = e.target.getBoundingClientRect();
+    const width = el.clientWidth, height = el.clientHeight;
+    if (item.left >= bounds.left + 4 && item.right <= bounds.left + width - 4 &&
+        item.top >= bounds.top + 4 && item.bottom <= bounds.top + height - 4) return;
+    const [x, y] = toWorld([(item.left + item.right) / 2 - bounds.left, (item.top + item.bottom) / 2 - bounds.top]);
+    const zoom = Math.min(view.zoom, 1);
+    el.scrollLeft = el.scrollTop = 0;
+    setView({ zoom, x: width / 2 - x * zoom, y: height / 2 - y * zoom });
+  });
   // Keyboards and screen readers click without a pointer. Clicks that follow a pointer were handled above.
   el.addEventListener('click', e => { if (e.timeStamp - lastPointer > 700 || e.detail === 0) tap(e.target, ctx.multi() || e.shiftKey); });
   el.addEventListener('wheel', e => { e.preventDefault(); setView(zoomAt(view, Math.exp(-e.deltaY / 400), ...local(e))); }, { passive: false });

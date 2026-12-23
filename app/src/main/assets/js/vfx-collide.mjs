@@ -611,7 +611,9 @@ export function createColliders(defs = []) {
         }
         velocity[o] = vx; velocity[o + 1] = vy; velocity[o + 2] = vz;
         if (act === 'stick') break;
-        if (left) found = sweep();
+        // With no remaining displacement, static sweeps cannot hit again. Moving
+        // colliders still need their relative-motion sweep.
+        if (left) found = (dx !== 0 || dy !== 0 || dz !== 0 || moving.length > 0) && sweep();
       }
       if (moved && !dead) { position[o] = px + dx; position[o + 1] = py + dy; position[o + 2] = pz + dz; }
     }

@@ -58,3 +58,5 @@ No art was taken because the module draws its own textures in code.
 ## Swarm integration follow-up
 
 No new external source or art copied. Uses existing Sculta modules and Three.js r180. The follow-up integrates swept collision origins, local BVH pruning, bounded scene-colour/depth targets, emitter-wide graph material outputs, sprite records and runtime thumbnails, graph-authored presets, and worker shock intervals. Standard geometric and rendering methods are independently implemented. The license audit above remains unchanged.
+
+The second swarm continues with existing Three.js r180 native buffer APIs, internal geometry/worker/editor changes and the pinned Sculta Rust fork. Official Luau 0.751 is an external QA compiler, not bundled or copied. No new dependencies or artwork added.

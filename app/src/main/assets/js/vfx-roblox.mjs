@@ -89,11 +89,15 @@ const n = v => {
   if (!Number.isFinite(v)) throw new RangeError('A value cannot be written to Luau.');
   return String(+v.toFixed(5) || 0);
 };
+const tnum = v => {
+  if (!Number.isFinite(v)) throw new RangeError('A value cannot be written to Luau.');
+  return String(v || 0);
+};
 const call = (name, ...v) => `${name}.new(${v.map(n).join(', ')})`;
-const numbers = (keys, spread = 0) => `NumberSequence.new({${keys.map(([t, v]) => call('NumberSequenceKeypoint', t, v, v * spread)).join(', ')}})`;
+const numbers = (keys, spread = 0) => `NumberSequence.new({${keys.map(([t, v]) => `NumberSequenceKeypoint.new(${tnum(t)}, ${n(v)}, ${n(v * spread)})`).join(', ')}})`;
 const srgb = v => (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055);
 const color3 = c => call('Color3', ...c.map(v => srgb(Math.min(1, v))));
-const colors = keys => `ColorSequence.new({${keys.map(([t, ...c]) => `ColorSequenceKeypoint.new(${n(t)}, ${color3(c)})`).join(', ')}})`;
+const colors = keys => `ColorSequence.new({${keys.map(([t, ...c]) => `ColorSequenceKeypoint.new(${tnum(t)}, ${color3(c)})`).join(', ')}})`;
 const assetId = v => {
   if (typeof v !== 'string' || !/^rbxassetid:\/\/\d{1,20}$/.test(v)) throw new TypeError('Use a Roblox image id such as rbxassetid://123.');
   return luaString(v);

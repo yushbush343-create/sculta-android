@@ -10,3 +10,11 @@ test('runtime material drivers are sampled from the real emitter plan for live a
  assert.equal(live.emitters[0].materialDriver,undefined);
  assert.equal(materialView(cached, {emitters:[]}, .4).emitters[0].materialDriver,null);
 });
+test('native GPU descriptors are lazy and never taken from a different cached frame', () => {
+  let access=0;
+  const live={time:1,emitters:[{def:{id:'a'},pool:{count:4},get gpu(){access++;return {live:4,buffer:{}}}}]};
+  const cached={time:.4,emitters:[{def:{id:'a'},pool:{count:2}}]};
+  const v=materialView(live,live,1);
+  assert.equal(access,0); assert.equal(v.emitters[0].gpu.live,4); assert.equal(access,1);
+  assert.equal(materialView(cached,live,.4).emitters[0].gpu,null);assert.equal(access,1);
+});

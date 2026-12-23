@@ -265,7 +265,7 @@ export function createSimulationCache(player, asset, { fps = 30, maxBytes = 32 *
   if (!(maxBytes > 0)) throw new RangeError('Invalid cache size.');
   const key = JSON.stringify(asset), frames = [];
   const total = Math.max(1, Math.round(asset.duration * fps)) + (asset.loop ? 0 : 1);
-  let bytes = 0, full = false;
+  let bytes = 0, full = false, disposed = false;
   const capture = pool => {
     const out = { capacity: pool.count, count: pool.count };
     for (const k of Object.keys(pool)) if (ArrayBuffer.isView(pool[k])) out[k] = pool[k].slice(0, pool[k].length / pool.capacity * pool.count);
@@ -298,7 +298,8 @@ export function createSimulationCache(player, asset, { fps = 30, maxBytes = 32 *
       }) };
     },
     matches: other => JSON.stringify(other) === key,
-    clear() { frames.length = 0; bytes = 0; full = false; }
+    clear() { frames.length = 0; bytes = 0; full = disposed; },
+    dispose() { if (disposed) return; disposed = true; player.dispose(); frames.length = 0; bytes = 0; full = true; }
   };
 }
 
@@ -354,7 +355,7 @@ export function markersForSequence(strips, markers, name) {
 // makeCache() builds a simulation cache with its own player; it is called after the first drag. Leave it out for
 // effects with volumes, which are not recorded.
 export function createScrubber(player, makeCache = null) {
-  let shown = null, cache = null, wanted = false;
+  let shown = null, cache = null, wanted = false, disposed = false;
   return {
     get view() { return shown ?? player.sim; },
     get time() { return shown?.time ?? player.time; },
@@ -372,10 +373,10 @@ export function createScrubber(player, makeCache = null) {
     fire: name => player.fire(name),
     // Records n more frames; call it while the effect is paused. True when there is nothing left to do.
     bake(n) {
-      if (!wanted || !makeCache) return true;
+      if (disposed || !wanted || !makeCache) return true;
       cache ??= makeCache();
       return cache.bake(n);
     },
-    dispose() { shown = cache = null; player.dispose(); }
+    dispose() { if (disposed) return; disposed = true; cache?.dispose?.(); shown = cache = null; player.dispose(); }
   };
 }

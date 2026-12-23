@@ -101,6 +101,8 @@ void main() {
   float dt = len / float(count);
   float offset = mix(0.5, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), uJitter);
   float cosine = dot(dir, lightDir), through = 1.0, total = 0.0, heat = 0.0;
+  // Ray/light direction and anisotropy do not change along this ray.
+  vec3 scatter = vec3(phase(cosine, uAnisotropy), 0.5 * phase(cosine, 0.5 * uAnisotropy), 0.25 * phase(cosine, 0.25 * uAnisotropy));
   vec3 light = vec3(0.0), inverseLight = safeInverse(lightDir);
   int used = 0;
   for (int i = 0; i < ${MAX_RAY}; i++) {
@@ -136,9 +138,10 @@ void main() {
     if (both <= 0.0) continue;
     vec3 source = flame.rgb * (${FLAME_GAIN[0].toFixed(1)} + ${FLAME_GAIN[1].toFixed(1)} * flame.a) * fire;
     if (smoke > 0.0) {
-      float tau = lightDepth(p, lightDir, inverseLight), direct = 0.0, k = 1.0;
-      for (int o = 0; o < 3; o++) { direct += k * exp(-tau * k) * phase(cosine, uAnisotropy * k); k *= 0.5; }
-      source += smoke * uColor * crevice * (uLightColor * direct * 0.7 + uAmbient * (0.6 + 0.4 * q.y) * (0.4 + 0.6 * exp(-0.5 * tau)));
+      float tau = lightDepth(p, lightDir, inverseLight);
+      float t1 = exp(-0.25 * tau), t2 = t1 * t1;
+      float direct = dot(scatter, vec3(t2 * t2, t2, t1));
+      source += smoke * uColor * crevice * (uLightColor * direct * 0.7 + uAmbient * (0.6 + 0.4 * q.y) * (0.4 + 0.6 * t2));
     }
     float absorbed = 1.0 - exp(-both * dt);
     light += through * absorbed * source / both;
@@ -168,6 +171,12 @@ export function packVolume(volume, out) {
     }
   }
   return { data, peak: peak / 255 };
+}
+
+// Exact byte comparison avoids uploading unchanged quantized fields.
+function samePackedVolume(a, b) {
+  return !!a && !!b && a.peak === b.peak && a.data.length === b.data.length &&
+    (a.peak === 0 || a.data.every((byte, i) => byte === b.data[i]));
 }
 
 // Fewer steps for far-away boxes and for a lower quality scale.
@@ -231,7 +240,7 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
     mesh.position.fromArray(def.position); mesh.scale.fromArray(def.size); if (def.rotation.some(Boolean)) mesh.rotation.set(...def.rotation);
     mesh.name = `volume:${def.id}`;
     mesh.add(wire); scene.add(mesh);
-    const entry = { matrix, mesh, wire, material, texture: null, data: null, version: -1, peak: 0 };
+    const entry = { matrix, mesh, wire, material, texture: null, data: null, scratch: null, version: -1, peak: 0 };
     entries.set(volume, entry);
     return entry;
   }
@@ -244,15 +253,21 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
     scene.remove(e.mesh); e.material.dispose(); e.texture?.dispose(); entries.delete(volume);
   }
   function upload(volume, e) {
-    const packed = packVolume(volume, e.data), dims = volume.grid.dims, image = e.texture?.image;
-    e.peak = packed.peak; e.version = volume.version;
-    if (!image || [image.width, image.height, image.depth].some((n, a) => n !== dims[a])) {
+    const packed = packVolume(volume, e.scratch), dims = volume.grid.dims, image = e.texture?.image;
+    const replace = !image || [image.width, image.height, image.depth].some((n, a) => n !== dims[a]);
+    const unchanged = !replace && samePackedVolume({ data: e.data, peak: e.peak }, packed);
+    e.version = volume.version;
+    if (unchanged) { if (!volume.packed) e.scratch = packed.data; return; }
+    e.peak = packed.peak;
+    if (replace) {
       e.texture?.dispose();
       const t = e.texture = new THREE.Data3DTexture(packed.data, ...dims);
       t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
       t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.generateMipmaps = false;
       e.material.uniforms.tVolume.value = t;
     }
+    // Preserve the latest uploaded bytes for context recovery; pack the next local tick into the other buffer.
+    if (!volume.packed) e.scratch = e.data;
     e.data = e.texture.image.data = packed.data;
     e.texture.needsUpdate = true;
     uploads++;

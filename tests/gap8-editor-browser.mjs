@@ -31,7 +31,7 @@ const server = createServer(async (q, r) => {
   } catch { r.writeHead(404).end(); }
 }).listen(0, '127.0.0.1');
 await new Promise(ok => server.once('listening', ok));
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM, args: ['--no-sandbox', '--headless=old'] } : { channel: 'chromium' });
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM, args: ['--no-sandbox'] } : { channel: 'chromium' });
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage(), problems = [];
@@ -136,6 +136,21 @@ try {
   await shot('node-inspector');
   await page.getByRole('button', { name: /^Disconnect Number out → Add b/ }).tap();
   assert.equal((await graph()).edges.length, 2);
+
+
+  // Keyboard / accessibility focus must not land on a clipped node.
+  await button('Fit').tap();
+  await page.locator('.vfxe-board').focus();
+  for (let i = 0; i < 8; i++) await button('Zoom in').click();
+  await page.keyboard.press('Tab'); // switch back to keyboard modality
+  const target = card(2).locator('.vfxe-ins .vfxe-port').first();
+  await target.focus();
+  const inBoard = await target.evaluate(e => {
+    const b = e.closest('.vfxe-board').getBoundingClientRect(), p = e.getBoundingClientRect();
+    return p.x >= b.x && p.y >= b.y && p.right <= b.right && p.bottom <= b.bottom;
+  });
+  assert.ok(inBoard, 'a keyboard-focused port remains visible inside the graph board');
+  await button('Fit').tap();
 
   // A refused save leaves editor and host agreeing
   const before = await asset();

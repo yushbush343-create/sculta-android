@@ -92,3 +92,19 @@ test('G8.23: replies received between frames do not lose swept shock intervals',
   dispatchVolumeEvents(v, { emitters: [{ pool }], trigger() {} });
   assert.equal(pool.velocity[0], 7.5);
 });
+
+test('G8.25: unchanged empty quantized fields do not cross the worker boundary', () => {
+  const { w, v } = make({ kind: 'explosion', bursts: [1] }), before = v.version;
+  const zero = v.packed.data;
+  for (let i = 0; i < 10; i++) { v.step(TICK); w.flush(); }
+  assert.equal(v.version, before);
+  assert.equal(v.packed.data, zero);
+  assert.ok(Math.abs(v.time - 10*TICK) < 1e-8);
+  v.trigger(v.source); v.step(TICK); w.flush();
+  assert.ok(v.version > before);
+  assert.ok(v.packed.peak > 0);
+  const hot = v.version;
+  v.setQuality('flat'); w.flush(); assert.ok(v.version > hot);
+  v.reset(); w.flush(); assert.equal(v.packed.peak, 0);
+  assert.equal(v.packed.data.length, v.grid.dims.reduce((a,b)=>a*b)*2);
+});

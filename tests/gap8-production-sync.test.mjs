@@ -151,10 +151,12 @@ test('hiding the page freezes the pacer and the gap is not counted as a slow fra
 });
 test('the quality choice survives a reopen; damaged or blocked storage falls back', () => {
   const data = new Map(), storage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
-  assert.deepEqual(readQuality(storage), { profile: PROFILES.medium, auto: true, frameCap: 0 });
+  assert.deepEqual(readQuality(storage), { profile: PROFILES.medium, auto: true, frameCap: 0, backend: 'auto' });
   const custom = { name: 'custom', particles: .4, spawn: .5, volume: .6, raySteps: 20, renderScale: .7 };
-  writeQuality(storage, { profile: custom, auto: false, frameCap: 30 });
-  assert.deepEqual(readQuality(storage), { profile: custom, auto: false, frameCap: 30 });
+  writeQuality(storage, { profile: custom, auto: false, frameCap: 30, backend: 'gpu' });
+  assert.deepEqual(readQuality(storage), { profile: custom, auto: false, frameCap: 30, backend: 'gpu' });
+  writeQuality(storage, {profile:custom,auto:false,backend:'cpu'}); assert.equal(readQuality(storage).backend,'cpu');
+  writeQuality(storage, {profile:custom,auto:false,backend:'bogus'}); assert.equal(readQuality(storage).backend,'auto');
   for (const bad of ['{', 'null', '{"profile":{"name":"custom","particles":9}}']) { data.set('sculta.vfx.quality', bad); assert.equal(readQuality(storage).profile.name, 'medium'); }
   const blocked = { getItem() { throw Error('no'); }, setItem() { throw Error('no'); } };
   assert.equal(readQuality(blocked).auto, true); assert.doesNotThrow(() => writeQuality(blocked, readQuality(blocked)));
@@ -212,4 +214,19 @@ test('stored invalid preview caps fall back safely and valid cap persists', () =
   const storage = { getItem: () => '{"profile":"medium","auto":true,"frameCap":17}' };
   assert.equal(readQuality(storage).frameCap, 0);
   assert.throws(() => writeQuality(storage, { profile: 'medium', auto: true, frameCap: 17 }), /frame cap/i);
+});
+
+test('disposing scrubber frees its independent cache player exactly once', () => {
+  const asset = effect({ tracks: [{ id:'r', emitter:'a', path:'spawn.rate', keys:[{time:0,value:60},{time:1,value:60}]}] });
+  const main = make(asset), cached = make(asset);
+  let mainDisposals = 0, cacheDisposals = 0;
+  const mainDispose = main.dispose.bind(main), cacheDispose = cached.dispose.bind(cached);
+  main.dispose = () => { mainDisposals++; mainDispose(); };
+  cached.dispose = () => { cacheDisposals++; cacheDispose(); };
+  const cache = createSimulationCache(cached, asset);
+  const s = createScrubber(main, () => cache);
+  s.scrub(.5); s.bake(10); assert.ok(cache.bytes > 0);
+  s.dispose(); s.dispose();
+  assert.equal(mainDisposals, 1); assert.equal(cacheDisposals, 1);
+  assert.equal(cache.bytes,0); assert.equal(cache.frame(.2),null); assert.equal(cache.bake(),true);
 });

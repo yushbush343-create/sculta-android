@@ -14,13 +14,15 @@ import { normalizeEmitter, normalizeAsset, createPool } from './js/vfx-contract.
 import { createVfxRenderer, createSceneDepth, createSceneColor } from './js/vfx-render.mjs';
 import { createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture, VFX_MATERIAL_GLSL } from './js/vfx-materials.mjs';
 import { createRuntime, effectBounds } from './js/vfx-runtime.mjs';
+import { createBackend } from './js/vfx-gpu.mjs';
+import { createSimulation } from './js/vfx-sim.mjs';
 import { getPreset, VFX_PRESETS } from './js/vfx-presets.mjs';
 const W = 256, canvas = document.querySelector('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, preserveDrawingBuffer: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
 renderer.setSize(W, W, false);
 let nextId = 1;
-const H = window.H = { THREE, renderer, W, VFX_PRESETS, createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture,
+const H = window.H = { THREE, renderer, W, createBackend, createSimulation, normalizeAsset, createVfxRenderer, VFX_PRESETS, createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture,
   // defs: [{ ...emitter, at: [[x, y, z, extras]] }]. Each particle is placed by hand, so nothing here depends on the simulation.
   stage({ emitters, materials = [], eye = [0, 0, 5], target = [0, 0, 0], background = 0x000000, near = .1, far = 100, ortho = false, solids = [], depth = true, screen = false }) {
     const scene = new THREE.Scene(); scene.background = new THREE.Color(background);
@@ -90,11 +92,19 @@ if (process.env.PRESETS) for (const spec of process.env.PRESETS.split(',')) {
 
 const failed = [];
 async function check(name, run, arg) {
+  if (process.env.VFX_CHECK && !name.includes(process.env.VFX_CHECK)) return;
   problems.length = 0;
   try {
     const result = await page.evaluate(run, arg), { url, ...facts } = result;
     if (url) await save(name.split(':')[0].replace(/\W+/g, '-'), url);
     for (const [what, ok] of Object.entries(facts.ok ?? {})) assert.ok(ok, what);
+    if (name.includes('native additive')) {
+      const probeWarnings = problems.filter(p => /READ-usage buffer was read back without waiting on a fence/.test(p));
+      if (probeWarnings.length === 1) {
+        console.log('     capability probe:', probeWarnings[0]);
+        problems.splice(problems.indexOf(probeWarnings[0]), 1);
+      }
+    }
     assert.deepEqual(problems, [], 'console');
     console.log('ok   ' + name + (facts.note ? '  ' + JSON.stringify(facts.note) : ''));
   } catch (error) { failed.push(name); console.log('FAIL ' + name + '\n     ' + error.message.slice(0, 900)); }
@@ -326,6 +336,63 @@ if (!process.env.PRESETS) {
     const count=(x,y,inside=true) => {let sum=0,n=0;for(let j=0;j<256;j++) for(let i=0;i<256;i++){if((i>=48&&i<208&&j>=48&&j<208)!==inside)continue;const k=(j*256+i)*4;sum+=Math.abs(x[k]-y[k])+Math.abs(x[k+1]-y[k+1]);n++;}return sum/n;};
     const v=[count(baseline,same),count(baseline,bent),count(bent,stable),count(bent,moved),count(baseline,bent,false)];
     return {ok:{identity:v[0]<3,'background moved':v[1]>20,'no feedback':v[2]<.01,'animates':v[3]>10,['outside unchanged '+v]:v[4]<3},note:v.map(x=>+x.toFixed(2))};
+  });
+  await check('G8.09 native additive billboards draw directly from ping-pong GPU buffers', () => {
+    const {THREE,renderer}=H,gl=renderer.getContext(),camera=new THREE.OrthographicCamera(-2,2,2,-2,.1,100);
+    camera.position.set(0,0,5);camera.lookAt(0,0,0);
+    const asset=H.normalizeAsset({emitters:[{id:'e',max:25000,shape:{type:'sphere',radius:1},spawn:{rate:0,bursts:[{time:0,count:25000}]},
+      init:{size:[.009,.015],speed:[.1,.2],lifetime:[.3,.7],color:[1,.25,.1]},forces:[{type:'wind',vector:[0,.2,0]}],
+      over:{size:[[0,1],[.4,2],[1,.25]],alpha:[[0,.2],[.3,.8],[1,0]],color:[[0,1,0,0],[.5,1,.4,.2],[1,.4,.7,.2]]},render:{blend:'additive',stretch:.2}}]});
+    renderer.resetState();
+    const cpu=H.createSimulation(asset,{}),gpu=H.createBackend(asset,{gl,createSimulation:H.createSimulation,preferred:'gpu'});
+    const make=()=>{const scene=new THREE.Scene();scene.background=new THREE.Color(0);const fx=H.createVfxRenderer({THREE,scene});fx.setSize(256,256);return {scene,fx}};
+    const a=make(),b=make(),render=(r,s)=>{r.fx.sync(s,camera);renderer.render(r.scene,camera);return H.read().d};
+    const differences=[],frames=[],buffers=new Set(),cpuSync=[],gpuSync=[];let maxReadbacks=0;
+    for(let i=0;i<44;i++){cpu.step(1/60);gpu.step(1/60); if([0,1,10,20,30,43].includes(i)){
+      const startCpu=performance.now();a.fx.sync(cpu,camera);cpuSync.push(performance.now()-startCpu);
+      const startGpu=performance.now();b.fx.sync(gpu,camera);gpuSync.push(performance.now()-startGpu);
+      const x=render(a,cpu),y=render(b,gpu),d=x.reduce((n,v,k)=>n+Math.abs(v-y[k]),0)/x.length;
+      differences.push(d);frames.push(b.fx.stats().nativeDrawCalls);
+      if(gpu.emitters[0].gpu.live) buffers.add(b.fx.root.children[0].geometry.attributes.gPosAge.data.buffer);
+      maxReadbacks=Math.max(maxReadbacks,gpu.stats().readbacks);
+    }}
+    const err=gl.getError(),live=gpu.stats().live; a.fx.dispose();b.fx.dispose();const retained=gl.isBuffer(gpu.emitters[0].gpu.buffer);gpu.dispose();cpu.dispose();
+    return {ok:{'forced GPU':gpu.kind==='gpu','both native buffers':buffers.size===2,'actual live frames':frames.slice(0,-1).every(x=>x===1),'no readback':maxReadbacks===0,['pixel parity '+JSON.stringify({differences,frames,maxReadbacks,retained,err})]:Math.max(...differences)<2,'expired':live===0,'owner retained':retained,'GL ok':err===0},note:{differences,frames,maxReadbacks,retained,err,cpuSync,gpuSync}};
+  });
+  await check('G8.09 native additive falls back for transparent scene materials and resumes safely', () => {
+    const {THREE,renderer}=H, gl=renderer.getContext(), camera=new THREE.OrthographicCamera(-2,2,2,-2,.1,100), scene=new THREE.Scene();
+    camera.position.set(0,0,5);camera.lookAt(0,0,0);scene.background=new THREE.Color(0);
+    const def=H.normalizeAsset({emitters:[{id:'e',max:200,spawn:{rate:0,bursts:[{time:0,count:200}]},init:{lifetime:[1,1],size:[.08,.08],speed:[0,0]},render:{blend:'additive'}}]});
+    renderer.resetState();
+    const sim=H.createBackend(def,{gl,createSimulation:H.createSimulation,preferred:'gpu'}), fx=H.createVfxRenderer({THREE,scene});
+    const draw=()=>{sim.step(1/60);fx.sync(sim,camera);renderer.render(scene,camera);return [fx.stats().nativeDrawCalls,sim.stats().readbacks,gl.getError()]};
+    fx.setSize(256,256);const a=draw();
+    const glass=new THREE.Mesh(new THREE.BoxGeometry(.4,.4,.4),new THREE.MeshBasicMaterial({transparent:true,opacity:.4}));
+    scene.add(glass);const b=draw();
+    const retained=gl.isBuffer(sim.emitters[0].gpu.buffer);
+    glass.visible=false;const c=draw();glass.visible=true;const d=draw();
+    scene.remove(glass);glass.geometry.dispose();glass.material.dispose();const e=draw();
+    fx.dispose();sim.dispose();
+    return {ok:{'correct fallback':a[0]===1 && b[0]===0 && c[0]===1 && d[0]===0 && e[0]===1,
+      'readback only when sorting needed':a[1]===0 && b[1]===1 && c[1]===1 && d[1]===2 && e[1]===2,
+      'ownership after fallback':retained,'no errors':[a,b,c,d,e].every(x=>x[2]===0)},note:[a,b,c,d,e]};
+  });
+  await check('G8.09 native additive releases GPU geometries on context loss and renders CPU after restore', async () => {
+    const {THREE}=H, renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true}),gl=renderer.getContext(),scene=new THREE.Scene();
+    renderer.setSize(96,96);scene.background=new THREE.Color(0);
+    const cam=new THREE.OrthographicCamera(-2,2,2,-2,.1,100);cam.position.set(0,0,5);cam.lookAt(0,0,0);
+    const asset=H.normalizeAsset({emitters:[{id:'e',max:100,spawn:{rate:0,bursts:[{time:0,count:100}]},init:{size:[.1,.1],lifetime:[4,4],speed:[0,0]},render:{blend:'additive'}}]});
+    const sim=H.createBackend(asset,{gl,createSimulation:H.createSimulation,preferred:'gpu'}),fx=H.createVfxRenderer({THREE,scene});fx.setSize(96,96);
+    const frame=()=>{sim.step(1/60);fx.sync(sim,cam);renderer.render(scene,cam);return [sim.kind,fx.stats().nativeDrawCalls]};
+    const before=frame(), ext=gl.getExtension('WEBGL_lose_context');
+    const lost=new Promise(resolve=>gl.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();resolve()},{once:true}));
+    const restored=new Promise(resolve=>gl.canvas.addEventListener('webglcontextrestored',resolve,{once:true}));
+    ext.loseContext();await lost;sim.step(1/60);fx.sync(sim,cam);const fallback=[sim.kind,fx.stats().nativeDrawCalls];
+    await new Promise(r=>setTimeout(r,100));ext.restoreContext();await Promise.race([restored,new Promise((_,r)=>setTimeout(()=>r(Error('context not restored')),10000))]);
+    const after=frame(),data=new Uint8Array(96*96*4);gl.readPixels(0,0,96,96,gl.RGBA,gl.UNSIGNED_BYTE,data);const lit=data.some((v,i)=>i%4!==3&&v>100),err=gl.getError();
+    fx.dispose();sim.dispose();renderer.dispose();
+    return {ok:{'native before loss':before[0]==='gpu'&&before[1]===1,'CPU during loss':fallback[0]==='cpu'&&fallback[1]===0,
+      'CPU after restore':after[0]==='cpu'&&after[1]===0,'pixels drawn':lit,'GL ok':err===0},note:{before,fallback,after,lit,err}};
   });
   await check('G8.18 real runtime graph animates material tint/alpha across a scrubbed particle', () => {
     const scene=new H.THREE.Scene(), camera=new H.THREE.OrthographicCamera(-2,2,2,-2,.1,100);

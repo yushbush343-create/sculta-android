@@ -78,3 +78,20 @@ for (const [name, THREE] of [['fake', fakeThree()], ['three', await import('thre
     r.dispose(); assert.equal(scene.children.length, 0); assert.throws(() => r.sync([], camera()), /disposed/);
   });
 }
+
+test('G8.25: unchanged quantized gas does not re-upload even when simulation time/version advances', () => {
+  const THREE = fakeThree(), scene = new THREE.Scene(), r = createVolumeRenderer({ THREE, scene });
+  const plain = createVolume({ id: 'empty', kind: 'explosion', bursts: [1], quality: 'low' });
+  r.sync([plain], camera());
+  const texture = scene.children[0].material.uniforms.tVolume.value, uploads = r.stats().uploads;
+  for (let i = 0; i < 10; i++) { plain.step(1 / 30); r.sync([plain], camera()); }
+  assert.equal(r.stats().uploads, uploads);
+  assert.equal(texture.version, 1);
+  plain.trigger(plain.source); plain.step(1/30); r.sync([plain], camera());
+  assert.ok(r.stats().uploads > uploads);
+  assert.equal(scene.children[0].visible, true);
+  const changed = r.stats().uploads;
+  plain.setQuality('flat'); r.sync([plain], camera());
+  assert.equal(r.stats().uploads, changed + 1, 'shape changes still replace the texture');
+  r.dispose();
+});

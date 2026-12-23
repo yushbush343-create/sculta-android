@@ -123,6 +123,9 @@ export function preserveState(gl, work) {
   }
 }
 export function runFeedback(gl, feedback, target, count) {
+  // A render pass may have left the output buffer bound as ARRAY_BUFFER.
+  // WebGL forbids simultaneous transform feedback and ordinary buffer bindings.
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, feedback);
   gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, target);
   gl.enable(gl.RASTERIZER_DISCARD);

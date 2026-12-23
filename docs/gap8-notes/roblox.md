@@ -62,3 +62,9 @@ One line of `gap8-production-roblox.test.mjs` changed: its flipbook test used a 
 - `bakeRobloxPackage({..., sheets, sheetRecords})` embeds the editable effect and rasterizes supplied imported images to Roblox-size square PNGs. The same decoded sheets are available in baked previews. A flipbook grid must divide 1024 in both dimensions; incompatible sheets are reported missing instead of exporting a false-compatible image.
 - Tests: `node --test tests/gap8-roblox-sheet-package.test.mjs tests/gap8-production-roblox.test.mjs tests/gap8-roblox-bake.test.mjs`: 26 passed, zero failures/skips. A distinct-color imported 2x2 fixture verified all four output cells at 1024px.
 - Generated all 20 preset scripts and validated their **actual unmodified** syntax using LuaTeX's Lua parser (`luatex --luaonly check.lua script.lua`, checker: `assert(loadfile(arg[1]))`). Generated script now uses ordinary Lua assignment in place of Luau compound assignment. This is not official Luau compilation, property validation, or Studio execution; those remain open.
+
+## Second swarm
+
+Near-adjacent lifetime key times now retain exact numeric time instead of rounding to five decimal places; the red regression reproduced 0 and 0.000001 becoming duplicate zero-time keys. 27/27 targeted export/bake tests passed. Official Luau 0.751 (Ubuntu release) compiled 40 desktop/mobile preset scripts, not a Roblox Studio runtime. Studio connector returned HTTP 402; no scene edits or paid service.
+
+24 actual browser ZIPs: all 20 default preset bakes, 3 custom bakes and imported sprite. 65 RGBA PNGs decoded (17 1024, 46 128, 2 256), all nonblank; ZIP CRC and report counts pass; exact packaged scripts compile with official Luau. Imported 4-cell colour sampling and v2 sheet record verified. Run `python tests/gap8-roblox-zip-audit.py --compiler /path/to/luau-compile ZIP_DIRECTORY` after browser export. Live Studio still blocked.

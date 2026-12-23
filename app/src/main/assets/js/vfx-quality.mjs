@@ -212,14 +212,15 @@ export function createPacer(target, { start = 'medium', auto = true, frameCap = 
 
 // The choice belongs to the device, not the project, so it lives in localStorage.
 const STORED = 'sculta.vfx.quality';
+export const normalizeBackend = value => ['auto','cpu','gpu'].includes(value) ? value : 'auto';
 export function readQuality(storage) {
   try {
     const q = JSON.parse(storage.getItem(STORED));
-    return { profile: normalizeProfile(q.profile), auto: q.auto !== false, frameCap: [30, 60].includes(q.frameCap) ? q.frameCap : 0 };
-  } catch { return { profile: PROFILES.medium, auto: true, frameCap: 0 }; }
+    return { profile: normalizeProfile(q.profile), auto: q.auto !== false, frameCap: [30, 60].includes(q.frameCap) ? q.frameCap : 0, backend: normalizeBackend(q.backend) };
+  } catch { return { profile: PROFILES.medium, auto: true, frameCap: 0, backend: 'auto' }; }
 }
-export function writeQuality(storage, { profile, auto, frameCap = 0 }) {
-  const value = { profile: normalizeProfile(profile), auto: Boolean(auto), frameCap: normalizeFrameCap(frameCap) };
+export function writeQuality(storage, { profile, auto, frameCap = 0, backend = 'auto' }) {
+  const value = { profile: normalizeProfile(profile), auto: Boolean(auto), frameCap: normalizeFrameCap(frameCap), backend: normalizeBackend(backend) };
   try { storage.setItem(STORED, JSON.stringify(value)); } catch { /* storage full or blocked: the choice lasts until the app closes */ }
   return value;
 }

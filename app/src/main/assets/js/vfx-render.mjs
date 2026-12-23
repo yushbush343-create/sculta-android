@@ -29,7 +29,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
 
   const signature = ({ render: r }, pool) => [r.mode, r.blend, r.lit, r.mesh, r.trailLength, pool.capacity].join();
 
-  function build(def, pool, look) {
+  function build(def, pool, look, native = false) {
     const r = def.render, single = r.mode === 'ribbon' || r.mode === 'beam', strip = single || r.mode === 'trail', capacity = pool.capacity;
     let geometry, buffer, points = 0, strips = 0;
     if (strip) {
@@ -49,7 +49,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       if (base.index) geometry.setIndex(base.index);
       for (const name of ['position', 'normal', 'uv']) geometry.setAttribute(name, base.getAttribute(name));
       base.dispose();
-      buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * STRIDE), STRIDE, 1);
+      buffer = new THREE.InstancedInterleavedBuffer(new Float32Array((native ? 0 : capacity) * STRIDE), STRIDE, 1);
       for (const [name, size, offset] of [['iPosSize', 4, 0], ['iColor', 4, 4], ['iVelRot', 4, 8], ['iLife', 2, 12]]) {
         geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, offset));
       }
@@ -65,7 +65,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
         if (look.uniforms[name]) uniforms[name] = { value: [...look.uniforms[name].value] };
     }
     const material = new THREE.ShaderMaterial({
-      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }), ...(strip && look?.across && { VFX_ACROSS: 1 }), ...(look?.screenDistortion && { VFX_SCREEN_DISTORTION: 1 }) },
+      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }), ...(strip && look?.across && { VFX_ACROSS: 1 }), ...(look?.screenDistortion && { VFX_SCREEN_DISTORTION: 1 }), ...(native && { GPU_STATE: 1 }) },
       uniforms, vertexShader: VERTEX, fragmentShader: look ? materials.glsl + FRAGMENT : FRAGMENT, transparent: true, depthTest: true,
       // Closed meshes need their own depth to look solid; everything else must not hide what is behind it.
       depthWrite: solid && r.blend === 'alpha', side: solid && r.mesh !== 'quad' ? THREE.FrontSide : THREE.DoubleSide, forceSinglePass: true,
@@ -76,13 +76,18 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     mesh.frustumCulled = false;
     mesh.visible = false;
     root.add(mesh);
-    return { mesh, geometry, material, buffer, strip, points, look, signature: signature(def, pool),
+    return { mesh, geometry, material, buffer, strip, points, look, native, nativeGeometries: new Map(), signature: signature(def, pool),
       // looks: size, colour, alpha, age, random of each trail as last drawn, for the time after its particle dies.
       history: r.mode === 'trail' ? createTrailHistory(strips, points) : null, looks: r.mode === 'trail' ? new Float32Array(strips * 7) : null };
   }
 
   function release(entry) {
     root.remove(entry.mesh);
+    for (const geometry of entry.nativeGeometries.values()) {
+      // Simulation owns the transform-feedback buffers. Three otherwise deletes them on geometry disposal.
+      for (const name of ['gPosAge', 'gVelLife', 'gPrevSize', 'gRotation']) geometry.deleteAttribute(name);
+      geometry.dispose();
+    }
     entry.geometry.dispose();
     entry.material.dispose();
   }
@@ -240,7 +245,55 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     if (entry.look?.screenDistortion) { totals.needsSceneColor = true; u.uSceneColor.value = sceneColor; u.uSceneColorEnabled.value = !!(sceneColor && resolution); }
   }
 
-  const zero = () => ({ emitters: 0, particles: 0, instances: 0, drawCalls: 0, triangles: 0, culled: 0, droppedTrails: 0, needsDepth: false, needsSceneColor: false });
+  // Zero-copy native draw only for additive untextured billboards. Alpha,
+  // ribbon, trail, mesh and texture variants still use the existing exact path.
+  const nativeCapable = (e, look) => THREE.GLBufferAttribute && e.def.render.mode === 'billboard'
+    && e.def.render.blend === 'additive' && !look;
+  // An additive pass is order independent only with other additive passes.
+  // Without CPU bounds, native particles cannot be sorted relative to alpha,
+  // transmission or other transparent objects, so keep exact ordering there.
+  const externalTransparency = object => {
+    if (object === root || object.visible === false) return false;
+    const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
+    return materials.some(m => m?.transparent || m?.transmission > 0) || (object.children ?? []).some(externalTransparency);
+  };
+  function drawNative(entry, emitter, gpu, camera) {
+    const { mesh } = entry, def = emitter.def, r = def.render;
+    mesh.visible = false;
+    if (!gpu.live) return;
+    let geometry = entry.nativeGeometries.get(gpu.buffer);
+    if (!geometry) {
+      // Three r180 accepts a GLBufferAttribute as the backing store of an
+      // InterleavedBufferAttribute. A distinct geometry per fixed ping-pong
+      // buffer keeps Three's VAO binding cache accurate.
+      geometry = new THREE.InstancedBufferGeometry();
+      geometry.setIndex(entry.geometry.index.clone());
+      for (const name of ['position','normal','uv']) geometry.setAttribute(name, entry.geometry.getAttribute(name).clone());
+      const data = new THREE.GLBufferAttribute(gpu.buffer, 0x1406, 1, 4, emitter.pool.capacity);
+      Object.assign(data, { stride: gpu.layout.stride / 4, isInstancedInterleavedBuffer: true, meshPerAttribute: 1 });
+      for (const [name, size, offset] of [['gPosAge',4,0],['gVelLife',4,4],['gPrevSize',4,8],['gRotation',1,12]])
+        geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(data,size,offset));
+      entry.nativeGeometries.set(gpu.buffer, geometry);
+    }
+    mesh.geometry = geometry; geometry.instanceCount = gpu.slots;
+    const u = entry.material.uniforms, set = (k,v) => (u[k] ??= {value:v}).value = v;
+    const curve4 = points => Array.from({length:16}, (_,i) => {const p=points[Math.min(i,points.length-1)];return p.length===4?p:[...p,0,0];}).flat();
+    set('gTint', [...def.init.color,def.init.alpha]);
+    set('gSizeCurve',curve4(def.over.size)); set('gAlphaCurve',curve4(def.over.alpha)); set('gColorCurve',curve4(def.over.color));
+    set('gCounts',[def.over.size.length,def.over.alpha.length,def.over.color.length]);
+    const pixel=resolution ? 4/(camera.projectionMatrix.elements[5]*resolution[1]):0;
+    const soft=resolution&&depthTexture?r.soft:0;
+    entry.soft=r.soft;
+    u.uStretch.value=r.stretch;u.uPixel.value=pixel;u.uEmissive.value=r.emissive;
+    u.uDepth.value=soft?depthTexture:null;u.uSoft.value=soft;u.uResolution.value=resolution??[1,1];
+    u.uNearFar.value=[camera.near,camera.far];u.uOrtho.value=camera.isOrthographicCamera===true;
+    u.uLightDir.value=light.direction;u.uLightColor.value=light.color;u.uAmbient.value=light.ambient;
+    mesh.visible=true;
+    totals.particles+=gpu.live;totals.instances+=gpu.slots;totals.triangles+=gpu.slots*2;totals.drawCalls++;totals.nativeDrawCalls++;
+    if(r.soft>0) totals.needsDepth=true;
+  }
+
+  const zero = () => ({ emitters: 0, particles: 0, instances: 0, drawCalls: 0, triangles: 0, culled: 0, droppedTrails: 0, needsDepth: false, needsSceneColor: false, nativeDrawCalls: 0 });
   totals = zero();
 
   return {
@@ -252,23 +305,28 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       const view = { matrix, eye: [w[12], w[13], w[14]], planes: frustumPlanes(multiply(camera.projectionMatrix.elements, matrix)) };
       totals = zero();
       const used = new Set();
+      const nativeOrderSafe = !!THREE.GLBufferAttribute && sim.emitters.every(e => !e.def.enabled || e.def.render.blend === 'additive')
+        && !externalTransparency(scene);
       for (const emitter of sim.emitters) {
         const { def, pool } = emitter;
         used.add(def.id);
         const look = def.render.material == null ? null : materials?.get(def.render.material) ?? null;
+        const gpu = nativeOrderSafe && nativeCapable(emitter, look) ? emitter.gpu : null;
+        const native=!!gpu;
         let entry = entries.get(def.id);
-        if (entry && (entry.look !== look || entry.signature !== signature(def, pool))) { release(entry); entries.delete(def.id); entry = null; }
+        if (entry && (entry.look !== look || entry.native !== native || entry.signature !== signature(def, pool))) { release(entry); entries.delete(def.id); entry = null; }
         if (!def.enabled) { if (entry) entry.mesh.visible = false; continue; }
         if (!entry) {
-          if (!pool.count) continue;
-          entries.set(def.id, entry = build(def, pool, look));
+          if (!(native?gpu.live:pool.count)) continue;
+          entries.set(def.id, entry = build(def, pool, look, native));
         }
         totals.emitters++;
         if (look) {
           look.uniforms.vfxTime.value = time;
           if (entry.material.uniforms.vfxDriverTint) applyMaterialDriver(entry.material.uniforms, emitter.materialDriver);
         }
-        draw(entry, emitter, camera, view, sim.time ?? time);
+        if(native) drawNative(entry, emitter, gpu, camera);
+        else draw(entry, emitter, camera, view, sim.time ?? time);
       }
       for (const [id, entry] of entries) if (!used.has(id)) { release(entry); entries.delete(id); }
     },

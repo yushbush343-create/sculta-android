@@ -179,6 +179,6 @@ test('static mesh contact pruning rejects unreachable neighbours on subsequent s
     pool.velocity[i * 3 + 1] = -.1635;
   }
   const checks = world.collide(pool, emitter({ radius: .025, restitution: .1, friction: .5 }), DT);
-  assert.ok(checks < 235000, 'triangle candidate checks: ' + checks);
+  assert.ok(checks < 120000, 'triangle candidate checks: ' + checks);
   for (let i = 0; i < pool.count; i++) near(pool.position[i * 3 + 1], .0251, .0002);
 });

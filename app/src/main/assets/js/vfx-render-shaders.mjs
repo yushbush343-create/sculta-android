@@ -8,16 +8,47 @@ varying vec4 vColor;
 varying vec2 vLife;
 varying float vDistance;
 varying vec3 vN;
+#ifdef GPU_STATE
+attribute vec4 gPosAge;
+attribute vec4 gVelLife;
+attribute vec4 gPrevSize;
+attribute float gRotation;
+uniform vec4 gTint;
+uniform vec4 gSizeCurve[16];
+uniform vec4 gAlphaCurve[16];
+uniform vec4 gColorCurve[16];
+uniform ivec3 gCounts;
+vec3 curveValue(vec4 points[16], int count, float age) {
+  for(int i=1; i<16; i++) {
+    if(i>=count) break;
+    if(age<=points[i].x) return mix(points[i-1].yzw,points[i].yzw,clamp((age-points[i-1].x)/(points[i].x-points[i-1].x),0.,1.));
+  }
+  return points[count-1].yzw;
+}
+#else
 attribute vec4 iColor;
 attribute vec2 iLife;
 #ifndef STRIP
 attribute vec4 iPosSize;
 attribute vec4 iVelRot;
 #endif
+#endif
 void main() {
   vUv = uv;
+#ifdef GPU_STATE
+  float age = clamp(gPosAge.w/max(gVelLife.w,.00001),0.,1.);
+  float particleSize = gPrevSize.w*curveValue(gSizeCurve,gCounts.x,age).x;
+  vColor = gTint*vec4(curveValue(gColorCurve,gCounts.z,age),curveValue(gAlphaCurve,gCounts.y,age).x);
+  vLife = vec2(age,0.);
+  if(gVelLife.w<=0.||particleSize<=0.||vColor.a<=0.) {
+    gl_Position=vec4(2.,2.,2.,1.);vN=vec3(0.);vDistance=0.;return;
+  }
+  vec4 iPosSize=vec4(gPosAge.xyz,particleSize);
+  vec4 iVelRot=vec4(gVelLife.xyz,gRotation);
+#else
   vColor = iColor;
   vLife = iLife;
+#endif
 #ifdef STRIP
   vec4 p = viewMatrix * vec4(position, 1.0);
   vN = vec3(0.0, 0.0, 1.0);

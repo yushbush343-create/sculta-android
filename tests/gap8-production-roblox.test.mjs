@@ -135,3 +135,9 @@ test('disabled emitters are skipped and directions rotate the part', () => {
   // Second column is the part's up axis.
   assert.ok(Math.abs(m[1] - Math.SQRT1_2) < 1e-4 && Math.abs(m[4] - Math.SQRT1_2) < 1e-4 && Math.abs(m[7]) < 1e-4);
 });
+
+test('nearby lifetime keys keep their exact ordering in Luau', () => {
+  const [p] = only(fx({ over: { size: [[0,1],[.000001,2],[1,1]], color: [[0,1,1,1],[.000001,0,0,0],[1,1,1,1]] } }), 'ParticleEmitter');
+  assert.match(p.props.Size, /NumberSequenceKeypoint\.new\(0\.000001,/);
+  assert.match(p.props.Color, /ColorSequenceKeypoint\.new\(0\.000001,/);
+});

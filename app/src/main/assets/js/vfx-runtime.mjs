@@ -61,13 +61,13 @@ export function effectBounds(source, scene) {
 export function materialView(view, sim, time) {
   const byId = new Map(sim.emitters.map(e => [e.def.id, e]));
   return { time: view.time, emitters: view.emitters.map(e => ({
-    def: e.def, pool: e.pool, origin: e.origin ?? byId.get(e.def.id)?.origin,
+    def: e.def, pool: e.pool, get gpu() { return e.gpu ?? null; }, origin: e.origin ?? byId.get(e.def.id)?.origin,
     materialDriver: byId.get(e.def.id)?.plan?.material?.(time, 1 / 60) ?? null
   })) };
 }
 
 // model: the viewport, for bursts tied to the model's animation.
-export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {} }) {
+export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {}, backend = 'auto' }) {
   const { asset } = applyProfile(source, quality);
   const volumes = asset.volumes.map(v => createWorkerVolume(v));
   const options = simOptions(asset);
@@ -76,12 +76,15 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
     const { collide } = createColliders([...asset.colliders, sceneCollider(model.modelRoot)]);
     options.collide = collide;
   }
+  // Three can retain a deleted program as CURRENT_PROGRAM after a runtime is
+  // disposed. Reset its binding caches before raw WebGL capability probing.
+  renderer.resetState?.();
   const gl = renderer.getContext?.();
-  const make = gl ? simulationFactory({ gl, createSimulation }) : createSimulation;
+  const make = gl ? simulationFactory({ gl, createSimulation, preferred:backend }) : createSimulation;
   const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...extra });
   const timeline = play({ volumes, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
   const follow = createSurfaceFollower(sim, scene);
-  const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(play(), asset));
+  const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(createTimelinePlayer(asset, { createSimulation, simOptions: options }), asset));
   const follower = model && createModelFollower(timeline, model);
   const textures = new Map();
   const materials = { glsl: VFX_MATERIAL_GLSL, get(id) {
@@ -98,10 +101,33 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const volumeDraw = volumes.length ? createVolumeRenderer({ THREE, scene }) : null;
   const size = new THREE.Vector2();
   let depth = null, sceneColor = null, width = 0, height = 0;
+  const onContextLost = () => {
+    // Release renderer-owned GL resources while the old context is lost. Keep
+    // Three objects, particle histories and worker fields: their CPU data is
+    // still authoritative and Three recreates their GL backing on the next draw.
+    const geometry = new Set(), materials = new Set(), maps = new Set();
+    for (const root of [draw.root, ...(volumeDraw?.objects() ?? [])]) root.traverse(object => {
+      if (object.geometry) geometry.add(object.geometry);
+      for (const material of [object.material].flat()) if (material) {
+        materials.add(material);
+        for (const uniform of Object.values(material.uniforms ?? {})) if (uniform.value?.isTexture) maps.add(uniform.value);
+      }
+    });
+    depth?.dispose(); depth = null;
+    sceneColor?.dispose(); sceneColor = null;
+    draw.setDepthTexture(null); draw.setSceneColor(null); volumeDraw?.setDepthTexture(null);
+    for (const g of geometry) g.dispose();
+    for (const m of materials) m.dispose();
+    for (const t of maps) t.dispose();
+    // Re-establish render-target dimensions and uniforms once the context returns.
+    width = height = 0;
+  };
+  gl?.canvas?.addEventListener?.('webglcontextlost', onContextLost);
   return {
     asset, sim, player,
     // dt in seconds; 0 redraws without advancing. A paused player ignores it.
     frame(dt) {
+      if (gl?.isContextLost()) return;
       renderer.getDrawingBufferSize(size);
       if (size.x !== width || size.y !== height) {
         ({ x: width, y: height } = size);
@@ -147,6 +173,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
     },
     stats: () => ({ ...sim.stats(), ...draw.stats() }),
     dispose() {
+      gl?.canvas?.removeEventListener?.('webglcontextlost', onContextLost);
       draw.dispose();
       volumeDraw?.dispose();
       depth?.dispose();

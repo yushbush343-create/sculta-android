@@ -175,3 +175,43 @@ test('an outside change resets history, and dispose removes the panel and pendin
   h.editor.dispose(); h.flush();
   assert.equal(h.root.children.length, 0);
 });
+
+test('lost node-board capture rolls back a moved node and permits the next stroke', () => {
+  const h = setup(); h.tap('Nodes'); h.tap('Add node'); h.tap('Number');
+  const board = h.all('.vfxe-board')[0], head = h.all('.vfxe-head')[0];
+  const graph = () => h.asset.emitters[0].graph;
+  const before = structuredClone(graph()), touch = (type, target, x, id = 1) => target.fire(type, { pointerId: id, clientX: x, clientY: 10, button: 0, detail: 1, timeStamp: 1000 + x });
+  touch('pointerdown', head, 10); touch('pointermove', board, 60);
+  touch('lostpointercapture', board, 60);
+  touch('pointerdown', head, 10, 2); touch('pointermove', board, 40, 2); touch('pointerup', board, 40, 2);
+  assert.equal(graph().nodes[0].x, before.nodes[0].x + 30);
+  h.tap('Undo'); assert.deepEqual(graph(), before);
+});
+
+test('curve drag capture loss rolls back live preview; a second finger cannot commit another drag', () => {
+  const h = setup(), group = h.labelled('Size over life');
+  group.querySelectorAll('button').find(b => b.textContent === 'Add point').fire('click');
+  const plot = group.querySelectorAll('.vfxe-plot')[0], point = plot.querySelectorAll('.vfxe-hit')[1];
+  const count = h.sets.length, before = structuredClone(h.asset.emitters[0].over.size);
+  point.fire('pointerdown', { pointerId: 1 }); plot.fire('pointermove', { pointerId: 1, clientX: 180, clientY: 90 });
+  point.fire('pointerdown', { pointerId: 2 }); plot.fire('pointerup', { pointerId: 2 });
+  assert.equal(h.sets.length, count);
+  plot.fire('lostpointercapture', {pointerId: 1}); h.flush();
+  assert.deepEqual(h.asset.emitters[0].over.size, before);
+  plot.querySelectorAll('.vfxe-hit')[1].fire('pointerdown', { pointerId: 3 });
+  plot.fire('pointermove', { pointerId: 3, clientX: 210, clientY: 90 });
+  plot.fire('pointerup', { pointerId: 3 });
+  assert.equal(h.sets.length, count + 1);
+});
+
+test('focus moves a clipped graph port into the visible graph; wire states are accessible', () => {
+  const h = setup(); h.tap('Nodes'); h.tap('Add node'); h.tap('Number'); h.tap('Add node'); h.tap('Add');
+  const board = h.all('.vfxe-board')[0], ports = h.all('.vfxe-port');
+  const world = h.all('.vfxe-world')[0], before = world.style.transform;
+  // A port at the far boundary, as if a keyboard Tab reached a zoomed/clipped button.
+  ports[0].getBoundingClientRect = () => ({left: 900, right: 992, top: -120, bottom: -76});
+  ports[0].fire('focusin');
+  assert.notEqual(world.style.transform, before);
+  ports[0].fire('click'); assert.equal(ports[0].getAttribute('aria-pressed'), 'true');
+  ports[1].fire('click'); assert.equal(ports[0].getAttribute('aria-pressed'), 'false');
+});

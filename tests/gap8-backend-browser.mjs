@@ -1,0 +1,50 @@
+// Mobile Chromium control and actual runtime backend checks.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT??'playwright');
+const assets=path.resolve(import.meta.dirname,'../app/src/main/assets');
+const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="vfx-editor.css"><div id="quality"></div><canvas></canvas><script type="module" src="host.mjs"></script>';
+const host=`
+import * as THREE from './vendor/three/build/three.module.js';
+import { mountQuality } from './js/vfx-transport.mjs';
+import { readQuality,writeQuality } from './js/vfx-quality.mjs';
+import { createRuntime } from './js/vfx-runtime.mjs';
+import { normalizeAsset } from './js/vfx-contract.mjs';
+const renderer=new THREE.WebGLRenderer({canvas:document.querySelector('canvas')});
+renderer.setSize(128,128,false);
+const camera=new THREE.PerspectiveCamera(45,1,.1,100);camera.position.z=5;
+const scene=new THREE.Scene();
+let q=readQuality(localStorage),run;
+const raw={emitters:[{id:'e',max:80,spawn:{rate:0,bursts:[{time:0,count:40}]},init:{size:[.1,.1],speed:[0,0]},render:{blend:'additive'}}]};
+let graph=false;
+const start=()=>{run?.dispose();const source=structuredClone(raw);
+if(graph)source.emitters[0].graph={version:1,nodes:[],edges:[],subgraphs:{}};
+run=createRuntime({THREE,scene,camera,renderer,asset:normalizeAsset(source),quality:q.profile,backend:q.backend});
+run.frame(1/60);renderer.render(scene,camera);
+const info=run.stats();control.show(q.profile,'Particle simulation: '+info.kind.toUpperCase()+'. '+info.reason);window.result=info;
+};
+const control=mountQuality(document.querySelector('#quality'),{value:q,onChange(next){q=writeQuality(localStorage,next);start();}});
+window.withGraph=()=>{graph=true;start();};start();`;
+const server=createServer(async(req,res)=>{try{const name=req.url.slice(1);const p=name===''?html:name==='host.mjs'?host:await readFile(path.join(assets,path.normalize('/'+name)));res.writeHead(200,{'content-type':{'.mjs':'text/javascript','.js':'text/javascript','.css':'text/css'}[path.extname(name)]??'text/html'}).end(p);}catch{res.writeHead(404).end();}}).listen(0,'127.0.0.1');
+await new Promise(r=>server.once('listening',r));
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{console.log(m.type(),m.text());if(m.type()==='error')errors.push(m.text())});
+ await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.result);
+ const backend=page.getByLabel('Particle backend');
+ assert.equal(await backend.inputValue(),'auto');
+ const box=await backend.boundingBox();assert.ok(box.width>=44&&box.height>=44);
+ await backend.selectOption('cpu');assert.equal(await page.evaluate(()=>result.kind),'cpu');assert.match(await page.locator('.vfxe-note').textContent(),/CPU was requested/);
+ await backend.selectOption('gpu');assert.equal(await page.evaluate(()=>result.kind),'gpu',JSON.stringify(await page.evaluate(()=>result)));assert.equal(await page.evaluate(()=>result.readbacks),0);
+ await page.reload();await page.waitForFunction(()=>window.result);
+ assert.equal(await backend.inputValue(),'gpu');assert.equal(await page.evaluate(()=>result.kind),'gpu',JSON.stringify(await page.evaluate(()=>result)));
+ await page.evaluate(()=>withGraph());assert.equal(await page.evaluate(()=>result.kind),'cpu');
+ assert.match(await page.locator('.vfxe-note').textContent(),/particle graph/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.deepEqual(errors,[]);
+ console.log('PASS: 390x844; explicit CPU/GPU, persisted reload, real CPU fallback reason, 44px touch target; software GL.');
+}finally{await browser.close();server.close();}

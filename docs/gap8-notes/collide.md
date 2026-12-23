@@ -96,3 +96,7 @@ without three.js. Swept sphere/triangle tests, the hierarchy and the counting-so
   independent implementation, no external source copied or new dependencies.
 - Green combined regression: `node --test tests/gap8-collide*.test.mjs tests/gap8-sim*.test.mjs`:
   122 passed, 0 failed, 0 skipped, Node 24.24.0 with coordinator-prepared Three.js.
+
+## Second swarm: zero-displacement static sweep
+
+A further sweep is unnecessary if remaining particle displacement is exactly zero and no moving colliders exist. The unchanged moving-collider logic still sweeps relative motion. On 25k resting particles/20k triangles, 20 alternating runs (4 warmups) candidate checks 225,804→112,902, positions and velocities byte-identical. Median desktop 99.7→82.9 ms, noisy p95 154.6→235.8 ms; not a device FPS claim. Regression bound <120,000 fails previously; all 122 collision/simulation checks pass. G8.15 remains open.

@@ -91,8 +91,11 @@ test('the quality panel offers four levels, custom sliders and says when it was 
   const cap = root.all('select').find(s => s.attrs['aria-label'] === 'Preview frame cap');
   assert.deepEqual(cap.all('option').map(o => o.value), ['0', '30', '60']);
   cap.value = '30'; cap.fire('change'); assert.equal(sent.at(-1).frameCap, 30);
+  const backend=root.all('select').find(s=>s.attrs['aria-label']==='Particle backend');
+  assert.deepEqual(backend.all('option').map(o=>o.value),['auto','cpu','gpu']);
+  backend.value='gpu';backend.fire('change');assert.equal(sent.at(-1).backend,'gpu');
   select.value = 'custom'; select.fire('change');
-  assert.equal(sent.at(-1).profile.name, 'custom'); assert.equal(sent.at(-1).profile.particles, PROFILES.medium.particles);
+  assert.equal(sent.at(-1).profile.name, 'custom');assert.equal(sent.at(-1).backend,'gpu'); assert.equal(sent.at(-1).profile.particles, PROFILES.medium.particles);
   const particles = root.all('input').find(i => i.attrs['aria-label'] === 'Particle limit');
   particles.value = '.4'; particles.fire('change'); assert.equal(sent.at(-1).profile.particles, .4);
   select.value = 'high'; select.fire('change');

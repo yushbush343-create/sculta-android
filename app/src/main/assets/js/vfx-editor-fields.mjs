@@ -110,9 +110,12 @@ export function drawFields(root, sections, ctx) {
 
   // Drags one of a picture's dots. begin(index) -> {move(x, y), end(cancelled)} in picture units, or null.
   function dragDots(picture, begin) {
+    let active = false;
     picture.addEventListener('pointerdown', e => {
+      if (active || e.button > 0) return;
       const dot = e.target.closest('.vfxe-dot'), drag = dot && begin(Number(dot.dataset.i));
       if (!drag) return;
+      active = true;
       e.preventDefault();
       picture.setPointerCapture(e.pointerId);
       const move = ev => {
@@ -122,10 +125,11 @@ export function drawFields(root, sections, ctx) {
       };
       const end = ev => {
         if (ev.pointerId !== e.pointerId) return;
-        for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) picture.removeEventListener(n, fn);
-        drag.end(ev.type === 'pointercancel');
+        for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['lostpointercapture', end]]) picture.removeEventListener(n, fn);
+        active = false;
+        drag.end(ev.type !== 'pointerup');
       };
-      for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) picture.addEventListener(n, fn);
+      for (const [n, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['lostpointercapture', end]]) picture.addEventListener(n, fn);
     });
   }
 

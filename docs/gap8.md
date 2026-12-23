@@ -15,13 +15,13 @@ Sources and licences: `docs/gap8-sources.md`. Per-area detail, commands and gaps
 | 06 | COMPLETE | |
 | 07 | COMPLETE | |
 | 08 | COMPLETE | |
-| 09 | BLOCKED | benchmark on a real GPU |
+| 09 | BLOCKED | benchmark on a real GPU; native additive direct drawing integrated |
 | 10 | COMPLETE | |
 | 11 | COMPLETE | |
 | 12 | COMPLETE | |
 | 13 | COMPLETE | |
 | 14 | COMPLETE | |
-| 15 | BLOCKED | frame time on a phone; mesh collision at 25k is over a frame |
+| 15 | BLOCKED | frame time on a phone; dense mesh collision still over budget |
 | 16 | COMPLETE | |
 | 17 | COMPLETE | |
 | 18 | COMPLETE | |
@@ -35,8 +35,8 @@ Sources and licences: `docs/gap8-sources.md`. Per-area detail, commands and gaps
 | 26 | COMPLETE | |
 | 27 | COMPLETE | |
 | 28 | BLOCKED | phone frame times and Android background; preview cadence cap implemented |
-| 29 | BLOCKED | Roblox Studio import and actual Luau runtime; standard Lua syntax checked |
-| 30 | BLOCKED | standard Gradle APK build, pinned Rust rebuild, Tecno Spark 10 Pro, Roblox Studio |
+| 29 | BLOCKED | live Roblox Studio import/runtime; official Luau compilation checked |
+| 30 | BLOCKED | standard Gradle APK build, Tecno Spark 10 Pro, Roblox Studio |
 
 ## Test record
 `npm run check` after `./scripts/prepare-engine.sh`: see the latest commit message.
@@ -63,3 +63,17 @@ Per-area evidence is in `docs/gap8-notes/`; screenshots in `docs/gap8-evidence/`
 1. Complete APK compilation and native checks with the pinned Rust engine.
 2. Run the remaining phone-specific gates (01, 05, 09, 15, 25, 28), including thermal and frame-time measurements.
 3. Verify actual Roblox Studio package imports (29), then final integrated QA (30).
+
+## Second swarm follow-up from 829f79d
+- G8.05: recovered interrupted graph and curve pointer capture, blocked concurrent curve/timeline editing, and added keyboard focus panning and selected socket states. Desktop touch and keyboard verified; native TalkBack remains open. [Physical device checklist](gap8-notes/physical-device-checklist.md).
+- G8.09: native direct draw from transform-feedback state for eligible additive untextured billboards. No simulation readbacks in 25,000-particle Chromium render fixture; pixel mean difference <0.000069, expiry and both ping-pong buffers verified. Transparency/transmission and other blend modes fall back to existing renderer; forced context loss and recovery checked. Scrub cache now uses CPU and frees its private simulation on dispose. GPU driver and device FPS remain open.
+- G8.15: skip redundant static sweeps once remaining motion is exactly zero, retaining moving-collider sweeps. 25,000 resting particles over 20,000 triangles: checks 225,804 to 112,902, identical Float32 positions/velocities, median 99.7 to 82.9 ms (shared desktop; p95 noisy, still exceeds target).
+- G8.25: hoist ray-invariant scattering and replace four attenuation exponentials with one; avoid unchanged 3D texture uploads and repeated empty worker packets. 34 volume tests passed and nine sampled RGBA images identical; delayed example uploads 11 to 1 (160 KB less potential transfer).
+- G8.29: preserve near-adjacent curve key times; verify 40 preset desktop/mobile scripts using official Luau 0.751. Actual Studio unavailable, connector returned payment required.
+- G8.30: rebuilt pinned Rust fork `00e82449f6bc806a746f0d839e329c84250fed1c` with locked release WASM target, Rust 1.100.1; SHA-256 `861a416d416d20b38bacb713a7bfacbde32ab78c38db6d205b40ac0034f28f75`. No new external source copied.
+- Backend controls: persistent Auto/CPU/GPU preference, precise fallback reason and 44px mobile touch target; reset renderer state before capability probing to avoid deleted-program errors. Actual Chromium 390×844 CPU→GPU→reload→graph fallback passed. Auto stays conservative; native graphs remain CPU.
+- Combined volume context loss: stale GL deletion warnings reproduced and removed by dropping renderer backing resources while the old context is lost. Preserved CPU particle histories and worker fields. Paused fireball at .35s rendered 3,510 warm pixels, zero RGBA difference after restore, no GL errors. Native GPU tests verify CPU fallback, transparency fallback, two ping-pong buffers and zero simulation readbacks.
+- All seven editor pages inspected in the real Chromium accessibility tree, zero unnamed visible interactive controls; keyboard wiring passed. A concurrent full-app touch retry crashed Chromium under heavy load before sprite testing; prior touch verification and separate real imported sprite test passed. Do not confuse this with Android TalkBack.
+- 24 actual WebGL-exported Roblox ZIPs (20 default presets, three custom bakes and one imported sprite) passed CRC, report, 65 nonblank PNG decodes and exact packaged-script official Luau compilation. Imported 2×2 sheet retained all four cell colours and original record. Run `python tests/gap8-roblox-zip-audit.py --compiler /path/to/luau-compile ZIP_DIRECTORY`.
+- QA62 (manual debug, separate app ID `dev.sculta.mobile.gap8qa`): Android35 AAPT2/JDK17/D8, correct launcher/API26-34, all 410 asset bytes match, zip integrity and v2/v3 signatures/alignment pass; 8/8 JVM tests. APK 12,171,720 bytes, SHA-256 `ecf7723855785e60ac0b996906f15473ef44fd51cf61735d4c82da3fdd369d3b`. Standard Gradle 8.9 official AGP metadata fetch progressed but did not finish; manual debug APK is not an official release and lacks optional cloudflared JNI. Physical-device launch and Studio execution remain unverified.
+- Regression record: pinned-engine full run 1,753 tests, 1,735 passed, 17 Xvfb/driver skips, one pre-existing Gap 5 timed constraint-bake benchmark exceeded its threshold under concurrent load; the exact unchanged benchmark passed when rerun alone. Gap 8 focused run 397 passes, 17 driver skips; follow-up quality/cache/transport/live material checks 34/34. Chromium native renderer cases and combined context recovery were rerun after integration and passed. A fresh full final-source regression was started; do not count it as passed until complete.

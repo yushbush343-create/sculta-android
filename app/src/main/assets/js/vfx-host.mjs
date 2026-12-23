@@ -82,7 +82,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
-      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, model: view, sheets: store.sheets });
+      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, backend:choice.backend, model: view, sheets: store.sheets });
       if (old) {
         const p = runtime.player;
         p.seek(p.loop ? old.time % p.duration : Math.min(old.time, p.duration));
@@ -101,7 +101,9 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         if (pacer.paused) return;
         transport.refresh();
         runtime.frame(dt);
-        quality.show(pacer.profile);
+        const info = runtime.stats();
+        const kind = (info.kind ?? 'cpu').toUpperCase();
+        quality.show(pacer.profile, `Particle simulation: ${kind}. ${info.reason ?? 'No WebGL2 backend available.'}`);
         pacer.end();
       } catch (error) { status(error.message); stop(); }
     };
