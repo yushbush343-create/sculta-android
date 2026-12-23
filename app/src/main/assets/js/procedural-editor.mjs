@@ -1,80 +1,164 @@
-// The Procedural motion panel: parameters in, ordinary keys on the selected rig out.
+// The Procedural motion panel: a behaviour is a list of steps plus settings; baking turns it into ordinary keys on the
+// selected rig. The last bake and the behaviours saved by name belong to the project.
+import {Matrix4,Vector3} from '../vendor/three/build/three.module.js';
 import {proceduralMotion} from './procedural-motion.mjs';
 import {secondaryMotion} from './procedural-secondary.mjs';
+import {heightField} from './procedural-terrain.mjs';
+import {proceduralData} from './procedural-project.mjs';
 
-const KEY='sculta.procedural.v1';
-const PRESETS={'Start, walk, stop':'trip',Walk:'walk',Run:'run','Turn in place':'turn',Idle:'idle'};
+const step=(duration,speed=0,turn=0,gesture='')=>({duration,speed,turn,...(gesture?{gesture}:{})});
+const PRESETS={trip:['Start, walk, stop',[step(1),step(3.5,1.2),step(1.5)]],walk:['Walk',[step(6,1.2)]],run:['Run',[step(6,3.2)]],
+  turn:['Turn in place',[step(4,0,90),step(1)]],idle:['Idle',[step(6)]],greet:['Walk up and wave',[step(3,1.1),step(1),step(2.5,0,0,'wave'),step(1)]]};
+const GESTURES=[['','None'],['wave','Wave'],['nod','Nod'],['shake','Head shake'],['flinch','Flinch']];
+const TERRAIN={flat:{kind:'flat'},slope:{kind:'slope',angle:10,start:.5},stairs:{kind:'stairs',rise:.12,run:.35,start:.5},scene:{kind:'scene'}};
+
+// The scene's static meshes as ground, in the space the rig's root bone is placed in, with the character's soles at y = 0.
+export function sceneGround(root,mesh,{bones,rig}){
+  root.updateMatrixWorld(true);
+  const rootBone=bones.get(rig.bones.find(b=>!b.parentId).id),into=new Matrix4().copy((rootBone.parent??root).matrixWorld).invert(),p=new Vector3();
+  mesh.geometry.computeBoundingBox();
+  const box=mesh.geometry.boundingBox.clone().applyMatrix4(new Matrix4().multiplyMatrices(into,mesh.matrixWorld)),floor=box.min.y,list=[];
+  root.traverseVisible(m=>{
+    if(!m.isMesh||m.isSkinnedMesh||m.isInstancedMesh) return;
+    for(let a=m;a;a=a.parent) if(a.isBone||a===mesh) return; // eyes and claws ride on the character; they are not ground
+    const {position}=m.geometry.attributes,index=m.geometry.index,place=new Matrix4().multiplyMatrices(into,m.matrixWorld),flip=place.determinant()<0;
+    const count=index?index.count:position.count;
+    if(list.length+3*count>9*300000) throw Error('The scene has too many triangles for terrain.');
+    for(let i=0;i+2<count;i+=3) for(const k of flip?[0,2,1]:[0,1,2]){
+      p.fromBufferAttribute(position,index?index.getX(i+k):i+k).applyMatrix4(place);list.push(p.x,p.y-floor,p.z);
+    }
+  });
+  if(!list.length) throw Error('There is no ground in the scene: add a plain mesh under or ahead of the character.');
+  // Anything higher than half the character is overhead, not ground.
+  return heightField(list,{ceiling:.5*(box.max.y-box.min.y)});
+}
 
 export function installProceduralPanel({view,save,panel=document.querySelector('#procedural-panel')}){
   if(!panel) return;
   const body=document.createElement('div');panel.append(body);
-  const number=(name,label,value,min,max,step)=>`<label>${label}<input name="${name}" type="number" value="${value}" min="${min}" max="${max}" step="${step}"></label>`;
-  const select=(name,label,entries)=>`<label>${label}<select name="${name}">${entries.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
+  const number=(name,label,value,min,max,by)=>`<label>${label}<input name="${name}" type="number" value="${value}" min="${min}" max="${max}" step="${by}"></label>`;
+  const options=entries=>entries.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+  const select=(name,label,entries)=>`<label>${label}<select name="${name}">${options(entries)}</select></label>`;
   body.innerHTML=`
     <p class="graph-help">Select a rigged mesh. Bake writes keys on its bones and replaces their old keys. Planted feet stay put.</p>
+    <div class="graph-fields">${select('preset','Start from',[['','Choose…'],...Object.entries(PRESETS).map(([v,[t]])=>[v,t])])}</div>
+    <ol class="procedural-steps" aria-label="Behaviour steps"></ol>
+    <div class="graph-actions"><button data-do="add">Add step</button></div>
     <div class="graph-fields">
-      ${select('preset','Motion',Object.entries(PRESETS).map(([t,v])=>[v,t]))}
-      ${number('duration','Length (s)',6,1,60,.5)}
-      ${number('speed','Speed (m/s)',1.2,0,12,.1)}
-      ${number('turn','Turn (°/s)',0,-180,180,5)}
-      ${select('terrain','Ground',[['flat','Flat'],['slope','Slope 10°'],['stairs','Stairs']])}
-      ${select('gesture','Gesture',[['','None'],['wave','Wave'],['nod','Nod'],['shake','Head shake'],['flinch','Flinch']])}
+      ${select('terrain','Ground',[['flat','Flat'],['slope','Slope 10°'],['stairs','Stairs'],['scene','Scene meshes']])}
       ${number('seed','Seed',1,0,999999,1)}
       ${number('variation','Variation (0–1)',.3,0,1,.1)}
       ${number('balance','Balance (0–1)',0,0,1,.1)}
       ${select('mode','Target pose',[['','None'],['look','Look at'],['reach','Reach with selected bone'],['aim','Aim selected bone']])}
       ${number('x','Target X',0,-100,100,.1)}${number('y','Target Y',1.5,-100,100,.1)}${number('z','Target Z',2,-100,100,.1)}
     </div>
-    <div class="graph-actions"><button data-do="bake">Bake motion</button><button data-do="secondary">Trail tails and hair</button>
-    <button data-do="undo">Undo bake</button><button data-do="json">Settings as JSON</button></div>
+    <div class="graph-actions"><button data-do="bake">Bake motion</button><button data-do="undo">Undo bake</button></div>
+    <div class="graph-fields">${number('swing','Swing of loose parts',.5,.05,1,.05)}${number('gravity','Gravity on loose parts',.15,0,1,.05)}</div>
+    <div class="graph-actions"><button data-do="secondary">Trail tails and hair</button></div>
+    <div class="graph-fields"><label>Behaviour name<input name="name" maxlength="40"></label>${select('saved','Saved in this project',[])}</div>
+    <div class="graph-actions"><button data-do="keep">Save behaviour</button><button data-do="load">Load</button><button data-do="forget">Delete</button></div>
     <details><summary>Behaviour JSON</summary><textarea rows="8" aria-label="Behaviour JSON" spellcheck="false"></textarea>
-    <div class="graph-actions"><button data-do="bake-json">Bake from JSON</button></div></details>
+    <div class="graph-actions"><button data-do="json">Show settings</button><button data-do="bake-json">Bake from JSON</button></div></details>
     <output role="status"></output>`;
-  const field=name=>body.querySelector(`[name=${name}]`),text=body.querySelector('textarea'),status=body.querySelector('output'),history=new WeakMap();
-  try{text.value=localStorage.getItem(KEY)??'';}catch{/* storage is optional */}
+  const field=name=>body.querySelector(`[name=${name}]`),text=body.querySelector('textarea'),status=body.querySelector('output'),list=body.querySelector('ol'),history=new WeakMap();
+  let steps=PRESETS.trip[1].map(s=>({...s})),extra={},shown;
 
+  function drawSteps(){
+    list.replaceChildren(...steps.map((s,i)=>{
+      const row=document.createElement('li');
+      row.innerHTML=`<div class="graph-fields">${number('s-duration','Length (s)',0,.1,60,.1)}${number('s-speed','Speed (m/s)',0,0,12,.1)}${number('s-turn','Turn (°/s)',0,-180,180,5)}${select('s-gesture','Gesture',GESTURES)}</div>
+        <div class="graph-actions"><button data-step="up" ${i?'':'disabled'}>Move up</button><button data-step="remove" ${steps.length>1?'':'disabled'}>Remove</button></div>`;
+      for(const key of ['duration','speed','turn','gesture']){
+        const input=row.querySelector(`[name=s-${key}]`);input.value=s[key]??(key==='gesture'?'':0);input.setAttribute('aria-label',`Step ${i+1} ${key}`);
+        input.onchange=()=>{if(key==='gesture'){if(input.value) s.gesture=input.value;else delete s.gesture;}else s[key]=input.valueAsNumber;};
+      }
+      row.querySelector('[data-step=up]').onclick=()=>{[steps[i-1],steps[i]]=[steps[i],steps[i-1]];drawSteps();};
+      row.querySelector('[data-step=remove]').onclick=()=>{steps.splice(i,1);drawSteps();};
+      return row;
+    }));
+  }
+  // Puts settings into the form. What the form has no field for (legs, constraints, several targets …) is kept as it is.
+  function show(settings){
+    const {segments,seed=1,variation=0,balance=0,terrain,...rest}=settings;
+    steps=segments.map(s=>({...s}));extra=rest;drawSteps();
+    Object.assign(field('seed'),{value:seed});field('variation').value=variation;field('balance').value=balance;field('terrain').value=terrain?.kind??'flat';
+    if(terrain&&JSON.stringify(terrain)!==JSON.stringify(TERRAIN[terrain.kind])) extra.terrain=terrain;
+    field('mode').value='';
+    const [mode,target]=rest.look?['look',rest.look.target]:rest.reach?.length===1?['reach',rest.reach[0].target]:rest.aim?.length===1?['aim',rest.aim[0].target]:[];
+    if(mode){field('mode').value=mode;['x','y','z'].forEach((n,i)=>field(n).value=target[i]);}
+  }
+  function listSaved(data){
+    field('saved').innerHTML='';for(const b of data?.saved??[]){const o=document.createElement('option');o.value=o.textContent=b.name;field('saved').append(o);}
+  }
+  // A loaded or cleared project brings its own settings.
+  function sync(){
+    const data=view()?.procedural??null;if(data===shown) return;
+    shown=data;listSaved(data);if(data?.last) show(data.last);
+  }
+  function keep(v,change){
+    const data={version:1,saved:[],...v.procedural,...change};
+    v.procedural=shown=proceduralData(data).procedural;listSaved(v.procedural);v.hasEdits=true;save();
+  }
   function rigged(){
     const v=view(),mesh=v?.riggedMeshes.has(v.selectedObject)?v.selectedObject:v?.riggedMeshes.size===1?v.riggedMeshes.keys().next().value:null;
     if(!mesh) throw Error('Select a rigged mesh first.');
     return {v,mesh,state:v.riggedMeshes.get(mesh)};
   }
   function spec(state){
-    const n=name=>field(name).valueAsNumber,preset=field('preset').value,total=n('duration'),gesture=field('gesture').value||undefined;
-    const speed=preset==='idle'||preset==='turn'?0:preset==='run'?Math.max(n('speed'),3):n('speed'),turn=preset==='turn'?n('turn')||90:n('turn');
-    const one=(share,speed,turn)=>({duration:total*share,speed,turn,gesture});
-    const out={segments:preset==='trip'?[one(.15,0,0),one(.55,speed,turn),one(.3,0,0)]:[one(1,speed,turn)],
-      seed:n('seed'),variation:n('variation'),balance:n('balance'),terrain:field('terrain').value==='stairs'?{kind:'stairs',rise:.12,run:.35,start:.5}:{kind:field('terrain').value,angle:10,start:.5}};
+    const n=name=>field(name).valueAsNumber,kind=field('terrain').value;
+    const out={...extra,segments:steps.map(s=>({...s})),seed:n('seed'),variation:n('variation'),balance:n('balance'),terrain:extra.terrain?.kind===kind?extra.terrain:TERRAIN[kind]};
     const mode=field('mode').value,target=['x','y','z'].map(n);
-    if(mode==='look') out.look={target};
-    else if(mode) out[mode]=[{bone:state.activeBoneId,target}];
+    for(const key of ['look','reach','aim']) if(key===mode||extra[key]?.length===1||key==='look') delete out[key];
+    if(mode==='look') out.look={...extra.look,target};
+    else if(mode) out[mode]=[{bone:extra[mode]?.[0]?.bone??state?.activeBoneId,target}];
     return out;
   }
   function apply(v,state,tracks){
-    const kept=new Map(state.tracks),list=history.get(state)??[];
+    const kept=new Map(state.tracks),past=history.get(state)??[];
     state.tracks.clear();for(const t of tracks) state.tracks.set(t.objectId,t);
     try{v.seekAnimation(0);}catch(error){state.tracks.clear();for(const [id,t] of kept) state.tracks.set(id,t);throw error;}
-    list.push(kept);if(list.length>8) list.shift();history.set(state,list);
+    past.push(kept);if(past.length>8) past.shift();history.set(state,past);
     v.hasEdits=true;save();
   }
-  for(const button of body.querySelectorAll('[data-do]')) button.onclick=()=>{
-    try{
-      const {v,mesh,state}=rigged(),action=button.dataset.do;
-      if(action==='json'){text.value=JSON.stringify(spec(state),null,1);text.closest('details').open=true;status.textContent='Edit the settings, then Bake from JSON.';return;}
-      if(action==='undo'){
-        const kept=history.get(state)?.pop();if(!kept) throw Error('Nothing to undo for this rig.');
-        state.tracks.clear();for(const [id,t] of kept) state.tracks.set(id,t);
-        v.seekAnimation(0);save();status.textContent='Restored the keys from before the last bake.';return;
-      }
-      if(action==='secondary'){
-        const tracks=[...state.tracks.values()],duration=Math.max(0,...tracks.map(t=>t.keyframes.at(-1)?.time??0));
-        if(!duration) throw Error('Bake or key a motion first.');
-        const made=secondaryMotion(mesh,state.bones,state.rig,tracks,duration);
-        apply(v,state,made.tracks);status.textContent=`Trailed ${made.loose.length} loose bones over ${duration.toFixed(2)} s.`;return;
-      }
-      const settings=action==='bake-json'?JSON.parse(text.value):spec(state),made=proceduralMotion(state.rig,settings),r=made.report;
-      apply(v,state,made.tracks);
-      try{localStorage.setItem(KEY,JSON.stringify(settings,null,1));}catch{/* storage is optional */}
-      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}. Press Play in the timeline.`;
-    }catch(error){status.textContent=error.message;}
+  const actions={
+    add(){if(steps.length>=32) throw Error('A behaviour has at most 32 steps.');steps.push(step(2,1));drawSteps();},
+    json(){text.value=JSON.stringify(spec(view()?.riggedMeshes.values().next().value),null,1);status.textContent='Edit the settings, then Bake from JSON.';},
+    keep(){
+      const v=view(),name=field('name').value.trim();if(!name) throw Error('Give the behaviour a name.');
+      const others=(v.procedural?.saved??[]).filter(b=>b.name!==name);if(others.length>=16) throw Error('A project keeps at most 16 behaviours.');
+      keep(v,{saved:[...others,{name,settings:spec(v.riggedMeshes.get(v.selectedObject))}]});field('saved').value=name;status.textContent=`Saved “${name}” in the project.`;
+    },
+    load(){
+      const found=view().procedural?.saved.find(b=>b.name===field('saved').value);if(!found) throw Error('No saved behaviour to load.');
+      show(structuredClone(found.settings));field('name').value=found.name;status.textContent=`Loaded “${found.name}”.`;
+    },
+    forget(){
+      const v=view(),name=field('saved').value;if(!v.procedural?.saved.some(b=>b.name===name)) throw Error('No saved behaviour to delete.');
+      keep(v,{saved:v.procedural.saved.filter(b=>b.name!==name)});status.textContent=`Deleted “${name}”.`;
+    },
+    undo(){
+      const {v,state}=rigged(),kept=history.get(state)?.pop();if(!kept) throw Error('Nothing to undo for this rig.');
+      state.tracks.clear();for(const [id,t] of kept) state.tracks.set(id,t);
+      v.seekAnimation(0);save();status.textContent='Restored the keys from before the last bake.';
+    },
+    secondary(){
+      const {v,mesh,state}=rigged(),tracks=[...state.tracks.values()],duration=Math.max(0,...tracks.map(t=>t.keyframes.at(-1)?.time??0));
+      if(!duration) throw Error('Bake or key a motion first.');
+      const made=secondaryMotion(mesh,state.bones,state.rig,tracks,duration,{swing:field('swing').valueAsNumber,gravity:field('gravity').valueAsNumber});
+      apply(v,state,made.tracks);status.textContent=`Trailed ${made.loose.length} loose bones over ${duration.toFixed(2)} s.`;
+    },
+    bake(settings){
+      const {v,mesh,state}=rigged();settings??=spec(state);
+      const height=settings.terrain?.kind==='scene'?sceneGround(v.modelRoot,mesh,state):undefined;
+      const made=proceduralMotion(state.rig,settings,{height}),r=made.report;
+      apply(v,state,made.tracks);keep(v,{last:settings});
+      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`;
+    },
+    'bake-json'(){const settings=JSON.parse(text.value);actions.bake(settings);show(settings);}
   };
+  field('preset').onchange=()=>{const preset=PRESETS[field('preset').value];if(preset){steps=preset[1].map(s=>({...s}));drawSteps();}};
+  for(const button of body.querySelectorAll('[data-do]')) button.onclick=()=>{try{actions[button.dataset.do]();}catch(error){status.textContent=error.message;}};
+  for(const event of ['pointerdown','focusin']) panel.addEventListener(event,sync,true);
+  panel.addEventListener('toggle',sync);
+  drawSteps();
 }
