@@ -66,3 +66,13 @@ test('capture live selected rig/pose/animation snapshots without mutating native
  assert.throws(()=>captureMotionFromRigState(state,{kind:'animation',name:'Empty'}),/tracks/);
  assert.throws(()=>captureMotionFromViewport({...view,animationPlaying:true},{kind:'pose',name:'Playing'}),/pause/i);
 });
+test('native marker authoring, capture and application preserve timed event names without dispatch',async()=>{
+ const {validateMotionEvents,setMotionEvents,captureMotionFromRigState,applyMotionToRigState}=await import('../app/src/main/assets/js/asset-library-motion.mjs');
+ const target=rig(),state={rig:target,bones:new Map(target.bones.map(b=>[b.id,{}])),tracks:new Map([['arm',track]])};
+ setMotionEvents(state,[{time:.7,name:'Footstep'},{time:.15,name:'Signal'}]);
+ const asset=captureMotionFromRigState(state,{kind:'animation',name:'Eventful'});
+ assert.deepEqual(asset.events,[{time:.15,name:'Signal'},{time:.7,name:'Footstep'}]);
+ state.events=[];applyMotionToRigState(JSON.parse(JSON.stringify(asset)),state);assert.deepEqual(state.events,asset.events);
+ assert.throws(()=>setMotionEvents(state,[{time:1.2,name:'Late'}]),/outside/i);assert.deepEqual(state.events,asset.events);
+ assert.throws(()=>validateMotionEvents([{time:.2,name:''}],1));assert.throws(()=>validateMotionEvents([{time:NaN,name:'Bad'}],1));
+});

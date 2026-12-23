@@ -35,7 +35,7 @@ try{
   // Corrupt the existing physical IndexedDB payload and prove read fails,
   // then restore exact content from an identical verified package revision.
   function corrupt(mode){return new Promise((resolve,reject)=>{
-   const r=indexedDB.open('gap12-browser-test',5);
+   const r=indexedDB.open('gap12-browser-test',6);
    r.onsuccess=()=>{const db=r.result,tx=db.transaction('blobs','readwrite'),s=tx.objectStore('blobs');
     if(mode==='delete')s.delete(hash);else s.put({hash,size:4,data:Uint8Array.of(9,9,9,9).buffer},hash);
     tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};
@@ -80,7 +80,7 @@ try{
   const exactReload=(await compactReload.getBlob(compressHash)).every(x=>x===7);
   // Inject an unreferenced physical cache blob, then dry-run and explicit GC.
   const orphan=Uint8Array.of(7,8,9),orphanHash=await hashBytes(orphan);
-  await new Promise((resolve,reject)=>{const r=indexedDB.open('gap12-compact-test',5);r.onsuccess=()=>{const db=r.result,tx=db.transaction('blobs','readwrite');tx.objectStore('blobs').put({hash:orphanHash,size:3,data:orphan.buffer},orphanHash);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};r.onerror=reject;});
+  await new Promise((resolve,reject)=>{const r=indexedDB.open('gap12-compact-test',6);r.onsuccess=()=>{const db=r.result,tx=db.transaction('blobs','readwrite');tx.objectStore('blobs').put({hash:orphanHash,size:3,data:orphan.buffer},orphanHash);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};r.onerror=reject;});
   const gcDry=await compactReload.garbageCollect(),orphanStill=(await compactReload.getBlob(orphanHash))?.length===3;
   const gc=await compactReload.garbageCollect({dryRun:false}),orphanGone=(await compactReload.getBlob(orphanHash))===null;
   const retained=(await compactReload.getBlob(compressHash)).length===10000,usageAfterGC=await compactReload.usage();compactReload.close();

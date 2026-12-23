@@ -149,3 +149,12 @@ test('duplicate revision entries and malformed duplicate dependency roles reject
  await assert.rejects(lib.importRevisions([{manifest:a,blobs:bytes},{manifest:a,blobs:bytes}]),/duplicate/i);
  assert.equal(await lib.getAsset(a.assetId),null);
 });
+test('catalogue shows bounded provenance and license from head or pinned manifest without exposing nested metadata',async()=>{
+ const lib=createMemoryAssetLibrary(),a=await make({license:'CC-BY-4.0',provenance:{source:'Original source',internal:{notes:'not catalogue'}}});
+ await lib.saveRevision(a,bytes);await lib.pinRevision(a.assetId,a.revisionId);
+ const b=await make({parentRevisionId:a.revisionId,license:'CC0-1.0',provenance:{source:'x'.repeat(2000),other:'not catalogue'}});
+ await lib.saveRevision(b,bytes);
+ const row=(await lib.list()).items[0];assert.equal(row.license,'CC0-1.0');assert.equal(row.provenanceSource.length,1000);
+ assert.equal(row.pinnedLicense,'CC-BY-4.0');assert.equal(row.pinnedProvenanceSource,'Original source');
+ assert.equal(row.provenance,undefined);assert.deepEqual((await lib.getRevision(b.revisionId)).provenance,b.provenance);
+});

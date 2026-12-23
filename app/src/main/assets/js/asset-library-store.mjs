@@ -15,7 +15,7 @@ function indexKeySum(index){
 const req=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error??Error('Asset index request failed.'));});
 async function openDatabase(factory,name){
  check(factory,'IndexedDB not available.');
- const r=factory.open(name,5);
+ const r=factory.open(name,6);
  r.onupgradeneeded=event=>{
   for(const key of STORE_NAMES)if(!r.result.objectStoreNames.contains(key))r.result.createObjectStore(key);
   const revisions=r.transaction.objectStore('revisions');
@@ -33,13 +33,15 @@ async function openDatabase(factory,name){
     for(const [index,d]of (manifest.dependencies??[]).entries())edges.put({assetId:manifest.assetId,revisionId:manifest.revisionId,dependency:d},manifest.revisionId+':'+index);
     cursor.continue();
    };
+  }
+  if(event.oldVersion>0&&event.oldVersion<6){
    const assets=r.transaction.objectStore('assets'),ar=assets.openCursor();
    ar.onsuccess=()=>{const cursor=ar.result;if(!cursor)return;const asset=cursor.value;
     const head=revisions.get(asset.headRevisionId);
     head.onsuccess=()=>{
-     asset.payloadRoles=head.result?.blobs?.map(b=>b.role)??[];
-     if(asset.pinnedRevisionId){const pinned=revisions.get(asset.pinnedRevisionId);pinned.onsuccess=()=>{asset.pinnedPayloadRoles=pinned.result?.blobs?.map(b=>b.role)??[];cursor.update(asset);cursor.continue();};}
-     else{asset.pinnedPayloadRoles=[];cursor.update(asset);cursor.continue();}
+     asset.payloadRoles=head.result?.blobs?.map(b=>b.role)??[];headSummary(asset,head.result);
+     if(asset.pinnedRevisionId){const pinned=revisions.get(asset.pinnedRevisionId);pinned.onsuccess=()=>{asset.pinnedPayloadRoles=pinned.result?.blobs?.map(b=>b.role)??[];pinnedSummary(asset,pinned.result);cursor.update(asset);cursor.continue();};}
+     else{asset.pinnedPayloadRoles=[];pinnedSummary(asset,null);cursor.update(asset);cursor.continue();}
     };
    };
   }
@@ -47,6 +49,18 @@ async function openDatabase(factory,name){
  };
  return new Promise((resolve,reject)=>{r.onsuccess=()=>{const db=r.result;db.onversionchange=()=>db.close();resolve(db);};r.onerror=()=>reject(r.error??Error('Asset index could not open.'));r.onblocked=()=>reject(Error('Close the other asset-library tab and retry.'));});
 }
+const sourceSummary=manifest=>{
+ const source=manifest?.provenance?.source;
+ if(typeof source!=='string')return '';
+ // Catalogue display is text only. Strip control characters and URL
+ // credentials/query/fragment before projecting provenance to list rows.
+ const text=source.replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+ try{const u=new URL(text);if(['http:','https:'].includes(u.protocol)){u.username='';u.password='';u.search='';u.hash='';return u.toString().slice(0,1000);}}
+ catch{}
+ return text.slice(0,1000);
+};
+function headSummary(asset,manifest){asset.license=manifest?.license??'unknown';asset.provenanceSource=sourceSummary(manifest);}
+function pinnedSummary(asset,manifest){asset.pinnedLicense=manifest?.license??null;asset.pinnedProvenanceSource=sourceSummary(manifest);}
 function nativeAdapter(db){
  return {close:()=>db.close(),async transaction(names,mode,action){
   const tx=db.transaction(names,mode),done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error??Error('Asset write transaction aborted.'));tx.onerror=()=>{};});
@@ -91,7 +105,7 @@ function sameRecord(a,b){
 }
 function logical(manifest,prior){
  const {assetId,revisionId,name,kind,description,tags,collection,createdAt}=manifest;
- return {assetId,headRevisionId:revisionId,name,kind,description,tags:[...tags],collection,favorite:!!prior?.favorite,updatedAt:createdAt,pinnedRevisionId:prior?.pinnedRevisionId??null,pinnedPayloadRoles:[...(prior?.pinnedPayloadRoles??[])],payloadRoles:manifest.blobs.map(b=>b.role),bytes:[...new Map(manifest.blobs.map(b=>[b.hash,b.size])).values()].reduce((n,v)=>n+v,0),thumbnailHash:manifest.blobs.find(b=>b.role==='thumbnail')?.hash??null};
+ return {assetId,headRevisionId:revisionId,name,kind,description,tags:[...tags],collection,favorite:!!prior?.favorite,updatedAt:createdAt,pinnedRevisionId:prior?.pinnedRevisionId??null,pinnedPayloadRoles:[...(prior?.pinnedPayloadRoles??[])],pinnedLicense:prior?.pinnedLicense??null,pinnedProvenanceSource:prior?.pinnedProvenanceSource??'',license:manifest.license,provenanceSource:sourceSummary(manifest),payloadRoles:manifest.blobs.map(b=>b.role),bytes:[...new Map(manifest.blobs.map(b=>[b.hash,b.size])).values()].reduce((n,v)=>n+v,0),thumbnailHash:manifest.blobs.find(b=>b.role==='thumbnail')?.hash??null};
 }
 async function prepare(manifest,blobs){
  const verified=await verifyRevision(manifest),provided=new Map(),expected=new Map(verified.blobs.map(b=>[b.hash,b]));
@@ -226,9 +240,9 @@ function library(adapter,initialQuota){
  async function pinRevision(id,revisionId){
   return transaction(['assets','revisions','settings'],'readwrite',async ({assets,revisions,settings})=>{
    const asset=await assets.get(id);check(asset,'Asset not found.');
-   let roles=[];
-   if(revisionId!==null){const revision=await revisions.get(revisionId);check(revision&&revision.assetId===id,'Pinned revision missing or belongs to another asset.');roles=revision.blobs.map(b=>b.role);}
-   if(asset.pinnedRevisionId!==revisionId){asset.pinnedRevisionId=revisionId;asset.pinnedPayloadRoles=roles;await assets.put(asset,id);await bumpCatalogue(settings);}return asset;
+   let roles=[],revision=null;
+   if(revisionId!==null){revision=await revisions.get(revisionId);check(revision&&revision.assetId===id,'Pinned revision missing or belongs to another asset.');roles=revision.blobs.map(b=>b.role);}
+   if(asset.pinnedRevisionId!==revisionId){asset.pinnedRevisionId=revisionId;asset.pinnedPayloadRoles=roles;pinnedSummary(asset,revision);await assets.put(asset,id);await bumpCatalogue(settings);}return asset;
   });
  }
  async function reverseDependencies(assetId,revisionId){

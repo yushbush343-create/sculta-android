@@ -1,3 +1,4 @@
+import {mountMotionEvents} from './asset-library-motion-events.mjs';
 import {createAssetHost} from './asset-library-host.mjs';
 import {mountAssetLibrary} from './asset-library-editor.mjs';
 import {captureAssembly} from './asset-assembly.mjs';
@@ -78,7 +79,7 @@ const toast = el('toast');
 let engine = null;
 let session = null;
 let viewport = null;
-let completeLibrary=null, assetHost=null, pendingAssetRelink=null;
+let completeLibrary=null, assetHost=null, pendingAssetRelink=null, motionEventsPanel=null;
 let viewportLoadError = null;
 let previewUrl = null;
 let toastTimer = null;
@@ -441,6 +442,7 @@ function renderRigPanel() {
     : [new Option('No bones','')]));
   if(state.isRigged) el('rig-bone').value=selected;
   refreshCharacter(viewport);
+  motionEventsPanel?.refresh();
 }
 
 let listedClips;
@@ -2101,9 +2103,10 @@ bindVessel(()=>viewport,createBase);
 bindLandscape(()=>viewport,createBase);
 bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
+motionEventsPanel=mountMotionEvents(el('rig-motion-events-root'),{getState:()=>viewport?.riggedMeshes.get(viewport.selectedObject),playhead:()=>viewport?.animationCurrentTime??0,onChange:()=>{if(viewport){viewport.hasEdits=true;scheduleCheckpoint();}}});
 assetHost=createAssetHost({
  captureMotion:async(kind,name)=>{const {captureMotionFromViewport}=await import('./asset-library-motion.mjs');return captureMotionFromViewport(viewport,{kind,name});},
- restoreMotion:async(motion,options)=>{const {applyMotionToRigState}=await import('./asset-library-motion.mjs');const view=viewport,mesh=view?.selectedObject,state=view?.riggedMeshes.get(mesh);if(!state||view.animationPlaying||view.componentMode!=='object'||view.weights||view.sculptStroke)throw Error('Select an editable rig in Object mode and pause playback.');if(!confirm('Apply '+motion.name+' to the selected rig? The current matching '+(motion.kind==='pose'?'pose':'keyed tracks')+' will be replaced.'))return false;const backup=await snapshotProject(true);await saveCheckpoint(backup,()=>view===viewport&&mesh===view.selectedObject);if(view!==viewport||mesh!==view.selectedObject||state!==view.riggedMeshes.get(mesh))throw Error('Rig selection changed. Retry.');const result=applyMotionToRigState(motion,state,options);if(motion.kind==='animation')view.applyAnimationPose(0);else view.updateRigPose(mesh,state);view.hasEdits=true;view.onAnimationChange(view.describeAnimation());view.onEditChange(view.describeEditState());scheduleCheckpoint();return result;},
+ restoreMotion:async(motion,options)=>{const {applyMotionToRigState}=await import('./asset-library-motion.mjs');const view=viewport,mesh=view?.selectedObject,state=view?.riggedMeshes.get(mesh);if(!state||view.animationPlaying||view.componentMode!=='object'||view.weights||view.sculptStroke)throw Error('Select an editable rig in Object mode and pause playback.');if(!confirm('Apply '+motion.name+' to the selected rig? The current matching '+(motion.kind==='pose'?'pose':'keyed tracks')+' will be replaced.'))return false;const backup=await snapshotProject(true);await saveCheckpoint(backup,()=>view===viewport&&mesh===view.selectedObject);if(view!==viewport||mesh!==view.selectedObject||state!==view.riggedMeshes.get(mesh))throw Error('Rig selection changed. Retry.');const result=applyMotionToRigState(motion,state,options);if(motion.kind==='animation')view.applyAnimationPose(0);else view.updateRigPose(mesh,state);view.hasEdits=true;view.onAnimationChange(view.describeAnimation());view.onEditChange(view.describeEditState());motionEventsPanel?.refresh();scheduleCheckpoint();return result;},
 
  snapshot:async()=>{if(!viewport?.modelRoot||viewport.sculptStroke||viewport.paint?.drawing||viewport.weights||viewport.animationPlaying)throw Error('Open a scene in Object mode and pause editing/playback.');return snapshotProject(true);},
  thumbnail:async()=>{const source=viewport?.canvas;if(!source)return null;const canvas=document.createElement('canvas');canvas.width=224;canvas.height=224;const data=await viewport.exportPngBytes();const image=await createImageBitmap(new Blob([data],{type:'image/png'}));try{const ctx=canvas.getContext('2d');const f=Math.min(224/image.width,224/image.height);ctx.fillStyle='#182329';ctx.fillRect(0,0,224,224);ctx.drawImage(image,(224-image.width*f)/2,(224-image.height*f)/2,image.width*f,image.height*f);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{image.close();}},

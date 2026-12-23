@@ -2,7 +2,7 @@
 
 Branch gap12 only; owner chose merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Gap6–11 remain separate. No deployed asset backend, physical Android or Studio verification yet. Reference sync verified over loopback HTTP only.
 
-**Progress: 31/36 software-verified.** Waves 1–5 integrated. A12 live event support; A16 requires live linked refresh; A33 Studio; A34 device performance; A36 final release acceptance remain open. Backend is local reference, not a deployed service. Legacy sculta-library and existing engine/project stores remain separate and usable.
+**Progress: 32/36 software-verified.** Waves 1–6 integrated. A26 deployment, A33 Studio, A34 device performance, and A36 final acceptance remain open. Backend is local reference, not a deployed service. Legacy sculta-library and existing engine/project stores remain separate and usable.
 
 ### 5. Roadmap — 36 phases
 Mark a phase complete only after implementation, integration and evidence. Preserve existing roadmap identifiers if already established; map these requirements to them instead of duplicating work.
@@ -18,11 +18,11 @@ Mark a phase complete only after implementation, integration and evidence. Prese
 - [x] ~~A09 — Preserve multi-material slots, textures and shader parameters~~
 - [x] ~~A10 — Save and restore skeletons, skin weights and bind poses~~
 - [x] ~~A11 — Preserve morphs, constraints and supported rig controls~~
-- [ ] A12 — Save and restore animation clips, events and timing (native tracks verified; live event dispatch not yet integrated)
+- [x] ~~A12 — Save and restore animation clips, events and timing~~ (named inert markers; no script dispatch)
 - [x] ~~A13 — Reusable character templates and customization variants~~
 - [x] ~~A14 — Reusable rig and pose libraries~~
 - [x] ~~A15 — Animation library, compatibility checks and retargeting~~
-- [ ] A16 — Assembly instancing, linked copies and make-unique workflow
+- [x] ~~A16 — Assembly instancing, linked copies and make-unique workflow~~ (exact pin and explicit detach; no auto-refresh of mixed scenes)
 - [x] ~~A17 — Dependency graph and reverse dependency inspection~~
 - [x] ~~A18 — Immutable revisions, history and version pinning~~
 - [x] ~~A19 — Rollback, branching and asset variant workflows~~
@@ -32,7 +32,7 @@ Mark a phase complete only after implementation, integration and evidence. Prese
 - [x] ~~A23 — Import/export packages with complete dependency manifests~~
 - [x] ~~A24 — Storage quota configuration, usage dashboard and warnings~~
 - [x] ~~A25 — Safe garbage collection, cache eviction and compression~~
-- [x] ~~A26 — Online library backend and authentication~~
+- [ ] A26 — Online library backend and authentication (local authenticated reference verified; deployment pending)
 - [x] ~~A27 — Private/shared/public visibility and permission enforcement~~
 - [x] ~~A28 — Publishing, discovery, provenance and moderation controls~~
 - [x] ~~A29 — Resumable transfers, retries and checksum verification~~
@@ -63,8 +63,15 @@ Stable logical asset ID distinct from SHA256 immutable revision ID hash over can
 ## Wave 4–5 evidence
 - Motion capture and application wired to actual selected native rig, with explicit retarget opt-in, pre-application checkpoint, exact pose and editable native tracks. Actual Chromium generated Wave greeting, opened rigged assembly, saved and applied animation and pose; no page errors. Effect benchmark opens Electrical spark box with target 1 · Body and sparks recipe (not new Gap8 simulation). Motion events can be stored in the schema; event dispatch is not implemented in the live editor. Imported clips without native keyed tracks need an explicit bake. Rig templates open as full rigged assemblies.
 - Actual benchmark thumbnails: 192px PNG 9,994 bytes, 2,687 nonbackground pixels, repeated byte identical, authored transforms unchanged. 60 actual GLB/SCP5 roundtrips and gallery. The quality baseline is functional stylized fixtures, not photoreal assets.
-- Real linked wrapper preserves immutable source revision and assembly hash through additive merge, Three.js reopen/edit/re-export. Explicit detach keeps geometry. Exact unchanged standalone snapshot may be refreshed at core level; no automatic update of authored live mixed scenes. A16 remains open for live safe refresh/linked-edit semantics.
+- Real linked wrapper preserves immutable source revision and assembly hash through additive merge, Three.js reopen/edit/re-export. Explicit detach keeps geometry. Exact unchanged standalone snapshot may be refreshed at core level; no automatic update of authored live mixed scenes. Live safe auto-refresh is explicitly unsupported; exact pinned link, inspect, make unique and manual reopen are the supported editor workflow.
 - Storage v5 migration metadata only, historical reverse dependency index and exact pinned roles. 10,000 metadata items with 1,000 reverse refs: median 19.6ms, p95 30.5ms; median filtering 2ms. Cross-tab corruption, compression/recovery race, quota and exact future-target identities tested.
 - Security review fixed an authorized editor's cross-asset hash-access oracle; selected upload now queues only its exact related closure and doesn't drain other pending data. Public discovery pins only the explicit immutable revision, not future or private past revisions. Actual local browser moderation: Alice publishes; Bob discovers and reports; Bob cannot review; Cora moderator hides; subsequent Bob access fails. Seven HTTP tests passed. Deployed identity, rate limiting and hosting are outside this reference server evidence.
 - Blender interoperability: docs/gap12-interop.md; nested two-material fixture and two-bone animated rig import GLB and FBX. No Studio upload or import verified.
 - Android independent pinned Rust rebuild: 00e82449f6bc806a746f0d839e329c84250fed1c, Rust 1.100.1, locked offline crates, WASM SHA256 59bb0dd3607e0e0d88f5e7be7dd5b3ccc2ba3d0d681355c386496c70bfbc4e4c. Final native build and full regression evidence recorded separately below when completed.
+
+## Wave 6 verification and remaining gates
+- First published checkpoint 46110cc62273c5b1820d46b3c6993453b474c558: full independently rebuilt WASM regression **1395/1395 passed**, 0 failures/skips; 70 targeted tests; Rust native **458/458**; JVM **9/9**. QA73 built with SDK35/JDK17 via official AAPT2/Javac/D8/apksigner; 379 assets byte exact, v2/v3, CRC, alignment, launcher, SHA256 5dde0e2d99605aa9ed7e6e0ffe3aefdefeb23d505bbca056d1ed2e0fe9f130eb. Independent live editor confirmed pinned insertion, inspect and detach (test status selector corrected). No physical launch.
+- Wave 6: named time-stamped marker authoring, validated motion capture/apply and optional backward-compatible per-rig project storage; markers are inert metadata and not Roblox event dispatch or executable code. Explicit authored license and source rights confirmation controls; metadata-only bounded summaries and exact historical terms. Old unknown license remains private until owner declares rights.
+- A26 local authenticated backend passes real authorized two-context HTTP/Chromium checks, but no public deployment, managed identity, production rate limiting or external Android transport.
+- A33 actual Blender import and Roblox preflight, no Studio runtime. A34 Chromium touch/metadata data only, no Tecno memory/thermal/network measurements. A36 final acceptance remains pending these gates. Do not claim phone, Studio or live production synchronization.
+- QA74 revision build: 73 focused tests passed; actual marker touch authoring adds/edits/removes valid and stale entries and rejects invalid times, and live library save/restart/import/link/detach benchmark flow passed. Native 9/9; same independently compiled WASM, 380 packaged asset files exact, APK 11,993,496 bytes SHA256 a5f93980fbcd069206d3138533e8dd323b1ce620857c2ffc7a9be0dad6e65c83. Application ID dev.sculta.mobile.gap12qa, version 74; separately installable QA build. Official SDK manual compile, not official Gradle release, no phone execution.

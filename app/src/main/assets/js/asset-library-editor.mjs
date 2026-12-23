@@ -100,6 +100,16 @@ export function mountAssetLibrary(root,options){
  const busyButtons=new Set();
  const action=(label,fn,p={})=>{const b=btn(label,async()=>{if(mutation||disposed)return;mutation=true;for(const x of busyButtons)x.disabled=true;
   try{await fn();}catch(error){say(describeError(error),true);}finally{mutation=false;for(const x of busyButtons)x.disabled=false;}},p);busyButtons.add(b);return b;};
+ function licenseFields(prefix,{existing=false}={}){
+  const license=h('input',{type:'text','aria-label':prefix+' license',placeholder:existing?'Leave unchanged':'Unknown (private until specified)',maxlength:256});
+  const source=h('textarea',{'aria-label':prefix+' provenance',placeholder:'Source, copyright holder, credit or origin',maxlength:1000,rows:2});
+  const consent=h('input',{type:'checkbox','aria-label':prefix+' rights confirmation'});
+  return {reset(){license.value='';source.value='';consent.checked=false;},controls:[h('p',{textContent:'Set a license only if you own the rights or have permission. A license is not automatically assigned.'}),h('label',{},h('span',{textContent:'License (exact identifier or terms)'}),license),h('label',{},h('span',{textContent:'Provenance / source credit'}),source),h('label',{className:'al-check'},consent,'I have the rights to assign these terms.')],read(){
+   const terms=license.value.trim(),origin=source.value.trim();if(terms&&(!consent.checked||!origin))throw Error('Confirm the rights and provide provenance before assigning a license.');
+   if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(terms+origin))throw Error('License and provenance must be plain text.');
+   return {...(terms?{license:terms}:existing?{}:{license:'unknown'}),...(origin?{provenance:{source:origin}}:existing?{}:{provenance:{}})};
+  }};
+ }
  function releaseUrls(){for(const src of urls)revokeSrc(src);urls.clear();}
  function available(){return !disposed&&(!container||container.open);}
  function cancel(){queryJob?.abort();queryJob=null;thumbJob?.abort();thumbJob=null;detailJob?.abort();detailJob=null;clearTimeout(timer);}
@@ -199,6 +209,10 @@ export function mountAssetLibrary(root,options){
   if(updateMetadata){
    const name=h('input',{type:'text',value:nameOf(item),'aria-label':'Asset title',maxlength:120}),cat=h('input',{type:'text',value:collectionOf(item),'aria-label':'Asset collection',maxlength:80}),tags=h('input',{type:'text',value:tagsOf(item).join(', '),'aria-label':'Asset tags'});
    detail.append(h('label',{},h('span',{textContent:'Title'}),name),h('label',{},h('span',{textContent:'Collection'}),cat),h('label',{},h('span',{textContent:'Tags, comma separated'}),tags),action('Apply metadata',async()=>{if(!name.value.trim())throw Error('Asset name required.');await updateMetadata(item,{name:name.value.trim(),collection:cat.value.trim(),tags:splitTags(tags.value)});await refresh();say('Metadata updated.');}));
+  }
+  if(updateMetadata){
+   const rights=licenseFields('Revision',{existing:true});
+   detail.append(h('details',{className:'al-relink'},h('summary',{textContent:'License and provenance'}),h('p',{textContent:'Current license: '+String(item.license??'See revision manifest.')}),h('p',{textContent:'Current source: '+String(item.provenanceSource??'See revision manifest.')}),h('p',{textContent:'Additional terms change only a new revision. Blank fields keep existing metadata.'}),...rights.controls,action('Set license and provenance',async()=>{const changes=rights.read();if(!Object.keys(changes).length)throw Error('Enter a license or source credit.');if(!win.confirm('Save these license or provenance details as a new immutable revision? Previous terms remain in revision history.'))return;const changed=await updateMetadata(item,changes);if(changed)selected=changed;await refresh();say('License and provenance saved in a new revision.');})));
   }
   const report=h('div',{className:'al-report','aria-live':'polite'});
   if(addDependency){
@@ -321,11 +335,13 @@ export function mountAssetLibrary(root,options){
   const type=h('select',{'aria-label':'Save asset type'},...['assembly','character','environment','prop'].map(k=>h('option',{value:k,textContent:k})));
   const cat=h('input',{type:'text',placeholder:'Collection','aria-label':'New asset collection'});
   const tags=h('input',{type:'text',placeholder:'Tags, comma separated','aria-label':'New asset tags'});
-  saveForm.push(h('details',{className:'al-save'},h('summary',{textContent:'Save complete current scene'}),h('label',{},h('span',{textContent:'Asset name'}),name),h('label',{},h('span',{textContent:'Asset type'}),type),h('label',{},h('span',{textContent:'Collection'}),cat),h('label',{},h('span',{textContent:'Tags'}),tags),action('Save asset',async()=>{if(!name.value.trim())throw Error('Enter an asset name.');const result=await save({name:name.value.trim(),kind:type.value,collection:cat.value.trim(),tags:splitTags(tags.value)});offset=0;search.value='';kind.value='';collection.value='';tag.value='';favorite.checked=false;selected=result??null;await refresh();say('Asset saved.');})));
+  const rights=licenseFields('New asset');
+  saveForm.push(h('details',{className:'al-save'},h('summary',{textContent:'Save complete current scene'}),h('label',{},h('span',{textContent:'Asset name'}),name),h('label',{},h('span',{textContent:'Asset type'}),type),h('label',{},h('span',{textContent:'Collection'}),cat),h('label',{},h('span',{textContent:'Tags'}),tags),...rights.controls,action('Save asset',async()=>{if(!name.value.trim())throw Error('Enter an asset name.');const result=await save({name:name.value.trim(),kind:type.value,collection:cat.value.trim(),tags:splitTags(tags.value),...rights.read()});rights.reset();offset=0;search.value='';kind.value='';collection.value='';tag.value='';favorite.checked=false;selected=result??null;await refresh();say('Asset saved.');})));
  }
  if(saveMotion){
   const motionName=h('input',{type:'text',placeholder:'Motion asset name','aria-label':'Motion asset name',maxlength:120}),motionKind=h('select',{'aria-label':'Motion capture kind'},h('option',{value:'pose',textContent:'Current rig pose'}),h('option',{value:'animation',textContent:'Selected rig animation'}),h('option',{value:'rig',textContent:'Reusable rigged assembly'}));
-  saveForm.push(h('details',{className:'al-save'},h('summary',{textContent:'Capture rig, pose or animation'}),h('p',{textContent:'Select a source rig in the scene. The saved motion retains its source rig identity and timing.'}),h('label',{},h('span',{textContent:'Motion asset name'}),motionName),motionKind,action('Capture selected rig motion',async()=>{const name=motionName.value.trim();if(!name)throw Error('Motion asset name required.');const result=await saveMotion(motionKind.value,name);offset=0;search.value='';kind.value='';collection.value='';tag.value='';favorite.checked=false;selected=result??null;await refresh();say('Rig or motion asset saved.');})));
+  const rights=licenseFields('Motion');
+  saveForm.push(h('details',{className:'al-save'},h('summary',{textContent:'Capture rig, pose or animation'}),h('p',{textContent:'Select a source rig in the scene. The saved motion retains its source rig identity and timing.'}),h('label',{},h('span',{textContent:'Motion asset name'}),motionName),motionKind,...rights.controls,action('Capture selected rig motion',async()=>{const name=motionName.value.trim();if(!name)throw Error('Motion asset name required.');const result=await saveMotion(motionKind.value,name,rights.read());rights.reset();offset=0;search.value='';kind.value='';collection.value='';tag.value='';favorite.checked=false;selected=result??null;await refresh();say('Rig or motion asset saved.');})));
  }
  if(currentLinks||makeCurrentLinksUnique){
   const linkReport=h('div',{className:'al-report','aria-live':'polite'});

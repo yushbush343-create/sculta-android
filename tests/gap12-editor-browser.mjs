@@ -24,7 +24,7 @@ window.editor=mountAssetLibrary(document.querySelector('#app'),{
  currentLinks:()=>linked,
  makeCurrentLinksUnique:()=>{linkChanges++;linked=[];return true;},
  addDependency:async(item,entry)=>{const old=await store.getRevision(item.headRevisionId);const dep=await store.getRevision(entry.revisionId);if(!dep||dep.assetId!==entry.assetId)throw Error('Wrong dependency revision');const next=await createRevision({...old,parentRevisionId:old.revisionId,dependencies:[...old.dependencies,entry],createdAt:new Date(Date.now()+1000).toISOString()});return (await store.saveRevision(next,new Map(),{expectedHead:old.revisionId})).asset;},
- updateMetadata:(item,b)=>store.updateAssetMetadata(item.assetId,b),history:item=>store.listRevisions(item.assetId),dependencies:async item=>({missing:[],manifests:[await store.getRevision(item.headRevisionId)]}),verify:async()=>({present:[hash],missing:[]}),recover:async()=>({present:[hash],recovered:[],missing:[]}),usage:()=>store.usage(),setQuota:n=>store.setQuota(n),exportPackage:item=>exported.push(item.assetId)
+ updateMetadata:async(item,b)=>{if('favorite'in b)return store.updateAssetMetadata(item.assetId,b);const old=await store.getRevision(item.headRevisionId);const next=await createRevision({...old,...b,parentRevisionId:old.revisionId,createdAt:new Date(Date.now()+2000).toISOString()});return(await store.saveRevision(next,new Map(),{expectedHead:old.revisionId})).asset;},history:item=>store.listRevisions(item.assetId),dependencies:async item=>({missing:[],manifests:[await store.getRevision(item.headRevisionId)]}),verify:async()=>({present:[hash],missing:[]}),recover:async()=>({present:[hash],recovered:[],missing:[]}),usage:()=>store.usage(),setQuota:n=>store.setQuota(n),exportPackage:item=>exported.push(item.assetId)
 });
 </script>`;
 const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');if(url.pathname==='/'){res.setHeader('content-type','text/html');res.end(html);return;}const path=resolve(root,'.'+url.pathname);if(!path.startsWith(root+'/'))throw Error();res.setHeader('content-type',extname(path)==='.css'?'text/css':'text/javascript');res.end(await readFile(path));}catch{res.writeHead(404);res.end();}});
@@ -60,11 +60,20 @@ try{
  await button('Add pinned dependency').tap();await page.waitForFunction(()=>document.querySelector('.al-editor>.al-status')?.textContent.includes('Pinned dependency added'));
  const saved=await page.evaluate(async()=>store.getRevision((await store.getAsset('asset-20')).headRevisionId));
  assert.equal(saved.parentRevisionId,linkedRevision);assert.deepEqual(saved.dependencies,[{assetId:'asset-21',revisionId:dependencyRevision,role:'assembly'}]);
+ await page.getByText('License and provenance',{exact:true}).tap();
+ await page.getByLabel('Revision license').fill('CC-BY-4.0');
+ await button('Set license and provenance').tap();await page.waitForFunction(()=>document.querySelector('.al-editor>.al-status')?.textContent.includes('Confirm the rights'));
+ await page.getByLabel('Revision provenance').fill('Fixture creator original work');
+ await page.getByLabel('Revision rights confirmation').check();
+ await button('Set license and provenance').tap();await page.waitForFunction(()=>document.querySelector('.al-editor>.al-status')?.textContent.includes('License and provenance saved'));
+ const licensed=await page.evaluate(async()=>store.getRevision((await store.getAsset('asset-20')).headRevisionId));
+ assert.equal(licensed.parentRevisionId,saved.revisionId);assert.equal(licensed.license,'CC-BY-4.0');assert.equal(licensed.provenance.source,'Fixture creator original work');
 
- await button('Revision history').tap();await page.waitForFunction(()=>document.querySelector('.al-report')?.textContent.includes('Current revision'));
- await button('Inspect dependencies').tap();await page.waitForFunction(()=>document.querySelector('.al-report')?.textContent.includes('missing · 0'));
- await button('Check integrity').tap();await page.waitForFunction(()=>document.querySelector('.al-report')?.textContent.includes('present · 1'));
- await button('Check local recovery').tap();await page.waitForFunction(()=>document.querySelector('.al-report')?.textContent.includes('recovered · 0'));
+
+ await button('Revision history').tap();await page.waitForFunction(()=>document.querySelector('.al-detail .al-report')?.textContent.includes('Current revision'));
+ await button('Inspect dependencies').tap();await page.waitForFunction(()=>document.querySelector('.al-detail .al-report')?.textContent.includes('missing · 0'));
+ await button('Check integrity').tap();await page.waitForFunction(()=>document.querySelector('.al-detail .al-report')?.textContent.includes('present · 1'));
+ await button('Check local recovery').tap();await page.waitForFunction(()=>document.querySelector('.al-detail .al-report')?.textContent.includes('recovered · 0'));
  await page.getByLabel('Storage quota MiB').fill('2');await button('Set storage quota').tap();await page.waitForFunction(()=>document.querySelector('.al-quota')?.textContent.includes('2.0 MiB'));
  await button('Remove favorite').tap();await page.waitForFunction(()=>document.querySelectorAll('.al-card').length===0);
  await page.getByLabel('Favorites only').uncheck();await page.waitForFunction(()=>document.querySelectorAll('.al-card').length===1);

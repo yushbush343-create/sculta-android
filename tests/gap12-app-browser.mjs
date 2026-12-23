@@ -26,11 +26,11 @@ try{
  await page.reload();await page.waitForFunction(()=>['LIVE VIEWPORT','BUILD SUCCESS'].includes(document.querySelector('#preview-state').textContent),{},{timeout:60000});
  await page.locator('#complete-library > summary').click();await page.waitForFunction(()=>document.querySelector('#complete-library-root .al-card')?.textContent.includes('Original flange assembly'));
  await section.locator('.al-card').first().click();await section.getByRole('button',{name:'Open assembly',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('#project-name').value.length>0);
+ await page.waitForFunction(()=>document.querySelector('#complete-library-root .al-status[role=status]').textContent.includes('opened.'),{},{timeout:60000});
  await page.evaluate(async f=>window.onNativeImport(f.name,f.mime,f.data),exported);
  await section.locator('.al-card').first().click();
  await section.getByRole('button',{name:'Insert pinned link',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('#complete-library-root .al-status').textContent.includes('Pinned linked assembly inserted'),{},{timeout:60000});
+ await page.waitForFunction(()=>{const e=document.querySelector('#complete-library-root .al-status[role=status]');return e.textContent.includes('Pinned linked assembly inserted')||e.classList.contains('al-error');},{},{timeout:60000}); const linkStatus=await section.locator('.al-status[role=status]').textContent();assert.match(linkStatus,/Pinned linked assembly inserted/);
  await section.getByText('Current scene links',{exact:true}).click();await section.getByRole('button',{name:'Inspect current links',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#complete-library-root').textContent.includes('links · 1'));
  await section.getByRole('button',{name:'Make current links unique',exact:true}).click();

@@ -39,8 +39,7 @@ export function createMotionAsset({kind,name,rig,tracks=[],pose=[],events=[],loo
  base.tracks=tracksFor(tracks,source);
  base.duration=animationDuration(base.tracks.map(x=>x.track));
  if(base.duration>120)throw Error('Motion clips are limited to 120 seconds.');
- if(!Array.isArray(events)||events.length>1024)throw Error('Invalid animation events.');
- base.events=events.map(e=>{if(!e||!Number.isFinite(e.time)||e.time<0||e.time>base.duration)throw Error('Animation event outside clip.');return {time:e.time,name:named(e.name)};}).sort((a,b)=>a.time-b.time);
+ base.events=validateMotionEvents(events,base.duration);
  base.loop=loop===true;return base;
 }
 export function rigCompatibility(asset,targetRig,{overrides={}}={}){
@@ -125,15 +124,16 @@ export function applyMotionToRigState(asset,state,options={}){
      return createAnimationTrack(t.track.objectId,frames,t.track.step);
    });
    for(const t of pending)state.tracks.set(t.objectId,t);
+   state.events=copy(result.events??[]);
  }
  return result;
 }
 
 // Capture the exact native rest rig, current pose, or editable keyed tracks.
 // Actual clip events may be supplied by the host, never invented.
-export function captureMotionFromRigState(state,{kind='animation',name,events=[],loop=false}={}){
+export function captureMotionFromRigState(state,{kind='animation',name,events,loop=false}={}){
  if(!state?.rig||!(state.bones instanceof Map)||!(state.tracks instanceof Map))throw Error('Select an editable rig.');
- const options={kind,name,rig:state.rig,events,loop};
+ const options={kind,name,rig:state.rig,events:events??state.events??[],loop};
  if(kind==='pose') options.pose=state.rig.bones.map(def=>{
    const bone=state.bones.get(def.id);
    if(!bone||['position','quaternion','scale'].some(k=>typeof bone[k]?.toArray!=='function'))throw Error('Missing live bone '+def.id);
@@ -147,4 +147,19 @@ export function captureMotionFromViewport(view,options){
  if(view?.componentMode!=='object'||view.weights?.drawing)throw Error('Finish the current edit and use Object mode.');
  const state=view.riggedMeshes?.get(view.selectedObject);
  return captureMotionFromRigState(state,options);
+}
+
+// Marker metadata is deliberately inert. Events are authored only as names and
+// times, not executable callbacks or scripts.
+export function validateMotionEvents(events=[],duration=0){
+ if(!Number.isFinite(duration)||duration<0||!Array.isArray(events)||events.length>1024)throw Error('Invalid animation events.');
+ return events.map(e=>{
+   if(!e||!Number.isFinite(e.time)||e.time<0||e.time>duration)throw Error('Animation event outside clip.');
+   return {time:e.time,name:named(e.name)};
+ }).sort((a,b)=>a.time-b.time||a.name.localeCompare(b.name));
+}
+export function setMotionEvents(state,events){
+ if(!(state?.tracks instanceof Map))throw Error('Select an editable rig.');
+ const duration=animationDuration([...state.tracks.values()]);
+ const result=validateMotionEvents(events,duration);state.events=result;return result;
 }

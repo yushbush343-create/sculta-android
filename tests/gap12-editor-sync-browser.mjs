@@ -27,14 +27,14 @@ let client,session;const sync={
  pull:()=>session.pull(),
  grant:(item,p)=>client.grant(item.assetId,p.account,p.role),
  revoke:(item,p)=>client.grant(item.assetId,p.account,null),
- publish:(item,p)=>client.publish(item.assetId,p.public),discover:q=>client.discover(q),report:(item,p)=>client.report(item.assetId,p.reason),reports:()=>client.reports(),moderate:(item,p)=>client.moderate(item.id,p.action)
+ publish:(item,p)=>client.publish(item.assetId,p.public,item.revisionId??item.headRevisionId),discover:q=>client.discover(q),report:(item,p)=>client.report(item.assetId,p.reason),reports:()=>client.reports(),moderate:(item,p)=>client.moderate(item.id,p.action)
 };
 window.editor=mountAssetLibrary(document.querySelector('#app'),{
  query:({search,...p})=>store.list({...p,query:search}),
  insert:async item=>{opened.push(item.revisionId??item.headRevisionId);return true},
  makeUnique:async item=>{opened.push('unique:'+item.headRevisionId);return true},
  appendAssembly:async item=>{inserted.push(item.assetId);return true},
- saveMotion:async(kind,name)=>{captured.push({kind,name});const m=await createRevision({assetId:'new-motion',name,kind,blobs:[{hash,size:raw.length,mime:'application/octet-stream',role:'animation'}],dependencies:[],license:'CC0',provenance:{}});return(await store.saveRevision(m,new Map(),{expectedHead:null})).asset;},
+ saveMotion:async(kind,name,rights)=>{captured.push({kind,name,...rights});const m=await createRevision({assetId:'new-motion',name,kind,blobs:[{hash,size:raw.length,mime:'application/octet-stream',role:'animation'}],dependencies:[],...rights});return(await store.saveRevision(m,new Map(),{expectedHead:null})).asset;},
  applyMotion:async(item,opts)=>{applied.push({id:item.assetId,...opts});return true;},
  pin:async(item,revision)=>store.pinRevision(item.assetId,revision?.revisionId??null),
  history:item=>store.listRevisions(item.assetId),
@@ -111,7 +111,7 @@ try{
  await button('Select Walk cycle').tap();assert.equal(await page.getByLabel('Allow retargeting').isChecked(),false);
  await button('Apply motion to selected rig').tap();assert.deepEqual(await page.evaluate(()=>applied),[{id:'new-motion',allowRetarget:false}]);
  await page.getByLabel('Allow retargeting').check();await button('Apply motion to selected rig').tap();assert.equal((await page.evaluate(()=>applied)).at(-1).allowRetarget,true);
- assert.deepEqual(await page.evaluate(()=>captured),[{kind:'animation',name:'Walk cycle'}]);
+ assert.deepEqual(await page.evaluate(()=>captured),[{kind:'animation',name:'Walk cycle',license:'unknown',provenance:{}}]);
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
  console.log('Local reference sync UI: historical open, make unique, wrong hash rejected/exact relink, explicit connect/push/pull, token cleared, real server grant/revoke/public/private ACL verified.');
 }finally{await browser.close();server.close();await remote.close();await rm(dir,{recursive:true,force:true});}
