@@ -71,7 +71,7 @@ test('G8.22: pressure solve reduces divergence, vorticity adds swirl', () => {
   const div = iterations => run(low('smoke', { iterations }), 1).solver.divergence();
   assert.ok(div(30) < div(1), 'more iterations leave less divergence');
   const swirl = vorticity => {
-    const { u, v, stride: [sx, sy] } = run(low('smoke', { vorticity }), 1.5).grid;
+    const { u, v, stride: [sx, sy] } = run(low('smoke', { vorticity, turbulence: 2 }), 1.5).grid;
     let total = 0;
     for (let i = sx; i < u.length - sx; i++) total += (v[i + 1] - v[i - 1] - u[i + sx] + u[i - sx]) ** 2;
     return total;
@@ -199,6 +199,17 @@ test('G8.24: fog thins exponentially with height', () => {
   v.seek(0);
   const { stride: [sx, sy], density } = v.grid, at = j => density[5 + j * sx + 5 * sx * sy], cell = 4 / v.grid.dims[1];
   assert.ok(Math.abs(at(9) / at(3) - Math.exp(-.7 * 6 * cell)) < 1e-4);
+});
+
+test('G8.21: a turned box keeps its gas and moves its world positions with it', () => {
+  const def = { kind: 'explosion', position: [1, 2, 3], source: { position: [1, 0, 0] }, wind: [0, 0, -2], bursts: [] }, turned = low('explosion', { ...def, rotation: [0, Math.PI / 2, 0] });
+  // A quarter turn about Y takes +X to -Z, so wind along -Z blows along the box's own +X.
+  turned.source.forEach((x, a) => assert.ok(Math.abs(x - [1, 2, 2][a]) < 1e-9));
+  assert.ok(turned.trigger(turned.source));
+  turned.drainEvents()[0].position.forEach((x, a) => assert.ok(Math.abs(x - turned.source[a]) < 1e-9));
+  const plain = low('explosion', { ...def, wind: [2, 0, 0], boundary: 'open' }); plain.trigger(plain.source);
+  run(turned, .5); run(plain, .5);
+  assert.ok(Math.abs(moment(turned, 0) - moment(plain, 0)) < .01);
 });
 
 test('dispose stops the volume', () => {

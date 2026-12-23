@@ -12,8 +12,8 @@ export const DEBUG_FIELDS = Object.freeze(['composite', 'density', 'temperature'
 // 'high' is for desktops and tablets: see the timings in docs/gap8-notes/volume.md.
 export const VOLUME_QUALITY = Object.freeze({
   high: Object.freeze({ resolution: 40, iterations: 14, substeps: 3, raySteps: 64, shadowSteps: 6, detail: 1 }),
-  medium: Object.freeze({ resolution: 28, iterations: 10, substeps: 2, raySteps: 40, shadowSteps: 4, detail: 0 }),
-  low: Object.freeze({ resolution: 20, iterations: 8, substeps: 2, raySteps: 24, shadowSteps: 2, detail: 0 }),
+  medium: Object.freeze({ resolution: 28, iterations: 10, substeps: 2, raySteps: 40, shadowSteps: 4, detail: 1 }),
+  low: Object.freeze({ resolution: 20, iterations: 8, substeps: 2, raySteps: 24, shadowSteps: 2, detail: 1 }),
   flat: Object.freeze({ resolution: 32, iterations: 8, substeps: 2, raySteps: 12, shadowSteps: 0, detail: 0 })
 });
 const TICK = 1 / 30, MAX_CATCH_UP = 4, MAX_SEEK = 600, DENSITY_CAP = 50, EXPAND = .3, NOISE = 32;
@@ -35,14 +35,21 @@ const whole = (v, d, lo, hi, name) => {
   return x;
 };
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+// Row-major matrix for Euler XYZ, as in vfx-sim.mjs and three.js. unturn() applies its inverse.
+export const euler = ([x, y, z]) => {
+  const a = Math.cos(x), b = Math.sin(x), c = Math.cos(y), d = Math.sin(y), e = Math.cos(z), f = Math.sin(z);
+  return [c * e, -c * f, d, a * f + b * e * d, a * e - b * f * d, -b * c, b * f - a * e * d, b * e + a * f * d, a * c];
+};
+const turn = (m, v) => [0, 3, 6].map(r => m[r] * v[0] + m[r + 1] * v[1] + m[r + 2] * v[2]);
+export const unturn = (m, v) => [0, 1, 2].map(c => m[c] * v[0] + m[c + 3] * v[1] + m[c + 6] * v[2]);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 const KIND = {
   smoke: { size: [2, 3, 2], density: 3, fuel: 0, heat: .3, color: [.72, .74, .78], extinction: 10, emission: 0, speed: .5, dissipation: .35 },
   fire: { size: [1.5, 2.5, 1.5], density: .3, fuel: 5, heat: 1.1, color: [.12, .11, .1], extinction: 5, emission: 14, speed: .4, dissipation: .9 },
-  explosion: { size: [6, 6, 6], density: .8, fuel: 3, heat: 1.2, color: [.3, .27, .25], extinction: 16, emission: 70, speed: 0, dissipation: .2 },
+  explosion: { size: [6, 6, 6], density: .8, fuel: 3, heat: 1.2, color: [.2, .18, .17], extinction: 34, emission: 70, speed: 0, dissipation: .2 },
   cloud: { size: [12, 5, 12], density: 1, fuel: 0, heat: 0, color: [.95, .96, 1], extinction: 22, emission: 0, speed: 0, dissipation: 0 },
-  fog: { size: [20, 3, 20], density: 1, fuel: 0, heat: 0, color: [.8, .84, .9], extinction: 2.5, emission: 0, speed: 0, dissipation: 0 }
+  fog: { size: [20, 3, 20], density: 1, fuel: 0, heat: 0, color: [.8, .84, .9], extinction: 1.1, emission: 0, speed: 0, dissipation: 0 }
 };
 
 export function normalizeVolume(input) {
@@ -54,6 +61,8 @@ export function normalizeVolume(input) {
   return {
     id: ident(v.id, 'volume'), kind, enabled: v.enabled !== false,
     position: vec(v.position, [0, size[1] / 2, 0], 'volume position'), size, quality,
+    // Euler XYZ in radians about the box centre. The gas turns with the box, so lift points along its own up axis.
+    rotation: vec(v.rotation, [0, 0, 0], 'volume rotation'),
     // null means "take it from the quality level"
     resolution: override('resolution', 8, 96), iterations: override('iterations', 1, 60),
     raySteps: override('raySteps', 8, 128), shadowSteps: override('shadowSteps', 0, 16),
@@ -70,18 +79,18 @@ export function normalizeVolume(input) {
     density: num(v.density, d.density, 0, 50, 'density'), fuel: num(v.fuel, d.fuel, 0, 50, 'fuel'), heat: num(v.heat, d.heat, 0, 2, 'heat'),
     // lift is in box lengths per second squared, so an effect keeps its look when the box is scaled
     buoyancy: num(v.buoyancy, kind === 'explosion' ? .1 : .6, 0, 40, 'buoyancy'), heatLift: num(v.heatLift, kind === 'explosion' ? .7 : 2.4, 0, 40, 'heat lift'),
-    vorticity: num(v.vorticity, 20, 0, 50, 'vorticity'), turbulence: num(v.turbulence, 2, 0, 20, 'turbulence'),
-    dissipation: num(v.dissipation, d.dissipation, 0, 10, 'dissipation'), cooling: num(v.cooling, 1.1, 0, 20, 'cooling'),
+    vorticity: num(v.vorticity, 20, 0, 50, 'vorticity'), turbulence: num(v.turbulence, kind === 'smoke' ? 6 : 2, 0, 20, 'turbulence'),
+    dissipation: num(v.dissipation, d.dissipation, 0, 10, 'dissipation'), cooling: num(v.cooling, kind === 'explosion' ? .7 : 1.1, 0, 20, 'cooling'),
     bursts: [...list(v.bursts, [0], LIMITS.bursts, 'bursts')].map(t => num(t, 0, 0, 600, 'burst time')).sort((a, b) => a - b),
     shock: { radius: num(shock.radius, longest, 0, 1000, 'shock radius'), duration: num(shock.duration, .4, .02, 10, 'shock duration'), push: num(shock.push, 8, 0, 1000, 'shock push') },
     links: list(v.links, [], LIMITS.links, 'volume links').map(l => ({ on: pick(l?.on, 'ignite', VOLUME_EVENTS, 'volume event'), emitter: ident(l?.emitter, 'linked emitter'), count: whole(l.count, 20, 1, 1000, 'event count') })),
-    coverage: num(v.coverage, .75, 0, 1, 'coverage'), softness: num(v.softness, .25, .01, 1, 'softness'), patchiness: num(v.patchiness, .6, 0, 1, 'patchiness'),
-    scale: num(v.scale, longest / 3, .01, 1000, 'noise scale'), churn: num(v.churn, 0, -100, 100, 'churn'),
+    coverage: num(v.coverage, .75, 0, 1, 'coverage'), softness: num(v.softness, .25, .01, 1, 'softness'), patchiness: num(v.patchiness, .85, 0, 1, 'patchiness'),
+    scale: num(v.scale, Math.min(longest / 3, Math.min(...size) * (kind === 'fog' ? 3 : .8)), .01, 1000, 'noise scale'), churn: num(v.churn, 0, -100, 100, 'churn'),
     falloff: num(v.falloff, kind === 'fog' ? 3 / size[1] : 0, 0, 100, 'height falloff'),
     // extinction and emission are per metre at density 1
     color: vec(v.color, d.color, 'volume colour', 0, 1), extinction: num(v.extinction, d.extinction / Math.min(...size), 0, 1000, 'extinction'),
     anisotropy: num(v.anisotropy, kind === 'cloud' || kind === 'fog' ? .55 : .3, -.9, .9, 'scattering direction'), emission: num(v.emission, d.emission / Math.min(...size), 0, 1000, 'emission'),
-    fade: num(v.fade, .08, 0, .5, 'edge fade')
+    fade: num(v.fade, kind === 'fog' ? .3 : .08, 0, .5, 'edge fade')
   };
 }
 
@@ -94,6 +103,8 @@ export function volumeProfile(def) {
   const cell = Math.max(...def.size) / profile.resolution;
   profile.dims = def.size.map(s => Math.max(4, Math.round(s / cell)));
   if (def.quality === 'flat') profile.dims[2] = 1;
+  const cells = profile.dims.reduce((a, b) => a * b);
+  if (cells > MAX_CELLS) throw new RangeError(`This volume needs ${cells} cells; the limit is ${MAX_CELLS}.`);
   profile.cell = cell;
   return profile;
 }
@@ -108,19 +119,19 @@ export function estimateVolume(input) {
 }
 
 // Tileable value noise, three octaves, stretched to 0..1.
-function noiseTile(seed) {
+export function noiseTile(seed) {
   const random = rng(seed), out = new Float32Array(NOISE ** 3);
   for (const [period, gain] of [[4, 1], [8, .5], [16, .25]]) {
     const lattice = Float32Array.from({ length: period ** 3 }, random), step = NOISE / period;
-    const at = (x, y, z) => lattice[x % period + (y % period) * period + (z % period) * period * period];
-    for (let i = 0, z = 0; z < NOISE; z++) for (let y = 0; y < NOISE; y++) for (let x = 0; x < NOISE; x++, i++) {
-      const p = [x, y, z].map(n => Math.floor(n / step)), f = [x, y, z].map((n, a) => smooth(0, 1, n / step - p[a]));
-      let sum = 0;
-      for (let c = 0; c < 8; c++) {
-        const o = [c & 1, c >> 1 & 1, c >> 2];
-        sum += at(p[0] + o[0], p[1] + o[1], p[2] + o[2]) * o.reduce((w, bit, a) => w * (bit ? f[a] : 1 - f[a]), 1);
+    // Per axis position: lattice cell, next cell (wrapping) and blend weight.
+    const a = Array.from({ length: NOISE }, (_, n) => Math.floor(n / step)), b = a.map(n => (n + 1) % period), f = a.map((n, i) => smooth(0, 1, i / step - n));
+    for (let i = 0, z = 0; z < NOISE; z++) for (let y = 0; y < NOISE; y++) {
+      const row = (yy, zz) => (yy + zz * period) * period, r00 = row(a[y], a[z]), r10 = row(b[y], a[z]), r01 = row(a[y], b[z]), r11 = row(b[y], b[z]);
+      for (let x = 0; x < NOISE; x++, i++) {
+        const p = a[x], q = b[x], t = f[x], at = r => lattice[r + p] + (lattice[r + q] - lattice[r + p]) * t;
+        const near = at(r00) + (at(r10) - at(r00)) * f[y], far = at(r01) + (at(r11) - at(r01)) * f[y];
+        out[i] += (near + (far - near) * f[z]) * gain;
       }
-      out[i] += sum * gain;
     }
   }
   let lo = Infinity, hi = -Infinity;
@@ -160,9 +171,30 @@ function createCloudField(def, dims) {
   };
 }
 
+// Between world space and the upright box the solver works in.
+export function volumeSpace(def) {
+  const matrix = euler(def.rotation), tilted = def.rotation.some(Boolean), c = def.position; // an upright box keeps positions exact
+  const toWorld = p => (tilted ? turn(matrix, p.map((x, a) => x - c[a])).map((x, a) => x + c[a]) : [...p]);
+  const toBox = p => (tilted ? unturn(matrix, p.map((x, a) => x - c[a])).map((x, a) => x + c[a]) : [...p]);
+  return { matrix, toWorld, toBox, contains: p => toBox(p).every((x, a) => Math.abs(x - c[a]) <= def.size[a] / 2 + 1e-9), source: toWorld(c.map((x, a) => x + def.source.position[a])) };
+}
+
+// Pushes world-space particles that shock fronts passed between their previous and current radius. Returns how many were hit.
+export function pushParticles(shocks, { radius, push: strength }, pool) {
+  let hits = 0;
+  for (const s of shocks) for (let i = 0; i < pool.count; i++) {
+    const o = i * 3, x = pool.position[o] - s.position[0], y = pool.position[o + 1] - s.position[1], z = pool.position[o + 2] - s.position[2], d = Math.hypot(x, y, z);
+    if (d < s.previous || d >= s.radius) continue;
+    const push = strength * (1 - d / radius), n = d || 1;
+    pool.velocity[o] += x / n * push; pool.velocity[o + 1] += (d ? y / n : 1) * push; pool.velocity[o + 2] += z / n * push;
+    hits++;
+  }
+  return hits;
+}
+
 export function createVolume(input) {
   const def = normalizeVolume(input), length = Math.max(...def.size), low = def.position.map((p, a) => p - def.size[a] / 2);
-  const source = def.position.map((p, a) => p + def.source.position[a]);
+  const { matrix, toWorld, toBox, contains } = volumeSpace(def), source = def.position.map((p, a) => p + def.source.position[a]);
   const random = rng(def.seed);
   let profile, solver = null, field = null, scratch = null;
   const tile = def.kind === 'explosion' ? noiseTile(def.seed) : null; // breaks the fireball into lumps
@@ -171,12 +203,10 @@ export function createVolume(input) {
 
   function build() {
     profile = volumeProfile(def);
-    const cells = profile.dims.reduce((a, b) => a * b);
-    if (cells > MAX_CELLS) throw new RangeError(`This volume needs ${cells} cells; the limit is ${MAX_CELLS}.`);
     if (procedural(def)) { solver = null; field = createCloudField(def, profile.dims); return; }
     solver = createVolumeSolver({
       dims: profile.dims, qualityProfile: 'custom', iterations: profile.iterations, maxSubsteps: profile.substeps, seed: def.seed,
-      boundaryMode: def.boundary, wind: def.wind.map(w => w / length), windDrag: 2, buoyancy: def.buoyancy, thermalBuoyancy: def.heatLift,
+      boundaryMode: def.boundary, wind: unturn(matrix, def.wind).map(w => w / length), windDrag: 2, buoyancy: def.buoyancy, thermalBuoyancy: def.heatLift,
       vorticity: def.vorticity, dissipation: def.dissipation, coolingRate: def.cooling, enableFire: def.kind !== 'smoke', burnRate: 5,
       heatRelease: 1.3, smokeYield: def.kind === 'explosion' ? 2.5 : .8
     });
@@ -226,14 +256,14 @@ export function createVolume(input) {
       shake(s, cell, def.turbulence * w);
     });
     blasts.push({ position, age: 0 });
-    if (def.shock.radius > 0) shocks.push({ position, age: 0, previous: 0, radius: 0, strength: 1 });
+    if (def.shock.radius > 0) shocks.push({ position: toWorld(position), age: 0, previous: 0, radius: 0, strength: 1 });
     burning = position;
     raise('ignite', position);
     if (def.shock.radius > 0) raise('shock', position);
   }
   // The pressure solve removes any outward velocity, so the blast's growth is applied to the gas directly: a thinning radial advection.
   function expand(b, dt) {
-    const rate = 5 * (1 - b.age / EXPAND), reach = def.source.radius * 4, s = solver.getStateView(), [sx, sy] = s.stride;
+    const rate = 8 * (1 - b.age / EXPAND), reach = def.source.radius * 4.5, s = solver.getStateView(), [sx, sy] = s.stride;
     for (const key of ['density', 'fuel', 'temperature']) {
       const a = s[key];
       scratch.set(a);
@@ -248,9 +278,10 @@ export function createVolume(input) {
     }
   }
   function raise(type, position) {
-    events.push({ type, position: [...position], time: ticks * TICK, links: def.links.filter(l => l.on === type).map(({ emitter, count }) => ({ emitter, count })) });
+    events.push({ type, position: toWorld(position), time: ticks * TICK, links: def.links.filter(l => l.on === type).map(({ emitter, count }) => ({ emitter, count })) });
     if (events.length > 256) events.shift(); // shortcut: oldest events are lost if the host never drains them
   }
+  const flow = () => { const [x, y, z] = unturn(matrix, def.wind); return [x, y + def.churn, z]; };
   const hot = () => solver.getStateView().temperature.some(t => t >= solver.config.ignitionTemp);
   function tick() {
     const start = performance.now(), now = ticks * TICK - def.delay;
@@ -269,7 +300,7 @@ export function createVolume(input) {
       }
       if (burning && !hot()) { raise('burnout', burning); burning = null; }
     } else {
-      drift = [def.wind[0], def.wind[1] + def.churn, def.wind[2]].map((w, a) => drift[a] + w * TICK);
+      drift = flow().map((w, a) => drift[a] + w * TICK);
     }
     ticks++;
     tickMs = performance.now() - start;
@@ -285,7 +316,7 @@ export function createVolume(input) {
   field?.bake(drift);
 
   return {
-    def, source,
+    def, source: toWorld(source),
     get grid() { return state(); },
     get profile() { return profile; },
     get solver() { return solver; },
@@ -316,7 +347,7 @@ export function createVolume(input) {
       if (!Number.isFinite(t) || t < 0 || t > MAX_SEEK) throw new RangeError('Invalid volume time.');
       const target = Math.round(t / TICK);
       if (target < ticks) reset();
-      if (field) { drift = [def.wind[0], def.wind[1] + def.churn, def.wind[2]].map((w, a) => drift[a] + w * TICK * (target - ticks)); ticks = target; field.bake(drift); }
+      if (field) { drift = flow().map((w, a) => drift[a] + w * TICK * (target - ticks)); ticks = target; field.bake(drift); }
       else while (ticks < target) tick();
       events = []; spare = 0; version++;
     },
@@ -325,23 +356,13 @@ export function createVolume(input) {
     trigger(position) {
       alive();
       const p = vec(position, [0, 0, 0], 'blast position');
-      if (def.kind !== 'explosion' || p.some((x, a) => x < low[a] || x > low[a] + def.size[a])) return false;
-      blast(p); version++;
+      if (def.kind !== 'explosion' || !contains(p)) return false;
+      blast(toBox(p)); version++;
       return true;
     },
-    // Pushes world-space particles the shock front passed during the last step(). Returns how many were hit.
-    applyShocks(pool) {
-      let hits = 0;
-      for (const s of shocks) for (let i = 0; i < pool.count; i++) {
-        const o = i * 3, x = pool.position[o] - s.position[0], y = pool.position[o + 1] - s.position[1], z = pool.position[o + 2] - s.position[2], d = Math.hypot(x, y, z);
-        if (d < s.previous || d >= s.radius) continue;
-        const push = def.shock.push * (1 - d / def.shock.radius), n = d || 1;
-        pool.velocity[o] += x / n * push; pool.velocity[o + 1] += (d ? y / n : 1) * push; pool.velocity[o + 2] += z / n * push;
-        hits++;
-      }
-      return hits;
-    },
-    setWind(wind) { alive(); def.wind = vec(wind, [0, 0, 0], 'wind', -100, 100); solver?.setWind(def.wind.map(w => w / length)); },
+    // For the shock fronts of the last step().
+    applyShocks: pool => pushParticles(shocks, def.shock, pool),
+    setWind(wind) { alive(); def.wind = vec(wind, [0, 0, 0], 'wind', -100, 100); solver?.setWind(unturn(matrix, def.wind).map(w => w / length)); },
     // Rebuilds the grid at another quality and carries the gas over, so adaptive quality does not restart the effect.
     setQuality(quality) {
       alive();

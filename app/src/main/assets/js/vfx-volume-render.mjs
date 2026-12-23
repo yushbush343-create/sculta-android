@@ -1,11 +1,15 @@
 // Gap 8 volume ray march (G8.25). THREE is passed in; WebGL2 is required (3D textures).
 // Single scattering is marched towards the light; extra octaves of the same optical depth stand in for multiple scattering.
 import { blackbodyColor } from './volume-solver.mjs';
+import { unturn, euler, noiseTile } from './vfx-volume.mjs';
 import { TierGovernor } from './budget-core.mjs';
 
 export const DENSITY_RANGE = 4, HEAT_RANGE = 3;
 export const VOLUME_DEBUG = Object.freeze(['off', 'density', 'temperature', 'steps']);
 const MAX_RAY = 128, MAX_SHADOW = 16;
+const RISING = new Set(['smoke', 'fire', 'explosion']); // these leave through the top, so it fades over a longer stretch
+const DETAIL = { smoke: .8, fire: .7, explosion: .9, cloud: .6, fog: .4 };
+const FLAME_GAIN = [.5, 4.2]; // brightness of dull and of full flame, before tone mapping
 
 export const VOLUME_VERTEX = `varying vec3 vWorld;
 void main() {
@@ -17,6 +21,7 @@ void main() {
 // three.js adds viewMatrix, cameraPosition, isOrthographic, sampler precision and the output colour.
 export const VOLUME_FRAGMENT = `varying vec3 vWorld;
 uniform sampler3D tVolume;
+uniform sampler3D tNoise;
 uniform sampler2D tRamp;
 uniform sampler2D tDepth;
 uniform bool uHasDepth;
@@ -25,6 +30,7 @@ uniform mat4 uInvProjection;
 uniform vec2 uResolution;
 uniform vec3 uMin;
 uniform vec3 uSize;
+uniform mat3 uTurn;
 uniform vec3 uFade;
 uniform int uSteps;
 uniform int uShadowSteps;
@@ -39,22 +45,12 @@ uniform vec3 uLightColor;
 uniform vec3 uAmbient;
 uniform float uDetail;
 uniform float uDetailScale;
+uniform vec3 uWarp;
 uniform vec3 uDrift;
 uniform vec4 uShock;
 uniform float uShockStrength;
 uniform int uDebug;
 
-float hash(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-float noise(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
 // Density and temperature at box coordinate q (0..1). The texture holds square roots.
 vec2 gas(vec3 q) {
   vec2 s = texture(tVolume, q).rg;
@@ -70,11 +66,13 @@ vec2 boxHit(vec3 origin, vec3 inverseDir) {
 vec3 safeInverse(vec3 d) { return 1.0 / (d + (1.0 - step(vec3(1e-6), abs(d))) * 1e-6); }
 // Henyey-Greenstein, scaled so that isotropic scattering is 1.
 float phase(float c, float g) { return (1.0 - g * g) / pow(max(1e-4, 1.0 + g * g - 2.0 * g * c), 1.5); }
-float lightDepth(vec3 p, vec3 inverseLight) {
-  float len = max(0.0, boxHit(p, inverseLight).y) / float(max(1, uShadowSteps)), sum = 0.0;
+float lightDepth(vec3 p, vec3 lightDir, vec3 inverseLight) {
+  // Steps grow with distance: folds close to the point shape the shading most.
+  float len = max(0.0, boxHit(p, inverseLight).y) / float(max(1, uShadowSteps * uShadowSteps)), sum = 0.0;
   for (int i = 0; i < ${MAX_SHADOW}; i++) {
     if (i >= uShadowSteps) break;
-    sum += gas((p + uLightDir * (float(i) + 0.5) * len - uMin) / uSize).x;
+    float a = float(i), step = 2.0 * a + 1.0;
+    sum += step * gas((p + lightDir * (a * a + 0.5 * step) * len - uMin) / uSize).x;
   }
   return sum * len * uExtinction;
 }
@@ -82,6 +80,11 @@ void main() {
   vec3 forward = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
   vec3 dir = isOrthographic ? forward : normalize(vWorld - cameraPosition);
   vec3 origin = isOrthographic ? vWorld - forward * dot(vWorld - cameraPosition, forward) : cameraPosition;
+  // View depth along the ray per metre, then everything below is in the box's own (unturned) space.
+  float facing = dot(dir, forward);
+  vec3 centre = uMin + 0.5 * uSize, lightDir = uTurn * uLightDir;
+  origin = uTurn * (origin - centre) + centre;
+  dir = uTurn * dir;
   vec2 span = boxHit(origin, safeInverse(dir));
   span.x = max(span.x, 0.0);
   if (uHasDepth) {
@@ -89,7 +92,7 @@ void main() {
     float depth = texture(tDepth, uv).r;
     if (depth < 1.0) {
       vec4 view = uInvProjection * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-      span.y = min(span.y, -view.z / view.w / dot(dir, forward));
+      span.y = min(span.y, -view.z / view.w / facing);
     }
   }
   float len = span.y - span.x;
@@ -97,28 +100,48 @@ void main() {
   int count = clamp(int(ceil(len / uStepLength)), 1, uSteps);
   float dt = len / float(count);
   float offset = mix(0.5, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), uJitter);
-  float cosine = dot(dir, uLightDir), through = 1.0, total = 0.0, heat = 0.0;
-  vec3 light = vec3(0.0), inverseLight = safeInverse(uLightDir);
+  float cosine = dot(dir, lightDir), through = 1.0, total = 0.0, heat = 0.0;
+  vec3 light = vec3(0.0), inverseLight = safeInverse(lightDir);
   int used = 0;
   for (int i = 0; i < ${MAX_RAY}; i++) {
     if (i >= count) break;
     used++;
     vec3 p = origin + dir * (span.x + (float(i) + offset) * dt), q = (p - uMin) / uSize;
+    vec4 n = vec4(0.5);
+    if (uDetail > 0.0) { // bends the soft grid into billows
+      n = texture(tNoise, (p - uDrift) * uDetailScale);
+      q += (n.gba - 0.5) * uDetail * uWarp;
+    }
     vec2 g = gas(q);
     if (uShockStrength > 0.0) {
+      // The glow fades out before the box walls, which would otherwise cut the shell into flat faces.
+      vec3 wall = smoothstep(vec3(0.0), vec3(0.25), min(q, 1.0 - q));
       float ring = (distance(p, uShock.xyz) - uShock.w) / max(uShock.w * 0.06, 1e-4);
-      light += through * uLightColor * uShockStrength * exp(-ring * ring) * dt / uSize.y;
+      light += through * uLightColor * uShockStrength * wall.x * wall.y * wall.z * exp(-ring * ring) * dt / uSize.y;
     }
     if (g.x < 0.001 && g.y < 0.05) continue;
-    if (uDetail > 0.0) g.x = max(0.0, g.x - uDetail * noise((p - uDrift) * uDetailScale) * max(0.0, 1.0 - g.x));
+    float crevice = 1.0;
+    if (uDetail > 0.0) {
+      // Finer lumps: thin gas is cut away, thick gas keeps its core and gets darker folds.
+      float fine = 0.55 * n.r + 0.45 * texture(tNoise, (p - uDrift) * uDetailScale * 2.7 + 0.37).r;
+      g.x *= mix(1.0, smoothstep(0.3, 0.6, fine + 0.3 * min(g.x, 1.0)), uDetail);
+      g.y *= mix(1.0, 0.3 + 1.4 * fine, uDetail);
+      crevice = mix(1.0, 0.1 + 1.8 * fine, uDetail);
+    }
     total += g.x * dt;
     heat = max(heat, g.y);
-    light += through * texture(tRamp, vec2(g.y / ${HEAT_RANGE.toFixed(1)}, 0.5)).rgb * uEmission * dt;
-    float absorbed = 1.0 - exp(-g.x * uExtinction * dt);
-    if (absorbed <= 0.0) continue;
-    float tau = lightDepth(p, inverseLight), direct = 0.0, k = 1.0;
-    for (int o = 0; o < 3; o++) { direct += k * exp(-tau * k) * phase(cosine, uAnisotropy * k); k *= 0.5; }
-    light += through * absorbed * uColor * (uLightColor * direct + uAmbient * (0.6 + 0.4 * q.y));
+    // Hot gas both glows and hides what is behind it, so a deep flame settles at its own colour instead of adding up to white.
+    vec4 flame = texture(tRamp, vec2(g.y / ${HEAT_RANGE.toFixed(1)}, 0.5));
+    float smoke = g.x * uExtinction, fire = flame.a * uEmission, both = smoke + fire;
+    if (both <= 0.0) continue;
+    vec3 source = flame.rgb * (${FLAME_GAIN[0].toFixed(1)} + ${FLAME_GAIN[1].toFixed(1)} * flame.a) * fire;
+    if (smoke > 0.0) {
+      float tau = lightDepth(p, lightDir, inverseLight), direct = 0.0, k = 1.0;
+      for (int o = 0; o < 3; o++) { direct += k * exp(-tau * k) * phase(cosine, uAnisotropy * k); k *= 0.5; }
+      source += smoke * uColor * crevice * (uLightColor * direct * 0.7 + uAmbient * (0.6 + 0.4 * q.y) * (0.4 + 0.6 * exp(-0.5 * tau)));
+    }
+    float absorbed = 1.0 - exp(-both * dt);
+    light += through * absorbed * source / both;
     through *= 1.0 - absorbed;
     if (through < 0.01) { through = 0.0; break; }
   }
@@ -132,6 +155,7 @@ void main() {
 
 // Interior cells as two 8-bit channels (square root of density and of temperature above ambient), x fastest.
 export function packVolume(volume, out) {
+  if (volume.packed) return volume.packed; // a worker volume arrives packed
   const { dims: [nx, ny, nz], stride: [sx, sy], density, temperature, ambientTemp } = volume.grid, size = nx * ny * nz * 2;
   const data = out?.length === size ? out : new Uint8Array(size);
   let peak = 0;
@@ -156,11 +180,13 @@ export function createRayGovernor(options = {}) {
   return new TierGovernor([1, .7, .45, .25].map(scale => ({ name: String(scale), scale })), { start: '1', cost: t => t.scale, ...options });
 }
 
+// Linear flame colour, with how strongly gas at that temperature glows in alpha.
 function heatRamp(THREE) {
-  const data = new Uint8Array(256 * 4);
+  const data = new Uint8Array(256 * 4), linear = c => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
   for (let i = 0; i < 256; i++) {
-    const c = blackbodyColor(i / 255 * HEAT_RANGE, { minTemp: .16, maxTemp: 1.5 }); // the CPU preview's range
-    data.set([...c.map(x => Math.round(x * 255)), 255], i * 4);
+    const heat = Math.min(1, Math.max(0, (i / 255 * HEAT_RANGE - .16) / 1.34)), glow = Math.min(1, heat * heat * 1.6); // the CPU preview's range and curve
+    const c = blackbodyColor(.16 + 1.34 * heat, { minTemp: .16, maxTemp: 1.5, kelvinMin: 1000, kelvinMax: 3000 });
+    data.set([...c.map(x => Math.round(linear(glow ? x / glow : 0) * 255)), Math.round(glow * 255)], i * 4);
   }
   const t = new THREE.DataTexture(data, 256, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
@@ -168,31 +194,44 @@ function heatRamp(THREE) {
   return t;
 }
 
+// Red is the lump noise; green, blue and alpha are the same noise shifted, read together as a direction.
+function noiseTexture(THREE) {
+  const tile = noiseTile(1), n = Math.round(Math.cbrt(tile.length)), data = new Uint8Array(tile.length * 4), m = tile.length - 1;
+  for (let i = 0; i < tile.length; i++) for (let c = 0; c < 4; c++) data[i * 4 + c] = Math.round(tile[i + c * (11 + 7 * n + 13 * n * n) & m] * 255);
+  const t = new THREE.Data3DTexture(data, n, n, n);
+  t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+
 export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale = 1 }) {
   const box = new THREE.BoxGeometry(1, 1, 1), edges = new THREE.EdgesGeometry(box), line = new THREE.LineBasicMaterial({ color: 0x66ccff });
-  const ramp = heatRamp(THREE), entries = new Map();
+  const ramp = heatRamp(THREE), noise = noiseTexture(THREE), entries = new Map();
   const shared = {
     tDepth: { value: depthTexture }, uHasDepth: { value: !!depthTexture }, uResolution: { value: new THREE.Vector2(1, 1) }, uInvProjection: { value: new THREE.Matrix4() },
     uLightDir: { value: new THREE.Vector3(.6, .8, .45).normalize() }, uLightColor: { value: new THREE.Vector3(1, .96, .88) }, uAmbient: { value: new THREE.Vector3(.22, .26, .34) },
-    uDebug: { value: 0 }, uJitter: { value: 1 }, tRamp: { value: ramp }
+    uDebug: { value: 0 }, uJitter: { value: 1 }, tRamp: { value: ramp }, tNoise: { value: noise }
   };
   let uploads = 0, bounds = false, disposed = false;
 
   function add(volume) {
-    const { def } = volume, v3 = a => new THREE.Vector3(...a);
+    const { def } = volume, matrix = euler(def.rotation), v3 = a => new THREE.Vector3(...a);
     const material = new THREE.ShaderMaterial({
       vertexShader: VOLUME_VERTEX, fragmentShader: VOLUME_FRAGMENT, transparent: true, premultipliedAlpha: true, depthWrite: false,
       uniforms: {
         ...shared, tVolume: { value: null }, uFlat: { value: false }, uMin: { value: v3(def.position.map((p, a) => p - def.size[a] / 2)) }, uSize: { value: v3(def.size) },
-        uFade: { value: v3([1, 1, 1].map(() => Math.max(def.fade, 1e-4))) }, uSteps: { value: 8 }, uShadowSteps: { value: 0 }, uStepLength: { value: 1 },
+        uTurn: { value: matrix }, // row-major read as column-major: the inverse, world to box
+        uFade: { value: v3([0, 1, 2].map(a => Math.max(a === 1 && RISING.has(def.kind) ? def.fade * 4 : def.fade, 1e-4))) }, uSteps: { value: 8 }, uShadowSteps: { value: 0 }, uStepLength: { value: 1 },
         uColor: { value: v3(def.color) }, uExtinction: { value: def.extinction }, uEmission: { value: def.emission }, uAnisotropy: { value: def.anisotropy },
-        uDetail: { value: 0 }, uDetailScale: { value: 1 }, uDrift: { value: v3([0, 0, 0]) }, uShock: { value: { x: 0, y: 0, z: 0, w: 0 } }, uShockStrength: { value: 0 }
+        uDetail: { value: 0 }, uDetailScale: { value: 1 }, uWarp: { value: v3(def.size.map(s => .12 * Math.min(...def.size) / s)) }, uDrift: { value: v3([0, 0, 0]) }, uShock: { value: { x: 0, y: 0, z: 0, w: 0 } }, uShockStrength: { value: 0 }
       }
     });
     const mesh = new THREE.Mesh(box, material), wire = new THREE.LineSegments(edges, line);
-    mesh.position.fromArray(def.position); mesh.scale.fromArray(def.size); mesh.name = `volume:${def.id}`;
+    mesh.position.fromArray(def.position); mesh.scale.fromArray(def.size); if (def.rotation.some(Boolean)) mesh.rotation.set(...def.rotation);
+    mesh.name = `volume:${def.id}`;
     mesh.add(wire); scene.add(mesh);
-    const entry = { mesh, wire, material, texture: null, data: null, version: -1, peak: 0 };
+    const entry = { matrix, mesh, wire, material, texture: null, data: null, version: -1, peak: 0 };
     entries.set(volume, entry);
     return entry;
   }
@@ -203,13 +242,14 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
   function upload(volume, e) {
     const packed = packVolume(volume, e.data), dims = volume.grid.dims, image = e.texture?.image;
     e.peak = packed.peak; e.version = volume.version;
-    if (!image || image.data !== packed.data || [image.width, image.height, image.depth].some((n, a) => n !== dims[a])) {
+    if (!image || [image.width, image.height, image.depth].some((n, a) => n !== dims[a])) {
       e.texture?.dispose();
       const t = e.texture = new THREE.Data3DTexture(packed.data, ...dims);
       t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
       t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.generateMipmaps = false;
-      e.data = packed.data; e.material.uniforms.tVolume.value = t;
+      e.material.uniforms.tVolume.value = t;
     }
+    e.data = e.texture.image.data = packed.data;
     e.texture.needsUpdate = true;
     uploads++;
   }
@@ -228,12 +268,13 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
         // The shell's glow uses the strongest front; earlier ones have mostly faded.
         const shock = volume.shocks.reduce((a, s) => (s.strength > (a?.strength ?? 0) ? s : a), null);
         e.mesh.visible = def.enabled && (e.peak > 0 || !!shock);
-        const apart = Math.hypot(...eye.map((x, a) => Math.max(0, Math.abs(x - def.position[a]) - def.size[a] / 2)));
+        const near = unturn(e.matrix, eye.map((x, a) => x - def.position[a])), apart = Math.hypot(...near.map((x, a) => Math.max(0, Math.abs(x) - def.size[a] / 2)));
         const size = Math.max(...def.size), budget = rayBudget(profile, { distance: apart, size, scale });
         u.uFlat.value = volume.grid.dims[2] === 1;
         u.uSteps.value = budget.raySteps; u.uShadowSteps.value = budget.shadowSteps; u.uStepLength.value = profile.cell * .5;
-        u.uDetail.value = profile.detail * (def.kind === 'cloud' ? .45 : def.kind === 'fog' ? .15 : .1);
-        u.uDetailScale.value = 9 / def.scale; u.uDrift.value.set(...volume.drift);
+        u.uDetail.value = profile.detail * DETAIL[def.kind];
+        u.uDetailScale.value = RISING.has(def.kind) ? 2 / size : 2 / (3 * def.scale); // noise tiles per metre
+        const [dx, dy, dz] = volume.drift; u.uDrift.value.set(dx, dy + (RISING.has(def.kind) ? volume.time * size * .2 : 0), dz); // the detail climbs with the gas
         u.uShockStrength.value = shock ? shock.strength : 0;
         if (shock) Object.assign(u.uShock.value, { x: shock.position[0], y: shock.position[1], z: shock.position[2], w: shock.radius });
         // With scene depth the shader stops at surfaces, so back faces are drawn and the camera may be inside.
@@ -267,7 +308,7 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
     dispose() {
       if (disposed) return;
       for (const v of [...entries.keys()]) drop(v);
-      box.dispose(); edges.dispose(); line.dispose(); ramp.dispose(); disposed = true;
+      box.dispose(); edges.dispose(); line.dispose(); ramp.dispose(); noise.dispose(); disposed = true;
     }
   };
 }
