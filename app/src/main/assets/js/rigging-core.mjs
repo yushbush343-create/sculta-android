@@ -1,4 +1,4 @@
-import { createAnimationTrack, sampleAnimationTrack } from './animation-core.mjs';
+import { createAnimationTrack, compileAnimationTrack } from './animation-core.mjs';
 
 const MAX_BONES = 256;
 const MAX_INFLUENCES = 4;
@@ -122,15 +122,56 @@ export function validateRigAnimationTracks(rig, inputTracks = []) {
   });
 }
 
+// Compiled (validated, sorted, private) copies of the tracks sampleRigPose has seen. Keyed by the track
+// object, so tracks must be replaced, not edited in place; a new keyframes array, length, step or ID recompiles.
+// Least recently used copies go first once the total passes the keyframe budget.
+export const TRACK_CACHE_KEYS = 100000;
+const compiled = new Map();
+let cachedKeys = 0;
+export const trackCacheSize = () => ({ tracks: compiled.size, keys: cachedKeys });
+
+function compiledTrack(input) {
+  const hit = compiled.get(input);
+  if (hit) {
+    compiled.delete(input);
+    cachedKeys -= hit.length;
+    if (hit.keyframes === input.keyframes && hit.length === input.keyframes.length &&
+        hit.step === input.step && hit.objectId === input.objectId) return keep(input, hit);
+  }
+  const sample = compileAnimationTrack({ objectId: input?.objectId, keyframes: input?.keyframes ?? [], step: input?.step });
+  const entry = { sample, objectId: input.objectId, keyframes: input.keyframes, length: input.keyframes?.length ?? 0, step: input.step };
+  return entry.length > TRACK_CACHE_KEYS ? entry : keep(input, entry);
+}
+
+function keep(input, entry) {
+  compiled.set(input, entry);
+  cachedKeys += entry.length;
+  for (const [key, old] of compiled) {
+    if (cachedKeys <= TRACK_CACHE_KEYS) break;
+    compiled.delete(key);
+    cachedKeys -= old.length;
+  }
+  return entry;
+}
+
 export function sampleRigPose(rig, inputTracks = [], time = 0) {
-  const tracks = validateRigAnimationTracks(rig, inputTracks);
-  const byBone = new Map(tracks.map((track) => [track.objectId, track]));
+  if (!Array.isArray(inputTracks) || inputTracks.length > MAX_BONES) {
+    throw new RangeError(`A rig can contain at most ${MAX_BONES} bone animation tracks.`);
+  }
+  const known = new Set(rig?.bones?.map((bone) => bone.id) || []);
+  const byBone = new Map();
+  for (const input of inputTracks) {
+    const track = compiledTrack(input);
+    if (!known.has(track.objectId)) throw new RangeError(`Animation target ${track.objectId} is not a bone in this rig.`);
+    if (byBone.has(track.objectId)) throw new RangeError(`Duplicate animation track for bone ${track.objectId}.`);
+    byBone.set(track.objectId, track);
+  }
   return rig.bones.map((bone) => {
     const track = byBone.get(bone.id);
     return {
       boneId: bone.id,
-      transform: track && track.keyframes.length
-        ? sampleAnimationTrack(track, finite(time, 'Rig playback time'))
+      transform: track?.length
+        ? track.sample(finite(time, 'Rig playback time'))
         : structuredClone(bone.restTransform)
     };
   });
