@@ -217,7 +217,9 @@ test('G8.19: ribbon joins particles by birth, beam runs from the emitter, budget
   const strip = i => meshOf(scene, i).geometry.attributes.position.data.array, mid = (a, v) => (a[v * STRIP_STRIDE] + a[(v + 1) * STRIP_STRIDE]) / 2;
   assert.deepEqual([0, 2, 4].map(v => mid(strip(0), v)), [2, 1, 0]);
   assert.equal(meshOf(scene, 0).geometry.drawRange.count, 12);
-  assert.deepEqual([0, 2, 4].map(v => mid(strip(1), v)), [0, 1, 3]);
+  // a beam gets two extra points, a tenth in from each end, where its taper stops
+  assert.deepEqual([0, 2, 4, 6, 8].map(v => +mid(strip(1), v).toFixed(4)), [0, .3, 1, 2.7, 3]);
+  const widths = [0, 2, 4, 6, 8].map(v => Math.abs(strip(1)[v * STRIP_STRIDE + 1] - strip(1)[(v + 1) * STRIP_STRIDE + 1])); assert.deepEqual(widths.map(w => +w.toFixed(1)), [0, 1, 1, 1, 0]);
   const kept = Math.floor(MAX_STRIP_POINTS / 64);
   assert.equal(r.stats().droppedTrails, 600 - kept);
   assert.equal(strip(2).length, kept * 64 * 2 * STRIP_STRIDE);
@@ -229,6 +231,37 @@ test('G8.19: a one-particle ribbon and an empty trail draw nothing', () => {
 test('G8.10: frustum planes', () => {
   const c = camera(), pl = frustumPlanes(multiply(c.projectionMatrix.elements, c.matrixWorldInverse.elements));
   assert.equal(sphereVisible(pl, [0, 0, 0], 1), true); assert.equal(sphereVisible(pl, [0, 0, 20], 1), false); assert.equal(sphereVisible(pl, [0, 0, -95], 1), false);
+});
+test('G8.19: a trail outlives its particle, fading and shrinking to nothing', () => {
+  const { scene, r } = setup(), s = sim({ max: 2, render: { mode: 'trail', trailLength: 8 }, over: { alpha: [[0, 1], [1, 1]] } }), p = s.emitters[0].pool;
+  put(p, [0, 0, 0]);
+  for (let k = 1; k <= 10; k++) { p.position[0] = k * .1; s.time = k / 30; r.sync(s, camera()); }
+  const a = meshOf(scene).geometry.attributes.position.data.array, alpha = () => a[8], before = alpha();
+  p.kill(0);
+  const seen = [];
+  for (let k = 11; k <= 20; k++) { s.time = k / 30; r.sync(s, camera()); seen.push(meshOf(scene).visible ? alpha() : 0); }
+  assert.ok(seen[0] > .5 && seen[0] < before);
+  assert.ok(seen.every((v, i) => !i || v < seen[i - 1] || v === 0)); assert.equal(seen.at(-1), 0); assert.equal(r.stats().drawCalls, 0);
+  // Already invisible at death: nothing reappears.
+  p.color[3] = 0; put(p, [0, 0, 0]); p.color[3] = 0; s.time += 1 / 30; r.sync(s, camera()); p.kill(0); s.time += 1 / 30; r.sync(s, camera());
+  assert.equal(r.stats().drawCalls, 0);
+});
+test('G8.19: fading trails give their slot to new particles, and stop on a rewind', () => {
+  const h = createTrailHistory(1, 5), p = createPool(1); put(p, [0, 0, 0], { id: 1, age: .2, velocity: [1, 0, 0] });
+  h.update(p, 1, 1); p.kill(0); h.update(p, 0, 1.01); assert.equal(h.ghosts.length, 1);
+  put(p, [0, 0, 0], { id: 2 }); assert.equal(h.update(p, 1, 1.02)[0], 0); assert.equal(h.ghosts.length, 0);
+  p.kill(0); h.update(p, 0, 1.03); h.update(p, 0, 0); assert.equal(h.ghosts.length, 0);
+});
+test('G8.19: ribbon texture coordinates follow length, not the number of points', () => {
+  const { scene, r } = setup(), s = sim({ render: { mode: 'ribbon' } });
+  [[4, 3], [3, 2], [0, 1]].forEach(([x, id]) => put(s.emitters[0].pool, [x, 0, 0], { id })); r.sync(s, camera(), 0);
+  const a = meshOf(scene).geometry.attributes.position.data.array; assert.deepEqual([0, 2, 4].map(v => a[v * STRIP_STRIDE + 3]), [0, .25, 1]);
+});
+test('G8.19: strips thinner than two pixels are widened and dimmed by the same factor', () => {
+  const { scene, r } = setup(), s = sim({ render: { mode: 'ribbon' }, over: { alpha: [[0, 1], [1, 1]] } }), c = camera(); r.setSize(200, 200);
+  [[1, 1], [0, 0]].forEach(([x, id]) => put(s.emitters[0].pool, [x, 0, 0], { id, size: .001 })); r.sync(s, c, 0);
+  const a = meshOf(scene).geometry.attributes.position.data.array, width = Math.abs(a[1] - a[STRIP_STRIDE + 1]), want = 2 * 2 * 10 / (c.projectionMatrix.elements[5] * 200);
+  assert.ok(Math.abs(width / want - 1) < 1e-4); assert.ok(Math.abs(a[8] - .001 / width) < 1e-4);
 });
 test('dispose frees everything, is repeatable, and later syncs do nothing', () => {
   const { THREE, scene, r } = setup(), s = sim(...['billboard', 'mesh', 'trail', 'ribbon', 'beam'].map(mode => ({ render: { mode } })));

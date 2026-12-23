@@ -89,17 +89,21 @@ export function writeStrip(out, strip, pos, widths, colors, us, ages, rand, n, p
 export function createTrailHistory(capacity, points) {
   const data = new Float32Array(capacity * points * 3), head = new Uint16Array(capacity), length = new Uint16Array(capacity);
   const seen = new Uint32Array(capacity), byId = new Map(), free = [];
+  // Trails whose particle is gone: { slot, start } with the point count at death. They lose one sample per step.
+  const tips = new Float32Array(capacity * 3), ghosts = [];
   let slots = new Int32Array(0), frame = 0, last = NaN, sampled = 0;
   const push = (slot, x, y, z) => {
     head[slot] = (head[slot] + 1) % points;
     data.set([x, y, z], (slot * points + head[slot]) * 3);
     if (length[slot] < points) length[slot]++;
   };
-  const clear = () => { byId.clear(); free.length = 0; for (let i = capacity; i--;) free.push(i); };
+  const clear = () => { byId.clear(); ghosts.length = free.length = 0; for (let i = capacity; i--;) free.push(i); };
   clear();
   return {
     get size() { return byId.size; },
     bytes: data.byteLength,
+    ghosts,
+    tips,
     // Returns the slot of each particle index, or -1 when no slot is left.
     update(pool, count, time) {
       if (!(time >= last && time - last <= TRAIL_GAP)) { clear(); sampled = time; }
@@ -114,10 +118,11 @@ export function createTrailHistory(capacity, points) {
         seen[slot] = frame;
         if (sample) push(slot, pool.position[p], pool.position[p + 1], pool.position[p + 2]);
       }
-      for (const [id, slot] of byId) if (seen[slot] !== frame) { byId.delete(id); free.push(slot); }
-      for (let i = 0; i < count && free.length; i++) {
+      if (sample) for (let g = ghosts.length; g--;) if (--length[ghosts[g].slot] < 2) free.push(ghosts.splice(g, 1)[0].slot);
+      for (const [id, slot] of byId) if (seen[slot] !== frame) { byId.delete(id); ghosts.push({ slot, start: length[slot] + 1 }); }
+      for (let i = 0; i < count && (free.length || ghosts.length); i++) {
         if (slots[i] >= 0) continue;
-        const slot = slots[i] = free.pop(), p = i * 3, x = pool.position, v = pool.velocity;
+        const slot = slots[i] = free.length ? free.pop() : ghosts.shift().slot, p = i * 3, x = pool.position, v = pool.velocity;
         byId.set(pool.id[i], slot); seen[slot] = frame; length[slot] = 0;
         // A particle first seen mid-life (after a scrub) gets a straight tail from its velocity.
         for (let k = Math.min(points - 1, Math.floor(pool.age[i] / TRAIL_STEP)); k >= 0; k--) {
@@ -125,6 +130,7 @@ export function createTrailHistory(capacity, points) {
           push(slot, x[p] - v[p] * t, x[p + 1] - v[p + 1] * t, x[p + 2] - v[p + 2] * t);
         }
       }
+      for (let i = 0; i < count; i++) if (slots[i] >= 0) for (let k = 0; k < 3; k++) tips[slots[i] * 3 + k] = pool.position[i * 3 + k];
       return slots;
     },
     // Copies the current position, then older samples newest first. Returns the point count.

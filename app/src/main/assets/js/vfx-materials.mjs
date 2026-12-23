@@ -6,7 +6,7 @@ export const TEXTURE_TYPES = Object.freeze(['glow', 'white', 'ring', 'spark', 's
 export const FLIPBOOK_MODES = Object.freeze(['life', 'loop', 'random']);
 export const MATERIAL_LIMITS = Object.freeze({ grid: 64, frames: 256, side: 2048 });
 const ANIMATED = ['smoke', 'ring', 'sheet'];
-const LIFE_WIDTH = 64;
+const LIFE_WIDTH = 65; // 64 steps, so keys at halves, quarters and eighths are exact
 
 const obj = (v, name) => {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new TypeError(`Invalid ${name}.`);
@@ -187,7 +187,7 @@ export function generateTexture(texture, flipbook = null) {
 }
 
 // Row 0: tint and alpha. Row 1: dissolve, distortion, glow. Row 2: colour ramp by brightness.
-// shortcut: 64 steps over a life, so a curve step shorter than 1/63 is softened; widen LIFE_WIDTH if that shows.
+// shortcut: 64 steps over a life, so a curve step shorter than 1/64 is softened; widen LIFE_WIDTH if that shows.
 function lifeTable(m) {
   const data = new Float32Array(LIFE_WIDTH * 3 * 4);
   for (let x = 0; x < LIFE_WIDTH; x++) {
@@ -271,6 +271,9 @@ vec4 vfxMaterial(vec2 uv, float age, float rand) {
 #ifndef VFX_SCREEN_DISTORTION
   st += vfxBend(uv, age, rand);
 #endif
+#ifdef VFX_ACROSS
+  st.x = .6; // a line through a round sprite: hot core, soft edges, no fade towards the ends of the strip
+#endif
   vec2 dx = dFdx(st), dy = dFdy(st);
   st = vfxFlags.x > .5 ? fract(st) : clamp(st, 0., 1.);
   float frames = vfxGrid.z, k = 0., next = 0., between = 0.;
@@ -332,5 +335,6 @@ export function createMaterialTextures(THREE, def, sheets = {}) {
   life.needsUpdate = true;
   uniforms.vfxMap.value = map;
   uniforms.vfxLife.value = life;
-  return { uniforms, dispose() { map.dispose(); life.dispose(); } };
+  // across: on a trail, ribbon or beam, define VFX_ACROSS to draw this round sprite as a line.
+  return { uniforms, across: ['glow', 'spark'].includes(m.texture.type) && !f && !wraps(m), dispose() { map.dispose(); life.dispose(); } };
 }
