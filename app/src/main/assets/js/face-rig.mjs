@@ -65,7 +65,7 @@ export function createFaceRigConfig(rig, mapping = {}, options = {}) {
     eyeBones: [
       checkBone(eyeArr[0] ?? 'eye.L', 'eye.L'),
       checkBone(eyeArr[1] ?? 'eye.R', 'eye.R')
-    ].filter(Boolean),
+    ],
     lidBones: {
       upperL: checkBone(lid.upperL ?? 'lid_upper.L', 'lid_upper.L'),
       upperR: checkBone(lid.upperR ?? 'lid_upper.R', 'lid_upper.R'),
@@ -75,7 +75,7 @@ export function createFaceRigConfig(rig, mapping = {}, options = {}) {
     browBones: [
       checkBone(browArr[0] ?? 'brow.L', 'brow.L'),
       checkBone(browArr[1] ?? 'brow.R', 'brow.R')
-    ].filter(Boolean),
+    ],
     lipBones: {
       upper: checkBone(lip.upper ?? 'lip_upper', 'lip_upper'),
       lower: checkBone(lip.lower ?? 'lip_lower', 'lip_lower'),

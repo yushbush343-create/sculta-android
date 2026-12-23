@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WIDE} from '../app/src/main/assets/js/person-face.mjs';
 import {createRig,sampleRigPose} from '../app/src/main/assets/js/rigging-core.mjs';
-import {bakeBoneFace,movePoint,coarticulate,sampleCurve,setPoint,createPerformance,edit,validatePerformance,TOLERANCE} from '../app/src/main/assets/js/face-performance.mjs';
+import {bakeBoneFace,shapesBesideBones,movePoint,coarticulate,sampleCurve,setPoint,createPerformance,edit,validatePerformance,TOLERANCE} from '../app/src/main/assets/js/face-performance.mjs';
 import {sample,validate} from '../app/src/main/assets/js/morph.mjs';
 
 // Fitted channels start at slot 1; slot 0 and 11 stand for shapes that are not facial (body correctives).
@@ -133,4 +133,20 @@ test('a performance drives face-rig bones: jaw follows speech, closure shuts it,
   assert.ok(!tracks.some(t=>t.objectId==='eye.L'),'untouched bones get no track');
   assert.throws(()=>bakeBoneFace(clip,createRig([bone('head',null,[0,0,0])])),/face bones/);
   assert.throws(()=>bakeBoneFace(blank(),boneRig),/performance/i);
+});
+
+test('bones added in the rig editor are found by name, and shapes give up only what they move',()=>{
+  const clip=createPerformance(json([cue(0,.4,'D'),cue(.4,1,'E')]),blank(),wider,long);
+  edit(clip,wider,p=>p.layers.push({preset:'Skeptical',weight:1,start:0,end:1,fade:.1}));
+  const named=(uuid,name,parentId,position)=>({...bone(uuid,parentId,position),name});
+  // A lone right brow must not be read as the left one.
+  const rig=createRig([bone('head',null,[0,0,0]),bone('jaw','head',[0,-.03,0]),named('a1','Brow.R','head',[-.03,.05,.08])]);
+  const tracks=bakeBoneFace(clip,rig);
+  assert.deepEqual(tracks.map(t=>t.objectId).sort(),['a1','jaw']);
+  assert.ok(sampleRigPose(rig,tracks,.5).find(p=>p.boneId==='a1').transform.position[1]<.05-.004,'right brow goes down');
+  const shapes=shapesBesideBones(clip,rig,tracks),v=sample({keyframes:shapes},.2);
+  assert.equal(v[AA],0,'the jaw bone replaces the jaw shape');
+  assert.ok(v[wideAt('Brow down right')]>.5,'one brow bone does not take over the brow shapes');
+  assert.ok(sample({keyframes:shapes},.8)[OH]>.3,'rounding stays a shape');
+  assert.ok(sample(clip,.2)[AA]>.5,'the performance clip is untouched');
 });

@@ -2,7 +2,7 @@
 import {active,faces} from './morph.mjs';
 import {MAX_CUE_BYTES} from './mouth-cues.mjs';
 import {followVoice} from './voice-guide.mjs';
-import {createPerformance,edit,setPoint,movePoint,presets,covered,SPEECH,EXTRA} from './face-performance.mjs';
+import {createPerformance,bakeBoneFace,shapesBesideBones,edit,setPoint,movePoint,presets,covered,SPEECH,EXTRA} from './face-performance.mjs';
 
 let ui;
 export function syncFacePerformance(){ui?.draw();}
@@ -31,10 +31,11 @@ export function installFacePerformance({getView,changed}){
   for(const [k,v] of Object.entries({id:'face-perf-curve',viewBox:'0 0 300 80',width:'100%',height:'140',preserveAspectRatio:'none',role:'img'})) chart.setAttribute(k,v);
   const status=make('p',{id:'face-perf-status'});status.setAttribute('role','status');
   const build=button('build','Create speech performance'),add=button('add','Add emotion layer'),
-    point=button('point','Set curve point'),remove=button('remove','Remove nearest point'),forget=button('forget','Clear hand corrections');
+    point=button('point','Set curve point'),remove=button('remove','Remove nearest point'),forget=button('forget','Clear hand corrections'),
+    bones=button('bones','Copy speech to face bones');
   const tools=make('div',{},
     label('Emotion',preset),label('Strength 0 to 1',weight),label('From second',start),label('To second',end),label('Fade seconds',fade),add,layers,
-    label('Speech curve',channel),chart,label('Point time (s)',time),label('Point value 0 to 1',value),point,remove,forget);
+    label('Speech curve',channel),chart,label('Point time (s)',time),label('Point value 0 to 1',value),point,remove,forget,bones);
   root.append(make('details',{id:'face-perf'},make('summary',{textContent:'Speech and emotion layers'}),
     make('p',{textContent:'Paste Rhubarb cue JSON. Speech is blended across neighbouring sounds; emotion and your keyed corrections stay as separate layers. Drag curve points to retime speech. Teeth-on-lip (FV) and tongue (L) need Fit wider set.'}),
     label('Cue JSON file',file),label('Or paste cue JSON',cues),build,tools,status));
@@ -171,6 +172,21 @@ export function installFacePerformance({getView,changed}){
     if(!state.clip.perf) throw Error('Create a speech performance first.');
     edit(state.clip,state.data.performance,p=>p.corrections=[],false);
     refresh(state,'Hand corrections cleared.');
+  });
+  bones.onclick=guard(state=>{
+    const {view,mesh,data,clip}=state,rigged=view.riggedMeshes.get(mesh);
+    if(!rigged) throw Error('Rig this mesh first.');
+    const tracks=bakeBoneFace(clip,rigged.rig);
+    if(!tracks.length) throw Error('This performance moves none of the face bones.');
+    if(data.clips.length>=16) throw Error('Clip limit reached.');
+    if(tracks.some(t=>rigged.tracks.get(t.objectId)?.keyframes.length)&&!confirm('Replace existing keys on the face bones?')) return;
+    const next={name:'',step:false,keyframes:shapesBesideBones(clip,rigged.rig,tracks)};
+    let n=1;
+    while(data.clips.some(c=>c.name==='Bone face '+n)) n++;
+    next.name='Bone face '+n;
+    for(const track of tracks) rigged.tracks.set(track.objectId,track);
+    data.active=data.clips.push(next)-1;
+    refresh({...state,clip:next},next.name+': '+tracks.length+' bones keyed. Play this facial clip with them; other facial clips would move those parts twice.');
   });
   channel.onchange=draw;
   ui={draw};

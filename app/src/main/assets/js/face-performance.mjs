@@ -248,10 +248,18 @@ export function createPerformance(text,base,fit,weights){
 }
 
 // The same performance on a face made of bones (face-rig.mjs). Its controls have no cheeks and one smile for both sides.
+// Bones are found by ID or by name, so joints added by hand in the rig editor count.
+function faceBones(rig){
+  const find=n=>rig.bones.find(b=>[b.id,b.name].some(x=>x?.toLowerCase()===n.toLowerCase()))?.id??'';
+  return {jawBone:find('jaw'),eyeBones:['eye.L','eye.R'].map(find),browBones:['brow.L','brow.R'].map(find),
+    lidBones:{upperL:find('lid_upper.L'),upperR:find('lid_upper.R'),lowerL:find('lid_lower.L'),lowerR:find('lid_lower.R')},
+    lipBones:{upper:find('lip_upper'),lower:find('lip_lower'),cornerL:find('lip_corner.L'),cornerR:find('lip_corner.R')}};
+}
 export function bakeBoneFace(clip,rig){
   if(!clip?.perf?.fit) throw Error('Create a speech performance first.');
-  const {fit}=clip.perf,config=createFaceRigConfig(rig).value;
-  if(!config?.jawBone&&!config?.browBones.length&&!Object.values(config?.lipBones??{}).some(Boolean)) throw Error('This rig has no face bones.');
+  const {fit}=clip.perf,config=createFaceRigConfig(rig,faceBones(rig)).value;
+  if(!config?.jawBone&&![...config?.browBones??[],...Object.values(config?.lidBones??{}),...Object.values(config?.lipBones??{})].some(Boolean))
+    throw Error('This rig has no face bones. Name joints jaw, brow.L, lid_upper.L or lip_corner.L.');
   const keys=clip.keyframes.map(({time,values})=>{
     const v=name=>values[slotOf(name,fit)]??0,brow=side=>v('Lift brows')+v('Brow up '+side)-v('Brow down '+side)-v('Brows down');
     return {time,values:{jawOpen:v('AA')*(1-v('MBP')),smile:v('Grin')+.5*v('EE'),frown:v('Frown'),pucker:v('OH'),
@@ -262,4 +270,20 @@ export function bakeBoneFace(clip,rig){
   const rest=new Map(rig.bones.map(b=>[b.id,[...b.restTransform.position,...b.restTransform.quaternion]]));
   // Bones that never leave rest keep whatever tracks they already have.
   return baked.value.tracks.filter(t=>t.keyframes.some(k=>[...k.transform.position,...k.transform.quaternion].some((x,i)=>Math.abs(x-rest.get(t.objectId)[i])>1e-6)));
+}
+// The shape keys to play beside those bone tracks: what a bone now moves is taken out, or it would move twice.
+export function shapesBesideBones(clip,rig,tracks){
+  const bones=faceBones(rig),moved=new Set(tracks.map(t=>t.objectId)),both=(a,b)=>moved.has(a)&&moved.has(b);
+  const names=[];
+  if(moved.has(bones.jawBone)) names.push('AA');
+  if(moved.has(bones.lidBones.upperL)) names.push('Blink L');
+  if(moved.has(bones.lidBones.upperR)) names.push('Blink R');
+  if(both(...bones.browBones)) names.push('Lift brows','Brows down','Brow up left','Brow up right','Brow down left','Brow down right');
+  if(both(bones.lipBones.cornerL,bones.lipBones.cornerR)) names.push('Grin','Frown','OH','EE');
+  const {fit}=clip.perf,slots=names.map(n=>slotOf(n,fit));
+  return clip.keyframes.map(k=>{
+    const values=k.values.map((v,i)=>slots.includes(i)?0:v);
+    correct(values,fit.start);
+    return {time:k.time,values};
+  });
 }
