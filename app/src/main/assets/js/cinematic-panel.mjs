@@ -1,7 +1,11 @@
 // Camera sequence editor. Appends itself to the animation panel; the sequence lives on view.cinematic.
 import {Sphere,Vector3} from '../vendor/three/build/three.module.js';
 import {empty,sample,shotIndex,addKey,removeKey,addCamera,removeCamera,setShot,removeShot,normalize,
-  frame,bake,audioTime,fovToFocal,EASING} from './cinematic.mjs';
+  frame,bake,audioTime,EASING} from './cinematic.mjs';
+import {cameraGlb,soundtrack} from './cinematic-export.mjs';
+import {createStrip} from './cinematic-strip.mjs';
+import {cameraGizmo,disposeGizmo} from './cinematic-gizmo.mjs';
+import {movie} from './avi.mjs';
 import {visibleBounds} from './visible-bounds.mjs';
 import {createAnimationLod} from './animation-lod.mjs';
 import {runCinematicTool} from './cinematic-tools.mjs';
@@ -9,6 +13,14 @@ import {renderOutput} from './render.mjs';
 import {AnimationPNG} from './render-core.mjs';
 
 const MAX_RENDER_FRAMES=240;
+const MAX_AUDIO_FILE=3*1024*1024,MAX_AUDIO_SECONDS=120,MAX_RENDER_BYTES=25*1024*1024;
+const HISTORY_AUDIO_CHARS=8*1024*1024; // undo may keep about two different audio files
+
+const toBase64=bytes=>{
+  let text='';
+  for(let i=0;i<bytes.length;i+=0x8000) text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+  return btoa(text);
+};
 
 // The orbit target doubles as the focal point, which the studio renderer already uses for blur.
 function applyShot(view,shot){
@@ -37,22 +49,28 @@ function borrowCamera(view){
   return give;
 }
 
-function renderSequence(view,sequence,dialog){
+// With decoded audio the render is a Motion JPEG AVI with sound, otherwise a silent animated PNG.
+function renderSequence(view,sequence,dialog,pcm){
   const fps=view.studio.options.fps,count=Math.floor(sequence.duration*fps)+1;
   if(count>MAX_RENDER_FRAMES) throw Error('Over '+MAX_RENDER_FRAMES+' frames. Lower the render frame rate or shorten the sequence.');
-  const encoder=new AnimationPNG(count,fps);
-  let give;
+  const wav=pcm&&soundtrack(sequence,pcm,count,fps);
+  const encoder=pcm?null:new AnimationPNG(count,fps),frames=[];
+  let give,bytes=0;
   return renderOutput(view,true,dialog,{
     first:0,last:count-1,
     async prepare(){give=borrowCamera(view);},
     advance(){},
     pose(i){applyShot(view,sample(sequence,i/fps));},
     async capture(canvas){
-      const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed.'))));
-      encoder.add(new Uint8Array(await blob.arrayBuffer()));
+      const type=pcm?'image/jpeg':'image/png';
+      const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?.type===type?resolve(b):reject(Error('Frame encoding failed.')),type,.93));
+      bytes+=blob.size;
+      if(bytes>MAX_RENDER_BYTES) throw Error('Render exceeds 25 MiB. Shorten the sequence.');
+      if(encoder) encoder.add(new Uint8Array(await blob.arrayBuffer()));
+      else frames.push(blob);
       return blob;
     },
-    finish:()=>encoder.finish(),
+    finish:(w,h)=>encoder?encoder.finish():movie(frames,w,h,fps,wav),
     restore(){give?.();}
   });
 }
@@ -78,13 +96,18 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
       <button data-do="unkey">Delete key</button><button data-do="uncut">Delete this shot</button>
       <button data-do="drop">Delete camera</button><button data-do="undo">Undo camera edit</button>
     </div>
+    <p class="graph-help">Drag to retime: keys of this camera above, cuts below. Tap one to jump to it.</p>
+    <div data-c="stripbox"></div>
+    <label><input data-c="gizmo" type="checkbox"> Show this camera's path</label>
     <div class="graph-fields">
       <label>Audio guide<input data-c="audio" type="file" accept="audio/*"></label>
       <label>Audio starts at (s)<input data-c="offset" type="number" min="0" step="0.05" value="0"></label>
     </div>
+    <p data-c="audioinfo" class="graph-help"></p>
     <div class="graph-actions">
       <button data-do="play">Preview</button><button data-do="stop">Stop preview</button>
-      <button data-do="render">Render animated PNG</button><button data-do="bake">Export camera bake</button>
+      <button data-do="render">Render sequence</button><button data-do="bake">Export camera bake</button>
+      <button data-do="glb">Export camera GLB</button><button data-do="unaudio">Remove audio</button>
       <button data-do="cancel" disabled>Cancel bake</button><button data-do="roblox">Check clip for Roblox</button>
     </div>
     <label><input data-c="avatar" type="checkbox"> Roblox avatar (R15) rules</label>
@@ -96,7 +119,7 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
   document.querySelector('.animation-panel').append(panel);
   const el=name=>panel.querySelector(`[data-c=${name}]`),status=panel.querySelector('output');
   const history=[];
-  let selected='',preview=null,controller=null,audio=null,buffer=null,bufferRoot=null;
+  let selected='',preview=null,controller=null,audio=null,buffer=null,bufferData=null,gizmo=null,playing=0;
 
   const view=()=>{
     const v=getView();
@@ -109,6 +132,8 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     const v=view();
     history.push({root:v.modelRoot,value:v.cinematic??null});
     if(history.length>32) history.shift();
+    const audioChars=()=>[...new Set(history.map(h=>h.value?.audio?.data))].reduce((n,d)=>n+(d?.length??0),0);
+    while(history.length>1&&audioChars()>HISTORY_AUDIO_CHARS) history.shift();
     v.cinematic=next;
     v.hasEdits=true;
     save();
@@ -126,6 +151,32 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
       item.textContent=shot.start.toFixed(2)+' s · '+shot.camera;
       return item;
     }));
+    const track=sequence.audio;
+    el('audioinfo').textContent=!track?'':track.name+' · '+track.duration.toFixed(2)+' s · '+
+      (track.data?'saved in the project':'not stored, attach it again');
+    strip.draw();
+    showGizmo();
+  }
+  // Rebuilt only when the sequence, camera or scene changes.
+  function showGizmo(){
+    const v=getView(),sequence=current();
+    const wanted=panel.open&&el('gizmo').checked&&!preview&&!!v?.modelRoot;
+    if(wanted&&gizmo?.sequence===sequence&&gizmo.id===selected&&gizmo.root===v.modelRoot) return;
+    disposeGizmo(gizmo?.group);
+    gizmo=null;
+    if(!wanted) return;
+    const group=cameraGizmo(sequence,selected);
+    if(!group) return;
+    v.scene.add(group);
+    gizmo={group,sequence,id:selected,root:v.modelRoot};
+  }
+  // Decodes the stored file once per distinct file.
+  async function decoded(data){
+    if(bufferData===data) return buffer;
+    audio??=new AudioContext();
+    const result=await audio.decodeAudioData(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);
+    buffer=result;bufferData=data;
+    return result;
   }
   function keyFromView(at){
     const v=view();
@@ -134,25 +185,34 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
       focal:Number(el('focal').value),focus:focus?Number(focus):null,ease:el('ease').value};
   }
   function stopPreview(){
+    playing++;
     if(!preview) return;
     cancelAnimationFrame(preview.id);
     preview.source?.stop();
     // A replaced scene keeps its own camera.
     if(preview.root===getView()?.modelRoot) preview.give();
     preview=null;
+    showGizmo();
   }
-  function play(){
+  async function play(){
     const v=view(),sequence=current();
     if(!sequence.shots.length) throw Error('Add a camera first.');
     stopPreview();
+    const turn=playing,data=sequence.audio?.data;
+    if(data){
+      audio??=new AudioContext();
+      audio.resume();
+      await decoded(data);
+      if(turn!==playing||v.modelRoot!==getView()?.modelRoot||sequence!==current()) return;
+    }
     v.stopAnimation();
     const from=time()<sequence.duration?time():0;
     const give=borrowCamera(v);
     preview={root:v.modelRoot,give,saved:give.view,id:0,source:null};
-    if(buffer&&bufferRoot===v.modelRoot&&sequence.audio){
+    showGizmo();
+    if(data){
       const at=audioTime(sequence,from),wait=Math.max(0,sequence.audio.offset-from);
       if(at!==null||wait){
-        audio.resume();
         preview.source=audio.createBufferSource();
         preview.source.buffer=buffer;
         preview.source.connect(audio.destination);
@@ -216,9 +276,24 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     async render(){
       stopPreview();
       status.textContent='Rendering…';
-      const blob=await renderSequence(view(),current(),dialog);
-      saveFile('camera-sequence.png','image/png',new Uint8Array(await blob.arrayBuffer()));
-      status.textContent='Rendered '+Math.round(blob.size/1024)+' KiB.';
+      const v=view(),sequence=current();
+      const pcm=sequence.audio?.data?await decoded(sequence.audio.data):null;
+      const blob=await renderSequence(v,sequence,dialog,pcm&&{rate:pcm.sampleRate,
+        channels:Array.from({length:Math.min(2,pcm.numberOfChannels)},(_,i)=>pcm.getChannelData(i))});
+      saveFile(pcm?'camera-sequence.avi':'camera-sequence.png',pcm?'video/x-msvideo':'image/png',new Uint8Array(await blob.arrayBuffer()));
+      status.textContent='Rendered '+Math.round(blob.size/1024)+' KiB'+(pcm?' AVI with sound.':' animated PNG.')+
+        (sequence.audio&&!pcm?' The audio file is not stored; attach it again to include sound.':'');
+    },
+    async glb(){
+      const {bytes,zoom}=await cameraGlb(current(),{aspect:view().camera.aspect});
+      saveFile('camera.glb','model/gltf-binary',bytes);
+      status.textContent='Exported camera GLB.'+(zoom?' glTF cannot animate focal length; values are in the camera extras.':'');
+    },
+    unaudio(){
+      if(!current().audio) throw Error('No audio attached.');
+      stopPreview();
+      commit(normalize({...current(),audio:null}));
+      status.textContent='Audio removed.';
     },
     async bake(){
       controller=new AbortController();
@@ -243,7 +318,13 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     catch(error){status.textContent=error.message;notify?.(error.message,true);}
   };
   status.style.whiteSpace='pre-line';
-  el('camera').onchange=()=>{selected=el('camera').value;};
+  const strip=createStrip({sequence:current,camera:()=>selected,
+    commit(next){stopPreview();commit(next);status.textContent='Retimed.';},
+    pick(at){el('time').value=String(Math.round(at*1000)/1000);status.textContent='Time set to '+el('time').value+' s.';},
+    report(message){status.textContent=message;}});
+  el('stripbox').append(strip.element);
+  el('camera').onchange=()=>{selected=el('camera').value;refresh();};
+  el('gizmo').onchange=showGizmo;
   for(const name of ['duration','fps','path','offset']) el(name).onchange=()=>{
     try{
       const sequence=current();
@@ -258,19 +339,20 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     el('audio').value='';
     if(!file) return;
     try{
-      const v=view(),root=v.modelRoot;
-      if(file.size>8*1024*1024) throw Error('Choose audio up to 8 MiB.');
-      audio??=new AudioContext();
-      const decoded=await audio.decodeAudioData(await file.arrayBuffer());
+      const root=view().modelRoot;
+      if(file.size>MAX_AUDIO_FILE) throw Error('Choose audio up to 3 MiB so it can be saved in the project.');
+      const data=toBase64(new Uint8Array(await file.arrayBuffer()));
+      const pcm=await decoded(data);
       if(root!==getView()?.modelRoot) return;
-      buffer=decoded;bufferRoot=root;
-      commit(normalize({...current(),audio:{name:file.name.slice(0,128),offset:Number(el('offset').value)||0,duration:Math.min(600,decoded.duration)}}));
-      status.textContent=decoded.duration.toFixed(2)+' s audio attached for preview. Reattach after reopening.';
+      if(pcm.duration>MAX_AUDIO_SECONDS) throw Error('Choose audio up to 2 minutes.');
+      stopPreview();
+      commit(normalize({...current(),audio:{name:file.name.slice(0,128),offset:Number(el('offset').value)||0,duration:pcm.duration,data}}));
+      status.textContent=pcm.duration.toFixed(2)+' s audio saved with the project.';
     }catch(error){status.textContent=error.message;}
   };
   el('lod').onchange=()=>{const v=getView();if(v) v.animationLod=el('lod').checked?createAnimationLod():null;};
   panel.addEventListener('toggle',()=>{
-    if(!panel.open) return stopPreview();
+    if(!panel.open){stopPreview();return showGizmo();}
     refresh();
     el('lod').checked=!!getView()?.animationLod;
   });

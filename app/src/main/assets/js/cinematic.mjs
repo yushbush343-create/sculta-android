@@ -1,7 +1,7 @@
 // Camera sequence data: cameras hold timed keys, shots cut between cameras. Pure; no scene access.
 // Key times and shot starts share one clock in seconds. Focal length assumes a 24 mm tall sensor.
 export const SENSOR_HEIGHT=24;
-export const LIMITS={seconds:600,cameras:16,keys:256,shots:64};
+export const LIMITS={seconds:600,cameras:16,keys:256,shots:64,audioChars:4194304}; // base64 of a 3 MiB file
 const FPS=[24,30,60],PATHS=['linear','smooth'];
 const EASES={linear:u=>u,in:u=>u*u,out:u=>u*(2-u),inout:u=>u*u*(3-2*u),hold:()=>0};
 export const EASING=Object.keys(EASES);
@@ -50,10 +50,27 @@ export function normalize(value){
     else check(within(shot.start,0,duration)&&shot.start<duration&&shot.start>shots[i-1].start,'each shot start must follow the previous one and end before the sequence.');
     return {camera:shot.camera,start:shot.start};
   });
-  if(audio!==null) check(typeof audio.name==='string'&&audio.name.length<=128&&
-    within(audio.offset,0,LIMITS.seconds)&&within(audio.duration,0,LIMITS.seconds),'invalid audio timing.');
-  return {version:1,duration,fps,path,audio:audio&&{name:audio.name,offset:audio.offset,duration:audio.duration},
+  if(audio!==null){
+    check(typeof audio.name==='string'&&audio.name.length<=128&&
+      within(audio.offset,0,LIMITS.seconds)&&within(audio.duration,0,LIMITS.seconds),'invalid audio timing.');
+    check(audio.data===undefined||typeof audio.data==='string'&&audio.data.length>0&&
+      audio.data.length<=LIMITS.audioChars&&/^[A-Za-z0-9+/]+={0,2}$/.test(audio.data),'stored audio must be base64 of at most 3 MiB.');
+  }
+  return {version:1,duration,fps,path,audio:audio&&{name:audio.name,offset:audio.offset,duration:audio.duration,
+      ...(audio.data===undefined?{}:{data:audio.data})},
     cameras:cleanCameras,shots:cleanShots};
+}
+// Without the file bytes, for replies and bakes that only need the timing.
+export function withoutAudioData(sequence){
+  if(!sequence?.audio?.data) return sequence;
+  const {data,...audio}=sequence.audio;
+  return {...sequence,audio};
+}
+// An edit that echoes back the same audio without its bytes keeps the stored file.
+export function keepAudioData(next,previous){
+  const a=next?.audio,b=previous?.audio;
+  if(!a||a.data||!b?.data||a.name!==b.name||a.duration!==b.duration) return next;
+  return {...next,audio:{...a,data:b.data}};
 }
 // Project field: absent stays absent.
 export const cinematicData=value=>value==null?{}:{cinematic:normalize(value)};
@@ -130,6 +147,31 @@ export function removeShot(sequence,index){
   return normalize({...sequence,shots:sequence.shots.filter((_,i)=>i!==index)});
 }
 
+// Drag edits: a key or a cut moves to the nearest frame inside the sequence.
+export function moveKey(sequence,id,from,to){
+  const time=Math.min(snap(Math.max(0,to),sequence.fps),Math.floor(sequence.duration*sequence.fps)/sequence.fps);
+  return withKeys(sequence,id,keys=>{
+    check(keys.some(k=>k.time===from),'no key at this time.');
+    return keys.map(k=>k.time===from?{...k,time}:k);
+  });
+}
+export function moveShot(sequence,index,to){
+  check(index>0&&index<sequence.shots.length,'only a cut after the first shot can move.');
+  const step=1/sequence.fps,low=sequence.shots[index-1].start+step;
+  const high=(sequence.shots[index+1]?.start??sequence.duration)-step;
+  check(low<=high+1e-9,'no room to move this cut.');
+  const start=Math.min(high,Math.max(low,snap(to,sequence.fps)));
+  return normalize({...sequence,shots:sequence.shots.map((s,i)=>i===index?{...s,start}:s)});
+}
+
+// Positions and targets along one camera's keys, for drawing its path.
+export function cameraPath(sequence,id,steps=96){
+  const keys=sequence.cameras.find(c=>c.id===id)?.keys;
+  if(!keys) return [];
+  const first=keys[0].time,span=keys.at(-1).time-first;
+  return Array.from({length:span?steps+1:1},(_,i)=>samplePose(keys,first+span*i/steps,sequence.path));
+}
+
 // Position a camera looking along -direction so that a sphere just fits the view.
 export function frame(center,radius,focal,aspect,direction){
   const vertical=focalToFov(focal)*Math.PI/360,half=Math.min(vertical,Math.atan(Math.tan(vertical)*aspect));
@@ -158,5 +200,5 @@ export async function bake(sequence,{fps=sequence.fps,signal,onProgress,chunk=12
       stop();
     }
   }
-  return {format:'sculta-camera-bake',version:1,fps,sensorHeight:SENSOR_HEIGHT,fovAxis:'vertical',upAxis:'Y',units:'scene',audio:sequence.audio,frames};
+  return {format:'sculta-camera-bake',version:1,fps,sensorHeight:SENSOR_HEIGHT,fovAxis:'vertical',upAxis:'Y',units:'scene',audio:withoutAudioData(sequence).audio,frames};
 }

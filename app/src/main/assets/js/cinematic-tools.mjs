@@ -1,6 +1,6 @@
 // MCP commands for camera sequences and Roblox animation checks. Schemas live in mcp-tools.mjs;
 // approval, rollback and argument types are enforced by mcp-access.mjs before this runs.
-import {normalize,sample,bake} from './cinematic.mjs';
+import {normalize,sample,bake,withoutAudioData,keepAudioData} from './cinematic.mjs';
 import {robloxAnimationReport} from './roblox-animation.mjs';
 
 export const CINEMATIC_TOOL_NAMES=['sculta_cinematic_inspect','sculta_cinematic_set','sculta_cinematic_bake','sculta_roblox_animation_preflight'];
@@ -10,10 +10,10 @@ export async function runCinematicTool(view,name,args,granted,save,clips){
   if(!view?.modelRoot) throw Error('Build or import a scene first.');
   const sequence=view.cinematic??null;
   if(name==='sculta_cinematic_inspect')
-    return {sequence,...(args.time==null||!sequence?{}:{sample:sample(sequence,args.time)})};
+    return {sequence:withoutAudioData(sequence),...(args.time==null||!sequence?{}:{sample:sample(sequence,args.time)})};
   if(name==='sculta_cinematic_set'){
     const value=JSON.parse(args.sequence);
-    const next=value===null?null:normalize(value);
+    const next=value===null?null:keepAudioData(normalize(value),sequence);
     granted?.();
     view.cinematic=next;
     view.hasEdits=true;
