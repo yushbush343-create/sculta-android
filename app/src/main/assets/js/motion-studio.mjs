@@ -14,7 +14,7 @@ const fixed = (v, n = 4) => Number(v.toFixed(n));
 // Source cleanup → retarget → loop → foot lock → root → key reduction. Never changes its inputs.
 export function buildPerformance(source, rig, options = {}) {
   const { overrides, align = true, repair, spike = 0, smooth = 0, loopBlend = 0, footLock = false,
-    slopePercent = 0, root = 'keep', reduce = false } = options;
+    slopePercent = 0, contact = {}, root = 'keep', reduce = false } = options;
   const report = [];
   let motion = source;
   if (repair) {
@@ -39,10 +39,13 @@ export function buildPerformance(source, rig, options = {}) {
   }
   if (footLock) {
     const floor = restFloor(rig), slope = (slopePercent || 0) / 100;
-    const locked = lockFeet(result, { ground: (x, z) => floor + slope * z });
+    const locked = lockFeet(result, { ...contact, ground: (x, z) => floor + slope * z });
     result = locked.motion;
-    for (const foot of locked.report)
-      report.push(`${foot.boneId}: ${foot.contacts.length} contacts, slide ${fixed(foot.before.drift)} → ${fixed(foot.after.drift)}.`);
+    const minimum = contact.minDuration ?? 0.1;
+    for (const foot of locked.report) for (const part of [foot, foot.toe]) if (part)
+      report.push(`${part.boneId}: ${part.contacts.length} contacts, slide ${fixed(part.before.drift)} → ${fixed(part.after.drift)}.` +
+        (part.contacts.length ? '' : ` Longest time inside the height and speed limits was ${fixed(part.longestRun, 2)} s; ` +
+          `a contact needs ${fixed(minimum, 2)} s. Raise the limits under Cleanup if this foot should plant.`));
     report.push(`Pelvis lowered up to ${fixed(locked.maxPelvisDrop)}${locked.unreachedFrames ? `; ${locked.unreachedFrames} frames out of reach` : ''}.`);
   }
   if (root !== 'keep') {
@@ -83,6 +86,10 @@ const HTML = `
     <label>Smoothing (0–1) <input type="number" data-m="smooth" value="0" min="0" max="1" step="0.1"></label>
     <label>Loop blend (s, 0 = off) <input type="number" data-m="loop" value="0" min="0" step="0.1"></label>
     <label><input type="checkbox" data-m="feet"> Lock planted feet</label>
+    <label><input type="checkbox" data-m="toes" checked> Lock planted toes (needs toe bones)</label>
+    <label>Contact height (% of body height) <input type="number" data-m="cheight" value="5" min="0" step="any"></label>
+    <label>Contact speed (body heights per second) <input type="number" data-m="cspeed" value="0.5" min="0" step="any"></label>
+    <label>Shortest contact (s) <input type="number" data-m="cmin" value="0.1" min="0" step="any"></label>
     <label>Ground slope (% rise forward) <input type="number" data-m="slope" value="0" step="1"></label>
     <label>Travel <select data-m="root"><option value="keep">Keep on hips</option><option value="inPlace">In place</option><option value="bone">Move to root bone</option></select></label>
     <label><input type="checkbox" data-m="align" checked> Match rest pose directions</label>
@@ -195,7 +202,9 @@ export function installMotionStudio({ root, getView, save }) {
     const out = buildPerformance(motion, state.rig, {
       overrides, align: get('align').checked, repair: from === '' ? null : [Number(from), Number(to)],
       spike: get('spike').valueAsNumber, smooth: get('smooth').valueAsNumber, loopBlend: get('loop').valueAsNumber,
-      footLock: get('feet').checked, slopePercent: get('slope').valueAsNumber, root: get('root').value, reduce: get('reduce').checked });
+      footLock: get('feet').checked, slopePercent: get('slope').valueAsNumber,
+      contact: { toes: get('toes').checked, heightFraction: get('cheight').valueAsNumber / 100,
+        speedFraction: get('cspeed').valueAsNumber, minDuration: get('cmin').valueAsNumber }, root: get('root').value, reduce: get('reduce').checked });
     const tracks = new Map(validateRigAnimationTracks(state.rig, out.tracks).map(t => [t.objectId, t]));
     applied = { state, previous: state.tracks, result: out };
     show(view, state, tracks);

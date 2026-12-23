@@ -8,11 +8,13 @@ import { GLTFLoader } from '../app/src/main/assets/vendor/three/examples/jsm/loa
 import { createRig, validateRigAnimationTracks } from '../app/src/main/assets/js/rigging-core.mjs';
 import { HUMANOID, templateJoints } from '../app/src/main/assets/js/autorig.mjs';
 import { loadMotion, detectFormat, validateGltf } from '../app/src/main/assets/js/motion-import.mjs';
-import { compareMotion, worldOf, poseSampler, timeGrid, quatAngleDeg } from '../app/src/main/assets/js/motion-core.mjs';
+import { compareMotion, worldOf, poseSampler, timeGrid, quatAngleDeg, tracksFromPoses } from '../app/src/main/assets/js/motion-core.mjs';
 import { retargetMotion, mapSkeletons, semanticRoles } from '../app/src/main/assets/js/motion-retarget.mjs';
 import { removeRange, fillGaps, filterMotion, reduceKeys } from '../app/src/main/assets/js/motion-repair.mjs';
 import { extractRootMotion, applyTrajectory, closeLoop, loopGap } from '../app/src/main/assets/js/motion-root.mjs';
 import { lockFeet } from '../app/src/main/assets/js/motion-feet.mjs';
+import { solveRigChainIK } from '../app/src/main/assets/js/ik-solvers.mjs';
+import { shiftBone } from '../app/src/main/assets/js/motion-root.mjs';
 import { motionToObject } from '../app/src/main/assets/js/motion-export.mjs';
 import { buildPerformance, checkRoundTrip } from '../app/src/main/assets/js/motion-studio.mjs';
 
@@ -279,6 +281,63 @@ test('G6.17 slope and stair ground: planted feet follow the surface and the pelv
   }
   const drop = lockFeet(sliding(() => 0, 0.1), { ground: () => -0.2, height: 0.4 });
   assert.ok(drop.maxPelvisDrop > 0.05 && drop.unreachedFrames === 0, JSON.stringify([drop.maxPelvisDrop, drop.unreachedFrames]));
+});
+
+// Heel lifts while the ball of the foot stays on the floor, and the whole leg drifts forward.
+function heelOff(drift = 0.12) {
+  const base = targetRig({ aPose: false });
+  const rig = createRig([...base.bones, ...['L', 'R'].map(s => ({ id: 'toe.' + s, name: 'toe.' + s, parentId: 'foot.' + s,
+    restTransform: { position: [0, -0.04, 0.16] } }))]);
+  const rest = worldOf(rig).positions, times = timeGrid(1, 30);
+  const poses = times.map(time => {
+    const pose = new Map(rig.bones.map(b => [b.id, structuredClone(b.restTransform)]));
+    shiftBone(rig, pose, 'hips', [0, -0.08, drift * time]);
+    for (const side of ['L', 'R']) {
+      const toe = 'toe.' + side, foot = 'foot.' + side;
+      const q = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.8 * time);
+      const offset = new T.Vector3(0, -0.04, 0.16).applyQuaternion(q);
+      const target = [rest.get(toe)[0] - offset.x, rest.get(toe)[1] - offset.y, rest.get(toe)[2] - offset.z + drift * time];
+      const solved = solveRigChainIK(rig, pose, ['hip.' + side, 'knee.' + side, foot], target,
+        { pole: [rest.get(foot)[0], rest.get('knee.' + side)[1], 1], endOrientation: q.toArray() });
+      for (const id of ['hip.' + side, 'knee.' + side, foot]) pose.set(id, solved.value.poseMap.get(id));
+    }
+    return pose;
+  });
+  return { rig, tracks: tracksFromPoses(rig, times, poses), duration: 1, fps: 30 };
+}
+
+test('G6.17 toe locking keeps the ball of the foot planted while the heel lifts', () => {
+  const motion = heelOff(), out = lockFeet(motion), ankleOnly = lockFeet(motion, { toes: false });
+  const limit = 0.002 * out.height, sample = poseSampler(out.motion), floor = worldOf(motion.rig).positions.get('toe.L')[1];
+  for (const [i, foot] of out.report.entries()) {
+    assert.ok(foot.toe.before.drift > 0.1, String(foot.toe.before.drift));
+    assert.ok(foot.toe.after.drift <= limit, `${foot.toe.after.drift} > ${limit}`);
+    assert.ok(Math.abs(foot.toe.contacts[0][0]) < 1e-9 && Math.abs(foot.toe.contacts.at(-1)[1] - 1) < 1e-9);
+    assert.ok(foot.contacts.at(-1)[1] < 0.9, 'the lifted ankle is not a contact: ' + JSON.stringify(foot.contacts));
+    assert.equal(ankleOnly.report[i].toe, null);
+    for (const time of timeGrid(1, 30))
+      assert.ok(Math.abs(worldOf(out.motion.rig, sample(time)).positions.get(foot.toe.boneId)[1] - floor) <= limit, `height at ${time}`);
+  }
+  // Without the toe lock the toe keeps sliding after the ankle lock lets go.
+  const toeZ = (m, t) => worldOf(m.rig, poseSampler(m)(t)).positions.get('toe.L')[2];
+  assert.ok(Math.abs(toeZ(ankleOnly.motion, 1) - toeZ(ankleOnly.motion, 0)) > 10 * limit);
+  assert.equal(out.unreachedFrames, 0);
+});
+
+test('G6.17 adjustable contact thresholds give the synthetic walk contacts on both feet', async () => {
+  const bound = retargetMotion(await walk(), targetRig({ aPose: false }));
+  const strict = lockFeet(bound);
+  const left = strict.report.find(f => f.boneId === 'foot.L');
+  assert.equal(left.contacts.length, 0);
+  assert.ok(left.longestRun > 0 && left.longestRun < 0.1, 'reported why: ' + left.longestRun);
+  const out = lockFeet(bound, { speedFraction: 0.7 });
+  for (const foot of out.report) {
+    assert.ok(foot.contacts.length >= 1, foot.boneId);
+    assert.ok(foot.after.drift <= 0.002 * out.height, `${foot.boneId} ${foot.after.drift}`);
+  }
+  assert.throws(() => lockFeet(bound, { speedFraction: NaN }), /thresholds/);
+  const said = buildPerformance(await walk(), targetRig({ aPose: false }), { footLock: true }).report.join(' ');
+  assert.match(said, /foot\.L: 0 contacts.*needs 0\.1 s/);
 });
 
 test('G6.18 retargeted motion survives GLB and project round trips in world space', async () => {

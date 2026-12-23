@@ -46,34 +46,70 @@ export function slide(positions, spans) {
   return { path, drift };
 }
 
+const smoothWeight = (times, i, [a, b], blend) => {
+  const away = i < a ? times[a] - times[i] : i > b ? times[i] - times[b] : 0;
+  const u = blend > 0 ? Math.max(0, 1 - away / blend) : away ? 0 : 1;
+  return u * u * (3 - 2 * u);
+};
+
+// The strongest nearby contact decides each frame's correction: lock(span) is the planted point.
+function corrections(times, positions, spans, lock, blend) {
+  const weight = times.map(() => 0), delta = times.map(() => [0, 0, 0]);
+  for (const span of spans) {
+    const planted = lock(span);
+    times.forEach((_, i) => {
+      const w = smoothWeight(times, i, span, blend);
+      if (w <= weight[i]) return;
+      weight[i] = w;
+      delta[i] = planted.map((v, k) => w * (v - positions[i][k]));
+    });
+  }
+  return { weight, delta };
+}
+
 // ground(x, z) → floor height, so slopes and stairs work. Thresholds default to fractions of body height.
+// A toe bone under the foot gets its own contacts and wins over the ankle, so it stays put while the heel lifts.
 // Run on travelling motion: an in-place cycle slides by design.
-export function lockFeet(motion, { ground, height, speed, minDuration = 0.1, blend = 0.1 } = {}) {
-  const { rig } = motion, chains = legChains(rig), hips = hipsOf(rig);
+export function lockFeet(motion, { ground, height, speed, heightFraction = 0.05, speedFraction = 0.5,
+  minDuration = 0.1, blend = 0.1, toes = true } = {}) {
+  const { rig } = motion, chains = legChains(rig), hips = hipsOf(rig), roles = semanticRoles(rig);
   if (!chains.length) throw new Error('No hip–knee–foot chain found on this rig.');
   const size = heightOf(rig), floor = restFloor(rig), rest = worldOf(rig).positions;
   const level = ground ?? (() => floor);
-  height ??= 0.05 * size; speed ??= 0.5 * size;
+  height ??= heightFraction * size; speed ??= speedFraction * size;
+  if (![height, speed, minDuration, blend].every(v => Number.isFinite(v) && v >= 0))
+    throw new Error('Contact thresholds must be numbers of zero or more.');
   const times = timeGrid(motion.duration, motion.fps), sample = poseSampler(motion), poses = times.map(sample);
   const worlds = poses.map(p => worldOf(rig, p));
+  // Contacts of one joint: detected spans, and the planted point each span locks to.
+  const contact = id => {
+    const clearance = rest.get(id)[1] - floor, positions = worlds.map(w => w.positions.get(id));
+    const found = detectContacts(positions, times, { ground: level, ankle: clearance, height, speed, minDuration: 0 });
+    const lasts = ([a, b]) => times[b] - times[a];
+    const spans = found.filter(s => lasts(s) >= minDuration - 1e-9), longest = Math.max(0, ...found.map(lasts));
+    const planted = (x, z) => [x, level(x, z) + clearance, z];
+    const mean = ([a, b], k) => positions.slice(a, b + 1).reduce((s, p) => s + p[k], 0) / (b - a + 1);
+    return { id, positions, spans, longest, planted, lock: span => planted(mean(span, 0), mean(span, 2)) };
+  };
   const legs = chains.map(chain => {
-    const [thigh, knee, foot] = chain, ankle = rest.get(foot)[1] - floor;
-    const positions = worlds.map(w => w.positions.get(foot));
-    const spans = detectContacts(positions, times, { ground: level, ankle, height, speed, minDuration });
+    const [thigh, knee, foot] = chain;
+    const ankle = contact(foot), heel = corrections(times, ankle.positions, ankle.spans, ankle.lock, blend);
+    const toeId = toes ? rig.bones.find(b => b.parentId === foot && roles.get(b.id)?.startsWith('toe.'))?.id : undefined;
+    const toe = toeId && contact(toeId);
+    let ball = null;
+    if (toe) ball = corrections(times, toe.positions, toe.spans, span => {
+      // Take over from where a flat-foot lock already put the toe, so the hand-over does not slide.
+      let i = span[0];
+      while (i <= span[1] && heel.weight[i] < 1) i++;
+      if (i > span[1]) return toe.lock(span);
+      const at = toe.positions[i].map((v, k) => v + heel.delta[i][k]);
+      return toe.planted(at[0], at[2]);
+    }, blend);
+    const weight = times.map((_, i) => Math.max(heel.weight[i], ball?.weight[i] ?? 0));
+    const target = ankle.positions.map((p, i) => p.map((v, k) =>
+      v + (ball ? ball.delta[i][k] + (1 - ball.weight[i]) * heel.delta[i][k] : heel.delta[i][k])));
     const reach = [[thigh, knee], [knee, foot]].reduce((s, [a, b]) => s + Math.hypot(...rest.get(a).map((v, k) => v - rest.get(b)[k])), 0);
-    const weight = times.map(() => 0), target = positions.map(p => p.slice());
-    for (const [a, b] of spans) {
-      const lock = [0, 2].map(k => positions.slice(a, b + 1).reduce((s, p) => s + p[k], 0) / (b - a + 1));
-      const planted = [lock[0], level(lock[0], lock[1]) + ankle, lock[1]];
-      times.forEach((t, i) => {
-        const away = i < a ? times[a] - t : i > b ? t - times[b] : 0;
-        const u = blend > 0 ? Math.max(0, 1 - away / blend) : away ? 0 : 1, w = u * u * (3 - 2 * u);
-        if (w <= weight[i]) return;
-        weight[i] = w;
-        target[i] = positions[i].map((v, k) => v + w * (planted[k] - v));
-      });
-    }
-    return { chain, ankle, spans, weight, target, positions, reach: reach * 0.999 };
+    return { chain, ankle, toe, weight, target, reach: reach * 0.999 };
   });
   // Lower the pelvis where a planted foot is out of reach, then widen and smooth so it never pops.
   const need = times.map((_, i) => Math.max(0, ...legs.filter(l => l.weight[i]).map(l => {
@@ -101,7 +137,8 @@ export function lockFeet(motion, { ground, height, speed, minDuration = 0.1, ble
   });
   const result = { ...motion, tracks: tracksFromPoses(rig, times, poses) };
   const after = poses.map(p => worldOf(rig, p).positions);
-  const report = legs.map(l => ({ boneId: l.chain[2], contacts: l.spans.map(([a, b]) => [times[a], times[b]]),
-    before: slide(l.positions, l.spans), after: slide(after.map(w => w.get(l.chain[2])), l.spans) }));
+  const measure = c => ({ boneId: c.id, contacts: c.spans.map(([a, b]) => [times[a], times[b]]), longestRun: c.longest,
+    before: slide(c.positions, c.spans), after: slide(after.map(w => w.get(c.id)), c.spans) });
+  const report = legs.map(l => ({ ...measure(l.ankle), toe: l.toe ? measure(l.toe) : null }));
   return { motion: result, report, maxPelvisDrop: Math.max(0, ...drop), unreachedFrames: unreached, height: size };
 }
