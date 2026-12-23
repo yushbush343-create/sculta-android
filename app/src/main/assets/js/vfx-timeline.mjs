@@ -9,6 +9,14 @@ const RATE = 60, DT = 1 / RATE, MAX_STEPS = 15;
 // Counts stay out because they size pools; enabled and shape.* because vfx-sim fixes them when it is created.
 const PATHS = /^(spawn\.(rate|perMetre)|init\.(lifetime|speed|size|rotation|spin|color|alpha)|transform\.(position|rotation)|forces\.\d{1,2}\.(vector|position|strength|radius|scale)|collision\.(restitution|friction)|interaction\.(radius|separation|attraction)|render\.(soft|stretch|emissive))$/;
 export const isAnimatable = path => typeof path === 'string' && PATHS.test(path);
+// The settings of one emitter that can have a track, as [path, current value].
+export function animatableSettings(def, prefix = '') {
+  return Object.entries(def).flatMap(([k, v]) => {
+    const path = prefix + k;
+    if (isAnimatable(path)) return [[path, v]];
+    return v && typeof v === 'object' && /^(spawn|init|transform|forces|forces\.\d+|collision|interaction|render)$/.test(path) ? animatableSettings(v, `${path}.`) : [];
+  });
+}
 
 const read = (def, path) => path.split('.').reduce((o, k) => o?.[k], def);
 const write = (def, path, value) => {
@@ -30,6 +38,11 @@ const at = (t, duration, name) => {
 };
 const eventName = name => {
   if (typeof name !== 'string' || !name || name.length > 64) throw new TypeError('Invalid event name.');
+  return name;
+};
+
+const clipName = name => {
+  if (typeof name !== 'string' || name.length > 256) throw new TypeError('Invalid clip name.');
   return name;
 };
 
@@ -74,7 +87,11 @@ export function normalizeTimeline(input, asset) {
       position: t.position == null ? null : vec(t.position, [0, 0, 0], 'trigger position'),
       ...(t.time == null ? { event: eventName(t.event) } : { time: at(t.time, asset.duration, 'Trigger time') }) };
   }), 'Trigger');
-  return { version: 1, tracks, triggers };
+  // Moments in the model's animation, in seconds of that clip. Without a clip name they apply to every clip.
+  const markers = uniqueIds(list(input.markers, TIMELINE_LIMITS.triggers, 'markers').map(m => ({
+    id: ident(m.id, 'marker'), name: eventName(m.name), time: at(m.time, 3600, 'Marker time'), ...(m.clip == null ? {} : { clip: clipName(m.clip) })
+  })), 'Marker');
+  return { version: 1, tracks, triggers, ...(markers.length ? { markers } : {}) };
 }
 
 export function upsertKey(track, key) {
@@ -99,7 +116,10 @@ export function sampleTrack(track, time) {
 }
 
 // events: [{name, time}] fired deterministically, for example from eventsFromAnimation().
-export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [] } = {}) {
+// volumes (from createVolume) share this clock, so pause, scrub, reset and loop cover them too. The player does not
+// dispose them. onVolumeTick(volume, sim) hands their events on (dispatchVolumeEvents).
+// onSeekFrame(sim, time) runs 30 times per second over the last second of a scrub, so the renderer can rebuild trails.
+export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null } = {}) {
   const timeline = normalizeTimeline(asset.timeline, asset);
   if (!Array.isArray(events) || events.length > TIMELINE_LIMITS.events) throw new RangeError('Too many events.');
   const sim = createSimulation(asset, simOptions);
@@ -111,7 +131,13 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
     scheduled.set(f, [...(scheduled.get(f) ?? []), eventName(e.name)]);
   }
   const tracks = timeline.tracks.map(t => ({ t, target: sim.emitters.find(e => e.def.id === t.emitter) })).filter(x => x.target);
-  let frame = 0, carry = 0, playing = true, log = [];
+  // Gas has to be simulated tick by tick; baked noise fields can jump.
+  const gas = volumes.filter(v => v.solver), fields = volumes.filter(v => !v.solver);
+  const repeats = asset.loop ? gas.filter(v => v.def.kind === 'explosion' || v.def.delay + v.def.duration < asset.duration) : [];
+  // script: the events of the last replay(), while nothing else has moved the player.
+  let frame = 0, carry = 0, playing = true, log = [], script = null;
+  const live = () => { if (script) { script = null; log = log.filter(e => e.frame < frame); } };
+  const rewind = () => { sim.reset(); for (const v of volumes) v.reset(); frame = 0; };
 
   const send = name => {
     const hit = timeline.triggers.filter(t => t.event === name);
@@ -127,11 +153,23 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
     for (const t of timed) if (t.frame === looped) sim.trigger(t.emitter, t.count, t.position ?? undefined);
     for (const name of scheduled.get(frame) ?? []) send(name);
     if (replay) for (const e of log) if (e.frame === frame) send(e.name);
+    if (looped === 0 && frame) for (const v of repeats) v.reset();
     sim.step(DT);
+    for (const v of gas) { v.step(DT); onVolumeTick(v, sim); }
     frame++;
   };
+  const travel = (target, replay) => {
+    while (frame < target) {
+      const left = target - frame;
+      if (onSeekFrame && left <= RATE && left % 2 === 0) onSeekFrame(sim, frame / RATE);
+      advance(replay);
+    }
+    for (const v of fields) v.seek(frame / RATE);
+  };
   const player = {
-    sim, timeline,
+    sim, timeline, volumes,
+    get duration() { return asset.duration; },
+    get loop() { return asset.loop; },
     get time() { return frame / RATE; },
     get playing() { return playing; },
     get ended() { return !asset.loop && frame >= length && sim.emitters.every(e => !e.pool.count); },
@@ -143,25 +181,36 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
       if (!playing) return;
       carry += dt;
       let n = 0;
-      while (carry >= DT - 1e-9 && n++ < MAX_STEPS) { carry -= DT; advance(false); }
+      while (carry >= DT - 1e-9 && n < MAX_STEPS) { if (!n) live(); n++; carry -= DT; advance(false); }
       if (carry >= DT) carry = 0;
+      if (n) for (const v of fields) v.step(n * DT);
     },
     // shortcut: backward scrubs replay from 0, use createSimulationCache for long heavy effects.
     seek(time) {
       if (!Number.isFinite(time) || time < 0 || time > 600) throw new RangeError('Invalid time.');
       const target = Math.round(time * RATE);
       carry = 0;
+      live();
       if (target < frame) log = log.filter(e => e.frame < target);
-      if (!tracks.length && !timed.length && !scheduled.size && !log.length) {
-        if (target !== frame) sim.seek(target / RATE);
-        frame = target;
-        return;
-      }
-      if (target < frame) { sim.reset(); frame = 0; while (frame < target) advance(true); }
-      else while (frame < target) advance(false);
+      if (!tracks.length && !timed.length && !scheduled.size && !log.length && !gas.length) {
+        // The simulation has its own snapshots; only the last second is walked when trails want it.
+        const near = onSeekFrame ? Math.max(0, target - RATE) : target;
+        if (target < frame || near > frame) { sim.seek(near / RATE); frame = near; }
+        travel(target, false);
+      } else if (target < frame) { rewind(); travel(target, true); }
+      else travel(target, false);
+    },
+    reset() { carry = 0; script = null; log = []; rewind(); },
+    // The state at a time when only these events happened. Moving forward with the same list continues from here.
+    replay(time, list) {
+      const target = Math.round(at(time, 3600, 'Replay time') * RATE);
+      carry = 0;
+      if (script !== list || target < frame) { rewind(); log = list.map(e => ({ name: eventName(e.name), frame: Math.round(e.time * RATE) })); script = list; }
+      travel(target, true);
     },
     // Fires a named event now. Returns how many triggers listened. Kept so scrubbing back replays it.
     fire(name) {
+      live();
       const hits = send(eventName(name));
       if (hits) { log.push({ name, frame }); if (log.length > TIMELINE_LIMITS.events) log.shift(); }
       return hits;
@@ -176,8 +225,8 @@ const checkMarkers = (markers, duration) => {
   return list(markers, TIMELINE_LIMITS.triggers, 'markers').map(m => ({ name: eventName(m.name), time: at(m.time, duration, 'Marker time') }));
 };
 // Live sync: call update(animationTime) each frame. Markers in (previous, now] fire once. A jump back of more
-// than half the clip counts as a loop; a smaller one is a scrub and fires nothing.
-export function createAnimationSync(player, { markers, duration, loop = true }) {
+// than `wrap` seconds (half the clip) counts as a loop; a smaller one is a scrub and fires nothing.
+export function createAnimationSync(player, { markers, duration, loop = true, wrap = duration / 2 }) {
   const marks = checkMarkers(markers, duration).sort((a, b) => a.time - b.time);
   let last = null;
   const fire = (lo, hi, closed) => { for (const m of marks) if ((m.time > lo || (closed && m.time === lo)) && m.time <= hi) player.fire(m.name); };
@@ -187,7 +236,7 @@ export function createAnimationSync(player, { markers, duration, loop = true }) 
       const now = Math.min(duration, Math.max(0, time));
       if (last === null) { if (now === 0) fire(0, 0, true); }
       else if (now >= last) fire(last, now, false);
-      else if (loop && last - now > duration / 2) { fire(last, duration, false); fire(0, now, true); }
+      else if (loop && last - now > wrap) { fire(last, duration, false); fire(0, now, true); }
       last = now;
     },
     reset() { last = null; }
@@ -250,5 +299,83 @@ export function createSimulationCache(player, asset, { fps = 30, maxBytes = 32 *
     },
     matches: other => JSON.stringify(other) === key,
     clear() { frames.length = 0; bytes = 0; full = false; }
+  };
+}
+
+// Connects the markers to the model shown in the viewport. Call update() once per frame, before player.step().
+// view: importedClips, importedClip, animationCurrentTime, animationPlaying and describeAnimation() of ScultaViewport.
+// While the model plays, markers fire live and the effect keeps its own clock. When the stopped model is scrubbed the
+// effect is paused and shown as it would be at that moment of the clip. Returns true when it scrubbed.
+export function createModelFollower(player, view) {
+  let sync = null, script = [], clip, playing = false, last = view.animationCurrentTime;
+  const prepare = () => {
+    clip = view.importedClips?.[view.importedClip] ?? null;
+    const { duration } = view.describeAnimation(), name = clip?.name ?? '';
+    const markers = (player.timeline.markers ?? []).filter(m => (m.clip ?? name) === name && m.time <= duration);
+    sync = markers.length ? createAnimationSync(player, { markers, duration, wrap: 0 }) : null;
+    script = markers.length ? eventsFromAnimation(markers, { duration, until: duration, loop: false }) : [];
+  };
+  return {
+    update() {
+      if (!player.timeline.markers?.length) return false;
+      const time = view.animationCurrentTime, moved = time !== last, started = view.animationPlaying && !playing;
+      // The frame on which playback ended. A drag of the time slider also stops playback, but it jumps.
+      const stopped = !view.animationPlaying && playing && time >= last && time - last < .25;
+      last = time; playing = view.animationPlaying;
+      // The clip can be edited while it is stopped, so look at it again on every start and scrub.
+      if (started || (view.importedClips?.[view.importedClip] ?? null) !== clip || (moved && !playing && !stopped)) prepare();
+      if (started) player.play();
+      if (playing || stopped) { sync?.update(time); return false; }
+      if (!moved || !sync) return false;
+      player.pause();
+      player.replay(time, script);
+      return true;
+    }
+  };
+}
+// Markers for a clip baked from animation-editor strips: every pass of every strip, on the sequence's own time line.
+export function markersForSequence(strips, markers, name) {
+  const out = [];
+  for (const s of strips) {
+    const mine = markers.filter(m => (m.clip ?? s.clip.name) === s.clip.name && m.time <= s.clip.duration);
+    if (!mine.length || (s.weight ?? 1) === 0) continue;
+    const start = s.start ?? 0, speed = s.speed ?? 1, repeat = s.repeat ?? 1, until = start + s.clip.duration * repeat / speed;
+    for (const e of eventsFromAnimation(mine, { duration: s.clip.duration, until, speed, offset: start })) {
+      // A pass that would begin exactly where the strip ends is not part of it.
+      if (e.time >= until - 1e-9 && !mine.some(m => m.name === e.name && m.time === s.clip.duration)) continue;
+      out.push(e);
+    }
+  }
+  if (out.length > TIMELINE_LIMITS.triggers) throw new RangeError('Too many markers.');
+  return out.sort((a, b) => a.time - b.time).map((e, i) => ({ id: `seq${i + 1}`, name: e.name, time: e.time, clip: clipName(name) }));
+}
+
+// Dragging shows recorded frames at once; letting go (seek) simulates the real state. Draw from `view`.
+// makeCache() builds a simulation cache with its own player; it is called after the first drag. Leave it out for
+// effects with volumes, which are not recorded.
+export function createScrubber(player, makeCache = null) {
+  let shown = null, cache = null, wanted = false;
+  return {
+    get view() { return shown ?? player.sim; },
+    get time() { return shown?.time ?? player.time; },
+    get duration() { return player.duration; },
+    get loop() { return player.loop; },
+    get playing() { return player.playing; },
+    get ended() { return player.ended; },
+    get timeline() { return player.timeline; },
+    play() { if (shown) this.seek(shown.time); player.play(); },
+    pause() { player.pause(); },
+    step(dt) { if (player.playing) shown = null; player.step(dt); },
+    scrub(time) { wanted = true; shown = cache?.frame(time) ?? null; if (!shown) player.seek(time); },
+    seek(time) { shown = null; player.seek(time); },
+    reset() { shown = null; player.reset(); },
+    fire: name => player.fire(name),
+    // Records n more frames; call it while the effect is paused. True when there is nothing left to do.
+    bake(n) {
+      if (!wanted || !makeCache) return true;
+      cache ??= makeCache();
+      return cache.bake(n);
+    },
+    dispose() { shown = cache = null; player.dispose(); }
   };
 }
