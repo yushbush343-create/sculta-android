@@ -112,14 +112,15 @@ function under(above,p,clear){
 // Move cloth faces that lie behind a point, or less than `clear` in front of it, along the point's direction.
 // Only faces turned `side` to the direction move: 1 the same way, -1 against it, by at least the cosine `least`.
 function push(part,ix,points,side,least,clear,depth,count){
-  const q=part.positions,cells=new Map(),rise=new Map(),key=i=>`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`;
+  // Only cells that hold a point are ever read, so only those are made.
+  const q=part.positions,cells=new Map(points.map(([o])=>[`${Math.floor(o[0]/CELL)},${Math.floor(o[1]/CELL)},${Math.floor(o[2]/CELL)}`,[]])),rise=new Map(),key=i=>`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`;
   const dot=(x,y)=>x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
   for(let t=0;t<ix.length;t+=3){
     const corners=[ix[t],ix[t+1],ix[t+2]],c=corners.map(i=>[q[3*i],q[3*i+1],q[3*i+2]]),low=[0,1,2].map(k=>Math.floor((Math.min(c[0][k],c[1][k],c[2][k])-depth)/CELL)),high=[0,1,2].map(k=>Math.floor((Math.max(c[0][k],c[1][k],c[2][k])+depth)/CELL));
     const a=c[0],u=c[1].map((x,k)=>x-a[k]),w=c[2].map((x,k)=>x-a[k]),face=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...face);
     if(l<1e-12) continue;
     const f={corners,a,u,w,face,l,uu:dot(u,u),ww:dot(w,w),uw:dot(u,w)};
-    for(let x=low[0];x<=high[0];x++) for(let y=low[1];y<=high[1];y++) for(let z=low[2];z<=high[2];z++){const k=`${x},${y},${z}`;if(!cells.has(k)) cells.set(k,[]);cells.get(k).push(f);}
+    for(let x=low[0];x<=high[0];x++) for(let y=low[1];y<=high[1];y++) for(let z=low[2];z<=high[2];z++) cells.get(`${x},${y},${z}`)?.push(f);
   }
   // Plain numbers in this loop: it runs for every point against every face near it, a large part of dressing time.
   for(const [o,n] of points){
