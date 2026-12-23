@@ -46,7 +46,8 @@ async function person(){
   walk.name='Walk';
   const body=root.getObjectByName('Body'),bone=id=>body.skeleton.bones.find(b=>b.userData.scultaBoneId===id);
   const speed=3,made=proceduralMotion(rigged.rig,{segments:[{duration:8,speed}],fps:60});
-  const lands=made.report.plants.filter(p=>p.bone==='foot.L'&&p.from>4).map(p=>p.from),from=lands[0],period=lands[1]-lands[0],frames=Math.round(period*60);
+  // A step is a heel contact then a flat one, so a step starts where no other contact of this foot ends.
+  const foot=made.report.plants.filter(p=>p.bone==='foot.L'),lands=foot.filter(p=>p.from>4&&!foot.some(q=>q.to===p.from)).map(p=>p.from).sort((a,b)=>a-b),from=lands[0],period=lands[1]-lands[0],frames=Math.round(period*60);
   const tracks=[];
   for(const track of made.tracks){
     const object=bone(track.objectId);if(!object) continue;
