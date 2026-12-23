@@ -9,7 +9,8 @@ export function syncFacePerformance(){ui?.draw();}
 
 export function installFacePerformance({getView,changed}){
   const root=document.getElementById('acting-controls');
-  if(!root) return;
+  // The curve plot needs SVG; documents without it get no panel.
+  if(!root||!document.createElementNS) return;
   const make=(tag,props={},...children)=>{
     const node=Object.assign(document.createElement(tag),props);
     node.append(...children);
