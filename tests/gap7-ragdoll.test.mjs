@@ -434,3 +434,459 @@ test('G7.27/G7.28: multi-creature ragdoll metrics summary', () => {
   // Emit summary to test log for verification reporting.
   console.log('RAGDOLL_METRICS=' + JSON.stringify(rows));
 });
+
+// ---------- Bug 4b: Quantitative Articulated Ragdoll Realism Tests ----------
+
+import {
+  quatConjugate as rigQuatConjugate,
+  quatMultiply as rigQuatMultiply,
+  quatNormalize as rigQuatNormalize,
+  quatRotateVec as rigQuatRotateVec
+} from '../app/src/main/assets/js/rig-contract.mjs';
+
+function computeMinSurfaceY(ragdoll, worldPose) {
+  let minY = Infinity;
+  for (const b of ragdoll.bodies) {
+    const tr = worldPose[b.boneId];
+    if (!tr) continue;
+    const off = rigQuatRotateVec(tr.quaternion, b.collider.localOffset);
+    const com = [tr.position[0] + off[0], tr.position[1] + off[1], tr.position[2] + off[2]];
+    const qCol = rigQuatNormalize(rigQuatMultiply(tr.quaternion, b.collider.orientation));
+    if (b.collider.shape === 'capsule') {
+      const axis = rigQuatRotateVec(qCol, [0, 1, 0]);
+      const h = b.collider.halfHeight;
+      const r = b.collider.radius;
+      const low = Math.min(com[1] + axis[1] * h, com[1] - axis[1] * h) - r;
+      if (low < minY) minY = low;
+    } else {
+      const [hx, hy, hz] = b.collider.size;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const c = rigQuatRotateVec(qCol, [sx * hx, sy * hy, sz * hz]);
+            const y = com[1] + c[1];
+            if (y < minY) minY = y;
+          }
+        }
+      }
+    }
+  }
+  return minY;
+}
+
+function computeMaxLengthError(ragdoll, worldPose) {
+  let maxErr = 0;
+  for (const j of ragdoll.joints) {
+    const p = worldPose[j.parentBoneId]?.position;
+    const c = worldPose[j.childBoneId]?.position;
+    if (!p || !c) continue;
+    const dist = Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]);
+    const err = Math.abs(dist - j.restLength);
+    if (err > maxErr) maxErr = err;
+  }
+  return maxErr;
+}
+
+function measureJointLimitsAndAngles(ragdoll, worldPose) {
+  const bodyByBone = new Map(ragdoll.bodies.map((b) => [b.boneId, b]));
+  let maxAngle = 0;
+  let foldedCount = 0;
+  let maxLimitViolation = 0;
+  let worstJoint = null;
+
+  for (const j of ragdoll.joints) {
+    const pb = bodyByBone.get(j.parentBoneId);
+    const cb = bodyByBone.get(j.childBoneId);
+    const pw = worldPose[j.parentBoneId];
+    const cw = worldPose[j.childBoneId];
+    if (!pb || !cb || !pw || !cw) continue;
+
+    const qRel0 = rigQuatNormalize(rigQuatMultiply(rigQuatConjugate(pb.restWorld.quaternion), cb.restWorld.quaternion));
+    const qRel = rigQuatNormalize(rigQuatMultiply(rigQuatConjugate(pw.quaternion), cw.quaternion));
+    let qDev = rigQuatNormalize(rigQuatMultiply(qRel, rigQuatConjugate(qRel0)));
+    if (qDev[3] < 0) qDev = [-qDev[0], -qDev[1], -qDev[2], -qDev[3]];
+
+    const sinHalf = Math.hypot(qDev[0], qDev[1], qDev[2]);
+    const totalAngle = 2 * Math.atan2(sinHalf, Math.max(-1, Math.min(1, qDev[3])));
+    if (totalAngle > maxAngle) maxAngle = totalAngle;
+    if (totalAngle > 0.25) foldedCount++;
+
+    const pRestInv = rigQuatConjugate(pb.restWorld.quaternion);
+    const axis = rigQuatRotateVec(pRestInv, j.axis);
+    const normal = rigQuatRotateVec(pRestInv, j.normal);
+    const binormal = [
+      axis[1] * normal[2] - axis[2] * normal[1],
+      axis[2] * normal[0] - axis[0] * normal[2],
+      axis[0] * normal[1] - axis[1] * normal[0]
+    ];
+
+    // Swing-twist decomposition: qDev = qSwing * qTwist
+    const proj = qDev[0] * axis[0] + qDev[1] * axis[1] + qDev[2] * axis[2];
+    const tRaw = [proj * axis[0], proj * axis[1], proj * axis[2], qDev[3]];
+    const tLen = Math.hypot(tRaw[0], tRaw[1], tRaw[2], tRaw[3]);
+    const qTwist = tLen < 1e-6 ? [0, 0, 0, 1] : [tRaw[0] / tLen, tRaw[1] / tLen, tRaw[2] / tLen, tRaw[3] / tLen];
+    let qSwing = rigQuatNormalize(rigQuatMultiply(qDev, rigQuatConjugate(qTwist)));
+    if (qSwing[3] < 0) qSwing = [-qSwing[0], -qSwing[1], -qSwing[2], -qSwing[3]];
+
+    const twistDot = qTwist[0] * axis[0] + qTwist[1] * axis[1] + qTwist[2] * axis[2];
+    const twistAngle = 2 * Math.atan2(twistDot, Math.max(-1, Math.min(1, qTwist[3])));
+    const swingSin = Math.hypot(qSwing[0], qSwing[1], qSwing[2]);
+    const swingAngle = 2 * Math.atan2(swingSin, Math.max(-1, Math.min(1, qSwing[3])));
+
+    let violation = 0;
+    if (j.type === 'hinge') {
+      const limViol = Math.max(0, j.limits.min - twistAngle, twistAngle - j.limits.max);
+      violation = Math.max(limViol, swingAngle);
+    } else {
+      const twistViol = Math.max(0, Math.abs(twistAngle) - j.limits.twist);
+      let swingViol = 0;
+      if (swingSin > 1e-8) {
+        const sScale = swingAngle / swingSin;
+        const sv = [qSwing[0] * sScale, qSwing[1] * sScale, qSwing[2] * sScale];
+        const s1 = sv[0] * normal[0] + sv[1] * normal[1] + sv[2] * normal[2];
+        const s2 = sv[0] * binormal[0] + sv[1] * binormal[1] + sv[2] * binormal[2];
+        const e = Math.hypot(s1 / Math.max(1e-4, j.limits.swing1), s2 / Math.max(1e-4, j.limits.swing2));
+        if (e > 1) swingViol = swingAngle * (1 - 1 / e);
+      }
+      violation = Math.max(twistViol, swingViol);
+    }
+    if (violation > maxLimitViolation) {
+      maxLimitViolation = violation;
+      worstJoint = j.childBoneId;
+    }
+  }
+
+  return { maxAngle, foldedCount, maxLimitViolation, worstJoint };
+}
+
+test('Bug 4b: gravity collapse onto floorY=0 with zero floor tunneling and exact segment lengths across all 6 creatures', () => {
+  const fixtures = getGap5Fixtures();
+  const dt = 1 / 60;
+  const steps = 180; // 3.0 s
+  const summary = [];
+
+  for (const name of REQUIRED_CREATURES) {
+    const ragdoll = generateRagdollFromRig(fixtures[name].rig, { seed: 1337, totalMass: 70 });
+    const rootId = ragdoll.boneIds.find((id) => !ragdoll.parentMap[id]);
+    const dropOffset = 0.4;
+    const adapter = createTimelineAdapter(ragdoll, {
+      duration: 4.0,
+      fps: 60,
+      sampler: () => {
+        const pose = {};
+        for (const id of ragdoll.boneIds) {
+          const rest = structuredClone(ragdoll.restTransforms[id]);
+          if (id === rootId) rest.position[1] += dropOffset;
+          pose[id] = rest;
+        }
+        return pose;
+      }
+    });
+
+    const ctrl = createRagdollController(ragdoll, { floorY: 0, gravity: [0, -9.81, 0] });
+    ctrl.step(dt, adapter);
+    const startRootY = ctrl.getCurrentWorldPose()[rootId].position[1];
+    ctrl.triggerRagdoll(adapter, { blend: false });
+
+    let maxLenErr = 0;
+    let minSurfY = Infinity;
+    let maxFoldAngle = 0;
+
+    for (let i = 0; i < steps; i++) {
+      ctrl.step(dt, adapter);
+      const wp = ctrl.getCurrentWorldPose();
+      const lenErr = computeMaxLengthError(ragdoll, wp);
+      if (lenErr > maxLenErr) maxLenErr = lenErr;
+      const surfY = computeMinSurfaceY(ragdoll, wp);
+      if (surfY < minSurfY) minSurfY = surfY;
+      const jm = measureJointLimitsAndAngles(ragdoll, wp);
+      if (jm.maxAngle > maxFoldAngle) maxFoldAngle = jm.maxAngle;
+
+      for (const id of ragdoll.boneIds) {
+        const tr = wp[id];
+        assert.ok(tr.position.every(Number.isFinite), `${name} non-finite position at ${id} frame ${i}`);
+        assert.ok(Math.abs(quatLength(tr.quaternion) - 1) < 1e-4, `${name} non-unit quat at ${id} frame ${i}`);
+      }
+    }
+
+    const endRootY = ctrl.getCurrentWorldPose()[rootId].position[1];
+    const rootDrop = startRootY - endRootY;
+    const finalEnergy = ctrl.getKineticEnergy();
+
+    summary.push({
+      creature: name,
+      rootDrop: Number(rootDrop.toFixed(4)),
+      maxLenErr: Number(maxLenErr.toFixed(6)),
+      minSurfY: Number(minSurfY.toFixed(4)),
+      maxFoldAngle: Number(maxFoldAngle.toFixed(3)),
+      finalEnergy: Number(finalEnergy.toFixed(4)),
+      sleeping: ctrl.isSleeping()
+    });
+
+    assert.ok(maxLenErr < 1e-3, `${name} maxLengthError=${maxLenErr} >= 1e-3 m`);
+    assert.ok(minSurfY >= -0.02, `${name} floor tunneling: minSurfaceY=${minSurfY} < -0.02`);
+    assert.ok(rootDrop > 0.25, `${name} failed to collapse under gravity: rootDrop=${rootDrop}`);
+  }
+
+  console.log('RAGDOLL_COLLAPSE_METRICS=' + JSON.stringify(summary));
+});
+
+test('Bug 4b: natural joint folding, angular displacement, and swing-twist/hinge limit adherence', () => {
+  const { organicHumanoidA } = getGap5Fixtures();
+  const ragdoll = generateRagdollFromRig(organicHumanoidA.rig, { seed: 2026, totalMass: 70 });
+  const adapter = createTimelineAdapter(ragdoll, {
+    duration: 4.0,
+    fps: 60,
+    sampler: () => {
+      const pose = {};
+      for (const id of ragdoll.boneIds) {
+        const rest = structuredClone(ragdoll.restTransforms[id]);
+        if (id === 'hips') rest.position[1] += 0.35;
+        pose[id] = rest;
+      }
+      return pose;
+    }
+  });
+
+  const ctrl = createRagdollController(ragdoll, { floorY: 0, gravity: [0, -9.81, 0] });
+  ctrl.step(1 / 60, adapter);
+  ctrl.triggerRagdoll(adapter, { blend: false });
+
+  let peakFoldAngle = 0;
+  let peakFoldedCount = 0;
+  let worstViolation = 0;
+  let worstJoint = null;
+
+  for (let i = 0; i < 180; i++) {
+    ctrl.step(1 / 60, adapter);
+    const wp = ctrl.getCurrentWorldPose();
+    const jm = measureJointLimitsAndAngles(ragdoll, wp);
+    if (jm.maxAngle > peakFoldAngle) peakFoldAngle = jm.maxAngle;
+    if (jm.foldedCount > peakFoldedCount) peakFoldedCount = jm.foldedCount;
+    if (jm.maxLimitViolation > worstViolation) {
+      worstViolation = jm.maxLimitViolation;
+      worstJoint = jm.worstJoint;
+    }
+  }
+
+  console.log('RAGDOLL_JOINT_METRICS=' + JSON.stringify({
+    peakFoldAngle: Number(peakFoldAngle.toFixed(4)),
+    peakFoldedCount,
+    worstViolation: Number(worstViolation.toFixed(4)),
+    worstJoint
+  }));
+
+  assert.ok(peakFoldAngle > 0.5, `Expected realistic limb folding (>0.5 rad), got ${peakFoldAngle}`);
+  assert.ok(peakFoldedCount >= 4, `Expected >=4 folded joints during collapse, got ${peakFoldedCount}`);
+  assert.ok(worstViolation < 0.12, `Joint limit violation too large on ${worstJoint}: ${worstViolation} rad`);
+});
+
+test('Bug 4b: energy decay, Coulomb floor friction, and quiet settling after 3s', () => {
+  const { organicHumanoidA } = getGap5Fixtures();
+  const ragdoll = generateRagdollFromRig(organicHumanoidA.rig, { seed: 77, totalMass: 70, friction: 0.75, restitution: 0.08 });
+  const adapter = createTimelineAdapter(ragdoll, {
+    duration: 5.0,
+    fps: 60,
+    rootVelocity: [1.8, 0, 0.4],
+    sampler: (t) => {
+      const pose = {};
+      for (const id of ragdoll.boneIds) {
+        const rest = structuredClone(ragdoll.restTransforms[id]);
+        if (id === 'hips') {
+          rest.position[0] += 1.8 * t;
+          rest.position[1] += 0.35;
+          rest.position[2] += 0.4 * t;
+        }
+        pose[id] = rest;
+      }
+      return pose;
+    }
+  });
+
+  const ctrl = createRagdollController(ragdoll, { floorY: 0, gravity: [0, -9.81, 0] });
+  const dt = 1 / 60;
+  ctrl.step(dt, adapter);
+  ctrl.step(dt, adapter);
+  ctrl.triggerRagdoll(adapter, { blend: false, poseMatchDt: dt });
+
+  let peakEnergy = 0;
+  for (let i = 0; i < 180; i++) {
+    ctrl.step(dt, adapter);
+    const ke = ctrl.getKineticEnergy();
+    assert.ok(Number.isFinite(ke) && ke >= 0);
+    if (ke > peakEnergy) peakEnergy = ke;
+  }
+
+  const energyAt3s = ctrl.getKineticEnergy();
+  const poseAt3s = ctrl.getCurrentWorldPose();
+  const velsAt3s = ctrl.getVelocities();
+  const hipsSpeedAt3s = Math.hypot(...velsAt3s.hips.linear);
+
+  // Step another 0.5 s to verify zero runaway jitter.
+  let maxDriftAfter3s = 0;
+  for (let i = 0; i < 30; i++) {
+    ctrl.step(dt, adapter);
+    const wp = ctrl.getCurrentWorldPose();
+    for (const id of ragdoll.boneIds) {
+      const d = Math.hypot(
+        wp[id].position[0] - poseAt3s[id].position[0],
+        wp[id].position[1] - poseAt3s[id].position[1],
+        wp[id].position[2] - poseAt3s[id].position[2]
+      );
+      if (d > maxDriftAfter3s) maxDriftAfter3s = d;
+    }
+  }
+  const energyAt3_5s = ctrl.getKineticEnergy();
+
+  console.log('RAGDOLL_ENERGY_METRICS=' + JSON.stringify({
+    peakEnergy: Number(peakEnergy.toFixed(3)),
+    energyAt3s: Number(energyAt3s.toFixed(5)),
+    energyAt3_5s: Number(energyAt3_5s.toFixed(5)),
+    hipsSpeedAt3s: Number(hipsSpeedAt3s.toFixed(5)),
+    maxDriftAfter3s: Number(maxDriftAfter3s.toFixed(5)),
+    sleeping: ctrl.isSleeping()
+  }));
+
+  assert.ok(peakEnergy > 50, `Expected significant impact kinetic energy (>50 J), got ${peakEnergy}`);
+  assert.ok(energyAt3s < 0.5, `Expected quiet settling (<0.5 J) at 3s, got ${energyAt3s}`);
+  assert.ok(energyAt3s < peakEnergy * 0.01, `Expected >99% energy decay, got ${energyAt3s}/${peakEnergy}`);
+  assert.ok(hipsSpeedAt3s < 0.1, `Coulomb friction should halt sliding (<0.1 m/s), got ${hipsSpeedAt3s}`);
+  assert.ok(maxDriftAfter3s < 0.02, `Settled ragdoll should not jitter/drift (${maxDriftAfter3s} m)`);
+});
+
+test('Bug 4b: asymmetric lateral applyImpulse produces realistic hit stagger propagating through connected bones', () => {
+  const { organicHumanoidA } = getGap5Fixtures();
+  const ragdoll = generateRagdollFromRig(organicHumanoidA.rig, { seed: 909, totalMass: 70 });
+  const adapter = createTimelineAdapter(ragdoll, { duration: 4.0, fps: 60 });
+  const dt = 1 / 60;
+
+  const baseline = createRagdollController(ragdoll, { floorY: 0 });
+  const hit = createRagdollController(ragdoll, { floorY: 0 });
+
+  baseline.triggerRagdoll(adapter, { blend: false });
+  hit.triggerRagdoll(adapter, { blend: false });
+
+  // Validate error handling on applyImpulse.
+  assert.throws(() => hit.applyImpulse('nonexistent_bone', [10, 0, 0]), RangeError);
+  assert.throws(() => hit.applyImpulse('chest', [NaN, 0, 0]), TypeError);
+  assert.throws(() => hit.applyImpulse('chest', [10, 0, 0], [Infinity, 0, 0]), TypeError);
+
+  // Off-center lateral strike to right side of chest.
+  const chestPos = hit.getCurrentWorldPose().chest.position;
+  const hitPoint = [chestPos[0] + 0.14, chestPos[1] + 0.08, chestPos[2] + 0.09];
+  const res = hit.applyImpulse('chest', [42, 4, 16], hitPoint);
+  assert.equal(res.boneId, 'chest');
+  assert.ok(Math.hypot(...res.deltaAngular) > 0.1, 'Off-center impulse must impart angular velocity');
+
+  let maxLenErr = 0;
+  for (let i = 0; i < 18; i++) {
+    baseline.step(dt, adapter);
+    hit.step(dt, adapter);
+    const err = computeMaxLengthError(ragdoll, hit.getCurrentWorldPose());
+    if (err > maxLenErr) maxLenErr = err;
+  }
+
+  const basePose = baseline.getCurrentWorldPose();
+  const hitPose = hit.getCurrentWorldPose();
+
+  const disp = (id) => Math.hypot(
+    hitPose[id].position[0] - basePose[id].position[0],
+    hitPose[id].position[1] - basePose[id].position[1],
+    hitPose[id].position[2] - basePose[id].position[2]
+  );
+  const angDiff = (id) => {
+    const q = rigQuatNormalize(rigQuatMultiply(hitPose[id].quaternion, rigQuatConjugate(basePose[id].quaternion)));
+    return 2 * Math.atan2(Math.hypot(q[0], q[1], q[2]), Math.abs(q[3]));
+  };
+
+  const chestDisp = disp('chest');
+  const chestAng = angDiff('chest');
+  const headDisp = disp('head');
+  const spineDisp = disp('spine');
+  const hipsDisp = disp('hips');
+  const shLDisp = disp('shoulder.L');
+  const shRDisp = disp('shoulder.R');
+
+  console.log('RAGDOLL_IMPULSE_METRICS=' + JSON.stringify({
+    chestDisp: Number(chestDisp.toFixed(4)),
+    chestAng: Number(chestAng.toFixed(4)),
+    headDisp: Number(headDisp.toFixed(4)),
+    spineDisp: Number(spineDisp.toFixed(4)),
+    hipsDisp: Number(hipsDisp.toFixed(4)),
+    shLDisp: Number(shLDisp.toFixed(4)),
+    shRDisp: Number(shRDisp.toFixed(4)),
+    maxLenErr: Number(maxLenErr.toFixed(6))
+  }));
+
+  assert.ok(chestDisp > 0.12, `Expected chest lateral stagger > 0.12 m, got ${chestDisp}`);
+  assert.ok(chestAng > 0.15, `Expected torso spin/buckle > 0.15 rad, got ${chestAng}`);
+  assert.ok(headDisp > 0.08, `Expected head dragged by chest impulse > 0.08 m, got ${headDisp}`);
+  assert.ok(spineDisp > 0.06, `Expected spine dragged by chest impulse > 0.06 m, got ${spineDisp}`);
+  assert.ok(hipsDisp > 0.03, `Expected hips pulled by torso impulse > 0.03 m, got ${hipsDisp}`);
+  assert.ok(Math.abs(shLDisp - shRDisp) > 0.01, `Expected asymmetric left/right shoulder stagger (${shLDisp} vs ${shRDisp})`);
+  assert.ok(maxLenErr < 1e-3, `Bone length must stay < 1e-3 m under hard impact, got ${maxLenErr}`);
+
+  // Also verify applyImpulse wakes a sleeping ragdoll.
+  for (let i = 0; i < 200; i++) hit.step(dt, adapter);
+  hit.applyImpulse('hips', [25, 8, 0]);
+  assert.equal(hit.isSleeping(), false, 'applyImpulse must wake a sleeping ragdoll');
+  assert.ok(hit.getKineticEnergy() > 5, 'Impulse on settled ragdoll must restore kinetic energy');
+});
+
+test('Bug 4b: determinism, snapshot/restore parity, and length-preserving transitions', () => {
+  const { organicHumanoidA } = getGap5Fixtures();
+  const ragdoll = generateRagdollFromRig(organicHumanoidA.rig, { seed: 31415, totalMass: 70 });
+  const adapter = createTimelineAdapter(ragdoll, { duration: 4.0, fps: 60, rootVelocity: [1.0, 0, 0] });
+  const dt = 1 / 60;
+
+  const c1 = createRagdollController(ragdoll, { blendDuration: 0.15, recoveryDuration: 0.25 });
+  const c2 = createRagdollController(ragdoll, { blendDuration: 0.15, recoveryDuration: 0.25 });
+
+  let maxTransitionLenErr = 0;
+  let snapAt60 = null;
+
+  for (let i = 0; i < 120; i++) {
+    if (i === 10) {
+      c1.triggerRagdoll(adapter, { blend: true, poseMatchDt: dt });
+      c2.triggerRagdoll(adapter, { blend: true, poseMatchDt: dt });
+    }
+    if (i === 30) {
+      c1.applyImpulse('chest', [20, 0, 12], [0.1, 1.35, 0.05]);
+      c2.applyImpulse('chest', [20, 0, 12], [0.1, 1.35, 0.05]);
+    }
+    if (i === 60) {
+      snapAt60 = c1.snapshot();
+    }
+    if (i === 95) {
+      c1.triggerRecovery();
+      c2.triggerRecovery();
+    }
+    const f1 = c1.step(dt, adapter);
+    c2.step(dt, adapter);
+    assertSingleTransformWriter(f1.writers, ragdoll.boneIds);
+    const err = computeMaxLengthError(ragdoll, c1.getCurrentWorldPose());
+    if (err > maxTransitionLenErr) maxTransitionLenErr = err;
+  }
+
+  // Determinism across independent controllers.
+  assert.deepEqual(c1.getCurrentWorldPose(), c2.getCurrentWorldPose());
+  assert.deepEqual(c1.getVelocities(), c2.getVelocities());
+  assert.equal(c1.getKineticEnergy(), c2.getKineticEnergy());
+  assert.equal(c1.isSleeping(), c2.isSleeping());
+  assert.ok(maxTransitionLenErr < 1e-3, `Transition length error ${maxTransitionLenErr} >= 1e-3 m`);
+
+  // Snapshot & restore parity from frame 60 -> 120.
+  const endPoseOriginal = c1.getCurrentWorldPose();
+  const endVelOriginal = c1.getVelocities();
+  const endModeOriginal = c1.getMode();
+
+  c1.restore(snapAt60);
+  for (let i = 60; i < 120; i++) {
+    if (i === 95) c1.triggerRecovery();
+    c1.step(dt, adapter);
+  }
+  assert.deepEqual(c1.getCurrentWorldPose(), endPoseOriginal);
+  assert.deepEqual(c1.getVelocities(), endVelOriginal);
+  assert.equal(c1.getMode(), endModeOriginal);
+});
+

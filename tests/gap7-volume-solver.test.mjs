@@ -6,6 +6,7 @@ import {
   VOLUME_SCHEMA,
   VOLUME_SCHEMA_VERSION,
   VOLUME_QUALITY_PROFILES,
+  ADVECTION_SCHEMES,
   createVolumeSolver,
   blackbodyColor,
   VolumeCache,
@@ -20,8 +21,12 @@ test('G7.19: solver validates inputs and rejects NaN/Infinity/bad dims', () => {
   assert.throws(() => createVolumeSolver({ dims: [16, 16, 1], wind: [0, Infinity, 0] }), TypeError);
   assert.throws(() => createVolumeSolver({ pressureSolver: 'spectral-magic' }), RangeError);
   assert.throws(() => createVolumeSolver({ boundaryMode: 'warp' }), RangeError);
+  assert.throws(() => createVolumeSolver({ advectionScheme: 'teleporter' }), RangeError);
+  assert.deepEqual(ADVECTION_SCHEMES, ['maccormack', 'semi-lagrangian']);
 
   const solver = createVolumeSolver({ dims: [16, 16, 1] });
+  assert.equal(solver.config.advectionScheme, 'maccormack');
+  assert.ok(solver.config.vorticity >= 2.0, `expected default vorticity >= 2.0, got ${solver.config.vorticity}`);
   assert.throws(() => solver.step(0), RangeError);
   assert.throws(() => solver.step(NaN), RangeError);
   assert.throws(() => solver.step(Infinity), RangeError);
@@ -225,6 +230,7 @@ test('G7.23: bakeVolumeSequence supports cancellation, offline descriptor, and f
   assert.equal(desc.schema, 'sculta.volume-offline-bake');
   assert.equal(desc.liveVolumetric, false);
   assert.deepEqual(desc.dims, VOLUME_QUALITY_PROFILES['offline-bake'].dims);
+  assert.equal(desc.solver.advectionScheme, 'maccormack');
 
   const contract = createVolumeFlipbookContract({ cols: 4, rows: 4, frameCount: 16, cellWidth: 64, cellHeight: 64, fps: 24 });
   assert.equal(validateBakeContract(contract).ok, true);
@@ -233,4 +239,96 @@ test('G7.23: bakeVolumeSequence supports cancellation, offline descriptor, and f
   assert.equal(contract.flipbook.robloxParticleEmitter.FlipbookLayout, 'Grid4x4');
   assert.equal(contract.flipbook.isBakedApproximation, true);
   assert.equal(contract.flipbook.liveVolumetric, false);
+});
+
+test('Bug 4a: MacCormack advection preserves crisper billowing eddies without overshoot, NaNs, or leakage', () => {
+  const runScheme = (advectionScheme) => {
+    const s = createVolumeSolver({ dims: [28, 40, 1], advectionScheme, seed: 77 });
+    s.addFireEmitter({ position: [0.5, 0.15, 0.5], radius: 0.12 });
+    for (let i = 0; i < 32; i++) s.step(1 / 30);
+    const st = s.getStateView();
+    const [nx, ny] = st.dims;
+    const [sx] = st.stride;
+    let gradEnergy = 0;
+    let minVal = Infinity;
+    let maxVal = 0;
+    for (let j = 2; j < ny; j++) {
+      for (let i = 2; i < nx; i++) {
+        const idx = i + j * sx;
+        const d = st.density[idx];
+        if (d < minVal) minVal = d;
+        if (d > maxVal) maxVal = d;
+        const gx = st.density[idx + 1] - st.density[idx - 1];
+        const gy = st.density[idx + sx] - st.density[idx - sx];
+        gradEnergy += gx * gx + gy * gy;
+      }
+    }
+    return { solver: s, gradEnergy, minVal, maxVal };
+  };
+
+  const mc = runScheme('maccormack');
+  const sl = runScheme('semi-lagrangian');
+
+  assert.equal(mc.solver.hasNonFinite(), false);
+  assert.equal(mc.solver.boundaryLeakage(), 0);
+  assert.ok(mc.minVal >= 0, `MacCormack limiter must prevent negative density, got ${mc.minVal}`);
+  assert.ok(
+    mc.gradEnergy > sl.gradEnergy * 1.4,
+    `expected MacCormack gradient energy (${mc.gradEnergy.toFixed(2)}) > 1.4x semi-Lagrangian (${sl.gradEnergy.toFixed(2)})`
+  );
+
+  // Pure blob advection must strictly respect min/max bounds (zero overshoot)
+  const blobCheck = createVolumeSolver({ dims: [20, 24, 1], advectionScheme: 'maccormack', dissipation: 0, buoyancy: 1.5 });
+  blobCheck.addBlob(0.5, 0.25, 0.14, 12.0);
+  let initMax = 0;
+  for (const val of blobCheck.getStateView().density) if (val > initMax) initMax = val;
+  for (let i = 0; i < 12; i++) blobCheck.step(1 / 30);
+  let afterMax = 0;
+  let afterMin = Infinity;
+  for (const val of blobCheck.getStateView().density) {
+    if (val > afterMax) afterMax = val;
+    if (val < afterMin) afterMin = val;
+  }
+  assert.ok(afterMin >= 0, `MacCormack blob minimum must stay >= 0, got ${afterMin}`);
+  assert.ok(afterMax <= initMax + 1e-5, `MacCormack limiter must not overshoot initial peak (${afterMax} vs ${initMax})`);
+  assert.equal(blobCheck.boundaryLeakage(), 0);
+  assert.equal(blobCheck.hasNonFinite(), false);
+});
+
+test('Bug 4a: default 3D fire emitter ignites richly with curl turbulence, vorticity, and zero leakage', () => {
+  const s1 = createVolumeSolver({ dims: [16, 24, 16], seed: 1337 });
+  s1.addFireEmitter({ position: [0.5, 0.16, 0.5], radius: 0.14 });
+  const s2 = createVolumeSolver({ dims: [16, 24, 16], seed: 9001 });
+  s2.addFireEmitter({ position: [0.5, 0.16, 0.5], radius: 0.14 });
+
+  for (let i = 0; i < 20; i++) {
+    s1.step(1 / 30);
+    s2.step(1 / 30);
+  }
+
+  const m1 = s1.metrics();
+  assert.equal(m1.nonFinite, false);
+  assert.equal(m1.boundaryLeakage, 0);
+  assert.ok(m1.totalFuelBurned > 5.0, `default 3D fire emitter must ignite and burn fuel, got ${m1.totalFuelBurned}`);
+  assert.ok(m1.densityMass > 20.0, `expected rich billowing smoke mass > 20, got ${m1.densityMass}`);
+  assert.ok(m1.heatEnergy > 15.0, `expected vibrant flame heat energy > 15, got ${m1.heatEnergy}`);
+
+  // Different seeds must produce distinct curl-perturbed plumes even with emitter noise=0
+  assert.notDeepEqual(Array.from(s1.getStateView().density), Array.from(s2.getStateView().density));
+});
+
+test('Bug 4a: rich incandescent blackbodyColor progresses crimson -> orange -> gold -> white-yellow core', () => {
+  const crimson = blackbodyColor(0.35);
+  const orange = blackbodyColor(0.85);
+  const gold = blackbodyColor(1.20);
+  const core = blackbodyColor(1.50);
+  const hdrCore = blackbodyColor(1.80, { hdr: true });
+  const planckHot = blackbodyColor(1.40, { curve: 'planck' });
+
+  assert.ok(crimson[0] > 0.3 && crimson[0] > crimson[1] * 4 && crimson[2] < 0.05, `expected deep crimson, got ${crimson}`);
+  assert.ok(orange[0] > 0.9 && orange[1] > 0.3 && orange[1] < 0.7 && orange[2] < 0.15, `expected vivid orange, got ${orange}`);
+  assert.ok(gold[0] > 0.95 && gold[1] > 0.75 && gold[2] > 0.15 && gold[2] < 0.5, `expected golden yellow, got ${gold}`);
+  assert.ok(core[0] > 0.95 && core[1] > 0.92 && core[2] > 0.7, `expected white-yellow core, got ${core}`);
+  assert.ok(hdrCore[0] > 1.5, `expected HDR core radiance > 1.5, got ${hdrCore}`);
+  assert.ok(planckHot[0] > 0.5 && planckHot[0] <= 1.0, 'planck fallback curve should remain supported');
 });
