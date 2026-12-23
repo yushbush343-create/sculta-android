@@ -31,7 +31,9 @@ function feet(file,{p}){
 
 function fit(file,shape,above,loose=0){
   const q=pinnedPoints(file,shape),foot=feet(file,shape),index=Uint32Array.from(file.arrays.index),n=q.length/3,outer=file.outer??n,faces=file.faces??index.length/3,scale=shape.unit*10;
-  const outside=index.subarray(0,3*faces),normal=smoothNormals(q,outside),place=new Map(),group=new Uint32Array(outer),first=[];
+  const outside=index.subarray(0,3*faces);
+  const inner=new Set(file.kind==='shoes'?tuckSock({positions:q,indices:index,outerIndices:outside},shape.unit):[]);
+  const normal=smoothNormals(q,outside),place=new Map(),group=new Uint32Array(outer),first=[];
   // Corners in one place move together.
   for(let i=0;i<outer;i++){const k=`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`;if(!place.has(k)){place.set(k,place.size);first.push(i);}group[i]=place.get(k);}
   const links=first.map(()=>new Set());
@@ -45,11 +47,12 @@ function fit(file,shape,above,loose=0){
     return list;
   };
   const rise=spread(first.map(i=>{
-    const gap=[0,1,2].reduce((s,c)=>s+(q[3*i+c]-foot[3*i+c])*normal[3*i+c],0),up=Math.max(0,CLEAR*scale-gap)+loose/100*.012*scale;
+    const gap=[0,1,2].reduce((s,c)=>s+(q[3*i+c]-foot[3*i+c])*normal[3*i+c],0),up=(file.kind==='shoes'?0:Math.max(0,CLEAR*scale-gap))+loose/100*.012*scale;
     return [0,1,2].map(c=>normal[3*i+c]*up);
   }),.92),move=new Float32Array(3*outer),apply=list=>{for(let i=0;i<outer;i++) for(let c=0;c<3;c++) move[3*i+c]+=list[group[i]][c];};
   apply(rise);
-  for(let pass=0;pass<(above.size?3:0);pass++) apply(spread(first.map(i=>under(above,[0,1,2].map(c=>q[3*i+c]+move[3*i+c]),.004*scale)),.8));
+  // A sock sinks further under the trousers than its shoe does, or it shows where the hem presses the two together.
+  for(let pass=0;pass<(above.size?3:0);pass++) apply(spread(first.map(i=>under(above,[0,1,2].map(c=>q[3*i+c]+move[3*i+c]),(inner.has(i)?.012:.004)*scale)),.8));
   const before=q.slice(0,3*outer);
   for(let i=0;i<3*outer;i++) q[i]+=move[i];
   if(outer<n){
@@ -66,9 +69,9 @@ function fit(file,shape,above,loose=0){
 }
 
 // The pieces ride on skin points, so a sole can end above the floor or under it. Each shoe moves up or down along its
-// length until heel and ball stand on it, and the move fades out up the sides. A raised toe stays raised.
+// length until heel, ball and toe stand on it, and the move fades out up the sides.
 function stand(p,unit){
-  const SLICES=12,sole=unit*.1,fade=unit*.5;
+  const SLICES=24,sole=unit*.1,fade=unit*.5;
   for(const side of [1,-1]){
     const own=[];for(let i=0;i<p.length;i+=3) if(p[i]*side>0) own.push(i);
     const back=own.reduce((m,i)=>Math.min(m,p[i+2]),Infinity),length=own.reduce((m,i)=>Math.max(m,p[i+2]),-Infinity)-back,along=i=>(p[i+2]-back)/length;
@@ -76,7 +79,8 @@ function stand(p,unit){
     const contact=(from,to)=>own.reduce((b,i)=>{const t=along(i);return t>=from&&t<=to&&p[i+1]<b.y?{t,y:p[i+1]}:b;},{y:Infinity}),heel=contact(0,.25),ball=contact(.55,.85);
     for(const i of own){
       const t=along(i),s=Math.min(SLICES-1,Math.max(0,t*SLICES-.5)),k=Math.min(SLICES-2,s|0),under=low[k]+(low[k+1]-low[k])*(s-k);
-      const drop=Math.min(under,heel.y+(ball.y-heel.y)*Math.min(1,Math.max(0,(t-heel.t)/(ball.t-heel.t))));
+      // In front of the ball the sole follows the floor, to take up to a centimetre out of a raised toe.
+      const drop=Math.min(under,t>ball.t?ball.y+sole:heel.y+(ball.y-heel.y)*Math.max(0,(t-heel.t)/(ball.t-heel.t)));
       p[i+1]=Math.max(0,p[i+1]-drop*(1-Math.min(1,Math.max(0,(p[i+1]-drop-sole)/fade))));
     }
   }
@@ -144,20 +148,40 @@ function clearSkin(parts,body,hidden,unit){
   for(let pass=0;pass<2;pass++) for(const part of parts) push(part,part.outerIndices,points,1,.5,.001*scale,.015*scale,part.outer);
 }
 
+// Points over one face of an outer layer, each with the direction into it.
+const SEVEN=[[1,1,1],[8,1,1],[1,8,1],[1,1,8],[9,9,2],[2,9,9],[9,2,9]];
+function sample(points,q,indices,i,at=SEVEN){
+  const [a,b,c]=[0,1,2].map(k=>[0,1,2].map(c=>q[3*indices[i+k]+c])),u=b.map((v,k)=>v-a[k]),w=c.map((v,k)=>v-a[k]),n=[u[2]*w[1]-u[1]*w[2],u[0]*w[2]-u[2]*w[0],u[1]*w[0]-u[0]*w[1]],l=Math.hypot(...n)||1;
+  for(const [x,y,z] of at) points.push([a.map((v,k)=>(v*x+b[k]*y+c[k]*z)/(x+y+z)),n.map(v=>v/l)]);
+}
+
 // The overalls file holds two layers, white shirt and denim, which the asset and the pushes off the skin let cross.
 // Sink the shirt a little under the denim; the skin below both is left out, so nothing else can show.
 function tuckShirt(part,color,unit){
   const {positions:q,indices}=part,front=part.outerIndices.length,white=i=>color[3*indices[i]]>150,scale=unit*10,points=[],shirt=[],lining=[];
   for(let i=0;i<indices.length;i+=3){
     if(white(i)&&white(i+1)&&white(i+2)) (i<front?shirt:lining).push(indices[i],indices[i+1],indices[i+2]);
-    else if(i<front){
-      const [a,b,c]=[0,1,2].map(k=>[0,1,2].map(c=>q[3*indices[i+k]+c])),u=b.map((v,k)=>v-a[k]),w=c.map((v,k)=>v-a[k]),n=[u[2]*w[1]-u[1]*w[2],u[0]*w[2]-u[2]*w[0],u[1]*w[0]-u[0]*w[1]],l=Math.hypot(...n)||1;
-      for(const [x,y,z] of [[1,1,1],[8,1,1],[1,8,1],[1,1,8],[9,9,2],[2,9,9],[9,2,9]]) points.push([a.map((v,k)=>(v*x+b[k]*y+c[k]*z)/(x+y+z)),n.map(v=>v/l)]);
-    }
+    else if(i<front) sample(points,q,indices,i);
   }
   // Only the torso has two layers. The cloth is drawn from both sides, so the lining, which faces inwards, sinks too.
   const low=Math.min(...shirt.map(i=>q[3*i+1]))-.04*scale,torso=points.filter(([o])=>o[1]>low);
   for(const [ix,side] of [[shirt,-1],[lining,1]]) push(part,ix,torso,side,.2,.003*scale,.025*scale,q.length/3);
+}
+
+// The sock is a small piece of its own inside each shoe, and a wide foot brings it through the leather. Sink it under.
+function tuckSock(part,unit){
+  const {positions:q,indices:ix}=part,front=part.outerIndices.length,scale=unit*10,up=new Map(),size=new Map(),points=[],sock=[],lining=[];
+  const key=i=>`${Math.round(q[3*i]*2e5)},${Math.round(q[3*i+1]*2e5)},${Math.round(q[3*i+2]*2e5)}`,find=k=>{while(up.has(k)) k=up.get(k);return k;};
+  for(let t=0;t<ix.length;t+=3) for(let k=1;k<3;k++){const a=find(key(ix[t])),b=find(key(ix[t+k]));if(a!==b) up.set(a,b);}
+  const piece=Array.from({length:ix.length/3},(_,t)=>find(key(ix[3*t])));
+  for(const k of piece) size.set(k,(size.get(k)??0)+1);
+  const half=Math.max(...size.values())/2;
+  for(let i=0;i<ix.length;i+=3){
+    if(size.get(piece[i/3])<half) (i<front?sock:lining).push(ix[i],ix[i+1],ix[i+2]);
+    else if(i<front) sample(points,q,ix,i,SEVEN.slice(0,4)); // leather faces are smaller than the sock's
+  }
+  for(const [list,side] of [[sock,-1],[lining,1]]) push(part,list,points,side,.2,.002*scale,.01*scale,q.length/3);
+  return sock;
 }
 
 export function pressHair(hair,hat,center){
