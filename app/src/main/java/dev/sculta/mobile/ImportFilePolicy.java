@@ -9,7 +9,7 @@ final class ImportFilePolicy {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl")
                 || lower.endsWith(".sculta") || lower.endsWith(".scultaproject")
-                || lower.endsWith(".scultabrush") || lower.endsWith(".txt");
+                || lower.endsWith(".scultabrush") || lower.endsWith(".scultaasset") || lower.endsWith(".txt");
     }
 
     static int byteLimit(String name, int normalLimit) {

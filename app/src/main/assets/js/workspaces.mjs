@@ -23,7 +23,7 @@ export function bindWorkspaces(view,notify) {
     };
   }
   const panels=[
-    ['#surface',['model']],['#library',['model','paint','render']],['#landscape',['model']],['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
+    ['#surface',['model']],['#library',['model','paint','render']],['#complete-library',['model','rig','animate','paint','render']],['#landscape',['model']],['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
     ['[aria-label="Retopology"]',['model','sculpt']],
     ['[aria-label="Sculpting tools"]',['sculpt']],
     ['#uv-tools',['paint','uv']],

@@ -20,4 +20,10 @@ public class ImportFilePolicyTest {
             assertEquals(1000000, ImportFilePolicy.byteLimit(name, 1000000));
         }
     }
+    @Test
+    public void portableAssetPackageUsesBoundedNormalImport() {
+        assertTrue(ImportFilePolicy.supports("Assembly.SCULTAASSET"));
+        assertEquals(25 * 1024 * 1024, ImportFilePolicy.byteLimit("Assembly.SCULTAASSET", 25 * 1024 * 1024));
+        assertFalse(ImportFilePolicy.supports("Assembly.scultaasset.exe"));
+    }
 }
