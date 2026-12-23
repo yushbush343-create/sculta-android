@@ -1,0 +1,290 @@
+// Gap 8 particle renderer (G8.10, G8.16, G8.17, G8.19). Reads simulation pools and draws one mesh per emitter.
+// Pools hold world positions and the values at birth; the over-life curves are applied here. Nothing is ever read back from the GPU.
+// materials (optional): { glsl: VFX_MATERIAL_GLSL, get(id) -> { uniforms } | null }, where get returns what createMaterialTextures made.
+// Textures stay owned by whoever made them. Without a material, particles are plain soft dots.
+import { BLEND_MODES, sampleCurve, sampleGradient } from './vfx-contract.mjs';
+import { STRIDE, STRIP_STRIDE, MAX_STRIP_POINTS, sortAscending, sortBackToFront, multiply, frustumPlanes, sphereVisible,
+  createTrailHistory, stripIndices, writeStrip } from './vfx-render-geometry.mjs';
+import { VERTEX, FRAGMENT } from './vfx-render-shaders.mjs';
+
+// A fixed number 0..1 per particle.
+const randomOf = id => (id * .6180339887) % 1;
+
+export function createVfxRenderer({ THREE, scene, materials = null, depthTexture = null }) {
+  const root = new THREE.Group();
+  root.name = 'vfx';
+  scene.add(root);
+  const entries = new Map();
+  const light = { direction: [.408, .816, .408], color: [.9, .9, .9], ambient: [.25, .25, .25] };
+  let resolution = null, disposed = false, totals = {};
+  // Scratch shared by all emitters; it only grows.
+  let S = null;
+  const scratch = n => {
+    if (S && S.n >= n) return S;
+    const f = () => new Float32Array(n);
+    return (S = { n, index: new Uint32Array(n), order: new Uint32Array(n), swap: new Uint32Array(n), ids: new Uint32Array(n), size: f(), alpha: f(),
+      depth: f(), points: new Float32Array(n * 3), width: f(), u: f(), age: f(), color: new Float32Array(n * 4) });
+  };
+
+  const signature = ({ render: r }, pool) => [r.mode, r.blend, r.lit, r.mesh, r.trailLength, pool.capacity].join();
+
+  function build(def, pool, look) {
+    const r = def.render, single = r.mode === 'ribbon' || r.mode === 'beam', strip = single || r.mode === 'trail', capacity = pool.capacity;
+    let geometry, buffer, points = 0, strips = 0;
+    if (strip) {
+      points = single ? capacity + 1 : r.trailLength;
+      strips = single ? 1 : Math.min(capacity, Math.floor(MAX_STRIP_POINTS / points));
+      geometry = new THREE.BufferGeometry();
+      buffer = new THREE.InterleavedBuffer(new Float32Array(strips * points * 2 * STRIP_STRIDE), STRIP_STRIDE);
+      geometry.setIndex(new THREE.BufferAttribute(stripIndices(strips, points), 1));
+      for (const [name, size, offset] of [['position', 3, 0], ['uv', 2, 3], ['iColor', 4, 5], ['iLife', 2, 9]]) {
+        geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, offset));
+      }
+    } else {
+      const shape = r.mode === 'billboard' ? 'quad' : r.mesh;
+      const base = shape === 'cube' ? new THREE.BoxGeometry(1, 1, 1) : shape === 'tetra' ? new THREE.TetrahedronGeometry(.5)
+        : shape === 'sphere' ? new THREE.SphereGeometry(.5, 10, 6) : new THREE.PlaneGeometry(1, 1);
+      geometry = new THREE.InstancedBufferGeometry();
+      if (base.index) geometry.setIndex(base.index);
+      for (const name of ['position', 'normal', 'uv']) geometry.setAttribute(name, base.getAttribute(name));
+      base.dispose();
+      buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * STRIDE), STRIDE, 1);
+      for (const [name, size, offset] of [['iPosSize', 4, 0], ['iColor', 4, 4], ['iVelRot', 4, 8], ['iLife', 2, 12]]) {
+        geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, offset));
+      }
+    }
+    buffer.setUsage(THREE.DynamicDrawUsage);
+    const solid = r.mode === 'mesh', uniforms = { ...look?.uniforms };
+    for (const [name, value] of Object.entries({ uStretch: 0, uDepth: null, uResolution: [1, 1],
+      uNearFar: [.1, 1000], uOrtho: false, uSoft: 0, uEmissive: 0, uLightDir: light.direction, uLightColor: light.color, uAmbient: light.ambient })) uniforms[name] = { value };
+    // The material's own blend mode may differ; the emitter decides, so the chunk must return that kind of colour.
+    if (look) uniforms.vfxFlags = { value: [...look.uniforms.vfxFlags.value.slice(0, 3), r.blend === 'premultiplied' ? 1 : 0] };
+    const material = new THREE.ShaderMaterial({
+      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }) },
+      uniforms, vertexShader: VERTEX, fragmentShader: look ? materials.glsl + FRAGMENT : FRAGMENT, transparent: true, depthTest: true,
+      // Closed meshes need their own depth to look solid; everything else must not hide what is behind it.
+      depthWrite: solid && r.blend === 'alpha', side: solid && r.mesh !== 'quad' ? THREE.FrontSide : THREE.DoubleSide, forceSinglePass: true,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    // Culling is done in sync(), before any buffer work.
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    root.add(mesh);
+    return { mesh, geometry, material, buffer, strip, points, look, signature: signature(def, pool),
+      history: r.mode === 'trail' ? createTrailHistory(strips, points) : null };
+  }
+
+  function release(entry) {
+    root.remove(entry.mesh);
+    entry.geometry.dispose();
+    entry.material.dispose();
+  }
+
+  const upload = (buffer, floats) => { buffer.clearUpdateRanges(); buffer.addUpdateRange(0, floats); buffer.needsUpdate = true; };
+  const rgb = [0, 0, 0];
+
+  function draw(entry, emitter, camera, view, time) {
+    const { def, pool } = emitter, r = def.render, { mesh, geometry, buffer } = entry, s = scratch(Math.max(pool.capacity + 1, 64));
+    mesh.visible = false;
+    const slots = entry.history?.update(pool, pool.count, time);
+    if (!pool.count) return;
+    const m = view.matrix, x = pool.position, v = pool.velocity;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    const grow = (px, py, pz, e) => {
+      lo[0] = Math.min(lo[0], px - e); lo[1] = Math.min(lo[1], py - e); lo[2] = Math.min(lo[2], pz - e);
+      hi[0] = Math.max(hi[0], px + e); hi[1] = Math.max(hi[1], py + e); hi[2] = Math.max(hi[2], pz + e);
+    };
+    const ageOf = i => Math.min(1, Math.max(0, pool.age[i] / pool.life[i] || 0));
+    // Ribbons and beams keep their faded points, or they would jump across them.
+    const joined = entry.strip && !slots;
+    let n = 0;
+    for (let i = 0; i < pool.count; i++) {
+      const age = ageOf(i), p = i * 3, size = pool.size[i] * sampleCurve(def.over.size, age);
+      const alpha = pool.color[i * 4 + 3] * sampleCurve(def.over.alpha, age);
+      if (!Number.isFinite(x[p] + x[p + 1] + x[p + 2] + size + alpha) || (!joined && (size <= 0 || alpha <= 0))) continue;
+      s.index[n] = i; s.size[n] = size; s.alpha[n] = alpha;
+      s.depth[n] = -(m[2] * x[p] + m[6] * x[p + 1] + m[10] * x[p + 2] + m[14]);
+      // .87 is half the diagonal of a unit cube.
+      grow(x[p], x[p + 1], x[p + 2], size * (.87 + .5 * r.stretch * Math.hypot(v[p], v[p + 1], v[p + 2])));
+      n++;
+    }
+    totals.particles += pool.count;
+    if (!n) return;
+    const origin = emitter.origin ?? def.transform.position;
+    if (r.mode === 'beam') grow(origin[0], origin[1], origin[2], 0);
+
+    const visible = () => {
+      const c = [0, 1, 2].map(k => (lo[k] + hi[k]) / 2);
+      // Shader positions are already in the world; this position only tells THREE where to sort this mesh among other see-through objects.
+      mesh.position.set(...c);
+      const ok = sphereVisible(view.planes, c, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
+      if (!ok) totals.culled++;
+      return ok;
+    };
+    // Trails reach further than their particles, so they are tested after building.
+    if (!slots && !visible()) return;
+
+    if (joined) {
+      for (let k = 0; k < n; k++) s.ids[k] = pool.id[s.index[k]];
+      sortAscending(s.ids, n, s.order, s.swap);
+    } else if (r.sort && r.blend !== 'additive') sortBackToFront(s.depth, n, s.order, s.swap);
+    else for (let k = 0; k < n; k++) s.order[k] = k;
+
+    const shade = (k, out, o) => {
+      const i = s.index[k], c = i * 4;
+      sampleGradient(def.over.color, ageOf(i), rgb);
+      for (let j = 0; j < 3; j++) out[o + j] = pool.color[c + j] * rgb[j];
+      out[o + 3] = s.alpha[k];
+    };
+    if (!entry.strip) {
+      const out = buffer.array;
+      for (let q = 0, o = 0; q < n; q++, o += STRIDE) {
+        const k = s.order[q], i = s.index[k], p = i * 3;
+        shade(k, out, o + 4);
+        out[o] = x[p]; out[o + 1] = x[p + 1]; out[o + 2] = x[p + 2]; out[o + 3] = s.size[k];
+        out[o + 8] = v[p]; out[o + 9] = v[p + 1]; out[o + 10] = v[p + 2]; out[o + 11] = pool.rotation[i];
+        out[o + 12] = ageOf(i); out[o + 13] = randomOf(pool.id[i]);
+      }
+      geometry.instanceCount = n;
+      upload(buffer, n * STRIDE);
+      totals.triangles += (geometry.index ?? geometry.attributes.position).count / 3 * n;
+    } else {
+      let strips = 0, points = entry.points;
+      if (slots) {
+        for (let q = 0; q < n; q++) {
+          const k = s.order[q], i = s.index[k];
+          if (slots[i] < 0) { totals.droppedTrails++; continue; }
+          const count = entry.history.read(slots[i], x, i, s.points);
+          if (count < 2) continue;
+          for (let j = 0; j < count; j++) {
+            s.u[j] = j / (count - 1); s.age[j] = ageOf(i);
+            // Trails narrow to a point at the tail.
+            s.width[j] = s.size[k] * (1 - s.u[j]);
+            shade(k, s.color, j * 4);
+            grow(s.points[j * 3], s.points[j * 3 + 1], s.points[j * 3 + 2], s.size[k] / 2);
+          }
+          writeStrip(buffer.array, strips++, s.points, s.width, s.color, s.u, s.age, randomOf(pool.id[i]), count, points, view.eye);
+        }
+        if (!strips || !visible()) return;
+      } else {
+        // One strip from the newest particle (u = 0) to the oldest (u = 1). A beam also starts at its emitter.
+        const extra = r.mode === 'beam' ? 1 : 0, count = Math.min(n + extra, points);
+        if (count < 2) return;
+        points = count; strips = 1;
+        for (let q = 0; q < count; q++) {
+          const k = s.order[n - 1 - Math.max(0, q - extra)], i = s.index[k];
+          s.points.set(q < extra ? origin : [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]], q * 3);
+          const u = s.u[q] = q / (count - 1);
+          // Beams narrow over the last tenth at both ends.
+          s.width[q] = s.size[k] * (extra && count > 2 ? Math.min(1, u * 10, (1 - u) * 10) : 1);
+          s.age[q] = ageOf(i);
+          shade(k, s.color, q * 4);
+        }
+        writeStrip(buffer.array, 0, s.points, s.width, s.color, s.u, s.age, 0, count, count, view.eye);
+      }
+      geometry.setDrawRange(0, strips * (points - 1) * 6);
+      upload(buffer, strips * points * 2 * STRIP_STRIDE);
+      totals.triangles += strips * (points - 1) * 2;
+    }
+    const u = entry.material.uniforms, soft = resolution && depthTexture ? r.soft : 0;
+    u.uStretch.value = r.stretch; u.uEmissive.value = r.emissive;
+    u.uDepth.value = soft ? depthTexture : null; u.uSoft.value = soft; u.uResolution.value = resolution ?? [1, 1];
+    u.uNearFar.value = [camera.near, camera.far]; u.uOrtho.value = camera.isOrthographicCamera === true;
+    u.uLightDir.value = light.direction; u.uLightColor.value = light.color; u.uAmbient.value = light.ambient;
+    mesh.visible = true;
+    totals.instances += n; totals.drawCalls++;
+    if (r.soft > 0) totals.needsDepth = true;
+  }
+
+  const zero = () => ({ emitters: 0, particles: 0, instances: 0, drawCalls: 0, triangles: 0, culled: 0, droppedTrails: 0, needsDepth: false });
+  totals = zero();
+
+  return {
+    root,
+    sync(sim, camera, time = sim.time) {
+      if (disposed) return;
+      camera.updateMatrixWorld();
+      const matrix = camera.matrixWorldInverse.elements, w = camera.matrixWorld.elements;
+      const view = { matrix, eye: [w[12], w[13], w[14]], planes: frustumPlanes(multiply(camera.projectionMatrix.elements, matrix)) };
+      totals = zero();
+      const used = new Set();
+      for (const emitter of sim.emitters) {
+        const { def, pool } = emitter;
+        used.add(def.id);
+        const look = def.render.material == null ? null : materials?.get(def.render.material) ?? null;
+        let entry = entries.get(def.id);
+        if (entry && (entry.look !== look || entry.signature !== signature(def, pool))) { release(entry); entries.delete(def.id); entry = null; }
+        if (!def.enabled) { if (entry) entry.mesh.visible = false; continue; }
+        if (!entry) {
+          if (!pool.count) continue;
+          entries.set(def.id, entry = build(def, pool, look));
+        }
+        totals.emitters++;
+        if (look) look.uniforms.vfxTime.value = time;
+        draw(entry, emitter, camera, view, sim.time ?? time);
+      }
+      for (const [id, entry] of entries) if (!used.has(id)) { release(entry); entries.delete(id); }
+    },
+    // Size of the drawing buffer in real pixels, not CSS pixels.
+    setSize(w, h) {
+      if (!(w > 0 && h > 0 && Number.isFinite(w + h))) throw new RangeError('Invalid render size.');
+      resolution = [w, h];
+    },
+    setDepthTexture(texture) { depthTexture = texture; },
+    // direction points towards the light, in world space.
+    setLight({ direction = light.direction, color = light.color, ambient = light.ambient }) {
+      const n = Math.hypot(...direction);
+      if (!(n > 0 && Number.isFinite(n))) throw new RangeError('Invalid light direction.');
+      Object.assign(light, { direction: direction.map(c => c / n), color, ambient });
+    },
+    stats() {
+      let bufferBytes = 0;
+      for (const e of entries.values()) bufferBytes += e.buffer.array.byteLength + (e.strip ? e.geometry.index.array.byteLength : 0);
+      return { ...totals, bufferBytes };
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const entry of entries.values()) release(entry);
+      entries.clear();
+      scene.remove(root);
+      S = null; totals = zero();
+    }
+  };
+}
+
+// Depth of the solid scene, for soft particles. Run it before the main draw when stats().needsDepth is true:
+// the effect may not sample a depth texture that is attached to the target it is drawn into.
+export function createSceneDepth({ THREE, renderer, width, height }) {
+  const texture = new THREE.DepthTexture(width, height);
+  const target = new THREE.WebGLRenderTarget(width, height, { depthTexture: texture, depthBuffer: true });
+  const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+  return {
+    texture,
+    // hide: groups to leave out, such as the effect renderer's root.
+    render(scene, camera, hide = []) {
+      const masks = [], shown = hide.map(o => o.visible);
+      const { overrideMaterial = null, background = null } = scene, previous = renderer.getRenderTarget(), shadows = renderer.shadowMap.autoUpdate;
+      try {
+        hide.forEach(o => { o.visible = false; });
+        // Layers skip one object without skipping its children.
+        scene.traverse(o => {
+          if (o.material && (!o.isMesh || [o.material].flat().some(m => m.transparent || m.depthWrite === false || m.depthTest === false))) { masks.push([o, o.layers.mask]); o.layers.mask = 0; }
+        });
+        scene.overrideMaterial = material; scene.background = null; renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(target);
+        renderer.clear();
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(previous);
+        renderer.shadowMap.autoUpdate = shadows;
+        scene.overrideMaterial = overrideMaterial; scene.background = background;
+        for (const [o, mask] of masks) o.layers.mask = mask;
+        hide.forEach((o, i) => { o.visible = shown[i]; });
+      }
+    },
+    setSize(w, h) { target.setSize(w, h); },
+    dispose() { target.dispose(); texture.dispose(); material.dispose(); }
+  };
+}
