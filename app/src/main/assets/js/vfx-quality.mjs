@@ -83,7 +83,7 @@ const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(so
 // Feed it measured work time. The gap between animation frames also works for stepping down, but it never drops
 // below the display interval, so with that input the governor may not step back up.
 export function createQualityGovernor({ budgetMs = 12, start = 'medium', window = 30, upAfter = 3 } = {}) {
-  let profile = normalizeProfile(start), history = [];
+  let profile = normalizeProfile(start), history = [], failed = {};
   const tiers = new TierGovernor([PROFILES.high, PROFILES.medium, PROFILES.low], { budgetMs, window, upAfter,
     start: profile.name === 'custom' ? 'medium' : profile.name, cost: p => p.renderScale ** 2 * (p.particles + p.raySteps / 64) });
   return {
@@ -96,13 +96,16 @@ export function createQualityGovernor({ budgetMs = 12, start = 'medium', window 
       if (history.length > HISTORY) history.shift();
       if (profile.name === 'custom') return null;
       const next = tiers.record(ms);
-      if (next) profile = next;
-      return next;
+      if (!next) return null;
+      // A level that was too slow twice is not tried again until the user chooses, or the effect would keep switching.
+      if (PROFILES[next.name].particles > profile.particles && failed[next.name] > 1) { tiers.set(profile.name); return null; }
+      if (next.particles < profile.particles) failed[profile.name] = (failed[profile.name] ?? 0) + 1;
+      return profile = next;
     },
     set(value) {
       profile = normalizeProfile(value);
       if (profile.name !== 'custom') tiers.set(profile.name);
-      history = [];
+      history = []; failed = {};
     },
     stats() {
       const s = [...history].sort((a, b) => a - b);
@@ -136,4 +139,47 @@ export function createLifecycle(target, { onPause = () => {}, onResume = () => {
     },
     dispose() { target.removeEventListener('visibilitychange', changed); }
   };
+}
+
+// What the frame loop calls: dt = begin(rafTime), then simulate and draw, then end(). It pauses in the background and
+// lowers the profile when frames are slow. Script time misses GPU work, so a long gap between frames counts instead.
+// shortcut: a 30 Hz screen (battery saver) reads as slow and ends at Low; read the refresh rate if that matters.
+export function createPacer(target, { start = 'medium', auto = true, budgetMs = 12, slowMs = 25, now = () => performance.now(), onProfile = () => {}, onPause, onResume } = {}) {
+  const governor = createQualityGovernor({ budgetMs, start });
+  let began = null, gap = 0, skip = 0;
+  const life = createLifecycle(target, { onPause: () => { began = null; onPause?.(); }, onResume });
+  return {
+    auto,
+    get profile() { return governor.profile; },
+    get paused() { return life.paused; },
+    begin(time) {
+      const dt = life.advance(time), t = now();
+      gap = began === null || life.paused ? 0 : t - began;
+      began = life.paused ? null : t;
+      return dt;
+    },
+    end() {
+      if (began === null) return;
+      if (skip > 0) { skip--; return; }
+      const next = this.auto ? governor.record(gap > slowMs ? gap : now() - began) : null;
+      if (next) { skip = 5; onProfile(next); } // rebuilding the effect makes the next frames slow
+    },
+    set(value) { governor.set(value); skip = 5; },
+    stats: () => governor.stats(),
+    dispose: () => life.dispose()
+  };
+}
+
+// The choice belongs to the device, not the project, so it lives in localStorage.
+const STORED = 'sculta.vfx.quality';
+export function readQuality(storage) {
+  try {
+    const q = JSON.parse(storage.getItem(STORED));
+    return { profile: normalizeProfile(q.profile), auto: q.auto !== false };
+  } catch { return { profile: PROFILES.medium, auto: true }; }
+}
+export function writeQuality(storage, { profile, auto }) {
+  const value = { profile: normalizeProfile(profile), auto: Boolean(auto) };
+  try { storage.setItem(STORED, JSON.stringify(value)); } catch { /* storage full or blocked: the choice lasts until the app closes */ }
+  return value;
 }
