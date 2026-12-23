@@ -84,12 +84,14 @@ export function prepareSprings(mesh,data){
       lens:bones.map((_,j)=>Math.hypot(...[0,1,2].map(c=>restPlace[i][j+1][c]-restPlace[i][j][c]))),
       keep:[null,...bones.map(b=>{const {a,b:end,far,room}=links.get(b),thick=low(far,.8),spare=Math.max(0,Math.min(.1,low(room,.1)));return SPOTS.map(t=>clear(gapAtRest(...a.map((v,c)=>mix(v,end[c],t))),thick,spare,bound.chains[i].next!==undefined));})]};
   });
-  return {mesh,geometry:mesh.geometry,root,bound,own,surface,parts,hoops};
+  // How each loose bone is turned at rest, from the one above it. The stiff shape the chain springs back to.
+  const still=new Map([...own].map(b=>[b,turnOf(b.parent).invert().multiply(turnOf(b)).normalize()]));
+  return {mesh,geometry:mesh.geometry,root,bound,own,still,surface,parts,hoops};
 }
 
 // pose(t) puts every driving bone where it belongs at time t. Returns the turns of all chain bones, and leaves the bones alone.
 export function bakeSprings(mesh,pose,duration,ready=prepareSprings(mesh)){
-  const {bound,root,own,surface,parts,hoops}=ready,kept=mesh.skeleton.bones.map(b=>[b,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
+  const {bound,root,own,still,surface,parts,hoops}=ready,kept=mesh.skeleton.bones.map(b=>[b,b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
   const N=Math.max(1,Math.round(duration*RATE)),frames=[],q=new Quaternion(),inverse=new Quaternion(),v=new Vector3();
   const look=()=>{ // where the chains would be if they were stiff
     root.updateMatrixWorld(true);
@@ -99,7 +101,7 @@ export function bakeSprings(mesh,pose,duration,ready=prepareSprings(mesh)){
     });
   };
   try{
-    for(let k=0;k<=N;k++){for(const b of own) b.quaternion.identity();pose(duration*k/N);const at=look();frames.push({at,gap:surface.at()});}
+    for(let k=0;k<=N;k++){for(const b of own) b.quaternion.copy(still.get(b));pose(duration*k/N);const at=look();frames.push({at,gap:surface.at()});}
     const same=frames[0].at.every((c,i)=>c.p.every((x,k)=>Math.abs(x-frames[N].at[i].p[k])<1e-3)),h=duration/N/SUB,drag=parts.map(({k})=>k.map(v=>Math.exp(-.7*Math.sqrt(v)*h)));
     const state=bound.chains.map((c,i)=>{const p=frames[0].at[i].p;return {x:p.slice(),old:p.slice()};});
     // Within a frame the surface stands still, so a spot that was well clear of it needs no new look until it has moved that far.

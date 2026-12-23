@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {transformPoint,worldPoseMatrices} from '../app/src/main/assets/js/rig-contract.mjs';
-import {createRig as makeRig,sampleRigPose} from '../app/src/main/assets/js/rigging-core.mjs';
+import {createRig as makeRig,createRig,sampleRigPose} from '../app/src/main/assets/js/rigging-core.mjs';
 import {proceduralMotion,findLegs} from '../app/src/main/assets/js/procedural-motion.mjs';
 import {secondaryMotion} from '../app/src/main/assets/js/procedural-secondary.mjs';
 import {monster} from '../app/src/main/assets/js/monster.mjs';
+import * as THREE from '../app/src/main/assets/vendor/three/build/three.module.js';
 
 const bone=(id,parentId,position)=>({id,name:id,parentId,restTransform:{position,quaternion:[0,0,0,1],scale:[1,1,1]}});
 // A person in a T pose with straight legs, meters.
@@ -154,3 +155,29 @@ test('changes of gait move no joint in a jump',async()=>{
   }
 });
 
+
+// The same tail in the same places, once with rest bones unturned and once with every one turned: the joints must follow the
+// same paths. Tolerance fixed before the implementation: 0.1 mm.
+test('loose chains with turned rest bones trail like unturned ones; swing and gravity change the result',()=>{
+  const half=Math.SQRT1_2,turned=[0,half,0,half],back=[0,-half,0,half];
+  const spin=(q,v)=>new THREE.Vector3(...v).applyQuaternion(new THREE.Quaternion(...q)).toArray();
+  const run=(rest,options)=>{
+    // World places at rest are the same either way; only the frames the offsets are written in differ.
+    const world=[[0,1,0],[0,0,-.2],[0,-.05,-.2],[0,-.05,-.2]],ids=['hips','Tail1','Tail2','Tail3'];
+    const bones=ids.map((id,i)=>({id,name:id,parentId:ids[i-1]??null,restTransform:{position:i<2?world[i]:spin(rest===turned?back:[0,0,0,1],world[i]),quaternion:i===1?rest:[0,0,0,1],scale:[1,1,1]}}));
+    const rig=createRig(bones),made=new Map(bones.map(b=>{const o=new THREE.Bone();o.name=o.userData.scultaBoneId=b.id;o.position.fromArray(b.restTransform.position);o.quaternion.fromArray(b.restTransform.quaternion);return [b.id,o];}));
+    bones.forEach(b=>b.parentId&&made.get(b.parentId).add(made.get(b.id)));
+    const g=new THREE.BoxGeometry(.05,.05,.05);g.translate(0,1,.5);const n=g.attributes.position.count;
+    g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(new Uint16Array(4*n),4));g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(Float32Array.from({length:4*n},(_,i)=>i%4?0:1),4));
+    const mesh=new THREE.SkinnedMesh(g),root=new THREE.Group();mesh.add(made.get('hips'));root.add(mesh);root.updateMatrixWorld(true);mesh.bind(new THREE.Skeleton([...made.values()]));
+    const tracks=[{objectId:'hips',keyframes:[0,.5,1].map((time,i)=>({time,transform:{position:[[0,1,0],[.3,1,0],[0,1,0]][i],quaternion:[[0,0,0,1],[Math.sin(.4),0,0,Math.cos(.4)],[0,0,0,1]][i],scale:[1,1,1]}}))}];
+    const out=secondaryMotion(mesh,made,rig,tracks,1,options),path=[];
+    for(let t=0;t<=1;t+=1/15){const p=fk(rig,out.tracks,t);path.push(p.at('Tail2'),p.at('Tail3'));}
+    return path;
+  };
+  const plain=run([0,0,0,1]),other=run(turned);
+  assert.ok(Math.max(...plain.map((p,i)=>dist(p,other[i])))<1e-4,'apart '+Math.max(...plain.map((p,i)=>dist(p,other[i]))));
+  assert.ok(plain.some((p,i)=>i>1&&dist(p,plain[i%2])>.02),'the tail moves');
+  // Gravity acts where the body has tilted from its modelled shape, so the hips nod as well as sway.
+  for(const options of [{swing:.95},{gravity:1}]) assert.ok(Math.max(...run(turned,options).map((p,i)=>dist(p,other[i])))>.005,JSON.stringify(options));
+});

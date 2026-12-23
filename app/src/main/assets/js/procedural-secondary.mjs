@@ -1,5 +1,6 @@
 // Loose chains (tails, tentacles, hems, hair, ears, accessories) trail a rig's motion through the Gap 3 spring bake, and the
 // result is written back as ordinary rig tracks.
+import {Quaternion,Vector3} from '../vendor/three/build/three.module.js';
 import {bakeSprings,prepareSprings} from './springs.mjs';
 import {compileAnimationTrack,createAnimationTrack} from './animation-core.mjs';
 
@@ -12,9 +13,9 @@ export function secondaryMotion(mesh,bones,rig,tracks,duration,{swing=.5,gravity
   const byId=new Map(rig.bones.map(b=>[b.id,b])),kids=id=>rig.bones.filter(b=>b.parentId===id&&LOOSE.test(b.name));
   const chains=rig.bones.filter(b=>LOOSE.test(b.name)&&b.parentId&&!LOOSE.test(byId.get(b.parentId).name)).slice(0,48).map(first=>{
     const list=[first];for(let next;(next=kids(list.at(-1).id)[0]);) list.push(next);
-    if(list.some(b=>Math.abs(b.restTransform.quaternion[3])<1-1e-6)) throw Error('Loose chains need unrotated rest bones: '+first.name);
-    const tip=list.length>1?list.at(-1).restTransform.position:first.restTransform.position;
-    return {ids:list.map(b=>b.id),parent:first.parentId,rest:list.map(b=>[...b.restTransform.position]),tip:[...tip],swing,gravity};
+    // The tip carries on as the last link does; it is written in the last bone's own axes.
+    const end=list.at(-1).restTransform,tip=new Vector3(...end.position).applyQuaternion(new Quaternion(...end.quaternion).invert()).toArray();
+    return {ids:list.map(b=>b.id),parent:first.parentId,rest:list.map(b=>[...b.restTransform.position]),tip,swing,gravity};
   });
   if(!chains.length||chains.some(c=>c.ids.some(id=>!bones.has(id))||!bones.has(c.parent))) throw Error('No loose chains on this rig (names starting with Tail, Tentacle, Hem, Hair, Skirt, Ear, Antenna, Accessory or Chain).');
   const keyed=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId??b.name,b]));
