@@ -170,7 +170,12 @@ function write(p){
   g.computeBoundingSphere();
 }
 
-const boneIndex=(mesh,id)=>mesh.skeleton?.bones.findIndex(b=>b.userData.scultaBoneId===id||b.name===id)??-1;
+// Creatures, R15 and Mixamo imports name the same bones their own way.
+const ALSO={head:/^(mixamorig:?)?head$/i,chest:/^(chest|uppertorso|(mixamorig:?)?spine2)$/i,hips:/^((mixamorig:?)?hips|lowertorso)$/i};
+function boneIndex(mesh,id){
+  const bones=mesh.skeleton?.bones??[],find=is=>bones.findIndex(b=>is(b.userData.scultaBoneId)||is(b.name)),exact=find(name=>name===id);
+  return exact<0&&ALSO[id]?find(name=>ALSO[id].test(name)):exact;
+}
 
 function pose(mesh,p){
   const s=mesh.skeleton,index=boneIndex(mesh,p.bone);

@@ -19,8 +19,7 @@ export function preflight(view,format,selected="",faceBones=false) {
   root.traverseVisible(m=>{
     if(!m.isMesh||(m.userData.componentOverlay&&!isFabric(m))) return;
     if(isFabric(m)){
-      if(fbx) { warnings.push('Hair and cloth are omitted from static FBX. Use GLB.');return; }
-      warnings.push(m.name+(followsRig(m)?' is skinned to follow the skeleton in the file, without cloth sway.':' exports as a static drape.'));
+      warnings.push(m.name+(fbx?' is written as still geometry in static FBX.':followsRig(m)?' is skinned to follow the skeleton in the file, without cloth sway.':' exports as a static drape.'));
     }
     const label=m.name||'Mesh '+(rows.length+1);
     const error=msg=>errors.push(label+' — '+msg);

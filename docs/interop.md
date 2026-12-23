@@ -15,7 +15,7 @@ Sample: generated people (waving, walking, bearded with expressions, grown hair)
 | Clips | All clips | All, or one chosen | Exactly one. Docs: one animation per import, and the Animation Editor imports animation from **FBX** | For several clips, export each. Use binary FBX for the Animation Editor |
 | Generated hair and beard (styled or grown) | Skinned cards | Skinned cards | Skinned cards | Turn on **Make Double Sided** in Studio (docs: off by default) |
 | Loose hair, skirts, dresses | Motion baked into sample clips and hand-keyed Timeline, as bone turns | Same | Same | Nothing for those clips; new animations will not swing them |
-| Outfit panel hair and cape | Skinned, so they follow the clip: hair from head to chest, cape from chest to hips. No sway | Same | Same | Nothing to follow the body; for swaying cloth use a generated skirt or dress. A rig without those bones keeps them static (the app says so) |
+| Outfit panel hair and cape | Skinned, so they follow the clip: hair from head to chest, cape from chest to hips. No sway and no avoiding the body: a cape longer than the default can be passed by a leg swinging back (up to 5 cm in Walk at Length 150%) | Same | Same | Nothing to follow the body; for swaying cloth use a generated skirt or dress. Bones are found by the app's, R15's and Mixamo's names; a rig without them keeps the parts static (the app says so). ASCII FBX (unrigged figures only) writes them as still meshes |
 | Vertex colours | Kept | Kept | Kept (docs: imported) | Nothing |
 | Base colour, normal, emissive maps | Kept, embedded, up to 1024 px here | Kept, embedded | Kept | Docs: normal maps must be OpenGL style, which glTF is |
 | Roughness, metalness, occlusion maps | Kept (roughness and metalness merged) | **Lost** (app says so) | In the file; Studio's handling untested | Use GLB, or set the maps by hand |
@@ -27,6 +27,7 @@ Other formats: **FBX (static ASCII)** refuses rigs, shapes and clips; it holds g
 
 ## Fixed while checking
 
+- ASCII FBX left Outfit hair and cape out, and creature, R15 and Mixamo bone names left them static. The creature case was checked in Blender 5.3.1 (GLB and binary FBX, parts follow Walk); R15 and Mixamo names by test only. ASCII FBX was read back with three.js, since Blender imports only binary FBX.
 - Outfit panel hair and cape left as static meshes that stayed behind when the character moved. Checked in Blender 5.3.1 on GLB, Roblox GLB and binary FBX: hair travels 0.65 m and cape 0.21 m over a head turn and a bend, with no edge stretching more than 4 cm.
 - Tangents were left off any mesh with hidden skin or collapsed UVs (skin, jacket, jeans), and where written they pointed a character map's green channel down.
 - Binary FBX dropped glow colour and strength.

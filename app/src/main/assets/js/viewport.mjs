@@ -4346,7 +4346,7 @@ export class ScultaViewport {
     const worldScale = new THREE.Vector3();
     const worldEuler = new THREE.Euler();
     this.modelRoot.traverseVisible((object) => {
-      if (object.userData.componentOverlay || !object.isMesh || !object.geometry?.getAttribute('position')) return;
+      if (object.userData.componentOverlay && !isFabric(object) || !object.isMesh || !object.geometry?.getAttribute('position')) return;
       const geometry = object.geometry;
       const position = geometry.getAttribute('position');
       const index = geometry.index?.array || Array.from({ length: position.count }, (_, i) => i);

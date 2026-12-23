@@ -25,6 +25,15 @@ with sync_playwright() as p:
     page.locator('.scene-item').last.tap()
     page.tap('#wardrobe summary'); page.select_option('#wear-fabric', 'cotton'); page.tap('[data-wear=fit]')
     assert 'Cape' in page.inner_text('#wear-status')
+    # ASCII FBX takes unrigged figures only: hair and cape leave as still meshes beside the body.
+    page.select_option('#export-format', 'fbx'); page.tap('#export-button')
+    page.wait_for_function('()=>!!window.bytes||document.querySelector("#toast").className.includes("error")')
+    data = page.evaluate('window.bytes')
+    assert data, page.inner_text('#toast')
+    text = base64.b64decode(data)
+    assert b'Model::Cape' in text and b'Model::Hair cards' in text, page.inner_text('#export-report')
+    assert 'omitted from static' not in page.inner_text('#export-report'), page.inner_text('#export-report')
+    if os.environ.get('SCULTA_OUT'): (Path(os.environ['SCULTA_OUT']) / 'Outfit-ascii.fbx').write_bytes(text)
     page.tap('#rig-auto')
     for bone, axis, turn in [('chest', 'x', '35'), ('head', 'y', '40')]:
         page.select_option('#rig-bone', bone)

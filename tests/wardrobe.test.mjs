@@ -2,7 +2,8 @@ import './human-base.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';
-import {outfit,fit,advance,detach,reset,defaults,resolveCollision,SOLVER} from '../app/src/main/assets/js/wardrobe.mjs';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {outfit,fit,advance,detach,reset,defaults,resolveCollision,SOLVER,followsRig,skinOutfits} from '../app/src/main/assets/js/wardrobe.mjs';
 import {Ray,Vector3} from '../app/src/main/assets/vendor/three/build/three.module.js';
 test('ellipsoid collision projects out and leaves exterior alone',()=>{
  const center=new Vector3(),radius=new Vector3(1,2,1);
@@ -287,5 +288,26 @@ test('the swinging arms and legs of a walk stay in front of a silk cape',async()
   }
   console.log(`# ${who} walking, most points through a silk cape ${worst}, deepest ${(1000*deepest).toFixed(0)} mm`);
   assert.ok(worst<4&&deepest<.008,`${who}: ${worst} points, ${(1000*deepest).toFixed(0)} mm`);
+ }
+});
+
+test('Outfit parts follow and export with rigs that name the head and chest their own way',()=>{
+ for(const [head,chest,hips] of [['Head','Chest','Hips'],['Head','UpperTorso','LowerTorso'],['mixamorigHead','mixamorigSpine2','mixamorigHips']]){
+  const source=baseMesh({kind:'human'}),n=source.geometry.attributes.position.count,geometry=source.geometry.clone();
+  geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(n*4),4));
+  geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(n).fill([1,0,0,0]).flat(),4));
+  const mesh=new T.SkinnedMesh(geometry,source.material),bones=[[hips,1.75],[chest,2.9],[head,3.4]].map(([name,y])=>{const b=new T.Bone();b.name=name;b.position.y=y;return b;});
+  mesh.userData.scultaBase=source.userData.scultaBase;bones.forEach(b=>mesh.add(b));mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton(bones));
+  const root=new T.Group();root.add(mesh);
+  const state=fit(mesh,{...defaults,fabric:'cotton'});
+  assert.ok(state.parts.every(p=>followsRig(p.mesh)),head);
+  const restore=skinOutfits(root);
+  for(const [name,low,high] of [['Hair cards',chest,head],['Cape',hips,chest]]){
+   const part=mesh.getObjectByName(name),{skinIndex:j,skinWeight:w}=part.geometry.attributes;
+   assert.ok(part.isSkinnedMesh,name);
+   const used=new Set();for(let i=0;i<j.count;i++) for(let k=0;k<4;k++) if(w.getComponent(i,k)>0) used.add(bones[j.getComponent(i,k)].name);
+   assert.deepEqual([...used].sort(),[low,high].sort(),name);
+  }
+  restore();
  }
 });
