@@ -25,3 +25,33 @@ Expression mixing, gaze, blink keys, the 20 wider shapes and the four-channel cu
 - No asymmetric brows or cheeks in the basic set (the wider set has left and right smile). `face-rig.mjs` bone faces are not driven by these layers.
 - No multiple speakers, noisy audio, on-device recognition, physical phone, audible-output check, Blender check of the new clip or Studio import.
 - No new dependency.
+
+## Round 2
+
+State: **G6.24, G6.25 and G6.26 stay partial.**
+
+### Added
+
+- Three speech shapes in the wider set: `Lip to teeth`, `Tongue up`, `Upper lip up`. Rhubarb G and H now drive their own curves (FV, L) where the set is fitted. Elsewhere the old four-channel stand-in applies.
+- The textured mouth's tongue follows the tongue units (its pins identify the tongue vertices), in shape keys and in face-on-bones export. Other mixes move the mouth as before.
+- Speech curve points can be dragged by touch. A tap only selects. The numeric fields remain for keyboard use.
+- Six one-sided shapes (brow up, brow down, cheek up, left and right) and a `Skeptical` emotion layer. It is refused with a message where the shapes are not fitted.
+- `bakeBoneFace(clip, rig)` turns a performance into bone tracks for `face-rig.mjs` faces: jaw, lids, brows, lips. **No editor control calls it**: no rig the editor builds has brow or lip bones beside a fitted face. face-rig has no cheek control and one smile for both sides.
+
+### Evidence (desktop, Node 22, Chromium 390×844 with simulated touch)
+
+- `node --test tests/face-performance.test.mjs tests/person-face.test.mjs` plus the other face and project tests.
+- `python3 tests/face-performance-touch.py`, `python3 tests/person-face-touch.py` (43 shapes), `python3 tests/acting-touch.py`.
+- `RHUBARB=… python3 tests/face-audio-e2e.py`: espeak-ng speech → Rhubarb → panel on a generated person → scrub audio → GLB. Cues from this take: `XDBCACBCBAEFBCBX` (16 cues).
+- `python tests/face-performance-blender.py` and `python tests/person-face-blender.py` with bpy 5.3.1 (from pip). Performance GLB at 9 times: worst shape weight error 1.0e-6, worst vertex 0.0009 mm (body, teeth, lashes, eyes, beard). Face-on-bones GLB and FBX: worst point 3.31 mm (Scream clip).
+- Rhubarb Lip Sync built from GitHub at `9b9573cd21b253c9ba58739bbd1aa0b50b991bff` (MIT; bundled dependencies MIT/BSD-style, see its LICENSE.md) with pip CMake and apt libboost-dev. Test tool only; nothing from it is committed or shipped.
+
+### Limits
+
+- **No alignment accuracy is claimed.** The audio is synthetic and unlabelled. The take produced no G cue, so F/V from audio is untested; G is covered by unit tests with hand-written cues.
+- In front close-up renders the raised tongue goes behind the upper lip and reads as a dark mouth, not a clear L. `Lip to teeth` and the one-sided brows are subtle. Amplitudes were limited so the tongue does not cut a tooth (checked for Tongue up with AA .45).
+- Face-on-bones: between two keys a tongue on bones swings in an arc. A trial clip going from Scream to Tongue up differed by 6.16 mm midway, over the 6 mm the existing bone test allows. From rest it stays under 6 mm.
+- One-sided shapes carry up to about 20% of their motion across the midline (the test bound; 14% measured for `Brow up left`).
+- A wider set fitted before this change keeps its 24 shapes; the new ones need a fresh fit on a new mesh.
+- A generated person with the wider set now uses 43 of the 48 authored shape slots, leaving 5 for custom shapes (was 14).
+- No phone, audible-output, multiple-speaker, noisy-audio or Studio check.
