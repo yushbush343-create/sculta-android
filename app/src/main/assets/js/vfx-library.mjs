@@ -217,8 +217,10 @@ export function vfxThumbnail(input) {
     const push = [0, 1, 2].map(k => sum('gravity', k)), drift = [0, 1, 2].map(k => sum('wind', k));
     const slow = e.forces.reduce((n, f) => n + (f.type === 'drag' ? Math.max(0, f.strength) : 0), 0);
     const ball = () => { const y = rand() * 2 - 1, a = rand() * Math.PI * 2, r = Math.sqrt(1 - y * y); return [r * Math.cos(a), y, r * Math.sin(a)]; };
-    for (let i = 0; i < share; i++) {
-      const u = (i + .5) / share, t = u * mix(init.lifetime), gone = slow ? (1 - Math.exp(-slow * t)) / slow : t, speed = mix(init.speed), any = ball();
+    // No more marks than the effect has particles, or a faint veil of a dozen sprites becomes a solid disc.
+    const live = e.spawn.rate * e.init.lifetime[1] + e.spawn.bursts.reduce((n, b) => n + b.count, 0), n = e.spawn.perMetre ? share : Math.min(share, Math.ceil(live));
+    for (let i = 0; i < n; i++) {
+      const u = (i + .5) / n, t = u * mix(init.lifetime), gone = slow ? (1 - Math.exp(-slow * t)) / slow : t, speed = mix(init.speed), any = ball();
       let from = [0, 0, 0], out = dir.map((n, k) => n + any[k] * Math.min(1.5, shape.angle));
       if (tris) {
         const k = Math.floor(rand() * tris) * 9, w = [rand(), rand(), rand() + 1e-6], total = w[0] + w[1] + w[2];
@@ -240,7 +242,7 @@ export function vfxThumbnail(input) {
   const body = marks.filter(m => m.a > .02).map(m => {
     const [x, y] = point(m.at), paint = `rgb(${m.c.map(srgb)})`;
     if (m.beam) { const [x1, y1] = point(m.beam); return `<line x1="${x1}" y1="${y1}" x2="${x}" y2="${y}" stroke="${paint}" stroke-width="1" stroke-opacity="${+(m.a / 4).toFixed(2)}"/>`; }
-    return `<ellipse cx="${x}" cy="${y}" rx="${size(m.rx, 40)}" ry="${size(m.ry, 40)}" fill="${paint}" fill-opacity="${+Math.min(m.a, m.rx * scale > 12 ? .1 : 1).toFixed(2)}"/>`;
+    return `<ellipse cx="${x}" cy="${y}" rx="${size(m.rx, 40)}" ry="${size(m.ry, 40)}" fill="${paint}" fill-opacity="${+Math.min(m.a, m.rx * scale > 12 ? .1 : 1).toFixed(3)}"/>`;
   });
   return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="#20292b"/>${body.join('')}</svg>`);
 }
