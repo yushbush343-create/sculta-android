@@ -4262,6 +4262,8 @@ export class ScultaViewport {
       }
     }
     this.modelRoot?.traverse(m=>{
+      // A skinned mesh keeps the bounds of the first pose it was asked in, so one that walks away would be culled.
+      if(m.isSkinnedMesh){m.frustumCulled=false;m.boundingSphere=null;if(!this.animationPlaying) m.boundingBox=null;}
       const values=sampleFace(facialClip(m),time);
       if(values) {
         m.morphTargetInfluences=values;
