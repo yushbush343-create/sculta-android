@@ -59,19 +59,21 @@ What changed for the artist: skin no longer comes through the clothes of the rea
 
 A second round fixed the flaws the first one left open: the T-pose shoulder no longer stands up like a pad, the Janitor's shirt stays under the overalls, worn hairstyles lose their dark patches and ragged pixels, shoes stand on the floor, a silk cape keeps the swinging hand behind it, skirts and dresses hold together while walking, and Outfit-panel hair and capes follow the clip in exported files.
 
+A third round took on what was still open: the shoulder shelf is out of muscular builds, a skirt's lining stays under the sweater over it, trouser hems go round the shoes, shoes keep their shape with the sock inside them and their toes on the floor, the `thick` hairstyle lost its black triangles, and Outfit hair and capes are in ASCII FBX and follow creature, R15 and Mixamo bones.
+
 Two faults were made and fixed during the work: the tangent export also reached the meshes the app builds for itself, so a dressed body refused smooth levels (`tests/character-refine-touch.py` caught it); and with the shoulder pad gone, long hair drapes far enough out to reach the point where `tests/strands-touch.py` starts its turning drag, so that point moved to an empty corner. Its assertions are unchanged.
 
 | Check | Result |
 |---|---|
-| `npm run check` | 1,117/1,117 |
-| `tests/*-touch.py`, Chromium at 390 x 844, software rendering | 56 of 57 passed in the full run; `strands-touch` passes with its new starting point, both on this code and on the code before the shoulder change |
+| `npm run check` | 1,123/1,123 |
+| `tests/*-touch.py`, Chromium at 390 x 844, software rendering | all 57 pass |
 | Blender 5.3.1: person, person-face, monster, vessel, export, outfit-export, wardrobe | pass |
 | Rust (core, lang, CLI, MCP, server, print), unchanged code | 458/458 in the first round, not run again |
 | Android unit tests | 6/6 |
 | Debug APK | built, Android debug certificate, 16 KB alignment passes, launcher `MainActivity`, assets identical to the tree |
 | Release APK | built, **unsigned** (no release keystore), 16 KB alignment passes, not debuggable, assets identical to the tree |
 | Projects saved by `490a73d` (Student, Janitor, Night nurse, Grandmother), reopened and saved again | same meshes, materials, clips and rigs; skin weights differ by less than 0.00000001, exactly as when the old app reopens them |
-| Making a ready-made person, Node on the build machine | 0.2 to 0.5 s; peak memory about 275 MB. The Janitor takes longer since the overalls fix (0.3 to 0.46 s). Cleaning a worn hairstyle's picture adds up to about 0.25 s in the app; phones not measured |
+| Making a ready-made person, Node on the build machine | 0.23 to 0.34 s, best of 15 runs, up to about 0.05 s more than before the third round; peak memory about 280 MB. Cleaning a worn hairstyle's picture adds up to about 0.25 s in the app; phones not measured |
 
 The APKs hold no `cloudflared` binary, as in the CI build. Images were reviewed by eye; no pixel comparison with earlier sheets was made.
 
@@ -79,16 +81,12 @@ A project saved earlier keeps its mesh, clip and materials. Its skirt bones and 
 
 Open flaws:
 
-- Walking in a skirt on a heavy build, 1.7% of the covered skin comes through, against 0.8% before the skirt was made to hold together. Other limits for that hold were tried; none was reliably better without breaking the hem.
-- Student: the skirt shows through the sweater hem.
-- Night nurse: the trouser hem is jagged over the trainers.
-- Leather shoes have a small hole in the side that shows the sock, and the `thick` hairstyle shows black triangles.
-- Muscular builds keep some rise at the T-pose shoulder (up to about 12 mm).
-- Janitor: a little white shirt remains at the collar edge beside the straps.
-- Investigator's hairline has small notches at close zoom; Grandmother keeps a few dark strands.
-- Walking: one of Grandmother's hem points goes 8 mm into a leg, and a small fold of The drowned's dress passes the hand for a few frames.
-- Toes rise up to about 6 mm from the floor.
-- In exported files an Outfit cape or hair has no cloth sway, the cape does not avoid arms and legs, ASCII FBX leaves both out, and rigs without head or chest bones keep them still.
+- `scripts/measure-springs.mjs` reads more covered skin coming through a skirt on a heavy build (1.66% against 0.78% at `3c27542`) and a shift dress (1.26% against 0.77%). It counts skin that is never drawn and reads past the hem: a check of visible pixels on the heavy build showed no more skin than before, and a walking render of the shift dress showed none at the shoulders. Cloth sinking under the skin did rise on the heavy build, from 0.73% to 0.94%.
+- Walking: Grandmother's skirt hem shows a sharp notch on the stride and one of its points goes up to 8 mm into a leg; a small fold of The drowned's dress passes the swinging hand for a few frames.
+- Hair: dark dashes at Grandmother's crown (undersides of the hair cards), small notches on the Investigator's hairline, and a small gap above the ear in the pixie style.
+- Muscular builds: with muscle, arm muscle and V shape all at full, the shoulder still rises 10 mm; under overalls the shirt has facets and a small spike at the armpit; a tee shows darker patches at the waist.
+- Night nurse: a small notch at the back of the trouser hem shows the shoe at close zoom. The Executive's jacket and trousers cross at one walk frame.
+- In exported files an Outfit cape or hair has no cloth sway, and a long cape does not avoid a leg swinging back. A rig with no head or chest bone keeps them still.
 
 Not run: emulator, phone, Roblox Studio.
 
