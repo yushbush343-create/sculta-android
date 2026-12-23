@@ -6,6 +6,8 @@ import { GRAPH_EXAMPLES } from './vfx-graph-examples.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
 import { createRuntime, effectBounds } from './vfx-runtime.mjs';
+import { createVfxLibrary } from './vfx-library.mjs';
+import { mountLibrary } from './vfx-library-panel.mjs';
 import { createVfxStore } from './vfx-store.mjs';
 import { applyProfile, createPacer, readQuality, writeQuality } from './vfx-quality.mjs';
 import { mountQuality, mountTransport } from './vfx-transport.mjs';
@@ -22,9 +24,13 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   if (!panel) return null;
   const el = id => document.getElementById(`vfx-${id}`);
   const status = text => { el('status').textContent = text; };
+<<<<<<< ours
   let runtime = null, preview = null, editor = null, raf = 0, transport = null, scaled = null;
   let choice = readQuality(localStorage);
   const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, onProfile: () => start(true) });
+=======
+  let runtime = null, preview = null, editor = null, library = null, raf = 0, last = 0, playing = true;
+>>>>>>> theirs
 
   // Point the camera at a newly chosen effect, and give the user's view back when the panel closes.
   let framed = null, saved = null;
@@ -105,12 +111,23 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (source === 'load') { saved = null; framed = store.asset && frameKey(store.asset); } // a project brings its own camera
     if (source !== 'load') onChanged();
     if (source !== 'editor') editor?.refresh();
+<<<<<<< ours
     start(source === 'editor' || source === 'timeline');
   });
   panel.addEventListener('toggle', () => {
     if (!panel.open) { stop(); unframe(); return; }
     transport ??= mountTransport(el('transport'), { getPlayer: () => runtime?.player ?? null, getAsset: () => preview ?? store.asset,
       setAsset: asset => store.set(asset, 'timeline'), getModel: getViewport });
+=======
+    library?.refresh();
+    start();
+  });
+  panel.addEventListener('toggle', () => {
+    if (!panel.open) { stop(); unframe(); return; }
+    library ??= mountLibrary(el('library-root'), {
+      library: createVfxLibrary({ storage: localStorage }), getAsset: () => store.asset, setAsset: asset => store.set(asset, 'library'), save
+    });
+>>>>>>> theirs
     editor ??= mountVfxEditor(el('root'), {
       getAsset: () => store.asset,
       setAsset: asset => store.set(asset, 'editor'),
@@ -145,5 +162,9 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       status(`Luau saved. Not checked in Studio. ${report.counts.lost} features lost, ${report.counts.approximate} approximate.`);
     } catch (error) { status(error.message); }
   };
+<<<<<<< ours
   return { dispose() { stop(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); } };
+=======
+  return { dispose() { stop(); editor?.dispose(); library?.dispose(); } };
+>>>>>>> theirs
 }
