@@ -55,3 +55,27 @@ State: **G6.24, G6.25 and G6.26 stay partial.**
 - A wider set fitted before this change keeps its 24 shapes; the new ones need a fresh fit on a new mesh.
 - A generated person with the wider set now uses 43 of the 48 authored shape slots, leaving 5 for custom shapes (was 14).
 - No phone, audible-output, multiple-speaker, noisy-audio or Studio check.
+
+## Round 4
+
+State: **G6.24, G6.25 and G6.26 stay partial.**
+
+- `Tongue up` is now TongueUp .4 and TonguePointUp .4 (was .5/.5). Front close-ups at jaw .45 and .7 showed mostly a dark mouth before and show the tongue now. Judged by eye on one generated person. F/V (`Lip to teeth`) is unchanged and still subtle. Sets already fitted keep the old shape.
+- Added `tests/face-audio-bench.py`: Rhubarb against flite's own phone times, clean, in white noise and with a second voice. No pass threshold; it only measures.
+
+Measured with the Rhubarb build above (4 flite voices × 3 sentences per row; two runs gave identical numbers). A phone counts as hit when the cue overlaps it within 50 ms, so these are loose upper figures, not alignment accuracy.
+
+| Condition | F/V phones with a G cue | G cues that fall on F/V | P/B/M with an A cue | Pause time shown as X (s) |
+|---|---|---|---|---|
+| clean | 54/68 | 48/49 | 34/56 | 4.17/5.5 |
+| clean, with transcript | 62/68 | 54/54 | 50/56 | 3.72/5.5 |
+| white noise, 20 dB SNR | 35/68 | 29/33 | 17/56 | 4.56/5.5 |
+| white noise, 10 dB | 10/68 | 8/10 | 8/56 | 4.53/5.5 |
+| white noise, 0 dB | 14/68 | 4/5 | 10/56 | 3.25/5.5 |
+| second voice, 10 dB | 45/68 | 41/42 | 19/56 | 2.82/5.5 |
+
+- espeak-ng voices gave few G cues (2, 0 and 4 over three takes), so F/V detection depends strongly on the voice. Digital silence gave no mouth movement; 3 s of noise alone gave 0.53 s of it.
+- A second voice is animated as speech: there is no speaker separation. Noise above about 20 dB SNR loses most bilabial closures.
+- This supersedes "F/V from audio is untested" (flite gives G cues) and the round 2 note on the tongue reading as a dark mouth.
+
+Passed on the final code: `node --test tests/person-face.test.mjs tests/face-performance.test.mjs tests/mouth-cues.test.mjs tests/face-scrub.test.mjs` (24/24); `face-audio-e2e.py`, `person-face-touch.py`, `face-performance-touch.py`, `face-bones-touch.py`. The Blender checks were not rerun (no bpy here). No phone, Studio, audible-output or human-speech check.
