@@ -1,8 +1,9 @@
 import {addonCapabilities,sealAddon,createAddonRegistry,createMacroRecorder} from './gap19-sdk.mjs';
 import {addonExamples} from './gap19-examples.mjs';
-import {snapshotAddonScene,applyAddonScene,previewAddonGeometry,applyAddonGeometry} from './gap19-host.mjs';
+import {snapshotAddonScene,applyAddonScene,previewAddonGeometry,applyAddonGeometry,applyAddonMetadata} from './gap19-host.mjs';
 import {storeEntry} from './surface-library.mjs';
 import {bytesToBase64} from './core.mjs';
+import {insertAddonTerrainNode} from './landscape.mjs';
 
 const KEY='sculta.addons.v1';
 const E=(tag,text,id)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(id)e.id=id;return e;};
@@ -35,8 +36,8 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
   const contributions=E('select',undefined,'gap19-operators');contributions.setAttribute('aria-label','Addon operator');empty(contributions,'No operators');
   const previewButton=btn('gap19-preview','Preview operator'),run=btn('gap19-run','Run reviewed changes'),cancel=btn('gap19-cancel','Cancel preview');run.disabled=cancel.disabled=true;
   const preview=E('pre',undefined,'gap19-preview-report');preview.hidden=true;
-  const nodes=E('select',undefined,'gap19-nodes');nodes.setAttribute('aria-label','Custom material node');empty(nodes,'No nodes');
-  const copyNode=btn('gap19-copy-node','Copy to Shader library');
+  const nodes=E('select',undefined,'gap19-nodes');nodes.setAttribute('aria-label','Custom material or terrain node');empty(nodes,'No nodes');
+  const copyNode=btn('gap19-copy-node','Copy or insert node');
   const macro=E('details',undefined,'gap19-macro');macro.append(E('summary','Record a macro'));
   const op=E('select',undefined,'gap19-macro-op');op.append(...['move','rotate','scale','material'].map(x=>option(x,x)));
   const coords=['X','Y','Z'].map(axis=>{const i=E('input',undefined,'gap19-macro-'+axis.toLowerCase());i.type='number';i.step='any';i.value='0';i.setAttribute('aria-label',axis);return i;});
@@ -55,7 +56,7 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
   const resetPlan=()=>{if(plan)registry.cancel(plan);plan=null;preview.hidden=true;preview.textContent='';run.disabled=cancel.disabled=true;};
   function closeReview(){review.hidden=true;prepared=null;reviewPerms.replaceChildren();}
   function current(){return registry.list().find(a=>a.id===installed.value);}
-  function contributionsFor(a){empty(contributions,'No operators');if(a?.operators.length)contributions.replaceChildren(...a.operators.map(o=>option(o.label,o.id)));empty(nodes,'No nodes');if(a?.nodes.length)nodes.replaceChildren(...a.nodes.map(n=>option(n.label,n.id)));}
+  function contributionsFor(a){empty(contributions,'No operators');if(a?.operators.length)contributions.replaceChildren(...a.operators.map(o=>option(o.label,o.id)));empty(nodes,'No nodes');if(a?.nodes.length)nodes.replaceChildren(...a.nodes.map(n=>option((n.domain==='geometry'?'Terrain · ':'Material · ')+n.label,n.id)));copyNode.textContent=a?.nodes.find(n=>n.id===nodes.value)?.domain==='geometry'?'Insert into Landscape graph':'Copy to Shader library';}
   function refresh(id=installed.value){
     resetPlan();const entries=registry.list();installed.replaceChildren(...(entries.length?entries.map(a=>option(a.name+' · '+a.version+(a.enabled?'':' · disabled'),a.id)):[option('No addons installed','')]));if(entries.some(a=>a.id===id))installed.value=id;
     const a=current();addonInfo.textContent=a?`${a.name} · ${a.version} · ${a.enabled?'enabled':'disabled'}\n${a.grants.length} permission(s) granted`:'Choose an installed addon.';
@@ -85,24 +86,24 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
     closeReview();refresh(id);setStatus('Addon changes saved.');}catch(e){error(e);}};
   reject.onclick=()=>{closeReview();setStatus('Review cancelled. No changes.');};
   savePackage.onclick=()=>{try{if(!prepared)throw Error('Review a package first.');downloadPackage(prepared.manifest.id,prepared);}catch(e){error(e);}};
-  installed.onchange=()=>{closeReview();refresh();};contributions.onchange=resetPlan;
+  installed.onchange=()=>{closeReview();refresh();};contributions.onchange=resetPlan;nodes.onchange=()=>{copyNode.textContent=current()?.nodes.find(n=>n.id===nodes.value)?.domain==='geometry'?'Insert into Landscape graph':'Copy to Shader library';};
   toggle.onclick=()=>{try{const a=current();if(!a)return;registry.setEnabled(a.id,!a.enabled);refresh(a.id);setStatus(a.enabled?'Addon disabled.':'Addon enabled.');}catch(e){error(e);}};
   remove.onclick=()=>{try{const a=current();if(!a)return;if(!window.confirm('Uninstall '+a.name+'? Existing authored scene changes and copied shader nodes are preserved.'))return;registry.uninstall(a.id);refresh();setStatus('Addon uninstalled.');}catch(e){error(e);}};
   rollback.onclick=async()=>{try{const a=current();if(a)await prepareImport(registry.rollbackCandidate(a.id),'rollback');}catch(e){error(e);}};
   regrant.onclick=async()=>{try{const a=current();if(!a)return;const e=JSON.parse(registry.exportRegistry()).entries.find(e=>e.current.manifest.id===a.id);await prepareImport(e.current,'grant');}catch(e){error(e);}};
   const getFileContext=()=>fileContext?fileContext():({root:view()?.modelRoot?.uuid??null,project:'Current project',revision:0});
-  const host={snapshot:()=>snapshotAddonScene(view()),apply:(next,before,changes)=>applyAddonScene(view(),next,before,changes),fileContext:getFileContext,geometryPreview:action=>previewAddonGeometry(view(),action),geometryApply:action=>applyAddonGeometry(view(),action),fileAction:action=>{
+  const host={snapshot:()=>snapshotAddonScene(view()),apply:(next,before,changes)=>applyAddonScene(view(),next,before,changes),fileContext:getFileContext,geometryPreview:action=>previewAddonGeometry(view(),action),geometryApply:action=>applyAddonGeometry(view(),action),sceneEdit:action=>applyAddonMetadata(view(),action),fileAction:action=>{
     if(action.op==='export'&&requestExport)return requestExport(action.format);
     if(action.op==='import'&&requestImport)return requestImport();
     throw Error('File chooser unavailable in this editor.');
   }};
   previewButton.onclick=()=>{try{ensureReady();if(!canEdit())throw Error('Finish the current operation first.');resetPlan();const a=current(),operator=a?.operators.find(x=>x.id===contributions.value);if(!operator)throw Error('Choose an operator.');const isFile=operator.permissions.some(p=>p.startsWith('file.'));
-    plan=registry.preview(a.id,operator.id,isFile?getFileContext():host.snapshot(),host);preview.textContent=plan.geometry?`Geometry operation ${plan.action.op}. ${plan.geometry.before} → ${plan.geometry.after} triangles. Main Undo restores prior mesh.`:plan.action?'Open local '+(plan.action.op==='export'?plan.action.format.toUpperCase()+' export':'import')+' chooser. No file will be written/read without your choice.':JSON.stringify({changes:plan.changes,before:Object.fromEntries(plan.changes.map(k=>[k,plan.before[k]])),after:Object.fromEntries(plan.changes.map(k=>[k,plan.after[k]]))},null,2);
+    plan=registry.preview(a.id,operator.id,isFile?getFileContext():host.snapshot(),host);preview.textContent=plan.sceneEdit?JSON.stringify({before:Object.fromEntries(plan.changes.map(k=>[k,plan.before[k]])),after:plan.sceneEdit},null,2):plan.geometry?`Geometry operation ${plan.action.op}. ${plan.geometry.before} → ${plan.geometry.after} triangles. Main Undo restores prior mesh.`:plan.action?'Open local '+(plan.action.op==='export'?plan.action.format.toUpperCase()+' export':'import')+' chooser. No file will be written/read without your choice.':JSON.stringify({changes:plan.changes,before:Object.fromEntries(plan.changes.map(k=>[k,plan.before[k]])),after:Object.fromEntries(plan.changes.map(k=>[k,plan.after[k]]))},null,2);
     preview.hidden=false;run.disabled=cancel.disabled=false;setStatus('Preview ready. Nothing has changed.');}catch(e){error(e);}};
-  run.onclick=async()=>{try{if(!canEdit())throw Error('Finish the current operation first.');if(!plan)throw Error('Preview an operator first.');const reviewed=plan;resetPlanAfterTake();const result=await registry.commit(reviewed,host);if((!reviewed.action||reviewed.geometry)&&result?.changed)changed();setStatus(reviewed.action&&!reviewed.geometry?'File chooser requested.':'Addon applied. Main Undo reverses the complete edit.');}catch(e){resetPlan();error(e);}};
+  run.onclick=async()=>{try{if(!canEdit())throw Error('Finish the current operation first.');if(!plan)throw Error('Preview an operator first.');const reviewed=plan;resetPlanAfterTake();const result=await registry.commit(reviewed,host);if((!reviewed.action||reviewed.geometry||reviewed.sceneEdit)&&result?.changed)changed();setStatus(reviewed.action&&!reviewed.geometry&&!reviewed.sceneEdit?'File chooser requested.':'Addon applied. Main Undo reverses the complete edit.');}catch(e){resetPlan();error(e);}};
   function resetPlanAfterTake(){plan=null;run.disabled=cancel.disabled=true;preview.hidden=true;preview.textContent='';}
   cancel.onclick=()=>{resetPlan();setStatus('Preview cancelled. No changes.');};
-  copyNode.onclick=()=>{try{const a=current(),n=a?.nodes.find(n=>n.id===nodes.value);if(!n)throw Error('Choose a material node.');const g=registry.materialNode(a.id,n.id);const title=g.title;storeEntry(storage,title,g);setStatus('Copied '+title+' to Shader library. Open the UV shader editor Library to insert it. Authoring copies remain if addon is revoked/uninstalled.');}catch(e){error(e);}};
+  copyNode.onclick=()=>{try{const a=current(),n=a?.nodes.find(n=>n.id===nodes.value);if(!n)throw Error('Choose an addon node.');if(!canEdit())throw Error('Finish the current operation first.');if(n.domain==='geometry'){const g=registry.terrainNode(a.id,n.id);insertAddonTerrainNode(g);setStatus('Inserted '+g.title+' into editable Landscape preview. Landscape Undo change restores the prior graph; Create landscape publishes mesh.');return;}const g=registry.materialNode(a.id,n.id);const title=g.title;storeEntry(storage,title,g);setStatus('Copied '+title+' to Shader library. Open the UV shader editor Library to insert it. Authoring copies remain if addon is revoked/uninstalled.');}catch(e){error(e);}};
   const renderMacro=()=>{start.disabled=recorder.active;record.disabled=finish.disabled=discard.disabled=!recorder.active;macroCount.textContent=recorder.active?`${recorder.length}/64 recorded`:'Not recording';recordingIndicator.hidden=!recorder.active;};
   op.onchange=()=>{xyz.hidden=op.value==='material';color.parentElement.hidden=op.value!=='material';for(const i of coords)i.value=op.value==='scale'?'1':'0';};
   start.onclick=()=>{recorder.start();renderMacro();};record.onclick=()=>{try{recorder.record(op.value==='material'?{op:'material',changes:{color:color.value}}:{op:op.value,values:coords.map(i=>i.valueAsNumber)});renderMacro();}catch(e){error(e);}};

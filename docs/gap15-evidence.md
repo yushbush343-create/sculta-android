@@ -118,3 +118,39 @@ Do not claim identical topology across FBX.
 - 15-11 parser-focused tests and real browser use; desktop tools require trusted
   inputs, not absolute parser security for external DCCs.
 - 15-12 independent Blender and Godot samples checked, live Studio unverified.
+
+## Wave 5 — responsive, cancellable native import preflight
+
+New one-request worker uses the same strict real parser, receives a private
+transferred binary snapshot, reports monotonic validation stage progress and is
+terminated on cancellation. Generation/AbortController rejects stale prior
+responses; malformed replies and worker failures fail closed. Synchronous
+fallback allowed only for inputs at most 1 MiB, never for large scene. Worker
+progress reports parser stages, not elapsed time estimates or percentage of
+GPU decode. 120-second timeout; original input bytes stay intact. The app
+shows a Cancel validation button and progress while the worker runs, cancels
+on native pause, and does not expose cancellation after durable publication
+begins; viewport's candidate loader uses worker validation and cancels stale
+validation when cleared/replaced. Existing transaction rollback remains.
+`node --test tests/gap15-import-async.test.mjs tests/gap15-interchange.test.mjs tests/import-skin-limits.test.mjs`: 26/26; synthetic legacy skin test updated to
+valid minimal binary GLB with same semantic rejection assertions, no bypass.
+
+Actual mobile-sized Chromium:
+`CHROMIUM=/path/to/chromium python tests/gap15-large-import-browser.py "$OUT/fixture.glb"`.
+Original deterministic 17,310,808-byte GLB, 120 meshes/nodes, 1,440,000
+vertices, 480,000 triangles, decoded accessor bytes 17,280,000. Two actual
+worker preflights measured 1072.9 ms (273 timer ticks) and 402 ms (118 timer
+ticks) under concurrent host load. Monotonic real parser stages
+0/10/25/30/39/48/58/65/80/96/100. Abort during schema validation and old job
+superseded by new job each gave AbortError, successful successor 120 nodes;
+source bytes unchanged. Actual native bridge import with cancel control
+activated during progress preserved durable IndexedDB keys, script and
+visible scene; progress hidden, cancellation status shown. Subsequent
+genuine rigged 3-map GLB persisted and built through viewport async
+preflight; no page errors. Large scene test exercises worker validation and
+actual cancellation; full viewport rendering of that 480k coincident-triangle
+stress file not attempted. Three loader/model preparation may still be
+synchronous and cannot be stopped mid-decode, only stale candidate discarded;
+native base64 transport and final storage are not streaming. Physical Android
+timings, peak system/GPU memory, arbitrary scene sizes and actual long-term
+device stability remain unverified.

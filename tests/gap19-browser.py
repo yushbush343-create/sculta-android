@@ -57,10 +57,22 @@ with sync_playwright() as p:
     recorded=shape();assert recorded!=before_macro;page.tap('#gap19-macro-stop');page.wait_for_selector('#gap19-review:visible');[x.check() for x in page.locator('#gap19-review input').all()];page.tap('#gap19-install');page.tap('#gap19-preview');expect(page.locator('#gap19-preview-report')).to_contain_text('position');page.tap('#gap19-run');expect(page.locator('#gap19-status')).to_contain_text('applied');replayed=shape();assert replayed!=recorded;page.tap('#undo-button');assert shape()==recorded
     # Synthetic Android pause cancels user macro recording and pending previews.
     page.tap('#gap19-macro-start');expect(page.locator('#gap19-recording-indicator')).to_be_visible();page.evaluate("window.dispatchEvent(new Event('sculta-native-pause'))");expect(page.locator('#gap19-macro output')).to_contain_text('Not recording');assert not page.locator('#gap19-recording-indicator').is_visible()
+    # Native scene metadata operators reuse the Gap16 management history.
+    page.locator('.scene-item').last.tap();original_name=page.locator('.scene-item.selected').inner_text()
+    for addon in ['rename','hide']:
+        page.select_option('#gap19-examples','sculta.example.'+addon);page.tap('#gap19-review-example');page.wait_for_selector('#gap19-review:visible');page.locator('#gap19-review input').check();page.tap('#gap19-install');page.tap('#gap19-preview');page.tap('#gap19-run');expect(page.locator('#gap19-status')).to_contain_text('applied')
+        if addon=='rename':expect(page.locator('.scene-item.selected')).to_contain_text('Environment detail')
+        else:assert page.locator('.scene-item.selected').count()==0
+        page.tap('#undo-button');assert 'Undid viewport edit' in page.inner_text('#toast');page.locator('.scene-item').last.tap();assert page.locator('.scene-item.selected').inner_text()==original_name
+    # Typed scalar height macro inserts real nodes into Landscape graph, updates
+    # rendered height-map pixels, and participates in existing Landscape Undo.
+    page.select_option('#workspace','model');page.locator('#landscape summary').tap();before_graph=json.loads(page.input_value('#land-graph'));before_map=page.locator('#land-map').evaluate('c=>c.toDataURL()')
+    if not page.locator('#gap19-panel').evaluate('e=>e.open'):page.locator('#gap19-panel summary').first.tap()
+    page.select_option('#gap19-examples','sculta.example.terrain');page.tap('#gap19-review-example');page.wait_for_selector('#gap19-review:visible');page.locator('#gap19-review input').check();page.tap('#gap19-install');page.tap('#gap19-copy-node');expect(page.locator('#gap19-status')).to_contain_text('Inserted');after_graph=json.loads(page.input_value('#land-graph'));assert len(after_graph['nodes'])==len(before_graph['nodes'])+3;assert before_map!=page.locator('#land-map').evaluate('c=>c.toDataURL()');page.tap('#land-undo');assert json.loads(page.input_value('#land-graph'))==before_graph
     # Local library persistence and package lifecycle after reload.
-    page.reload();page.wait_for_selector('#run-button:enabled');page.locator('#gap19-panel summary').first.tap();expect(page.locator('#gap19-status')).to_contain_text('5 installed');
-    page.select_option('#gap19-installed','sculta.example.display');page.tap('#gap19-uninstall');expect(page.locator('#gap19-status')).to_contain_text('uninstalled');assert page.locator('#gap19-installed option').count()==4
+    page.reload();page.wait_for_selector('#run-button:enabled');page.locator('#gap19-panel summary').first.tap();expect(page.locator('#gap19-status')).to_contain_text('8 installed');
+    page.select_option('#gap19-installed','sculta.example.display');page.tap('#gap19-uninstall');expect(page.locator('#gap19-status')).to_contain_text('uninstalled');assert page.locator('#gap19-installed option').count()==7
     assert not errors,errors
-    print('PASS actual editor addon permission review, dry-run/cancel, atomic mixed transform+material undo/redo, project round trip, revoke/regrant, node library/GLSL, native-like package import review/export chooser, geometry repair/undo, actual UI recording and grouped replay, persistent uninstall. No page errors.')
+    print('PASS actual editor addon permission review, dry-run/cancel, atomic mixed transform+material undo/redo, project round trip, revoke/regrant, node library/GLSL, native-like package import review/export chooser, geometry repair/undo, actual UI recording and grouped replay, scene metadata native undo, terrain graph insertion/preview/undo, persistent uninstall. No page errors.')
     browser.close()
 server.shutdown()

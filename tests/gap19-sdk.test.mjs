@@ -78,12 +78,12 @@ test('mutated reviewed token getter is never evaluated',async()=>{
   const r=createAddonRegistry();const p=await r.prepare(await sealAddon(fixture()));let ran=false;Object.defineProperty(p,'sha256',{enumerable:true,get(){ran=true;return '0'.repeat(64);}});
   assert.throws(()=>r.install(p,{confirmDigest:'0'.repeat(64),grant:['scene.transform']}));assert.equal(ran,false);
 });
-test('all thirteen bundled examples install and exercise at least one actual SDK operation',async()=>{
+test('all sixteen bundled examples install and exercise at least one actual SDK operation',async()=>{
   const {addonExamples}=await import('../app/src/main/assets/js/gap19-examples.mjs');
   const {node,graph,shader,freeId}=await import('../app/src/main/assets/js/surface-graph.mjs');
-  const examples=addonExamples(),r=createAddonRegistry();assert.equal(examples.length,13);
-  for(const m of examples){await install(r,m);if(m.nodes.length){const n=r.materialNode(m.id,m.nodes[0].id),g=graph([n,node('surface',freeId([n]),0,0,{}, {roughnessMap:n.id})]);assert.match(shader(g,'roughnessMap').source,/evaluate/);continue;}
-    const operator=m.operators[0],file=operator.steps[0].op==='import'||operator.steps[0].op==='export';if(operator.steps[0].op.startsWith('mesh-')){const host={snapshot:scene,geometryPreview:()=>({before:10,after:10}),geometryApply:a=>a};assert.deepEqual(r.commit(r.preview(m.id,operator.id,scene(),host),host),operator.steps[0]);continue;}if(file){const ctx={root:null,project:'Untitled',revision:0};const plan=r.preview(m.id,operator.id,ctx);assert.deepEqual(r.commit(plan,{fileContext:()=>ctx,fileAction:a=>a}),operator.steps[0]);continue;}
+  const examples=addonExamples(),r=createAddonRegistry();assert.equal(examples.length,16);
+  for(const m of examples){await install(r,m);if(m.nodes.length){if(m.nodes[0].graph.type==='terrain-group'){assert.equal(r.terrainNode(m.id,m.nodes[0].id).type,'terrain-group');continue;}const n=r.materialNode(m.id,m.nodes[0].id),g=graph([n,node('surface',freeId([n]),0,0,{}, {roughnessMap:n.id})]);assert.match(shader(g,'roughnessMap').source,/evaluate/);continue;}
+    const operator=m.operators[0];if(['rename','visibility'].includes(operator.steps[0].op)){const state={...scene(),name:'Original',visible:true},host={snapshot:()=>state,sceneEdit:a=>a};assert.deepEqual(r.commit(r.preview(m.id,operator.id,state,host),host),operator.steps[0]);continue;}const file=operator.steps[0].op==='import'||operator.steps[0].op==='export';if(operator.steps[0].op.startsWith('mesh-')){const host={snapshot:scene,geometryPreview:()=>({before:10,after:10}),geometryApply:a=>a};assert.deepEqual(r.commit(r.preview(m.id,operator.id,scene(),host),host),operator.steps[0]);continue;}if(file){const ctx={root:null,project:'Untitled',revision:0};const plan=r.preview(m.id,operator.id,ctx);assert.deepEqual(r.commit(plan,{fileContext:()=>ctx,fileAction:a=>a}),operator.steps[0]);continue;}
     let state=scene();const plan=r.preview(m.id,operator.id,state);r.commit(plan,{snapshot:()=>state,apply:x=>{state=x;}});assert.notDeepEqual(state,scene());
   }
 });
@@ -109,4 +109,11 @@ test('revocation or cancellation during host preview/read invalidates execution 
   assert.throws(()=>r.commit(second,{snapshot:()=>{c.abort();return initial;},apply:()=>assert.fail('cancelled apply')},c.signal),/cancel/i);
   const mesh=fixture({permissions:{'mesh.edit':'Mesh edit'},operators:[{id:'repair',label:'Fix',steps:[{op:'mesh-cleanup'}]}]});const g=createAddonRegistry();await install(g,mesh);
   assert.throws(()=>g.preview(mesh.id,'repair',initial,{geometryPreview:()=>{g.revoke(mesh.id,'mesh.edit');return {before:16,after:16};}}),/stale|permission/i);
+});
+test('scene metadata operations require permission, current preview and native single edit transaction',async()=>{
+ const r=createAddonRegistry(),m=fixture({permissions:{'scene.metadata':'Rename selected mesh only'},operators:[{id:'name',label:'Name',steps:[{op:'rename',name:'Detail panel'}]},{id:'hide',label:'Hide',steps:[{op:'visibility',visible:false}]}]});await install(r,m);
+ let state={...scene(),name:'Original',visible:true};const host={snapshot:()=>state,sceneEdit:action=>{state={...state,...(action.op==='rename'?{name:action.name}:{visible:action.visible})};return {changed:true};}};
+ const p=r.preview(m.id,'name',state);assert.deepEqual(p.sceneEdit,{name:'Detail panel'});assert.equal(state.name,'Original');r.commit(p,host);assert.equal(state.name,'Detail panel');
+ const hide=r.preview(m.id,'hide',state);r.commit(hide,host);assert.equal(state.visible,false);
+ await assert.rejects(sealAddon(fixture({operators:[{id:'hide',label:'Hide',steps:[{op:'visibility',visible:false}]}]})),/permission/i);
 });

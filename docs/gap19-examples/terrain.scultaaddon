@@ -1,0 +1,46 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.terrain",
+    "version": "1.0.0",
+    "name": "Layered dunes",
+    "permissions": {
+      "nodes.geometry": "Insert a typed terrain height group into Landscape preview"
+    },
+    "dependencies": {},
+    "operators": [],
+    "nodes": [
+      {
+        "id": "dunes",
+        "label": "Layered dunes",
+        "graph": {
+          "type": "terrain-group",
+          "title": "Layered dunes",
+          "input": "height",
+          "members": [
+            {
+              "id": "ripple",
+              "op": "noise",
+              "value": 8
+            },
+            {
+              "id": "soft",
+              "op": "scale",
+              "input": "ripple",
+              "value": 0.35
+            },
+            {
+              "id": "join",
+              "op": "add",
+              "input": "height",
+              "other": "soft"
+            }
+          ],
+          "output": "join"
+        }
+      }
+    ]
+  },
+  "sha256": "78e722c264c8ec472edf183827a97b238833aeafc8046404cd7bd7b782d63ac4"
+}

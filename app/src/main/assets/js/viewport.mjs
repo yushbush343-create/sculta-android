@@ -37,8 +37,8 @@ import {PreviewInstances} from './gap18-instances.mjs';
 import {TextureLifetime} from './gap18-resources.mjs';
 import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
+import {ImportPreflight} from './gap15-import-async.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
-import {inspectGlb} from './gap15-interchange.mjs';
 import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
 import {swapAddonHistory,retireAddonHistory} from './gap19-host.mjs';
@@ -1958,9 +1958,11 @@ export class ScultaViewport {
   async setModel(bytes, options = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
     const data = toArrayBuffer(bytes);
-    inspectGlb(data);
     rejectUnsupportedSkinSets(data);
     const request = this.pendingLoad = Symbol();
+    const validator=this.importValidator??=new ImportPreflight();
+    await validator.check(data,'scene.glb');
+    if(this.disposed||request!==this.pendingLoad)throw Error('Scene load cancelled.');
     const gltf = await new Promise((resolve, reject) => {
       this.loader.parse(data, '', resolve, reject);
     });
@@ -2209,6 +2211,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.importValidator?.cancel();
     this.previewLods?.clear();this.previewInstances?.clear();
     resetUndoFloor(this);
     this.hasWardrobe=false;

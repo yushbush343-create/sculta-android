@@ -91,7 +91,7 @@ with sync_playwright() as p:
         page.evaluate('window.snapshot=null')
         page.select_option('#export-format','scultaproject')
         page.tap('#export-button')
-        page.wait_for_function('!!window.snapshot')
+        page.wait_for_function('()=>!!window.snapshot')
         page.evaluate("()=>window.onNativeImport('hidden.scultaproject','',window.snapshot)")
         expect(page.locator('#toast')).to_contain_text('Opened project')
         expect(show).to_be_visible()

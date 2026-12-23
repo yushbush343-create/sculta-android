@@ -105,3 +105,31 @@ test('tool panel ordering retains unseen panel defaults and ignores unknown IDs'
  assert.deepEqual(movePanelOrder(['c','b','unknown'],['a','b','c'],'a',-1),['c','a','b']);
  assert.deepEqual(movePanelOrder([],['a','b','c'],'a',-1),['a','b','c']);
 });
+
+test('per-tool shortcuts use workspace scope, reject global collisions and allow reset',async()=>{
+ const {assignToolShortcut,resolveToolShortcut}=await import('../app/src/main/assets/js/gap17-workspace.mjs');
+ let p=defaultWorkspacePrefs();
+ p=assignToolShortcut(p,'model','vertex','v');
+ p=assignToolShortcut(p,'sculpt','brush-draw','v');
+ assert.equal(resolveToolShortcut(p,'model','v'),'vertex');
+ assert.equal(resolveToolShortcut(p,'sculpt','v'),'brush-draw');
+ assert.equal(resolveToolShortcut(p,'rig','v'),null);
+ assert.throws(()=>assignToolShortcut(p,'model','face','v'),/conflict/i);
+ assert.throws(()=>assignToolShortcut(p,'model','face','f'),/conflict/i);
+ assert.throws(()=>assignShortcut(p,'full','v'),/conflict/i);
+ assert.throws(()=>assignToolShortcut(p,'sculpt','delete','g'),/unknown/i);
+ p=assignToolShortcut(p,'model','vertex','');
+ assert.equal(resolveToolShortcut(p,'model','v'),null);
+});
+test('per-tool quick hold accepts only supported tool commands',async()=>{
+ const {assignToolHold,resolveToolHold}=await import('../app/src/main/assets/js/gap17-workspace.mjs');
+ let p=assignToolHold(defaultWorkspacePrefs(),'model','face');
+ assert.equal(resolveToolHold(p,'model'),'face');
+ assert.equal(resolveToolHold(p,'sculpt'),null);
+ assert.throws(()=>assignToolHold(p,'model','brush-draw'),/unknown/i);
+ p=assignToolHold(p,'model','');
+ assert.equal(resolveToolHold(p,'model'),null);
+ const malformed=normalizeWorkspacePrefs({...p,toolHolds:{rig:'export',model:'vertex',sculpt:'brush-draw'}});
+ assert.equal(resolveToolHold(malformed,'rig'),null);
+ assert.equal(resolveToolHold(malformed,'model'),'vertex');
+});

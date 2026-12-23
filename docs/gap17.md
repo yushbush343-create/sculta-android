@@ -18,3 +18,11 @@ Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826
 
 ## Status and evidence
 **9/12 software-verified.** Actual mobile-sized touch, saved workspace presets, panel order, docking layouts, radial menus, guided workflow and representative modeling/sculpt/rig/node/timeline tests. Per-tool custom gesture coverage, physical pen/mouse/accessibility remain open. See [detailed implementation and QA](gap17-evidence.md).
+
+
+## Integrated software verification (Wave 3)
+9/12 phases supported software-complete. See [Gap 17 evidence](gap17-evidence.md) for reproducible commands. 15/15 unit regressions; actual Chromium new interaction suite including 32 workspace/size cases passed without page errors or horizontal overflow, saved presets/panel ordering and actual touch camera motion. Legacy expanded reach: 735 controls checked, no failures. Actual onboarding, model topology, rigging, animation timeline, sculpt layer and surface node-graph touch workflows passed.
+- 17-04 partial: custom object-navigation per workspace, assignable keyboard and deliberate toolbar-hold gestures for supported Modeling/Sculpt/Animation tool selection/playback, global/workspace conflict checks, reset/preset persistence, active-pointer guard. Actual touch hold, cancellation, secondary keyboard activation, mouse component controls, brush switching, interrupted pen guard and reload passed. Arbitrary canvas stroke/brush gesture remapping still intentionally unsupported because editing tools own pointer semantics.
+- 17-09 partial: actual CDP emulated pen/touch input reached editor, simultaneous palm ignored and release restored configured nav; physical pressure/hover/palm geometry and mouse/stylus device testing remain unverified.
+- 17-11 partial: named controls, focus, native modal operation, measured selected contrast and enlarged text verified in Chromium; actual Android TalkBack not tested. No claim physical device or OS-level certification.
+- 17-03 accepted scope: dock left/right, split widths, named reusable presets, ordering/visibility of top-level tool panels. No arbitrary draggable tabs. 17-05 context menus use accessible semantic radial camera choices plus workspace controls; 17-12 covers explicit representative real browser flows, not every combination of editing operations.

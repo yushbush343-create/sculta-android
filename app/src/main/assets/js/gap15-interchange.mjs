@@ -83,7 +83,7 @@ function dataURI(uri,kind,maxBytes){
   const raw=atob(m[2]);
   return Uint8Array.from(raw,char=>char.charCodeAt(0));
 }
-function ranges(doc,binary,limits){
+function ranges(doc,binary,limits,progress){
   const views=list(doc,'bufferViews'),accessors=list(doc,'accessors'),buffers=list(doc,'buffers',64),sources=[];
   let bytes=0;
   for(let i=0;i<buffers.length;i++){
@@ -108,7 +108,8 @@ function ranges(doc,binary,limits){
     return {data:sources[buffer].subarray(offset,offset+length),stride};
   });
   let decodedBytes=0;
-  const decoded=accessors.map(a=>{
+  const decoded=accessors.map((a,accessorIndex)=>{
+    if(accessorIndex%32===0)progress(30+Math.floor(accessorIndex/Math.max(1,accessors.length)*35),"accessors");
     if(!plain(a))fail('Invalid accessor.');
     const count=uint(a.count,'accessor count',limits.maxDecodedBytes),shape=Object.hasOwn(SHAPES,a.type)?SHAPES[a.type]:null,component=Object.hasOwn(COMPONENTS,a.componentType)?COMPONENTS[a.componentType]:0;
     if(!count||!shape||!component)fail('Invalid accessor count or format.');
@@ -275,6 +276,8 @@ function validateGraph(doc,decoded,limits){
   return {nodes:nodes.length,meshes:meshes.length,materials:materials.length,skins:skins.length,animations:animations.length,vertices,triangles,nodeMetadata:nodes.map((n,i)=>({id:'node:'+i,name:String(n.name??'').slice(0,256),parent:parents[i]===-1?null:'node:'+parents[i]}))};
 }
 export function inspectGlb(input,options={}){
+  const progress=typeof options.onProgress==='function'?options.onProgress:()=>{};
+  progress(10,'container');
   const limits={...LIMITS};
   for(const k of Object.keys(options))if(Object.hasOwn(limits,k))limits[k]=uint(options[k],k,LIMITS[k]);
   const b=bytesOf(input);
@@ -294,11 +297,13 @@ export function inspectGlb(input,options={}){
     at=end;
   }
   if(!plain(doc)||doc.asset?.version!=='2.0')fail('Invalid glTF asset version.');
-  safeJson(doc);
+  safeJson(doc);progress(25,'schema');
   const required=list(doc,'extensionsRequired',256),used=list(doc,'extensionsUsed',256);
   for(const e of required)if(!KNOWN_EXT.has(e))fail('Unsupported required glTF extension: '+String(e).slice(0,100));
   const warnings=used.filter(e=>!KNOWN_EXT.has(e)).map(e=>'Unsupported optional extension: '+String(e).slice(0,100));
-  const {viewRanges,decoded,decodedBytes}=ranges(doc,binary,limits),textures=validateTextures(doc,viewRanges,limits),graph=validateGraph(doc,decoded,limits);
+  const {viewRanges,decoded,decodedBytes}=ranges(doc,binary,limits,progress);
+  progress(65,'textures');const textures=validateTextures(doc,viewRanges,limits);
+  progress(80,'scene graph');const graph=validateGraph(doc,decoded,limits);progress(96,'report');
   const {nodeMetadata,...counts}=graph;
   return {format:'glb',mode:'native',bytes:b.length,...counts,decodedBytes,texturePixels:textures.pixels,warnings,metadata:{...canonicalSourceMetadata({format:'glb'}),nodes:nodeMetadata}};
 }
@@ -422,11 +427,11 @@ function inspectStl(b){
   if(state!==0||!triangles)fail('Malformed ASCII STL: unclosed solid or empty geometry.');
   return {format:'stl',mode:'native',encoding:'ascii',bytes:b.length,triangles,vertices:triangles*3,warnings:[]};
 }
-export function validateImport(input,name){
+export function validateImport(input,name,options={}){
   const b=bytesOf(input);
   if(b.length>LIMITS.maxBytes)fail('Import byte budget exceeded.');
   const ext=String(name??'').toLowerCase().split('.').pop(),sig=String.fromCharCode(...b.subarray(0,16));
-  if(ext==='glb')return inspectGlb(b);
+  if(ext==='glb')return inspectGlb(b,options);
   if(ext==='obj')return inspectObj(b);
   if(ext==='stl')return inspectStl(b);
   if(ext==='usdz')return inspectUsdz(b);

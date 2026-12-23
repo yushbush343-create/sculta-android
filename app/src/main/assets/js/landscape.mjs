@@ -1,5 +1,6 @@
 import {Mesh,MeshStandardMaterial,PlaneGeometry,BufferGeometry,Float32BufferAttribute} from '../vendor/three/build/three.module.js';
 import {generate,defaults} from './landscape-core.mjs';
+import {expandTerrainNode} from './gap19-terrain.mjs';
 
 function build({width,heights,points,spec}){
   const grid=new PlaneGeometry(12,12,width-1,width-1).rotateX(-Math.PI/2);
@@ -32,12 +33,15 @@ function build({width,heights,points,spec}){
 
 const el=id=>document.getElementById('land-'+id);
 const key='sculta.landscapes.v1';
+let terrainInsert;
+export function insertAddonTerrainNode(group){if(!terrainInsert)throw Error('Landscape editor unavailable.');return terrainInsert(group);}
 export function bindLandscape(view,create){
   let current,reference;
   const undo=[],canvas=el('map'),ctx=canvas.getContext('2d');
   const report=text=>el('status').textContent=text;
   const params=['seed','trees','spacing','detail','credit'];
   window.addEventListener('land-reference',e=>{reference=e.detail;});
+  terrainInsert=group=>{preview(expandTerrainNode(read(),group));report('Addon node expanded into editable terrain graph. '+el('status').textContent);document.getElementById('landscape').open=true;return true;};
   function preview(input,remember=true){
     const start=performance.now(),result=generate(input);
     if(current&&remember){undo.push(current.spec);if(undo.length>32) undo.shift();}

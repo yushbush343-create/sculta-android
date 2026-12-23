@@ -20,6 +20,9 @@ const examples=[
   op('import','Import local model',[{op:'import'}],{'file.import':'Open the existing Android file chooser'}),
   op('exportproject','Save editable copy',[{op:'export',format:'scultaproject'}],fileExport),
   op('cleanup','Clean indexed mesh',[{op:'mesh-cleanup'}],{'mesh.edit':'Remove duplicate and degenerate triangles while preserving matching UV seams'}),
-  op('normals','Repair face winding',[{op:'mesh-normals'}],{'mesh.edit':'Repair consistent face winding on the selected mesh'})
+  op('normals','Repair face winding',[{op:'mesh-normals'}],{'mesh.edit':'Repair consistent face winding on the selected mesh'}),
+  op('rename','Name environment detail',[{op:'rename',name:'Environment detail'}],{'scene.metadata':'Rename selected static mesh'}),
+  op('hide','Hide selected detail',[{op:'visibility',visible:false}],{'scene.metadata':'Hide selected static mesh'}),
+  {...base('terrain','Layered dunes'),permissions:{'nodes.geometry':'Insert a typed terrain height group into Landscape preview'},nodes:[{id:'dunes',label:'Layered dunes',graph:{type:'terrain-group',title:'Layered dunes',input:'height',members:[{id:'ripple',op:'noise',value:8},{id:'soft',op:'scale',input:'ripple',value:.35},{id:'join',op:'add',input:'height',other:'soft'}],output:'join'}}]}
 ];
 export function addonExamples(){return structuredClone(examples);}

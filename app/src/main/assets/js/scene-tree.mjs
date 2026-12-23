@@ -1,47 +1,34 @@
-function hasRenderableMesh(node) {
-  if (!node || typeof node !== 'object') return false;
-  if (node.isMesh || node.isSkinnedMesh) return true;
-  return Array.isArray(node.children) && node.children.some(hasRenderableMesh);
-}
-
-/**
- * Return a flat, depth-aware list of visible model nodes for the mobile outliner.
- * Empty helpers, cameras, and lights are excluded; parent groups are retained
- * when they contain at least one renderable mesh.
- */
+/** Linear, iterative depth-first list. Ignore editor-only overlay subtrees. */
 export function collectSceneItems(root) {
-  if (!root || typeof root !== 'object') return [];
-
-  const items = [];
-  let unnamedMeshIndex = 0;
-
-  function visit(node, depth, path) {
-    if (!node || typeof node !== 'object' || node.userData?.componentOverlay) return;
-    const isRenderable = Boolean(node.isMesh || node.isSkinnedMesh);
-    const containsMesh = isRenderable || (
-      Array.isArray(node.children) && node.children.some(hasRenderableMesh)
-    );
-
-    if (containsMesh) {
-      if (isRenderable && !String(node.name || '').trim()) unnamedMeshIndex += 1;
-      const fallback = isRenderable ? `Mesh ${unnamedMeshIndex}` : 'Group';
-      const name = String(node.name || '').trim() || fallback;
-      const id = String(node.uuid ?? node.id ?? `${path}:${name}`);
-      items.push({
-        id,
-        name,
-        depth,
-        type: isRenderable ? 'Mesh' : 'Group'
-      });
-    }
-
-    if (Array.isArray(node.children)) {
-      node.children.forEach((child, index) => visit(child, depth + 1, `${path}.${index}`));
+  if(!root||typeof root!=='object'||!Array.isArray(root.children))return [];
+  const stack=[],entries=[],seen=new Set(),included=new Set();
+  for(let i=root.children.length-1;i>=0;i--)stack.push({node:root.children[i],depth:0,index:i,parent:null});
+  while(stack.length){
+    const entry=stack.pop(),node=entry.node;
+    if(!node||typeof node!=='object'||node.userData?.componentOverlay||seen.has(node))continue;
+    seen.add(node);entries.push(entry);
+    const kids=node.children??[];
+    for(let i=kids.length-1;i>=0;i--)stack.push({node:kids[i],depth:entry.depth+1,index:i,parent:entry});
+  }
+  for(let i=entries.length-1;i>=0;i--){
+    const entry=entries[i],node=entry.node;
+    if(node.isMesh||node.isSkinnedMesh||included.has(entry)){
+      included.add(entry);if(entry.parent)included.add(entry.parent);
     }
   }
-
-  if (Array.isArray(root.children)) {
-    root.children.forEach((child, index) => visit(child, 0, String(index)));
+  let unnamed=0;const items=[];
+  for(const entry of entries){
+    if(!included.has(entry))continue;
+    const node=entry.node,mesh=Boolean(node.isMesh||node.isSkinnedMesh);
+    const actual=String(node.name??'').trim();
+    const name=actual||(mesh?'Mesh '+(++unnamed):'Group');
+    let id=node.uuid??node.id;
+    if(id==null){
+      // Fallback path computed only for fixture-like nodes without an identity.
+      const indices=[];for(let p=entry;p;p=p.parent)indices.push(p.index);
+      id=indices.reverse().join('.')+':'+name;
+    }
+    items.push({id:String(id),name,depth:entry.depth,type:mesh?'Mesh':'Group'});
   }
   return items;
 }

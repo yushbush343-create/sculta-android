@@ -91,3 +91,7 @@ body[data-gap17-density] #uv-capture-cage, body[data-gap17-density] button[data-
  #gap17-quick-dialog .gap17-radial-choice { position:static;width:auto;transform:none; }
 }
 .gap17-field-grid input[type=text] { width:100%;min-width:0;min-height:44px;padding:.45rem;border-radius:.45rem;border:1px solid #58746d;background:#10191b;color:#eff8f5;font:inherit; }
+#gap17-tool-hold[hidden] { display:none!important; }
+#gap17-tool-hold { touch-action:manipulation;user-select:none; }
+#gap17-tool-hold[data-holding=true] { color:var(--accent);border-color:var(--accent); }
+body.focus-view #gap17-tool-hold:not([hidden]) { display:block; }

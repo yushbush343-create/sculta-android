@@ -2,6 +2,8 @@
 // WebView bridge. Only a bounded selected-mesh pose/material transaction enters.
 import {visibleInScene,organization} from './outliner.mjs';
 import {createMaterialSettings,updateMaterialSettings} from './material-core.mjs';
+import {ensureSceneMetadata} from './gap16-scene.mjs';
+import {applyManagedSceneEdit} from './gap16-panel.mjs';
 
 const DEG=180/Math.PI;
 const materialKeys=Object.keys(createMaterialSettings());
@@ -22,7 +24,7 @@ function eligible(v){
 export function snapshotAddonScene(v){
   const mesh=eligible(v),material=mesh.material,geometry=mesh.geometry;
   return {
-    root:v.modelRoot.uuid,target:mesh.uuid,
+    root:v.modelRoot.uuid,target:mesh.uuid,name:mesh.name.slice(0,160),visible:mesh.visible,
     position:mesh.position.toArray(),rotation:mesh.rotation.toArray().slice(0,3).map(x=>x*DEG),rotationOrder:mesh.rotation.order,
     scale:mesh.scale.toArray(),material:fields(v.describeMaterial()),
     // Include identity + version values that change on mesh/material replacement
@@ -77,3 +79,5 @@ export function retireAddonHistory(v,entry){if(entry.kind==='addon'&&entry.mater
 const geometryOp=action=>{if(action?.op==='mesh-cleanup')return 'cleanup';if(action?.op==='mesh-normals')return 'normals';throw Error('Unsupported addon geometry operation.');};
 export function previewAddonGeometry(v,action){const mesh=eligible(v);const count=mesh.geometry.index?.count/3;if(!Number.isSafeInteger(count)||count<1||count>100000)throw Error('Choose an indexed mesh within the 100,000 triangle geometry limit.');return {before:count,after:v.applyModelTool(geometryOp(action),{preview:true})};}
 export function applyAddonGeometry(v,action){eligible(v);return {changed:true,triangles:v.applyModelTool(geometryOp(action))};}
+
+export function applyAddonMetadata(v,action){const mesh=eligible(v),id=ensureSceneMetadata(mesh).id;const c=action.op==='rename'?{name:action.name}:action.op==='visibility'?{visible:action.visible}:null;if(!c)throw Error('Unsupported metadata operation.');return {changed:applyManagedSceneEdit(v,[{id,changes:c}])};}

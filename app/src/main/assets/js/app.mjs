@@ -1,7 +1,7 @@
 import {MATERIAL_PRESETS} from './material-core.mjs';
 import {mountGap19Panel} from './gap19-panel.mjs';
 import {bindGap16Panel} from './gap16-panel.mjs';
-import {validateImport} from './gap15-interchange.mjs';
+import {validateImportAsync} from './gap15-import-async.mjs';
 import {uniqueAssetName} from './gap1519-import-name.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
@@ -15,7 +15,7 @@ import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
-import {drawOutliner,organization} from './outliner.mjs';
+import {drawOutliner,organization,revealOutlinerSelection} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
 import {nextAction,hasUndoFloor} from './history.mjs';
@@ -210,6 +210,7 @@ function updateSceneList(items) {
 }
 
 function updateSelectedObject(selection) {
+  revealOutlinerSelection(sceneList,selection?.id);
   el('collection').value=organization.get(viewport?.selectedObject)?.group??'';
   el('assign-group').disabled=!viewport?.selectedObject?.isMesh;
   for (const button of sceneList.querySelectorAll('.scene-item')) {
@@ -1061,6 +1062,9 @@ function applyExample(name) {
 }
 
 let importPortableBrush;
+let activeImportController=null;
+el('gap15-import-cancel').onclick=()=>activeImportController?.abort();
+window.addEventListener('sculta-native-pause',()=>activeImportController?.abort());
 window.onNativeImport = async (name, mime, encoded) => {
   let acquired=false;
   try {
@@ -1105,7 +1109,13 @@ window.onNativeImport = async (name, mime, encoded) => {
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
     if (!assetBytes.length || assetBytes.byteLength>FILE_LIMIT) throw Error('Empty or oversized mesh.');
-    const importReport=validateImport(assetBytes,safeName);
+    const controller=activeImportController=new AbortController();
+    const cancel=el('gap15-import-cancel'),progress=el('gap15-import-progress');
+    cancel.hidden=false;progress.hidden=false;progress.value=0;
+    let importReport;
+    try { importReport=await validateImportAsync(assetBytes,safeName,{signal:controller.signal,onProgress:({percent})=>{if(activeImportController===controller)progress.value=percent;}}); }
+    finally {if(activeImportController===controller){activeImportController=null;cancel.hidden=true;progress.hidden=true;}}
+    if(controller.signal.aborted)throw new DOMException('Import cancelled.','AbortError');
     if(importReport.mode==='desktop-bridge') throw Error(importReport.warnings.join(' '));
     const db=await openAssetStore();
     const names=await idbRequest(db.transaction('meshes').objectStore('meshes').getAllKeys());
@@ -1115,7 +1125,12 @@ window.onNativeImport = async (name, mime, encoded) => {
     try { session.insertAsset(assetName, assetBytes); }
     catch(error) {
       const tx=db.transaction('meshes','readwrite');
-      await idbRequest(tx.objectStore('meshes').delete(assetName));
+      const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error??Error('Mesh rollback interrupted.'));});
+      const store=tx.objectStore('meshes');
+      const current=await idbRequest(store.get(assetName));
+      const bytes=current?new Uint8Array(current):null;
+      if(bytes?.length===assetBytes.length&&bytes.every((value,index)=>value===assetBytes[index]))store.delete(assetName);
+      await done;
       throw error;
     }
     const variable = assetName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';

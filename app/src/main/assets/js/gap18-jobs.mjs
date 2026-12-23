@@ -1,21 +1,23 @@
 import {prepareMeshRenderData} from './mesh-render-data.mjs';
 import {simplifyPreview} from './gap18-lod.mjs';
+import {computeGeometryNormals} from './gap18-gpu.mjs';
 const MAX_BYTES=64*1024*1024;
 function checkedInput(operation,input){
   const p=input?.positions,i=input?.indices;
   if(!(p instanceof Float32Array)||!p.length||p.length%3||p.byteLength>MAX_BYTES||!p.every(Number.isFinite))throw TypeError('Invalid position buffer.');
-  if(operation==='normals'||operation==='lod'){
+  if(operation==='normals'||operation==='normals-gpu'||operation==='lod'){
     if(!(i instanceof Uint16Array||i instanceof Uint32Array)||!i.length||i.length%3||p.byteLength+i.byteLength>MAX_BYTES||i.some(x=>x>=p.length/3))throw RangeError('Invalid geometry index buffer.');
   }else if(operation!=='bounds')throw Error('Unknown mesh job.');
   if(operation==='lod'){
     if(input.uv!==undefined&&(!(input.uv instanceof Float32Array)||input.uv.length!==p.length/3*2||!input.uv.every(Number.isFinite)))throw RangeError('Invalid LOD UV buffer.');
     return {positions:p,indices:i,uv:input.uv,ratio:input.ratio,maxError:input.maxError};
   }
-  return {positions:p,...(operation==='normals'?{indices:i}:{})};
+  return {positions:p,...(['normals','normals-gpu'].includes(operation)?{indices:i}:{})};
 }
 export function runMeshJob(operation,input){
   const data=checkedInput(operation,input);
   if(operation==='normals')return prepareMeshRenderData(data);
+  if(operation==='normals-gpu')return computeGeometryNormals(data);
   if(operation==='lod')return simplifyPreview(data);
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<data.positions.length;i+=3)for(let j=0;j<3;j++){const v=data.positions[i+j];min[j]=Math.min(min[j],v);max[j]=Math.max(max[j],v);}

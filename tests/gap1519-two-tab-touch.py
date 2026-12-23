@@ -1,10 +1,9 @@
-"""Two tabs, one origin, concurrent import choosing the same name.
-Use a deterministic rendezvous just after each IndexedDB getAllKeys request
-returns to application code. The DB calls are real; the hook freezes callbacks
-until both tabs captured the same initial empty names list.
+"""Reproduce cross-tab name race with a second independent connection to the
+same real IndexedDB. Deterministically commit a competing write between the
+app's name lookup and write. No fake DB and no nondeterministic two-page timing.
 """
 from pathlib import Path
-import base64, functools, http.server, os, shutil, sys, threading, struct, json
+import base64, functools, http.server, os, shutil, sys, threading, struct, hashlib
 from playwright.sync_api import sync_playwright
 assets=Path(__file__).resolve().parents[1]/'app/src/main/assets'
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -18,45 +17,43 @@ assert index>=0;second[20+index]=ord('X')
 payloads=[base64.b64encode(raw).decode() for raw in [first,second]]
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
-    ctx=browser.new_context(has_touch=True,viewport={'width':390,'height':844})
-    pages=[ctx.new_page(),ctx.new_page()]
-    errors=[]
-    for i,page in enumerate(pages):
-        page.set_default_timeout(90000);page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
-        page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
-        # Wrap only onsuccess of the mesh names lookup. Return original IDB request
-        # properties via normal accessors; the success continuation is deferred.
-        page.evaluate("""()=>{const original=IDBObjectStore.prototype.getAllKeys;
-          window.pendingImport=undefined;window.releaseNames=null;
-          IDBObjectStore.prototype.getAllKeys=function(...args){
-            const r=original.apply(this,args);if(this.name!=='meshes')return r;
-            const d=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'onsuccess');
-            Object.defineProperty(r,'onsuccess',{configurable:true,get(){return d.get.call(r)},set(f){d.set.call(r,event=>{window.releaseNames=()=>f.call(r,event);});}});
-            return r;
-          };}""")
-    old=[page.input_value('#code-editor') for page in pages]
-    for i,page in enumerate(pages):
-        page.evaluate("""data=>{window.pendingImport=window.onNativeImport('Race.glb','model/gltf-binary',data);}""",payloads[i])
-    for page in pages:
-        for _ in range(300):
-            if page.evaluate('!!window.releaseNames'):break
-            page.wait_for_timeout(30)
-        assert page.evaluate('!!window.releaseNames')
-    for page in pages:page.evaluate('window.releaseNames()')
-    for page in pages:page.evaluate('window.pendingImport')
-    results=[page.input_value('#code-editor') for page in pages]
-    stored=pages[0].evaluate("""async()=>{const {openSourceStore,sha256}=await import('./js/gap16-storage.mjs');
-      const s=await openSourceStore();try{return Object.fromEntries(await Promise.all((await s.names()).map(async n=>[n,await sha256(await s.get(n))])));}finally{s.close();}}""")
-    import hashlib
-    expected=[hashlib.sha256(raw).hexdigest() for raw in [first,second]]
-    successes=[i for i in range(2) if results[i]!=old[i]]
-    print('race scripts',results,'stored hashes',stored,'expected hashes',expected)
-    assert len(successes)==1, 'Both tabs published the same immutable source name.'
-    i=successes[0]
-    assert stored=={'Race.glb':expected[i]},'Winning script does not match persistent bytes'
-    assert results[1-i]==old[1-i]
+    page=browser.new_page(has_touch=True,viewport={'width':390,'height':844})
+    page.set_default_timeout(90000);errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
+    old=page.input_value('#code-editor')
+    print('initial editor ready')
+    # Pre-open a second real connection (models a concurrently open tab).
+    page.evaluate("""async other=>{window.raceDb=await new Promise((resolve,reject)=>{
+      const open=indexedDB.open('sculta-mobile-assets',2);open.onsuccess=()=>resolve(open.result);open.onerror=reject;});
+      const otherBytes=Uint8Array.from(atob(other),c=>c.charCodeAt(0)).buffer;
+      const original=IDBObjectStore.prototype.getAllKeys;
+      IDBObjectStore.prototype.getAllKeys=function(...args){
+        const r=original.apply(this,args);if(this.name!=='meshes')return r;
+        IDBObjectStore.prototype.getAllKeys=original;
+        const d=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'onsuccess');
+        Object.defineProperty(r,'onsuccess',{configurable:true,get(){return d.get.call(r)},set(f){
+          d.set.call(r,event=>{
+            const tx=window.raceDb.transaction('meshes','readwrite');
+            tx.objectStore('meshes').add(otherBytes,'Race.glb');
+            tx.oncomplete=()=>{window.raceCommitted=true;f.call(r,event);};
+            tx.onerror=()=>{window.raceError=String(tx.error);f.call(r,event);};
+          });
+        }});
+        return r;
+      };
+    }""",payloads[1])
+    page.evaluate("""data=>window.onNativeImport('Race.glb','model/gltf-binary',data)""",payloads[0])
+    assert page.evaluate('window.raceCommitted'),page.evaluate('window.raceError')
+    result=page.input_value('#code-editor')
+    stored=page.evaluate("""async()=>{const {openSourceStore,sha256}=await import('./js/gap16-storage.mjs');
+      const s=await openSourceStore();try{return Object.fromEntries(await Promise.all((await s.names()).map(async n=>[n,await sha256(await s.get(n))])));}finally{s.close();window.raceDb.close();}}""")
+    expected=hashlib.sha256(second).hexdigest()
+    print('race script unchanged?',result==old,'stored hashes',stored,'expected winner',expected)
+    assert stored=={'Race.glb':expected},'Competing connection bytes were overwritten'
+    assert result==old,'Losing import published a script pointing at another file'
     assert not errors,errors
-    print('PASS two-tab name collision cannot overwrite existing immutable source; exactly one wins')
+    print('PASS real independent IndexedDB connection collision cannot overwrite existing immutable source')
     browser.close()
 server.shutdown()

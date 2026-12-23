@@ -5,9 +5,16 @@ const allowedId=id=>typeof id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,95}$/.te
 const uniqueIds=(list,max)=>Array.isArray(list)?[...new Set(list.filter(allowedId))].slice(0,max):[];
 const enumValue=(value,allowed,fallback)=>allowed.includes(value)?value:fallback;
 const keys=new Set(['ctrl+k','f','q','h','g','j','k','l','v','b','n','u','m']);
+export const toolCommands=Object.freeze({
+ model:Object.freeze({object:'Object mode',vertex:'Vertex mode',edge:'Edge mode',face:'Face mode','multi-pick':'Multi-select toggle','clear-picks':'Clear selection'}),
+ sculpt:Object.freeze({'sculpt-toggle':'Sculpt mode toggle','brush-draw':'Draw brush','brush-smooth':'Smooth brush','brush-flatten':'Flatten brush'}),
+ animate:Object.freeze({'animation-play':'Play animation','animation-stop':'Stop animation'}),
+});
+const toolKeys=new Set([...keys].filter(k=>!k.startsWith('ctrl+')));
+const validTool=(mode,command)=>Object.hasOwn(toolCommands,mode)&&Object.hasOwn(toolCommands[mode],command);
 export function defaultWorkspacePrefs(){
  return {version:1,layout:'studio',dock:'auto',density:'standard',split:'balanced',favorites:[],collapsed:{},
-        shortcuts:{find:'ctrl+k',full:'f',quick:'q'},navigation:{one:'orbit',two:'zoom-pan',speed:1},workspaceNavigation:{},panelOrder:[],presets:{}};
+        shortcuts:{find:'ctrl+k',full:'f',quick:'q'},navigation:{one:'orbit',two:'zoom-pan',speed:1},workspaceNavigation:{},toolShortcuts:{},toolHolds:{},panelOrder:[],presets:{}};
 }
 const validPresetName=name=>typeof name==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,31}$/.test(name)&&!['constructor','prototype'].includes(name);
 function cleanNav(value){return {one:enumValue(value?.one,['orbit','pan'],'orbit'),two:enumValue(value?.two,['zoom-pan','zoom-orbit'],'zoom-pan'),speed:enumValue(value?.speed,[.5,1,1.5],1)};}
@@ -23,6 +30,15 @@ export function normalizeWorkspacePrefs(value,includePresets=true){
  for(const mode of MODES)if(Array.isArray(value.collapsed?.[mode]))p.collapsed[mode]=uniqueIds(value.collapsed[mode],128);
  const mapping=Object.fromEntries(Object.entries(p.shortcuts).map(([id,key])=>[id,keys.has(value.shortcuts?.[id])?value.shortcuts[id]:key]));
  if(new Set(Object.values(mapping)).size===Object.keys(mapping).length)p.shortcuts=mapping;
+ for(const mode of Object.keys(toolCommands)){
+  const used=new Set(Object.values(p.shortcuts)),mapping={};
+  for(const command of Object.keys(toolCommands[mode])){
+   const key=value.toolShortcuts?.[mode]?.[command];
+   if(toolKeys.has(key)&&!used.has(key)){mapping[command]=key;used.add(key);}
+  }
+  if(Object.keys(mapping).length)p.toolShortcuts[mode]=mapping;
+  if(validTool(mode,value.toolHolds?.[mode]))p.toolHolds[mode]=value.toolHolds[mode];
+ }
  p.navigation=cleanNav(value.navigation);
  for(const mode of MODES)if(mode!=='all'&&value.workspaceNavigation?.[mode]&&typeof value.workspaceNavigation[mode]==='object')p.workspaceNavigation[mode]=cleanNav(value.workspaceNavigation[mode]);
  if(includePresets&&value.presets&&typeof value.presets==='object') {
@@ -51,9 +67,31 @@ export function assignShortcut(prefs,action,key){
  const p=normalizeWorkspacePrefs(prefs);
  if(!Object.hasOwn(p.shortcuts,action))throw Error('Unknown action');
  if(!keys.has(key))throw Error('Reserved or unsupported shortcut');
- if(Object.entries(p.shortcuts).some(([id,k])=>id!==action&&k===key))throw Error('Shortcut conflict: choose a different key');
+ if(Object.entries(p.shortcuts).some(([id,k])=>id!==action&&k===key)||Object.values(p.toolShortcuts).some(map=>Object.values(map).includes(key)))throw Error('Shortcut conflict: choose a different key');
  p.shortcuts[action]=key;
  return p;
+}
+export function assignToolShortcut(prefs,mode,command,key){
+ const p=normalizeWorkspacePrefs(prefs);
+ if(!validTool(mode,command))throw Error('Unknown workspace tool');
+ const map={...p.toolShortcuts[mode]};
+ if(key===''){delete map[command];p.toolShortcuts[mode]=map;return normalizeWorkspacePrefs(p);}
+ if(!toolKeys.has(key))throw Error('Reserved or unsupported shortcut');
+ if(Object.values(p.shortcuts).includes(key)||Object.entries(map).some(([c,k])=>c!==command&&k===key))throw Error('Shortcut conflict: choose a different key');
+ map[command]=key;p.toolShortcuts[mode]=map;return p;
+}
+export function resolveToolShortcut(prefs,mode,key){
+ const p=normalizeWorkspacePrefs(prefs,false);
+ return Object.keys(p.toolShortcuts[mode]||{}).find(c=>p.toolShortcuts[mode][c]===key)||null;
+}
+export function assignToolHold(prefs,mode,command){
+ const p=normalizeWorkspacePrefs(prefs);
+ if(!Object.hasOwn(toolCommands,mode)||command!==''&&!validTool(mode,command))throw Error('Unknown workspace tool');
+ if(command==='')delete p.toolHolds[mode];else p.toolHolds[mode]=command;
+ return p;
+}
+export function resolveToolHold(prefs,mode){
+ const p=normalizeWorkspacePrefs(prefs,false);return p.toolHolds[mode]||null;
 }
 export function rankCommands(commands,query,favorites=[]){
  const parts=String(query??'').toLowerCase().trim().split(/\s+/).filter(Boolean),term=parts.join(' ');
@@ -150,6 +188,8 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  bar.append(settings);
  const quick=node('button','Quick',{type:'button',id:'gap17-quick','aria-haspopup':'dialog','aria-controls':'gap17-quick-dialog'});
  bar.append(quick);
+ const toolHold=node('button','Hold tool',{type:'button',id:'gap17-tool-hold','aria-label':'Activate assigned tool shortcut'});
+ toolHold.hidden=true;bar.append(toolHold);
  const script=node('button','Script',{type:'button',id:'gap17-script','aria-label':'Jump to model script'});
  bar.append(script);script.onclick=()=>{if(document.body.classList.contains('focus-view'))el('focus-view').click();editor.scrollIntoView({block:'start'});el('code-editor').focus({preventScroll:true});};
  const jump=node('button','Model',{type:'button',id:'gap17-jump','aria-label':'Jump to model viewport'});
@@ -183,6 +223,52 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  document.addEventListener('click',()=>queueMicrotask(applyNavigation));
  mode.addEventListener('change',()=>queueMicrotask(applyNavigation));
  for(const event of ['pointerup','pointercancel','lostpointercapture'])el('viewport-canvas').addEventListener(event,()=>queueMicrotask(()=>{applyNavigation();if(document.body.dataset.gap17Wide!==String(media.matches))applyLayout();}));
+ function runTool(command){
+  if(!validTool(mode.value,command)||view.activePointers?.size||view.sculptStroke||view.paint?.drawing||view.weights?.drawing||document.querySelector('dialog[open]')){notify('Finish the active edit before switching tools.');return false;}
+  if(['object','vertex','edge','face'].includes(command)){
+   const target=preview.querySelector('[data-component-mode="'+command+'"]');
+   if(!target||target.disabled)return false;
+   target.click();return true;
+  }
+  if(command.startsWith('brush-')){
+   const target=el('sculpt-brush'),brush=command.slice(6);
+   if(!view.sculptMode||target.disabled||![...target.options].some(o=>o.value===brush))return false;
+   target.value=brush;target.dispatchEvent(new Event('change',{bubbles:true}));return true;
+  }
+  const id=command==='sculpt-toggle'?'sculpt-mode-toggle':command;
+  const target=el(id);if(!target||target.disabled)return false;
+  target.click();return true;
+ }
+ function refreshToolHold(){
+  const command=resolveToolHold(prefs,mode.value);
+  toolHold.hidden=!command;
+  if(command){toolHold.textContent='Hold: '+toolCommands[mode.value][command];toolHold.setAttribute('aria-label','Hold or keyboard activate '+toolCommands[mode.value][command]);}
+ }
+ let holdContact=null;
+ function cancelHold(){holdContact=null;toolHold.removeAttribute('data-holding');}
+ toolHold.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!e.isPrimary||holdContact)return;
+  holdContact={id:e.pointerId,start:performance.now(),x:e.clientX,y:e.clientY,mode:mode.value,command:resolveToolHold(prefs,mode.value)};
+  toolHold.setAttribute('data-holding','true');
+ });
+ toolHold.addEventListener('pointermove',e=>{if(holdContact?.id===e.pointerId&&Math.hypot(e.clientX-holdContact.x,e.clientY-holdContact.y)>12)cancelHold();});
+ toolHold.addEventListener('pointerleave',cancelHold);
+ toolHold.addEventListener('contextmenu',e=>e.preventDefault());
+ toolHold.addEventListener('pointercancel',cancelHold);
+ toolHold.addEventListener('pointerup',e=>{
+  const held=holdContact;
+  if(held?.id!==e.pointerId)return;
+  cancelHold();
+  if(performance.now()-held.start<420){notify('Hold the tool shortcut until release.');return;}
+  if(held.mode===mode.value&&held.command===resolveToolHold(prefs,mode.value))runTool(held.command);
+ });
+ // Keyboard and assistive technology activation remains single-step.
+ toolHold.addEventListener('click',e=>{
+  if(e.detail!==0||e.pointerType)return;
+  runTool(resolveToolHold(prefs,mode.value));
+ });
+ window.addEventListener('blur',cancelHold);
+ window.addEventListener('sculta-native-pause',cancelHold);
  function applyLayout(){
   const wide=media.matches;if(view.activePointers?.size||view.sculptStroke||view.paint?.drawing||view.weights?.drawing)return;
   const oldLayout=[document.body.dataset.gap17Layout,document.body.dataset.gap17Dock,document.body.dataset.gap17Density,document.body.dataset.gap17Split,document.body.dataset.gap17Wide].join(':');
@@ -217,7 +303,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   prefs=normalizeWorkspacePrefs(next);
   const persisted=storage.write(prefs);
   if(announce)status.textContent=persisted?'Saved on this device.':'Applied for this session; device storage unavailable.';
-  if(rerender){applyLayout();applyNavigation();renderFavorites();settingsChanged?.();}
+  if(rerender){applyLayout();applyNavigation();renderFavorites();refreshToolHold();settingsChanged?.();}
  }
  function renderFavorites(){
   favorites.replaceChildren();
@@ -278,7 +364,19 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
     catch(e){s.value=prefs.shortcuts[action];status.textContent=e.message;}
    });
   }
-  dialog.append(shortcuts,node('p','Shortcuts are ignored while typing. Undo/redo remain Ctrl + Z / Ctrl + Shift + Z.'),node('h3','Saved layouts'));
+  dialog.append(shortcuts,node('p','Shortcuts are ignored while typing. Undo/redo remain Ctrl + Z / Ctrl + Shift + Z.'),node('h3','Edit tool shortcuts'));
+  dialog.append(node('p','Configure the current workspace’s safe tool selection or playback shortcuts. No transform, brush stroke or export runs automatically. Canvas gestures are unchanged.'));
+  if(Object.hasOwn(toolCommands,mode.value)){
+   const toolFields=node('div','',{class:'gap17-field-grid'});
+   for(const [command,label] of Object.entries(toolCommands[mode.value])){
+    selectField(toolFields,'gap17-tool-key-'+command,label,[['','Unassigned'],...[...toolKeys].map(k=>[k,labelFor(k)])],prefs.toolShortcuts[mode.value]?.[command]||'',(k,s)=>{
+     try{save(assignToolShortcut(prefs,mode.value,command,k),{announce:true});}catch(e){s.value=prefs.toolShortcuts[mode.value]?.[command]||'';status.textContent=e.message;}
+    });
+   }
+   selectField(toolFields,'gap17-tool-hold-select','Toolbar hold gesture',[['','No shortcut'],...Object.entries(toolCommands[mode.value])],prefs.toolHolds[mode.value]||'',command=>save(assignToolHold(prefs,mode.value,command),{announce:true}));
+   dialog.append(toolFields);
+  }else dialog.append(node('p','Use Modeling, Sculpt or Animation workspace to assign tool shortcuts.'));
+  dialog.append(node('h3','Saved layouts'));
   const presets=node('div','',{class:'gap17-field-grid'});
   const presetLabel=node('label','Preset name',{for:'gap17-preset-name'});
   const presetName=node('input','',{type:'text',id:'gap17-preset-name',maxlength:'32',placeholder:'e.g. Sculpt studio'});
@@ -368,14 +466,14 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
 
 
  media.addEventListener?.('change',applyLayout);
- mode.addEventListener('change',()=>{applyCollapsed();renderFavorites();});
+ mode.addEventListener('change',()=>{cancelHold();applyCollapsed();renderFavorites();refreshToolHold();});
  for(const [panel] of panels){
   const record=()=>{const ids=panels.filter(([p])=>(p.matches('details')?!p.open:p.classList.contains('collapsed-tool'))&&p.dataset.gap17Panel).map(([p])=>p.dataset.gap17Panel);save({...prefs,collapsed:{...prefs.collapsed,[mode.value]:ids}},{rerender:false});};
   if(panel.matches('details'))panel.querySelector(':scope > summary')?.addEventListener('click',()=>queueMicrotask(record));
   else panel.querySelector(':scope > .fold-section')?.addEventListener('click',record);
  }
- applyLayout();applyCollapsed();applyNavigation();renderFavorites();
+ applyLayout();applyCollapsed();applyNavigation();renderFavorites();refreshToolHold();
  return {get prefs(){return structuredClone(prefs);},favorite(id){save(toggleFavorite(prefs,id),{rerender:false});renderFavorites();},quickActions,applyCollapsed,applyNavigation,
   keyboardAction(e){const key=keyFromEvent(e);const action=Object.keys(prefs.shortcuts).find(k=>prefs.shortcuts[k]===key);
-   if(action==='find')commandButton.click();else if(action==='full')el('focus-view').click();else if(action==='quick')quickActions();else return false;return true;}};
+   if(action==='find')commandButton.click();else if(action==='full')el('focus-view').click();else if(action==='quick')quickActions();else {const command=resolveToolShortcut(prefs,mode.value,key);if(!command)return false;runTool(command);}return true;}};
 }
