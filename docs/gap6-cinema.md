@@ -63,3 +63,40 @@ The machine was noisy. These are not phone timings.
 **G6.29.** `tests/gap6-cinema-studio.py` checks the Studio GLB written through the interface for a generated skinned fixture: one animation (the selected clip, or the one on screen for "All clips"), unchanged joint names and rotation values, one joint set per vertex; the binary FBX carries only the selected clip name. It also checks MCP argument rejection, a declined edit, an approved edit and its rollback. The FBX content was not parsed further and nothing was imported into Studio.
 
 **Still open.** Studio import and playback; anything on a phone (LOD smoothness, audio output, AVI playback, dragging by finger, memory, thermals); off-thread posing and adaptive preview. Headless Chromium drops the first click after an injected touch drag, also on a bare page, so the browser tests spend one tap after each drag.
+
+## Round 3
+
+Where this differs from the text above, this is current. **G6.28 stays partial** (no phone, memory or thermal run on a device). **G6.30 stays open**: one desktop fixture exists. No new dependency or project version.
+
+### G6.28
+
+**Off-thread.** The camera GLB is now written by `cinematic-worker.mjs`. `python3 scripts/gap6-cinema-worker.py` (600 s at 60 fps, desktop Chromium, loaded 2-core machine, 3 runs): longest page stall 122–163 ms on the page thread, 7–21 ms with the worker; total time rose from 138–175 ms to 230–496 ms. The camera bake already yields every 120 frames and stays on the page. Not moved, because they belong to other modules: `proceduralMotion` for 60 s took 0.36–0.67 s and `secondaryMotion` (spring bake) for 60 s took 1.6 s in one Node run on a Hound, both synchronous. They are the better candidates for a worker.
+
+**Adaptive preview.** If the performance profile has Adaptive on, playback (timeline or camera preview) that keeps running over 1.25× the target frame time drops to the same 75% resolution as touch navigation, until playback stops. Shadows stay as they were.
+
+**Long rigs.** Round 2's pose cache recompiled every track on every frame once one rig held over 100,000 keys (measured 431 ms per frame for 24 bones × 5000 keys, 1218 ms for 64 × 5000). Tracks of the last four poses are now never evicted: 0.13 and 2.0 ms per frame. The price is memory above the budget, see below. More than four such rigs in one frame recompile again.
+
+**Memory**, `node --expose-gc scripts/gap6-cinema-memory.mjs`, Node 22.24.0 x64, growth of heap and array buffers while the result is held:
+
+| Case | Retained MB | Time ms |
+|---|---|---|
+| Sequence, 16 cameras × 256 keys | 0.9 | 13 |
+| 32 undo steps of it | 25.2 | 99 |
+| Camera bake, 600 s at 60 fps (5.7 MB of JSON) | 11.2 | 489 |
+| Camera GLB of the same (1.2 MB file) | 1.5 | 474 |
+| Render soundtrack, 240 frames at 12 fps | 1.9 | 112 |
+| Compiled pose cache, 24 bones × 300 keys | 2.4 | 33 |
+| Compiled pose cache, 24 × 5000 | 39.4 | 219 |
+| Compiled pose cache, 64 × 5000 | 105 | 443 |
+
+These are retained sizes, not peaks. No browser or device memory was measured.
+
+**Audio limits** (3 MiB, 2 minutes, undo's 8 MiB of audio and 32 steps) moved to `cinematic.mjs` and have direct tests; the touch test also refuses an oversized and an overlong file through the interface.
+
+### G6.30 fixture
+
+`SCULTA_OUT=dir python3 tests/gap6-cinema-scene.py`: generated character with a fitted face, 4 s procedural walk, speech performance from hand-written cues, a tone as audio guide, two cameras with a cut at 2 s; preview, AVI render, project reopen, preview again. It asserts the walk, mouth changes, which shot the camera is in, and the resolution drop and restore. It writes `gap6-scene.json` with frame times, two screenshots and the AVI.
+
+One run, SwiftShader, 390×844, load average about 12 on 2 cores: preview interval p50 200 ms, p95 267–283 ms, max 333 ms; posing p50 5.6 ms; waiting for the software GPU p50 151–153 ms; render 389 ms per frame (49 frames). These say nothing about a phone's frame rate. Headless Chromium queues GPU work without bound here (a one-pixel readback after 1.5 s idle blocked 12–24 s), so the fixture syncs every frame.
+
+Still missing for G6.30: the other scenes (realistic human, horror creature, quadruped, mechanical rig), APK, target phone, Studio.
