@@ -1,4 +1,5 @@
 import {graphDraft} from './graph-draft.mjs';
+import {cinematicData} from './cinematic.mjs';
 import {recipe} from './effects-core.mjs';
 import {createCustomBrush} from './custom-sculpt-brush.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
@@ -141,6 +142,7 @@ export function createProject(input, options = {}) {
     ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
     ...graphDraft(input.graphDraft),
+    ...cinematicData(input.cinematic),
     ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
     ...(input.sculptBrush==null?{}:{sculptBrush:projectBrush(input.sculptBrush)}),
     animationTime: validateAnimationTime(input.animationTime),
@@ -158,11 +160,13 @@ export function updateProject(project, changes, options = {}) {
   const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
   const graph = graphDraft(Object.hasOwn(changes,'graphDraft')?changes.graphDraft:current.graphDraft);
+  const cinematic = cinematicData(Object.hasOwn(changes,'cinematic')?changes.cinematic:current.cinematic);
+  delete current.cinematic;
   delete current.graphDraft;
   delete current.stripDraft;
   delete current.sculptBrush;
   return {
-    ...current, ...graph,
+    ...current, ...graph, ...cinematic,
     ...(stripDraft ? {stripDraft} : {}),
     ...(sculptBrush?{sculptBrush}:{}),
     ...workspace(changes.workspace),
@@ -213,6 +217,7 @@ export function parseProject(source) {
     ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
     ...graphDraft(value.graphDraft),
+    ...cinematicData(value.cinematic),
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
     ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),

@@ -11,6 +11,7 @@ import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindClipGraph} from './clip-graph-editor.mjs';
 import {installMotionStudio} from './motion-studio.mjs';
 import {installProceduralPanel} from './procedural-editor.mjs';
+import {installCinematic} from './cinematic-panel.mjs';
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
@@ -442,7 +443,7 @@ function renderRigPanel() {
   refreshCharacter(viewport);
 }
 
-let listedClips;
+let listedClips, cinematic;
 el('imported-clip').onchange = event => {
   try { viewport.selectImportedClip(Number(event.target.value)); }
   catch (error) { notify(error.message, true); }
@@ -451,6 +452,7 @@ el('imported-clip').onchange = event => {
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   refreshMotion();
   el('clip-graph')?.refreshGraph?.();
+  cinematic?.refresh();
   syncFace(viewport);
   if (!state || !el('animation-time')) return;
   const picker = el('imported-clip');
@@ -696,10 +698,11 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
-      effects:effectsFor(viewport.modelRoot), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+      effects:effectsFor(viewport.modelRoot), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray(), ...cinematic.savedView()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     graphDraft: scene ? viewport.graphDraft : null,
+    cinematic: scene ? viewport.cinematic : null,
     stripDraft: draft?.metadata,
     sculptBrush,
     animationTime: scene ? animation.currentTime : 0,
@@ -857,6 +860,7 @@ function importMesh() {
 
 
 const mcpContext = {
+  checkpoint:()=>scheduleCheckpoint(),
   // The phone review dialog replaces the usual overwrite prompt.
   async blockyCharacter(args) {
     const {root,animation}=blocky(args);
@@ -2114,6 +2118,11 @@ bindMotion(()=>viewport,scheduleCheckpoint);
 bindClipGraph(()=>viewport,scheduleCheckpoint);
 const motionStudio=installMotionStudio({root:el('clip-graph'),getView:()=>viewport,save:scheduleCheckpoint});
 installProceduralPanel({view:()=>viewport,save:scheduleCheckpoint});
+cinematic=installCinematic({getView:()=>viewport,save:scheduleCheckpoint,notify,dialog:el('render-progress'),
+  saveFile(name,mime,bytes){
+    if(!globalThis.NativeBridge?.saveExport) throw Error('Saving files needs the Android app.');
+    NativeBridge.saveExport(safeFilename(el('project-name').value)+'-'+name,mime,bytesToBase64(bytes));
+  }});
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{

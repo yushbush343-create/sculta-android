@@ -340,6 +340,7 @@ export class ScultaViewport {
     this.sculptRedoHistory = [];
     this.modelRoot = null;
     this.graphDraft = null;
+    this.cinematic = null;
     this.stripDraft = null;
     this.importedClips = [];
     this.importedClip = 0;
@@ -2107,6 +2108,7 @@ export class ScultaViewport {
     if(draftCount>gltf.animations.length) throw Error('A project strip source is missing.');
     const clipCount=gltf.animations.length-draftCount;
     this.graphDraft=animation?.graphDraft??null;
+    this.cinematic=animation?.cinematic??null;
     this.stripDraft=restoreStripDraft(THREE,animation?.stripDraft,gltf.animations.slice(clipCount));
     this.importedClips = gltf.animations.slice(0,clipCount);
     if (this.importedClips.length) {
@@ -2176,6 +2178,7 @@ export class ScultaViewport {
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
     this.graphDraft = null;
+    this.cinematic = null;
     this.stripDraft = null;
     this.importedClips = [];
     this.importedClip = 0;
@@ -4340,7 +4343,7 @@ export class ScultaViewport {
       }
     }
     this.animationCurrentTime = time;
-    this.applyAnimationPose(time);
+    if(!this.animationPlaying || !this.animationLod || this.animationLod.due(this)) this.applyAnimationPose(time);
     this.onAnimationChange(this.describeAnimation());
   }
 
