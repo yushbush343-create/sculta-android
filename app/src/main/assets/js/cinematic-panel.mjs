@@ -130,7 +130,7 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
   const time=()=>Math.max(0,Number(el('time').value)||0);
   function commit(next){
     const v=view();
-    history.push({root:v.modelRoot,value:v.cinematic??null});
+    history.push({root:v.modelRoot,value:v.cinematic??null,made:next});
     trimHistory(history);
     v.cinematic=next;
     v.hasEdits=true;
@@ -267,8 +267,11 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
       status.textContent='Framed. Add or key a camera to keep this view.';
     },
     undo(){
-      const v=view(),last=history.pop();
+      const v=view(),last=history.at(-1);
       if(!last||last.root!==v.modelRoot) throw Error('Nothing to undo.');
+      // MCP sets the sequence without this panel; restoring an older copy would discard it.
+      if(last.made!==v.cinematic) throw Error('The camera sequence was changed outside this panel, so undoing would lose that change.');
+      history.pop();
       v.cinematic=last.value;v.hasEdits=true;save();refresh();
       status.textContent='Undone.';
     },
