@@ -193,6 +193,15 @@ function faceOut(q,indices,foot){
   return true;
 }
 
+// The lining of trousers or a skirt is coarser than the outside and is drawn from both sides, so where a top presses them
+// in it stays out and shows at the hem. Sink it 8 mm under the top. The outside stays, or walking brings skin through.
+function tuckLining(part,top,unit){
+  const {positions:q,outerIndices:ix}=top,high=Math.max(...part.positions.filter((_,i)=>i%3===1)),scale=unit*10,points=[];
+  for(let i=0;i<ix.length;i+=3) if([0,1,2].some(k=>q[3*ix[i+k]+1]<high)) sample(points,q,ix,i);
+  // The underside of a rolled hem would say that inside is out, so only faces turned away from the body's axis count.
+  push(part,part.indices.subarray(part.outerIndices.length),points.filter(([o,n])=>o[1]<high&&o[0]*n[0]+o[2]*n[2]<0),1,.2,.008*scale,.03*scale,part.positions.length/3);
+}
+
 export function pressHair(hair,hat,center){
   // Nearest hat surface along the line from the middle of the skull, read from a coarse direction map.
   const S=24,map=new Float32Array(S*S*2).fill(Infinity),slot=(x,y,z)=>{const l=Math.hypot(x,y,z)||1;return [Math.min(S-1,Math.floor((Math.atan2(x,z)/Math.PI+1)/2*S)),Math.min(2*S-1,Math.floor((y/l+1)*S)),l];};
@@ -259,6 +268,8 @@ export function dressHuman(spec,shape,body,skull){
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
   clearSkin(parts.filter(p=>p.kind!=='hair'&&p.kind!=='hat'),body,hidden,shape.unit);
   for(const part of parts) if(part.id==='overalls') tuckShirt(part,wearFile(part.id).arrays.color,shape.unit);
+  const top=parts.find(p=>p.kind==='top'),bottom=parts.find(p=>p.kind==='bottom');
+  if(top&&bottom&&top.id!=='tucked-tee') tuckLining(bottom,top,shape.unit);
   return {parts,hidden,cover};
 }
 export function shownIndices(indices,hidden){

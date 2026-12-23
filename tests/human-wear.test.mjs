@@ -181,3 +181,21 @@ test('no skin is drawn behind the close-fitting top of a skirt, where walking wo
     assert.equal(bare,0,`${JSON.stringify(b)}: ${bare} skin triangles behind the skirt's waist`);
   }
 });
+
+// The lining of a skirt or trousers against the outside of the top over them.
+const liningOut=(top,under)=>{const n=top.positions.length/3;return showsThrough([...top.positions,...under.positions],[...top.indices,...Array.from(under.indices.subarray(under.outerIndices.length),i=>i+n)],top.outerIndices.length/3,v=>v>=n).bad;};
+
+test('the lining of a skirt stays under the sweater over it, standing and walking',async()=>{
+  const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+  const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+  const {clipPose}=await import('../app/src/main/assets/js/springs.mjs'),found={};
+  for(const name of ['Student','Grandmother']){
+    const {parts}=outfit({...PEOPLE[name]}),top=parts.find(p=>p.kind==='top'),skirt=parts.find(p=>p.kind==='bottom');
+    const {root,clips:[clip]}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter(PEOPLE[name])),{preset:'walk'}),{}),pose=clipPose(root,clip),v=new T.Vector3();
+    const posed=part=>{const m=root.getObjectByName(part.name),out=new Float32Array(part.positions.length);for(let i=0;i<out.length/3;i++){v.fromBufferAttribute(m.geometry.attributes.position,i);m.applyBoneTransform(i,v).applyMatrix4(m.matrixWorld).toArray(out,3*i);}return {...part,positions:out};};
+    let walk=0;
+    for(let k=0;k<8;k++){pose(k/8*clip.duration);root.updateMatrixWorld(true);walk+=liningOut(posed(top),posed(skirt));}
+    const still=liningOut(top,skirt);if(still||walk>100) found[name]={still,walk};
+  }
+  assert.deepEqual(found,{});
+});
