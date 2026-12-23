@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101417">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
   <title>Sculta Mobile</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./surface-graph.css">
@@ -264,6 +264,8 @@
           <small>Focus at 100% puts the orbit target in focus. Aperture blur appears in output only. Transparent hides the ground. Animation uses 512 px and up to 120 frames.</small>
           <div class="sculpt-actions"><button id="render-still">Render PNG</button><button id="render-film">Animated PNG</button></div>
           <small id="studio-info" role="status"></small>
+          <details id="production-render"><summary>Production rendering &amp; compositor</summary><div id="production-render-root"></div></details>
+          <details id="media-sequencer"><summary>Video &amp; audio sequencer</summary><div id="media-sequencer-root"></div></details>
         </details>
         <section class="sculpt-panel" id="uv-tools" aria-label="UV tools">
           <div class="sculpt-heading"><span>UV TOOLS</span></div>
@@ -921,6 +923,18 @@
             <button id="material-clear-texture" type="button" disabled>Remove texture</button>
             <span id="material-texture-name">No image texture</span>
           </div>
+          <details id="trace-material"><summary>Path tracing material override</summary>
+              <small>CPU offline only; does not alter raster material. Select a single-slot mesh. Transmission is dielectric, SSS is approximate surface diffusion.</small>
+              <div class="material-presets"><label>Transmission <input id="trace-transmission" type="number" min="0" max="1" step=".05" value="0"></label>
+              <label>IOR <input id="trace-ior" type="number" min="1.01" max="3" step=".01" value="1.5"></label>
+              <label>Roughness <input id="trace-roughness" type="number" min="0" max="1" step=".05" value=".65"></label>
+              <label>SSS amount <input id="trace-sss" type="number" min="0" max="1" step=".05" value="0"></label>
+              <label>SSS radius <input id="trace-radius" type="number" min="0" max="10" step=".01" value=".05"></label>
+              <label>Absorption R <input id="trace-abs-r" type="number" min="0" max="10" step=".05" value="0"></label>
+              <label>Absorption G <input id="trace-abs-g" type="number" min="0" max="10" step=".05" value="0"></label>
+              <label>Absorption B <input id="trace-abs-b" type="number" min="0" max="10" step=".05" value="0"></label></div>
+              <div class="sculpt-actions"><button id="trace-apply" disabled>Apply CPU material</button><button id="trace-clear" disabled>Clear CPU override</button></div>
+            </details>
           <p class="material-hint">PBR settings and image textures are included in GLB exports. Image limit: 12 MB.</p>
         </section>
         <section class="rigging-panel" aria-label="Rigging and skeletal animation">

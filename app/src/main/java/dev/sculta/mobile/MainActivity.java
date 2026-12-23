@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 public final class MainActivity extends Activity {
     private static final String TAG = "ScultaMobile";
     private static final int REQUEST_IMPORT = 4101;
+    private static final int REQUEST_PRODUCTION_MEDIA = 4121;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
@@ -53,6 +54,10 @@ public final class MainActivity extends Activity {
     private static final String APP_HOST = "appassets.androidplatform.net";
 
     private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
+    private final ExecutorService productionEncoder = Executors.newSingleThreadExecutor();
+    private ProductionMediaCodec.Session productionSession;
+    private volatile boolean productionClosing;
+    private final AtomicBoolean productionPending = new AtomicBoolean();
     private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private byte[] pendingExport;
@@ -399,6 +404,58 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void productionCodec(String requestId, String operation, String json, String encoded) {
+            if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{1,80}")) return;
+            if (productionClosing || json == null || json.length() > 8192 || (encoded != null && encoded.length() > 47000000)) {
+                productionReply(requestId,false,"Invalid native media request.");return;
+            }
+            if (!productionPending.compareAndSet(false,true)) {productionReply(requestId,false,"Wait for the pending native media step.");return;}
+            try { productionEncoder.submit(()->{
+              try {
+                JSONObject a=new JSONObject(json), result=new JSONObject();
+                switch(operation) {
+                  case "probe":
+                    result=ProductionMediaCodec.probe(a.getInt("width"),a.getInt("height"),a.getInt("fpsNum"),a.getInt("fpsDen"),a.getInt("bitrate"),a.getBoolean("includeAudio"),a.getInt("rate"),a.getInt("channels"),a.getInt("audioBitrate"));break;
+                  case "start":
+                    if(productionSession!=null)throw new IOException("Native encoder already active.");
+                    productionSession=ProductionMediaCodec.start(getCacheDir(),a.getInt("width"),a.getInt("height"),a.getInt("fpsNum"),a.getInt("fpsDen"),a.getInt("bitrate"),a.getBoolean("includeAudio"),a.getInt("rate"),a.getInt("channels"),a.getInt("audioBitrate"),Math.min(MAX_EXPORT_BYTES,a.getLong("maxBytes")));break;
+                  case "video":
+                    if(productionSession==null)throw new IOException("No active native encoder.");
+                    productionSession.submitFrame(Base64.decode(encoded,Base64.DEFAULT),a.getInt("index"));break;
+                  case "audio":
+                    if(productionSession==null)throw new IOException("No active native encoder.");
+                    productionSession.submitAudio(Base64.decode(encoded,Base64.DEFAULT),a.getInt("offset"));break;
+                  case "finish":
+                    if(productionSession==null)throw new IOException("No active native encoder.");
+                    java.io.File movie=productionSession.finish();productionSession=null;
+                    try(InputStream input=new java.io.FileInputStream(movie)){
+                      byte[] bytes=readLimited(input,MAX_EXPORT_BYTES);
+                      result.put("name","Sculta-sequence.mp4");result.put("mime","video/mp4");result.put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));
+                    }finally{movie.delete();}break;
+                  case "cancel":
+                    if(productionSession!=null){productionSession.cancel();productionSession=null;}break;
+                  default:throw new IOException("Unknown native media operation.");
+                }
+                productionPending.set(false);productionReply(requestId,true,result.toString());
+              } catch(Exception error) {
+                if(productionSession!=null){productionSession.cancel();productionSession=null;}
+                productionPending.set(false);productionReply(requestId,false,String.valueOf(error.getMessage()));
+              }
+            }); }catch(RuntimeException e){productionPending.set(false);productionReply(requestId,false,"Native media executor unavailable.");}
+        }
+
+        @JavascriptInterface
+        public void chooseProductionMedia() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*","video/*","audio/*","application/octet-stream"});
+                startActivityForResult(intent, REQUEST_PRODUCTION_MEDIA);
+            });
+        }
+
+        @JavascriptInterface
         public void chooseVoice() { chooseAudioFile(REQUEST_VOICE); }
 
         @JavascriptInterface
@@ -471,11 +528,20 @@ public final class MainActivity extends Activity {
                 pendingExportName = null;
                 notifyPage("onNativeSaveComplete", false, "Save cancelled.");
             }
+            if (requestCode == REQUEST_PRODUCTION_MEDIA) notifyPage("onNativeProductionMediaError", false, "Media selection cancelled.");
             return;
         }
         Uri uri = data.getData();
         if (requestCode == REQUEST_EXPORT) saveToUri(uri);
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
+        else if (requestCode == REQUEST_PRODUCTION_MEDIA) new Thread(() -> {
+          try (InputStream input=getContentResolver().openInputStream(uri)) {
+            if(input==null)throw new IOException("Could not open media.");
+            byte[] bytes=readLimited(input,MAX_IMPORT_BYTES);
+            String script="window.onNativeProductionMedia && window.onNativeProductionMedia("+JSONObject.quote(queryDisplayName(uri))+","+JSONObject.quote(Base64.encodeToString(bytes,Base64.NO_WRAP))+")";
+            runOnUiThread(()->{if(webView!=null)webView.evaluateJavascript(script,null);});
+          } catch(IOException|SecurityException error){notifyPage("onNativeProductionMediaError",false,error.getMessage());}
+        }, "ScultaProductionMedia").start();
         else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
             importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
         else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
@@ -492,6 +558,11 @@ public final class MainActivity extends Activity {
                 notifyPage(requestCode == REQUEST_AUDIO ? "onNativeEffectsAudioError" : "onNativeVoiceError", false, error.getMessage());
             }
         }, "ScultaVoice").start();
+    }
+
+    private void productionReply(String id, boolean ok, String payload) {
+        String script="window.onNativeProductionCodec && window.onNativeProductionCodec("+JSONObject.quote(id)+","+ok+","+JSONObject.quote(payload)+")";
+        runOnUiThread(()->{if(webView!=null)webView.evaluateJavascript(script,null);});
     }
 
     private void saveToUri(Uri uri) {
@@ -602,6 +673,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if(!productionClosing)productionEncoder.submit(()->{if(productionSession!=null){productionSession.cancel();productionSession=null;}});
         if (webView != null) {
             // Some WebViews do not forward a pointer cancel when their host
             // activity pauses. Release unfinished sculpt edits in the editor.
@@ -612,6 +684,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         surfaceEncoder.shutdownNow();
+        productionClosing=true;
+        productionEncoder.submit(()->{if(productionSession!=null){productionSession.cancel();productionSession=null;}});
+        productionEncoder.shutdown();
         stopMcpTunnelInternal();
         for (CompletableFuture<String> future : pendingMcpRequests.values()) future.completeExceptionally(new IllegalStateException("Sculta activity closed."));
         pendingMcpRequests.clear();

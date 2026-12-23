@@ -1,3 +1,8 @@
+import {encodeRadianceHDR,encodeAOV} from './production-render-formats.mjs';
+import {mountRenderProduction} from './render-production-ui.mjs';
+import {mountMediaSequence} from './media-sequence-ui.mjs';
+import {createProductionMediaHost} from './production-media-host.mjs';
+import {renderProduction,renderCapabilities} from './render-production-host.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
@@ -75,6 +80,7 @@ const toast = el('toast');
 let engine = null;
 let session = null;
 let viewport = null;
+let productionHost=null,productionRender=null,productionSequence=null,pendingProductionMedia=null;
 let viewportLoadError = null;
 let previewUrl = null;
 let toastTimer = null;
@@ -366,6 +372,9 @@ function renderMaterialPanel() {
   const settings = selected ? viewport.describeMaterial() : null;
   const ids = ['material-preset', 'material-color', 'material-metalness', 'material-roughness', 'material-opacity', 'material-emissive', 'material-emissive-intensity', 'material-texture-button', 'material-clear-texture'];
   for (const id of ids) el(id).disabled = appBusy || !selected;
+  const traceMat=selected&&!Array.isArray(viewport.selectedObject.material)?viewport.selectedObject.material:null;
+  el('trace-apply').disabled=appBusy||!traceMat;el('trace-clear').disabled=appBusy||!traceMat;
+  if(traceMat){const t=traceMat.userData?.pathtraceMaterial??{};for(const [id,v] of Object.entries({'trace-transmission':t.transmission??traceMat.transmission??0,'trace-ior':t.ior??traceMat.ior??1.5,'trace-roughness':t.roughness??traceMat.roughness??.65,'trace-sss':t.subsurface??0,'trace-radius':t.subsurfaceRadius??.05,'trace-abs-r':t.absorption?.[0]??0,'trace-abs-g':t.absorption?.[1]??0,'trace-abs-b':t.absorption?.[2]??0}))if(document.activeElement!==el(id))el(id).value=String(v);}
   el('material-state').textContent = selected ? 'EDITING SELECTED MESH' : 'NO MESH SELECTED';
   if (!settings) {
     el('material-texture-name').textContent = 'No image texture';
@@ -697,10 +706,11 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     importedClip: scene ? viewport.importedClip : 0,
     stripDraft: draft?.metadata,
     sculptBrush,
+    production:productionHost?.getProject(),
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
   });
-  if (measureOnly) return packageSize(project,scene.length);
+  if (measureOnly) return packageSize(project,scene?.length??0);
   return {project, packageBytes: packed ? packProject(project, scene) : null};
 }
 
@@ -728,6 +738,7 @@ async function openProject(project, bytes) {
     viewport?.clearModel();
     notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
   }
+  productionHost?.restoreProject(project.production);productionRender?.setSettings?.(project.production?.render??{});productionSequence?.refresh();
   carriedBrush=project.sculptBrush??null;showCarriedBrush();applyCarriedBrush();
   editor.value = project.script;
   el('project-name').value = project.name;
@@ -1721,6 +1732,10 @@ for (const [id, property] of [
     catch (error) { notify(error.message || String(error), true); renderMaterialPanel(); }
   });
 }
+for(const clear of [false,true])el(clear?'trace-clear':'trace-apply').onclick=async()=>{try{const mesh=viewport?.selectedObject;if(appBusy||!mesh?.isMesh||Array.isArray(mesh.material)||viewport.componentMode!=='object')throw Error('Select single-slot mesh in Object mode.');
+ const {validatePathtraceMaterial,setPathtraceMaterialOverride}=await import('./pathtrace-scene.mjs');const v=id=>el(id).valueAsNumber,change=clear?null:validatePathtraceMaterial({transmission:v('trace-transmission'),ior:v('trace-ior'),roughness:v('trace-roughness'),subsurface:v('trace-sss'),subsurfaceRadius:v('trace-radius'),absorption:[v('trace-abs-r'),v('trace-abs-g'),v('trace-abs-b')]});
+ viewport.recordMaterialHistory(mesh);const mat=viewport.standardMaterials(mesh)[0];setPathtraceMaterialOverride(mat,change);viewport.hasEdits=true;renderMaterialPanel();scheduleCheckpoint();notify(clear?'CPU material override cleared.':'CPU material override applied.');
+ }catch(e){notify(e.message,true);}};
 el('material-slot').addEventListener('change',renderMaterialPanel);
 el('material-texture-button').addEventListener('click', () => {
   try { NativeBridge.chooseTexture(); }
@@ -2100,6 +2115,21 @@ bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
   NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
 });
 
+const saveProduction=async(name,mime,bytes)=>{if(bytes.length>25*1024*1024)throw Error('Media exceeds native 25 MiB export limit.');NativeBridge.saveExport(safeFilename(name),mime,bytesToBase64(bytes));};
+const chooseProductionMedia=()=>new Promise((resolve,reject)=>{if(!globalThis.NativeBridge?.chooseProductionMedia)return reject(Error('Use browser file picker.'));if(pendingProductionMedia)return reject(Error('Complete current media selection.'));pendingProductionMedia={resolve,reject};try{NativeBridge.chooseProductionMedia();}catch(e){pendingProductionMedia=null;reject(e);}});
+window.onNativeProductionMedia=(name,encoded)=>{const pending=pendingProductionMedia;pendingProductionMedia=null;if(!pending)return;try{if(typeof encoded!=='string'||encoded.length>35000000)throw Error('Media exceeds import limit.');pending.resolve(new File([base64ToBytes(encoded)],safeFilename(name)));}catch(e){pending.reject(e);}};
+window.onNativeProductionMediaError=(_ok,message)=>{const pending=pendingProductionMedia;pendingProductionMedia=null;pending?.reject(Error(message||'Media selection failed.'));};
+productionHost=createProductionMediaHost({getViewport:()=>viewport,saveFile:saveProduction,chooseMedia:chooseProductionMedia,notify,change:()=>{if(viewport?.modelRoot)scheduleCheckpoint();}});
+productionRender=mountRenderProduction(el('production-render-root'),{probe:()=>renderCapabilities(viewport),getSettings:productionHost.getSettings,onSettings:productionHost.setSettings,
+ render:async options=>{if(appBusy)throw Error('Wait for current operation.');setBusy(true);try{return await renderProduction(viewport,options.settings,options);}finally{setBusy(false);}},
+ onExport:async({canvas})=>{const blob=await new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('PNG encode failed.'))));await saveProduction('Sculta-render.png','image/png',new Uint8Array(await blob.arrayBuffer()));},
+ onExportHDR:async({image,result})=>saveProduction('Sculta-linear.hdr','application/octet-stream',encodeRadianceHDR(image,result.width,result.height)),
+ onExportAOV:async({result,pass})=>saveProduction('Sculta-'+pass+'.scultaaov','application/octet-stream',encodeAOV(result,pass)),
+ onAddRender:async opts=>{await productionHost.addDisplayed(opts);productionSequence?.refresh();},
+ renderAnimation:async opts=>{if(appBusy)throw Error('Wait for current operation.');setBusy(true);try{const out=await productionHost.renderAnimation(opts);productionSequence?.refresh();return out;}finally{setBusy(false);}}
+});
+productionSequence=mountMediaSequence(el('media-sequencer-root'),productionHost);
+window.addEventListener('sculta-native-pause',()=>productionHost.abort());
 for(const film of [false,true]){
   el(film?'render-film':'render-still').onclick=async()=>{
     if(appBusy) return;

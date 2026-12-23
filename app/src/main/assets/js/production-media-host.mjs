@@ -1,0 +1,58 @@
+import {openProductionMediaStore,createMediaProvider,inspectProductionMedia,mediaHash} from './production-media-store.mjs';
+import {normalizeSequence,TIMEBASE,frameTick,sequenceDuration} from './media-sequence.mjs';
+import {composeFrame} from './media-composite.mjs';
+import {mixMediaAudio,applyMediaMixSettings,waveformPeaks,toWav} from './media-audio.mjs';
+import {encodeMedia,probeMediaCodecs} from './media-codecs.mjs';
+import {encodeNativeMp4,probeNativeMp4} from './native-media-encoder.mjs';
+import {displayRGBA,evaluateCompositor} from './render-compositor.mjs';
+import {renderProduction,renderPacket,snapshotProduction} from './render-production-host.mjs';
+import {captureShutterPackets} from './pathtrace-motion.mjs';
+const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+const blank=()=>normalizeSequence({version:1,width:640,height:360,fps:{num:30,den:1},assets:[],tracks:[]});
+const canvasFor=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+export function createProductionMediaHost({getViewport,saveFile,chooseMedia,notify=()=>{},change=()=>{}}={}){
+ let sequence=blank(),settings={},audioSettings={},storePromise,providerPromise,preview,job=null;
+ const store=()=>storePromise??=openProductionMediaStore().catch(e=>{storePromise=null;throw e;});
+ const provider=()=>providerPromise??=store().then(s=>createMediaProvider(s));
+ async function addBytes(bytes,name){const asset=await inspectProductionMedia(bytes,{name});const s=await store();await s.put(bytes,asset.mime);return asset;}
+ async function importMedia(file){if(!file)file=await chooseMedia();if(!file)throw Error('Media selection cancelled.');return addBytes(new Uint8Array(await file.arrayBuffer()),file.name);}
+ async function relinkMedia(asset,file){if(!file)file=await chooseMedia();if(!file)throw Error('Media selection cancelled.');const bytes=new Uint8Array(await file.arrayBuffer());check(await mediaHash(bytes)===asset.hash,'Different media hash: select exact source.');const meta=await inspectProductionMedia(bytes,{name:file.name});await (await store()).put(bytes,meta.mime);return true;}
+ async function frame(doc,tick,{signal}={}){const p=await provider();return composeFrame(doc,tick,(asset,t)=>p.frame(asset,t,{signal}),{signal});}
+ async function audio(doc,signal){const p=await provider(),pcm=new Map(),mix=applyMediaMixSettings(doc,audioSettings);for(const t of mix.tracks)if(t.enabled&&!t.mute)for(const c of t.clips){if(!pcm.has(c.assetId)){const a=doc.assets.find(x=>x.id===c.assetId);if(a.kind==='audio')pcm.set(c.assetId,await p.pcm(a));else if(a.kind==='video'&&a.hasAudio===true)pcm.set(c.assetId,await p.pcm(a));}}return pcm.size?mixMediaAudio(mix,pcm,{rate:48000,durationTicks:sequenceDuration(doc),signal}):null;}
+ function abort(){job?.abort();if(preview){try{preview.source.stop();}catch{}preview.ctx.close();preview=null;}}
+ async function exclusive(fn){check(!job,'A media export is already running.');const controller=new AbortController();job=controller;try{return await fn(controller.signal);}finally{job=null;}}
+ async function exportMedia(doc,{format='webm',bitrate=2500000}={}){return exclusive(async signal=>{doc=normalizeSequence(doc);const duration=sequenceDuration(doc);check(duration>0,'Add media clips to timeline first.');check(doc.tracks.some(t=>t.kind==='video'&&t.clips.length),'Video export needs at least one visual clip.');
+  const frameCount=Math.ceil(duration*doc.fps.num/(TIMEBASE*doc.fps.den)),pcm=await audio(doc,signal),caps=await probeMediaCodecs({width:doc.width,height:doc.height,fps:doc.fps,audio:!!pcm});let encoder=encodeMedia;if(!caps[format]?.supported&&format==='mp4'&&globalThis.NativeBridge?.productionCodec){const p=await probeNativeMp4({width:doc.width,height:doc.height,fps:doc.fps,videoBitrate:bitrate,audio:pcm??undefined});if(p.supported)encoder=encodeNativeMp4;else throw Error(p.reason??'Android MP4 codec unavailable.');}else check(caps[format]?.supported,caps[format]?.reason??'Codec unavailable.');
+  const canvas=canvasFor(doc.width,doc.height),ctx=canvas.getContext('2d');
+  const result=await encoder({format,width:doc.width,height:doc.height,fps:doc.fps,frameCount,videoBitrate:bitrate,audio:pcm??undefined,maxBytes:25*1024*1024,signal,frameAt:async i=>{const f=await frame(doc,frameTick(i,doc.fps),{signal});ctx.putImageData(new ImageData(f.rgba,f.width,f.height),0,0);return canvas;},onProgress:p=>notify('Media export '+Math.round((typeof p==='number'?p:p?.fraction??0)*100)+'%')});
+  await saveFile('Sculta-sequence.'+format,result.type,new Uint8Array(await result.arrayBuffer()));return result;});}
+ async function generateProxy(asset){check(asset.kind==='video','Proxy generation supports videos.');const p=await provider(),width=Math.max(2,Math.round(Math.min(asset.width,480)/2)*2),height=Math.max(2,Math.round(width*asset.height/asset.width/2)*2);
+ const fps={num:30,den:1},frameCount=Math.ceil(asset.duration*fps.num/(TIMEBASE*fps.den)),c=canvasFor(width,height),ctx=c.getContext('2d'),temp=canvasFor(asset.width,asset.height),tctx=temp.getContext('2d');const caps=await probeMediaCodecs({width,height,fps,audio:false});check(caps.webm.supported,'WebM proxy encoder unavailable.');
+ const b=await encodeMedia({width,height,fps,frameCount,format:'webm',videoBitrate:500000,frameAt:async i=>{const f=await p.frame(asset,Math.min(asset.duration-1,frameTick(i,fps)));tctx.putImageData(new ImageData(f.rgba,f.width,f.height),0,0);ctx.drawImage(temp,0,0,width,height);return c;}});const bytes=new Uint8Array(await b.arrayBuffer()),meta=await inspectProductionMedia(bytes,{name:asset.name+' proxy'});check(Math.abs(meta.duration-asset.duration)<=TIMEBASE/30+1,'Proxy timing mismatch.');const hash=await(await store()).put(bytes,meta.mime);return{hash,originalHash:asset.hash,duration:asset.duration};}
+ async function addCanvas(canvas,name='Rendered scene'){const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encode failed.'))));return addBytes(new Uint8Array(await blob.arrayBuffer()),name+'.png');}
+ function insertAsset(asset){const d=structuredClone(sequence);d.assets.push(asset);const kind=asset.kind==='audio'?'audio':'video';let t=d.tracks.find(t=>t.kind===kind);if(!t){t={id:crypto.randomUUID(),name:kind,kind,clips:[]};d.tracks.push(t);}const start=Math.max(0,...t.clips.map(c=>c.start+c.duration));t.clips.push({id:crypto.randomUUID(),assetId:asset.id,start,duration:asset.duration,sourceIn:0});sequence=normalizeSequence(d);change();return asset;}
+ async function renderAnimation({settings:renderSettings,signal,onProgress}){
+ const v=getViewport(),root=v?.modelRoot;check(root,'Build a scene first.');const fps={num:renderSettings.fpsNumerator??24,den:renderSettings.fpsDenominator??1},start=renderSettings.frameStart??0,end=renderSettings.frameEnd??23,count=end-start+1;check(count>=1&&count<=72000,'Invalid frame range.');
+ const states=[];root.traverse(o=>states.push([o,o.position.clone(),o.quaternion.clone(),o.scale.clone(),o.morphTargetInfluences?.slice()]));const wasPlaying=v.animationPlaying,loop=v.animationLoop,time=v.animationCurrentTime;v.stopAnimation();
+ const c=canvasFor(renderSettings.width,renderSettings.height),ctx=c.getContext('2d');
+ try{const blob=await encodeMedia({format:'webm',width:c.width,height:c.height,fps,frameCount:count,signal,maxBytes:25*1024*1024,onProgress,frameAt:async i=>{check(root===v.modelRoot,'Scene changed during rendering.');const t=(start+i)*fps.den/fps.num;v.applyAnimationPose(t);let result;
+ if(renderSettings.backend==='cpu'&&(renderSettings.subframes??1)>1){const shutter=(renderSettings.shutterClose-renderSettings.shutterOpen)*fps.den/fps.num,center=Math.max(0,t+(renderSettings.shutterOpen+renderSettings.shutterClose)*.5*fps.den/fps.num),packets=captureShutterPackets(v,center,{shutterSeconds:shutter,steps:renderSettings.subframes,duration:v.describeAnimation().duration,snapshot:()=>snapshotProduction(v,renderSettings)});result=await renderPacket(packets,renderSettings,{signal});}else result=await renderProduction(v,renderSettings,{signal});const image=renderSettings.graph?evaluateCompositor(renderSettings.graph,result):result.passes.beauty;ctx.putImageData(new ImageData(displayRGBA(image,{tone:renderSettings.tone,exposure:renderSettings.exposure}),c.width,c.height),0,0);return c;}});
+ return insertAsset(await addBytes(new Uint8Array(await blob.arrayBuffer()),'Rendered-animation.webm'));
+ }finally{if(root===v.modelRoot){v.applyAnimationPose(time);for(const[o,p,q,s,m]of states){o.position.copy(p);o.quaternion.copy(q);o.scale.copy(s);if(m)o.morphTargetInfluences=m;}root.updateMatrixWorld(true);if(wasPlaying)v.playAnimation(loop);}}
+ }
+ return {
+ getSequence:()=>sequence,setSequence:doc=>{sequence=normalizeSequence(doc);change();},
+ getSettings:()=>settings,setSettings:s=>{settings=s??{};change();},
+ getProject:()=>sequence.assets.length||Object.keys(settings).length||Object.keys(audioSettings).length?{sequence,render:settings,audioSettings}:undefined,
+ getAudioSettings:()=>structuredClone(audioSettings),setAudioSettings:s=>{applyMediaMixSettings(sequence,s);audioSettings=structuredClone(s);change();},
+ restoreProject(p){abort();sequence=p?.sequence?normalizeSequence(p.sequence):blank();settings=p?.render??{};audioSettings=p?.audioSettings??{};},
+ importMedia,relinkMedia,generateProxy,getFrame:frame,exportMedia,abort,
+ async addRender(){const r=await renderProduction(getViewport(),{backend:'raster',width:sequence.width,height:sequence.height,samples:1,bounces:1,seed:1});const c=canvasFor(r.width,r.height);c.getContext('2d').putImageData(new ImageData(displayRGBA(r.passes.beauty,{tone:'linear',exposure:0}),r.width,r.height),0,0);return addCanvas(c);},
+ async addDisplayed({canvas}){return insertAsset(await addCanvas(canvas));}, renderAnimation,
+ async audioWaveform(asset){const p=await provider(),pcm=await p.pcm(asset);const peaks=waveformPeaks(pcm,256).channels[0];return Array.from(peaks.min,(x,i)=>[x,peaks.max[i]]);},
+ async startPlayback(doc,tick=0,{signal}={}){abort();const pcm=await audio(doc);if(signal?.aborted)throw Error('Preview cancelled.');if(!pcm){const start=performance.now();return{clock:()=>tick+Math.round((performance.now()-start)*TIMEBASE/1000),stop:()=>{}};}
+  const ctx=new AudioContext();try{await ctx.resume();const buffer=ctx.createBuffer(2,pcm.left.length,pcm.rate);buffer.copyToChannel(pcm.left,0);buffer.copyToChannel(pcm.right,1);const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);preview={ctx,source};const start=ctx.currentTime;source.start(start,Math.min(buffer.duration,tick/TIMEBASE));let stoppedTick=null;const stop=()=>{if(preview?.source===source){stoppedTick=tick+Math.round((ctx.currentTime-start)*TIMEBASE);preview=null;try{source.stop();}catch{}ctx.close();}};signal?.addEventListener('abort',stop,{once:true});source.onended=stop;return {clock:()=>stoppedTick??tick+Math.round((ctx.currentTime-start)*TIMEBASE),stop};}catch(e){await ctx.close();throw e;}},
+ async previewAudio(doc,tick=0){abort();const pcm=await audio(doc);check(pcm,'No audio clips.');const ctx=new AudioContext(),buffer=ctx.createBuffer(2,pcm.left.length,pcm.rate);buffer.copyToChannel(pcm.left,0);buffer.copyToChannel(pcm.right,1);const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);preview={ctx,source};source.onended=()=>{if(preview?.source===source){preview=null;ctx.close();}};source.start(0,Math.min(buffer.duration,tick/TIMEBASE));},
+ async exportAudio(doc){const pcm=await audio(doc);check(pcm,'No audio clips.');await saveFile('Sculta-mix.wav','audio/wav',toWav(pcm.left,pcm.right,pcm.rate));},
+ };
+}
