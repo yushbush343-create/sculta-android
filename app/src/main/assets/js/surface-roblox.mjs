@@ -161,12 +161,12 @@ const text=new TextEncoder();
 const ceiling=25*1024*1024;
 // APPNOTE 4.3.7, 4.3.12 and 4.3.16. Store already-compressed PNGs and a
 // small GLB verbatim. Fixed ASCII basenames, no extras, directories or ZIP64.
-export function bundle(files,limit=ceiling){
+export function bundle(files,limit=ceiling,{audio=false}={}){
   const entries=Object.entries(files);
-  if(!entries.length||entries.length>35)throw Error('Invalid file count.');
+  if(!entries.length||entries.length>(audio?55:35))throw Error('Invalid file count.');
   let length=22;
   for(const [name,value] of entries){
-    if(!/^[a-zA-Z]+\.(glb|png|json|txt)$/.test(name)||name.length>64)throw Error('Invalid file name.');
+    if(!(audio?/^[a-zA-Z]+\.(glb|png|json|txt|wav)$/:/^[a-zA-Z]+\.(glb|png|json|txt)$/).test(name)||name.length>64)throw Error('Invalid file name.');
     if(!(value instanceof Uint8Array))throw Error('Missing file data.');
     length+=76+2*name.length+value.byteLength;
   }

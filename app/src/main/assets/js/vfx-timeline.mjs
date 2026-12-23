@@ -3,6 +3,7 @@
 // sampled values into sim.emitters[i].def before each step, which vfx-sim reads live for every path below.
 import { ident, normalizeEmitter, vec } from './vfx-contract.mjs';
 import { bezierProgress } from './animation-core.mjs';
+import { normalizeSfx, cuesBetween } from './vfx-sfx.mjs';
 
 export const TIMELINE_LIMITS = Object.freeze({ tracks: 128, keys: 256, triggers: 256, events: 4096 });
 const RATE = 60, DT = 1 / RATE, MAX_STEPS = 15;
@@ -119,8 +120,9 @@ export function sampleTrack(track, time) {
 // volumes (from createVolume) share this clock, so pause, scrub, reset and loop cover them too. The player does not
 // dispose them. onVolumeTick(volume, sim) hands their events on (dispatchVolumeEvents).
 // onSeekFrame(sim, time) runs 30 times per second over the last second of a scrub, so the renderer can rebuild trails.
-export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null } = {}) {
+export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null, onSfx = null, onSfxStop = () => {} } = {}) {
   const timeline = normalizeTimeline(asset.timeline, asset);
+  const sounds = onSfx ? normalizeSfx(asset.sfx, asset.duration) : [];
   if (!Array.isArray(events) || events.length > TIMELINE_LIMITS.events) throw new RangeError('Too many events.');
   const sim = createSimulation(asset, simOptions);
   const length = Math.max(1, Math.round(asset.duration * RATE));
@@ -174,20 +176,23 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
     get playing() { return playing; },
     get ended() { return !asset.loop && frame >= length && sim.emitters.every(e => !e.pool.count); },
     play() { playing = true; },
-    pause() { playing = false; },
+    pause() { playing = false; onSfxStop(); },
     // At most MAX_STEPS per call: a stalled frame slows the effect down instead of freezing the app.
     step(dt) {
       if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Invalid time step.');
       if (!playing) return;
+      const before = frame;
       carry += dt;
       let n = 0;
       while (carry >= DT - 1e-9 && n < MAX_STEPS) { if (!n) live(); n++; carry -= DT; advance(false); }
       if (carry >= DT) carry = 0;
       if (n) for (const v of fields) v.step(n * DT);
+      if (sounds.length && n) for (const hit of cuesBetween(sounds, before / RATE, frame / RATE, asset.duration, asset.loop)) onSfx(hit.cue, hit.time);
     },
     // shortcut: backward scrubs replay from 0, use createSimulationCache for long heavy effects.
     seek(time) {
       if (!Number.isFinite(time) || time < 0 || time > 600) throw new RangeError('Invalid time.');
+      onSfxStop();
       const target = Math.round(time * RATE);
       carry = 0;
       live();
@@ -199,14 +204,17 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
         travel(target, false);
       } else if (target < frame) { rewind(); travel(target, true); }
       else travel(target, false);
+      if(onSfx)sim.drainEvents?.();
     },
-    reset() { carry = 0; script = null; log = []; rewind(); },
+    reset() { onSfxStop(); carry = 0; script = null; log = []; rewind(); },
     // The state at a time when only these events happened. Moving forward with the same list continues from here.
     replay(time, list) {
+      onSfxStop();
       const target = Math.round(at(time, 3600, 'Replay time') * RATE);
       carry = 0;
       if (script !== list || target < frame) { rewind(); log = list.map(e => ({ name: eventName(e.name), frame: Math.round(e.time * RATE) })); script = list; }
       travel(target, true);
+      if(onSfx)sim.drainEvents?.();
     },
     // Fires a named event now. Returns how many triggers listened. Kept so scrubbing back replays it.
     fire(name) {
@@ -215,7 +223,7 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
       if (hits) { log.push({ name, frame }); if (log.length > TIMELINE_LIMITS.events) log.shift(); }
       return hits;
     },
-    dispose() { sim.dispose(); }
+    dispose() { onSfxStop(); sim.dispose(); }
   };
   return player;
 }

@@ -10,6 +10,7 @@ import { createWorkerVolume } from './vfx-volume-client.mjs';
 import { simulationFactory } from './vfx-gpu.mjs';
 import { createVolumeRenderer } from './vfx-volume-render.mjs';
 import { createModelFollower, createScrubber, createSimulationCache, createTimelinePlayer } from './vfx-timeline.mjs';
+import { audioFrameCues, createAudioEventRouter, spatialAudio, AUDIO_EVENT_LIMITS } from './vfx-audio-events.mjs';
 import { applyProfile } from './vfx-quality.mjs';
 
 export const simOptions = asset => ({ collide: createColliders(asset.colliders).collide, interact, compile: compileGraph });
@@ -67,7 +68,7 @@ export function materialView(view, sim, time) {
 }
 
 // model: the viewport, for bursts tied to the model's animation.
-export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {}, backend = 'auto' }) {
+export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {}, backend = 'auto', onSfx = null, onSfxStop = () => {} }) {
   const { asset } = applyProfile(source, quality);
   const volumes = asset.volumes.map(v => createWorkerVolume(v));
   const options = simOptions(asset);
@@ -80,9 +81,14 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   // disposed. Reset its binding caches before raw WebGL capability probing.
   renderer.resetState?.();
   const gl = renderer.getContext?.();
-  const make = gl ? simulationFactory({ gl, createSimulation, preferred:backend }) : createSimulation;
+  const sceneAudio = source.audioEvents, bindings = sceneAudio?.bindings?.filter(b=>b.enabled) ?? [];
+  // Native GPU simulation does not provide birth/death/collision events.
+  const needCpuEvents = bindings.some(b=>['birth','death','collision'].includes(b.event));
+  const make = gl ? simulationFactory({ gl, createSimulation, preferred:needCpuEvents?'cpu':backend }) : createSimulation;
+  const router=onSfx && bindings.length ? createAudioEventRouter(sceneAudio):null;
+  const cancelSfx=()=>{router?.reset();onSfxStop();};
   const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...extra });
-  const timeline = play({ volumes, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
+  const timeline = play({ volumes, onSfx, onSfxStop:cancelSfx, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
   const follow = createSurfaceFollower(sim, scene);
   const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(createTimelinePlayer(asset, { createSimulation, simOptions: options }), asset));
   const follower = model && createModelFollower(timeline, model);
@@ -102,6 +108,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const size = new THREE.Vector2();
   let depth = null, sceneColor = null, width = 0, height = 0;
   const onContextLost = () => {
+    cancelSfx();
     // Release renderer-owned GL resources while the old context is lost. Keep
     // Three objects, particle histories and worker fields: their CPU data is
     // still authoritative and Three recreates their GL backing on the next draw.
@@ -138,15 +145,30 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         sceneColor?.setSize(width, height);
       }
       // Hold the effect while a volume worker is starting or far behind, so particles and gas stay together.
+      let previousTime=player.time;
       if (!volumes.some(v => v.behind > .15)) {
-        follower?.update();
+        const replayed=follower?.update();
+        if(replayed)sim.drainEvents();
+        previousTime=player.time;
         follow();
         player.step(Math.min(dt, .1));
         // Worker volumes are stepped by the player but answer later, so their events are handed on here.
         for (const volume of volumes) dispatchVolumeEvents(volume, sim);
       }
       if (!player.playing) player.bake(4);
-      sim.drainEvents(); // linked emitters already reacted; keep the queue empty
+      const events=sim.drainEvents(); // linked emitters already reacted; keep the queue empty
+      // Only react to actual advancing playback, never scrub/replay/bake.
+      if(router && player.playing && player.time>previousTime && player.time-previousTime<=.26){
+        const authored=audioFrameCues(asset,previousTime,player.time,bindings.map(b=>b.event),true).slice(0,AUDIO_EVENT_LIMITS.batch);
+        const liveEvents=events.filter(e=>Math.round(e.time*60)>=Math.round(previousTime*60)&&Math.round(e.time*60)<Math.round(player.time*60));
+        for(const cue of router.ingest([...authored,...liveEvents.slice(0,AUDIO_EVENT_LIMITS.batch-authored.length)])){
+          if(sceneAudio.spatial?.enabled && cue.position){
+            const forward=camera.getWorldDirection(new THREE.Vector3()).toArray();
+            const spatial=spatialAudio({position:cue.position},{position:camera.position.toArray(),forward,up:camera.up.toArray()},sceneAudio.spatial);
+            onSfx({...cue,gain:cue.gain*spatial.gain,pan:spatial.pan,pitch:Math.max(.5,Math.min(2,cue.pitch*spatial.pitch))},cue.time);
+          }else onSfx(cue,cue.time);
+        }
+      }
       camera.updateMatrixWorld();
       // A volume needs depth on its first visible draw, not only the next frame.
       if (volumeDraw && !depth) {

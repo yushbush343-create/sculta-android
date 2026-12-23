@@ -12,6 +12,11 @@ import { renderVfxThumbnail } from './vfx-library-thumbnail.mjs';
 import { createVfxStore } from './vfx-store.mjs';
 import { applyProfile, createPacer, readQuality, writeQuality } from './vfx-quality.mjs';
 import { mountQuality, mountTransport } from './vfx-transport.mjs';
+import { createSfxAudio } from './vfx-sfx-audio.mjs';
+import { synthesizeSound, encodeWav } from './vfx-sfx-synth.mjs';
+import { mountAudioWorkspace } from './vfx-audio-workspace.mjs';
+import { mountAudioEventPanel } from './vfx-audio-event-panel.mjs';
+import { renderAudioDocument, encodeAudioWav, importAudioSample } from './vfx-audio-document.mjs';
 
 const store = createVfxStore();
 // Reframe when the parts of the effect change, not on every value edit. A replaced effect keeps its id.
@@ -26,9 +31,44 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   if (!panel) return null;
   const el = id => document.getElementById(`vfx-${id}`);
   const status = text => { el('status').textContent = text; };
-  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null;
+  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null, soundStudio = null, eventPanel = null;
   let choice = readQuality(localStorage);
-  const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, frameCap: choice.frameCap, onProfile: () => start(true) });
+  const audio = createSfxAudio();
+  let audioRequested = false, soundRequest = 0, disposed = false;
+  const soundToggle = el('sound-toggle'), soundVolume = el('sound-volume'), soundStatus = el('sound-status');
+  // Audio is opt-in, and pending unlocks cannot revive a closed/paused panel.
+  const silence = () => { soundRequest++; audio.stop(); };
+  const blocked = () => disposed || !panel.open || document.visibilityState === 'hidden' || window.scultaNativePaused === true || pacer.paused;
+  function showAudio(text = '') {
+    if (!soundToggle) return;
+    soundToggle.textContent = audioRequested ? 'Mute sound' : 'Enable sound';
+    soundToggle.setAttribute('aria-pressed', String(audioRequested));
+    soundStatus.textContent = text;
+  }
+  async function unlockAudio() {
+    const request = ++soundRequest;
+    const ok = await audio.unlock();
+    if (request !== soundRequest || blocked()) return false;
+    audioRequested = ok;
+    showAudio(ok ? 'Sound preview on.' : 'Sound unavailable; tap to retry.');
+    return ok;
+  }
+  if (soundToggle) soundToggle.onclick = () => {
+    if (audioRequested) { audioRequested = false; silence(); showAudio('Sound muted.'); }
+    else void unlockAudio();
+  };
+  if (soundVolume) soundVolume.oninput = () => audio.setVolume(Number(soundVolume.value));
+  const background = () => { if (document.visibilityState === 'hidden') silence(); };
+  document.addEventListener('visibilitychange', background);
+  window.addEventListener('sculta-native-pause', silence);
+  const playSound = cue => { if (audioRequested && !blocked()) audio.play(cue); };
+  async function audition(cue) {
+    if (blocked()) return;
+    if (!audio.enabled || !audioRequested) { if (!await unlockAudio()) return; }
+    if (!blocked() && audioRequested) { audio.stop(); audio.play({ ...cue, enabled:true }); }
+  }
+
+  const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, frameCap: choice.frameCap, onProfile: () => start(true), onPause: silence });
 
   // Point the camera at a newly chosen effect, and give the user's view back when the panel closes.
   let framed = null, saved = null;
@@ -58,6 +98,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   }
 
   function stop() {
+    silence();
     cancelAnimationFrame(raf);
     raf = 0;
     pacer.resetClock();
@@ -82,7 +123,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
-      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, backend:choice.backend, model: view, sheets: store.sheets });
+      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, backend:choice.backend, model: view, sheets: store.sheets, onSfx: playSound, onSfxStop: () => audio.stop() });
       if (old) {
         const p = runtime.player;
         p.seek(p.loop ? old.time % p.duration : Math.min(old.time, p.duration));
@@ -120,6 +161,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (source !== 'load') onChanged();
     if (source !== 'editor') editor?.refresh();
     library?.refresh();
+    soundStudio?.refresh(); eventPanel?.refresh();
     start(source === 'editor' || source === 'timeline');
   });
   panel.addEventListener('toggle', () => {
@@ -139,11 +181,38 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       listPresets: () => [...VFX_PRESETS, ...GRAPH_EXAMPLES].map(p => ({ id: p.id, name: p.name })),
       getPreset: id => structuredClone(GRAPH_EXAMPLES.find(p => p.id === id)) ?? getPreset(id),
       getSheets: () => store.sheets, addSheet: (sheet, record) => store.addSheet(sheet, record),
+      onAudition: audition,
+      onExportSound(cue) { save(cue.sound + '.wav', 'audio/wav', encodeWav(synthesizeSound(cue.sound), 22050)); },
       inspect(id) {
         const e = runtime?.sim.emitters.find(x => x.def.id === id);
         return e?.plan && e.pool.count ? e.plan.inspect(e.pool, 0, 1 / 60, runtime.sim.time) : null;
       }
     });
+    const studioPanel=el('audio-workspace');
+    if(studioPanel && !studioPanel.dataset.bound){
+      studioPanel.dataset.bound='1';
+      studioPanel.addEventListener('toggle',()=>{
+        if(!studioPanel.open){audio.stop();return;}
+        soundStudio??=mountAudioWorkspace(el('audio-root'),{
+          getAsset:()=>store.asset,setAsset:asset=>store.set(asset,'editor'),
+          getWaveform:renderAudioDocument,
+          async onPreview(doc,{time=0}={}) {
+            if(!audio.enabled||!audioRequested){if(!await unlockAudio())return;}
+            if(blocked()||!studioPanel.open)return;
+            runtime?.player.pause();audio.stop();const r=renderAudioDocument(doc);
+            if(!audio.playSamples(r.samples,r.sampleRate,time))throw Error('No audio after cursor.');
+          },
+          onStop:()=>audio.stop(),
+          onSave(doc){const r=renderAudioDocument(doc);save('Sculta-Sound.wav','audio/wav',encodeAudioWav(r.samples,r.sampleRate));},
+          async onImportSample(file){return importAudioSample(new Uint8Array(await file.arrayBuffer()),file.name);}
+        });
+      });
+    }
+    const eventDetails=el('audio-events');
+    if(eventDetails && !eventDetails.dataset.bound){
+      eventDetails.dataset.bound='1';
+      eventDetails.addEventListener('toggle',()=>{if(eventDetails.open)eventPanel??=mountAudioEventPanel(el('audio-events-root'),{getAsset:()=>store.asset,setAsset:asset=>store.set(asset,'editor')});});
+    }
     start();
   });
   const quality = mountQuality(el('quality'), { value: choice, onChange(next) {
@@ -184,5 +253,5 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       store.set(asset, 'import');
     } catch (error) { status(error.message); }
   };
-  return { dispose() { stop(); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); } };
+  return { dispose() { disposed = true; stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); } };
 }

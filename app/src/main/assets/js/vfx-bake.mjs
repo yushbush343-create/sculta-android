@@ -4,6 +4,8 @@ import { normalizeAsset } from './vfx-contract.mjs';
 import { createRuntime } from './vfx-runtime.mjs';
 import { generateTexture, normalizeMaterial } from './vfx-materials.mjs';
 import { streamPNG } from './surface-stream.mjs';
+import { synthesizeSound, encodeWav } from './vfx-sfx-synth.mjs';
+import { renderAudioDocument, encodeAudioWav } from './vfx-audio-document.mjs';
 import { bakeDescriptor, exportRoblox, packVfx, robloxGrid } from './vfx-roblox.mjs';
 
 // Square, 8-bit sRGB with straight alpha. A canvas would not do: it loses the colour of nearly clear pixels.
@@ -136,10 +138,12 @@ export function materialImage(def, sheets = {}) {
   return { size, rgba };
 }
 
-const README = (pictures, missing, report) => ['Sculta effect for Roblox. Nothing here has been checked in Roblox Studio.', '',
+const README = (pictures, missing, report, sounds) => ['Sculta effect for Roblox. Nothing here has been checked in Roblox Studio.', '',
   '1. In Studio open the Asset Manager and import every PNG as an image. Copy each image id.',
   '2. Add a ModuleScript under ReplicatedStorage and paste the text of Effect.txt into it.',
   '3. At the top of the script put each id between the quotes of its line:', ...pictures.map(p => `   ${p.file} is ${p.key}`), ...missing.map(k => `   ${k}: upload your own picture, it is not in this package`),
+  ...(sounds.length ? ['Audio: upload each WAV as your own audio asset in Creator Dashboard or Studio; wait for moderation and ensure the experience has permission. Enter its audio id in AUDIO (blank stays silent).', ...sounds.map(s => `   ${s.file}: ${s.key}`)] : []),
+  ...(report.customAudio ? ['CustomSound.wav is your editable audio document rendered to WAV. It is not automatically timed by Effect.txt. Upload it separately with appropriate permissions, then play the audio asset with a Roblox Sound you create at the desired time.'] : []),
   '4. In a LocalScript: require(game.ReplicatedStorage.ModuleScript).new(workspace, CFrame.new(0, 5, 0)):play()', '',
   'Effect.json is the editable Sculta effect.', '', 'What differs from the preview:',
   ...report.losses.map(l => `- ${l.emitter ?? 'effect'}, ${l.feature} (${l.level}): ${l.detail}`), ''].join('\n');
@@ -147,7 +151,7 @@ const README = (pictures, missing, report) => ['Sculta effect for Roblox. Nothin
 // Everything in one ZIP: script, pictures, editable effect, report. flipbooks defaults to the volumes, which show nothing otherwise.
 export async function bakeRobloxPackage({ THREE, asset, flipbooks = asset.volumes.filter(v => v.enabled !== false).map(v => `volume:${v.id}`), target, like, signal, onProgress = () => {}, sheets = {}, sheetRecords }) {
   const { bundle } = await import('./surface-roblox.mjs');
-  const { script, report, images } = exportRoblox(asset, { target, flipbooks }), text = s => new TextEncoder().encode(s), files = {}, pictures = [], missing = [];
+  const { script, report, images, sounds } = exportRoblox(asset, { target, flipbooks }), text = s => new TextEncoder().encode(s), files = {}, pictures = [], missing = [];
   for (const [i, { key, file }] of images.entries()) {
     const progress = p => onProgress((i + p) / images.length);
     const made = key.startsWith('material:') ? materialImage(asset.materials.find(m => `material:${m.id}` === key), sheets)
@@ -162,7 +166,18 @@ export async function bakeRobloxPackage({ THREE, asset, flipbooks = asset.volume
     pictures.push({ key, file });
     progress(1);
   }
+  for (const { key, file } of sounds) {
+    signal?.throwIfAborted();
+    files[file] = encodeWav(synthesizeSound(key, {sampleRate: 22050, seed: 1}), 22050);
+  }
+  if (report.customAudio) {
+    signal?.throwIfAborted();
+    const {samples,sampleRate} = renderAudioDocument(asset.audio);
+    files[report.customAudio.file] = encodeAudioWav(samples,sampleRate);
+    signal?.throwIfAborted();
+  }
+  if (!images.length) onProgress(1);
   for (const level of Object.keys(report.counts)) report.counts[level] = report.losses.filter(l => l.level === level).length;
-  Object.assign(files, { 'Effect.txt': text(script), 'Effect.json': packVfx(asset, sheetRecords), 'Report.json': text(JSON.stringify(report, null, 2)), 'README.txt': text(README(pictures, missing, report)) });
-  return { bytes: bundle(files, 64 * 1024 * 1024), report, pictures, missing };
+  Object.assign(files, { 'Effect.txt': text(script), 'Effect.json': packVfx(asset, sheetRecords), 'Report.json': text(JSON.stringify(report, null, 2)), 'README.txt': text(README(pictures, missing, report, sounds)) });
+  return { bytes: bundle(files, 64 * 1024 * 1024, {audio: sounds.length > 0 || !!report.customAudio}), report, pictures, sounds, missing };
 }

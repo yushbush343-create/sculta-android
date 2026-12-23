@@ -1,3 +1,6 @@
+import { normalizeSfx } from './vfx-sfx.mjs';
+import { normalizeAudioDocument } from './vfx-audio-document.mjs';
+import { normalizeAudioScene } from './vfx-audio-events.mjs';
 // Gap 8 shared data model (phase G8.02). Every vfx-*.mjs module reads assets through this file.
 // Units: metres, seconds, radians. Colours are linear 0..1. +Y is up.
 export const VFX_SCHEMA = 'sculta.vfx';
@@ -225,6 +228,7 @@ export function normalizeAsset(input) {
   }
   // volumes, colliders, materials, parameters and timeline keep module-owned fields; bounds and ids are checked here.
   const section = (value, max, name) => unique(list(value, max, name).map(v => ({ ...structuredClone(obj(v, name)), id: ident(v.id, name) })), name);
+  const duration = num(m.duration, 4, .05, 600, 'duration');
   return {
     schema: VFX_SCHEMA,
     version: VFX_VERSION,
@@ -232,7 +236,10 @@ export function normalizeAsset(input) {
     name: String(m.name ?? 'Effect').slice(0, 80),
     tags: list(m.tags, 16, 'tags').map(t => String(t).slice(0, 32)),
     seed: int(m.seed, 1, 0, 2 ** 31, 'seed'),
-    duration: num(m.duration, 4, .05, 600, 'duration'),
+    duration,
+    sfx: normalizeSfx(m.sfx, duration),
+    ...(m.audio != null ? { audio: normalizeAudioDocument(m.audio) } : {}),
+    ...(m.audioEvents != null ? { audioEvents: normalizeAudioScene(m.audioEvents) } : {}),
     loop: m.loop !== false,
     emitters,
     parameters: section(m.parameters, LIMITS.parameters, 'parameter').map(normalizeParameter),

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeSfx,cuesBetween} from '../app/src/main/assets/js/vfx-sfx.mjs';
+const a={id:'a',sound:'flame'},b={id:'b',sound:'ice',time:.049},silent={id:'z',sound:'wind',enabled:false};
+test('defaults and legacy',()=>{assert.deepEqual(normalizeSfx(undefined,1),[]);assert.deepEqual(normalizeSfx([a],1),[{...a,time:0,gain:1,pitch:1,enabled:true}])});
+test('reject malformed',()=>{for(const c of [{sound:'bad'}, {id:';'}, {time:NaN}, {time:1}, {gain:1.1},{pitch:.4},{enabled:0}])assert.throws(()=>normalizeSfx([{...a,...c}],1));assert.throws(()=>normalizeSfx([a,a],1));assert.throws(()=>normalizeSfx(Array(33).fill(a),1));});
+test('clamped frame at end and loop crossing',()=>{assert.deepEqual(cuesBetween([a,b],0,1/60,.055,true).map(x=>[x.cue.id,x.time]),[['a',0]]);assert.deepEqual(cuesBetween([a,b],1/60,3/60,.055,true).map(x=>[x.cue.id,x.time]),[['b',2/60]]);assert.deepEqual(cuesBetween([a,b],3/60,4/60,.055,true).map(x=>[x.cue.id,x.time]),[['a',.05]]);assert.deepEqual(cuesBetween([a,b],3/60,4/60,.055,false),[])});
+test('half-open adjacent intervals yield exact continuous order',()=>{const all=[a,b,silent,{id:'c',sound:'metal',time:.049}];const whole=cuesBetween(all,0,3,.055,true),partition=[];for(let i=0;i<180;i++)partition.push(...cuesBetween(all,i/60,(i+1)/60,.055,true));assert.deepEqual(whole,partition);assert.equal(whole.length,180);});
+test('nonloop and backward/equal',()=>{assert.deepEqual(cuesBetween([a],.1,.02,1,true),[]);assert.deepEqual(cuesBetween([a],.1,.1,1,true),[]);assert.equal(cuesBetween([a],0,10,1,false).length,1);});
+test('bounded loop interval',()=>{assert.throws(()=>cuesBetween([a],0,600,.05,true),/Too many/);assert.throws(()=>cuesBetween([a],0,Infinity,.05,true));});

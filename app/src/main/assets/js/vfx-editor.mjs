@@ -16,11 +16,13 @@ import { createBoard } from './vfx-editor-board.mjs';
  * drag or an edit is taken back, so a host that plays both never builds an effect twice for one edit.
  * nodePorts(graph, node) and collapse(graph, ids, name) come from vfx-graph.mjs by themselves when NODE_TYPES is that module's own list.
  * getSheets() -> {id: sheet} and addSheet(sheet, record), which may be async, switch on sprite-sheet import: see docs/gap8-notes/editor.md.
+ * onAudition(cue) optionally plays a selected sound without editing the effect or its timeline.
+ * onExportSound(cue) optionally exports its source WAV (not the gain/pitch-adjusted cue).
  * listPresets() -> [{id, name}] and getPreset(id) -> effect may be async. onSave(asset) is optional and adds a Save button.
  */
 export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, validate, onPreview = () => {}, listPresets, getPreset, onSave,
   nodePorts = NODE_TYPES === graphModule.NODE_TYPES ? graphModule.nodePorts : undefined, collapse = NODE_TYPES === graphModule.NODE_TYPES ? graphModule.collapseToSubgraph : undefined,
-  getSheets = () => ({}), addSheet, inspect }) {
+  getSheets = () => ({}), addSheet, inspect, onAudition, onExportSound }) {
   const doc = root.ownerDocument, h = (tag, props, ...c) => make(doc, tag, props, ...c);
   const button = (text, onclick, props) => h('button', { type: 'button', textContent: text, onclick, ...props });
   const load = () => getAsset() ?? { id: 'effect', name: 'Effect' };
@@ -188,6 +190,18 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
   const trigger = item(['timeline', 'triggers'], 'trigger', TIMELINE_LIMITS.triggers, 'triggers');
   const triggers = collection({ ...trigger, copy: null, word: 'Trigger', open: ['trigger'], title: t => `${named(t.emitter)}: ${t.count ?? 1} ${t.time != null ? `at ${+t.time.toFixed(2)} s` : `on "${t.event}"`}`,
     adds: [['Add trigger', trigger.make(a => { const e = needEmitter(a); return { emitter: e.id, time: 0, count: Math.min(10, e.max) }; })]], layout: L.triggerLayout });
+  const sound = item(['sfx'], 'cue', 32, 'sound cues');
+  const soundAction = (label, run) => run && button(label, () => {
+    const cue = store.asset.sfx.find(c => c.id === sounds.chosen());
+    if (!cue) return;
+    guard(() => Promise.resolve(run(structuredClone(cue))).catch(error => say(error.message, true)));
+  }, { className: 'vfxe-wide', disabled: true });
+  const audition = soundAction('Preview selected sound', onAudition);
+  const exportSound = soundAction('Save source sound WAV', onExportSound);
+  const sounds = collection({ ...sound, word: 'Sound cue', canSwitch: true, open: ['sound'], layout: L.soundLayout,
+    title: c => `${c.id}: ${c.sound} at ${+c.time.toFixed(3)} s`,
+    adds: [['Add sound cue', sound.make({ sound: 'flame', time: 0, gain: .8, pitch: 1, enabled: true })]],
+    after: [audition, exportSound].filter(Boolean) });
   const parameter = item(['parameters'], 'parameter', LIMITS.parameters, 'parameters');
   const parameters = collection({ ...parameter, copy: null, word: 'Parameter', open: ['parameter'], items: S.parameterList, title: p => p.id, locked: p => !!p.emitters,
     adds: [['Add parameter', a => {
@@ -326,10 +340,10 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
 
   // ---- shell ----
   const effectFields = inspector(['effect']), page = (...parts) => h('div', { className: 'vfxe-page' }, ...parts), heading = textContent => h('h3', { textContent });
-  const lists = { emitters: [emitters], materials: [materials], volumes: [volumes], colliders: [colliders], timeline: [tracks, triggers], effect: [parameters] };
+  const lists = { emitters: [emitters], materials: [materials], volumes: [volumes], colliders: [colliders], timeline: [tracks, triggers], effect: [parameters], sounds: [sounds] };
   const pages = { emitters: ['Emitters', page(emitters.el)], nodes: ['Nodes', nodesPage], materials: ['Materials', page(materials.el)], volumes: ['Volumes', page(volumes.el)],
     colliders: ['Colliders', page(colliders.el)], timeline: ['Timeline', page(heading('Animated settings'), tracks.el, heading('Triggers'), triggers.el)],
-    effect: ['Effect', page(effectFields.el, heading('Exposed parameters'), parameters.el)] };
+    effect: ['Effect', page(effectFields.el, heading('Exposed parameters'), parameters.el)], sounds: ['Sounds', h('div', { className: 'vfxe-page vfxe-sounds' }, sounds.el)] };
   const tabs = Object.entries(pages).map(([key, [text]]) => button(text, () => { tab = key; render(); }));
   const undo = button('Undo', () => travel('undo', 'redo')), redo = button('Redo', () => travel('redo', 'undo'));
   const save = onSave ? [button('Save', async () => {
@@ -359,6 +373,7 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
     Object.entries(pages).forEach(([key, [, page]], i) => { page.hidden = key !== tab; tabs[i].setAttribute('aria-pressed', key === tab); });
     if (tab === 'nodes') drawNodes(); else lists[tab].forEach(l => l.show(asset));
     if (tab === 'effect') effectFields.show(L.effectLayout());
+    for (const action of [audition, exportSound]) if (action) action.disabled = !store.asset.sfx?.some(c => c.id === sounds.chosen());
   }
 
   root.append(shell);

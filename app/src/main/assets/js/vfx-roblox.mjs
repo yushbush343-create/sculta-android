@@ -207,7 +207,7 @@ export function bakeDescriptor(asset, source, { sheet = SHEET, bounds } = {}) {
 // a known image id, textures: {materialId: 'rbxassetid://…'}. Images without an id are listed in `images` and at the top of the script.
 export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: baked = {}, flipbooks = [] } = {}) {
   if (!Object.hasOwn(LIMIT.rate, target)) throw new RangeError('Choose desktop or mobile.');
-  const asset = checked(input), instances = [], emitters = [], losses = [], bakes = [], images = [], maxRate = LIMIT.rate[target];
+  const asset = checked(input), instances = [], emitters = [], losses = [], bakes = [], images = [], sounds = [], sfx = [], maxRate = LIMIT.rate[target];
   // The CPU has two clocks: nominal timeline duration and the longer one-shot emitter period.
   // Quantize emitter timing like the fixed 60Hz CPU simulation, including bursts at the final tick.
   const tick = seconds => Math.round(seconds * 60), nominal = Math.max(1, tick(asset.duration));
@@ -406,7 +406,21 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (t.position) losses.push({ emitter: t.emitter, feature: 'timeline.position', level: 'lost', detail: 'Triggered particles start at the emitter.' });
   }
   triggers.sort((a, b) => a[0] - b[0]);
-  return { name: asset.name, duration: asset.duration, endTime, loop: asset.loop, target, instances, emitters, rateKeys, triggers, events, losses, bakes, images };
+  // Audio is an explicit optional authored timeline. Keep the audio IDs as
+  // placeholders until the owner uploads the included original WAVs.
+  for (const cue of (asset.sfx ?? []).filter(c => c.enabled !== false).sort((a,b) => a.time - b.time)) {
+    if (!sounds.some(x => x.key === cue.sound)) sounds.push({key: cue.sound, file: `Audio${String.fromCharCode(65 + sounds.length)}.wav`});
+    sfx.push({...cue, time: Math.min(nominal - 1, tick(cue.time)) / 60});
+  }
+  const customAudio = asset.audio ? { file: 'CustomSound.wav', timed: false, uploadRequired: true } : null;
+  if (customAudio) lose('audio.document', 'approximate', 'The authored sound document is included as CustomSound.wav in the ZIP. It is a standalone preview asset, not automatically timed or played by the Luau module. Upload and trigger it yourself.');
+  if (asset.audioEvents?.bindings.some(b => b.enabled)) lose('audio.events', 'lost', 'Audio event bindings (including start, collision, death, burst, impact and keyframe) are retained in the editable project but not executed by the generated Roblox module.');
+  if (asset.audioEvents?.reactive.length) lose('audio.reactive', 'lost', 'Audio-reactive parameter mappings are not executed on Roblox.');
+  if (asset.audioEvents?.spatial.enabled || asset.audioEvents?.spatial.doppler) lose('audio.spatial', 'lost', 'Authored spatial attenuation settings and Doppler are not transferred; timed cues use Roblox defaults at the effect origin.');
+  if (sfx.length) {
+    lose('sfx', 'approximate', 'Original WAVs require your own Roblox audio upload, moderation and experience permissions. Playback follows task scheduling and loading, not Web Audio sample timing. Audio is positional at the effect origin; repeating the same cue restarts it and a one-shot stops remaining sounds at effect end.');
+  }
+  return { name: asset.name, duration: asset.duration, endTime, loop: asset.loop, target, instances, emitters, rateKeys, triggers, events, losses, bakes, images, sounds, sfx, customAudio };
 }
 
 const RUNTIME = `
@@ -418,6 +432,13 @@ local function image(name)
 		warn("Sculta effect: the image id for " .. name .. " is missing.")
 	end
 	return id
+end
+
+local function audio(name)
+	local id = tostring(AUDIO[name] or "")
+	if string.match(id, "^%d+$") then return "rbxassetid://" .. id end
+	if string.match(id, "^rbxassetid://%d+$") then return id end
+	return ""
 end
 
 local function make(class, parent, props)
@@ -443,6 +464,19 @@ function Effect.new(parent, origin)
 	local inst = build(root, origin)
 	root.Parent = parent or workspace
 
+	local cues = {}
+	if #SFX > 0 then
+		local source = make("Part", root, { Name = "Sculta audio", Size = Vector3.new(0.05, 0.05, 0.05), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1 })
+		source.CFrame = origin
+		for _, cue in ipairs(SFX) do
+			local id = audio(cue.sound)
+			if id ~= "" then
+				cues[cue] = make("Sound", source, { Name = cue.id, SoundId = id, Volume = cue.gain, PlaybackSpeed = cue.pitch, Looped = false })
+			else
+				warn("Sculta: audio id missing for " .. cue.sound)
+			end
+		end
+	end
 	local handle = { root = root }
 	local run = 0
 	local function emit(index, count)
@@ -457,6 +491,7 @@ function Effect.new(parent, origin)
 	function handle:stop()
 		run = run + 1
 		show(false)
+		for _, sound in pairs(cues) do sound:Stop() end
 		for _, e in ipairs(EMITTERS) do
 			inst[e.inst].Enabled = false
 		end
@@ -512,11 +547,17 @@ function Effect.new(parent, origin)
 			local start = epoch
 			while alive() do
 				local nextTrigger = 1
+				local nextCue = 1
 				while alive() do
 					local t = math.max(0, math.min(os.clock() - start, DURATION))
 					while TRIGGERS[nextTrigger] and TRIGGERS[nextTrigger][1] <= t do
 						emit(TRIGGERS[nextTrigger][2], TRIGGERS[nextTrigger][3])
 						nextTrigger = nextTrigger + 1
+					end
+					while SFX[nextCue] and SFX[nextCue].time <= t + 1e-6 do
+						local sound = cues[SFX[nextCue]]
+						if sound then sound:Stop(); sound.TimePosition = 0; sound:Play() end
+						nextCue = nextCue + 1
 					end
 					for index, values in pairs(RATES) do
 						inst[EMITTERS[index].inst].Rate = values[math.floor(t / DURATION * (#values - 1)) + 1]
@@ -568,6 +609,9 @@ export function exportRoblox(input, options) {
     `local NAME = ${luaString(m.name)}`, `local DURATION = ${n(m.duration)}`, `local END_TIME = ${tnum(m.endTime)}`, `local LOOP = ${m.loop}`,
     '-- Upload each picture, then put its image id between the quotes.',
     'local IMAGES = {', ...m.images.map(i => `\t[${luaString(i.key)}] = "", -- ${i.file}`), '}',
+    '-- Upload these WAVs as audio and enter the audio asset IDs; blank IDs stay silent.',
+    'local AUDIO = {', ...m.sounds.map(a => `\t[${luaString(a.key)}] = "", -- ${a.file}`), '}',
+    'local SFX = {', ...m.sfx.map(c => `\t{ id = ${luaString(c.id)}, sound = ${luaString(c.sound)}, time = ${tnum(c.time)}, gain = ${n(c.gain)}, pitch = ${n(c.pitch)} },`), '}',
     'local EMITTERS = {', ...m.emitters.map(e => `\t{ inst = ${e.inst}, delay = ${tnum(e.delay)}, active = ${tnum(e.active)}, cycle = ${tnum(e.cycle)}, loop = ${e.loop}, stop = ${e.stop == null ? 'nil' : tnum(e.stop)}, bursts = ${rows(e.bursts)} },`), '}',
     `local STEADY = {${m.instances.flatMap((x, i) => (['Beam', 'Trail', 'PointLight'].includes(x.class) ? [i + 1] : [])).join(', ')}}`,
     `local TRIGGERS = ${rows(m.triggers)}`,
@@ -579,5 +623,5 @@ export function exportRoblox(input, options) {
   const [head, rest] = RUNTIME.split('\nlocal Effect = {}\n');
   const script = [...lines, head, 'local function build(root, origin)', '\tlocal inst = {}', ...build, '\treturn inst', 'end', '', 'local Effect = {}', rest.trim(), ''].join('\n');
   const count = level => m.losses.filter(l => l.level === level).length;
-  return { script, bakes: m.bakes, images: m.images, report: { target: m.target, studioChecked: false, counts: { lost: count('lost'), approximate: count('approximate'), info: count('info') }, losses: m.losses } };
+  return { script, bakes: m.bakes, images: m.images, sounds: m.sounds, report: { target: m.target, studioChecked: false, ...(m.customAudio ? {customAudio:m.customAudio} : {}), ...(m.sfx.length ? { audio: { sounds: m.sounds, cues: m.sfx, uploadRequired: true } } : {}), counts: { lost: count('lost'), approximate: count('approximate'), info: count('info') }, losses: m.losses } };
 }

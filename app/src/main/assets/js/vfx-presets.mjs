@@ -1,6 +1,7 @@
 // Gap 8 benchmark effects (G8.27): plain assets, edited like any user effect once copied with getPreset().
 // Emitters are tuned so spawn demand always fits `max`; tests/gap8-library-presets.test.mjs checks it.
 import { normalizeAsset } from './vfx-contract.mjs';
+import { presetSfx } from './vfx-sfx-presets.mjs';
 
 const lift = y => ({ type: 'gravity', vector: [0, y, 0] });
 const fall = lift(-9.81);
@@ -391,7 +392,7 @@ function primaryGraph(emitter, parameterId) {
 
 const opacityId = effect => effect.id + '-opacity';
 
-export const VFX_PRESETS = Object.freeze(EFFECTS.map(e => normalizeAsset({ version: 1, ...e,
+export const VFX_PRESETS = Object.freeze(EFFECTS.map(e => normalizeAsset({ version: 1, ...e, sfx: presetSfx(e.id),
   parameters: [{ id: opacityId(e), name: 'Primary emitter opacity', type: 'float', value: e.emitters[0].init.alpha ?? 1, min: 0, max: 1 }],
   emitters: e.emitters.map((m, i) => ({ seed: 101 + i * 37, ...m, ...(i === 0 ? { graph: primaryGraph(m, opacityId(e)) } : {}) })) })));
 export function getPreset(id) {

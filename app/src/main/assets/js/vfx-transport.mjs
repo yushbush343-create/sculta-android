@@ -139,9 +139,10 @@ export function mountTransport(root, { getPlayer, getAsset = null, setAsset = nu
   }
   function drawMarks(p) {
     const times = [...p.timeline?.triggers.flatMap(t => t.time ?? []) ?? [], ...p.timeline?.tracks.flatMap(t => t.keys.map(k => k.time)) ?? []];
-    marks.replaceChildren(...times.map(t => {
+    const cues = (getAsset?.()?.sfx ?? []).filter(c => c.enabled).map(c => c.time);
+    marks.replaceChildren(...[...times.map(t=>[t,false]), ...cues.map(t=>[t,true])].map(([t,sound]) => {
       const tick = h('span');
-      Object.assign(tick.style, { position: 'absolute', left: `${100 * t / p.duration}%`, width: '2px', height: '8px', background: 'var(--accent)' });
+      Object.assign(tick.style, { position: 'absolute', left: `${100 * t / p.duration}%`, width: '2px', height: '8px', background: sound ? '#e5a74f' : 'var(--accent)' });
       return tick;
     }));
   }

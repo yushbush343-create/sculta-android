@@ -81,3 +81,11 @@
 /* the panel buttons above the editor, same touch height as the rest */
 #vfx .sculpt-actions button, #vfx .sculpt-actions select { min-height: 44px; }
 #vfx input[type="file"] { min-height: 44px; }
+
+/* Cues need both action buttons available at narrow mobile widths. Keep the
+   full accessible name, letting the visible name wrap and the row shrink. */
+.vfxe-sounds .vfxe-split, .vfxe-sounds .vfxe-split > div, .vfxe-sounds .vfxe-list li { min-width:0; }
+.vfxe-sounds .vfxe-list li .vfxe-name { min-width:44px; white-space:normal; overflow-wrap:anywhere; }
+.vfxe-sounds .vfxe-list li { flex-wrap:wrap; }
+.vfxe-sounds .vfxe-list li .vfxe-name { flex:1 1 110px; }
+.vfxe-sounds .vfxe-list li > :not(.vfxe-name) { flex:none; }

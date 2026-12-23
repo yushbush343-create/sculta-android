@@ -1,0 +1,305 @@
+// Touch-first non-destructive sound workspace. The document and DSP live in
+// their own modules; host owns WebAudio playback and file persistence.
+import {make} from './vfx-editor-fields.mjs';
+import {editClip, waveformPeaks, measureAudio, spectrum, spectrogram} from './vfx-audio-clip.mjs';
+import {AUDIO_PRESETS, getAudioPreset} from './vfx-audio-library.mjs';
+import {AUDIO_NODE_TYPES, audioPorts, normalizeAudioGraph} from './vfx-audio-graph.mjs';
+import {normalizeAudioEffects} from './vfx-audio-effects.mjs';
+import {createAudioDocument, normalizeAudioDocument} from './vfx-audio-document.mjs';
+
+const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+const clone=x=>structuredClone(x);
+const title=x=>String(x).replace(/[-_]/g,' ').replace(/^[a-z]/,x=>x.toUpperCase());
+const seconds=x=>Number(x.toFixed(3));
+const GRAPH_FIELDS={
+ oscillator:[['wave',['sine','triangle','saw','square']],['frequency',0,24000],['phase',0,1]],
+ lfo:[['wave',['sine','triangle','saw','square']],['frequency',.01,30],['phase',0,1],['depth',0,1],['offset',-1,1]],
+ noise:[], gain:[['gain',0,8]], mix:[], envelope:[['attack',0,10],['decay',0,10],['sustain',0,1],['release',0,10]],
+ filter:[['mode',['lowpass','highpass']],['frequency',1,24000]], fm:[['frequency',0,24000],['depth',0,24000],['phase',0,1]],
+ wavetable:[['frequency',0,24000],['phase',0,1],['harmonics','harmonics']]
+};
+const FX_FIELDS={
+ gain:[['db',-60,24]],filter:[['mode',['lowpass','highpass','bandpass','notch']],['frequency',20,20000],['q',.1,20]],
+ eq:[['frequency',20,20000],['q',.1,20],['db',-24,24]],distortion:[['drive',1,30],['mix',0,1]],
+ delay:[['time',.001,2],['feedback',-.9,.9],['mix',0,1]],chorus:[['rate',.01,10],['depth',0,.02],['delay',.001,.06],['feedback',-.9,.9],['mix',0,1]],
+ flanger:[['rate',.01,10],['depth',0,.02],['delay',.001,.06],['feedback',-.9,.9],['mix',0,1]],
+ phaser:[['rate',.01,10],['depth',0,1],['feedback',-.9,.9],['mix',0,1]],reverb:[['room',.1,1],['decay',.1,5],['damping',0,.95],['mix',0,1]],
+ compressor:[['threshold',-60,0],['ratio',1,20],['attack',.0001,.5],['release',.001,2],['makeup',-12,24]],
+ limiter:[['ceiling',-24,0],['release',.001,2]],transient:[['amount',-1,1],['attack',.0001,.05],['release',.001,2]]
+};
+const ports=t=>audioPorts(t)[0]??null;
+// These are descriptive tags derived from the actual authored recipe; they
+// are not third-party asset metadata and do not change the source recipe.
+export function audioPresetTags(p) {
+ const types=[...new Set(p.layers.map(l=>l.type))];
+ const duration=p.duration<1?'short':p.duration>=2.5?'long':'medium';
+ return [p.category,...types,duration];
+}
+const FAVORITES_KEY='sculta.audioStudio.favorites.v1';
+const libraryIds=new Set(AUDIO_PRESETS.map(p=>p.id));
+export function readAudioFavorites(storage){
+ try{
+  const raw=storage?.getItem(FAVORITES_KEY);
+  if(typeof raw!=='string'||raw.length>16000)return new Set();
+  const values=JSON.parse(raw);
+  return new Set(Array.isArray(values)?values.slice(0,AUDIO_PRESETS.length).filter(id=>libraryIds.has(id)):[]);
+ }catch{return new Set();}
+}
+export function writeAudioFavorites(storage,favorites){
+ const ids=[...favorites].filter(id=>libraryIds.has(id)).slice(0,AUDIO_PRESETS.length);
+ try{storage?.setItem(FAVORITES_KEY,JSON.stringify(ids));}catch{/* private mode or storage quota; in-session favorites survive */}
+}
+export function findAudioPresets({category='All',tag='All',query='',onlyFavorites=false,favorites=new Set()}={}){
+ const words=String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
+ return AUDIO_PRESETS.filter(p=>{
+  const tags=audioPresetTags(p), hay=`${p.id} ${p.name} ${tags.join(' ')}`.toLowerCase();
+  return (category==='All'||p.category===category)&&(tag==='All'||tags.includes(tag))&&(!onlyFavorites||favorites.has(p.id))&&words.every(word=>hay.includes(word));
+ });
+}
+export function nextGraphId(nodes){let n=1;while(nodes.some(x=>x.id===`n${n}`))n++;return `n${n}`;}
+export function graphAdd(graph,type) {
+ if(!Object.hasOwn(GRAPH_FIELDS,type))throw Error('Unknown audio node.');
+ const g=clone(graph??{version:1,nodes:[],edges:[],output:null}), id=nextGraphId(g.nodes), input=ports(type);
+ if(input&&g.output==null)throw Error('Add a sound source first.');
+ g.nodes.push({id,type,params:{}});
+ if(input){g.edges.push({from:g.output,to:id,input});g.output=id;}
+ else if(g.output==null)g.output=id;
+ return normalizeAudioGraph(g);
+}
+export function graphRemove(graph,id) {
+ const g=clone(graph), incoming=g.edges.find(e=>e.to===id);
+ g.nodes=g.nodes.filter(n=>n.id!==id);g.edges=g.edges.filter(e=>e.to!==id&&e.from!==id);
+ if(g.output===id)g.output=incoming?.from??g.nodes.find(n=>!ports(n.type))?.id??g.nodes[0]?.id;
+ if(!g.nodes.length)return null;
+ return normalizeAudioGraph(g);
+}
+export function selectionSamples(start,end,rate,length){
+ const a=clamp(Math.round(Math.min(start,end)*rate),0,length-1),b=clamp(Math.round(Math.max(start,end)*rate),a+1,length);
+ return {start:a,end:b};
+}
+
+export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onSave,onImport,onImportSample,getWaveform}){
+ const doc=root.ownerDocument,h=(tag,props,...c)=>make(doc,tag,props,...c);
+ let closed=false, token=0, pcm=null, rate=22050, selectedNode=null, viewStart=0, zoom=1, a=0,b=0, cursor=0, history=[], future=[];
+ let currentPage='waveform', query='', category='All', tag='All', onlyFavorites=false, analysisMode='waveform', analysisCache=null, committed=false,lastAudio=JSON.stringify(getAsset()?.audio??null);
+ const audio=()=>getAsset()?.audio??null;
+ let storage;try{storage=doc.defaultView?.localStorage;}catch{/* storage access denied */}
+ const favorites=readAudioFavorites(storage);
+ const status=h('p',{className:'vfxe-status',role:'status'});
+ const say=(s,bad=false)=>{status.textContent=s;status.classList.toggle('vfxe-bad-text',bad);};
+ const guard=fn=>async(...args)=>{try{await fn(...args);}catch(e){say(e.message,true);}};
+ const button=(text,fn,extra={})=>h('button',{type:'button',textContent:text,onclick:guard(fn),...extra});
+ const line=(label,control)=>h('label',{className:'vfxe-field'},h('span',{className:'vfxe-label',textContent:label}),control);
+ const select=(name,list,value,fn)=>{
+  const s=h('select',{'aria-label':name,onchange:guard(()=>fn(s.value))},...list.map(x=>h('option',{value:Array.isArray(x)?x[0]:x,textContent:Array.isArray(x)?x[1]:title(x)})));
+  s.value=String(value??'');return s;
+ };
+ const number=(name,value,min,max,fn,step='any')=>{
+  const n=h('input',{type:'number','aria-label':name,inputMode:'decimal',min:String(min),max:String(max),step:String(step),value:String(value??0),onchange:guard(()=>{if(!Number.isFinite(n.valueAsNumber))throw Error('Enter a number.');fn(clamp(n.valueAsNumber,min,max));})});
+  return n;
+ };
+ const commit=(next,label)=>{
+  const prior=clone(audio()), asset=getAsset();if(!asset)throw Error('Add or load an effect first.');
+  committed=true;try{setAsset({...asset,audio:normalizeAudioDocument(next)},label);}finally{committed=false;}lastAudio=JSON.stringify(audio());history.push(prior);if(history.length>32)history.shift();future=[];say(label);draw();void refreshWave();
+ };
+ const edit=(change,label)=>{const next=clone(audio()??createAudioDocument());change(next);commit(next,label);};
+ const travel=(from,to,label)=>{
+  if(!from.length)return;const next=from.at(-1),prior=clone(audio());
+  committed=true;try{setAsset({...getAsset(),audio:next},label);}finally{committed=false;}lastAudio=JSON.stringify(audio());from.pop();to.push(prior);say(label);draw();void refreshWave();
+ };
+ const tabs=h('div',{className:'vfx-aw-tabs vfxe-tabs',role:'group','aria-label':'Audio workspace pages'});
+ const body=h('div',{className:'vfx-aw-body'}), tools=h('div',{className:'vfxe-bar'});
+ const panel=h('section',{className:'vfxe vfx-aw','aria-label':'Audio workspace'},tabs,tools,status,body);
+ const undo=button('Undo audio edit',()=>travel(history,future,'Undo audio edit')),redo=button('Redo audio edit',()=>travel(future,history,'Redo audio edit'));
+ const create=button('New audio document',()=>commit(createAudioDocument(),'Create audio document'));
+ const preview=button('Play from cursor',()=>onPreview?.(audio(),{time:Math.min(cursor,Math.max(0,length()-1/rate))})),stop=button('Stop sound',()=>onStop?.()),save=button('Save WAV',()=>onSave?.(audio()));
+ const file=h('input',{type:'file',accept:'.wav,audio/wav','aria-label':'Import WAV',onchange:guard(async()=>{const f=file.files?.[0];if(!f)return;try{if(f.size>4*1024*1024)throw Error('WAV exceeds the import size limit.');const result=onImportSample?await onImportSample(f):await onImport(new Uint8Array(await f.arrayBuffer()),f.name);if(result)commit(result,'Import WAV');}finally{file.value='';}})});
+ tools.append(create,undo,redo,...(onPreview?[preview]:[]),...(onStop?[stop]:[]),...(onSave?[save]:[]),...((onImport||onImportSample)?[line('Import WAV',file)]:[]));
+ const pageNames=['waveform','library','graph','effects'];
+ for(const key of pageNames)tabs.append(button(title(key),()=>{currentPage=key;draw();},{'aria-pressed':'false'}));
+ const wave=h('canvas',{className:'vfx-aw-wave',width:512,height:128,role:'img','aria-label':'Audio waveform, selection and playhead'});
+ const analysis=h('canvas',{className:'vfx-aw-wave',width:512,height:160,role:'img','aria-label':'Audio frequency analysis'});
+ const frequencyNote=h('p',{className:'vfxe-note'});
+ const meter=h('p',{className:'vfxe-note',role:'status'});
+ function length(){return pcm?pcm.length/rate:audio()?.clip?.length/audio()?.clip?.sampleRate||0;}
+ function paint(){
+  const ctx=wave.getContext('2d');if(!ctx)return;
+  const W=wave.width,H=wave.height,duration=length(), span=duration/zoom;
+  ctx.fillStyle='#111b20';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#344850';ctx.beginPath();ctx.moveTo(0,H/2);ctx.lineTo(W,H/2);ctx.stroke();
+  if(!pcm||!duration)return;
+  const start=clamp(Math.floor(viewStart*rate),0,pcm.length-1),end=clamp(Math.ceil((viewStart+span)*rate),start+1,pcm.length);
+  const peaks=waveformPeaks(pcm.subarray(start,end),Math.min(W,end-start)),N=peaks.length/2;
+  if(a!==b){ctx.fillStyle='#49d3a834';ctx.fillRect((Math.min(a,b)-viewStart)/span*W,0,Math.abs(b-a)/span*W,H);}
+  ctx.strokeStyle='#73e1c4';ctx.beginPath();
+  for(let i=0;i<N;i++){const x=(i+.5)/N*W;ctx.moveTo(x,H/2-clamp(peaks[2*i+1],-1,1)*H*.45);ctx.lineTo(x,H/2-clamp(peaks[2*i],-1,1)*H*.45);}
+  ctx.stroke();ctx.strokeStyle='#f3ba70';ctx.beginPath();const x=(cursor-viewStart)/span*W;ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();
+ }
+ function paintAnalysis(){
+  if(!pcm||analysisMode==='waveform')return;
+  const ctx=analysis.getContext('2d');if(!ctx)return;
+  const W=analysis.width,H=analysis.height,N=512;
+  ctx.fillStyle='#111b20';ctx.fillRect(0,0,W,H);
+  const at=clamp(Math.round(cursor*rate),0,pcm.length-1);
+  const key=[analysisMode,analysisMode==='spectrum'?at:0].join(':');
+  if(analysisCache?.key!==key){
+   const data=analysisMode==='spectrum'?spectrum(pcm,rate,{fftSize:N,offset:at}):spectrogram(pcm,rate,{fftSize:N,hop:N/2});
+   analysisCache={key,data};
+  }
+  const data=analysisCache.data,db=x=>clamp((20*Math.log10(Math.max(1e-7,x))+70)/70,0,1);
+  if(analysisMode==='spectrum'){
+   ctx.strokeStyle='#73e1c4';ctx.beginPath();let peak=0;
+   for(let i=0;i<data.magnitudes.length;i++){
+    const x=i/(data.magnitudes.length-1)*W,y=(1-db(data.magnitudes[i]))*H;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    if(data.magnitudes[i]>data.magnitudes[peak])peak=i;
+   }
+   ctx.stroke();frequencyNote.textContent=`Spectrum at ${seconds(cursor)} s · 0–${Math.round(rate/2)} Hz · peak ${Math.round(peak*data.binHz)} Hz · -70 to 0 dB`;
+  }else{
+   // Bounded display raster; the analysis module independently limits bins.
+   const raster=ctx.createImageData(W,H);
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const frame=Math.min(data.frames-1,Math.floor(x/W*data.frames)),bin=Math.min(data.bins-1,Math.floor((1-y/H)*(data.bins-1))),v=db(data.magnitudes[frame*data.bins+bin]),i=4*(y*W+x);
+    raster.data[i]=Math.round(15+220*v*v);raster.data[i+1]=Math.round(26+195*v);raster.data[i+2]=Math.round(30+125*Math.sqrt(v));raster.data[i+3]=255;
+   }
+   ctx.putImageData(raster,0,0);frequencyNote.textContent=`Spectrogram · time 0–${seconds(length())} s left to right · 0–${Math.round(rate/2)} Hz bottom to top · -70 to 0 dB`;
+  }
+ }
+ function syncPosition(){
+  const d=length();cursor=clamp(cursor,0,d);a=clamp(a,0,d);b=clamp(b,0,d);viewStart=clamp(viewStart,0,Math.max(0,d-d/zoom));
+ }
+ let gesture=null;
+ const point=e=>{const box=wave.getBoundingClientRect();return clamp(viewStart+(e.clientX-box.left)/box.width*length()/zoom,0,length());};
+ wave.addEventListener('pointerdown',e=>{if(gesture||!pcm)return;gesture={id:e.pointerId,a,b,cursor};wave.setPointerCapture(e.pointerId);cursor=a=b=point(e);paint();});
+ wave.addEventListener('pointermove',e=>{if(gesture?.id!==e.pointerId)return;b=point(e);cursor=b;paint();});
+ const finish=(e,cancelled=false)=>{if(!gesture||gesture.id!==e.pointerId)return;if(cancelled){({a,b,cursor}=gesture);}gesture=null;paint();draw();};
+ wave.addEventListener('pointerup',e=>finish(e));
+ const pause=()=>{if(gesture)finish({pointerId:gesture.id},true);};
+ doc.defaultView?.addEventListener?.('sculta-native-pause',pause);
+ wave.addEventListener('pointercancel',e=>finish(e,true));wave.addEventListener('lostpointercapture',e=>finish(e,true));
+ async function refreshWave(){
+  const id=++token, source=audio();pcm=null;analysisCache=null;
+  if(!source||!getWaveform){paint();return;}
+  try{
+   const out=await getWaveform(source);if(closed||id!==token)return;
+   pcm=out.samples;rate=out.sampleRate;syncPosition();const m=measureAudio(pcm);
+   meter.textContent=`${seconds(length())} s · ${rate} Hz · Peak ${m.peak.toFixed(3)} · RMS ${m.rms.toFixed(3)} · Clipped ${m.clipped}`;
+   if(currentPage==='waveform'&&!gesture)draw();
+  }catch(e){if(id===token&&!closed){meter.textContent='Waveform unavailable: '+e.message;paint();}}
+ }
+ function wavePage(){
+  const duration=length();
+  const changeZoom=by=>{zoom=clamp(zoom*by,1,64);viewStart=cursor-duration/zoom/2;syncPosition();draw();};
+  const choose=button('Select all',()=>{a=0;b=length();draw();});
+  const controls=h('div',{className:'vfxe-bar'},button('Zoom in',()=>changeZoom(2)),button('Zoom out',()=>changeZoom(.5)),choose);
+  const view=h('input',{type:'range',min:0,max:Math.max(0,duration-duration/zoom),step:.001,value:viewStart,'aria-label':'Waveform position',oninput:()=>{viewStart=Number(view.value);paint();}});
+  const fields=h('div',{},line('Playhead (s)',number('Playhead (s)',seconds(cursor),0,duration,v=>{cursor=v;draw();})),line('Selection start (s)',number('Selection start (s)',seconds(a),0,duration,v=>{a=v;draw();})),line('Selection end (s)',number('Selection end (s)',seconds(b),0,duration,v=>{b=v;draw();})),line('Visible time',view));
+  const clip=audio()?.mode==='sample'?audio()?.clip:null;
+  const operation=(op,label)=>edit(d=>{if(!d.clip)throw Error('Import a WAV clip first.');d.clip=editClip(d.clip,op);},label);
+  const actions=h('div',{className:'vfxe-bar'});
+  if(clip){
+   const selected=()=>selectionSamples(a,b,clip.sampleRate,clip.length);
+   actions.append(button('Trim to selection',()=>{if(a===b)throw Error('Choose a non-empty selection.');operation({type:'trim',...selected()},'Trim clip');}),button('Reverse',()=>operation({type:'reverse'},'Reverse clip')),button('Normalize',()=>operation({type:'normalize',peak:.95},'Normalize clip')),button('Fade selection length',()=>{const n=selected();operation({type:'fade',in:n.end-n.start,out:n.end-n.start},'Fade clip');}),button('Keep left of cursor',()=>operation({type:'trim',start:0,end:clamp(Math.round(cursor*clip.sampleRate),1,clip.length)},'Split: keep left')),button('Keep right of cursor',()=>operation({type:'trim',start:clamp(Math.round(cursor*clip.sampleRate),0,clip.length-1),end:clip.length},'Split: keep right')));
+   let gain=1;actions.append(line('Clip gain',number('Clip gain',gain,0,16,v=>{gain=v;})),button('Apply gain',()=>operation({type:'gain',gain},'Apply clip gain')));
+  } else actions.append(h('p',{className:'vfxe-note',textContent:'Import a WAV to enable non-destructive trim, split, fade, gain and reverse.'}));
+  const analysisSelect=line('Audio analysis',select('Audio analysis',[['waveform','Waveform'],['spectrum','Spectrum'],['spectrogram','Spectrogram']],analysisMode,v=>{analysisMode=v;draw();}));
+  const box=h('div',{},wave,meter,analysisSelect,...(analysisMode==='waveform'?[]:[analysis,frequencyNote]),controls,fields,actions);
+  setTimeout(()=>{if(!closed){paint();paintAnalysis();}},0);return box;
+ }
+ function graphPage(){
+  const g=audio()?.graph,n=g?.nodes.find(n=>n.id===selectedNode)??g?.nodes[0];
+  selectedNode=n?.id??null;let kind='oscillator';
+  const out=h('div',{className:'vfx-aw-stack'},line('Graph duration (s)',number('Graph duration (s)',audio().duration,.01,10,v=>edit(d=>{d.duration=v;d.mode='graph';},'Graph duration'))),line('Node type',select('Node type',AUDIO_NODE_TYPES,kind,v=>{kind=v;})),button('Add audio node',()=>edit(d=>{d.graph=graphAdd(d.graph,kind);selectedNode=d.graph.nodes.at(-1).id;d.mode='graph';},'Add audio node')));
+  if(!g)return out;
+  out.append(line('Selected node',select('Selected node',g.nodes.map(x=>[x.id,`${x.id}: ${title(x.type)}`]),selectedNode,v=>{selectedNode=v;draw();})));
+  const nodeEdit=(fn,label)=>edit(d=>fn(d.graph,d.graph.nodes.find(x=>x.id===selectedNode)),label);
+  out.append(button('Use selected node as output',()=>nodeEdit((g,n)=>{g.output=n.id;},'Set audio graph output')),button('Delete selected node',()=>edit(d=>{d.graph=graphRemove(d.graph,selectedNode);if(!d.graph){if(d.preset)d.mode='preset';else if(d.sample)d.mode='sample';else d.graph=graphAdd(null,'oscillator');}},'Delete audio node')));
+  for(const [key,lo,hi] of GRAPH_FIELDS[n.type]){
+   const set=v=>nodeEdit((_,n)=>{n.params[key]=v;},'Edit '+key);
+   if(Array.isArray(lo))out.append(line(title(key),select(title(key),lo,n.params[key],set)));
+   else if(lo==='harmonics'){
+    const input=h('input',{type:'text',value:(n.params[key]??[1]).join(','),'aria-label':'Harmonics',onchange:guard(()=>{const values=input.value.split(',').map(Number);if(values.some(x=>!Number.isFinite(x)))throw Error('Enter numeric harmonics.');set(values);})});out.append(line('Harmonics',input));
+   } else out.append(line(title(key),number(title(key),n.params[key],lo,hi,set)));
+  }
+  if(ports(n.type)){
+   let from='',input=ports(n.type);
+   out.append(line('Input port',select('Input port',audioPorts(n.type),input,v=>{input=v;})),line('Wire from',select('Wire from',[['','Choose a node'],...g.nodes.filter(x=>x.id!==n.id).map(x=>[x.id,x.id+': '+title(x.type)])],from,v=>{from=v;})),
+    button('Connect nodes',()=>{if(!from)throw Error('Choose a source node.');nodeEdit((g,n)=>{if(n.type!=='mix')g.edges=g.edges.filter(e=>e.to!==n.id||e.input!==input);g.edges.push({from,to:n.id,input});},'Connect audio nodes');}));
+  }
+  for(const edge of g.edges)out.append(button(`Disconnect ${edge.from} → ${edge.to} ${edge.input}`,()=>edit(d=>{d.graph.edges=d.graph.edges.filter(e=>!(e.from===edge.from&&e.to===edge.to&&e.input===edge.input));},'Disconnect audio nodes')));
+  out.append(h('p',{className:'vfxe-note',textContent:'Output: '+g.output+' · '+g.edges.length+' connections'}));return out;
+ }
+ function effectsPage(){
+  let kind='gain';const out=h('div',{className:'vfx-aw-stack'},line('Effect type',select('Effect type',Object.keys(FX_FIELDS),kind,v=>{kind=v;})),button('Add effect',()=>edit(d=>{d.effects=normalizeAudioEffects([...d.effects,{type:kind}]);},'Add audio effect')));
+  (audio()?.effects??[]).forEach((fx,i)=>{
+   const change=(fn,label)=>edit(d=>fn(d.effects,i),label), row=h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:`${i+1}. ${title(fx.type)}`}));
+   for(const [key,lo,hi] of FX_FIELDS[fx.type]??[]){
+    const label=`${title(fx.type)} ${i+1} ${key}`, set=v=>change((a,i)=>{a[i][key]=v;},'Edit audio '+key);
+    row.append(line(title(key),Array.isArray(lo)?select(label,lo,fx[key],set):number(label,fx[key],lo,hi,set)));
+   }
+   const enabled=h('input',{type:'checkbox',checked:fx.enabled!==false,'aria-label':`Enable effect ${i+1}`,onchange:guard(()=>change((a,i)=>{a[i].enabled=enabled.checked;},'Toggle audio effect'))});
+   row.append(line('Enabled',enabled));
+   if(fx.type==='gain'){
+    row.append(button('Add gain automation point',()=>change((a,i)=>{const pts=a[i].automation??[];const time=pts.length?pts.at(-1).time+.1:0;if(time>10)throw Error('Automation reaches the 10 s limit.');a[i].automation=[...pts,{time,value:0}];},'Add gain automation point')));
+    (fx.automation??[]).forEach((pt,k)=>{
+     row.append(h('div',{className:'vfxe-bar'},number(`Automation ${k+1} time`,pt.time,k?(fx.automation[k-1].time+.001):0,k+1<fx.automation.length?fx.automation[k+1].time-.001:10,v=>change((a,i)=>{a[i].automation[k].time=v;},'Edit automation time')),number(`Automation ${k+1} dB`,pt.value,-60,24,v=>change((a,i)=>{a[i].automation[k].value=v;},'Edit automation gain')),button('Remove point',()=>change((a,i)=>a[i].automation.splice(k,1),'Remove automation point'))));
+    });
+   }
+   row.append(h('div',{className:'vfxe-bar'},button('Move up',()=>change((a,i)=>{[a[i-1],a[i]]=[a[i],a[i-1]];},'Reorder effects'),{disabled:i===0}),button('Move down',()=>change((a,i)=>{[a[i+1],a[i]]=[a[i],a[i+1]];},'Reorder effects'),{disabled:i===audio().effects.length-1}),button('Remove effect',()=>change((a,i)=>a.splice(i,1),'Remove audio effect'))));
+   out.append(row);
+  });return out;
+ }
+ function libraryPage(){
+  const preset=audio()?.preset, cats=['All',...new Set(AUDIO_PRESETS.map(p=>p.category))];
+  const search=h('input',{type:'search','aria-label':'Find a sound',placeholder:'Search sounds',value:query,oninput:()=>{query=search.value;fill();}});
+  const results=h('div',{className:'vfx-aw-library'});
+  const tags=['All',...new Set(AUDIO_PRESETS.flatMap(audioPresetTags))].sort((a,b)=>a==='All'?-1:b==='All'?1:a.localeCompare(b));
+  const fill=()=>{
+   const found=findAudioPresets({category,tag,query,onlyFavorites,favorites});
+   results.replaceChildren(...found.map(p=>{
+    const favorite=button(favorites.has(p.id)?'★':'☆',()=>{
+     if(favorites.has(p.id))favorites.delete(p.id);else favorites.add(p.id);
+     writeAudioFavorites(storage,favorites);fill();
+    },{'aria-label':`Favorite ${p.name}`,'aria-pressed':String(favorites.has(p.id))});
+    return h('div',{className:'vfx-aw-preset'},button(p.name,()=>edit(d=>{d.preset=getAudioPreset(p.id);d.mode='preset';},'Load '+p.name),{'aria-pressed':String(p.id===preset?.id)}),favorite,
+     h('small',{className:'vfxe-note',textContent:audioPresetTags(p).join(' · ')}));
+   }));
+   count.textContent=`${found.length} sounds`;
+  };
+  const count=h('p',{className:'vfxe-note',role:'status'});
+  const only=h('input',{type:'checkbox','aria-label':'Favorites only',checked:onlyFavorites,onchange:()=>{onlyFavorites=only.checked;fill();}});
+  const out=h('div',{className:'vfx-aw-stack'},line('Category',select('Sound category',cats,category,v=>{category=v;fill();})),
+   line('Tag',select('Sound tag',tags,tag,v=>{tag=v;fill();})),line('Favorites only',only),search,count,
+   h('p',{className:'vfxe-note',textContent:'Source: original Sculta procedural sound recipes. No external recordings or sample libraries.'}),results);
+  fill();
+  if(!preset)return out;
+  const recipe=h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:preset.name+' recipe'}),h('p',{className:'vfxe-note',textContent:libraryIds.has(preset.id)?'Recipe source: original Sculta, editable copy.':'Recipe source: project-authored or imported; external origin not verified.'}));
+  const change=(fn,label)=>edit(d=>{fn(d.preset);d.mode='preset';},label);
+  recipe.append(line('Duration (s)',number('Recipe duration (s)',preset.duration,.05,4,v=>change(p=>{p.duration=v;},'Edit recipe duration'))));
+  const common=[['gain',0,2],['attack',.001,4],['decay',.001,8],['start',0,4]];
+  const extra={noise:[['low',0,8000],['high',0,8000],['mod',0,60]],tone:[['from',0,8000],['to',0,8000],['mod',0,60]],modal:[],grains:[['count',1,160],['low',0,8000],['high',0,8000],['length',.005,.6],['spread',0,4],['tonal',0,1]]};
+  preset.layers.forEach((layer,i)=>{
+   const card=h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:`${i+1}. ${title(layer.type)} layer`}));
+   for(const [key,lo,hi] of [...common,...extra[layer.type]])if(key in layer){
+    const label=`Layer ${i+1} ${key}`, set=v=>change(p=>{p.layers[i][key]=key==='count'?Math.round(v):v;},'Edit recipe '+key);
+    card.append(line(title(key),number(label,layer[key],lo,hi,set)));
+   }
+   if(layer.type==='modal'){
+    const input=h('input',{type:'text','aria-label':`Layer ${i+1} frequencies`,value:layer.freqs.join(','),onchange:guard(()=>change(p=>{p.layers[i].freqs=input.value.split(',').map(Number);},'Edit modal frequencies'))});
+    card.append(line('Frequencies (Hz)',input));
+   }
+   recipe.append(card);
+  });
+  out.append(recipe);return out;
+ }
+ function draw(){
+  if(closed)return;
+  const exists=!!audio();create.hidden=exists;undo.disabled=!history.length;redo.disabled=!future.length;preview.disabled=save.disabled=!exists;
+  [...tabs.children].forEach((tab,i)=>tab.setAttribute('aria-pressed',String(pageNames[i]===currentPage)));
+  const focus=body.contains(doc.activeElement)?doc.activeElement?.getAttribute('aria-label'):null;
+  const d=audio();const mode=exists?line('Source mode',select('Source mode',[...(d.preset?[['preset','Preset']]:[]),...(d.graph?[['graph','Graph']]:[]),...(d.sample?[['sample','WAV sample']]:[])],d.mode,v=>edit(doc=>{doc.mode=v;},'Change source mode'))):null;
+  body.replaceChildren(...(mode?[mode]:[]),exists?({waveform:wavePage,graph:graphPage,effects:effectsPage,library:libraryPage}[currentPage])():h('p',{className:'vfxe-note',textContent:'Create a sound document or import a WAV to start.'}));
+  if(focus)[...body.querySelectorAll('[aria-label]')].find(el=>el.getAttribute('aria-label')===focus)?.focus({preventScroll:true});
+ }
+ root.append(panel);draw();void refreshWave();
+ return {refresh(){if(committed)return;const next=JSON.stringify(audio());if(next===lastAudio)return;lastAudio=next;history=[];future=[];draw();void refreshWave();},dispose(){closed=true;token++;doc.defaultView?.removeEventListener?.('sculta-native-pause',pause);onStop?.();panel.remove();}};
+}

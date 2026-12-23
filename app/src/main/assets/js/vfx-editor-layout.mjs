@@ -6,6 +6,7 @@ import { TEXTURE_TYPES, FLIPBOOK_MODES, normalizeMaterial } from './vfx-material
 import { normalizeCollider } from './vfx-collide.mjs';
 import { isAnimatable, removeKey } from './vfx-timeline.mjs';
 import { describeNode, describeType, getIn, setIn, paramDefault, removeForce, setColliderType, setVolumeKind, aimTrack, addKey, parameterList, setParameter } from './vfx-editor-state.mjs';
+import { SFX_IDS } from './vfx-sfx.mjs';
 import { FIELD_PATTERNS, createField } from './vfx-sim-fields.mjs';
 
 const DEG = 180 / Math.PI;
@@ -362,5 +363,21 @@ export function parameterLayout(asset, id, { emitter } = {}) {
     ...(p.type === 'float' ? [field('number', 'min', 'Least', { min: -1e6, max: p.max }), field('number', 'max', 'Most', { min: p.min, max: 1e6 })] : []),
     { kind: 'note', label: p.emitters ? `Read by the nodes of ${[...p.emitters].join(', ')}.` : 'No node reads this yet.' },
     ...(emitter && !p.emitters?.has(emitter.name) ? [{ kind: 'button', label: `Add its node to ${emitter.name}`, act: 'place' }] : [])
+  ] }];
+}
+
+
+// A sound cue plays once at its effect-clock time, on each loop when enabled.
+export function soundLayout(asset, id) {
+  const i = (asset.sfx ?? []).findIndex(c => c.id === id);
+  if (i < 0) return [];
+  const path = key => ['sfx', i, key];
+  return [{ key: 'sound', title: 'Sound cue', fields: [
+    { kind: 'select', path: path('sound'), label: 'Sound', options: names(SFX_IDS) },
+    { kind: 'number', path: path('time'), label: 'Cue time (s)', min: 0, max: Math.max(0, asset.duration - .001) },
+    { kind: 'number', path: path('gain'), label: 'Gain', min: 0, max: 1 },
+    { kind: 'number', path: path('pitch'), label: 'Pitch', min: .5, max: 2 },
+    { kind: 'check', path: path('enabled'), label: 'Enabled' },
+    { kind: 'note', label: 'Time is relative to the effect, in seconds. A gain of 0 is silent; pitch 1 is the original sound.' }
   ] }];
 }

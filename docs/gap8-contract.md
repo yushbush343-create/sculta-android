@@ -35,3 +35,6 @@ technique was used; say if independently implemented; no third-party code copied
 - production (`vfx-timeline.mjs`, `vfx-quality.mjs`, `vfx-roblox.mjs`): keyframes, triggers, scrub via sim.seek, animation event sync;
   Low/Medium/High/Custom profiles and frame-time governor (see `budget-core.mjs`); Roblox ParticleEmitter/Beam/Trail mapping + Luau script and fidelity report.
 - lead: `vfx-host.mjs`, app/index/MCP/project wiring, `docs/gap8.md`, `docs/gap8-sources.md`.
+
+### Optional sound cues (SFX extension)
+Canonical effect object `sfx` defaults to an empty array. Up to 32 unique IDs, each with a known procedural sound ID, `time` in [0, duration), `gain` in [0, 1], `pitch` in [.5, 2], and boolean `enabled`. The list round-trips with the effect; audio bytes are generated locally, never embedded in project JSON. Actual live timeline steps emit rounded 60Hz cue crossings (half-open absolute frame intervals); seeks/replays/thumbnail bakes are silent. Editor opts into sound through a gesture; pause, seek, reset, preview close, native pause and context loss stop current voices. Roblox packages contain original WAVs and blank upload-ID slots, not published audio resources. See docs/gap8.md for limitations and verification.

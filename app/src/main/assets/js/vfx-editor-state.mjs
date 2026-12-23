@@ -236,6 +236,15 @@ export function mergePreset(asset, preset) {
     render: { ...e.render, material: maps.materials.get(e.render.material) ?? e.render.material }
   });
   out.volumes = out.volumes.map((v, i) => i < asset.volumes.length || !v.links ? v : { ...v, links: v.links.map(l => ({ ...l, emitter: maps.emitters.get(l.emitter) ?? l.emitter })) });
+  // Keep sound beats at their authored seconds (emitter delays are not rescaled).
+  // Extend the effect only when necessary to accommodate a later incoming cue.
+  if (p.sfx.some(c => c.time >= out.duration)) out.duration = p.duration;
+  const soundIds = new Set((asset.sfx ?? []).map(c => c.id));
+  out.sfx = [...(asset.sfx ?? []), ...p.sfx.map(c => {
+    const id = soundIds.has(c.id) ? freeId('sound', [...soundIds, ...p.sfx.map(x => x.id)]) : c.id;
+    soundIds.add(id);
+    return { ...c, id };
+  })];
   return { id: out.emitters[asset.emitters.length]?.id, asset: out };
 }
 
