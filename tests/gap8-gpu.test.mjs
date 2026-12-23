@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPool, normalizeAsset } from '../app/src/main/assets/js/vfx-contract.mjs';
+import { detectCapabilities, unsupportedFeature, createBackend, AUTO_MIN_PARTICLES } from '../app/src/main/assets/js/vfx-gpu.mjs';
+import { STATE_LAYOUT, PROBE } from '../app/src/main/assets/js/vfx-gpu-sim.mjs';
+import { fakeGl } from './gap8-gpu-fake-gl.mjs';
+
+const effect = (e = {}, a = {}) => ({ id: 'fx', ...a, emitters: [{ id: 'a', max: 5000, ...e }] });
+const cpuFactory = () => {
+  const log = [];
+  const createSimulation = (asset, options) => {
+    let time = 0;
+    log.push(['create', options]);
+    return { get time() { return time; }, step(dt) { time += dt; return 1; }, seek(t) { log.push(['seek', t]); time = t; }, reset() { time = 0; },
+      emitters: asset.emitters.map(def => ({ def, pool: createPool(4), setTransform: (...t) => log.push(['transform', ...t]) })),
+      setTransform: (...t) => log.push(['root', ...t]), drainEvents: () => [{ type: 'birth' }], trigger: (...t) => { log.push(['trigger', ...t]); return 7; },
+      stats: () => ({ live: 1 }), dispose() { log.push(['dispose']); } };
+  };
+  return { log, createSimulation };
+};
+const make = (asset, gl, options = {}) => { const c = cpuFactory(); return { ...c, sim: createBackend(asset, { gl, createSimulation: c.createSimulation, preferred: 'gpu', ...options }) }; };
+const count = (gl, name) => gl.calls.filter(c => c[0] === name).length;
+
+test('capabilities report why the GPU cannot be used', () => {
+  assert.equal(detectCapabilities(fakeGl()).supported, true);
+  assert.match(detectCapabilities(null).reason, /WebGL2/);
+  assert.match(detectCapabilities({ getParameter() {} }).reason, /WebGL2/);
+  const lost = fakeGl(); lost.lose();
+  assert.match(detectCapabilities(lost).reason, /lost/);
+  assert.match(detectCapabilities(fakeGl({ parameters: { MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: 8 } })).reason, /components/);
+  assert.match(detectCapabilities(fakeGl({ compiles: false })).reason, /bad shader/);
+  assert.match(detectCapabilities(fakeGl({ links: false })).reason, /bad link/);
+  assert.match(detectCapabilities(fakeGl({ probe: PROBE.expected.map(x => x ^ 1) })).reason, /wrong/);
+  assert.equal(detectCapabilities(fakeGl({ parameters: { RENDERER: 'Google SwiftShader' } })).software, true);
+});
+test('the probe puts back the GL state it changed and deletes its objects', () => {
+  const gl = fakeGl(), before = {};
+  gl.useProgram(before);
+  detectCapabilities(gl);
+  assert.equal(gl.getParameter(gl.CURRENT_PROGRAM), before);
+  for (const kind of ['Program', 'Buffer', 'VertexArray', 'TransformFeedback', 'Shader']) assert.equal(count(gl, 'create' + kind), count(gl, 'delete' + kind), kind);
+});
+test('features outside the GPU path are named', () => {
+  const tri = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+  const cases = [[{ collision: { enabled: true } }, /collision/], [{ interaction: { enabled: true } }, /interaction/], [{ graph: { version: 1 } }, /graph/],
+    [{ forces: [{ type: 'field' }] }, /field/], [{ shape: { type: 'mesh', points: tri } }, /triangles/]];
+  for (const [e, message] of cases) {
+    assert.match(unsupportedFeature(normalizeAsset(effect(e))), message);
+    const { sim } = make(effect(e), fakeGl());
+    assert.equal(sim.kind, 'cpu'); assert.match(sim.reason, message);
+  }
+  const linked = normalizeAsset({ emitters: [{ id: 'a', links: [{ on: 'death', emitter: 'b' }] }, { id: 'b' }] });
+  assert.match(unsupportedFeature(linked), /linked/);
+  for (const type of ['gravity', 'drag', 'wind', 'turbulence', 'vortex', 'attract', 'noise']) assert.equal(unsupportedFeature(normalizeAsset(effect({ forces: [{ type }] }))), null);
+});
+test('selection states its reason', () => {
+  const pick = (asset, options, gl = fakeGl()) => { const { sim } = make(asset, gl, options); return [sim.kind, sim.reason]; };
+  assert.deepEqual(pick(effect(), { preferred: 'cpu' }), ['cpu', 'CPU was requested.']);
+  assert.equal(pick(effect(), { preferred: undefined })[0], 'gpu');
+  assert.match(pick(effect({ max: AUTO_MIN_PARTICLES - 1 }), { preferred: 'auto' }).join(), /cpu.*small/i);
+  assert.equal(pick(effect({ max: 10 }), { preferred: 'gpu' })[0], 'gpu');
+  assert.match(pick(effect(), { preferred: 'auto' }, fakeGl({ parameters: { RENDERER: 'llvmpipe' } })).join(), /cpu.*software/i);
+  assert.match(pick(effect(), {}, null).join(), /cpu.*WebGL2/);
+  assert.match(pick(effect(), {}, fakeGl({ error: 1285 })).join(), /cpu.*GL error 1285/);
+  assert.throws(() => pick(effect(), { preferred: 'webgpu' }), /preferred/);
+});
+test('one transform feedback pass runs per fixed step, bounded by maxSubsteps', () => {
+  const gl = fakeGl(), { sim } = make(effect({ spawn: { rate: 600 } }), gl, { maxSubsteps: 4 });
+  const base = count(gl, 'drawArrays');
+  assert.equal(sim.step(1 / 60), 1);
+  assert.equal(count(gl, 'drawArrays') - base, 1);
+  assert.equal(sim.step(5), 4);
+  assert.equal(count(gl, 'drawArrays') - base, 5);
+  assert.equal(sim.stats().live, 50);
+  assert.equal(gl.calls.findLast(c => c[0] === 'drawArrays')[3], 50, 'only used slots are drawn');
+  assert.throws(() => sim.step(NaN), RangeError);
+});
+test('spawning respects the emitter and shared limits, and slots are reused after expiry', () => {
+  const gl = fakeGl(), { sim } = make(effect({ max: 100, init: { lifetime: [.1, .1] }, spawn: { rate: 0, bursts: [{ time: 0, count: 80 }] }, duration: .2 }), gl);
+  sim.step(1 / 60);
+  assert.equal(sim.trigger('a', 50), 20);
+  assert.equal(sim.stats().dropped, 30);
+  sim.seek(10);
+  assert.ok(gl.calls.findLast(c => c[0] === 'drawArrays')[3] <= 100);
+  const capped = make(effect(), fakeGl(), { budget: 10 }).sim;
+  assert.equal(capped.trigger('a', 50), 10);
+  assert.throws(() => capped.trigger('zz', 1), RangeError);
+  assert.throws(() => capped.trigger('a', 0), RangeError);
+});
+test('an idle emitter costs no passes and the pool is read back only on demand', () => {
+  const gl = fakeGl(), { sim } = make(effect({ loop: false, duration: .05, init: { lifetime: [.05, .05] }, spawn: { rate: 0, bursts: [{ time: 0, count: 3 }] } }, { loop: false }), gl);
+  for (let i = 0; i < 30; i++) sim.step(1 / 60);
+  assert.equal(sim.stats().live, 0);
+  const draws = count(gl, 'drawArrays'), reads = count(gl, 'getBufferSubData');
+  sim.step(1 / 60);
+  assert.equal(count(gl, 'drawArrays'), draws);
+  assert.equal(reads, 1, 'only the probe read anything');
+});
+test('the pool is unpacked densely from GPU state', () => {
+  const gl = fakeGl(), { sim } = make(effect({ spawn: { rate: 180 }, init: { color: [2, 1, .5], alpha: .25 } }), gl);
+  sim.step(1 / 60);
+  const words = STATE_LAYOUT.stride / 4;
+  gl.onRead = out => {
+    const f = new Float32Array(out.buffer), u = new Uint32Array(out.buffer);
+    for (const [slot, life] of [[0, 1], [1, 0], [2, 1]]) { const o = slot * words; f[o] = slot + 10; f[o + 7] = life; u[o + 14] = slot + 1; }
+  };
+  const { pool } = sim.emitters[0];
+  assert.equal(pool.count, 2, 'slot 1 has expired');
+  assert.deepEqual([...pool.position.subarray(0, 6)], [10, 0, 0, 12, 0, 0]);
+  assert.deepEqual([...pool.id.subarray(0, 2)], [0, 2]);
+  assert.deepEqual([...pool.color.subarray(4, 8)], [2, 1, .5, .25]);
+  const reads = count(gl, 'getBufferSubData');
+  assert.equal(pool.count, 2);
+  assert.equal(count(gl, 'getBufferSubData'), reads, 'unchanged state is not read twice');
+  assert.throws(() => pool.spawn(), TypeError);
+});
+test('a long seek only simulates the last lifetime on the GPU', () => {
+  const gl = fakeGl(), { sim } = make(effect({ init: { lifetime: [.5, 1] } }), gl);
+  const base = count(gl, 'drawArrays');
+  sim.seek(100);
+  assert.equal(Math.round(sim.time), 100);
+  assert.ok(count(gl, 'drawArrays') - base < 70);
+  assert.throws(() => sim.seek(-1), RangeError);
+});
+for (const event of [true, false]) test(`context loss ${event ? 'by event' : 'found while stepping'} continues on the CPU`, () => {
+  const gl = fakeGl(), { sim, log } = make(effect(), gl, { collide: 'c' });
+  sim.setTransform([1, 0, 0], [0, 0, 0]);
+  sim.emitters[0].setTransform([0, 2, 0], [0, 0, 0]);
+  const view = sim.emitters[0], stale = view.pool;
+  for (let i = 0; i < 30; i++) sim.step(1 / 60);
+  gl.lose(event);
+  assert.equal(stale.count, 0);
+  sim.step(1 / 60);
+  assert.equal(sim.kind, 'cpu'); assert.match(sim.reason, /context was lost/i);
+  assert.ok(Math.abs(sim.time - 31 / 60) < 1e-9);
+  assert.deepEqual(log.map(l => l[0]), ['create', 'root', 'transform', 'seek']);
+  assert.equal(log[0][1].collide, 'c', 'simulation options reach the CPU');
+  assert.equal(sim.emitters[0], view); assert.notEqual(view.pool, stale); assert.equal(view.gpu, null);
+  assert.deepEqual(sim.drainEvents(), [{ type: 'birth' }]);
+  assert.equal(sim.trigger('a', 1), 7);
+  sim.dispose(); assert.deepEqual(log.at(-1), ['dispose']);
+  assert.deepEqual(gl.handlers, {});
+});
+test('context loss late in a loop catches up in bounded time without a jump in the clock', () => {
+  const gl = fakeGl(), { sim, log } = make(effect({ init: { lifetime: [1, 1] } }, { duration: 4 }), gl);
+  sim.seek(1000); gl.lose();
+  assert.equal(sim.kind, 'cpu');
+  assert.ok(Math.abs(sim.time - 1000) < 1e-6);
+  const at = log.find(l => l[0] === 'seek')[1];
+  assert.ok(at < 20 && Math.abs((1000 - at) / 4 - Math.round((1000 - at) / 4)) < 1e-6, `seek ${at}`);
+  sim.seek(2); assert.equal(sim.time, 2);
+});
+test('dispose frees every GPU object', () => {
+  const gl = fakeGl(), { sim } = make(effect(), gl);
+  sim.step(1 / 60); sim.dispose();
+  for (const kind of ['Program', 'Buffer', 'VertexArray', 'TransformFeedback', 'Shader']) assert.equal(count(gl, 'create' + kind), count(gl, 'delete' + kind), kind);
+  assert.throws(() => sim.step(1 / 60), /disposed/);
+  sim.dispose();
+});
