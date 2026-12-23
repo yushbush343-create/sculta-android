@@ -10,6 +10,7 @@ import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindClipGraph} from './clip-graph-editor.mjs';
 import {installMotionStudio} from './motion-studio.mjs';
+import {installProceduralPanel} from './procedural-editor.mjs';
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
@@ -2112,6 +2113,7 @@ bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindClipGraph(()=>viewport,scheduleCheckpoint);
 const motionStudio=installMotionStudio({root:el('clip-graph'),getView:()=>viewport,save:scheduleCheckpoint});
+installProceduralPanel({view:()=>viewport,save:scheduleCheckpoint});
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{

@@ -846,3 +846,7 @@ body.focus-view { overflow:hidden; }
 #clip-graph button[aria-pressed=true] { border:2px solid #63dcbc; color:#63dcbc; }
 .graph-stage button[aria-pressed=true] { border:2px solid #63dcbc; color:#63dcbc; }
 #clip-graph canvas { display:block; width:100%; background:#10191c; }
+#procedural-panel { margin-block:10px; min-width:0; }
+#procedural-panel summary { padding:12px 0; color:var(--accent); }
+#procedural-panel :is(button,input,select,textarea) { min-height:44px; min-width:0; max-width:100%; width:100%; }
+#procedural-panel output { display:block; font-size:12px; margin-block:8px; overflow-wrap:anywhere; }
