@@ -1,11 +1,16 @@
 // Gap 8 (G8.05): what the inspector shows, as data. vfx-editor-fields.mjs draws it.
 // Field: {kind, path, label, ...}, or read(asset) and apply(asset, value) instead of a path. Only fields that affect the chosen shape, force or render mode are listed.
 import { SHAPES, FORCES, RENDER_MODES, BLEND_MODES, LIMITS, normalizeEmitter } from './vfx-contract.mjs';
+<<<<<<< ours
 import { VOLUME_KINDS, VOLUME_EVENTS, VOLUME_QUALITY, normalizeVolume } from './vfx-volume.mjs';
 import { TEXTURE_TYPES, FLIPBOOK_MODES, normalizeMaterial } from './vfx-materials.mjs';
 import { normalizeCollider } from './vfx-collide.mjs';
 import { isAnimatable, removeKey } from './vfx-timeline.mjs';
 import { describeNode, getIn, setIn, paramDefault, removeForce, setColliderType, setVolumeKind, aimTrack, addKey, parameterList, setParameter } from './vfx-editor-state.mjs';
+=======
+import { FIELD_PATTERNS, createField } from './vfx-sim-fields.mjs';
+import { describeType, paramDefault } from './vfx-editor-state.mjs';
+>>>>>>> theirs
 
 const DEG = 180 / Math.PI;
 const title = s => { const t = String(s).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -48,7 +53,8 @@ export function emitterLayout(asset, id) {
     };
     return [{ ...row(['forces'], k, 'Force ' + (k + 1)), apply: a => removeForce(a, id, k) }, f('select', [...p, 'type'], 'Kind', { options: names(FORCES) }),
       ...FORCE_FIELDS[x.type].map(n => all[n]),
-      ...(x.type === 'field' && !x.data.length ? [{ kind: 'note', label: 'This field has no vector data yet, so it does nothing. Data comes from an imported effect.' }] : [])];
+      ...(x.type === 'field' && !x.data.length ? [{ kind: 'note', label: 'This field is empty, so it does nothing. Choose a pattern.' }] : []),
+      ...(x.type === 'field' ? FIELD_PATTERNS.map(n => f('set', p, 'Fill with ' + n, { make: createField(n, x) })) : [])];
   };
 
   return [
@@ -68,7 +74,7 @@ export function emitterLayout(asset, id) {
       f('select', ['shape', 'type'], 'Shape', { options: names(SHAPES) }),
       ...(type === 'sphere' || type === 'cone' ? [number(['shape', 'radius'], 'Radius (m)', 0, 1000)] : []),
       ...(type === 'box' ? [vector(['shape', 'extent'], 'Half size (m)', { min: 0, max: 1000 })] : []),
-      ...(type === 'surface' || type === 'mesh' ? [{ kind: 'note', label: e.shape.points.length
+      ...(type === 'surface' || type === 'mesh' ? [f('text', ['shape', 'follow'], 'Follow model part (its name)', { max: 80 }), { kind: 'note', label: e.shape.follow ? 'Emits from that part while it moves.' : e.shape.points.length
         ? `Emits from ${e.shape.points.length / 9} triangles.` : 'No triangles are set. Choose another shape or import an effect that has a mesh.' }] : []),
       f('slider', ['shape', 'angle'], 'Spread (°)', { min: 0, max: Math.PI, scale: DEG }),
       vector(['shape', 'direction'], 'Direction')

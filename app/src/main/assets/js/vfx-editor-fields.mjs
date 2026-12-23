@@ -52,8 +52,13 @@ export function drawFields(root, sections, ctx) {
     switch (f.kind) {
       case 'note': return h('p', { className: 'vfxe-note', textContent: f.label });
       case 'add': return h('button', { type: 'button', className: 'vfxe-wide', textContent: f.label,
+<<<<<<< ours
         onclick: () => commit([...get(), structuredClone(f.make)]) });
       case 'button': return h('button', { type: 'button', className: 'vfxe-wide', textContent: f.label, onclick: () => f.act ? ctx.act(f.act) : commit() });
+=======
+        onclick: () => commit([...ctx.get(f.path), structuredClone(f.make)]) });
+      case 'set': return h('button', { type: 'button', className: 'vfxe-wide', textContent: f.label, onclick: () => commit(structuredClone(f.make)) });
+>>>>>>> theirs
       case 'item': return h('div', { className: 'vfxe-item' }, h('strong', { textContent: f.label }), h('button', {
         type: 'button', textContent: 'Remove', 'aria-label': 'Remove ' + f.label.toLowerCase(),
         onclick: () => ctx.commit(asset => f.apply ? f.apply(asset) : putIn(asset, f.remove, (getIn(asset, f.remove) ?? f.fallback).filter((_, i) => i !== f.index)), 'Remove ' + f.label.toLowerCase())

@@ -99,6 +99,20 @@ export function rng(seed) {
   return next;
 }
 
+// An exposed parameter. Without a type, the value says which; float values keep to min..max.
+function normalizeParameter(input) {
+  const p = { ...structuredClone(obj(input, 'parameter')), id: ident(input.id, 'parameter') }, value = p.value ?? p.default, label = `parameter ${p.id}`;
+  p.type = pick(p.type ?? (typeof value === 'boolean' ? 'bool' : Array.isArray(value) ? 'vec3' : 'float'), ['float', 'vec3', 'color', 'bool'], `${label} type`);
+  if (p.type === 'float') {
+    p.min = num(p.min, -1e6, -1e6, 1e6, label); p.max = num(p.max, 1e6, p.min, 1e6, label);
+    p.value = num(value, Math.min(p.max, Math.max(p.min, 0)), p.min, p.max, label);
+  } else if (p.type === 'bool') {
+    if (value != null && typeof value !== 'boolean') throw new TypeError(`Invalid ${label}.`);
+    p.value = value === true;
+  } else p.value = p.type === 'color' ? vec(value, [1, 1, 1], label, 0, 16) : vec(value, [0, 0, 0], label, -1e6, 1e6);
+  delete p.default;
+  return p;
+}
 export function normalizeEmitter(input) {
   const e = obj(input, 'emitter');
   const shape = obj(e.shape ?? {}, 'shape'), spawn = obj(e.spawn ?? {}, 'spawn'), init = obj(e.init ?? {}, 'init');
@@ -122,6 +136,8 @@ export function normalizeEmitter(input) {
       extent: vec(shape.extent, [.5, .5, .5], 'extent', 0, 1000),
       angle: num(shape.angle, .3, 0, Math.PI, 'angle'),
       direction: vec(shape.direction, [0, 1, 0], 'direction'),
+      // surface/mesh shapes: name of a scene mesh to emit from while it moves; points are used when it is absent
+      follow: shape.follow ? String(shape.follow).slice(0, 80) : null,
       // surface/mesh shapes: flat triangle list x,y,z,... (bounded)
       points: list(shape.points, 30000, 'shape points').map(n => num(n, 0, -1e4, 1e4, 'shape point'))
     },
@@ -217,7 +233,7 @@ export function normalizeAsset(input) {
     duration: num(m.duration, 4, .05, 600, 'duration'),
     loop: m.loop !== false,
     emitters,
-    parameters: section(m.parameters, LIMITS.parameters, 'parameter'),
+    parameters: section(m.parameters, LIMITS.parameters, 'parameter').map(normalizeParameter),
     volumes: section(m.volumes, LIMITS.volumes, 'volume'),
     colliders: section(m.colliders, LIMITS.colliders, 'collider'),
     materials: section(m.materials, LIMITS.materials, 'material'),

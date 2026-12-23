@@ -1,5 +1,6 @@
 // One playing effect: simulation, graph hooks, collisions, volumes and drawing. THREE is injected.
 import { createSimulation } from './vfx-sim.mjs';
+import { createSurfaceReader } from './vfx-sim-surface.mjs';
 import { createColliders, interact } from './vfx-collide.mjs';
 import { compileGraph } from './vfx-graph.mjs';
 import { createVfxRenderer, createSceneDepth } from './vfx-render.mjs';
@@ -11,11 +12,28 @@ import { applyProfile } from './vfx-quality.mjs';
 
 export const simOptions = asset => ({ collide: createColliders(asset.colliders).collide, interact, compile: compileGraph });
 
+// Feeds emitters that follow a scene mesh. Call before each step; a missing mesh leaves the authored triangles.
+export function createSurfaceFollower(sim, scene) {
+  const following = sim.emitters.filter(e => e.def.shape.follow && ['surface', 'mesh'].includes(e.def.shape.type)).map(emitter => ({ emitter, mesh: null, geometry: null, read: null }));
+  return () => {
+    for (const f of following) {
+      let mesh = null;
+      scene.traverse(o => { if (!mesh && o.isMesh && o.name === f.emitter.def.shape.follow) mesh = o; });
+      if (mesh !== f.mesh || mesh?.geometry !== f.geometry) {
+        f.mesh = mesh; f.geometry = mesh?.geometry; f.read = mesh && createSurfaceReader(mesh);
+        if (!mesh) f.emitter.setSurface(null);
+      }
+      if (f.read) f.emitter.setSurface(f.read(), { world: true });
+    }
+  };
+}
+
 // Where an effect happens, in metres, so the camera can be pointed at it. Sculpted models are often a few
 // centimetres across while effects are metres. A short dry run; stray sparks are left out by the percentiles.
-export function effectBounds(source) {
+export function effectBounds(source, scene) {
   const { asset } = applyProfile(source, 'low');
   const sim = createSimulation(asset, simOptions(asset)), seen = [[], [], []];
+  if (scene) createSurfaceFollower(sim, scene)();
   for (let i = 1; i <= 90; i++) {
     sim.step(1 / 30);
     if (i % 15) continue;
@@ -40,7 +58,7 @@ export function effectBounds(source) {
 export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium' }) {
   const { asset } = applyProfile(source, quality);
   const player = createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset) });
-  const sim = player.sim;
+  const sim = player.sim, follow = createSurfaceFollower(sim, scene);
   const textures = new Map();
   const materials = { glsl: VFX_MATERIAL_GLSL, get(id) {
     if (!textures.has(id)) {
@@ -70,6 +88,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
       }
       if (dt > 0) {
         const step = Math.min(dt, .1);
+        follow();
         player.step(step);
         time += step;
         sim.drainEvents(); // linked emitters already reacted; keep the queue empty

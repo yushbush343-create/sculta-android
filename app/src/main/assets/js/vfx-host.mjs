@@ -27,7 +27,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     const key = frameKey(asset);
     if (framed === key) return;
     framed = key;
-    const { camera, controls } = view, { center, radius } = effectBounds(asset);
+    const { camera, controls } = view, { center, radius } = effectBounds(asset, view.scene);
     saved ??= { view, position: camera.position.clone(), target: controls.target.clone(), maxDistance: controls.maxDistance, far: camera.far };
     const distance = radius / Math.sin(camera.fov * Math.PI / 360) / Math.min(1, camera.aspect) * .9;
     const direction = camera.position.clone().sub(controls.target).normalize();

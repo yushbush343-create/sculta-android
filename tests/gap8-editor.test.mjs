@@ -163,7 +163,7 @@ test('inspector covers every authorable emitter field in the contract', () => {
   const a = asset({ emitters: [{ id: 'a', render: { mode: 'trail' }, forces: [{ type: 'gravity' }], spawn: { bursts: [{ time: 0, count: 1 }] }, collision: { enabled: true }, interaction: { enabled: true } }, { id: 'b' }] });
   const seen = new Set();
   const collect = x => emitterLayout(x, 'a').forEach(s => s.fields.forEach(f => f.path && seen.add(f.path.slice(2).filter(k => typeof k !== 'number').join('.'))));
-  for (const type of ['point', 'sphere', 'box', 'cone']) for (const mode of ['billboard', 'mesh', 'trail']) {
+  for (const type of ['point', 'sphere', 'box', 'cone', 'mesh']) for (const mode of ['billboard', 'mesh', 'trail']) {
     collect(S.setIn(S.setIn(a, ['emitters', 0, 'shape', 'type'], type), ['emitters', 0, 'render', 'mode'], mode));
   }
   for (const type of ['drag', 'vortex', 'noise', 'attract']) collect(S.setIn(a, ['emitters', 0, 'forces', 0, 'type'], type));
