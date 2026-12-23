@@ -17,13 +17,13 @@ const biped=()=>makeRig([bone('hips',null,[0,1,0]),bone('spine','hips',[0,.2,0])
 const L=.92;
 function fk(rig,tracks,t){
   const pose=new Map(sampleRigPose(rig,tracks,t).map(p=>[p.boneId,p.transform])),m=worldPoseMatrices(rig,pose);
-  return {pose,at:id=>transformPoint(m[rig.boneIndexById.get(id)],[0,0,0]),dir:(id,v)=>{const a=transformPoint(m[rig.boneIndexById.get(id)],v),b=transformPoint(m[rig.boneIndexById.get(id)],[0,0,0]);return a.map((x,i)=>x-b[i]);}};
+  return {pose,at:(id,v=[0,0,0])=>transformPoint(m[rig.boneIndexById.get(id)],v),dir:(id,v)=>{const a=transformPoint(m[rig.boneIndexById.get(id)],v),b=transformPoint(m[rig.boneIndexById.get(id)],[0,0,0]);return a.map((x,i)=>x-b[i]);}};
 }
 const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
-// Drift of each foot bone inside every stance the planner reports, sampled between keys as well.
+// Drift of each contact point (ankle, heel or toe joint) over the time the planner says it is down, sampled between keys as well.
 function drift(rig,made){
   let worst=0;
-  for(const p of made.report.plants) for(let t=p.from;t<=p.to;t+=1/made.fps) worst=Math.max(worst,dist(fk(rig,made.tracks,Math.min(t,p.to)).at(p.bone),p.at));
+  for(const p of made.report.plants) for(let t=p.from;t<=p.to;t+=1/made.fps) worst=Math.max(worst,dist(fk(rig,made.tracks,Math.min(t,p.to)).at(p.bone,p.local),p.at));
   return worst;
 }
 const walk={segments:[{duration:1,speed:0},{duration:2,speed:1.3},{duration:1.5,speed:3.5},{duration:2.5,speed:0}]};
@@ -180,4 +180,38 @@ test('loose chains with turned rest bones trail like unturned ones; swing and gr
   assert.ok(plain.some((p,i)=>i>1&&dist(p,plain[i%2])>.02),'the tail moves');
   // Gravity acts where the body has tilted from its modelled shape, so the hips nod as well as sway.
   for(const options of [{swing:.95},{gravity:1}]) assert.ok(Math.max(...run(turned,options).map((p,i)=>dist(p,other[i])))>.005,JSON.stringify(options));
+});
+
+// Penetration <= 2% of leg height, walking swing >= 35 degrees and foot roll -8/+20 degrees were fixed before the change;
+// the planted-lag bound was read off the fixed planner (the old one reached 0.58 here).
+const pitch=(p,id)=>{const d=p.dir(id,[0,0,1]);return -Math.atan2(d[1],Math.hypot(d[0],d[2]))*180/Math.PI;};
+const samples=(rig,made,fn)=>{for(let t=0;t<=made.duration;t+=1/60) fn(fk(rig,made.tracks,t),t);};
+
+test('a walking foot lands on its heel and leaves over its toes, and the arms swing',()=>{
+  const rig=biped(),made=proceduralMotion(rig,{segments:[{duration:4,speed:1.1}]});
+  let up=0,down=0,most=0,least=0;
+  samples(rig,made,p=>{up=Math.min(up,pitch(p,'foot.L'));down=Math.max(down,pitch(p,'foot.L'));
+    const a=p.at('elbow.L'),s=p.at('shoulder.L'),swing=Math.atan2(a[2]-s[2],s[1]-a[1])*180/Math.PI;most=Math.max(most,swing);least=Math.min(least,swing);});
+  assert.ok(up<-8&&down>20,`foot pitch ${up} ${down}`);
+  assert.ok(most-least>=35,'arm swing '+(most-least));
+  assert.ok(made.report.plants.some(p=>p.bone==='toes.L'),'the toes hold the ground while the heel lifts');
+  assert.ok(drift(rig,made)<=.005*L,'drift '+drift(rig,made));
+});
+
+test('shins and feet stay out of stair and block edges',()=>{
+  for(const [rise,run] of [[.12,.35],[-.12,.35],[.22,2]]){
+    const rig=biped(),made=proceduralMotion(rig,{segments:[{duration:6,speed:.9}],terrain:{kind:'stairs',rise,run,start:rise===.22?1.2:.5}});
+    samples(rig,made,(p,t)=>{for(const s of ['.L','.R']){
+      const k=p.at('knee'+s),f=p.at('foot'+s);
+      for(const q of [f,p.at('toes'+s),p.at('toes'+s,[0,0,.07]),...[1/3,2/3].map(u=>f.map((v,i)=>v+(k[i]-v)*u))]) assert.ok(made.ground(q[0],q[2])-q[1]<=.02*L,`rise ${rise}: ${s} ${made.ground(q[0],q[2])-q[1]} inside at ${t}`);
+    }});
+    assert.ok(drift(rig,made)<=.005*L,'drift '+drift(rig,made));
+  }
+});
+
+test('setting off and speeding up, no planted foot is left far behind',()=>{
+  for(const segments of [[{duration:2,speed:1.1},{duration:2.5,speed:3.5}],[{duration:.8,speed:0},{duration:3,speed:1.1}]]){
+    const rig=biped(),made=proceduralMotion(rig,{segments});
+    for(const c of made.report.plants) for(let t=c.from;t<=c.to;t+=1/30){const p=fk(rig,made.tracks,t),s=c.bone.slice(-2),lag=p.at('hip'+s)[2]-p.at('foot'+s)[2];assert.ok(lag<=.45*L,`${c.bone} ${lag/L} behind at ${t}`);}
+  }
 });

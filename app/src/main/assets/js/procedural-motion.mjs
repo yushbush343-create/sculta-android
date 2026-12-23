@@ -108,8 +108,17 @@ export function proceduralMotion(source,spec={},{height}={}){
     // Which way the middle joint bends at rest; a straight leg bends its knee forward.
     const line=l.line=pts.at(-1).clone().sub(pts[0]).normalize(),off=pts[1].clone().sub(pts[0]);off.sub(line.clone().multiplyScalar(off.dot(line)));
     l.bend=off.length()>.03*l.reach?off.normalize():FWD.clone();
+    // A toe joint ahead of the ankle lets the foot roll: onto the heel when it lands, over the toes before it lifts.
+    l.toe=rig.kids.get(l.bones.at(-1)).find(id=>{const d=rig.rest.get(id).p.clone().sub(l.foot);return d.z>.03*l.reach&&d.z>.4*Math.abs(d.y);});
   }
   const L=legs.reduce((n,l)=>n+l.tall,0)/legs.length;if(!(L>1e-3)) throw Error('Legs need height above the ground.');
+  // Points of a level foot, from its ankle in the rest pose's axes: heel, toe joint and toe tip. The floor of the rest pose is y = 0.
+  for(const l of legs){
+    const ball=l.toe?rig.rest.get(l.toe).p.clone().sub(l.foot):V(0,-l.foot.y,.08*L);
+    l.sole={heel:V(0,-l.foot.y,-(l.toe?.4*ball.z:.08*L)),ball,tip:V(ball.x,-l.foot.y,ball.z*(l.toe?1.5:1))};
+  }
+  // Whether a level foot put here would straddle a step or a block's edge.
+  const straddles=(leg,at,yaw)=>{let last;for(let i=0;i<=8;i++){const p=leg.sole.heel.clone().lerp(leg.sole.tip,i/8).applyAxisAngle(UP,yaw).add(at),y=land(p.x,p.z);if(i&&Math.abs(y-last)>.05*L) return true;last=y;}return false;};
   const centre=legs.reduce((a,l)=>a.add(l.foot),V()).divideScalar(legs.length).setY(0);
   // Phase offsets: two legs alternate, four walk in lateral sequence and trot, more walk as alternating sets.
   const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2);
@@ -133,7 +142,13 @@ export function proceduralMotion(source,spec={},{height}={}){
       // The swing follows the gait clock, so a change of speed never loses a step. Its landing is re-aimed until it touches down.
       const aim=()=>{
         const next=spot(leg,t+(1-(s.swing?.w??0))*(1-duty)*period+duty*period/2),{jx,jz}=s.swing??{jx:0,jz:0};
-        next.at.x+=jx;next.at.z+=jz;next.at.y=land(next.at.x,next.at.z)+leg.foot.y;return next;
+        next.at.x+=jx;next.at.z+=jz;
+        // A foot never lands across an edge: it goes to the nearest place along its heading that holds all of it.
+        if(straddles(leg,next.at,next.yaw)) for(let d=1;d<=24;d++){
+          const way=(d%2?-1:1)*Math.ceil(d/2)*.025*L,at=next.at.clone().add(V(0,0,way).applyAxisAngle(UP,next.yaw));
+          if(!straddles(leg,at,next.yaw)){next.at=at;break;}
+        }
+        next.at.y=land(next.at.x,next.at.z)+leg.foot.y;return next;
       };
       if(s.swing){
         // Progress follows the clock but never jumps: a change of gait moves the clock, not the foot.
@@ -142,7 +157,9 @@ export function proceduralMotion(source,spec={},{height}={}){
         const next=aim();s.swing.to=next.at;s.swing.yaw1=next.yaw;
         if(s.swing.w>=1){s.at=next.at;s.yaw=next.yaw;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
       }else if(k&&(u>=duty&&u<duty+.5*(1-duty)&&cycle!==s.cycle||
-          Math.hypot(spot(leg,t).at.x-s.at.x,spot(leg,t).at.z-s.at.z)>.6*L)){ // left far behind: step early
+          Math.hypot(spot(leg,t).at.x-s.at.x,spot(leg,t).at.z-s.at.z)>.6*L|| // left far behind: step early
+          // Speeding up outruns the clock, so a foot the body has passed does not wait for its turn.
+          (pairs===1||b.seg.speed>b.v+.1)&&state.every(o=>!o.swing)&&(spot(leg,t).at.x-s.at.x)*Math.sin(b.yaw)+(spot(leg,t).at.z-s.at.z)*Math.cos(b.yaw)>.34*L)){
         s.cycle=cycle;
         const next=aim(),jitter=.04*L*variation,jx=jitter*(rnd()*2-1),jz=jitter*(rnd()*2-1);
         if(Math.hypot(next.at.x-s.at.x,next.at.z-s.at.z)>.04*L||Math.abs(next.yaw-s.yaw)>.12){
@@ -163,6 +180,49 @@ export function proceduralMotion(source,spec={},{height}={}){
   open.forEach(p=>p&&plants.push({...p,to:duration}));
   // The furthest a foot goes up or down from one footfall to its next: a large one means it walked into something, not over it.
   let stepUp=0;const last=new Map();for(const p of plants){if(last.has(p.bone)) stepUp=Math.max(stepUp,Math.abs(p.at[1]-last.get(p.bone)));last.set(p.bone,p.at[1]);}
+
+  // ---- heel and toe roll, and swings that clear what they cross. Done once the footfalls are all known.
+  const level=(at,yaw)=>{ // how the ground under a standing foot leans; a stair edge is not a slope
+    const e=.05,n=V(-(land(at.x+e,at.z)-land(at.x-e,at.z))/(2*e),1,-(land(at.x,at.z+e)-land(at.x,at.z-e))/(2*e)).normalize();
+    return (n.y>.8?arc(UP,n):new Quaternion()).multiply(about(UP,yaw));
+  };
+  const rolled=(level,pitch)=>level.clone().multiply(about(V(1,0,0),pitch));
+  const contacts=[];
+  legs.forEach((leg,i)=>{
+    const foot=frames.map(f=>f.feet[i]),bone=leg.bones.at(-1),runs=[];
+    for(let k=0;k<=N;k++) if(foot[k].down){const from=k;while(k<N&&foot[k+1].down) k++;runs.push([from,k]);}
+    const time=k=>frames[k].t,stepping=k=>leg.toe?clamp(frames[k].speed/Math.sqrt(G*L)*2):0;
+    for(const [from,to] of runs){
+      const n=to-from,strike=from?-.3*stepping(from)*(1-.7*frames[from].running):0,push=to<N?.6*stepping(to):0;
+      const n1=strike?Math.min(Math.round(.13*fps),Math.floor(.3*n)):0,n2=push?Math.min(Math.round(.22*fps),Math.floor(.5*n)):0;
+      for(let k=from;k<=to;k++){
+        const f=foot[k],pitch=n1&&k-from<n1?strike*(1-ease((k-from)/n1)):n2&&to-k<n2?push*ease(1-(to-k)/n2):0;
+        f.level=level(f.at,f.yaw);f.pitch=pitch;f.toe=Math.min(pitch,0);
+        if(!pitch) continue;
+        const pivot=pitch<0?leg.sole.heel:leg.sole.ball,on=pivot.clone().applyQuaternion(f.level).add(f.at);
+        f.at=on.sub(pivot.clone().applyQuaternion(rolled(f.level,pitch)));
+      }
+      const flat=foot[from+n1].at,contact=(b,a,z,local,at)=>{if(z>a) contacts.push({bone:b,from:time(a),to:time(z),local,at:at.toArray()});};
+      contact(bone,from+n1,to-n2,[0,0,0],flat);
+      if(n1){const l=leg.sole.heel.clone().applyQuaternion(rig.rest.get(bone).q.clone().invert());contact(bone,from,from+n1,l.toArray(),leg.sole.heel.clone().applyQuaternion(foot[from+n1].level).add(flat));}
+      if(n2) contact(leg.toe,to-n2,to,[0,0,0],leg.sole.ball.clone().applyQuaternion(foot[to-n2].level).add(foot[to-n2].at));
+    }
+    // The swing between two stances turns from one roll to the next, and rises early enough for its whole sole.
+    for(let r=1;r<runs.length+1;r++){
+      const a=runs[r-1][1],z=runs[r]?.[0]??N+1;if(z-a<2) continue;
+      const start=foot[a],end=foot[z]??{pitch:0},y=[];
+      for(let k=a+1;k<Math.min(z,N+1);k++){
+        const f=foot[k],u=ease((k-a)/(z-a));f.level=level(f.at,f.yaw);f.pitch=mix(start.pitch,end.pitch,u);f.toe=mix(0,end.toe??0,u);
+        const turn=rolled(about(UP,f.yaw),f.pitch),{heel,ball,tip}=leg.sole;
+        // A last point ahead of the toes, allowed lower by its distance, keeps the shin behind an edge.
+        const need=Math.max(...[heel,heel.clone().lerp(ball,.5),ball,tip,tip.clone().setZ(1.6*tip.z)].map((p,j)=>{const at=p.clone().applyQuaternion(turn).add(f.at);return land(at.x,at.z)-(at.y-f.at.y)-(j===4?.6*tip.z:0);}));
+        y.push(Math.max(0,need-f.at.y));
+      }
+      // Only what the swing lacks is added, spread over its neighbours so that the foot does not hop at the edge.
+      const extra=box([0,...y,0],3);
+      for(let k=a+1;k<Math.min(z,N+1);k++) foot[k].at=foot[k].at.clone().setY(foot[k].at.y+extra[k-a]);
+    }
+  });
 
   // ---- upper body
   const named=re=>rig.order.filter(id=>re.test(rig.byId.get(id).name)||re.test(id)),used=new Set(legs.flatMap(l=>l.bones));
@@ -203,8 +263,10 @@ export function proceduralMotion(source,spec={},{height}={}){
     for(const id of arms){
       const elbow=rig.kids.get(id)[0],now=rig.world(elbow).p.sub(rig.world(id).p).normalize(),x=side(id);
       if(now.y>-.6) rig.turnWorld(id,arc(now,V(x*.18,-1,0).applyQuaternion(b.q))); // arms held out come down
-      bend(id,V(1,0,0),x*mix(.35,.6,running)*stepping*Math.cos(TAU*phi),b);
-      if(running) bend(elbow,V(1,0,0),-1.4*running,b);
+      const swing=x*Math.cos(TAU*phi),amount=clamp(1.3*stepping);
+      bend(id,V(1,0,0),mix(.55,.75,running)*amount*swing,b);
+      // The elbow folds as the arm comes forward.
+      bend(elbow,V(1,0,0),-1.4*running-(1-running)*amount*(.15+.45*Math.max(0,-swing)),b);
     }
     // Two waves are blended, not their phases: the clocks can be many turns apart, which would whip the tail round at every start.
     for(const id of tails){const wave=c=>Math.sin(TAU*c-.9*depth(id,tails));bend(id,UP,tailSway*Math.PI/180*(.4+.6*stepping)*mix(wave(.4*t),wave(phi),stepping)-clamp(b.w,-1,1)*.12,b);}
@@ -251,10 +313,9 @@ export function proceduralMotion(source,spec={},{height}={}){
       const pole=hip.clone().addScaledVector(leg.bend.clone().applyQuaternion(b.q).applyQuaternion(turn),2*leg.reach);
       reachChain(rig,leg.bones,f.at,pole);
       if(f.down) short=Math.max(short,rig.world(leg.bones.at(-1)).p.distanceTo(f.at));
-      // The sole stays level with the ground it stands on and keeps the heading it landed with.
-      const e=.05,n=V(-(land(f.at.x+e,f.at.z)-land(f.at.x-e,f.at.z))/(2*e),1,-(land(f.at.x,f.at.z+e)-land(f.at.x,f.at.z-e))/(2*e)).normalize();
-      const tilt=n.y>.8?arc(UP,n):new Quaternion(); // a stair edge is not a slope
-      rig.setWorld(leg.bones.at(-1),tilt.multiply(about(UP,f.yaw)).multiply(rig.rest.get(leg.bones.at(-1)).q));
+      // The sole stays level with the ground it stands on, keeps the heading it landed with, and rolls from heel to toe.
+      rig.setWorld(leg.bones.at(-1),rolled(f.level,f.pitch).multiply(rig.rest.get(leg.bones.at(-1)).q));
+      if(leg.toe) rig.setWorld(leg.toe,rolled(f.level,f.toe).multiply(rig.rest.get(leg.toe).q));
     });
     for(const [id,list] of keys){
       const l=rig.local.get(id),q=l.q.clone().normalize(),last=list.at(-1)?.transform.quaternion;
@@ -265,5 +326,5 @@ export function proceduralMotion(source,spec={},{height}={}){
   // A bone that never moves needs only its ends.
   const still=list=>list.every(k=>k.transform.position.every((v,i)=>Math.abs(v-list[0].transform.position[i])<1e-9)&&k.transform.quaternion.every((v,i)=>Math.abs(v-list[0].transform.quaternion[i])<1e-9));
   const tracks=[...keys].map(([id,list])=>createAnimationTrack(id,still(list)?[list[0],list.at(-1)]:list));
-  return {tracks,duration,fps,ground:land,report:{legs:legs.map(l=>l.bones),legHeight:L,steps,plants:plants.filter(p=>p.to>p.from),minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
+  return {tracks,duration,fps,ground:land,report:{legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
 }
