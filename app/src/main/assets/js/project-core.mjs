@@ -1,3 +1,4 @@
+import {packTrack,unpackTrack} from './rig-key-pack.mjs';
 import {graphDraft} from './graph-draft.mjs';
 import {proceduralData} from './procedural-project.mjs';
 import {cinematicData} from './cinematic.mjs';
@@ -69,7 +70,7 @@ function validateRigs(value) {
     if (meshIds.has(meshObjectId)) throw new RangeError('Rig mesh target IDs must be unique.');
     meshIds.add(meshObjectId);
     const rig = createRig(input?.bones);
-    const tracks = validateRigAnimationTracks(rig, input?.tracks ?? []);
+    const tracks = validateRigAnimationTracks(rig, Array.isArray(input?.tracks) ? input.tracks.map(unpackTrack) : input?.tracks ?? []);
     const entry = {
       meshObjectId,
       bones: rig.bones.map((bone) => ({
@@ -254,7 +255,9 @@ function checksum(bytes) {
 }
 
 function packageHeader(project, sceneLength) {
-  const metadata = new TextEncoder().encode(JSON.stringify(parseProject({...project, sceneSnapshot:null}))); // indented, rig keys run past the limit
+  const saved = parseProject({...project, sceneSnapshot:null});
+  saved.rigs = saved.rigs.map(rig => ({...rig, tracks:rig.tracks.map(packTrack)})); // one object per key runs past the limit
+  const metadata = new TextEncoder().encode(JSON.stringify(saved));
   const length = 16 + metadata.length + sceneLength;
   if (length > FILE_LIMIT) throw Error('Project exceeds 25 MiB. Save a GLB copy or reduce texture sizes.');
   return {metadata,length};
