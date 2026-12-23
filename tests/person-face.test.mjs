@@ -127,3 +127,26 @@ test('the tongue rises inside a textured mouth and nothing else in it moves',asy
     assert.ok(jaw.n>tongue.n);
   }
 });
+
+test('the tongue, lip and one-sided shapes follow onto bones',async()=>{
+  for(const extra of [{},{surface:undefined}]){
+    const {root,names}=await fitted(extra),parts=['Body','Teeth'],mix={'Tongue up':1,AA:.45,'Lip to teeth':.5,'Brow up left':1,'Cheek up right':1};
+    const track=m=>new T.NumberKeyframeTrack(m.uuid+'.morphTargetInfluences',[0,1],[...names.map(()=>0),...names.map(n=>mix[n]??0)]),clip=new T.AnimationClip('Said',1,parts.map(n=>track(root.getObjectByName(n))));
+    const play=(c,t)=>{const m=new T.AnimationMixer(root);m.clipAction(c).play();m.setTime(t);};
+    const want=new Map();for(const t of [0,.5,1-1e-6]){play(clip,t);want.set(t,places(root,parts));}
+    parts.forEach(n=>root.getObjectByName(n).morphTargetInfluences.fill(0));
+    const made=faceToBones(root,[clip]);
+    for(const [t,expected] of want){play(made.clips[0],t);const now=places(root,parts);
+      for(const n of parts){const worst=Math.max(...now[n].map((v,i)=>v.distanceTo(expected[n][i])));assert.ok(worst<.006,`${n} at ${t}: ${(worst*1000).toFixed(2)} mm`);}}
+    made.restore();
+  }
+});
+
+test('one-sided brows and cheeks move their own side',async()=>{
+  const {body,names}=await fitted({}),p=body.geometry.attributes.position;
+  for(const [name,side] of [['Brow up left',1],['Brow up right',-1],['Brow down left',1],['Brow down right',-1],['Cheek up left',1],['Cheek up right',-1]]){
+    const d=body.geometry.morphAttributes.position[names.indexOf(name)];let own=0,other=0;
+    for(let i=0;i<p.count;i++){const n=Math.hypot(d.getX(i),d.getY(i),d.getZ(i));if(p.getX(i)*side>0) own+=n;else other+=n;}
+    assert.ok(own>.01&&other<own*.2,`${name}: ${own} own side, ${other} other`);
+  }
+});
