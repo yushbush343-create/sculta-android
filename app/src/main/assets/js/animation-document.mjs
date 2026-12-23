@@ -77,11 +77,12 @@ export function createAnimationDocument({animationTracks=[], bones=[], boneTrack
     throw new RangeError('Invalid animation arrays or track limit exceeded.');
 
   const {result,resolved} = normalizeBones(bones);
-  let remaining = 10000;
+  // Object and morph keys share the project's 10,000. Rig keys have no project total, and a baked take exceeds that.
+  const remaining = {keys: 10000, bone: 100000};
   function tracks(list, kind) {
     const seen = new Set();
     return Array.from(list, ({objectId,boneId,morphId,keyframes,step}) => {
-      if (!Array.isArray(keyframes) || (remaining -= keyframes.length) < 0)
+      if (!Array.isArray(keyframes) || (remaining[kind === 'bone' ? 'bone' : 'keys'] -= keyframes.length) < 0)
         throw new RangeError('Invalid keys or keyframe limit exceeded.');
       if (step !== undefined && typeof step !== 'boolean') throw new TypeError('Invalid step flag.');
       if (kind === 'morph') {

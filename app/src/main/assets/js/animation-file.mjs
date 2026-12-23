@@ -7,7 +7,7 @@ import {validateRigAnimationTracks} from './rigging-core.mjs';
 import {faces,active as facialClip,sample,validate as validateFace} from './morph.mjs';
 import {isSequenceClip} from './strip-composer.mjs';
 
-const FILE_LIMIT=5*1024*1024;
+const FILE_LIMIT=25*1024*1024; // the app's export limit
 
 function sceneObjects(view){
   const objects=new Map();
@@ -183,7 +183,7 @@ export function installAnimationFile({after,view,save,saveFile,panel=document.cr
     const file=input.files[0];
     input.value='';
     if(!file)return '';
-    if(file.size>FILE_LIMIT)throw Error('Animation file exceeds 5 MiB.');
+    if(file.size>FILE_LIMIT)throw Error('Animation file exceeds 25 MiB.');
     const doc=parseAnimationDocument(await file.text()),root=v.modelRoot;
     if(view()?.modelRoot!==root)throw Error('Scene changed while reading. Retry.');
     const {undo}=applyAnimation(v,doc);
