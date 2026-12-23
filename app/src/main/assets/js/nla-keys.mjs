@@ -1,11 +1,12 @@
 // Multi-key dope sheet, key reduction and draggable Bézier handles over imported and native tracks.
 import {editKeys,editNative,reduceTrack,reduceNative,continuity} from './curve-core.mjs';
+import {editCubicTangents,cubicTangents,isCubicChannel} from './motion.mjs';
 import {node,button,field,select} from './nla-editor.mjs';
 
 // Two draggable handles for a segment, with a text field for keyboard entry.
 export function easePad(ease,label,apply){
   const size=200,value=ease.slice();
-  const canvas=node('canvas',{width:size,height:size,style:'touch-action:none;background:#152521;max-width:100%'});
+  const canvas=node('canvas',{width:size,height:size,className:'nla-pad'});
   const text=node('input',{value:value.join(' '),name:'ease'});
   canvas.setAttribute('aria-label',label);
   const draw=()=>{
@@ -26,6 +27,40 @@ export function easePad(ease,label,apply){
     canvas.setPointerCapture(e.pointerId);
     canvas.onpointermove=ev=>{[value[i],value[i+1]]=at(ev);text.value=value.join(' ');draw();};
     canvas.onpointerup=()=>{canvas.onpointermove=canvas.onpointerup=null;apply(value.slice());};
+  };
+  text.onchange=()=>apply(text.value.trim().split(/\s+/).map(Number));
+  draw();
+  return node('div',{className:'nla-row'},canvas,field(label,text));
+}
+
+// Cubic spline slopes at one key, drawn either side of it: equal slopes make one straight line.
+export function tangentPad(incoming,outgoing,label,apply){
+  const size=200,mid=size/2,reach=60,value=[incoming,outgoing],scale=70/Math.max(1,...value.map(Math.abs));
+  const canvas=node('canvas',{width:size,height:size,className:'nla-pad'});
+  const text=node('input',{name:'slopes'});
+  canvas.setAttribute('aria-label',label);
+  const at=i=>[mid+(i?reach:-reach),mid+(i?-1:1)*value[i]*scale];
+  const draw=()=>{
+    const c=canvas.getContext('2d');
+    text.value=value.map(v=>+v.toFixed(3)).join(' ');
+    c.clearRect(0,0,size,size);
+    c.strokeStyle='#54766b';c.lineWidth=2;c.beginPath();c.moveTo(0,mid);c.lineTo(size,mid);c.stroke();
+    for(const i of [0,1]){
+      c.strokeStyle='#74e7c8';c.beginPath();c.moveTo(mid,mid);c.lineTo(...at(i));c.stroke();
+      c.fillStyle='#ffc168';c.beginPath();c.arc(...at(i),11,0,Math.PI*2);c.fill();
+    }
+    c.fillStyle='#fff';c.fillRect(mid-4,mid-4,8,8);
+  };
+  canvas.onpointerdown=e=>{
+    const rect=canvas.getBoundingClientRect(),i=e.clientX-rect.left<rect.width/2?0:1;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.onpointermove=ev=>{
+      const y=Math.min(size,Math.max(0,(ev.clientY-rect.top)/rect.height*size));
+      value[i]=Math.round((i?mid-y:y-mid)/scale*100)/100;
+      draw();
+    };
+    canvas.onpointerup=()=>{canvas.onpointermove=canvas.onpointerup=null;apply(value.slice());};
+    canvas.onpointercancel=()=>{canvas.onpointermove=canvas.onpointerup=null;};
   };
   text.onchange=()=>apply(text.value.trim().split(/\s+/).map(Number));
   draw();
@@ -82,6 +117,7 @@ export function installKeyTools(parent,api){
       c.fillStyle='#fff';c.fillText(row.label.slice(0,60),10,i*26+11);
     });
     pad.replaceChildren();
+    drawTangents(list[0]);
     const row=list[0],k=row?.native?.keyframes.findIndex(key=>key.time>=from.valueAsNumber-1e-5);
     if(row?.native&&k>=0&&k<row.native.keyframes.length-1)
       pad.append(easePad(row.native.keyframes[k].ease??[.42,0,.58,1],'Bézier handles from key at '+row.native.keyframes[k].time.toFixed(2)+' s',api.guard(ease=>{
@@ -89,6 +125,16 @@ export function installKeyTools(parent,api){
         const keyframes=row.native.keyframes.map((key,i)=>i===k?{...key,ease}:key);
         swap([[row,{...row.native,keyframes,step:false}]],'Bézier handles applied.');
       })));
+  }
+  function drawTangents(row){
+    if(!row||row.native) return;
+    const track=api.view().importedClips[row.c].tracks[row.t];
+    if(!isCubicChannel(track)) return;
+    const key=row.times.findIndex(t=>t>=from.valueAsNumber-1e-5),axis=+component.value;
+    if(key<0||axis>=track.getValueSize()/3) return;
+    pad.append(tangentPad(...cubicTangents(track,key,axis),'Cubic tangents (in out) at key '+row.times[key].toFixed(2)+' s',api.guard(([incoming,outgoing])=>{
+      swap([[row,editCubicTangents(track,{key,component:axis,incoming,outgoing})]],'Cubic tangents applied.');
+    })));
   }
   sheet.onpointerdown=e=>{
     const rect=sheet.getBoundingClientRect(),length=end();
@@ -148,7 +194,7 @@ export function installKeyTools(parent,api){
     button('Fix quaternion flips',each('Rotations take the short path.',
       track=>continuity(api.THREE,track),track=>track))),pad);
   parent.append(panel);
-  tracks.onchange=from.onchange=to.onchange=draw;
+  tracks.onchange=from.onchange=to.onchange=component.onchange=draw;
   function refresh(){
     if(!panel.open) return;
     const picked=new Set([...tracks.selectedOptions].map(o=>o.value));

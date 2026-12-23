@@ -12,3 +12,4 @@
 #nla-panel .nla-mark{position:absolute;top:0;bottom:0;width:1px;background:#ffc168;pointer-events:none}
 #nla-panel .nla-ruler{position:relative;height:28px;touch-action:manipulation}
 #nla-panel .nla-lane,#nla-panel .nla-ruler{min-width:100%}
+#nla-panel .nla-pad{touch-action:none;background:#152521;max-width:100%}
