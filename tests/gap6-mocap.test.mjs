@@ -202,12 +202,38 @@ test('G6.14 dropouts are found where they were injected, repaired, and nowhere e
   assert.ok(error.maxAngleDeg <= 1, JSON.stringify(error));
 });
 
-// Target set before implementation and not met: 0.01017 units at the foot end, from the 8-key thigh hole
-// (0.3 of the stride cycle). Kept as written rather than loosened.
-test('G6.14 repaired dropouts stay within 0.01 units', { todo: 'measured 0.01017' }, async () => {
+// Target set before implementation in round 2 and unchanged since.
+test('G6.14 repaired dropouts stay within 0.01 units', async () => {
   const { reference, broken } = await dropped();
   const error = compareMotion(reference, repairDropouts(broken, findDropouts(broken)));
   assert.ok(error.maxPosition <= 0.01, String(error.maxPosition));
+});
+
+// Tolerances fixed before the round 3 fill: the same 0.01 units wherever the hole falls, and 1° with ±0.1° noise.
+test('G6.14 an 8-key hole anywhere in the stride fills within 0.01 units', async () => {
+  const reference = await walk(), times = timeGrid(reference.duration, reference.fps);
+  let worst = 0;
+  for (let start = 5; start <= 45; start++) {
+    const holed = removeRange(reference, times[start], times[start + 7], ['mixamorigLeftUpLeg']);
+    worst = Math.max(worst, compareMotion(reference, fillGaps(holed).motion, { times }).maxPosition);
+  }
+  assert.ok(worst <= 0.01, String(worst));
+});
+
+test('G6.14 filling noisy capture does not amplify the noise past 1°', () => {
+  const rig = createRig([{ id: 'a', parentId: null }]), times = timeGrid(3, 30);
+  let seed = 1;
+  const noise = () => (seed = seed * 48271 % 2147483647) / 2147483647 * 0.2 - 0.1;
+  const track = degrees => ({ objectId: 'a', keyframes: times.map((time, i) => ({ time, transform: { position: [0, 0, 0],
+    quaternion: new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), degrees[i] * Math.PI / 180).toArray(), scale: [1, 1, 1] } })) });
+  const clean = times.map(t => 25 * Math.sin(2 * Math.PI * t)), noisy = clean.map(v => v + noise());
+  const reference = { rig, duration: 3, fps: 30, tracks: [track(clean)] }, measured = { ...reference, tracks: [track(noisy)] };
+  let worst = 0;
+  for (let start = 10; start <= 70; start++) {
+    const holed = removeRange(measured, times[start], times[start + 7]);
+    worst = Math.max(worst, compareMotion(reference, fillGaps(holed).motion, { times }).maxAngleDeg);
+  }
+  assert.ok(worst <= 1, String(worst));
 });
 
 test('G6.14 a real stop, a held pose and a fast one-way move are not dropouts', () => {

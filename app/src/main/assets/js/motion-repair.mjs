@@ -13,26 +13,65 @@ export function removeRange(motion, start, end, bones) {
     { ...t, keyframes: t.keyframes.filter((k, i) => !i || i === t.keyframes.length - 1 || k.time < start - 1e-9 || k.time > end + 1e-9) }) };
 }
 
-// Slope at the first of up to three samples, from the quadratic through them.
-function slope(times, values) {
-  const [t0, t1, t2] = times, [v0, v1, v2] = values;
-  if (t1 === undefined) return 0;
-  const d1 = (v1 - v0) / (t1 - t0);
-  return t2 === undefined ? d1 : d1 - ((v2 - v1) / (t2 - t1) - d1) / (t2 - t0) * (t1 - t0);
-}
+// Least-jerk fill: the curve with the smallest squared third difference that stays close to the keys on both
+// sides of the hole. Six keys a side average out capture noise; a fixed end slope would amplify it.
+// shortcut: accuracy falls off for holes near half a movement cycle, and solving holes of several
+// hundred frames loses precision; fillGaps only fills short ones unless asked.
+const ANCHORS = 6, SMOOTHING = 0.1;
 
-// Cubic Hermite across a hole, with velocities measured only from the keys outside it.
-// shortcut: one-sided slopes follow noise; run spike removal before filling noisy capture.
-function hermite(keys, i, time, field) {
-  const a = keys[i], b = keys[i + 1], span = b.time - a.time, u = (time - a.time) / span;
-  const sides = [[a, keys[i - 1], keys[i - 2]], [b, keys[i + 2], keys[i + 3]]].map(side => side.filter(Boolean));
-  const ref = a.transform[field];
-  const value = k => field === 'quaternion' && quatDot(k.transform[field], ref) < 0 ? k.transform[field].map(v => -v) : k.transform[field];
-  const u2 = u * u, u3 = u2 * u;
-  return ref.map((_, c) => {
-    const [m0, m1] = sides.map(side => slope(side.map(k => k.time), side.map(k => value(k)[c])) * span);
-    return (2 * u3 - 3 * u2 + 1) * value(a)[c] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * value(b)[c] + (u3 - u2) * m1;
-  });
+function fillHole(keys, i, missing, fps) {
+  const near = keys.slice(Math.max(0, i - ANCHORS + 1), i + 1 + ANCHORS), left = near.indexOf(keys[i]) + 1;
+  const t = [...near.slice(0, left).map(k => k.time), ...missing, ...near.slice(left).map(k => k.time)];
+  const rowOf = k => k < left ? k : k + missing.length, order = Math.min(3, near.length - 1), n = t.length;
+  // Normal equations (W + λDᵀD)x = Wv, banded because each difference spans order + 1 neighbours.
+  const band = Array.from({ length: n }, () => new Array(order + 1).fill(0)); // band[r][d] = A[r][r - d]
+  near.forEach((_, k) => { band[rowOf(k)][0] += 1; });
+  for (let s = 0; s + order < n; s++) {
+    const c = Array.from({ length: order + 1 }, (_, a) => {
+      let w = 1; // order! × divided difference, in frames: [-1, 3, -3, 1] on an even grid
+      for (let b = 0, k = 1; b <= order; b++) if (b !== a) w *= k++ / ((t[s + a] - t[s + b]) * fps);
+      return w;
+    });
+    for (let a = 0; a <= order; a++) for (let b = 0; b <= a; b++) band[s + a][a - b] += SMOOTHING * c[a] * c[b];
+  }
+  for (let r = 0; r < n; r++) for (let d = Math.min(order, r); d >= 0; d--) { // banded Cholesky, in place
+    let v = band[r][d];
+    for (let e = d + 1; e <= Math.min(order, r); e++) v -= band[r][e] * band[r - d][e - d];
+    band[r][d] = d ? v / band[r - d][0] : Math.sqrt(v);
+  }
+  const solve = values => {
+    const x = new Array(n).fill(0);
+    near.forEach((_, k) => { x[rowOf(k)] = values[k]; });
+    for (let r = 0; r < n; r++) {
+      for (let d = 1; d <= Math.min(order, r); d++) x[r] -= band[r][d] * x[r - d];
+      x[r] /= band[r][0];
+    }
+    for (let r = n - 1; r >= 0; r--) {
+      for (let d = 1; d <= order && r + d < n; d++) x[r] -= band[r + d][d] * x[r + d];
+      x[r] /= band[r][0];
+    }
+    return x;
+  };
+  const ref = keys[i].transform.quaternion, out = missing.map(time => ({ time, transform: {} }));
+  const [a, b] = [left - 1, left + missing.length];
+  for (const field of ['position', 'quaternion', 'scale']) {
+    const values = near.map(k => field === 'quaternion' && quatDot(k.transform[field], ref) < 0 ?
+      k.transform[field].map(v => -v) : k.transform[field]);
+    const curves = values[0].map((_, c) => {
+      const column = values.map(v => v[c]), x = solve(column);
+      // The curve must meet the two keys that border the hole.
+      const miss = [column[left - 1] - x[a], column[left] - x[b]];
+      return missing.map((time, m) => {
+        const u = (time - t[a]) / (t[b] - t[a]);
+        return x[left + m] + (1 - u) * miss[0] + u * miss[1];
+      });
+    });
+    out.forEach((key, m) => {
+      const value = curves.map(curve => curve[m]);
+      key.transform[field] = field === 'quaternion' ? quatNormalize(value) : value;
+    });
+  }
+  return out;
 }
 
 // Fill samples missing from the frame grid. Holes longer than maxGap seconds are reported, not invented.
@@ -41,7 +80,7 @@ export function fillGaps(motion, { maxGap = 0.5 } = {}) {
   let filled = 0;
   const unfilled = [];
   const tracks = motion.tracks.map(track => {
-    const keys = track.keyframes, added = [];
+    const keys = track.keyframes, holes = new Map();
     if (keys.length < 2) return track;
     let i = 0;
     for (const time of grid) {
@@ -52,9 +91,9 @@ export function fillGaps(motion, { maxGap = 0.5 } = {}) {
         if (!unfilled.some(g => g.boneId === track.objectId && g.start === a.time)) unfilled.push({ boneId: track.objectId, start: a.time, end: b.time });
         continue;
       }
-      added.push({ time, transform: { position: hermite(keys, i, time, 'position'),
-        quaternion: quatNormalize(hermite(keys, i, time, 'quaternion')), scale: hermite(keys, i, time, 'scale') } });
+      (holes.get(i) ?? holes.set(i, []).get(i)).push(time);
     }
+    const added = [...holes].flatMap(([at, missing]) => fillHole(keys, at, missing, motion.fps));
     filled += added.length;
     return added.length ? createAnimationTrack(track.objectId, [...keys, ...added]) : track;
   });
