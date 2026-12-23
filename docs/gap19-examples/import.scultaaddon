@@ -1,0 +1,26 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.import",
+    "version": "1.0.0",
+    "name": "Import local model",
+    "permissions": {
+      "file.import": "Open the existing Android file chooser"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Import local model",
+        "steps": [
+          {
+            "op": "import"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "d367af36197a95971feb67131535c812ebaf6e423b2c2b81daec690836adbdae"
+}

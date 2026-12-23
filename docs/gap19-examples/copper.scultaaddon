@@ -1,0 +1,33 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.copper",
+    "version": "1.0.0",
+    "name": "Copper finish",
+    "permissions": {
+      "material.edit": "Change the selected material only"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Copper finish",
+        "steps": [
+          {
+            "op": "material",
+            "changes": {
+              "color": "#b87333",
+              "metalness": 0.9,
+              "roughness": 0.27,
+              "opacity": 1,
+              "transparent": false
+            }
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "15bc082966c12282a4a34d450ab8a0f5d86e935808e6d0d21881d37983b08f8b"
+}

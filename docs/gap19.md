@@ -1,0 +1,21 @@
+# Gap 19 — Extensibility (10 phases)
+- [x] ~~19-01 Versioned public SDK, documented lifecycle, capability negotiation and compatibility policy.~~ (software verified; documented supported scope)
+- [x] ~~19-02 Plugin manifest, package format, dependency resolution and integrity verification.~~ (software verified; documented supported scope)
+- [x] ~~19-03 Third-party addon install, update, disable, uninstall and rollback with user consent.~~ (software verified; documented supported scope)
+- [ ] 19-04 Blender-style scripting API for scene, mesh, material, animation, asset and project operations; not a promise of bpy compatibility.
+- [x] ~~19-05 Custom tools/operators, contextual UI, undo transactions and validation.~~ (software verified; documented supported scope)
+- [ ] 19-06 Custom geometry, material, VFX and SFX nodes with typed ports and serialization.
+- [x] ~~19-07 User-defined macros, recording, replay, cancellation and dry-run preview.~~ (software verified; documented supported scope)
+- [ ] 19-08 Permission model, isolation, resource quotas, explicit file/network access and revocation; no arbitrary privileged code.
+- [x] ~~19-09 SDK documentation, templates and at least ten working example addons covering tools, nodes, import/export and macros.~~ (software verified; documented supported scope)
+- [ ] 19-10 Adversarial plugin tests, crash containment, API compatibility and Android installation workflow.
+
+Candidates: https://github.com/blender/blender, https://github.com/godotengine/godot, https://github.com/bytecodealliance/wasmtime, https://github.com/extism/extism, https://github.com/quickjs-ng/quickjs, https://github.com/luau-lang/luau. Evaluate Android support, sandbox guarantees and distribution policy. Do not treat an embedded interpreter as a security boundary without testing.
+
+Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Original owner roadmap retained. Status: implementation and verification in progress. No physical or external app claim without evidence.
+
+## Wave 1–3 implementation and evidence
+See [SDK contract, provenance and tests](gap19-evidence.md). Local data-only SDK with a live addon panel, explicit review/permission grants, bounded packages and exact dependencies, disable/update/rollback, actual existing file choosers, preview and atomic native undo, native geometry repair operators, scoped UI macro recording, shader group library contributions and 13 working original packages. SDK/host focused suite 18/18; cross-module suite adds 3 passing tests. Actual Chromium mobile workflow passed through project roundtrip and shader rendering; synthetic native callback is not physical Android. Broad scripting and geometry/VFX/SFX custom node types remain incomplete. Explicit filesystem chooser supported, arbitrary network/code deliberately denied; physical Android installation unverified.
+
+## Status and evidence
+**6/10 software-verified.** Scoped declarative SDK with consent, version/dependency checking, atomic native operators, actual UI macro recording, and 13 working examples. Broad scripting, custom geometry/VFX/SFX node domains, explicit network capability and physical install remain open. See [detailed implementation and QA](gap19-evidence.md).

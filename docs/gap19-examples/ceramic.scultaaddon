@@ -1,0 +1,33 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.ceramic",
+    "version": "1.0.0",
+    "name": "Glazed ceramic",
+    "permissions": {
+      "material.edit": "Change the selected material only"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Glazed ceramic",
+        "steps": [
+          {
+            "op": "material",
+            "changes": {
+              "color": "#e2eee8",
+              "metalness": 0,
+              "roughness": 0.16,
+              "opacity": 1,
+              "transparent": false
+            }
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "fc597a463d046358ceacf70b8fcd31be625b1916428fed1085d530c13f78c353"
+}

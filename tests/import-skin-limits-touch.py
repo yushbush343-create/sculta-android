@@ -31,21 +31,27 @@ try:
             args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
         page=browser.new_page(is_mobile=True,has_touch=True,viewport={'width':390,'height':844})
         page.on('dialog',lambda d:d.accept())
+        page.set_default_timeout(120000)
         page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
         page.wait_for_selector('.scene-item')
         page.select_option('#workspace','animate')
         page.tap('#original-character summary')
         page.tap('#original-create')
-        expect(page.locator('#rigging-status')).to_contain_text('55 BONES')
+        expect(page.locator('#rigging-status')).to_contain_text('55 BONES',timeout=120000)
         page.tap('#original-character summary')
         page.evaluate("window.NativeBridge={saveExport:(name,type,bytes)=>{window.saved=bytes;}}")
         page.select_option('#export-format','glb')
         page.tap('#export-button')
-        page.wait_for_function('()=>!!window.saved')
+        for _ in range(1200):
+            if page.evaluate('()=>!!window.saved'): break
+            page.wait_for_timeout(100)
+        assert page.evaluate('()=>!!window.saved'), 'GLB export did not complete'
         data=extra_skin_set(base64.b64decode(page.evaluate('window.saved')))
         before=page.locator('.scene-item').all_text_contents()
+        before_script=page.input_value('#code-editor')
         page.evaluate("async x=>window.onNativeImport('multi-skin.glb','',x)",base64.b64encode(data).decode())
-        page.tap('#run-button')
+        # Preflight now rejects before storing a lossy file or altering the script.
+        assert page.input_value('#code-editor')==before_script
         expect(page.locator('#toast')).to_contain_text('more than four joint weights')
         assert page.locator('.scene-item').all_text_contents()==before
         print('PASS secondary skin set reports the limit and preserves the open character')

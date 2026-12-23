@@ -45,6 +45,12 @@ export function bindPerformance(view) {
       (d.fps??'…')+' FPS',d.width+' × '+d.height+' px',
       d.triangles+' triangles',d.texture.toFixed(1)+' MiB estimated textures',
       d.shadows?'Shadows on':'Shadows off',
+      ...(d.timing?.samples?[`Frame intervals p50 ${d.timing.p50.toFixed(1)} / p95 ${d.timing.p95.toFixed(1)} ms`]:[]),
+      ...(d.geometryBytes!==undefined?[`Geometry buffers ${(d.geometryBytes/1048576).toFixed(1)} MiB`]:[]),
+      ...(d.textureBytes!==undefined?[`Texture data estimate ${(d.textureBytes/1048576).toFixed(1)} MiB`]:[]),
+      ...(d.instancesPreview?.instances?[`Instance preview ${d.instancesPreview.instances} objects (${d.instancesPreview.drawsAvoided} draws avoided)`]:[]),
+      ...(d.lods?.entries?[`Preview LODs ${d.lods.entries} (${d.lods.savedTriangles} triangles avoided)`]:[]),
+      ...(d.governorScale<1?[`Auto scale ${Math.round(d.governorScale*100)}%`]:[]),
       d.over?'Over budget. Preview resolution reduced.':'Within budget'
     ].join(' · ');
   };

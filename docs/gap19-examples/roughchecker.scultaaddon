@@ -1,0 +1,44 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.roughchecker",
+    "version": "1.0.0",
+    "name": "Roughness weave",
+    "permissions": {
+      "nodes.material": "Make this validated node available in the local Shader library"
+    },
+    "dependencies": {},
+    "operators": [],
+    "nodes": [
+      {
+        "id": "node",
+        "label": "Roughness weave",
+        "graph": {
+          "id": "group1",
+          "type": "group",
+          "title": "Roughness weave",
+          "members": [
+            {
+              "id": "field",
+              "type": "checker",
+              "x": 0,
+              "y": 0,
+              "params": {
+                "scale": 8
+              },
+              "links": {}
+            }
+          ],
+          "x": 0,
+          "y": 0,
+          "links": {},
+          "params": {
+            "p0_scale": 8
+          }
+        }
+      }
+    ]
+  },
+  "sha256": "0241d2fabcb04ee4db178a9b41fffdd19783d393b2fe9af25769a58f2f0add2a"
+}

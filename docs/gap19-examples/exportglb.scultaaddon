@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.exportglb",
+    "version": "1.0.0",
+    "name": "Export GLB",
+    "permissions": {
+      "file.export": "Open the existing local Android export chooser"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Export GLB",
+        "steps": [
+          {
+            "op": "export",
+            "format": "glb"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "eb57653d0e5512bb9e01075dad8cd07e107056ec20de4c31815997f37eb5f7cc"
+}

@@ -1,0 +1,25 @@
+import {node,graph,makeGroup} from './surface-graph.mjs';
+const base=(id,name)=>({schema:1,sdk:1,id:'sculta.example.'+id,version:'1.0.0',name,permissions:{},dependencies:{},operators:[],nodes:[]});
+const op=(id,name,steps,permissions)=>({...base(id,name),permissions,operators:[{id:'run',label:name,steps}]});
+const material={'material.edit':'Change the selected material only'},transform={'scene.transform':'Change the selected mesh transform only'};
+const fileExport={'file.export':'Open the existing local Android export chooser'};
+function materialNode(id,label,kind,params){
+  const m=node(kind,'field',0,0,params),g=graph([m,node('surface','output',80,0,{}, {roughnessMap:'field'})]);
+  return {...base(id,label),permissions:{'nodes.material':'Make this validated node available in the local Shader library'},nodes:[{id:'node',label,graph:makeGroup(g,'field',label)}]};
+}
+const examples=[
+  op('lift','Lift 25 cm',[{op:'move',values:[0,.25,0]}],transform),
+  op('turn','Quarter turn',[{op:'rotate',values:[0,90,0]}],transform),
+  op('scale','Scale 80 percent',[{op:'scale',values:[.8,.8,.8]}],transform),
+  op('copper','Copper finish',[{op:'material',changes:{color:'#b87333',metalness:.9,roughness:.27,opacity:1,transparent:false}}],material),
+  op('ceramic','Glazed ceramic',[{op:'material',changes:{color:'#e2eee8',metalness:0,roughness:.16,opacity:1,transparent:false}}],material),
+  op('display','Display plinth pose',[{op:'move',values:[0,.1,0]},{op:'rotate',values:[0,30,0]},{op:'material',changes:{color:'#315b49',roughness:.4,metalness:.1}}],{...transform,...material}),
+  materialNode('roughnoise','Roughness noise','noise',{scale:18,seed:17,octaves:4}),
+  materialNode('roughchecker','Roughness weave','checker',{scale:8}),
+  op('exportglb','Export GLB',[{op:'export',format:'glb'}],fileExport),
+  op('import','Import local model',[{op:'import'}],{'file.import':'Open the existing Android file chooser'}),
+  op('exportproject','Save editable copy',[{op:'export',format:'scultaproject'}],fileExport),
+  op('cleanup','Clean indexed mesh',[{op:'mesh-cleanup'}],{'mesh.edit':'Remove duplicate and degenerate triangles while preserving matching UV seams'}),
+  op('normals','Repair face winding',[{op:'mesh-normals'}],{'mesh.edit':'Repair consistent face winding on the selected mesh'})
+];
+export function addonExamples(){return structuredClone(examples);}

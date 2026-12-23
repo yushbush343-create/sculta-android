@@ -1,0 +1,20 @@
+# Gap 15 — Import and export (12 phases)
+- [x] ~~15-01 Inventory formats and define canonical scene/interchange schema, stable IDs, units, axes, color spaces and capability matrix.~~ (software verified; documented supported scope)
+- [x] ~~15-02 Blender .blend interoperability through supported Blender conversion bridge; preserve source and metadata, document native versus external conversion.~~ (software verified; documented supported scope)
+- [x] ~~15-03 USD composition: layers, references, variants, payloads and transforms.~~ (software verified; documented supported scope)
+- [x] ~~15-04 USDZ packaging, texture resolution and validation.~~ (software verified; documented supported scope)
+- [ ] 15-05 Alembic geometry, animation and simulation caches with streaming playback.
+- [ ] 15-06 FBX meshes, materials, cameras, lights, morphs, rigs and animation feature coverage.
+- [ ] 15-07 Skeletal interchange: bind poses, inverse binds, weights, retargeting, root motion and interpolation.
+- [x] ~~15-08 Advanced materials, PBR maps, UV sets, texture color spaces and explicit shader fallback.~~ (software verified; documented supported scope)
+- [ ] 15-09 Large multi-object import with progress, cancellation, bounded memory and atomic rollback.
+- [ ] 15-10 Preserve unsupported modifiers and procedural data as opaque versioned payloads, source references and optional baked geometry; report losses.
+- [x] ~~15-11 Secure parsers, malformed input tests, path traversal and archive bomb protection.~~ (software verified; documented supported scope)
+- [ ] 15-12 External round trips with Blender, Godot and Roblox Studio where supported; compare transforms, geometry, materials and animation numerically and visually. Never claim exact fidelity for unsupported formats.
+
+Candidates: https://github.com/blender/blender, https://github.com/AcademySoftwareFoundation/OpenUSD, https://github.com/alembic/alembic, https://github.com/ufbx/ufbx, https://github.com/assimp/assimp, https://github.com/KhronosGroup/glTF, https://github.com/donmccurdy/glTF-Transform, https://github.com/mrdoob/three.js. Verify each license and actual import/export coverage.
+
+Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Original owner roadmap retained. Status: implementation and verification in progress. No physical or external app claim without evidence.
+
+## Status and evidence
+**6/12 software-verified.** Desktop conversion scope for Blender and OpenUSD; native GLB/OBJ/STL preflight and representative PBR. Alembic, full FBX/rig coverage, large import cancellation, opaque procedural fidelity and Studio remain open. See [detailed implementation and QA](gap15-evidence.md).

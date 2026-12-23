@@ -1,0 +1,31 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.scale",
+    "version": "1.0.0",
+    "name": "Scale 80 percent",
+    "permissions": {
+      "scene.transform": "Change the selected mesh transform only"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Scale 80 percent",
+        "steps": [
+          {
+            "op": "scale",
+            "values": [
+              0.8,
+              0.8,
+              0.8
+            ]
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "c7a7c5b456e0aaef39375162f163b61711d8b9da4795954f544172410470b33d"
+}

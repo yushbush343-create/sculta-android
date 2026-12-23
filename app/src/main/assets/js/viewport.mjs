@@ -31,9 +31,17 @@ import {editMesh} from './model-tools.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
 import {visibleBounds} from './visible-bounds.mjs';
 import {profile,preview,frameDue,sceneCost} from './performance.mjs';
+import {FrameDiagnostics,PreviewGovernor,readCapabilities,geometryResources} from './gap18-performance.mjs';
+import {PreviewLodCache} from './gap18-preview-lod.mjs';
+import {PreviewInstances} from './gap18-instances.mjs';
+import {TextureLifetime} from './gap18-resources.mjs';
 import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
+import {inspectGlb} from './gap15-interchange.mjs';
+import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement} from './gap16-scene.mjs';
+import {undoManagedSceneEdit} from './gap16-panel.mjs';
+import {swapAddonHistory,retireAddonHistory} from './gap19-host.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
@@ -165,27 +173,30 @@ function quadMaterialGroups(geometry,ids,materials){
   assignTriangleMaterialGroups(geometry,ids);
 }
 
-function disposeObject(root) {
+function disposeObject(root,retain=null,textureLifetime=null) {
   if (!root) return;
-  root.traverse((object) => {
-    if (object.geometry) clearRegions(object.geometry);
-    const state = levelsFor.get(object);
-    if (state) for (const level of state.levels) {
-      if (level.geometry !== object.geometry) {
-        clearRegions(level.geometry);
-        level.geometry.dispose();
-      }
-    }
-    object.geometry?.dispose?.();
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    for (const material of materials) {
-      if (!material) continue;
-      for (const value of Object.values(material)) {
-        if (value && value.isTexture) value.dispose();
-      }
-      material.dispose?.();
+  const protectedGeometry=new Set(),protectedMaterial=new Set(),protectedTexture=new Set();
+  const keep=object=>{
+    if(object.geometry)protectedGeometry.add(object.geometry);
+    for(const level of levelsFor.get(object)?.levels??[])protectedGeometry.add(level.geometry);
+    for(const m of [object.material].flat())if(m){protectedMaterial.add(m);
+      for(const v of Object.values(m))if(v?.isTexture)protectedTexture.add(v);}
+  };
+  retain?.traverse?.(keep);
+  const geometries=new Set(),materials=new Set(),textures=new Set();
+  root.traverse((object)=>{
+    if(object.geometry)geometries.add(object.geometry);
+    for(const level of levelsFor.get(object)?.levels??[])geometries.add(level.geometry);
+    for(const material of [object.material].flat())if(material){
+      materials.add(material);
+      for(const value of Object.values(material))if(value?.isTexture)textures.add(value);
     }
   });
+  for(const geometry of geometries)if(!protectedGeometry.has(geometry)){clearRegions(geometry);geometry.dispose?.();}
+  for(const material of materials)if(!protectedMaterial.has(material))material.dispose?.();
+  for(const texture of textures)if(!protectedTexture.has(texture)){
+    if(textureLifetime)textureLifetime.release(texture);else texture.dispose?.();
+  }
 }
 
 const maskPreviews = new WeakMap();
@@ -289,6 +300,8 @@ export class ScultaViewport {
     this.projectExporter = new GLTFExporter().register(sparseMorphs).register(keepPictures).register(() => ({
       writeNode: (object, node) => {
         if(!object.visible)node.extras={...node.extras,scultaHidden:true};
+        const sceneMeta=sceneMetadataFor(object);
+        if(sceneMeta)node.extras={...node.extras,scultaSceneManagement:sceneMeta};
         const wardrobe=this.projectOutfits.get(object);
         if(wardrobe) node.extras={...node.extras,scultaWardrobe:wardrobe.settings};
         if(organization.has(object)) node.extras={...node.extras,scultaOrganization:organization.get(object)};
@@ -327,6 +340,7 @@ export class ScultaViewport {
     }));
     this.textureLoader = new THREE.TextureLoader();
     this.retiredMaterials = new Set();
+    this.textureLifetime=new TextureLifetime();
     this.raycaster = new THREE.Raycaster();
     this.pointerStart = null;
     this.sculptMode = false;
@@ -376,6 +390,11 @@ export class ScultaViewport {
       powerPreference: 'high-performance'
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.frameDiagnostics=new FrameDiagnostics();
+    this.previewGovernor=new PreviewGovernor();
+    this.performanceCapabilities=readCapabilities(window,this.renderer.getContext());
+    this.previewLods=new PreviewLodCache(THREE,{size:Math.min(2,this.performanceCapabilities.recommendedWorkers)});
+    this.previewInstances=new PreviewInstances(THREE);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -627,6 +646,7 @@ export class ScultaViewport {
   }
 
   prepareSculptAttributes(mesh){
+    this.detachSharedGeometry(mesh);
     const g=mesh.geometry,{position,normal}=g.attributes;
     if(position?.itemSize!==3||normal&&(normal.itemSize!==3||normal.count!==position.count))
       throw new Error('Sculpt needs matching three-component position and normal attributes.');
@@ -1679,14 +1699,15 @@ export class ScultaViewport {
 
   discardRedo() {
     for (const entry of this.editRedoHistory || []) {
-      if (entry.kind === 'remesh') disposeObject(entry.output);
+      if (entry.kind === 'remesh') disposeObject(entry.output,this.modelRoot,this.textureLifetime);
+      retireAddonHistory(this,entry);
       if (entry.kind === 'insert') {
         const id=entry.mesh.uuid;
         this.topologyByObject.delete(id);
         this.baseMeshesByObject.delete(id);
         this.modifierStacks.delete(id);
         if(entry.rig){disposeObject(entry.rig.helper);entry.rig.skeleton.dispose();}
-        disposeObject(entry.mesh);
+        disposeObject(entry.mesh,this.modelRoot,this.textureLifetime);
       }
     }
     this.editRedoHistory = [];
@@ -1828,23 +1849,38 @@ export class ScultaViewport {
     this.performanceProfile=profile(settings);
     this.lastPreviewFrame=null;
     this.sampleStart=null;
+    this.lastDiagnosticFrame=null;this.frameDiagnostics?.reset();this.previewGovernor?.reset();
   }
 
   updatePerformance(now,navigating) {
     const p=this.performanceProfile;
+    if(this.lastDiagnosticFrame!=null){
+      const elapsed=now-this.lastDiagnosticFrame;
+      this.frameDiagnostics?.record(elapsed);
+      this.previewGovernor?.record(elapsed,p.fps,p.adaptive);
+    }
+    this.lastDiagnosticFrame=now;
     const sample=this.sampleStart==null || now-this.sampleStart>=1000;
     if(sample) {
       this.cost=sceneCost(this.modelRoot);
+      this.resourceCost=geometryResources(this.modelRoot);
+      this.previewLods?.prune(this.modelRoot);
       this.previewFps=this.sampleStart==null ? null : Math.round(this.frames*1000/(now-this.sampleStart));
       this.frames=0;
       this.sampleStart=now;
     }
     this.frames++;
     const state=preview(p,window.devicePixelRatio,navigating,this.cost.triangles,this.cost.texture);
+    state.governorScale=this.previewGovernor?.scale??1;
+    state.ratio*=state.governorScale;
+    if(state.governorScale<1)state.shadows=false;
+    if(sample&&p.adaptive&&(state.over||state.governorScale<1))this.previewLods?.schedule(this.modelRoot,this.selectedObject);
     const changed=state.ratio!==this.renderer.getPixelRatio();
     if(changed) this.renderer.setPixelRatio(state.ratio);
     this.renderer.shadowMap.enabled=state.shadows && this.studio.options.shadows;
-    if(sample || changed) this.onDiagnostics?.({...state,...this.cost,fps:this.previewFps,
+    this.usePreviewLods=p.adaptive&&(state.over||state.governorScale<1);
+    if(sample || changed) this.onDiagnostics?.({...state,...this.cost,...this.resourceCost,
+      timing:this.frameDiagnostics?.report(),capabilities:this.performanceCapabilities,lods:this.previewLods?.stats(),instancesPreview:this.previewInstances?.stats(),fps:this.previewFps,
       width:this.canvas.width,height:this.canvas.height,shadows:this.renderer.shadowMap.enabled});
   }
 
@@ -1880,6 +1916,10 @@ export class ScultaViewport {
         renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
       } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
         renderCoarse(this.selectedObject, () => this.studio.render());
+      } else if(this.performanceProfile?.adaptive&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe) {
+        const draw=()=>this.previewInstances.render(this.modelRoot,this.selectedObject,()=>this.studio.render());
+        if(this.usePreviewLods)this.previewLods.render(this.modelRoot,this.selectedObject,draw);
+        else draw();
       } else this.studio.render();
     }finally{clearUploads?.();}
   };
@@ -1918,6 +1958,7 @@ export class ScultaViewport {
   async setModel(bytes, options = {}) {
     if (this.disposed) throw new Error('The viewport has been disposed.');
     const data = toArrayBuffer(bytes);
+    inspectGlb(data);
     rejectUnsupportedSkinSets(data);
     const request = this.pendingLoad = Symbol();
     const gltf = await new Promise((resolve, reject) => {
@@ -1949,6 +1990,7 @@ export class ScultaViewport {
     this.clearModel();
     Object.assign(this, candidate);
     this.scene.add(this.modelRoot);
+    this.textureLifetime.observe(this.modelRoot);
     for (const state of this.riggedMeshes.values()) this.scene.add(state.helper);
     this.onAnimationChange(this.describeAnimation());
     this.onSceneChange(this.sceneItems);
@@ -1970,6 +2012,7 @@ export class ScultaViewport {
     let selection;
     let levelTriangles = 0;
     gltf.scene.traverse(mesh => {
+      restoreSceneMetadata(mesh,project);
       if(project&&mesh.userData.scultaHidden===true)mesh.visible=false;
       delete mesh.userData.scultaHidden;
       const originalRig=mesh.userData.scultaOriginalRig;
@@ -2089,6 +2132,7 @@ export class ScultaViewport {
         }
       }
     });
+    if(project)validateSceneManagement(gltf.scene);
     // Decode one image at a time to bound temporary memory on the phone.
     for (const paint of paintData) {
       for (const stack of [paint.layers,...Object.values(paint.channels??{})])
@@ -2165,6 +2209,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.previewLods?.clear();this.previewInstances?.clear();
     resetUndoFloor(this);
     this.hasWardrobe=false;
     this.fabricFrame=null;
@@ -2188,7 +2233,7 @@ export class ScultaViewport {
     }
     if (this.modelRoot) {
       this.scene.remove(this.modelRoot);
-      disposeObject(this.modelRoot);
+      disposeObject(this.modelRoot,null,this.textureLifetime);
       this.modelRoot = null;
     }
     this.sculptUndoHistory.length = 0;
@@ -2204,9 +2249,11 @@ export class ScultaViewport {
     for (const material of this.retiredMaterials) material.dispose?.();
     this.retiredMaterials.clear();
     for (const entry of this.editHistory) {
-      if (entry.kind === 'remesh') for (const {mesh} of entry.sources) disposeObject(mesh);
+      retireAddonHistory(this,entry);
+      if (entry.kind === 'remesh') for (const {mesh} of entry.sources) disposeObject(mesh,null,this.textureLifetime);
     }
     this.editHistory = [];
+    this.textureLifetime?.dispose();
     this.hasEdits = false;
     this.organizationChanged = false;
     this.animationTracks.clear();
@@ -2349,8 +2396,23 @@ export class ScultaViewport {
     this.editHistory = this.editHistory.filter(entry =>
       entry.mesh !== mesh || !['components','modifier'].includes(entry.kind));
     mesh.geometry=g;
-    old.dispose();
+    if(!this.geometryShared(mesh,old))old.dispose();
     this.onHistoryChange?.();
+  }
+
+  geometryShared(mesh,g=mesh?.geometry){
+    let shared=false;this.modelRoot?.traverse(o=>{if(o!==mesh&&o.isMesh&&o.geometry===g&&!o.userData.componentOverlay)shared=true;});
+    return shared;
+  }
+
+  detachSharedGeometry(mesh){
+    if(mesh?.isMesh&&this.geometryShared(mesh)){
+      const original=mesh.geometry;
+      if(regions.has(original)||levelsFor.has(mesh))throw Error('Use an independent copy for shared geometry with face sets or subdivision.');
+      mesh.geometry=original.clone();
+      this.previewLods?.prune(this.modelRoot);
+      this.updateSculptMaskDisplay(mesh);
+    }
   }
 
   prepareEditableMeshes() {
@@ -2408,6 +2470,7 @@ export class ScultaViewport {
       throw new TypeError(`Unsupported mesh selection mode: ${String(mode)}.`);
     }
     if (this.sculptMode && mode !== 'object') this.setSculptMode(false);
+    if(mode!=='object')this.detachSharedGeometry(this.selectedObject);
     this.componentMode = mode;
     this.clearComponentSelection();
     this.refreshSelectionBox();
@@ -3365,14 +3428,18 @@ export class ScultaViewport {
   }
 
   trimEditHistory() {
+    this.textureLifetime?.observe(this.modelRoot);
     this.recordAction(this.editHistory.at(-1));
     if (this.editHistory.length <= 20) return;
     const expired = evictUndo(this,this.editHistory);
+    retireAddonHistory(this,expired);
     if (['components','modifier'].includes(expired.kind)) {
       this.sculptUndoHistory = this.sculptUndoHistory.filter(item =>
         item.mesh !== expired.mesh || newerThan(item, expired));
     }
-    if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh);
+    if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh,this.modelRoot,this.textureLifetime);
+    if(!this.paint&&!this.closedPaint&&!this.retopo&&!this.closedCage&&!this.hasWardrobe)
+      this.textureLifetime?.collect(this.modelRoot,[...this.editHistory,...(this.editRedoHistory??[])],this.retiredMaterials);
   }
 
   placeRetopoCopy(source,copy,reuseBounds=false){
@@ -3768,6 +3835,12 @@ export class ScultaViewport {
       throw Error('Undo subdivision levels before undoing this geometry edit.');
     if (!last) return false;
     const entry = last;
+    if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
+    if(entry.kind==='addon'){
+      const inverse=swapAddonHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));
+      this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);
+      this.onEditChange(this.describeEditState());return true;
+    }
     if(entry.kind==='visibility'){
       if(this.modelRoot?.getObjectById(entry.mesh.id)!==entry.mesh)return false;
       const inverse={...entry,visible:entry.mesh.visible,hadEdits:this.hasEdits};
@@ -3817,6 +3890,7 @@ export class ScultaViewport {
       for (const material of entry.materials) material?.needsUpdate && (material.needsUpdate = true);
       this.hasEdits = true;
     } else if (entry.kind === 'modifier') {
+      this.detachSharedGeometry(entry.mesh);
       const geometry = entry.mesh.geometry;
       if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
       else delete entry.mesh.userData.scultaMask;
@@ -3832,6 +3906,7 @@ export class ScultaViewport {
         entry.mesh.scale.copy(entry.scale);
       },false);
     } else {
+      this.detachSharedGeometry(entry.mesh);
       const geometry = entry.mesh.geometry;
       if (entry.mask) entry.mesh.userData.scultaMask = entry.mask;
       else delete entry.mesh.userData.scultaMask;
@@ -4603,6 +4678,7 @@ export class ScultaViewport {
     this.grid.material.dispose();
     this.axes.geometry.dispose();
     this.axes.material.dispose();
+    this.previewLods?.dispose();this.previewInstances?.dispose();
     this.renderer.dispose();
   }
 }

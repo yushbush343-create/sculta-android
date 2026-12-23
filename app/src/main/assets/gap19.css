@@ -1,0 +1,22 @@
+.gap19-panel {display:block;min-width:0;overflow-wrap:anywhere;}
+.gap19-panel h3 {font-size:0.95rem;margin:0.95rem 0 0.35rem;}
+.gap19-panel p,.gap19-panel output {font-size:0.79rem;line-height:1.5;color:#c9d9d4;}
+.gap19-panel output {display:block;white-space:pre-line;margin:0.5rem 0;}
+.gap19-panel label {display:flex;flex-direction:column;gap:0.3rem;min-width:0;font-size:0.78rem;color:#e1ece7;}
+.gap19-panel select,.gap19-panel button,.gap19-panel input:not([type=checkbox]),.gap19-panel textarea {min-width:0;max-width:100%;min-height:44px;padding:0.45rem 0.6rem;border:1px solid #46625b;border-radius:7px;background:#172622;color:#e7f5f0;font:0.8rem system-ui,sans-serif;}
+.gap19-panel button {white-space:normal;text-align:center;}
+.gap19-panel button:disabled {opacity:.5;}
+.gap19-panel button:focus-visible,.gap19-panel input:focus-visible,.gap19-panel select:focus-visible,.gap19-panel textarea:focus-visible,.gap19-panel summary:focus-visible {outline:2px solid #54dcb1;outline-offset:2px;}
+.gap19-panel textarea {width:100%;resize:vertical;}
+.gap19-panel .gap19-row {display:flex;align-items:end;flex-wrap:wrap;gap:0.5rem;margin:0.5rem 0;}
+.gap19-panel .gap19-row>* {flex:1 1 8rem;}
+.gap19-panel #gap19-review {padding:0.75rem;border:1px solid #a48a4b;border-radius:7px;background:#22291e;}
+.gap19-panel #gap19-review code {display:block;font-size:0.7rem;overflow-wrap:anywhere;}
+.gap19-panel #gap19-review label {display:flex;flex-direction:row;align-items:center;min-height:44px;justify-content:space-between;}
+.gap19-panel #gap19-review input[type=checkbox] {width:24px;height:24px;}
+.gap19-panel #gap19-preview-report {white-space:pre-wrap;max-height:18rem;overflow:auto;border:1px solid #46625b;border-radius:5px;padding:0.5rem;color:#d9f5e8;font-size:0.75rem;}
+.gap19-panel #gap19-macro {margin:0.75rem 0;padding:0.5rem;border:1px solid #46625b;border-radius:7px;}
+.gap19-panel summary {min-height:44px;padding:0.6rem 0;cursor:pointer;}
+.gap19-panel [hidden] {display:none!important;}
+
+#gap19-recording-indicator {color:#ffb17c;font-size:.8rem;font-weight:650;}

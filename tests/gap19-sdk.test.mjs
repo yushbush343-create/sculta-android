@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sealAddon,createAddonRegistry,createMacroRecorder,addonCapabilities} from '../app/src/main/assets/js/gap19-sdk.mjs';
+import {createMaterialSettings} from '../app/src/main/assets/js/material-core.mjs';
+import {node,graph,makeGroup} from '../app/src/main/assets/js/surface-graph.mjs';
+const scene=()=>({target:'mesh-1',root:'scene-1',position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],material:createMaterialSettings()});
+const fixture=(overrides={})=>({schema:1,id:'example.shift',version:'1.0.0',sdk:1,name:'Shift',permissions:{'scene.transform':'Change selected mesh position'},dependencies:{},operators:[{id:'shift',label:'Shift',steps:[{op:'move',values:[1,2,3]}]}],nodes:[],...overrides});
+const install=async (r,m=fixture())=>{const p=await r.prepare(await sealAddon(m));return r.install(p,{confirmDigest:p.sha256,grant:Object.keys(m.permissions)});};
+
+test('negotiates fixed capability version and refuses executable fields',async()=>{
+  assert.equal(addonCapabilities().sdk,1);assert.equal(addonCapabilities().network,false);
+  await assert.rejects(sealAddon(fixture({script:'fetch("https://evil.invalid")'})),/field|unknown/i);
+  await assert.rejects(sealAddon(fixture({sdk:2})),/sdk/i);
+});
+test('refuses prototype keys, accessors, cycles, over-budget bytes and unsupported operations',async()=>{
+  await assert.rejects(sealAddon(JSON.parse(JSON.stringify(fixture()).replace('"dependencies":{}','"dependencies":{"__proto__":"1.0.0"}'))),/property|invalid/i);
+  let called=false;const bad=fixture();Object.defineProperty(bad,'name',{enumerable:true,get(){called=true;return 'bad';}});await assert.rejects(sealAddon(bad));assert.equal(called,false);
+  const cycle=fixture();cycle.dependencies=cycle;await assert.rejects(sealAddon(cycle),/cycle/i);
+  await assert.rejects(sealAddon(fixture({name:'x'.repeat(256*1024+1)})),/limit/i);
+  await assert.rejects(sealAddon(fixture({operators:[{id:'shift',label:'Shift',steps:[{op:'eval',code:'alert(1)'}]}]})),/operation/i);
+});
+test('tampering and malformed digest are rejected; install requires exact explicit reviewed grant',async()=>{
+  const r=createAddonRegistry();const p=await sealAddon(fixture());p.manifest.name='Tampered';await assert.rejects(r.prepare(p),/integrity/i);
+  const good=await r.prepare(await sealAddon(fixture()));assert.throws(()=>r.install(good,{grant:['scene.transform']}),/consent|confirm/i);
+  assert.throws(()=>r.install(good,{confirmDigest:good.sha256,grant:['network']}),/grant|permission/i);
+  assert.equal(r.list().length,0);r.install(good,{confirmDigest:good.sha256,grant:['scene.transform']});assert.equal(r.list()[0].enabled,true);
+});
+test('dry run is pure; forged plan, stale scene, cancelled or revoked plan cannot commit',async()=>{
+  const r=createAddonRegistry();await install(r);let state=scene();const host={snapshot:()=>state,apply:(next)=>{state=next;}};
+  const plan=r.preview('example.shift','shift',state);assert.deepEqual(state.position,[0,0,0]);assert.deepEqual(plan.after.position,[1,2,3]);
+  assert.throws(()=>r.commit({...plan},host),/preview|plan/i);
+  const abort=new AbortController();abort.abort();assert.throws(()=>r.commit(plan,host,abort.signal),/cancel/i);
+  const stale=r.preview('example.shift','shift',state);state={...state,scale:[2,2,2]};assert.throws(()=>r.commit(stale,host),/scene|stale/i);
+  state=scene();const second=r.preview('example.shift','shift',state);r.revoke('example.shift','scene.transform');assert.throws(()=>r.commit(second,host),/stale|permission/i);
+  assert.deepEqual(state.position,[0,0,0]);
+});
+test('commit is single-use and host receives after-state only after full validation',async()=>{
+  const r=createAddonRegistry();await install(r);let state=scene();let changes=0;const host={snapshot:()=>state,apply:next=>{state=next;changes++;}};
+  const plan=r.preview('example.shift','shift',state);r.commit(plan,host);assert.deepEqual(state.position,[1,2,3]);assert.equal(changes,1);
+  assert.throws(()=>r.commit(plan,host),/preview|plan/i);
+});
+test('dependency exact pin, disable and uninstall safeguards; updates and rollback consent',async()=>{
+  const r=createAddonRegistry();await install(r);await install(r,fixture({id:'example.dependent',dependencies:{'example.shift':'1.0.0'}}));
+  assert.throws(()=>r.setEnabled('example.shift',false),/depend/i);assert.throws(()=>r.uninstall('example.shift'),/depend/i);
+  const update=fixture({version:'1.1.0'});const p=await r.prepare(await sealAddon(update));assert.throws(()=>r.install(p,{confirmDigest:p.sha256,grant:['scene.transform']}),/depend/i);
+  r.uninstall('example.dependent');r.install(p,{confirmDigest:p.sha256,grant:['scene.transform']});assert.equal(r.list()[0].version,'1.1.0');
+  const prior=r.rollbackCandidate('example.shift');assert.throws(()=>r.rollback('example.shift',{confirmDigest:prior.sha256,grant:[]}),/grant/i);
+  r.rollback('example.shift',{confirmDigest:prior.sha256,grant:['scene.transform']});assert.equal(r.list()[0].version,'1.0.0');
+});
+test('storage failure leaves old registry untouched and restore rechecks digests',async()=>{
+  let bytes;const r=createAddonRegistry({save:x=>{bytes=x;}});await install(r);const loaded=createAddonRegistry();await loaded.restore(bytes);assert.equal(loaded.list()[0].version,'1.0.0');
+  const parsed=JSON.parse(bytes);parsed.entries[0].current.manifest.name='Tampered';await assert.rejects(loaded.restore(JSON.stringify(parsed)),/integrity/i);assert.equal(loaded.list()[0].name,'Shift');
+  const broken=createAddonRegistry({save:()=>{throw Error('quota');}});await assert.rejects(install(broken),/quota/i);assert.equal(broken.list().length,0);
+});
+test('typed material subgraphs preserve actual graph schema and permission boundary',async()=>{
+  const v=node('value','value',0,0,{value:.5});const group=makeGroup(graph([v,node('surface','out',0,0,{}, {roughnessMap:'value'})]),'value','Roughness');
+  const m=fixture({permissions:{'nodes.material':'Install a material node'},operators:[],nodes:[{id:'rough',label:'Roughness',graph:group}]});const r=createAddonRegistry();await install(r,m);
+  assert.equal(r.materialNode(m.id,'rough').type,'group');r.revoke(m.id,'nodes.material');assert.throws(()=>r.materialNode(m.id,'rough'),/permission/i);
+  group.members[0].type='fakeShader';await assert.rejects(sealAddon(m));
+});
+test('recorded user macro copies validated steps and cannot exceed bounded quota',async()=>{
+  const rec=createMacroRecorder();rec.start();rec.record({op:'move',values:[1,0,0]});rec.record({op:'material',changes:{color:'#804020'}});const out=rec.stop('macro.local','My macro');
+  assert.deepEqual(Object.keys(out.permissions).sort(),['material.edit','scene.transform']);assert.equal(out.operators[0].steps.length,2);await sealAddon(out);
+  rec.start();for(let i=0;i<64;i++)rec.record({op:'move',values:[1,0,0]});assert.throws(()=>rec.record({op:'move',values:[1,0,0]}),/64|quota/i);rec.cancel();
+});
+test('invalid accumulated scale or absent permission prevents install or preview',async()=>{
+  const r=createAddonRegistry();await assert.rejects(sealAddon(fixture({operators:[{id:'shift',label:'Shift',steps:[{op:'material',changes:{color:'#ffffff'}}]}]})),/permission/i);
+  await install(r,fixture({operators:[{id:'shift',label:'Shift',steps:[{op:'scale',values:[100,100,100]},{op:'scale',values:[100,100,100]},{op:'scale',values:[100,100,100]}]}]}));
+  assert.throws(()=>r.preview('example.shift','shift',scene()),/scale|bound/i);
+});
+test('file action is single-step, user-permissioned and bound to current project context',async()=>{
+  const r=createAddonRegistry();const m=fixture({permissions:{'file.export':'Open export chooser'},operators:[{id:'save',label:'Save',steps:[{op:'export',format:'glb'}]}]});await install(r,m);
+  let context={root:'scene-1',project:'Demo',revision:4};const host={fileContext:()=>context,fileAction:a=>a};const stale=r.preview(m.id,'save',context);context={...context,revision:5};assert.throws(()=>r.commit(stale,host),/scene|project/i);
+  const p=r.preview(m.id,'save',context);assert.deepEqual(r.commit(p,host),{op:'export',format:'glb'});
+  await assert.rejects(sealAddon({...m,operators:[{id:'bad',label:'bad',steps:[{op:'export',format:'glb',url:'https://example.invalid'}]}]}));
+});
+test('mutated reviewed token getter is never evaluated',async()=>{
+  const r=createAddonRegistry();const p=await r.prepare(await sealAddon(fixture()));let ran=false;Object.defineProperty(p,'sha256',{enumerable:true,get(){ran=true;return '0'.repeat(64);}});
+  assert.throws(()=>r.install(p,{confirmDigest:'0'.repeat(64),grant:['scene.transform']}));assert.equal(ran,false);
+});
+test('all thirteen bundled examples install and exercise at least one actual SDK operation',async()=>{
+  const {addonExamples}=await import('../app/src/main/assets/js/gap19-examples.mjs');
+  const {node,graph,shader,freeId}=await import('../app/src/main/assets/js/surface-graph.mjs');
+  const examples=addonExamples(),r=createAddonRegistry();assert.equal(examples.length,13);
+  for(const m of examples){await install(r,m);if(m.nodes.length){const n=r.materialNode(m.id,m.nodes[0].id),g=graph([n,node('surface',freeId([n]),0,0,{}, {roughnessMap:n.id})]);assert.match(shader(g,'roughnessMap').source,/evaluate/);continue;}
+    const operator=m.operators[0],file=operator.steps[0].op==='import'||operator.steps[0].op==='export';if(operator.steps[0].op.startsWith('mesh-')){const host={snapshot:scene,geometryPreview:()=>({before:10,after:10}),geometryApply:a=>a};assert.deepEqual(r.commit(r.preview(m.id,operator.id,scene(),host),host),operator.steps[0]);continue;}if(file){const ctx={root:null,project:'Untitled',revision:0};const plan=r.preview(m.id,operator.id,ctx);assert.deepEqual(r.commit(plan,{fileContext:()=>ctx,fileAction:a=>a}),operator.steps[0]);continue;}
+    let state=scene();const plan=r.preview(m.id,operator.id,state);r.commit(plan,{snapshot:()=>state,apply:x=>{state=x;}});assert.notDeepEqual(state,scene());
+  }
+});
+test('geometry operators are exclusive, preview-bound, quota scoped, and revalidated before one host apply',async()=>{
+  const r=createAddonRegistry(),m=fixture({permissions:{'mesh.edit':'Repair selected mesh'},operators:[{id:'repair',label:'Repair',steps:[{op:'mesh-cleanup'}]}]});await install(r,m);
+  let target=scene(),triangles=10,applied=0;const host={snapshot:()=>target,geometryPreview:()=>({before:triangles,after:8}),geometryApply:()=>{applied++;triangles=8;return true;}};
+  const plan=r.preview(m.id,'repair',target,host);assert.deepEqual(plan.geometry,{before:10,after:8});assert.equal(applied,0);
+  triangles=11;assert.throws(()=>r.commit(plan,host),/mesh|geometry|stale/i);assert.equal(applied,0);
+  triangles=10;const good=r.preview(m.id,'repair',target,host);assert.equal(r.commit(good,host),true);assert.equal(applied,1);
+  await assert.rejects(sealAddon({...m,permissions:{...m.permissions,'scene.transform':'move'},operators:[{id:'repair',label:'Repair',steps:[{op:'mesh-cleanup'},{op:'move',values:[1,0,0]}]}]}),/single|mix/i);
+});
+test('active preview cannot restore an inactive or changed registry, file permissions are independent',async()=>{
+  const r=createAddonRegistry();await install(r);const initial=scene(),p=r.preview('example.shift','shift',initial);r.setEnabled('example.shift',false);
+  assert.throws(()=>r.commit(p,{snapshot:()=>initial,apply:()=>assert.fail('no apply')}),/stale/i);
+  assert.throws(()=>r.preview('example.shift','shift',initial),/disabled/i);
+  await assert.rejects(sealAddon(fixture({permissions:{'file.export':'export'},operators:[{id:'open',label:'Open',steps:[{op:'import'}]}]})),/permission/i);
+});
+test('revocation or cancellation during host preview/read invalidates execution before side effects',async()=>{
+  const r=createAddonRegistry(),m=fixture();await install(r,m);const initial=scene(),p=r.preview(m.id,'shift',initial);
+  assert.throws(()=>r.commit(p,{snapshot:()=>{r.revoke(m.id,'scene.transform');return initial;},apply:()=>assert.fail('revoked apply')}),/stale|permission/i);
+  r.grant(m.id,{confirmDigest:(await sealAddon(m)).sha256,grant:['scene.transform']});
+  const c=new AbortController(),second=r.preview(m.id,'shift',initial);
+  assert.throws(()=>r.commit(second,{snapshot:()=>{c.abort();return initial;},apply:()=>assert.fail('cancelled apply')},c.signal),/cancel/i);
+  const mesh=fixture({permissions:{'mesh.edit':'Mesh edit'},operators:[{id:'repair',label:'Fix',steps:[{op:'mesh-cleanup'}]}]});const g=createAddonRegistry();await install(g,mesh);
+  assert.throws(()=>g.preview(mesh.id,'repair',initial,{geometryPreview:()=>{g.revoke(mesh.id,'mesh.edit');return {before:16,after:16};}}),/stale|permission/i);
+});

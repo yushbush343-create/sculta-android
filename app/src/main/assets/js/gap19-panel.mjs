@@ -1,0 +1,114 @@
+import {addonCapabilities,sealAddon,createAddonRegistry,createMacroRecorder} from './gap19-sdk.mjs';
+import {addonExamples} from './gap19-examples.mjs';
+import {snapshotAddonScene,applyAddonScene,previewAddonGeometry,applyAddonGeometry} from './gap19-host.mjs';
+import {storeEntry} from './surface-library.mjs';
+import {bytesToBase64} from './core.mjs';
+
+const KEY='sculta.addons.v1';
+const E=(tag,text,id)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(id)e.id=id;return e;};
+const btn=(id,text)=>{const b=E('button',text,id);b.type='button';return b;};
+const row=(...children)=>{const d=E('div');d.className='gap19-row';d.append(...children);return d;};
+const label=(text,input)=>{const l=E('label',text);l.append(input);return l;};
+const option=(text,value)=>new Option(text,value);
+const empty=(select,text)=>select.replaceChildren(option(text,''));
+
+function downloadPackage(name,p){
+  const bytes=new TextEncoder().encode(JSON.stringify(p,null,2));
+  if(globalThis.NativeBridge?.saveExport)NativeBridge.saveExport(name+'.scultaaddon','application/json',bytesToBase64(bytes));
+  else {const url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));const a=E('a');a.href=url;a.download=name+'.scultaaddon';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,requestExport,requestImport,fileContext,changed=()=>{},storage=localStorage}){
+  if(!container)throw Error('Addons panel requires a container.');
+  const panel=E('details',undefined,'gap19-panel');panel.className='sculpt-panel gap19-panel';panel.dataset.workspaces='model,paint,render';
+  const summary=E('summary','Addons · local SDK');const message=E('p','Install data-only packages. No code, network or automatic file access.');
+  const status=E('output','Loading local addon library…','gap19-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const examples=addonExamples(),example=E('select',undefined,'gap19-examples');example.setAttribute('aria-label','Bundled addon examples');example.append(...examples.map(m=>option(m.name,m.id)));
+  const prepareExample=btn('gap19-review-example','Review example'),importButton=btn('gap19-import-addon','Import addon'),file=E('input',undefined,'gap19-package-file');file.type='file';file.accept='.scultaaddon,.json';file.hidden=true;
+  const pasted=E('textarea',undefined,'gap19-package-text');pasted.rows=3;pasted.maxLength=addonCapabilities().packageBytes;pasted.placeholder='Paste a content-hashed JSON package';pasted.setAttribute('aria-label','Addon package JSON');
+  const reviewPaste=btn('gap19-review-paste','Review pasted package');
+  const review=E('section',undefined,'gap19-review');review.hidden=true;review.setAttribute('aria-label','Addon package permission review');
+  const reviewTitle=E('h3','Review addon'),reviewDigest=E('code'),reviewPerms=E('div'),approve=btn('gap19-install','Install approved addon'),reject=btn('gap19-reject','Cancel review'),savePackage=btn('gap19-save-package','Save package');
+  review.append(reviewTitle,reviewDigest,reviewPerms,row(approve,reject,savePackage));
+  const installed=E('select',undefined,'gap19-installed');installed.setAttribute('aria-label','Installed addons');empty(installed,'No addons installed');
+  const addonInfo=E('output','Choose an installed addon.'),toggle=btn('gap19-toggle','Disable'),remove=btn('gap19-uninstall','Uninstall'),rollback=btn('gap19-rollback','Review rollback'),regrant=btn('gap19-grant','Review permissions');
+  const revokeButtons=E('div');revokeButtons.className='gap19-perms';
+  const contributions=E('select',undefined,'gap19-operators');contributions.setAttribute('aria-label','Addon operator');empty(contributions,'No operators');
+  const previewButton=btn('gap19-preview','Preview operator'),run=btn('gap19-run','Run reviewed changes'),cancel=btn('gap19-cancel','Cancel preview');run.disabled=cancel.disabled=true;
+  const preview=E('pre',undefined,'gap19-preview-report');preview.hidden=true;
+  const nodes=E('select',undefined,'gap19-nodes');nodes.setAttribute('aria-label','Custom material node');empty(nodes,'No nodes');
+  const copyNode=btn('gap19-copy-node','Copy to Shader library');
+  const macro=E('details',undefined,'gap19-macro');macro.append(E('summary','Record a macro'));
+  const op=E('select',undefined,'gap19-macro-op');op.append(...['move','rotate','scale','material'].map(x=>option(x,x)));
+  const coords=['X','Y','Z'].map(axis=>{const i=E('input',undefined,'gap19-macro-'+axis.toLowerCase());i.type='number';i.step='any';i.value='0';i.setAttribute('aria-label',axis);return i;});
+  const color=E('input',undefined,'gap19-macro-color');color.type='color';color.value='#b87333';color.setAttribute('aria-label','Macro material color');
+  const macroName=E('input',undefined,'gap19-macro-name');macroName.maxLength=80;macroName.value='My edit sequence';macroName.setAttribute('aria-label','Macro name');
+  const start=btn('gap19-macro-start','Start recording'),record=btn('gap19-macro-add','Record step'),finish=btn('gap19-macro-stop','Review recorded macro'),discard=btn('gap19-macro-cancel','Discard recording');
+  const macroCount=E('output','Not recording');const recordingIndicator=E('span',' · Recording','gap19-recording-indicator');recordingIndicator.hidden=true;recordingIndicator.setAttribute('role','status');summary.append(recordingIndicator);
+  const xyz=row(...coords.map((i,j)=>label(['X','Y','Z'][j],i)));
+  macro.append(E('p','Record successful Object mode transform/material edits from the editor, or use the step inputs below without editing. Review before replay.'),row(start,record,finish,discard),label('Operation',op),xyz,label('Color',color),label('Name',macroName),macroCount);
+  panel.append(summary,message,row(label('Bundled examples',example),prepareExample,importButton),file,label('Package text',pasted),reviewPaste,review,E('h3','Installed extensions'),label('Addon',installed),addonInfo,row(toggle,remove,rollback,regrant),revokeButtons,label('Operator',contributions),row(previewButton,run,cancel),preview,label('Node',nodes),copyNode,macro,status);
+  container.append(panel);
+  const registry=createAddonRegistry({save:raw=>storage.setItem(KEY,raw)}),recorder=createMacroRecorder();
+  let prepared=null,plan=null,reviewMode='install',working=false,loaded=false;
+  const setStatus=(s,error=false)=>{status.textContent=s;if(error)notify(s,true);};
+  const error=e=>setStatus(e.message||String(e),true);
+  const resetPlan=()=>{if(plan)registry.cancel(plan);plan=null;preview.hidden=true;preview.textContent='';run.disabled=cancel.disabled=true;};
+  function closeReview(){review.hidden=true;prepared=null;reviewPerms.replaceChildren();}
+  function current(){return registry.list().find(a=>a.id===installed.value);}
+  function contributionsFor(a){empty(contributions,'No operators');if(a?.operators.length)contributions.replaceChildren(...a.operators.map(o=>option(o.label,o.id)));empty(nodes,'No nodes');if(a?.nodes.length)nodes.replaceChildren(...a.nodes.map(n=>option(n.label,n.id)));}
+  function refresh(id=installed.value){
+    resetPlan();const entries=registry.list();installed.replaceChildren(...(entries.length?entries.map(a=>option(a.name+' · '+a.version+(a.enabled?'':' · disabled'),a.id)):[option('No addons installed','')]));if(entries.some(a=>a.id===id))installed.value=id;
+    const a=current();addonInfo.textContent=a?`${a.name} · ${a.version} · ${a.enabled?'enabled':'disabled'}\n${a.grants.length} permission(s) granted`:'Choose an installed addon.';
+    toggle.textContent=a?.enabled?'Disable':'Enable';for(const b of [toggle,remove,regrant])b.disabled=!a;rollback.disabled=!a?.canRollback;
+    revokeButtons.replaceChildren(...(a?.grants??[]).map(p=>{const b=btn(undefined,'Revoke '+p);b.onclick=()=>{try{registry.revoke(a.id,p);refresh(a.id);setStatus('Permission revoked. Pending previews cancelled.');}catch(e){error(e);}};return b;}));
+    contributionsFor(a);previewButton.disabled=!a?.enabled||!contributions.value;copyNode.disabled=!a?.enabled||!nodes.value;
+  }
+  const ready=(async()=>{try{const raw=storage.getItem(KEY);if(raw)await registry.restore(raw);loaded=true;refresh();setStatus('SDK v1 · '+registry.list().length+' installed.');}catch(e){setStatus('Saved addon library could not be verified. Nothing was loaded or overwritten. '+e.message,true);}})();
+  function ensureReady(){if(!loaded)throw Error('Addon library has not loaded safely.');}
+  async function prepareImport(input,mode='install'){
+    await ready;ensureReady();if(working)throw Error('Wait for the current addon review.');working=true;
+    try{resetPlan();closeReview();const token=await registry.prepare(input);prepared=token;reviewMode=mode;
+      reviewTitle.textContent=`${mode==='rollback'?'Restore':mode==='grant'?'Regrant':registry.list().some(a=>a.id===token.manifest.id)?'Update':'Install'} ${token.manifest.name} ${token.manifest.version}`;
+      reviewDigest.textContent='Content SHA-256: '+token.sha256+' (integrity only; publisher not authenticated)';reviewPerms.replaceChildren();
+      for(const [p,why] of Object.entries(token.manifest.permissions)){const box=E('input');box.type='checkbox';box.value=p;box.dataset.permission=p;const l=label(p+' · '+why,box);reviewPerms.append(l);}
+      if(!Object.keys(token.manifest.permissions).length)reviewPerms.append(E('p','No permissions requested.'));
+      const deps=Object.entries(token.manifest.dependencies).map(x=>x.join(' @ ')).join(', ');if(deps)reviewPerms.append(E('p','Requires installed versions: '+deps));
+      approve.textContent=mode==='rollback'?'Restore approved version':mode==='grant'?'Save approved permissions':'Install approved addon';review.hidden=false;panel.open=true;setStatus('Review each permission, then approve.');return token;
+    }finally{working=false;}
+  }
+  prepareExample.onclick=async()=>{try{await prepareImport(await sealAddon(examples.find(x=>x.id===example.value)));}catch(e){error(e);}};
+  importButton.onclick=()=>{try{ensureReady();if(globalThis.NativeBridge?.chooseImport)NativeBridge.chooseImport();else file.click();}catch(e){error(e);}};
+  file.onchange=async()=>{const f=file.files[0];file.value='';if(f)try{if(f.size>addonCapabilities().packageBytes)throw Error('Addon exceeds 256 KiB.');await prepareImport(await f.text());}catch(e){error(e);}};
+  reviewPaste.onclick=async()=>{try{await prepareImport(pasted.value);}catch(e){error(e);}};
+  approve.onclick=()=>{try{ensureReady();if(!prepared)throw Error('Review a package first.');const selection={confirmDigest:prepared.sha256,grant:Array.from(reviewPerms.querySelectorAll('input:checked'),p=>p.value)};const id=prepared.manifest.id;
+    if(reviewMode==='rollback')registry.rollback(id,selection);else if(reviewMode==='grant')registry.grant(id,selection);else registry.install(prepared,selection);
+    closeReview();refresh(id);setStatus('Addon changes saved.');}catch(e){error(e);}};
+  reject.onclick=()=>{closeReview();setStatus('Review cancelled. No changes.');};
+  savePackage.onclick=()=>{try{if(!prepared)throw Error('Review a package first.');downloadPackage(prepared.manifest.id,prepared);}catch(e){error(e);}};
+  installed.onchange=()=>{closeReview();refresh();};contributions.onchange=resetPlan;
+  toggle.onclick=()=>{try{const a=current();if(!a)return;registry.setEnabled(a.id,!a.enabled);refresh(a.id);setStatus(a.enabled?'Addon disabled.':'Addon enabled.');}catch(e){error(e);}};
+  remove.onclick=()=>{try{const a=current();if(!a)return;if(!window.confirm('Uninstall '+a.name+'? Existing authored scene changes and copied shader nodes are preserved.'))return;registry.uninstall(a.id);refresh();setStatus('Addon uninstalled.');}catch(e){error(e);}};
+  rollback.onclick=async()=>{try{const a=current();if(a)await prepareImport(registry.rollbackCandidate(a.id),'rollback');}catch(e){error(e);}};
+  regrant.onclick=async()=>{try{const a=current();if(!a)return;const e=JSON.parse(registry.exportRegistry()).entries.find(e=>e.current.manifest.id===a.id);await prepareImport(e.current,'grant');}catch(e){error(e);}};
+  const getFileContext=()=>fileContext?fileContext():({root:view()?.modelRoot?.uuid??null,project:'Current project',revision:0});
+  const host={snapshot:()=>snapshotAddonScene(view()),apply:(next,before,changes)=>applyAddonScene(view(),next,before,changes),fileContext:getFileContext,geometryPreview:action=>previewAddonGeometry(view(),action),geometryApply:action=>applyAddonGeometry(view(),action),fileAction:action=>{
+    if(action.op==='export'&&requestExport)return requestExport(action.format);
+    if(action.op==='import'&&requestImport)return requestImport();
+    throw Error('File chooser unavailable in this editor.');
+  }};
+  previewButton.onclick=()=>{try{ensureReady();if(!canEdit())throw Error('Finish the current operation first.');resetPlan();const a=current(),operator=a?.operators.find(x=>x.id===contributions.value);if(!operator)throw Error('Choose an operator.');const isFile=operator.permissions.some(p=>p.startsWith('file.'));
+    plan=registry.preview(a.id,operator.id,isFile?getFileContext():host.snapshot(),host);preview.textContent=plan.geometry?`Geometry operation ${plan.action.op}. ${plan.geometry.before} → ${plan.geometry.after} triangles. Main Undo restores prior mesh.`:plan.action?'Open local '+(plan.action.op==='export'?plan.action.format.toUpperCase()+' export':'import')+' chooser. No file will be written/read without your choice.':JSON.stringify({changes:plan.changes,before:Object.fromEntries(plan.changes.map(k=>[k,plan.before[k]])),after:Object.fromEntries(plan.changes.map(k=>[k,plan.after[k]]))},null,2);
+    preview.hidden=false;run.disabled=cancel.disabled=false;setStatus('Preview ready. Nothing has changed.');}catch(e){error(e);}};
+  run.onclick=async()=>{try{if(!canEdit())throw Error('Finish the current operation first.');if(!plan)throw Error('Preview an operator first.');const reviewed=plan;resetPlanAfterTake();const result=await registry.commit(reviewed,host);if((!reviewed.action||reviewed.geometry)&&result?.changed)changed();setStatus(reviewed.action&&!reviewed.geometry?'File chooser requested.':'Addon applied. Main Undo reverses the complete edit.');}catch(e){resetPlan();error(e);}};
+  function resetPlanAfterTake(){plan=null;run.disabled=cancel.disabled=true;preview.hidden=true;preview.textContent='';}
+  cancel.onclick=()=>{resetPlan();setStatus('Preview cancelled. No changes.');};
+  copyNode.onclick=()=>{try{const a=current(),n=a?.nodes.find(n=>n.id===nodes.value);if(!n)throw Error('Choose a material node.');const g=registry.materialNode(a.id,n.id);const title=g.title;storeEntry(storage,title,g);setStatus('Copied '+title+' to Shader library. Open the UV shader editor Library to insert it. Authoring copies remain if addon is revoked/uninstalled.');}catch(e){error(e);}};
+  const renderMacro=()=>{start.disabled=recorder.active;record.disabled=finish.disabled=discard.disabled=!recorder.active;macroCount.textContent=recorder.active?`${recorder.length}/64 recorded`:'Not recording';recordingIndicator.hidden=!recorder.active;};
+  op.onchange=()=>{xyz.hidden=op.value==='material';color.parentElement.hidden=op.value!=='material';for(const i of coords)i.value=op.value==='scale'?'1':'0';};
+  start.onclick=()=>{recorder.start();renderMacro();};record.onclick=()=>{try{recorder.record(op.value==='material'?{op:'material',changes:{color:color.value}}:{op:op.value,values:coords.map(i=>i.valueAsNumber)});renderMacro();}catch(e){error(e);}};
+  finish.onclick=async()=>{try{const name=macroName.value.trim(),id='macro.'+crypto.randomUUID();const m=recorder.stop(id,name);renderMacro();await prepareImport(await sealAddon(m));}catch(e){error(e);}};
+  discard.onclick=()=>{recorder.cancel();renderMacro();};renderMacro();op.onchange();
+  function suspend(){resetPlan();closeReview();if(recorder.active){recorder.cancel();renderMacro();setStatus('Recording cancelled on app interruption.');}}
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();});window.addEventListener('sculta-native-pause',suspend);
+  return {panel,prepareImport,ready,suspend,recordApplied(step){if(recorder.active)try{recorder.record(step);renderMacro();}catch(e){error(e);}}};
+}

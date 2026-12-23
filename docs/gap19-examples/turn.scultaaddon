@@ -1,0 +1,31 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.turn",
+    "version": "1.0.0",
+    "name": "Quarter turn",
+    "permissions": {
+      "scene.transform": "Change the selected mesh transform only"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Quarter turn",
+        "steps": [
+          {
+            "op": "rotate",
+            "values": [
+              0,
+              90,
+              0
+            ]
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "95d358165710c983af82e4e07a700e4b24f63a080d47ef87a28552163d52110a"
+}

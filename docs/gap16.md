@@ -1,0 +1,20 @@
+# Gap 16 — Scene management and project workflow (12 phases)
+- [x] ~~16-01 Stable scene IDs, collections, tags, search, filters and dependency graph with cycle detection.~~ (software verified; documented supported scope)
+- [ ] 16-02 Virtualized large-scene hierarchy, bulk selection, reparenting and visibility/locking.
+- [ ] 16-03 Linked assets, external project references, overrides and missing-resource recovery; reuse Gap 12.
+- [x] ~~16-04 Transactional cross-tool undo/redo, grouped operations and memory budgets.~~ (software verified; documented supported scope)
+- [ ] 16-05 Atomic autosave, crash journal, recovery UI and corruption tests.
+- [x] ~~16-06 Versioned project schema and backward-compatible migrations with backups.~~ (software verified; documented supported scope)
+- [x] ~~16-07 Project packaging, manifests, checksums, deduplication and configurable storage limits.~~ (software verified; documented supported scope)
+- [x] ~~16-08 Version history, snapshots, diffs, restore and conflict handling.~~ (software verified; documented supported scope)
+- [ ] 16-09 Cloud sync protocol, authentication, authorization, offline queue and resumable transfers.
+- [ ] 16-10 Collaborative editing with presence, operation ordering, conflict resolution and explicit locking for incompatible mesh edits.
+- [ ] 16-11 Multi-user permission tests, concurrent edit convergence, disconnect/reconnect and recovery.
+- [ ] 16-12 End-to-end large project workflow across two devices/accounts; distinguish local simulation from actual deployed cloud verification.
+
+Candidates: https://github.com/godotengine/godot, https://github.com/blender/blender, https://github.com/sqlite/sqlite, https://github.com/yjs/yjs, https://github.com/automerge/automerge, https://github.com/syncthing/syncthing, https://github.com/restic/restic. Do not deploy paid services or expose private projects without authorization.
+
+Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Original owner roadmap retained. Status: implementation and verification in progress. No physical or external app claim without evidence.
+
+## Status and evidence
+**5/12 software-verified.** Stable project and scene IDs, dependency validation, transactional existing history, preserved legacy migrations, checked local source bundles and version archives. Full legacy large outliner, crash recovery breadth, remote linked projects/cloud, collaborative geometry/accounts remain open. See [detailed implementation and QA](gap16-evidence.md).
