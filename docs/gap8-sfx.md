@@ -1,13 +1,17 @@
 # Gap 8 SFX — professional sound creation suite
 
 Branch gap8 only. Separate 30-phase roadmap; existing VFX phase count unchanged.
+**Owner acceptance (2026-12-24 PHT): Gap 8 development closed at QA68 — VFX 30/30 and SFX 30/30 owner-accepted.** This is a scope/acceptance decision, not a new test result. The owner asked to mark Gap 8 done and defer phone verification. Technical evidence remains VFX 22/30 and SFX 23/30 software-complete; remaining requirements are accepted as deferred/known limitations, not verified or implemented by this documentation change. Physical Android/Tecno and live Roblox Studio have not been run. No merge or other branch change is authorized.
+
+**Software-verified phases: 23/30.** The seven remaining phases have owner-accepted closure; actual gaps include the separate native audio backend (03), solved impulses and interactive rigid-body audio (18), capability-gated Ogg recording (24), long-streaming and hardware performance (28), device/Studio checks (01, 27, 30). These are not cured merely by phone testing. The existing table records each limitation.
+
 Owner specification (2026-12-24): 120 genuinely editable benchmark sounds, 12 per category, original or licensed, synchronized demos, fully integrated workflows. Starting milestone: QA64 synchronized procedural cues (see [Gap 8](gap8.md)). Do not claim a final phase based on isolated code/tests.
 
 | Phase | Requirement | Status |
 |---|---|---|
-| SFX-01 | Audit, baseline, architecture, measurable criteria | IN PROGRESS |
+| SFX-01 | Audit, baseline, architecture, measurable criteria | OWNER-ACCEPTED (deferred; prior: IN PROGRESS) |
 | SFX-02 | ~~Versioned audio asset, graph, clip, preset and event models, migration~~ | COMPLETE (software) |
-| SFX-03 | Native/web playback abstraction, lifecycle, resampling, offline renders | PARTIAL (WebAudio only) |
+| SFX-03 | Native/web playback abstraction, lifecycle, resampling, offline renders | OWNER-ACCEPTED (deferred; prior: PARTIAL (WebAudio only)) |
 | SFX-04 | ~~Touch sound workspace, waveform, scrub, zoom, selection~~ | COMPLETE (software) |
 | SFX-05 | ~~Non-destructive trim/split/fades/reverse/gain/normalization/history~~ | COMPLETE (software) |
 | SFX-06 | ~~Typed editable audio graph, serialization, cycle rejection~~ | COMPLETE (software, typed list editor) |
@@ -22,19 +26,19 @@ Owner specification (2026-12-24): 120 genuinely editable benchmark sounds, 12 pe
 | SFX-15 | ~~Spectrogram, frequency, peak/RMS, offline quality~~ | COMPLETE (software) |
 | SFX-16 | ~~Multi-track timeline automation/fades/loop/markers/animation sync~~ | COMPLETE (software model-clock preview) |
 | SFX-17 | ~~VFX emitter/burst/collision/death binding and aggregation~~ | COMPLETE (software transitions and named graph events) |
-| SFX-18 | Physics impacts, friction, rolling, material and impulse | PARTIAL (actual Jolt motion contacts and 3D baked preview; solved impulse/live interactive physics unavailable) |
+| SFX-18 | Physics impacts, friction, rolling, material and impulse | OWNER-ACCEPTED (deferred; prior: PARTIAL (actual Jolt motion contacts and 3D baked preview; solved impulse/live interactive physics unavailable)) |
 | SFX-19 | ~~3D spatial audio, attenuation, pan, moving source~~ | COMPLETE (software preview) |
 | SFX-20 | ~~Occlusion, reverb zones, Doppler, filtering~~ | COMPLETE (software preview; material-agnostic) |
 | SFX-21 | ~~Character/footstep/creature/animation event integration~~ | COMPLETE (software; artist-authored contacts) |
 | SFX-22 | ~~Audio-reactive VFX amplitude/bands/onset, feedback safety~~ | COMPLETE (software, independent authored source) |
 | SFX-23 | ~~Searchable library, previews/favorites/tags/provenance~~ | COMPLETE (software) |
-| SFX-24 | Licensed sample import and WAV/OGG export, codec checks | PARTIAL (WAV, genuine Ogg support-gated; available Chromium falls back) |
+| SFX-24 | Licensed sample import and WAV/OGG export, codec checks | OWNER-ACCEPTED (deferred; prior: PARTIAL (WAV, genuine Ogg support-gated; available Chromium falls back)) |
 | SFX-25 | ~~Original horror, creature, atmosphere~~ | COMPLETE (software) |
 | SFX-26 | ~~Original combat, elemental, sci-fi, magic, environment/UI~~ | COMPLETE (software) |
-| SFX-27 | Roblox audio package and event metadata, live Studio | PARTIAL (original WAV, generated Luau, no Studio) |
-| SFX-28 | Voice limits, priorities, streaming/reuse, quality, Android lifecycle | PARTIAL (priority voices/cache/quality; long streaming and actual Android measurements open) |
+| SFX-27 | Roblox audio package and event metadata, live Studio | OWNER-ACCEPTED (deferred; prior: PARTIAL (original WAV, generated Luau, no Studio)) |
+| SFX-28 | Voice limits, priorities, streaming/reuse, quality, Android lifecycle | OWNER-ACCEPTED (deferred; prior: PARTIAL (priority voices/cache/quality; long streaming and actual Android measurements open)) |
 | SFX-29 | ~~Project, undo, dependencies, MCP, complete workflows~~ | COMPLETE (software, MCP tool catalogues and local editor) |
-| SFX-30 | Full regression, render review, real device, APK, docs | BLOCKED (hardware) |
+| SFX-30 | Full regression, render review, real device, APK, docs | OWNER-ACCEPTED (deferred; prior: BLOCKED (hardware)) |
 
 ## Baseline and acceptance
 - Existing audio-core.mjs has multitrack stereo offline mixing, WAV import/export, spatial distance panning; inspect existing implementation before duplicating.

@@ -3,25 +3,27 @@
 Branch `gap8`, based on `merged-gap1-5` at `1d1d516`. `gap6` and `gap7` are not merged. Module contract: `docs/gap8-contract.md`.
 Sources and licences: `docs/gap8-sources.md`. Per-area detail, commands and gaps: `docs/gap8-notes/`.
 
-**Phases complete: 22 of 30** on this machine (Node, and headless Chromium with software WebGL2). No physical phone or Studio check; a manual debug APK was compiled and verified statically.
+**Owner acceptance (2026-12-24 PHT): Gap 8 development closed at QA68 — VFX 30/30 and SFX 30/30 owner-accepted.** This is a scope/acceptance decision, not a new test result. The owner asked to mark Gap 8 done and defer phone verification. Technical evidence remains VFX 22/30 and SFX 23/30 software-complete; remaining requirements are accepted as deferred/known limitations, not verified or implemented by this documentation change. Physical Android/Tecno and live Roblox Studio have not been run. No merge or other branch change is authorized.
+
+**Software-verified phases: 22/30.** The eight remaining phases have owner-accepted closure with their original technical gates preserved below. QA68 official debug/release builds and full regression were completed (see [SFX verification](gap8-sfx.md)); 1,886 tests passed, zero failures, 18 headless driver skips. No physical phone or Studio check.
 
 | Phase | Status | Still missing |
 |---|---|---|
-| 01 | BLOCKED | device baseline figures (docs/gap8-baseline.md has the desktop ones) |
+| 01 | OWNER-ACCEPTED (deferred) | device baseline figures (docs/gap8-baseline.md has the desktop ones) |
 | 02 | COMPLETE | |
 | 03 | COMPLETE | |
 | 04 | COMPLETE | |
-| 05 | BLOCKED | touch and screen reader on a phone |
+| 05 | OWNER-ACCEPTED (deferred) | touch and screen reader on a phone |
 | 06 | COMPLETE | |
 | 07 | COMPLETE | |
 | 08 | COMPLETE | |
-| 09 | BLOCKED | benchmark on a real GPU; native additive direct drawing integrated |
+| 09 | OWNER-ACCEPTED (deferred) | benchmark on a real GPU; native additive direct drawing integrated |
 | 10 | COMPLETE | |
 | 11 | COMPLETE | |
 | 12 | COMPLETE | |
 | 13 | COMPLETE | |
 | 14 | COMPLETE | |
-| 15 | BLOCKED | frame time on a phone; dense mesh collision still over budget |
+| 15 | OWNER-ACCEPTED (deferred) | frame time on a phone; dense mesh collision still over budget |
 | 16 | COMPLETE | |
 | 17 | COMPLETE | |
 | 18 | COMPLETE | |
@@ -31,12 +33,12 @@ Sources and licences: `docs/gap8-sources.md`. Per-area detail, commands and gaps
 | 22 | COMPLETE | |
 | 23 | COMPLETE | |
 | 24 | COMPLETE | |
-| 25 | BLOCKED | phone GPU timing; desktop context recovery verified |
+| 25 | OWNER-ACCEPTED (deferred) | phone GPU timing; desktop context recovery verified |
 | 26 | COMPLETE | |
 | 27 | COMPLETE | |
-| 28 | BLOCKED | phone frame times and Android background; preview cadence cap implemented |
-| 29 | BLOCKED | live Roblox Studio import/runtime; official Luau compilation checked |
-| 30 | BLOCKED | physical Android launch/validation, Tecno Spark 10 Pro, Roblox Studio |
+| 28 | OWNER-ACCEPTED (deferred) | phone frame times and Android background; preview cadence cap implemented |
+| 29 | OWNER-ACCEPTED (deferred) | live Roblox Studio import/runtime; official Luau compilation checked |
+| 30 | OWNER-ACCEPTED (deferred) | physical Android launch/validation, Tecno Spark 10 Pro, Roblox Studio |
 
 ## Test record
 `npm run check` after `./scripts/prepare-engine.sh`: see the latest commit message.
