@@ -1,0 +1,14 @@
+/* Nonlinear timeline panel. A file, because the content security policy blocks inline styles. */
+#nla-panel label{display:flex;flex-direction:column;gap:2px;min-width:0}
+#nla-panel button{padding:0 10px;background:#1c2b28;color:inherit;border:1px solid #2e4a43;border-radius:6px}
+#nla-panel button[aria-pressed=true]{background:#7a5a1e}
+#nla-panel .nla-row{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin:6px 0}
+#nla-panel button,#nla-panel select,#nla-panel input:not([type=checkbox]){min-height:40px;max-width:100%}
+#nla-panel .nla-scroll{overflow-x:auto;border:1px solid #2e4a43}
+#nla-panel .nla-lane{position:relative;height:48px;border-top:1px solid #2e4a43;background:#152521}
+#nla-panel .nla-strip{position:absolute;top:2px;height:44px;min-height:0;padding:0 14px;overflow:hidden;white-space:nowrap;touch-action:none;background:#276a59;color:#fff;border:1px solid #74e7c8;text-align:left}
+#nla-panel .nla-strip[aria-pressed=true]{background:#7a5a1e;border-color:#ffdfac}
+#nla-panel .nla-edge{position:absolute;top:0;width:14px;height:100%;background:#ffdfac;cursor:ew-resize}
+#nla-panel .nla-mark{position:absolute;top:0;bottom:0;width:1px;background:#ffc168;pointer-events:none}
+#nla-panel .nla-ruler{position:relative;height:28px;touch-action:manipulation}
+#nla-panel .nla-lane,#nla-panel .nla-ruler{min-width:100%}
