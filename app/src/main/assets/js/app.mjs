@@ -10,6 +10,7 @@ import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindClipGraph} from './clip-graph-editor.mjs';
 import {installAnimationFile} from './animation-file.mjs';
+import {isSequenceClip} from './strip-composer.mjs';
 import {installMotionStudio} from './motion-studio.mjs';
 import {installProceduralPanel} from './procedural-editor.mjs';
 import {installCinematic} from './cinematic-panel.mjs';
@@ -467,8 +468,10 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
     // Clips that travel say how fast, so a game can move the character without sliding feet.
     picker.replaceChildren(...(clips || []).map((clip, index) =>
       new Option(`${index + 1}. ${clip.name || 'Untitled'} · ${clip.duration.toFixed(2)}s${clip.userData.speed > 0 ? ` · WalkSpeed ${(clip.userData.speed / stud).toFixed(1)}` : ''}`, index)));
+    // A baked clip pauses authored keys, so offer a way back to them.
+    if (clips?.some(isSequenceClip)) picker.add(new Option('Authored keys (no baked clip)', clips.length));
   }
-  picker.disabled = appBusy || !clips || clips.length < 2;
+  picker.disabled = appBusy || picker.options.length < 2;
   if (clips?.length && picker.selectedIndex !== viewport.importedClip) picker.selectedIndex = viewport.importedClip;
   const duration = animationTimelineEnd(state.duration || 0);
   el('animation-time').max = String(duration);

@@ -85,7 +85,7 @@ export function installAnimLibrary(parent,api){
       view.importedMixer.uncacheClip(clip);
       view.importedClips=view.importedClips.filter(c=>c!==clip);
       view.importedAction=null;
-      if(view.importedClips.length) view.selectImportedClip(Math.min(previous,view.importedClips.length-1));
+      if(view.importedClips.length) view.selectImportedClip(Math.min(previous,view.importedClips.length));
       else{view.importedMixer=null;view.importedClip=0;view.onAnimationChange(view.describeAnimation());}
     });
     api.say('Added '+clip.name+(missing.length?'. Not found here: '+missing.join(', '):'')+'. Sources are unchanged.');

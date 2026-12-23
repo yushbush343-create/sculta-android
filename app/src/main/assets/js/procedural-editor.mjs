@@ -152,7 +152,9 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     state.tracks.clear();for(const t of tracks) state.tracks.set(t.objectId,t);
     try{v.seekAnimation(0);}catch(error){state.tracks.clear();for(const [id,t] of kept) state.tracks.set(id,t);throw error;}
     past.push({kept,made:keyStamp(state.tracks)});if(past.length>8) past.shift();history.set(state,past);
+    const paused=v.releaseBakedClip();
     v.hasEdits=true;save();
+    return paused?` Switched the timeline from “${paused}” to authored keys; pick it again to see it.`:'';
   }
   const actions={
     add(){if(steps.length>=32) throw Error('A behaviour has at most 32 steps.');steps.push(step(2,1));drawSteps();},
@@ -181,15 +183,15 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
       const {v,mesh,state}=rigged(),tracks=[...state.tracks.values()],duration=Math.max(0,...tracks.map(t=>t.keyframes.at(-1)?.time??0));
       if(!duration) throw Error('Bake or key a motion first.');
       const made=secondaryMotion(mesh,state.bones,state.rig,tracks,duration,{swing:field('swing').valueAsNumber,gravity:field('gravity').valueAsNumber});
-      apply(v,state,made.tracks);status.textContent=`Trailed ${made.loose.length} loose bones over ${duration.toFixed(2)} s.`;
+      const note=apply(v,state,made.tracks);status.textContent=`Trailed ${made.loose.length} loose bones over ${duration.toFixed(2)} s.`+note;
     },
     bake(settings){
       const {v,mesh,state}=rigged();settings??=spec(state);
       const height=settings.terrain?.kind==='scene'?sceneGround(v.modelRoot,mesh,state):undefined;
       const obstacles=settings.avoid?sceneObstacles(v.modelRoot,mesh,state):[];
       const made=proceduralMotion(state.rig,settings,{height,obstacles}),r=made.report;
-      apply(v,state,made.tracks);keep(v,{last:settings});
-      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'');
+      const note=apply(v,state,made.tracks);keep(v,{last:settings});
+      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'')+note;
     },
     'bake-json'(){const settings=JSON.parse(text.value);actions.bake(settings);show(settings);}
   };

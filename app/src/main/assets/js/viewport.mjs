@@ -2124,7 +2124,7 @@ export class ScultaViewport {
     this.importedClips = gltf.animations.slice(0,clipCount);
     if (this.importedClips.length) {
       this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
-      this.bindImportedClip(this.importedClips[importedClip] ? importedClip : 0);
+      this.bindImportedClip(importedClip <= this.importedClips.length ? importedClip : 0);
     }
     this.prepareEditableMeshes();
     for (const [mesh, saved] of modifiers) {
@@ -3750,6 +3750,7 @@ export class ScultaViewport {
     if(attach){
       this.importedMixer??=new THREE.AnimationMixer(this.modelRoot);
       this.importedClips=[...this.importedClips,...clips];
+      if(!this.importedAction) this.importedClip=this.importedClips.length;
       return;
     }
     const selected=this.importedClips[this.importedClip],remove=new Set(clips);
@@ -3757,7 +3758,7 @@ export class ScultaViewport {
     for(const clip of clips)this.importedMixer?.uncacheClip(clip);
     this.importedClips=this.importedClips.filter(clip=>!remove.has(clip));
     if(remove.has(selected)&&this.importedClips.length)this.bindImportedClip(0);
-    else this.importedClip=Math.max(0,this.importedClips.indexOf(selected));
+    else this.importedClip=selected?Math.max(0,this.importedClips.indexOf(selected)):this.importedClips.length;
   }
 
   insertLibraryMesh(mesh,prepareRig) {
@@ -4187,7 +4188,22 @@ export class ScultaViewport {
     this.hasEdits=true;
   }
 
+  // Keys stay paused while a baked clip is selected, so a new key bake has to let go of it.
+  releaseBakedClip() {
+    const clip=this.importedAction?.getClip();
+    if(!isSequenceClip(clip)) return '';
+    this.selectImportedClip(this.importedClips.length);
+    return clip.name;
+  }
+
   bindImportedClip(index) {
+    // One past the last clip means none: authored keys alone, also after a reopen.
+    if (index === this.importedClips.length) {
+      this.importedAction?.stop();
+      this.importedAction = null;
+      this.importedClip = index;
+      return;
+    }
     const clip = this.importedClips[index];
     if (!Number.isInteger(index) || !clip) throw Error('Choose an available animation clip.');
     // Restore properties animated only by the previous clip before switching.
@@ -4261,9 +4277,9 @@ export class ScultaViewport {
 
   applyAnimationPose(time) {
     if (this.importedMixer) {
-      this.importedAction.reset().play();
+      this.importedAction?.reset().play();
       this.importedMixer.setTime(time);
-      if(isSequenceClip(this.importedAction.getClip())){
+      if(isSequenceClip(this.importedAction?.getClip())){
         this.modelRoot?.updateMatrixWorld(true);
         this.selectionBox?.update();
         return;

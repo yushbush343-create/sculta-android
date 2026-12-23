@@ -276,8 +276,10 @@ export function installMotionStudio({ root, getView, save }) {
     const tracks = new Map(validateRigAnimationTracks(state.rig, out.tracks).map(t => [t.objectId, t]));
     applied = { state, previous: state.tracks, made: keyStamp(tracks), result: out };
     show(view, state, tracks);
+    const paused = view.releaseBakedClip();
     get('undo').disabled = get('check').disabled = false;
-    status([`Applied to the character. Press Play in the timeline.`, ...out.report].join('\n'));
+    status([`Applied to the character. Press Play in the timeline.`,
+      ...(paused ? [`Switched the timeline from “${paused}” to authored keys; pick it again to see it.`] : []), ...out.report].join('\n'));
   });
   get('undo').onclick = run(async () => {
     const view = getView(), state = [...view.riggedMeshes.values()].find(s => s === applied?.state);

@@ -440,7 +440,7 @@ export function bindClipGraph(getView,save){
     selected=n.id;
     for(const id of picked)if(!draft.nodes.some(v=>v.id===id))picked.delete(id);
     const view=getView(),clip=view.importedClips[view.importedClip];
-    const choices=clip.tracks.filter(t=>t.name.endsWith('.position')).map(t=>{
+    const choices=(clip?.tracks??[]).filter(t=>t.name.endsWith('.position')).map(t=>{
       const uuid=t.name.slice(0,-9);
       return new Option(view.modelRoot.getObjectByProperty('uuid',uuid)?.name||uuid,t.name);
     });
@@ -504,6 +504,7 @@ export function bindClipGraph(getView,save){
       }
       if(action==='clean'){
         const rootTrack=find('[data-clean=root]').value;
+        if(!view.importedClips[view.importedClip])throw Error('Select a clip in the timeline to clean.');
         const clip=cleanMotion(view.importedClips[view.importedClip],{
           fps:find('[data-clean=fps]').valueAsNumber,smooth:find('[data-clean=smooth]').valueAsNumber,
           spike:find('[data-clean=spike]').valueAsNumber,inPlace:!!rootTrack,root:rootTrack});
@@ -544,7 +545,7 @@ export function bindClipGraph(getView,save){
           while(next.nodes.some(n=>n.id==='n'+i))i++;
           const id='n'+i;
           next.nodes.push({id,type:action,x:action==='clip'?12:174,y:Math.max(...next.nodes.map(n=>n.y))+112,
-            ...(action==='clip'?{clip:view.importedClip,sync:true}:{a:selected,b:next.output,weight:.5})});
+            ...(action==='clip'?{clip:view.importedClips[view.importedClip]?view.importedClip:0,sync:true}:{a:selected,b:next.output,weight:.5})});
           selected=id;
         }
       });
