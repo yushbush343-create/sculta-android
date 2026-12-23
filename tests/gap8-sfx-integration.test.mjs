@@ -65,3 +65,11 @@ test('live named animation marker dispatches without a particle trigger; replay 
  p.replay(.6,[{name:'Foot L',time:.2}]);assert.equal(emitted.length,1);
  p.pause();p.fire('Foot L');assert.equal(emitted.length,1);p.dispose();
 });
+test('named timeline trigger emits burst callback while live but never during replay/seek',()=>{
+ const seen=[];
+ const a=asset({sfx:[],emitters:[{id:'e',max:20,spawn:{rate:0}}],timeline:{triggers:[{id:'t',emitter:'e',event:'kick',count:3}]}});
+ const p=createTimelinePlayer(a,{createSimulation,onTrigger:e=>seen.push(e)});
+ p.fire('kick');assert.deepEqual(seen,[{type:'burst',emitter:'e',time:0,count:3,position:null,name:'kick'}]);
+ p.replay(.6,[{name:'kick',time:.2}]);assert.equal(seen.length,1);
+ p.pause();p.fire('kick');assert.equal(seen.length,1);p.dispose();
+});

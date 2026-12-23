@@ -85,7 +85,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const gl = renderer.getContext?.();
   const sceneAudio = source.audioEvents, bindings = sceneAudio?.bindings?.filter(b=>b.enabled) ?? [];
   // Native GPU simulation does not provide birth/death/collision events.
-  const needCpuEvents = Boolean(sceneAudio?.reactive?.length) || bindings.some(b=>['birth','death','collision'].includes(b.event));
+  const needCpuEvents = Boolean(sceneAudio?.reactive?.length) || bindings.some(b=>['birth','death','collision','graphEvent'].includes(b.event));
   const make = gl ? simulationFactory({ gl, createSimulation, preferred:needCpuEvents?'cpu':backend }) : createSimulation;
   const router=onSfx && bindings.length ? createAudioEventRouter(sceneAudio):null;
   const markers=[];
@@ -125,7 +125,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const updateReaction=(s,values)=>{for(const [id,v] of Object.entries(values))s.setParameter(id,v);};
   const reactiveHooks = reaction?.active ? {beforeStep:(s,t)=>updateReaction(s,reaction.sample(t)),onRewind:s=>updateReaction(s,reaction.restore())}: {};
   const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...reactiveHooks, ...extra });
-  const timeline = play({ volumes, onSfx, onSfxStop:cancelSfx, onMarker:router?e=>{if(markers.length<256)markers.push(e)}:null, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
+  const timeline = play({ volumes, onSfx, onSfxStop:cancelSfx, onMarker:router?e=>{if(markers.length<256)markers.push(e)}:null,onTrigger:router?e=>{if(markers.length<256)markers.push(e)}:null, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
   const follow = createSurfaceFollower(sim, scene);
   const player = createScrubber(timeline, volumes.length || reaction?.active ? null : () => createSimulationCache(createTimelinePlayer(asset, { createSimulation, simOptions: options }), asset));
   const follower = model && createModelFollower(timeline, model);

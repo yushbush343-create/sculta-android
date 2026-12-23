@@ -18,6 +18,8 @@ import { mountAudioWorkspace } from './vfx-audio-workspace.mjs';
 import {mountCharacterAudioPanel} from './vfx-character-audio.mjs';
 import { mountAudioEventPanel } from './vfx-audio-event-panel.mjs';
 import {encodeAudioExport} from './vfx-audio-codecs.mjs';
+import {audioEnabledTransitions,createAudioEventRouter} from './vfx-audio-events.mjs';
+import {createAudioSync} from './vfx-audio-sync.mjs';
 import { renderAudioQuality } from './vfx-audio-quality.mjs';
 import { renderAudioDocument, encodeAudioWav, importAudioSample } from './vfx-audio-document.mjs';
 
@@ -41,8 +43,10 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   let audioRequested = false, soundRequest = 0, disposed = false;
   const soundToggle = el('sound-toggle'), soundVolume = el('sound-volume'), soundStatus = el('sound-status');
   // Audio is opt-in, and pending unlocks cannot revive a closed/paused panel.
-  let reactivePass=null;
-  const stopSound=()=>{reactivePass=null;audio.stop();};
+  let reactivePass=null,syncPcm=null;
+  const modelSync=createAudioSync({start:(pcm,offset)=>audio.playSamples(pcm.samples,pcm.sampleRate,offset,{id:'model-sync',priority:100}),stop:()=>audio.stopVoice('model-sync'),time:()=>audio.currentTime});
+  const modelInfo=()=>{const v=getViewport(),clip=v?.importedClips?.[v.importedClip];return {duration:v?.describeAnimation?.().duration??0,time:v?.animationCurrentTime??0,clip:clip?.name??'',playing:!!v?.animationPlaying,loop:!!v?.animationLoop};};
+  const stopSound=()=>{reactivePass=null;modelSync.reset();audio.stop();};
   const silence = () => { soundRequest++; stopSound(); };
   const blocked = () => disposed || !panel.open || document.visibilityState === 'hidden' || window.scultaNativePaused === true || pacer.paused;
   function showAudio(text = '') {
@@ -125,20 +129,21 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     const view = getViewport(), asset = preview ?? store.asset;
     // A different effect starts from the beginning, or a one-shot would open already finished.
     const old = keep && runtime && asset && frameKey(asset) === frameKey(runtime.asset) ? { time: runtime.player.time, playing: runtime.player.playing } : null;
-    stop();
+    stop();syncPcm=null;
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
+      if(asset.audioEvents?.syncAudio&&asset.audio)syncPcm=renderAudioDocument(asset.audio);
       runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, backend:choice.backend, model: view, sheets: store.sheets, onSfx: playSound, onSfxStop: stopSound,onSfxSpatial:resolve=>audio.updateSpatial(resolve),
       onReactiveAudio(pcm,time,loop) {
-        if(!audioRequested||blocked())return;
+        if(!audioRequested||blocked()||syncPcm)return;
         const duration=pcm.samples.length/pcm.sampleRate,pass=loop?Math.floor(time/duration):0,offset=loop?time%duration:time;
         if(offset>=duration||reactivePass===pass)return;
         if(audio.playSamples(pcm.samples,pcm.sampleRate,offset))reactivePass=pass;
       } });
       if (old) {
         const p = runtime.player;
-        p.seek(p.loop ? old.time % p.duration : Math.min(old.time, p.duration));
+        p.seek(Math.min(old.time,600));
         if (!old.playing) p.pause();
       }
       scale(view, applyProfile(asset, pacer.profile).settings.renderScale);
@@ -155,6 +160,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         if (pacer.paused) return;
         transport.refresh();
         runtime.frame(dt);
+        if(syncPcm){const info=modelInfo();modelSync.update({playing:info.playing&&audioRequested&&!blocked(),position:info.time,duration:info.duration,clip:info.clip,pcm:syncPcm,now,loop:info.loop});}
         pacer.end();
         if (now - lastDiagnostic >= 750) {
           lastDiagnostic = now;
@@ -188,7 +194,12 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       setAsset: asset => store.set(asset, 'timeline'), getModel: getViewport });
     editor ??= mountVfxEditor(el('root'), {
       getAsset: () => store.asset,
-      setAsset: asset => store.set(asset, 'editor'),
+      setAsset: (asset,label) => {
+        const before=store.asset,playing=runtime?.player.playing,time=runtime?.player.time??0;
+        const events=playing&&/^Turn emitter (on|off)$/.test(label??'')?audioEnabledTransitions(before,asset,time):[];
+        store.set(asset,'editor');
+        if(events.length&&asset.audioEvents)for(const cue of createAudioEventRouter(asset.audioEvents).ingest(events))playSound(cue);
+      },
       NODE_TYPES, validate: validateGraph,
       onPreview: asset => { preview = asset; start(true); },
       listPresets: () => [...VFX_PRESETS, ...GRAPH_EXAMPLES].map(p => ({ id: p.id, name: p.name })),
@@ -208,7 +219,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         if(!studioPanel.open){audio.stop();return;}
         soundStudio??=mountAudioWorkspace(el('audio-root'),{
           getAsset:()=>store.asset,setAsset:asset=>store.set(asset,'editor'),
-          getWaveform:renderAudioDocument,
+          getWaveform:renderAudioDocument,getModelInfo:modelInfo,onSeekModel(t){const v=getViewport();v?.stopAnimation();v?.seekAnimation(t);modelSync.reset();},
           async onPreview(doc,{time=0,quality='original',tail=0}={}) {
             if(!audio.enabled||!audioRequested){if(!await unlockAudio())return;}
             if(blocked()||!studioPanel.open)return;

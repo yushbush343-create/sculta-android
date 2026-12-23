@@ -100,3 +100,26 @@ test('event variations alternate by binding occurrence and reset deterministical
  const a=hit(0),b=hit(.1);assert.equal(a.sound,'metal');assert.equal(b.sound,'ice');assert.equal(a.priority,9);
  r.reset();assert.deepEqual(hit(0),a);
 });
+import {audioEnabledTransitions} from '../app/src/main/assets/js/vfx-audio-events.mjs';
+import {normalizeAsset} from '../app/src/main/assets/js/vfx-contract.mjs';
+import {createSimulation} from '../app/src/main/assets/js/vfx-sim.mjs';
+import {compileGraph} from '../app/src/main/assets/js/vfx-graph.mjs';
+test('effect boundaries fixed frame clock, no duplicates or false ends in loops',()=>{
+ const a={duration:.055,loop:false,emitters:[]},loop={...a,loop:true};
+ assert.deepEqual(audioFrameCues(a,0,.1).map(e=>[e.type,e.time]),[['effectStart',0],['effectEnd',.05]]);
+ assert.deepEqual(audioFrameCues(loop,0,.151).map(e=>[e.type,e.time]),[['effectStart',0],['effectLoop',.05],['effectLoop',.1]]);
+ assert.deepEqual([...audioFrameCues(loop,0,.05),...audioFrameCues(loop,.05,.1),...audioFrameCues(loop,.1,.15)],audioFrameCues(loop,0,.15));
+});
+test('explicit emitter toggles not creation/removal and mix sync flag',()=>{
+ const before={id:'a',emitters:[{id:'on',enabled:false},{id:'off'},{id:'removed'}]},after={id:'a',emitters:[{id:'on',enabled:true},{id:'off',enabled:false},{id:'new'}]};
+ assert.deepEqual(audioEnabledTransitions(before,after,.25).map(e=>[e.type,e.emitter,e.time]),[['emitterEnabled','on',.25],['emitterDisabled','off',.25]]);
+ assert.deepEqual(audioEnabledTransitions(before,{...after,id:'b'},.25),[]);
+ assert.equal(normalizeAudioScene({syncAudio:true}).syncAudio,true);assert.throws(()=>normalizeAudioScene({syncAudio:1}));
+});
+test('real graph Send Event has live clock and named audio binding',()=>{
+ const graph={version:1,nodes:[{id:'send',type:'event',params:{name:'Flash',stage:'update',once:true},x:0,y:0}],edges:[],subgraphs:{}};
+ const a=normalizeAsset({id:'fx',duration:1,emitters:[{id:'e',graph,max:4,spawn:{rate:0,bursts:[{time:0,count:1}]},init:{lifetime:[2,2]}}]});const sim=createSimulation(a,{compile:compileGraph});sim.step(1/60);
+ const e=sim.drainEvents().find(x=>x.type==='event');assert.equal(e.time,0);
+ const r=createAudioEventRouter({bindings:[{id:'x',event:'graphEvent',name:'Flash',sound:'magic',cooldown:0}]});
+ assert.equal(r.ingest([{...e,name:'Other'},e]).length,1);sim.dispose();
+});

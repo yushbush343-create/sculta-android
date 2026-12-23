@@ -233,7 +233,7 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     e.carried = false;
     if (plan?.events?.length) {
       for (const ev of plan.events) {
-        push({ ...ev, emitter: def.id });
+        push({ ...ev, emitter: def.id, time });
         // Heard by every emitter's Receive nodes on the next tick, whatever order emitters run in.
         if (pending.length < EVENT_CAP) pending.push({ heard: ev.name }); else eventsDropped++;
       }

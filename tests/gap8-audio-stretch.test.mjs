@@ -58,9 +58,36 @@ test('a single impulse remains near its scaled time, with bounded amplitude',()=
  for(const ratio of [.5,1.5,2]){
    const b=timeStretch(a,sr,ratio),hits=[];
    for(let i=0;i<b.length;i++)if(Math.abs(b[i])>.3)hits.push(i);
-   // WSOLA may repeat a transient once because of overlapping windows.
-   assert.ok(hits.length>=1&&hits.length<=2);
+   // An isolated transient must not be repeated or dropped.
+   assert.equal(hits.length,1);
    assert.ok(hits.every(i=>Math.abs(i-sr*.5*ratio)<sr*.04));
    assert.ok(measureAudio(b).peak<=1);
+ }
+});
+
+test('polyphonic stretch keeps four independent nonharmonic spectral peaks',()=>{
+ const frequencies=[220,337,613,1087],a=Float32Array.from({length:sr},(_,i)=>frequencies.reduce((v,f)=>v+.18*Math.sin(2*Math.PI*f*i/sr),0));
+ for(const ratio of [.5,.75,1.5,2]){
+  const b=timeStretch(a,sr,ratio),spec=spectrum(b,sr,{fftSize:4096,offset:Math.floor((b.length-4096)/2)});
+  for(const f of frequencies){const k=Math.round(f/spec.binHz);assert.ok(Math.max(...spec.magnitudes.slice(k-1,k+2))>.13,`missing peak ${f} @ ${ratio}`);}
+ }
+});
+test('three isolated impulses retain count and scaled location',()=>{
+ const a=new Float32Array(sr),times=[.15,.49,.81];for(const t of times)a[Math.round(t*sr)]=1;
+ for(const ratio of [.5,.75,1.5,2]){
+  const b=timeStretch(a,sr,ratio),hits=[];for(let i=0;i<b.length;i++)if(Math.abs(b[i])>.3)hits.push(i);
+  assert.equal(hits.length,3);assert.ok(hits.every((i,k)=>Math.abs(i-times[k]*sr*ratio)<sr*.02));
+ }
+});
+test('noise-like audio preserves broad RMS and bounded sample differences',()=>{
+ let seed=123,low=0;
+ const a=Float32Array.from({length:sr},()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;low+=.15*(seed/4294967296*2-1-low);return low*.5;});
+ const original=measureAudio(a);
+ for(const ratio of [.5,.75,1.5,2]){
+   const b=timeStretch(a,sr,ratio),m=measureAudio(b);
+   assert.ok(m.rms/original.rms>.85&&m.rms/original.rms<1.15);
+   assert.ok(m.peak<=original.peak+1e-6);
+   let step=0,base=0;for(let i=1;i<a.length;i++)base=Math.max(base,Math.abs(a[i]-a[i-1]));for(let i=1;i<b.length;i++)step=Math.max(step,Math.abs(b[i]-b[i-1]));
+   assert.ok(step<=base*1.15);
  }
 });

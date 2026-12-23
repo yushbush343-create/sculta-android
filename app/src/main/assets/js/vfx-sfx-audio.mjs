@@ -9,6 +9,7 @@ const ignore = fn => { try { return fn(); } catch { return undefined; } };
 
 export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext, synthesize = synthesizeSound } = {}) {
   let context = null, master = null, limiter = null, reverb = null, disposed = false, unlocked = false, unlocking = null, volume = .8, bytes = 0;
+  let syncBuffer=null;
   const cache = new Map(), voices = new Set();
   const running = () => !disposed && unlocked && context?.state === 'running';
   const clearCache = () => { cache.clear(); bytes = 0; };
@@ -74,6 +75,7 @@ export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globa
   }
   function stop() { for (const voice of voices) remove(voice, true); ignore(()=>reverb?.disconnect()); reverb=null; }
   function releaseContext() {
+    syncBuffer=null;
     stop(); clearCache();
     ignore(() => master?.disconnect()); ignore(() => limiter?.disconnect()); ignore(()=>reverb?.disconnect());
     close(context); context = master = limiter = reverb = null; unlocked = false;
@@ -175,13 +177,19 @@ export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globa
   return {
     unlock, stop, updateSpatial,
     play(cue,delay=0) { return playBuffer(cue,delay); },
-    playSamples(samples,sampleRate,offset=0) {
+    get currentTime(){return context?.currentTime??0;},
+    stopVoice(id){for(const voice of voices)if(voice.id===id)remove(voice,true);},
+    playSamples(samples,sampleRate,offset=0,options={}) {
       if(!running()||!volume||!(samples instanceof Float32Array)||!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>48000||!samples.length||samples.length>sampleRate*10||!Number.isFinite(offset)||offset<0||offset>=samples.length/sampleRate)return false;
       try {
-        const b=context.createBuffer(1,samples.length,sampleRate);
-        const data=b.getChannelData(0);
-        for(let i=0;i<data.length;i++)data[i]=finite(samples[i],0,-1,1);
-        return playBuffer({sound:'custom-preview',gain:1,pitch:1,enabled:true},0,b,offset);
+        let b;
+        if(options.id==='model-sync'&&syncBuffer?.samples===samples&&syncBuffer.rate===sampleRate)b=syncBuffer.buffer;
+        else {
+          b=context.createBuffer(1,samples.length,sampleRate);const data=b.getChannelData(0);
+          for(let i=0;i<data.length;i++)data[i]=finite(samples[i],0,-1,1);
+          if(options.id==='model-sync')syncBuffer={samples,rate:sampleRate,buffer:b};
+        }
+        return playBuffer({sound:'custom-preview',gain:1,pitch:1,enabled:true,id:options.id??null,priority:options.priority??0},0,b,offset);
       }catch{return false;}
     },
     setVolume(value) { volume = finite(value,volume,0,1); if(master) ignore(() => { master.gain.value = volume; }); },

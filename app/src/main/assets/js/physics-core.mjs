@@ -36,6 +36,9 @@ export function body(input) {
     if(typeof input.surface!=='string'||!/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(input.surface))throw Error('Invalid contact surface.');
     o.surface=input.surface.toLowerCase();
   }
+  for(const key of ['linearVelocity','angularVelocity'])if(input[key]!=null){
+    o[key]=vec(input[key],key);if(Math.hypot(...o[key])>1000)throw Error('Invalid initial '+key+'.');
+  }
   o.mass = range(o.mass, 'mass', .001, 1e5);
   o.friction = range(o.friction, 'friction', 0, 2);
   o.restitution = range(o.restitution, 'restitution', 0, 1);
@@ -80,7 +83,7 @@ export function settings(input = {}) {
 }
 
 // Replay builds a fresh Jolt system every time, so Reset is exact and leaves no hidden velocity.
-export function createWorld(J, config, {captureContacts=false}={}) {
+export function createWorld(J, config, {captureContacts=false,captureContactMotion=false}={}) {
   const cfg = settings(config);
   const owned = [];
   const keep = x => (owned.push(x), x);
@@ -106,6 +109,10 @@ export function createWorld(J, config, {captureContacts=false}={}) {
       : b.shape === 'sphere' ? new J.SphereShape(x)
       : new J.CapsuleShape(Math.max(1e-3, y), x);
     const s = new J.BodyCreationSettings(shape, new J.RVec3(...b.position), new J.Quat(...b.rotation), motion[b.motion], b.motion === 'static' ? NON : MOVING);
+    if(b.motion!=='static'){
+      if(b.linearVelocity)s.mLinearVelocity=new J.Vec3(...b.linearVelocity);
+      if(b.angularVelocity)s.mAngularVelocity=new J.Vec3(...b.angularVelocity);
+    }
     s.mFriction = b.friction;
     s.mRestitution = b.restitution;
     if (b.motion === 'dynamic') {
@@ -142,7 +149,7 @@ export function createWorld(J, config, {captureContacts=false}={}) {
     system.AddConstraint(s.Create(live.get(c.a), c.b === null ? world() : live.get(c.b)));
   }
   let steps = 0, elapsed = 0, stepTime = 0;
-  const contactLimit=4096, queued=[], stepContacts=new Map();
+  const contactLimit=4096, queued=[], stepContacts=new Map(),stepMotion=new Map();
   const xyz=v=>[v.GetX(),v.GetY(),v.GetZ()];
   const pointVelocity=(b,p)=>{
     if(b.IsStatic())return [0,0,0];
@@ -155,33 +162,48 @@ export function createWorld(J, config, {captureContacts=false}={}) {
   // resting contacts are deliberately silent; added contacts are grouped per pair
   // and fixed step so multiple subshape manifolds cannot create a voice storm.
   let contactListener=null;
-  if(captureContacts && J.ContactListenerJS && typeof system.SetContactListener==='function'){
+  if((captureContacts||captureContactMotion) && J.ContactListenerJS && typeof system.SetContactListener==='function'){
     contactListener=new J.ContactListenerJS();
     contactListener.OnContactValidate=()=>J.ValidateResult_AcceptAllContactsForThisBodyPair;
-    contactListener.OnContactPersisted=()=>{};
     contactListener.OnContactRemoved=()=>{};
-    contactListener.OnContactAdded=(pa,pb,pm,ps)=>{
+    const onContact=(added,pa,pb,pm,ps)=>{
       const a=J.wrapPointer(pa,J.Body),b=J.wrapPointer(pb,J.Body),m=J.wrapPointer(pm,J.ContactManifold),cs=J.wrapPointer(ps,J.ContactSettings);
       if(cs.mIsSensor)return;
       const ai=a.GetID().GetIndexAndSequenceNumber(),bi=b.GetID().GetIndexAndSequenceNumber(),da=definitions.get(ai),db=definitions.get(bi);
       if(!da||!db)return;
       const key=[ai,bi].sort((x,y)=>x-y).join(':');
-      if(!stepContacts.has(key)&&stepContacts.size>=contactLimit)return;
+      if(stepContacts.size>=contactLimit&&stepMotion.size>=contactLimit)return;
       const normal=xyz(m.mWorldSpaceNormal);
       const size=m.mRelativeContactPointsOn1.size();
       if(!size)return;
-      let speed=0,position=null;
+      let speed=0,tangentSpeed=0,position=null,motionPosition=null;
       for(let i=0;i<size;i++){
         const p1=xyz(m.GetWorldSpaceContactPointOn1(i)),p2=xyz(m.GetWorldSpaceContactPointOn2(i));
         const v1=pointVelocity(a,p1),v2=pointVelocity(b,p2);
-        const approach=Math.max(0,v1.reduce((sum,n,k)=>sum+(n-v2[k])*normal[k],0));
+        const relative=v1.map((n,k)=>n-v2[k]),normalSpeed=relative.reduce((sum,n,k)=>sum+n*normal[k],0);
+        const approach=Math.max(0,normalSpeed),tangent=Math.hypot(...relative.map((n,k)=>n-normalSpeed*normal[k]));
+        if(motionPosition===null||tangent>tangentSpeed){tangentSpeed=tangent;motionPosition=p1.map((n,k)=>(n+p2[k])*.5);}
         if(position===null||approach>speed){speed=approach;position=p1.map((n,k)=>(n+p2[k])*.5);}
       }
       if(!Number.isFinite(speed)||!position?.every(Number.isFinite))return;
       const previous=stepContacts.get(key),surface=(da.motion==='static'?da.surface:db.motion==='static'?db.surface:null)??db.surface??da.surface;
+      if(captureContactMotion&&(stepMotion.has(key)||stepMotion.size<contactLimit)){
+        const wa=a.IsStatic()?[0,0,0]:xyz(a.GetAngularVelocity()),wb=b.IsStatic()?[0,0,0]:xyz(b.GetAngularVelocity());
+        const angular=wa.map((n,k)=>n-wb[k]),spin=angular.reduce((sum,n,k)=>sum+n*normal[k],0);
+        const rollingSpeed=Math.hypot(...angular.map((n,k)=>n-spin*normal[k]));
+        if(Number.isFinite(tangentSpeed)&&Number.isFinite(rollingSpeed)&&motionPosition?.every(Number.isFinite)){
+          const motionKey=stepMotion.get(key);
+          if(motionKey){if(tangentSpeed>motionKey.tangentSpeed)motionKey.position=motionPosition;motionKey.tangentSpeed=Math.max(motionKey.tangentSpeed,tangentSpeed);motionKey.rollingSpeed=Math.max(motionKey.rollingSpeed,rollingSpeed);}
+          else stepMotion.set(key,{type:'contact-motion',time:stepTime,bodies:[da.id,db.id],position:motionPosition,tangentSpeed,rollingSpeed,friction:cs.mCombinedFriction,...(surface?{surface}:{})});
+        }
+      }
+      if(!captureContacts||!added)return;
       if(previous){previous.count=Math.min(contactLimit,previous.count+size);if(speed>previous.speed){previous.speed=speed;previous.position=position;}return;}
+      if(stepContacts.size>=contactLimit)return;
       stepContacts.set(key,{type:'contact',time:stepTime,bodies:[da.id,db.id],position,speed,count:Math.min(contactLimit,size),...(surface?{surface}:{})});
     };
+    contactListener.OnContactAdded=(...args)=>onContact(true,...args);
+    contactListener.OnContactPersisted=(...args)=>{if(captureContactMotion)onContact(false,...args);};
     system.SetContactListener(contactListener);
   }
   const readAll = () => {
@@ -202,7 +224,11 @@ export function createWorld(J, config, {captureContacts=false}={}) {
       stepTime=elapsed+dt;
       iface.Step(dt, dt > 1 / 55 ? 2 : 1);
       elapsed=stepTime;
-      if(contactListener){for(const e of stepContacts.values())if(queued.length<contactLimit)queued.push(e);stepContacts.clear();}
+      if(contactListener){
+        for(const e of stepContacts.values())if(queued.length<contactLimit)queued.push(e);
+        for(const e of stepMotion.values())if(queued.length<contactLimit)queued.push({...e,dt});
+        stepContacts.clear();stepMotion.clear();
+      }
       steps++;
     },
     transforms: readAll,
@@ -210,7 +236,7 @@ export function createWorld(J, config, {captureContacts=false}={}) {
       // Only the interface and settings are destroyed. Destroying the layer/filter wrappers traps in
       // Jolt's WASM ("table index is out of bounds"), so those few bytes are left to the interface.
       if(contactListener){system.SetContactListener(J.NULL);J.destroy(contactListener);contactListener=null;}
-      queued.length=0;stepContacts.clear();
+      queued.length=0;stepContacts.clear();stepMotion.clear();
       J.destroy(iface);
       for (const x of owned.reverse()) J.destroy(x);
       live.clear();

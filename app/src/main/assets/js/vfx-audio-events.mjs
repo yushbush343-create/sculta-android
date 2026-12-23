@@ -4,7 +4,7 @@ import { attenuation, relative } from './audio-core.mjs';
 import { SFX_IDS, normalizeSoundVariation, resolveSoundVariation } from './vfx-sfx.mjs';
 
 export const AUDIO_EVENT_LIMITS = Object.freeze({ bindings:32, reactive:16, batch:4096, outputs:32, crossings:2048, samples:8192 });
-export const AUDIO_EVENT_TYPES = Object.freeze(['start','burst','collision','death','birth','impact','keyframe','marker','stop']);
+export const AUDIO_EVENT_TYPES = Object.freeze(['start','burst','collision','death','birth','impact','keyframe','marker','stop','effectStart','effectEnd','effectLoop','emitterEnabled','emitterDisabled','graphEvent']);
 const BANDS = ['rms','low','mid','high','onset'], MODELS = ['inverse','linear','exponential'];
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 const tick=t=>Math.round(t*60);
@@ -44,7 +44,7 @@ export function normalizeAudioScene(input={}) {
     if(!AUDIO_EVENT_TYPES.includes(b.event))throw new RangeError('Unknown audio event.');
     if(!(SFX_IDS.includes(b.sound)||(b.sound==='surface'&&b.event==='impact')))throw new RangeError('Unknown audio event sound.');
     return {id,event:b.event,sound:b.sound,emitter:b.emitter==null?null:ident(b.emitter,'emitter'),
-      track:b.track==null?null:ident(b.track,'track'),...(b.event==='marker'?{name:b.name==null?null:(typeof b.name==='string'&&b.name.length>0&&b.name.length<=64?b.name:(()=>{throw RangeError('Invalid audio marker name.');})())}:{}),enabled:bool(b.enabled,true),gain:number(b.gain,.35,0,1,'gain'),
+      track:b.track==null?null:ident(b.track,'track'),...(['marker','graphEvent'].includes(b.event)?{name:b.name==null?null:(typeof b.name==='string'&&b.name.length>0&&b.name.length<=64?b.name:(()=>{throw RangeError('Invalid audio marker name.');})())}:{}),enabled:bool(b.enabled,true),gain:number(b.gain,.35,0,1,'gain'),
       pitch:number(b.pitch,1,.5,2,'pitch'),cooldown:number(b.cooldown,.15,0,60,'cooldown'),
       minCount:Math.round(number(b.minCount,1,1,4096,'minimum count')),minImpulse:number(b.minImpulse,0,0,1e6,'minimum impulse'),...(b.variation!=null?{variation:normalizeSoundVariation(b.variation)}:{}),...(b.priority!=null?{priority:number(b.priority,0,-100,100,'priority')}:{})};
   });
@@ -54,7 +54,7 @@ export function normalizeAudioScene(input={}) {
     if(!BANDS.includes(m.band))throw new RangeError('Unknown audio band.');
     return {parameter,band:m.band,min:number(m.min,0,-1e6,1e6,'reactive minimum'),max:number(m.max,1,-1e6,1e6,'reactive maximum'),sensitivity:number(m.sensitivity,1,0,100,'sensitivity')};
   });
-  return {bindings,reactive,spatial:normalizeSpatial(input.spatial??{})};
+  return {bindings,reactive,spatial:normalizeSpatial(input.spatial??{}),...(input.syncAudio!=null?{syncAudio:bool(input.syncAudio,false)}:{})};
 }
 
 // CPU particles expose actual birth/death/collide. Started emission cycles and
@@ -74,6 +74,8 @@ export function audioFrameCues(asset,from,to,types=AUDIO_EVENT_TYPES, bounded=fa
       if(f>=begin&&f<end&&f<limit){if(result.length>=AUDIO_EVENT_LIMITS.crossings&&bounded)break;result.push({type,time:f/60,...detail});}
     }
   }
+  add('effectStart',0,0,{count:1});
+  if(asset.loop)add('effectLoop',nominal,nominal,{count:1});else add('effectEnd',nominal,0,{count:1});
   for(const e of emitters) {
     if(e.enabled===false)continue;
     const offset=tick(e.delay??0),len=Math.max(1,tick(e.duration??asset.duration));
@@ -113,7 +115,7 @@ export function createAudioEventRouter(scene={}) {
       const groups=new Map();
       for(const raw of events) {
         if(!raw||!Number.isFinite(raw.time)||raw.time<0||raw.time>1e9)continue;
-        const event=raw.type==='collide'?'collision':raw.type;
+        const event=raw.type==='collide'?'collision':raw.type==='event'?'graphEvent':raw.type;
         if(!AUDIO_EVENT_TYPES.includes(event))continue;
         const frame=tick(raw.time);if(frame<lastFrame)continue;
         const impulse=event==='impact'?raw.impulse:0;
@@ -121,7 +123,7 @@ export function createAudioEventRouter(scene={}) {
         let position=null;
         if(raw.position!=null){try{position=vec(raw.position,'event position');}catch{continue;}}
         for(const b of config.bindings) {
-          if(!b.enabled||!b.gain||b.event!==event||(event==='marker'&&b.name!=null&&b.name!==raw.name)||(b.emitter!==null&&b.emitter!==raw.emitter)||(b.track!==null&&b.track!==raw.track)||impulse<b.minImpulse)continue;
+          if(!b.enabled||!b.gain||b.event!==event||(['marker','graphEvent'].includes(event)&&b.name!=null&&b.name!==raw.name)||(b.emitter!==null&&b.emitter!==raw.emitter)||(b.track!==null&&b.track!==raw.track)||impulse<b.minImpulse)continue;
           const key=b.id+':'+frame;
           const n=Number.isFinite(raw.count)?Math.round(clamp(raw.count,1,4096)):1;
           const g=groups.get(key)??{binding:b,frame,count:0,pos:[0,0,0],posCount:0,impulse:0,surface:null,emitter:raw.emitter??null};
@@ -204,4 +206,12 @@ export function audioReactiveValues(scene,bands) {
     result[m.parameter]=m.min+(m.max-m.min)*clamp(level*m.sensitivity,0,1);
   }
   return result;
+}
+
+// Explicit editor changes only; loading/rebuilding/seeking are not transitions.
+export function audioEnabledTransitions(before,after,time){
+ if(!Number.isFinite(time)||time<0||time>1e9)throw RangeError('Invalid transition time.');
+ if(!before||!after||before.id!==after.id)return [];
+ const byId=new Map(before.emitters.map(e=>[e.id,e]));
+ return after.emitters.flatMap(e=>{const prev=byId.get(e.id);return prev&&(prev.enabled!==false)!==(e.enabled!==false)?[{type:e.enabled===false?'emitterDisabled':'emitterEnabled',emitter:e.id,time:Math.round(time*60)/60,count:1}]:[];});
 }

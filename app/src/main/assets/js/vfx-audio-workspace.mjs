@@ -5,6 +5,7 @@ import {editClip, waveformPeaks, measureAudio, spectrum, spectrogram} from './vf
 import {AUDIO_PRESETS, getAudioPreset} from './vfx-audio-library.mjs';
 import {AUDIO_NODE_TYPES, audioPorts, normalizeAudioGraph} from './vfx-audio-graph.mjs';
 import {normalizeAudioEffects} from './vfx-audio-effects.mjs';
+import {TIMELINE_LIMITS} from './vfx-timeline.mjs';
 import {createAudioDocument, normalizeAudioDocument} from './vfx-audio-document.mjs';
 
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -57,6 +58,18 @@ export function findAudioPresets({category='All',tag='All',query='',onlyFavorite
  });
 }
 export function nextGraphId(nodes){let n=1;while(nodes.some(x=>x.id===`n${n}`))n++;return `n${n}`;}
+export function audioTrackLane(track,document){
+ const rate=document.sampleRate??22050, source=track.source;
+ let n;
+ if(source==='sample'&&document.clip)n=Math.max(1,Math.round(document.clip.length*rate/document.clip.sampleRate));
+ else if(source==='graph'&&document.graph)n=Math.max(1,Math.round(document.duration*rate));
+ else {const preset=source==='preset'?document.preset:AUDIO_PRESETS.find(p=>p.id===source);if(!preset)return null;n=Math.ceil(preset.duration*rate);}
+ const first=Math.round((track.trimStart??0)*rate),last=track.trimEnd==null?n:Math.round(track.trimEnd*rate);
+ if(first>=n||last<=first||last>n)return null;
+ const span=last-first,request=track.duration==null?span:Math.max(1,Math.round(track.duration*rate));
+ const count=track.loop?request:Math.min(span,request),offset=Math.round(track.offset*rate);
+ return {id:track.id,source,offset:offset/rate,duration:count/rate,end:(offset+count)/rate,sourceStart:first/rate,sourceEnd:last/rate,loop:!!track.loop};
+}
 export function graphAdd(graph,type) {
  if(!Object.hasOwn(GRAPH_FIELDS,type))throw Error('Unknown audio node.');
  const g=clone(graph??{version:1,nodes:[],edges:[],output:null}), id=nextGraphId(g.nodes), input=ports(type);
@@ -78,13 +91,15 @@ export function selectionSamples(start,end,rate,length){
  return {start:a,end:b};
 }
 
-export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onSave,onSaveOgg,onImport,onImportSample,getWaveform}){
+export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onSave,onSaveOgg,onImport,onImportSample,getWaveform,getModelInfo,onSeekModel}){
  const doc=root.ownerDocument,h=(tag,props,...c)=>make(doc,tag,props,...c);
  let closed=false, token=0, pcm=null, rate=22050, selectedNode=null, viewStart=0, zoom=1, a=0,b=0, cursor=0, history=[], future=[];
  let previewQuality='original', previewTail=0;
  const mixerOpen=new Set(['track1']);
- let currentPage='waveform', query='', category='All', tag='All', onlyFavorites=false, analysisMode='waveform', analysisCache=null, committed=false,lastAudio=JSON.stringify(getAsset()?.audio??null);
+ let currentPage='waveform', query='', category='All', tag='All', onlyFavorites=false, analysisMode='waveform', analysisCache=null, committed=false,lastAudio=JSON.stringify({audio:getAsset()?.audio??null,audioEvents:getAsset()?.audioEvents,timeline:getAsset()?.timeline});
  const audio=()=>getAsset()?.audio??null;
+ const snapshot=()=>{const a=getAsset();return clone({audio:a?.audio??null,audioEvents:a?.audioEvents,timeline:a?.timeline});};
+ const signature=()=>JSON.stringify(snapshot());
  let storage;try{storage=doc.defaultView?.localStorage;}catch{/* storage access denied */}
  const favorites=readAudioFavorites(storage);
  const status=h('p',{className:'vfxe-status',role:'status'});
@@ -101,13 +116,19 @@ export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onS
   return n;
  };
  const commit=(next,label)=>{
-  const prior=clone(audio()), asset=getAsset();if(!asset)throw Error('Add or load an effect first.');
-  committed=true;try{setAsset({...asset,audio:normalizeAudioDocument(next)},label);}finally{committed=false;}lastAudio=JSON.stringify(audio());history.push(prior);if(history.length>32)history.shift();future=[];say(label);draw();void refreshWave();
+  const prior=snapshot(), asset=getAsset();if(!asset)throw Error('Add or load an effect first.');
+  committed=true;try{setAsset({...asset,audio:normalizeAudioDocument(next)},label);}finally{committed=false;}lastAudio=signature();history.push(prior);if(history.length>32)history.shift();future=[];say(label);draw();void refreshWave();
  };
  const edit=(change,label)=>{const next=clone(audio()??createAudioDocument());change(next);commit(next,label);};
  const travel=(from,to,label)=>{
-  if(!from.length)return;const next=from.at(-1),prior=clone(audio());
-  committed=true;try{setAsset({...getAsset(),audio:next},label);}finally{committed=false;}lastAudio=JSON.stringify(audio());from.pop();to.push(prior);say(label);draw();void refreshWave();
+  if(!from.length)return;const next=from.at(-1),prior=snapshot();
+  committed=true;try{setAsset({...getAsset(),...next},label);}finally{committed=false;}lastAudio=signature();from.pop();to.push(prior);say(label);draw();void refreshWave();
+ };
+ const editTimeline=(fn,label)=>{
+  const prior=snapshot(), current=clone(getAsset());if(!current)throw Error('Add or load an effect first.');
+  fn(current);
+  committed=true;try{setAsset(current,label);}finally{committed=false;}
+  lastAudio=signature();history.push(prior);if(history.length>32)history.shift();future=[];say(label);draw();
  };
  const tabs=h('div',{className:'vfx-aw-tabs vfxe-tabs',role:'group','aria-label':'Audio workspace pages'});
  const body=h('div',{className:'vfx-aw-body'}), tools=h('div',{className:'vfxe-bar'});
@@ -125,7 +146,7 @@ export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onS
  const quality=select('Preview quality',[['original','Original'],['low','Low · up to 16 kHz'],['medium','Medium · up to 24 kHz'],['high','High · original rate']],previewQuality,v=>{previewQuality=v;});
  const tail=number('Preview tail (s)',previewTail,0,2,v=>{previewTail=v;},.05);
  tools.append(create,undo,redo,...(onPreview?[preview,line('Preview quality',quality),line('Preview tail (s)',tail)]:[]),...(onStop?[stop]:[]),...(onSave?[save]:[]),...(ogg?[ogg,h('p',{className:'vfxe-note',textContent:'Ogg needs a supported browser audio encoder. If unavailable, saves a WAV instead; press again to cancel an active recording.'})]:[]),...((onImport||onImportSample)?[line('Import WAV',file)]:[]));
- const pageNames=['waveform','library','graph','effects','mixer'];
+ const pageNames=['waveform','library','graph','effects','mixer','timeline'];
  for(const key of pageNames)tabs.append(button(title(key),()=>{currentPage=key;draw();},{'aria-pressed':'false'}));
  const wave=h('canvas',{className:'vfx-aw-wave',width:512,height:128,role:'img','aria-label':'Audio waveform, selection and playhead'});
  const analysis=h('canvas',{className:'vfx-aw-wave',width:512,height:160,role:'img','aria-label':'Audio frequency analysis'});
@@ -420,15 +441,61 @@ export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onS
   if(m)view.append(section('master','Master',line('Master gain (dB)',number('Master mix gain',m.master.gainDb,-60,24,v=>modify(m=>{m.master.gainDb=v;},'Master gain'))),check('Master mute',m.master.mute,v=>modify(m=>{m.master.mute=v;},'Master mute')),...channel('master',m.master,(fn,label)=>modify(m=>fn(m.master),label))));
   return view;
  }
+ function timelinePage(){
+  const asset=getAsset(),d=audio(),model=getModelInfo?.()??{},duration=Number.isFinite(model.duration)&&model.duration>0?model.duration:0;
+  const time=duration?clamp(Number(model.time)||0,0,duration):0;
+  const marks=asset.timeline?.markers??[],lanes=(d.mixer?.tracks??[]).map(t=>audioTrackLane(t,d)).filter(Boolean);
+  const total=Math.max(.05,duration,...lanes.map(t=>t.end),...marks.map(m=>m.time));
+  const sync=h('input',{type:'checkbox','aria-label':'Sync mix to model animation',checked:asset.audioEvents?.syncAudio===true,disabled:!d,onchange:guard(()=>editTimeline(a=>{a.audioEvents={...a.audioEvents,syncAudio:sync.checked};},'Change model audio synchronization'))});
+  const out=h('div',{className:'vfx-aw-stack'},line('Sync mix to model animation',sync),
+   h('p',{className:'vfxe-note',textContent:duration?`Model clip: ${model.clip??'Active animation'} · ${seconds(time)} / ${seconds(duration)} s. Synced playback uses model clock position and corrects drift, rather than advancing an independent sound clock.`:'No playable model animation is available. Add at least two model keyframes; synchronization waits for actual model playback.'}));
+  const board=h('div',{className:'vfx-aw-timeline','aria-label':'Audio mix timeline'});
+  const lane=(label,start,end,cls='')=>{
+   const track=h('div',{className:'vfx-aw-lane'},h('span',{className:'vfx-aw-lane-label',textContent:label}),h('div',{className:'vfx-aw-lane-rail'}));
+   const bar=h('span',{className:'vfx-aw-lane-bar '+cls});
+   // CSS custom properties cannot be set through .style assignment in fake DOM.
+   bar.style.left=(100*start/total)+'%';bar.style.width=Math.max(0,100*(end-start)/total)+'%';
+   bar.setAttribute('aria-label',`${label}, ${seconds(start)} to ${seconds(end)} seconds`);
+   track.children[1].append(bar);return track;
+  };
+  board.append(h('div',{className:'vfx-aw-ruler'},h('span',{textContent:'0 s'}),h('span',{textContent:seconds(total)+' s'})));
+  if(duration)board.append(lane('Model',0,duration,'vfx-aw-model-bar'));
+  for(const t of lanes)board.append(lane(t.id,t.offset,t.end,t.loop?'vfx-aw-loop-bar':''));
+  for(const m of marks.filter(m=>!model.clip||m.clip==null||m.clip===model.clip))board.append(lane('Marker: '+m.name,m.time,m.time+.015,'vfx-aw-marker-bar'));
+  if(!lanes.length)board.append(h('p',{className:'vfxe-note',textContent:'No mix tracks yet. Add tracks in Mixer to see their actual trim and repeat lengths.'}));
+  out.append(board);
+  if(duration&&onSeekModel){
+   const seek=async t=>{await onSeekModel(clamp(t,0,duration));draw();};
+   const slider=h('input',{type:'range',min:0,max:duration,step:1/60,value:time,'aria-label':'Model animation playhead',onchange:guard(()=>seek(Number(slider.value)))});
+   out.append(line('Model playhead',slider),line('Model time (s)',number('Model time (s)',seconds(time),0,duration,seek)),
+    h('div',{className:'vfxe-bar'},button('Previous model frame',()=>seek(time-1/60)),button('Next model frame',()=>seek(time+1/60))));
+  }
+  const add=button('Add marker at model time',()=>editTimeline(a=>{
+   const next=[...(a.timeline?.markers??[])];if(next.length>=TIMELINE_LIMITS.triggers)throw Error('Too many markers.');
+   let n=1;while(next.some(x=>x.id==='audio-marker'+n))n++;
+   next.push({id:'audio-marker'+n,name:'marker'+n,time:seconds(time),...(model.clip?{clip:model.clip}:{})});a.timeline={...a.timeline,markers:next};
+  },'Add model marker'),{disabled:!duration});
+  out.append(add);
+  marks.forEach((m,i)=>{
+   const update=(k,v)=>editTimeline(a=>{a.timeline.markers[i][k]=v;},'Edit model marker');
+   const name=h('input',{type:'text',value:m.name,maxLength:64,'aria-label':m.id+' name',onchange:guard(()=>{const v=name.value.trim();if(!v)throw Error('Marker name is required.');update('name',v);})});
+   const card=h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:m.name+(m.clip?' · '+m.clip:' · all model clips')}),
+    line('Name',name),line('Marker time (s)',number(m.id+' time',m.time,0,duration||3600,v=>update('time',v))),
+    button('Seek to '+m.name,()=>onSeekModel?.(m.time),{disabled:!duration||m.time>duration||!onSeekModel}),
+    button('Delete '+m.name,()=>editTimeline(a=>{a.timeline.markers.splice(i,1);},'Delete model marker')));
+   out.append(card);
+  });
+  return out;
+ }
  function draw(){
   if(closed)return;
   const exists=!!audio();create.hidden=exists;undo.disabled=!history.length;redo.disabled=!future.length;preview.disabled=save.disabled=!exists;if(ogg)ogg.disabled=!exists&&!savingOgg;
   [...tabs.children].forEach((tab,i)=>tab.setAttribute('aria-pressed',String(pageNames[i]===currentPage)));
   const focus=body.contains(doc.activeElement)?doc.activeElement?.getAttribute('aria-label'):null;
   const d=audio();const mode=exists?line('Source mode',select('Source mode',[...(d.preset?[['preset','Preset']]:[]),...(d.graph?[['graph','Graph']]:[]),...(d.sample?[['sample','WAV sample']]:[]),...(d.mixer?[['mix','Mixed tracks']]:[])],d.mode,v=>edit(doc=>{doc.mode=v;},'Change source mode'))):null;
-  body.replaceChildren(...(mode?[mode]:[]),exists?({waveform:wavePage,graph:graphPage,effects:effectsPage,library:libraryPage,mixer:mixerPage}[currentPage])():h('p',{className:'vfxe-note',textContent:'Create a sound document or import a WAV to start.'}));
+  body.replaceChildren(...(mode?[mode]:[]),exists?({waveform:wavePage,graph:graphPage,effects:effectsPage,library:libraryPage,mixer:mixerPage,timeline:timelinePage}[currentPage])():h('p',{className:'vfxe-note',textContent:'Create a sound document or import a WAV to start.'}));
   if(focus)[...body.querySelectorAll('[aria-label]')].find(el=>el.getAttribute('aria-label')===focus)?.focus({preventScroll:true});
  }
  root.append(panel);draw();void refreshWave();
- return {refresh(){if(committed)return;const next=JSON.stringify(audio());if(next===lastAudio)return;lastAudio=next;history=[];future=[];draw();void refreshWave();},dispose(){closed=true;token++;doc.defaultView?.removeEventListener?.('sculta-native-pause',pause);onStop?.();panel.remove();}};
+ return {refresh(){if(committed)return;const next=signature();if(next===lastAudio)return;lastAudio=next;history=[];future=[];draw();void refreshWave();},dispose(){closed=true;token++;doc.defaultView?.removeEventListener?.('sculta-native-pause',pause);onStop?.();panel.remove();}};
 }

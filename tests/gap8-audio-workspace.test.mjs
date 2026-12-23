@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {graphAdd,graphRemove,selectionSamples,audioPresetTags,readAudioFavorites,writeAudioFavorites,findAudioPresets} from '../app/src/main/assets/js/vfx-audio-workspace.mjs';
+import {graphAdd,graphRemove,selectionSamples,audioTrackLane,audioPresetTags,readAudioFavorites,writeAudioFavorites,findAudioPresets} from '../app/src/main/assets/js/vfx-audio-workspace.mjs';
 import {normalizeAudioGraph,renderAudioGraph} from '../app/src/main/assets/js/vfx-audio-graph.mjs';
 import {AUDIO_PRESETS} from '../app/src/main/assets/js/vfx-audio-library.mjs';
 
@@ -107,4 +107,30 @@ test('mixer workspace adds tracks, routes bus and renders actual mixed source',a
  await tap('Undo audio edit');assert.equal(asset.audio.mixer.master.effects.length,0);await tap('Redo audio edit');assert.equal(asset.audio.mixer.master.effects[0].type,'limiter');
  assert.ok(renderAudioDocument(asset.audio).samples.some(x=>x!==0));await tap('Delete track2');assert.equal(asset.audio.mixer.tracks.length,1);
  await tap('Undo audio edit');assert.equal(asset.audio.mixer.tracks.length,2);ed.dispose();
+});
+
+test('timeline enables sync, authors model markers and seeks without changing audio source',async()=>{
+ const doc={activeElement:null,defaultView:new EventTarget(),createElement:tag=>new El(doc,tag)};
+ const root=new El(doc,'main');let asset={id:'fx',audio:createAudioDocument(),audioEvents:{bindings:[],reactive:[]},timeline:{markers:[]}},ed;
+ let time=1.25,seek=[];
+ ed=mountAudioWorkspace(root,{getAsset:()=>asset,setAsset:a=>{asset=a;ed?.refresh();},getModelInfo:()=>({duration:4,time,clip:'Walk'}),onSeekModel:t=>{seek.push(t);time=t;}});
+ const find=(tag,filter)=>root.querySelectorAll().find(e=>e.tag===tag&&filter(e));
+ const tap=async label=>{const b=find('button',e=>e.textContent===label);assert.ok(b,label);await b.onclick();};
+ const original=structuredClone(asset.audio);
+ await tap('Timeline');
+ const enabled=find('input',e=>e.attrs['aria-label']==='Sync mix to model animation');assert.ok(enabled);enabled.checked=true;await enabled.onchange();
+ assert.equal(asset.audioEvents.syncAudio,true);
+ await tap('Add marker at model time');assert.deepEqual(asset.timeline.markers,[{id:'audio-marker1',name:'marker1',time:1.25,clip:'Walk'}]);
+ const markerTime=find('input',e=>e.attrs['aria-label']==='audio-marker1 time');assert.ok(markerTime);markerTime.value='2.5';await markerTime.onchange();
+ await tap('Seek to marker1');assert.deepEqual(seek,[2.5]);assert.deepEqual(asset.audio,original);
+ await tap('Delete marker1');assert.deepEqual(asset.timeline.markers,[]);
+ await tap('Undo audio edit');assert.equal(asset.timeline.markers[0].time,2.5);ed.dispose();
+});
+
+test('timeline lane uses exact sample-aligned trim and loop metadata and never synthesizes PCM',()=>{
+ const d=createAudioDocument();d.sampleRate=8000;d.duration=2;
+ assert.deepEqual(audioTrackLane({id:'a',source:'graph',offset:.1,trimStart:.2,trimEnd:.9,duration:.4,loop:false},d),{id:'a',source:'graph',offset:.1,duration:.4,end:.5,sourceStart:.2,sourceEnd:.9,loop:false});
+ const repeated=audioTrackLane({id:'a',source:'graph',offset:.1,trimStart:.2,trimEnd:.9,duration:1.3,loop:true},d);
+ assert.equal(repeated.end,1.4);assert.equal(repeated.duration,1.3);
+ assert.equal(audioTrackLane({id:'a',source:'graph',offset:0,trimStart:2,trimEnd:3},d),null);
 });

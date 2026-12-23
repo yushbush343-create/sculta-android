@@ -47,3 +47,36 @@ test('actual contact audio mixes into the film only at observed impact, with mat
  assert.equal(mixContactSounds({left:quiet,right:quiet.slice(),rate},contacts,recipe({contactSound:'surface',contactMinSpeed:100}),listener),0);
  assert.ok(quiet.every(x=>x===0));
 });
+test('actual WASM sliding, rolling and resting manifold telemetry distinguishes tangential and angular motion',()=>{
+ const simulate=extra=>{
+  const world=createWorld(J,{bodies:[floor,{...ball,position:[0,.25,0],...extra}]},{captureContactMotion:true});
+  try{const out=[];for(let i=0;i<45;i++){world.step();out.push(...world.drainContacts());}return out;}
+  finally{world.dispose();}
+ };
+ const slide=simulate({linearVelocity:[4,0,0],friction:.05});
+ const roll=simulate({linearVelocity:[2,0,0],angularVelocity:[0,0,-8]});
+ const rest=simulate({});
+ assert.ok(slide.some(e=>e.type==='contact-motion'&&e.tangentSpeed>2&&e.dt===1/60&&e.friction>=0));
+ assert.ok(roll.some(e=>e.rollingSpeed>4&&e.tangentSpeed<.5));
+ assert.ok(rest.length&&rest.every(e=>e.tangentSpeed<.05&&e.rollingSpeed<.05));
+ assert.ok(slide.every(e=>!('impulse' in e)));
+ assert.throws(()=>createWorld(J,{bodies:[{...ball,linearVelocity:[1e4,0,0]}]}));
+});
+import {mixContactMotion} from '../app/src/main/assets/js/physics-contact-audio.mjs';
+test('measured contact motion generates deterministic sustained friction/rolling audio while rest and air stay silent',()=>{
+ const simulate=extra=>{
+  const world=createWorld(J,{bodies:[floor,{...ball,position:[0,.25,0],...extra}]},{captureContactMotion:true});
+  try{const out=[];for(let i=0;i<60;i++){world.step();out.push(...world.drainContacts());}return out;}
+  finally{world.dispose();}
+ };
+ const listener={position:[0,1,3],forward:[0,0,-1],up:[0,1,0]},rate=8000;
+ const render=(events,f,r)=>{const left=new Float32Array(rate*2),right=new Float32Array(rate*2);const sounding=mixContactMotion({left,right,rate},events,{contactFrictionGain:f,contactRollingGain:r},listener);return {left,right,sounding};};
+ const slide=simulate({linearVelocity:[4,0,0],friction:.05}),roll=simulate({linearVelocity:[2,0,0],angularVelocity:[0,0,-8]}),rest=simulate({});
+ const a=render(slide,.9,0),b=render(roll,0,.9);
+ assert.ok(a.sounding>10&&b.sounding>10);
+ assert.ok(a.left.some(x=>Math.abs(x)>.003)&&b.left.some(x=>Math.abs(x)>.003));
+ assert.deepEqual(a,render(slide,.9,0));
+ assert.ok(a.left.subarray(rate+200).every(x=>x===0));
+ assert.ok(render(rest,1,1).left.every(x=>x===0));
+ assert.ok(render([],1,1).left.every(x=>x===0));
+});

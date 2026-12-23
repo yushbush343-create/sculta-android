@@ -4,7 +4,7 @@ import {make} from './vfx-editor-fields.mjs';
 import {normalizeAudioScene,AUDIO_EVENT_LIMITS,AUDIO_EVENT_TYPES} from './vfx-audio-events.mjs';
 import {SFX_IDS} from './vfx-sfx.mjs';
 
-const title=x=>x[0].toUpperCase()+x.slice(1);
+const title=x=>x[0].toUpperCase()+x.slice(1).replace(/[A-Z]/g,m=>' '+m.toLowerCase());
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 
 export function mountAudioEventPanel(root,{getAsset,setAsset}) {
@@ -72,10 +72,11 @@ export function mountAudioEventPanel(root,{getAsset,setAsset}) {
    const tracks=matchingChoices('Any timeline track',(asset.timeline?.tracks??[]).filter(t=>b.emitter==null||t.emitter===b.emitter).map(t=>[t.id,t.id+(t.property?' · '+t.property:'')]),b.track);
    const controls=[
     checkbox('Event enabled',b.enabled,v=>set(b.id,'enabled',v)),
-    select('Event trigger',AUDIO_EVENT_TYPES,b.event,v=>change(b.id,x=>{x.event=v;if(v!=='impact'){if(x.sound==='surface')x.sound='impact';x.minImpulse=0;}if(v!=='keyframe')x.track=null;if(v!=='marker')delete x.name;else x.emitter=null;},'Edit event trigger')),
+    select('Event trigger',AUDIO_EVENT_TYPES,b.event,v=>change(b.id,x=>{x.event=v;if(v!=='impact'){if(x.sound==='surface')x.sound='impact';x.minImpulse=0;}if(v!=='keyframe')x.track=null;if(['effectStart','effectEnd','effectLoop'].includes(v))x.emitter=null;if(!['marker','graphEvent'].includes(v))delete x.name;else if(v==='marker')x.emitter=null;},'Edit event trigger')),
     select('Event sound',b.event==='impact'?[...SFX_IDS,['surface','Surface material (impact)']]:SFX_IDS,b.sound,v=>set(b.id,'sound',v)),
-    select('Event emitter',emitters,b.emitter,v=>change(b.id,x=>{x.emitter=v||null;if(x.track&&v&&!(asset.timeline?.tracks??[]).some(t=>t.id===x.track&&t.emitter===v))x.track=null;},'Edit emitter')),
+    ...(!['effectStart','effectEnd','effectLoop'].includes(b.event)?[select('Event emitter',emitters,b.emitter,v=>change(b.id,x=>{x.emitter=v||null;if(x.track&&v&&!(asset.timeline?.tracks??[]).some(t=>t.id===x.track&&t.emitter===v))x.track=null;},'Edit emitter'))]:[]),
     ...(b.event==='keyframe'?[select('Event track',tracks,b.track,v=>set(b.id,'track',v||null))]:[]),
+    ...(b.event==='graphEvent'?[(()=>{const inp=h('input',{type:'text','aria-label':'Graph event name',value:b.name??''});inp.onchange=guard(()=>set(b.id,'name',inp.value.trim()||null));return line('Graph event name (blank = any)',inp);})()]:[]),
     ...(b.event==='marker'?[select('Model marker',[['','Any marker'],...Array.from(new Set((asset.timeline?.markers??[]).map(m=>m.name))).map(n=>[n,n])],b.name??'',v=>set(b.id,'name',v||null))]:[]),
     number('Event gain',b.gain,0,1,v=>set(b.id,'gain',v),.01),
     number('Event pitch',b.pitch,.5,2,v=>set(b.id,'pitch',v),.01),
