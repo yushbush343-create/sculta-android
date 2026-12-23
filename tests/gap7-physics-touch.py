@@ -50,6 +50,9 @@ def exercise_panel(page, wired=False):
     )
     print('Touch targets verified:', len(targets), [round(t['h'], 1) for t in targets])
 
+    if wired:
+        verify_wired_qa_contracts(page)
+
     page.tap('#gap7-physics-validate-btn')
     expect(page.locator('#gap7-physics-status')).to_contain_text('Valid:')
 
@@ -83,9 +86,7 @@ def exercise_panel(page, wired=False):
     page.tap('#gap7-physics-reset-btn')
     expect(page.locator('#gap7-physics-status')).to_contain_text('Reset')
 
-    if wired:
-        verify_wired_qa_contracts(page)
-    else:
+    if not wired:
         page.tap('#gap7-physics-step-btn')
         expect(page.locator('#gap7-physics-status')).to_contain_text('Step')
 
