@@ -159,9 +159,24 @@ public final class LocalMcpServer {
             JSONObject arguments = params.optJSONObject("arguments");
             if (arguments == null) arguments = new JSONObject();
             JSONObject structured = dispatcher.call(name, arguments);
+            boolean preview = "sculta_surface_preview".equals(name);
+            JSONObject metadata = structured;
+            if (preview || "sculta_surface_roblox".equals(name)) {
+                metadata = new JSONObject();
+                java.util.Iterator<String> keys = structured.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    if (!"data".equals(key)) metadata.put(key, structured.get(key));
+                }
+            }
             JSONArray content = new JSONArray().put(
-                    new JSONObject().put("type", "text").put("text", structured.toString())
+                    new JSONObject().put("type", "text").put("text", metadata.toString())
             );
+            if (preview && "image/png".equals(structured.optString("mimeType"))
+                    && "base64".equals(structured.optString("encoding"))) {
+                content.put(new JSONObject().put("type", "image").put("mimeType", "image/png")
+                        .put("data", structured.getString("data")));
+            }
             JSONObject result = new JSONObject()
                     .put("content", content)
                     .put("structuredContent", structured)

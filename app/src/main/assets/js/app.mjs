@@ -1008,6 +1008,15 @@ const mcpContext = {
 };
 
 const dispatchMcp=bindMcpEditor({
+  async prepareSurface(args,verify){
+    const result=await prepareSurface(args,verify);
+    if(result.ready){
+      el('workspace').value='uv';
+      el('workspace').dispatchEvent(new Event('change'));
+    }
+    updateTextureMode();
+    return result;
+  },
   view:()=>viewport,context:mcpContext,busy:()=>appBusy,
   project:()=>({name:el('project-name').value,workspace:el('workspace').value,
     selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
@@ -1865,7 +1874,7 @@ function scheduleCheckpoint(immediate = false) {
       el('level-save').textContent='Scene changed before autosave';
       return;
     }
-    if(checkpointBusy || viewport.sculptStroke || viewport.weights || appBusy) {
+    if(checkpointBusy || viewport.sculptStroke || viewport.paint?.drawing || viewport.weights || appBusy) {
       checkpointTimer=setTimeout(save,500);
       return;
     }
@@ -1874,13 +1883,20 @@ function scheduleCheckpoint(immediate = false) {
       const snapshot = await snapshotProject(true);
       const current = () => root === viewport.modelRoot && generation === checkpointGeneration;
       if (!current()) return;
-      if (viewport.sculptStroke || viewport.weights) {
+      if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights) {
         checkpointTimer=setTimeout(save,500);
         return;
       }
       const saved = await saveCheckpoint(snapshot,current);
       if (saved && current()) displayCheckpoint(saved);
     } catch(error) {
+      // A slow texture snapshot may finish after a different project opens.
+      // Its result has no bearing on the replacement scene or a newer save.
+      if (generation!==checkpointGeneration) return;
+      if (root!==viewport?.modelRoot) {
+        el('level-save').textContent='Scene changed before autosave';
+        return;
+      }
       el('level-save').textContent='Local save failed · export a copy';
       notify(error.message,true);
     } finally { checkpointBusy=false; }
@@ -1965,16 +1981,17 @@ el('cage-rest-copy').onclick=()=>{
 
 import {bindTexture} from './texture-editor.mjs';
 import {addDetail,bindUvTools,quickUnwrap} from './uv-tools.mjs';
-bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
+const prepareSurface=bindTexture(()=>viewport,notify,scheduleCheckpoint,protectScene);
 bindUvTools(()=>viewport,scheduleCheckpoint,notify);
-el('uv-open').addEventListener('click',()=>{
+el('uv-open').addEventListener('click',updateTextureMode);
+function updateTextureMode(){
   if(viewport?.paint && ['clay','solid'].includes(el('studio-mode').value)) {
     el('studio-mode').value='material';
     viewport.studio.update({mode:'material'});
     el('studio-info').textContent='';
   }
   renderMaterialPanel();
-});
+}
 
 el('studio').addEventListener('input',event=>{
   const input=event.target;

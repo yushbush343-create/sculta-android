@@ -30,7 +30,15 @@ export function createAccess(api){
     busy=true;
     try{
       const {previewOnly,...args}=input;
-      if(tool.annotations.readOnlyHint) return await api.run(name,args);
+      if(tool.annotations.readOnlyHint){
+        const start=generation;
+        const check=()=>{
+          if(start!==generation||(!local&&api.mode()==='off'))throw Error('Access changed. Request cancelled.');
+        };
+        const result=await api.run(name,args,check);
+        check();
+        return result;
+      }
       let steps;
       if(name==='sculta_sequence'){
         steps=JSON.parse(args.steps);
@@ -48,8 +56,12 @@ export function createAccess(api){
       const rollback=name==='sculta_rollback';
       if(rollback&&!available()) throw Error('No rollback available.');
       if(!await api.review(summary)) throw Error('Request declined or expired.');
+      function granted(){
+        if(epoch!==generation||(!local&&api.mode()!=='review'))throw Error('Access changed. Request cancelled.');
+      }
       function verify(){
-        if(epoch!==generation||(!local&&api.mode()!=='review')||target!==api.target())
+        granted();
+        if(target!==api.target())
           throw Error('Access or selection changed. Request cancelled.');
       }
       verify();
@@ -72,7 +84,7 @@ export function createAccess(api){
           await api.restore(before);
           throw error;
         }
-      }else result=await api.run(name,args);
+      }else result=await api.run(name,args,granted);
       backup=before;
       return result;
     }finally{

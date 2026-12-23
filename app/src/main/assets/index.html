@@ -7,6 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
   <title>Sculta Mobile</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./surface-graph.css">
 </head>
 <body>
   <div class="app-shell">
@@ -289,6 +290,8 @@
         <section class="sculpt-panel" aria-label="UV and texture paint">
           <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
           <button id="uv-capture">Capture bake source</button>
+          <button id="uv-capture-cage">Capture projection cage</button>
+          <small id="uv-cage-status" role="status">Optional outer mesh with matching triangle order</small>
           <small id="uv-source" role="status">Select the detailed mesh first. Capture keeps a copy in this session.</small>
           <div id="uv-panel" hidden>
             <div class="sculpt-actions">
@@ -299,6 +302,17 @@
               <button data-uv="density">Inspect density</button>
               <button data-uv="scan">Check overlaps</button>
             </div>
+            <details>
+              <summary>Seams and UV quality</summary>
+              <label>Edge angle (°)<input id="uv-angle" type="number" min="1" max="180" value="55"></label>
+              <div class="sculpt-actions">
+                <button data-uv="sharp">Mark sharp edges</button>
+                <button data-uv="clear-seams">Clear seams</button>
+                <button data-uv="quality">Measure layout</button>
+                <button data-uv="correct">Correct stretch + pack</button>
+              </div>
+              <small>Mark edges before unwrapping. Correct stretch keeps island cuts and balances scale. Changing UVs moves painted textures.</small>
+            </details>
             <p id="uv-info" role="status">Unwrap a static mesh or use its existing UV map.</p>
             <p id="uv-scan" role="status"></p>
             <label>Paint channel <select id="uv-channel" disabled>
@@ -310,12 +324,43 @@
             <small id="uv-hint"></small>
             <details id="uv-baker">
               <summary>Bake surface detail</summary>
-              <p>Align the target with the captured mesh. Use 256, 512 or 1024 px. Larger bakes take longer. Bake replaces the active layer. Add a layer first to keep existing paint.</p>
-              <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option></select></label>
+              <p>Align the target with the captured mesh. Use 256, 512 or 1024 px. Larger bakes take longer. Layer outputs replace the active layer. Data maps save separately in this project. Add a layer first to keep existing paint.</p>
+              <label>Output <select id="uv-output"><option value="normal">Normal → Normal</option><option value="ao">Occlusion → AO</option><option value="curvature">Curvature → Roughness</option>
+                <option value="ray-normal">Cage normal → Normal</option>
+                <option value="position">Position → Data map</option>
+                <option value="height">Height / displacement → Data map</option>
+                <option value="thickness">Thickness → Data map</option>
+              </select></label>
+              <div id="uv-ray-options" hidden>
+                <label>Outside reach (% diagonal)<input type="number" id="uv-outside" value="10" min="0.01" max="100" step="0.1"></label>
+                <label>Inside reach (% diagonal)<input type="number" id="uv-inside" value="10" min="0" max="100" step="0.1"></label>
+                <label>Border padding (px)<input type="number" id="uv-gutter" value="2" min="0" max="16"></label>
+                <label>Fill missed rays (px)<input type="number" id="uv-fill-miss" value="0" min="0" max="2"></label>
+                <label><input type="checkbox" id="uv-use-cage"> Use captured cage for outside reach</label>
+                <small>Use the same triangle order. The cage must enclose the target. More than 10% missed pixels cancels the transfer. Repair extends adjacent valid pixels into misses.</small>
+                <small id="uv-data-hint"></small>
+                <img id="uv-data-preview" alt="Baked linear texture" width="160" height="160" hidden>
+                <button data-uv="save-field" id="uv-save-field" hidden>Save linear PNG</button>
+              </div>
               <label><input type="checkbox" id="uv-supersample"> 4 samples per pixel · up to 512 px</label>
               <button data-uv="bake">Bake layer</button>
               <button id="uv-stop" hidden>Cancel bake</button>
               <p id="uv-progress" role="status"></p>
+            </details>
+            <button id="uv-graph" data-uv="graph" disabled>Open shader graph</button>
+            <button data-uv="portable">Save simple PBR copy</button>
+            <small>Static GLB for viewers without physical finishes. Glass uses alpha. Keep the project for the original finish.</small>
+            <details id="uv-studio">
+              <summary>Roblox Studio package</summary>
+              <p>Each part includes UVs, tangents and four PNGs. Extract the ZIP and assign the maps to SurfaceAppearance in Studio.</p>
+              <label>Map size limit
+                <select id="uv-budget"><option>256</option><option selected>512</option><option>1024</option></select>
+              </label>
+              <small>Uses the packed atlas for tiles. Keeps the original project. Glass uses alpha and advanced finishes are approximated.</small>
+              <button data-uv="studio">Save selected mesh ZIP</button>
+              <button data-uv="studio-parts">Save painted parts together</button>
+              <small>Includes visible painted meshes only. Up to eight parts and 60,000 triangles total, with a separate map set for each part.</small>
+              <small role="status" id="uv-studio-status"></small>
             </details>
             <details id="uv-nodes">
               <summary>Material nodes</summary>
@@ -332,9 +377,40 @@
               <button id="uv-load">Load nodes</button>
               <button id="uv-remove">Remove preset</button>
             </details>
-            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
+            <label>Tool <select id="uv-tool"><option value="paint">Paint</option><option value="erase">Erase</option><option value="mask-hide">Hide in mask</option><option value="mask-show">Reveal in mask</option><option value="pick">Pick color</option><option value="select">Select island</option><option value="seam">Toggle seam</option><option value="orbit">Orbit</option></select></label>
             <label>Projection <select id="uv-projection"><option value="surface">Surface sphere</option><option value="uv">UV stamp</option></select></label>
             <label><input type="checkbox" id="uv-check"> Checker</label>
+            <details id="uv-brush">
+              <summary>Paint brush settings</summary>
+              <label>Flow <input id="uv-flow" type="range" min="1" max="100" value="100"></label>
+              <label>Spacing (% of radius) <input id="uv-spacing" type="range" min="10" max="100" value="50"></label>
+              <label><input type="checkbox" id="uv-pressure" checked> Pen pressure controls size and flow</label>
+              <label><input type="checkbox" id="uv-front" checked> Skip hidden and back-facing surfaces</label>
+              <div id="uv-links">
+                <p>When painting Base color, also paint these active layers in the same stroke.</p>
+                <label><input type="checkbox" data-link-paint="roughnessMap"> Roughness <input aria-label="Linked roughness" type="number" min="0" max="255" value="165" id="uv-link-roughnessMap"></label>
+                <label><input type="checkbox" data-link-paint="metalnessMap"> Metalness <input aria-label="Linked metalness" type="number" min="0" max="255" value="0" id="uv-link-metalnessMap"></label>
+                <label><input type="checkbox" data-link-paint="aoMap"> Occlusion <input aria-label="Linked AO" type="number" min="0" max="255" value="240" id="uv-link-aoMap"></label>
+                <label><input type="checkbox" data-link-paint="normalMap"> Normal <input aria-label="Linked normal" type="color" value="#80c0ee" id="uv-link-normalMap"></label>
+                <label><input type="checkbox" data-link-paint="emissiveMap"> Emission <input aria-label="Linked emission" type="color" value="#ff8d37" id="uv-link-emissiveMap"></label>
+              </div>
+            </details>
+            <details id="uv-pages">
+              <summary>UDIM tiles</summary>
+              <small>Use 256 or 512 px. Move a selected island to a new tile to copy its layers, or to an existing tile to use that artwork. Keep at least one island on each tile. Tile changes start a new paint history.</small>
+              <label>Destination tile <input id="uv-page-id" type="number" min="1001" max="1999" value="1002"></label>
+              <button data-uv="assign-page">Move selected island</button>
+              <div id="uv-tiled" hidden>
+                <label>Occupied tiles <select id="uv-page"></select></label>
+                <div class="sculpt-actions">
+                  <button data-uv="edit-page">Edit tile</button>
+                  <button data-uv="page-obj">Save tiled OBJ</button>
+                  <button data-uv="page-split">Split materials GLB</button>
+                </div>
+                <small>Save PNG writes the current channel and tile. Regular GLB export packs the tiles into one atlas. Keep the Sculta project for editable layers.</small>
+              </div>
+              <small id="uv-page-status" role="status"></small>
+            </details>
             <label>Atlas view<select id="uv-tile"><option value="all">Full map</option><option value="0">Top left</option><option value="1">Top right</option><option value="2">Bottom left</option><option value="3">Bottom right</option></select></label>
             <canvas id="uv-map" width="512" height="512" aria-label="UV texture editor"></canvas>
             <div class="sculpt-actions">
@@ -352,6 +428,37 @@
               <label>Opacity <input id="uv-opacity" type="range" min="0" max="100" value="100"></label>
               <button data-uv="undo">Undo paint</button><button data-uv="redo">Redo paint</button>
             </div>
+            <details id="uv-stack">
+              <summary>Layers, masks and filters</summary>
+              <label>Layer name<input id="uv-name-layer" maxlength="32" data-style="name"></label>
+              <div class="sculpt-actions">
+                <button data-uv="raise">Move up</button><button data-uv="lower">Move down</button>
+                <button data-uv="copy-layer">Duplicate</button><button data-uv="remove-layer">Remove layer</button>
+                <button data-uv="group">Group with below</button><button data-uv="ungroup">Ungroup</button>
+              </div>
+              <div id="uv-group-options" hidden>
+                <label><input id="uv-groupVisible" type="checkbox" data-style="groupVisible"> Show group</label>
+                <label>Group opacity<input id="uv-groupOpacity" type="range" min="0" max="100" data-style="groupOpacity"></label>
+              </div>
+              <p>Use Hide or Reveal in the Tool menu to paint a layer mask. A generator multiplies the painted mask.</p>
+              <label>Mask generator<select id="uv-generator" data-style="generator">
+                <option value="none">None</option><option value="noise">Noise</option>
+                <option value="cells">Cells</option><option value="checker">Checker</option><option value="wave">Bands</option>
+              </select></label>
+              <div id="uv-gen-options" hidden>
+                <label>Scale<input type="number" id="uv-scale" min="1" max="128" data-style="scale"></label>
+                <label>Seed<input type="number" id="uv-seed" min="0" max="65535" data-style="seed"></label>
+                <label>Threshold<input type="range" id="uv-cutoff" min="0" max="100" data-style="cutoff"></label>
+              </div>
+              <label><input type="checkbox" id="uv-invert" data-style="invert"> Invert combined mask</label>
+              <button data-uv="clear-mask">Clear painted mask</button>
+              <div id="uv-color-filters">
+                <label>Brightness<input type="range" min="0" max="200" id="uv-brightness" data-style="brightness"></label>
+                <label>Contrast<input type="range" min="0" max="200" id="uv-contrast" data-style="contrast"></label>
+                <label>Saturation<input type="range" min="0" max="200" id="uv-saturation" data-style="saturation"></label>
+                <button data-uv="reset-adjust">Reset filters</button>
+              </div>
+            </details>
             <small>Tap edges on the map to mark seams, then unwrap again. Finish UV edits before painting. Changing UVs moves the texture on the mesh. Mirror uses local X in 3D and the map center in 2D.</small>
           </div>
         </section>

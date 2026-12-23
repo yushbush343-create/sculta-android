@@ -6,6 +6,14 @@ const number=(minimum,maximum)=>({type:'number',minimum,maximum});
 const choice=(...values)=>({type:'string',enum:values});
 const vector=limit=>({x:number(-limit,limit),y:number(-limit,limit),z:number(-limit,limit)});
 const id={type:'string',minLength:1,maxLength:128};
+const integer=(minimum,maximum)=>({type:'integer',minimum,maximum});
+const mapSlots=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap'];
+const surfaceArgs={
+  preset:{...id,description:'Name from surface_inspect, e.g. steel, linen, weather or glass.'},
+  graph:{type:'string',minLength:2,maxLength:65536,description:'Optional version 1 graph JSON. Defaults to the stored graph or driftwood.'},
+  seed:integer(0,65535),
+  changes:{type:'string',minLength:2,maxLength:8192,description:'JSON array of up to 32 edits. Examples [{"add":{"id":"dry","type":"value","params":{"value":0.8}}},{"id":"out","port":"roughnessMap","from":"dry"},{"id":"dry","param":"value","value":0.6}]. Use from null to disconnect or {"remove":"dry"} to delete.'}
+};
 function tool(name,description,properties={},required=Object.keys(properties)){
   return {name:'sculta_'+name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}};
 }
@@ -112,6 +120,24 @@ export const SCULTA_TOOLS = [
     x:number(0,1),y:number(0,1),radius:number(.05,2.5),strength:number(.01,1)}),
   tool('paint','Paint a base color dab on the open visible UV layer. UV canvas origin is top left. Radius in pixels.',{
     u:number(0,1),v:number(0,1),radius:number(1,128),color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}}),
+  tool('surface_inspect','Inspect the open UV painting, graph, tile, layers, channel outputs, preset names and typed node controls.'),
+  tool('surface_preview','Render a PNG of a candidate graph without changing paint. Use preset or graph JSON and optional changes. Inspect the actual lit image before surface_apply. Committed reads the active composite.',{
+    ...surfaceArgs,channel:choice('lit','mesh','committed',...mapSlots),turn:number(-180,180),angle:number(-180,180),size:choice('64','128','256')},[]),
+  tool('surface_uv','Open Edit texture on the selected static mesh. Unwrap packs islands. Existing keeps UVs and restores saved stacks at their original size. Close preserves edits.',{
+    mode:choice('unwrap','existing','close'),size:choice('256','512','1024')},['mode']),
+  tool('surface_apply','Replace the active layers for all connected outputs with a validated graph. Creates missing channels and updates the physical finish as one undo step.',{...surfaceArgs},[]),
+  tool('surface_layer','Edit an open paint stack. Zero-based index selects an existing layer. Style sets mask and filter fields. Paint or mask dabs use u,v from top left and a pixel radius.',{
+    action:choice('select','add','copy-layer','remove-layer','group','ungroup','raise','lower','clear-mask','style','paint','mask-hide','mask-show'),
+    channel:choice(...mapSlots),index:integer(0,5),name:{type:'string',maxLength:32},visible:{type:'boolean'},opacity:number(0,1),
+    blend:choice('source-over','multiply','screen','overlay','soft-light'),generator:choice('none','noise','cells','checker','wave'),
+    cutoff:integer(0,100),invert:{type:'boolean'},scale:integer(1,128),seed:integer(0,65535),
+    brightness:integer(0,200),contrast:integer(0,200),saturation:integer(0,200),
+    color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},u:number(0,1),v:number(0,1),radius:number(1,128)},['action']),
+  tool('surface_bake','Bake a selected static target from a scene mesh UUID or self. Writes active normal, AO or roughness (curvature) layer or a separate project data map. Reach is percent of source diagonal.',{
+    mode:choice('normal','ao','curvature','ray-normal','position','height','thickness'),source:id,
+    outside:number(.01,100),inside:number(0,100),padding:integer(0,16),repair:integer(0,2),supersample:{type:'boolean'}},['mode','source']),
+  tool('surface_roblox','Get a static SurfaceAppearance ZIP (base64) from the selected painted atlas or up to eight visible painted parts. Set a map size limit to optimize resolution. Use the local ZIP button for larger assets. Studio assignments are manual.',{
+    scope:choice('selected','painted'),limit:choice('256','512','1024')},[]),
   tool('rig','Replace a selected static mesh with a weighted rig.',{kind:choice('chain','human','quad')}),
   tool('pose','Rotate one bone in degrees on the selected rig. Use scene for IDs.',{bone:id,...vector(180)}),
   tool('keyframe','Record or replace a key in seconds for the selected object or active bone.',{target:choice('object','bone'),time:number(0,30)}),
@@ -136,6 +162,7 @@ export const SCULTA_TOOLS = [
   tool('rollback','Restore the project from before the last approved edit. Replaces newer changes and resets undo history.')
 ];
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);
+for(const name of ['surface_inspect','surface_preview','surface_roblox'])read.add(name);
 for(const entry of SCULTA_TOOLS){
   const readOnlyHint=read.has(entry.name.slice(7));
   entry.annotations={readOnlyHint,destructiveHint:!readOnlyHint};

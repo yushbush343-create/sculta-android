@@ -551,6 +551,9 @@ h1, h2 { margin: 5px 0 0; font-size: 17px; font-weight: 660; letter-spacing: -.0
 #uv-panel input, #uv-panel select, #uv-tools select { min-width:0; max-width:60%; }
 #uv-panel button, #uv-open, #uv-tools .sculpt-actions button { min-height:44px; font:12px var(--mono); background:#192321; color:#bcead9; border:1px solid #397a61; border-radius:6px; }
 
+#uv-studio > button, #uv-studio > small { display:block; width:100%; margin-top:8px; }
+#uv-studio > small { line-height:1.5; }
+#uv-studio-status:empty { display:none; }
 #studio { font-size:13px; color:#c8d9d3; }
 #studio summary { cursor:pointer; line-height:44px; color:#84d8b7; }
 #studio label { min-width:0; min-height:44px; }
