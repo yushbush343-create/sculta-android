@@ -56,6 +56,74 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         expect(status).to_contain_text('channels')
         set_field('curve-w','nonsense')
         expect(status).to_contain_text('Write keys as seconds:value')
+        # Animation file: face, object and bone keys, saved, edited, loaded and undone.
+        page.evaluate('window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b}')
+        page.tap('#reset-button')
+        page.fill('#code-editor','block = box(2,2,2)')
+        page.tap('#run-button')
+        page.wait_for_selector('#run-button:enabled')
+        page.locator('.scene-item').last.tap()
+        page.tap('[data-view=front]')
+        def face(op): page.tap('[data-face='+op+']')
+        page.select_option('#rig-kind','human')
+        page.tap('#rig-auto')
+        page.tap('#facial summary')
+        page.select_option('#face-preset','custom')
+        page.fill('#face-name','Smile')
+        face('add'); page.fill('#face-strength','150'); face('edit'); face('zero'); face('key')
+        page.tap('#rig-keyframe'); page.tap('#animation-keyframe')
+        page.fill('#animation-time','2'); page.fill('#face-weight','100'); face('key')
+        page.fill('#rig-rotate-z','30'); page.tap('#rig-apply-rotation'); page.tap('#rig-keyframe'); page.tap('#animation-keyframe')
+        def take():
+            page.wait_for_function('()=>!!window.bytes')
+            raw=page.evaluate('window.bytes'); page.evaluate('window.bytes=null'); return raw
+        def save_file():
+            page.tap('[data-file=save]')
+            return json.loads(base64.b64decode(take()))
+        def at_one():
+            page.fill('#animation-time','1'); return page.input_value('#face-weight')
+        page.tap('#animation-file > summary')
+        first=save_file()
+        assert first['format']=='sculta-animation' and first['morphTracks'][0]['morphId']=='Smile',first
+        assert first['boneTracks'] and first['animationTracks']
+        assert at_one()=='50'
+        page.fill('#animation-time','2'); page.fill('#face-weight','0'); face('key')
+        assert at_one()=='0'
+        file={'name':'a.json','mimeType':'application/json','buffer':json.dumps(first).encode()}
+        out=page.locator('#animation-file output')
+        page.set_input_files('#animation-file input',file)
+        expect(out).to_contain_text('Loaded')
+        assert at_one()=='50'
+        assert save_file()==first,'round trip changed the document'
+        page.tap('[data-file=undo]')
+        expect(out).to_contain_text('undone')
+        assert at_one()=='0'
+        page.set_input_files('#animation-file input',{**file,'buffer':b'{"format":"other"}'})
+        expect(out).to_contain_text('Unsupported')
+        # Loaded keys persist in the project across a reopen.
+        page.set_input_files('#animation-file input',file)
+        expect(out).to_contain_text('Loaded')
+        page.select_option('#export-format','scultaproject')
+        page.tap('#export-button')
+        project=take()
+        page.tap('#reset-button')
+        page.evaluate("b=>window.onNativeImport('test.scultaproject','',b)",project)
+        expect(page.locator('#face-clip option')).to_have_count(1)
+        if not page.locator('#animation-file').evaluate('n=>n.open'): page.tap('#animation-file > summary')
+        assert save_file()==first,'reopened project lost keys'
+
+        # Keys that override an imported clip are listed by name.
+        page.tap('#reset-button')
+        page.evaluate("b=>window.onNativeImport('hinge.bvh','',b)",data)
+        page.tap('#run-button')
+        expect(page.locator('#imported-clip')).to_contain_text('BVH')
+        page.locator('.scene-item').nth(2).tap()  # the Hinge joint itself, which the clip animates
+        page.tap('#animation-keyframe')
+        owners=page.locator('#animation-file [data-part=owners]')
+        expect(owners).to_contain_text('Imported clip channels overridden by keys')
+        expect(owners).to_contain_text('Hinge.quaternion ← object keys')
+        owners.scroll_into_view_if_needed()
+        page.screenshot(path='/tmp/g6-owners.png')
         assert page.evaluate('document.documentElement.scrollWidth<=390'),'page overflows sideways'
         assert not errors,errors
         print('PASS')

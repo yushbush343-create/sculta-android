@@ -4,7 +4,7 @@ import {cleanMotion} from './motion-cleanup.mjs';
 import {bakeGraph} from './clip-graph.mjs';
 import {graphDraft,inputsOf,resolveClips} from './graph-draft.mjs';
 import {channelKeys,channelOwners} from './channel-ownership.mjs';
-import {active as facialClip} from './morph.mjs';
+import {keyedChannels} from './animation-file.mjs';
 
 const NODE=136,PORT=44,COLORS=['#63dcbc','#e8b374','#8fb8ff','#f08fb0'];
 const TWO=['blend','additive','transition','machine'];
@@ -16,19 +16,6 @@ function initial(clips){
     {id:'a',type:'clip',clip:0,x:12,y:12,sync:true},
     {id:'b',type:'clip',clip:Math.min(1,clips.length-1),x:12,y:124,sync:true},
     {id:'m',type:'blend',a:'a',b:'b',weight:.5,x:174,y:58}]};
-}
-
-// Authored keys that share the scene with graph output, as runtime channel names.
-function keyedChannels(view){
-  const trs=uuid=>['position','quaternion','scale'].map(p=>uuid+'.'+p);
-  const facial=[],object=[],rig=[];
-  view.modelRoot.traverse(o=>{
-    if(facialClip(o))facial.push(o.uuid+'.morphTargetInfluences');
-    if(view.animationTracks.get(view.animationObjectId(o,false))?.keyframes.length)object.push(...trs(o.uuid));
-  });
-  for(const state of view.riggedMeshes.values())for(const [id,track] of state.tracks)
-    if(track.keyframes.length&&state.bones.get(id))rig.push(...trs(state.bones.get(id).uuid));
-  return {facial,object,rig};
 }
 
 export function bindClipGraph(getView,save){

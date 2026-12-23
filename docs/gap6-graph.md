@@ -29,3 +29,10 @@
 - Blend and additive rotations keep the arc chosen on the first frame instead of re-picking the shortest one each frame, and output quaternions stay in one hemisphere.
 - Limit: inputs that wind a full 360° apart can still jump.
 - Evidence: `node --test tests/gap6-graph-time.test.mjs` (1e-5; 1e-4 for integrated phase; 3° per frame for flips, all set before the code; all five failed first), `python3 tests/gap6-graph-round2-touch.py`.
+
+### G6.03 closed on desktop
+- "Animation file & channel owners" (`animation-file.mjs`) saves object, rig-bone and active facial clip keys as the v1 document and loads it back. Morph keys round-trip exactly. Loading checks targets, rig parents and rest poses, shape names and the 0–1 face range before changing anything, never writes rest or bind, and offers one Undo load.
+- The same panel names imported-clip channels overridden by keys, and keyed channels paused by a baked clip.
+- Limits: imported clips are not written to the file. Only the active facial clip is. Shape tracks with different times are merged onto one face timeline. Load replaces all object and rig keys. The document format itself was not changed. File picking on Android is untested.
+- Wiring: two lines and an import in `app.mjs`, three rules in `styles.css`, one check entry in `package.json`.
+- Evidence: `node --test tests/gap6-animation-file.test.mjs` (1e-5), `python3 tests/gap6-graph-round2-touch.py` (Chromium, simulated touch, includes save, edit, load, undo, project reopen).
