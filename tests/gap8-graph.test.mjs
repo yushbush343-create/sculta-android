@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { GRAPH_EXAMPLES } from '../app/src/main/assets/js/vfx-graph-examples.mjs';
+import { createSimulation } from '../app/src/main/assets/js/vfx-sim.mjs';
 import { createPool, rng, normalizeEmitter } from '../app/src/main/assets/js/vfx-contract.mjs';
 import { NODE_TYPES, nodePorts, validateGraph, compileGraph, normalizeGraph, serializeGraph, exposedParameters,
-  exportModule, importModule } from '../app/src/main/assets/js/vfx-graph.mjs';
+  exportModule, importModule, collapseToSubgraph } from '../app/src/main/assets/js/vfx-graph.mjs';
 
 const n = (id, type, params = {}) => ({ id, type, params, x: 0, y: 0 });
 const e = (from, to) => ({ from: from.split(':'), to: to.split(':') });
@@ -271,4 +273,131 @@ test('G8.04 damaged graphs never crash the validator, and anything it passes com
     assert.ok(Number.isFinite(pool.size[0]));
   }
   assert.ok(passed > 100 && passed < 3900);
+});
+
+test('G8.06 noise is smooth, bounded, seeded and moves with time', () => {
+  const graph = mode => g([n('p', 'particle'), n('no', 'noise', { mode, scale: 2, speed: .5 }), n('v', 'setVelocity'), n('s', 'setSpin')],
+    [e('p:position', 'no:position'), e('no:vector', 'v:value'), e('no:value', 's:value')]);
+  for (const mode of ['value', 'curl']) {
+    const { plan, pool } = run(graph(mode), {}, { seed: 3 });
+    const at = (x, time = 0) => { pool.position.set([x, .3, -.7]); plan.update(pool, 0, .1, time); return [...pool.velocity.slice(0, 3)]; };
+    const a = at(.4);
+    near(pool.spin[0], a[0]);
+    assert.deepEqual(at(.4), a);
+    at(.4001).forEach((v, k) => near(v, a[k], .01));
+    assert.notDeepEqual(at(.4, 1), a);
+    assert.notDeepEqual(at(1.9), a);
+    let top = 0;
+    for (let k = 0; k < 500; k++) top = Math.max(top, ...at(k * .37 - 90).map(Math.abs));
+    assert.ok(top > .3 && top <= (mode === 'value' ? 1 : 8), `${mode} ${top}`);
+    // Speed slides the sample point: a later time reads the field further along.
+    const later = at(.4, 4), t = 2;
+    pool.position.set([.4 + t * .31 / 2, .3 + t * .43 / 2, -.7 + t * .37 / 2]); plan.update(pool, 0, .1, 0);
+    later.forEach((v, k) => near(pool.velocity[k], v, 1e-4));
+  }
+  const sample = seed => { const { plan, pool } = run(graph('value'), {}, { seed }); pool.position.set([.4, .3, 2]); plan.update(pool, 0, .1, 0); return pool.spin[0]; };
+  assert.notEqual(sample(1), sample(2));
+  // It needs no particle, so it can also make the spawn rate flicker.
+  assert.deepEqual(codes(g([n('no', 'noise', { speed: 4 }), n('sp', 'spawn')], [e('no:value', 'sp:rate')])), []);
+  const { plan, pool } = run(graph('curl')); pool.position.set([1e6, -1e6, 1e6]); plan.update(pool, 0, .1, 1e5);
+  assert.ok([...pool.velocity.slice(0, 3)].every(Number.isFinite));
+});
+
+const step = graph => { const { plan, pool } = run(graph); for (let k = 0; k < 3; k++) plan.update(pool, 0, .1, k); return pool; };
+test('G8.07 collapse turns a selection into a subgraph that behaves the same', () => {
+  // f feeds two inner nodes; m leaves twice; c takes a float into a vec3 port.
+  const graph = g([{ ...n('f', 'float', { value: 3 }), x: 0 }, { ...n('m', 'math', { op: 'multiply', b: 2 }), x: 200, y: 40 }, { ...n('a', 'math', { op: 'add' }), x: 400 },
+    n('s', 'setSize'), n('r', 'setRotation'), n('c', 'setPosition')],
+  [e('f:out', 'm:a'), e('f:out', 'a:b'), e('m:out', 'a:a'), e('a:out', 's:value'), e('a:out', 'r:value'), e('m:out', 'c:value')]);
+  const before = JSON.stringify(graph), out = collapseToSubgraph(graph, new Set(['m', 'a']), 'boost');
+  assert.equal(JSON.stringify(graph), before);
+  assert.deepEqual(validateGraph(out.graph), []);
+  assert.equal(out.subgraph, 'boost');
+  const call = out.graph.nodes.find(k => k.id === out.id), ports = nodePorts(out.graph, call);
+  assert.deepEqual([call.type, call.params, call.x, call.y], ['subgraph', { graph: 'boost' }, 200, 0]);
+  assert.deepEqual([Object.keys(ports.inputs).length, Object.keys(ports.outputs).length], [1, 2]);
+  assert.deepEqual(out.graph.nodes.map(k => k.id).sort(), ['c', 'f', out.id, 'r', 's'].sort());
+  const [x, y] = [step(graph), step(out.graph)];
+  assert.deepEqual([x.size[0], x.rotation[0], ...x.position.slice(0, 3)], [9, 9, 6, 6, 6]);
+  assert.deepEqual([y.size[0], y.rotation[0], ...y.position.slice(0, 3)], [9, 9, 6, 6, 6]);
+
+  // The module is reusable: a second call with its own value, after a save and reopen.
+  const again = normalizeGraph(serializeGraph(out.graph)), port = Object.keys(ports.inputs)[0];
+  again.nodes.push(n('two', 'subgraph', { graph: 'boost', [port]: 10 }), n('al', 'setSpin'));
+  again.edges.push(e(`two:${Object.keys(ports.outputs).find(k => again.edges.some(w => w.from[1] === k && w.to[0] === 's'))}`, 'al:value'));
+  assert.deepEqual([step(again).size[0], step(again).spin[0]], [9, 30]);
+  assert.equal(exportModule(again, 'boost').root, 'boost');
+});
+
+test('G8.07 collapse handles feedback, nesting, free names and bad selections', () => {
+  // Leaving and re-entering the selection is no cycle once the call is expanded, and feedback may cross the border.
+  const loop = g([n('d', 'delay', { initial: 10 }), n('m', 'math', { op: 'add', b: 1 }), n('k', 'function', { func: 'absolute' }), n('s', 'setSize')],
+    [e('d:out', 'm:a'), e('m:out', 'k:x'), e('k:out', 'd:value'), e('k:out', 's:value')]);
+  assert.equal(step(loop).size[0], 13);
+  for (const ids of [['d'], ['m'], ['d', 'k'], ['m', 'k', 's'], ['d', 'm', 'k', 's']]) assert.equal(step(collapseToSubgraph(loop, ids).graph).size[0], 13, ids.join());
+  // Typed values stay with their nodes; vec3, colour and bool ports keep their type.
+  const typed = g([n('p', 'particle'), n('c', 'compare', { op: 'less', b: 1 }), n('sel', 'select', { type: 'color', a: [1, 0, 0], b: [0, 1, 0] }), n('col', 'setColor')],
+    [e('p:age', 'c:a'), e('c:out', 'sel:condition'), e('sel:out', 'col:value')]);
+  const t = collapseToSubgraph(typed, ['sel']), kinds = nodePorts(t.graph, t.graph.nodes.find(k => k.id === t.id));
+  assert.deepEqual([Object.values(kinds.inputs).map(k => k.type), Object.values(kinds.outputs).map(k => k.type)], [['bool'], ['color']]);
+  assert.deepEqual([...step(t.graph).color.slice(0, 3)], [1, 0, 0]);
+  // Collapse a call again, and keep names free.
+  const twice = collapseToSubgraph(t.graph, [t.id], t.subgraph);
+  assert.notEqual(twice.subgraph, t.subgraph);
+  assert.deepEqual([...step(twice.graph).color.slice(0, 3)], [1, 0, 0]);
+  // A port called "graph" would clash with the call's own setting.
+  const inner = { nodes: [n('i', 'input', { name: 'a' }), n('o', 'output', { name: 'graph' })], edges: [e('i:out', 'o:value')] };
+  const odd = g([n('q', 'subgraph', { graph: 'x', a: 4 }), n('s', 'setSize')], [e('q:graph', 's:value')], { x: inner });
+  assert.equal(step(collapseToSubgraph(odd, ['q']).graph).size[0], 4);
+  assert.throws(() => collapseToSubgraph(loop, []), /Select/);
+  assert.throws(() => collapseToSubgraph(loop, ['gone']), /Select/);
+  assert.throws(() => collapseToSubgraph(loop, ['d'], 'no spaces!'));
+  assert.throws(() => collapseToSubgraph(g([n('a', 'nope')]), ['a']), err => err.name === 'GraphError');
+  const deep = Array.from({ length: 12 });
+  assert.throws(() => deep.reduce((o, _, k) => collapseToSubgraph(o.graph, [o.id], 'l' + k), { graph: loop, id: 'm' }), err => err.diagnostics[0].code === 'too-deep');
+});
+
+test('G8.07 collapsing any random selection never changes the result', () => {
+  const rand = rng(5), graph = g([n('p', 'particle'), n('no', 'float', { value: .7 }), n('v', 'vector', { value: [1, 2, 3] }), n('m', 'math', { op: 'add' }), n('f', 'function', { func: 'cosine' }),
+    n('d', 'delay', { type: 'vec3' }), n('w', 'vectorMath', { op: 'add' }), n('sp', 'split'), n('pos', 'setPosition'), n('s', 'setSize'), n('c', 'compare', { b: .5 }), n('sel', 'select', { type: 'vec3' }), n('vel', 'setVelocity')],
+  [e('p:age', 'm:a'), e('no:out', 'm:b'), e('m:out', 'f:x'), e('f:out', 'w:a'), e('d:out', 'w:b'), e('w:out', 'd:value'), e('w:out', 'pos:value'), e('w:out', 'sp:value'), e('sp:y', 's:value'),
+    e('m:out', 'c:a'), e('c:out', 'sel:condition'), e('v:out', 'sel:a'), e('w:out', 'sel:b'), e('sel:out', 'vel:value')]);
+  const seen = p => [p.size[0], ...p.position.slice(0, 3), ...p.velocity.slice(0, 3)], want = seen(step(graph));
+  for (let k = 0; k < 300; k++) {
+    let next = graph;
+    for (let j = 0; j < 3; j++) {
+      const ids = next.nodes.filter(() => rand() < .4).map(o => o.id);
+      if (ids.length) next = collapseToSubgraph(next, ids).graph;
+    }
+    assert.deepEqual(seen(step(next)), want);
+  }
+});
+
+test('G8.06 example graphs are valid, editable effects that really simulate', () => {
+  assert.ok(GRAPH_EXAMPLES.length >= 2);
+  const used = new Set();
+  for (const asset of GRAPH_EXAMPLES) {
+    const reopened = JSON.parse(JSON.stringify(asset));
+    for (const em of reopened.emitters) {
+      assert.deepEqual(validateGraph(em.graph), [], asset.id);
+      for (const b of [em.graph, ...Object.values(em.graph.subgraphs)]) for (const o of b.nodes) used.add(o.type);
+    }
+    const play = input => { const sim = createSimulation(input, { compile: compileGraph }); for (let k = 0; k < 120; k++) sim.step(1 / 60); return sim; };
+    const print = sim => sim.emitters.map(o => [o.pool.count, ...o.pool.position.slice(0, o.pool.count * 3)]);
+    const a = play(asset), b = play(reopened);
+    assert.ok(a.emitters.every(o => o.pool.count > 5), asset.id);
+    assert.deepEqual(print(b), print(a));
+    // Every exposed parameter changes what is simulated.
+    assert.ok(asset.parameters.length, asset.id);
+    for (const p of asset.parameters) {
+      const spec = asset.emitters.flatMap(o => exposedParameters(o.graph)).find(o => o.name === p.id);
+      assert.ok(spec, p.id);
+      const edited = structuredClone(reopened);
+      edited.parameters.find(o => o.id === p.id).value = spec.max;
+      const all = sim => sim.emitters.map(o => ['position', 'size', 'color', 'velocity'].map(k => [...o.pool[k].slice(0, 60)]).concat([[o.pool.count]]));
+      assert.notDeepEqual(all(play(edited)), all(a), `${asset.id} ${p.id}`);
+    }
+  }
+  for (const type of ['spawn', 'setLifetime', 'setPosition', 'setVelocity', 'accelerate', 'setColor', 'setSize', 'setRotation', 'random', 'math', 'curve', 'gradient', 'noise', 'subgraph', 'parameter', 'compare'])
+    assert.ok(used.has(type), `${type} is shown in an example`);
 });

@@ -1,6 +1,7 @@
 // Node registry for the effect graph. Graph documents are data: only `run` functions in this file ever execute.
 // run(r, o, a, c, n): r registers, o output offset (3 numbers per output), a input offsets, c frame context, n compiled node.
 import { sampleCurve, sampleGradient, num, vec, ident, curve, gradient, LIMITS } from './vfx-contract.mjs';
+import { valueNoise, curlNoise } from './vfx-sim-forces.mjs';
 
 const BIG = 1e6;
 export const VALUE_TYPES = Object.freeze(['float', 'vec3', 'color', 'bool']);
@@ -95,6 +96,14 @@ const NODES = {
     (r, o, a, c, n) => { r[o] = lerp(r[a[0]], r[a[1]], roll(c, n, 0)); }, { particle: true }),
   randomVector: def('Random vector', 'Random', { min: vec3([-1, -1, -1]), max: vec3([1, 1, 1]) }, { out: vec3() }, { mode: pick('particle', 'step'), seed: float(0, 0, 65535) },
     (r, o, a, c, n) => { for (let k = 0; k < 3; k++) r[o + k] = lerp(r[a[0] + k], r[a[1] + k], roll(c, n, k)); }, { particle: true }),
+  // Same field for every particle, so neighbours move together. `speed` slides the sample point through it over time.
+  noise: def('Noise', 'Random', { position: vec3(), scale: float(1), speed: float(0) }, { vector: vec3(), value: float() }, { mode: pick('value', 'curl'), seed: float(0, 0, 65535) },
+    (r, o, [p, s, w], c, n) => {
+      const k = r[s], t = r[w] * c.time;
+      (n.params.mode === 'curl' ? curlNoise : valueNoise)(r[p] * k + t * .31, r[p + 1] * k + t * .43, r[p + 2] * k + t * .37, (n.salt ^ c.seed) + n.params.seed, n.temp);
+      for (let j = 0; j < 3; j++) r[o + j] = n.temp[j];
+      r[o + 3] = n.temp[0];
+    }),
   math: def('Math', 'Math', { a: float(), b: float() }, { out: float() }, { op: pick(...Object.keys(MATH)) },
     (r, o, a, c, n) => { r[o] = MATH[n.params.op](r[a[0]], r[a[1]]); }),
   function: def('Function', 'Math', { x: float() }, { out: float() }, { func: pick(...Object.keys(FUNC)) },

@@ -391,6 +391,47 @@ export function compileGraph(graph, params = {}, { seed = 0 } = {}) {
   return plan;
 }
 
+const freeName = (base, taken) => {
+  let next = base;
+  for (let k = 2; taken.has(next); k++) next = `${base.slice(0, 44)}-${k}`;
+  return next;
+};
+// Moves the chosen main-graph nodes into a new subgraph and puts one call in their place: {graph, id, subgraph}.
+// `id` is the call node; `subgraph` is `name`, or `name-2` and so on when taken. Throws GraphError when the graph or
+// the result is not valid. Random and noise nodes inside get new numbers, because those follow a node's path.
+export function collapseToSubgraph(input, ids, name = 'group') {
+  const graph = normalizeGraph(input), chosen = new Set(ids), inner = graph.nodes.filter(n => chosen.has(n.id));
+  if (!inner.length) throw new RangeError('Select the nodes to collapse first.');
+  const subgraph = freeName(ident(name, 'subgraph'), new Set(Object.keys(graph.subgraphs)));
+  const id = freeName('call', new Set(graph.nodes.map(n => n.id))), taken = new Set(inner.map(n => n.id));
+  const [left, top] = ['x', 'y'].map(k => Math.min(...inner.map(n => n[k]))), right = Math.max(...inner.map(n => n.x));
+  const body = { nodes: inner, edges: [] }, edges = [], borders = { input: new Map(), output: new Map() };
+  // One border port per outside source, or per inner output, however many links share it.
+  const border = (type, [from, port], label) => {
+    const known = borders[type], key = `${from}:${port}`;
+    if (!known.has(key)) {
+      const node = { id: freeName(type, taken), type, x: type === 'input' ? left - 260 : right + 260, y: top + known.size * 160, params: {
+        name: freeName(label, new Set(['graph', ...[...known.values()].map(n => n.params.name)])),
+        type: nodePorts(graph, graph.nodes.find(n => n.id === from)).outputs[port].type } };
+      taken.add(node.id); known.set(key, node); body.nodes.push(node);
+      if (type === 'output') body.edges.push({ from: [from, port], to: [node.id, 'value'] });
+    }
+    return known.get(key);
+  };
+  for (const { from, to } of graph.edges) {
+    const starts = chosen.has(from[0]), ends = chosen.has(to[0]);
+    if (starts && ends) body.edges.push({ from, to });
+    else if (ends) {
+      const node = border('input', from, to[1]);
+      if (!edges.some(w => w.to[0] === id && w.to[1] === node.params.name)) edges.push({ from, to: [id, node.params.name] });
+      body.edges.push({ from: [node.id, 'out'], to });
+    } else if (starts) edges.push({ from: [id, border('output', from, from[1]).params.name], to });
+    else edges.push({ from, to });
+  }
+  const nodes = [...graph.nodes.filter(n => !chosen.has(n.id)), { id, type: 'subgraph', params: { graph: subgraph }, x: left, y: top }];
+  return { id, subgraph, graph: normalizeGraph({ version: 1, nodes, edges, subgraphs: { ...graph.subgraphs, [subgraph]: body } }) };
+}
+
 // A module is one subgraph with everything it calls, ready to save or paste into another graph.
 export function exportModule(graph, id) {
   const { subgraphs } = normalizeGraph(graph);
@@ -405,8 +446,7 @@ export function importModule(graph, module) {
   if (!has(subgraphs, module.root)) throw new RangeError('The module has no main subgraph.');
   const names = new Map(), taken = new Set([...Object.keys(target.subgraphs), ...Object.keys(subgraphs)]);
   for (const id of Object.keys(subgraphs)) {
-    let next = id;
-    if (has(target.subgraphs, id)) for (let k = 2; taken.has(next); k++) next = `${id.slice(0, 44)}-${k}`;
+    const next = has(target.subgraphs, id) ? freeName(id, taken) : id;
     taken.add(next);
     names.set(id, next);
   }
