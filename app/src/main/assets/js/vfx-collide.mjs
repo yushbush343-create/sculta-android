@@ -636,6 +636,30 @@ export function interact(pool, def, dt, others = []) {
   const { enabled, radius, separation, attraction, neighbours } = def.interaction, n = pool.count, { velocity: v, age, id } = pool;
   const total = others.reduce((sum, p) => sum + p.count, n);
   if (!enabled || !n || total < 2 || !(separation || attraction)) return 0;
+  // A single exactly coincident burst has no spatial search to perform.
+  // Preserve the original candidate count and repeated-sum rounding.
+  const px = pool.position[0], py = pool.position[1], pz = pool.position[2];
+  let coincident = n === total && Number.isFinite(px + py + pz);
+  for (let i = 1; coincident && i < n; i++) {
+    const k = i * 3;
+    coincident = pool.position[k] === px && pool.position[k + 1] === py && pool.position[k + 2] === pz;
+  }
+  if (coincident) {
+    const stride = Math.ceil(n / FULL_RATE), found = Math.min(n - 1, neighbours, MAX_CHECKS - 1);
+    let phase = 0, checks = 0;
+    for (const c of def.id) phase = (phase * 31 + c.charCodeAt(0)) % 997;
+    for (let i = 0; i < n; i++) {
+      if (stride > 1 && (Math.round(age[i] / dt) + id[i]) % stride) continue;
+      const h = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - h * h), g = i * 2.399963229728653 + phase;
+      const sx = r * Math.cos(g) * separation, sy = h * separation, sz = r * Math.sin(g) * separation;
+      let ax = 0, ay = 0, az = 0;
+      for (let j = 0; j < found; j++) { ax += sx; ay += sy; az += sz; }
+      const f = dt * stride / found, w = i * 3;
+      v[w] += ax * f; v[w + 1] += ay * f; v[w + 2] += az * f;
+      checks += found + 1;
+    }
+    return checks;
+  }
   if (room < total) {
     room = Math.max(total, 256);
     start = new Uint32Array(2 ** Math.ceil(Math.log2(room * 2)) + 1);

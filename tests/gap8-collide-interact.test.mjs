@@ -92,3 +92,25 @@ test('disabled, strengthless, tiny and broken pools are safe', () => {
   interact(bad, def({ separation: 1 }), .1);
   assert.ok(bad.velocity.every(Number.isFinite));
 });
+
+test('coincident bursts reuse each expensive direction calculation without changing velocities', () => {
+  const p = make(Array(25000).fill([1, 1, 1])), d = def({ separation: 5, neighbours: 32 });
+  const dt = 1 / 60, stride = Math.ceil(p.count / FULL_RATE), seen = Math.cos;
+  const expected = new Float32Array(p.velocity.length);
+  let phase = 0; for (const c of d.id) phase = (phase * 31 + c.charCodeAt(0)) % 997;
+  for (let i = 0; i < p.count; i++) {
+    if ((Math.round(p.age[i] / dt) + p.id[i]) % stride) continue;
+    const h = 1 - 2 * (i + .5) / p.count, r = Math.sqrt(1 - h * h), g = i * 2.399963229728653 + phase;
+    const dir = [r * Math.cos(g) * 5, h * 5, r * Math.sin(g) * 5];
+    for (let a = 0; a < 3; a++) {
+      let sum = 0; for (let j = 0; j < 32; j++) sum += dir[a];
+      expected[i * 3 + a] = sum * (dt * stride / 32);
+    }
+  }
+  let calls = 0, checks;
+  Math.cos = x => { calls++; return seen(x); };
+  try { checks = interact(p, d, dt); } finally { Math.cos = seen; }
+  assert.equal(checks, 206250);
+  assert.deepEqual(p.velocity, expected);
+  assert.ok(calls <= 6250, `${calls} cosine evaluations`);
+});
