@@ -1,7 +1,12 @@
 // Gap 8 G8.29: .sculta effect files, Roblox mapping, Luau export, flipbook bake descriptors and the loss report.
+// Drawing a flipbook needs WebGL and lives in vfx-bake.mjs; this file decides its size, camera and timing.
 // Property names and limits follow Roblox/creator-docs (read 2026-12-23). Nothing here has been run in Studio.
 import { normalizeAsset, sampleCurve, sampleGradient } from './vfx-contract.mjs';
-import { normalizeTimeline, sampleTrack } from './vfx-timeline.mjs';
+import { createTimelinePlayer, normalizeTimeline, sampleTrack } from './vfx-timeline.mjs';
+import { createSimulation } from './vfx-sim.mjs';
+import { simOptions } from './vfx-runtime.mjs';
+import { normalizeMaterial } from './vfx-materials.mjs';
+import { normalizeVolume } from './vfx-volume.mjs';
 import { robloxFlipbookLayoutName } from './volume-solver.mjs';
 
 const FORMAT = 'sculta-vfx', FORMAT_VERSION = 1, FILE_LIMIT = 25 * 1024 * 1024;
@@ -30,7 +35,7 @@ const LIMIT = { life: 20, fps: 30, rate: { desktop: 400, mobile: 100 } };
 export const ROBLOX_PROPERTIES = Object.freeze({
   Part: ['Name', 'Size', 'Anchored', 'CanCollide', 'CanQuery', 'CanTouch', 'CastShadow', 'Transparency'],
   Attachment: ['Name', 'Position'],
-  ParticleEmitter: ['Name', 'Acceleration', 'Brightness', 'Color', 'Drag', 'EmissionDirection', 'Enabled', 'FlipbookFramerate', 'FlipbookLayout',
+  ParticleEmitter: ['Name', 'Acceleration', 'Brightness', 'Color', 'Drag', 'EmissionDirection', 'Enabled', 'FlipbookBlendFrames', 'FlipbookFramerate', 'FlipbookLayout',
     'FlipbookMode', 'FlipbookSizeX', 'FlipbookSizeY', 'FlipbookStartRandom', 'Lifetime', 'LightEmission', 'LightInfluence', 'LockedToPart', 'Orientation',
     'Rate', 'Rotation', 'RotSpeed', 'Shape', 'ShapeInOut', 'ShapeStyle', 'Size', 'Speed', 'SpreadAngle', 'Squash', 'Texture', 'Transparency'],
   Beam: ['Name', 'Brightness', 'Color', 'Enabled', 'FaceCamera', 'LightEmission', 'LightInfluence', 'Segments', 'Texture', 'Transparency', 'Width0', 'Width1'],
@@ -76,57 +81,115 @@ const FACES = [['Right', 0, 1], ['Left', 0, -1], ['Top', 1, 1], ['Bottom', 1, -1
 // Everything a flipbook could stand in for when the particle version loses too much.
 const BAKEABLE = /^(forces\.(turbulence|vortex|attract|noise|field)|collision|interaction|links|graph|render\.(mesh|trail|ribbon))$/;
 
-// What to render and how to play it back. Feed the frames to packFlipbookSheet() in volume-render.mjs.
-export function bakeDescriptor(asset, source, { sheet = 1024 } = {}) {
-  if (![512, 1024, 2048].includes(sheet)) throw new RangeError('Choose a 512, 1024 or 2048 px sheet.');
+// Creator docs: a flipbook only plays from a 1024 x 1024 picture (ParticleFlipbookTextureCompatible) that is an exact
+// multiple of the grid (ParticleEmitter.FlipbookIncompatible).
+const SHEET = 1024;
+// Cells per side of the smallest preset grid that holds this many frames.
+export const robloxGrid = frames => [2, 4, 8].find(k => k * k >= frames) ?? 8;
+
+const bakeTime = asset => {
+  const duration = Math.min(asset.duration, LIMIT.life);
+  if (!asset.loop) return { duration, start: 0 };
+  const settle = Math.min(LIMIT.life, Math.max(0, ...asset.emitters.filter(e => e.enabled).map(e => e.init.lifetime[1])));
+  // Whole cycles, so the first picture lines up with the start of the loop.
+  return { duration, start: asset.duration > LIMIT.life ? Math.max(settle, 5) : Math.max(1, Math.ceil(settle / duration)) * duration };
+};
+// A dry run of the simulation, watching where the particles of every emitter really go. The outer half percent is left out.
+function measure(asset) {
+  let player;
+  try { player = createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset) }); } catch (error) {
+    // A broken node graph must not block the export; the graph is reported as lost anyway.
+    if (!asset.emitters.some(e => e.graph)) throw error;
+    return measure({ ...asset, emitters: asset.emitters.map(e => ({ ...e, graph: null })) });
+  }
+  const { duration, start } = bakeTime(asset), seen = asset.emitters.map(() => [[], [], [], []]), every = Math.max(1, Math.round(duration * 2));
+  const steps = Math.ceil((start + duration) * 30);
+  for (let i = 1; i <= steps; i++) {
+    player.step(1 / 30);
+    if (i / 30 < start || i % every) continue;
+    player.sim.emitters.forEach(({ def, pool }, k) => {
+      const skip = Math.ceil(pool.count / 300);
+      for (let p = 0; p < pool.count; p += skip) {
+        const size = pool.size[p] * sampleCurve(def.over.size, Math.min(1, pool.age[p] / pool.life[p]));
+        const speed = Math.hypot(pool.velocity[p * 3], pool.velocity[p * 3 + 1], pool.velocity[p * 3 + 2]);
+        for (let a = 0; a < 3; a++) seen[k][a].push(pool.position[p * 3 + a]);
+        seen[k][3].push(size * (.5 + .5 * def.render.stretch * speed));
+      }
+    });
+  }
+  player.dispose();
+  return new Map(asset.emitters.map((e, k) => {
+    const [x, y, z, half] = seen[k], at = (list, q) => list[Math.round(q * (list.length - 1))];
+    if (!x.length) return [e.id, { center: [...e.transform.position], width: 0, height: 0 }];
+    const lo = [], hi = [];
+    [x, y, z].forEach((list, a) => {
+      const from = list.map((v, i) => v - half[i]).sort((p, q) => p - q), to = list.map((v, i) => v + half[i]).sort((p, q) => p - q);
+      lo[a] = at(from, .005); hi[a] = at(to, .995);
+      if (e.render.mode === 'beam') { lo[a] = Math.min(lo[a], e.transform.position[a]); hi[a] = Math.max(hi[a], e.transform.position[a]); }
+    });
+    return [e.id, { center: lo.map((v, a) => (v + hi[a]) / 2), width: hi[0] - lo[0], height: hi[1] - lo[1] }];
+  }));
+}
+
+// What to draw and how to play it back. renderFlipbook() in vfx-bake.mjs draws it. bounds: a shared measure(), to save time.
+export function bakeDescriptor(asset, source, { sheet = SHEET, bounds } = {}) {
+  if (sheet !== SHEET) throw new RangeError('Roblox plays flipbooks from 1024 px sheets only.');
   const [kind, id] = String(source).split(/:(.*)/s);
   const item = (kind === 'emitter' ? asset.emitters : kind === 'volume' ? asset.volumes : []).find(x => x.id === id);
   if (!item) throw new RangeError('Nothing to bake with that id.');
-  let center, width, height, warmup;
+  let { duration, start } = bakeTime(asset), loop = asset.loop, view;
   if (kind === 'volume') {
-    const size = item.size ?? [1, 1, 1];
-    center = item.position ?? [0, size[1] / 2, 0]; width = Math.max(size[0], size[2]); height = size[1]; warmup = Math.min(2, asset.duration);
-  } else {
-    // Straight-line reach. Forces can exceed it, so the person baking should check the framing.
-    const s = item.shape, p = s.points, life = item.init.lifetime[1];
-    const body = p.length ? Math.max(...p.reduce((m, v, i) => { m[i % 3] = Math.max(m[i % 3], Math.abs(v)); return m; }, [0, 0, 0]))
-      : s.type === 'box' || s.type === 'surface' ? Math.max(...s.extent) : s.type === 'point' ? 0 : s.radius;
-    center = [...item.transform.position]; warmup = life;
-    width = height = 2 * (body + item.init.speed[1] * life + item.init.size[1] * Math.max(...item.over.size.map(k => k[1])));
-  }
-  const loop = asset.loop, duration = Math.min(asset.duration, LIMIT.life);
-  const side = [8, 4, 2].find(k => k * k / duration <= (loop ? LIMIT.fps : 60)) ?? 2;
-  const count = side * side, cell = sheet / side, padding = Math.max(2, cell / 32), extent = Math.max(width, height, .05);
+    const v = normalizeVolume(item);
+    view = { center: v.position, width: Math.max(v.size[0], v.size[2]), height: v.size[1] };
+    // A blast happens once; there is nothing to settle and no loop to join.
+    if (v.kind === 'explosion') { loop = false; start = 0; }
+  } else view = (bounds ?? measure(asset)).get(id);
+  // 10% over the frame limit is played 10% slower rather than dropped to a quarter of the frames.
+  const side = [8, 4, 2].find(k => k * k / duration <= (loop ? LIMIT.fps * 1.1 : 60)) ?? 2;
+  const count = side * side, cell = sheet / side, padding = Math.max(2, cell / 32), framerate = Math.min(LIMIT.fps, count / duration);
+  const extent = Math.max(view.width, view.height, .05) * cell / (cell - 2 * padding);
   return { source, sheet, cols: side, rows: side, cell, padding, layout: robloxFlipbookLayoutName(side, side), mode: loop ? 'Loop' : 'OneShot',
-    framerate: Math.min(LIMIT.fps, count / duration), duration,
-    // Square orthographic view looking along -Z; keep `padding` px of every cell edge transparent.
-    camera: { type: 'orthographic', center, width: extent, height: extent, direction: [0, 0, -1], estimated: true },
-    frames: Array.from({ length: count }, (_, i) => ({ index: i, x: i % side * cell, y: Math.floor(i / side) * cell, time: (loop ? warmup : 0) + i * duration / count })) };
+    framerate, duration, playTime: loop ? count / framerate : duration,
+    // The last quarter of a loop is blended into what came before its first picture, so it has no seam.
+    fade: loop ? count / 4 : 0,
+    // Square orthographic view looking along -Z; it includes the `padding` px that stay clear at every cell edge.
+    camera: { type: 'orthographic', center: [...view.center], width: extent, height: extent, direction: [0, 0, -1] },
+    frames: Array.from({ length: count }, (_, i) => ({ index: i, x: i % side * cell, y: Math.floor(i / side) * cell, time: start + i * duration / count })) };
 }
 
-// textures: {materialId: 'rbxassetid://…'}; bakes: {'emitter:id' | 'volume:id': 'rbxassetid://…'} use uploaded flipbooks instead.
-export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: baked = {} } = {}) {
+// flipbooks: ['emitter:id' | 'volume:id'] play a baked picture instead of particles. bakes: {source: 'rbxassetid://…'} does the same with
+// a known image id, textures: {materialId: 'rbxassetid://…'}. Images without an id are listed in `images` and at the top of the script.
+export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: baked = {}, flipbooks = [] } = {}) {
   if (!Object.hasOwn(LIMIT.rate, target)) throw new RangeError('Choose desktop or mobile.');
-  const asset = checked(input), instances = [], emitters = [], losses = [], bakes = [], maxRate = LIMIT.rate[target];
+  const asset = checked(input), instances = [], emitters = [], losses = [], bakes = [], images = [], maxRate = LIMIT.rate[target];
   const add = (cls, parent, props, extra = {}) => instances.push({ class: cls, parent, props, ...extra });
   const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : null);
+  const image = (key, id) => {
+    if (id) return assetId(id);
+    if (!images.some(i => i.key === key)) images.push({ key, file: `Image${String.fromCharCode(65 + images.length % 26).repeat(1 + Math.floor(images.length / 26))}.png` });
+    return `image(${luaString(key)})`;
+  };
+  let bounds;
+  const describe = source => bakeDescriptor(asset, source, { bounds: source.startsWith('emitter:') ? bounds ??= measure(asset) : undefined });
+  flipbooks.forEach(describe); // an unknown id must not pass silently
+  const flat = source => own(baked, source) || flipbooks.includes(source);
   const part = (name, size, position, m) => add('Part', 0, { Name: luaString(name), Size: call('Vector3', ...size.map(v => Math.max(.05, studs(v)))), Anchored: 'true',
     CanCollide: 'false', CanQuery: 'false', CanTouch: 'false', CastShadow: 'false', Transparency: '1' }, { offset: call('CFrame', ...position.map(studs), ...m) });
-  const flipbook = (source, texture, additive) => {
-    const b = bakeDescriptor(asset, source), box = part(source, [0, 0, 0], b.camera.center, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
-    const inst = add('ParticleEmitter', box, { Name: luaString(source), Texture: assetId(texture), FlipbookLayout: `Enum.ParticleFlipbookLayout.${b.layout}`,
-      FlipbookMode: `Enum.ParticleFlipbookMode.${b.mode}`, FlipbookFramerate: call('NumberRange', b.framerate, b.framerate), Lifetime: call('NumberRange', b.duration, b.duration),
+  const flipbook = (source, additive) => {
+    const b = describe(source), box = part(source, [0, 0, 0], b.camera.center, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const inst = add('ParticleEmitter', box, { Name: luaString(source), Texture: image(source, own(baked, source)), FlipbookBlendFrames: 'true', FlipbookLayout: `Enum.ParticleFlipbookLayout.${b.layout}`,
+      FlipbookMode: `Enum.ParticleFlipbookMode.${b.mode}`, FlipbookFramerate: call('NumberRange', b.framerate, b.framerate), Lifetime: call('NumberRange', b.playTime, b.playTime),
       Rate: '0', Speed: call('NumberRange', 0, 0), Size: numbers([[0, studs(b.camera.width)], [1, studs(b.camera.width)]]), Transparency: numbers([[0, 0], [1, 0]]),
       LightEmission: additive ? '1' : '0', LightInfluence: '0', LockedToPart: 'true', Enabled: 'false' });
-    emitters.push({ id: source, inst, delay: 0, active: b.duration, cycle: b.duration, loop: asset.loop, rate: 0, bursts: [[0, 1]] });
-    losses.push({ emitter: source, feature: 'flipbook', level: 'approximate', detail: 'Plays as a flat picture that faces the camera; loops can show a seam.' });
+    emitters.push({ id: source, inst, delay: 0, active: b.playTime, cycle: b.playTime, loop: asset.loop, rate: 0, bursts: [[0, 1]] });
+    losses.push({ emitter: source, feature: 'flipbook', level: 'approximate', detail: 'Plays as one flat picture that faces the camera, seen from the front; nothing passes in front of or behind other particles.' });
     if (asset.duration > LIMIT.life) losses.push({ emitter: source, feature: 'duration', level: 'lost', detail: 'Only the first 20 seconds fit in a flipbook.' });
   };
 
   for (const e of asset.emitters) {
     if (!e.enabled) continue;
-    const source = `emitter:${e.id}`, bake = own(baked, source);
-    if (bake) { flipbook(source, bake, e.render.blend === 'additive'); continue; }
+    const source = `emitter:${e.id}`;
+    if (flat(source)) { flipbook(source, e.render.blend === 'additive'); continue; }
     const start = losses.length, lose = (feature, level, detail) => losses.push({ emitter: e.id, feature, level, detail });
     const { shape, init, over, render } = e, dir = unit(shape.direction), life = init.lifetime.map(v => Math.min(LIMIT.life, v));
 
@@ -173,8 +236,8 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (render.blend === 'premultiplied') lose('render.blend', 'approximate', 'Uses half additive blending.');
     if (material) {
       const id = own(textures, material.id);
-      if (id) look.Texture = assetId(id);
-      else lose('material', 'lost', 'Upload the texture to Roblox and pass its image id; the default sparkle shows until then.');
+      look.Texture = image(`material:${material.id}`, id);
+      if (!id) lose('material', 'lost', 'Upload its picture to Roblox and put the image id at the top of the script; the default sparkle shows until then.');
       const { uv = {}, over: o = {} } = material, not = (list, v) => (list ?? []).flat().some(x => x !== v), curve = (keys, v) => (keys ?? []).some(k => k.slice(1).some(x => x !== v));
       const extra = Object.entries({ 'texture tiling and scrolling': not(uv.scale, 1) || not(uv.offset, 0) || not(uv.scroll, 0), 'colour ramp': material.ramp != null, dissolve: curve(o.dissolve, 0),
         distortion: material.distortion?.strength > 0, 'colour, alpha or glow over life in the material': curve(o.alpha, 1) || curve(o.color, 1) || curve(o.emissive, 0) }).flatMap(([k, on]) => (on ? [k] : []));
@@ -211,14 +274,17 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
         props.Squash = numbers([[0, Math.min(3, render.stretch)], [1, Math.min(3, render.stretch)]]);
         lose('render.stretch', 'approximate', 'A fixed squash replaces stretching by speed.');
       }
-      const f = material?.flipbook;
-      if (f && look.Texture) {
-        const cols = f.cols ?? 4, rows = f.rows ?? 4, layout = robloxFlipbookLayoutName(cols, rows), fps = f.mode === 'random' ? 0 : Math.min(LIMIT.fps, f.fps ?? 24);
+      const f = material?.flipbook, sheet = material?.texture?.type === 'sheet';
+      if (f && sheet && (SHEET % (f.cols ?? 4) || SHEET % (f.rows ?? 4))) lose('material.flipbook', 'lost', 'Roblox needs a 1024 px sheet with 2, 4 or 8 pictures per side; it will not animate.');
+      else if (f) {
+        const book = normalizeMaterial(material).flipbook, side = robloxGrid(book.frames), stretch = sheet ? 1 : side * side / book.frames;
+        // Generated sheets are redrawn on a preset grid (materialImage in vfx-bake.mjs); imported ones keep theirs.
+        const cols = sheet ? book.cols : side, rows = sheet ? book.rows : side, layout = robloxFlipbookLayoutName(cols, rows), fps = f.mode === 'random' ? 0 : Math.min(LIMIT.fps, book.fps * stretch);
         Object.assign(props, { FlipbookLayout: `Enum.ParticleFlipbookLayout.${layout}`, FlipbookFramerate: call('NumberRange', fps, fps),
-          FlipbookMode: `Enum.ParticleFlipbookMode.${(f.mode ?? 'life') === 'life' ? 'OneShot' : 'Loop'}`, FlipbookStartRandom: String(f.mode === 'random' || f.randomStart === true) });
+          FlipbookMode: `Enum.ParticleFlipbookMode.${(f.mode ?? 'life') === 'life' ? 'OneShot' : 'Loop'}`, FlipbookStartRandom: String(f.mode === 'random' || f.randomStart === true), FlipbookBlendFrames: String(book.blend) });
         if (layout === 'Custom') Object.assign(props, { FlipbookSizeX: n(cols), FlipbookSizeY: n(rows) });
-        if (f.fps > LIMIT.fps && f.mode === 'loop') lose('material.flipbook', 'approximate', 'Flipbooks play at 30 frames per second at most.');
-        if ((f.frames ?? cols * rows) < cols * rows || f.cycles > 1) lose('material.flipbook', 'approximate', 'Roblox plays every cell once; empty cells and repeats differ.');
+        if (book.fps * stretch > LIMIT.fps && f.mode === 'loop') lose('material.flipbook', 'approximate', 'Flipbooks play at 30 frames per second at most.');
+        if ((sheet && book.frames < cols * rows) || f.cycles > 1) lose('material.flipbook', 'approximate', 'Roblox plays every cell once; empty cells and repeats differ.');
       }
       const inst = add('ParticleEmitter', box, props);
       emitters.push({ id: e.id, inst, delay: e.delay, active: e.duration, loop: asset.loop || e.loop,
@@ -243,16 +309,17 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (e.collision.enabled) lose('collision', 'lost', 'Particles pass through objects.');
     if (e.interaction.enabled) lose('interaction', 'lost', 'Particles do not affect each other.');
     if (e.links.length) lose('links', 'lost', 'Particles cannot start other emitters.');
+    if (!rate && !bursts.length && asset.emitters.some(x => x.links.some(l => l.emitter === e.id)) && !asset.timeline.triggers.some(t => t.emitter === e.id)) lose('links', 'lost', 'Only other emitters start this one, so it shows nothing.');
     if (e.graph) lose('graph', 'lost', 'Node graph behaviour is not exported.');
-    if (losses.slice(start).some(l => l.level === 'lost' && BAKEABLE.test(l.feature))) bakes.push(bakeDescriptor(asset, source));
+    if (losses.slice(start).some(l => l.level === 'lost' && BAKEABLE.test(l.feature))) bakes.push(describe(source));
   }
   const lose = (feature, level, detail) => losses.push({ emitter: null, feature, level, detail });
   for (const v of asset.volumes) {
     if (v.enabled === false) continue;
-    const source = `volume:${v.id}`, bake = own(baked, source);
-    if (bake) { flipbook(source, bake, v.kind === 'fire' || v.kind === 'explosion'); continue; }
+    const source = `volume:${v.id}`;
+    if (flat(source)) { flipbook(source, v.kind === 'fire'); continue; }
     lose('volumes', 'lost', `Volume ${v.id} needs a flipbook; nothing is shown until one is uploaded.`);
-    bakes.push(bakeDescriptor(asset, source));
+    bakes.push(describe(source));
   }
   if (asset.colliders.length) lose('colliders', 'lost', 'Roblox particles do not collide.');
   if (asset.parameters.length) lose('parameters', 'lost', 'Exposed parameters are fixed at their current values.');
@@ -276,14 +343,26 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
     if (t.position) losses.push({ emitter: t.emitter, feature: 'timeline.position', level: 'lost', detail: 'Triggered particles start at the emitter.' });
   }
   triggers.sort((a, b) => a[0] - b[0]);
-  return { name: asset.name, duration: asset.duration, loop: asset.loop, target, instances, emitters, rateKeys, triggers, events, losses, bakes };
+  return { name: asset.name, duration: asset.duration, loop: asset.loop, target, instances, emitters, rateKeys, triggers, events, losses, bakes, images };
 }
 
 const RUNTIME = `
+local function image(name)
+	local id = tostring(IMAGES[name])
+	if string.match(id, "^%d+$") then
+		return "rbxassetid://" .. id
+	elseif id == "" then
+		warn("Sculta effect: the image id for " .. name .. " is missing.")
+	end
+	return id
+end
+
 local function make(class, parent, props)
 	local item = Instance.new(class)
 	for key, value in pairs(props) do
-		item[key] = value
+		if value ~= "" then
+			item[key] = value
+		end
 	end
 	item.Parent = parent
 	return item
@@ -410,6 +489,8 @@ export function exportRoblox(input, options) {
   const lines = ['-- Generated by Sculta. Put this source in a ModuleScript, then: require(module).new(workspace, CFrame.new(0, 5, 0)):play()',
     '-- Not checked in Roblox Studio. Read the export report for what differs from the preview.',
     `local NAME = ${luaString(m.name)}`, `local DURATION = ${n(m.duration)}`, `local LOOP = ${m.loop}`,
+    '-- Upload each picture, then put its image id between the quotes.',
+    'local IMAGES = {', ...m.images.map(i => `\t[${luaString(i.key)}] = "", -- ${i.file}`), '}',
     'local EMITTERS = {', ...m.emitters.map(e => `\t{ inst = ${e.inst}, delay = ${n(e.delay)}, active = ${n(e.active)}, cycle = ${n(e.cycle)}, loop = ${e.loop}, bursts = ${rows(e.bursts)} },`), '}',
     `local STEADY = {${m.instances.flatMap((x, i) => (['Beam', 'Trail', 'PointLight'].includes(x.class) ? [i + 1] : [])).join(', ')}}`,
     `local TRIGGERS = ${rows(m.triggers)}`,
@@ -421,5 +502,5 @@ export function exportRoblox(input, options) {
   const [head, rest] = RUNTIME.split('\nlocal Effect = {}\n');
   const script = [...lines, head, 'local function build(root, origin)', '\tlocal inst = {}', ...build, '\treturn inst', 'end', '', 'local Effect = {}', rest.trim(), ''].join('\n');
   const count = level => m.losses.filter(l => l.level === level).length;
-  return { script, bakes: m.bakes, report: { target: m.target, studioChecked: false, counts: { lost: count('lost'), approximate: count('approximate'), info: count('info') }, losses: m.losses } };
+  return { script, bakes: m.bakes, images: m.images, report: { target: m.target, studioChecked: false, counts: { lost: count('lost'), approximate: count('approximate'), info: count('info') }, losses: m.losses } };
 }

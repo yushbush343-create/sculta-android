@@ -105,7 +105,7 @@ test('an uploaded bake replaces the approximation; texture ids are checked', () 
   assert.ok(has(mapToRoblox(m), 'material'));
   assert.equal(only(m, 'ParticleEmitter', { textures: { smoke: 'rbxassetid://9' } })[0].props.Texture, '"rbxassetid://9"');
   assert.throws(() => mapToRoblox(m, { textures: { smoke: 'http://x/"' } }));
-  m.materials[0].flipbook = { cols: 4, rows: 4, mode: 'loop', fps: 60 };
+  m.materials[0].texture = { type: 'smoke' }; m.materials[0].flipbook = { cols: 4, rows: 4, mode: 'loop', fps: 60 };
   const f = only(m, 'ParticleEmitter', { textures: { smoke: 'rbxassetid://9' } })[0].props;
   assert.ok(!has(mapToRoblox(m), 'material.shader'));
   m.materials[0].dissolve = { edge: .1 }; m.materials[0].over = { dissolve: [[0, 0], [1, 1]] };
