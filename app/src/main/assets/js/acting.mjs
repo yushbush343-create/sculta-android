@@ -6,6 +6,7 @@ import {Float32BufferAttribute,Vector3} from '../vendor/three/build/three.module
 import {active,faces,sample} from './morph.mjs';
 import {correct,deltas,fittedSlots,insertBlink,labels,validPoints} from './performance-face.mjs';
 import {bindVoice,syncVoice} from './voice-guide.mjs';
+import {installFacePerformance,syncFacePerformance} from './face-performance-panel.mjs';
 import {layersFor} from './sculpt-layers.mjs';
 import {CORRECTIVE_RECIPE,autoVolumeSlots,onlyAutoVolumes,MAX_SHAPES,MAX_AUTHORED_SHAPES} from './limb.mjs';
 import {levelsFor} from './multires.mjs';
@@ -143,6 +144,7 @@ export function keyGaze(view,time,remove=false){
 
 export function syncActing(view){
   syncVoice(view);
+  syncFacePerformance();
   const m=view?.selectedObject,perf=faces.get(m)?.performance;
   if(previous!==m){
     previous=m;
@@ -164,6 +166,7 @@ export function syncActing(view){
 
 export function bindActing(getView,changed){
   bindVoice(getView,changed);
+  installFacePerformance({getView,changed});
   const guard=fn=>()=>{
     try{
       const view=getView(),m=view?.selectedObject;
