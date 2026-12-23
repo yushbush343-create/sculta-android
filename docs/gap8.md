@@ -36,7 +36,7 @@ Sources and licences: `docs/gap8-sources.md`. Per-area detail, commands and gaps
 | 27 | COMPLETE | |
 | 28 | BLOCKED | phone frame times and Android background; preview cadence cap implemented |
 | 29 | BLOCKED | live Roblox Studio import/runtime; official Luau compilation checked |
-| 30 | BLOCKED | standard Gradle APK build, Tecno Spark 10 Pro, Roblox Studio |
+| 30 | BLOCKED | physical Android launch/validation, Tecno Spark 10 Pro, Roblox Studio |
 
 ## Test record
 `npm run check` after `./scripts/prepare-engine.sh`: see the latest commit message.
@@ -90,3 +90,6 @@ Per-area evidence is in `docs/gap8-notes/`; screenshots in `docs/gap8-evidence/`
 - Edge-case audit: GPU graph inspector edits now share the transactional setter with simulation, reset and context fallback. Float32-collapsed curve times safely select CPU; stale disposed plans cannot mutate state. 21/21 GPU unit checks passed. Explicit Roblox delayed-emitter bakes now extend source horizon up to 20s, reject beyond that and report invalid graph repair rather than offering an impossible bake. 32/32 export tests passed. Native pause cancels graph and curve pointer edits even without WebView pointercancel; targeted regression passed. Full integrated desktop touch passed before this follow-up; Android event simulation is not phone verification.
 - Selected-buffer memory estimate now includes duplicate GPU feedback and staging, draw buffers, strip geometry/history; advisory only, excludes driver/object overhead. Synthetic native activity interruption in Chromium passed; latest full app save/reopen verification included actual Export and Import callbacks. Gap 8 focused batch 402 passes, 0 failures, 18 driver skips before audit additions; final full rerun underway.
 - QA63 manual debug snapshot: pinned engine, separate app ID, 420 source files match, 410 packaged assets match, CRC, signature/alignment and launcher verified. SHA-256 `b17b4a6efe053832450e97c82c9e67b08598b3fcc83e43ac2d8b7db6547c0da5`. This is not physical launch or thermal verification. Standard Gradle progressed into Android resource/Java compilation; final build results pending.
+
+## Standard Android build verified
+Gradle 8.9/AGP 8.7.3, JDK 17, SDK/build-tools 35 and pinned Rust engine: final frozen source succeeded with `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`, including release lint (79 tasks, 2m16s; 8 JVM tests passed, no failures/skips). Initial memory-heavy daemon failed; cached official Maven mirror retry succeeded without lowering test or lint requirements. Standard debug: SHA-256 `8dc12a9b6cb32d59b5f793576f28be8ac8ee6d58049afb8e185340dbfcbcd212` signed v2 and aligned. Standard release **unsigned** SHA-256 `7ad75c5088c1fd0474fa88c6d69a9f684a59a9eb75f743eeae491ad363b4d9cf`, package and alignment verified. Both match all 410 APK asset bytes and pinned WASM. QA63 separate debug package is the safe device-test install. Neither an Android device nor live Roblox Studio was connected.
