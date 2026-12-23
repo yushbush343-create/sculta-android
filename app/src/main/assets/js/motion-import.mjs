@@ -134,7 +134,10 @@ export function motionFromObject(root, clip, { fps, warnings = [] } = {}) {
 export function turnMotion(motion, yawDeg) {
   if (!Number.isFinite(yawDeg)) throw new Error('Turn needs a number of degrees.');
   if (!yawDeg) return motion;
-  const q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), yawDeg * Math.PI / 180);
+  return rotateMotion(motion, new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), yawDeg * Math.PI / 180));
+}
+
+function rotateMotion(motion, q) {
   const turn = transform => ({
     ...transform,
     position: new T.Vector3().fromArray(transform.position).applyQuaternion(q).toArray(),
@@ -147,12 +150,33 @@ export function turnMotion(motion, yawDeg) {
       { ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: turn(k.transform) })) }) };
 }
 
+// FBXLoader ignores the file's axis settings. Read them from the binary GlobalSettings and give the
+// rotation into Y up, Z front. Absent settings mean the file already is.
+function fbxRotation(bytes) {
+  const text = new TextDecoder('latin1').decode(bytes), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const read = (name, fallback) => {
+    let at = text.indexOf('S' + String.fromCharCode(name.length) + '\0\0\0' + name);
+    if (at < 0) return fallback;
+    at += 5 + name.length;
+    while (text[at] === 'S' && at + 5 <= bytes.length) at += 5 + view.getUint32(at + 1, true); // type strings
+    need(text[at] === 'I' && at + 5 <= bytes.length, 'FBX: unreadable axis setting ' + name + '.');
+    return view.getInt32(at + 1, true);
+  };
+  const rows = [['CoordAxis', 0], ['UpAxis', 1], ['FrontAxis', 2]].map(([name, fallback]) => {
+    const axis = read(name, fallback), sign = read(name + 'Sign', 1);
+    need([0, 1, 2].includes(axis) && Math.abs(sign) === 1, 'FBX: invalid axis settings.');
+    return [0, 1, 2].map(k => k === axis ? sign : 0);
+  });
+  const m = new T.Matrix4().makeBasis(...rows.map(row => new T.Vector3(...row))).transpose();
+  need(Math.abs(m.determinant() - 1) < 1e-6, 'FBX: mirrored or repeated axes are not supported.');
+  return new T.Quaternion().setFromRotationMatrix(m);
+}
+
 async function loadFbx(bytes, { clip, fps, scale }) {
   need(Number.isFinite(scale) && scale > 0 && scale <= 1e6, 'Distance multiplier must be above zero.');
-  if (starts(bytes, 'Kaydara FBX Binary')) {
-    const version = bytes.length >= 27 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(23, true) : 0;
-    need(version >= 7000 && version <= 7700, `FBX version ${version} is not supported. Export FBX 7100–7700.`);
-  }
+  need(starts(bytes, 'Kaydara FBX Binary'), 'FBX: only binary FBX is supported. This file is ASCII (text) or not FBX. Export it as binary FBX.');
+  const version = bytes.length >= 27 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(23, true) : 0;
+  need(version >= 7000 && version <= 7700, `FBX version ${version} is not supported. Export FBX 7100–7700.`);
   const { FBXLoader } = await import('../vendor/three/examples/jsm/loaders/FBXLoader.js');
   // Motion only: never fetch a texture or other file that the FBX names.
   const manager = new T.LoadingManager().setURLModifier(url => /^(blob:|data:)/i.test(url) ? url : 'data:,');
@@ -166,9 +190,9 @@ async function loadFbx(bytes, { clip, fps, scale }) {
   // UnitScaleFactor is centimetres per file unit. Scaling every translation resizes the whole skeleton.
   const metres = scale * (Number(group.userData.unitScaleFactor) || 1) / 100;
   const resize = transform => ({ ...transform, position: transform.position.map(v => v * metres) });
-  return { ...motion,
+  return rotateMotion({ ...motion,
     rig: createRig(motion.rig.bones.map(b => ({ ...b, restTransform: resize(b.restTransform) }))),
-    tracks: motion.tracks.map(t => ({ ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: resize(k.transform) })) })) };
+    tracks: motion.tracks.map(t => ({ ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: resize(k.transform) })) })) }, fbxRotation(bytes));
 }
 
 export async function loadMotion(name, bytes, { scale = 1, up = 'Y', yaw = 0, clip = 0, fps } = {}) {

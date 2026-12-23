@@ -129,6 +129,20 @@ test('G6.13 binary FBX imports on the device and matches Blender within 1e-4 uni
   assert.equal(bound.map.mappings.length, HUMANOID.length);
 });
 
+// Blender's default export drops redundant keys per axis, and can write Z up. Same 1e-4 limit as above.
+for (const kind of ['default', 'zup']) test(`G6.13 ${kind} FBX export keeps rotations and stands upright`, async () => {
+  const file = name => new Uint8Array(readFileSync(new URL('./fixtures/' + name, import.meta.url)));
+  const motion = await loadMotion('walk.fbx', file(`gap6-walk-${kind}.fbx`)), sample = poseSampler(motion);
+  const truth = JSON.parse(new TextDecoder().decode(file('gap6-walk-default.json')));
+  let worst = 0;
+  for (const [frame, joints] of Object.entries(truth)) {
+    const world = worldOf(motion.rig, sample(frame / 30)).positions;
+    for (const [name, want] of Object.entries(joints))
+      worst = Math.max(worst, Math.hypot(...want.map((v, k) => v - world.get(name.replace(':', ''))[k])));
+  }
+  assert.ok(worst <= 1e-4, String(worst));
+});
+
 test('G6.13 malformed and unsupported files fail with a reason', async () => {
   const { bytes: good } = await exported(await walk());
   const patch = edit => {
@@ -147,7 +161,8 @@ test('G6.13 malformed and unsupported files fail with a reason', async () => {
     ['a.gltf', patch(d => { d.nodes[1].children = [0]; }), /parent|cycle/],
     ['a.gltf', patch(d => { d.buffers[0].uri = 'motion.bin'; }), /external/],
     ['a.gltf', patch(d => { d.extensionsRequired = ['KHR_draco_mesh_compression']; }), /not supported/],
-    ['a.fbx', bytes('; FBX 7.4.0 project file'), /FBX:/],
+    ['a.fbx', bytes('; FBX 7.4.0 project file'), /only binary FBX/],
+    ['a.fbx', bytes('FBXHeaderExtension:  {'), /only binary FBX/],
     ['a.fbx', Uint8Array.from([...bytes('Kaydara FBX Binary  '), 0, 26, 0, 232, 28, 0, 0]), /FBX:/],
     ['a.fbx', Uint8Array.from([...bytes('Kaydara FBX Binary  '), 0, 26, 0, 112, 23, 0, 0]), /FBX version 6000/],
     ['a.fbx', new Uint8Array(readFileSync(new URL('./fixtures/gap6-walk.fbx', import.meta.url))).slice(0, 4000), /FBX:/],
