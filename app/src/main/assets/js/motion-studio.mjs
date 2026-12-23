@@ -6,18 +6,31 @@ import { removeRange, fillGaps, filterMotion, reduceKeys } from './motion-repair
 import { closeLoop, extractRootMotion, trajectoryOf } from './motion-root.mjs';
 import { retravel, installPathEditor } from './motion-path.mjs';
 import { lockFeet } from './motion-feet.mjs';
+import { findDropouts, repairDropouts } from './motion-dropout.mjs';
 import { compareMotion } from './motion-core.mjs';
 import { motionToObject } from './motion-export.mjs';
 import { validateRigAnimationTracks } from './rigging-core.mjs';
 
 const fixed = (v, n = 4) => Number(v.toFixed(n));
 
+export function describeDropouts(found, verb) {
+  if (!found.length) return 'No dropouts found.';
+  const lines = found.slice(0, 12).map(g => `${g.boneId} ${fixed(g.start, 2)}–${fixed(g.end, 2)} s (${g.reason})`);
+  if (found.length > lines.length) lines.push(`and ${found.length - lines.length} more`);
+  return `${verb} ${found.length} dropouts: ${lines.join('; ')}.`;
+}
+
 // Source cleanup → retarget → loop → travel path → foot lock → root → key reduction. Never changes its inputs.
 export function buildPerformance(source, rig, options = {}) {
-  const { overrides, align = true, repair, spike = 0, smooth = 0, loopBlend = 0, footLock = false,
+  const { overrides, align = true, dropouts = null, repair, spike = 0, smooth = 0, loopBlend = 0, footLock = false,
     slopePercent = 0, contact = {}, path = null, root = 'keep', reduce = false } = options;
   const report = [];
   let motion = source;
+  if (dropouts) {
+    const found = findDropouts(motion, dropouts);
+    if (found.length) motion = repairDropouts(motion, found);
+    report.push(describeDropouts(found, 'Repaired'));
+  }
   if (repair) {
     const filled = fillGaps(removeRange(motion, repair[0], repair[1]), { maxGap: repair[1] - repair[0] + 2 / motion.fps });
     motion = filled.motion;
@@ -98,6 +111,9 @@ const HTML = `
   <label>Turn (degrees) <input type="number" data-m="yaw" value="0" step="15"></label>
   <details><summary>Bone map</summary><button type="button" data-m="map">Match bones</button><button type="button" data-m="automap">Forget hand corrections</button><div data-m="bones"></div></details>
   <details><summary>Cleanup</summary>
+    <label><input type="checkbox" data-m="dropouts"> Repair dropouts automatically</label>
+    <label>Dropout jump (degrees per frame) <input type="number" data-m="jump" value="15" min="1" step="any"></label>
+    <button type="button" data-m="find">Find dropouts</button>
     <label>Repair from (s) <input type="number" data-m="from" min="0" step="any"></label>
     <label>Repair to (s) <input type="number" data-m="to" min="0" step="any"></label>
     <label>Spike threshold (source units) <input type="number" data-m="spike" value="0" min="0" step="any"></label>
@@ -156,6 +172,7 @@ export function installMotionStudio({ root, getView, save }) {
     const from = get('from').value, to = get('to').value;
     if ((from === '') !== (to === '')) throw new Error('Give both repair times, or neither.');
     return { overrides: savedOverrides(mesh.userData, motion.rig, state.rig), align: get('align').checked,
+      dropouts: get('dropouts').checked ? { jumpDeg: get('jump').valueAsNumber } : null,
       repair: from === '' ? null : [Number(from), Number(to)], spike: get('spike').valueAsNumber,
       smooth: get('smooth').valueAsNumber, loopBlend: get('loop').valueAsNumber };
   };
@@ -246,6 +263,8 @@ export function installMotionStudio({ root, getView, save }) {
     get('bones').replaceChildren();
     status('Hand corrections removed. Match bones shows the automatic map.');
   });
+  get('find').onclick = run(async () =>
+    status(describeDropouts(findDropouts(await source(), { jumpDeg: get('jump').valueAsNumber }), 'Found')));
   get('apply').onclick = run(async () => {
     const motion = await source(), { view, mesh, state } = target();
     const out = buildPerformance(motion, state.rig, {
