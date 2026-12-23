@@ -1,0 +1,117 @@
+// Gap 8 renderer shaders for THREE.ShaderMaterial. Defines: BILLBOARD | MESH | STRIP, BLEND 0 alpha / 1 additive / 2 premultiplied, LIT,
+// MATERIAL (the fragment then needs vec4 vfxMaterial(vec2 uv, float age01, float rand) in front of it).
+export const VERTEX = /* glsl */`
+uniform float uStretch;
+varying vec2 vUv;
+varying vec4 vColor;
+varying vec2 vLife;
+varying float vDistance;
+varying vec3 vN;
+attribute vec4 iColor;
+attribute vec2 iLife;
+#ifndef STRIP
+attribute vec4 iPosSize;
+attribute vec4 iVelRot;
+#endif
+void main() {
+  vUv = uv;
+  vColor = iColor;
+  vLife = iLife;
+#ifdef STRIP
+  vec4 p = viewMatrix * vec4(position, 1.0);
+  vN = vec3(0.0, 0.0, 1.0);
+#else
+  float size = iPosSize.w, angle = iVelRot.w;
+  #ifdef BILLBOARD
+  vec4 p = viewMatrix * vec4(iPosSize.xyz, 1.0);
+  vec2 up = vec2(-sin(angle), cos(angle));
+  float along = size;
+  if (uStretch > 0.0) {
+    vec2 v = (viewMatrix * vec4(iVelRot.xyz, 0.0)).xy;
+    float speed = length(v);
+    if (speed > 1e-4) { up = v / speed; along += size * speed * uStretch; }
+  }
+  vec2 right = vec2(up.y, -up.x);
+  p.xy += right * position.x * size + up * position.y * along;
+  vN = vec3(2.0 * (right * position.x + up * position.y), 0.0);
+  #else
+  // A steady tumble axis per particle.
+  vec3 axis = normalize(fract(sin(iLife.y * vec3(12.9898, 78.233, 37.719) + 1.0) * vec3(437.585, 375.853, 591.173)) - 0.4999);
+  float c = cos(angle), s = sin(angle);
+  vec3 q = position * c + cross(axis, position) * s + axis * dot(axis, position) * (1.0 - c);
+  vec3 n = normal * c + cross(axis, normal) * s + axis * dot(axis, normal) * (1.0 - c);
+  vec4 p = viewMatrix * vec4(iPosSize.xyz + q * size, 1.0);
+  vN = (viewMatrix * vec4(n, 0.0)).xyz;
+  #endif
+#endif
+  vDistance = -p.z;
+  gl_Position = projectionMatrix * p;
+}`;
+
+export const FRAGMENT = /* glsl */`
+uniform highp sampler2D uDepth;
+uniform vec2 uResolution;
+uniform vec2 uNearFar;
+uniform bool uOrtho;
+uniform float uSoft;
+uniform float uEmissive;
+uniform vec3 uLightDir;
+uniform vec3 uLightColor;
+uniform vec3 uAmbient;
+varying vec2 vUv;
+varying vec4 vColor;
+varying vec2 vLife;
+varying float vDistance;
+varying vec3 vN;
+void main() {
+#ifdef MATERIAL
+  // Premultiplied for BLEND 2, straight otherwise.
+  vec4 tex = vfxMaterial(vUv, vLife.x, vLife.y);
+#else
+  // No material: a soft dot, a soft-edged strip or a plain mesh.
+  vec4 tex = vec4(1.0);
+  #ifdef BILLBOARD
+  tex.a = 1.0 - smoothstep(0.0, 1.0, length(vUv * 2.0 - 1.0));
+  #elif defined(STRIP)
+  tex.a = 1.0 - smoothstep(0.0, 1.0, abs(vUv.y * 2.0 - 1.0));
+  #endif
+  #if BLEND == 2
+  tex.rgb *= tex.a;
+  #endif
+#endif
+  float fade = vColor.a;
+  if (uSoft > 0.0) {
+    float z = texture2D(uDepth, gl_FragCoord.xy / uResolution).x, n = uNearFar.x, f = uNearFar.y;
+    float scene = uOrtho ? n + z * (f - n) : n * f / (f - z * (f - n));
+    fade *= clamp((scene - vDistance) / uSoft, 0.0, 1.0);
+  }
+#if BLEND == 2
+  if (fade < 0.003) discard;
+#else
+  if (fade * tex.a < 0.003) discard;
+#endif
+  vec3 light = vec3(1.0);
+#ifdef LIT
+  #ifdef BILLBOARD
+  vec3 normalV = vec3(vN.xy, sqrt(max(0.0, 1.0 - dot(vN.xy, vN.xy))));
+  #else
+  vec3 normalV = vN;
+  #endif
+  #ifdef MESH
+  if (!gl_FrontFacing) normalV = -normalV;
+  #endif
+  float wrap = dot(normalize(normalV), (viewMatrix * vec4(uLightDir, 0.0)).xyz) * 0.5 + 0.5;
+  light = uAmbient + uLightColor * wrap * wrap;
+#endif
+  gl_FragColor = vec4(tex.rgb * vColor.rgb * (light + uEmissive), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  // All three modes share one blend state: src * 1 + dst * (1 - src.a).
+#if BLEND == 2
+  gl_FragColor = vec4(gl_FragColor.rgb * fade, tex.a * fade);
+#elif BLEND == 1
+  gl_FragColor = vec4(gl_FragColor.rgb * tex.a * fade, 0.0);
+#else
+  gl_FragColor = vec4(gl_FragColor.rgb * tex.a * fade, tex.a * fade);
+#endif
+}`;
