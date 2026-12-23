@@ -136,7 +136,7 @@ test('no foot shows under the shoes',()=>{
 });
 
 // Looking from eight sides, 2 mm to a dot: a shirt dot with denim less than 3 cm behind it is the shirt showing through.
-function showsThrough(P,index,faces,white){
+function showsThrough(P,index,faces,white,front){
   let bad=0,seen=0;
   for(let a=0;a<8;a++){
     const cos=Math.cos(a*Math.PI/4),sin=Math.sin(a*Math.PI/4),near=[new Map(),new Map()];
@@ -144,7 +144,7 @@ function showsThrough(P,index,faces,white){
       const v=[0,1,2].map(k=>index[3*t+k]),layer=v.every(white)?0:t<faces&&!v.some(white)?1:-1;
       if(layer<0) continue;
       const [A,B,C]=v.map(i=>[(P[3*i]*cos-P[3*i+2]*sin)/.002,P[3*i+1]/.002,P[3*i]*sin+P[3*i+2]*cos]),det=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);
-      if(!det) continue;
+      if(!det||front&&layer&&det<0) continue;
       for(let x=Math.ceil(Math.min(A[0],B[0],C[0]));x<=Math.max(A[0],B[0],C[0]);x++) for(let y=Math.ceil(Math.min(A[1],B[1],C[1]));y<=Math.max(A[1],B[1],C[1]);y++){
         const i=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/det,j=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/det;
         if(i<0||j<0||i+j>1) continue;
@@ -196,6 +196,17 @@ test('the lining of a skirt stays under the sweater over it, standing and walkin
     let walk=0;
     for(let k=0;k<8;k++){pose(k/8*clip.duration);root.updateMatrixWorld(true);walk+=liningOut(posed(top),posed(skirt));}
     const still=liningOut(top,skirt);if(still||walk>100) found[name]={still,walk};
+  }
+  assert.deepEqual(found,{});
+});
+
+// A shoe in front of a trouser leg cuts its hem into teeth. A little still counts below the hem, where the shoe comes out.
+test('shoes stay inside the trouser legs of the ready-made people',()=>{
+  const found={};
+  for(const name of ['Night nurse','Investigator','Executive','Survivor']){
+    const {parts}=outfit({...PEOPLE[name]}),legs=parts.find(p=>p.kind==='bottom'),shoes=parts.find(p=>p.kind==='shoes'),n=legs.positions.length/3;
+    const bad=showsThrough([...legs.positions,...shoes.positions],[...legs.indices,...Array.from(shoes.indices,i=>i+n)],legs.outerIndices.length/3,v=>v>=n,true).bad;
+    if(bad>(name==='Night nurse'?500:60)) found[name]=bad;
   }
   assert.deepEqual(found,{});
 });

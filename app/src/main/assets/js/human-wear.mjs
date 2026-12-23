@@ -121,17 +121,18 @@ function push(part,ix,points,side,least,clear,depth,count){
     const f={corners,a,u,w,face,l,uu:dot(u,u),ww:dot(w,w),uw:dot(u,w)};
     for(let x=low[0];x<=high[0];x++) for(let y=low[1];y<=high[1];y++) for(let z=low[2];z<=high[2];z++){const k=`${x},${y},${z}`;if(!cells.has(k)) cells.set(k,[]);cells.get(k).push(f);}
   }
+  // Plain numbers in this loop: it runs for every point against every face near it, a large part of dressing time.
   for(const [o,n] of points){
-    for(const {corners,a,u,w,face,l,uu,ww,uw} of cells.get(o.map(x=>Math.floor(x/CELL)).join())??[]){
-      if(side*dot(face,n)<least*l) continue;
+    for(const {corners,a,u,w,face,l,uu,ww,uw} of cells.get(`${Math.floor(o[0]/CELL)},${Math.floor(o[1]/CELL)},${Math.floor(o[2]/CELL)}`)??[]){
+      const along=dot(face,n);
+      if(side*along<least*l) continue;
       // Where the line along the direction meets this face.
-      const d=[o[0]-a[0],o[1]-a[1],o[2]-a[2]],s=dot(d,face)/dot(n,face),up=clear+s;
+      const x=o[0]-a[0],y=o[1]-a[1],z=o[2]-a[2],s=(x*face[0]+y*face[1]+z*face[2])/along,up=clear+s;
       if(!(up>0&&up<=depth+clear)) continue;
-      const h=d.map((x,k)=>x-s*n[k]),det=uu*ww-uw*uw;
-      const i=(ww*dot(h,u)-uw*dot(h,w))/det,j=(uu*dot(h,w)-uw*dot(h,u))/det;
+      const hx=x-s*n[0],hy=y-s*n[1],hz=z-s*n[2],hu=hx*u[0]+hy*u[1]+hz*u[2],hw=hx*w[0]+hy*w[1]+hz*w[2],det=uu*ww-uw*uw,i=(ww*hu-uw*hw)/det,j=(uu*hw-uw*hu)/det;
       if(i<-.01||j<-.01||i+j>1.01) continue;
       // Each demand adds only what the moves so far do not give along this direction.
-      for(const corner of corners){const k=key(corner),m=rise.get(k)??[0,0,0],more=up-dot(m,n);if(more>0) rise.set(k,m.map((x,c)=>x+more*n[c]));}
+      for(const corner of corners){const k=key(corner),m=rise.get(k)??[0,0,0],more=up-dot(m,n);if(more>0) rise.set(k,m.map((v,c)=>v+more*n[c]));}
     }
   }
   if(!rise.size) return;
@@ -202,6 +203,31 @@ function tuckLining(part,top,unit){
   push(part,part.indices.subarray(part.outerIndices.length),points.filter(([o,n])=>o[1]<high&&o[0]*n[0]+o[2]*n[2]<0),1,.2,.008*scale,.03*scale,part.positions.length/3);
 }
 
+// A trouser leg rests on its shoe. Fitting only sinks the shoe's corners under the cloth, so the shoe's faces cut the hem into
+// teeth. Widen the leg around them instead, straight out from the middle of its own hem.
+function drape(part,shoe,unit){
+  const {positions:p,indices,outerIndices}=part,scale=unit*10,low=Math.min(...p.filter((_,i)=>i%3===1)),hem=[...new Set(outerIndices)].filter(v=>p[3*v+1]<low+.1*scale);
+  const mid=[false,true].map(left=>[0,2].map(c=>{const a=hem.filter(v=>p[3*v]>0===left).map(v=>p[3*v+c]);return (Math.min(...a)+Math.max(...a))/2;}));
+  // Points over a mesh at the height of the hem and above, each aimed away from that middle (way 1) or towards it (-1).
+  // One point in every 5 mm box is enough, the one furthest the way it aims.
+  const aim=(mesh,top,way)=>{
+    const {positions:q,outerIndices:ix}=mesh,points=[],best=new Map();
+    for(let i=0;i<ix.length;i+=3) if([0,1,2].some(k=>q[3*ix[i+k]+1]>low&&q[3*ix[i+k]+1]<top)) sample(points,q,ix,i);
+    for(const [o] of points) if(o[1]>low&&o[1]<top){
+      const [x,z]=mid[+(o[0]>0)],l=Math.hypot(o[0]-x,o[2]-z)||1,key=o.map(v=>Math.round(v/(.005*scale))).join();
+      if(!(best.get(key)?.far>=way*l)) best.set(key,{far:way*l,point:[o,[way*(o[0]-x)/l,0,way*(o[2]-z)/l]]});
+    }
+    return [...best.values()].map(b=>b.point);
+  };
+  const around=aim(shoe,Infinity,1);
+  if(!around.length) return; // a skirt or shorts end far above the shoe
+  // Only the faces that far down can meet the shoe.
+  const top=around.reduce((m,[o])=>Math.max(m,o[1]),low)+.04*scale,down=ix=>ix.filter((_,i)=>[0,1,2].some(k=>p[3*ix[i-i%3+k]+1]<top));
+  push(part,down(outerIndices),around,1,.2,.004*scale,.035*scale,part.outer);
+  // The coarser lining goes back inside the new outside.
+  push(part,down(indices.subarray(outerIndices.length)),aim(part,low+.2*scale,-1),1,.2,.001*scale,.02*scale,p.length/3);
+}
+
 export function pressHair(hair,hat,center){
   // Nearest hat surface along the line from the middle of the skull, read from a coarse direction map.
   const S=24,map=new Float32Array(S*S*2).fill(Infinity),slot=(x,y,z)=>{const l=Math.hypot(x,y,z)||1;return [Math.min(S-1,Math.floor((Math.atan2(x,z)/Math.PI+1)/2*S)),Math.min(2*S-1,Math.floor((y/l+1)*S)),l];};
@@ -270,6 +296,8 @@ export function dressHuman(spec,shape,body,skull){
   for(const part of parts) if(part.id==='overalls') tuckShirt(part,wearFile(part.id).arrays.color,shape.unit);
   const top=parts.find(p=>p.kind==='top'),bottom=parts.find(p=>p.kind==='bottom');
   if(top&&bottom&&top.id!=='tucked-tee') tuckLining(bottom,top,shape.unit);
+  const shoes=parts.find(p=>p.kind==='shoes');
+  if(bottom&&shoes) drape(bottom,shoes,shape.unit);
   return {parts,hidden,cover};
 }
 export function shownIndices(indices,hidden){
