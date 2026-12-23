@@ -2,38 +2,68 @@
 
 | Phase | Status |
 | --- | --- |
-| G8.08 capability probes, selection, fallback, context loss | IN PROGRESS: logic tested with a fake GL; no browser or phone run |
-| G8.09 parallel spawn, update and expiry | IN PROGRESS: shaders and numbers checked on software OpenGL ES; no WebGL2 browser or Mali run |
+| G8.08 capability probes, selection, fallback, context loss | COMPLETE once the lead applies the wiring below. Probes, selection, fallback and a forced context loss passed in Chromium WebGL2, also in the app itself with that wiring |
+| G8.09 parallel spawn, update and expiry | IN PROGRESS. Validated against the CPU in Chromium WebGL2. The benchmark on a real GPU is BLOCKED: this machine only has software GL |
 
-Files: `vfx-gpu.mjs`, `vfx-gpu-sim.mjs`, `tests/gap8-gpu.test.mjs`, `tests/gap8-gpu-driver.test.mjs`, `tests/gap8-gpu-fake-gl.mjs`, `tests/gap8-gpu-replay.py`.
+Files: `vfx-gpu.mjs`, `vfx-gpu-sim.mjs`, `tests/gap8-gpu.test.mjs`, `tests/gap8-gpu-driver.test.mjs`, `tests/gap8-gpu-cases.mjs`, `tests/gap8-gpu-fake-gl.mjs`, `tests/gap8-gpu-replay.py`, `tests/gap8-gpu-browser.mjs`.
 
-## Tests
-- First run, before the modules existed: 1 failed, 0 passed (module not found).
-- `node --test tests/gap8-gpu*.test.mjs`: 13 fake-GL tests pass. The 17 driver tests skip until `vfx-sim.mjs` is merged.
-- With `GAP8_SIM=<sim worktree>/app/src/main/assets/js/vfx-sim.mjs`: 30 pass, 0 fail, 0 skipped.
-- Driver tests record the GL calls of the real modules and replay them on an OpenGL ES 3 context (Xvfb, Mesa **llvmpipe, software GL**).
-  Every particle is matched by id with the CPU simulation; the largest position difference was about 1.3e-5 m.
-  This does not exercise WebGL's own validation. No Chromium was installed on the machine.
+## Wiring (lead, `vfx-runtime.mjs`)
+```js
+import { simulationFactory } from './vfx-gpu.mjs';
+// in createRuntime:
+const player = createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: renderer.getContext(), createSimulation }), simOptions: simOptions(asset) });
+```
+`runtime.stats()` then also has `kind` and `reason`, which the panel can show. Keep `effectBounds` on the CPU.
+The browser check and the app run used exactly this change; `preferred: 'gpu'` forces the GPU, `'cpu'` the CPU.
+
+## When auto takes the CPU
+1. An unsupported feature: graph, collision, interaction, linked emitters, vector field, triangle shape, animated birth colour.
+2. Fewer than 4096 particles in total (no trial is run).
+3. No usable WebGL2, a failed probe, or a software renderer.
+4. Otherwise a short trial on this device: both sides run the effect with every emitter full, **including the pool read that the renderer needs**.
+   The GPU is taken only if it is faster. The trial is kept per GL context and kind of effect; it costs 7 CPU ticks and 7 GPU ticks once.
+
+**Today none of the 20 presets would use the GPU**: 14 need the CPU and the other 6 have at most 334 particles. The GPU helps only large custom effects.
+Reading pools back was never faster than the CPU here, but software GL cannot answer that for a phone; the trial answers it on the phone.
+The renderer would gain more by drawing from `emitters[i].gpu`, but it then has to do its sorting, bounds and curves in shaders.
+
+## Evidence (2026-12-23)
+- `node --test tests/*.test.mjs`: 1612 pass, 0 fail, 0 skipped. This includes 17 driver cases on Mesa llvmpipe.
+- `ROOT=$PWD/app/src/main/assets BROWSER=/tmp/br/run.mjs node tests/gap8-gpu-browser.mjs <folder>`: PASS on Chromium, ANGLE on **SwiftShader (software GL)**:
+  - 17 cases and three emitters on a full shared budget: same particle ids as the CPU, largest difference 1.3e-5 in any column, no GL error.
+  - Real `WEBGL_lose_context`: the CPU takes over in the same task, before the event arrives, with the same particles as an uninterrupted CPU run;
+    a backend made while lost says so; after the restore the old one stays on the CPU and a new one uses the GPU again.
+  - Preview (campfire, magic aura, a beam, 5000 particles, and the last with a loss and restore): 0 pixels differ between GPU and CPU.
+- App at 390x844 with the wiring, campfire: `auto` picks the CPU, forced `gpu` plays, and it keeps playing through a loss and restore. Pictures were looked at.
+- Benchmark, median ms per tick, software GL on a shared 4-core machine, so **not a statement about any GPU**:
+
+| Particles | Forces | CPU | GPU with pool read | GPU step alone |
+| --- | --- | --- | --- | --- |
+| 4096 | gravity, drag | 0.1 | 1.7 | 1.1 |
+| 25000 | gravity, drag | 0.4 | 9.1 | 5.9 |
+| 4096 | also turbulence, vortex | 0.5 | 2.0 | 1.7 |
+| 25000 | also turbulence, vortex | 2.8 | 11.1 | 7.9 |
+
+Found by the browser and fixed: driver sine and cosine were too coarse (turbulence drifted 3e-3), so the shader has its own. Also fixed: a full shared budget
+was split between emitters in another order than on the CPU; `origin` was missing, so beams started at the wrong place; animated birth colours were ignored.
+
+## To run on a phone (BLOCKED here)
+Open the app in Chrome on the Mali-G52 phone over remote debugging, serve this folder's `gap8-gpu-browser.mjs` steps against it, and record: the capability line, PASS, and the
+benchmark table. Then play a 10000 particle turbulence effect with `auto` and note `runtime.stats().kind` and `reason`. That closes G8.09.
 
 ## Design
 - One transform feedback pass per emitter per 1/60 s tick, at most `maxSubsteps` per frame. 140 bytes per particle slot; no passes while an emitter is empty.
 - The CPU keeps emission counts, free slots and the expiry tick, and uploads 20 bytes per slot over the changed slot range. The shader draws the
   spawn values, applies forces, integrates and expires. mulberry32 can be entered at any draw, so particle N gets the CPU's exact random values.
   **If `vfx-sim.mjs` changes its draw order, forces or emission rules, change `vfx-gpu-sim.mjs` too; the driver tests will catch it.**
-- GPU: point, sphere, box, cone, flat surface; gravity, drag, wind, noise, turbulence, attract, vortex; bursts, rate, distance, local space, triggers, seek.
-- CPU, with the emitter and feature named in `reason`: graphs, collision, interaction, linked emitters, vector fields, triangle shapes. The whole effect moves, also when only one emitter needs it.
-- `preferred`: `auto` (default), `gpu`, `cpu`. Auto needs 4096 particles or more and a hardware renderer. 4096 is a guess and needs calibration on a Mali-G52.
+- Slots are reused instead of compacted: passes cover the highest slot used, never more than `max`.
+- Any unsupported emitter moves the whole effect to the CPU.
 
-## For the renderer and lead
-- Read `emitters[i].pool` every frame and `pool.count` before the arrays; reading `count` copies GPU state back and **waits for the GPU**.
-  Particle order is slot order, not the CPU's. GPU pools are read only.
-- To avoid the wait, draw from `emitters[i].gpu` = `{buffer, layout, slots, live}`; a slot with `life` 0 is empty. It is null on the CPU.
+## Limits
+- Read `emitters[i].pool` every frame and `pool.count` before the arrays; reading `count` **waits for the GPU**. Order is slot order. GPU pools are read only.
 - `drainEvents()` is always empty on the GPU. Use `preferred: 'cpu'` when something listens for birth or death events.
-- After a lost context the CPU simulation takes over at the same time and placement. Earlier triggers and movement are not replayed, and an effect
-  that ran over 10 s catches up from an equivalent point in its loop. It does not go back to the GPU by itself: create a new backend.
+- After a lost context earlier triggers and movement are not replayed, and an effect that ran over 10 s catches up from an equivalent point in its loop.
+- A trigger fired between frames while `init.*` is animated gets the next frame's birth values, one tick later than on the CPU.
 - Particles beyond 1e6 m vanish as on the CPU, but still count in `stats().live` until their lifetime ends.
-
-## Missing
-WebGL2 browser run, Mali-G52 timing, a renderer that uses `gpu`, asynchronous readback.
 
 Reuse: independently written from the WebGL2 API; emission and force rules follow this repo's `vfx-sim.mjs`. No third-party code.

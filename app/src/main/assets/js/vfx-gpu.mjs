@@ -2,7 +2,7 @@
 import { normalizeAsset } from './vfx-contract.mjs';
 import { createGpuSimulation, buildProgram, preserveState, runFeedback, readBuffer, PROBE } from './vfx-gpu-sim.mjs';
 
-// shortcut: a guess, not a measurement. Calibrate on a Mali-G52, where pool readback may cost more than a small CPU step.
+// Below this, auto takes the CPU without a trial: its step costs less than the wait for the GPU. See docs/gap8-notes/gpu.md.
 export const AUTO_MIN_PARTICLES = 4096;
 const CATCH_UP = 10; // seconds replayed at most, plus one loop, after a lost context
 const NEEDED = { MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: [15, 'transform feedback components'], MAX_VERTEX_ATTRIBS: [7, 'vertex attributes'], MAX_VERTEX_UNIFORM_VECTORS: [80, 'vertex uniforms'] };
@@ -42,11 +42,45 @@ export function unsupportedFeature(asset) {
       : e.forces.some(f => f.type === 'field') ? 'a vector field' : ['surface', 'mesh'].includes(e.shape.type) && e.shape.points.length ? 'a shape made of triangles' : '';
     if (why) return `Emitter "${e.id}" uses ${why}, which runs on the CPU.`;
   }
-  return null;
+  // The pool holds one birth colour per emitter here, so it cannot change between particles.
+  const track = asset.timeline.tracks?.find(t => /^init\.(color|alpha)$/.test(t.path));
+  return track ? `Emitter "${track.emitter}" animates its birth colour, which runs on the CPU.` : null;
 }
 
+// Milliseconds one frame costs on each side with every emitter full: a tick, then the pool read that vfx-render.mjs needs.
+export function timeBackends(asset, { gl, createSimulation, ...options }) {
+  const full = structuredClone(asset);
+  full.timeline = {};
+  for (const e of full.emitters) Object.assign(e, { delay: 0, duration: 60, spawn: { rate: 0, perMetre: 0, bursts: [{ time: 0, count: e.max }] }, init: { ...e.init, lifetime: [60, 60] } });
+  const time = sim => {
+    const ms = [];
+    try {
+      for (let i = 0; i < 7; i++) {
+        const start = performance.now();
+        sim.step(1 / 60);
+        for (const e of sim.emitters) e.pool.count;
+        if (i > 1) ms.push(performance.now() - start); // the first two warm up the compiler and the driver
+      }
+    } finally { sim.dispose(); }
+    return ms.sort((a, b) => a - b)[2];
+  };
+  return { cpu: time(createSimulation(full, options)), gpu: time(createGpuSimulation(full, { gl, budget: options.budget })) };
+}
+// The app restarts the preview on every edit, so a trial is kept for effects of the same size and kind.
+const trials = new WeakMap();
+function trial(asset, options, measure) {
+  const { gl } = options, key = JSON.stringify(asset.emitters.map(e => [e.enabled, e.max, e.shape.type, e.forces.map(f => f.type)]));
+  if (!trials.has(gl)) trials.set(gl, new Map());
+  const known = trials.get(gl);
+  if (!known.has(key)) known.set(key, measure(asset, options));
+  return known.get(key);
+}
+
+// For consumers that call createSimulation(asset, options), such as createTimelinePlayer.
+export const simulationFactory = ({ gl, createSimulation, preferred }) => (asset, options) => createBackend(asset, { ...options, gl, createSimulation, preferred });
+
 // Returns the simulation interface plus kind and reason. Remaining options go to createSimulation when the CPU runs.
-export function createBackend(input, { gl, createSimulation, preferred = 'auto', ...options } = {}) {
+export function createBackend(input, { gl, createSimulation, preferred = 'auto', measure = timeBackends, ...options } = {}) {
   if (!['auto', 'gpu', 'cpu'].includes(preferred)) throw new RangeError('Invalid preferred backend.');
   const asset = normalizeAsset(input);
   let kind = 'cpu', active = null, offset = 0, lost = false;
@@ -58,8 +92,13 @@ export function createBackend(input, { gl, createSimulation, preferred = 'auto',
     if (!caps.supported) reason = caps.reason;
     else if (preferred === 'auto' && caps.software) reason = `This device draws in software (${caps.renderer}).`;
     else try {
-      active = createGpuSimulation(asset, { gl, maxSubsteps: options.maxSubsteps, budget: options.budget });
-      kind = 'gpu'; reason = `Transform feedback on ${caps.renderer || 'this GPU'}.`;
+      const ms = preferred === 'auto' ? trial(asset, { ...options, gl, createSimulation }, measure) : null;
+      const timing = ms ? ` Full frame: CPU ${ms.cpu.toFixed(1)} ms, GPU with read back ${ms.gpu.toFixed(1)} ms.` : '';
+      if (ms && !(ms.gpu < ms.cpu)) reason = `The CPU is as fast here.${timing}`;
+      else {
+        active = createGpuSimulation(asset, { gl, maxSubsteps: options.maxSubsteps, budget: options.budget });
+        kind = 'gpu'; reason = `Transform feedback on ${caps.renderer || 'this GPU'}.${timing}`;
+      }
     } catch (e) { reason = e.message; }
   }
   active ??= createSimulation(asset, options);
@@ -89,6 +128,7 @@ export function createBackend(input, { gl, createSimulation, preferred = 'auto',
     // Read pool from here every frame: it is another object after a fallback. gpu is null on the CPU.
     emitters: asset.emitters.map((_, k) => ({
       get def() { return sim().emitters[k].def; }, get pool() { return sim().emitters[k].pool; }, get gpu() { return sim().emitters[k].gpu ?? null; },
+      get origin() { return sim().emitters[k].origin; },
       setTransform: (...t) => sim().emitters[k].setTransform(...t)
     })),
     step: dt => sim().step(dt),

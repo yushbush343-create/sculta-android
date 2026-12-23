@@ -24,7 +24,7 @@ uniform bool uAdvance, uMoved; uniform uint uTick, uSeed, uDraws; uniform int uS
 uniform mat3 uWorld, uBasis, uMove; uniform vec3 uMoveFrom, uMoveTo, uExtent, uDrift; uniform float uRadius, uCone;
 uniform vec2 uLife, uSpeed, uSize, uRotation, uSpin;
 uniform vec4 uForceA[${LIMITS.forces}], uForceB[${LIMITS.forces}]; uniform vec2 uForceC[${LIMITS.forces}];
-const float DT = 1.0 / 60.0, TAU = 6.283185307179586;
+const float DT = 1.0 / 60.0;
 uint draw;
 float rand() {
   draw += ${GOLDEN}u;
@@ -33,9 +33,16 @@ float rand() {
   return float(t ^ (t >> 14)) * 2.3283064365386963e-10;
 }
 float between(vec2 r) { return r.x + (r.y - r.x) * rand(); }
+// Cosine and sine of a number of turns. Drivers may be 2^-11 off with their own, which turbulence amplifies.
+vec2 circle(float turns) {
+  float q = floor(turns * 4.0 + 0.5), x = (turns * 4.0 - q) * 1.5707963267948966, y = x * x; int k = int(q) & 3;
+  vec2 v = vec2(1.0 - y * (0.5 - y * (1.0 / 24.0 - y * (1.0 / 720.0 - y / 40320.0))), x * (1.0 - y * (1.0 / 6.0 - y * (1.0 / 120.0 - y / 5040.0))));
+  if ((k & 1) == 1) v = vec2(-v.y, v.x);
+  return k > 1 ? -v : v;
+}
 vec3 spread() {
-  float q = rand() * uCone, s = sqrt(max(0.0, q * (2.0 - q))), a = rand() * TAU;
-  return uBasis * vec3(s * cos(a), s * sin(a), 1.0 - q);
+  float q = rand() * uCone, s = sqrt(max(0.0, q * (2.0 - q)));
+  return uBasis * vec3(s * circle(rand()), 1.0 - q);
 }
 uint cell(ivec3 p) {
   uvec3 u = uvec3(p);
@@ -60,11 +67,11 @@ void main() {
     draw = uSeed + (aCommand.x - 1u) * uDraws * ${GOLDEN}u;
     vec3 d; p = vec3(0.0);
     if (uShape == 1) {
-      float y = rand() * 2.0 - 1.0, a = rand() * TAU, s = sqrt(max(0.0, (1.0 - y) * (1.0 + y)));
-      d = uWorld * vec3(s * cos(a), y, s * sin(a)); p = d * (uRadius * pow(rand(), 1.0 / 3.0));
+      float y = rand() * 2.0 - 1.0, s = sqrt(max(0.0, (1.0 - y) * (1.0 + y))); vec2 c = s * circle(rand());
+      d = uWorld * vec3(c.x, y, c.y); p = d * (uRadius * pow(rand(), 1.0 / 3.0));
     } else {
       if (uShape == 2) { float x = rand(), y = rand(), z = rand(); p = uWorld * ((vec3(x, y, z) * 2.0 - 1.0) * uExtent); }
-      else if (uShape == 3) { float r = uRadius * sqrt(rand()), a = rand() * TAU; p = uBasis * vec3(r * cos(a), r * sin(a), 0.0); }
+      else if (uShape == 3) { float r = uRadius * sqrt(rand()); p = uBasis * vec3(r * circle(rand()), 0.0); }
       else if (uShape == 4) { float x = rand(), z = rand(); p = uWorld * (vec3(x * 2.0 - 1.0, 0.0, z * 2.0 - 1.0) * uExtent); }
       d = spread();
     }
@@ -330,7 +337,8 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
   }
   function tickOnce() {
     const active = emitters.filter(e => e.def.enabled);
-    active.forEach((_, k) => emit(active[(k + tick) % active.length]));
+    const first = Math.imul(tick, 0x9E3779B1) >>> 16; // same order as vfx-sim.mjs, so a full shared budget is split alike
+    active.forEach((_, k) => emit(active[(k + first) % active.length]));
     for (const e of active) {
       const ending = e.expiry.get(tick);
       if (ending) {
@@ -365,6 +373,7 @@ export function createGpuSimulation(asset, { gl, maxSubsteps = 8, budget = LIMIT
 
   return {
     emitters: emitters.map(e => ({ def: e.def, pool: e.pool,
+      get origin() { return [...e.world.t]; },
       // For a renderer that draws straight from GPU memory: read again after every step, the buffers swap.
       get gpu() { flush(e); return { buffer: e.state[e.read], layout: STATE_LAYOUT, slots: e.high, live: e.live }; },
       setTransform(position, rotation) {
