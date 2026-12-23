@@ -2,7 +2,7 @@
 
 Branch: `gap11` only. Owner explicitly chose `merged-gap1-5` at `1d1d51619330e31e879926472e38d7889c2f0826` as the starting point. Gaps 6, 7, 8 are separate branches, not merged here; Gap9/10 absent at preflight. Merge the separate completed gaps only after owner-directed integrated QA. Preserve existing files and project schema.
 
-**Progress: wave 7 software checkpoint; 32/36 phases verified for supported workflows, 4 remain partial or pending.** No physical Android or Roblox Studio result. Full final-source regression and APK in progress.
+**Progress: eight-wave software delivery; 32/36 phases verified for supported workflows, 4 remain partial or pending.** No physical Android or Roblox Studio result. QA72 guard regression and signed SDK APK verified; QA71 full application regression complete.
 
 ### A. Foundation and node editor
 - [ ] PG-01 — Audit existing procedural systems, dependencies, graph JSON and mobile constraints; establish baselines.
@@ -75,7 +75,7 @@ Existing terrain graph is unversioned JSON with five operations, LCG scatter and
 - Sources are original or existing pinned dependencies, see gap11-sources.md. No generated runtime/asset dependencies or signing material committed.
 
 ## Remaining open
-PG01 real Android baseline; PG34 actual Studio acceptance; PG35 official pinned-engine/mobile profiling; PG36 full final regression and physical/Studio review. No phase is closed solely because unit tests exist. Next: final frozen regression and Android APK, live browser round-trips and continued quality review.
+PG01 real Android baseline; PG34 actual Studio acceptance; PG35 official pinned-engine/mobile profiling; PG36 final physical/Studio review. No phase is closed solely because unit tests exist. Next: final frozen regression and Android APK, live browser round-trips and continued quality review.
 
 ## Wave 5 verified follow-up
 - PG14 custom convex/concave simple polygon footprints, 3–64 vertices, actual foundations/floors/flat roof/walls/openings; 64 stress cases. Holes and arbitrary pitched roofs not supported.
@@ -106,3 +106,9 @@ Wave7 combined focused suite: **220/220 pass, zero failures/skips**. Wave8 is fi
 - All 41 actual WebGL renders and ZIP packages passed supported software export; 67 registered node types, canonical exact JSON. Geometry independent 90 non-box convex bevel stress cases, mixed-material CSG exact volumes 8.25/.75/7.25, closed topology and vertex color error ≤2.4e-8. Component runs: 70 geometry/preset/project/export; 54 runtime/editor/legacy; 22 architecture/package; 59 foliage/scatter/preset. These suites overlap; do not sum them.
 - Found an integration race: clicking graph ZIP export while a bake was evaluating could cancel the bake. Corrected UI guard and exact baked-view wait; real Chromium test now clicks both in one event turn and verifies bake survives, final GLB and ZIP triangles equal 53,244. This guard follows QA71 snapshot, so QA71 lacks it; rebuild QA72 for the final source.
 - Actual Android device performance and live Studio are not verified; official Gradle dependency acquisition incomplete. Manual SDK APK is verified statically. Supported workflow limits remain explicitly recorded. No other branch modified.
+
+## Final delivery checkpoint (2026-12-24 PHT)
+- QA71 exact frozen source at 2a5e0b0: full pinned WASM `npm run check` **1,504/1,504 passed, zero fails/skips**, 240.2s. Native pinned Rust **458/458**. The subsequent QA72 source 4090272 differs only in the two UI guard lines, corrected browser regression and roadmap; fresh targeted **220/220**, real full app Bake+ZIP concurrency guard and exact GLB/ZIP 53,244 triangles pass. A second full 1,504 test sweep is not represented as run on QA72.
+- Eight waves completed; 32/36 supported phases. PG01 physical baseline, PG34 actual Roblox Studio, PG35 measured device performance/official Gradle build, PG36 final physical and Studio acceptance remain open. Desktop measurements, native JVM/static APK, browser virtual touch, Blender import and package CRC do not prove those gates. No forced merge, other branches untouched.
+- Known supported bounds: graph capped 256 nodes/1024 links, bounded module depth and output sizes; preview/final quality are generation limits not guaranteed frame rates; terrain finite 257² and shared erosion snapshot; custom polygon flat roofs/no holes, general roads reject grade separation/overlapping or too-close paths, bounded adjacency search; convex joined bevel not arbitrary concave partial junctions, compatible CSG channels and closed solids; stylized fauna, preview-only wind/billboards.
+QA72 verified separate signed manual debug APK, version72, 12,039,072 bytes SHA256 `93b6fe31c8dbf8307bd2d0b81ce2bb1182b1f60e9e4759e81e0b7a589758cf85`, pinned WASM, 403 frozen app inputs and 389 packaged assets match, 9/9 JVM tests, ZIP CRC, v2/v3 signatures, alignment and launcher. Same signing key as QA69–71. No official Gradle/physical launch claim. Final commit after QA72 is documentation-only.
