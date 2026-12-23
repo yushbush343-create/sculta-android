@@ -127,14 +127,29 @@ class Source:
         return np.clip(np.stack([scalp * on, beard * on, crease * on], 1), 0, 1)
 
 
+def shoulder_top(y, joint):
+    """1 on the skin over the left or right shoulder joint, easing to 0 below the joint and above the neck."""
+    ease = lambda a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((y - a) / (b - a), 0, 1))
+    return ease(joint[1], joint[1] + .35) * ease(joint[1] + 1, joint[1] + .7)
+
+
 def level_shoulders(P, joint):
     """Rise to add to the male base in its T-pose, in decimetres; joint is the left shoulder.
 
     The A-pose slopes evenly from neck to arm, but turning the arm and collarbone up leaves a hollow beside the neck and a pad
     over the joint. Heights only, so joints, triangles and vertex order stay as they were."""
-    x, y = np.abs(P[:, 0]), P[:, 1]; ease = lambda a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((y - a) / (b - a), 0, 1))
-    rise = np.interp(x, np.arange(3, 16) / 5, [0, .05, .09, .14, .165, .13, .06, 0, -.04, -.04, -.03, -.015, 0])
-    return rise * ease(joint[1], joint[1] + .35) * ease(joint[1] + 1, joint[1] + .7)
+    rise = np.interp(np.abs(P[:, 0]), np.arange(3, 16) / 5, [0, .05, .09, .14, .165, .13, .06, 0, -.04, -.04, -.03, -.015, 0])
+    return rise * shoulder_top(P[:, 1], joint)
+
+
+# Shapes whose T-pose raises the same pad again on top of the levelled base.
+PADDED = ('m:muscle+', 'armMuscle+', 'backWidth+')
+
+
+def level_deltoid(P, d, joint):
+    """A PADDED shape's offsets d, with most of their rise taken off the top of the shoulder; P is the levelled base."""
+    d = d.copy(); d[:, 1] -= np.interp(np.abs(P[:, 0]), [1, 1.75, 2.5, 3.4], [0, .75, .75, 0]) * shoulder_top(P[:, 1], joint) * np.maximum(d[:, 1], 0)
+    return d
 
 
 pair = lambda n: [n.replace('*', 'l'), n.replace('*', 'r')] if '*' in n else [n]

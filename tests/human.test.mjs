@@ -167,5 +167,6 @@ test('the T-pose shoulder has no pad standing above the slope from the neck',()=
   for(const bodyType of types) for(const figure of [-1,1]) if(bodyType!=='athletic') level({bodyType,build:{figure}},6);
   for(const build of [{weight:1},{weight:-1},{age:1}]) level({build},6);
   // A muscular deltoid does stand out, but not as a shelf: these rose 22 and 27 mm.
-  level({bodyType:'athletic'},10);level({build:{muscle:1}},14);
+  level({bodyType:'athletic'},4);level({build:{muscle:1}},5);level({build:{armMuscle:1}},5);
+  level({build:{muscle:1,weight:-1}},7);level({build:{muscle:1,armMuscle:1,backWidth:1}},12);
 });
