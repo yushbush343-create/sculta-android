@@ -97,7 +97,7 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     return e;
   });
   const byId = new Map(emitters.map(e => [e.def.id, e]));
-  const views = emitters.map(e => ({ def: e.def, pool: e.pool, setTransform(position, rotation) {
+  const views = emitters.map(e => ({ def: e.def, pool: e.pool, get origin() { return [...e.world.t]; }, setTransform(position, rotation) {
     const next = moved(e.local, position, rotation);
     if (same(next, e.local)) return;
     e.local = next; relocate([e]);

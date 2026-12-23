@@ -25,6 +25,7 @@ import { createProject, parseProject, serializeProject, packProject, unpackProje
 import { animationTimelineEnd } from './animation-core.mjs';
 import { bindOriginalCharacter } from './original-character-editor.mjs';
 import { bindGap5RigPanel } from './gap5-rig-host.mjs';
+import { bindVfxPanel, loadVfx, vfxAsset } from './vfx-host.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -692,7 +693,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
-      effects:effectsFor(viewport.modelRoot), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
+      effects:effectsFor(viewport.modelRoot), vfx:vfxAsset(), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     stripDraft: draft?.metadata,
@@ -715,6 +716,7 @@ async function openProject(project, bytes) {
     previewState.textContent = 'LIVE VIEWPORT';
     const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
     loadEffects(activeViewport.modelRoot,project.workspace?.effects);
+    loadVfx(project.workspace?.vfx);
     restoreStudio(activeViewport,project.workspace?.render);
     if (project.workspace) {
       el('workspace').value=project.workspace.mode || 'all';
@@ -2096,6 +2098,11 @@ bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
+bindVfxPanel(()=>viewport,scheduleCheckpoint,(name,type,text)=>{
+  const bytes=new TextEncoder().encode(text);
+  if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+});
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
   NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
 });

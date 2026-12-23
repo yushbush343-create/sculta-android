@@ -7,6 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
   <title>Sculta Mobile</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./vfx-editor.css">
   <link rel="stylesheet" href="./surface-graph.css">
 </head>
 <body>
@@ -236,6 +237,16 @@
           </div>
           <p id="fx-status" role="status"></p>
           <img id="fx-image" hidden alt="Effects playback">
+        </details>
+        <details class="sculpt-panel" id="vfx">
+          <summary>Particles &amp; VFX</summary>
+          <div class="sculpt-actions">
+            <button type="button" id="vfx-play">Pause</button><button type="button" id="vfx-restart">Restart</button>
+            <label>Quality <select id="vfx-quality"><option value="low">low</option><option value="medium" selected>medium</option><option value="high">high</option></select></label>
+            <button type="button" id="vfx-roblox">Export Roblox Luau</button>
+          </div>
+          <p id="vfx-status" role="status"></p>
+          <div id="vfx-root"></div>
         </details>
         <details class="sculpt-panel" id="studio">
           <summary>Studio lighting &amp; preview</summary>

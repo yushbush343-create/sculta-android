@@ -1,9 +1,10 @@
 // Gap 8 G8.28: quality profiles, frame-time governor, memory estimate and background pause.
+import { VOLUME_QUALITY } from './vfx-volume.mjs';
 import { normalizeAsset } from './vfx-contract.mjs';
 import { TierGovernor } from './budget-core.mjs';
 
 // Grid cells along the longest side and ray steps behind each volume quality level in vfx-volume.mjs.
-const VOLUME_BASE = { high: [48, 64], medium: [32, 40], low: [20, 24], flat: [32, 12] };
+
 
 // particles, spawn, volume and renderScale are factors; raySteps is the most steps one pixel may march.
 export const PROFILES = Object.freeze({
@@ -42,7 +43,7 @@ export function applyProfile(asset, profile) {
     t.count = Math.min(atLeastOne((t.count ?? 1) * p.spawn), a.emitters.find(e => e.id === t.emitter)?.max ?? 1);
   }
   for (const v of a.volumes) {
-    const [resolution, raySteps] = VOLUME_BASE[v.quality ?? 'medium'] ?? VOLUME_BASE.medium;
+    const { resolution, raySteps } = VOLUME_QUALITY[v.quality ?? 'low'] ?? VOLUME_QUALITY.low;
     v.resolution = Math.max(8, Math.round((v.resolution ?? resolution) * p.volume));
     v.raySteps = Math.max(8, Math.min(v.raySteps ?? raySteps, p.raySteps));
   }
