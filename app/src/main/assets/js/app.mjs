@@ -25,6 +25,7 @@ import { createProject, parseProject, serializeProject, packProject, unpackProje
 import { animationTimelineEnd } from './animation-core.mjs';
 import { bindOriginalCharacter } from './original-character-editor.mjs';
 import { bindGap5RigPanel } from './gap5-rig-host.mjs';
+import { bindGap7PhysicsPanel } from './gap7-physics-host.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -2096,6 +2097,7 @@ bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
+bindGap7PhysicsPanel(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
   NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
 });

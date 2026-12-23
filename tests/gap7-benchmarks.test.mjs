@@ -358,7 +358,7 @@ test('registerPhysicsPanel validates host and supports headless lifecycle + mult
     getScene: () => scene,
     setScene: (next) => { scene = next; }
   });
-  assert.equal(panel.id, 'gap7-physics-panel');
+  assert.equal(panel.id, 'gap7-physics-editor');
   assert.equal(panel.tools, PHYSICS_MCP_TOOLS);
   assert.deepEqual(panel.selectBody('crate-0', false), ['crate-0']);
   assert.deepEqual(panel.selectBody('crate-1', true), ['crate-0', 'crate-1']);

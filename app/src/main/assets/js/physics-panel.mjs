@@ -894,7 +894,7 @@ export function registerPhysicsPanel(host) {
   if (isDom) {
     const doc = root.ownerDocument;
     container = doc.createElement('section');
-    container.id = 'gap7-physics-panel';
+    container.id = 'gap7-physics-editor';
     container.setAttribute('aria-label', 'Physics & Simulation Scene Editor');
     container.style.display = 'grid';
     container.style.gap = '8px';
@@ -1116,7 +1116,7 @@ export function registerPhysicsPanel(host) {
   }
 
   return {
-    id: 'gap7-physics-panel',
+    id: 'gap7-physics-editor',
     tools: PHYSICS_MCP_TOOLS,
     selectBody,
     getState() {

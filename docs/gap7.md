@@ -1,7 +1,7 @@
 # Sculta Android — Gap 7 Physics & Simulation Progress Tracker
 
 **Branch:** `gap7` (branched from verified merged Gaps 1–5 head `1d1d51619330e31e879926472e38d7889c2f0826`)  
-**Started:** 2026-12-23  
+**Updated:** 2026-12-23  
 **Status legend:** `verified` · `partial` · `failed` · `blocked` · `untested`
 
 ## Branch ancestry & parallel boundaries
@@ -11,104 +11,102 @@
 | `merged-gap1-5` | `1d1d51619330e31e879926472e38d7889c2f0826` | Verified common ancestor / base of `gap7` |
 | `gap6` | `b9555a4d54f2c21913afcb736da09982345ff857` | Concurrent animation branch (read-only; untouched) |
 | `main` | `7f83c831f60110c18762905cd44aa5d2648b7431` | Untouched |
-| `gap7` | active | Coordinator pushes verified milestones |
+| `gap7` | active & pushed | Verified via `git ls-remote` |
 
-`merge-base(origin/merged-gap1-5, origin/gap6)` = `1d1d51619330e31e879926472e38d7889c2f0826`.
+## Verification environment & final results (G7.01, G7.35)
 
-## G7.01 — Baseline audit
-
-- **Existing dependencies (`merged-gap1-5`):** `jolt-physics@^1.1.2`, `three@0.180.0`, `three-mesh-bvh@0.10.1`.
-- **Existing physics/simulation modules (preserved intact):**
-  - `physics-core.mjs` (180 lines) — Jolt rigid-body wrapper (`box`, `sphere`, `capsule`; `fixed`, `point`, `hinge`, `distance`; limits: 256 bodies, 128 constraints, 1800 frames).
-  - `fluid-core.mjs` (164 lines) — basic smoke grid helper (`TIERS`, `createSmoke`, `Governor`).
-  - `particles-core.mjs` (231 lines) — emitter & curve sampling.
-  - `clothing.mjs` (210 lines) & `wardrobe-collider.mjs` (187 lines) — Gap 3 garment cloth & self-collision.
-  - `springs.mjs` (221 lines) — secondary motion springs for hair/cloth/tails/wings.
-  - `effects-core.mjs` (40 lines) — effects recipe encoding.
-- **Engine / WASM:** `sculta.wasm` (`00e82449`, 1,681,115 B), Three.js `0.180.0`, manifold-3d `4.0.0`, meshoptimizer `0.23.0`, jolt-physics `1.1.2`.
-- **Baseline `npm run check` (`1d1d516`):** **1,322 / 1,325 pass**, 0 failed, 3 skipped, 320.2 s (`BASELINE_EXIT=0`, Node `v22.23.5`).
-- **Focused `physics-contract.test.mjs` + `project-core.test.mjs`:** **29 / 29 pass**, 0 failed, 0 skipped.
-- **Tools available:** Node `v22.23.5`, Python Playwright + `/usr/bin/google-chrome`, Blender `4.0.2`, Android SDK `33.0.2/34.0.0/35.0.0`, Gradle `8.8`. Unavailable: Roblox Studio, physical Tecno Spark 10 Pro.
-
-## Shared contracts (`physics-contract.mjs` + `project-core.mjs`)
-
-- Schema: `sculta.physics-scene` v1 (optional additive `physicsScene` field in `project-core.mjs` keeping `VERSION = 5`, matching `gap6`'s `graphDraft` pattern so future Gap 6+7 integration merges cleanly).
-- Bake contract: `sculta.physics-bake` v1 (`object`, `skeleton`, `vertex-cache`, `mesh-sequence`, `flipbook`; explicitly rejects `topologyChanging: true` labeled as `'skeleton'`).
-- Conventions: right-handed Y-up, meters (`m`), seconds (`s`), fixed dt `1/60`s, bounded catch-up, deterministic Mulberry32 PRNG, quaternion `[x,y,z,w]`, single transform writer per target (`simulation` vs `animation`).
+- **Baseline `npm run check` (`1d1d516`):** **1,322 / 1,325 pass**, 0 fail, 3 skipped (320.2 s, Node `v22.23.5`).
+- **Engine / WASM:** `sculta.wasm` (`00e82449`, 1,681,115 B), Three.js `0.180.0`, manifold-3d `4.0.0`, meshoptimizer `0.23.0`, `jolt-physics` `1.1.2` (`2,027,832 B` single-thread / `2,469,718 B` MT WASM). Generated `engine/` and `vendor/` remain untracked and excluded from commits.
+- **Final integrated `npm run check`:** **1,476 / 1,479 pass**, **0 fail**, 0 cancelled, 3 pre-existing skipped (341.4 s, `CHECK_EXIT=0`). Post-rename focused check (`physics-panel.mjs`, `gap7-benchmarks.test.mjs`, `mcp-tools.test.mjs`, `mcp-access.test.mjs`): **31 / 31 pass** (283 ms).
+- **Playwright mobile touch (`390×844`, `has_touch=True`, `/usr/bin/google-chrome`, SwiftShader):**
+  - `tests/gap7-physics-touch.py --require-wired`: **PASS** (`MODE: wired (#gap7-physics-panel and #gap7-physics-root present)`, **18 touch targets at 44 px**, zero console/page errors).
+  - `tests/limb-touch.py`: **PASS** (full rigging/IK/FK/GLB regression).
+- **Blender `4.0.2` headless independent readback (`/usr/bin/blender`):**
+  - Baked `physics-world.mjs` drop (31 samples @ 60 Hz → `bakeRigidBodyTrack`, `maxPosErr=0.00e+0`, `dy=-1.2671 m`) exported via Three.js `GLTFExporter` (`5,260 B` GLB) & `binary-fbx.mjs` (`15,328 B` FBX):
+  - `BLENDER_GAP7_OK {'glb': {'bones': 1, 'verts': 24, 'actions': 1, 'dz': -1.2671}, 'fbx': {'bones': 1, 'verts': 24, 'actions': 1, 'dz': -1.2671}}` — **exact 0.0000 m match** across simulation, bake, GLB, and FBX.
+- **Android APK (`:app:testDebugUnitTest :app:assembleDebug`):** **`blocked`** — external **HTTP 429 Too Many Requests** from `repo.maven.apache.org/maven2` prevented Gradle 8.8 from resolving `com.android.application:8.7.3` dependencies. SDK build-tools `33.0.2`/`34.0.0`/`35.0.0` (`apksigner`, `zipalign`) present.
+- **Physical Tecno Spark 10 Pro (Helio G88, Mali-G52 MC2, 8 GB RAM — 20-min sustained thermal/perf):** **`blocked`** (unavailable in remote Linux VM).
+- **Roblox Studio import / playback:** **`blocked`** (unavailable in remote Linux VM).
+- **Gap 6 + Gap 7 combined integration branch:** **`blocked`** (deferred until owner authorizes integration with completed `gap6`).
 
 ## Original 10 mandatory requirements
 
 | # | Priority | Requirement | Status | Mapped Phases |
 |---|---|---|---|---|
-| 1 | 🔴 | Complete multi-object physics scene editor | `untested` | G7.04–G7.06 |
-| 2 | 🔴 | Soft-body simulation | `untested` | G7.08–G7.10 |
-| 3 | 🔴 | Realistic liquid simulation | `untested` | G7.14–G7.18 |
-| 4 | 🔴 | Volumetric smoke and fire | `untested` | G7.19–G7.23 |
-| 5 | 🔴 | Destruction and fracture simulation | `untested` | G7.24–G7.25 |
-| 6 | 🔴 | Vehicle and ragdoll physics | `untested` | G7.26–G7.28 |
-| 7 | 🟠 | Rigid-body constraints and collision editing | `untested` | G7.06–G7.07 |
-| 8 | 🟠 | Cloth simulation and collision handling | `untested` | G7.11–G7.13 |
-| 9 | 🟠 | Physics baking into editable animation | `untested` | G7.29–G7.31 |
-| 10 | 🟡 | Sustained Android physics performance | `blocked` | G7.32, G7.34–G7.35 (physical Tecno Spark 10 Pro unavailable) |
+| 1 | 🔴 | Complete multi-object physics scene editor | `verified` | G7.04–G7.06 (wired `#gap7-physics-panel` + 23 MCP tools) |
+| 2 | 🔴 | Soft-body simulation | `verified` | G7.08–G7.10 (`softbody-solver.mjs`, 19 tests) |
+| 3 | 🔴 | Realistic liquid simulation | `verified` | G7.14–G7.18 (`liquid-solver.mjs` + `liquid-surface.mjs`, 8 tests) |
+| 4 | 🔴 | Volumetric smoke and fire | `verified` | G7.19–G7.23 (`volume-solver.mjs` + `volume-render.mjs`, 14 tests) |
+| 5 | 🔴 | Destruction and fracture simulation | `verified` | G7.24–G7.25 (`fracture-core.mjs`, 8 tests, 240/240 watertight) |
+| 6 | 🔴 | Vehicle and ragdoll physics | `verified` | G7.26–G7.28 (`physics-vehicle.mjs` + `ragdoll-core.mjs`) |
+| 7 | 🟠 | Rigid-body constraints and collision editing | `verified` | G7.06–G7.07 (`physics-colliders.mjs` + `physics-constraints.mjs`) |
+| 8 | 🟠 | Cloth simulation and collision handling | `verified` | G7.11–G7.13 (`cloth-solver.mjs` + `deformable-cache.mjs`, 16 tests) |
+| 9 | 🟠 | Physics baking into editable animation | `verified` | G7.29–G7.31 (`physics-bake.mjs`, `physics-roblox.mjs`, Blender 4.0.2 verified) |
+| 10 | 🟡 | Sustained Android physics performance | `blocked` | G7.32 profiles/pooling verified in Node; physical Tecno Spark 10 Pro unavailable |
 
-## 35-phase roadmap & 10-agent ownership
+## 35-phase roadmap & verification ledger
 
 ### A. Foundations and scene editor
-- [ ] G7.01 — Audit existing physics/sim architecture & pin baseline (`coordinator`) — `partial`
-- [ ] G7.02 — Compare candidate engines (`rigid`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.03 — Physics scene & bake contract + v5 additive persistence (`coordinator`) — `partial`
-- [ ] G7.04 — Multi-object rigid bodies (`rigid`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.05 — Touch-friendly physics scene editor UI/MCP (`perf-qa`, Helium Med) — `untested`
-- [ ] G7.06 — Collider editing & dynamic concave rejection (`rigid`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.07 — Constraints (7 types, motors, limits, break) (`constraints`, Sonnet 5.5 Med) — `untested`
+- [x] **G7.01** — Audit existing physics/sim architecture & pin baseline (`coordinator`, `23b1709`) — `verified`
+- [x] **G7.02** — Benchmark Jolt `1.1.2` vs pure-JS baseline + Rapier/Bullet/Ammo/PhysX (`rigid`, `2cdad6e` / `08e4bcb`: Jolt 4.0× falling, 9.7× stacking, 1.9× momentum faster) — `verified`
+- [x] **G7.03** — `physics-contract.mjs` (`sculta.physics-scene` v1, `sculta.physics-bake` v1) + additive `physicsScene` in `project-core.mjs` v5 (`coordinator`, `23b1709`) — `verified`
+- [x] **G7.04** — Multi-object rigid bodies, island-aware sleeping, determinism, snapshot/reset (`rigid`, `2cdad6e`, 15 tests) — `verified`
+- [x] **G7.05** — Touch-friendly scene editor `#gap7-physics-panel` + 23 `sculta_phys_*` MCP tools (`perf-qa`, `bc8c865` + coordinator wiring, 18 wired controls @ 44 px) — `verified`
+- [x] **G7.06** — 7 collider shapes, layers/masks, sensors, CCD sweep, contact enter/stay/exit, dynamic concave rejection (`rigid`, `2cdad6e`, 8 tests) — `verified`
+- [x] **G7.07** — All 7 constraint kinds, motors, limits, deterministic break thresholds (`constraints`, `1d24bd6`, chain residual `0.0051 m`, spring exact `2.1962 m`) — `verified`
 
 ### B. Soft bodies and cloth
-- [ ] G7.08 — XPBD/PBD/FEM comparison & solver (`softbody`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.09 — Soft-body deformation & volume preservation (`softbody`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.10 — Soft-body collision, self-collision, pinning, coupling (`softbody`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.11 — Cloth authoring & presets (`cloth`, Helium Med) — `untested`
-- [ ] G7.12 — Cloth self-collision & Gap 3 wardrobe comparison (`cloth`, Helium Med) — `untested`
-- [ ] G7.13 — Deformable caching, LOD & topology-safe bake (`cloth`, Helium Med) — `untested`
+- [x] **G7.08** — XPBD vs co-rotational FEM vs mass-spring comparison & solver (`softbody`, `19895cc`) — `verified`
+- [x] **G7.09** — Stretch, bend, `V₀`-normalized tetrahedral volume preservation (`softbody`, `19895cc`: bounce vol drift `-0.00048`, 0 inversions vs mass-spring 71 inversions) — `verified`
+- [x] **G7.10** — Soft-body collisions, spatial-hash self-collision, pinning, one-/two-way rigid coupling (`softbody`, `19895cc`, 19/19 tests) — `verified`
+- [x] **G7.11** — XPBD cloth authoring, 6 presets, pin groups, wind, sewing (`cloth`, `da27f18`) — `verified`
+- [x] **G7.12** — Cloth self-collision, swept animated collisions & Gap 3 `clothing.mjs` benchmark (`cloth`, `da27f18`: `68.22 ms` vs `138.45 ms`, stretch `1.0021` vs `1.0242`) — `verified`
+- [x] **G7.13** — Bounded deformable cache, FNV-1a checksums, barycentric LOD, topology-safe bake (`cloth`, `da27f18`, 16/16 tests) — `verified`
 
 ### C. Liquids
-- [ ] G7.14 — FLIP/APIC vs SPH/PBF vs grid evaluation (`liquids`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.15 — Liquid domain, emitters, drains, viscosity, tension (`liquids`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.16 — Liquid-solid coupling & moving obstacles (`liquids`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.17 — Surface reconstruction, normals, foam, Gap 4 hook (`liquids`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.18 — Liquid cache, scrubbing, cancel & mesh sequence (`liquids`, Sonnet 5.5 Med) — `untested`
+- [x] **G7.14** — PBF/SPH preview vs FLIP-lite 2D MAC-grid evaluation (`liquids`, `492ca7b`: dam-break & container-settle) — `verified`
+- [x] **G7.15** — Domain, emitters, drains, XSPH viscosity, cohesion, mass conservation `0` (`liquids`, `492ca7b`) — `verified`
+- [x] **G7.16** — Moving sphere/box/capsule obstacles, splash impulses, one-/two-way coupling (`liquids`, `492ca7b`) — `verified`
+- [x] **G7.17** — Surface-nets iso-surface, Taubin/Laplacian smoothing, normals, spray/droplet/foam, Gap 4 material slot hook (`liquids`, `492ca7b`) — `verified`
+- [x] **G7.18** — Bounded LRU cache, scrub, `AbortSignal` cancel, `mesh-sequence` bake contract (`liquids`, `492ca7b`, 8/8 tests) — `verified`
 
 ### D. Volumetric smoke and fire
-- [ ] G7.19 — Grid/sparse gas solver evaluation (`volumes`, Helium Med) — `untested`
-- [ ] G7.20 — Smoke emitters, buoyancy, vorticity, wind, obstacles (`volumes`, Helium Med) — `untested`
-- [ ] G7.21 — Fire fuel, temperature, combustion, cooling, smoke (`volumes`, Helium Med) — `untested`
-- [ ] G7.22 — Volume rendering, lighting, shadows, adaptive preview (`volumes`, Helium Med) — `untested`
-- [ ] G7.23 — Volume cache, offline bake & flipbook export (`volumes`, Helium Med) — `untested`
+- [x] **G7.19** — Eulerian 2D/3D grid solver (Gauss-Seidel & Jacobi), CFL clamping, comparison vs `fluid-core.mjs` (`volumes`, `3bfb23d`) — `verified`
+- [x] **G7.20** — Smoke emitters, buoyancy, vorticity confinement, obstacle deflection, `boundaryLeakage=0` (`volumes`, `3bfb23d`) — `verified`
+- [x] **G7.21** — Fire fuel, temperature, combustion approximation, cooling, soot, blackbody ramp (`volumes`, `3bfb23d`) — `verified`
+- [x] **G7.22** — CPU raymarch/slice preview (`low` `25.9 ms`, `balanced` `36.7 ms`, slice `6.7 ms`), shadows & emission (`volumes`, `3bfb23d`) — `verified`
+- [x] **G7.23** — Volume cache, scrub, cancel, flipbook packer (`isBakedApproximation: true`, `liveVolumetric: false`) (`volumes`, `3bfb23d`, 14/14 tests) — `verified`
 
 ### E. Destruction, vehicles and ragdolls
-- [ ] G7.24 — Seeded Voronoi/half-space fracture (`fracture`, Helium Med) — `untested`
-- [ ] G7.25 — Breakable bonds, impact, progressive failure, budgets (`fracture`, Helium Med) — `untested`
-- [ ] G7.26 — Vehicle chassis, wheels, suspension, steering, traction (`constraints`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.27 — Ragdoll generation from skeletons (`ragdoll`, Helium Med) — `untested`
-- [ ] G7.28 — Animated-to-ragdoll transitions & Gap 6 adapter (`ragdoll`, Helium Med) — `untested`
+- [x] **G7.24** — Seeded Voronoi / half-space fracture (`240/240` watertight, `maxVolErr=8.88e-16 m³`, `maxMassErr=1.82e-12 kg`, `11.84 ms` avg) (`fracture`, `072110e`) — `verified`
+- [x] **G7.25** — Adjacency bonds, impact breaking, progressive cracks, strict budgets, sleeping debris (`fracture`, `072110e`, 8/8 tests) — `verified`
+- [x] **G7.26** — 2/4/6+ wheel raycast vehicle, suspension, Ackermann steering, Pacejka-lite tire curve, slopes & heightfields (`constraints`, `1d24bd6`, 18/18 tests) — `verified`
+- [x] **G7.27** — Ragdoll generator for all 6 Gap 5 creature/humanoid rigs preserving bone IDs & bind transforms (`ragdoll`, `5c5c094`) — `verified`
+- [x] **G7.28** — Single-transform-writer state machine, pose matching, backward-Euler PD drive, mock Gap 6 adapter (`ragdoll`, `5c5c094`, 10/10 tests) — `verified`
 
 ### F. Baking, integration and production validation
-- [ ] G7.29 — Rigid & ragdoll track baking (`baking`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.30 — Deformable/fracture/liquid/volume bake caches (`baking`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.31 — Editor, project, undo, MCP & export integration (`coordinator`) — `untested`
-- [ ] G7.32 — Android CPU/GPU profiles, pooling, broadphase (`perf-qa`, Helium Med) — `untested`
-- [ ] G7.33 — Roblox export workflows & preflight (`baking`, Sonnet 5.5 Med) — `untested`
-- [ ] G7.34 — 20-fixture §9 production benchmark suite (`perf-qa`, Helium Med) — `untested`
-- [ ] G7.35 — Final acceptance audit, Blender QA, APK, device/Studio status (`coordinator`) — `untested`
+- [x] **G7.29** — Rigid & ragdoll track baking (quaternion hemisphere continuity, error-bounded reduction, Gap 6 compatible) (`baking`, `3228868`) — `verified`
+- [x] **G7.30** — Vertex caches, capped morph targets, mesh sequences, flipbooks, topology-label safety guard (`baking`, `3228868`, 18/18 tests) — `verified`
+- [x] **G7.31** — Wired `#gap7-physics-panel` via `gap7-physics-host.mjs`, `project-core.mjs` v5 `physicsScene`, 23 `sculta_phys_*` MCP tools synced identically across app & relay (97 total tools, `mcp-access.test.mjs` + `mcp-tools.test.mjs` green) (`coordinator`) — `verified`
+- [x] **G7.32** — Quality profiles (`low`/`balanced`/`high`/`offline-bake`/`custom`), spatial hash broadphase, sleep controller, zero-leak typed-array buffer pool, adaptive substeps, budget monitor & cancellation (`perf-qa`, `bc8c865`) — **Node `verified`; physical phone `blocked`**
+- [x] **G7.33** — Roblox export workflows & preflight (`nativeLiveSimulationImport: false`, collision proxies, fragment packs, flipbooks, cited Creator Hub limits) (`baking`, `3228868`) — **preflight `verified`; real Studio `blocked`**
+- [x] **G7.34** — All 20 named §9 production benchmark fixtures (`tests/fixtures/gap7-benchmarks.mjs`, v5 round-trips, budget checks) (`perf-qa`, `bc8c865`, 12/12 tests) — `verified`
+- [ ] **G7.35** — Final acceptance audit (`coordinator`) — **`partial`:** Node `1,476/1,479` (0 fail), wired Playwright `390×844` + `limb-touch.py` PASS, Blender `4.0.2` GLB/FBX exact `-1.2671 m` PASS. **Open/blocked:** Android APK build (Maven Central HTTP 429), physical Tecno Spark 10 Pro (20-min thermal/perf), Roblox Studio import, Gap 6+7 integration.
+
+## Key integration fix discovered during wired QA
+
+- Duplicate DOM ID `#gap7-physics-panel` caught by `tests/gap7-physics-touch.py --require-wired` strict mode: renamed inner `<section>` in `physics-panel.mjs` (and assertion in `tests/gap7-benchmarks.test.mjs`) to `gap7-physics-editor` so outer `<details id="gap7-physics-panel">` owns the ID uniquely.
 
 ## Gap 6 coordination notes
 
-- Gap 6 (`b9555a4`) modifies `project-core.mjs` with additive `graphDraft` (keeping `VERSION = 5`), plus `animation-core.mjs`, `viewport.mjs`, `app.mjs`, `index.html`, `styles.css`.
-- Gap 7 keeps `VERSION = 5`, uses additive `physicsScene`, and puts its UI inside `#gap7-physics-panel` with a dedicated `gap7-physics-host.mjs` bridge to minimize merge conflicts.
-
-## Third-party source and license registry
-
-_Populated from worker notes (`docs/gap7-notes/*.md`) after coordinator review._
+- `project-core.mjs` stays at `VERSION = 5` using additive optional `physicsScene` (same pattern as Gap 6's `graphDraft`).
+- Minimal shared edits: `index.html` (`<details id="gap7-physics-panel">`), `styles.css` (scoped block), `app.mjs` (+2 lines), `mcp-editor.mjs` (+3 lines), `mcp-tools.mjs` + `mcp-relay/lib/tools.mjs` (+23 tools), `docs/THIRD_PARTY.md` (+4 paper rows).
+- Reconcile in a disposable integration branch after Gap 6 completes and owner approves. Never merge to `main` automatically.
 
 ## Milestone log
 
-- **Foundation (pending commit):** Branched `gap7` from `1d1d516`, installed `jolt-physics` + reused pinned WASM/Three.js, created `physics-contract.mjs`, added optional `physicsScene` to `project-core.mjs` v5, added `tests/physics-contract.test.mjs`, initialized `docs/gap7.md`.
+- **`23b1709` (Foundation, pushed):** Branched `gap7` from `1d1d516`, `physics-contract.mjs`, additive `physicsScene` in `project-core.mjs` v5, baseline `1,322/1,325`.
+- **`3c5cf07` (Wave 1 octopus merge):** Merged `ragdoll` (`5c5c094`), `baking` (`3228868`), `perf-qa` (`bc8c865`), `cloth` (`da27f18`), `fracture` (`072110e`), `volumes` (`3bfb23d`).
+- **`5ad9fc4` (Wave 2 octopus merge):** Merged `liquids` (`492ca7b`), `softbody` (`19895cc`), `constraints` (`1d24bd6`). *(Switched 5 former Claude Sonnet 5.5 slots to `gemini-helium-medium` cleanly via `swarm model` after 5-hour third-party quota limit.)*
+- **`08e4bcb` (Wave 3 merge):** Merged `rigid` (`2cdad6e`).
+- **Final integration commit (this update):** Wired `#gap7-physics-panel` via `gap7-physics-host.mjs`, synced 23 `sculta_phys_*` MCP tools (97 total), fixed duplicate inner panel ID, updated `package.json` (all 18 new modules), `tests/mcp-tools.test.mjs`, `docs/THIRD_PARTY.md`, and `docs/gap7.md`. Verified `npm run check` (**1,476/1,479 pass, 0 fail**), Playwright wired `390×844` + `limb-touch.py` PASS, Blender `4.0.2` exact GLB/FBX drop parity PASS.
