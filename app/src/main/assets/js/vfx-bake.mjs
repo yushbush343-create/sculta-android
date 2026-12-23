@@ -45,7 +45,7 @@ export function finishSheet({ sheet, cols, cell, padding, fade }, frames, before
 const pause = () => new Promise(done => setTimeout(done));
 
 // source: 'emitter:id' or 'volume:id'. like: the viewport's renderer, so the picture has the same tone mapping.
-export async function renderFlipbook({ THREE, asset: input, source, like = null, signal, onProgress = () => {} }) {
+export async function renderFlipbook({ THREE, asset: input, source, like = null, signal, onProgress = () => {}, sheets = {} }) {
   const full = normalizeAsset(input), d = bakeDescriptor(full, source), asset = structuredClone(full), [kind, id] = source.split(/:(.*)/s);
   if (kind === 'volume') asset.emitters = [], asset.timeline = {};
   // The other emitters keep running, because they can start this one, but draw nothing.
@@ -64,7 +64,7 @@ export async function renderFlipbook({ THREE, asset: input, source, like = null,
     const camera = new THREE.OrthographicCamera(-half, half, half, -half, width * .01, width * 4);
     camera.position.set(center[0], center[1], center[2] + width * 2);
     camera.updateMatrixWorld();
-    runtime = createRuntime({ THREE, scene, camera, renderer, asset, quality: 'high' });
+    runtime = createRuntime({ THREE, scene, camera, renderer, asset, quality: 'high', sheets });
     const gl = renderer.getContext(), row = d.cell * 4;
     const capture = () => {
       if (kind === 'emitter') for (const o of scene.children) if (o.name.startsWith('volume:')) o.visible = false;
@@ -104,9 +104,30 @@ export async function renderFlipbook({ THREE, asset: input, source, like = null,
 }
 
 // The picture behind a material, or null for an imported sheet, which the person already has as a file.
-export function materialImage(def) {
+export function materialImage(def, sheets = {}) {
   const m = normalizeMaterial(def);
-  if (m.texture.type === 'sheet') return null;
+  if (m.texture.type === 'sheet') {
+    const s = Object.hasOwn(sheets, m.texture.sheet) ? sheets[m.texture.sheet] : null;
+    if (!s?.rgba) return null;
+    const f = m.flipbook, size = f ? 1024 : Math.min(1024, Math.max(s.width, s.height));
+    // Existing Roblox mapping retains imported grid dimensions. Preserve each cell's boundaries.
+    if (f && (size % f.cols || size % f.rows || f.cols !== s.cols || f.rows !== s.rows)) return null;
+    const rgba = new Uint8ClampedArray(size * size * 4), cols = f?.cols ?? 1, rows = f?.rows ?? 1;
+    const cellW = size / cols, cellH = size / rows, srcW = s.width / cols, srcH = s.height / rows;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const cx = Math.floor(x / cellW), cy = Math.floor(y / cellH);
+      const sx = cx * srcW + Math.min(srcW - 1, Math.floor((x % cellW + .5) * srcW / cellW));
+      const sy = cy * srcH + Math.min(srcH - 1, Math.floor((y % cellH + .5) * srcH / cellH));
+      const from = (sy * s.width + sx) * 4, to = (y * size + x) * 4, a = s.rgba[from + 3];
+      for (let c = 0; c < 3; c++) {
+        let v = s.rgba[from+c] / 255;
+        if (s.premultiplied) v = a ? Math.min(1, v * 255 / a) : 0;
+        rgba[to+c] = 255 * (s.colorSpace === 'linear' ? (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055) : v);
+      }
+      rgba[to+3] = a;
+    }
+    return { size, rgba };
+  }
   const side = m.flipbook && robloxGrid(m.flipbook.frames);
   const { width: size, data: rgba } = generateTexture({ ...m.texture, size: side ? 1024 / side : Math.max(64, m.texture.size) },
     side ? { ...m.flipbook, cols: side, rows: side, frames: side * side } : null);
@@ -124,13 +145,13 @@ const README = (pictures, missing, report) => ['Sculta effect for Roblox. Nothin
   ...report.losses.map(l => `- ${l.emitter ?? 'effect'}, ${l.feature} (${l.level}): ${l.detail}`), ''].join('\n');
 
 // Everything in one ZIP: script, pictures, editable effect, report. flipbooks defaults to the volumes, which show nothing otherwise.
-export async function bakeRobloxPackage({ THREE, asset, flipbooks = asset.volumes.filter(v => v.enabled !== false).map(v => `volume:${v.id}`), target, like, signal, onProgress = () => {} }) {
+export async function bakeRobloxPackage({ THREE, asset, flipbooks = asset.volumes.filter(v => v.enabled !== false).map(v => `volume:${v.id}`), target, like, signal, onProgress = () => {}, sheets = {}, sheetRecords }) {
   const { bundle } = await import('./surface-roblox.mjs');
   const { script, report, images } = exportRoblox(asset, { target, flipbooks }), text = s => new TextEncoder().encode(s), files = {}, pictures = [], missing = [];
   for (const [i, { key, file }] of images.entries()) {
     const progress = p => onProgress((i + p) / images.length);
-    const made = key.startsWith('material:') ? materialImage(asset.materials.find(m => `material:${m.id}` === key))
-      : await renderFlipbook({ THREE, asset, source: key, like, signal, onProgress: progress });
+    const made = key.startsWith('material:') ? materialImage(asset.materials.find(m => `material:${m.id}` === key), sheets)
+      : await renderFlipbook({ THREE, asset, source: key, like, signal, onProgress: progress, sheets });
     signal?.throwIfAborted();
     if (!made) { missing.push(key); continue; }
     const emitter = key.startsWith('emitter:') ? key.slice(8) : null;
@@ -142,6 +163,6 @@ export async function bakeRobloxPackage({ THREE, asset, flipbooks = asset.volume
     progress(1);
   }
   for (const level of Object.keys(report.counts)) report.counts[level] = report.losses.filter(l => l.level === level).length;
-  Object.assign(files, { 'Effect.txt': text(script), 'Effect.json': packVfx(asset), 'Report.json': text(JSON.stringify(report, null, 2)), 'README.txt': text(README(pictures, missing, report)) });
+  Object.assign(files, { 'Effect.txt': text(script), 'Effect.json': packVfx(asset, sheetRecords), 'Report.json': text(JSON.stringify(report, null, 2)), 'README.txt': text(README(pictures, missing, report)) });
   return { bytes: bundle(files, 64 * 1024 * 1024), report, pictures, missing };
 }

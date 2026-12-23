@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { packVfx, unpackVfx, unpackVfxPackage } from '../app/src/main/assets/js/vfx-roblox.mjs';
+import { normalizeAsset } from '../app/src/main/assets/js/vfx-contract.mjs';
+const asset=normalizeAsset({id:'a',materials:[{id:'m',texture:{type:'sheet',sheet:'sprite'},flipbook:{cols:1,rows:1}}],emitters:[{id:'e',render:{material:'m'}}]});
+const record={options:{id:'sprite',cols:1,rows:1,frames:1,fps:24,colorSpace:'srgb',blend:'alpha',alpha:'straight',order:'row',licence:'CC0-1.0'},data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='};
+test('standalone effect preserves referenced sprite records and legacy read interface',()=>{
+ const bytes=packVfx(asset,[record]); const result=unpackVfxPackage(bytes);
+ assert.deepEqual(result.sheetRecords,[record]);
+ assert.deepEqual(unpackVfx(bytes),result.asset);
+ assert.deepEqual(packVfx(result.asset,result.sheetRecords),bytes);
+ assert.deepEqual(unpackVfxPackage(packVfx(asset)).sheetRecords,[]);
+ assert.throws(()=>packVfx(asset,[]),/sprite/);
+ assert.throws(()=>packVfx(asset,[record,record]),/duplicate/i);
+ const corrupt=new TextEncoder().encode(new TextDecoder().decode(bytes).replace('CC0-1.0','CC-BY'));
+ assert.throws(()=>unpackVfxPackage(corrupt),/damaged/);
+ assert.throws(()=>packVfx(asset,[{...record,data:'data:text/html;base64,AAAA'}]),/sprite/i);
+});
+import { materialImage } from '../app/src/main/assets/js/vfx-bake.mjs';
+test('Roblox export renders imported sprite picture to compatible square grid',()=>{
+ const m={id:'m',texture:{type:'sheet',sheet:'sprite'},flipbook:{cols:2,rows:2,frames:4}};
+ const image={width:2,height:2,cols:2,rows:2,colorSpace:'srgb',rgba:new Uint8Array([255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,128])};
+ assert.equal(materialImage(m),null);
+ const result=materialImage(m,{sprite:image});
+ assert.equal(result.size,1024);
+ assert.deepEqual(Array.from(result.rgba.subarray(0,4)),[255,0,0,255]);
+ const at=(x,y)=>Array.from(result.rgba.subarray((y*1024+x)*4,(y*1024+x)*4+4));
+ assert.deepEqual(at(600,50),[0,255,0,255]);
+ assert.deepEqual(at(50,600),[0,0,255,255]);
+ assert.deepEqual(at(600,600),[255,255,255,128]);
+});

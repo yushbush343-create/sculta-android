@@ -156,9 +156,17 @@ function buildTree(tri, owners) {
   if (n) build(0, n);
   const sorted = new Float64Array(tri.length);
   order.forEach((t, k) => { for (let v = 0; v < 9; v++) sorted[k * 9 + v] = tri[t * 9 + v]; });
-  const normals = new Float64Array(n * 3);
-  for (let k = 0; k < n; k++) { const v = area(sorted, k * 9), l = Math.hypot(...v); for (let a = 0; a < 3; a++) normals[k * 3 + a] = v[a] / l; }
-  return { tri: sorted, normals, owner: Uint8Array.from(order, t => owners[t]), bounds: Float32Array.from(bounds), link: Int32Array.from(link), count: Int32Array.from(count) };
+  const normals = new Float64Array(n * 3), triangleBounds = new Float64Array(n * 6);
+  for (let k = 0; k < n; k++) {
+    const v = area(sorted, k * 9), l = Math.hypot(...v);
+    for (let a = 0; a < 3; a++) {
+      const i = k * 9 + a, x = sorted[i], y = sorted[i + 3], z = sorted[i + 6];
+      normals[k * 3 + a] = v[a] / l;
+      triangleBounds[k * 6 + a] = Math.min(x, y, z);
+      triangleBounds[k * 6 + a + 3] = Math.max(x, y, z);
+    }
+  }
+  return { tri: sorted, normals, triangleBounds, owner: Uint8Array.from(order, t => owners[t]), bounds: Float32Array.from(bounds), link: Int32Array.from(link), count: Int32Array.from(count) };
 }
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -268,8 +276,8 @@ export function createColliders(defs = []) {
   }
 
   const stack = new Int32Array(64), rule = all.map(() => null);
-  let work = 0, solids, tri, normals, owner, bounds, link, count, who, onlyStick = false, inShell = false;
-  const use = set => { solids = set.solids; if (set.tree) ({ tri, normals, owner, bounds, link, count } = set.tree); else link = null; };
+  let work = 0, solids, tri, normals, triangleBounds, owner, bounds, link, count, who, onlyStick = false, inShell = false;
+  const use = set => { solids = set.solids; if (set.tree) ({ tri, normals, triangleBounds, owner, bounds, link, count } = set.tree); else link = null; };
   // Current sweep (p + d*t, radius R), its earliest hit (T, normal N) and how far to lift the contact (lift).
   let px, py, pz, dx, dy, dz, R, skin, T, nx, ny, nz, lift, hit;
   // Nearest surface found by gap(): distance and direction towards the particle.
@@ -371,9 +379,9 @@ export function createColliders(defs = []) {
       if (!count[n]) { stack[top++] = link[n]; stack[top++] = n + 1; continue; }
       if (candidates + count[n] > list.length) return;
       for (let k = link[n] * 9, end = k + count[n] * 9; k < end; k += 9) {
-        if ((tri[k] > x1 && tri[k + 3] > x1 && tri[k + 6] > x1) || (tri[k] < x0 && tri[k + 3] < x0 && tri[k + 6] < x0)
-          || (tri[k + 1] > y1 && tri[k + 4] > y1 && tri[k + 7] > y1) || (tri[k + 1] < y0 && tri[k + 4] < y0 && tri[k + 7] < y0)
-          || (tri[k + 2] > z1 && tri[k + 5] > z1 && tri[k + 8] > z1) || (tri[k + 2] < z0 && tri[k + 5] < z0 && tri[k + 8] < z0)) continue;
+        const b = k / 9 * 6;
+        if (triangleBounds[b] > x1 || triangleBounds[b + 3] < x0 || triangleBounds[b + 1] > y1 ||
+          triangleBounds[b + 4] < y0 || triangleBounds[b + 2] > z1 || triangleBounds[b + 5] < z0) continue;
         list[candidates++] = k;
       }
     }
@@ -383,7 +391,20 @@ export function createColliders(defs = []) {
   // Calls visit for each triangle whose grown box meets the segment p..p+d before the current hit.
   const walk = (grow, visit) => {
     if (!link) return;
-    if (link === listed) { for (let k = 0; k < candidates; k++) visit(list[k]); return; }
+    if (link === listed) {
+      // The gathered cube covers any possible rebound; narrow it to the actual
+      // segment for this contact without another tree traversal.
+      const x0 = Math.min(px, px + dx) - grow, x1 = Math.max(px, px + dx) + grow;
+      const y0 = Math.min(py, py + dy) - grow, y1 = Math.max(py, py + dy) + grow;
+      const z0 = Math.min(pz, pz + dz) - grow, z1 = Math.max(pz, pz + dz) + grow;
+      for (let k = 0; k < candidates; k++) {
+        const i = list[k], b = i / 9 * 6;
+        if (triangleBounds[b] > x1 || triangleBounds[b + 3] < x0 || triangleBounds[b + 1] > y1 ||
+          triangleBounds[b + 4] < y0 || triangleBounds[b + 2] > z1 || triangleBounds[b + 5] < z0) continue;
+        visit(i);
+      }
+      return;
+    }
     const ix = 1 / (dx || 1e-30), iy = 1 / (dy || 1e-30), iz = 1 / (dz || 1e-30);
     let top = 0; stack[top++] = 0;
     while (top) {

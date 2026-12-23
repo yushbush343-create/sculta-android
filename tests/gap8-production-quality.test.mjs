@@ -80,3 +80,33 @@ test('hiding the page pauses time and resuming does not jump', () => {
   life.dispose(); doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange'));
   assert.equal(life.paused, false);
 });
+
+test('native activity pause suspends visible VFX, native resume respects visibility and user pause', () => {
+  const doc = new EventTarget(); doc.visibilityState = 'visible'; doc.defaultView = new EventTarget();
+  const calls = [], life = createLifecycle(doc, { onPause: () => calls.push('pause'), onResume: () => calls.push('resume') });
+  life.advance(1000);
+  doc.defaultView.dispatchEvent(new Event('sculta-native-pause'));
+  assert.equal(life.paused, true); assert.equal(life.advance(1016), 0);
+  doc.defaultView.dispatchEvent(new Event('sculta-native-pause'));
+  doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange'));
+  doc.defaultView.dispatchEvent(new Event('sculta-native-resume'));
+  assert.equal(life.paused, true);
+  life.pause();
+  doc.visibilityState = 'visible'; doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(life.paused, true);
+  life.resume(); assert.equal(life.paused, false); assert.equal(life.advance(9000), 0);
+  assert.ok(Math.abs(life.advance(9016) - .016) < 1e-9);
+  assert.deepEqual(calls, ['pause', 'resume']);
+  life.dispose(); doc.defaultView.dispatchEvent(new Event('sculta-native-pause')); assert.equal(life.paused, false);
+});
+
+test('creating a VFX pacer after a native pause starts suspended until resume', () => {
+  const doc = new EventTarget(); doc.visibilityState = 'visible'; doc.defaultView = new EventTarget();
+  doc.defaultView.scultaNativePaused = true;
+  const life = createLifecycle(doc);
+  assert.equal(life.paused, true);
+  assert.equal(life.advance(1000), 0);
+  doc.defaultView.dispatchEvent(new Event('sculta-native-resume'));
+  assert.equal(life.paused, false); assert.equal(life.advance(9000), 0);
+  life.dispose();
+});

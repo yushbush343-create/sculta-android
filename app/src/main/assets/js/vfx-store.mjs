@@ -17,6 +17,18 @@ export function createVfxStore() {
     addSheet(sheet, record) { sheets = { ...sheets, [sheet.id]: sheet }; records = { ...records, [sheet.id]: record }; },
     // Only the sheets this effect uses are saved. Undo can bring others back until the project closes.
     sheetRecords() { return (asset?.materials ?? []).flatMap(m => m.texture?.type === 'sheet' && records[m.texture.sheet] ? [records[m.texture.sheet]] : []).filter((r, i, all) => all.indexOf(r) === i); },
+    // Stage decode and validation before replacing any live dependency. A
+    // newer project load or library apply invalidates an outstanding decode.
+    async mergeSheets(list = [], tools) {
+      const mine = ++loading, next = {}, original = {};
+      for (const record of list) {
+        const { ok, sheet, diagnostics } = await restoreSheet(record, tools);
+        if (mine !== loading) throw new Error('Sprite sheet restore was superseded.');
+        if (!ok) throw new Error('Sprite sheet restore failed: ' + diagnostics.map(d => d.message).join(' '));
+        next[sheet.id] = sheet; original[sheet.id] = structuredClone(record);
+      }
+      sheets = { ...sheets, ...next }; records = { ...records, ...original };
+    },
     async loadSheets(list = []) {
       const mine = ++loading;
       sheets = {}; records = {};

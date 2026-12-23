@@ -199,6 +199,7 @@ export function createVolume(input) {
   let profile, solver = null, field = null, scratch = null;
   const tile = def.kind === 'explosion' ? noiseTile(def.seed) : null; // breaks the fireball into lumps
   let ticks = 0, spare = 0, dropped = 0, version = 0, nextBurst = 0, burning = null, tickMs = 0, disposed = false;
+  let applied = new WeakSet();
   let blasts = [], shocks = [], events = [], drift = [0, 0, 0];
 
   function build() {
@@ -309,6 +310,7 @@ export function createVolume(input) {
   function reset() {
     alive();
     solver?.reset(); random.restore(def.seed);
+    applied = new WeakSet();
     ticks = spare = nextBurst = 0; burning = null; blasts = []; shocks = []; events = []; drift = [0, 0, 0];
     field?.bake(drift);
     version++;
@@ -329,6 +331,7 @@ export function createVolume(input) {
       alive();
       if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Invalid volume step.');
       if (!def.enabled) return;
+      applied = new WeakSet();
       shocks = shocks.filter(s => s.age < def.shock.duration);
       for (const s of shocks) s.previous = s.radius;
       spare += dt;
@@ -361,7 +364,11 @@ export function createVolume(input) {
       return true;
     },
     // For the shock fronts of the last step().
-    applyShocks: pool => pushParticles(shocks, def.shock, pool),
+    applyShocks(pool) {
+      if (applied.has(pool)) return 0;
+      applied.add(pool);
+      return pushParticles(shocks, def.shock, pool);
+    },
     setWind(wind) { alive(); def.wind = vec(wind, [0, 0, 0], 'wind', -100, 100); solver?.setWind(unturn(matrix, def.wind).map(w => w / length)); },
     // Rebuilds the grid at another quality and carries the gas over, so adaptive quality does not restart the effect.
     setQuality(quality) {
@@ -392,6 +399,13 @@ export function createVolume(input) {
 // Hands a volume's events to the particle simulation's trigger(emitterId, count, position) and returns them.
 export function dispatchVolumeEvents(volume, sim) {
   const out = volume.drainEvents();
+  // GPU readback pools are copies: a shock must be applied to the authoritative CPU state.
+  if (volume.applyShocks && sim.emitters) {
+    for (const emitter of sim.emitters) {
+      if (!emitter.gpu && emitter.pool) volume.applyShocks(emitter.pool);
+    }
+    volume.clearShocks?.();
+  }
   for (const e of out) for (const l of e.links) sim.trigger(l.emitter, l.count, e.position);
   return out;
 }

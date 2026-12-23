@@ -78,6 +78,12 @@ const write = (title, key, stride, first, width, lo, hi, value, stages = stage, 
     after?.(pool, i, c);
   }, { sink: true });
 
+// Material sinks operate once per emitter render, never per particle. Unwritten channels retain the base material.
+const material = (title, key, width, lo, hi, value) => def(title, 'Output', { value, when: bool(true) }, {}, {}, (r, o, a, c) => {
+  if (!r[a[1]]) return;
+  const values = Array.from({ length: width }, (_, k) => r[a[0] + k]);
+  if (values.every(Number.isFinite)) c.material[key] = width === 1 ? Math.min(hi, Math.max(lo, values[0])) : values.map(v => Math.min(hi, Math.max(lo, v)));
+}, { sink: true, material: true });
 const NODES = {
   float: def('Number', 'Value', {}, { out: float() }, { value: float() }, constant),
   vector: def('Vector', 'Value', {}, { out: vec3() }, { value: vec3() }, constant),
@@ -165,6 +171,12 @@ const NODES = {
     c.spawn.rate = Math.min(20000, c.spawn.rate + Math.max(0, r[a[0]] || 0));
     c.spawn.count = Math.min(LIMITS.perEmitter, c.spawn.count + Math.max(0, Math.round(r[a[1]]) || 0));
   }, { sink: true }),
+  materialTint: material('Material tint', 'tint', 3, 0, 16, color()),
+  materialAlpha: material('Material alpha', 'alpha', 1, 0, 1, float(1)),
+  materialDissolve: material('Material dissolve', 'dissolve', 1, 0, 1, float(0)),
+  materialUVOffset: material('Material UV offset (XY)', 'uvOffset', 2, -1e6, 1e6, vec3()),
+  materialDistortion: material('Material distortion multiplier', 'distortion', 1, 0, 16, float(1)),
+  materialEmissive: material('Material extra emission', 'emissive', 1, 0, 20, float(0)),
   setLifetime: write('Set lifetime', 'life', 1, 0, 1, .02, 120, float(1), pick('init')),
   setPosition: write('Set position', 'position', 3, 0, 3, -BIG, BIG, vec3(), stage, (p, i, c) => {
     // A newborn has no path behind it: without this, collisions would sweep from its old spot.

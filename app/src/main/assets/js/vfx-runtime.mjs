@@ -3,7 +3,7 @@ import { createSimulation } from './vfx-sim.mjs';
 import { createSurfaceReader } from './vfx-sim-surface.mjs';
 import { createColliders, interact, sceneCollider } from './vfx-collide.mjs';
 import { compileGraph } from './vfx-graph.mjs';
-import { createVfxRenderer, createSceneDepth } from './vfx-render.mjs';
+import { createVfxRenderer, createSceneDepth, createSceneColor } from './vfx-render.mjs';
 import { createMaterialTextures, VFX_MATERIAL_GLSL } from './vfx-materials.mjs';
 import { dispatchVolumeEvents } from './vfx-volume.mjs';
 import { createWorkerVolume } from './vfx-volume-client.mjs';
@@ -57,6 +57,15 @@ export function effectBounds(source, scene) {
   return { center: low.map((v, k) => (v + high[k]) / 2), radius: asset.volumes.length ? radius : Math.min(radius, 3.5) };
 }
 
+// Draw-time values are sampled from the live graph even when scrubbing a recorded pool.
+export function materialView(view, sim, time) {
+  const byId = new Map(sim.emitters.map(e => [e.def.id, e]));
+  return { time: view.time, emitters: view.emitters.map(e => ({
+    def: e.def, pool: e.pool, origin: e.origin ?? byId.get(e.def.id)?.origin,
+    materialDriver: byId.get(e.def.id)?.plan?.material?.(time, 1 / 60) ?? null
+  })) };
+}
+
 // model: the viewport, for bursts tied to the model's animation.
 export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {} }) {
   const { asset } = applyProfile(source, quality);
@@ -70,7 +79,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const gl = renderer.getContext?.();
   const make = gl ? simulationFactory({ gl, createSimulation }) : createSimulation;
   const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...extra });
-  const timeline = play({ volumes, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(s, camera, t) }), sim = timeline.sim;
+  const timeline = play({ volumes, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
   const follow = createSurfaceFollower(sim, scene);
   const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(play(), asset));
   const follower = model && createModelFollower(timeline, model);
@@ -88,7 +97,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const draw = createVfxRenderer({ THREE, scene, materials });
   const volumeDraw = volumes.length ? createVolumeRenderer({ THREE, scene }) : null;
   const size = new THREE.Vector2();
-  let depth = null, width = 0, height = 0;
+  let depth = null, sceneColor = null, width = 0, height = 0;
   return {
     asset, sim, player,
     // dt in seconds; 0 redraws without advancing. A paused player ignores it.
@@ -99,6 +108,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         draw.setSize(width, height);
         volumeDraw?.setSize(width, height);
         depth?.setSize(width, height);
+        sceneColor?.setSize(width, height);
       }
       // Hold the effect while a volume worker is starting or far behind, so particles and gas stay together.
       if (!volumes.some(v => v.behind > .15)) {
@@ -111,7 +121,13 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
       if (!player.playing) player.bake(4);
       sim.drainEvents(); // linked emitters already reacted; keep the queue empty
       camera.updateMatrixWorld();
-      draw.sync(player.view, camera, player.time);
+      // A volume needs depth on its first visible draw, not only the next frame.
+      if (volumeDraw && !depth) {
+        depth = createSceneDepth({ THREE, renderer, width, height });
+        draw.setDepthTexture(depth.texture);
+        volumeDraw.setDepthTexture(depth.texture);
+      }
+      draw.sync(materialView(player.view, sim, player.time), camera, player.time);
       volumeDraw?.sync(volumes, camera);
       if (draw.stats().needsDepth || volumeDraw?.stats().visible) {
         depth ??= createSceneDepth({ THREE, renderer, width, height });
@@ -119,12 +135,22 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         volumeDraw?.setDepthTexture(depth.texture);
         depth.render(scene, camera, [draw.root]);
       }
+      if (draw.stats().needsSceneColor) {
+        sceneColor ??= createSceneColor({ THREE, renderer, width, height });
+        sceneColor.render(scene, camera, [draw.root, ...(volumeDraw?.objects?.() ?? [])]);
+        draw.setSceneColor(sceneColor.texture);
+      } else if (sceneColor) {
+        draw.setSceneColor(null);
+        sceneColor.dispose();
+        sceneColor = null;
+      }
     },
     stats: () => ({ ...sim.stats(), ...draw.stats() }),
     dispose() {
       draw.dispose();
       volumeDraw?.dispose();
       depth?.dispose();
+      sceneColor?.dispose();
       for (const v of volumes) v.dispose();
       for (const t of textures.values()) t?.dispose();
       player.dispose();

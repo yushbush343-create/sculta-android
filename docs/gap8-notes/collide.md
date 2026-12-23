@@ -71,3 +71,28 @@ read the frame time at 5 000 particles.
 ## Reuse decision
 `sculpt-spatial.mjs` was not reused: it keys cells by string and stores Sets, too slow to rebuild each step. `three-mesh-bvh` is not used because this module must run
 without three.js. Swept sphere/triangle tests, the hierarchy and the counting-sort grid are standard published techniques, independently implemented; no third-party code copied.
+
+## Follow-up at 5add26e (Gap 8 collision audit)
+- Phase 14: local-emitter and whole-effect moves now retain the first pre-move
+  particle positions as swept collision origins, rather than teleporting both
+  current and previous coordinates through a thin collider. A newly spawned
+  particle keeps its own origin. Repeated transform edits, collision kill and
+  reset are covered. This closes the specific local-emitter movement gap; the
+  physical-device visual/performance gate remains unverified.
+- Phase 15: precomputed per-triangle AABBs narrow the cached BVH candidate list
+  for each actual rebound sweep while preserving the conservative gathered cube.
+  On the 20,000-triangle flat grid with 25,000 resting particles, deterministic
+  triangle checks fell from 245,976 to 225,804 (8.2% fewer), with identical
+  Float32 positions and velocities after 25 alternating paired steps.
+  Loaded shared Node 24.24.0 machine median 325 -> 310 ms, p95 1,424 -> 1,381 ms
+  (concurrent agents/tests; timing is noisy, not a device benchmark). This
+  does **not** meet a 60 fps or 30 fps frame budget. Phase 15 remains BLOCKED
+  for sustained physical-device performance and dense-mesh scalability.
+- Red: `node --test --test-name-pattern='moving a local emitter sweeps' tests/gap8-collide-moving.test.mjs`
+  failed because carry position was -1 instead of >=.049; green after fix.
+- Red: `node --test --test-name-pattern='static mesh contact pruning' tests/gap8-collide-moving.test.mjs`
+  rejected the original 245,976 checks; green with the 235,000 bound and unchanged resting positions.
+- Reuse: existing Sculta BVH and fixed timestep pools, internal AABB pruning;
+  independent implementation, no external source copied or new dependencies.
+- Green combined regression: `node --test tests/gap8-collide*.test.mjs tests/gap8-sim*.test.mjs`:
+  122 passed, 0 failed, 0 skipped, Node 24.24.0 with coordinator-prepared Three.js.

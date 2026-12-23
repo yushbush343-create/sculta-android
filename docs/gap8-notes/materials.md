@@ -2,7 +2,7 @@
 
 | Phase | Status | Files |
 |---|---|---|
-| G8.18 materials, flipbooks, importer | IN PROGRESS: the shader is checked in software WebGL2; material graph integration is missing | `vfx-materials.mjs`, `vfx-assets.mjs`, `tests/gap8-materials.test.mjs`, `tests/gap8-materials-assets.test.mjs` |
+| G8.18 materials, flipbooks, importer | IN PROGRESS: the shader is checked in software WebGL2; material graph outputs implemented; full editor and device integration require separate verification | `vfx-materials.mjs`, `vfx-assets.mjs`, `tests/gap8-materials.test.mjs`, `tests/gap8-materials-assets.test.mjs` |
 | Reuse audit | Done as far as public pages allow | `sources.md` |
 
 Command: `node --test tests/gap8-materials*.test.mjs`
@@ -32,10 +32,15 @@ Independently implemented. The noise follows the hash and lattice method of Scul
 
 ## Missing
 
-- Material graph integration: effect graphs cannot drive a material's dissolve, scroll or colour; only its own lifetime curves do.
+- **Graph animation update:** emitter graphs now have six typed material sinks under Output: tint and alpha multiply the lifetime colours, dissolve adds a clamped amount, UV offset adds XY to the existing scroll, distortion multiplies the configured strength, and extra emission adds a bounded amount. Values can be driven by time, exposed parameters, gradients, curves or procedural noise. Particle-local attributes, particle random and Delay nodes are rejected for this emitter-wide stage. A disabled sink leaves the base material unchanged. Material outputs are evaluated by `plan.material(time, dt)` without advancing particles or feedback. Multiple writes resolve in the graph's scheduled order. The renderer needs its own uniforms per emitter so materials shared by several emitters do not share graph output.
+- Tests: `node --test tests/gap8-materials*.test.mjs tests/gap8-graph*.test.mjs` — 44 passed; no failures or skips (Node 24.24). This covers graph validation, serialization, independent plans, exposed parameter updates, neutral reset, clamped shader parameter preparation and CPU material evaluation. Per-particle graph uniforms are not implemented; lifetime curves remain available for per-particle effects. A material must be selected on the emitter for these sinks to affect rendering. Existing round trail cross-section sampling fixes its U coordinate. Shader/browser and host-view integration are independently verified by the renderer/runtime owners.
 - Screen distortion is not drawn: the renderer has no scene-colour texture, so `resolveDistortion` falls back to bending the picture and says why. Nothing has run on a phone.
 - The default browser decoder (`createImageBitmap` and a canvas) is untested. A canvas loses colour under fully clear pixels, so glowing premultiplied art needs another decoder.
 - PNG checksums are not verified; the decoder is left to catch that damage.
 - Sheet pixels are not saved with an effect. The host has to store them and pass them as `sheets`.
 - Atlas files with frames of different sizes (TexturePacker, Aseprite) are not read. Only even grids are.
 - Lifetime curves reach the shader as 64 steps, so a sharper jump is softened.
+
+## Integrated follow-up (supersedes the screen and sheet-storage gaps above)
+
+The live renderer now captures scene color only when a screen-distortion material needs it. Capture is bounded to 1024 pixels on the long edge, excludes particle and volume objects, restores renderer state, and falls back to sprite distortion if no scene target is available. Chromium actual colors: zero-strength identity, 120.32 mean red-channel change when bending a striped background, 125.08 change when animated, no feedback. Live material graph tint and alpha measured [62,32,19] at 0.25s and [186,95,58] at 0.75s; seeking back exactly reproduced the first sample. Original sprite records are now persisted with the editor effect/library and carried through the package. Physical GPU and device importer remain unverified.

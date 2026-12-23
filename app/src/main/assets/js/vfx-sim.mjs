@@ -152,8 +152,15 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
       const a = e.world, b = e.world = compose(root, e.local);
       if (!tick) e.last = b.t;
       if (e.def.space !== 'local' || !e.pool.count) continue;
+      // Start a collision sweep at the positions before the first relocation in this tick.
+      // Subsequent relocations retain that origin; new births set their own origin in spawn().
+      const sweepCarry = collide && e.def.collision.enabled;
+      if (sweepCarry && !e.carried) {
+        e.pool.previous.set(e.pool.position.subarray(0, e.pool.count * 3));
+        e.carried = true;
+      }
       const r = mul(b.m, [a.m[0], a.m[3], a.m[6], a.m[1], a.m[4], a.m[7], a.m[2], a.m[5], a.m[8]]);
-      for (const [column, shift] of [[e.pool.position, 1], [e.pool.previous, 1], [e.pool.velocity, 0]]) for (let i = 0; i < e.pool.count * 3; i += 3) {
+      for (const [column, shift] of (sweepCarry ? [[e.pool.position, 1], [e.pool.velocity, 0]] : [[e.pool.position, 1], [e.pool.previous, 1], [e.pool.velocity, 0]])) for (let i = 0; i < e.pool.count * 3; i += 3) {
         const q = turn(r, column[i] - a.t[0] * shift, column[i + 1] - a.t[1] * shift, column[i + 2] - a.t[2] * shift);
         for (let k = 0; k < 3; k++) column[i + k] = q[k] + b.t[k] * shift;
       }
@@ -177,6 +184,8 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
       pool.age[i] = 0; pool.life[i] = between(init.lifetime, rand); pool.size[i] = between(init.size, rand);
       pool.rotation[i] = between(init.rotation, rand); pool.spin[i] = between(init.spin, rand); pool.id[i] = e.count.id++;
       e.plan?.init?.(pool, i, rand);
+      // A particle born after a carry starts at its own (possibly graph-adjusted) position.
+      if (e.carried) pool.previous.set(pool.position.subarray(i * 3, i * 3 + 3), i * 3);
       note(e, 'birth', pool.position.subarray(i * 3, i * 3 + 3));
     }
     return fit;
@@ -215,12 +224,13 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
         if (pool.count < n) continue;
       }
       const a = i * 3;
-      q[a] = p[a]; q[a + 1] = p[a + 1]; q[a + 2] = p[a + 2];
+      if (!e.carried) { q[a] = p[a]; q[a + 1] = p[a + 1]; q[a + 2] = p[a + 2]; }
       p[a] += v[a] * dt; p[a + 1] += v[a + 1] * dt; p[a + 2] += v[a + 2] * dt;
       rotation[i] += spin[i] * dt;
       if (!(Math.abs(p[a]) + Math.abs(p[a + 1]) + Math.abs(p[a + 2]) < WORLD_LIMIT)) e.rawKill(i); // runaway or NaN
     }
     if (collide && def.collision.enabled) collide(pool, def, dt, e.collided, time);
+    e.carried = false;
     if (plan?.events?.length) {
       for (const ev of plan.events) {
         push({ ...ev, emitter: def.id });
@@ -261,13 +271,13 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     tick = s.tick; eventsDropped = s.eventsDropped; pending = s.pending.slice();
     emitters.forEach((e, k) => {
       const from = s.emitters[k];
-      e.rand.restore(from.rand); e.plan?.restore?.(from.plan); e.count = { ...from.count }; e.pool.count = from.n; e.last = e.world.t;
+      e.rand.restore(from.rand); e.plan?.restore?.(from.plan); e.count = { ...from.count }; e.carried = false; e.pool.count = from.n; e.last = e.world.t;
       COLUMNS.forEach(([key], c) => e.pool[key].set(from.columns[c]));
     });
   }
   function rewind() {
     tick = 0; tainted = false; pending = []; eventsDropped = 0;
-    for (const e of emitters) { e.pool.clear(); e.plan?.reset?.(); e.rand.restore(e.seed); e.count = { id: 0, rate: 0, distance: 0, spawned: 0, dropped: 0 }; e.last = e.world.t; }
+    for (const e of emitters) { e.pool.clear(); e.carried = false; e.plan?.reset?.(); e.rand.restore(e.seed); e.count = { id: 0, rate: 0, distance: 0, spawned: 0, dropped: 0 }; e.last = e.world.t; }
   }
   const alive = () => { if (disposed) throw new Error('This simulation is disposed.'); };
   rewind();

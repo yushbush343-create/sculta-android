@@ -5,6 +5,7 @@ import { normalizeAsset, sampleCurve, sampleGradient } from './vfx-contract.mjs'
 import { createTimelinePlayer, normalizeTimeline, sampleTrack } from './vfx-timeline.mjs';
 import { createSimulation } from './vfx-sim.mjs';
 import { simOptions } from './vfx-runtime.mjs';
+import { inspectImage, SHEET_LIMITS, FRAME_ORDERS } from './vfx-assets.mjs';
 import { normalizeMaterial } from './vfx-materials.mjs';
 import { normalizeVolume } from './vfx-volume.mjs';
 import { robloxFlipbookLayoutName } from './volume-solver.mjs';
@@ -13,21 +14,56 @@ const FORMAT = 'sculta-vfx', FORMAT_VERSION = 1, FILE_LIMIT = 25 * 1024 * 1024;
 const checksum = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
 const checked = input => { const a = normalizeAsset(input); return { ...a, timeline: normalizeTimeline(a.timeline, a) }; };
 
-export function packVfx(input) {
-  const asset = checked(input);
-  const bytes = new TextEncoder().encode(JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, checksum: checksum(JSON.stringify(asset)), asset }));
+// Original encoded sprite sheets travel with an effect, without allocating decoded pixel buffers.
+function packageSheets(asset, records) {
+  if (!Array.isArray(records)) throw new TypeError('Invalid sprite sheet records.');
+  const required = new Set(asset.materials.filter(m => m.texture?.type === 'sheet').map(m => m.texture.sheet)), found = new Set();
+  const out = [];
+  for (const record of records) {
+    const o = record?.options, id = o?.id;
+    if (!required.has(id)) continue; // unrelated project textures do not travel
+    if (found.has(id)) throw new TypeError('Duplicate sprite sheet: ' + id);
+    found.add(id);
+    const match = typeof record.data === 'string' && record.data.length <= FILE_LIMIT && /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(record.data);
+    try {
+      if (!match) throw new Error();
+      const raw = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0)), image = inspectImage(raw);
+      const whole = v => Number.isInteger(v) && v >= 1 && v <= 64;
+      if (raw.length > SHEET_LIMITS.bytes || image.format !== match[1] || image.animated || image.width > SHEET_LIMITS.side || image.height > SHEET_LIMITS.side ||
+        !whole(o.cols) || !whole(o.rows) || image.width % o.cols || image.height % o.rows ||
+        !Number.isInteger(o.frames) || o.frames < 1 || o.frames > Math.min(256, o.cols * o.rows) ||
+        !Object.hasOwn(FRAME_ORDERS, o.order) || !['linear', 'srgb'].includes(o.colorSpace) ||
+        !['alpha','additive','premultiplied'].includes(o.blend) || !['straight','premultiplied'].includes(o.alpha) ||
+        (o.alpha === 'premultiplied' && o.blend !== 'premultiplied') || !Number.isFinite(o.fps) || o.fps < 0 || o.fps > 240) throw new Error();
+      for (const m of asset.materials.filter(m => m.texture?.sheet === id)) {
+        if (m.flipbook && (m.flipbook.cols !== o.cols || m.flipbook.rows !== o.rows || m.flipbook.frames > o.frames)) throw new Error();
+        if ((m.texture.premultiplied === true) !== (o.alpha === 'premultiplied')) throw new Error();
+      }
+    } catch { throw new TypeError('Invalid sprite sheet or material grid: ' + id); }
+    out.push(record);
+  }
+  for (const id of required) if (!found.has(id)) throw new TypeError('Missing sprite sheet: ' + id);
+  return out;
+}
+export function packVfx(input, records) {
+  const asset = checked(input), version = records === undefined ? FORMAT_VERSION : 2;
+  const content = version === 1 ? asset : { asset, sheetRecords: packageSheets(asset, records) };
+  const bytes = new TextEncoder().encode(JSON.stringify({ format: FORMAT, version, checksum: checksum(JSON.stringify(content)), ...(version === 1 ? { asset } : content) }));
   if (bytes.length > FILE_LIMIT) throw new RangeError('This effect is too large to save (25 MiB limit).');
   return bytes;
 }
-export function unpackVfx(bytes) {
+export function unpackVfxPackage(bytes) {
   if (bytes.length > FILE_LIMIT) throw new RangeError('This effect file is too large (25 MiB limit).');
   let file;
   try { file = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new TypeError('This effect file is damaged or not a Sculta effect.'); }
   if (file?.format !== FORMAT) throw new TypeError('This is not a Sculta effect file.');
-  if (file.version !== FORMAT_VERSION) throw new RangeError('This effect was made by a newer Sculta.');
-  if (checksum(JSON.stringify(file.asset) ?? '') !== file.checksum) throw new TypeError('This effect file is damaged.');
-  return checked(file.asset);
+  if (![FORMAT_VERSION, 2].includes(file.version)) throw new RangeError('This effect was made by a newer Sculta.');
+  const content = file.version === 1 ? file.asset : { asset: file.asset, sheetRecords: file.sheetRecords };
+  if (checksum(JSON.stringify(content) ?? '') !== file.checksum) throw new TypeError('This effect file is damaged.');
+  const asset = checked(file.asset);
+  return { asset, sheetRecords: file.version === 1 ? [] : packageSheets(asset, file.sheetRecords) };
 }
+export function unpackVfx(bytes) { return unpackVfxPackage(bytes).asset; }
 
 const STUD = .28; // metres, the scale r15-editor.mjs uses
 const studs = m => m / STUD, degrees = r => r * 180 / Math.PI;
@@ -392,7 +428,7 @@ function Effect.new(parent, origin)
 	end
 
 	function handle:stop()
-		run += 1
+		run = run + 1
 		show(false)
 		for _, e in ipairs(EMITTERS) do
 			inst[e.inst].Enabled = false
@@ -417,7 +453,7 @@ function Effect.new(parent, origin)
 						local t = os.clock() - start
 						while e.bursts[nextBurst] and e.bursts[nextBurst][1] <= t do
 							emitter:Emit(e.bursts[nextBurst][2])
-							nextBurst += 1
+							nextBurst = nextBurst + 1
 						end
 						if t >= e.active then
 							emitter.Enabled = false
@@ -427,7 +463,7 @@ function Effect.new(parent, origin)
 					if alive() then
 						while e.bursts[nextBurst] do
 							emitter:Emit(e.bursts[nextBurst][2])
-							nextBurst += 1
+							nextBurst = nextBurst + 1
 						end
 					end
 					if not e.loop then
@@ -446,7 +482,7 @@ function Effect.new(parent, origin)
 					local t = math.min(os.clock() - start, DURATION)
 					while TRIGGERS[nextTrigger] and TRIGGERS[nextTrigger][1] <= t do
 						emit(TRIGGERS[nextTrigger][2], TRIGGERS[nextTrigger][3])
-						nextTrigger += 1
+						nextTrigger = nextTrigger + 1
 					end
 					for index, values in pairs(RATES) do
 						inst[EMITTERS[index].inst].Rate = values[math.floor(t / DURATION * (#values - 1)) + 1]

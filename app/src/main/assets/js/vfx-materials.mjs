@@ -87,7 +87,7 @@ const cellRect = (f, i) => [(i % f.cols) / f.cols, (f.rows - 1 - Math.floor(i / 
 const fract = v => v - Math.floor(v);
 
 // time is in seconds; rand is the particle's own fixed number 0..1. The shader below does the same per pixel.
-export function evaluateMaterial(def, age01, time = 0, rand = 0) {
+export function evaluateMaterial(def, age01, time = 0, rand = 0, driver = null) {
   const m = NORMAL.has(def) ? def : normalizeMaterial(def), age = clamp01(age01), f = m.flipbook;
   let frame = 0, next = 0, frameMix = 0;
   if (f?.mode === 'random') frame = next = Math.min(f.frames - 1, Math.floor(clamp01(rand) * f.frames));
@@ -99,16 +99,17 @@ export function evaluateMaterial(def, age01, time = 0, rand = 0) {
     next = (f.mode === 'life' ? Math.min(k + 1, total - 1) : k + 1) % f.frames;
     frameMix = f.blend ? p - k : 0;
   }
+  const d = driverValues(driver);
   return {
     uvRect: f ? cellRect(f, frame) : [0, 0, 1, 1],
     uvNext: f ? cellRect(f, next) : [0, 0, 1, 1],
     frame, frameMix,
-    uvScroll: m.uv.scroll.map((s, i) => fract(m.uv.offset[i] + s * time)),
-    tint: sampleGradient(m.over.color, age).map((c, i) => c * m.tint[i]),
-    alpha: m.alpha * sampleCurve(m.over.alpha, age),
-    dissolve: sampleCurve(m.over.dissolve, age),
-    distortion: m.distortion.strength * sampleCurve(m.over.distortion, age),
-    emissive: sampleCurve(m.over.emissive, age)
+    uvScroll: m.uv.scroll.map((s, i) => fract(m.uv.offset[i] + s * time + d.offset[i])),
+    tint: sampleGradient(m.over.color, age).map((c, i) => c * m.tint[i] * d.tint[i]),
+    alpha: m.alpha * sampleCurve(m.over.alpha, age) * d.tint[3],
+    dissolve: clamp01(sampleCurve(m.over.dissolve, age) + d.effects[0]),
+    distortion: clamp01(m.distortion.strength * sampleCurve(m.over.distortion, age) * d.effects[1]),
+    emissive: Math.min(20, sampleCurve(m.over.emissive, age) + d.effects[2])
   };
 }
 
@@ -199,6 +200,22 @@ function lifeTable(m) {
   return { data, width: LIFE_WIDTH, height: 3 };
 }
 
+// The graph drives emitter-local multipliers/additions, leaving lifetime curves and source textures intact.
+const bounded = (v, fallback, lo, hi) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+function driverValues(d) {
+  return {
+    tint: [0, 1, 2].map(i => bounded(d?.tint?.[i], 1, 0, 16)).concat(bounded(d?.alpha, 1, 0, 1)),
+    effects: [bounded(d?.dissolve, 0, 0, 1), bounded(d?.distortion, 1, 0, 16), bounded(d?.emissive, 0, 0, 20), 0],
+    offset: [0, 1].map(i => bounded(d?.uvOffset?.[i], 0, -1e6, 1e6))
+  };
+}
+export function applyMaterialDriver(uniforms, driver) {
+  const d = driverValues(driver);
+  uniforms.vfxDriverTint.value = d.tint;
+  uniforms.vfxDriverEffects.value = d.effects;
+  uniforms.vfxDriverOffset.value = d.offset;
+}
+
 const wraps = m => m.uv.scroll.some(Boolean) || m.uv.offset.some(Boolean) || m.uv.scale.some(s => s !== 1);
 // vfxMap and vfxLife hold plain data here; createMaterialTextures swaps in real textures. The renderer updates vfxTime.
 export function materialUniforms(def) {
@@ -207,6 +224,10 @@ export function materialUniforms(def) {
     vfxMap: u(null),
     vfxLife: u(lifeTable(m)),
     vfxTime: u(0),
+    uSceneColorEnabled: u(false),
+    vfxDriverTint: u([1, 1, 1, 1]),
+    vfxDriverEffects: u([0, 1, 0, 0]),
+    vfxDriverOffset: u([0, 0]),
     vfxGrid: u([f?.cols ?? 1, f?.rows ?? 1, f?.frames ?? 1, f?.cycles ?? 1]),
     vfxPlay: u([f ? FLIPBOOK_MODES.indexOf(f.mode) : 2, f?.fps ?? 0, f?.randomStart ? 1 : 0, f?.blend ? 1 : 0]),
     vfxUv: u([...m.uv.scale, ...m.uv.offset]),
@@ -222,8 +243,14 @@ export function materialUniforms(def) {
 // Alpha and additive blending get straight colour. Premultiplied blending gets colour already times alpha.
 export const VFX_MATERIAL_GLSL = `
 uniform sampler2D vfxMap;
+#ifdef VFX_SCREEN_DISTORTION
+uniform bool uSceneColorEnabled;
+#endif
 uniform highp sampler2D vfxLife;
 uniform highp float vfxTime;
+uniform vec4 vfxDriverTint;
+uniform vec4 vfxDriverEffects;
+uniform highp vec2 vfxDriverOffset;
 uniform vec4 vfxGrid;
 uniform vec4 vfxPlay;
 uniform vec4 vfxUv;
@@ -252,7 +279,7 @@ float vfxNoise(highp vec2 p) {
   return mix(mix(vfxHash(k), vfxHash(k + vec2(1, 0)), t.x), mix(vfxHash(k + vec2(0, 1)), vfxHash(k + 1.), t.x), t.y);
 }
 vec2 vfxBend(vec2 uv, float age, float rand) {
-  float strength = vfxRow(age, 1).y;
+  float strength = clamp(vfxRow(age, 1).y * vfxDriverEffects.y, 0., 1.);
   if (strength <= 0.) return vec2(0);
   highp vec2 p = uv * vfxDistort.x + rand * 37. + vec2(0, mod(vfxTime * vfxDistort.y, 1024.));
   return (vec2(vfxNoise(p), vfxNoise(p + 19.7)) - .5) * strength;
@@ -267,15 +294,20 @@ vec4 vfxCell(float frame, vec2 uv, vec2 dx, vec2 dy) {
 vec4 vfxMaterial(vec2 uv, float age, float rand) {
   age = clamp(age, 0., 1.);
   vec4 life = vfxRow(age, 0), extra = vfxRow(age, 1);
-  highp vec2 st = uv * vfxUv.xy + fract(vfxUv.zw + vfxScroll * vfxTime);
-#ifndef VFX_SCREEN_DISTORTION
+  life *= vfxDriverTint;
+  extra.x = clamp(extra.x + vfxDriverEffects.x, 0., 1.);
+  extra.z = min(20., extra.z + vfxDriverEffects.z);
+  highp vec2 st = uv * vfxUv.xy + fract(vfxUv.zw + vfxScroll * vfxTime + vfxDriverOffset);
+#ifdef VFX_SCREEN_DISTORTION
+  if (!uSceneColorEnabled) st += vfxBend(uv, age, rand);
+#else
   st += vfxBend(uv, age, rand);
 #endif
 #ifdef VFX_ACROSS
   st.x = .6; // a line through a round sprite: hot core, soft edges, no fade towards the ends of the strip
 #endif
   vec2 dx = dFdx(st), dy = dFdy(st);
-  st = vfxFlags.x > .5 ? fract(st) : clamp(st, 0., 1.);
+  st = (vfxFlags.x > .5 || any(notEqual(vfxDriverOffset, vec2(0.)))) ? fract(st) : clamp(st, 0., 1.);
   float frames = vfxGrid.z, k = 0., next = 0., between = 0.;
   if (vfxPlay.x > 1.5) k = next = min(floor(rand * frames), frames - 1.);
   else {
@@ -336,5 +368,5 @@ export function createMaterialTextures(THREE, def, sheets = {}) {
   uniforms.vfxMap.value = map;
   uniforms.vfxLife.value = life;
   // across: on a trail, ribbon or beam, define VFX_ACROSS to draw this round sprite as a line.
-  return { uniforms, across: ['glow', 'spark'].includes(m.texture.type) && !f && !wraps(m), dispose() { map.dispose(); life.dispose(); } };
+  return { uniforms, screenDistortion: m.distortion.mode === 'screen', across: ['glow', 'spark'].includes(m.texture.type) && !f && !wraps(m), dispose() { map.dispose(); life.dispose(); } };
 }

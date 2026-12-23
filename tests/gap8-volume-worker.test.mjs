@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVolume } from '../app/src/main/assets/js/vfx-volume.mjs';
+import { createVolume, dispatchVolumeEvents } from '../app/src/main/assets/js/vfx-volume.mjs';
 import { packVolume } from '../app/src/main/assets/js/vfx-volume-render.mjs';
 import { createVolumeHost } from '../app/src/main/assets/js/vfx-volume-worker.mjs';
 import { createWorkerVolume } from '../app/src/main/assets/js/vfx-volume-client.mjs';
@@ -70,4 +70,25 @@ test('G8.22: without a working worker the volume carries on in this thread', () 
 
 test('dispose ends the worker', () => {
   const { w, v } = make({}); v.dispose(); assert.equal(w.terminated, true); assert.throws(() => v.step(TICK), /disposed/);
+});
+
+test('G8.23: dispatcher sweeps every emitter pool once, not only the first pool', () => {
+  const { w, v } = make({ kind: 'explosion', shock: { radius: 4, duration: .5, push: 10 } }), c = v.source;
+  const makePool = () => ({ count: 1, position: new Float32Array([c[0] + 2, c[1], c[2]]), velocity: new Float32Array(3) });
+  const a = makePool(), b = makePool(), sim = { emitters: [{ pool: a }, { pool: b }], trigger() {} };
+  for (let i = 0; i < 25; i++) {
+    v.step(TICK); w.flush(); dispatchVolumeEvents(v, sim); dispatchVolumeEvents(v, sim);
+  }
+  assert.ok(a.velocity[0] > 0);
+  assert.equal(a.velocity[0], b.velocity[0]);
+  assert.equal(a.velocity[0], 5, 'a shock reaches this particle just once');
+});
+
+test('G8.23: replies received between frames do not lose swept shock intervals', () => {
+  const { w, v } = make({ kind: 'explosion', shock: { radius: 4, duration: .5, push: 10 } }), c = v.source;
+  const pool = { count: 1, position: new Float32Array([c[0] + 1, c[1], c[2]]), velocity: new Float32Array(3) };
+  for (let i = 0; i < 20; i++) { v.step(TICK); w.flush(); }
+  assert.equal(v.shocks.length, 0, 'the front already expired');
+  dispatchVolumeEvents(v, { emitters: [{ pool }], trigger() {} });
+  assert.equal(pool.velocity[0], 7.5);
 });

@@ -4,9 +4,9 @@ Status: **IN PROGRESS. Everything that can run on this machine passes; the Roblo
 
 | Part | State | Evidence |
 |---|---|---|
-| `.sculta` effect package | VERIFIED | all 20 presets round trip byte for byte; damage is detected. Not reachable from the panel yet |
+| `.sculta` effect package | VERIFIED | all 20 legacy presets round trip byte for byte; package v2 adds referenced original sprite records, with integrity and header checks |
 | Flipbook baking | VERIFIED in headless Chromium (software WebGL2) | 11 sources baked, 8 of the sheets looked at; PNG decoded by the browser and by Pillow |
-| Mapping, Luau script, report | VERIFIED as text in Node | **Luau syntax unchecked: no Luau parser or compiler on this machine** |
+| Mapping, Luau script, report | VERIFIED as text in Node | 20 actual generated scripts parsed by LuaTeX Lua parser; official Luau compiler and Roblox runtime remain untested |
 | Export ZIP | VERIFIED | 3 ZIPs from the browser opened with Python, CRCs correct |
 | Studio import | BLOCKED | steps below |
 | Bake time and memory on a phone | BLOCKED | 5 to 37 s per sheet here on a software GPU; says nothing about a phone |
@@ -50,8 +50,15 @@ One line of `gap8-production-roblox.test.mjs` changed: its flipbook test used a 
 - A flipbook is one flat picture from the front. Sub-pixel sparks almost vanish in 128 px cells; the report then says to keep them as particles.
 - `volume:` pictures stop at the volume's box, as in the preview: the fireball's shock ring is cut square.
 - Ground fog and clouds bake to 64 nearly equal pictures (3.2 per second); only the first 20 s of longer effects are baked.
-- Imported sprite sheets are not stored in the effect, so the person uploads their own file.
+- Package v2 embeds original sprite records. Roblox ZIP includes imported textures when decoded sheets are passed; nondivisible flipbook grids need reauthoring. Imported pictures are resized by cell-preserving nearest sampling, not filtered or antialiased. Premultiplied art is converted to straight alpha (color below zero alpha cannot be recovered).
 - When a flipbook restarts, a one-frame gap or overlap is possible.
 
 ## Reuse
 `streamPNG` (surface-stream), `bundle` (surface-roblox), `createRuntime`, `generateTexture`, `createTimelinePlayer`. The rest is independently written; no third-party code copied.
+
+## Package v2 and imported sprite regression
+
+- `packVfx(asset, sheetRecords)` stores normalized asset and only its referenced original sprite-sheet records. V1 `packVfx(asset)` remains byte-compatible; `unpackVfxPackage(bytes)` reads either version and returns `{asset, sheetRecords}`. `unpackVfx(bytes)` continues returning only the asset. V2 refuses missing or duplicate files, invalid encoded image headers, malformed grids and inconsistent material settings; the checksum covers asset and sprite records. Decoding and checking actual pixels before replacing editor state remains the responsibility of the host. Legacy v1 has no embedded sheets and cannot restore those textures automatically.
+- `bakeRobloxPackage({..., sheets, sheetRecords})` embeds the editable effect and rasterizes supplied imported images to Roblox-size square PNGs. The same decoded sheets are available in baked previews. A flipbook grid must divide 1024 in both dimensions; incompatible sheets are reported missing instead of exporting a false-compatible image.
+- Tests: `node --test tests/gap8-roblox-sheet-package.test.mjs tests/gap8-production-roblox.test.mjs tests/gap8-roblox-bake.test.mjs`: 26 passed, zero failures/skips. A distinct-color imported 2x2 fixture verified all four output cells at 1024px.
+- Generated all 20 preset scripts and validated their **actual unmodified** syntax using LuaTeX's Lua parser (`luatex --luaonly check.lua script.lua`, checker: `assert(loadfile(arg[1]))`). Generated script now uses ordinary Lua assignment in place of Luau compound assignment. This is not official Luau compilation, property validation, or Studio execution; those remain open.

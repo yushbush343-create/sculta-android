@@ -2,11 +2,13 @@
 // `storage` is injected and only needs getItem/setItem (localStorage in the app). Nothing here touches the DOM or network.
 import { normalizeAsset, VFX_SCHEMA, rng, sampleCurve, sampleGradient } from './vfx-contract.mjs';
 import { VFX_PRESETS } from './vfx-presets.mjs';
+import { inspectImage, SHEET_LIMITS, FRAME_ORDERS } from './vfx-assets.mjs';
+import { MATERIAL_LIMITS } from './vfx-materials.mjs';
 
 export const LIBRARY_KEY = 'sculta.vfx.library';
 export const LIBRARY_VERSION = 1;
 export const PACKAGE_SCHEMA = 'sculta.vfx-package';
-export const PACKAGE_VERSION = 1;
+export const PACKAGE_VERSION = 2;
 const LIBRARY_SCHEMA = 'sculta.vfx-library';
 const MAX_EFFECTS = 128, KEEP_REVISIONS = 5, MAX_PACKAGE = 16 * 1024 * 1024;
 const PNG = /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/;
@@ -14,6 +16,39 @@ const PNG = /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/;
 const issue = (code, message, path = '') => ({ code, path, message });
 const texturesOf = asset => [...new Set(asset.materials.filter(m => m.texture?.type === 'sheet').map(m => String(m.texture.sheet)))];
 const byId = list => new Map(list.map(p => [p.id, p]));
+
+// The original file and import settings are one dependency. Do not re-encode an
+// imported sheet; frame order, premultiplication and colour profile may matter.
+function checkedSheet(record) {
+  const o = record?.options, data = record?.data;
+  const match = typeof data === 'string' && data.length <= MAX_PACKAGE &&
+    /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
+  const whole = n => Number.isInteger(n) && n > 0 && n <= MATERIAL_LIMITS.grid;
+  if (!match || !o || typeof o.id !== 'string' || !/^[A-Za-z0-9_.-]{1,48}$/.test(o.id) ||
+      !whole(o.cols) || !whole(o.rows) || !Number.isInteger(o.frames) || o.frames < 1 || o.frames > Math.min(MATERIAL_LIMITS.frames, o.cols * o.rows) ||
+      !Object.hasOwn(FRAME_ORDERS, o.order) || !['srgb','linear'].includes(o.colorSpace) ||
+      !['straight','premultiplied'].includes(o.alpha) || !['alpha','additive','premultiplied'].includes(o.blend) ||
+      (o.alpha === 'premultiplied' && o.blend !== 'premultiplied') || !Number.isFinite(o.fps) || o.fps < 0 || o.fps > 240)
+    throw new RangeError('Invalid sprite sheet record.');
+  let head;
+  try { head = inspectImage(Uint8Array.from(atob(match[2]), c => c.charCodeAt(0))); } catch (e) { throw new RangeError('Invalid sprite sheet: ' + e.message); }
+  if (head.format !== match[1] || head.animated || !head.width || !head.height ||
+      Math.max(head.width, head.height) > SHEET_LIMITS.side || head.width % o.cols || head.height % o.rows)
+    throw new RangeError('Invalid sprite sheet dimensions or format.');
+  return structuredClone(record);
+}
+function dependencies(asset, list, required = false) {
+  if (!Array.isArray(list)) throw new RangeError('Invalid sprite sheet list.');
+  const needed = texturesOf(asset), results = [], ids = new Set();
+  for (const raw of list) {
+    if (!needed.includes(raw?.options?.id)) continue;
+    const r = checkedSheet(raw), id = r.options.id;
+    if (ids.has(id)) throw new RangeError('Duplicate sprite sheet: ' + id);
+    ids.add(id); results.push(r);
+  }
+  if (required) for (const id of needed) if (!ids.has(id)) throw new RangeError('Missing sprite sheet: ' + id);
+  return results;
+}
 
 // An effect is storable when it normalizes and its emitters only use materials it carries.
 function checked(input) {
@@ -46,9 +81,9 @@ function parseLibrary(raw) {
       const asset = checked(row.asset), revision = Number.isInteger(row.revision) && row.revision > 0 ? row.revision : 1;
       if (state.effects.has(asset.id)) throw new RangeError(`Effect id ${asset.id} is stored twice.`);
       const history = (Array.isArray(row.history) ? row.history : []).filter(h => {
-        try { checked(h.asset); return Number.isInteger(h.revision) && h.revision < revision; } catch { return false; }
+        try { const a = checked(h.asset); dependencies(a, h.sheets ?? []); return Number.isInteger(h.revision) && h.revision < revision; } catch { return false; }
       });
-      state.effects.set(asset.id, { revision, asset, history });
+      state.effects.set(asset.id, { revision, asset, history, sheets: dependencies(asset, row.sheets ?? []) });
     } catch (e) {
       state.unreadable.push(row);
       state.diagnostics.push(issue('effect-invalid', e.message, `effects[${i}]`));
@@ -86,12 +121,12 @@ export function createVfxLibrary({ storage, presets = VFX_PRESETS } = {}) {
   const userOnly = id => { if (builtin.has(id)) throw new Error(`${id} is a built-in effect. Save a copy under another id.`); };
   const summary = (state, asset) => ({ id: asset.id, name: asset.name, tags: [...new Set(asset.tags.map(t => t.toLowerCase()))],
     source: builtin.has(asset.id) ? 'builtin' : 'user', revision: state.effects.get(asset.id)?.revision ?? 1, favourite: state.favourites.has(asset.id) });
-  function put(state, asset) {
+  function put(state, asset, sheets = []) {
     userOnly(asset.id);
     const old = state.effects.get(asset.id);
-    if (old && JSON.stringify(old.asset) === JSON.stringify(asset)) return summary(state, asset);
-    state.effects.set(asset.id, { revision: (old?.revision ?? 0) + 1, asset,
-      history: old ? [{ revision: old.revision, asset: old.asset }, ...old.history].slice(0, KEEP_REVISIONS) : [] });
+    if (old && JSON.stringify(old.asset) === JSON.stringify(asset) && JSON.stringify(old.sheets) === JSON.stringify(sheets)) return summary(state, asset);
+    state.effects.set(asset.id, { revision: (old?.revision ?? 0) + 1, asset, sheets,
+      history: old ? [{ revision: old.revision, asset: old.asset, sheets: old.sheets }, ...old.history].slice(0, KEEP_REVISIONS) : [] });
     return summary(state, asset);
   }
 
@@ -109,9 +144,10 @@ export function createVfxLibrary({ storage, presets = VFX_PRESETS } = {}) {
     },
     tags: () => [...new Set(library.search().flatMap(e => e.tags))].sort(),
     get: id => structuredClone(assetOf(read(), id)),
-    save(input) {
+    sheetRecords: id => { const state = read(); assetOf(state, id); return structuredClone(state.effects.get(id)?.sheets ?? []); },
+    save(input, options = {}) {
       const asset = checked(input);
-      return change(state => put(state, asset));
+      return change(state => put(state, asset, dependencies(asset, options.sheets ?? state.effects.get(asset.id)?.sheets ?? [], Object.hasOwn(options, 'sheets'))));
     },
     remove(id) {
       userOnly(id);
@@ -136,7 +172,7 @@ export function createVfxLibrary({ storage, presets = VFX_PRESETS } = {}) {
       return change(state => {
         const old = state.effects.get(id)?.history.find(h => h.revision === revision);
         if (!old) throw new RangeError(`Revision ${revision} of ${id} is not stored.`);
-        return put(state, checked(old.asset));
+        return put(state, checked(old.asset), old.sheets ?? []);
       });
     },
     thumbnail: id => vfxThumbnail(assetOf(read(), id)),
@@ -144,10 +180,11 @@ export function createVfxLibrary({ storage, presets = VFX_PRESETS } = {}) {
     // textures: {id: PNG data URL} for materials that use an imported sprite sheet (texture {type: 'sheet', sheet: id}). Everything else already travels inside the effect.
     exportPackage(ids, { textures = {} } = {}) {
       const state = read(), effects = ids.map(id => assetOf(state, id));
-      const needed = [...new Set(effects.flatMap(texturesOf))];
+      const entries = effects.map(asset => ({ effect: asset.id, sheets: state.effects.get(asset.id)?.sheets ?? [] }));
+      const needed = [...new Set(effects.flatMap((asset, i) => texturesOf(asset).filter(id => !entries[i].sheets.some(r => r.options.id === id))))];
       for (const id of needed) if (!Object.hasOwn(textures, id) || !PNG.test(textures[id])) throw new Error(`Texture ${id} is missing or is not a PNG.`);
       const text = JSON.stringify({ schema: PACKAGE_SCHEMA, version: PACKAGE_VERSION, effects,
-        dependencies: { textures: needed.map(id => ({ id, data: textures[id] })) } });
+        dependencies: { textures: needed.map(id => ({ id, data: textures[id] })), sheets: entries.filter(e => e.sheets.length) } });
       if (text.length > MAX_PACKAGE) throw new RangeError('This package is larger than 16 MiB. Export fewer effects.');
       return { text, name: `${ids.length === 1 ? ids[0] : 'effects'}.sculta-vfx.json` };
     },
@@ -171,25 +208,39 @@ export function createVfxLibrary({ storage, presets = VFX_PRESETS } = {}) {
         if (typeof t?.id === 'string' && typeof t.data === 'string' && PNG.test(t.data)) carried.set(t.id, t.data);
         else out.diagnostics.push(issue('texture-invalid', 'Textures must be PNG images stored in the package.', `dependencies.textures[${i}]`));
       });
+      const packedSheets = new Map();
+      for (const row of Array.isArray(pkg.dependencies?.sheets) ? pkg.dependencies.sheets : []) {
+        try {
+          if (typeof row?.effect !== 'string' || !Array.isArray(row.sheets) || packedSheets.has(row.effect)) throw new RangeError('Invalid sheet bundle.');
+          packedSheets.set(row.effect, row.sheets.map(checkedSheet));
+        } catch(e) { out.diagnostics.push(issue('texture-invalid', e.message, 'dependencies.sheets')); }
+      }
       const ready = [];
       pkg.effects.forEach((row, i) => {
         const path = `effects[${i}]`;
         try {
-          const asset = checked(row), missing = texturesOf(asset).filter(t => !carried.has(t) && !hasTexture(t));
+          const asset = checked(row), sheets = dependencies(asset, packedSheets.get(asset.id) ?? []);
+          for (const id of texturesOf(asset)) {
+            if (!carried.has(id) || sheets.some(r => r.options.id === id)) continue;
+            const m = asset.materials.find(m => m.texture?.sheet === id), f = m?.flipbook ?? {};
+            const legacy = { data: carried.get(id), options: { id, name: id, cols: f.cols ?? 1, rows: f.rows ?? 1, frames: f.frames ?? 1, fps: f.fps ?? 24, colorSpace: 'srgb', blend: m?.blend ?? 'alpha', alpha: m?.texture?.premultiplied ? 'premultiplied' : 'straight', order: 'row', licence: '' } };
+            try { sheets.push(checkedSheet(legacy)); } catch { /* historical package API returned these separately; keep compatibility */ }
+          }
+          const missing = texturesOf(asset).filter(t => !sheets.some(r => r.options.id === t) && !carried.has(t) && !hasTexture(t));
           if (missing.length) out.diagnostics.push(issue('dependency-missing', `${asset.name} needs missing textures: ${missing.join(', ')}.`, path));
-          else ready.push({ asset, path });
+          else ready.push({ asset, path, sheets });
         } catch (e) { out.diagnostics.push(issue('effect-invalid', e.message, path)); }
       });
       if (!ready.length) return out;
       change(state => {
         const taken = id => builtin.has(id) || state.effects.has(id);
-        for (const { asset, path } of ready) {
+        for (const { asset, path, sheets } of ready) {
           const from = asset.id;
           if (taken(from) && onConflict === 'skip') { out.diagnostics.push(issue('effect-skipped', `${from} is already in the library.`, path)); continue; }
           if (taken(from) && (onConflict !== 'replace' || builtin.has(from))) {
             for (let n = 2; taken(asset.id); n++) asset.id = from.slice(0, 47 - String(n).length) + '-' + n;
           }
-          put(state, asset);
+          put(state, asset, sheets);
           out.imported.push({ from, id: asset.id });
           for (const t of texturesOf(asset)) if (carried.has(t)) out.textures[t] = carried.get(t);
         }

@@ -37,6 +37,7 @@ function probe(gl) {
 
 // Names the first feature that needs the CPU, or returns null. asset must be normalized.
 export function unsupportedFeature(asset) {
+  if (asset.volumes.some(v => v.enabled !== false && v.kind === 'explosion' && (v.shock?.push ?? 8) > 0)) return 'Explosion shock coupling runs on the CPU.';
   for (const e of asset.emitters) {
     const why = e.graph ? 'a particle graph' : e.collision.enabled ? 'collision' : e.interaction.enabled ? 'particle interaction' : e.links.length ? 'linked emitters'
       : e.forces.some(f => f.type === 'field') ? 'a vector field' : ['surface', 'mesh'].includes(e.shape.type) && (e.shape.points.length || e.shape.follow) ? 'a shape made of triangles' : '';
@@ -129,6 +130,8 @@ export function createBackend(input, { gl, createSimulation, preferred = 'auto',
     emitters: asset.emitters.map((_, k) => ({
       get def() { return sim().emitters[k].def; }, get pool() { return sim().emitters[k].pool; }, get gpu() { return sim().emitters[k].gpu ?? null; },
       get origin() { return sim().emitters[k].origin; },
+      get plan() { return sim().emitters[k].plan ?? null; },
+      setSurface: (...t) => sim().emitters[k].setSurface?.(...t),
       setTransform: (...t) => sim().emitters[k].setTransform(...t)
     })),
     step: dt => sim().step(dt),
@@ -136,6 +139,8 @@ export function createBackend(input, { gl, createSimulation, preferred = 'auto',
     reset() { sim().reset(); offset = 0; },
     setTransform: (...t) => sim().setTransform(...t),
     trigger: (...t) => sim().trigger(...t),
+    fire: (...t) => sim().fire?.(...t),
+    setParameter: (...t) => sim().setParameter?.(...t) ?? 0,
     drainEvents: () => sim().drainEvents(),
     stats: () => ({ ...sim().stats(), kind, reason }),
     dispose() { unlisten(); active.dispose(); }

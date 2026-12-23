@@ -116,16 +116,21 @@ export function createQualityGovernor({ budgetMs = 12, start = 'medium', window 
 
 // Frame clock that stands still while the page is hidden or the user paused. target is the document.
 export function createLifecycle(target, { onPause = () => {}, onResume = () => {} } = {}) {
-  let hidden = target.visibilityState === 'hidden', user = false, last = null, was = hidden;
+  const nativeTarget = target.defaultView;
+  let hidden = target.visibilityState === 'hidden', nativePaused = nativeTarget?.scultaNativePaused === true, user = false, last = null, was = hidden || nativePaused;
   const update = () => {
-    const paused = hidden || user;
+    const paused = hidden || nativePaused || user;
     if (paused === was) return;
     was = paused;
     last = null;
     (paused ? onPause : onResume)();
   };
   const changed = () => { hidden = target.visibilityState === 'hidden'; update(); };
+  const nativePause = () => { nativePaused = true; update(); };
+  const nativeResume = () => { nativePaused = false; update(); };
   target.addEventListener('visibilitychange', changed);
+  nativeTarget?.addEventListener('sculta-native-pause', nativePause);
+  nativeTarget?.addEventListener('sculta-native-resume', nativeResume);
   return {
     get paused() { return was; },
     pause() { user = true; update(); },
@@ -137,32 +142,67 @@ export function createLifecycle(target, { onPause = () => {}, onResume = () => {
       last = now;
       return dt;
     },
-    dispose() { target.removeEventListener('visibilitychange', changed); }
+    resetClock() { last = null; },
+    dispose() {
+      target.removeEventListener('visibilitychange', changed);
+      nativeTarget?.removeEventListener('sculta-native-pause', nativePause);
+      nativeTarget?.removeEventListener('sculta-native-resume', nativeResume);
+    }
   };
 }
 
-// What the frame loop calls: dt = begin(rafTime), then simulate and draw, then end(). It pauses in the background and
-// lowers the profile when frames are slow. Script time misses GPU work, so a long gap between frames counts instead.
-// shortcut: a 30 Hz screen (battery saver) reads as slow and ends at Low; read the refresh rate if that matters.
-export function createPacer(target, { start = 'medium', auto = true, budgetMs = 12, slowMs = 25, now = () => performance.now(), onProfile = () => {}, onPause, onResume } = {}) {
+// Zero follows the display. Explicit caps reduce VFX updates, not viewport drawing or physics substeps.
+export function normalizeFrameCap(value = 0) {
+  if (![0, 30, 60].includes(value)) throw new RangeError('Invalid preview frame cap.');
+  return value;
+}
+
+// Call shouldFrame(rafTime) on every RAF, then begin/end only for selected frames.
+// Uncapped callers can continue to use begin/end directly.
+export function createPacer(target, { start = 'medium', auto = true, frameCap = 0, budgetMs = 12, slowMs = 25, now = () => performance.now(), onProfile = () => {}, onPause, onResume } = {}) {
   const governor = createQualityGovernor({ budgetMs, start });
-  let began = null, gap = 0, skip = 0;
-  const life = createLifecycle(target, { onPause: () => { began = null; onPause?.(); }, onResume });
+  let began = null, gap = 0, skip = 0, cap = normalizeFrameCap(frameCap);
+  let deadline = null, lastRaf = null, rafGap = null;
+  const clear = () => { began = null; deadline = lastRaf = rafGap = null; gap = 0; };
+  const life = createLifecycle(target, { onPause: () => { clear(); onPause?.(); }, onResume });
+  function resetClock() { clear(); life.resetClock(); }
   return {
     auto,
     get profile() { return governor.profile; },
     get paused() { return life.paused; },
+    get frameCap() { return cap; },
+    set frameCap(value) {
+      const next = normalizeFrameCap(value);
+      if (next !== cap) { cap = next; resetClock(); }
+    },
+    resetClock,
+    shouldFrame(time) {
+      if (life.paused) return false;
+      rafGap = lastRaf === null ? 0 : Math.max(0, time - lastRaf);
+      lastRaf = time;
+      if (!cap) return true;
+      const interval = 1000 / cap;
+      if (deadline !== null && time + .01 < deadline) return false;
+      // Advance the absolute deadline instead of scheduling relative to the last RAF.
+      // This avoids drift on 90Hz displays and after skipped or late frames.
+      deadline = deadline === null ? time + interval
+        : deadline + Math.max(1, Math.floor((time + .01 - deadline) / interval) + 1) * interval;
+      return true;
+    },
     begin(time) {
       const dt = life.advance(time), t = now();
-      gap = began === null || life.paused ? 0 : t - began;
+      const elapsed = began === null || life.paused ? 0 : t - began;
+      gap = rafGap ?? elapsed;
+      rafGap = null;
       began = life.paused ? null : t;
       return dt;
     },
     end() {
       if (began === null) return;
       if (skip > 0) { skip--; return; }
-      const next = this.auto ? governor.record(gap > slowMs ? gap : now() - began) : null;
-      if (next) { skip = 5; onProfile(next); } // rebuilding the effect makes the next frames slow
+      const threshold = cap ? Math.max(slowMs, 1.5 * 1000 / cap) : slowMs;
+      const next = this.auto ? governor.record(gap > threshold ? gap : now() - began) : null;
+      if (next) { skip = 5; onProfile(next); }
     },
     set(value) { governor.set(value); skip = 5; },
     stats: () => governor.stats(),
@@ -175,11 +215,11 @@ const STORED = 'sculta.vfx.quality';
 export function readQuality(storage) {
   try {
     const q = JSON.parse(storage.getItem(STORED));
-    return { profile: normalizeProfile(q.profile), auto: q.auto !== false };
-  } catch { return { profile: PROFILES.medium, auto: true }; }
+    return { profile: normalizeProfile(q.profile), auto: q.auto !== false, frameCap: [30, 60].includes(q.frameCap) ? q.frameCap : 0 };
+  } catch { return { profile: PROFILES.medium, auto: true, frameCap: 0 }; }
 }
-export function writeQuality(storage, { profile, auto }) {
-  const value = { profile: normalizeProfile(profile), auto: Boolean(auto) };
+export function writeQuality(storage, { profile, auto, frameCap = 0 }) {
+  const value = { profile: normalizeProfile(profile), auto: Boolean(auto), frameCap: normalizeFrameCap(frameCap) };
   try { storage.setItem(STORED, JSON.stringify(value)); } catch { /* storage full or blocked: the choice lasts until the app closes */ }
   return value;
 }

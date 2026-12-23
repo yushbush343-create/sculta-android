@@ -605,7 +605,17 @@ public final class MainActivity extends Activity {
         if (webView != null) {
             // Some WebViews do not forward a pointer cancel when their host
             // activity pauses. Release unfinished sculpt edits in the editor.
-            webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-pause'))", null);
+            webView.evaluateJavascript("window.scultaNativePaused=true;window.dispatchEvent(new Event('sculta-native-pause'))", null);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            // Do not pause global WebView timers: file chooser callbacks, the MCP
+            // bridge, media and unrelated editor work have their own lifecycles.
+            webView.evaluateJavascript("window.scultaNativePaused=false;window.dispatchEvent(new Event('sculta-native-resume'))", null);
         }
     }
 

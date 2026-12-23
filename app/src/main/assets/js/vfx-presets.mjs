@@ -119,22 +119,22 @@ const EFFECTS = [
       gate('fork', 220, [[.06, .2], [.56, .7]]), gate('branch', 220, [[.1, .16], [.6, .74], [.97, 1.08]])] },
     emitters: [
       { id: 'arc', name: 'Main arc', seed: 501, max: 30, duration: 1.2, transform: at(-1, 1, 0), shape: { type: 'point', angle: .16, direction: [1, 0, 0] },
-        spawn: { rate: 260 }, init: { lifetime: [.1, .1], speed: [20, 20], size: [.035, .035], color: [.3, .55, 1] },
+        spawn: { rate: 260 }, init: { lifetime: [.1, .1], speed: [20, 20], size: [.05, .05], color: [.45, .73, 1] },
         over: { alpha: [[0, 1], [1, 1]] }, render: { mode: 'beam', material: 'bolt', blend: 'additive', emissive: 20 } },
       { id: 'halo', name: 'Second strand', seed: 502, max: 30, duration: 1.2, transform: at(-1, 1, 0), shape: { type: 'point', angle: .16, direction: [1, 0, 0] },
-        spawn: { rate: 260 }, init: { lifetime: [.1, .1], speed: [20, 20], size: [.11, .11], color: [.01, .07, 1], alpha: .6 },
+        spawn: { rate: 260 }, init: { lifetime: [.1, .1], speed: [20, 20], size: [.14, .14], color: [.025, .12, 1], alpha: .7 },
         over: { alpha: [[0, 1], [1, 1]] }, render: { mode: 'beam', material: 'bolt', blend: 'additive', emissive: 3 } },
       { id: 'fork', name: 'Upper fork', max: 20, duration: 1.2, transform: at(-.35, 1, 0), shape: { type: 'point', angle: .3, direction: [.8, .7, .3] },
-        spawn: { rate: 220 }, init: { lifetime: [.07, .07], speed: [13, 13], size: [.07, .07], color: [.06, .2, 1] },
+        spawn: { rate: 220 }, init: { lifetime: [.07, .07], speed: [13, 13], size: [.085, .085], color: [.12, .32, 1] },
         over: { alpha: [[0, 1], [1, .2]] }, render: { mode: 'beam', material: 'bolt', blend: 'additive', emissive: 14 } },
       { id: 'branch', name: 'Lower branch', max: 20, duration: 1.2, transform: at(.1, 1, 0), shape: { type: 'point', angle: .35, direction: [.6, -.9, .2] },
-        spawn: { rate: 220 }, links: [{ on: 'death', emitter: 'spatter', count: 1 }], init: { lifetime: [.06, .06], speed: [14, 14], size: [.06, .06], color: [.08, .25, 1] },
+        spawn: { rate: 220 }, links: [{ on: 'death', emitter: 'spatter', count: 1 }], init: { lifetime: [.06, .06], speed: [14, 14], size: [.075, .075], color: [.15, .35, 1] },
         over: { alpha: [[0, 1], [1, .3]] }, render: { mode: 'ribbon', material: 'bolt', blend: 'additive', emissive: 14 } },
       { id: 'flash', name: 'Terminal glow', max: 8, duration: 1.2, transform: at(1, 1, 0), spawn: { rate: 0, bursts: [0, .5, .93].map(time => ({ time, count: 2 })) },
         shape: { type: 'point' }, init: { lifetime: [.12, .2], speed: [0, 0], size: [.6, .9], color: [.05, .2, 1], alpha: .6 }, over: { size: [[0, 1], [1, .3]] },
         render: { material: 'glow', blend: 'additive', emissive: 5, soft: .2 } },
       { id: 'spatter', name: 'Blue spatter', max: 150, duration: 1.2, shape: { type: 'sphere', radius: .02 }, spawn: { rate: 0 },
-        init: { lifetime: [.25, .6], speed: [1, 3], size: [.03, .045], color: [.15, .4, 1] }, forces: [fall],
+        init: { lifetime: [.25, .6], speed: [1, 3], size: [.045, .065], color: [.2, .55, 1] }, forces: [fall],
         render: { material: 'spark', blend: 'additive', emissive: 8, stretch: 1 } }
     ] },
 
@@ -142,12 +142,12 @@ const EFFECTS = [
     materials: [streak('spark'), soft('ember')],
     emitters: [
       { id: 'grind', name: 'Grinder sparks', max: 420, duration: 2, transform: at(0, 1, 0), shape: { type: 'cone', radius: .02, angle: .35, direction: [1, .5, 0] },
-        spawn: { rate: 220, bursts: [{ time: .6, count: 60 }, { time: 1.3, count: 40 }] }, init: { lifetime: [.5, 1.4], speed: [4, 9], size: [.03, .055] },
+        spawn: { rate: 220, bursts: [{ time: .6, count: 60 }, { time: 1.3, count: 40 }] }, init: { lifetime: [.5, 1.4], speed: [4, 9], size: [.045, .07] },
         forces: [fall, drag(.4)], collision: { enabled: true, restitution: .45, friction: .2, radius: .01 },
         over: { color: [[0, 1.6, .9, .3], [.25, 1.4, .4, .05], [1, .7, .06, .005]], alpha: [[0, 1], [.7, 1], [1, 0]] },
-        links: [{ on: 'death', emitter: 'embers', count: 1 }], render: { material: 'spark', blend: 'additive', emissive: 8, stretch: 1.2 } },
+        links: [{ on: 'death', emitter: 'embers', count: 1 }], render: { material: 'spark', blend: 'additive', emissive: 9, stretch: 1.5 } },
       { id: 'embers', name: 'Dying embers', max: 1000, duration: 2, shape: { type: 'point' }, spawn: { rate: 0 },
-        init: { lifetime: [1, 2.4], speed: [.05, .3], size: [.025, .045], color: [1, .16, .015] }, forces: [lift(.6), turb(.7, 1.8), drag(1.4)],
+        init: { lifetime: [1, 2.4], speed: [.05, .3], size: [.035, .06], color: [1, .24, .025] }, forces: [lift(.6), turb(.7, 1.8), drag(1.4)],
         over: { alpha: [[0, 1], [.3, .4], [.5, .9], [1, 0]] }, render: { material: 'ember', blend: 'additive', emissive: 4 } }
     ] },
 
@@ -155,26 +155,26 @@ const EFFECTS = [
     materials: [streak('streak'), book('ripple', 4, 2, { type: 'ring' }), soft('drop')],
     emitters: [
       { id: 'drops', name: 'Falling drops', max: 900, duration: 4, transform: at(0, 7, 0), shape: { type: 'box', extent: [6, .2, 6], direction: [.08, -1, 0], angle: .02 },
-        spawn: { rate: 750 }, init: { lifetime: [1.1, 1.2], speed: [8, 10], size: [.035, .05], color: [.5, .75, 1], alpha: .9 }, forces: [fall],
+        spawn: { rate: 750 }, init: { lifetime: [1.1, 1.2], speed: [8, 10], size: [.045, .065], color: [.65, .83, 1], alpha: .95 }, forces: [fall],
         over: { alpha: [[0, 1], [1, 1]] }, collision: { enabled: true, response: 'kill', radius: .01 },
-        links: [{ on: 'collide', emitter: 'ripples', count: 1 }, { on: 'collide', emitter: 'crown', count: 2 }], render: { material: 'streak', stretch: 2.2, emissive: 2 } },
+        links: [{ on: 'collide', emitter: 'ripples', count: 1 }, { on: 'collide', emitter: 'crown', count: 2 }], render: { material: 'streak', stretch: 2, emissive: 2.5 } },
       { id: 'ripples', name: 'Ripples', max: 340, duration: 4, shape: { type: 'point' }, spawn: { rate: 0 },
-        init: { lifetime: [.3, .45], speed: [0, 0], size: [.14, .22], color: [.6, .8, 1], alpha: .8 }, over: { size: [[0, .2], [1, 2.4]], alpha: pop },
+        init: { lifetime: [.3, .45], speed: [0, 0], size: [.19, .28], color: [.7, .85, 1], alpha: .9 }, over: { size: [[0, .2], [1, 2.4]], alpha: pop },
         render: { material: 'ripple', soft: .02 } },
       { id: 'crown', name: 'Splash crown', max: 560, duration: 4, shape: { type: 'cone', radius: .01, angle: .8 }, spawn: { rate: 0 },
-        init: { lifetime: [.12, .26], speed: [1, 1.8], size: [.025, .045], color: [.7, .88, 1], alpha: .9 }, forces: [fall], render: { material: 'drop', stretch: .8, emissive: 2 } }
+        init: { lifetime: [.12, .26], speed: [1, 1.8], size: [.04, .06], color: [.75, .9, 1], alpha: .95 }, forces: [fall], render: { material: 'drop', stretch: .8, emissive: 2 } }
     ] },
 
   { id: 'snow', name: 'Snow', tags: ['weather', 'winter', 'environment'], duration: 10, colliders: ground,
-    materials: [soft('flake', { alpha: .85 }), book('crystal', 2, 2, { type: 'smoke', scale: 8, seed: 81 }, { mode: 'random' })],
+    materials: [soft('flake', { alpha: 1 }), book('crystal', 2, 2, { type: 'smoke', scale: 8, seed: 81 }, { mode: 'random' })],
     emitters: [
       { id: 'near', name: 'Near flakes', max: 650, duration: 10, transform: at(0, 2.8, 0), shape: { type: 'box', extent: [4, 2.6, 4], direction: [0, -1, 0], angle: .3 },
-        spawn: { rate: 90 }, init: { lifetime: [4, 7], speed: [.5, .9], size: [.09, .15], rotation: [-3.14, 3.14], spin: [-1.2, 1.2], color: [.95, .97, 1], alpha: .9 },
+        spawn: { rate: 90 }, init: { lifetime: [4, 7], speed: [.5, .9], size: [.12, .18], rotation: [-3.14, 3.14], spin: [-1.2, 1.2], color: [.95, .97, 1], alpha: .9 },
         forces: [noise(.9, .7), wind(.2, -.6, .1)], over: { alpha: [[0, 0], [.1, 1], [.85, 1], [1, 0]] },
-        collision: { enabled: true, response: 'stick', radius: .02 }, render: { material: 'crystal', lit: true, sort: true } },
+        collision: { enabled: true, response: 'stick', radius: .02 }, render: { material: 'crystal', emissive: 1.3, sort: true } },
       { id: 'far', name: 'Far drift', max: 1100, duration: 10, transform: at(0, 3.4, 0), shape: { type: 'box', extent: [8, 3.2, 8], direction: [.1, -1, 0], angle: .15 },
-        spawn: { rate: 150 }, init: { lifetime: [4.5, 7], speed: [.4, .7], size: [.05, .085], color: [.75, .87, 1], alpha: .85 },
-        forces: [wind(.35, -.5, .15), turb(.3, .3)], collision: { enabled: true, response: 'kill', radius: .01 }, over: { alpha: fade }, render: { material: 'flake', emissive: 1 } }
+        spawn: { rate: 150 }, init: { lifetime: [4.5, 7], speed: [.4, .7], size: [.065, .10], color: [.82, .92, 1], alpha: .92 },
+        forces: [wind(.35, -.5, .15), turb(.3, .3)], collision: { enabled: true, response: 'kill', radius: .01 }, over: { alpha: fade }, render: { material: 'flake', emissive: 1.2 } }
     ] },
 
   { id: 'dust-impact', name: 'Dust impact', tags: ['dust', 'impact', 'ground', 'one-shot'], duration: 2.5, loop: false, colliders: ground,
@@ -361,8 +361,39 @@ const EFFECTS = [
     ] }
 ];
 
+// The primary emitter has an authored graph, not a decorative node board. Its
+// age-dependent opacity modulation is applied before the native alpha-over-life
+// curve. Keep the latter so native Roblox approximations retain the basic fade even
+// when the graph itself cannot be represented by ParticleEmitter properties.
+function primaryGraph(emitter, parameterId) {
+  const value = emitter.init.alpha ?? 1;
+  const authored = emitter.over?.alpha;
+  const points = authored?.some(p => p[1] !== authored[0][1])
+    ? authored.map(([age, opacity]) => [age, .8 + .2 * opacity])
+    : [[0, .85], [.15, 1], [.8, 1], [1, .9]];
+  const node = (id, type, x, y, params = {}) => ({ id, type, x, y, params });
+  const edge = (a, p, b, q) => ({ from: [a, p], to: [b, q] });
+  return {
+    version: 1, subgraphs: {}, nodes: [
+      node('particle', 'particle', 0, 0),
+      node('lifecycle', 'curve', 240, 0, { points }),
+      node('primaryOpacity', 'parameter', 0, 340, { name: parameterId, type: 'float', value, min: 0, max: 1 }),
+      node('opacity', 'math', 480, 160, { op: 'multiply' }),
+      node('applyAlpha', 'setAlpha', 720, 160, { stage: 'update', mode: 'set' })
+    ], edges: [
+      edge('particle', 'age01', 'lifecycle', 't'),
+      edge('lifecycle', 'out', 'opacity', 'a'),
+      edge('primaryOpacity', 'out', 'opacity', 'b'),
+      edge('opacity', 'out', 'applyAlpha', 'value')
+    ]
+  };
+}
+
+const opacityId = effect => effect.id + '-opacity';
+
 export const VFX_PRESETS = Object.freeze(EFFECTS.map(e => normalizeAsset({ version: 1, ...e,
-  emitters: e.emitters.map((m, i) => ({ seed: 101 + i * 37, ...m })) })));
+  parameters: [{ id: opacityId(e), name: 'Primary emitter opacity', type: 'float', value: e.emitters[0].init.alpha ?? 1, min: 0, max: 1 }],
+  emitters: e.emitters.map((m, i) => ({ seed: 101 + i * 37, ...m, ...(i === 0 ? { graph: primaryGraph(m, opacityId(e)) } : {}) })) })));
 export function getPreset(id) {
   const found = VFX_PRESETS.find(p => p.id === id);
   if (!found) throw new RangeError(`No built-in effect called ${id}.`);

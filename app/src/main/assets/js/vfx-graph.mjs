@@ -201,9 +201,10 @@ function schedule(flat, report) {
     }
     for (const id of left) report(flat.get(id).gid, flat.get(id).id, 'cycle', 'This node feeds itself. Put a Delay node in the loop.');
   }
-  for (const n of flat.values()) if (n.type === 'spawn') {
+  for (const n of flat.values()) if (n.type === 'spawn' || RUNTIME[n.type].material) {
     for (const id of upstream(flat, [n.path])) if (RUNTIME[flat.get(id).type].particle) {
-      report(n.gid, n.id, 'particle-in-spawn', 'Spawn runs before particles exist, so it cannot use particle, random or delay nodes.');
+      if (n.type === 'spawn') report(n.gid, n.id, 'particle-in-spawn', 'Spawn runs before particles exist, so it cannot use particle, random or delay nodes.');
+      else report(n.gid, n.id, 'particle-in-material', 'Material outputs run per emitter, so they cannot use particle, random or delay nodes.');
     }
   }
   return order;
@@ -258,7 +259,7 @@ function build({ flat, order }) {
   const calls = ids => order.filter(id => ids.has(id)).flatMap(id => [...nodes.get(id).before, nodes.get(id)]);
   const isSink = id => RUNTIME[flat.get(id).type].sink, isDelay = id => RUNTIME[flat.get(id).type].delayed;
   const makeStage = wanted => {
-    const roots = [...flat.keys()].filter(id => isSink(id) && (flat.get(id).type === 'spawn' ? 'spawn' : nodes.get(id).params.stage) === wanted);
+    const roots = [...flat.keys()].filter(id => isSink(id) && (flat.get(id).type === 'spawn' ? 'spawn' : RUNTIME[flat.get(id).type].material ? 'material' : nodes.get(id).params.stage) === wanted);
     if (!roots.length) return null;
     const used = upstream(flat, roots), delays = order.filter(id => used.has(id) && isDelay(id));
     // Reads and maths first, then writes, then feedback: every read sees the particle as the step began.
@@ -270,7 +271,7 @@ function build({ flat, order }) {
   const all = new Set(order.filter(id => !isSink(id)));
   return Object.freeze({
     size, slots, constants, parameters, names,
-    init: makeStage('init'), update: makeStage('update'), spawn: makeStage('spawn'),
+    init: makeStage('init'), update: makeStage('update'), spawn: makeStage('spawn'), material: makeStage('material'),
     everything: calls(all).filter(n => n.run !== null),
     initial: order.filter(isDelay).map(id => [nodes.get(id).slot, nodes.get(id).params.initial]),
     watch: [...all].map(id => [id, Object.entries(flat.get(id).ports.outputs).map(([port, spec], k) => [port, spec.type, nodes.get(id).at + 3 * k])])
@@ -363,6 +364,13 @@ export function compileGraph(graph, params = {}, { seed = 0 } = {}) {
       Object.assign(c, { time, dt, stage: 'spawn', spawn: { rate: 0, count: 0 } });
       runStage(program.spawn);
       return c.spawn;
+    }),
+    // Read-only, deterministic emitter material values; does not advance particle feedback or send events.
+    material: program.material && ((time, dt) => {
+      const previous = { time: c.time, dt: c.dt, stage: c.stage, material: c.material };
+      Object.assign(c, { time, dt, stage: 'material', material: {} });
+      try { runStage(program.material); return c.material; }
+      finally { Object.assign(c, previous); }
     }),
     trigger(name, time) { if (program.names.has(name)) triggers.set(name, time); },
     setParameter(name, value) {

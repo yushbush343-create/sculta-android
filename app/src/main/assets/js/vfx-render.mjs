@@ -6,6 +6,7 @@ import { BLEND_MODES, sampleCurve, sampleGradient } from './vfx-contract.mjs';
 import { STRIDE, STRIP_STRIDE, MAX_STRIP_POINTS, sortAscending, sortBackToFront, multiply, frustumPlanes, sphereVisible,
   createTrailHistory, stripIndices, writeStrip } from './vfx-render-geometry.mjs';
 import { VERTEX, FRAGMENT } from './vfx-render-shaders.mjs';
+import { applyMaterialDriver } from './vfx-materials.mjs';
 
 // A fixed number 0..1 per particle.
 const randomOf = id => (id * .6180339887) % 1;
@@ -16,7 +17,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
   scene.add(root);
   const entries = new Map();
   const light = { direction: [.408, .816, .408], color: [.9, .9, .9], ambient: [.25, .25, .25] };
-  let resolution = null, disposed = false, totals = {};
+  let resolution = null, sceneColor = null, disposed = false, totals = {};
   // Scratch shared by all emitters; it only grows.
   let S = null;
   const scratch = n => {
@@ -56,11 +57,15 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     buffer.setUsage(THREE.DynamicDrawUsage);
     const solid = r.mode === 'mesh', uniforms = { ...look?.uniforms };
     for (const [name, value] of Object.entries({ uStretch: 0, uPixel: 0, uDepth: null, uResolution: [1, 1],
-      uNearFar: [.1, 1000], uOrtho: false, uSoft: 0, uEmissive: 0, uLightDir: light.direction, uLightColor: light.color, uAmbient: light.ambient })) uniforms[name] = { value };
+      uSceneColor: null, uSceneColorEnabled: false, uNearFar: [.1, 1000], uOrtho: false, uSoft: 0, uEmissive: 0, uLightDir: light.direction, uLightColor: light.color, uAmbient: light.ambient })) uniforms[name] = { value };
     // The material's own blend mode may differ; the emitter decides, so the chunk must return that kind of colour.
-    if (look) uniforms.vfxFlags = { value: [...look.uniforms.vfxFlags.value.slice(0, 3), r.blend === 'premultiplied' ? 1 : 0] };
+    if (look) {
+      uniforms.vfxFlags = { value: [...look.uniforms.vfxFlags.value.slice(0, 3), r.blend === 'premultiplied' ? 1 : 0] };
+      for (const name of ['vfxDriverTint', 'vfxDriverEffects', 'vfxDriverOffset'])
+        if (look.uniforms[name]) uniforms[name] = { value: [...look.uniforms[name].value] };
+    }
     const material = new THREE.ShaderMaterial({
-      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }), ...(strip && look?.across && { VFX_ACROSS: 1 }) },
+      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }), ...(strip && look?.across && { VFX_ACROSS: 1 }), ...(look?.screenDistortion && { VFX_SCREEN_DISTORTION: 1 }) },
       uniforms, vertexShader: VERTEX, fragmentShader: look ? materials.glsl + FRAGMENT : FRAGMENT, transparent: true, depthTest: true,
       // Closed meshes need their own depth to look solid; everything else must not hide what is behind it.
       depthWrite: solid && r.blend === 'alpha', side: solid && r.mesh !== 'quad' ? THREE.FrontSide : THREE.DoubleSide, forceSinglePass: true,
@@ -168,7 +173,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
           if (count < 2 || !(alpha > 0)) return;
           for (let j = 0; j < count; j++) {
             s.u[j] = j / (count - 1); s.age[j] = age; s.width[j] = size * (1 - s.u[j]);
-            s.color[j * 4] = red; s.color[j * 4 + 1] = green; s.color[j * 4 + 2] = blue; s.color[j * 4 + 3] = alpha * fade;
+            s.color[j * 4] = red; s.color[j * 4 + 1] = green; s.color[j * 4 + 2] = blue; s.color[j * 4 + 3] = alpha * fade * Math.pow(1 - s.u[j], .25);
             thin(j);
             grow(s.points[j * 3], s.points[j * 3 + 1], s.points[j * 3 + 2], s.width[j] / 2);
           }
@@ -224,6 +229,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       totals.triangles += strips * (points - 1) * 2;
     }
     const u = entry.material.uniforms, soft = resolution && depthTexture ? r.soft : 0;
+    entry.soft = r.soft;
     u.uStretch.value = r.stretch; u.uPixel.value = pixel; u.uEmissive.value = r.emissive;
     u.uDepth.value = soft ? depthTexture : null; u.uSoft.value = soft; u.uResolution.value = resolution ?? [1, 1];
     u.uNearFar.value = [camera.near, camera.far]; u.uOrtho.value = camera.isOrthographicCamera === true;
@@ -231,9 +237,10 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     mesh.visible = true;
     totals.instances += n; totals.drawCalls++;
     if (r.soft > 0) totals.needsDepth = true;
+    if (entry.look?.screenDistortion) { totals.needsSceneColor = true; u.uSceneColor.value = sceneColor; u.uSceneColorEnabled.value = !!(sceneColor && resolution); }
   }
 
-  const zero = () => ({ emitters: 0, particles: 0, instances: 0, drawCalls: 0, triangles: 0, culled: 0, droppedTrails: 0, needsDepth: false });
+  const zero = () => ({ emitters: 0, particles: 0, instances: 0, drawCalls: 0, triangles: 0, culled: 0, droppedTrails: 0, needsDepth: false, needsSceneColor: false });
   totals = zero();
 
   return {
@@ -257,7 +264,10 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
           entries.set(def.id, entry = build(def, pool, look));
         }
         totals.emitters++;
-        if (look) look.uniforms.vfxTime.value = time;
+        if (look) {
+          look.uniforms.vfxTime.value = time;
+          if (entry.material.uniforms.vfxDriverTint) applyMaterialDriver(entry.material.uniforms, emitter.materialDriver);
+        }
         draw(entry, emitter, camera, view, sim.time ?? time);
       }
       for (const [id, entry] of entries) if (!used.has(id)) { release(entry); entries.delete(id); }
@@ -267,7 +277,21 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       if (!(w > 0 && h > 0 && Number.isFinite(w + h))) throw new RangeError('Invalid render size.');
       resolution = [w, h];
     },
-    setDepthTexture(texture) { depthTexture = texture; },
+    setDepthTexture(texture) {
+      depthTexture = texture;
+      for (const e of entries.values()) {
+        const u = e.material.uniforms, soft = resolution && texture ? e.soft ?? 0 : 0;
+        u.uDepth.value = soft ? texture : null;
+        u.uSoft.value = soft;
+      }
+    },
+    setSceneColor(texture) {
+      sceneColor = texture;
+      for (const entry of entries.values()) if (entry.look?.screenDistortion) {
+        entry.material.uniforms.uSceneColor.value = texture;
+        entry.material.uniforms.uSceneColorEnabled.value = !!(texture && resolution);
+      }
+    },
     // direction points towards the light, in world space.
     setLight({ direction = light.direction, color = light.color, ambient = light.ambient }) {
       const n = Math.hypot(...direction);
@@ -296,11 +320,24 @@ export function createSceneDepth({ THREE, renderer, width, height }) {
   const texture = new THREE.DepthTexture(width, height);
   const target = new THREE.WebGLRenderTarget(width, height, { depthTexture: texture, depthBuffer: true });
   const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+  const cutouts = new Map();
+  const needsMask = m => m && (m.alphaTest > 0 || m.alphaHash);
+  function maskedDepth(m) {
+    let d = cutouts.get(m);
+    const signature = [m.alphaMap, m.map, m.alphaTest, m.alphaHash, m.opacity, m.side];
+    if (!d || d.signature.some((v, i) => v !== signature[i])) {
+      d?.material.dispose();
+      d = { signature, material: new THREE.MeshDepthMaterial({ map: m.map ?? null, alphaMap: m.alphaMap ?? null,
+        alphaTest: m.alphaTest ?? 0, alphaHash: !!m.alphaHash, opacity: m.opacity ?? 1, side: m.side ?? THREE.DoubleSide }) };
+      cutouts.set(m, d);
+    }
+    return d.material;
+  }
   return {
     texture,
     // hide: groups to leave out, such as the effect renderer's root.
     render(scene, camera, hide = []) {
-      const masks = [], shown = hide.map(o => o.visible);
+      const masks = [], originals = [], used = new Set(), shown = hide.map(o => o.visible);
       const { overrideMaterial = null, background = null } = scene, previous = renderer.getRenderTarget(), shadows = renderer.shadowMap.autoUpdate;
       try {
         hide.forEach(o => { o.visible = false; });
@@ -308,7 +345,19 @@ export function createSceneDepth({ THREE, renderer, width, height }) {
         scene.traverse(o => {
           if (o.material && (!o.isMesh || [o.material].flat().some(m => m.transparent || m.depthWrite === false || m.depthTest === false))) { masks.push([o, o.layers.mask]); o.layers.mask = 0; }
         });
-        scene.overrideMaterial = material; scene.background = null; renderer.shadowMap.autoUpdate = false;
+        // Alpha-tested opaque cards have real holes: the blanket override would
+        // turn them solid. Preserve the masks for their depth-only counterparts.
+        let masked = false;
+        scene.traverse(o => { if (o.isMesh && o.layers.mask && [o.material].flat().some(needsMask)) masked = true; });
+        if (masked) {
+          scene.traverse(o => {
+            if (!o.isMesh || !o.layers.mask || !o.material) return;
+            originals.push([o, o.material]);
+            const depthOf = m => { if (!needsMask(m)) return material; used.add(m); return maskedDepth(m); };
+            o.material = Array.isArray(o.material) ? o.material.map(depthOf) : depthOf(o.material);
+          });
+        }
+        scene.overrideMaterial = masked ? null : material; scene.background = null; renderer.shadowMap.autoUpdate = false;
         renderer.setRenderTarget(target);
         renderer.clear();
         renderer.render(scene, camera);
@@ -317,10 +366,47 @@ export function createSceneDepth({ THREE, renderer, width, height }) {
         renderer.shadowMap.autoUpdate = shadows;
         scene.overrideMaterial = overrideMaterial; scene.background = background;
         for (const [o, mask] of masks) o.layers.mask = mask;
+        for (const [o, m] of originals) o.material = m;
+        for (const [m, entry] of cutouts) if (!used.has(m)) { entry.material.dispose(); cutouts.delete(m); }
         hide.forEach((o, i) => { o.visible = shown[i]; });
       }
     },
     setSize(w, h) { target.setSize(w, h); },
-    dispose() { target.dispose(); texture.dispose(); material.dispose(); }
+    dispose() { target.dispose(); texture.dispose(); material.dispose(); for (const {material: m} of cutouts.values()) m.dispose(); cutouts.clear(); }
+  };
+}
+
+// Scene colour for heat haze / refraction. Effects are omitted to prevent
+// feedback, and long dimensions are capped; sampling uses normalized screen UVs.
+export function createSceneColor({ THREE, renderer, width, height, maxSize = 1024 }) {
+  const dimensions = (w, h) => {
+    if (!(w > 0 && h > 0 && Number.isFinite(w + h))) throw new RangeError('Invalid scene colour size.');
+    const scale = Math.min(1, maxSize / Math.max(w, h));
+    return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+  };
+  const target = new THREE.WebGLRenderTarget(...dimensions(width, height), {
+    depthBuffer: true, stencilBuffer: false,
+    type: renderer.extensions?.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false
+  });
+  return {
+    texture: target.texture,
+    render(scene, camera, hide = []) {
+      const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace?.(), mip = renderer.getActiveMipmapLevel?.();
+      const shadows = renderer.shadowMap.autoUpdate, shown = hide.map(o => o.visible);
+      try {
+        hide.forEach(o => { o.visible = false; });
+        renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(target);
+        renderer.clear();
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(previous, face, mip);
+        renderer.shadowMap.autoUpdate = shadows;
+        hide.forEach((o, i) => { o.visible = shown[i]; });
+      }
+    },
+    setSize(w, h) { const [x,y] = dimensions(w,h); if (target.width !== x || target.height !== y) target.setSize(x,y); },
+    dispose() { target.dispose(); }
   };
 }

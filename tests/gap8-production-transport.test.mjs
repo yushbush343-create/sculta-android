@@ -87,7 +87,10 @@ test('the quality panel offers four levels, custom sliders and says when it was 
   const root = new El('div'), sent = [];
   const q = mountQuality(root, { value: { profile: PROFILES.medium, auto: true }, onChange: v => sent.push(v) });
   const select = root.all('select')[0];
-  assert.deepEqual(root.all('option').map(o => o.value), ['low', 'medium', 'high', 'custom']);
+  assert.deepEqual(select.all('option').map(o => o.value), ['low', 'medium', 'high', 'custom']);
+  const cap = root.all('select').find(s => s.attrs['aria-label'] === 'Preview frame cap');
+  assert.deepEqual(cap.all('option').map(o => o.value), ['0', '30', '60']);
+  cap.value = '30'; cap.fire('change'); assert.equal(sent.at(-1).frameCap, 30);
   select.value = 'custom'; select.fire('change');
   assert.equal(sent.at(-1).profile.name, 'custom'); assert.equal(sent.at(-1).profile.particles, PROFILES.medium.particles);
   const particles = root.all('input').find(i => i.attrs['aria-label'] === 'Particle limit');

@@ -55,6 +55,9 @@ void main() {
 
 export const FRAGMENT = /* glsl */`
 uniform highp sampler2D uDepth;
+#ifdef VFX_SCREEN_DISTORTION
+uniform highp sampler2D uSceneColor;
+#endif
 uniform vec2 uResolution;
 uniform vec2 uNearFar;
 uniform bool uOrtho;
@@ -70,8 +73,12 @@ varying float vDistance;
 varying vec3 vN;
 void main() {
 #ifdef MATERIAL
-  // Premultiplied for BLEND 2, straight otherwise.
+  // The source texture may be premultiplied; nonlinear output transfer must
+  // operate on straight light, not on the alpha-scaled colour.
   vec4 tex = vfxMaterial(vUv, vLife.x, vLife.y);
+  #if BLEND == 2
+  tex.rgb /= max(tex.a, 1e-4);
+  #endif
 #else
   // No material: a soft dot, a soft-edged strip or a plain mesh.
   vec4 tex = vec4(1.0);
@@ -80,9 +87,6 @@ void main() {
   #elif defined(STRIP)
   tex.a = 1.0 - smoothstep(0.0, 1.0, abs(vUv.y * 2.0 - 1.0));
   #endif
-  #if BLEND == 2
-  tex.rgb *= tex.a;
-  #endif
 #endif
   float fade = vColor.a;
   if (uSoft > 0.0) {
@@ -90,10 +94,20 @@ void main() {
     float scene = uOrtho ? n + z * (f - n) : n * f / (f - z * (f - n));
     fade *= clamp((scene - vDistance) / uSoft, 0.0, 1.0);
   }
-#if BLEND == 2
-  if (fade < 0.003) discard;
-#else
   if (fade * tex.a < 0.003) discard;
+#ifdef VFX_SCREEN_DISTORTION
+  if (uSceneColorEnabled) {
+    // Bounded 10% shift across the full view, not in the sprite texture.
+    // The sprite alpha and all lifetime/dissolve curves mask the refraction.
+    vec2 screenUv = gl_FragCoord.xy / uResolution;
+    vec2 shift = vfxBend(vUv, vLife.x, vLife.y) * .2;
+    gl_FragColor = vec4(texture2D(uSceneColor, clamp(screenUv + shift, vec2(0.), vec2(1.))).rgb, 1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    float opacity = tex.a * fade;
+    gl_FragColor = vec4(gl_FragColor.rgb * opacity, opacity);
+    return;
+  }
 #endif
   vec3 light = vec3(1.0);
 #ifdef LIT
@@ -116,9 +130,7 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   // All three modes share one blend state: src * 1 + dst * (1 - src.a).
-#if BLEND == 2
-  gl_FragColor = vec4(gl_FragColor.rgb * fade, tex.a * fade);
-#elif BLEND == 1
+#if BLEND == 1
   gl_FragColor.a = 0.0;
 #else
   gl_FragColor = vec4(gl_FragColor.rgb * tex.a * fade, tex.a * fade);

@@ -58,6 +58,14 @@ for (const [name, THREE] of [['fake', fakeThree()], ['three', await import('thre
     assert.equal(mesh.material.side, THREE.BackSide, 'camera inside the box');
     r.setDepthTexture(depth); r.sync([v], camera());
     assert.equal(mesh.material.depthTest, false); assert.equal(u.uHasDepth.value, true); assert.equal(u.tDepth.value, depth);
+    // The runtime captures depth *after* sync on the initial frame. The new depth texture
+    // must change the render pass state immediately, not one frame later.
+    r.setDepthTexture(null);
+    assert.equal(mesh.material.depthTest, true);
+    assert.equal(mesh.material.side, THREE.FrontSide);
+    r.setDepthTexture(depth);
+    assert.equal(mesh.material.depthTest, false);
+    assert.equal(mesh.material.side, THREE.BackSide);
     v.setQuality('flat'); r.sync([v], camera());
     assert.notEqual(u.tVolume.value, tex); assert.equal(u.tVolume.value.image.depth, 1); assert.equal(u.uFlat.value, true);
     r.setSize(320, 200); assert.equal(u.uResolution.value.x, 320);

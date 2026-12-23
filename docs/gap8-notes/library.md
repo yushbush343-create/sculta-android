@@ -35,3 +35,12 @@ Open Particles & VFX, Effect library: save, close and reopen the app, export (na
 
 ## Reuse
 The load/validate/store shape follows `surface-library.mjs`; the panel uses `make` and the controls from the effect editor. No third-party code or art.
+
+## Round 3 library integration
+
+- The original image bytes, original filename, texture ID and flipbook metadata are now stored with each user effect and each saved revision. Applying an effect restores its sheets through the live store before changing the active effect. A decode failure leaves the active assets and existing sheet map intact.
+- V2 packages embed per-effect sheet records, so two effects may use the same texture ID with different images or import settings. V1 packages are still accepted where their original texture headers and material flipbook settings can be reconstructed; incomplete legacy records cannot magically restore missing artwork.
+- Visible cards replace the illustrative fallback with a PNG produced by the actual VFX runtime at 96×96, on demand, one temporary WebGL context at a time. The thumbnail runtime never advances the editor clock. Cache is bounded to 148 entries; the renderer, runtime, temporary context and queued work are disposed on completion or panel disposal. Inaccessible WebGL and timed-out previews retain a swatch labelled as illustrative, rather than claiming to be rendered.
+- Regression: `node --test tests/gap8-library*.test.mjs` — 33 passed, zero skipped; this includes four new tests covering original bytes/reload/package transfer, revision isolation, refusing malformed sheet records and atomic store decode.
+- Desktop Chromium software WebGL: `PLAYWRIGHT=/path/to/playwright CHROMIUM=/path/to/chromium SHOT=/tmp/library-panel.png node tests/gap8-library-browser.mjs` — PASS. Created a real 16×16 sprite PNG, saved it via the panel, reloaded, applied, exported, imported through the browser file picker, and confirmed exact sheet record recovery. The actual 96×96 thumbnail contained 206 distinct sampled colors. This harness mounts the production library panel/store/renderer; the lead's combined host integration is a separate verification.
+- Storage remains limited by browser localStorage quota; quota errors preserve prior committed entries. Saving and importing many large art sheets may need a future IndexedDB migration. Physical Android touch/file picker/native save and GPU cost remain unverified.

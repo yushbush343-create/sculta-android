@@ -134,3 +134,51 @@ test('real simulation: a turned, moved local emitter hits the world where the wo
   for (let i = 0; i < pool.count; i++) { assert.ok(pool.position[i * 3 + 1] > .049); if (pool.position[i * 3 + 1] < .06) floor++; }
   assert.ok(floor > 50);
 });
+
+test('real simulation: moving a local emitter sweeps its existing particles through thin geometry', () => {
+  for (const target of ['emitter', 'effect']) for (const response of ['bounce', 'kill']) {
+    const sim = simulate({
+      emitters: [{ id: 'e', space: 'local', spawn: { bursts: [{ time: 0, count: 1 }] }, max: 8,
+        transform: { position: [0, 1, 0] }, init: { speed: [0, 0], lifetime: [2, 2] },
+        collision: { enabled: true, radius: .05, response, restitution: 0 }, forces: [] }],
+      colliders: [{ id: 'thin', type: 'mesh', points: slab(4) }]
+    });
+    sim.step(DT);
+    const e = sim.emitters[0], { pool } = e;
+    assert.equal(pool.count, 1);
+    // Two changes before a tick must preserve the pre-movement origin; the second crosses the mesh.
+    const move = target === 'emitter' ? e.setTransform : sim.setTransform;
+    move([0, target === 'emitter' ? .3 : -.7, 0]);
+    move([0, target === 'emitter' ? -1 : -2, 0]);
+    // An independently spawned particle at the new origin must not inherit an old particle's sweep.
+    sim.trigger('e', 1);
+    sim.drainEvents();
+    sim.step(DT);
+    assert.equal(pool.count, response === 'kill' ? 1 : 2);
+    if (response === 'bounce') assert.ok(pool.position[1] >= .049, target + ': carried through mesh: ' + pool.position[1]);
+    const fresh = pool.id.indexOf(1);
+    near(pool.position[fresh * 3 + 1], -1, .005);
+    assert.equal(sim.drainEvents().filter(e => e.type === 'collide').length, 1);
+    sim.reset();
+    sim.step(DT);
+    assert.equal(pool.count, 1);
+    near(pool.position[1], -1, .005);
+  }
+});
+
+test('static mesh contact pruning rejects unreachable neighbours on subsequent sweeps', () => {
+  const points = [];
+  for (let x = 0; x < 100; x++) for (let z = 0; z < 100; z++) {
+    const x0 = x * .1, z0 = z * .1, x1 = x0 + .1, z1 = z0 + .1;
+    points.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x0, 0, z0, x1, 0, z1, x1, 0, z0);
+  }
+  const world = createColliders([{ id: 'mesh', type: 'mesh', points }]), pool = createPool(25000), r = rng(4);
+  for (let i = 0; i < 25000; i++) add(pool, [r() * 9.8 + .1, .0251, r() * 9.8 + .1]);
+  for (let i = 0; i < pool.count; i++) {
+    pool.position[i * 3 + 1] -= .002725;
+    pool.velocity[i * 3 + 1] = -.1635;
+  }
+  const checks = world.collide(pool, emitter({ radius: .025, restitution: .1, friction: .5 }), DT);
+  assert.ok(checks < 235000, 'triangle candidate checks: ' + checks);
+  for (let i = 0; i < pool.count; i++) near(pool.position[i * 3 + 1], .0251, .0002);
+});

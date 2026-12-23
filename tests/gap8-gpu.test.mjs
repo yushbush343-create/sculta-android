@@ -188,3 +188,25 @@ test('the timeline player drives the backend: moves, triggers and origins', () =
   asset.timeline.tracks = [{ id: 't', emitter: 'a', path: 'init.alpha', keys: [{ time: 0, value: 0 }] }];
   assert.match(createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: fakeGl(), createSimulation, preferred: 'gpu' }) }).sim.reason, /colour/);
 });
+
+test('CPU fallback in the live backend preserves graph hooks, surface following and events', () => {
+  const graph = { version: 1, nodes: [{id:'n',type:'number',params:{value:2}}], edges: [] };
+  const asset = {emitters:[{id:'a',shape:{type:'mesh',follow:'Hand'},graph}]};
+  const sim = createBackend(asset, {gl:fakeGl(),createSimulation,preferred:'auto', compile: () => ({inspect(){return 1}, trigger(){}, setParameter(){return true}})});
+  assert.equal(sim.kind, 'cpu');
+  assert.equal(typeof sim.emitters[0].setSurface, 'function');
+  assert.equal(sim.emitters[0].plan.inspect(), 1);
+  sim.emitters[0].setSurface([0,0,0,1,0,0,0,1,0]);
+  assert.equal(typeof sim.fire, 'function');
+  assert.equal(typeof sim.setParameter, 'function');
+  sim.fire('cue');
+  sim.setParameter('test',1);
+  sim.dispose();
+});
+test('explosion shock particle coupling deliberately selects the CPU', () => {
+ const asset = normalizeAsset(effect({}, {volumes:[{id:'gas',kind:'explosion',shock:{push:5}}]}));
+ assert.match(unsupportedFeature(asset), /shock/);
+ const { sim } = make(asset, fakeGl());
+ assert.equal(sim.kind, 'cpu');
+ sim.dispose();
+});

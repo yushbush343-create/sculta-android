@@ -1,0 +1,12 @@
+# G8.27 editable benchmark presets
+
+All 20 built-in benchmark assets now carry an editable primary-emitter lifecycle graph. The graph reads normalized particle age, evaluates a curve, multiplies it by the named exposed opacity parameter, and writes particle alpha in the update stage. It is connected to the simulation and is not a placeholder node layout. Original spawn/velocity/collision/lifetime settings are preserved; original native over-life curves remain for fallback exporters. Graphs add a subtle extra fade and variable opacity; their current CPU fallback and graph-bake requirement for Roblox are explicit limitations. Separate presets have separate parameter IDs, while two copies of the same preset still intentionally share their exposed parameter under existing editor merge semantics.
+
+Visibility fixes for snow, rain, arcs and sparks: widened and brightened streaks, enlarged collision splashes and glow bursts, improved contrast of crystal flakes (unlit procedural flipbook). No external images or code added.
+
+## Verification
+
+- New tests in `tests/gap8-presets-graphs.test.mjs`: test failed with no graph on candle, passed after implementation; every benchmark graph actually drives live particle alpha to zero when edited while movement remains deterministic. Distinct presets retain their graph parameter identities when appended.
+- Chromium real software WebGL2 runtime rendered 390x500 screenshots at snow 3 s, rain 2 s, arc 0.6 s, sparks 1.1 s. Same seed, camera, grid, quality and time as base. No shader/script errors. Bright pixels (maximum RGB channel >120, above grid threshold) increased from 1171 to 1957 (snow), 1260 to 3291 (rain), 5929 to 7324 (arc), 5263 to 8682 (sparks). Live counts unchanged: 439, 631, 38, 194. Visual inspection: snow has varied small crystalline flakes, rain has clearly legible streaks and splash rings, arcs show distinct branching blue glow and bright core, grinder sparks retain readable hot-orange spread and fading embers. Rain rings remain camera-facing rather than physically ground-aligned. These are not phone/Studio measurements.
+- Reproduce: `PLAYWRIGHT=/path/to/playwright CHROMIUM=/path/to/chromium PRESETS='snow:3,rain:2,electric-arcs:0.6,sparks-embers:1.1' node tests/gap8-render-browser.mjs /path/to/screenshots`
+- Software benchmark scope: actual editable primary graphs; no claim all remaining emitters use explicit nodes, nor native GPU graph execution.

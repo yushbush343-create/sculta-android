@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeEmitter, createPool } from '../app/src/main/assets/js/vfx-contract.mjs';
-import { createVfxRenderer, createSceneDepth } from '../app/src/main/assets/js/vfx-render.mjs';
+import { createVfxRenderer, createSceneDepth, createSceneColor } from '../app/src/main/assets/js/vfx-render.mjs';
 import { STRIDE, STRIP_STRIDE, MAX_STRIP_POINTS, sortBackToFront, sortAscending, multiply, frustumPlanes, sphereVisible,
   createTrailHistory, stripIndices, writeStrip } from '../app/src/main/assets/js/vfx-render-geometry.mjs';
 
@@ -269,4 +269,91 @@ test('dispose frees everything, is repeatable, and later syncs do nothing', () =
   assert.equal(r.stats().drawCalls, 5); assert.ok(THREE.live.size >= 10);
   r.dispose(); r.dispose(); r.sync(s, camera(), 1);
   assert.equal(THREE.live.size, 0); assert.equal(scene.children.length, 0);
+});
+
+test('G8.19: trails age by elapsed simulation time rather than render frame count', () => {
+  const h = createTrailHistory(1, 16), p = createPool(1);
+  put(p, [1, 0, 0], { id: 11, age: .5, velocity: [1, 0, 0] });
+  h.update(p, 1, 0);
+  p.kill(0); h.update(p, 0, 0);
+  assert.equal(h.ghosts.length, 1);
+  h.update(p, 0, .6);
+  assert.equal(h.ghosts.length, 0, '16 samples at 30 Hz must expire within .6 seconds even at low render rates');
+});
+
+test('G8.19: trail opacity fades toward the tail even while the particle is alive', () => {
+  const {scene, r} = setup(), s = sim({ render: { mode: 'trail', trailLength: 16 }, over: { alpha: [[0, 1], [1, 1]] } });
+  put(s.emitters[0].pool, [1,0,0], { age: .5, velocity: [2,0,0] });
+  r.sync(s,camera());
+  const a = meshOf(scene).geometry.attributes.position.data.array;
+  assert.equal(a[8], 1);
+  assert.ok(a[16 * STRIP_STRIDE + 8] < 1);
+  assert.equal(a[30 * STRIP_STRIDE + 8], 0);
+});
+
+test('G8.16: depth texture bound just after sync affects same frame', () => {
+  const { scene, r } = setup(), s = sim({render:{soft:.5}});
+  put(s.emitters[0].pool,[0,0,0]); r.setSize(100,100); r.sync(s,camera());
+  const u=meshOf(scene).material.uniforms, depth={};
+  assert.equal(u.uSoft.value,0);
+  r.setDepthTexture(depth);
+  assert.equal(u.uDepth.value,depth);
+  assert.equal(u.uSoft.value,.5);
+  r.setDepthTexture(null);
+  assert.equal(u.uSoft.value,0);
+});
+
+test('G8.18: shared material graph driver uniforms remain local to each emitter and reset when absent', () => {
+ const look={uniforms:{vfxTime:{value:0},vfxFlags:{value:[0,0,0,0]},vfxDriverTint:{value:[1,1,1,1]},vfxDriverEffects:{value:[0,0,0,0]},vfxDriverOffset:{value:[0,0]}}};
+ const {scene,r}=setup({materials:{glsl:'',get:()=>look}}), s=sim({render:{material:'m'}},{render:{material:'m'}});
+ s.emitters.forEach(e=>put(e.pool,[0,0,0]));
+ s.emitters[0].materialDriver={tint:[.2,.4,.6],alpha:.5}; r.sync(s,camera());
+ const a=meshOf(scene,0).material.uniforms,b=meshOf(scene,1).material.uniforms;
+ assert.deepEqual(a.vfxDriverTint.value,[.2,.4,.6,.5]);
+ assert.deepEqual(b.vfxDriverTint.value,[1,1,1,1]);assert.deepEqual(look.uniforms.vfxDriverTint.value,[1,1,1,1]);
+ delete s.emitters[0].materialDriver; r.sync(s,camera()); assert.deepEqual(a.vfxDriverTint.value,[1,1,1,1]);
+});
+
+test('G8.16: cutout depth pass preserves each alpha mask and restores original materials', () => {
+ const THREE=fakeThree(),scene=new THREE.Scene(),map={},source={alphaTest:.5,alphaMap:map,side:2},plain={};
+ const cutout=new THREE.Mesh(null,source),solid=new THREE.Mesh(null,plain);
+ scene.add(cutout);scene.add(solid);
+ let target=null;
+ const renderer={shadowMap:{autoUpdate:true},getRenderTarget:()=>target,setRenderTarget:t=>{target=t},clear(){},render(){
+  assert.equal(cutout.material.alphaTest,.5);assert.equal(cutout.material.alphaMap,map);
+  assert.notEqual(cutout.material,source);assert.notEqual(solid.material,plain);
+ }};
+ const d=createSceneDepth({THREE,renderer,width:32,height:32});d.render(scene,{});
+ assert.equal(cutout.material,source);assert.equal(solid.material,plain);
+ d.dispose();assert.equal(THREE.live.size,0);
+});
+
+test('G8.18 screen capture is bounded, restores state after errors and releases its target', () => {
+  const THREE = fakeThree(), scene = new THREE.Scene(), fx = new THREE.Group(), invisible = new THREE.Group();
+  invisible.visible = false;
+  let target = 'canvas', fail = false, drawn;
+  const renderer = { shadowMap: { autoUpdate: true }, getRenderTarget: () => target, setRenderTarget: t => { target = t; }, clear() {},
+    render() { drawn = [target.width,target.height,fx.visible,invisible.visible,renderer.shadowMap.autoUpdate]; if(fail) throw Error('lost'); } };
+  const color = createSceneColor({THREE,renderer,width:2560,height:1440});
+  color.render(scene,{},[fx,invisible]);
+  assert.deepEqual(drawn,[1024,576,false,false,false]);
+  assert.equal(target,'canvas'); assert.equal(fx.visible,true); assert.equal(invisible.visible,false);
+  color.setSize(320,640); fail=true;
+  assert.throws(()=>color.render(scene,{},[fx]),/lost/);
+  assert.deepEqual(drawn,[320,640,false,false,false]);
+  assert.equal(target,'canvas'); assert.equal(fx.visible,true); assert.equal(renderer.shadowMap.autoUpdate,true);
+  color.dispose(); assert.equal(THREE.live.size,0);
+});
+test('G8.18 screen color binds immediately to visible screen-only material and releases cleanly', ()=>{
+  const look={screenDistortion:true,uniforms:{vfxTime:{value:0},vfxFlags:{value:[0,0,0,0]}}};
+  const {THREE,scene,r}=setup({materials:{glsl:'',get:id=>id==='m'?look:null}});
+  const s=sim({render:{material:'m'}},{}); const c=camera(), tex={};
+  r.setSize(640,320);r.sync(s,c,0); assert.equal(r.stats().needsSceneColor,false);
+  s.emitters.forEach(e=>put(e.pool,[0,0,0]));r.sync(s,c,0);
+  assert.equal(r.stats().needsSceneColor,true);
+  const a=meshOf(scene).material,b=meshOf(scene,1).material;
+  assert.equal(a.defines.VFX_SCREEN_DISTORTION,1);assert.equal(b.defines.VFX_SCREEN_DISTORTION,undefined);
+  r.setSceneColor(tex);assert.equal(a.uniforms.uSceneColor.value,tex);assert.equal(a.uniforms.uSceneColorEnabled.value,true);
+  assert.equal(b.uniforms.uSceneColor.value,null);r.setSceneColor(null);assert.equal(a.uniforms.uSceneColorEnabled.value,false);
+  r.dispose();assert.equal(THREE.live.size,0);
 });

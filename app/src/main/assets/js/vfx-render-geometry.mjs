@@ -107,18 +107,34 @@ export function createTrailHistory(capacity, points) {
     // Returns the slot of each particle index, or -1 when no slot is left.
     update(pool, count, time) {
       if (!(time >= last && time - last <= TRAIL_GAP)) { clear(); sampled = time; }
+      const previous = last;
       last = time;
-      const sample = time - sampled >= TRAIL_STEP - 1e-6;
-      if (sample) sampled = time;
+      // Preserve the exact sampling clock across irregular redraws. A stalled renderer
+      // must not lengthen the history or slow the fade in simulation time.
+      const ticks = Math.max(0, Math.floor((time - sampled + 1e-6) / TRAIL_STEP));
+      const firstTick = sampled + TRAIL_STEP;
+      sampled += ticks * TRAIL_STEP;
       if (slots.length < count) slots = new Int32Array(pool.capacity);
       frame = (frame + 1) >>> 0;
       for (let i = 0; i < count; i++) {
         const slot = slots[i] = byId.get(pool.id[i]) ?? -1, p = i * 3;
         if (slot < 0) continue;
         seen[slot] = frame;
-        if (sample) push(slot, pool.position[p], pool.position[p + 1], pool.position[p + 2]);
+        if (ticks) {
+          // Reconstruct intermediate samples between the last observed point and
+          // the current point; bound work to the ring's capacity.
+          const x = tips[slot * 3], y = tips[slot * 3 + 1], z = tips[slot * 3 + 2];
+          for (let k = Math.max(0, ticks - points); k < ticks; k++) {
+            const f = Math.min(1, Math.max(0, (firstTick + k * TRAIL_STEP - previous) / (time - previous)));
+            push(slot, x + (pool.position[p] - x) * f, y + (pool.position[p + 1] - y) * f, z + (pool.position[p + 2] - z) * f);
+          }
+        }
       }
-      if (sample) for (let g = ghosts.length; g--;) if (--length[ghosts[g].slot] < 2) free.push(ghosts.splice(g, 1)[0].slot);
+      if (ticks) for (let g = ghosts.length; g--;) {
+        const slot = ghosts[g].slot;
+        length[slot] = Math.max(0, length[slot] - ticks);
+        if (length[slot] < 2) free.push(ghosts.splice(g, 1)[0].slot);
+      }
       for (const [id, slot] of byId) if (seen[slot] !== frame) { byId.delete(id); ghosts.push({ slot, start: length[slot] + 1 }); }
       for (let i = 0; i < count && (free.length || ghosts.length); i++) {
         if (slots[i] >= 0) continue;

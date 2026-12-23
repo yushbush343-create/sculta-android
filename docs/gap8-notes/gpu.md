@@ -67,3 +67,7 @@ benchmark table. Then play a 10000 particle turbulence effect with `auto` and no
 - Particles beyond 1e6 m vanish as on the CPU, but still count in `stats().live` until their lifetime ends.
 
 Reuse: independently written from the WebGL2 API; emission and force rules follow this repo's `vfx-sim.mjs`. No third-party code.
+
+## Follow-up: graph-enabled presets
+
+All twenty presets now have an editable primary graph and correctly choose CPU when graph evaluation is required. Native GPU parity fixtures use graph-free copies of the equivalent effects and retain all precision, shared budget and context-loss checks. This does not imply native GPU graph execution. The CPU fallback API now forwards the live material plan, surface, fire and parameter operations.

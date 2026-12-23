@@ -4,10 +4,11 @@ import { mountVfxEditor } from './vfx-editor.mjs';
 import { NODE_TYPES, validateGraph } from './vfx-graph.mjs';
 import { GRAPH_EXAMPLES } from './vfx-graph-examples.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
-import { packVfx, unpackVfx } from './vfx-roblox.mjs';
+import { packVfx, unpackVfxPackage } from './vfx-roblox.mjs';
 import { createRuntime, effectBounds } from './vfx-runtime.mjs';
 import { createVfxLibrary } from './vfx-library.mjs';
 import { mountLibrary } from './vfx-library-panel.mjs';
+import { renderVfxThumbnail } from './vfx-library-thumbnail.mjs';
 import { createVfxStore } from './vfx-store.mjs';
 import { applyProfile, createPacer, readQuality, writeQuality } from './vfx-quality.mjs';
 import { mountQuality, mountTransport } from './vfx-transport.mjs';
@@ -27,7 +28,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   const status = text => { el('status').textContent = text; };
   let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null;
   let choice = readQuality(localStorage);
-  const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, onProfile: () => start(true) });
+  const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, frameCap: choice.frameCap, onProfile: () => start(true) });
 
   // Point the camera at a newly chosen effect, and give the user's view back when the panel closes.
   let framed = null, saved = null;
@@ -59,6 +60,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   function stop() {
     cancelAnimationFrame(raf);
     raf = 0;
+    pacer.resetClock();
     runtime?.dispose();
     runtime = null;
     scaled?.();
@@ -94,6 +96,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       raf = requestAnimationFrame(tick);
       if (view.disposed || getViewport() !== view) { start(); return; }
       try {
+        if (!pacer.shouldFrame(now)) return;
         const dt = pacer.begin(now);
         if (pacer.paused) return;
         transport.refresh();
@@ -115,7 +118,9 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   panel.addEventListener('toggle', () => {
     if (!panel.open) { stop(); unframe(); return; }
     library ??= mountLibrary(el('library-root'), {
-      library: createVfxLibrary({ storage: localStorage }), getAsset: () => store.asset, setAsset: asset => store.set(asset, 'library'), save
+      library: createVfxLibrary({ storage: localStorage }), getAsset: () => store.asset, setAsset: asset => store.set(asset, 'library'), save,
+      getSheetRecords: () => store.sheetRecords(), setSheetRecords: records => store.mergeSheets(records),
+      renderThumbnail: (asset, records, { signal }) => renderVfxThumbnail({ THREE, asset, records, signal })
     });
     transport ??= mountTransport(el('transport'), { getPlayer: () => runtime?.player ?? null, getAsset: () => preview ?? store.asset,
       setAsset: asset => store.set(asset, 'timeline'), getModel: getViewport });
@@ -137,6 +142,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   const quality = mountQuality(el('quality'), { value: choice, onChange(next) {
     choice = writeQuality(localStorage, next);
     pacer.auto = choice.auto;
+    pacer.frameCap = choice.frameCap;
     pacer.set(choice.profile);
     start(true);
   } });
@@ -150,7 +156,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     status('Baking images for Roblox…');
     try {
       const { bakeRobloxPackage } = await import('./vfx-bake.mjs');
-      const { bytes, report } = await bakeRobloxPackage({ THREE, asset: store.asset, like: getViewport()?.renderer, signal: baking.signal });
+      const { bytes, report } = await bakeRobloxPackage({ THREE, asset: store.asset, like: getViewport()?.renderer, signal: baking.signal, sheets: store.sheets, sheetRecords: store.sheetRecords() });
       save(`${id}.zip`, 'application/zip', bytes);
       status(`Roblox package saved. Not checked in Studio. ${report.counts.lost} features lost, ${report.counts.approximate} approximate.`);
     } catch (error) { status(baking.signal.aborted ? 'Export cancelled.' : error.message); }
@@ -158,15 +164,17 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   };
   el('save').onclick = () => {
     if (!store.asset) { status('Add an effect first.'); return; }
-    try { save(`${store.asset.id}.sculta-vfx`, 'application/octet-stream', packVfx(store.asset)); } catch (error) { status(error.message); }
+    try { save(`${store.asset.id}.sculta-vfx`, 'application/octet-stream', packVfx(store.asset, store.sheetRecords())); } catch (error) { status(error.message); }
   };
   el('open').onchange = async () => {
     const [file] = el('open').files;
     el('open').value = '';
     if (!file) return;
     try {
-      if (file.size > 4 * 1024 * 1024) throw new RangeError('That effect file is too large.');
-      store.set(unpackVfx(new Uint8Array(await file.arrayBuffer())), 'import');
+      if (file.size > 25 * 1024 * 1024) throw new RangeError('That effect file is too large.');
+      const { asset, sheetRecords } = unpackVfxPackage(new Uint8Array(await file.arrayBuffer()));
+      await store.mergeSheets(sheetRecords);
+      store.set(asset, 'import');
     } catch (error) { status(error.message); }
   };
   return { dispose() { stop(); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); } };

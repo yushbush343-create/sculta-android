@@ -12,7 +12,7 @@ const MAX_WAIT = 1; // seconds kept for a solver that is behind; the host should
 export function createWorkerVolume(input, { spawn = spawnWorker } = {}) {
   const def = normalizeVolume(input), { source, contains } = volumeSpace(def), profile = volumeProfile(def);
   let state = { time: 0, profile, drift: [0, 0, 0], shocks: [], packed: { data: new Uint8Array(profile.dims.reduce((a, b) => a * b) * 2), peak: 0 } };
-  let worker = null, send = null, busy = false, calls = [], sent = [], elapsed = 0, asked = 0, version = 0, events = [], fresh = false, disposed = false, failure = null;
+  let worker = null, send = null, busy = false, calls = [], sent = [], elapsed = 0, asked = 0, version = 0, events = [], applied = new WeakMap(), sweeps = [], serial = 0, disposed = false, failure = null;
 
   function receive(answer) {
     if (disposed) return;
@@ -26,7 +26,10 @@ export function createWorkerVolume(input, { spawn = spawnWorker } = {}) {
     state = { ...state, ...answer };
     events.push(...answer.events);
     if (events.length > 256) events = events.slice(-256);
-    fresh = true;
+    if (answer.resetShocks) sweeps = [];
+    for (const shock of answer.sweeps ?? []) sweeps.push({ serial: ++serial, shock });
+    // Bound stale history in a caller that never dispatches shocks.
+    if (sweeps.length > 4096) sweeps = sweeps.slice(-4096);
     flush();
   }
   // Turns waiting time into steps short enough that the volume drops none of it.
@@ -98,12 +101,14 @@ export function createWorkerVolume(input, { spawn = spawnWorker } = {}) {
     // Seconds the picture trails the time asked for. While it is large (Infinity until the worker has started) the host
     // should not advance the effect, so that particles and gas stay together.
     get behind() { return failure ? 0 : state.stats ? Math.max(0, asked - state.time) : Infinity; },
-    // Each answer's shock front is applied once, however often this is called.
+    // Every swept front is applied once per particle pool, including replies between frames.
     applyShocks(pool) {
-      if (!fresh) return 0;
-      fresh = false;
-      return pushParticles(state.shocks, def.shock, pool);
+      const last = applied.get(pool) ?? 0;
+      if (last === serial) return 0;
+      applied.set(pool, serial);
+      return pushParticles(sweeps.filter(s => s.serial > last).map(s => s.shock), def.shock, pool);
     },
+    clearShocks() { sweeps = []; },
     setWind(wind) { alive(); def.wind = vec(wind, [0, 0, 0], 'wind', -100, 100); call('setWind', def.wind); },
     setQuality(quality) {
       alive();

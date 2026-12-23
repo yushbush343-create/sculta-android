@@ -151,10 +151,10 @@ test('hiding the page freezes the pacer and the gap is not counted as a slow fra
 });
 test('the quality choice survives a reopen; damaged or blocked storage falls back', () => {
   const data = new Map(), storage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
-  assert.deepEqual(readQuality(storage), { profile: PROFILES.medium, auto: true });
+  assert.deepEqual(readQuality(storage), { profile: PROFILES.medium, auto: true, frameCap: 0 });
   const custom = { name: 'custom', particles: .4, spawn: .5, volume: .6, raySteps: 20, renderScale: .7 };
-  writeQuality(storage, { profile: custom, auto: false });
-  assert.deepEqual(readQuality(storage), { profile: custom, auto: false });
+  writeQuality(storage, { profile: custom, auto: false, frameCap: 30 });
+  assert.deepEqual(readQuality(storage), { profile: custom, auto: false, frameCap: 30 });
   for (const bad of ['{', 'null', '{"profile":{"name":"custom","particles":9}}']) { data.set('sculta.vfx.quality', bad); assert.equal(readQuality(storage).profile.name, 'medium'); }
   const blocked = { getItem() { throw Error('no'); }, setItem() { throw Error('no'); } };
   assert.equal(readQuality(blocked).auto, true); assert.doesNotThrow(() => writeQuality(blocked, readQuality(blocked)));
@@ -175,4 +175,41 @@ test('every library preset scrubs back to exactly what live playback gives, volu
     assert.equal(print(scrub.sim), print(live.sim), id);
     scrub.volumes.forEach((v, i) => assert.deepEqual(v.grid.density, live.volumes[i].grid.density, id));
   }
+});
+
+test('preview cap limits work at 60/90/120Hz without slowing simulation time or treating skipped updates as GPU stalls', () => {
+  for (const hz of [60, 90, 120]) {
+    const doc = new EventTarget(); doc.visibilityState = 'visible';
+    let t = 0, elapsed = 0, frames = 0;
+    const p = createPacer(doc, { start: 'high', frameCap: 30, now: () => t });
+    for (let i = 0; i <= hz * 10; i++) {
+      const at = i * 1000 / hz; t = at;
+      if (!p.shouldFrame(at)) continue;
+      frames++; elapsed += p.begin(at); t += 2; p.end();
+    }
+    assert.ok(Math.abs(frames - 301) <= 1, hz + 'Hz: ' + frames);
+    assert.ok(Math.abs(elapsed - 10) < .001, 'seconds simulated ' + elapsed);
+    assert.equal(p.profile.name, 'high');
+    p.dispose();
+  }
+});
+test('30Hz preview cap handles native 30Hz and hidden/restarted panel clocks', () => {
+  const doc = new EventTarget(); doc.visibilityState = 'visible';
+  let t = 0;
+  const p = createPacer(doc, { start: 'high', frameCap: 30, now: () => t });
+  const show = state => { doc.visibilityState = state; doc.dispatchEvent(new Event('visibilitychange')); };
+  for (let i = 0; i < 150; i++) { t = i * 1000 / 30; assert.ok(p.shouldFrame(t)); p.begin(t); t += 2; p.end(); }
+  assert.equal(p.profile.name, 'high');
+  show('hidden'); t += 500; assert.equal(p.shouldFrame(t), false);
+  show('visible'); assert.equal(p.shouldFrame(t), true); assert.equal(p.begin(t), 0); p.end();
+  t += 10; assert.equal(p.shouldFrame(t), false);
+  p.resetClock(); t += 500; assert.equal(p.shouldFrame(t), true); assert.equal(p.begin(t), 0); p.end();
+  p.frameCap = 60; t += 1; assert.equal(p.shouldFrame(t), true); assert.equal(p.begin(t), 0);
+  assert.throws(() => p.frameCap = 17, /frame cap/i);
+  p.dispose();
+});
+test('stored invalid preview caps fall back safely and valid cap persists', () => {
+  const storage = { getItem: () => '{"profile":"medium","auto":true,"frameCap":17}' };
+  assert.equal(readQuality(storage).frameCap, 0);
+  assert.throws(() => writeQuality(storage, { profile: 'medium', auto: true, frameCap: 17 }), /frame cap/i);
 });

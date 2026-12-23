@@ -235,6 +235,10 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
     entries.set(volume, entry);
     return entry;
   }
+  function updateDepthMode(e) {
+    e.material.side = shared.uHasDepth.value || e.inside ? THREE.BackSide : THREE.FrontSide;
+    e.material.depthTest = !shared.uHasDepth.value;
+  }
   function drop(volume) {
     const e = entries.get(volume);
     scene.remove(e.mesh); e.material.dispose(); e.texture?.dispose(); entries.delete(volume);
@@ -256,6 +260,8 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
   const positive = (x, name) => { if (!Number.isFinite(x) || x <= 0) throw new RangeError(`Invalid ${name}.`); return x; };
 
   return {
+    // Only renderer-owned volume boxes, for excluding effects from scene-colour passes.
+    objects: () => [...entries.values()].map(e => e.mesh),
     // Draws these volumes from now on. Call once per frame after stepping them.
     sync(volumes, camera) {
       if (disposed) throw new Error('This volume renderer is disposed.');
@@ -279,15 +285,17 @@ export function createVolumeRenderer({ THREE, scene, depthTexture = null, scale 
         if (shock) Object.assign(u.uShock.value, { x: shock.position[0], y: shock.position[1], z: shock.position[2], w: shock.radius });
         // With scene depth the shader stops at surfaces, so back faces are drawn and the camera may be inside.
         // Without it the box is depth-tested as a whole: front faces outside, back faces inside.
-        const back = shared.uHasDepth.value || apart < size * .02;
-        e.material.side = back ? THREE.BackSide : THREE.FrontSide;
-        e.material.depthTest = !shared.uHasDepth.value;
+        e.inside = apart < 1e-7;
+        updateDepthMode(e);
         e.wire.visible = bounds;
         e.fetches = budget.raySteps * (1 + budget.shadowSteps);
       }
     },
     // Must not be the depth buffer of the target being drawn to; standard (not logarithmic or reversed) depth only.
-    setDepthTexture(texture) { shared.tDepth.value = texture; shared.uHasDepth.value = !!texture; },
+    setDepthTexture(texture) {
+      shared.tDepth.value = texture; shared.uHasDepth.value = !!texture;
+      for (const e of entries.values()) updateDepthMode(e);
+    },
     setSize(width, height) { shared.uResolution.value.set(positive(width, 'width'), positive(height, 'height')); }, // drawing-buffer pixels
     // direction points towards the light; colours are linear.
     setLight({ direction, color, ambient }) {

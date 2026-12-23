@@ -130,7 +130,10 @@ try {
       init: { lifetime: [1, 2], speed: [.5, 1], size: [.01, .03], color: [1, .5, .2] }, render: { blend: 'additive' } }] };
     const beam = { id: 'beam', emitters: [{ id: 'a', max: 60, transform: { position: [-1, .5, 0] }, shape: { angle: .1, direction: [1, .4, 0] }, spawn: { rate: 40 }, init: { lifetime: [1, 1], speed: [2, 2], size: [.1, .1] }, render: { mode: 'beam' } }] };
     const out = [];
-    for (const [name, asset] of [['campfire', await getPreset('campfire')], ['magic-aura', await getPreset('magic-aura')], ['beam', beam], ['big', big], ['big, context lost', big, true]]) {
+    // Graph-authored presets must use the CPU, even with GPU preference. Keep graph-free
+    // copies as the original GPU visual parity fixtures rather than dropping that check.
+    const native = id => { const a = getPreset(id); for (const e of a.emitters) e.graph = null; return a; };
+    for (const [name, asset] of [['campfire graph fallback', getPreset('campfire')], ['magic-aura graph fallback', getPreset('magic-aura')], ['campfire', native('campfire')], ['magic-aura', native('magic-aura')], ['beam', beam], ['big', big], ['big, context lost', big, true]]) {
       const lose = name.includes('lost'), a = await render(normalizeAsset(asset), 'gpu', lose), b = await render(normalizeAsset(asset), 'cpu', lose);
       let off = 0, lit = 0;
       for (let i = 0; i < a.pixels.length; i += 4) {
@@ -144,7 +147,7 @@ try {
   for (const { url, reference, ...d } of drawn) {
     console.log('preview:', JSON.stringify(d));
     if (shots) for (const [kind, u] of [['gpu', url], ['cpu', reference]]) await (await import('node:fs/promises')).writeFile(path.join(shots, `${d.name.replace(/\W+/g, '-')}-${kind}.png`), Buffer.from(u.split(',')[1], 'base64'));
-    assert.deepEqual(d.kinds, d.name.includes('lost') ? ['gpu', 'cpu', 'cpu'] : ['gpu']);
+    assert.deepEqual(d.kinds, d.name.includes('lost') ? ['gpu', 'cpu', 'cpu'] : d.name.includes('fallback') ? ['cpu'] : ['gpu']);
     assert.equal(d.error, 0); assert.ok(d.lit > 200, 'something is drawn');
     assert.ok(d.off <= d.lit * .02, `${d.name}: ${d.off} of ${d.lit} pixels differ`);
   }

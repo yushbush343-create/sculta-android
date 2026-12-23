@@ -2,7 +2,7 @@
 // Styling comes from vfx-editor.css (.vfxe). The host calls refresh() once per frame while its panel is open.
 import { make } from './vfx-editor-fields.mjs';
 import { animatableSettings, normalizeTimeline, removeKey, upsertKey } from './vfx-timeline.mjs';
-import { PROFILES, normalizeProfile } from './vfx-quality.mjs';
+import { PROFILES, normalizeProfile, normalizeFrameCap } from './vfx-quality.mjs';
 
 const FRAME = 1 / 60;
 const clock = t => t.toFixed(2);
@@ -172,11 +172,12 @@ export function mountTransport(root, { getPlayer, getAsset = null, setAsset = nu
 
 const LEVELS = [['particles', 'Particle limit', .1, 1, .05], ['spawn', 'Spawn rate', .1, 1, .05], ['volume', 'Smoke detail', .1, 1, .05],
   ['raySteps', 'Smoke steps', 8, 128, 1], ['renderScale', 'Picture size', .1, 1, .05]];
-// value: {profile, auto} from readQuality(). onChange gets the same shape. show(profile, note) reports what is in use.
+// value: {profile, auto, frameCap} from readQuality(). onChange gets the same shape. show(profile, note) reports what is in use.
 export function mountQuality(root, { value, onChange }) {
   const doc = root.ownerDocument, h = (tag, props, ...c) => make(doc, tag, props, ...c);
-  let { profile, auto } = value;
+  let { profile, auto, frameCap = 0 } = value;
   const select = h('select', { 'aria-label': 'Effect quality' }, ...[...Object.keys(PROFILES), 'custom'].map(n => h('option', { value: n, textContent: n[0].toUpperCase() + n.slice(1) })));
+  const cap = h('select', { 'aria-label': 'Preview frame cap' }, ...[[0, 'Display refresh'], [30, '30 fps'], [60, '60 fps']].map(([n, title]) => h('option', { value: String(n), textContent: title })));
   const box = h('input', { type: 'checkbox' });
   const check = h('label', { className: 'vfxe-check' }, box, 'Lower it when slow');
   const note = h('p', { className: 'vfxe-note' }), custom = h('div', { className: 'vfxe-section-body' });
@@ -188,14 +189,15 @@ export function mountQuality(root, { value, onChange }) {
     return [key, v => { input.value = String(v); caption.textContent = `${text} ${key === 'raySteps' ? v : `${Math.round(v * 100)}%`}`; }];
   });
   const draw = () => {
-    select.value = profile.name; box.checked = auto;
+    select.value = profile.name; box.checked = auto; cap.value = String(frameCap);
     custom.hidden = profile.name !== 'custom'; check.hidden = !custom.hidden;
     for (const [key, set] of sliders) set(profile[key]);
   };
-  const send = () => { note.textContent = ''; draw(); onChange({ profile, auto }); };
+  const send = () => { note.textContent = ''; draw(); onChange({ profile, auto, frameCap }); };
   select.addEventListener('change', () => { profile = normalizeProfile(select.value === 'custom' ? { ...profile, name: 'custom' } : select.value); send(); });
   box.addEventListener('change', () => { auto = box.checked; send(); });
-  const panel = h('div', { className: 'vfxe' }, h('div', { className: 'vfxe-bar' }, select, check), custom, note);
+  cap.addEventListener('change', () => { frameCap = normalizeFrameCap(Number(cap.value)); send(); });
+  const panel = h('div', { className: 'vfxe' }, h('div', { className: 'vfxe-bar' }, select, check, cap), custom, note);
   root.append(panel);
   draw();
   return {

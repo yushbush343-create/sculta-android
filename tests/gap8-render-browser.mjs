@@ -11,7 +11,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'p
 const assets = path.resolve(import.meta.dirname, '../app/src/main/assets'), shots = process.argv[2];
 const host = `import * as THREE from './vendor/three/build/three.module.js';
 import { normalizeEmitter, normalizeAsset, createPool } from './js/vfx-contract.mjs';
-import { createVfxRenderer, createSceneDepth } from './js/vfx-render.mjs';
+import { createVfxRenderer, createSceneDepth, createSceneColor } from './js/vfx-render.mjs';
 import { createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture, VFX_MATERIAL_GLSL } from './js/vfx-materials.mjs';
 import { createRuntime, effectBounds } from './js/vfx-runtime.mjs';
 import { getPreset, VFX_PRESETS } from './js/vfx-presets.mjs';
@@ -22,7 +22,7 @@ renderer.setSize(W, W, false);
 let nextId = 1;
 const H = window.H = { THREE, renderer, W, VFX_PRESETS, createMaterialTextures, normalizeMaterial, evaluateMaterial, dissolveMask, generateTexture,
   // defs: [{ ...emitter, at: [[x, y, z, extras]] }]. Each particle is placed by hand, so nothing here depends on the simulation.
-  stage({ emitters, materials = [], eye = [0, 0, 5], target = [0, 0, 0], background = 0x000000, near = .1, far = 100, ortho = false, solids = [], depth = true }) {
+  stage({ emitters, materials = [], eye = [0, 0, 5], target = [0, 0, 0], background = 0x000000, near = .1, far = 100, ortho = false, solids = [], depth = true, screen = false }) {
     const scene = new THREE.Scene(); scene.background = new THREE.Color(background);
     const camera = ortho ? new THREE.OrthographicCamera(-2, 2, 2, -2, near, far) : new THREE.PerspectiveCamera(42, 1, near, far);
     const look = (e, t = target) => { camera.position.set(...e); camera.lookAt(...t); camera.updateMatrixWorld(); };
@@ -35,27 +35,34 @@ const H = window.H = { THREE, renderer, W, VFX_PRESETS, createMaterialTextures, 
     const fx = createVfxRenderer({ THREE, scene, materials: { glsl: VFX_MATERIAL_GLSL, get: id => looks.get(id) ?? null } });
     const sceneDepth = depth ? createSceneDepth({ THREE, renderer, width: W, height: W }) : null;
     fx.setSize(W, W); fx.setDepthTexture(sceneDepth?.texture ?? null);
+    const screenPass = screen ? createSceneColor({ THREE, renderer, width: W, height: W }) : null;
     const sim = { time: 0, emitters: emitters.map(({ at = [], ...d }, i) => {
       const def = normalizeEmitter({ id: 'e' + i, max: Math.max(1, at.length), over: { alpha: [[0, 1], [1, 1]] }, ...d }), pool = createPool(def.max), e = { def, pool, put(x, y, z, o = {}) {
         const k = pool.spawn(); pool.position.set([x, y, z], k * 3); pool.velocity.set(o.velocity ?? [0, 0, 0], k * 3); pool.age[k] = o.age ?? 0; pool.life[k] = 1;
         pool.size[k] = o.size ?? 1; pool.rotation[k] = o.rotation ?? 0; pool.color.set(o.color ?? [1, 1, 1, 1], k * 4); pool.id[k] = o.id ?? nextId++; return k; } };
       at.forEach(p => e.put(...p)); return e; }) };
-    return { scene, camera, look, fx, sim, draw(time = 0) { fx.sync(sim, camera, time); if (sceneDepth && fx.stats().needsDepth) sceneDepth.render(scene, camera, [fx.root]); renderer.render(scene, camera); return H.read(); },
-      dispose() { fx.dispose(); sceneDepth?.dispose(); looks.forEach(l => l.dispose()); } };
+    return { scene, camera, look, fx, sim, draw(time = 0) { fx.sync(sim, camera, time); if (sceneDepth && fx.stats().needsDepth) sceneDepth.render(scene, camera, [fx.root]); if (screenPass && fx.stats().needsSceneColor) { screenPass.render(scene, camera, [fx.root]); fx.setSceneColor(screenPass.texture); } renderer.render(scene, camera); return H.read(); },
+      dispose() { fx.dispose(); sceneDepth?.dispose(); screenPass?.dispose(); looks.forEach(l => l.dispose()); } };
   },
   // Rows run from the top.
   read(w = renderer.domElement.width, h = renderer.domElement.height) { const gl = renderer.getContext(), d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d);
     return { px: (x, y) => [...d.subarray(((h - 1 - y) * w + x) * 4, ((h - 1 - y) * w + x) * 4 + 3)], w, h, d }; },
   // One preset as the app shows it, after t seconds.
-  preset(id, t, { w = 390, h = 500, quality = 'medium', view = [6, 5, 7], close = 1 } = {}) {
+  async preset(id, t, { w = 390, h = 500, quality = 'medium', view = [6, 5, 7], close = 1 } = {}) {
     renderer.setSize(w, h, false);
     const asset = normalizeAsset(getPreset(id)), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, w / h, .001, 10000), { center, radius } = effectBounds(asset);
     scene.background = new THREE.Color(0x11181b); const grid = new THREE.GridHelper(10, 20, 0x3a7461, 0x293b36); grid.position.y = -.001; scene.add(grid);
     camera.position.set(...view).normalize().multiplyScalar(radius / Math.sin(camera.fov * Math.PI / 360) / Math.min(1, camera.aspect) * .9 / close).add(new THREE.Vector3(...center)); camera.lookAt(...center);
     const run = createRuntime({ THREE, scene, camera, renderer, asset, quality });
-    for (let i = 0; i < Math.round(t * 60); i++) run.frame(1 / 60);
+    const target = Math.round(t * 60) / 60, start = performance.now();
+    while (run.player.time + 1e-7 < target) {
+      if (performance.now() - start > 60000) throw Error('Preset worker did not advance to ' + target);
+      run.frame(1 / 60);
+      if (asset.volumes.length) await new Promise(resolve => setTimeout(resolve, 4));
+    }
     renderer.render(scene, camera); const url = canvas.toDataURL(), stats = run.stats(); run.dispose(); renderer.setSize(W, W, false); return { url, stats };
   },
+  runtime: ({scene,camera,asset}) => createRuntime({THREE,scene,camera,renderer,asset:normalizeAsset(asset)}),
   play: ({ scene, camera, id }) => createRuntime({ THREE, scene, camera, renderer, asset: normalizeAsset(getPreset(id)) }),
   leaks: () => ({ ...renderer.info.memory })
 };
@@ -141,6 +148,15 @@ if (!process.env.PRESETS) {
     return { ok: { ['brightness ' + v]: v > 150 } };
   });
 
+  await check('G8.16 alpha-tested opaque card leaves holes in soft-particle depth', () => {
+    const {THREE}=H, s=H.stage({ solids:[{size:[5,5,.2],at:[0,0,-.2],color:0}], emitters:[{render:{soft:.5},at:[[0,0,0,{size:3}]]}] });
+    const wall=s.scene.children[0], pixels=new Uint8Array([0,0,0,255, 255,255,255,255]), mask=new THREE.DataTexture(pixels,2,1);
+    mask.magFilter=mask.minFilter=THREE.NearestFilter;mask.needsUpdate=true;
+    wall.material.alphaMap=mask;wall.material.alphaTest=.5;wall.material.needsUpdate=true;
+    const shot=s.draw(), a=shot.px(114,128)[0], b=shot.px(142,128)[0];
+    s.dispose(); wall.geometry.dispose();wall.material.dispose();mask.dispose();
+    return {ok:{['visible hole / faded solid '+a+'/'+b]:a>150&&b<a*.5},note:[a,b]};
+  });
   await check('G8.16 the playing effect: a wall in front hides all of a preset, and with the wall behind the preset still shows', async () => {
     const { THREE } = H, ok = {}, count = async (id, wallAt) => { const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .001, 10000); scene.background = new THREE.Color(0); camera.position.set(0, 1, 9); camera.lookAt(0, 1, 0);
       const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 60, .1), new THREE.MeshBasicMaterial({ color: 0 })); wall.position.z = wallAt; scene.add(wall); const run = H.play({ scene, camera, id }); let soft = false;
@@ -161,6 +177,12 @@ if (!process.env.PRESETS) {
     for (const blend of ['alpha', 'premultiplied']) { const full = px(blend, 1, bg), half = px(blend, .5, bg), want = full.map(v => v * .5 + 64 * .5); note[blend] = [full, half]; ok[`${blend} ${full} ${half}`] = near(half, want); }
     const alone = px('additive', .5, 0), over = px('additive', .5, bg); note.additive = [alone, over]; ok[`additive ${alone} ${over}`] = near(over, alone.map(v => Math.min(255, v + 64)));
     return { ok, note };
+  });
+  await check('G8.17 premultiplied source with partial texture opacity receives tone curve in straight colour', () => {
+    const px=blend=>{const s=H.stage({background:0x404040,materials:[{id:'m',blend,alpha:.25,tint:[.7,.2,.1],texture:{type:'white',size:32}}],emitters:[{render:{blend,material:'m'},at:[[0,0,0,{size:2}]]}]});
+      const p=s.draw().px(128,128);s.dispose();return p;};
+    const a=px('alpha'),b=px('premultiplied');
+    return {ok:{['alpha / premult '+a+'/'+b]:a.every((v,i)=>Math.abs(v-b[i])<3)},note:[a,b]};
   });
   await check('G8.17 hot additive colour keeps its hue where it is thin instead of turning grey', () => {
     const s = H.stage({ emitters: [{ render: { blend: 'additive', emissive: 14 }, at: [[0, 0, 0, { size: 3, color: [.5, .8, 1, 1] }]] }] }), shot = s.draw(); let core = shot.px(128, 128), best = 0;
@@ -211,6 +233,12 @@ if (!process.env.PRESETS) {
     light.push(sum(s.draw())); e.pool.kill(0);
     for (let k = 60; k < 110; k++) { s.sim.time = k / 60; light.push(sum(s.draw())); } s.dispose();
     return { ok: { ['fades ' + light.map(Math.round)]: light[1] > light[0] * .6 && light.every((v, i) => !i || v <= light[i - 1] * 1.03) && light.at(-1) === 0 }, note: light.filter((v, i) => i % 6 === 0) };
+  });
+  await check('G8.19 trail opacity falls along its length and expires despite fewer redraws', () => {
+    const s=H.stage({materials:[{id:'m',texture:{type:'white',size:32}}],emitters:[{render:{mode:'trail',trailLength:16,material:'m'},at:[[1,0,0,{age:.5,size:.6,velocity:[4,0,0]}]]}]});
+    const shot=s.draw(), head=shot.px(187,128)[0], tail=shot.px(85,128)[0];
+    s.sim.emitters[0].pool.kill(0);s.draw();s.sim.time=.6;const after=s.draw().px(128,128)[0];s.dispose();
+    return {ok:{['head / tail '+head+'/'+tail]:head>tail&&head>100,'expired':after===0},note:[head,tail,after]};
   });
   await check('G8.10 specks far below a pixel stay visible and steady while they drift', () => {
     const s = H.stage({ emitters: [{ at: [[0, 0, 0, { size: .004 }]] }] }), all = []; for (let k = 0; k < 24; k++) { s.sim.emitters[0].pool.position.set([k * .0013, k * .0017, 0]); const d = s.draw(); let n = 0; for (let i = 0; i < d.d.length; i += 4) n += d.d[i]; all.push(n); } s.dispose();
@@ -287,6 +315,29 @@ if (!process.env.PRESETS) {
     const def = (strength, over) => ({ id: 'm', texture: { type: 'cells', scale: 4 }, distortion: { strength, scale: 4, speed: 1 }, over }), diff = (a, b) => { let n = 0; for (let i = 0; i < a.d.length; i += 4) n += Math.abs(a.d[i] - b.d[i]); return n / 65536; };
     const still = H.show(def(0)), small = H.show(def(.1)), big = H.show(def(.5)), moved = H.show(def(.5), { time: .8 }), young = H.show(def(.5, { distortion: [[0, 0], [1, 1]] }), { age: 0 }), off = diff(still, H.show(def(0), { time: 3 })), v = [diff(still, small), diff(still, big), diff(big, moved), diff(still, young)];
     return { ok: { [`${v} ${off}`]: v[0] > 1 && v[1] > v[0] && v[2] > 1 && v[3] < .01 && off === 0 }, note: v.map(x => +x.toFixed(1)) };
+  });
+  await check('G8.18 screen distortion bends actual scene colors with zero-strength identity and no feedback', () => {
+    const solids = Array.from({length: 16}, (_,i) => ({size:[.25,4,.1],at:[i*.25-1.875,0,-1],color:i%2 ? 0x10dd40:0xdd1020}));
+    const stage = (strength, withFx = true, screen = true) => H.stage({ortho:true, screen, solids, materials:[{id:'m',texture:{type:'white',size:32},distortion:{mode:'screen',strength,scale:3,speed:1}}],
+      emitters: withFx ? [{render:{material:'m'},at:[[0,0,0,{size:2.5,id:12}]]}] : []});
+    const without = stage(0,false), baseline=without.draw().d; without.dispose();
+    const a = stage(0), same=a.draw().d; a.dispose();
+    const b = stage(.8), bent=b.draw(.2).d, stable=b.draw(.2).d, moved=b.draw(1.3).d; b.dispose();
+    const count=(x,y,inside=true) => {let sum=0,n=0;for(let j=0;j<256;j++) for(let i=0;i<256;i++){if((i>=48&&i<208&&j>=48&&j<208)!==inside)continue;const k=(j*256+i)*4;sum+=Math.abs(x[k]-y[k])+Math.abs(x[k+1]-y[k+1]);n++;}return sum/n;};
+    const v=[count(baseline,same),count(baseline,bent),count(bent,stable),count(bent,moved),count(baseline,bent,false)];
+    return {ok:{identity:v[0]<3,'background moved':v[1]>20,'no feedback':v[2]<.01,'animates':v[3]>10,['outside unchanged '+v]:v[4]<3},note:v.map(x=>+x.toFixed(2))};
+  });
+  await check('G8.18 real runtime graph animates material tint/alpha across a scrubbed particle', () => {
+    const scene=new H.THREE.Scene(), camera=new H.THREE.OrthographicCamera(-2,2,2,-2,.1,100);
+    scene.background=new H.THREE.Color(0); camera.position.set(0,0,5);camera.lookAt(0,0,0);
+    const nodes=[{id:'clock',type:'time',params:{}},{id:'alpha',type:'materialAlpha',params:{}},{id:'tint',type:'materialTint',params:{value:[1,.12,.05]}}].map(n=>({...n,x:0,y:0}));
+    const graph={version:1,nodes,edges:[{from:['clock','time'],to:['alpha','value']}],subgraphs:{}};
+    const asset={id:'graphpixels',materials:[{id:'m',texture:{type:'white',size:32}}],emitters:[{id:'e',graph,max:4,loop:false,duration:4,spawn:{rate:0,bursts:[{time:0,count:1}]},shape:{type:'point'},init:{speed:[0,0],size:[2,2],lifetime:[4,4]},over:{alpha:[[0,1],[1,1]]},render:{material:'m'}}]};
+    const run=H.runtime({scene,camera,asset}); const read=()=>{H.renderer.render(scene,camera);return H.read().px(128,128)};
+    for(let i=0;i<15;i++)run.frame(1/60); const early=read();
+    for(let i=0;i<30;i++)run.frame(1/60); const late=read();
+    run.player.seek(.25); run.frame(0);const seek=read();run.dispose();
+    return {ok:{'actual time effect':late[0]>early[0]*2&&early[0]>20,'red material':late[0]>late[1]*1.5&&late[1]>late[2],'seek reproduces':Math.abs(seek[0]-early[0])<5},note:[early,late,seek]};
   });
   await check('G8.18 alpha, additive and premultiplied materials agree on a black background', () => {
     let worst = 0; const def = { id: 'm', texture: { type: 'white', size: 32 }, alpha: 1, tint: [.6, .3, .1] }, all = ['alpha', 'additive', 'premultiplied'].map(blend => H.show({ ...def, blend }, { blend }).px(128, 128)); for (const p of all) p.forEach((v, i) => { worst = Math.max(worst, Math.abs(v - all[0][i])); });
