@@ -2,6 +2,7 @@ import { detailStyles } from '../app/src/main/assets/js/atlas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SCULTA_TOOLS, executeScultaTool } from '../app/src/main/assets/js/mcp-tools.mjs';
+import { GAP5_MCP_TOOL_NAMES } from '../app/src/main/assets/js/gap5-rig-host.mjs';
 
 function context(overrides = {}) {
   return {
@@ -34,8 +35,12 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_transform', 'sculta_sculpt', 'sculta_paint',
     'sculta_surface_inspect','sculta_surface_preview','sculta_surface_uv','sculta_surface_apply',
     'sculta_surface_layer','sculta_surface_bake','sculta_surface_roblox','sculta_rig', 'sculta_pose',
-    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_clothing', 'sculta_unwrap', 'sculta_surface_detail', 'sculta_rollback'
+    'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_clothing', 'sculta_unwrap', 'sculta_surface_detail', 'sculta_rollback',
+    ...GAP5_MCP_TOOL_NAMES
   ]);
+  assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
+  assert.equal(SCULTA_TOOLS.length, 74); // 37 from Gaps 1 to 4 and 37 from Gap 5
+  assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });
 

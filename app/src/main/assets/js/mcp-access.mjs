@@ -7,7 +7,7 @@ function validate(tool,args){
   for(const key of required) if(!Object.hasOwn(args,key)) throw Error('Missing '+key);
   for(const [key,value] of Object.entries(args)){
     const spec=Object.hasOwn(properties,key)&&properties[key];
-    if(!spec||(spec.type==='integer'?!Number.isInteger(value):typeof value!==spec.type)||
+    if(!spec||(spec.type==='integer'?!Number.isInteger(value):spec.type==='array'?!Array.isArray(value):typeof value!==spec.type)||
       (spec.enum&&!spec.enum.includes(value))||
       (typeof value==='number'&&(!Number.isFinite(value)||value<spec.minimum||value>spec.maximum))||
       (typeof value==='string'&&(value.length<spec.minLength||value.length>(spec.maxLength??128)||

@@ -97,6 +97,7 @@ export function preflight(view,format,selected="",faceBones=false) {
       const roots=joints.filter(b=>!set.has(b.parent));
       if(roots.length!==1||joints.some(b=>!root.getObjectById(b.id))) error('Disconnected skeleton.');
       if(joints.some(b=>!b.name)||new Set(joints.map(b=>b.name)).size!==joints.length) warn('Empty or duplicate bone names.');
+      if(studio&&joints.some(b=>b.name&&b.name.length>100)) warn('Bone name exceeds Roblox 100-character EditableMesh limit.');
       if(studio&&roots.some(b=>b.position.length()>1e-5)) warn('Root pivot is off the origin.');
       if(studio&&joints.some(b=>b.scale.toArray().some(x=>Math.abs(x-1)>1e-5)||Math.abs(b.quaternion.w)<.99999)) warn('Check frozen joint transforms in bind pose.');
       if(w?.count!==p.count||j?.count!==p.count||w.itemSize!==4||j.itemSize!==4) error('Need four skin slots per vertex.');

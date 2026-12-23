@@ -4,9 +4,10 @@ import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
 import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
+import { assertRigExtension } from './rig-contract.mjs';
 
 const FORMAT = 'sculta-project';
-const VERSION = 4;
+const VERSION = 5;
 const MAX_NAME_LENGTH = 120;
 const MAX_SCRIPT_LENGTH = 1_000_000;
 const MAX_SCENE_BASE64_LENGTH = 16 * 1024 * 1024;
@@ -65,7 +66,7 @@ function validateRigs(value) {
     meshIds.add(meshObjectId);
     const rig = createRig(input?.bones);
     const tracks = validateRigAnimationTracks(rig, input?.tracks ?? []);
-    return {
+    const entry = {
       meshObjectId,
       bones: rig.bones.map((bone) => ({
         id: bone.id, name: bone.name, parentId: bone.parentId,
@@ -73,6 +74,10 @@ function validateRigs(value) {
       })),
       tracks
     };
+    if (input?.extension != null) {
+      entry.extension = assertRigExtension(rig, input.extension);
+    }
+    return entry;
   });
 }
 
@@ -190,7 +195,7 @@ export function parseProject(source) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.format !== FORMAT) {
     throw new TypeError('File is not a Sculta project.');
   }
-  if (![1, 2, 3, VERSION].includes(value.version)) {
+  if (![1, 2, 3, 4, VERSION].includes(value.version)) {
     throw new RangeError(`Unsupported Sculta project version: ${String(value.version)}.`);
   }
   const project = {
@@ -206,7 +211,11 @@ export function parseProject(source) {
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
     ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
-    rigs: value.version < 4 ? [] : validateRigs(value.rigs),
+    rigs: value.version < 4
+      ? []
+      : validateRigs(value.version < 5 && Array.isArray(value.rigs)
+        ? value.rigs.map(({ extension: _ignored, ...rest }) => rest)
+        : value.rigs),
     createdAt: timestamp(value.createdAt),
     updatedAt: timestamp(value.updatedAt)
   };
@@ -214,7 +223,7 @@ export function parseProject(source) {
 }
 
 // SCP5 envelope: magic, metadata length, GLB length and payload checksum.
-// Keep the validated v4 metadata schema without a second base64 copy of the GLB.
+// Keep the validated v5 metadata schema without a second base64 copy of the GLB.
 const MAGIC = 0x35504353;
 export const FILE_LIMIT = 25 * 1024 * 1024;
 function checksum(bytes) {

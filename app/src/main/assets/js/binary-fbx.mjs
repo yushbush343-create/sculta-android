@@ -205,18 +205,31 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
     link(skin,geo);
     const {skinIndex,skinWeight}=g.attributes;
     const {bones,boneInverses}=obj.skeleton;
+    if(!bones?.length||boneInverses?.length!==bones.length) throw Error('Invalid FBX skin skeleton.');
+    if(!skinIndex||!skinWeight||skinIndex.itemSize!==4||skinWeight.itemSize!==4||
+      skinIndex.count!==attrs.position.count||skinWeight.count!==attrs.position.count)
+      throw Error('FBX skinning requires exactly four skinIndex/skinWeight slots per vertex.');
     const poseNode=(node,m)=>n('PoseNode',[],[field('Node',node),field('Matrix',matrix(m))]);
     const bind=basis.matrix.clone().multiply(obj.bindMatrix);
     const pose=[poseNode(id,bind)];
     if(obj.children.some(child=>child.isBone)) pose.push(poseNode(parent,bind));
     const extra=g.attributes.JOINTS_1||g.attributes.WEIGHTS_1;
     const groups=extra?collectSkinInfluences(g,bones.length):bones.map(()=>({vertices:[],weights:[]}));
-    if(!extra)for(let i=0;i<skinIndex.count;i++) for(let j=0;j<4;j++){
-      const w=skinWeight.getComponent(i,j);
-      if(w>0){
-        const group=groups[skinIndex.getComponent(i,j)];
-        group.vertices.push(i);group.weights.push(w);
+    if(!extra)for(let i=0;i<skinIndex.count;i++){
+      let sum=0;
+      for(let j=0;j<4;j++){
+        const w=skinWeight.getComponent(i,j);
+        const bi=skinIndex.getComponent(i,j);
+        if(!Number.isFinite(w)||w<0) throw Error('Invalid or negative FBX skin weight at vertex '+i+'.');
+        if(w>0){
+          if(!Number.isInteger(bi)||bi<0||bi>=bones.length) throw Error('Out-of-range FBX bone index '+bi+' at vertex '+i+'.');
+          const group=groups[bi];
+          group.vertices.push(i);group.weights.push(w);
+          sum+=w;
+        }
       }
+      if(sum<=0) throw Error('Unassigned FBX skin vertex '+i+'.');
+      if(Math.abs(sum-1)>1e-3) throw Error('Unnormalized FBX skin weights at vertex '+i+'.');
     }
     bones.forEach((bone,k)=>{
       const {vertices,weights}=groups[k];

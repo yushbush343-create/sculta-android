@@ -1,0 +1,132 @@
+// Coordinator-owned bridge mounting Gap 5 Rig panels and routing Gap 5 MCP tools.
+// Keeps shared-file edits to app.mjs, index.html, and mcp-editor.mjs minimal.
+
+import { createRig } from './rigging-core.mjs';
+import { createRigExtension } from './rig-contract.mjs';
+import { registerSkeletonPanel, SKELETON_MCP_TOOLS } from './rig-skeleton-panel.mjs';
+import { registerBindingPanel, BINDING_MCP_TOOLS } from './rig-binding-panel.mjs';
+import { registerDeformPanel, DEFORM_MCP_TOOLS } from './rig-deform-panel.mjs';
+
+const ALL_GAP5_TOOLS = new Map(
+  [...SKELETON_MCP_TOOLS, ...BINDING_MCP_TOOLS, ...DEFORM_MCP_TOOLS].map((t) => [t.name, t])
+);
+
+export const GAP5_MCP_TOOL_NAMES = Object.freeze([...ALL_GAP5_TOOLS.keys()]);
+
+function createStarterDoc() {
+  const bones = [
+    { id: 'root', name: 'Root', parentId: null, restTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    { id: 'upper', name: 'Upper', parentId: 'root', restTransform: { position: [0, 0.5, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    { id: 'lower', name: 'Lower', parentId: 'upper', restTransform: { position: [0, 0.5, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    { id: 'helper', name: 'Helper', parentId: 'root', restTransform: { position: [0.3, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } }
+  ];
+  return {
+    rig: createRig(bones),
+    mesh: {
+      positions: new Float32Array([-0.15, 0, 0, 0.15, 0, 0, 0.15, 1.0, 0, -0.15, 1.0, 0]),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3])
+    },
+    binding: {
+      vertexCount: 4,
+      influencesPerVertex: 4,
+      boneIds: ['root', 'upper', 'lower', 'helper'],
+      indices: new Uint16Array([
+        0, 1, 0, 0,
+        0, 1, 0, 0,
+        1, 2, 0, 0,
+        1, 2, 0, 0
+      ]),
+      weights: new Float32Array([
+        0.2, 0.8, 0, 0,
+        0.2, 0.8, 0, 0,
+        0.3, 0.7, 0, 0,
+        0.3, 0.7, 0, 0
+      ])
+    },
+    extension: createRigExtension(),
+    tracks: [],
+    landmarks: {},
+    lockedBones: []
+  };
+}
+
+let activeCtx = null;
+
+function buildHost(getViewport, onChanged, rootEl) {
+  let doc = createStarterDoc();
+
+  function syncFromViewport() {
+    const vp = typeof getViewport === 'function' ? getViewport() : null;
+    const mesh = vp?.selectedObject;
+    const rigEntry = mesh && vp?.riggedMeshes?.get?.(mesh);
+    if (!rigEntry?.bones?.length) return doc;
+    // Keep internal doc in sync only if caller explicitly loads a viewport rig snapshot
+    return doc;
+  }
+
+  const host = {
+    root: rootEl,
+    get viewport() { return typeof getViewport === 'function' ? getViewport() : null; },
+    getRig: () => syncFromViewport().rig,
+    getMesh: () => syncFromViewport().mesh,
+    getBinding: () => syncFromViewport().binding,
+    getExtension: () => syncFromViewport().extension,
+    getTracks: () => syncFromViewport().tracks,
+    getLandmarks: () => syncFromViewport().landmarks ?? {},
+    getLockedBones: () => syncFromViewport().lockedBones ?? [],
+    getDoc: () => syncFromViewport(),
+    setLandmarks: (landmarks) => {
+      doc = { ...doc, landmarks: landmarks ? structuredClone(landmarks) : {} };
+    },
+    setLockedBones: (lockedBones) => {
+      doc = { ...doc, lockedBones: Array.isArray(lockedBones) ? [...lockedBones] : [] };
+    },
+    setRig: (rigOrDoc, labelOrDoc) => {
+      if (labelOrDoc && typeof labelOrDoc === 'object' && labelOrDoc.rig) {
+        doc = { ...doc, ...labelOrDoc };
+      } else if (rigOrDoc && typeof rigOrDoc === 'object' && rigOrDoc.rig) {
+        doc = { ...doc, ...rigOrDoc };
+      } else if (rigOrDoc && Array.isArray(rigOrDoc.bones)) {
+        doc = { ...doc, rig: rigOrDoc };
+      }
+      if (typeof onChanged === 'function') onChanged();
+    }
+  };
+  return host;
+}
+
+export function bindGap5RigPanel(getViewport, onChanged) {
+  const panel = document.getElementById('gap5-rig-panel');
+  if (!panel) return null;
+  const skelRoot = document.getElementById('gap5-rig-skeleton-root');
+  const bindRoot = document.getElementById('gap5-rig-binding-root');
+  const deformRoot = document.getElementById('gap5-rig-deform-root');
+
+  const shared = buildHost(getViewport, onChanged, panel);
+  activeCtx = shared;
+
+  const disposers = [];
+  if (skelRoot) {
+    const h = registerSkeletonPanel({ ...shared, root: skelRoot });
+    if (h?.dispose) disposers.push(h.dispose);
+  }
+  if (bindRoot) {
+    const h = registerBindingPanel({ ...shared, root: bindRoot });
+    if (h?.dispose) disposers.push(h.dispose);
+  }
+  if (deformRoot) {
+    const h = registerDeformPanel({ ...shared, root: deformRoot });
+    if (h?.dispose) disposers.push(h.dispose);
+  }
+  return {
+    host: shared,
+    dispose() { disposers.forEach((fn) => fn()); }
+  };
+}
+
+export function runGap5McpTool(name, args = {}) {
+  const tool = ALL_GAP5_TOOLS.get(name);
+  if (!tool) throw new Error(`Unknown Gap 5 tool: ${name}`);
+  const ctx = activeCtx ?? buildHost(() => null, null, null);
+  return tool.handler(ctx, args);
+}
