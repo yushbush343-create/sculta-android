@@ -2,7 +2,7 @@
 import {active,faces} from './morph.mjs';
 import {MAX_CUE_BYTES} from './mouth-cues.mjs';
 import {followVoice} from './voice-guide.mjs';
-import {createPerformance,edit,setPoint,movePoint,presets,SPEECH,EXTRA} from './face-performance.mjs';
+import {createPerformance,edit,setPoint,movePoint,presets,covered,SPEECH,EXTRA} from './face-performance.mjs';
 
 let ui;
 export function syncFacePerformance(){ui?.draw();}
@@ -156,7 +156,10 @@ export function installFacePerformance({getView,changed}){
     cues.value=await chosen.text();
     status.textContent=chosen.name+' read. Tap Create speech performance.';
   };
-  add.onclick=guard(state=>change(state,p=>p.layers.push({preset:preset.value,weight:+weight.value,start:+start.value,end:+end.value,fade:+fade.value}),preset.value+' layer added.'));
+  add.onclick=guard(state=>change(state,p=>{
+    if(!covered(preset.value,state.data.performance)) throw Error(preset.value+' needs the wider set on a generated person.');
+    p.layers.push({preset:preset.value,weight:+weight.value,start:+start.value,end:+end.value,fade:+fade.value});
+  },preset.value+' layer added.'));
   point.onclick=guard(state=>change(state,p=>setPoint(p.speech[channel.value]??=[[0,0]],+time.value,+value.value),channel.value+' curve edited.'));
   remove.onclick=guard(state=>change(state,p=>{
     const curve=p.speech[channel.value]??[];

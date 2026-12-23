@@ -4,6 +4,7 @@ import {sample} from './morph.mjs';
 import {correct,labels} from './performance-face.mjs';
 import {MAX_CUE_BYTES} from './mouth-cues.mjs';
 import {WIDE} from './person-face.mjs';
+import {createFaceRigConfig,bakeFaceRigClip} from './face-rig.mjs';
 
 export const SPEECH=['AA','EE','OH','MBP'];
 // Teeth-on-lip and tongue need shapes of the wider set: [curve, shape].
@@ -21,9 +22,13 @@ const PRESETS={
   Sad:{'Frown':.8,'Inner brows up':.8},
   Surprised:{'Lift brows':1,'AA':.35,'Wide eyes':.7},
   Angry:{'Frown':.5,'Brows down':.9,'Nose wrinkle':.3},
-  Wink:{'Blink L':1,'Grin':.4}
+  Wink:{'Blink L':1,'Grin':.4},
+  // One-sided shapes of the wider set.
+  Skeptical:{'Brow up left':1,'Brow down right':.7,'Cheek up right':.5}
 };
 export const presets=Object.keys(PRESETS);
+// Whether any shape of an emotion exists on this fitted face.
+export const covered=(preset,fit)=>Object.keys(PRESETS[preset]).some(name=>slotOf(name,fit)>=0);
 
 const ms=t=>Math.round(t*1000)/1000;
 const clamp=v=>Math.min(1,Math.max(0,v));
@@ -240,4 +245,21 @@ export function createPerformance(text,base,fit,weights){
   const perf={base:structuredClone(old?.base??base?.keyframes??[]),rest,speech:coarticulate(text).curves,
     layers:old?.layers??[],corrections:old?.corrections??[]};
   return edit({name:'Performance',step:false,keyframes:[],perf},fit);
+}
+
+// The same performance on a face made of bones (face-rig.mjs). Its controls have no cheeks and one smile for both sides.
+export function bakeBoneFace(clip,rig){
+  if(!clip?.perf?.fit) throw Error('Create a speech performance first.');
+  const {fit}=clip.perf,config=createFaceRigConfig(rig).value;
+  if(!config?.jawBone&&!config?.browBones.length&&!Object.values(config?.lipBones??{}).some(Boolean)) throw Error('This rig has no face bones.');
+  const keys=clip.keyframes.map(({time,values})=>{
+    const v=name=>values[slotOf(name,fit)]??0,brow=side=>v('Lift brows')+v('Brow up '+side)-v('Brow down '+side)-v('Brows down');
+    return {time,values:{jawOpen:v('AA')*(1-v('MBP')),smile:v('Grin')+.5*v('EE'),frown:v('Frown'),pucker:v('OH'),
+      blinkL:v('Blink L'),blinkR:v('Blink R'),browRaiseL:brow('left'),browRaiseR:brow('right')}};
+  });
+  const baked=bakeFaceRigClip(rig,config,keys);
+  if(!baked.ok) throw Error(baked.issues[0].message);
+  const rest=new Map(rig.bones.map(b=>[b.id,[...b.restTransform.position,...b.restTransform.quaternion]]));
+  // Bones that never leave rest keep whatever tracks they already have.
+  return baked.value.tracks.filter(t=>t.keyframes.some(k=>[...k.transform.position,...k.transform.quaternion].some((x,i)=>Math.abs(x-rest.get(t.objectId)[i])>1e-6)));
 }

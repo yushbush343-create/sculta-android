@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WIDE} from '../app/src/main/assets/js/person-face.mjs';
-import {movePoint,coarticulate,sampleCurve,setPoint,createPerformance,edit,validatePerformance,TOLERANCE} from '../app/src/main/assets/js/face-performance.mjs';
+import {createRig,sampleRigPose} from '../app/src/main/assets/js/rigging-core.mjs';
+import {bakeBoneFace,movePoint,coarticulate,sampleCurve,setPoint,createPerformance,edit,validatePerformance,TOLERANCE} from '../app/src/main/assets/js/face-performance.mjs';
 import {sample,validate} from '../app/src/main/assets/js/morph.mjs';
 
 // Fitted channels start at slot 1; slot 0 and 11 stand for shapes that are not facial (body correctives).
@@ -106,4 +107,30 @@ test('a dragged point stays between its neighbours and in range',()=>{
   movePoint(points,1,-1,-1);assert.deepEqual(points[1],[.017,0]);
   movePoint(points,2,40,.5);assert.deepEqual(points[2],[30,.5]);
   assert.throws(()=>movePoint(points,3,0,0));assert.throws(()=>movePoint(points,1,NaN,0));
+});
+
+test('brows and cheeks move one side at a time, from layers to the fitted slots',()=>{
+  const clip=createPerformance(json([cue(0,2,'X')]),blank(),wider,long);
+  edit(clip,wider,p=>p.layers.push({preset:'Skeptical',weight:1,start:0,end:2,fade:.1}));
+  const v=sample(clip,1);
+  assert.ok(v[wideAt('Brow up left')]>.9&&v[wideAt('Brow down right')]>.5&&v[wideAt('Cheek up right')]>.3);
+  for(const n of ['Brow up right','Brow down left','Cheek up left']) assert.equal(v[wideAt(n)],0);
+});
+
+// A face made of bones only, as face-rig.mjs expects it.
+const bone=(id,parentId,position)=>({id,parentId,restTransform:{position,quaternion:[0,0,0,1],scale:[1,1,1]}});
+const boneRig=createRig([bone('head',null,[0,0,0]),bone('jaw','head',[0,-.03,0]),bone('eye.L','head',[.03,.03,.05]),
+  bone('brow.L','head',[.03,.05,.08]),bone('brow.R','head',[-.03,.05,.08]),bone('lip_corner.L','jaw',[.02,0,.08])]);
+test('a performance drives face-rig bones: jaw follows speech, closure shuts it, one brow rises alone',()=>{
+  const clip=createPerformance(json([cue(0,.4,'D'),cue(.4,.5,'A'),cue(.5,1.5,'X')]),blank(),wider,long);
+  edit(clip,wider,p=>p.layers.push({preset:'Skeptical',weight:1,start:.6,end:1.5,fade:.1}));
+  const tracks=bakeBoneFace(clip,boneRig),at=(id,t)=>sampleRigPose(boneRig,tracks,t).find(p=>p.boneId===id).transform;
+  const jaw=t=>2*Math.asin(at('jaw',t).quaternion[0]);
+  assert.ok(Math.abs(jaw(.2)-.55)<.01,'open '+jaw(.2));
+  assert.ok(Math.abs(jaw(.45))<.02,'closed '+jaw(.45));
+  assert.ok(at('brow.L',1).position[1]>.05+.008,'left brow up');
+  assert.ok(at('brow.R',1).position[1]<.05-.004,'right brow down');
+  assert.ok(!tracks.some(t=>t.objectId==='eye.L'),'untouched bones get no track');
+  assert.throws(()=>bakeBoneFace(clip,createRig([bone('head',null,[0,0,0])])),/face bones/);
+  assert.throws(()=>bakeBoneFace(blank(),boneRig),/performance/i);
 });

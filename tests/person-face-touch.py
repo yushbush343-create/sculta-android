@@ -51,8 +51,8 @@ with sync_playwright() as p:
 
     # Ten shapes, then the wider set behind them.
     page.tap('#acting-fit'); expect(page.locator('#acting-status')).to_contain_text('Fitted ten shapes')
-    page.tap('#acting-more > summary'); page.tap('#acting-widen'); expect(page.locator('#acting-status')).to_contain_text('Fitted 37 shapes'); expect(page.locator('#acting-widen')).to_be_hidden()
-    assert page.locator('#acting-wide input:visible').count() == 23
+    page.tap('#acting-more > summary'); page.tap('#acting-widen'); expect(page.locator('#acting-status')).to_contain_text('Fitted 43 shapes'); expect(page.locator('#acting-widen')).to_be_hidden()
+    assert page.locator('#acting-wide input:visible').count() == 29
     scream = page.locator('#acting-wide label').filter(has_text='Scream').locator('input')
     page.fill('#animation-time', '0'); page.tap('[data-face=zero]'); page.tap('[data-face=key]')
     page.fill('#animation-time', '0.5'); scream.evaluate("e=>{e.value=100;e.dispatchEvent(new Event('input',{bubbles:true}));}"); slide(page, '#acting-side', -80); slide(page, '#acting-rise', -100); page.tap('[data-face=key]')
@@ -60,7 +60,7 @@ with sync_playwright() as p:
     expect(page.locator('#face-status')).to_contain_text('3 facial keys')
     state = """()=>{const v=window.testView,b=v.modelRoot.getObjectByName('Body'),d=b.morphTargetDictionary,t=v.modelRoot.getObjectByName('Teeth');
       return {lids:b.morphTargetInfluences[d['Lids down']],scream:b.morphTargetInfluences[d.Scream],teeth:t.morphTargetInfluences[t.morphTargetDictionary.Scream],side:document.querySelector('#acting-side').value,rise:document.querySelector('#acting-rise').value,bones:b.skeleton.bones.length,shapes:b.geometry.morphAttributes.position.length};}"""
-    page.fill('#animation-time', '0.5'); mid = page.evaluate(state); assert mid == {'lids': 1, 'scream': 1, 'teeth': 1, 'side': '-80', 'rise': '-100', 'bones': 76, 'shapes': 37}, mid
+    page.fill('#animation-time', '0.5'); mid = page.evaluate(state); assert mid == {'lids': 1, 'scream': 1, 'teeth': 1, 'side': '-80', 'rise': '-100', 'bones': 76, 'shapes': 43}, mid
     played = page.evaluate(PLACES, [0, .25, .5, .75, 1])
     page.evaluate("()=>{const v=window.testView,m=v.modelRoot.getObjectByName('Body').skeleton.bones.find(b=>b.userData.scultaBoneId==='head').matrixWorld.elements;v.seekAnimation(.5);v.controls.target.set(m[12],m[13]+.07,m[14]);v.camera.position.set(m[12]+.2,m[13]+.09,m[14]+.62);v.controls.update();}")
     page.wait_for_timeout(600); page.locator('#viewport-canvas').screenshot(path=str(out / 'person-scream.png'))
@@ -86,5 +86,5 @@ with sync_playwright() as p:
     bones = export('binaryfbx', lambda: (page.select_option('#studio-clip', 'Expression'), page.tap('#face-bones'))); assert b'BlendShapeChannel' not in bones and b'Face_oris05' in bones
     (out / 'person-face-roblox.fbx').write_bytes(bones); (out / 'person-face.fbx').write_bytes(plain); (out / 'person-face.json').write_text(json.dumps(played))
     assert not errors, errors
-    print(f"PASS person face: 37 shapes, gaze, reopen, {len(face)} face bones, Roblox GLB {len(roblox)/1e6:.1f} MB")
+    print(f"PASS person face: 43 shapes, gaze, reopen, {len(face)} face bones, Roblox GLB {len(roblox)/1e6:.1f} MB")
     browser.close()

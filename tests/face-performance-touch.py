@@ -74,6 +74,9 @@ with sync_playwright() as p:
     assert page.evaluate('scrollY')==scrolled
     dragged=weight(.2,6)
     assert 87<=dragged<=93,dragged
+    page.select_option('#face-perf-preset','Skeptical')
+    page.tap('#face-perf-add')
+    assert 'needs the wider set' in status(),status()
     # Manual correction through the existing Key expression button survives a layer change.
     page.fill('#animation-time','1.5')
     page.fill('#acting-weight-3','90')
