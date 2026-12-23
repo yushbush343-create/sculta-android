@@ -342,6 +342,7 @@ export class ScultaViewport {
     this.graphDraft = null;
     this.cinematic = null;
     this.stripDraft = null;
+    this.nlaDraft = this.nlaHistory = null;
     this.importedClips = [];
     this.importedClip = 0;
     this.selectedObject = null;
@@ -1681,6 +1682,7 @@ export class ScultaViewport {
   }
 
   discardRedo() {
+    if(this.nlaHistory) this.nlaHistory.redo.length=0;
     for (const entry of this.editRedoHistory || []) {
       if (entry.kind === 'remesh') disposeObject(entry.output);
       if (entry.kind === 'insert') {
@@ -2110,6 +2112,8 @@ export class ScultaViewport {
     this.graphDraft=animation?.graphDraft??null;
     this.cinematic=animation?.cinematic??null;
     this.stripDraft=restoreStripDraft(THREE,animation?.stripDraft,gltf.animations.slice(clipCount));
+    this.nlaDraft=animation?.nlaDraft??null;
+    this.nlaHistory=null;
     this.importedClips = gltf.animations.slice(0,clipCount);
     if (this.importedClips.length) {
       this.importedMixer = new THREE.AnimationMixer(this.modelRoot);
@@ -2180,6 +2184,7 @@ export class ScultaViewport {
     this.graphDraft = null;
     this.cinematic = null;
     this.stripDraft = null;
+    this.nlaDraft = this.nlaHistory = null;
     this.importedClips = [];
     this.importedClip = 0;
     this.weights?.close();

@@ -12,6 +12,7 @@ import {bindClipGraph} from './clip-graph-editor.mjs';
 import {installMotionStudio} from './motion-studio.mjs';
 import {installProceduralPanel} from './procedural-editor.mjs';
 import {installCinematic} from './cinematic-panel.mjs';
+import {installNla} from './nla-editor.mjs';
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
@@ -443,7 +444,7 @@ function renderRigPanel() {
   refreshCharacter(viewport);
 }
 
-let listedClips, cinematic;
+let listedClips, cinematic, refreshNla;
 el('imported-clip').onchange = event => {
   try { viewport.selectImportedClip(Number(event.target.value)); }
   catch (error) { notify(error.message, true); }
@@ -453,6 +454,7 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
   refreshMotion();
   el('clip-graph')?.refreshGraph?.();
   cinematic?.refresh();
+  refreshNla?.(state);
   syncFace(viewport);
   if (!state || !el('animation-time')) return;
   const picker = el('imported-clip');
@@ -704,6 +706,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     graphDraft: scene ? viewport.graphDraft : null,
     cinematic: scene ? viewport.cinematic : null,
     stripDraft: draft?.metadata,
+    nlaDraft: scene ? viewport.nlaDraft : null,
     sculptBrush,
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
@@ -2122,6 +2125,13 @@ cinematic=installCinematic({getView:()=>viewport,save:scheduleCheckpoint,notify,
   saveFile(name,mime,bytes){
     if(!globalThis.NativeBridge?.saveExport) throw Error('Saving files needs the Android app.');
     NativeBridge.saveExport(safeFilename(el('project-name').value)+'-'+name,mime,bytesToBase64(bytes));
+  }});
+refreshNla=installNla({after:el('motion-panel'),view:()=>viewport,save:scheduleCheckpoint,
+  saveFile(name,type,bytes){
+    if(globalThis.NativeBridge?.saveExport) return NativeBridge.saveExport(name,type,bytesToBase64(bytes));
+    const url=URL.createObjectURL(new Blob([bytes],{type}));
+    const link=document.createElement('a');link.href=url;link.download=name;link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   }});
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);

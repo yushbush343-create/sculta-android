@@ -46,7 +46,7 @@ export function nextAction(view, direction) {
   add('viewport', undo ? view.editHistory : view.editRedoHistory, () => view.undoEdit(direction));
   add('sculpt', undo ? view.sculptUndoHistory : view.sculptRedoHistory,
     () => undo ? view.undoSculptStroke() : view.redoSculptStroke());
-  for (const owner of [...toolOwners(view), ...Array.from(view.riggedMeshes?.values() ?? [])]) {
+  for (const owner of [...toolOwners(view), {history:view.nlaHistory}, ...Array.from(view.riggedMeshes?.values() ?? [])]) {
     const history = owner?.history;
     if (history) add(history.scope, history[direction], () => history.apply(direction));
   }
