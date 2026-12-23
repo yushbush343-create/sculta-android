@@ -9,6 +9,7 @@ import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindClipGraph} from './clip-graph-editor.mjs';
+import {installMotionStudio} from './motion-studio.mjs';
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
@@ -1061,11 +1062,16 @@ window.onNativeImport = async (name, mime, encoded) => {
     const ext = safeName.split('.').pop().toLowerCase();
     if(ext==='bvh'){
       if(encoded.length>12*1024*1024) throw Error('BVH exceeds 9 MiB.');
+      if(await motionStudio.offer(safeName,base64ToBytes(encoded))){
+        el('workspace').value='animate';el('workspace').dispatchEvent(new Event('change'));
+        return;
+      }
       const {importBVH}=await import('./import-bvh.mjs');
       const bytes=await importBVH(base64ToBytes(encoded));
       if(bytes) return window.onNativeImport(safeName.slice(0,-4)+'-motion.glb','model/gltf-binary',bytesToBase64(bytes));
       return;
     }
+    if(ext==='fbx'||ext==='c3d') await (await import('./motion-import.mjs')).loadMotion(safeName,base64ToBytes(encoded)); // throws the reason
     if(ext==='scultabrush'){
       if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
       importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
@@ -2105,6 +2111,7 @@ bindMonster(createBase);
 bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindClipGraph(()=>viewport,scheduleCheckpoint);
+const motionStudio=installMotionStudio({root:el('clip-graph'),getView:()=>viewport,save:scheduleCheckpoint});
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
