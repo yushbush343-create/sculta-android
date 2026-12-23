@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPool, normalizeAsset } from '../app/src/main/assets/js/vfx-contract.mjs';
-import { detectCapabilities, unsupportedFeature, createBackend, AUTO_MIN_PARTICLES } from '../app/src/main/assets/js/vfx-gpu.mjs';
+import { detectCapabilities, unsupportedFeature, createBackend, simulationFactory, AUTO_MIN_PARTICLES } from '../app/src/main/assets/js/vfx-gpu.mjs';
 import { STATE_LAYOUT, PROBE } from '../app/src/main/assets/js/vfx-gpu-sim.mjs';
 import { fakeGl } from './gap8-gpu-fake-gl.mjs';
+import { createSimulation } from '../app/src/main/assets/js/vfx-sim.mjs';
+import { createTimelinePlayer } from '../app/src/main/assets/js/vfx-timeline.mjs';
+import { pair } from './gap8-gpu-cases.mjs';
 
 const effect = (e = {}, a = {}) => ({ id: 'fx', ...a, emitters: [{ id: 'a', max: 5000, ...e }] });
 const cpuFactory = () => {
@@ -56,7 +59,7 @@ test('features outside the GPU path are named', () => {
 test('selection states its reason', () => {
   const pick = (asset, options, gl = fakeGl()) => { const { sim } = make(asset, gl, options); return [sim.kind, sim.reason]; };
   assert.deepEqual(pick(effect(), { preferred: 'cpu' }), ['cpu', 'CPU was requested.']);
-  assert.equal(pick(effect(), { preferred: undefined })[0], 'gpu');
+  assert.equal(pick(effect(), { preferred: undefined, measure: () => ({ cpu: 2, gpu: 1 }) })[0], 'gpu');
   assert.match(pick(effect({ max: AUTO_MIN_PARTICLES - 1 }), { preferred: 'auto' }).join(), /cpu.*small/i);
   assert.equal(pick(effect({ max: 10 }), { preferred: 'gpu' })[0], 'gpu');
   assert.match(pick(effect(), { preferred: 'auto' }, fakeGl({ parameters: { RENDERER: 'llvmpipe' } })).join(), /cpu.*software/i);
@@ -156,4 +159,32 @@ test('dispose frees every GPU object', () => {
   for (const kind of ['Program', 'Buffer', 'VertexArray', 'TransformFeedback', 'Shader']) assert.equal(count(gl, 'create' + kind), count(gl, 'delete' + kind), kind);
   assert.throws(() => sim.step(1 / 60), /disposed/);
   sim.dispose();
+});
+test('auto keeps the CPU when reading the pools back is not faster, and tries only once per kind of effect', () => {
+  const gl = fakeGl();
+  let trials = 0;
+  const pick = (e, ms) => make(effect(e), gl, { preferred: 'auto', measure: () => { trials++; return ms; } }).sim;
+  const slow = pick({}, { cpu: 1, gpu: 3 });
+  assert.equal(slow.kind, 'cpu'); assert.match(slow.reason, /CPU 1.0 ms, GPU with read back 3.0 ms/);
+  assert.equal(pick({ init: { speed: [9, 9] } }, { cpu: 3, gpu: 1 }).kind, 'cpu');
+  assert.equal(trials, 1);
+  const fast = pick({ forces: [{ type: 'turbulence' }] }, { cpu: 3, gpu: 1 });
+  assert.equal(fast.kind, 'gpu'); assert.equal(trials, 2);
+  const { sim } = make(effect(), fakeGl(), { preferred: 'auto' });
+  assert.match(sim.reason, /CPU [\d.]+ ms, GPU with read back [\d.]+ ms/, 'the built-in trial runs');
+});
+test('a shared budget is split between emitters as on the CPU', () => {
+  const gpu = createBackend(pair, { gl: fakeGl(), createSimulation, preferred: 'gpu', budget: 300 }), cpu = createSimulation(pair, { budget: 300 });
+  for (let i = 0; i < 200; i++) { gpu.step(1 / 60); cpu.step(1 / 60); assert.deepEqual(gpu.stats().emitters, cpu.stats().emitters, `tick ${i}`); }
+  assert.equal(gpu.kind, 'gpu');
+});
+test('the timeline player drives the backend: moves, triggers and origins', () => {
+  const asset = normalizeAsset(effect({ spawn: { rate: 0 } }, { timeline: { tracks: [{ id: 't', emitter: 'a', path: 'transform.position', keys: [{ time: 0, value: [0, 0, 0] }, { time: 1, value: [2, 0, 0] }] }],
+    triggers: [{ id: 'x', emitter: 'a', count: 5, time: .1 }] } }));
+  const player = createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: fakeGl(), createSimulation, preferred: 'gpu' }) });
+  for (let i = 0; i < 31; i++) player.step(1 / 60);
+  assert.equal(player.sim.kind, 'gpu'); assert.equal(player.sim.stats().live, 5);
+  assert.ok(Math.abs(player.sim.emitters[0].origin[0] - 1) < 1e-9);
+  asset.timeline.tracks = [{ id: 't', emitter: 'a', path: 'init.alpha', keys: [{ time: 0, value: 0 }] }];
+  assert.match(createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: fakeGl(), createSimulation, preferred: 'gpu' }) }).sim.reason, /colour/);
 });
