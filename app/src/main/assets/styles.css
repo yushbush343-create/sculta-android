@@ -860,3 +860,5 @@ body.focus-view { overflow:hidden; }
 .motion-path .before{opacity:.35}
 .motion-path circle{fill:#62e3c3;opacity:.8}
 .motion-path circle.chosen{fill:#ffd166;opacity:1}
+/* Dragging a curve point must not scroll the page. */
+#face-perf-curve { touch-action:none; }
