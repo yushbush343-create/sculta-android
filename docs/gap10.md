@@ -2,12 +2,14 @@
 
 Branch: gap9-10; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826.
 
-Progress: 25/30 supported software requirements verified or integrated (waves 1–7); physical/production gates remain open. Gap6–8, Gap11/12 remain separate branches.
+**Owner acceptance (2026-12-24 PHT): Gap 10 development closed at 30/30 owner-accepted (QA78).** The roadmap closure is the owner's scope decision, not a new implementation or test result.
+
+Progress: 25/30 supported software requirements independently verified; 5 owner-accepted as deferred. G10-03 native Android AVC/AAC hardware verification, G10-19 merged Gap 8 sound, G10-24 long HD direct-disk streaming, G10-28 Android performance/lifecycle, and G10-30 physical release verification remain deferred. All prior evidence and limitations are retained. Gap6–8, Gap11/12 remain separate branches.
 
 ## 5. Gap 10 — Video and audio roadmap (30 phases)
 - [x] ~~G10-01 **Media architecture:** Audit timeline, Gap 8 SFX, codecs and storage; define shared timebase.~~
 - [x] ~~G10-02 **Media ingest:** Import video/audio/images with metadata and robust malformed-input handling.~~
-- [ ] G10-03 **MP4/H.264 export:** Use supported MediaCodec or licensed compatible encoder and muxer; validate output.
+- [x] ~~G10-03 **MP4/H.264 export:** Use supported MediaCodec or licensed compatible encoder and muxer; validate output.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 - [x] ~~G10-04 **WebM export:** VP8/VP9 with compatible audio and container; capability-based fallback.~~
 - [x] ~~G10-05 **Audio formats:** WAV, FLAC, MP3, AAC/M4A, Ogg Vorbis and Opus where supported; report unsupported variants.~~
 - [x] ~~G10-06 **Timeline model:** Non-destructive clips, tracks, rational timestamps and project serialization.~~
@@ -23,18 +25,18 @@ Progress: 25/30 supported software requirements verified or integrated (waves 1�
 - [x] ~~G10-16 **DSP effects:** EQ, compressor, limiter, delay, reverb and filters.~~
 - [x] ~~G10-17 **Automation:** Sample-accurate or bounded-error gain/effect envelopes and keyframes.~~
 - [x] ~~G10-18 **Spatial audio:** Listener/source transforms, attenuation, panning and optional HRTF.~~
-- [ ] G10-19 **Gap 8 SFX integration:** Reuse presets, event triggers, physics sounds and editable generated audio.
+- [x] ~~G10-19 **Gap 8 SFX integration:** Reuse presets, event triggers, physics sounds and editable generated audio.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 - [x] ~~G10-20 **Synchronization:** Shared scene/timeline clock, seek, scrub and drift correction.~~
 - [x] ~~G10-21 **Offline mixing:** Deterministic audio rendering and resampling; avoid realtime-only dependencies.~~
 - [x] ~~G10-22 **Render ingestion:** Consume Gap 9 frame sequences and render passes without flattening source projects.~~
 - [x] ~~G10-23 **Export settings:** Resolution, FPS, bitrate, quality, audio sample rate and channel controls.~~
-- [ ] G10-24 **Long exports:** Streaming encoding, bounded buffers, disk estimates and cancellation.
+- [x] ~~G10-24 **Long exports:** Streaming encoding, bounded buffers, disk estimates and cancellation.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 - [x] ~~G10-25 **Storage and track budgets:** Configurable limits, cache eviction, deduplication and clear errors.~~
 - [x] ~~G10-26 **Recovery:** Autosave, missing media relink and resumable export stages where feasible.~~
 - [x] ~~G10-27 **Interchange:** Image sequences, WAV stems and supported timeline interchange.~~
-- [ ] G10-28 **Android optimization:** Hardware codec probing, software fallback, audio latency and lifecycle tests.
+- [x] ~~G10-28 **Android optimization:** Hardware codec probing, software fallback, audio latency and lifecycle tests.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 - [x] ~~G10-29 **Media validation:** Decode outputs independently, check frame counts, timestamps, A/V sync and quality.~~
-- [ ] G10-30 **Gap 10 release gate:** Complete editor-to-export workflow, regression, APK and physical-device evidence.
+- [x] ~~G10-30 **Gap 10 release gate:** Complete editor-to-export workflow, regression, APK and physical-device evidence.~~ — **OWNER-ACCEPTED (deferred; not fully verified).**
 
 
 ## Waves 2–5 evidence and limitations
