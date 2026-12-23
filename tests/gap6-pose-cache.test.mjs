@@ -44,3 +44,16 @@ test('the cache stays inside its keyframe budget',()=>{
   assert.ok(trackCacheSize().keys<=TRACK_CACHE_KEYS,JSON.stringify(trackCacheSize()));
   assert.ok(trackCacheSize().keys>TRACK_CACHE_KEYS-10001);
 });
+test('one long rig over the budget stays compiled from frame to frame',()=>{
+  const bones=Array.from({length:24},(_,i)=>({id:'n'+i,parentId:i?'n'+(i-1):null,restTransform:at(0)}));
+  const long=createRig(bones),keys=Array.from({length:5000},(_,k)=>[k/30,k]);
+  const tracks=bones.map(b=>track(b.id,keys));
+  // Age out what the earlier tests left in the shared cache.
+  const small=()=>{for(let i=0;i<4;i++) sampleRigPose(rig,[track('a',[[0,0]])],0);};
+  small();
+  sampleRigPose(long,tracks,0);
+  assert.deepEqual(trackCacheSize(),{tracks:24,keys:120000},'all of the rig in use is kept');
+  // Once other rigs have been posed for a while, the excess is released.
+  small();
+  assert.ok(trackCacheSize().keys<=TRACK_CACHE_KEYS,JSON.stringify(trackCacheSize()));
+});

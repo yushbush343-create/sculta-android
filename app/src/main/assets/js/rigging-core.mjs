@@ -124,10 +124,12 @@ export function validateRigAnimationTracks(rig, inputTracks = []) {
 
 // Compiled (validated, sorted, private) copies of the tracks sampleRigPose has seen. Keyed by the track
 // object, so tracks must be replaced, not edited in place; a new keyframes array, length, step or ID recompiles.
-// Least recently used copies go first once the total passes the keyframe budget.
+// Least recently used copies go first once the total passes the keyframe budget, but never those of the
+// last few poses: evicting a long rig's own tracks would recompile every one of them on every frame.
+// shortcut: protects four rigs' worth of poses; more long rigs than that in one frame recompile again.
 export const TRACK_CACHE_KEYS = 100000;
 const compiled = new Map();
-let cachedKeys = 0;
+let cachedKeys = 0, poses = 0;
 export const trackCacheSize = () => ({ tracks: compiled.size, keys: cachedKeys });
 
 function compiledTrack(input) {
@@ -144,10 +146,11 @@ function compiledTrack(input) {
 }
 
 function keep(input, entry) {
+  entry.pose = poses;
   compiled.set(input, entry);
   cachedKeys += entry.length;
   for (const [key, old] of compiled) {
-    if (cachedKeys <= TRACK_CACHE_KEYS) break;
+    if (cachedKeys <= TRACK_CACHE_KEYS || poses - old.pose < 4) break;
     compiled.delete(key);
     cachedKeys -= old.length;
   }
@@ -160,6 +163,7 @@ export function sampleRigPose(rig, inputTracks = [], time = 0) {
   }
   const known = new Set(rig?.bones?.map((bone) => bone.id) || []);
   const byBone = new Map();
+  poses += 1;
   for (const input of inputTracks) {
     const track = compiledTrack(input);
     if (!known.has(track.objectId)) throw new RangeError(`Animation target ${track.objectId} is not a bone in this rig.`);
