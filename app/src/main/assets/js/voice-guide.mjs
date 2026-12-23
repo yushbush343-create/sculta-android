@@ -3,7 +3,8 @@ import {base64ToBytes} from './core.mjs';
 import {readVoice,envelope,correct} from './performance-face.mjs';
 import {sample,active,faces} from './morph.mjs';
 
-let audio,source,voice,pending;
+let audio,source,grain,voice,pending;
+const GRAIN=.08;
 const el=id=>document.getElementById('acting-'+id);
 const message=text=>el('guide').textContent=text;
 function stop(){
@@ -15,20 +16,35 @@ function clear(){
   voice=pending=null;
   message('Guide detached. Recorded expression keys are unchanged.');
 }
-
-export function syncVoice(view){
-  if(!voice) return;
-  if(voice.root!==view?.modelRoot) return clear();
-  const time=view.animationCurrentTime;
-  if(!view.animationPlaying||active(voice.mesh)!==voice.clip||time>=voice.buffer.duration) return stop();
-  if(source&&Math.abs(audio.currentTime-voice.origin-time)<.12) return;
+function start(...args){
   stop();
   audio.resume();
   source=audio.createBufferSource();
   source.buffer=voice.buffer;
   source.connect(audio.destination);
+  source.start(0,...args);
+}
+// A rebuilt or new clip for the same face keeps the loaded audio.
+export function followVoice(mesh,clip){
+  if(voice?.mesh===mesh) voice.clip=clip;
+}
+
+export function syncVoice(view){
+  if(!voice) return;
+  if(voice.root!==view?.modelRoot) return clear();
+  const time=view.animationCurrentTime,moved=voice.at!==time;
+  voice.at=time;
+  if(active(voice.mesh)!==voice.clip||time>=voice.buffer.duration) return stop();
+  if(!view.animationPlaying){
+    // Scrubbing: a short slice at the new position. A redraw at the same time leaves it alone.
+    if(moved){start(time,GRAIN);grain=true;}
+    else if(!grain) stop();
+    return;
+  }
+  if(source&&!grain&&Math.abs(audio.currentTime-voice.origin-time)<.12) return;
   voice.origin=audio.currentTime-time;
-  source.start(0,time);
+  start(time);
+  grain=false;
 }
 
 export function bindVoice(getView,changed){
@@ -80,7 +96,7 @@ export function bindVoice(getView,changed){
       const buffer=audio.createBuffer(1,samples.length,rate);
       buffer.copyToChannel(samples,0);
       stop();
-      voice={mesh:pending,root:view.modelRoot,buffer,clip:active(pending),keys:envelope(samples,rate)};
+      voice={mesh:pending,root:view.modelRoot,at:view.animationCurrentTime,buffer,clip:active(pending),keys:envelope(samples,rate)};
       message(buffer.duration.toFixed(2)+' s loaded. Create a clip or press Play to hear it with the active clip.');
     }catch(error){message(error.message);}
     finally{pending=null;}
