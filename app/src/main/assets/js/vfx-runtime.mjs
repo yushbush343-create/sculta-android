@@ -105,6 +105,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
     // Release renderer-owned GL resources while the old context is lost. Keep
     // Three objects, particle histories and worker fields: their CPU data is
     // still authoritative and Three recreates their GL backing on the next draw.
+    draw.releaseNative();
     const geometry = new Set(), materials = new Set(), maps = new Set();
     for (const root of [draw.root, ...(volumeDraw?.objects() ?? [])]) root.traverse(object => {
       if (object.geometry) geometry.add(object.geometry);

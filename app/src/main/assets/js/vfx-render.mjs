@@ -298,6 +298,11 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
 
   return {
     root,
+    // Both ping-pong geometries own GL bindings; only one is currently in the
+    // scene. Dispose all native entries while the context is still lost.
+    releaseNative() {
+      for (const [id, entry] of entries) if (entry.native) { release(entry); entries.delete(id); }
+    },
     sync(sim, camera, time = sim.time) {
       if (disposed) return;
       camera.updateMatrixWorld();
