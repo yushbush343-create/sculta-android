@@ -16,6 +16,7 @@ import { createSfxAudio } from './vfx-sfx-audio.mjs';
 import { synthesizeSound, encodeWav } from './vfx-sfx-synth.mjs';
 import { mountAudioWorkspace } from './vfx-audio-workspace.mjs';
 import { mountAudioEventPanel } from './vfx-audio-event-panel.mjs';
+import { renderAudioQuality } from './vfx-audio-quality.mjs';
 import { renderAudioDocument, encodeAudioWav, importAudioSample } from './vfx-audio-document.mjs';
 
 const store = createVfxStore();
@@ -196,10 +197,10 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         soundStudio??=mountAudioWorkspace(el('audio-root'),{
           getAsset:()=>store.asset,setAsset:asset=>store.set(asset,'editor'),
           getWaveform:renderAudioDocument,
-          async onPreview(doc,{time=0}={}) {
+          async onPreview(doc,{time=0,quality='original',tail=0}={}) {
             if(!audio.enabled||!audioRequested){if(!await unlockAudio())return;}
             if(blocked()||!studioPanel.open)return;
-            runtime?.player.pause();audio.stop();const r=renderAudioDocument(doc);
+            runtime?.player.pause();audio.stop();const r=quality==='original'&&!tail?renderAudioDocument(doc):renderAudioQuality(doc,{quality:quality==='original'?'high':quality,tail});
             if(!audio.playSamples(r.samples,r.sampleRate,time))throw Error('No audio after cursor.');
           },
           onStop:()=>audio.stop(),

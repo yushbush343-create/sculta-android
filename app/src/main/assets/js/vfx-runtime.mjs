@@ -86,9 +86,10 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const needCpuEvents = bindings.some(b=>['birth','death','collision'].includes(b.event));
   const make = gl ? simulationFactory({ gl, createSimulation, preferred:needCpuEvents?'cpu':backend }) : createSimulation;
   const router=onSfx && bindings.length ? createAudioEventRouter(sceneAudio):null;
-  const cancelSfx=()=>{router?.reset();onSfxStop();};
+  const markers=[];
+  const cancelSfx=()=>{markers.length=0;router?.reset();onSfxStop();};
   const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...extra });
-  const timeline = play({ volumes, onSfx, onSfxStop:cancelSfx, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
+  const timeline = play({ volumes, onSfx, onSfxStop:cancelSfx, onMarker:router?e=>{if(markers.length<256)markers.push(e)}:null, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
   const follow = createSurfaceFollower(sim, scene);
   const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(createTimelinePlayer(asset, { createSimulation, simOptions: options }), asset));
   const follower = model && createModelFollower(timeline, model);
@@ -161,7 +162,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
       if(router && player.playing && player.time>previousTime && player.time-previousTime<=.26){
         const authored=audioFrameCues(asset,previousTime,player.time,bindings.map(b=>b.event),true).slice(0,AUDIO_EVENT_LIMITS.batch);
         const liveEvents=events.filter(e=>Math.round(e.time*60)>=Math.round(previousTime*60)&&Math.round(e.time*60)<Math.round(player.time*60));
-        for(const cue of router.ingest([...authored,...liveEvents.slice(0,AUDIO_EVENT_LIMITS.batch-authored.length)])){
+        for(const cue of router.ingest([...markers.splice(0),...authored,...liveEvents].slice(0,AUDIO_EVENT_LIMITS.batch))){
           if(sceneAudio.spatial?.enabled && cue.position){
             const forward=camera.getWorldDirection(new THREE.Vector3()).toArray();
             const spatial=spatialAudio({position:cue.position},{position:camera.position.toArray(),forward,up:camera.up.toArray()},sceneAudio.spatial);

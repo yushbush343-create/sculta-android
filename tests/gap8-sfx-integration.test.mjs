@@ -58,3 +58,10 @@ test('seek and replay with live audio consumer never leave historical particle e
  p.reset();for(let i=0;i<15;i++)p.step(1/60);
  assert.ok(p.sim.drainEvents().some(e=>e.type==='birth'));p.dispose();
 });
+test('live named animation marker dispatches without a particle trigger; replay and pause are silent',()=>{
+ const emitted=[];
+ const p=createTimelinePlayer(asset({sfx:[]}),{createSimulation,onMarker:e=>emitted.push(e)});
+ p.fire('Foot L');assert.equal(emitted.length,1);assert.equal(emitted[0].name,'Foot L');assert.deepEqual(p.sim.drainEvents(),[]);
+ p.replay(.6,[{name:'Foot L',time:.2}]);assert.equal(emitted.length,1);
+ p.pause();p.fire('Foot L');assert.equal(emitted.length,1);p.dispose();
+});

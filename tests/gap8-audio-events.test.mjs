@@ -68,8 +68,8 @@ test('offline band mapping distinguishes low/mid/high sine and silence, clamps v
 test('nonlooping emitters beyond nominal duration are preserved; looping emitters stop at nominal', () => {
   const asset={duration:1,loop:false,emitters:[{id:'late',enabled:true,loop:false,delay:1.2,duration:.2,spawn:{bursts:[{time:.1,count:2}]}},{id:'repeat',enabled:true,loop:true,delay:.1,duration:.3,spawn:{bursts:[{time:.2,count:3}]}}]};
   const events=audioFrameCues(asset,0,2);
-  assert.deepEqual(events.filter(e=>e.emitter==='late').map(e=>[e.type,e.time]),[['start',1.2],['burst',1.3]]);
-  assert.equal(events.filter(e=>e.emitter==='repeat').at(-1).time,.9);
+  assert.deepEqual(events.filter(e=>e.emitter==='late').map(e=>[e.type,e.time]),[['start',1.2],['burst',1.3],['stop',1.4]]);
+  assert.equal(events.filter(e=>e.emitter==='repeat').at(-1).time,1);
   assert.throws(()=>audioFrameCues({...asset,loop:true},0,10000),RangeError);
 });
 
@@ -86,4 +86,11 @@ test('live author event cap does not throw for valid dense effects',()=>{
  const events=audioFrameCues(a,0,.15,['burst'],true);
  assert.ok(events.length<=2048);assert.ok(events.every(e=>e.type==='burst'));
  assert.deepEqual(audioFrameCues(a,0,.15,['collision'],true),[]);
+});
+test('named marker bindings only hear matching names and explicit authored timeline bursts and stops are timed',()=>{
+ const r=createAudioEventRouter({bindings:[{id:'m',event:'marker',name:'Foot L',sound:'impact'}]});
+ assert.deepEqual(r.ingest([{type:'marker',name:'Foot R',time:0}]),[]);
+ assert.equal(r.ingest([{type:'marker',name:'Foot L',time:0}]).length,1);
+ const input={duration:1,loop:false,emitters:[{id:'a',enabled:true,delay:.5,duration:1,loop:true},{id:'b',enabled:true,delay:.2,duration:.3,loop:false},{id:'c',enabled:true,delay:2,duration:1,loop:true}],timeline:{triggers:[{id:'burst',emitter:'a',time:.25,count:3}]}};
+ assert.deepEqual(audioFrameCues(input,0,2,['stop','burst']).map(x=>[x.type,x.emitter,x.time]),[['burst','a',.25],['stop','b',.5],['stop','a',1]]);
 });

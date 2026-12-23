@@ -25,3 +25,10 @@ test('graph mode renders editable graph and changes PCM after parameter edits',(
  assert.notDeepEqual(renderAudioDocument(d).samples,before.samples);
  assert.throws(()=>normalizeAudioDocument({...d,duration:11}));
 });
+test('mixer document combines independent authored sources and survives portable project export',()=>{
+ const a=createAudioDocument();a.mode='mix';a.sampleRate=8000;a.mixer={tracks:[{id:'a',source:'preset',gainDb:-6},{id:'b',source:'ui-click',offset:.2,gainDb:-12}],buses:[]};
+ const fx=normalizeAsset({id:'mix',audio:a});
+ const first=renderAudioDocument(unpackVfx(packVfx(fx)).audio);
+ assert.ok(first.samples.some(x=>x!==0));assert.deepEqual(first.samples,renderAudioDocument(fx.audio).samples);
+ const b=structuredClone(fx.audio);b.mixer.tracks[1].mute=true;assert.notDeepEqual(renderAudioDocument(b).samples,first.samples);
+});

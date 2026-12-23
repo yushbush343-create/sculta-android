@@ -39,7 +39,7 @@ class El {
 test('workspace persistence, parameter controls and history call the real document contract',async()=>{
  const doc={activeElement:null,defaultView:new EventTarget(),createElement:tag=>new El(doc,tag)};
  const root=new El(doc,'main');let asset={id:'fx'},ed;const previews=[],saves=[];
- ed=mountAudioWorkspace(root,{getAsset:()=>asset,setAsset:(a)=>{asset={...a,audio:a.audio?normalizeAudioDocument(a.audio):null};ed?.refresh();},onPreview:a=>previews.push(a),onSave:a=>saves.push(a)});
+ ed=mountAudioWorkspace(root,{getAsset:()=>asset,setAsset:(a)=>{asset={...a,audio:a.audio?normalizeAudioDocument(a.audio):null};ed?.refresh();},onPreview:(a,options)=>previews.push({a,options}),onSave:a=>saves.push(a)});
  const find=(tag,filter)=>root.querySelectorAll().find(e=>e.tag===tag&&filter(e));
  const tap=async text=>{const b=find('button',e=>e.textContent===text);assert.ok(b,text);await b.onclick();};
  const field=label=>find('input',e=>e.attrs['aria-label']===label);
@@ -58,8 +58,14 @@ test('workspace persistence, parameter controls and history call the real docume
  assert.ok(asset.audio.graph.edges.some(e=>e.to===gainId&&e.input==='modulation'&&e.from===lfoId));
  await tap('Effects');await tap('Add effect');await number('Gain 1 db',-3);assert.equal(asset.audio.effects[0].db,-3);
  await tap('Add gain automation point');assert.equal(asset.audio.effects[0].automation.length,1);
- await tap('Play from cursor');await tap('Save WAV');assert.equal(previews.length,1);assert.equal(saves.length,1);
- assert.ok(renderAudioDocument(asset.audio).samples.length);ed.dispose();
+ await selectField('Preview quality','low');await number('Preview tail (s)',.25);const original=structuredClone(asset.audio);
+ await tap('Play from cursor');await tap('Save WAV');assert.equal(previews.length,1);assert.deepEqual(previews[0].options,{time:0,quality:'low',tail:.25});assert.deepEqual(asset.audio,original);assert.equal(saves.length,1);
+ assert.ok(renderAudioDocument(asset.audio).samples.length);
+ const sample=Float32Array.from({length:8000},(_,i)=>.4*Math.sin(2*Math.PI*220*i/8000));
+ asset={...asset,audio:importAudioSample(encodeAudioWav(sample,8000),'tone.wav')};ed.refresh();await tap('Waveform');
+ await number('Pitch shift (semitones)',5);await tap('Apply pitch shift');assert.deepEqual(asset.audio.clip.operations.at(-1),{type:'pitch',semitones:5});assert.equal(asset.audio.clip.length,8000);
+ await number('Time stretch ratio',1.5);await tap('Apply time stretch');assert.deepEqual(asset.audio.clip.operations.at(-1),{type:'stretch',ratio:1.5});assert.equal(asset.audio.clip.length,12000);assert.equal(renderAudioDocument(asset.audio).samples.length,12000);
+ await tap('Undo audio edit');assert.equal(asset.audio.clip.length,8000);await tap('Redo audio edit');assert.equal(asset.audio.clip.length,12000);ed.dispose();
 });
 
 test('favorite settings stay bounded, ignore malformed storage and support multi-word tags/search',()=>{
@@ -71,4 +77,16 @@ test('favorite settings stay bounded, ignore malformed storage and support multi
  assert.equal(found.length,1);assert.equal(found[0].id,'horror-whisper');assert.ok(audioPresetTags(found[0]).includes('long'));
  raw='not json';assert.equal(readAudioFavorites(storage).size,0);raw='x'.repeat(17000);assert.equal(readAudioFavorites(storage).size,0);
  raw='[]';writeAudioFavorites(storage,new Set(AUDIO_PRESETS.map(p=>p.id)));assert.equal(readAudioFavorites(storage).size,120);
+});
+test('mixer workspace adds tracks, routes bus and renders actual mixed source',async()=>{
+ const doc={activeElement:null,defaultView:new EventTarget(),createElement:tag=>new El(doc,tag)};
+ const root=new El(doc,'main');let asset={id:'fx',audio:createAudioDocument()},ed;
+ ed=mountAudioWorkspace(root,{getAsset:()=>asset,setAsset:a=>{asset={...a,audio:normalizeAudioDocument(a.audio)};ed?.refresh();}});
+ const find=(tag,filter)=>root.querySelectorAll().find(e=>e.tag===tag&&filter(e));
+ const tap=async text=>{const b=find('button',e=>e.textContent===text);assert.ok(b,text);await b.onclick();};
+ await tap('Mixer');await tap('Add mix track');await tap('Add mix track');await tap('Add audio bus');assert.equal(asset.audio.mode,'mix');assert.equal(asset.audio.mixer.tracks.length,2);
+ const route=find('select',e=>e.attrs['aria-label']==='track1 bus');route.value='bus1';await route.onchange();assert.equal(asset.audio.mixer.tracks[0].bus,'bus1');
+ const gain=find('input',e=>e.attrs['aria-label']==='track1 gain');gain.value='-18';await gain.onchange();assert.equal(asset.audio.mixer.tracks[0].gainDb,-18);
+ assert.ok(renderAudioDocument(asset.audio).samples.some(x=>x!==0));await tap('Delete track2');assert.equal(asset.audio.mixer.tracks.length,1);
+ await tap('Undo audio edit');assert.equal(asset.audio.mixer.tracks.length,2);ed.dispose();
 });

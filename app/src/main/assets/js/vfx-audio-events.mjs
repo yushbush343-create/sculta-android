@@ -4,7 +4,7 @@ import { attenuation, relative } from './audio-core.mjs';
 import { SFX_IDS } from './vfx-sfx.mjs';
 
 export const AUDIO_EVENT_LIMITS = Object.freeze({ bindings:32, reactive:16, batch:4096, outputs:32, crossings:2048, samples:8192 });
-export const AUDIO_EVENT_TYPES = Object.freeze(['start','burst','collision','death','birth','impact','keyframe']);
+export const AUDIO_EVENT_TYPES = Object.freeze(['start','burst','collision','death','birth','impact','keyframe','marker','stop']);
 const BANDS = ['rms','low','mid','high'], MODELS = ['inverse','linear','exponential'];
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 const tick=t=>Math.round(t*60);
@@ -44,7 +44,7 @@ export function normalizeAudioScene(input={}) {
     if(!AUDIO_EVENT_TYPES.includes(b.event))throw new RangeError('Unknown audio event.');
     if(!(SFX_IDS.includes(b.sound)||(b.sound==='surface'&&b.event==='impact')))throw new RangeError('Unknown audio event sound.');
     return {id,event:b.event,sound:b.sound,emitter:b.emitter==null?null:ident(b.emitter,'emitter'),
-      track:b.track==null?null:ident(b.track,'track'),enabled:bool(b.enabled,true),gain:number(b.gain,.35,0,1,'gain'),
+      track:b.track==null?null:ident(b.track,'track'),...(b.event==='marker'?{name:b.name==null?null:(typeof b.name==='string'&&b.name.length>0&&b.name.length<=64?b.name:(()=>{throw RangeError('Invalid audio marker name.');})())}:{}),enabled:bool(b.enabled,true),gain:number(b.gain,.35,0,1,'gain'),
       pitch:number(b.pitch,1,.5,2,'pitch'),cooldown:number(b.cooldown,.15,0,60,'cooldown'),
       minCount:Math.round(number(b.minCount,1,1,4096,'minimum count')),minImpulse:number(b.minImpulse,0,0,1e6,'minimum impulse')};
   });
@@ -79,8 +79,11 @@ export function audioFrameCues(asset,from,to,types=AUDIO_EVENT_TYPES, bounded=fa
     const offset=tick(e.delay??0),len=Math.max(1,tick(e.duration??asset.duration));
     const looping=e.loop!==false,repeat=looping?len:asset.loop?period:0,limit=looping&&!asset.loop?nominal:Infinity;
     add('start',offset,repeat,{emitter:e.id,count:1},limit);
+    if(!looping)add('stop',offset+len,repeat,{emitter:e.id,count:1});
+    else if(!asset.loop&&offset<nominal)add('stop',nominal,0,{emitter:e.id,count:1});
     for(const b of e.spawn?.bursts??[])add('burst',offset+Math.min(len-1,tick(b.time)),repeat,{emitter:e.id,count:b.count},limit);
   }
+  for(const t of asset.timeline?.triggers??[])if(t.time!==undefined&&emitters.some(e=>e.id===t.emitter&&e.enabled!==false))add('burst',Math.min(nominal-1,tick(t.time)),asset.loop?nominal:0,{emitter:t.emitter,count:t.count,position:t.position??null});
   for(const t of asset.timeline?.tracks??[])for(const k of t.keys??[]) {
     const off=Math.min(nominal-1,tick(k.time));
     add('keyframe',off,asset.loop?nominal:0,{emitter:t.emitter,track:t.id,count:1});
@@ -118,7 +121,7 @@ export function createAudioEventRouter(scene={}) {
         let position=null;
         if(raw.position!=null){try{position=vec(raw.position,'event position');}catch{continue;}}
         for(const b of config.bindings) {
-          if(!b.enabled||!b.gain||b.event!==event||(b.emitter!==null&&b.emitter!==raw.emitter)||(b.track!==null&&b.track!==raw.track)||impulse<b.minImpulse)continue;
+          if(!b.enabled||!b.gain||b.event!==event||(event==='marker'&&b.name!=null&&b.name!==raw.name)||(b.emitter!==null&&b.emitter!==raw.emitter)||(b.track!==null&&b.track!==raw.track)||impulse<b.minImpulse)continue;
           const key=b.id+':'+frame;
           const n=Number.isFinite(raw.count)?Math.round(clamp(raw.count,1,4096)):1;
           const g=groups.get(key)??{binding:b,frame,count:0,pos:[0,0,0],posCount:0,impulse:0,surface:null,emitter:raw.emitter??null};

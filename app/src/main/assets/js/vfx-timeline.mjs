@@ -120,7 +120,7 @@ export function sampleTrack(track, time) {
 // volumes (from createVolume) share this clock, so pause, scrub, reset and loop cover them too. The player does not
 // dispose them. onVolumeTick(volume, sim) hands their events on (dispatchVolumeEvents).
 // onSeekFrame(sim, time) runs 30 times per second over the last second of a scrub, so the renderer can rebuild trails.
-export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null, onSfx = null, onSfxStop = () => {} } = {}) {
+export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null, onSfx = null, onSfxStop = () => {}, onMarker = null } = {}) {
   const timeline = normalizeTimeline(asset.timeline, asset);
   const sounds = onSfx ? normalizeSfx(asset.sfx, asset.duration) : [];
   if (!Array.isArray(events) || events.length > TIMELINE_LIMITS.events) throw new RangeError('Too many events.');
@@ -146,14 +146,14 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
     for (const t of hit) sim.trigger(t.emitter, t.count, t.position ?? undefined);
     return hit.length;
   };
-  const advance = replay => {
+  const advance = (replay,liveStep=false) => {
     const looped = asset.loop ? frame % length : Math.min(frame, length);
     for (const { t, target } of tracks) {
       write(target.def, t.path, sampleTrack(t, looped * DT));
       if (t.path.startsWith('transform.')) target.setTransform(target.def.transform.position, target.def.transform.rotation);
     }
     for (const t of timed) if (t.frame === looped) sim.trigger(t.emitter, t.count, t.position ?? undefined);
-    for (const name of scheduled.get(frame) ?? []) send(name);
+    for (const name of scheduled.get(frame) ?? []) { send(name); if(liveStep)onMarker?.({type:'marker',name,time:frame/RATE,count:1}); }
     if (replay) for (const e of log) if (e.frame === frame) send(e.name);
     if (looped === 0 && frame) for (const v of repeats) v.reset();
     sim.step(DT);
@@ -184,7 +184,7 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
       const before = frame;
       carry += dt;
       let n = 0;
-      while (carry >= DT - 1e-9 && n < MAX_STEPS) { if (!n) live(); n++; carry -= DT; advance(false); }
+      while (carry >= DT - 1e-9 && n < MAX_STEPS) { if (!n) live(); n++; carry -= DT; advance(false,true); }
       if (carry >= DT) carry = 0;
       if (n) for (const v of fields) v.step(n * DT);
       if (sounds.length && n) for (const hit of cuesBetween(sounds, before / RATE, frame / RATE, asset.duration, asset.loop)) onSfx(hit.cue, hit.time);
@@ -219,7 +219,9 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
     // Fires a named event now. Returns how many triggers listened. Kept so scrubbing back replays it.
     fire(name) {
       live();
-      const hits = send(eventName(name));
+      name=eventName(name);
+      const hits = send(name);
+      if(playing)onMarker?.({type:'marker',name,time:frame/RATE,count:1});
       if (hits) { log.push({ name, frame }); if (log.length > TIMELINE_LIMITS.events) log.shift(); }
       return hits;
     },

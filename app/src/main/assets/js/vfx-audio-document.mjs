@@ -3,6 +3,7 @@
 import { getAudioPreset, normalizeAudioPreset, renderAudioPreset } from './vfx-audio-library.mjs';
 import { normalizeAudioGraph, renderAudioGraph } from './vfx-audio-graph.mjs';
 import { normalizeAudioEffects, processAudioEffects } from './vfx-audio-effects.mjs';
+import { normalizeAudioMixer, renderAudioMixer } from './vfx-audio-mixer.mjs';
 import { createClip, normalizeClip, renderClip, decodeWav } from './vfx-audio-clip.mjs';
 const MAX_BYTES=4*1024*1024;
 const bounded=(n,lo,hi,name)=>{if(!Number.isFinite(n)||n<lo||n>hi)throw RangeError('Invalid '+name+'.');return n;};
@@ -16,24 +17,32 @@ const unbase64=data=>{
  const s=atob(data);if(s.length>MAX_BYTES)throw RangeError('Audio sample is too large.');
  return Uint8Array.from(s,c=>c.charCodeAt(0));
 };
+let sampleCache=null;
+function sampleData(data){
+ if(sampleCache?.data===data)return sampleCache.decoded;
+ const decoded=decodeWav(unbase64(data));sampleCache={data,decoded};return decoded;
+}
 export function createAudioDocument(){
  return {version:1,mode:'preset',sampleRate:22050,seed:1,duration:1,preset:getAudioPreset('horror-breath'),
  graph:{version:1,nodes:[{id:'osc',type:'oscillator',params:{wave:'sine',frequency:220}},{id:'env',type:'envelope',params:{attack:.02,decay:.1,sustain:.5,release:.12}}],edges:[{from:'osc',to:'env',input:'signal'}],output:'env'},
  clip:null,sample:null,effects:[]};
 }
 export function normalizeAudioDocument(input){
- if(!input||input.version!==1||!['preset','graph','sample'].includes(input.mode))throw RangeError('Invalid audio document version or mode.');
+ if(!input||input.version!==1||!['preset','graph','sample','mix'].includes(input.mode))throw RangeError('Invalid audio document version or mode.');
  const sampleRate=integer(input.sampleRate??22050,8000,48000,'sample rate'),seed=integer(input.seed??1,0,0xffffffff,'seed'),duration=bounded(input.duration??1,.01,10,'duration');
  const preset=input.preset==null?null:normalizeAudioPreset(input.preset),graph=input.graph==null?null:normalizeAudioGraph(input.graph),effects=normalizeAudioEffects(input.effects);
  let sample=null,clip=null;
  if(input.sample!=null){
-  const {samples,sampleRate:rate}=decodeWav(unbase64(input.sample.data));
+  const {samples,sampleRate:rate}=sampleData(input.sample.data);
   sample={id:'sample',name:String(input.sample.name??'Sample').slice(0,100),data:input.sample.data};
   clip=normalizeClip(input.clip??createClip('sample',rate,samples.length));
   if(clip.sourceId!=='sample'||clip.sampleRate!==rate||clip.sourceLength!==samples.length)throw RangeError('Clip source does not match sample.');
  }else if(input.clip!=null)throw RangeError('Missing clip sample.');
  if(input.mode==='preset'&&!preset||input.mode==='graph'&&!graph||input.mode==='sample'&&!sample)throw RangeError('Missing source for audio mode.');
- return {version:1,mode:input.mode,sampleRate,seed,duration,preset,graph,clip,sample,effects};
+ const mixer=input.mixer==null?null:normalizeAudioMixer(input.mixer);
+ if(mixer)for(const t of mixer.tracks){if(t.source==='sample'&&!sample||t.source==='graph'&&!graph||t.source==='preset'&&!preset)throw RangeError('Missing mixer source.');if(!['sample','graph','preset'].includes(t.source))getAudioPreset(t.source);}
+ if(input.mode==='mix'&&!mixer)throw RangeError('Missing mixer.');
+ return {version:1,mode:input.mode,sampleRate,seed,duration,preset,graph,clip,sample,effects,...(mixer?{mixer}:{})};
 }
 export function importAudioSample(bytes,name='Sample'){
  if(!(bytes instanceof Uint8Array)||bytes.length>MAX_BYTES)throw RangeError('WAV file is too large.');
@@ -42,10 +51,18 @@ export function importAudioSample(bytes,name='Sample'){
 }
 export function renderAudioDocument(input){
  const d=normalizeAudioDocument(input);
+ const source = id => {
+   if(id==='preset')return renderAudioPreset(d.preset,{sampleRate:d.sampleRate,seed:d.seed});
+   if(id==='graph')return renderAudioGraph(d.graph,{sampleRate:d.sampleRate,duration:d.duration,seed:d.seed,headroom:true});
+   if(id==='sample')return renderClip(d.clip,sampleData(d.sample.data).samples,{sampleRate:d.sampleRate}).samples;
+   return renderAudioPreset(id,{sampleRate:d.sampleRate,seed:d.seed});
+ };
  let samples;
- if(d.mode==='preset')samples=renderAudioPreset(d.preset,{sampleRate:d.sampleRate,seed:d.seed});
- else if(d.mode==='graph')samples=renderAudioGraph(d.graph,{sampleRate:d.sampleRate,duration:d.duration,seed:d.seed,headroom:true});
- else samples=renderClip(d.clip,decodeWav(unbase64(d.sample.data)).samples,{sampleRate:d.sampleRate}).samples;
+ if(d.mode==='mix'){
+   const sources=new Map();
+   for(const t of d.mixer.tracks)if(!sources.has(t.source))sources.set(t.source,{samples:source(t.source),sampleRate:d.sampleRate});
+   samples=renderAudioMixer(d.mixer,sources,{sampleRate:d.sampleRate}).samples;
+ }else samples=source(d.mode);
  return {samples:processAudioEffects(samples,d.sampleRate,d.effects),sampleRate:d.sampleRate};
 }
 // 10s studio exports (cue-specific encoder intentionally retains its 4s bound).

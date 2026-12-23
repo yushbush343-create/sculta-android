@@ -1,3 +1,4 @@
+import {timeStretch,pitchShift} from './vfx-audio-stretch.mjs';
 // Non-destructive mono clip editing and bounded offline analysis.
 // RIFF/WAVE header semantics: Microsoft WAVEFORMATEX, RIFF overview.
 // Windowed sinc: Smith, DSP Guide chapter 16. Standard independently written
@@ -19,11 +20,13 @@ export function createClip(sourceId,sampleRate,length){
   rateOf(sampleRate);integer(length,1,sampleRate*MAX_SECONDS,'sample length');
   return freezeClip({version:1,sourceId,sampleRate,sourceLength:length,length,operations:[]});
 }
-function normalizeOp(op,length){
+function normalizeOp(op,length,rate){
   if(!op||typeof op!=='object')throw TypeError('Invalid clip operation.');
   switch(op.type){
     case 'trim':{const start=integer(op.start,0,length-1,'trim start'),end=integer(op.end,start+1,length,'trim end');return {type:'trim',start,end};}
     case 'reverse':return {type:'reverse'};
+    case 'stretch':{const ratio=finite(op.ratio,.5,2,'stretch ratio');if(length<rate*.05||Math.round(length*ratio)>rate*MAX_SECONDS)throw RangeError('Stretch exceeds clip limits.');return {type:'stretch',ratio};}
+    case 'pitch':{if(length<rate*.05)throw RangeError('Clip is too short for pitch shift.');return {type:'pitch',semitones:finite(op.semitones,-12,12,'pitch shift')};}
     case 'gain':return {type:'gain',gain:finite(op.gain,0,16,'gain')};
     case 'normalize':return {type:'normalize',peak:finite(op.peak??1,0,1,'peak')};
     case 'fade':return {type:'fade',in:integer(op.in??0,0,length,'fade in'),out:integer(op.out??0,0,length,'fade out')};
@@ -34,15 +37,15 @@ export function normalizeClip(clip){
   if(!clip||clip.version!==1||!Array.isArray(clip.operations)||clip.operations.length>MAX_OPS)throw RangeError('Invalid clip recipe.');
   const base=createClip(clip.sourceId,clip.sampleRate,clip.sourceLength);
   let length=base.length;
-  const operations=clip.operations.map(op=>{const o=normalizeOp(op,length);if(o.type==='trim')length=o.end-o.start;return o;});
+  const operations=clip.operations.map(op=>{const o=normalizeOp(op,length,base.sampleRate);if(o.type==='trim')length=o.end-o.start;else if(o.type==='stretch')length=Math.round(length*o.ratio);return o;});
   if(clip.length!==length)throw RangeError('Invalid clip length.');
   return {...base,length,operations};
 }
 export function editClip(clip,op){
   const c=normalizeClip(clip);
   if(c.operations.length>=MAX_OPS)throw RangeError('Too many clip operations.');
-  const next=normalizeOp(op,c.length);
-  return freezeClip({...c,length:next.type==='trim'?next.end-next.start:c.length,operations:[...c.operations,next]});
+  const next=normalizeOp(op,c.length,c.sampleRate);
+  return freezeClip({...c,length:next.type==='trim'?next.end-next.start:next.type==='stretch'?Math.round(c.length*next.ratio):c.length,operations:[...c.operations,next]});
 }
 export function splitClip(clip,at){
   const c=normalizeClip(clip);integer(at,1,c.length-1,'split position');
@@ -56,6 +59,8 @@ export function renderClip(clip,source,{sampleRate=clip?.sampleRate}={}){
     switch(op.type){
       case 'trim': data=data.slice(op.start,op.end);break;
       case 'reverse':data.reverse();break;
+      case 'stretch':data=timeStretch(data,c.sampleRate,op.ratio);break;
+      case 'pitch':data=pitchShift(data,c.sampleRate,op.semitones);break;
       case 'gain':for(let i=0;i<data.length;i++)data[i]*=op.gain;break;
       case 'normalize':{let peak=0;for(const v of data)peak=Math.max(peak,Math.abs(v));if(peak)for(let i=0;i<data.length;i++)data[i]=data[i]/peak*op.peak;break;}
       case 'fade':for(let i=0;i<data.length;i++){

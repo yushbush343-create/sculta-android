@@ -56,3 +56,9 @@ test('WAV imports finite PCM16 and refuses malformed headers, lengths and oversi
  assert.throws(()=>decodeWav(wav.slice(0,-1)),/length|truncated|size/i);
  assert.throws(()=>decodeWav(new Uint8Array(4*1024*1024+1)),RangeError);
 });
+test('pitch and stretch edits persist non-destructively and update sample lengths',()=>{
+ const src=Float32Array.from({length:8000},(_,i)=>.5*Math.sin(i*Math.PI*2*440/8000)),c=createClip('s',8000,src.length);
+ const stretched=editClip(c,{type:'stretch',ratio:1.5}),pitched=editClip(stretched,{type:'pitch',semitones:5});
+ assert.equal(stretched.length,12000);assert.equal(pitched.length,12000);assert.equal(renderClip(JSON.parse(JSON.stringify(pitched)),src).samples.length,12000);
+ assert.equal(renderClip(c,src).samples.length,8000);
+});
