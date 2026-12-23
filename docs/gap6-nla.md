@@ -38,5 +38,27 @@ Evidence (Chromium with swiftshader at 390×844; handle drags are CDP touch even
 * `python3 tests/gap6-nla-sync-touch.py`: foot plants on Walk and Run, equal cycle length, crossfade length and a changed pose.
 * `python3 tests/gap6-nla-graph-touch.py`: graph-baked clip as timeline source; strip and marker events with the panel closed.
 
-Still open: no Android device or emulator, no Blender check of the baked timeline, no frame-time measurement. Foot sync was tried on the generated Hound's Walk and Run only; skating of the planted feet was not measured. Feet are aligned by landing time, not stance length.
+Still open (see Round 3 for skating): no Android device or emulator, no Blender check of the baked timeline, no frame-time measurement. Foot sync was tried on the generated Hound's Walk and Run only; skating of the planted feet was not measured. Feet are aligned by landing time, not stance length.
 
+
+## Round 3 · G6.10 foot skating
+
+Tolerance, set before any sync change: a planted foot drifts less than 1% of the body's longest dimension (the limit `tests/gait.test.mjs` uses). `tests/gap6-nla-skate.test.mjs` bakes Walk with Run layered over it through the timeline and follows the skin of each sole over every stance of the Walk, at whichever ground speed suits the clip best. A first measure that only looked at frames where the foot touched the floor was discarded: blended feet hovered and passed with almost no contact.
+
+Landing-only sync (round 2) skated, so detection now records each leg's touchdown and lift-off (`limbs` on the strip), and in a sync group each leg's bones are retimed on their own so their stance matches the leader's. Body channels still follow the two landing plants. Hands that walk (quadrupeds, spiders) count as feet. Strips saved earlier have no `limbs` and play as before until "Detect foot plants" is run again. Typing plants by hand clears them.
+
+Drift, unsynced → landing sync → stance sync (bold meets 1%):
+
+| Body | Run weight 0.25 | 0.5 | 0.75 | 1 |
+|---|---|---|---|---|
+| Person | 10.34 → 1.18 → **0.15** | 20.39 → 2.43 → **0.26** | 29.84 → 3.72 → **0.39** | 38.47 → 5.03 → **0.52** |
+| Spider | 5.01 → 1.32 → **0.47** | 9.78 → 2.55 → **0.81** | 14.50 → 3.80 → 1.16 | 19.23 → 5.05 → 1.49 |
+| Demon | 13.94 → 3.29 → **0.54** | 27.70 → 6.76 → 1.09 | 41.07 → 10.36 → 1.64 | 53.39 → 14.01 → 2.19 |
+| Hound | 10.30 → 9.27 → 1.75 | 19.51 → 17.76 → 3.25 | 27.08 → 24.53 → 4.53 | 32.37 → 29.63 → 5.69 |
+| Crawler | 9.78 → 8.90 → 2.06 | 19.34 → 17.80 → 4.07 | 28.51 → 26.49 → 6.09 | 37.16 → 34.78 → 8.13 |
+
+The Person pairs the app's walk with one cycle of a procedural run at 3 m/s taken in place; generated people have no ready Run clip. Figures are percentages. Cases over 1% are `todo` tests.
+
+G6.10 stays partial. Why the rest skates (inferred, not isolated by experiment): the follower's hips and spine are timed by landings while each leg is timed by its own stance, so the body motion its feet were solved against no longer matches. Joint angle blending also moves a foot off the straight path. A likely fix is IK foot locking on the baked timeline (`motion-feet.mjs` has the pieces); it is not done.
+
+Also not covered: height. No tolerance was set for it, and stance-synced soles are still up to 8.4% of body size off the walk's floor (Crawler at weight 1; Person 0.8–3.0%). The Crawler's height at weights 0.5–1 got worse than with landing sync. No rendered motion was watched.

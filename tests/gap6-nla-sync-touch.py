@@ -68,7 +68,7 @@ try:
             warning = nla.get_by_text('Foot sync needs the same number')
             expect(warning).to_have_count(1 if clip == 'Run' else 0)
             tap('Detect foot plants')
-            expect(status).to_contain_text('Foot plants marked')
+            expect(status).to_contain_text('Foot plants marked for 4 feet')
             left, right = plants()
             found = [left / lengths[clip], right / lengths[clip]]
             wanted = [0, .5] if clip == 'Walk' else [0, .88]

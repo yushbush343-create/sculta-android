@@ -226,17 +226,18 @@ export function installNla(host){
     sync.onchange=guard(()=>apply('sync',sync.value.trim()));
     inspector.append(field('Sync group',sync));
     const plants=node('input',{value:s.plants.map(t=>+t.toFixed(3)).join(' '),placeholder:'left right',name:'plants'});
-    plants.onchange=guard(()=>apply('plants',plants.value.trim()?plants.value.trim().split(/\s+/).map(Number):[]));
+    plants.onchange=guard(()=>commit(N.updateStrips(doc(),selected,{plants:plants.value.trim()?plants.value.trim().split(/\s+/).map(Number):[],limbs:[]})));
     inspector.append(field('Foot plants (source s)',plants),button('Detect foot plants',guard(()=>{
       const v=view();
-      let next=doc();
+      let next=doc(),matched=0;
       for(const id of selected){
         const {strip:row}=N.findStrip(next,id);
         const found=detectPlants(THREE,v.modelRoot,N.resolveClip(row.clip,v.importedClips),{from:row.in,to:row.out});
-        next=N.updateStrips(next,[id],{plants:found.times});
+        next=N.updateStrips(next,[id],{plants:found.times,limbs:found.limbs});
+        matched=found.limbs.length;
       }
       commit(next);
-      say('Foot plants marked. Strips in one sync group now land the same foot together.');
+      say('Foot plants marked for '+matched+' feet. Strips in one sync group now land and lift the same feet together.');
     })));
     const lead=s.sync&&d.tracks.flatMap(t=>t.strips).find(o=>o.sync===s.sync);
     if(lead&&lead.id!==s.id&&s.plants.length!==lead.plants.length)

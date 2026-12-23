@@ -1,42 +1,62 @@
-// Finds when the left and right feet land in a clip, so that synced locomotion strips can line them up.
+// Finds when the feet land and lift in a clip, so that synced locomotion strips can line their stances up.
 
 const SAMPLES=200,CONTACT=.1;
+const nameOf=o=>o.userData.scultaBoneId||o.name;
+const LEFT=/left|[._]l$/i,RIGHT=/right|[._]r$/i;
 
-function footOf(root,side){
+// Every bone that could stand on the ground, one per leg, shortest names first (LeftFoot before LeftMidFoot).
+function ends(root){
   const found=[];
   root.traverse(o=>{
-    const name=o.userData.scultaBoneId||o.name;
-    if(/foot|ankle/i.test(name)&&new RegExp(side==='L'?'left|[._]l$':'right|[._]r$','i').test(name)) found.push({object:o,name});
+    const name=nameOf(o);
+    if(/foot|ankle|hand|paw/i.test(name)&&(LEFT.test(name)||RIGHT.test(name))&&o.parent?.parent) found.push({object:o,name});
   });
-  // LeftFoot before LeftMidFoot and the like.
-  return found.sort((a,b)=>a.name.length-b.name.length)[0];
+  return found.sort((a,b)=>a.name.length-b.name.length);
+}
+// The leg's own bones: the foot first, then everything hanging from two joints above it (shin, thigh, toes, helpers).
+function legBones(foot){
+  const out=[foot];
+  foot.parent.parent.traverse(o=>{if(o!==foot&&(o.isBone||o===foot.parent||o===foot.parent.parent)) out.push(o);});
+  return out;
 }
 
-// Returns {times:[left,right],feet:[names]} in clip seconds. The scene is put back as it was.
+// Returns {times:[left,right],feet:[names],limbs:[{nodes,land,lift}]} in clip seconds. The scene is put back as it was.
 export function detectPlants(THREE,root,clip,{from=0,to=clip.duration}={}){
-  const feet=[footOf(root,'L'),footOf(root,'R')];
+  const all=ends(root),feet=[LEFT,RIGHT].map(side=>all.find(f=>/foot|ankle/i.test(f.name)&&side.test(f.name)));
   if(!feet[0]||!feet[1]) throw Error('This scene has no left and right foot bones.');
   const moved=clip.tracks.flatMap(track=>{
     const {nodeName,propertyName}=THREE.PropertyBinding.parseTrackName(track.name);
     const value=THREE.PropertyBinding.findNode(root,nodeName)?.[propertyName];
     return value?.fromArray?[{value,was:value.toArray(),at:track.createInterpolant()}]:[];
   });
-  const heights=feet.map(()=>[]),spot=new THREE.Vector3();
+  const toes=all.map(f=>{
+    const out=[f.object];
+    f.object.traverse(o=>{if(o!==f.object&&/toe/i.test(nameOf(o))) out.push(o);});
+    return out;
+  });
+  const heights=toes.map(list=>list.map(()=>[])),spot=new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  // How long each leg is, to tell a hand that walks from a hand that swings.
+  const reach=all.map(f=>{const [a,b,c]=[f.object,f.object.parent,f.object.parent.parent].map(o=>o.getWorldPosition(new THREE.Vector3()));return a.distanceTo(b)+b.distanceTo(c);});
   try{
     for(let k=0;k<SAMPLES;k++){
       for(const {value,at} of moved) value.fromArray(at.evaluate(from+(to-from)*k/SAMPLES));
       root.updateMatrixWorld(true);
-      feet.forEach((foot,i)=>heights[i].push(foot.object.getWorldPosition(spot).y));
+      toes.forEach((list,i)=>list.forEach((bone,j)=>heights[i][j].push(bone.getWorldPosition(spot).y)));
     }
   }finally{
     for(const {value,was} of moved) value.fromArray(was);
     root.updateMatrixWorld(true);
   }
-  const times=heights.map((y,i)=>{
-    const low=Math.min(...y),lift=Math.max(...y)-low;
-    if(!(lift>1e-4)) throw Error(feet[i].name+' never lifts in this clip.');
-    const down=y.map(v=>v<low+CONTACT*lift);
-    // The landing that starts the longest stance, so a small bounce is not mistaken for a step.
+  const lows=heights.map(h=>Math.min(...h[0]));
+  // Feet always stand. A hand stands only if it comes about as low as they do (a hock can sit well above a wrist).
+  const floor=Math.max(...feet.map(f=>lows[all.indexOf(f)]));
+  // The longest stretch with the foot or its toes down, so a small bounce is not mistaken for a step.
+  const stance=i=>{
+    const [ankle]=heights[i],lift=Math.max(...ankle)-lows[i];
+    if(!(lift>1e-4)) return null;
+    const floors=heights[i].map(y=>Math.min(...y));
+    const down=ankle.map((_,k)=>heights[i].some((y,j)=>y[k]<floors[j]+CONTACT*lift));
     let best=0,at=0;
     down.forEach((d,k)=>{
       if(!d||down.at(k-1)) return;
@@ -44,7 +64,20 @@ export function detectPlants(THREE,root,clip,{from=0,to=clip.duration}={}){
       while(n<SAMPLES&&down[(k+n)%SAMPLES]) n++;
       if(n>best){best=n;at=k;}
     });
-    return from+(to-from)*at/SAMPLES;
+    return best?{land:from+(to-from)*at/SAMPLES,lift:from+(to-from)*((at+best)%SAMPLES)/SAMPLES}:null;
+  };
+  const times=feet.map(f=>{
+    const found=stance(all.indexOf(f));
+    if(!found) throw Error(f.name+' never lifts in this clip.');
+    return found.land;
   });
-  return {times,feet:feet.map(f=>f.name)};
+  const taken=new Set(),limbs=all.flatMap((f,i)=>{
+    const stands=/foot|ankle/i.test(f.name)||lows[i]<floor+.2*reach[i];
+    const found=!taken.has(f.object)&&stands&&stance(i);
+    if(!found) return [];
+    const bones=legBones(f.object);
+    bones.forEach(o=>taken.add(o));
+    return [{nodes:bones.map(nameOf),...found}];
+  });
+  return {times,feet:feet.map(f=>f.name),limbs};
 }

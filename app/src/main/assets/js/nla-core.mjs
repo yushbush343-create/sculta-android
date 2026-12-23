@@ -13,7 +13,7 @@ const list=(v,max,what)=>Array.isArray(v)&&v.length<=max?v:bad('Invalid or too m
 export const emptyNla=()=>({version:1,name:'Timeline',fps:30,snap:.1,next:1,markers:[],groups:[],tracks:[]});
 
 const STRIP={start:0,in:0,out:1,speed:1,repeat:1,loop:'repeat',reverse:false,holdStart:0,holdEnd:0,
-  head:0,tail:0,blendIn:0,blendOut:0,weight:1,sync:'',mute:false,curve:null,events:[],plants:[]};
+  head:0,tail:0,blendIn:0,blendOut:0,weight:1,sync:'',mute:false,curve:null,events:[],plants:[],limbs:[]};
 const LIMITS={start:[0,MAX_SECONDS],in:[0,3600],out:[0,3600],speed:[.01,32],repeat:[1,600],holdStart:[0,MAX_SECONDS],
   holdEnd:[0,MAX_SECONDS],head:[0,20000],tail:[0,20000],blendIn:[0,MAX_SECONDS],blendOut:[0,MAX_SECONDS],weight:[0,1]};
 
@@ -52,6 +52,8 @@ function strip(s){
   text(out.sync,'sync group',40);
   out.curve=curve(out.curve);
   out.plants=list(out.plants,8,'foot plants').map(t=>num(t,0,3600,'foot plant'));
+  out.limbs=list(out.limbs,16,'feet').map(l=>({nodes:list(l.nodes,64,'foot bones').map(n=>text(n,'foot bone',256)),
+    land:num(l.land,0,3600,'foot landing'),lift:num(l.lift,0,3600,'foot lift-off')}));
   out.events=list(out.events,64,'events').map(e=>({time:num(e.time,0,3600,'event time'),name:text(e.name,'event name',64)}));
   return out;
 }
@@ -101,17 +103,22 @@ function marks(s){
   return out.length===1||out.length>1&&Math.abs(round-1)<1e-6?out:null;
 }
 // Sync with marks on both strips stretches the follower between them, so the same foot lands together.
-function warpOf(doc,s){
+// A leg named in both strips' feet is stretched on its own, so its stance also lasts as long as the leader's.
+function warpOf(doc,s,node){
   const lead=leadOf(doc,s);
   if(lead===s) return null;
-  const from=marks(lead),to=marks(s);
+  const mine=node!=null&&s.limbs.find(l=>l.nodes.includes(node)),theirs=mine&&lead.limbs.find(l=>l.nodes[0]===mine.nodes[0]);
+  const stance=(strip,l)=>marks({in:strip.in,out:strip.out,plants:[l.land,l.lift]});
+  const from=theirs?stance(lead,theirs):marks(lead),to=theirs?stance(s,mine):marks(s);
   return from&&to&&from.length===to.length&&from.some((v,i)=>v!==to[i])?{from,to}:null;
 }
 function warp(f,from,to){
   const n=from.length,span=(list,i)=>n>1?frac(list[(i+1)%n]-list[i]):1;
+  // Measured from the first mark throughout, so rounding at a mark cannot wrap a whole lap.
+  const at=frac(f-from[0]),start=i=>frac(from[i]-from[0]);
   let i=0;
-  while(i<n-1&&frac(f-from[i])>=span(from,i)) i++;
-  return frac(to[i]+frac(f-from[i])/span(from,i)*span(to,i));
+  while(i<n-1&&at>=start(i+1)) i++;
+  return frac(to[i]+(at-start(i))/span(from,i)*span(to,i));
 }
 const fullLength=(doc,s)=>s.holdStart+cycleOf(doc,s)*s.repeat+s.holdEnd;
 export const stripLength=(doc,s)=>Math.max(0,fullLength(doc,s)-s.head-s.tail);
@@ -128,7 +135,7 @@ function curveValue(points,u){
 }
 
 // Source clip time and envelope at a timeline time, or null outside the strip.
-export function sourceAt(doc,s,time){
+export function sourceAt(doc,s,time,node){
   const length=stripLength(doc,s),local=time-s.start;
   const slack=Math.max(Math.abs(time),length,1)*Number.EPSILON*8;
   if(length<=0||local<-slack||local>length+slack) return null;
@@ -144,14 +151,14 @@ export function sourceAt(doc,s,time){
   if(s.curve) f=curveValue(s.curve,f);
   if(s.loop==='pingpong'&&k%2) f=1-f;
   if(s.reverse) f=1-f;
-  const sync=warpOf(doc,s);
+  const sync=warpOf(doc,s,node);
   if(sync) f=warp(f,sync.from,sync.to);
   return {time:s.in+f*(s.out-s.in),influence:Math.max(0,influence)};
 }
 
 // Every timeline time at which the strip shows the given source time.
-export function timelineTimes(doc,s,sourceTime){
-  const span=s.out-s.in,sync=warpOf(doc,s);
+export function timelineTimes(doc,s,sourceTime,node){
+  const span=s.out-s.in,sync=warpOf(doc,s,node);
   let fraction=(sourceTime-s.in)/span;
   if(fraction<-EPS||fraction>1+EPS) return [];
   if(sync) fraction=warp(fraction,sync.to,sync.from);
@@ -235,7 +242,8 @@ export function compileNla(THREE,input,clips,label=id=>id){
         if(!channel) channels.set(name,channel={name,kind:source.kind,type:source.track.constructor,rest:ref,based:layer.mode==='override'});
         else if(channel.rest.length!==ref.length) bad('Source clips disagree on channel size.');
         else if(!channel.based&&layer.mode==='override'){channel.rest=ref;channel.based=true;}
-        tracks.set(name,{...source,ref,weight});
+        const bone=label(source.node);
+        tracks.set(name,{...source,ref,weight,limb:s.limbs.some(l=>l.nodes.includes(bone))?bone:undefined});
       }
       rows.push({s,tracks,end:s.start+stripLength(doc,s)});
     }
@@ -255,9 +263,15 @@ export function compileNla(THREE,input,clips,label=id=>id){
       if(!sample) continue;
       const influence=sample.influence*layer.weight;
       if(!influence) continue;
+      const legs=new Map();
       for(const [name,source] of tracks){
+        let own=sample.time;
+        if(source.limb!==undefined){
+          if(!legs.has(source.limb)) legs.set(source.limb,sourceAt(doc,s,time,source.limb).time);
+          own=legs.get(source.limb);
+        }
         // Undo the ULPs lost by inverting a shifted and scaled time before a stepped key.
-        const at=sample.time+(source.step?Math.max(time*s.speed,sample.time)*Number.EPSILON*4:0);
+        const at=own+(source.step?Math.max(time*s.speed,own)*Number.EPSILON*4:0);
         const src=source.interpolant.evaluate(at),value=out.get(name),w=influence*source.weight,ref=source.ref;
         if(source.kind==='quaternion'){
           qa.fromArray(value);qb.fromArray(src);
@@ -301,8 +315,11 @@ export function compileNla(THREE,input,clips,label=id=>id){
         if(k>0&&k<s.repeat) guard(t,-1);
       }
       const keys=new Map();
-      for(const source of tracks.values()) for(const t of source.track.times) keys.set(t,keys.get(t)||source.step);
-      for(const [key,step] of keys) for(const t of timelineTimes(doc,s,key)){
+      for(const {limb,step,track} of tracks.values()){
+        if(!keys.has(limb)) keys.set(limb,new Map());
+        for(const t of track.times) keys.get(limb).set(t,keys.get(limb).get(t)||step);
+      }
+      for(const [limb,own] of keys) for(const [key,step] of own) for(const t of timelineTimes(doc,s,key,limb)){
         mark(t);
         if(step) guard(t,-1);
       }

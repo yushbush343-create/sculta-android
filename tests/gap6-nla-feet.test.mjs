@@ -26,6 +26,18 @@ test('timing marks map one cycle onto another and events follow',()=>{
   assert.throws(()=>N.validateNla(N.updateStrips(doc,['s2'],{plants:[-1]})));
 });
 
+test('a named leg is stretched so its stance matches the leader, other channels follow the landings',()=>{
+  const strip=(plants,limbs)=>({clip:{index:0,name:'c'},out:1,sync:'g',plants,limbs});
+  const leg=(name,land,lift)=>({nodes:[name,name+'Shin'],land,lift});
+  let doc=N.addStrip(N.addTrack(N.emptyNla()),'t1',strip([0,.5],[leg('L',0,.6),leg('R',.5,.1)]));
+  doc=N.addStrip(N.addTrack(doc),'t3',strip([0,.5],[leg('L',0,.3),leg('R',.5,.8)]));
+  const follow=N.validateNla(JSON.parse(JSON.stringify(doc))).tracks[1].strips[0],at=(t,node)=>+N.sourceAt(doc,follow,t,node).time.toFixed(6);
+  assert.deepEqual([at(0,'L'),at(.6,'L'),at(.3,'L'),at(.8,'LShin')],[0,.3,.15,.65]);
+  assert.deepEqual([at(.5,'R'),at(.1,'R')],[.5,.8]);
+  assert.equal(at(.6,'Spine'),.6);
+  for(const [t,node] of [[.6,'L'],[.1,'R']]) assert.ok(N.timelineTimes(doc,follow,at(t,node),node).some(v=>Math.abs(v-t)<1e-6));
+});
+
 test('walk and run of a four-legged creature plant the same feet at the same time once synced',async()=>{
   const made=await monster({kind:'Hound',size:100,bulk:100,detail:'mobile'});
   const {root}=made,walk=made.clips.find(c=>c.name==='Walk'),run=made.clips.find(c=>c.name==='Run');
