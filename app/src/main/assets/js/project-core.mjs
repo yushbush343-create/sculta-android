@@ -1,4 +1,5 @@
 import {graphDraft} from './graph-draft.mjs';
+import {proceduralData} from './procedural-project.mjs';
 import {cinematicData} from './cinematic.mjs';
 import {validateNla} from './nla-core.mjs';
 import {recipe} from './effects-core.mjs';
@@ -143,6 +144,7 @@ export function createProject(input, options = {}) {
     ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
     ...graphDraft(input.graphDraft),
+    ...proceduralData(input.procedural),
     ...cinematicData(input.cinematic),
     ...(input.nlaDraft == null ? {} : {nlaDraft:validateNla(input.nlaDraft)}),
     ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
@@ -163,6 +165,8 @@ export function updateProject(project, changes, options = {}) {
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
   const graph = graphDraft(Object.hasOwn(changes,'graphDraft')?changes.graphDraft:current.graphDraft);
   const cinematic = cinematicData(Object.hasOwn(changes,'cinematic')?changes.cinematic:current.cinematic);
+  const procedural=proceduralData(Object.hasOwn(changes,'procedural')?changes.procedural:current.procedural);
+  delete current.procedural;
   delete current.cinematic;
   delete current.graphDraft;
   const nlaDraft=validateNla(Object.hasOwn(changes,'nlaDraft')?changes.nlaDraft:current.nlaDraft);
@@ -170,7 +174,7 @@ export function updateProject(project, changes, options = {}) {
   delete current.stripDraft;
   delete current.sculptBrush;
   return {
-    ...current, ...graph, ...cinematic,
+    ...current, ...graph, ...cinematic, ...procedural,
     ...(stripDraft ? {stripDraft} : {}),
     ...(nlaDraft ? {nlaDraft} : {}),
     ...(sculptBrush?{sculptBrush}:{}),
@@ -222,6 +226,7 @@ export function parseProject(source) {
     ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
     ...graphDraft(value.graphDraft),
+    ...proceduralData(value.procedural),
     ...cinematicData(value.cinematic),
     ...(value.nlaDraft == null ? {} : {nlaDraft:validateNla(value.nlaDraft)}),
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),

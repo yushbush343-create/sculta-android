@@ -862,3 +862,5 @@ body.focus-view { overflow:hidden; }
 .motion-path circle.chosen{fill:#ffd166;opacity:1}
 /* Dragging a curve point must not scroll the page. */
 #face-perf-curve { touch-action:none; }
+#procedural-panel .procedural-steps { padding-left:20px; margin-block:8px; }
+#procedural-panel .procedural-steps li { margin-bottom:8px; }

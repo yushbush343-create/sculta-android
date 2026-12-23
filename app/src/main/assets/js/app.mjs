@@ -706,6 +706,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     graphDraft: scene ? viewport.graphDraft : null,
+    procedural: scene ? viewport.procedural : null,
     cinematic: scene ? viewport.cinematic : null,
     stripDraft: draft?.metadata,
     nlaDraft: scene ? viewport.nlaDraft : null,

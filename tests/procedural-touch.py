@@ -1,4 +1,4 @@
-"""Bake, secondary motion, undo, save/reopen and GLB export of procedural motion by touch on a generated Hound."""
+"""Behaviour steps, bake, secondary motion, undo, scene ground, project-saved behaviours and GLB export by touch on a generated Hound."""
 import base64, functools, http.server, json, os, shutil, struct, threading
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -48,12 +48,37 @@ with sync_playwright() as p:
     page.select_option('[name=preset]', 'walk')
     page.tap('#procedural-panel [data-do=bake]')
     expect(status).to_contain_text('Baked')
+    page.tap('#procedural-panel summary:has-text("Behaviour JSON")')
     page.tap('#procedural-panel [data-do=json]')
     assert '"stairs"' in page.input_value('#procedural-panel textarea')
     page.evaluate("window.testView.seekAnimation(3)")
     page.locator('#viewport-canvas').screenshot(path='/tmp/procedural-hound-stairs.png')
     page.locator('#procedural-panel').evaluate('n=>n.scrollIntoView()')
     page.screenshot(path='/tmp/procedural-panel.png')
+    # A ramp of ordinary meshes in the scene is walked up; an edited two-step behaviour is kept by name in the project.
+    page.evaluate("""async()=>{const T=await import('./vendor/three/build/three.module.js'),v=window.testView;
+      const ramp=new T.Mesh(new T.BoxGeometry(4,.1,8),new T.MeshStandardMaterial({color:'#668'}));ramp.name='Ramp';ramp.rotation.x=-.12;ramp.position.set(0,.2,5);v.modelRoot.add(ramp);}""")
+    page.select_option('[name=preset]', 'walk')
+    page.tap('#procedural-panel [data-do=add]')
+    steps = page.locator('.procedural-steps li')
+    expect(steps).to_have_count(2)
+    steps.nth(1).locator('[name=s-gesture]').select_option('nod')
+    page.select_option('[name=terrain]', 'scene')
+    page.tap('#procedural-panel [data-do=bake]')
+    expect(status).to_contain_text('Baked')
+    height = page.evaluate("()=>{const v=window.testView;v.seekAnimation(5);const y=[...v.riggedMeshes.values()][0].bones.get('Root').position.y;v.seekAnimation(0);return y;}")
+    start = page.evaluate("()=>[...window.testView.riggedMeshes.values()][0].bones.get('Root').position.y")
+    assert height - start > .2, (start, height)
+    page.fill('[name=name]', 'Up the ramp')
+    page.tap('#procedural-panel [data-do=keep]')
+    expect(status).to_contain_text('in the project')
+    page.fill('[name=swing]', '0.9')
+    page.fill('[name=gravity]', '0.6')
+    page.tap('#procedural-panel [data-do=secondary]')
+    expect(status).to_contain_text('Trailed')
+    page.evaluate("window.testView.seekAnimation(5)")
+    page.locator('#viewport-canvas').screenshot(path='/tmp/procedural-hound-ramp.png')
+    page.evaluate("window.testView.seekAnimation(0)")
     before = page.evaluate(keys)
     def export(fmt):
         page.evaluate('window.bytes=null')
@@ -65,6 +90,15 @@ with sync_playwright() as p:
     page.evaluate("b=>window.onNativeImport('Hound.scultaproject','',b)", saved)
     page.wait_for_selector('#rig-bone:enabled')
     assert page.evaluate(keys) == before
+    assert page.evaluate("window.testView.procedural.saved.map(b=>b.name)") == ['Up the ramp']
+    assert page.evaluate("Object.keys(localStorage).filter(k=>k.includes('procedural'))") == []
+    page.tap('#procedural-panel [data-do=load]')
+    expect(steps).to_have_count(2)
+    assert page.input_value('[name=terrain]') == 'scene' and steps.nth(1).locator('[name=s-gesture]').input_value() == 'nod'
+    page.locator('#procedural-panel').evaluate('n=>n.scrollIntoView()')
+    page.screenshot(path='/tmp/procedural-panel.png')
+    styled = page.evaluate("()=>[...document.querySelectorAll('#procedural-panel [style]')].filter(n=>n.style.length).length")
+    assert styled == 0
     raw = base64.b64decode(export('glb'))
     doc = json.loads(raw[20:20 + struct.unpack_from('<I', raw, 12)[0]])
     names = [a.get('name') for a in doc['animations']]

@@ -340,6 +340,7 @@ export class ScultaViewport {
     this.sculptRedoHistory = [];
     this.modelRoot = null;
     this.graphDraft = null;
+    this.procedural = null;
     this.cinematic = null;
     this.stripDraft = null;
     this.nlaDraft = this.nlaHistory = null;
@@ -2110,6 +2111,7 @@ export class ScultaViewport {
     if(draftCount>gltf.animations.length) throw Error('A project strip source is missing.');
     const clipCount=gltf.animations.length-draftCount;
     this.graphDraft=animation?.graphDraft??null;
+    this.procedural=animation?.procedural??null;
     this.cinematic=animation?.cinematic??null;
     this.stripDraft=restoreStripDraft(THREE,animation?.stripDraft,gltf.animations.slice(clipCount));
     this.nlaDraft=animation?.nlaDraft??null;
@@ -2182,6 +2184,7 @@ export class ScultaViewport {
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
     this.graphDraft = null;
+    this.procedural = null;
     this.cinematic = null;
     this.stripDraft = null;
     this.nlaDraft = this.nlaHistory = null;
