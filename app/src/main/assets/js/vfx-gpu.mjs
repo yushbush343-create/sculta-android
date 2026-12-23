@@ -39,7 +39,7 @@ function probe(gl) {
 export function unsupportedFeature(asset) {
   for (const e of asset.emitters) {
     const why = e.graph ? 'a particle graph' : e.collision.enabled ? 'collision' : e.interaction.enabled ? 'particle interaction' : e.links.length ? 'linked emitters'
-      : e.forces.some(f => f.type === 'field') ? 'a vector field' : ['surface', 'mesh'].includes(e.shape.type) && e.shape.points.length ? 'a shape made of triangles' : '';
+      : e.forces.some(f => f.type === 'field') ? 'a vector field' : ['surface', 'mesh'].includes(e.shape.type) && (e.shape.points.length || e.shape.follow) ? 'a shape made of triangles' : '';
     if (why) return `Emitter "${e.id}" uses ${why}, which runs on the CPU.`;
   }
   // The pool holds one birth colour per emitter here, so it cannot change between particles.

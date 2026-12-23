@@ -1,16 +1,12 @@
 // Gap 8 (G8.05): what the inspector shows, as data. vfx-editor-fields.mjs draws it.
 // Field: {kind, path, label, ...}, or read(asset) and apply(asset, value) instead of a path. Only fields that affect the chosen shape, force or render mode are listed.
 import { SHAPES, FORCES, RENDER_MODES, BLEND_MODES, LIMITS, normalizeEmitter } from './vfx-contract.mjs';
-<<<<<<< ours
 import { VOLUME_KINDS, VOLUME_EVENTS, VOLUME_QUALITY, normalizeVolume } from './vfx-volume.mjs';
 import { TEXTURE_TYPES, FLIPBOOK_MODES, normalizeMaterial } from './vfx-materials.mjs';
 import { normalizeCollider } from './vfx-collide.mjs';
 import { isAnimatable, removeKey } from './vfx-timeline.mjs';
-import { describeNode, getIn, setIn, paramDefault, removeForce, setColliderType, setVolumeKind, aimTrack, addKey, parameterList, setParameter } from './vfx-editor-state.mjs';
-=======
+import { describeNode, describeType, getIn, setIn, paramDefault, removeForce, setColliderType, setVolumeKind, aimTrack, addKey, parameterList, setParameter } from './vfx-editor-state.mjs';
 import { FIELD_PATTERNS, createField } from './vfx-sim-fields.mjs';
-import { describeType, paramDefault } from './vfx-editor-state.mjs';
->>>>>>> theirs
 
 const DEG = 180 / Math.PI;
 const title = s => { const t = String(s).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -120,7 +116,8 @@ export function emitterLayout(asset, id) {
         number(['interaction', 'radius'], 'Reach (m)', .001, 10),
         number(['interaction', 'separation'], 'Push apart', 0, 100),
         number(['interaction', 'attraction'], 'Pull together', 0, 100),
-        number(['interaction', 'neighbours'], 'Most neighbours checked', 1, 32, { whole: true })] : [])
+        number(['interaction', 'neighbours'], 'Most neighbours checked', 1, 32, { whole: true }),
+        f('tags', ['interaction', 'with'], 'Also react to emitters (ids, up to 4)', { max: 80 })] : [])
     ] },
     { key: 'links', title: 'Trigger other emitters', fields: [
       ...e.links.flatMap((_, k) => [row(['links'], k, 'Trigger ' + (k + 1)),
@@ -218,6 +215,7 @@ export function volumeLayout(asset, id) {
       f('select', ['kind'], 'Kind', { options: names(VOLUME_KINDS), apply: (a, v) => setIn(a, at, setVolumeKind(a.volumes[i], v)) }),
       f('select', ['quality'], 'Quality', { options: names(Object.keys(VOLUME_QUALITY)) }),
       vector(['position'], 'Centre (m)'), vector(['size'], 'Size (m)', .05, 1000),
+      vector(['rotation'], 'Rotation (°)', { min: -360, max: 360, scale: DEG }),
       number(['delay'], 'Start delay (s)', 0, 600), number(['duration'], 'Length (s)', .05, 600),
       vector(['wind'], 'Wind (m/s)', -100, 100),
       number(['seed'], 'Random seed', 0, 2 ** 31, { whole: true })

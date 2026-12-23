@@ -4,7 +4,7 @@ import { mountVfxEditor } from './vfx-editor.mjs';
 import { NODE_TYPES, validateGraph } from './vfx-graph.mjs';
 import { GRAPH_EXAMPLES } from './vfx-graph-examples.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
-import { exportRoblox } from './vfx-roblox.mjs';
+import { packVfx, unpackVfx } from './vfx-roblox.mjs';
 import { createRuntime, effectBounds } from './vfx-runtime.mjs';
 import { createVfxLibrary } from './vfx-library.mjs';
 import { mountLibrary } from './vfx-library-panel.mjs';
@@ -16,7 +16,8 @@ const store = createVfxStore();
 // Reframe when the parts of the effect change, not on every value edit. A replaced effect keeps its id.
 const frameKey = a => [...a.emitters, ...a.volumes].map(x => x.id).join(' ');
 export const vfxAsset = () => store.asset;
-export const loadVfx = input => store.load(input);
+export const vfxSheets = () => store.sheetRecords();
+export const loadVfx = (input, sheets) => { store.load(input); return store.loadSheets(sheets); };
 export const runVfxMcpTool = (name, args) => store.run(name, args);
 
 export function bindVfxPanel(getViewport, onChanged, save) {
@@ -24,13 +25,9 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   if (!panel) return null;
   const el = id => document.getElementById(`vfx-${id}`);
   const status = text => { el('status').textContent = text; };
-<<<<<<< ours
-  let runtime = null, preview = null, editor = null, raf = 0, transport = null, scaled = null;
+  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null;
   let choice = readQuality(localStorage);
   const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, onProfile: () => start(true) });
-=======
-  let runtime = null, preview = null, editor = null, library = null, raf = 0, last = 0, playing = true;
->>>>>>> theirs
 
   // Point the camera at a newly chosen effect, and give the user's view back when the panel closes.
   let framed = null, saved = null;
@@ -82,7 +79,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
-      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, model: view });
+      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, model: view, sheets: store.sheets });
       if (old) {
         const p = runtime.player;
         p.seek(p.loop ? old.time % p.duration : Math.min(old.time, p.duration));
@@ -111,40 +108,28 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (source === 'load') { saved = null; framed = store.asset && frameKey(store.asset); } // a project brings its own camera
     if (source !== 'load') onChanged();
     if (source !== 'editor') editor?.refresh();
-<<<<<<< ours
-    start(source === 'editor' || source === 'timeline');
-  });
-  panel.addEventListener('toggle', () => {
-    if (!panel.open) { stop(); unframe(); return; }
-    transport ??= mountTransport(el('transport'), { getPlayer: () => runtime?.player ?? null, getAsset: () => preview ?? store.asset,
-      setAsset: asset => store.set(asset, 'timeline'), getModel: getViewport });
-=======
     library?.refresh();
-    start();
+    start(source === 'editor' || source === 'timeline');
   });
   panel.addEventListener('toggle', () => {
     if (!panel.open) { stop(); unframe(); return; }
     library ??= mountLibrary(el('library-root'), {
       library: createVfxLibrary({ storage: localStorage }), getAsset: () => store.asset, setAsset: asset => store.set(asset, 'library'), save
     });
->>>>>>> theirs
+    transport ??= mountTransport(el('transport'), { getPlayer: () => runtime?.player ?? null, getAsset: () => preview ?? store.asset,
+      setAsset: asset => store.set(asset, 'timeline'), getModel: getViewport });
     editor ??= mountVfxEditor(el('root'), {
       getAsset: () => store.asset,
       setAsset: asset => store.set(asset, 'editor'),
       NODE_TYPES, validate: validateGraph,
-<<<<<<< ours
-      onPreview: asset => { preview = asset; start(); },
+      onPreview: asset => { preview = asset; start(true); },
       listPresets: () => [...VFX_PRESETS, ...GRAPH_EXAMPLES].map(p => ({ id: p.id, name: p.name })),
       getPreset: id => structuredClone(GRAPH_EXAMPLES.find(p => p.id === id)) ?? getPreset(id),
+      getSheets: () => store.sheets, addSheet: (sheet, record) => store.addSheet(sheet, record),
       inspect(id) {
         const e = runtime?.sim.emitters.find(x => x.def.id === id);
         return e?.plan && e.pool.count ? e.plan.inspect(e.pool, 0, 1 / 60, runtime.sim.time) : null;
       }
-=======
-      onPreview: asset => { preview = asset; start(true); },
-      listPresets: () => VFX_PRESETS.map(p => ({ id: p.id, name: p.name })),
-      getPreset
->>>>>>> theirs
     });
     start();
   });
@@ -154,17 +139,34 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     pacer.set(choice.profile);
     start(true);
   } });
-  el('roblox').onclick = () => {
+  // A second press cancels. The preview keeps running; baking draws on its own renderer.
+  el('roblox').onclick = async () => {
+    if (baking) { baking.abort(); return; }
     if (!store.asset) { status('Add an effect first.'); return; }
+    const { id } = store.asset;
+    baking = new AbortController();
+    el('roblox').textContent = 'Cancel export';
+    status('Baking images for Roblox…');
     try {
-      const { script, report } = exportRoblox(store.asset);
-      save(`${store.asset.id}.lua`, 'text/plain', script);
-      status(`Luau saved. Not checked in Studio. ${report.counts.lost} features lost, ${report.counts.approximate} approximate.`);
+      const { bakeRobloxPackage } = await import('./vfx-bake.mjs');
+      const { bytes, report } = await bakeRobloxPackage({ THREE, asset: store.asset, like: getViewport()?.renderer, signal: baking.signal });
+      save(`${id}.zip`, 'application/zip', bytes);
+      status(`Roblox package saved. Not checked in Studio. ${report.counts.lost} features lost, ${report.counts.approximate} approximate.`);
+    } catch (error) { status(baking.signal.aborted ? 'Export cancelled.' : error.message); }
+    finally { baking = null; el('roblox').textContent = 'Export for Roblox'; }
+  };
+  el('save').onclick = () => {
+    if (!store.asset) { status('Add an effect first.'); return; }
+    try { save(`${store.asset.id}.sculta-vfx`, 'application/octet-stream', packVfx(store.asset)); } catch (error) { status(error.message); }
+  };
+  el('open').onchange = async () => {
+    const [file] = el('open').files;
+    el('open').value = '';
+    if (!file) return;
+    try {
+      if (file.size > 4 * 1024 * 1024) throw new RangeError('That effect file is too large.');
+      store.set(unpackVfx(new Uint8Array(await file.arrayBuffer())), 'import');
     } catch (error) { status(error.message); }
   };
-<<<<<<< ours
-  return { dispose() { stop(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); } };
-=======
-  return { dispose() { stop(); editor?.dispose(); library?.dispose(); } };
->>>>>>> theirs
+  return { dispose() { stop(); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); } };
 }

@@ -204,7 +204,6 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
   }
   function advance(e, time) {
     const { def, pool, plan } = e, dt = FIXED_STEP;
-    if (interact && def.interaction.enabled) interact(pool, def, dt);
     applyForces(def.forces, pool, dt, def.space === 'local' ? e.world : root, time, e.seed);
     const { position: p, previous: q, velocity: v, age, life, rotation, spin } = pool;
     for (let i = pool.count - 1; i >= 0; i--) { // downwards: kill() swaps in an already updated particle
@@ -221,7 +220,7 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
       rotation[i] += spin[i] * dt;
       if (!(Math.abs(p[a]) + Math.abs(p[a + 1]) + Math.abs(p[a + 2]) < WORLD_LIMIT)) e.rawKill(i); // runaway or NaN
     }
-    if (collide && def.collision.enabled) collide(pool, def, dt, e.collided);
+    if (collide && def.collision.enabled) collide(pool, def, dt, e.collided, time);
     if (plan?.events?.length) {
       for (const ev of plan.events) {
         push({ ...ev, emitter: def.id });
@@ -242,6 +241,8 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     // The first emitter varies by tick so a full shared budget is not always taken by the same one.
     const first = Math.imul(tick, 0x9E3779B1) >>> 16;
     active.forEach((_, k) => emit(active[(k + first) % active.length]));
+    // Every emitter interacts before any of them moves, so neighbours in other emitters are read at one instant.
+    if (interact) for (const e of active) if (e.def.interaction.enabled) interact(e.pool, e.def, FIXED_STEP, e.def.interaction.with.map(id => byId.get(id).pool));
     for (const e of active) advance(e, time);
     tick++;
     if (!tainted && tick % interval === 0 && !(snapshots.at(-1)?.tick >= tick)) save();

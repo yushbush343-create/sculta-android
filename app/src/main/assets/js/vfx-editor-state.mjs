@@ -40,13 +40,13 @@ export function sectionProblems(asset) {
 }
 // A clean effect: sorted keys, and parameter values that their node accepts (a refused one would stop the whole effect).
 export function tidy(input) {
-  const asset = normalizeAsset(input);
+  // Parameters are fixed first: the contract now refuses a value that does not match its type.
+  const specs = exposedOf({ ...input, emitters: input.emitters ?? [] });
+  const asset = normalizeAsset({ ...input, parameters: (input.parameters ?? []).map(p => {
+    const spec = specs.get(p.id);
+    return !spec || p.value === undefined || fits(spec, p.value) ? p : { ...p, value: spec.value };
+  }) });
   if (asset.timeline.tracks || asset.timeline.triggers) try { asset.timeline = normalizeTimeline(asset.timeline, asset); } catch { /* listed by sectionProblems */ }
-  const specs = exposedOf(asset);
-  asset.parameters = asset.parameters.map(p => {
-    const s = specs.get(p.id);
-    return !s || p.value === undefined || fits(s, p.value) ? p : { ...p, value: s.value };
-  });
   return asset;
 }
 

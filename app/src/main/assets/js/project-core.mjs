@@ -115,7 +115,7 @@ function workspace(value) {
       v.every(n => Number.isFinite(n) && Math.abs(n) < 1e12)) ||
       position.every((n,i) => n === target[i])) throw Error('Invalid saved camera.');
   const mode=['all','model','sculpt','uv','paint','rig','animate','render'].includes(value.mode)?{mode:value.mode}:{};
-  return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.vfx ? {vfx:vfxAsset(value.vfx)} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
+  return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.vfx ? {vfx:vfxAsset(value.vfx)} : {}), ...(Array.isArray(value.vfxSheets) && value.vfxSheets.length ? {vfxSheets:value.vfxSheets.slice(0,32).map(({options,data}) => ({options:{...options},data:String(data)}))} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
 }
 
 function clipIndex(value) {

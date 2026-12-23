@@ -20,7 +20,7 @@ import { createBoard } from './vfx-editor-board.mjs';
  */
 export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, validate, onPreview = () => {}, listPresets, getPreset, onSave,
   nodePorts = NODE_TYPES === graphModule.NODE_TYPES ? graphModule.nodePorts : undefined, collapse = NODE_TYPES === graphModule.NODE_TYPES ? graphModule.collapseToSubgraph : undefined,
-  getSheets = () => ({}), addSheet }) {
+  getSheets = () => ({}), addSheet, inspect }) {
   const doc = root.ownerDocument, h = (tag, props, ...c) => make(doc, tag, props, ...c);
   const button = (text, onclick, props) => h('button', { type: 'button', textContent: text, onclick, ...props });
   const load = () => getAsset() ?? { id: 'effect', name: 'Effect' };
@@ -279,12 +279,20 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
       sub = null; board.reopen();
       commit(S.setIn(store.asset, graphPath(), next), 'Delete subgraph');
     })));
+  // What the first living particle carries on each output of the chosen node, and inside it for a subgraph.
+  const values = h('output', { className: 'vfxe-note', 'aria-label': 'Live values' });
+  const readValues = button('Read live values', () => {
+    const id = [...selection][0], show = v => Array.isArray(v) ? v.map(x => +x.toFixed(3)).join(', ') : typeof v === 'number' ? String(+v.toFixed(3)) : String(v);
+    const found = guard(() => inspect(emitterId));
+    values.textContent = !found ? 'No living particle to read.' : Object.entries(found).filter(([path]) => path === id || path.startsWith(id + '/'))
+      .flatMap(([path, ports]) => Object.entries(ports).map(([port, v]) => `${path} ${port}: ${show(v)}`)).join('; ') || 'This node has no outputs.';
+  }, { className: 'vfxe-wide', hidden: true });
   const nodeFields = inspector(['node', 'inputs']), sockets = h('div', { className: 'vfxe-sockets' }), problems = h('ul', { className: 'vfxe-problems', 'aria-label': 'Graph problems' });
   const nodesPage = h('div', { className: 'vfxe-page' },
     h('div', { className: 'vfxe-bar' }, owner, level, addToggle), subBar, palette, board.el,
     h('div', { className: 'vfxe-bar' }, multiButton, copyNodes, deleteNodes, group, button('Fit', () => board.fit()),
       button('−', () => board.zoom(1 / 1.25), { 'aria-label': 'Zoom out' }), zoomText, button('+', () => board.zoom(1.25), { 'aria-label': 'Zoom in' })),
-    problems, nodeFields.el, sockets);
+    problems, nodeFields.el, readValues, values, sockets);
 
   function drawNodes() {
     if (sub && !Object.hasOwn(emitter()?.graph?.subgraphs ?? {}, sub)) { sub = null; boardFor = null; }
@@ -306,6 +314,8 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
       return h('li', {}, node ? button(text, () => visit(i)) : h('span', { textContent: text }));
     }));
     const only = selection.size === 1 ? graph.nodes.find(n => n.id === [...selection][0]) : null;
+    readValues.hidden = !only || !!sub || !inspect;
+    if (values.dataset.node !== (only?.id ?? '')) { values.dataset.node = only?.id ?? ''; values.textContent = ''; }
     nodeFields.show(only ? L.nodeLayout(store.asset, emitterId, only.id, NODE_TYPES, { view: graph, at: sub ? ['subgraphs', sub] : [], nodePorts }) : []);
     const inner = only?.type === 'subgraph' && subs.includes(only.params?.graph) ? only.params.graph : null;
     sockets.replaceChildren(...(inner ? [button(`Open ${inner}`, () => openGraph(inner), { className: 'vfxe-wide' })] : []), ...(only ? graph.edges.filter(w => w.to[0] === only.id || w.from[0] === only.id).map(w => {

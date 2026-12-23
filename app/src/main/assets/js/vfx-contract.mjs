@@ -185,7 +185,8 @@ export function normalizeEmitter(input) {
       radius: num(act.radius, .2, .001, 10, 'interaction radius'),
       separation: num(act.separation, 0, 0, 100, 'separation'),
       attraction: num(act.attraction, 0, 0, 100, 'attraction'),
-      neighbours: int(act.neighbours, 8, 1, 32, 'neighbour limit')
+      neighbours: int(act.neighbours, 8, 1, 32, 'neighbour limit'),
+      with: list(act.with, 4, 'interacting emitters').map(id => ident(id, 'interacting emitter'))
     },
     links: list(e.links, LIMITS.links, 'linked emitters').map(l => ({
       on: pick(obj(l, 'link').on, ['birth', 'death', 'collide'], 'event'),
@@ -218,6 +219,7 @@ export function normalizeAsset(input) {
   const m = migrate(a);
   const emitters = unique(list(m.emitters, LIMITS.emitters, 'emitters').map(normalizeEmitter), 'Emitter');
   if (emitters.reduce((n, e) => n + e.max, 0) > LIMITS.total) throw new RangeError(`Particle limits add up to more than ${LIMITS.total}.`);
+  for (const e of emitters) if (e.interaction.with.some(id => id === e.id || !emitters.some(t => t.id === id))) throw new RangeError('An interacting emitter is missing.');
   for (const e of emitters) for (const l of e.links) {
     if (l.emitter === e.id || !emitters.some(t => t.id === l.emitter)) throw new RangeError('A linked emitter is missing.');
   }

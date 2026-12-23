@@ -3,15 +3,30 @@ import { normalizeAsset as normalizeEffect } from './vfx-contract.mjs';
 import { normalizeTimeline } from './vfx-timeline.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
+import { restoreSheet } from './vfx-assets.mjs';
 
 // The contract leaves the timeline to its own module; check it before it is stored.
 const normalizeAsset = input => { const a = normalizeEffect(input); return { ...a, timeline: normalizeTimeline(a.timeline, a) }; };
 
 export function createVfxStore() {
-  let asset = null, listener = () => {};
+  let asset = null, sheets = {}, records = {}, loading = 0, listener = () => {};
   const change = (next, source) => { asset = next; listener(source); };
   const store = {
     get asset() { return asset; },
+    get sheets() { return sheets; },
+    addSheet(sheet, record) { sheets = { ...sheets, [sheet.id]: sheet }; records = { ...records, [sheet.id]: record }; },
+    // Only the sheets this effect uses are saved. Undo can bring others back until the project closes.
+    sheetRecords() { return (asset?.materials ?? []).flatMap(m => m.texture?.type === 'sheet' && records[m.texture.sheet] ? [records[m.texture.sheet]] : []).filter((r, i, all) => all.indexOf(r) === i); },
+    async loadSheets(list = []) {
+      const mine = ++loading;
+      sheets = {}; records = {};
+      for (const record of list) {
+        const { ok, sheet } = await restoreSheet(record);
+        if (mine !== loading) return; // another project was opened meanwhile
+        if (ok) store.addSheet(sheet, record);
+      }
+      if (list.length) listener('load');
+    },
     onChange(fn) { listener = fn; },
     set(input, source = 'mcp') { change(normalizeAsset(input), source); },
     load(input) { change(input == null ? null : normalizeAsset(input), 'load'); },

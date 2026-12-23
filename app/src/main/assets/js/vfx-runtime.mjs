@@ -1,11 +1,13 @@
 // One playing effect: simulation, graph hooks, collisions, volumes and drawing. THREE is injected.
 import { createSimulation } from './vfx-sim.mjs';
 import { createSurfaceReader } from './vfx-sim-surface.mjs';
-import { createColliders, interact } from './vfx-collide.mjs';
+import { createColliders, interact, sceneCollider } from './vfx-collide.mjs';
 import { compileGraph } from './vfx-graph.mjs';
 import { createVfxRenderer, createSceneDepth } from './vfx-render.mjs';
 import { createMaterialTextures, VFX_MATERIAL_GLSL } from './vfx-materials.mjs';
-import { createVolume, dispatchVolumeEvents } from './vfx-volume.mjs';
+import { dispatchVolumeEvents } from './vfx-volume.mjs';
+import { createWorkerVolume } from './vfx-volume-client.mjs';
+import { simulationFactory } from './vfx-gpu.mjs';
 import { createVolumeRenderer } from './vfx-volume-render.mjs';
 import { createModelFollower, createScrubber, createSimulationCache, createTimelinePlayer } from './vfx-timeline.mjs';
 import { applyProfile } from './vfx-quality.mjs';
@@ -56,25 +58,29 @@ export function effectBounds(source, scene) {
 }
 
 // model: the viewport, for bursts tied to the model's animation.
-export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null }) {
+export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {} }) {
   const { asset } = applyProfile(source, quality);
-<<<<<<< ours
-  const player = createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset) });
-  const sim = player.sim, follow = createSurfaceFollower(sim, scene);
-=======
-  const volumes = asset.volumes.map(createVolume);
-  const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset), ...extra });
+  const volumes = asset.volumes.map(v => createWorkerVolume(v));
+  const options = simOptions(asset);
+  // Particles that collide also hit the sculpted model.
+  if (model?.modelRoot && asset.emitters.some(e => e.collision.enabled)) {
+    const { collide } = createColliders([...asset.colliders, sceneCollider(model.modelRoot)]);
+    options.collide = collide;
+  }
+  const gl = renderer.getContext?.();
+  const make = gl ? simulationFactory({ gl, createSimulation }) : createSimulation;
+  const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...extra });
   const timeline = play({ volumes, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(s, camera, t) }), sim = timeline.sim;
+  const follow = createSurfaceFollower(sim, scene);
   const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(play(), asset));
   const follower = model && createModelFollower(timeline, model);
->>>>>>> theirs
   const textures = new Map();
   const materials = { glsl: VFX_MATERIAL_GLSL, get(id) {
     if (!textures.has(id)) {
       const def = asset.materials.find(m => m.id === id);
       let made = null;
       // A material that cannot be built (for example a missing sprite sheet) draws as the renderer's soft dot.
-      try { made = def ? createMaterialTextures(THREE, def) : null; } catch { made = null; }
+      try { made = def ? createMaterialTextures(THREE, def, sheets) : null; } catch { made = null; }
       textures.set(id, made);
     }
     return textures.get(id);
@@ -94,28 +100,23 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         volumeDraw?.setSize(width, height);
         depth?.setSize(width, height);
       }
-<<<<<<< ours
-      if (dt > 0) {
-        const step = Math.min(dt, .1);
+      // Hold the effect while a volume worker is starting or far behind, so particles and gas stay together.
+      if (!volumes.some(v => v.behind > .15)) {
+        follower?.update();
         follow();
-        player.step(step);
-        time += step;
-        sim.drainEvents(); // linked emitters already reacted; keep the queue empty
-        for (const volume of volumes) volume.step(step);
+        player.step(Math.min(dt, .1));
+        // Worker volumes are stepped by the player but answer later, so their events are handed on here.
         for (const volume of volumes) dispatchVolumeEvents(volume, sim);
       }
-=======
-      follower?.update();
-      player.step(Math.min(dt, .1));
       if (!player.playing) player.bake(4);
       sim.drainEvents(); // linked emitters already reacted; keep the queue empty
->>>>>>> theirs
       camera.updateMatrixWorld();
       draw.sync(player.view, camera, player.time);
       volumeDraw?.sync(volumes, camera);
-      if (draw.stats().needsDepth) {
+      if (draw.stats().needsDepth || volumeDraw?.stats().visible) {
         depth ??= createSceneDepth({ THREE, renderer, width, height });
         draw.setDepthTexture(depth.texture);
+        volumeDraw?.setDepthTexture(depth.texture);
         depth.render(scene, camera, [draw.root]);
       }
     },
