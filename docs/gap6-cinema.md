@@ -100,3 +100,23 @@ These are retained sizes, not peaks. No browser or device memory was measured.
 One run, SwiftShader, 390×844, load average about 12 on 2 cores: preview interval p50 200 ms, p95 267–283 ms, max 333 ms; posing p50 5.6 ms; waiting for the software GPU p50 151–153 ms; render 389 ms per frame (49 frames). These say nothing about a phone's frame rate. Headless Chromium queues GPU work without bound here (a one-pixel readback after 1.5 s idle blocked 12–24 s), so the fixture syncs every frame.
 
 Still missing for G6.30: the other scenes (realistic human, horror creature, quadruped, mechanical rig), APK, target phone, Studio.
+
+## Round 4
+
+Verification only; no code change. No cinematic defect was found. All desktop Chromium with software GL, 2026-12-24:
+
+* `node --test tests/gap6-cinema*.test.mjs`: 30 pass, 0 fail.
+* `tests/gap6-cinema-scene.py`, `gap6-cinema-touch.py`, `gap6-cinema-studio.py` and `scripts/gap6-cinema-worker.py`: passed. Longest stall with the worker 27–31 ms, without it 215–625 ms (3 runs).
+* Fixture AVI, looked at frame by frame: 49 frames, the walk plays, the cut lands on frame 24 (2 s), no editor overlay. Audio is 4.083 s like the video, with silence exactly on the X and A cues. Preview p50 167–200 ms, render 490 ms per frame.
+* Seen, not fixed (face and character modules, not this one): open mouth shapes show dark gaps and only a few visible teeth, in the preview and the render (frames 31, 37, 38).
+
+### G6.30 items that only a physical phone can settle
+
+* The APK installing and running the scene in its WebView (building the APK itself needs no phone).
+* Preview frame rate, and whether adaptive preview and animation LOD look acceptable.
+* Peak memory, long-session stability, heat and throttling.
+* Hearing the audio guide in sync with the mouth, and playing the AVI in a phone player.
+* Finger dragging on the timing strip, the audio file picker and saving exports through Android.
+* The camera GLB worker inside the Android WebView.
+
+Roblox Studio import and playback need Studio, not a phone. The human, creature, quadruped and mechanical rig scenes are still unbuilt; those can be built on desktop.
