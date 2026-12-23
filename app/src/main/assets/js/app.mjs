@@ -9,6 +9,7 @@ import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
 import {bindClipGraph} from './clip-graph-editor.mjs';
+import {installAnimationFile} from './animation-file.mjs';
 import {installMotionStudio} from './motion-studio.mjs';
 import {installProceduralPanel} from './procedural-editor.mjs';
 import {installCinematic} from './cinematic-panel.mjs';
@@ -453,6 +454,7 @@ el('imported-clip').onchange = event => {
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   refreshMotion();
   el('clip-graph')?.refreshGraph?.();
+  el('animation-file')?.refresh?.();
   cinematic?.refresh();
   refreshNla?.(state);
   syncFace(viewport);
@@ -2119,6 +2121,7 @@ bindMonster(createBase);
 bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
 bindClipGraph(()=>viewport,scheduleCheckpoint);
+installAnimationFile({after:el('clip-graph'),view:()=>viewport,save:scheduleCheckpoint});
 const motionStudio=installMotionStudio({root:el('clip-graph'),getView:()=>viewport,save:scheduleCheckpoint});
 installProceduralPanel({view:()=>viewport,save:scheduleCheckpoint});
 cinematic=installCinematic({getView:()=>viewport,save:scheduleCheckpoint,notify,dialog:el('render-progress'),

@@ -852,3 +852,6 @@ body.focus-view { overflow:hidden; }
 #procedural-panel output { display:block; font-size:12px; margin-block:8px; overflow-wrap:anywhere; }
 
 #motion-studio [data-m="status"]{display:block;white-space:pre-line;overflow-wrap:anywhere}
+#animation-file { margin-block:10px; min-width:0; }
+#animation-file summary { padding:12px 0; color:var(--accent); }
+#animation-file :is(button,input) { min-height:44px; min-width:0; max-width:100%; }
