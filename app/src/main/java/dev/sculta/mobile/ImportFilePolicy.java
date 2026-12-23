@@ -7,7 +7,7 @@ final class ImportFilePolicy {
 
     static boolean supports(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        return lower.endsWith(".bvh") || lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl")
+        return lower.endsWith(".bvh") || lower.endsWith(".fbx") || lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl")
                 || lower.endsWith(".sculta") || lower.endsWith(".scultaproject")
                 || lower.endsWith(".scultabrush") || lower.endsWith(".txt");
     }

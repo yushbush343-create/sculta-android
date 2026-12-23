@@ -1081,7 +1081,14 @@ window.onNativeImport = async (name, mime, encoded) => {
       if(bytes) return window.onNativeImport(safeName.slice(0,-4)+'-motion.glb','model/gltf-binary',bytesToBase64(bytes));
       return;
     }
-    if(ext==='fbx'||ext==='c3d') await (await import('./motion-import.mjs')).loadMotion(safeName,base64ToBytes(encoded)); // throws the reason
+    if(ext==='fbx'){
+      if(await motionStudio.offer(safeName,base64ToBytes(encoded))){
+        el('workspace').value='animate';el('workspace').dispatchEvent(new Event('change'));
+        return;
+      }
+      throw Error('FBX import brings in motion only. Rig a character first, then import the file.');
+    }
+    if(ext==='c3d') await (await import('./motion-import.mjs')).loadMotion(safeName,base64ToBytes(encoded)); // throws the reason
     if(ext==='scultabrush'){
       if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
       importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));

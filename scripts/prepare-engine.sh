@@ -61,7 +61,11 @@ tar -xzf "$TEMP_DIR/$THREE_TARBALL" -C "$TEMP_DIR/three" \
   package/examples/jsm/utils/BufferGeometryUtils.js \
   package/examples/jsm/lights/RectAreaLightTexturesLib.js \
   package/examples/jsm/lights/RectAreaLightUniformsLib.js \
-  package/examples/jsm/exporters/GLTFExporter.js
+  package/examples/jsm/exporters/GLTFExporter.js \
+  package/examples/jsm/loaders/FBXLoader.js \
+  package/examples/jsm/libs/fflate.module.js \
+  package/examples/jsm/curves/NURBSCurve.js \
+  package/examples/jsm/curves/NURBSUtils.js
 
 VENDOR="$ROOT/app/src/main/assets/vendor/three"
 mkdir -p "$VENDOR/examples/jsm/lights" "$VENDOR/build" "$VENDOR/examples/jsm/controls" "$VENDOR/examples/jsm/loaders" "$VENDOR/examples/jsm/utils" "$VENDOR/examples/jsm/exporters"
@@ -74,7 +78,15 @@ install -m 0644 "$TEMP_DIR/three/package/examples/jsm/lights/RectAreaLightTextur
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/lights/RectAreaLightUniformsLib.js" "$VENDOR/examples/jsm/lights/RectAreaLightUniformsLib.js"
 install -m 0644 "$TEMP_DIR/three/package/examples/jsm/exporters/GLTFExporter.js" "$VENDOR/examples/jsm/exporters/GLTFExporter.js"
 
+mkdir -p "$VENDOR/examples/jsm/libs" "$VENDOR/examples/jsm/curves"
+for file in loaders/FBXLoader.js libs/fflate.module.js curves/NURBSCurve.js curves/NURBSUtils.js; do
+  install -m 0644 "$TEMP_DIR/three/package/examples/jsm/$file" "$VENDOR/examples/jsm/$file"
+done
+
 for module in \
+  "$VENDOR/examples/jsm/loaders/FBXLoader.js" \
+  "$VENDOR/examples/jsm/curves/NURBSCurve.js" \
+  "$VENDOR/examples/jsm/curves/NURBSUtils.js" \
   "$VENDOR/examples/jsm/controls/OrbitControls.js" \
   "$VENDOR/examples/jsm/loaders/GLTFLoader.js" \
   "$VENDOR/examples/jsm/utils/BufferGeometryUtils.js" \

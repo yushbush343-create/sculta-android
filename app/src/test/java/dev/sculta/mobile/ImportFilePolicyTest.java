@@ -15,7 +15,7 @@ public class ImportFilePolicyTest {
 
     @Test
     public void establishedProjectAndMeshFormatsKeepTheNormalLimit() {
-        for (String name : new String[]{"project.scultaproject", "asset.glb", "walk.BVH", "asset.obj", "asset.stl", "script.sculta", "readme.txt"}) {
+        for (String name : new String[]{"project.scultaproject", "asset.glb", "walk.BVH", "walk.FBX", "asset.obj", "asset.stl", "script.sculta", "readme.txt"}) {
             assertTrue(ImportFilePolicy.supports(name));
             assertEquals(1000000, ImportFilePolicy.byteLimit(name, 1000000));
         }
