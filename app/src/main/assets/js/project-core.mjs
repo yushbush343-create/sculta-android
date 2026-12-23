@@ -254,7 +254,7 @@ function checksum(bytes) {
 }
 
 function packageHeader(project, sceneLength) {
-  const metadata = new TextEncoder().encode(serializeProject({...project, sceneSnapshot:null}));
+  const metadata = new TextEncoder().encode(JSON.stringify(parseProject({...project, sceneSnapshot:null}))); // indented, rig keys run past the limit
   const length = 16 + metadata.length + sceneLength;
   if (length > FILE_LIMIT) throw Error('Project exceeds 25 MiB. Save a GLB copy or reduce texture sizes.');
   return {metadata,length};
