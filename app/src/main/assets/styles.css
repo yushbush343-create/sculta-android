@@ -812,7 +812,7 @@ body.focus-view { overflow:hidden; }
 /* Whatever a thumb uses is at least 40 px high. tests/tool-reach-touch.py measures every control at 390 px. */
 @media (max-width:760px), (pointer:coarse) {
   :is(#spec-button,#sculpt-adaptive-detail,#sculpt-mode,#extrude-face-button,#inset-face-button,#bevel-edge-button,#material-texture-button,#material-clear-texture,#rig-auto,#rig-bone,#rig-keyframe,#rig-apply-rotation,#animation-keyframe,#animation-play,#animation-stop,#animation-time),
-  .examples-row button, .viewport-toolbar button, button[data-atlas="detail"], .sculpt-symmetry label, label:has(#patch-extend) { min-height:40px; }
+  #uv-capture-cage, .examples-row button, .viewport-toolbar button, button[data-atlas="detail"], .sculpt-symmetry label, label:has(#patch-extend) { min-height:40px; }
   .viewport-toolbar button { min-width:40px; font-size:10px; }
   .sculpt-symmetry label { min-width:44px; }
   label:has(#patch-extend) { display:flex !important; gap:.5rem; align-items:center; }
