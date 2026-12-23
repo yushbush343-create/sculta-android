@@ -1,0 +1,179 @@
+// Gap 6 (G6.13): validate BVH and glTF/GLB motion and turn it into the editor's rig tracks.
+// FBX and C3D are identified and rejected with the reason; see docs/gap6-mocap.md.
+import * as T from '../vendor/three/build/three.module.js';
+import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { parseBVH } from './bvh-motion.mjs';
+import { createRig } from './rigging-core.mjs';
+import { timeGrid, tracksFromPoses, worldOf, MAX_FRAMES } from './motion-core.mjs';
+
+const MAX_BYTES = 25 * 1024 * 1024;
+const COMPONENTS = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+
+const need = (ok, reason) => { if (!ok) throw new Error(reason); };
+const starts = (bytes, text) => [...text].every((c, i) => bytes[i] === c.charCodeAt(0));
+
+export function detectFormat(name, bytes) {
+  if (starts(bytes, 'glTF')) return 'glb';
+  if (starts(bytes, 'Kaydara FBX Binary') || starts(bytes, '; FBX')) return 'fbx';
+  if (bytes[1] === 0x50 && bytes[0] >= 2 && /\.c3d$/i.test(name)) return 'c3d';
+  const ext = name.split('.').pop().toLowerCase();
+  return ['bvh', 'glb', 'gltf', 'fbx', 'c3d'].includes(ext) ? ext : 'unknown';
+}
+
+function rejectFormat(format, bytes) {
+  if (format === 'fbx') {
+    need(starts(bytes, 'Kaydara FBX Binary'), 'ASCII FBX is not supported. Export binary FBX 7100–7700.');
+    const version = bytes.length >= 27 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(23, true) : 0;
+    throw new Error(`FBX ${version} cannot be read on the device. Convert it on a computer with scripts/gap6-fbx.py (Blender), then import the GLB.`);
+  }
+  if (format === 'c3d') throw new Error('C3D holds marker positions, not a skeleton, and is not supported. Solve it to BVH first.');
+  if (format === 'unknown') throw new Error('Unsupported motion file. Use BVH, GLB or glTF.');
+}
+
+// Structural checks before GLTFLoader sees the file, so a damaged file fails with a reason.
+export function validateGltf(bytes) {
+  let json, binLength = 0;
+  if (starts(bytes, 'glTF')) {
+    need(bytes.length >= 20, 'glTF: truncated header.');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    need(view.getUint32(4, true) === 2, 'glTF: only version 2 is supported.');
+    need(view.getUint32(8, true) === bytes.length, 'glTF: file is truncated or has trailing data.');
+    const size = view.getUint32(12, true);
+    need(view.getUint32(16, true) === 0x4e4f534a && 20 + size <= bytes.length, 'glTF: bad JSON chunk.');
+    json = bytes.subarray(20, 20 + size);
+    if (20 + size + 8 <= bytes.length) {
+      binLength = view.getUint32(20 + size, true);
+      need(view.getUint32(24 + size, true) === 0x004e4942 && 28 + size + binLength <= bytes.length, 'glTF: bad binary chunk.');
+    }
+  } else json = bytes;
+  let doc;
+  try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json)); }
+  catch { throw new Error('glTF: the JSON is damaged.'); }
+  need(doc?.asset?.version?.startsWith?.('2'), 'glTF: missing asset version 2.');
+  const nodes = doc.nodes ?? [], accessors = doc.accessors ?? [], views = doc.bufferViews ?? [], buffers = doc.buffers ?? [];
+  need(nodes.length <= 4096, 'glTF: more than 4096 nodes.');
+  const parent = new Map();
+  nodes.forEach((n, i) => (n.children ?? []).forEach(c => {
+    need(nodes[c] && !parent.has(c), 'glTF: a node has a missing or second parent.');
+    parent.set(c, i);
+  }));
+  nodes.forEach((_, i) => {
+    for (let p = i, n = 0; parent.has(p); p = parent.get(p)) need(++n <= nodes.length, 'glTF: the node hierarchy has a cycle.');
+  });
+  buffers.forEach((b, i) => {
+    if (b.uri === undefined) need(i === 0 && b.byteLength <= binLength, 'glTF: binary buffer is shorter than declared.');
+    else need(b.uri.startsWith('data:'), 'glTF: external buffer files are not supported. Export a single GLB.');
+  });
+  for (const v of views) need(buffers[v.buffer] && (v.byteOffset ?? 0) + v.byteLength <= buffers[v.buffer].byteLength, 'glTF: a buffer view is out of range.');
+  for (const a of accessors) {
+    const width = WIDTH[a.type] * COMPONENTS[a.componentType];
+    need(width > 0 && Number.isInteger(a.count) && a.count > 0 && a.count <= 4e6, 'glTF: invalid accessor.');
+    if (a.bufferView === undefined) continue;
+    const v = views[a.bufferView];
+    need(v && (a.byteOffset ?? 0) + (a.count - 1) * (v.byteStride ?? width) + width <= v.byteLength, 'glTF: an accessor reads past its buffer view.');
+  }
+  for (const id of doc.extensionsRequired ?? [])
+    need(!/draco|meshopt|basisu/i.test(id), `glTF: required extension ${id} is not supported.`);
+  const warnings = [];
+  need(doc.animations?.length, 'glTF: the file has no animation.');
+  for (const animation of doc.animations) {
+    for (const c of animation.channels ?? []) {
+      const s = animation.samplers?.[c.sampler];
+      need(s && accessors[s.input] && accessors[s.output], 'glTF: an animation channel refers to missing data.');
+      if (c.target?.path === 'weights') warnings.push('Morph weight animation is not transferred to another character.');
+      else need(c.target?.node === undefined || nodes[c.target.node], 'glTF: an animation targets a missing node.');
+      const per = c.target?.path === 'weights' ? 0 : s.interpolation === 'CUBICSPLINE' ? 3 : 1;
+      need(!per || accessors[s.output].count === accessors[s.input].count * per, 'glTF: keyframe times and values do not match.');
+    }
+  }
+  if (doc.cameras?.length) warnings.push('Cameras are ignored.');
+  if (doc.animations.length > 1) warnings.push(`${doc.animations.length} clips found. Only the chosen one is loaded.`);
+  return { doc, warnings: [...new Set(warnings)] };
+}
+
+// Any animated Object3D hierarchy (BVH, GLB markers or skinned bones) → {rig, tracks}.
+export function motionFromObject(root, clip, { fps, warnings = [] } = {}) {
+  need(clip?.tracks?.length, 'The motion has no tracks.');
+  need(clip.duration > 0 && clip.duration <= 3600, 'The motion needs a duration up to one hour.');
+  const animated = [], keep = new Set();
+  let keys = 2;
+  for (const track of clip.tracks) {
+    const { nodeName, propertyName } = T.PropertyBinding.parseTrackName(track.name);
+    if (!['position', 'quaternion', 'scale'].includes(propertyName)) { warnings.push(`Ignored ${propertyName} channel.`); continue; }
+    const node = T.PropertyBinding.findNode(root, nodeName);
+    need(node && node !== root, 'A track targets a missing node: ' + nodeName);
+    need(track.times.every((t, i) => Number.isFinite(t) && (!i || t > track.times[i - 1])) &&
+      track.values.every(Number.isFinite), 'Key times must increase and values be finite: ' + track.name);
+    keys = Math.max(keys, track.times.length);
+    animated.push({ node, propertyName, sampler: track.createInterpolant() });
+  }
+  need(animated.length, 'The motion has no transform tracks.');
+  root.traverse(o => { if (o.isBone) keep.add(o); });
+  for (const { node } of animated) keep.add(node);
+  for (const node of [...keep]) for (let p = node.parent; p && p !== root; p = p.parent) keep.add(p);
+  const ids = new Map(), bones = [];
+  const tops = [...keep].filter(o => !keep.has(o.parent));
+  if (tops.length > 1) bones.push({ id: 'motion_root', parentId: null, restTransform: {} });
+  root.traverse(o => {
+    if (!keep.has(o)) return;
+    let id = (o.name || 'node').slice(0, 100);
+    while (ids.has(id) || [...ids.values()].includes(id) || id === 'motion_root') id += '_';
+    ids.set(o, id);
+    bones.push({ id, name: o.name || id, parentId: ids.get(o.parent) ?? (tops.length > 1 ? 'motion_root' : null),
+      restTransform: { position: o.position.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray() } });
+  });
+  const rig = createRig(bones);
+  const sourceFps = (keys - 1) / clip.duration;
+  const rate = fps ?? Math.min(60, Math.max(1, sourceFps), (MAX_FRAMES - 1) / clip.duration);
+  if (sourceFps > rate + 0.01) warnings.push(`Resampled from ${sourceFps.toFixed(1)} to ${rate.toFixed(1)} fps.`);
+  const times = timeGrid(clip.duration, rate);
+  const poses = times.map(time => {
+    const pose = new Map(rig.bones.map(b => [b.id, structuredClone(b.restTransform)]));
+    for (const { node, propertyName, sampler } of animated) pose.get(ids.get(node))[propertyName] = Array.from(sampler.evaluate(time));
+    return pose;
+  });
+  return { rig, tracks: tracksFromPoses(rig, times, poses), duration: clip.duration, fps: (times.length - 1) / clip.duration, warnings };
+}
+
+export function turnMotion(motion, yawDeg) {
+  if (!Number.isFinite(yawDeg)) throw new Error('Turn needs a number of degrees.');
+  if (!yawDeg) return motion;
+  const q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), yawDeg * Math.PI / 180);
+  const turn = transform => ({
+    ...transform,
+    position: new T.Vector3().fromArray(transform.position).applyQuaternion(q).toArray(),
+    quaternion: q.clone().multiply(new T.Quaternion().fromArray(transform.quaternion)).toArray()
+  });
+  const rootId = motion.rig.rootId;
+  return { ...motion,
+    rig: createRig(motion.rig.bones.map(b => b.id === rootId ? { ...b, restTransform: turn(b.restTransform) } : b)),
+    tracks: motion.tracks.map(t => t.objectId !== rootId ? t :
+      { ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: turn(k.transform) })) }) };
+}
+
+export async function loadMotion(name, bytes, { scale = 1, up = 'Y', yaw = 0, clip = 0, fps } = {}) {
+  need(bytes instanceof Uint8Array && bytes.length, 'The motion file is empty.');
+  need(bytes.length <= MAX_BYTES, 'Motion files are limited to 25 MiB.');
+  const format = detectFormat(name, bytes);
+  rejectFormat(format, bytes);
+  let motion;
+  if (format === 'bvh') {
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new Error('BVH: not UTF-8 text.'); }
+    const group = parseBVH(text, { scale, up });
+    motion = motionFromObject(group, group.animations[0], { fps });
+  } else {
+    const { warnings } = validateGltf(bytes);
+    // GLTFLoader wants an ArrayBuffer of exactly the file.
+    const gltf = await new GLTFLoader().parseAsync(bytes.slice().buffer, '');
+    need(gltf.animations[clip], 'No animation at that index.');
+    motion = motionFromObject(gltf.scene, gltf.animations[clip], { fps, warnings });
+  }
+  // Unit hint from the skeleton's own size; retargeting rescales by hip height either way.
+  const ys = [...worldOf(motion.rig).positions.values()].map(p => p[1]);
+  const height = Math.max(...ys) - Math.min(...ys);
+  if (height > 10) motion.warnings.push(`Skeleton is ${height.toFixed(0)} units tall, probably centimetres (multiplier 0.01).`);
+  return { ...turnMotion(motion, yaw), name, format };
+}
+

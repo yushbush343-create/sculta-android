@@ -1,0 +1,349 @@
+// G6.13–18. All fixtures are generated here; no captured or third-party motion.
+// Tolerances were set before the implementation.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import { GLTFExporter } from '../app/src/main/assets/vendor/three/examples/jsm/exporters/GLTFExporter.js';
+import { GLTFLoader } from '../app/src/main/assets/vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { createRig, validateRigAnimationTracks } from '../app/src/main/assets/js/rigging-core.mjs';
+import { HUMANOID, templateJoints } from '../app/src/main/assets/js/autorig.mjs';
+import { loadMotion, detectFormat, validateGltf } from '../app/src/main/assets/js/motion-import.mjs';
+import { compareMotion, worldOf, poseSampler, timeGrid, quatAngleDeg } from '../app/src/main/assets/js/motion-core.mjs';
+import { retargetMotion, mapSkeletons, semanticRoles } from '../app/src/main/assets/js/motion-retarget.mjs';
+import { removeRange, fillGaps, filterMotion, reduceKeys } from '../app/src/main/assets/js/motion-repair.mjs';
+import { extractRootMotion, applyTrajectory, closeLoop, loopGap } from '../app/src/main/assets/js/motion-root.mjs';
+import { lockFeet } from '../app/src/main/assets/js/motion-feet.mjs';
+import { motionToObject } from '../app/src/main/assets/js/motion-export.mjs';
+import { buildPerformance, checkRoundTrip } from '../app/src/main/assets/js/motion-studio.mjs';
+
+globalThis.FileReader ??= class {
+  async readAsArrayBuffer(blob) { this.result = await blob.arrayBuffer(); this.onloadend(); }
+};
+const bytes = text => new TextEncoder().encode(text);
+
+// Mixamo-style T-pose skeleton in centimetres with a walking-like cycle.
+const SKELETON = ['mixamorig:Hips', [0, 100, 0], [
+  ['mixamorig:Spine', [0, 12, 0], [['mixamorig:Spine2', [0, 20, 0], [
+    ['mixamorig:Neck', [0, 22, 0], [['mixamorig:Head', [0, 12, 0], [['End', [0, 18, 0]]]]]],
+    ...['Left', 'Right'].map((s, i) => [`mixamorig:${s}Shoulder`, [i ? -5 : 5, 18, 0], [[`mixamorig:${s}Arm`, [i ? -14 : 14, 0, 0],
+      [[`mixamorig:${s}ForeArm`, [i ? -28 : 28, 0, 0], [[`mixamorig:${s}Hand`, [i ? -26 : 26, 0, 0], [['End', [i ? -8 : 8, 0, 0]]]]]]]]]])]]]],
+  ...['Left', 'Right'].map((s, i) => [`mixamorig:${s}UpLeg`, [i ? -10 : 10, -4, 0], [[`mixamorig:${s}Leg`, [0, -44, 0],
+    [[`mixamorig:${s}Foot`, [0, -44, 0], [['End', [0, -6, 12]]]]]]]])]];
+
+function walkBVH(frames = 61, dt = 1 / 30) {
+  const names = [];
+  const node = ([name, offset, children], depth) => {
+    if (name === 'End') return `End Site { OFFSET ${offset.join(' ')} }`;
+    names.push(name);
+    return `${depth ? 'JOINT' : 'ROOT'} ${name} { OFFSET ${offset.join(' ')} CHANNELS ${depth ? '3' : '6 Xposition Yposition Zposition'} Zrotation Xrotation Yrotation ${children.map(c => node(c, depth + 1)).join(' ')} }`;
+  };
+  const hierarchy = node(SKELETON, 0);
+  const rows = Array.from({ length: frames }, (_, i) => {
+    const t = i * dt, s = Math.sin(2 * Math.PI * t), values = [0, 100 + 1.5 * Math.cos(4 * Math.PI * t), 80 * t];
+    for (const name of names) {
+      const x = /UpLeg/.test(name) ? (/Left/.test(name) ? 25 : -25) * s : /:(Left|Right)Leg$/.test(name) ? 15 + 10 * s : /Spine2/.test(name) ? 4 * s : 0;
+      const z = /:(Left|Right)Arm$/.test(name) ? (/Left/.test(name) ? -60 : 60) : 0;
+      values.push(z, x, 0);
+    }
+    return values.map(v => v.toFixed(5)).join(' ');
+  });
+  return `HIERARCHY\n${hierarchy}\nMOTION\nFrames: ${frames}\nFrame Time: ${dt}\n${rows.join('\n')}\n`;
+}
+const walk = () => loadMotion('walk.bvh', bytes(walkBVH()), { scale: 0.01 });
+
+// The app's own humanoid template with different proportions and an A-pose.
+function targetRig({ legs = 1, height = 1.8, aPose = true } = {}) {
+  const box = [-0.9, 0, -0.1, 0.9, height, 0.1, 0, 0, 0];
+  const joints = templateJoints(Float32Array.from(box));
+  for (const [name, p] of Object.entries(joints)) {
+    if (/^(knee|foot)/.test(name)) p[1] = joints.hips[1] + (p[1] - joints.hips[1]) * legs;
+    if (/^knee/.test(name)) p[2] += 0.03;
+  }
+  if (aPose) for (const side of ['L', 'R']) {
+    const s = joints['shoulder.' + side];
+    for (const part of ['elbow.', 'hand.']) {
+      const p = joints[part + side], x = p[0] - s[0];
+      joints[part + side] = [s[0] + x * Math.SQRT1_2, s[1] - Math.abs(x) * Math.SQRT1_2, p[2]];
+    }
+  }
+  return createRig(HUMANOID.map(([id, parentId]) => ({ id, name: id, parentId, restTransform: {
+    position: joints[id].map((v, k) => v - (parentId ? joints[parentId][k] : 0)) } })));
+}
+
+async function glb(object, animations) {
+  return new Uint8Array(await new GLTFExporter().parseAsync(object, { binary: true, animations }));
+}
+async function exported(motion) {
+  const { object, clip, ids } = motionToObject(motion);
+  return { bytes: await glb(object, [clip]), ids };
+}
+const direction = (world, a, b) => new T.Vector3(...world.positions.get(b)).sub(new T.Vector3(...world.positions.get(a))).normalize();
+
+test('G6.13 BVH import reports frame rate, joints and duration as editor rig tracks', async () => {
+  const motion = await walk();
+  assert.equal(motion.format, 'bvh');
+  assert.equal(Math.round(motion.fps), 30);
+  assert.ok(Math.abs(motion.duration - 2) < 1e-6);
+  validateRigAnimationTracks(motion.rig, motion.tracks);
+  assert.ok(motion.rig.boneIndexById.has('mixamorigHips'));
+  const cm = await loadMotion('walk.bvh', bytes(walkBVH()));
+  assert.ok(cm.warnings.some(w => /centimetres/.test(w)));
+  const turned = await loadMotion('walk.bvh', bytes(walkBVH()), { scale: 0.01, yaw: 90 });
+  const end = worldOf(turned.rig, poseSampler(turned)(2)).positions.get('mixamorigHips');
+  assert.ok(Math.abs(end[0] - 1.6) < 1e-5 && Math.abs(end[2]) < 1e-5, end.join());
+});
+
+test('G6.13 GLB import keeps world motion within 1e-5 units and 0.05°', async () => {
+  const motion = await walk(), { bytes: data, ids } = await exported(motion);
+  const back = await loadMotion('walk.glb', data);
+  const error = compareMotion(motion, back, { idMap: ids });
+  assert.equal(error.bones, motion.rig.bones.length);
+  assert.ok(error.maxPosition <= 1e-5 && error.maxAngleDeg <= 0.05, JSON.stringify(error));
+});
+
+test('G6.13 malformed and unsupported files fail with a reason', async () => {
+  const { bytes: good } = await exported(await walk());
+  const patch = edit => {
+    const view = new DataView(good.buffer), size = view.getUint32(12, true);
+    const doc = JSON.parse(new TextDecoder().decode(good.subarray(20, 20 + size)));
+    doc.buffers[0].uri = 'data:,'; // JSON-only form of the same file
+    edit(doc);
+    return bytes(JSON.stringify(doc));
+  };
+  const cases = [
+    ['a.glb', good.slice(0, 40), /truncated/], ['a.glb', good.slice(0, good.length - 8), /truncated/],
+    ['a.glb', Uint8Array.from(good, (v, i) => i === 4 ? 1 : v), /version 2/],
+    ['a.gltf', bytes('{"asset":'), /damaged/],
+    ['a.gltf', patch(d => { delete d.animations; }), /no animation/],
+    ['a.gltf', patch(d => { d.accessors[0].count = 1e6; }), /past its buffer view|keyframe/],
+    ['a.gltf', patch(d => { d.nodes[1].children = [0]; }), /parent|cycle/],
+    ['a.gltf', patch(d => { d.buffers[0].uri = 'motion.bin'; }), /external/],
+    ['a.gltf', patch(d => { d.extensionsRequired = ['KHR_draco_mesh_compression']; }), /not supported/],
+    ['a.fbx', bytes('; FBX 7.4.0 project file'), /ASCII FBX/],
+    ['a.fbx', Uint8Array.from([...bytes('Kaydara FBX Binary  '), 0, 26, 0, 232, 28, 0, 0]), /FBX 7400 cannot be read/],
+    ['a.c3d', Uint8Array.from([2, 80, 0, 0]), /C3D/],
+    ['a.bvh', bytes(walkBVH().slice(0, -60)), /BVH/],
+    ['a.obj', bytes('v 0 0 0'), /Unsupported/],
+    ['a.bvh', new Uint8Array(), /empty/]
+  ];
+  for (const [name, data, reason] of cases) await assert.rejects(loadMotion(name, data), reason, name + ' ' + reason);
+  assert.equal(detectFormat('x.bin', good), 'glb');
+  const { doc } = validateGltf(patch(d => { d.cameras = [{ type: 'perspective' }]; }));
+  assert.equal(doc.cameras.length, 1);
+});
+
+test('G6.14 gap interpolation beats holding and stays within 1% and 1°', () => {
+  const rig = createRig([{ id: 'a', parentId: null }, { id: 'b', parentId: 'a', restTransform: { position: [0, 1, 0] } }]);
+  const times = timeGrid(2, 30), q = t => new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), Math.sin(Math.PI * t)).toArray();
+  const keys = f => times.map(time => ({ time, transform: f(time) }));
+  const reference = { rig, duration: 2, fps: 30, tracks: [
+    { objectId: 'a', keyframes: keys(t => ({ position: [Math.sin(Math.PI * t), 0, 0], quaternion: q(t), scale: [1, 1, 1] })) }] };
+  const holed = removeRange(reference, 0.4, 0.6);
+  assert.ok(holed.tracks[0].keyframes.length < times.length);
+  const { motion, filled, unfilled } = fillGaps(holed);
+  assert.equal(filled, times.length - holed.tracks[0].keyframes.length);
+  assert.equal(unfilled.length, 0);
+  const error = compareMotion(reference, motion, { times });
+  const held = compareMotion(reference, { ...holed, tracks: [{ ...holed.tracks[0], step: true }] }, { times });
+  assert.ok(error.maxPosition <= 0.01 && error.maxAngleDeg <= 1, JSON.stringify(error));
+  assert.ok(error.maxPosition < held.maxPosition / 10);
+  const long = fillGaps(removeRange(reference, 0.2, 1.5), { maxGap: 0.5 });
+  assert.equal(long.filled, 0);
+  assert.equal(long.unfilled.length, 1);
+});
+
+test('G6.14 spike removal and key reduction report error against the reference', async () => {
+  const reference = await walk();
+  const noisy = structuredClone(reference.tracks);
+  noisy.find(t => t.objectId === 'mixamorigHips').keyframes[20].transform.position[1] += 0.5;
+  const cleaned = filterMotion({ ...reference, tracks: noisy }, { spike: 0.1 });
+  assert.ok(compareMotion(reference, { ...reference, tracks: noisy }).maxPosition > 0.49);
+  assert.ok(compareMotion(reference, cleaned).maxPosition < 0.01);
+  const out = reduceKeys(reference, { position: 0.001, angleDeg: 0.5 });
+  assert.ok(out.after < out.before / 2, `${out.after}/${out.before}`);
+  assert.ok(out.maxPosition > 0 && out.maxPosition <= 0.03, String(out.maxPosition)); // world error accumulates down chains
+  for (const track of out.motion.tracks) {
+    const full = poseSampler(reference), less = poseSampler(out.motion);
+    for (const time of timeGrid(2, 30)) assert.ok(quatAngleDeg(full(time).get(track.objectId).quaternion, less(time).get(track.objectId).quaternion) <= 0.5 + 1e-6);
+  }
+});
+
+test('G6.15 BVH binds to the app humanoid with different proportions and rest pose', async () => {
+  const motion = await walk(), rig = targetRig({ legs: 0.8 });
+  assert.equal(semanticRoles(motion.rig).get('mixamorigLeftLeg'), 'shin.L');
+  assert.equal(semanticRoles(rig).get('shoulder.L'), 'upperarm.L');
+  const out = retargetMotion(motion, rig);
+  const pairs = Object.fromEntries(out.map.mappings.map(m => [m.targetId, m.sourceId]));
+  assert.equal(pairs['shoulder.L'], 'mixamorigLeftArm');
+  assert.equal(pairs['knee.R'], 'mixamorigRightLeg');
+  assert.equal(pairs.chest, 'mixamorigSpine2');
+  assert.equal(Object.keys(pairs).length, HUMANOID.length);
+  validateRigAnimationTracks(rig, out.tracks);
+  const a = poseSampler(motion), b = poseSampler(out);
+  for (const time of [0, 0.25, 0.9, 1.7]) {
+    const s = worldOf(motion.rig, a(time)), d = worldOf(rig, b(time));
+    for (const [from, to] of [['shoulder.L', 'elbow.L'], ['elbow.R', 'hand.R'], ['hip.L', 'knee.L'], ['knee.R', 'foot.R'], ['neck', 'head']]) {
+      const angle = direction(s, pairs[from], pairs[to]).angleTo(direction(d, from, to)) * 180 / Math.PI;
+      assert.ok(angle <= 0.1, `${from} ${angle}° at ${time}`);
+    }
+  }
+  const travel = worldOf(rig, b(2)).positions.get('hips')[2] - worldOf(rig, b(0)).positions.get('hips')[2];
+  assert.ok(Math.abs(travel - 1.6 * out.scale) < 1e-6 && out.scale < 1, `${travel} ${out.scale}`);
+});
+
+test('G6.15 same skeleton retargets exactly; overrides and missing bones are honoured', async () => {
+  const motion = await walk();
+  const same = retargetMotion(motion, motion.rig, { rootPolicy: 'scaled' });
+  const moved = compareMotion(motion, same);
+  assert.ok(moved.maxAngleDeg <= 0.01, JSON.stringify(moved));
+  const rig = targetRig();
+  const map = mapSkeletons(motion.rig, rig, { mixamorigLeftArm: 'shoulder.R', mixamorigRightArm: null });
+  assert.equal(map.mappings.find(m => m.sourceId === 'mixamorigLeftArm').targetId, 'shoulder.R');
+  assert.ok(map.unmappedSource.includes('mixamorigRightArm'));
+  assert.ok(map.unmappedTarget.includes('shoulder.L'));
+  assert.throws(() => mapSkeletons(motion.rig, rig, { nope: 'hips' }), /unknown source/);
+  const short = createRig(rig.bones.filter(b => !/^(hand|head)/.test(b.id)));
+  const out = retargetMotion(motion, short);
+  assert.equal(out.tracks.length, short.bones.length);
+});
+
+test('G6.16 in-place plus trajectory and root-bone travel reproduce the motion once', async () => {
+  const motion = await walk();
+  const hips = 'mixamorigHips';
+  const { motion: still, trajectory } = extractRootMotion(motion, hips);
+  const w = poseSampler(still);
+  for (const time of [0, 1, 2]) assert.ok(Math.abs(worldOf(still.rig, w(time)).positions.get(hips)[2]) < 1e-6);
+  assert.ok(compareMotion(motion, applyTrajectory(still, hips, trajectory)).maxPosition <= 1e-6);
+  const half = applyTrajectory(still, hips, trajectory, { scale: 0.5 });
+  assert.ok(Math.abs(worldOf(half.rig, poseSampler(half)(2)).positions.get(hips)[2] - 0.8) < 1e-6);
+
+  const rig = createRig([{ id: 'root', parentId: null },
+    ...targetRig().bones.map(b => b.parentId ? b : { ...b, parentId: 'root' })]);
+  const onRig = retargetMotion(motion, rig);
+  const boned = extractRootMotion(onRig, 'hips', { mode: 'bone' });
+  assert.ok(compareMotion(onRig, boned.motion, { idMap: new Map(rig.bones.filter(b => b.id !== 'root').map(b => [b.id, b.id])) }).maxPosition <= 1e-6);
+  const rootZ = worldOf(rig, poseSampler(boned.motion)(2)).positions.get('root')[2];
+  assert.ok(Math.abs(rootZ - 1.6 * onRig.scale) < 1e-6, String(rootZ));
+  assert.throws(() => extractRootMotion(motion, hips, { mode: 'bone' }), /no root bone/);
+});
+
+test('G6.16 loop closure matches the ends and keeps travel', async () => {
+  const motion = await loadMotion('walk.bvh', bytes(walkBVH(53)), { scale: 0.01 }); // stops mid-stride
+  const hips = 'mixamorigHips';
+  const out = closeLoop(motion, hips, { blend: 0.5 });
+  assert.ok(out.before.angleDeg > 5);
+  assert.ok(out.after.angleDeg <= 0.01 && out.after.position <= 1e-6, JSON.stringify(out.after));
+  assert.deepEqual(loopGap(out.motion, hips), out.after);
+  const z = m => worldOf(m.rig, poseSampler(m)(m.duration)).positions.get(hips)[2];
+  assert.ok(Math.abs(z(out.motion) - z(motion)) < 1e-6);
+  assert.ok(compareMotion(motion, out.motion, { times: [0, 0.5, 1] }).maxAngleDeg < 1e-6);
+});
+
+// Knees bent, hips drifting forward slowly enough to count as planted, so both feet visibly slide.
+function sliding(ground = () => 0, travel = 0.2) {
+  const rig = targetRig({ aPose: false });
+  const rest = worldOf(rig).positions;
+  const floor = Math.min(...[...rest.values()].map(p => p[1]));
+  const times = timeGrid(1, 30);
+  const tracks = [{ objectId: 'hips', keyframes: times.map(time => ({ time, transform: {
+    position: [0, rest.get('hips')[1] - floor - 0.08 + ground(0, travel * time), travel * time], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] } })) }];
+  return { rig, tracks, duration: 1, fps: 30 };
+}
+const footRest = () => {
+  const p = worldOf(targetRig({ aPose: false })).positions;
+  return p.get('foot.L')[1] - Math.min(...[...p.values()].map(v => v[1]));
+};
+
+test('G6.17 foot locking removes measured sliding within 0.2% of height', () => {
+  const motion = sliding();
+  const rig = motion.rig, floor = worldOf(rig).positions.get('foot.L')[1] - footRest();
+  const out = lockFeet(motion, { ground: () => floor });
+  assert.equal(out.report.length, 2);
+  for (const foot of out.report) {
+    assert.ok(foot.contacts.length >= 1, JSON.stringify(foot));
+    assert.ok(foot.before.drift > 0.15, String(foot.before.drift));
+    assert.ok(foot.after.drift <= 0.002 * out.height, String(foot.after.drift));
+  }
+  assert.equal(out.unreachedFrames, 0);
+});
+
+test('G6.17 slope and stair ground: planted feet follow the surface and the pelvis drops', () => {
+  for (const [name, ground] of [['slope', (x, z) => 0.3 * z - 0.03], ['stairs', x => x > 0 ? -0.06 : 0]]) {
+    const out = lockFeet(sliding(() => 0, 0.1), { ground, height: 0.2 });
+    const sample = poseSampler(out.motion), ankle = footRest();
+    for (const foot of out.report) for (const [a, b] of foot.contacts) for (const time of [a, (a + b) / 2, b]) {
+      const p = worldOf(out.motion.rig, sample(time)).positions.get(foot.boneId);
+      assert.ok(Math.abs(p[1] - ground(p[0], p[2]) - ankle) <= 0.002 * out.height, `${name} ${foot.boneId} ${p[1] - ground(p[0], p[2]) - ankle}`);
+    }
+    assert.ok(out.report.every(f => f.contacts.length && f.after.drift <= 0.002 * out.height), name);
+  }
+  const drop = lockFeet(sliding(() => 0, 0.1), { ground: () => -0.2, height: 0.4 });
+  assert.ok(drop.maxPelvisDrop > 0.05 && drop.unreachedFrames === 0, JSON.stringify([drop.maxPelvisDrop, drop.unreachedFrames]));
+});
+
+test('G6.18 retargeted motion survives GLB and project round trips in world space', async () => {
+  const out = retargetMotion(await walk(), targetRig());
+  const { bytes: data, ids } = await exported(out);
+  const external = compareMotion(out, await loadMotion('clip.glb', data), { idMap: ids });
+  assert.ok(external.maxPosition <= 1e-5 && external.maxAngleDeg <= 0.05, JSON.stringify(external));
+  const project = { ...out, rig: createRig(JSON.parse(JSON.stringify(out.rig.bones))),
+    tracks: validateRigAnimationTracks(out.rig, JSON.parse(JSON.stringify(out.tracks))) };
+  const saved = compareMotion(out, project);
+  assert.ok(saved.maxPosition <= 1e-12 && saved.maxAngleDeg <= 1e-6, JSON.stringify(saved));
+});
+
+test('G6.18 GLB round trip preserves skinned and morphed vertex positions', async () => {
+  const geometry = new T.BoxGeometry(0.2, 1, 0.2, 1, 4, 1).translate(0, 0.5, 0), n = geometry.attributes.position.count;
+  const joints = new Uint16Array(n * 4), weights = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const y = geometry.attributes.position.getY(i);
+    joints.set([0, 1], i * 4); weights.set([1 - y, y], i * 4);
+  }
+  geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(joints, 4));
+  geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4));
+  geometry.morphAttributes.position = [new T.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => i % 3 === 0 ? 0.1 : 0), 3)];
+  geometry.morphTargetsRelative = true;
+  const mesh = new T.SkinnedMesh(geometry, new T.MeshStandardMaterial()), root = new T.Bone(), tip = new T.Bone(), scene = new T.Group();
+  mesh.name = 'body'; root.name = 'root'; tip.name = 'tip'; tip.position.y = 0.5;
+  root.add(tip); mesh.add(root); scene.add(mesh);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new T.Skeleton([root, tip]));
+  const bend = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), 1.2);
+  const clip = new T.AnimationClip('m', 1, [
+    new T.QuaternionKeyframeTrack('tip.quaternion', [0, 1], [0, 0, 0, 1, ...bend.toArray()]),
+    new T.NumberKeyframeTrack('body.morphTargetInfluences', [0, 1], [0, 1])]);
+  const loaded = await new GLTFLoader().parseAsync((await glb(scene, [clip])).buffer, '');
+  const deformed = (object, animation, time) => {
+    const mixer = new T.AnimationMixer(object);
+    mixer.clipAction(animation).setLoop(T.LoopOnce, 1).play().clampWhenFinished = true;
+    mixer.setTime(time);
+    object.updateMatrixWorld(true);
+    let skin;
+    object.traverse(o => { if (o.isSkinnedMesh) skin = o; });
+    skin.skeleton.update();
+    const points = Array.from({ length: n }, (_, i) => skin.getVertexPosition(i, new T.Vector3()).applyMatrix4(skin.matrixWorld));
+    mixer.stopAllAction();
+    return points;
+  };
+  for (const time of [0, 0.37, 1]) {
+    const a = deformed(scene, clip, time), b = deformed(loaded.scene, loaded.animations[0], time);
+    a.forEach((p, i) => assert.ok(p.distanceTo(b[i]) <= 1e-5, `vertex ${i} at ${time}: ${p.distanceTo(b[i])}`));
+  }
+});
+
+test('G6.13–18 editor pipeline cleans, binds, locks, closes and checks without changing inputs', async () => {
+  const source = await walk(), rig = targetRig({ legs: 0.9 }), before = JSON.stringify(source.tracks);
+  const out = buildPerformance(source, rig, { repair: [0.5, 0.6], smooth: 0.2, loopBlend: 0.4, footLock: true, root: 'inPlace', reduce: true });
+  assert.equal(JSON.stringify(source.tracks), before);
+  validateRigAnimationTracks(rig, out.tracks);
+  assert.ok(out.report.some(r => /contacts, slide/.test(r)) && out.report.some(r => /Keys \d+ → \d+/.test(r)), out.report.join(' | '));
+  const trip = await checkRoundTrip(out);
+  assert.ok(trip.glb.maxPosition <= 1e-5 && trip.glb.maxAngleDeg <= 0.05, JSON.stringify(trip.glb));
+  assert.ok(trip.project.maxPosition <= 1e-12);
+});
+
+test('G6.13 long captures are resampled to fit the editor key limit', async () => {
+  const motion = await loadMotion('long.bvh', bytes(walkBVH(12001, 1 / 60)), { scale: 0.01 });
+  assert.ok(motion.tracks[0].keyframes.length <= 10000 && motion.fps < 60);
+  assert.ok(motion.warnings.some(w => /Resampled/.test(w)));
+});

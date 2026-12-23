@@ -287,7 +287,8 @@ export function retargetPose(sourceRig, targetRig, sourcePose, map, options = {}
       if (options.basisCorrection) {
         deltaW = quatMultiply(quatMultiply(basisQ, deltaW), basisInv);
       }
-      targetWorldQ = quatNormalize(quatMultiply(deltaW, dstRestW.get(id)));
+      const align = options.restAlign?.get(id); // Gap 6: rest-pose alignment
+      targetWorldQ = quatNormalize(quatMultiply(deltaW, align ? quatMultiply(align, dstRestW.get(id)) : dstRestW.get(id)));
 
       // Root translation handling
       if (!tb.parentId || id === map.targetRootId) {
