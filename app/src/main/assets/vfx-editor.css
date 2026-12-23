@@ -80,3 +80,4 @@
 
 /* the panel buttons above the editor, same touch height as the rest */
 #vfx .sculpt-actions button, #vfx .sculpt-actions select { min-height: 44px; }
+#vfx input[type="file"] { min-height: 44px; }
