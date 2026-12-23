@@ -163,6 +163,9 @@ test('the shirt inside the overalls stays under the denim',()=>{
     const {bad,seen}=showsThrough(outfit({...b,wear:[{id:'overalls'}]}).parts[0].positions,index,faces,white);
     assert.ok(seen>100000&&bad<seen*.001,`${JSON.stringify(b)}: white shows through the denim at ${bad} of ${seen} dots`);
   }
+  // Faces sunk in one pass still crossed on the bib of a heavy male build: a white spot seen from the front.
+  const front=showsThrough(outfit({build:{weight:1,figure:-1},wear:[{id:'overalls'}]}).parts[0].positions,index,faces,white,true);
+  assert.ok(front.bad<100,`white spot on the bib: ${front.bad} dots`);
 });
 
 test('no skin is drawn behind the close-fitting top of a skirt, where walking would bring it through',()=>{

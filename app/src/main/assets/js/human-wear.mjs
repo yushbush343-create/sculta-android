@@ -167,7 +167,8 @@ function tuckShirt(part,color,unit){
   }
   // Only the torso has two layers. The cloth is drawn from both sides, so the lining, which faces inwards, sinks too.
   const low=Math.min(...shirt.map(i=>q[3*i+1]))-.04*scale,torso=points.filter(([o])=>o[1]>low);
-  for(const [ix,side] of [[shirt,-1],[lining,1]]) push(part,ix,torso,side,.2,.003*scale,.025*scale,q.length/3);
+  // Twice: a face sunk for one dot can still cross the denim beside it, a white spot on the bib of heavy builds.
+  for(let pass=0;pass<2;pass++) for(const [ix,side] of [[shirt,-1],[lining,1]]) push(part,ix,torso,side,.2,.003*scale,.025*scale,q.length/3);
 }
 
 // The sock is a small piece of its own inside each shoe, and a wide foot brings it through the leather. Sink it under.
