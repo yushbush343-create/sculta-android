@@ -5,6 +5,7 @@ import {proceduralMotion} from './procedural-motion.mjs';
 import {secondaryMotion} from './procedural-secondary.mjs';
 import {heightField} from './procedural-terrain.mjs';
 import {proceduralData} from './procedural-project.mjs';
+import {keyStamp,STALE_UNDO} from './channel-ownership.mjs';
 
 const step=(duration,speed=0,turn=0,gesture='')=>({duration,speed,turn,...(gesture?{gesture}:{})});
 const PRESETS={trip:['Start, walk, stop',[step(1),step(3.5,1.2),step(1.5)]],walk:['Walk',[step(6,1.2)]],run:['Run',[step(6,3.2)]],
@@ -117,7 +118,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     const kept=new Map(state.tracks),past=history.get(state)??[];
     state.tracks.clear();for(const t of tracks) state.tracks.set(t.objectId,t);
     try{v.seekAnimation(0);}catch(error){state.tracks.clear();for(const [id,t] of kept) state.tracks.set(id,t);throw error;}
-    past.push(kept);if(past.length>8) past.shift();history.set(state,past);
+    past.push({kept,made:keyStamp(state.tracks)});if(past.length>8) past.shift();history.set(state,past);
     v.hasEdits=true;save();
   }
   const actions={
@@ -137,7 +138,9 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
       keep(v,{saved:v.procedural.saved.filter(b=>b.name!==name)});status.textContent=`Deleted “${name}”.`;
     },
     undo(){
-      const {v,state}=rigged(),kept=history.get(state)?.pop();if(!kept) throw Error('Nothing to undo for this rig.');
+      const {v,state}=rigged(),past=history.get(state),last=past?.at(-1);if(!last) throw Error('Nothing to undo for this rig.');
+      if(keyStamp(state.tracks)!==last.made) throw Error(STALE_UNDO);
+      const {kept}=past.pop();
       state.tracks.clear();for(const [id,t] of kept) state.tracks.set(id,t);
       v.seekAnimation(0);save();status.textContent='Restored the keys from before the last bake.';
     },

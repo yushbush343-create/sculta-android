@@ -3,6 +3,7 @@ import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporte
 import { loadMotion, motionFromObject, turnMotion } from './motion-import.mjs';
 import { retargetMotion, mapSkeletons, restFloor } from './motion-retarget.mjs';
 import { removeRange, fillGaps, filterMotion, reduceKeys } from './motion-repair.mjs';
+import { keyStamp, STALE_UNDO } from './channel-ownership.mjs';
 import { closeLoop, extractRootMotion, trajectoryOf } from './motion-root.mjs';
 import { retravel, installPathEditor } from './motion-path.mjs';
 import { lockFeet } from './motion-feet.mjs';
@@ -273,7 +274,7 @@ export function installMotionStudio({ root, getView, save }) {
       contact: { toes: get('toes').checked, heightFraction: get('cheight').valueAsNumber / 100,
         speedFraction: get('cspeed').valueAsNumber, minDuration: get('cmin').valueAsNumber }, root: get('root').value, reduce: get('reduce').checked });
     const tracks = new Map(validateRigAnimationTracks(state.rig, out.tracks).map(t => [t.objectId, t]));
-    applied = { state, previous: state.tracks, result: out };
+    applied = { state, previous: state.tracks, made: keyStamp(tracks), result: out };
     show(view, state, tracks);
     get('undo').disabled = get('check').disabled = false;
     status([`Applied to the character. Press Play in the timeline.`, ...out.report].join('\n'));
@@ -281,6 +282,7 @@ export function installMotionStudio({ root, getView, save }) {
   get('undo').onclick = run(async () => {
     const view = getView(), state = [...view.riggedMeshes.values()].find(s => s === applied?.state);
     if (!state) throw new Error('That character is no longer in the scene.');
+    if (keyStamp(state.tracks) !== applied.made) throw new Error(STALE_UNDO);
     show(view, state, applied.previous);
     applied = null;
     get('undo').disabled = get('check').disabled = true;

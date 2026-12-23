@@ -29,3 +29,7 @@ export function channelOwners({clip=[],sequence=false,facial=[],object=[],rig=[]
   }
   return {owners,overridden:[...overridden],suppressed:[...suppressed]};
 }
+
+// Compares a rig's keys by value, so a panel's Undo can refuse once anything else has keyed the same bones.
+export const keyStamp=tracks=>JSON.stringify([...tracks.values()].sort((a,b)=>a.objectId<b.objectId?-1:1));
+export const STALE_UNDO='Keys changed since that bake, so undoing it would lose them.';
