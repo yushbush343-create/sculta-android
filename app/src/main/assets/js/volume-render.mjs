@@ -1,6 +1,7 @@
 // Gap 7 CPU volume renderer & flipbook packer (G7.22, G7.23).
-// Implements raymarching (3D) and slice preview (2D/3D) with Beer-Lambert absorption,
-// Henyey-Greenstein directional scattering, shadow march, fire blackbody emission,
+// Implements raymarching (3D) and lit slice preview (2D/3D) with Beer-Powder extinction,
+// dual-lobe Henyey-Greenstein directional scattering, directional self-shadowing,
+// HDR fire blackbody emission with ACES-lite filmic tone mapping, quantitative qualityMetrics,
 // adaptive quality profiles, timing/cost metrics, and Roblox ParticleEmitter flipbook packing.
 
 import { QUALITY_PROFILES } from './physics-contract.mjs';
@@ -50,6 +51,96 @@ export function phaseHG(cosTheta, g = 0.35) {
   return (1 - g2) / (4 * Math.PI * Math.pow(denom, 1.5));
 }
 
+/**
+ * Dual-lobe Henyey-Greenstein phase function combining forward silver-lining
+ * scattering (gForward > 0) with soft back-scattering fill (gBack < 0).
+ */
+export function dualLobePhaseHG(cosTheta, gForward = 0.68, gBack = -0.25, blend = 0.72) {
+  const w = clamp(blend, 0, 1);
+  return w * phaseHG(cosTheta, gForward) + (1 - w) * phaseHG(cosTheta, gBack);
+}
+
+/**
+ * Beer-Powder volumetric attenuation curve: (1 - exp(-2 * tau)) * exp(-tau).
+ * Produces dark shadowed cores with luminous multiple-scattered billowing rims.
+ */
+export function beerPowder(opticalDepth) {
+  const tau = opticalDepth > 0 ? opticalDepth : 0;
+  return (1 - Math.exp(-2 * tau)) * Math.exp(-tau);
+}
+
+/**
+ * Soft ACES-lite filmic tone mapping (Narkowicz fit) for high-dynamic-range
+ * fire emission and high-contrast volumetric smoke shading.
+ */
+export function acesFilmicToneMap(x) {
+  const v = x > 0 ? x : 0;
+  return clamp((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0, 1);
+}
+
+/**
+ * Computes quantitative visual quality metrics from an RGBA preview buffer.
+ */
+export function computeVolumeQualityMetrics(rgba, width, height) {
+  const totalPixels = Math.max(0, width * height);
+  if (totalPixels === 0 || !rgba || rgba.length < totalPixels * 4) {
+    return {
+      peakLuminance: 0,
+      meanLuminance: 0,
+      firePixelCount: 0,
+      smokeCoverage: 0,
+      contrastRatio: 1,
+      dynamicRange: 0
+    };
+  }
+
+  let peakLuminance = 0;
+  let sumLum = 0;
+  let firePixelCount = 0;
+  let visibleCount = 0;
+  const visibleLums = [];
+
+  for (let i = 0; i < totalPixels; i++) {
+    const o = i * 4;
+    const r = rgba[o] / 255;
+    const g = rgba[o + 1] / 255;
+    const b = rgba[o + 2] / 255;
+    const a = rgba[o + 3] / 255;
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (lum > peakLuminance) peakLuminance = lum;
+    sumLum += lum;
+
+    if (a > 0.05) {
+      visibleCount += 1;
+      visibleLums.push(lum);
+      if (r > 0.35 && (r - b) > 0.12) {
+        firePixelCount += 1;
+      }
+    }
+  }
+
+  let contrastRatio = 1;
+  let dynamicRange = 0;
+  if (visibleLums.length > 0) {
+    visibleLums.sort((a, b) => a - b);
+    const n = visibleLums.length;
+    const p10 = visibleLums[Math.floor(n * 0.1)];
+    const p95 = visibleLums[Math.min(n - 1, Math.floor(n * 0.95))];
+    const p99 = visibleLums[Math.min(n - 1, Math.floor(n * 0.99))];
+    contrastRatio = (p95 + 0.05) / (p10 + 0.05);
+    dynamicRange = Math.max(0, p99 - p10);
+  }
+
+  return {
+    peakLuminance,
+    meanLuminance: sumLum / totalPixels,
+    firePixelCount,
+    smokeCoverage: visibleCount / totalPixels,
+    contrastRatio,
+    dynamicRange
+  };
+}
+
 function resolveState(volumeOrState) {
   if (!volumeOrState || typeof volumeOrState !== 'object') {
     throw new TypeError('Volume state or solver instance is required.');
@@ -82,53 +173,95 @@ function sampleField(arr, state, uNorm, vNorm, wNorm) {
   const fy = clamp(y - j0, 0, 1);
 
   if (!is3D) {
-    const a00 = arr[i0 + j0 * sx];
-    const a10 = arr[i0 + 1 + j0 * sx];
-    const a01 = arr[i0 + (j0 + 1) * sx];
-    const a11 = arr[i0 + 1 + (j0 + 1) * sx];
+    const p00 = i0 + j0 * sx;
+    const p01 = p00 + sx;
+    const a00 = arr[p00];
+    const a10 = arr[p00 + 1];
+    const a01 = arr[p01];
+    const a11 = arr[p01 + 1];
     return (a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy;
   }
 
   const z = clamp(wNorm * nz + 0.5, 1, nz);
   const k0 = Math.min(nz - 1, Math.max(1, Math.floor(z)));
   const fz = clamp(z - k0, 0, 1);
-  const base0 = k0 * strideZ;
-  const base1 = (k0 + 1) * strideZ;
+  const p000 = i0 + j0 * sx + k0 * strideZ;
+  const p010 = p000 + sx;
+  const p001 = p000 + strideZ;
+  const p011 = p010 + strideZ;
 
-  const c000 = arr[i0 + j0 * sx + base0];
-  const c100 = arr[i0 + 1 + j0 * sx + base0];
-  const c010 = arr[i0 + (j0 + 1) * sx + base0];
-  const c110 = arr[i0 + 1 + (j0 + 1) * sx + base0];
-  const c001 = arr[i0 + j0 * sx + base1];
-  const c101 = arr[i0 + 1 + j0 * sx + base1];
-  const c011 = arr[i0 + (j0 + 1) * sx + base1];
-  const c111 = arr[i0 + 1 + (j0 + 1) * sx + base1];
-
-  const c00 = c000 * (1 - fx) + c100 * fx;
-  const c10 = c010 * (1 - fx) + c110 * fx;
-  const c01 = c001 * (1 - fx) + c101 * fx;
-  const c11 = c011 * (1 - fx) + c111 * fx;
+  const c00 = arr[p000] * (1 - fx) + arr[p000 + 1] * fx;
+  const c10 = arr[p010] * (1 - fx) + arr[p010 + 1] * fx;
+  const c01 = arr[p001] * (1 - fx) + arr[p001 + 1] * fx;
+  const c11 = arr[p011] * (1 - fx) + arr[p011 + 1] * fx;
   return (c00 * (1 - fy) + c10 * fy) * (1 - fz) + (c01 * (1 - fy) + c11 * fy) * fz;
 }
 
-function intersectUnitBox(ro, rd) {
+function intersectUnitBox(ro, rd, out) {
   let tMin = -Infinity;
   let tMax = Infinity;
   for (let a = 0; a < 3; a++) {
-    if (Math.abs(rd[a]) < 1e-8) {
-      if (ro[a] < 0 || ro[a] > 1) return null;
+    const d = rd[a];
+    const o = ro[a];
+    if (Math.abs(d) < 1e-8) {
+      if (o < 0 || o > 1) return false;
       continue;
     }
-    const inv = 1 / rd[a];
-    let t0 = (0 - ro[a]) * inv;
-    let t1 = (1 - ro[a]) * inv;
+    const inv = 1 / d;
+    let t0 = -o * inv;
+    let t1 = (1 - o) * inv;
     if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
     if (t0 > tMin) tMin = t0;
     if (t1 < tMax) tMax = t1;
-    if (tMin > tMax) return null;
+    if (tMin > tMax) return false;
   }
-  if (tMax < 0) return null;
-  return [Math.max(0, tMin), tMax];
+  if (tMax < 0) return false;
+  out[0] = tMin > 0 ? tMin : 0;
+  out[1] = tMax;
+  return true;
+}
+
+function intersectUnitBoxFar(px, py, pz, dx, dy, dz) {
+  let tMin = -Infinity;
+  let tMax = Infinity;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (px < 0 || px > 1) return -1;
+  } else {
+    const inv = 1 / dx;
+    let t0 = -px * inv;
+    let t1 = (1 - px) * inv;
+    if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
+    if (t0 > tMin) tMin = t0;
+    if (t1 < tMax) tMax = t1;
+    if (tMin > tMax) return -1;
+  }
+
+  if (Math.abs(dy) < 1e-8) {
+    if (py < 0 || py > 1) return -1;
+  } else {
+    const inv = 1 / dy;
+    let t0 = -py * inv;
+    let t1 = (1 - py) * inv;
+    if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
+    if (t0 > tMin) tMin = t0;
+    if (t1 < tMax) tMax = t1;
+    if (tMin > tMax) return -1;
+  }
+
+  if (Math.abs(dz) < 1e-8) {
+    if (pz < 0 || pz > 1) return -1;
+  } else {
+    const inv = 1 / dz;
+    let t0 = -pz * inv;
+    let t1 = (1 - pz) * inv;
+    if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
+    if (t0 > tMin) tMin = t0;
+    if (t1 < tMax) tMax = t1;
+    if (tMin > tMax) return -1;
+  }
+
+  return tMax > 1e-4 ? tMax : -1;
 }
 
 function estimateGpuCostClass(width, height, raySteps, shadowSteps) {
@@ -148,9 +281,15 @@ export function renderSlice(volumeOrState, opts = {}) {
   const axis = opts.axis ?? 'z';
   const indexNorm = clamp(isFiniteNum(opts.index) ? opts.index : 0.5, 0, 1);
   const field = opts.field ?? 'composite';
-  const emissionStrength = isFiniteNum(opts.emissionStrength) ? Math.max(0, opts.emissionStrength) : 2.5;
-  const ignitionTemp = isFiniteNum(opts.ignitionTemp) ? opts.ignitionTemp : (state.ignitionTemp ?? 0.45);
-  const smokeColor = opts.smokeColor ?? [0.82, 0.85, 0.9];
+  const emissionStrength = isFiniteNum(opts.emissionStrength) ? Math.max(0, opts.emissionStrength) : 2.8;
+  const ignitionTemp = isFiniteNum(opts.ignitionTemp) ? opts.ignitionTemp : (state.ignitionTemp ?? 0.42);
+  const smokeColor = opts.smokeColor ?? [0.86, 0.89, 0.94];
+  const lightColor = opts.lightColor ?? [1.42, 1.34, 1.20];
+  const ambientColor = opts.ambientColor ?? [0.07, 0.09, 0.14];
+  const lightDir = normalizeVec3(opts.lightDir ?? [0.65, 0.72, 0.25]);
+  const shadowSteps = isFiniteNum(opts.shadowSteps) ? Math.max(0, Math.min(16, Math.floor(opts.shadowSteps))) : 5;
+  const shadowExtinction = isFiniteNum(opts.shadowExtinction) ? Math.max(0, opts.shadowExtinction) : 4.6;
+  const powderMix = isFiniteNum(opts.powderMix) ? clamp(opts.powderMix, 0, 1) : 0.45;
   const ambient = isFiniteNum(state.ambientTemp) ? state.ambientTemp : 0;
 
   let width = nx, height = ny;
@@ -166,7 +305,12 @@ export function renderSlice(volumeOrState, opts = {}) {
 
   let nonEmptyPixels = 0;
   let maxAlpha = 0;
-  let sumLum = 0;
+  let shadowSamples = 0;
+
+  // 2D light direction in slice UV space
+  const lLen2 = Math.hypot(lightDir[0], lightDir[1]) || 1;
+  const ldx = lightDir[0] / lLen2;
+  const ldy = lightDir[1] / lLen2;
 
   for (let py = 0; py < height; py++) {
     const vNorm = 1 - (py + 0.5) / height;
@@ -188,22 +332,24 @@ export function renderSlice(volumeOrState, opts = {}) {
       }
 
       const idx = i + j * sx + k * strideZ;
-      const d = state.density[idx] ?? 0;
-      const temp = (state.temperature[idx] ?? ambient) - ambient;
-      const f = state.fuel ? (state.fuel[idx] ?? 0) : 0;
       const isSolid = state.solid ? state.solid[idx] : 0;
       let r = 0, g = 0, b = 0, a = 0;
 
       if (field === 'solid') {
         if (isSolid) { r = 0.5; g = 0.55; b = 0.65; a = 1; }
       } else if (field === 'density') {
+        const d = state.density[idx] ?? 0;
         a = clamp(d, 0, 1);
         r = g = b = a;
       } else if (field === 'temperature') {
-        const em = blackbodyColor(temp, { minTemp: 0.05, maxTemp: 1.5 });
-        r = em[0]; g = em[1]; b = em[2];
+        const temp = (state.temperature[idx] ?? ambient) - ambient;
+        const em = blackbodyColor(temp, { minTemp: 0.05, maxTemp: 1.5, hdr: true });
+        r = acesFilmicToneMap(em[0]);
+        g = acesFilmicToneMap(em[1]);
+        b = acesFilmicToneMap(em[2]);
         a = clamp(temp, 0, 1);
       } else if (field === 'fuel') {
+        const f = state.fuel ? (state.fuel[idx] ?? 0) : 0;
         a = clamp(f, 0, 1);
         r = a * 0.9; g = a * 0.5; b = a * 0.1;
       } else if (field === 'pressure') {
@@ -213,23 +359,58 @@ export function renderSlice(volumeOrState, opts = {}) {
         b = p < 0 ? mag : 0;
         a = mag;
       } else {
-        // composite smoke + fire emission
+        // Composite smoke + fire with directional self-shadowing, Beer-Powder rim & ACES-lite
         if (isSolid) {
           r = 0.25; g = 0.28; b = 0.34; a = 1;
         } else {
-          const smokeA = 1 - Math.exp(-d * 1.4);
-          const em = blackbodyColor(temp, { minTemp: ignitionTemp * 0.4, maxTemp: 1.5 });
-          r = smokeColor[0] * smokeA + em[0] * emissionStrength;
-          g = smokeColor[1] * smokeA + em[1] * emissionStrength;
-          b = smokeColor[2] * smokeA + em[2] * emissionStrength;
-          a = clamp(Math.max(smokeA, clamp((temp - ignitionTemp * 0.3) * 1.2, 0, 1)), 0, 1);
+          const d = axis === 'z' && nz === 1
+            ? sampleField(state.density, state, uNorm, vNorm, 0.5)
+            : (state.density[idx] ?? 0);
+          const temp = (axis === 'z' && nz === 1
+            ? sampleField(state.temperature, state, uNorm, vNorm, 0.5)
+            : (state.temperature[idx] ?? ambient)) - ambient;
+
+          const smokeA = 1 - Math.exp(-d * 1.9);
+          let shadowT = 1.0;
+          let ambientOcc = 1.0;
+          if (d > 1e-3 && shadowSteps > 0 && axis === 'z') {
+            let opticalDepth = 0;
+            const stepDist = 0.45 / shadowSteps;
+            for (let sh = 1; sh <= shadowSteps; sh++) {
+              const su = uNorm + ldx * sh * stepDist;
+              const sv = vNorm + ldy * sh * stepDist;
+              if (su < 0 || su > 1 || sv < 0 || sv > 1) break;
+              const sd = sampleField(state.density, state, su, sv, nz > 1 ? indexNorm : 0.5);
+              opticalDepth += sd * stepDist;
+              shadowSamples += 1;
+            }
+            const tau = shadowExtinction * opticalDepth;
+            const beer = Math.exp(-tau);
+            const bp = beerPowder(tau);
+            shadowT = clamp(beer * (1 - powderMix) + 2.0 * powderMix * bp, 0, 1);
+            ambientOcc = 0.22 + 0.78 * Math.exp(-0.75 * tau);
+          }
+
+          const minEmit = ignitionTemp * 0.48;
+          // Darken carbon soot inside active flame zones so fire stays richly saturated crimson/orange/gold
+          const flameSuppress = 1 - 0.85 * clamp((temp - minEmit) / 0.75, 0, 1);
+          const coreDarken = (1 - 0.34 * clamp(d * 0.45, 0, 1)) * flameSuppress;
+          const litR = smokeColor[0] * coreDarken * (ambientColor[0] * ambientOcc + lightColor[0] * shadowT * 1.35);
+          const litG = smokeColor[1] * coreDarken * (ambientColor[1] * ambientOcc + lightColor[1] * shadowT * 1.35);
+          const litB = smokeColor[2] * coreDarken * (ambientColor[2] * ambientOcc + lightColor[2] * shadowT * 1.35);
+
+          const em = blackbodyColor(temp, { minTemp: minEmit, maxTemp: 2.0, hdr: true });
+          const hdrR = litR * smokeA + em[0] * emissionStrength;
+          const hdrG = litG * smokeA + em[1] * emissionStrength;
+          const hdrB = litB * smokeA + em[2] * emissionStrength;
+
+          r = acesFilmicToneMap(hdrR);
+          g = acesFilmicToneMap(hdrG);
+          b = acesFilmicToneMap(hdrB);
+          const emitAlpha = clamp(Math.max(em[0], em[1], em[2]) * 0.85, 0, 1);
+          a = clamp(Math.max(smokeA, emitAlpha), 0, 1);
         }
       }
-
-      // Simple Reinhard tone map for HDR fire emission
-      r = r / (1 + r * 0.5);
-      g = g / (1 + g * 0.5);
-      b = b / (1 + b * 0.5);
 
       const outIdx = (py * width + px) * 4;
       const aByte = Math.round(clamp(a, 0, 1) * 255);
@@ -239,11 +420,11 @@ export function renderSlice(volumeOrState, opts = {}) {
       rgba[outIdx + 3] = aByte;
       if (aByte > 0) nonEmptyPixels += 1;
       if (a > maxAlpha) maxAlpha = a;
-      sumLum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
   }
 
   const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+  const qualityMetrics = computeVolumeQualityMetrics(rgba, width, height);
   return {
     width,
     height,
@@ -251,13 +432,14 @@ export function renderSlice(volumeOrState, opts = {}) {
     mode: 'slice',
     axis,
     field,
+    qualityMetrics,
     metrics: {
       renderMs: elapsed,
       samples: width * height,
-      shadowSamples: 0,
+      shadowSamples,
       nonEmptyPixels,
       maxAlpha,
-      meanLuminance: width * height ? sumLum / (width * height) : 0,
+      meanLuminance: qualityMetrics.meanLuminance,
       estimatedGpuCostClass: 'mobile-low'
     }
   };
@@ -276,7 +458,7 @@ export function renderVolumePreview(volumeOrState, opts = {}) {
   const shadowSteps = Math.max(0, Math.min(64, Math.floor(opts.shadowSteps ?? pDefaults.shadowSteps)));
 
   if (state.dims[2] === 1 && opts.forceRaymarch !== true) {
-    // 2D volume uses fast lit slice renderer with optional light direction shading
+    // 2D volume uses fast lit slice renderer with directional Beer-Powder shading
     const sliced = renderSlice(state, { ...opts, width, height, axis: 'z', field: opts.field ?? 'composite' });
     sliced.profile = profile;
     sliced.mode = '2d-composite';
@@ -285,18 +467,22 @@ export function renderVolumePreview(volumeOrState, opts = {}) {
   }
 
   const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-  const extinction = isFiniteNum(opts.extinction) ? Math.max(0, opts.extinction) : 3.2;
-  const shadowExtinction = isFiniteNum(opts.shadowExtinction) ? Math.max(0, opts.shadowExtinction) : 2.8;
-  const scattering = isFiniteNum(opts.scattering) ? Math.max(0, opts.scattering) : 1.0;
-  const anisotropy = isFiniteNum(opts.anisotropy) ? clamp(opts.anisotropy, -0.9, 0.9) : 0.35;
-  const emissionStrength = isFiniteNum(opts.emissionStrength) ? Math.max(0, opts.emissionStrength) : 3.0;
-  const ignitionTemp = isFiniteNum(opts.ignitionTemp) ? opts.ignitionTemp : (state.ignitionTemp ?? 0.45);
+  const extinction = isFiniteNum(opts.extinction) ? Math.max(0, opts.extinction) : 4.4;
+  const shadowExtinction = isFiniteNum(opts.shadowExtinction) ? Math.max(0, opts.shadowExtinction) : 5.6;
+  const scattering = isFiniteNum(opts.scattering) ? Math.max(0, opts.scattering) : 1.55;
+  const anisotropy = isFiniteNum(opts.anisotropy) ? clamp(opts.anisotropy, -0.9, 0.9) : 0.68;
+  const backAnisotropy = isFiniteNum(opts.backAnisotropy) ? clamp(opts.backAnisotropy, -0.9, 0.9) : -0.25;
+  const phaseBlend = isFiniteNum(opts.phaseBlend) ? clamp(opts.phaseBlend, 0, 1) : 0.72;
+  const powderMix = isFiniteNum(opts.powderMix) ? clamp(opts.powderMix, 0, 1) : 0.45;
+  const emissionStrength = isFiniteNum(opts.emissionStrength) ? Math.max(0, opts.emissionStrength) : 8.5;
+  const ignitionTemp = isFiniteNum(opts.ignitionTemp) ? opts.ignitionTemp : (state.ignitionTemp ?? 0.42);
   const ambientTemp = isFiniteNum(state.ambientTemp) ? state.ambientTemp : 0;
 
-  const smokeColor = opts.smokeColor ?? [0.76, 0.79, 0.84];
-  const lightColor = opts.lightColor ?? [1.0, 0.96, 0.88];
-  const ambientColor = opts.ambientColor ?? [0.22, 0.26, 0.34];
+  const smokeColor = opts.smokeColor ?? [0.86, 0.89, 0.94];
+  const lightColor = opts.lightColor ?? [1.42, 1.34, 1.20];
+  const ambientColor = opts.ambientColor ?? [0.07, 0.09, 0.14];
   const lightDir = normalizeVec3(opts.lightDir ?? [0.6, 0.8, 0.45]);
+  const lx = lightDir[0], ly = lightDir[1], lz = lightDir[2];
 
   // Camera setup orbiting normalized domain center [0.5, 0.5, 0.5]
   const target = opts.target ?? [0.5, 0.5, 0.5];
@@ -319,37 +505,49 @@ export function renderVolumePreview(volumeOrState, opts = {}) {
   const up = cross3(right, forward);
 
   const rgba = new Uint8ClampedArray(width * height * 4);
+  const hitScratch = [0, 0];
+  const rdScratch = [0, 0, 0];
   let totalSamples = 0;
   let totalShadowSamples = 0;
   let nonEmptyPixels = 0;
   let maxAlpha = 0;
-  let sumLum = 0;
+
+  const minEmitTemp = ignitionTemp * 0.48;
+  const bbOpts = { minTemp: minEmitTemp, maxTemp: 2.0, hdr: true };
 
   for (let py = 0; py < height; py++) {
     const ndcY = 1 - ((py + 0.5) / height) * 2;
+    const uy = ndcY * halfTan;
     for (let px = 0; px < width; px++) {
       const ndcX = ((px + 0.5) / width) * 2 - 1;
-      const rd = normalizeVec3([
-        forward[0] + right[0] * ndcX * halfTan * aspect + up[0] * ndcY * halfTan,
-        forward[1] + right[1] * ndcX * halfTan * aspect + up[1] * ndcY * halfTan,
-        forward[2] + right[2] * ndcX * halfTan * aspect + up[2] * ndcY * halfTan
-      ]);
+      const ux = ndcX * halfTan * aspect;
 
-      const hit = intersectUnitBox(ro, rd);
+      const rdxRaw = forward[0] + right[0] * ux + up[0] * uy;
+      const rdyRaw = forward[1] + right[1] * ux + up[1] * uy;
+      const rdzRaw = forward[2] + right[2] * ux + up[2] * uy;
+      const rdInvLen = 1 / (Math.hypot(rdxRaw, rdyRaw, rdzRaw) || 1);
+      const rdx = rdxRaw * rdInvLen;
+      const rdy = rdyRaw * rdInvLen;
+      const rdz = rdzRaw * rdInvLen;
+      rdScratch[0] = rdx; rdScratch[1] = rdy; rdScratch[2] = rdz;
+
       const outIdx = (py * width + px) * 4;
-      if (!hit) {
+      if (!intersectUnitBox(ro, rdScratch, hitScratch)) {
         rgba[outIdx] = rgba[outIdx + 1] = rgba[outIdx + 2] = rgba[outIdx + 3] = 0;
         continue;
       }
 
-      const [tNear, tFar] = hit;
+      const tNear = hitScratch[0];
+      const tFar = hitScratch[1];
       const span = tFar - tNear;
       if (span <= 1e-5) {
         rgba[outIdx] = rgba[outIdx + 1] = rgba[outIdx + 2] = rgba[outIdx + 3] = 0;
         continue;
       }
       const stepLen = span / raySteps;
-      const phase = 1 + 4 * Math.PI * phaseHG(dot3(rd, lightDir), anisotropy) * 0.25;
+      const cosTheta = rdx * lx + rdy * ly + rdz * lz;
+      // Dual-lobe HG normalized around 1.0 with strong forward silver-lining and soft back fill
+      const phase = 0.55 + 4 * Math.PI * dualLobePhaseHG(cosTheta, anisotropy, backAnisotropy, phaseBlend) * 0.85;
 
       let transmittance = 1.0;
       let accR = 0, accG = 0, accB = 0;
@@ -357,47 +555,59 @@ export function renderVolumePreview(volumeOrState, opts = {}) {
       for (let s = 0; s < raySteps; s++) {
         if (transmittance < 0.01) break;
         const t = tNear + (s + 0.5) * stepLen;
-        const pxw = ro[0] + rd[0] * t;
-        const pyw = ro[1] + rd[1] * t;
-        const pzw = ro[2] + rd[2] * t;
+        const pxw = ro[0] + rdx * t;
+        const pyw = ro[1] + rdy * t;
+        const pzw = ro[2] + rdz * t;
 
         const d = sampleField(state.density, state, pxw, pyw, pzw);
         const temp = sampleField(state.temperature, state, pxw, pyw, pzw) - ambientTemp;
         totalSamples += 1;
 
-        if (d <= 1e-4 && temp <= ignitionTemp * 0.35) continue;
+        if (d <= 1e-4 && temp <= minEmitTemp) continue;
 
-        // Shadow march along lightDir
+        // Directional shadow march with Beer-Powder extinction & ambient occlusion
         let shadowT = 1.0;
+        let ambientOcc = 1.0;
         if (d > 1e-3 && shadowSteps > 0) {
-          const sHit = intersectUnitBox([pxw, pyw, pzw], lightDir);
-          if (sHit && sHit[1] > 1e-4) {
-            const sLen = sHit[1] / shadowSteps;
+          const sFar = intersectUnitBoxFar(pxw, pyw, pzw, lx, ly, lz);
+          if (sFar > 1e-4) {
+            const sLen = sFar / shadowSteps;
             let opticalDepth = 0;
             for (let sh = 0; sh < shadowSteps; sh++) {
               const st = (sh + 0.5) * sLen;
               const sd = sampleField(
                 state.density, state,
-                pxw + lightDir[0] * st,
-                pyw + lightDir[1] * st,
-                pzw + lightDir[2] * st
+                pxw + lx * st,
+                pyw + ly * st,
+                pzw + lz * st
               );
               opticalDepth += sd * sLen;
               totalShadowSamples += 1;
+              if (shadowExtinction * opticalDepth > 6.0) break;
             }
-            shadowT = Math.exp(-shadowExtinction * opticalDepth);
+            const tau = shadowExtinction * opticalDepth;
+            const beer = Math.exp(-tau);
+            const bp = beerPowder(tau);
+            shadowT = clamp(beer * (1 - powderMix) + 2.0 * powderMix * bp, 0, 1);
+            ambientOcc = 0.22 + 0.78 * Math.exp(-0.75 * tau);
           }
         }
 
-        // Single-scattering approximation + ambient
-        const inScatterR = smokeColor[0] * (ambientColor[0] + lightColor[0] * shadowT * phase) * scattering;
-        const inScatterG = smokeColor[1] * (ambientColor[1] + lightColor[1] * shadowT * phase) * scattering;
-        const inScatterB = smokeColor[2] * (ambientColor[2] + lightColor[2] * shadowT * phase) * scattering;
+        // Dense soot cores absorb more light; active flame zones suppress bright grey scatter so fire stays vibrant
+        const flameSuppress = 1 - 0.85 * clamp((temp - minEmitTemp) / 0.75, 0, 1);
+        const coreDarken = (1 - 0.34 * clamp(d * 0.4, 0, 1)) * flameSuppress;
+        const directScale = shadowT * phase;
+        const inScatterR = smokeColor[0] * coreDarken * (ambientColor[0] * ambientOcc + lightColor[0] * directScale) * scattering;
+        const inScatterG = smokeColor[1] * coreDarken * (ambientColor[1] * ambientOcc + lightColor[1] * directScale) * scattering;
+        const inScatterB = smokeColor[2] * coreDarken * (ambientColor[2] * ambientOcc + lightColor[2] * directScale) * scattering;
 
-        const em = blackbodyColor(temp, { minTemp: ignitionTemp * 0.35, maxTemp: 1.5 });
-        const emitR = em[0] * emissionStrength;
-        const emitG = em[1] * emissionStrength;
-        const emitB = em[2] * emissionStrength;
+        let emitR = 0, emitG = 0, emitB = 0;
+        if (temp > minEmitTemp) {
+          const em = blackbodyColor(temp, bbOpts);
+          emitR = em[0] * emissionStrength;
+          emitG = em[1] * emissionStrength;
+          emitB = em[2] * emissionStrength;
+        }
 
         const alphaStep = 1 - Math.exp(-extinction * d * stepLen);
         accR += transmittance * (inScatterR * alphaStep + emitR * stepLen);
@@ -407,37 +617,39 @@ export function renderVolumePreview(volumeOrState, opts = {}) {
       }
 
       const alpha = clamp(1 - transmittance, 0, 1);
+      // Soft ACES-lite filmic tone mapping preserves bright incandescent fire cores without flattening
+      const r = acesFilmicToneMap(accR);
+      const g = acesFilmicToneMap(accG);
+      const b = acesFilmicToneMap(accB);
       // Preserve emission alpha even for low-density hot flames
-      const finalAlpha = clamp(Math.max(alpha, Math.max(accR, accG, accB) * 0.65), 0, 1);
-      const r = accR / (1 + accR * 0.45);
-      const g = accG / (1 + accG * 0.45);
-      const b = accB / (1 + accB * 0.45);
+      const finalAlpha = clamp(Math.max(alpha, Math.max(r, g, b) * 0.92), 0, 1);
 
       const aByte = Math.round(finalAlpha * 255);
-      rgba[outIdx] = Math.round(clamp(r, 0, 1) * 255);
-      rgba[outIdx + 1] = Math.round(clamp(g, 0, 1) * 255);
-      rgba[outIdx + 2] = Math.round(clamp(b, 0, 1) * 255);
+      rgba[outIdx] = Math.round(r * 255);
+      rgba[outIdx + 1] = Math.round(g * 255);
+      rgba[outIdx + 2] = Math.round(b * 255);
       rgba[outIdx + 3] = aByte;
       if (aByte > 0) nonEmptyPixels += 1;
       if (finalAlpha > maxAlpha) maxAlpha = finalAlpha;
-      sumLum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
   }
 
   const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+  const qualityMetrics = computeVolumeQualityMetrics(rgba, width, height);
   return {
     width,
     height,
     rgba,
     profile,
     mode: '3d-raymarch',
+    qualityMetrics,
     metrics: {
       renderMs: elapsed,
       samples: totalSamples,
       shadowSamples: totalShadowSamples,
       nonEmptyPixels,
       maxAlpha,
-      meanLuminance: width * height ? sumLum / (width * height) : 0,
+      meanLuminance: qualityMetrics.meanLuminance,
       estimatedGpuCostClass: estimateGpuCostClass(width, height, raySteps, shadowSteps)
     }
   };
