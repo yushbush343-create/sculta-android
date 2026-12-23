@@ -63,12 +63,13 @@ function legsOf(rig){
 }
 export const findLegs=rig=>legsOf(skeleton(rig));
 
-function ground(t={kind:'flat'}){
+function ground(t={kind:'flat'},height){
   if(t.kind==='flat'||!t.kind) return ()=>0;
+  if(t.kind==='scene'){if(typeof height!=='function') throw Error('Scene terrain needs the scene\'s geometry.');return height;}
   const start=num(t.start,0,-100,100,'Terrain start');
   if(t.kind==='slope'){const k=Math.tan(num(t.angle,10,-30,30,'Slope angle')*Math.PI/180);return (x,z)=>k*Math.max(0,z-start);}
   if(t.kind==='stairs'){const rise=num(t.rise,.15,-.4,.4,'Stair rise'),run=num(t.run,.3,.1,2,'Stair run');return (x,z)=>z<start?0:rise*(Math.floor((z-start)/run)+1);}
-  throw Error('Terrain is flat, slope or stairs.');
+  throw Error('Terrain is flat, slope, stairs or scene.');
 }
 
 // Body travel over time: speed and turn rate approach what each segment asks for no faster than the acceleration.
@@ -93,14 +94,15 @@ const mean=(values,n)=>values.map((_,i)=>{const part=values.slice(Math.max(0,i-n
 
 // spec: {segments:[{duration,speed,turn,gesture}], seed, variation, accel, legs:[{bones,phase}], terrain, look:{target,weight},
 // aim:[{bone,target,weight}], reach:[{bone,target,weight}], balance, tail, flap:{degrees,hz}, constraints}
-export function proceduralMotion(source,spec={}){
+// {height}: the ground (x,z)=>y under terrain {kind:'scene'}, from procedural-terrain.mjs.
+export function proceduralMotion(source,spec={},{height}={}){
   const rig=skeleton(source),fps=num(spec.fps,30,15,60,'Frame rate'),variation=num(spec.variation,0,0,1,'Variation'),rnd=random(Math.trunc(num(spec.seed,1,0,2**31,'Seed')));
   if(!Array.isArray(spec.segments)||!spec.segments.length||spec.segments.length>32) throw Error('Give 1 to 32 segments.');
   const segments=spec.segments.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
   const total=segments.reduce((n,s)=>n+s.duration,0);if(total>60) throw Error('Keep a procedural clip to 60 seconds.');
   const legs=(spec.legs??legsOf(rig)).map(l=>({...l,bones:[...chainOf(rig,l.bones)]}));
   if(!legs.length) throw Error('No legs found. Name the leg chains in "legs".');
-  const floor=Math.min(...legs.map(l=>rig.rest.get(l.bones.at(-1)).p.y)),land=ground(spec.terrain),root=rig.order[0];
+  const floor=Math.min(...legs.map(l=>rig.rest.get(l.bones.at(-1)).p.y)),land=ground(spec.terrain,height),root=rig.order[0];
   for(const l of legs){
     const pts=l.bones.map(id=>rig.rest.get(id).p);l.foot=pts.at(-1);l.reach=pts.slice(1).reduce((n,p,i)=>n+p.distanceTo(pts[i]),0);l.tall=pts[0].y-floor;
     // Which way the middle joint bends at rest; a straight leg bends its knee forward.
@@ -159,6 +161,8 @@ export function proceduralMotion(source,spec={}){
     frames.push({t,b,feet,phi,running,speed,duty});
   }
   open.forEach(p=>p&&plants.push({...p,to:duration}));
+  // The furthest a foot goes up or down from one footfall to its next: a large one means it walked into something, not over it.
+  let stepUp=0;const last=new Map();for(const p of plants){if(last.has(p.bone)) stepUp=Math.max(stepUp,Math.abs(p.at[1]-last.get(p.bone)));last.set(p.bone,p.at[1]);}
 
   // ---- upper body
   const named=re=>rig.order.filter(id=>re.test(rig.byId.get(id).name)||re.test(id)),used=new Set(legs.flatMap(l=>l.bones));
@@ -261,5 +265,5 @@ export function proceduralMotion(source,spec={}){
   // A bone that never moves needs only its ends.
   const still=list=>list.every(k=>k.transform.position.every((v,i)=>Math.abs(v-list[0].transform.position[i])<1e-9)&&k.transform.quaternion.every((v,i)=>Math.abs(v-list[0].transform.quaternion[i])<1e-9));
   const tracks=[...keys].map(([id,list])=>createAnimationTrack(id,still(list)?[list[0],list.at(-1)]:list));
-  return {tracks,duration,fps,ground:land,report:{legs:legs.map(l=>l.bones),legHeight:L,steps,plants:plants.filter(p=>p.to>p.from),minPlanted,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
+  return {tracks,duration,fps,ground:land,report:{legs:legs.map(l=>l.bones),legHeight:L,steps,plants:plants.filter(p=>p.to>p.from),minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short}};
 }
