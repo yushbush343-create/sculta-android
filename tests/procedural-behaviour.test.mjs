@@ -50,3 +50,7 @@ test('a graph bakes and is kept in a project',()=>{
   assert.equal(made.duration,6);assert.equal(made.report.path[1],'flinch');
   assert.deepEqual(proceduralData({version:1,last:spec}).procedural.last,spec);
 });
+
+test('a step cannot be named end or back, which “Then” already means',()=>{
+  for(const name of ['end','back']) assert.throws(()=>compileBehaviour({segments:[{name:'walk',duration:1,next:name},{name,duration:1}]}),/end.*back/);
+});

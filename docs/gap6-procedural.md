@@ -93,3 +93,17 @@ Tolerances: 2 % penetration, 35° arm swing and −8°/+20° foot pitch were cho
 ### G6.22: cloth
 
 No new simulation. Checked with `tests/procedural-cloth.py`: a generated person's skirt and hair chains follow a baked walk (and the skirt is in the GLB), and the wardrobe cape, stepped at 30 keys a second, trails 5–12 cm behind the hips. The cape is simulated live only: it is not baked or exported. Seen in headless Chromium at about 1–2 fps: playback time runs on while the cape steps at most 50 ms a frame (`wardrobe.mjs` `advance`), so the cape streams far behind. A phone below 20 fps would show the same; not measured.
+
+## Round 4
+
+Round 3 was rechecked on `e156d1c`. Rendered motion, reviewed as contact sheets (not played): generated human flat and on the scene ramp and block, Hound, and a one-off panel bake of "Wander and react" with obstacle avoidance round two boxes. On the generated human's skinned mesh, a start–walk–run–stop bake goes at most 0.9 % of leg height below its rest sole height (one-off run, not a test). A 300-case random-box run kept the body at least 0.27 m clear (body half-width 0.26 m).
+
+Fixed: a step named `end` or `back` was accepted but could never be reached; it is now refused.
+
+Still open:
+
+- G6.19: no playback-speed review by eye; planted foot up to 0.54 leg heights behind during run-to-turn (round 3 figure); walking and running keep visibly bent knees and the run shows little flight; no phone.
+- G6.20: paws have no toe roll; no gallop, spine flex, attack or flight; legless and one-legged bodies unsupported; Spider and Crawler barely move their bodies.
+- G6.21: look-at, aim, reach and balance have no rendered check; obstacle boxes are axis-aligned, steering is local (stops in dead ends), arms and tail are unchecked, moving characters are ignored; creature terrain not rendered.
+- G6.22: no cloth bake or export (the wardrobe cape is live only and streams behind at low frame rates); loose chains are found by name only.
+- G6.23: list-based editor, not a graph canvas; events are typed times, not raised by the scene; no runtime state machine or motion matching.

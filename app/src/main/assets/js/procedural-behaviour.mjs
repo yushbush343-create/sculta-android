@@ -11,6 +11,7 @@ export function compileBehaviour(spec){
   const length=spec.length??10;if(!(length>=.1&&length<=60)) throw Error('Clip length is 0.1 to 60 seconds.');
   const names=new Map(steps.map((s,i)=>[s.name||String(i+1),i]));
   if(names.size<steps.length) throw Error('Give every step its own name.');
+  if(names.has('end')||names.has('back')) throw Error('A step cannot be named end or back.');
   const find=name=>{if(!names.has(name)&&name!=='end'&&name!=='back') throw Error(`No step is named “${name}”.`);return name;};
   const graph=steps.map(s=>{
     if(!(s.duration>=.1)) throw Error('Segment duration must be from 0.1 to 60.');
