@@ -44,13 +44,27 @@ try{
  await library.locator('.al-card').filter({hasText:'Captured rest pose'}).first().click();await library.getByRole('button',{name:'Apply motion to selected rig'}).click();
  await page.waitForFunction(()=>[...document.querySelectorAll('#complete-library-root [role=status]')].some(x=>x.textContent.includes('Motion applied')),{},{timeout:60000});
  const after=await projectBytes();assert.deepEqual(after.rigs[0].tracks.find(t=>t.objectId==='shoulder.L').keyframes,expected);
- const restart=await page.evaluate(()=>lastExport);await page.reload();await page.waitForFunction(()=>typeof window.onNativeImport==='function',{},{timeout:60000});await page.evaluate(async f=>window.onNativeImport(f.name,f.mime,f.data),restart);
+ const restart=await page.evaluate(()=>lastExport);await page.reload();await page.waitForFunction(()=>typeof window.onNativeImport==='function'&&document.querySelector('#engine-status').textContent.includes('ready')&&!document.querySelector('#run-button').disabled&&['LIVE VIEWPORT','BUILD SUCCESS','BUILD FAILED'].includes(document.querySelector('#preview-state').textContent),{},{timeout:90000});await page.evaluate(async f=>window.onNativeImport(f.name,f.mime,f.data),restart);
  await page.waitForFunction(()=>document.querySelector('#project-name').value==='Wave greeting',{},{timeout:20000}).catch(async e=>{console.log('REOPEN DIAGNOSTIC',await page.locator('#message-text').textContent(),await page.locator('#project-name').inputValue());throw e;});
  const reopened=await projectBytes();assert.deepEqual(reopened.rigs[0].tracks.find(t=>t.objectId==='shoulder.L').keyframes,expected);assert.deepEqual(reopened.rigs[0].events,[{time:.5,name:'Reach contact'}]);
  // Independent creature copies use separate stable rig identities.
  await make('Cellar crawler');await library.getByRole('button',{name:'Open assembly',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#project-name').value==='Cellar crawler',{},{timeout:60000});
+ const crawlerSaved=await projectBytes();await library.getByRole('button',{name:'Insert independent assembly',exact:true}).click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#complete-library-root [role=status]')].some(x=>x.textContent.includes('incoming scene-level extras cannot be merged safely')),{},{timeout:30000});
+ const refused=await projectBytes();assert.deepEqual(refused.rigs,crawlerSaved.rigs);
+ // Generic native chain fixture without a global monster/character editor semantic role.
+ await page.locator('#example-flange').click();await page.locator('#run-button').click();await page.waitForFunction(()=>document.querySelector('#preview-state').textContent==='BUILD SUCCESS',{},{timeout:60000});
+ await page.locator('.scene-item').first().click();await page.locator('#rig-kind').selectOption('chain');
+ await page.locator('#rig-auto').click();await page.waitForFunction(()=>document.querySelector('#rigging-status').textContent.includes('BONES'),{},{timeout:30000});
+ if(!await page.locator('#complete-library').evaluate(e=>e.open))await page.locator('#complete-library > summary').click();
+ const saveForm=library.locator('details.al-save').filter({hasText:'Save scene'}).first();
+ const first=await saveForm.count()?saveForm:library.locator('details.al-save').first();
+ if(!await first.evaluate(e=>e.open))await first.locator('summary').click();
+ await first.locator('input').first().fill('Independent chain rig');await first.getByRole('button',{name:'Save asset',exact:true}).click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#complete-library-root .al-card')].some(c=>c.textContent.includes('Independent chain rig')),{},{timeout:60000});
+ await library.locator('.al-card').filter({hasText:'Independent chain rig'}).first().click();
  await library.getByRole('button',{name:'Insert independent assembly',exact:true}).click();
- await page.waitForFunction(()=>[...document.querySelectorAll('#complete-library-root [role=status]')].some(x=>x.textContent.includes('independent copy')),{},{timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#complete-library-root [role=status]')].some(x=>x.textContent.includes('independent copy')),{},{timeout:30000}).catch(async e=>{console.log('GENERIC INSERT DIAGNOSTIC',await library.locator('[role=status]').allTextContents());throw e;});
  const copied=await projectBytes();assert.equal(copied.rigs.length,2);assert.notEqual(copied.rigs[0].meshObjectId,copied.rigs[1].meshObjectId);
  await make('Electrical spark box');await library.getByRole('button',{name:'Open assembly',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#project-name').value==='Electrical spark box',{},{timeout:60000});
  const fx=page.locator('#effects');if(!await fx.evaluate(e=>e.open))await fx.locator('summary').click();
