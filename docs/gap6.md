@@ -29,6 +29,32 @@ G6.01 covers the merged inventory and desktop baseline above. G6.02 remains in p
 * Chromium at 390×844 with simulated touch passed `python tests/gap6-graph-touch.py`, including invalid machine timing, undo/redo, cleanup, bake, project reopen and GLB export. `blender -b --python-exit-code 1 -P tests/gap6-graph-blender.py` matched all three joints at three frames in three clips within 1e-5 scene units. Root maximum X was 3, 1 and 2.5 for original, in-place and quarter mix. `python tests/acting-touch.py` passed fitted face, closure, vowel and silence after reopen. The isolated project loader now initializes the object sampler cache before applying saved keys.
 * The first integrated `npm run check` passed 1,356/1,356 with zero skips. After machine, BVH and timing changes the focused animation run passed 67/67. Gradle 8.9 offline debug and release builds and eight JVM tests passed. Debug signing, both alignments, launchers and 377 packaged assets per build verified. SHA-256 debug `b752b2c9e2cd25886c0c1e58d1278637b370f9df7768479240755193f521d518`, unsigned release `4b36e45640126da26b76fb95bfe82540d8b50ee2e0f330de883007b5f5019575`. No device, emulator, Studio or fresh Rust test in this run.
 
+### Six-agent pass · 6/30
+
+Six Sonnet workstreams built on `b9555a4` in separate worktrees; the integrator merged them. Per-phase detail and limits are in the notes: [graph](gap6-graph.md), [timeline](gap6-nla.md), [motion capture](gap6-mocap.md), [procedural](gap6-procedural.md), [face](gap6-face.md), [cinematics](gap6-cinema.md). All evidence is desktop Node 22 and Chromium at 390×844 with simulated touch.
+
+| Phase | State | Main open items |
+|---|---|---|
+| G6.03 | Partial | The editor never loads or saves the v1 document; morph keys are refused by its round trip. |
+| G6.04, G6.05 | Complete on desktop | Runtime evaluates by 30 Hz bake. No pinch zoom or box select. |
+| G6.06 | Partial | Blend-space parameters fixed per bake; quaternion flips near 180°. |
+| G6.07, G6.11 | Complete on desktop | |
+| G6.08 | Partial | Ease handles edit only the first curve segment; retyping points drops eases. |
+| G6.09, G6.10 | Partial | Bézier drag and crossfade not browser-tested; no foot-phase sync. |
+| G6.12 | Partial | Graph-baked clip as timeline source untested; events fire only while the panel is open. |
+| G6.13–18 | Partial | FBX/C3D not imported on device; no twist distribution; no toe locking; morphed export unchecked. |
+| G6.19, G6.20 | Built, not accepted | Rendered motion was only inspected as stills, not at normal and slow speed. |
+| G6.21–23 | Partial | No scene-geometry terrain, cloth, behaviour-graph editor or project-stored settings. |
+| G6.24–26 | Partial | No tongue or teeth shapes; no aligned-speech benchmark, so no accuracy claim. |
+| G6.27–29 | Partial | Camera audio is not saved or rendered; LOD measured on desktop only; no Studio import. |
+| G6.30 | Open | No benchmark scenes, phone or Studio run. |
+
+The procedural workstream revised some of its own new assertions after first failures (rest sample time, planted-foot check limited to walking, heading wrap) and added a hip-drop limit; numeric tolerances were unchanged.
+
+Integration fixes: the WebView now answers `<input type=file>` (motion, cue and library pickers did nothing on Android; not yet compiled or tried on a device), a CSP-blocked inline style moved to `styles.css`, and one graph browser test waits after a touch drag before tapping.
+
+Results on the merged tree: `npm run check` 1430/1430, zero skips. The 13 animation browser tests in `tests/` (graph, timeline, motion capture, procedural, face, acting, cinema, motion, morph, strip, cubic, history) passed. No Blender, APK, emulator, phone, Studio or Rust run. The per-workstream code was not independently reviewed.
+
 ## Original brief
 
 ## 1. Mission and branch rules
@@ -57,16 +83,16 @@ Do not count a phase complete until its implementation, integration and acceptan
 - [x] ~~G6.01 Audit merged foundation: inventory existing timeline, clips, skeletons, morphs, followers, constraints, import/export, MCP and tests; reproduce baseline workflows and performance.~~
 - [x] ~~G6.02 Research and benchmark mature open-source alternatives; document licenses, pinned revisions, quality and integration costs. Select foundations with evidence.~~
 - [ ] G6.03 Unified animation data contract: stable object/bone IDs, bind/rest transforms, units, time in seconds, quaternion conventions, morph channels, versioned serialization and backward compatibility. Round-trip legacy and new projects.
-- [ ] G6.04 Typed animation graph runtime: clips, parameters, blend nodes, masks, state machines, transitions and validation. Reject cycles where unsupported; deterministic evaluation and bounded resource use.
-- [ ] G6.05 Touch-friendly visual graph editor: nodes, sockets, connections, zoom/pan, selection, groups, undo/redo, live preview and actionable errors. Verify actual graph edits change playback.
+- [x] ~~G6.04 Typed animation graph runtime: clips, parameters, blend nodes, masks, state machines, transitions and validation. Reject cycles where unsupported; deterministic evaluation and bounded resource use.~~
+- [x] ~~G6.05 Touch-friendly visual graph editor: nodes, sockets, connections, zoom/pan, selection, groups, undo/redo, live preview and actionable errors. Verify actual graph edits change playback.~~
 - [ ] G6.06 Graph state machines and blend spaces: 1D/2D blending, transition conditions, exit times, interruption, additive layers and synchronization. Test boundary conditions and transitions without discontinuities.
 
 ### B — Nonlinear editing
-- [ ] G6.07 Multitrack NLA timeline: clips, layers, tracks, grouping, selection, trimming, splitting, duplication, snapping and markers. Verify edits survive save/reopen.
+- [x] ~~G6.07 Multitrack NLA timeline: clips, layers, tracks, grouping, selection, trimming, splitting, duplication, snapping and markers. Verify edits survive save/reopen.~~
 - [ ] G6.08 Time remapping: speed, reverse, loops, ping-pong, holds and editable timing curves; preserve source clips and events.
 - [ ] G6.09 Advanced curve editor and dope sheet: stepped, linear, cubic and Bezier interpolation, tangent handles, quaternion continuity, key reduction and multi-key editing.
 - [ ] G6.10 Layer blending: override/additive, bone masks, per-channel weights, crossfades and synchronized locomotion. Verify no double transforms or unintended facial changes.
-- [ ] G6.11 Animation library: reusable poses, clips, actions, metadata, thumbnails, search, presets, versioned import/export and nondestructive editing.
+- [x] ~~G6.11 Animation library: reusable poses, clips, actions, metadata, thumbnails, search, presets, versioned import/export and nondestructive editing.~~
 - [ ] G6.12 Timeline/graph integration: deterministic scrubbing, playback, events, undo/redo, autosave, recovery and offline operation; verify long timelines and repeated edits.
 
 ### C — Motion capture and interchange

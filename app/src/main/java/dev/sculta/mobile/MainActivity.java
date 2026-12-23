@@ -12,6 +12,7 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -47,6 +48,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_REFERENCE = 4105;
     private static final int REQUEST_AUDIO = 4118;
     private static final int REQUEST_VOICE = 4104;
+    private static final int REQUEST_WEB_FILE = 4106;
     private static final int MAX_IMPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
     private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
@@ -55,6 +57,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
     private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
+    private ValueCallback<Uri[]> webFileCallback;
     private byte[] pendingExport;
     private String pendingExportName;
     private LocalMcpServer mcpServer;
@@ -86,6 +89,25 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(new AndroidBridge(), "NativeBridge");
         webView.setWebViewClient(new LocalAssetsClient());
         webView.setWebChromeClient(new WebChromeClient() {
+            // Without this a page's <input type=file> does nothing. Any type is offered
+            // because Android has no MIME type for .bvh; the page validates what it reads.
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (webFileCallback != null) webFileCallback.onReceiveValue(null);
+                webFileCallback = callback;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                try {
+                    startActivityForResult(intent, REQUEST_WEB_FILE);
+                } catch (android.content.ActivityNotFoundException error) {
+                    webFileCallback = null;
+                    return false;
+                }
+                return true;
+            }
+
             @Override
             public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 Log.d(TAG, message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")");
@@ -465,6 +487,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_WEB_FILE) {
+            // The page waits for an answer even on cancel.
+            if (webFileCallback != null) webFileCallback.onReceiveValue(
+                    WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            webFileCallback = null;
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQUEST_EXPORT) {
                 pendingExport = null;

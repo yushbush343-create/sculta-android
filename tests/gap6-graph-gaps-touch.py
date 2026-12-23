@@ -89,6 +89,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         assert page.locator('.graph-scroll').evaluate('n=>n.scrollTop')>40
 
         # State machine authored with conditions and parameter changes.
+        page.wait_for_timeout(1000)  # a tap right after a touch drag is swallowed by the fling
         page.tap('[data-node=n1]')
         page.select_option('[data-field=type]','states')
         expect(status).to_contain_text('channels')

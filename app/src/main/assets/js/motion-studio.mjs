@@ -91,7 +91,7 @@ const HTML = `
   <button type="button" data-m="apply">Apply to selected character</button>
   <button type="button" data-m="undo" disabled>Undo apply</button>
   <button type="button" data-m="check" disabled>Check GLB round trip</button>
-  <output data-m="status" role="status" style="display:block;white-space:pre-line;overflow-wrap:anywhere"></output>`;
+  <output data-m="status" role="status"></output>`;
 
 export function installMotionStudio({ root, getView, save }) {
   const panel = document.createElement('details');

@@ -850,3 +850,5 @@ body.focus-view { overflow:hidden; }
 #procedural-panel summary { padding:12px 0; color:var(--accent); }
 #procedural-panel :is(button,input,select,textarea) { min-height:44px; min-width:0; max-width:100%; width:100%; }
 #procedural-panel output { display:block; font-size:12px; margin-block:8px; overflow-wrap:anywhere; }
+
+#motion-studio [data-m="status"]{display:block;white-space:pre-line;overflow-wrap:anywhere}
