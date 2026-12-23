@@ -17,3 +17,26 @@ Panel "Nonlinear timeline" in the Animate workspace, under the dope sheet. Modul
 Tolerances set before implementation: values 1e-4 scene units, rotation 1e-3 rad, undo and determinism exact, reduction error at most the requested value. `node --test tests/gap6-nla.test.mjs` covers remapping, events, editing, layering, sync, bake fidelity, a 600 s bake, 500 repeated edits, project round trip, multi-key tools and assets. `python tests/gap6-nla-touch.py` runs the panel at 390×844 in Chromium (some drags use a mouse pointer): drag and trim, split, layers, mask, events, scrub determinism, key tools, library save/use/import/export, undo, project reopen, GLB export and checkpoint recovery.
 
 Open: no Android device, emulator, Blender check of the baked timeline, or frame-time measurement. Crossfade, curve text and Bézier pad dragging are not exercised in the browser test. Timing ease handles edit the first curve segment only; other points are typed as `time:progress`, and retyping drops eases. Cubic-spline tracks allow time shifts here (tangents stay in the dope sheet, numeric only). Renaming the timeline leaves the old baked clip behind. Native keyframes are not strip sources: save them as a clip first. Graph bakes appear as source clips; that route has no test of its own. `animation-document.mjs` is not used.
+
+## Round 2
+
+Where this section differs from the text above (ease handles, foot-phase markers, events, cubic tangents, browser coverage), this section is current.
+
+* **G6.08:** a segment picker chooses which part of the timing curve the handle pad edits. Retyping the points keeps each ease with the point at the same time, or at the same position when only times changed. A new point has no ease.
+* **G6.09:** "Multi-key editing" shows draggable incoming and outgoing tangent handles for the first selected imported cubic-spline track, at the first key at or after "From", for the chosen component. One undo step; export stays `CUBICSPLINE`. Cubic key values are still not offset here.
+* **G6.10:** strips have "Foot plants" (source seconds, left then right), typed or filled by "Detect foot plants" (`nla-feet.mjs`: bones named foot or ankle with left/right, contact = lowest 10% of each foot's lift). In a sync group, a strip with the same number of plants as the leader is warped so the same foot lands at the same time. Otherwise only the cycle length is shared, and the panel says so. The warp wraps inside the cycle, so it assumes looping clips.
+* The multi-select box never worked (the picker looked for a missing attribute), so "Crossfade selected" could not be reached. Fixed.
+* **G6.12:** events now fire during timeline playback with the panel closed, and a looped lap finishes before the next starts. A graph bake is an ordinary source clip; if the graph is rebaked, the timeline picks it up at its next edit or "Play on timeline".
+
+Tolerances set before implementation: foot plants within 0.05 of a cycle; dragged handle values within 0.03; graph clip and timeline root travel within 1e-4.
+
+Evidence (Chromium with swiftshader at 390×844; handle drags are CDP touch events, strip drags are mouse):
+
+* `node --test tests/gap6-nla.test.mjs tests/gap6-nla-feet.test.mjs`: retyped eases; warp and event mapping; the generated Hound's own Walk and Run, where the unsynced Run lands its right foot more than 0.2 cycle away from Walk and the synced one is within 0.05.
+* `python3 tests/gap6-nla-touch.py`: now also drags the timing pad on two segments and retypes the points.
+* `python3 tests/gap6-nla-curves-touch.py`: Bézier handles on native keys; cubic tangents, undo, redo and the exported GLB bytes.
+* `python3 tests/gap6-nla-sync-touch.py`: foot plants on Walk and Run, equal cycle length, crossfade length and a changed pose.
+* `python3 tests/gap6-nla-graph-touch.py`: graph-baked clip as timeline source; strip and marker events with the panel closed.
+
+Still open: no Android device or emulator, no Blender check of the baked timeline, no frame-time measurement. Foot sync was tried on the generated Hound's Walk and Run only; skating of the planted feet was not measured. Feet are aligned by landing time, not stance length.
+
