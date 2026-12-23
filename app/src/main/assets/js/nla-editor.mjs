@@ -364,15 +364,17 @@ export function installNla(host){
   }
   onPanelOpen(panel,render);
 
-  // Called on every animation change: keeps the playhead and announces events during playback.
+  // Called on every animation change: keeps the playhead and announces events during playback,
+  // whether or not the panel is open.
   return state=>{
-    if(!panel.open||!state||!view()?.modelRoot) return;
+    if(!state||!view()?.modelRoot) return;
     const v=view(),playing=state.playing&&v.importedClips[v.importedClip]?.name===output();
-    if(root!==v.modelRoot||!playing&&listed!==v.importedClips) return render();
+    if(panel.open&&(root!==v.modelRoot||!playing&&listed!==v.importedClips)) render();
     if(!playing){lastPlayed=null;return;}
     const now=state.currentTime;
-    const from=lastPlayed===null||now<lastPlayed?-1:lastPlayed;
-    for(const e of N.events(doc(),from,now)){
+    // A looped playback finishes the last lap before starting the next.
+    const spans=lastPlayed===null?[[-1,now]]:now<lastPlayed?[[lastPlayed,N.nlaDuration(doc())],[-1,now]]:[[lastPlayed,now]];
+    for(const [from,to] of spans) for(const e of N.events(doc(),from,to)){
       say('Event: '+e.name+' at '+e.time.toFixed(2)+' s');
       document.dispatchEvent(new CustomEvent('sculta-animation-event',{detail:e}));
     }
