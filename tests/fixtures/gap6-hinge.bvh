@@ -1,0 +1,21 @@
+HIERARCHY
+ROOT Base
+{
+  OFFSET 1 2 3
+  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+  JOINT Hinge
+  {
+    OFFSET 0 2 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    End Site
+    {
+      OFFSET 0 1 0
+    }
+  }
+}
+MOTION
+Frames: 3
+Frame Time: 0.0625
+0 0 0 0 0 0 0 0 0
+2 0 -1 90 0 0 0 0 0
+2 1 -1 90 90 0 0 90 0

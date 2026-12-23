@@ -122,15 +122,28 @@ export function bakeAnimationKeys(track) {
   return baked;
 }
 
-export function sampleAnimationTrack(track, time) {
+// Compile a private snapshot once per edit. Callers may scrub in either direction.
+export function compileAnimationTrack(track) {
   const normalized = createAnimationTrack(track?.objectId, track?.keyframes ?? [],track?.step);
+  return time => sampleNormalized(normalized, time);
+}
+
+export function sampleAnimationTrack(track, time) {
+  return compileAnimationTrack(track)(time);
+}
+
+function sampleNormalized(normalized, time) {
   const at = Math.max(0, finite(time, 'Playback time'));
   const keys = normalized.keyframes;
   if (!keys.length) return null;
   if (at <= keys[0].time) return structuredClone(keys[0].transform);
   if (at >= keys[keys.length - 1].time) return structuredClone(keys[keys.length - 1].transform);
-  let right = 1;
-  while (right < keys.length && keys[right].time < at) right += 1;
+  let low = 1, right = keys.length - 1;
+  while (low < right) {
+    const middle = (low + right) >>> 1;
+    if (keys[middle].time < at) low = middle + 1;
+    else right = middle;
+  }
   const leftKey = keys[right - 1];
   const rightKey = keys[right];
   if(normalized.step) return structuredClone((at===rightKey.time?rightKey:leftKey).transform);

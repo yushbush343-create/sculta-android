@@ -52,7 +52,7 @@ import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporte
 import { restoreModifiers, createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
-import { createAnimationTrack, upsertKeyframe, sampleAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
+import { createAnimationTrack, upsertKeyframe, compileAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose, matchesOriginalRig } from './rigging-core.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, resolveSculptBrushPreset, resolveSculptBrushRadius, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
@@ -248,6 +248,7 @@ export class ScultaViewport {
     this.onEditChange = onEditChange;
     this.onAnimationChange = onAnimationChange;
     this.animationTracks = new Map();
+    this.objectSamplers = new WeakMap();
     this.riggedMeshes = new Map();
     this.animationPlaying = false;
     this.animationLoop = true;
@@ -4260,7 +4261,13 @@ export class ScultaViewport {
       let object = null;
       this.modelRoot?.traverse((candidate) => { if (this.animationObjectId(candidate, false) === id) object = candidate; });
       if (!object) continue;
-      const pose = sampleAnimationTrack(track, time);
+      // Object edits and project restores replace tracks. Do not retain obsolete snapshots.
+      let sample = this.objectSamplers.get(track);
+      if (!sample) {
+        sample = compileAnimationTrack(track);
+        this.objectSamplers.set(track, sample);
+      }
+      const pose = sample(time);
       if (!pose) continue;
       object.position.fromArray(pose.position);
       object.quaternion.fromArray(pose.quaternion);
