@@ -976,13 +976,13 @@ const mcpContext = {
     if (typeof session.markRendered === 'function') session.markRendered();
     return png;
   },
-  async export(format) {
+  async export(format,clip) {
     if(format==='scultaproject') return projectFile();
     if(format==='glb'&&viewport?.modelRoot) return viewport.exportEditedGlb();
     if(format==='fbx'&&viewport?.modelRoot){
       const checked=preflight(viewport,'binaryfbx');
       if(checked.errors.length) throw Error(checked.errors[0]);
-      return binaryFbx(viewport.modelRoot,checked.animations);
+      return binaryFbx(viewport.modelRoot,checked.animations,{selected:clip});
     }
     if (!session) throw new Error('Sculta engine is not ready.');
     if (viewport?.hasEdits) {

@@ -63,7 +63,7 @@ export const SCULTA_TOOLS = [
     description: 'Export the current scene, project or script as base64. FBX is binary. Maximum 4 MiB.',
     inputSchema: {
       type: 'object',
-      properties: { format: { type: 'string', enum: [...FORMATS] } },
+      properties: { format: { type: 'string', enum: [...FORMATS] }, clip: { type: 'string', maxLength: 128, description: 'FBX only: export this one animation clip. Roblox takes one per file.' } },
       required: ['format'],
       additionalProperties: false
     }

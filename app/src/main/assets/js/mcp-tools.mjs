@@ -63,7 +63,7 @@ export const SCULTA_TOOLS = [
     description: 'Export the current scene, project or script as base64. FBX is binary. Maximum 4 MiB.',
     inputSchema: {
       type: 'object',
-      properties: { format: { type: 'string', enum: [...FORMATS] } },
+      properties: { format: { type: 'string', enum: [...FORMATS] }, clip: { type: 'string', maxLength: 128, description: 'FBX only: export this one animation clip. Roblox takes one per file.' } },
       required: ['format'],
       additionalProperties: false
     }
@@ -230,7 +230,8 @@ export async function executeScultaTool(name, args = {}, context) {
     case 'sculta_export': {
       const format = String(args.format ?? '').toLowerCase().replace(/^\./, '');
       if (!FORMATS.has(format)) throw new Error(`Unsupported Sculta export format: ${format || '(empty)'}`);
-      const bytes = asBytes(await context.export(format));
+      if (args.clip && format !== 'fbx') throw new Error('Choosing a clip works with FBX export only.');
+      const bytes = asBytes(await context.export(format, args.clip));
       if (bytes.byteLength > MAX_EXPORT_BYTES) throw new Error('Export exceeds the 4 MB MCP response limit. Export locally from the app instead.');
       return {
         filename: `sculta-model.${format === 'stp' ? 'step' : format}`,
