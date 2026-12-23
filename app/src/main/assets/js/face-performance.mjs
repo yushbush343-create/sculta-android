@@ -255,9 +255,9 @@ function faceBones(rig){
     lidBones:{upperL:find('lid_upper.L'),upperR:find('lid_upper.R'),lowerL:find('lid_lower.L'),lowerR:find('lid_lower.R')},
     lipBones:{upper:find('lip_upper'),lower:find('lip_lower'),cornerL:find('lip_corner.L'),cornerR:find('lip_corner.R')}};
 }
-export function bakeBoneFace(clip,rig){
+export function bakeBoneFace(clip,rig,options={}){
   if(!clip?.perf?.fit) throw Error('Create a speech performance first.');
-  const {fit}=clip.perf,config=createFaceRigConfig(rig,faceBones(rig)).value;
+  const {fit}=clip.perf,config=createFaceRigConfig(rig,faceBones(rig),options).value;
   if(!config?.jawBone&&![...config?.browBones??[],...Object.values(config?.lidBones??{}),...Object.values(config?.lipBones??{})].some(Boolean))
     throw Error('This rig has no face bones. Name joints jaw, brow.L, lid_upper.L or lip_corner.L.');
   const keys=clip.keyframes.map(({time,values})=>{

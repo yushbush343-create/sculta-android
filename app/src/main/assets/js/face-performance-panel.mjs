@@ -176,7 +176,8 @@ export function installFacePerformance({getView,changed}){
   bones.onclick=guard(state=>{
     const {view,mesh,data,clip}=state,rigged=view.riggedMeshes.get(mesh);
     if(!rigged) throw Error('Rig this mesh first.');
-    const tracks=bakeBoneFace(clip,rigged.rig);
+    // A generated person's jaw turns 16.15 degrees for the fitted AA shape (JawDrop .8).
+    const tracks=bakeBoneFace(clip,rigged.rig,mesh.userData.scultaRecipe?.spec?.base==='human'?{jawMaxRad:.282}:{});
     if(!tracks.length) throw Error('This performance moves none of the face bones.');
     if(data.clips.length>=16) throw Error('Clip limit reached.');
     if(tracks.some(t=>rigged.tracks.get(t.objectId)?.keyframes.length)&&!confirm('Replace existing keys on the face bones?')) return;
