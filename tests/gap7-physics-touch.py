@@ -2,8 +2,10 @@
 
 Follows tests/gap5-rig-touch.py conventions (390x844 touch viewport, SwiftShader).
 Works in two modes:
-  - Wired mode (once coordinator attaches #gap7-physics-panel / #gap7-physics-root in index.html):
-    exercises the wired panel directly with touch taps and >=44px target checks.
+  - Wired mode (once #gap7-physics-panel / #gap7-physics-root are wired in index.html):
+    exercises the wired panel directly with touch taps, >=44px target checks,
+    live physics step movement on crate_1, real bake track generation, and
+    physicsScene project round-trip persistence.
   - Smoke mode (default while #gap7-physics-panel is not yet wired, unless --require-wired is passed):
     mounts registerPhysicsPanel() standalone inside a mobile overlay container,
     checks every visible button/select/input is >=44px tall, taps playback/history/inspector
@@ -40,9 +42,16 @@ def assert_touch_targets(page, selector):
     return heights
 
 
-def exercise_panel(page):
-    targets = assert_touch_targets(page, '#gap7-physics-panel button, #gap7-physics-panel select, #gap7-physics-panel input')
+def exercise_panel(page, wired=False):
+    panel_sel = '#gap7-physics-panel' if wired else '#gap7-physics-host'
+    targets = assert_touch_targets(
+        page,
+        f'{panel_sel} button, {panel_sel} select, {panel_sel} input',
+    )
     print('Touch targets verified:', len(targets), [round(t['h'], 1) for t in targets])
+
+    if wired:
+        verify_wired_qa_contracts(page)
 
     page.tap('#gap7-physics-validate-btn')
     expect(page.locator('#gap7-physics-status')).to_contain_text('Valid:')
@@ -59,15 +68,6 @@ def exercise_panel(page):
     page.tap('#gap7-physics-debug-btn')
     expect(page.locator('#gap7-physics-status')).to_contain_text('Debug viz: on')
 
-    page.tap('#gap7-physics-play-btn')
-    expect(page.locator('#gap7-physics-status')).to_contain_text('Playing')
-
-    page.tap('#gap7-physics-step-btn')
-    expect(page.locator('#gap7-physics-status')).to_contain_text('Stepped to 1')
-
-    page.tap('#gap7-physics-pause-btn')
-    expect(page.locator('#gap7-physics-status')).to_contain_text('Paused')
-
     page.tap('#gap7-physics-undo-btn')
     expect(page.locator('#gap7-physics-status')).to_contain_text('Undid')
 
@@ -76,6 +76,221 @@ def exercise_panel(page):
 
     page.tap('#gap7-physics-reset-btn')
     expect(page.locator('#gap7-physics-status')).to_contain_text('Reset')
+
+    page.tap('#gap7-physics-play-btn')
+    expect(page.locator('#gap7-physics-status')).to_contain_text('Playing')
+
+    page.tap('#gap7-physics-pause-btn')
+    expect(page.locator('#gap7-physics-status')).to_contain_text('Paused')
+
+    page.tap('#gap7-physics-reset-btn')
+    expect(page.locator('#gap7-physics-status')).to_contain_text('Reset')
+
+    if not wired:
+        page.tap('#gap7-physics-step-btn')
+        expect(page.locator('#gap7-physics-status')).to_contain_text('Step')
+
+
+def verify_wired_qa_contracts(page):
+    """Verify Gap 7 QA contracts in the live wired browser runtime:
+    1) Live Step moves crate_1 downward (UI tap + 120-step MCP check + reset to 1.5 m).
+    2) Bake returns real non-empty animation tracks (keyframes.length >= 2) with displacement.
+    3) physicsScene is wired in app.mjs and survives v5 JSON + packed project round-trip.
+    """
+    # --- 1. Live Step Movement (Bug 1) ---
+    initial_y = page.evaluate(
+        """async () => {
+          const host = window.__gap7Physics?.host;
+          if (host?.getScene) {
+            const c = host.getScene().bodies.find(b => b.id === 'crate_1');
+            if (c) return c.position[1];
+          }
+          const { runGap7McpTool } = await import('/js/gap7-physics-host.mjs');
+          const exp = runGap7McpTool('sculta_phys_export', { target: 'sculta' });
+          const c = exp.value?.scene?.bodies?.find(b => b.id === 'crate_1');
+          return c ? c.position[1] : null;
+        }"""
+    )
+    assert initial_y is not None and abs(initial_y - 1.5) < 1e-3, (
+        f'Expected initial crate_1 y=1.5 m, got {initial_y}'
+    )
+
+    # Tap #gap7-physics-step-btn 5 times and verify crate_1 moves downward
+    for _ in range(5):
+        page.tap('#gap7-physics-step-btn')
+    expect(page.locator('#gap7-physics-status')).to_contain_text('Step')
+
+    tap_y = page.evaluate(
+        """async () => {
+          const host = window.__gap7Physics?.host;
+          if (host?.getScene) {
+            const c = host.getScene().bodies.find(b => b.id === 'crate_1');
+            if (c) return c.position[1];
+          }
+          const { runGap7McpTool } = await import('/js/gap7-physics-host.mjs');
+          const exp = runGap7McpTool('sculta_phys_export', { target: 'sculta' });
+          const c = exp.value?.scene?.bodies?.find(b => b.id === 'crate_1');
+          return c ? c.position[1] : null;
+        }"""
+    )
+    assert tap_y is not None and tap_y < initial_y - 1e-4, (
+        f'Tapping #gap7-physics-step-btn did not move crate_1 downward (before={initial_y}, after 5 taps={tap_y})'
+    )
+
+    # Step 120 fixed frames through MCP hook and verify crate_1 reaches ground (~0.25 m)
+    step120 = page.evaluate(
+        """async () => {
+          const { runGap7McpTool } = await import('/js/gap7-physics-host.mjs');
+          runGap7McpTool('sculta_phys_reset', {});
+          const res = runGap7McpTool('sculta_phys_step', { steps: 120 });
+          const bodies = res.value?.result?.bodies
+            ?? res.value?.result?.scene?.bodies
+            ?? res.value?.bodies
+            ?? res.value?.scene?.bodies
+            ?? runGap7McpTool('sculta_phys_export', { target: 'sculta' }).value?.scene?.bodies;
+          const crate = bodies?.find(b => b.id === 'crate_1');
+          return { ok: res.ok, y: crate ? crate.position[1] : null };
+        }"""
+    )
+    assert step120['ok'] is True, f'sculta_phys_step failed: {step120}'
+    assert step120['y'] is not None and abs(step120['y'] - 1.5) > 1.0 and 0.10 <= step120['y'] <= 0.45, (
+        f'120 steps did not drop crate_1 to ground (~0.25 m): {step120}'
+    )
+    print(f"Live step verified: crate_1 y {initial_y:.3f} -> (5 taps) {tap_y:.4f} -> (120 steps) {step120['y']:.4f} m")
+
+    # Reset button restores crate_1 back to 1.5 m
+    page.tap('#gap7-physics-reset-btn')
+    expect(page.locator('#gap7-physics-status')).to_contain_text('Reset')
+    reset_y = page.evaluate(
+        """async () => {
+          const host = window.__gap7Physics?.host;
+          if (host?.getScene) {
+            const c = host.getScene().bodies.find(b => b.id === 'crate_1');
+            if (c) return c.position[1];
+          }
+          const { runGap7McpTool } = await import('/js/gap7-physics-host.mjs');
+          const exp = runGap7McpTool('sculta_phys_export', { target: 'sculta' });
+          const c = exp.value?.scene?.bodies?.find(b => b.id === 'crate_1');
+          return c ? c.position[1] : null;
+        }"""
+    )
+    assert reset_y is not None and abs(reset_y - 1.5) < 1e-3, (
+        f'Reset did not restore crate_1 to 1.5 m, got {reset_y}'
+    )
+
+    # --- 2. Bake Real Animation Tracks (Bug 3) ---
+    if page.locator('#gap7-physics-bake-btn').count() > 0:
+        page.tap('#gap7-physics-bake-btn')
+
+    bake_info = page.evaluate(
+        """async () => {
+          const { runGap7McpTool } = await import('/js/gap7-physics-host.mjs');
+          const res = runGap7McpTool('sculta_phys_bake', {
+            targetId: 'crate_1',
+            targetKind: 'object',
+            fps: 30,
+            durationSec: 2
+          });
+          const tracks = res.value?.tracks ?? null;
+          const track = Array.isArray(tracks)
+            ? (tracks.find(t => t?.objectId === 'crate_1') ?? tracks[0])
+            : null;
+          const kfs = track?.keyframes ?? [];
+          const ys = kfs.map(k => k?.transform?.position?.[1]).filter(Number.isFinite);
+          return {
+            ok: res.ok,
+            keys: Object.keys(res.value ?? {}),
+            trackCount: Array.isArray(tracks) ? tracks.length : 0,
+            keyframeCount: kfs.length,
+            yStart: ys.length ? ys[0] : null,
+            yEnd: ys.length ? ys[ys.length - 1] : null,
+            ySpan: ys.length ? (Math.max(...ys) - Math.min(...ys)) : 0
+          };
+        }"""
+    )
+    assert bake_info['ok'] is True, f'sculta_phys_bake failed: {bake_info}'
+    assert bake_info['trackCount'] >= 1 and bake_info['keyframeCount'] >= 2, (
+        f'Bake must return non-empty animation tracks with >= 2 keyframes: {bake_info}'
+    )
+    assert bake_info['ySpan'] > 0.5, (
+        f'Baked track must capture real downward displacement (> 0.5 m): {bake_info}'
+    )
+    print(
+        f"Bake verified: {bake_info['trackCount']} track(s), {bake_info['keyframeCount']} keyframes, "
+        f"y {bake_info['yStart']:.3f} -> {bake_info['yEnd']:.3f} m"
+    )
+
+    # --- 3. Project physicsScene Round-Trip Wiring (Bug 2) ---
+    rt_info = page.evaluate(
+        """async () => {
+          const appResp = await fetch('/js/app.mjs');
+          const appSrc = await appResp.text();
+          const hasAppWiring = /physicsScene\\s*:/.test(appSrc) && /project\\.physicsScene/.test(appSrc);
+
+          const { runGap7McpTool } = await import('/js/gap7-physics-host.mjs');
+          const {
+            createProject, serializeProject, parseProject, packProject, unpackProject
+          } = await import('/js/project-core.mjs');
+
+          runGap7McpTool('sculta_phys_set_settings', { qualityProfile: 'low', seed: 4242 });
+          runGap7McpTool('sculta_phys_step', { steps: 30 });
+
+          const host = window.__gap7Physics?.host;
+          const activeScene = host?.getScene
+            ? host.getScene()
+            : runGap7McpTool('sculta_phys_export', { target: 'sculta' }).value?.scene;
+
+          const project = createProject({
+            name: 'Touch Roundtrip Test',
+            script: 'box(1, 1, 1)',
+            physicsScene: activeScene
+          });
+          const jsonParsed = parseProject(serializeProject(project));
+          const dummyGlb = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
+          const unpacked = unpackProject(packProject(project, dummyGlb));
+
+          // Simulate reset + reopen restore into live host
+          runGap7McpTool('sculta_phys_reset', {});
+          if (host?.loadScene) host.loadScene(unpacked.project.physicsScene);
+          else if (host?.setScene) host.setScene(unpacked.project.physicsScene);
+
+          const restoredScene = host?.getScene
+            ? host.getScene()
+            : runGap7McpTool('sculta_phys_export', { target: 'sculta' }).value?.scene;
+
+          const activeCrateY = activeScene?.bodies?.find(b => b.id === 'crate_1')?.position?.[1] ?? null;
+          const restoredCrateY = restoredScene?.bodies?.find(b => b.id === 'crate_1')?.position?.[1] ?? null;
+
+          return {
+            hasAppWiring,
+            hasGlobalHost: Boolean(host),
+            jsonMatch: JSON.stringify(jsonParsed.physicsScene) === JSON.stringify(activeScene),
+            packedMatch: JSON.stringify(unpacked.project.physicsScene) === JSON.stringify(activeScene),
+            activeProfile: activeScene?.qualityProfile,
+            restoredProfile: restoredScene?.qualityProfile,
+            activeSeed: activeScene?.seed,
+            restoredSeed: restoredScene?.seed,
+            activeCrateY,
+            restoredCrateY
+          };
+        }"""
+    )
+    assert rt_info['hasAppWiring'] is True, f'app.mjs missing physicsScene save/open wiring: {rt_info}'
+    assert rt_info['jsonMatch'] is True and rt_info['packedMatch'] is True, (
+        f'project-core v5 JSON/packed physicsScene round-trip mismatch: {rt_info}'
+    )
+    assert rt_info['restoredProfile'] == 'low' and rt_info['restoredSeed'] == 4242, (
+        f'Restored physicsScene settings mismatch after simulated reopen: {rt_info}'
+    )
+    assert (
+        rt_info['activeCrateY'] is not None
+        and rt_info['restoredCrateY'] is not None
+        and abs(rt_info['activeCrateY'] - rt_info['restoredCrateY']) < 1e-4
+    ), f'Restored crate_1 Y mismatch after simulated reopen: {rt_info}'
+    print(
+        f"Project round-trip verified: profile={rt_info['restoredProfile']}, seed={rt_info['restoredSeed']}, "
+        f"crate_1 y={rt_info['restoredCrateY']:.4f} m"
+    )
 
 
 def main():
@@ -132,7 +347,7 @@ def main():
                 if panel.evaluate('e => e.tagName === "DETAILS" && !e.open'):
                     page.tap('#gap7-physics-panel > summary')
                 expect(page.locator('#gap7-physics-root')).to_be_attached()
-                exercise_panel(page)
+                exercise_panel(page, wired=True)
             else:
                 print('MODE: smoke (shared #gap7-physics-panel wiring not yet on branch; mounting registerPhysicsPanel)')
                 page.evaluate(
@@ -165,7 +380,7 @@ def main():
                       });
                     }"""
                 )
-                exercise_panel(page)
+                exercise_panel(page, wired=False)
 
             if screenshot := os.getenv('SCULTA_GAP7_TOUCH_SCREENSHOT'):
                 page.screenshot(path=screenshot)
