@@ -11,3 +11,17 @@ test('LFO amplitude modulation creates bounded sidebands, separate signal/modula
  const out=render(graph);assert.ok(Math.abs(amplitude(out,500)-.5)<1e-4);assert.ok(Math.abs(amplitude(out,490)-.25)<1e-4);
  const loud=g([n('s','oscillator'),n('g','gain',{gain:8})],[e('s','g')]);assert.ok(render(loud,{headroom:true}).some(x=>x>7));
 });
+
+test('FM oversampling rejects folded out-of-band sidebands while retaining audible carrier',()=>{
+ const graph=g([n('m','oscillator',{frequency:1200}),n('f','fm',{frequency:1800,depth:1800})],[e('m','f','modulation')]);
+ const a=render(graph),tail=a.slice(800,7200);
+ for(const alias of [2600,3800])assert.ok(amplitude(tail,alias)<.015,'FM alias at '+alias+': '+amplitude(tail,alias));
+ assert.ok(amplitude(tail,1800)>.35);assert.ok(amplitude(tail,3000)>.25);assert.ok(a.every(Number.isFinite));
+ assert.deepEqual(render(graph),a);
+});
+test('FM extreme sample bounds preserve exact requested count, finite samples and terminal envelope',()=>{
+ const graph=g([n('m','oscillator',{frequency:24000}),n('f','fm',{frequency:24000,depth:24000}),n('env','envelope',{attack:0,release:.01})],[e('m','f','modulation'),e('f','env')]);
+ const a=render(graph,{sampleRate:48000,duration:10});
+ assert.equal(a.length,480000);assert.ok(a.every(x=>Number.isFinite(x)&&Math.abs(x)<=1));assert.ok(Math.abs(a.at(-1))<.005);
+ assert.throws(()=>render(graph,{sampleRate:48000,duration:10.001}));
+});

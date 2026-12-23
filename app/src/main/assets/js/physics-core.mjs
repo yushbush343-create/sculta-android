@@ -32,6 +32,10 @@ export function body(input) {
   const length = Math.hypot(...o.rotation);
   if (length < 1e-6) throw Error('Invalid rotation.');
   o.rotation = o.rotation.map(x => x / length);
+  if(input.surface!=null){
+    if(typeof input.surface!=='string'||!/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(input.surface))throw Error('Invalid contact surface.');
+    o.surface=input.surface.toLowerCase();
+  }
   o.mass = range(o.mass, 'mass', .001, 1e5);
   o.friction = range(o.friction, 'friction', 0, 2);
   o.restitution = range(o.restitution, 'restitution', 0, 1);
@@ -76,7 +80,7 @@ export function settings(input = {}) {
 }
 
 // Replay builds a fresh Jolt system every time, so Reset is exact and leaves no hidden velocity.
-export function createWorld(J, config) {
+export function createWorld(J, config, {captureContacts=false}={}) {
   const cfg = settings(config);
   const owned = [];
   const keep = x => (owned.push(x), x);
@@ -94,7 +98,7 @@ export function createWorld(J, config) {
   const iface = new J.JoltInterface(js);
   const system = iface.GetPhysicsSystem(), bodies = system.GetBodyInterface();
   system.SetGravity(new J.Vec3(...cfg.gravity));
-  const live = new Map();
+  const live = new Map(), definitions = new Map();
   const motion = { static: J.EMotionType_Static, dynamic: J.EMotionType_Dynamic, kinematic: J.EMotionType_Kinematic };
   for (const b of cfg.bodies) {
     const [x, y, z] = b.size;
@@ -111,6 +115,7 @@ export function createWorld(J, config) {
     const made = bodies.CreateBody(s);
     bodies.AddBody(made.GetID(), b.motion === 'static' ? J.EActivation_DontActivate : J.EActivation_Activate);
     live.set(b.id, made);
+    definitions.set(made.GetID().GetIndexAndSequenceNumber(),b);
 
   }
   // The world anchor is a static body at the origin; constraints reference it when b is null.
@@ -136,7 +141,49 @@ export function createWorld(J, config) {
     s.mSpace = J.EConstraintSpace_WorldSpace;
     system.AddConstraint(s.Create(live.get(c.a), c.b === null ? world() : live.get(c.b)));
   }
-  let steps = 0;
+  let steps = 0, elapsed = 0, stepTime = 0;
+  const contactLimit=4096, queued=[], stepContacts=new Map();
+  const xyz=v=>[v.GetX(),v.GetY(),v.GetZ()];
+  const pointVelocity=(b,p)=>{
+    if(b.IsStatic())return [0,0,0];
+    const v=xyz(b.GetLinearVelocity()),w=xyz(b.GetAngularVelocity()),com=xyz(b.GetCenterOfMassPosition());
+    const r=p.map((n,i)=>n-com[i]),cross=[w[1]*r[2]-w[2]*r[1],w[2]*r[0]-w[0]*r[2],w[0]*r[1]-w[1]*r[0]];
+    return v.map((n,i)=>n+cross[i]);
+  };
+  // Jolt's contact listener is invoked before solving. Report observed normal
+  // approach speed at the manifold, NOT post-solve contact impulse. Continuing
+  // resting contacts are deliberately silent; added contacts are grouped per pair
+  // and fixed step so multiple subshape manifolds cannot create a voice storm.
+  let contactListener=null;
+  if(captureContacts && J.ContactListenerJS && typeof system.SetContactListener==='function'){
+    contactListener=new J.ContactListenerJS();
+    contactListener.OnContactValidate=()=>J.ValidateResult_AcceptAllContactsForThisBodyPair;
+    contactListener.OnContactPersisted=()=>{};
+    contactListener.OnContactRemoved=()=>{};
+    contactListener.OnContactAdded=(pa,pb,pm,ps)=>{
+      const a=J.wrapPointer(pa,J.Body),b=J.wrapPointer(pb,J.Body),m=J.wrapPointer(pm,J.ContactManifold),cs=J.wrapPointer(ps,J.ContactSettings);
+      if(cs.mIsSensor)return;
+      const ai=a.GetID().GetIndexAndSequenceNumber(),bi=b.GetID().GetIndexAndSequenceNumber(),da=definitions.get(ai),db=definitions.get(bi);
+      if(!da||!db)return;
+      const key=[ai,bi].sort((x,y)=>x-y).join(':');
+      if(!stepContacts.has(key)&&stepContacts.size>=contactLimit)return;
+      const normal=xyz(m.mWorldSpaceNormal);
+      const size=m.mRelativeContactPointsOn1.size();
+      if(!size)return;
+      let speed=0,position=null;
+      for(let i=0;i<size;i++){
+        const p1=xyz(m.GetWorldSpaceContactPointOn1(i)),p2=xyz(m.GetWorldSpaceContactPointOn2(i));
+        const v1=pointVelocity(a,p1),v2=pointVelocity(b,p2);
+        const approach=Math.max(0,v1.reduce((sum,n,k)=>sum+(n-v2[k])*normal[k],0));
+        if(position===null||approach>speed){speed=approach;position=p1.map((n,k)=>(n+p2[k])*.5);}
+      }
+      if(!Number.isFinite(speed)||!position?.every(Number.isFinite))return;
+      const previous=stepContacts.get(key),surface=(da.motion==='static'?da.surface:db.motion==='static'?db.surface:null)??db.surface??da.surface;
+      if(previous){previous.count=Math.min(contactLimit,previous.count+size);if(speed>previous.speed){previous.speed=speed;previous.position=position;}return;}
+      stepContacts.set(key,{type:'contact',time:stepTime,bodies:[da.id,db.id],position,speed,count:Math.min(contactLimit,size),...(surface?{surface}:{})});
+    };
+    system.SetContactListener(contactListener);
+  }
   const readAll = () => {
     const out = new Map();
     for (const [id, b] of live) {
@@ -148,15 +195,22 @@ export function createWorld(J, config) {
   return {
     config: cfg,
     get steps() { return steps; },
+    get contactEventsSupported(){return contactListener!==null;},
+    drainContacts(){return queued.splice(0);},
     step(dt = 1 / cfg.fps) {
       if (!(dt > 0 && dt <= .1)) throw Error('Invalid physics step.');
+      stepTime=elapsed+dt;
       iface.Step(dt, dt > 1 / 55 ? 2 : 1);
+      elapsed=stepTime;
+      if(contactListener){for(const e of stepContacts.values())if(queued.length<contactLimit)queued.push(e);stepContacts.clear();}
       steps++;
     },
     transforms: readAll,
     dispose() {
       // Only the interface and settings are destroyed. Destroying the layer/filter wrappers traps in
       // Jolt's WASM ("table index is out of bounds"), so those few bytes are left to the interface.
+      if(contactListener){system.SetContactListener(J.NULL);J.destroy(contactListener);contactListener=null;}
+      queued.length=0;stepContacts.clear();
       J.destroy(iface);
       for (const x of owned.reverse()) J.destroy(x);
       live.clear();

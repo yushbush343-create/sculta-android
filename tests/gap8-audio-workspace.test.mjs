@@ -38,8 +38,8 @@ class El {
 }
 test('workspace persistence, parameter controls and history call the real document contract',async()=>{
  const doc={activeElement:null,defaultView:new EventTarget(),createElement:tag=>new El(doc,tag)};
- const root=new El(doc,'main');let asset={id:'fx'},ed;const previews=[],saves=[];
- ed=mountAudioWorkspace(root,{getAsset:()=>asset,setAsset:(a)=>{asset={...a,audio:a.audio?normalizeAudioDocument(a.audio):null};ed?.refresh();},onPreview:(a,options)=>previews.push({a,options}),onSave:a=>saves.push(a)});
+ const root=new El(doc,'main');let asset={id:'fx'},ed;const previews=[],saves=[],oggs=[];
+ ed=mountAudioWorkspace(root,{getAsset:()=>asset,setAsset:(a)=>{asset={...a,audio:a.audio?normalizeAudioDocument(a.audio):null};ed?.refresh();},onPreview:(a,options)=>previews.push({a,options}),onSave:a=>saves.push(a),onSaveOgg:a=>oggs.push(a)});
  const find=(tag,filter)=>root.querySelectorAll().find(e=>e.tag===tag&&filter(e));
  const tap=async text=>{const b=find('button',e=>e.textContent===text);assert.ok(b,text);await b.onclick();};
  const field=label=>find('input',e=>e.attrs['aria-label']===label);
@@ -59,13 +59,18 @@ test('workspace persistence, parameter controls and history call the real docume
  await tap('Effects');await tap('Add effect');await number('Gain 1 db',-3);assert.equal(asset.audio.effects[0].db,-3);
  await tap('Add gain automation point');assert.equal(asset.audio.effects[0].automation.length,1);
  await selectField('Preview quality','low');await number('Preview tail (s)',.25);const original=structuredClone(asset.audio);
- await tap('Play from cursor');await tap('Save WAV');assert.equal(previews.length,1);assert.deepEqual(previews[0].options,{time:0,quality:'low',tail:.25});assert.deepEqual(asset.audio,original);assert.equal(saves.length,1);
+ await tap('Play from cursor');await tap('Save WAV');await tap('Save Ogg (or WAV fallback)');assert.equal(oggs.length,1);assert.equal(previews.length,1);assert.deepEqual(previews[0].options,{time:0,quality:'low',tail:.25});assert.deepEqual(asset.audio,original);assert.equal(saves.length,1);
  assert.ok(renderAudioDocument(asset.audio).samples.length);
  const sample=Float32Array.from({length:8000},(_,i)=>.4*Math.sin(2*Math.PI*220*i/8000));
  asset={...asset,audio:importAudioSample(encodeAudioWav(sample,8000),'tone.wav')};ed.refresh();await tap('Waveform');
  await number('Pitch shift (semitones)',5);await tap('Apply pitch shift');assert.deepEqual(asset.audio.clip.operations.at(-1),{type:'pitch',semitones:5});assert.equal(asset.audio.clip.length,8000);
  await number('Time stretch ratio',1.5);await tap('Apply time stretch');assert.deepEqual(asset.audio.clip.operations.at(-1),{type:'stretch',ratio:1.5});assert.equal(asset.audio.clip.length,12000);assert.equal(renderAudioDocument(asset.audio).samples.length,12000);
- await tap('Undo audio edit');assert.equal(asset.audio.clip.length,8000);await tap('Redo audio edit');assert.equal(asset.audio.clip.length,12000);ed.dispose();
+ await tap('Undo audio edit');assert.equal(asset.audio.clip.length,8000);await tap('Redo audio edit');assert.equal(asset.audio.clip.length,12000);
+ const beforeSplit=renderAudioDocument(asset.audio).samples, oldClip=structuredClone(asset.audio.clip);
+ await number('Playhead (s)',.6);await tap('Split to two mix tracks');
+ assert.equal(asset.audio.mode,'mix');assert.equal(asset.audio.mixer.tracks.length,2);assert.deepEqual(asset.audio.clip,oldClip);
+ assert.deepEqual(renderAudioDocument(asset.audio).samples,beforeSplit);
+ await tap('Undo audio edit');assert.equal(asset.audio.mode,'sample');ed.dispose();
 });
 
 test('favorite settings stay bounded, ignore malformed storage and support multi-word tags/search',()=>{
@@ -87,6 +92,19 @@ test('mixer workspace adds tracks, routes bus and renders actual mixed source',a
  await tap('Mixer');await tap('Add mix track');await tap('Add mix track');await tap('Add audio bus');assert.equal(asset.audio.mode,'mix');assert.equal(asset.audio.mixer.tracks.length,2);
  const route=find('select',e=>e.attrs['aria-label']==='track1 bus');route.value='bus1';await route.onchange();assert.equal(asset.audio.mixer.tracks[0].bus,'bus1');
  const gain=find('input',e=>e.attrs['aria-label']==='track1 gain');gain.value='-18';await gain.onchange();assert.equal(asset.audio.mixer.tracks[0].gainDb,-18);
+ const enter=async(label,value)=>{const f=find('input',e=>e.attrs['aria-label']===label);assert.ok(f,label);f.value=String(value);await f.onchange();};
+ const choose=async(label,value)=>{const f=find('select',e=>e.attrs['aria-label']===label);assert.ok(f,label);f.value=value;await f.onchange();};
+ await enter('track1 trim start',.1);await enter('track1 trim end',.8);await enter('track1 duration',1.5);await enter('track1 fade in',.05);await enter('track1 fade out',.1);
+ const loop=find('input',e=>e.attrs['aria-label']==='track1 loop');assert.ok(loop);loop.checked=true;await loop.onchange({target:loop});
+ const clip=asset.audio.mixer.tracks[0];assert.deepEqual([clip.trimStart,clip.trimEnd,clip.duration,clip.loop,clip.fadeIn,clip.fadeOut],[.1,.8,1.5,true,.05,.1]);
+ await tap('Add track1 automation point');await tap('Add track1 automation point');await enter('track1 automation 2 dB',-14);
+ assert.deepEqual(asset.audio.mixer.tracks[0].automation,[{time:0,value:0},{time:.1,value:-14}]);
+ await choose('track1 insert type','filter');await tap('Add track1 insert');await enter('track1 insert 1 frequency',550);assert.equal(asset.audio.mixer.tracks[0].effects[0].frequency,550);
+ await tap('Add bus1 send');await enter('bus1 send 1 gain',-12);assert.deepEqual(asset.audio.mixer.buses[0].sends,[{bus:'master',gainDb:-12,automation:[]}]);
+ await tap('Add bus1 send 1 automation point');await enter('bus1 send 1 automation 1 dB',-4);assert.deepEqual(asset.audio.mixer.buses[0].sends[0].automation,[{time:0,value:-4}]);
+ await choose('bus1 insert type','eq');await tap('Add bus1 insert');await enter('bus1 insert 1 frequency',1200);assert.equal(asset.audio.mixer.buses[0].effects[0].frequency,1200);
+ await choose('master insert type','limiter');await tap('Add master insert');assert.equal(asset.audio.mixer.master.effects[0].type,'limiter');
+ await tap('Undo audio edit');assert.equal(asset.audio.mixer.master.effects.length,0);await tap('Redo audio edit');assert.equal(asset.audio.mixer.master.effects[0].type,'limiter');
  assert.ok(renderAudioDocument(asset.audio).samples.some(x=>x!==0));await tap('Delete track2');assert.equal(asset.audio.mixer.tracks.length,1);
  await tap('Undo audio edit');assert.equal(asset.audio.mixer.tracks.length,2);ed.dispose();
 });

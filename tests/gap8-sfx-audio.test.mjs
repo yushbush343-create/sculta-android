@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSfxAudio } from '../app/src/main/assets/js/vfx-sfx-audio.mjs';
 
-function fake({blocked=false,pending=false,panner=true}={}) {
+function fake({blocked=false,pending=false,panner=true,spatialNodes=true}={}) {
   const contexts=[], nodes=[];
   const node=(type, extra={})=>{const n={type,connected:[],disconnected:false,connect(to){this.connected.push(to);return to;},disconnect(){this.disconnected=true;},...extra};nodes.push(n);return n;};
   class AudioContext {
@@ -11,11 +11,14 @@ function fake({blocked=false,pending=false,panner=true}={}) {
     close(){this.closed=(this.closed??0)+1;this.state='closed';return Promise.resolve();}
     createGain(){return node('gain',{gain:{value:1}});}
     createStereoPanner(){return node('pan',{pan:{value:0}});}
+    createBiquadFilter(){return node('filter',{frequency:{value:12000},Q:{value:0}});}
+    createConvolver(){return node('reverb',{});}
     createDynamicsCompressor(){return node('limiter',Object.fromEntries(['threshold','knee','ratio','attack','release'].map(k=>[k,{value:0}])));}
     createBuffer(ch,len,rate){this.buffers=(this.buffers??0)+1;const data=new Float32Array(len);return {ch,len,rate,duration:len/rate,getChannelData:()=>data};}
     createBufferSource(){return node('source',{playbackRate:{value:1},starts:[],start(t,...a){this.starts.push(a.length?[t,...a]:t);},stop(){this.stopped=true;}});}
   }
   if(!panner)AudioContext.prototype.createStereoPanner=undefined;
+  if(!spatialNodes){AudioContext.prototype.createBiquadFilter=undefined;AudioContext.prototype.createConvolver=undefined;}
   return {AudioContext,contexts,nodes,sources:()=>nodes.filter(n=>n.type==='source')};
 }
 const cue=(sound='a',extra={})=>({id:'cue',sound,time:0,gain:1,pitch:1,enabled:true,...extra});
@@ -82,4 +85,43 @@ test('stereo pan clamps, connects and disconnects correctly; old API fallback pl
   const older=fake({panner:false}),fallback=make(older);await fallback.unlock();
   assert.equal(fallback.play(cue('a',{pan:.4})),true);
   assert.equal(older.sources()[0].connected[0].connected[0],older.nodes[0]);fallback.dispose();
+});
+
+test('moving spatial voices update dry gain, filter, pan, Doppler and shared room send without new nodes',async()=>{
+ const f=fake(),audio=make(f);await audio.unlock();
+ assert.equal(audio.play(cue('a',{gain:.8,pitch:1.1,spatial:true,emitter:'e',position:[1,0,0],spatialState:{gain:.5,pan:.4,pitch:1,occlusion:0,reverb:.2}})),true);
+ const s=f.sources()[0], level=s.connected[0],filter=level.connected.find(n=>n.type==='lowpass'),pan=filter?.connected.find(n=>n.type==='pan');
+ assert.ok(filter);assert.ok(pan);assert.equal(level.gain.value,.4);assert.equal(pan.pan.value,.4);assert.equal(filter.frequency.value,12000);
+ const reverb=f.nodes.find(n=>n.type==='reverb'), wet=pan.connected.find(n=>n.type==='gain'&&n.connected.includes(reverb));
+ assert.ok(wet);assert.equal(wet.gain.value,.2);assert.ok(reverb.buffer.duration>0);
+ const count=f.nodes.length;
+ assert.equal(audio.updateSpatial(v=>{assert.equal(v.emitter,'e');assert.deepEqual(v.position,[1,0,0]);return {position:[-1,0,0],gain:.25,pan:-.8,pitch:1.2,occlusion:1,reverb:.7};}),1);
+ assert.equal(level.gain.value,.2*.35);assert.equal(pan.pan.value,-.8);assert.equal(filter.frequency.value,700);assert.equal(s.playbackRate.value,1.32);assert.equal(wet.gain.value,.7);
+ assert.equal(f.nodes.length,count);
+ audio.updateSpatial(v=>{assert.deepEqual(v.position,[-1,0,0]);return null;});
+ assert.equal(level.gain.value,.2*.35); // missing resolver leaves last known position
+ audio.stop();assert.ok([s,level,filter,pan,wet,reverb].every(n=>n.disconnected));
+ assert.equal(audio.updateSpatial(()=>{throw Error('not active');}),0);audio.dispose();assert.ok(reverb.disconnected);
+});
+test('multiple spatial voices share one impulse response, ordinary voices stay unaffected, and unsupported nodes fall back safely',async()=>{
+ const f=fake(),audio=make(f);await audio.unlock();audio.play(cue('a'));
+ audio.play(cue('a',{spatial:true,emitter:'e',position:[0,0,0]}));audio.play(cue('a',{spatial:true,emitter:'e',position:[0,0,0]}));
+ assert.equal(f.nodes.filter(n=>n.type==='reverb').length,1);
+ assert.equal(audio.updateSpatial(()=>({gain:.5,pan:0,pitch:.8,occlusion:.5,reverb:.1})),2);
+ assert.equal(f.sources()[0].playbackRate.value,1);audio.dispose();
+ const old=fake({spatialNodes:false,panner:false}),fallback=make(old);await fallback.unlock();
+ assert.equal(fallback.play(cue('a',{spatial:true,position:[0,0,0]})),true);
+ assert.equal(fallback.updateSpatial(()=>({gain:.5,pan:.8,pitch:1.1,occlusion:0,reverb:.4})),1);
+ assert.equal(old.sources()[0].playbackRate.value,1.1);fallback.dispose();
+});
+
+test('priority admission refuses low voice without allocating and deterministically evicts weakest oldest',async()=>{
+ const f=fake(),audio=make(f);await audio.unlock();
+ for(let i=0;i<16;i++)assert.equal(audio.play(cue('a',{priority:i===3?1:5})),true);
+ const buffers=f.contexts[0].buffers;
+ assert.equal(audio.play(cue('different',{priority:0})),false);assert.equal(f.contexts[0].buffers,buffers);
+ assert.ok(f.sources().every(v=>!v.stopped));
+ assert.equal(audio.play(cue('a',{priority:6})),true);assert.equal(f.sources()[3].stopped,true);
+ assert.equal(audio.play(cue('a',{priority:5})),true);assert.equal(f.sources()[0].stopped,true);
+ audio.dispose();
 });

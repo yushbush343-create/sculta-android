@@ -15,7 +15,9 @@ import { mountQuality, mountTransport } from './vfx-transport.mjs';
 import { createSfxAudio } from './vfx-sfx-audio.mjs';
 import { synthesizeSound, encodeWav } from './vfx-sfx-synth.mjs';
 import { mountAudioWorkspace } from './vfx-audio-workspace.mjs';
+import {mountCharacterAudioPanel} from './vfx-character-audio.mjs';
 import { mountAudioEventPanel } from './vfx-audio-event-panel.mjs';
+import {encodeAudioExport} from './vfx-audio-codecs.mjs';
 import { renderAudioQuality } from './vfx-audio-quality.mjs';
 import { renderAudioDocument, encodeAudioWav, importAudioSample } from './vfx-audio-document.mjs';
 
@@ -32,13 +34,16 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   if (!panel) return null;
   const el = id => document.getElementById(`vfx-${id}`);
   const status = text => { el('status').textContent = text; };
-  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null, soundStudio = null, eventPanel = null;
+  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null, soundStudio = null, eventPanel = null, characterPanel=null;
   let choice = readQuality(localStorage);
   const audio = createSfxAudio();
+  let codecAbort=null;
   let audioRequested = false, soundRequest = 0, disposed = false;
   const soundToggle = el('sound-toggle'), soundVolume = el('sound-volume'), soundStatus = el('sound-status');
   // Audio is opt-in, and pending unlocks cannot revive a closed/paused panel.
-  const silence = () => { soundRequest++; audio.stop(); };
+  let reactivePass=null;
+  const stopSound=()=>{reactivePass=null;audio.stop();};
+  const silence = () => { soundRequest++; stopSound(); };
   const blocked = () => disposed || !panel.open || document.visibilityState === 'hidden' || window.scultaNativePaused === true || pacer.paused;
   function showAudio(text = '') {
     if (!soundToggle) return;
@@ -124,7 +129,13 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
-      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, backend:choice.backend, model: view, sheets: store.sheets, onSfx: playSound, onSfxStop: () => audio.stop() });
+      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, backend:choice.backend, model: view, sheets: store.sheets, onSfx: playSound, onSfxStop: stopSound,onSfxSpatial:resolve=>audio.updateSpatial(resolve),
+      onReactiveAudio(pcm,time,loop) {
+        if(!audioRequested||blocked())return;
+        const duration=pcm.samples.length/pcm.sampleRate,pass=loop?Math.floor(time/duration):0,offset=loop?time%duration:time;
+        if(offset>=duration||reactivePass===pass)return;
+        if(audio.playSamples(pcm.samples,pcm.sampleRate,offset))reactivePass=pass;
+      } });
       if (old) {
         const p = runtime.player;
         p.seek(p.loop ? old.time % p.duration : Math.min(old.time, p.duration));
@@ -147,6 +158,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         pacer.end();
         if (now - lastDiagnostic >= 750) {
           lastDiagnostic = now;
+          if(el('character-audio')?.open)characterPanel?.refresh();
           const info = runtime.stats(), d = pacer.diagnostics();
           const kind = (info.kind ?? 'cpu').toUpperCase();
           const fmt = q => q.samples ? `${q.median.toFixed(1)}/${q.p95.toFixed(1)} ms` : 'collecting';
@@ -162,7 +174,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (source !== 'load') onChanged();
     if (source !== 'editor') editor?.refresh();
     library?.refresh();
-    soundStudio?.refresh(); eventPanel?.refresh();
+    soundStudio?.refresh(); eventPanel?.refresh(); characterPanel?.refresh();
     start(source === 'editor' || source === 'timeline');
   });
   panel.addEventListener('toggle', () => {
@@ -205,6 +217,12 @@ export function bindVfxPanel(getViewport, onChanged, save) {
           },
           onStop:()=>audio.stop(),
           onSave(doc){const r=renderAudioDocument(doc);save('Sculta-Sound.wav','audio/wav',encodeAudioWav(r.samples,r.sampleRate));},
+          async onSaveOgg(doc) {
+            if(codecAbort){codecAbort.abort();return;}
+            const r=renderAudioDocument(doc),controller=new AbortController();codecAbort=controller;
+            try {const out=await encodeAudioExport(r.samples,r.sampleRate,{format:'ogg',signal:controller.signal});save('Sculta-Sound.'+out.extension,out.mime,out.bytes);status(out.reason??'Audio export complete.');}
+            finally {codecAbort=null;}
+          },
           async onImportSample(file){return importAudioSample(new Uint8Array(await file.arrayBuffer()),file.name);}
         });
       });
@@ -213,6 +231,13 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if(eventDetails && !eventDetails.dataset.bound){
       eventDetails.dataset.bound='1';
       eventDetails.addEventListener('toggle',()=>{if(eventDetails.open)eventPanel??=mountAudioEventPanel(el('audio-events-root'),{getAsset:()=>store.asset,setAsset:asset=>store.set(asset,'editor')});});
+    }
+    const characterDetails=el('character-audio');
+    if(characterDetails&&!characterDetails.dataset.bound){characterDetails.dataset.bound='1';
+      characterDetails.addEventListener('toggle',()=>{if(characterDetails.open){characterPanel??=mountCharacterAudioPanel(el('character-audio-root'),{
+        getAsset:()=>store.asset,setAsset:asset=>store.set(asset,'editor'),
+        getClips(){const view=getViewport(),clips=view?.importedClips??[];return clips.map(c=>({name:c.name??'',duration:c.duration}));}
+      });characterPanel.refresh();}});
     }
     start();
   });
@@ -254,5 +279,5 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       store.set(asset, 'import');
     } catch (error) { status(error.message); }
   };
-  return { dispose() { disposed = true; stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); } };
+  return { dispose() { disposed = true; codecAbort?.abort(); stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); characterPanel?.dispose(); } };
 }

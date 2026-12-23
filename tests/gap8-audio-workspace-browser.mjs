@@ -63,9 +63,25 @@ try{
  await b('Save WAV').tap();await page.waitForFunction(()=>qaFiles.some(f=>f.name.endsWith('.wav')));
  const out=await page.evaluate(()=>qaFiles.findLast(f=>f.name.endsWith('.wav')));assert.equal(Buffer.from(out.encoded,'base64').subarray(0,4).toString(),'RIFF');
  const sampleSnapshot=await get();assert.equal(sampleSnapshot.clip.length,7500);
+ // Real Ogg recorder capability gate, with deliberate unavailable codec test.
+ await page.evaluate(()=>{window.MediaRecorder=undefined;});
+ await b('Save Ogg (or WAV fallback)').tap();await page.waitForFunction(()=>qaFiles.length>=2);
+ const fallback=await page.evaluate(()=>qaFiles.at(-1));assert.equal(fallback.name.split('.').at(-1),'wav');
+ assert.equal(Buffer.from(fallback.encoded,'base64').subarray(0,4).toString(),'RIFF');
+ await num('Playhead (s)',.2);await b('Split to two mix tracks').tap();
+ let split=await get();assert.equal(split.mode,'mix');assert.equal(split.mixer.tracks.length,2);assert.deepEqual(split.clip,sampleSnapshot.clip);
+ assert.equal(split.mixer.tracks[1].offset,.2);
+ await b('Undo audio edit').tap();assert.deepEqual(await get(),sampleSnapshot);
  if(process.argv[2])await r.screenshot({path:process.argv[2]});
  await b('Mixer').tap();await b('Add mix track').tap();await b('Add mix track').tap();await b('Add audio bus').tap();
  await r.getByLabel('track1 source').selectOption('sample');await r.getByLabel('track1 bus').selectOption('bus1');await num('track1 gain',-12);
+ await r.getByText('Clip timing and fades',{exact:true}).first().tap();await num('track1 trim start',.1);await num('track1 trim end',.6);
+ await num('track1 duration',1);await r.getByLabel('track1 loop').check();await num('track1 fade in',.03);await num('track1 fade out',.05);
+ await r.getByText('Gain automation (0)',{exact:true}).first().tap();await b('Add track1 automation point').tap();await b('Add track1 automation point').tap();await num('track1 automation 2 dB',-5);
+ await r.getByText('Inserts (0)',{exact:true}).first().tap();await r.getByLabel('track1 insert type').selectOption('filter');await b('Add track1 insert').tap();await num('track1 insert 1 frequency',900);
+ await r.locator('summary').filter({hasText:/^bus1$/}).tap();await r.getByText('Post-fader sends (0)',{exact:true}).tap();await b('Add bus1 send').tap();await num('bus1 send 1 gain',-18);
+ await b('Add bus1 send 1 automation point').tap();await num('bus1 send 1 automation 1 dB',-4);
+ const mix=await get();assert.equal(mix.mixer.tracks[0].loop,true);assert.equal(mix.mixer.tracks[0].trimStart,.1);assert.equal(mix.mixer.tracks[0].effects[0].frequency,900);assert.equal(mix.mixer.buses[0].sends[0].automation[0].value,-4);
  const snapshot=await get();assert.equal(snapshot.mode,'mix');assert.equal(snapshot.mixer.tracks.length,2);assert.equal(snapshot.mixer.tracks[0].bus,'bus1');assert.equal(snapshot.mixer.tracks[0].gainDb,-12);
  await b('Save WAV').tap();await page.waitForFunction(()=>qaFiles.filter(f=>f.name.endsWith('.wav')).length>=2);
  if(process.argv[2])await r.screenshot({path:process.argv[2].replace(/\.png$/,'-mixer.png')});

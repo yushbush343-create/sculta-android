@@ -1,18 +1,21 @@
 import init from '../vendor/jolt/jolt.mjs';
 import {createWorld} from './physics-core.mjs';
 
-onmessage=async({data:{config,last,fps}})=>{
+onmessage=async({data:{config,last,fps,captureContacts=false}})=>{
   try{
-    const J=await init(),world=createWorld(J,config),poses=[];
+    const J=await init(),world=createWorld(J,config,{captureContacts}),poses=[],contacts=[];
     let ms=0;
     try{
       for(let i=0;i<=last;i++){
         const start=performance.now();
-        while(world.steps<i*config.fps/fps) world.step();
+        while(world.steps<i*config.fps/fps){
+          world.step();
+          if(captureContacts){for(const c of world.drainContacts())if(contacts.length<4096)contacts.push(c);}
+        }
         ms+=performance.now()-start;
         poses.push(world.transforms().get('Body'));
       }
-      postMessage({poses,step:ms/Math.max(world.steps,1),heap:J.HEAP8?.byteLength});
+      postMessage({poses,contacts,contactEventsSupported:world.contactEventsSupported,step:ms/Math.max(world.steps,1),heap:J.HEAP8?.byteLength});
     }finally{world.dispose();}
   }catch(e){postMessage({error:e.message});}
 };

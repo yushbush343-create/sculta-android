@@ -88,6 +88,37 @@
       "files": [
         "vfx-audio-stretch.mjs"
       ]
+    },
+    {
+      "url": "https://github.com/jrouwe/JoltPhysics",
+      "revision": "existing npm/vendor version in Sculta lockfile",
+      "license": "MIT; existing dependency not new",
+      "method": "existing ContactListenerJS callbacks only; actual contact velocity not solved impulse",
+      "files": [
+        "physics-core.mjs",
+        "physics-contact-audio.mjs",
+        "effects-worker.mjs",
+        "effects-film.mjs"
+      ]
+    },
+    {
+      "url": "https://www.w3.org/TR/mediastream-recording/",
+      "revision": "API specification",
+      "license": "reference only",
+      "method": "browser-provided Ogg recording capability and container validation",
+      "files": [
+        "vfx-audio-codecs.mjs"
+      ]
+    },
+    {
+      "url": "https://www.w3.org/TR/2021/REC-webaudio-20210617/",
+      "revision": "2021-06-17",
+      "license": "reference only",
+      "method": "native AudioParams, convolver, lowpass, bounded spatial voice update",
+      "files": [
+        "vfx-sfx-audio.mjs",
+        "vfx-runtime.mjs"
+      ]
     }
   ]
 }

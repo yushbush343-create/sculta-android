@@ -9,31 +9,31 @@ Owner specification (2026-12-24): 120 genuinely editable benchmark sounds, 12 pe
 | SFX-02 | ~~Versioned audio asset, graph, clip, preset and event models, migration~~ | COMPLETE (software) |
 | SFX-03 | Native/web playback abstraction, lifecycle, resampling, offline renders | PARTIAL (WebAudio only) |
 | SFX-04 | ~~Touch sound workspace, waveform, scrub, zoom, selection~~ | COMPLETE (software) |
-| SFX-05 | Non-destructive trim/split/fades/reverse/gain/normalization/history | PARTIAL (split keep-half only in editor) |
+| SFX-05 | ~~Non-destructive trim/split/fades/reverse/gain/normalization/history~~ | COMPLETE (software) |
 | SFX-06 | ~~Typed editable audio graph, serialization, cycle rejection~~ | COMPLETE (software, typed list editor) |
 | SFX-07 | ~~Oscillator/noise/envelope/LFO/seed~~ | COMPLETE (software) |
-| SFX-08 | Additive/subtractive/FM/wavetable/anti-alias | PARTIAL (FM sideband aliasing) |
+| SFX-08 | ~~Additive/subtractive/FM/wavetable/anti-alias~~ | COMPLETE (software; measured residual alias near transition band) |
 | SFX-09 | Granular, layers, pitch shift, time stretch | PARTIAL (WSOLA pitch/stretch now implemented; transient artifacts remain) |
 | SFX-10 | ~~Filters, EQ, saturation/distortion/waveshaping~~ | COMPLETE (software) |
 | SFX-11 | ~~Delay, chorus, flanger, phaser, algorithmic reverb, quality tiers~~ | COMPLETE (software offline; convolution not supplied) |
 | SFX-12 | ~~Dynamics, transient, metering, clipping prevention~~ | COMPLETE (software) |
-| SFX-13 | Layers, buses, sends, sidechains, automation and modulation | PARTIAL (offline mix, track/bus UI; sends/automation editing incomplete) |
-| SFX-14 | Procedural variation, seed, round-robin pitch/volume | OPEN |
+| SFX-13 | ~~Layers, buses, sends, sidechains, automation and modulation~~ | COMPLETE (software offline) |
+| SFX-14 | ~~Procedural variation, seed, round-robin pitch/volume~~ | COMPLETE (software) |
 | SFX-15 | ~~Spectrogram, frequency, peak/RMS, offline quality~~ | COMPLETE (software) |
-| SFX-16 | Multi-track timeline automation/fades/loop/markers/animation sync | PARTIAL (existing audio-core + SFX cue timeline) |
+| SFX-16 | Multi-track timeline automation/fades/loop/markers/animation sync | PARTIAL (full offline mixer editing + named markers; multitrack playback locked to animation clock remains open) |
 | SFX-17 | VFX emitter/burst/collision/death binding and aggregation | PARTIAL (start/stop/burst/birth/death/collision, marker/keyframe mapped; transition workflow incomplete) |
-| SFX-18 | Physics impacts, friction, rolling, material and impulse | BLOCKED (no live contact telemetry) |
-| SFX-19 | 3D spatial audio, attenuation, pan, moving source | PARTIAL (event-time pan, no moving voice) |
-| SFX-20 | Occlusion, reverb zones, Doppler, filtering | OPEN |
-| SFX-21 | Character/footstep/creature/animation event integration | OPEN |
-| SFX-22 | Audio-reactive VFX amplitude/bands/onset, feedback safety | OPEN |
+| SFX-18 | Physics impacts, friction, rolling, material and impulse | PARTIAL (actual Jolt approach-speed contacts in offline film; no solved impulse/live rigid audio or friction/rolling) |
+| SFX-19 | ~~3D spatial audio, attenuation, pan, moving source~~ | COMPLETE (software preview) |
+| SFX-20 | ~~Occlusion, reverb zones, Doppler, filtering~~ | COMPLETE (software preview; material-agnostic) |
+| SFX-21 | ~~Character/footstep/creature/animation event integration~~ | COMPLETE (software; artist-authored contacts) |
+| SFX-22 | ~~Audio-reactive VFX amplitude/bands/onset, feedback safety~~ | COMPLETE (software, independent authored source) |
 | SFX-23 | ~~Searchable library, previews/favorites/tags/provenance~~ | COMPLETE (software) |
-| SFX-24 | Licensed sample import and WAV/OGG export, codec checks | PARTIAL (WAV output) |
+| SFX-24 | Licensed sample import and WAV/OGG export, codec checks | PARTIAL (WAV, genuine Ogg support-gated; available Chromium falls back) |
 | SFX-25 | ~~Original horror, creature, atmosphere~~ | COMPLETE (software) |
 | SFX-26 | ~~Original combat, elemental, sci-fi, magic, environment/UI~~ | COMPLETE (software) |
 | SFX-27 | Roblox audio package and event metadata, live Studio | PARTIAL (original WAV, generated Luau, no Studio) |
-| SFX-28 | Voice limits, priorities, streaming/reuse, quality, Android lifecycle | PARTIAL (16 voices/cache, desktop lifecycle) |
-| SFX-29 | Project, undo, dependencies, MCP, complete workflows | PARTIAL (cue round-trip) |
+| SFX-28 | Voice limits, priorities, streaming/reuse, quality, Android lifecycle | PARTIAL (priority voices/cache/quality; long streaming and actual Android measurements open) |
+| SFX-29 | ~~Project, undo, dependencies, MCP, complete workflows~~ | COMPLETE (software, MCP tool catalogues and local editor) |
 | SFX-30 | Full regression, render review, real device, APK, docs | BLOCKED (hardware) |
 
 ## Baseline and acceptance
@@ -66,3 +66,17 @@ Owner specification (2026-12-24): 120 genuinely editable benchmark sounds, 12 pe
 - QA66 frozen 436 source files, all 426 packaged assets byte exact and pinned Rust engine. Separate signed debug ID with existing QA key, CRC, v2/v3, alignment, launcher. SHA-256 `8c48786bef2b609b7ea2615d0f9115e68b7c146a9617d39f2726bf2a61fcbba8` (12,238,466 bytes). Standard Gradle debug/release/lint build succeeded in 1m03s (79 tasks; unchanged JVM task cached). Standard debug SHA `40734af3c178f1c0a24e8439fa9bbc481489c55f7f108f4f397203626b29b639`; unsigned release `565e78513bc5e70bd761e477a3351d9c4fff66cfa17275ce32eb01237e675dd9`. No launch/speaker/Tecno performance result.
 - Final QA66 source Gap 8 regression: 521 tests, 503 passed, 0 failed, 18 driver skips (standalone Luau enabled). Chromium actual audio/authoring/ZIP workflows separately verified. Earlier entire app npm check: 1,797 tests, 1,779 pass, 0 fail, 18 skips; extended entire-app rerun still executing when this QA66 result was recorded.
 - Extended full application npm check (studio baseline before fourth-wave additions; check executed while subsequent changes were being developed): 1,842 tests, 1,824 passed, zero failures, 18 driver skips, 460.2s. This is not asserted as frozen final QA66 full-suite run; QA66 frozen-area regression 521 tests and official builds recorded above.
+
+## Two additional swarm waves
+- ~~Two-track non-destructive sample split~~: adjacent source-offset tracks preserve original clip and produce byte-identical PCM without overwriting an existing mix. Trim, duration, loop, fades; ordered track/bus/master FX insert editing; post-fader sends and send/track/bus/master gain automation; actual 390×844 Chromium authoring, WAV, project restore. Master limiter moved to final stage after fader; reproduced clipped master 7.94→bounded .5012. Seven mixer tests pass.
+- ~~Bounded FM antialiasing~~: 4× oversample reachable FM graph then 127-tap Blackman/sinc decimate, ordinary graph render unchanged. At 8k sample 1800Hz carrier/1200Hz modulator, alias bins 2600Hz .067664→.014111 (13.6dB reduction), 3800Hz .244404→.014890 (24.3dB); true carrier retained, 10s/48k max output finite. Residual transition-band aliasing acknowledged. Nine graph tests pass.
+- ~~Seeded procedural variation~~: cue and event round-robin/random sound choices, seed, pitch/gain spread, priority; legacy cues unchanged. Absolute loop occurrence for timed cues; per-binding occurrence for live events resets on seek, no historical event sound replay. Roblox base cue export explicitly reports loss of variation.
+- ~~Moving spatial sound~~: actual native Chromium AudioParams pan and pitch update on camera/emitter motion, raycast model occlusion lowpass 700→12000Hz, shared convolver reflection tail, environment zone amount/radius, priority admission with 16 voices and deterministic weakest/oldest eviction. Observed pan +.447→−.555, Doppler .925→1.011, 18 sources started/stopped and zero live after cleanup. Native ARM optimization and material acoustic transmission not claimed.
+- Physics: actual bundled Jolt ContactListenerJS manifold events and measured pre-solver approach speed with contact position and optional surface. Offline film user controls choose sound, minimum speed, surface, cooldown, gain. Actual mobile Chromium AVI export audio independently decoded (first PCM .108708s, peak2196/32767, stereo 192k bytes/2s), 17 targeted tests pass. Jolt callback does not give solved impulse; no claim of live moving rigid-body audio or friction/rolling.
+- ~~Character cue authoring~~: clip-specific footstep left/right, heavy step, creature call, strike, wingbeat, land with surface sound/gain/precise timeline marker. Actual Chromium imported original 2s Walk animation, authored .5s metal footstep, one nonzero 22050Hz WebAudio voice, stop and silent seek verified. Manual authored contact, not automatic foot detection.
+- ~~Feed-forward audio reactivity~~: independent authored PCM analysis at 20Hz, RMS/low/mid/high/onset, smoothing and bounded float graph parameter mapping, deterministic timeline stepping and restoration, CPU fallback while active. Real simulation material alpha quiet 0→loud .6298; exact repeat on seeking, authored .2 restored. Sound playback optional; no microphone/speaker capture or self-feedback from particle sound. Render-dependent playback drift remains possible in a slow preview.
+- Codec: genuine capability-gated Ogg Opus recording with signature validation and cancel/cleanup; unsupported platform returns explicitly named WAV fallback (actual Chromium supports WebM Opus, not Ogg; independent ffmpeg Ogg fixture validated). No actual Android Ogg claim.
+- ~~Dedicated MCP~~: 5 new tools list original presets, get/set document, replace only sound preset and measure rendered PCM; app and relay catalogue matching, transactional malformed rejection, project unchanged except target sound. App+relay tests 30/30. Remote MCP service deployment not performed.
+- New complete checklist is **20/30 software-complete**. Remaining 10: baseline/device, native backend, WSOLA transient/perceptual quality, timeline/animation sync, transition coverage, physics live/impulses/friction/rolling, actual Ogg, Roblox Studio, mobile streaming/thermal/performance, final hardware/visual verification. Existing VFX 22/30 unchanged. No claim of desktop parity or physical testing.
+- QA67 separate ID signed APK 12,259,260 bytes, SHA256 `67f65477767611a078b6206101edbdb1216e413dd6d7686746c84949356f4f65`, all 430 assets byte-matched, CRC/v2/v3/alignment/launcher and pinned engine verified. Intermediate final scoped regression 549 tests: 531 passed, zero failed, 18 driver skips. Full updated app test in progress; exact native standard builds pending.
+- Final audio/MCP/contact focused suite 150/150 passing with FFmpeg and standalone Luau, zero skips/failures. Actual Chromium reactive test uses authored 8kHz PCM plus live GPU-requested VFX graph (CPU fallback), shader pixel sum quiet 0, loud 72,016; repeat seek reproduces both exactly and GL errors zero.

@@ -107,3 +107,6 @@ Final complete `npm run check` on the QA63 source with pinned Rust WASM: 1,767 t
 - Mobile project round-trip: actual 390×844 editor touch, 44px controls and names, preset merge, undo/redo, effect package and actual project export/reimport via simulated native bridge pass. Long cue names now wrap within the sound row.
 - QA64 separate debug APK built with pinned WASM, all 414 packaged asset bytes matched frozen sources, CRC, signature v2/v3 and alignment passed, SHA-256 `4a571fbf57d48a7a3e045e4a43662acb54503282a1089f87ac0f721044860176`. Official Gradle 8.9 / AGP 8.7.3 debug and unsigned release builds plus release lint succeeded (79 tasks). Minor sound-row wrap fix after QA64 snapshot will be included in the next APK. No physical launch.
 - Further SFX roadmap (owner's expanded specification): [30-phase sound creation suite](gap8-sfx.md).
+
+## Additional sound studio waves
+See [Gap 8 SFX checklist](gap8-sfx.md) for the separate professional audio roadmap (20/30 software-complete after the two additional waves). No changes to the original 22/30 VFX acceptance count. QA67 includes actual offline Jolt contact audio, spatial WebAudio, audio-reactive graph parameters, mixer automation, character markers and conditional Ogg export. Physical Android and Studio gates remain open.

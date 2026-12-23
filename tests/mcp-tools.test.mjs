@@ -37,10 +37,10 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_surface_layer','sculta_surface_bake','sculta_surface_roblox','sculta_rig', 'sculta_pose',
     'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_clothing', 'sculta_unwrap', 'sculta_surface_detail', 'sculta_rollback',
     ...GAP5_MCP_TOOL_NAMES,
-    'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox'
+    'sculta_vfx_audio_presets', 'sculta_vfx_audio_get', 'sculta_vfx_audio_preset', 'sculta_vfx_audio_set', 'sculta_vfx_audio_measure', 'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox'
   ]);
   assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
-  assert.equal(SCULTA_TOOLS.length, 79); // 37 from Gaps 1 to 4, 37 from Gap 5, 5 from Gap 8
+  assert.equal(SCULTA_TOOLS.length, 84); // 37 from Gaps 1 to 4, 37 from Gap 5, 10 from Gap 8
   assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

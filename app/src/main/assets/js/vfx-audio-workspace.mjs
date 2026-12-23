@@ -78,10 +78,11 @@ export function selectionSamples(start,end,rate,length){
  return {start:a,end:b};
 }
 
-export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onSave,onImport,onImportSample,getWaveform}){
+export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onSave,onSaveOgg,onImport,onImportSample,getWaveform}){
  const doc=root.ownerDocument,h=(tag,props,...c)=>make(doc,tag,props,...c);
  let closed=false, token=0, pcm=null, rate=22050, selectedNode=null, viewStart=0, zoom=1, a=0,b=0, cursor=0, history=[], future=[];
  let previewQuality='original', previewTail=0;
+ const mixerOpen=new Set(['track1']);
  let currentPage='waveform', query='', category='All', tag='All', onlyFavorites=false, analysisMode='waveform', analysisCache=null, committed=false,lastAudio=JSON.stringify(getAsset()?.audio??null);
  const audio=()=>getAsset()?.audio??null;
  let storage;try{storage=doc.defaultView?.localStorage;}catch{/* storage access denied */}
@@ -115,9 +116,15 @@ export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onS
  const create=button('New audio document',()=>commit(createAudioDocument(),'Create audio document'));
  const preview=button('Play from cursor',()=>onPreview?.(audio(),{time:Math.min(cursor,Math.max(0,length()-1/rate)),quality:previewQuality,tail:previewTail})),stop=button('Stop sound',()=>onStop?.()),save=button('Save WAV',()=>onSave?.(audio()));
  const file=h('input',{type:'file',accept:'.wav,audio/wav','aria-label':'Import WAV',onchange:guard(async()=>{const f=file.files?.[0];if(!f)return;try{if(f.size>4*1024*1024)throw Error('WAV exceeds the import size limit.');const result=onImportSample?await onImportSample(f):await onImport(new Uint8Array(await f.arrayBuffer()),f.name);if(result)commit(result,'Import WAV');}finally{file.value='';}})});
+ let savingOgg=false;
+ const ogg=onSaveOgg?button('Save Ogg (or WAV fallback)',async()=>{
+  if(savingOgg){await onSaveOgg(audio());return;}
+  savingOgg=true;ogg.textContent='Cancel Ogg export';
+  try{await onSaveOgg(audio());}finally{savingOgg=false;ogg.textContent='Save Ogg (or WAV fallback)';}
+ }):null;
  const quality=select('Preview quality',[['original','Original'],['low','Low · up to 16 kHz'],['medium','Medium · up to 24 kHz'],['high','High · original rate']],previewQuality,v=>{previewQuality=v;});
  const tail=number('Preview tail (s)',previewTail,0,2,v=>{previewTail=v;},.05);
- tools.append(create,undo,redo,...(onPreview?[preview,line('Preview quality',quality),line('Preview tail (s)',tail)]:[]),...(onStop?[stop]:[]),...(onSave?[save]:[]),...((onImport||onImportSample)?[line('Import WAV',file)]:[]));
+ tools.append(create,undo,redo,...(onPreview?[preview,line('Preview quality',quality),line('Preview tail (s)',tail)]:[]),...(onStop?[stop]:[]),...(onSave?[save]:[]),...(ogg?[ogg,h('p',{className:'vfxe-note',textContent:'Ogg needs a supported browser audio encoder. If unavailable, saves a WAV instead; press again to cancel an active recording.'})]:[]),...((onImport||onImportSample)?[line('Import WAV',file)]:[]));
  const pageNames=['waveform','library','graph','effects','mixer'];
  for(const key of pageNames)tabs.append(button(title(key),()=>{currentPage=key;draw();},{'aria-pressed':'false'}));
  const wave=h('canvas',{className:'vfx-aw-wave',width:512,height:128,role:'img','aria-label':'Audio waveform, selection and playhead'});
@@ -201,7 +208,17 @@ export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onS
   const actions=h('div',{className:'vfxe-bar'});
   if(clip){
    const selected=()=>selectionSamples(a,b,clip.sampleRate,clip.length);
-   actions.append(button('Trim to selection',()=>{if(a===b)throw Error('Choose a non-empty selection.');operation({type:'trim',...selected()},'Trim clip');}),button('Reverse',()=>operation({type:'reverse'},'Reverse clip')),button('Normalize',()=>operation({type:'normalize',peak:.95},'Normalize clip')),button('Fade selection length',()=>{const n=selected();operation({type:'fade',in:n.end-n.start,out:n.end-n.start},'Fade clip');}),button('Keep left of cursor',()=>operation({type:'trim',start:0,end:clamp(Math.round(cursor*clip.sampleRate),1,clip.length)},'Split: keep left')),button('Keep right of cursor',()=>operation({type:'trim',start:clamp(Math.round(cursor*clip.sampleRate),0,clip.length-1),end:clip.length},'Split: keep right')));
+   actions.append(button('Trim to selection',()=>{if(a===b)throw Error('Choose a non-empty selection.');operation({type:'trim',...selected()},'Trim clip');}),button('Reverse',()=>operation({type:'reverse'},'Reverse clip')),button('Normalize',()=>operation({type:'normalize',peak:.95},'Normalize clip')),button('Fade selection length',()=>{const n=selected();operation({type:'fade',in:n.end-n.start,out:n.end-n.start},'Fade clip');}),button('Keep left of cursor',()=>operation({type:'trim',start:0,end:clamp(Math.round(cursor*clip.sampleRate),1,clip.length)},'Split: keep left')),button('Keep right of cursor',()=>operation({type:'trim',start:clamp(Math.round(cursor*clip.sampleRate),0,clip.length-1),end:clip.length},'Split: keep right')),
+    button('Split to two mix tracks',()=>{
+     if(audio().mixer?.tracks?.length)throw Error('A mix already exists. Remove its tracks or keep working in the sample.');
+     const outputRate=audio().sampleRate,total=Math.round(clip.length*outputRate/clip.sampleRate),split=Math.round(cursor*outputRate);
+     if(split<=0||split>=total)throw Error('Place the cursor inside the clip.');
+     const at=split/outputRate,end=total/outputRate;
+     edit(d=>{d.mode='mix';d.mixer={version:1,tracks:[
+      {id:'left1',source:'sample',bus:'master',offset:0,trimStart:0,trimEnd:at,gainDb:0},
+      {id:'right1',source:'sample',bus:'master',offset:at,trimStart:at,trimEnd:end,gainDb:0}
+     ],buses:[],master:{}};},'Split into two mix tracks');
+    }));
    let semitones=0,ratio=1;
    const minRatio=Math.max(.5,Math.ceil(0.05*clip.sampleRate)/clip.length),maxRatio=Math.min(2,10*clip.sampleRate/clip.length);
    const transformations=h('div',{className:'vfx-aw-stack'},line('Pitch shift (semitones)',number('Pitch shift (semitones)',semitones,-12,12,v=>{semitones=v;},.1)),
@@ -309,35 +326,103 @@ export function mountAudioWorkspace(root,{getAsset,setAsset,onPreview,onStop,onS
   const routes=[['master','Master'],...(m?.buses??[]).map(b=>[b.id,b.id])];
   const free=(items,prefix)=>{let n=1;while(items.some(x=>x.id===prefix+n))n++;return prefix+n;};
   const check=(name,value,fn)=>h('label',{className:'vfxe-check'},h('input',{type:'checkbox',checked:!!value,'aria-label':name,onchange:guard(e=>fn(e.target.checked))}),h('span',{textContent:name}));
+  // Channel inserts and automation use the very same validated DSP chain
+  // as the rendered mix; no detached editor-only settings.
+  const section=(key,summary,...children)=>{
+   const el=h('details',{className:'vfxe-section',open:mixerOpen.has(key)},h('summary',{textContent:summary}),h('div',{className:'vfx-aw-stack'},...children));
+   el.ontoggle=()=>{if(el.open)mixerOpen.add(key);else mixerOpen.delete(key);};
+   return el;
+  };
+  const channel=(id,c,change)=>{
+   const elements=[], key=id+' inserts';
+   let kind='gain';
+   const automation=c.automation??[];
+   const points=h('div',{className:'vfx-aw-stack'},button('Add '+id+' automation point',()=>change(ch=>{
+    const time=ch.automation.length?seconds(ch.automation.at(-1).time+.1):0;
+    if(time>10||ch.automation.length>=128)throw Error('Automation point limit reached.');
+    ch.automation.push({time,value:0});
+   },'Add '+id+' automation point')));
+   automation.forEach((p,i)=>{
+    const set=(k,v)=>change(ch=>{ch.automation[i][k]=v;},'Edit '+id+' automation');
+    points.append(h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:'Point '+(i+1)}),
+     line('Mix time (s)',number(id+' automation '+(i+1)+' time',p.time,i?automation[i-1].time+.001:0,i+1<automation.length?automation[i+1].time-.001:10,v=>set('time',v))),
+     line('Gain (dB)',number(id+' automation '+(i+1)+' dB',p.value,-60,24,v=>set('value',v))),
+     button('Remove '+id+' point '+(i+1),()=>change(ch=>ch.automation.splice(i,1),'Remove '+id+' automation point'))));
+   });
+   elements.push(section(id+' automation','Gain automation ('+automation.length+')',points));
+   const inserts=h('div',{className:'vfx-aw-stack'},line('Insert type',select(id+' insert type',Object.keys(FX_FIELDS),kind,v=>{kind=v;})),
+    button('Add '+id+' insert',()=>change(ch=>{ch.effects=normalizeAudioEffects([...ch.effects,{type:kind}]);},'Add '+id+' insert')));
+   (c.effects??[]).forEach((fx,i)=>{
+    const field=i+1, label=id+' insert '+field, patch=(k,v)=>change(ch=>{ch.effects[i][k]=v;},'Edit '+label);
+    const row=h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:field+'. '+title(fx.type)}));
+    for(const [k,lo,hi] of FX_FIELDS[fx.type]??[])row.append(line(title(k),Array.isArray(lo)?select(label+' '+k,lo,fx[k],v=>patch(k,v)):number(label+' '+k,fx[k],lo,hi,v=>patch(k,v))));
+    row.append(check(label+' enabled',fx.enabled!==false,v=>patch('enabled',v)),h('div',{className:'vfxe-bar'},
+     button('Move '+label+' up',()=>change(ch=>{[ch.effects[i-1],ch.effects[i]]=[ch.effects[i],ch.effects[i-1]];},'Reorder inserts'),{disabled:i===0}),
+     button('Move '+label+' down',()=>change(ch=>{[ch.effects[i+1],ch.effects[i]]=[ch.effects[i],ch.effects[i+1]];},'Reorder inserts'),{disabled:i===c.effects.length-1}),
+     button('Remove '+label,()=>change(ch=>ch.effects.splice(i,1),'Remove '+label))));
+    inserts.append(row);
+   });
+   elements.push(section(key,'Inserts ('+(c.effects?.length??0)+')',inserts));
+   return elements;
+  };
   view.append(h('p',{className:'vfxe-note',textContent:'Offline multitrack mix. Choose sources, start times, levels, buses and routing. Master WAV preview/export uses the same mix.'}),
    button('Add mix track',()=>modify((m)=>{if(m.tracks.length>=32)throw Error('32 tracks maximum.');m.tracks.push({id:free(m.tracks,'track'),source:options[0][0],bus:'master',offset:0,gainDb:-6});},'Add mix track')),
    button('Add audio bus',()=>modify(m=>{if(m.buses.length>=12)throw Error('12 buses maximum.');m.buses.push({id:free(m.buses,'bus'),output:'master',gainDb:0});},'Add audio bus')));
   for(const [i,t] of (m?.tracks??[]).entries()){
    const patch=(k,v)=>modify(m=>{m.tracks[i][k]=v;},'Edit '+t.id);
-   view.append(h('details',{className:'vfxe-section',open:i===0},h('summary',{textContent:t.id+' · '+t.source}),h('div',{className:'vfx-aw-stack'},
+   view.append(section(t.id,t.id+' · '+t.source,
     line('Source',select(t.id+' source',options,t.source,v=>patch('source',v))),
     line('Bus',select(t.id+' bus',routes,t.bus,v=>patch('bus',v))),
     line('Start (s)',number(t.id+' start',t.offset,0,9.99,v=>patch('offset',v))),
     line('Gain (dB)',number(t.id+' gain',t.gainDb,-60,24,v=>patch('gainDb',v))),
+    section(t.id+' clip','Clip timing and fades',
+     line('Trim source start (s)',number(t.id+' trim start',t.trimStart??0,0,t.trimEnd==null?9.999:t.trimEnd-.001,v=>patch('trimStart',v))),
+     line('Trim source end (s)',number(t.id+' trim end',t.trimEnd??10,(t.trimStart??0)+.001,10,v=>patch('trimEnd',v))),
+     button('Use source end',()=>patch('trimEnd',null)),
+     line('Clip duration (s)',number(t.id+' duration',t.duration??1,.000125,10,v=>patch('duration',v))),
+     button('Use natural clip duration',()=>modify(m=>{m.tracks[i].duration=null;m.tracks[i].loop=false;},'Natural clip duration')),
+     check(t.id+' loop',t.loop,v=>modify(m=>{const t=m.tracks[i];t.loop=v;if(v&&t.duration==null)t.duration=1;},'Toggle clip loop')),
+     line('Fade in (s)',number(t.id+' fade in',t.fadeIn??0,0,10,v=>patch('fadeIn',v))),
+     line('Fade out (s)',number(t.id+' fade out',t.fadeOut??0,0,10,v=>patch('fadeOut',v))),
+     h('p',{className:'vfxe-note',textContent:'Trim selects source audio. Explicit clip duration can cut or repeat it. Fades operate on that clip before its inserts; mixer automation uses absolute mix time.'})),
+
     check(t.id+' mute',t.mute,v=>patch('mute',v)),check(t.id+' solo',t.solo,v=>patch('solo',v)),
-    button('Delete '+t.id,()=>modify(m=>{m.tracks.splice(i,1);},'Delete '+t.id)))));
+    ...channel(t.id,t,(fn,label)=>modify(m=>fn(m.tracks[i]),label)),
+    button('Delete '+t.id,()=>modify(m=>{m.tracks.splice(i,1);},'Delete '+t.id))));
   }
   for(const [i,b] of (m?.buses??[]).entries()){
    const patch=(k,v)=>modify(m=>{m.buses[i][k]=v;},'Edit '+b.id);
-   view.append(h('details',{className:'vfxe-section'},h('summary',{textContent:b.id}),h('div',{className:'vfx-aw-stack'},
+   const sendRoutes=routes.filter(([id])=>id!==b.id);
+   const sends=h('div',{className:'vfx-aw-stack'},button('Add '+b.id+' send',()=>modify(m=>{
+    const bus=m.buses[i];if(bus.sends.length>=6)throw Error('6 sends maximum.');bus.sends.push({bus:'master',gainDb:-12});
+   },'Add '+b.id+' send')));
+   (b.sends??[]).forEach((send,j)=>sends.append(h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:'Send '+(j+1)}),
+    line('Destination',select(b.id+' send '+(j+1)+' bus',sendRoutes,send.bus,v=>modify(m=>{m.buses[i].sends[j].bus=v;},'Change send destination'))),
+    line('Send gain (dB)',number(b.id+' send '+(j+1)+' gain',send.gainDb,-60,24,v=>modify(m=>{m.buses[i].sends[j].gainDb=v;},'Set send gain'))),
+    button('Add '+b.id+' send '+(j+1)+' automation point',()=>modify(m=>{
+     const pts=m.buses[i].sends[j].automation,time=pts.length?seconds(pts.at(-1).time+.1):0;
+     if(time>10||pts.length>=128)throw Error('Automation point limit reached.');pts.push({time,value:0});
+    },'Add send automation point')),
+    ...(send.automation??[]).map((pt,k)=>h('fieldset',{className:'vfx-aw-block'},h('legend',{textContent:'Point '+(k+1)}),
+     line('Mix time (s)',number(b.id+' send '+(j+1)+' automation '+(k+1)+' time',pt.time,k?send.automation[k-1].time+.001:0,k+1<send.automation.length?send.automation[k+1].time-.001:10,v=>modify(m=>{m.buses[i].sends[j].automation[k].time=v;},'Edit send automation time'))),
+     line('Gain (dB)',number(b.id+' send '+(j+1)+' automation '+(k+1)+' dB',pt.value,-60,24,v=>modify(m=>{m.buses[i].sends[j].automation[k].value=v;},'Edit send automation gain'))),
+     button('Remove send point '+(k+1),()=>modify(m=>m.buses[i].sends[j].automation.splice(k,1),'Remove send automation point')))),
+    button('Remove '+b.id+' send '+(j+1),()=>modify(m=>m.buses[i].sends.splice(j,1),'Remove send')))));
+   view.append(section(b.id,b.id,
     line('Output',select(b.id+' output',[['','No direct output'],...routes.filter(([id])=>id!==b.id)],b.output??'',v=>patch('output',v||null))),
     line('Bus gain (dB)',number(b.id+' gain',b.gainDb,-60,24,v=>patch('gainDb',v))),
     check(b.id+' mute',b.mute,v=>patch('mute',v)),
     line('Sidechain key',select(b.id+' sidechain',[['','None'],...(m.buses??[]).filter(x=>x.id!==b.id).map(x=>[x.id,x.id])],b.sidechain?.bus??'',v=>patch('sidechain',v?{bus:v}:null))),
     ...(b.sidechain?[line('Threshold (dB)',number(b.id+' threshold',b.sidechain.threshold,-60,0,v=>patch('sidechain',{...b.sidechain,threshold:v}))),line('Ratio',number(b.id+' ratio',b.sidechain.ratio,1,20,v=>patch('sidechain',{...b.sidechain,ratio:v})))]:[]),
-    button('Delete '+b.id,()=>modify(m=>{m.buses.splice(i,1);for(const t of m.tracks)if(t.bus===b.id)t.bus='master';for(const x of m.buses){if(x.output===b.id)x.output='master';x.sends=(x.sends??[]).filter(s=>s.bus!==b.id);if(x.sidechain?.bus===b.id)x.sidechain=null;}},'Delete '+b.id)))));
+    section(b.id+' sends','Post-fader sends ('+(b.sends?.length??0)+')',sends),...channel(b.id,b,(fn,label)=>modify(m=>fn(m.buses[i]),label)),
+    button('Delete '+b.id,()=>modify(m=>{m.buses.splice(i,1);for(const t of m.tracks)if(t.bus===b.id)t.bus='master';for(const x of m.buses){if(x.output===b.id)x.output='master';x.sends=(x.sends??[]).filter(s=>s.bus!==b.id);if(x.sidechain?.bus===b.id)x.sidechain=null;}},'Delete '+b.id))));
   }
-  if(m)view.append(line('Master gain (dB)',number('Master mix gain',m.master.gainDb,-60,24,v=>modify(m=>{m.master.gainDb=v;},'Master gain'))),h('p',{className:'vfxe-note',textContent:'Post-fader sends and bus insert chains are supported by the mixer data model; their full editing and automation UI is not yet available.'}));
+  if(m)view.append(section('master','Master',line('Master gain (dB)',number('Master mix gain',m.master.gainDb,-60,24,v=>modify(m=>{m.master.gainDb=v;},'Master gain'))),check('Master mute',m.master.mute,v=>modify(m=>{m.master.mute=v;},'Master mute')),...channel('master',m.master,(fn,label)=>modify(m=>fn(m.master),label))));
   return view;
  }
  function draw(){
   if(closed)return;
-  const exists=!!audio();create.hidden=exists;undo.disabled=!history.length;redo.disabled=!future.length;preview.disabled=save.disabled=!exists;
+  const exists=!!audio();create.hidden=exists;undo.disabled=!history.length;redo.disabled=!future.length;preview.disabled=save.disabled=!exists;if(ogg)ogg.disabled=!exists&&!savingOgg;
   [...tabs.children].forEach((tab,i)=>tab.setAttribute('aria-pressed',String(pageNames[i]===currentPage)));
   const focus=body.contains(doc.activeElement)?doc.activeElement?.getAttribute('aria-label'):null;
   const d=audio();const mode=exists?line('Source mode',select('Source mode',[...(d.preset?[['preset','Preset']]:[]),...(d.graph?[['graph','Graph']]:[]),...(d.sample?[['sample','WAV sample']]:[]),...(d.mixer?[['mix','Mixed tracks']]:[])],d.mode,v=>edit(doc=>{doc.mode=v;},'Change source mode'))):null;

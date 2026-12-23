@@ -1,11 +1,11 @@
 // Bounded audio event authoring and analysis. The actual playback/voice lifecycle
 // lives in vfx-sfx-audio; spatial calculations reuse the existing audio timeline.
 import { attenuation, relative } from './audio-core.mjs';
-import { SFX_IDS } from './vfx-sfx.mjs';
+import { SFX_IDS, normalizeSoundVariation, resolveSoundVariation } from './vfx-sfx.mjs';
 
 export const AUDIO_EVENT_LIMITS = Object.freeze({ bindings:32, reactive:16, batch:4096, outputs:32, crossings:2048, samples:8192 });
 export const AUDIO_EVENT_TYPES = Object.freeze(['start','burst','collision','death','birth','impact','keyframe','marker','stop']);
-const BANDS = ['rms','low','mid','high'], MODELS = ['inverse','linear','exponential'];
+const BANDS = ['rms','low','mid','high','onset'], MODELS = ['inverse','linear','exponential'];
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 const tick=t=>Math.round(t*60);
 const number=(v,def,lo,hi,name)=>{
@@ -33,7 +33,7 @@ function normalizeSpatial(input={}) {
   const model=input.model??'inverse';if(!MODELS.includes(model))throw new RangeError('Unknown audio attenuation.');
   const ref=number(input.ref,1,.01,1e4,'reference distance'),max=number(input.max,50,.02,1e5,'maximum distance');
   if(max<=ref)throw new RangeError('Audio maximum distance must exceed reference distance.');
-  return {enabled:bool(input.enabled,false),model,ref,max,rolloff:number(input.rolloff,1,0,10,'rolloff'),doppler:bool(input.doppler,false)};
+  return {enabled:bool(input.enabled,false),model,ref,max,rolloff:number(input.rolloff,1,0,10,'rolloff'),doppler:bool(input.doppler,false),...(input.occlusion!=null?{occlusion:bool(input.occlusion,false)}:{}),...(input.reverb!=null?{reverb:number(input.reverb,0,0,1,'reverb')}:{}),...(input.zoneRadius!=null?{zoneRadius:number(input.zoneRadius,5,.1,100,'reverb zone radius')}:{}),...(input.follow!=null?{follow:bool(input.follow,true)}:{})};
 }
 export function normalizeAudioScene(input={}) {
   if(input==null)input={};object(input,'scene');
@@ -46,7 +46,7 @@ export function normalizeAudioScene(input={}) {
     return {id,event:b.event,sound:b.sound,emitter:b.emitter==null?null:ident(b.emitter,'emitter'),
       track:b.track==null?null:ident(b.track,'track'),...(b.event==='marker'?{name:b.name==null?null:(typeof b.name==='string'&&b.name.length>0&&b.name.length<=64?b.name:(()=>{throw RangeError('Invalid audio marker name.');})())}:{}),enabled:bool(b.enabled,true),gain:number(b.gain,.35,0,1,'gain'),
       pitch:number(b.pitch,1,.5,2,'pitch'),cooldown:number(b.cooldown,.15,0,60,'cooldown'),
-      minCount:Math.round(number(b.minCount,1,1,4096,'minimum count')),minImpulse:number(b.minImpulse,0,0,1e6,'minimum impulse')};
+      minCount:Math.round(number(b.minCount,1,1,4096,'minimum count')),minImpulse:number(b.minImpulse,0,0,1e6,'minimum impulse'),...(b.variation!=null?{variation:normalizeSoundVariation(b.variation)}:{}),...(b.priority!=null?{priority:number(b.priority,0,-100,100,'priority')}:{})};
   });
   const reactive=list(input.reactive,AUDIO_EVENT_LIMITS.reactive,'reactive mappings').map(m=>{
     object(m,'reactive mapping');const parameter=ident(m.parameter,'parameter');
@@ -105,9 +105,9 @@ export function soundForSurface(surface) {
 // Physics contact producers must supply measured impulse; a missing number is not
 // inferred from body motion. Receiver should reset on seek/restart.
 export function createAudioEventRouter(scene={}) {
-  const config=normalizeAudioScene(scene),last=new Map(); let lastFrame=-1;
+  const config=normalizeAudioScene(scene),last=new Map(),occurrences=new Map(); let lastFrame=-1;
   return {
-    reset(){last.clear();lastFrame=-1;},
+    reset(){last.clear();occurrences.clear();lastFrame=-1;},
     ingest(events) {
       list(events,AUDIO_EVENT_LIMITS.batch,'events');
       const groups=new Map();
@@ -139,8 +139,11 @@ export function createAudioEventRouter(scene={}) {
         last.set(b.id,g.frame);
         // A 4096-particle impact must not create 4096 voices or linear gain.
         const gain=clamp(b.gain*Math.min(2,1+.18*Math.log2(g.count)),0,1);
-        if(out.length<AUDIO_EVENT_LIMITS.outputs)out.push({id:b.id,sound:b.sound==='surface'?soundForSurface(g.surface):b.sound,time:g.frame/60,gain,pitch:b.pitch,enabled:true,count:g.count,impulse:g.impulse,
-          emitter:g.emitter,position:g.posCount?g.pos.map(n=>n/g.posCount):null});
+        if(out.length<AUDIO_EVENT_LIMITS.outputs){
+          const n=occurrences.get(b.id)??0;occurrences.set(b.id,n+1);
+          out.push(resolveSoundVariation({id:b.id,sound:b.sound==='surface'?soundForSurface(g.surface):b.sound,time:g.frame/60,gain,pitch:b.pitch,enabled:true,count:g.count,impulse:g.impulse,
+            emitter:g.emitter,position:g.posCount?g.pos.map(n=>n/g.posCount):null,...(b.variation?{variation:b.variation}:{}),...(b.priority!=null?{priority:b.priority}:{})},n));
+        }
       }
       return out;
     }

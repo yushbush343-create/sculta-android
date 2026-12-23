@@ -5,9 +5,10 @@ import {TIERS,createSmoke} from './fluid-core.mjs';
 import {createSystem,preset} from './particles-core.mjs';
 import {mix,timeline,toWav} from './audio-core.mjs';
 import {decode} from './effects-core.mjs';
+import {mixContactSounds} from './physics-contact-audio.mjs';
 import {movie} from './avi.mjs';
 
-async function simulate(config,last,fps){
+async function simulate(config,last,fps,captureContacts=false){
   const worker=new Worker(new URL('./effects-worker.mjs',import.meta.url),{type:'module'});
   let timer;
   try{
@@ -15,7 +16,7 @@ async function simulate(config,last,fps){
       timer=setTimeout(()=>reject(Error('Jolt timed out.')),20000);
       worker.onerror=e=>reject(Error(e.message||'Jolt worker unavailable.'));
       worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
-      worker.postMessage({config,last,fps});
+      worker.postMessage({config,last,fps,captureContacts});
     });
   }finally{clearTimeout(timer);worker.terminate();}
 }
@@ -89,7 +90,7 @@ function layers(o){
   return {advance,draw};
 }
 
-function soundtrack(o,camera,fps,positions){
+function soundtrack(o,camera,fps,positions,contacts=[]){
   const assets=new Map();
   const tracks=o.tracks.map((t,i)=>{
     const id='Track '+(i+1);
@@ -102,6 +103,7 @@ function soundtrack(o,camera,fps,positions){
   const rate=24000;
   const {left,right}=mix(timeline({tracks,listener},assets),assets,{rate,duration:(o.last+1)/fps,
     positionAt:(_,t)=>positions[Math.min(o.last,Math.max(o.first,Math.floor(t*fps)))]});
+  mixContactSounds({left,right,rate},contacts,o,listener);
   const start=o.first*rate/fps,end=(o.last+1)*rate/fps;
   return toWav(left.subarray(start,end),right.subarray(start,end),rate);
 }
@@ -135,9 +137,10 @@ export function film(view,mesh,o){
         if(o.collider==='sphere') half.setScalar(Math.max(...half.toArray()));
         if(o.collider==='capsule') half.y=Math.max(.001,half.y-half.x);
         const bodies=[{id:'Body',shape:o.collider,mass:o.mass,restitution:o.bounce,size:half.toArray(),position:position.toArray()},
-          {id:'Ground',motion:'static',size:[10000,.1,10000],position:[center.x,studio.floor.position.y-.1,center.z]}];
+          {id:'Ground',motion:'static',size:[10000,.1,10000],position:[center.x,studio.floor.position.y-.1,center.z],surface:o.contactSurface}];
         const constraints=o.joint==='none'?[]:[{id:'Pivot',type:o.joint,a:'Body',point:position.add(new Vector3(half.x,half.y,0)).toArray()}];
-        simulation=await simulate({bodies,constraints,fps:120},o.last,fps);
+        simulation=await simulate({bodies,constraints,fps:120},o.last,fps,o.contactSound!=='off');
+        if(o.contactSound!=='off'&&!simulation.contactEventsSupported)throw Error('Jolt contact sound is unavailable on this build.');
       }
       const light=indirect({indirect:o.indirect,bounce:o.groundBounce},{ground:studio.floor.visible});
       studio.hemi.intensity=light.hemisphere;
@@ -174,7 +177,7 @@ export function film(view,mesh,o){
       if(next) resize(next.map,next.radius);
     },
     finish(w,h){
-      const wav=soundtrack(o,camera,fps,positions);
+      const wav=soundtrack(o,camera,fps,positions,simulation?.contacts);
       const avi=movie(frames,w,h,fps,wav);
       if(avi.size>25*1024*1024) throw Error('Film exceeds 25 MiB. Shorten the range.');
       const stats=frames.length+' frames at '+fps+' fps · '+Math.round(elapsed/frames.length)+' ms/frame'+(governor?' · auto shadows '+governor.current.name:'')+

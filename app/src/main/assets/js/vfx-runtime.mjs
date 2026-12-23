@@ -11,6 +11,8 @@ import { simulationFactory } from './vfx-gpu.mjs';
 import { createVolumeRenderer } from './vfx-volume-render.mjs';
 import { createModelFollower, createScrubber, createSimulationCache, createTimelinePlayer } from './vfx-timeline.mjs';
 import { audioFrameCues, createAudioEventRouter, spatialAudio, AUDIO_EVENT_LIMITS } from './vfx-audio-events.mjs';
+import {createAudioReaction} from './vfx-audio-reactive.mjs';
+import {renderAudioDocument} from './vfx-audio-document.mjs';
 import { applyProfile } from './vfx-quality.mjs';
 
 export const simOptions = asset => ({ collide: createColliders(asset.colliders).collide, interact, compile: compileGraph });
@@ -68,7 +70,7 @@ export function materialView(view, sim, time) {
 }
 
 // model: the viewport, for bursts tied to the model's animation.
-export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {}, backend = 'auto', onSfx = null, onSfxStop = () => {} }) {
+export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null, sheets = {}, backend = 'auto', onSfx = null, onSfxStop = () => {}, onSfxSpatial = null, onReactiveAudio = null }) {
   const { asset } = applyProfile(source, quality);
   const volumes = asset.volumes.map(v => createWorkerVolume(v));
   const options = simOptions(asset);
@@ -83,15 +85,49 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
   const gl = renderer.getContext?.();
   const sceneAudio = source.audioEvents, bindings = sceneAudio?.bindings?.filter(b=>b.enabled) ?? [];
   // Native GPU simulation does not provide birth/death/collision events.
-  const needCpuEvents = bindings.some(b=>['birth','death','collision'].includes(b.event));
+  const needCpuEvents = Boolean(sceneAudio?.reactive?.length) || bindings.some(b=>['birth','death','collision'].includes(b.event));
   const make = gl ? simulationFactory({ gl, createSimulation, preferred:needCpuEvents?'cpu':backend }) : createSimulation;
   const router=onSfx && bindings.length ? createAudioEventRouter(sceneAudio):null;
   const markers=[];
-  const cancelSfx=()=>{markers.length=0;router?.reset();onSfxStop();};
-  const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...extra });
+  // Listener and source snapshots at 20Hz prevent unbounded ray queries.
+  let lastSpatialTime=-Infinity,lastListener=null,lastSources=new Map(),spatialStates=new Map(),listenerState=null;
+  const cameraAt=()=>camera.position.toArray();
+  const resetSpatial=()=>{lastSpatialTime=-Infinity;lastListener=null;lastSources.clear();spatialStates.clear();listenerState=null;};
+  const refreshSpatial=(time,force=false)=>{
+    if(!sceneAudio?.spatial?.enabled||(!force&&time-lastSpatialTime<.05&&time>=lastSpatialTime))return;
+    const dt=time-lastSpatialTime,at=cameraAt(),velocity=lastListener&&dt>0&&dt<.5?at.map((x,i)=>(x-lastListener[i])/dt):[0,0,0];
+    listenerState={position:at,velocity,forward:camera.getWorldDirection(new THREE.Vector3()).toArray(),up:camera.up.toArray()};
+    const next=new Map();
+    for(const e of sim.emitters){const position=e.origin??e.def.transform.position,previous=lastSources.get(e.def.id);next.set(e.def.id,{position,velocity:previous&&dt>0&&dt<.5?position.map((x,i)=>(x-previous.position[i])/dt):[0,0,0]});}
+    lastSources=next;lastListener=at;lastSpatialTime=time;spatialStates.clear();
+  };
+  const resolveSpatial=voice=>{
+    if(!listenerState)return null;
+    const cfg=sceneAudio.spatial;
+    const moving=cfg.follow!==false&&voice.emitter?lastSources.get(voice.emitter):null,position=moving?.position??voice.position;
+    if(!position)return {gain:1,pan:0,pitch:1,occlusion:0,reverb:0};
+    const key=position.join(',')+'|'+(voice.emitter??'');if(spatialStates.has(key))return spatialStates.get(key);
+    const state={...spatialAudio({position,velocity:moving?.velocity},listenerState,cfg),position,occlusion:0,reverb:0};
+    const dist=Math.hypot(...position.map((n,i)=>n-listenerState.position[i]));
+    // Only the actual sculpt/model root can obstruct sound; avoid self-hit at either endpoint.
+    if(cfg.occlusion&&model?.modelRoot&&THREE.Raycaster&&dist>.1&&spatialStates.size<8){
+      const origin=new THREE.Vector3(...listenerState.position),direction=new THREE.Vector3(...position).sub(origin).normalize();
+      const ray=new THREE.Raycaster(origin,direction,.05,dist-.05);
+      if(ray.intersectObject(model.modelRoot,true).some(hit=>hit.object.visible!==false&&hit.object.material?.visible!==false))state.occlusion=1;
+    }
+    // A bounded listener-centered reverb zone captures nearby events; user controls amount/radius.
+    state.reverb=(cfg.reverb??0)*Math.max(0,1-dist/(cfg.zoneRadius??5));
+    spatialStates.set(key,state);return state;
+  };
+  const cancelSfx=()=>{markers.length=0;router?.reset();resetSpatial();onSfxStop();};
+  const reactivePcm = source.audio && sceneAudio?.reactive?.length ? renderAudioDocument(source.audio) : null;
+  const reaction = reactivePcm ? createAudioReaction({...reactivePcm,scene:sceneAudio,parameters:asset.parameters,loop:asset.loop}) : null;
+  const updateReaction=(s,values)=>{for(const [id,v] of Object.entries(values))s.setParameter(id,v);};
+  const reactiveHooks = reaction?.active ? {beforeStep:(s,t)=>updateReaction(s,reaction.sample(t)),onRewind:s=>updateReaction(s,reaction.restore())}: {};
+  const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation: make, simOptions: options, ...reactiveHooks, ...extra });
   const timeline = play({ volumes, onSfx, onSfxStop:cancelSfx, onMarker:router?e=>{if(markers.length<256)markers.push(e)}:null, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(materialView(s, s, t), camera, t) }), sim = timeline.sim;
   const follow = createSurfaceFollower(sim, scene);
-  const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(createTimelinePlayer(asset, { createSimulation, simOptions: options }), asset));
+  const player = createScrubber(timeline, volumes.length || reaction?.active ? null : () => createSimulationCache(createTimelinePlayer(asset, { createSimulation, simOptions: options }), asset));
   const follower = model && createModelFollower(timeline, model);
   const textures = new Map();
   const materials = { glsl: VFX_MATERIAL_GLSL, get(id) {
@@ -157,19 +193,21 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         for (const volume of volumes) dispatchVolumeEvents(volume, sim);
       }
       if (!player.playing) player.bake(4);
+      if(reactivePcm&&player.playing&&player.time>previousTime&&onReactiveAudio) onReactiveAudio(reactivePcm,previousTime,asset.loop);
+      refreshSpatial(player.time);
       const events=sim.drainEvents(); // linked emitters already reacted; keep the queue empty
       // Only react to actual advancing playback, never scrub/replay/bake.
       if(router && player.playing && player.time>previousTime && player.time-previousTime<=.26){
         const authored=audioFrameCues(asset,previousTime,player.time,bindings.map(b=>b.event),true).slice(0,AUDIO_EVENT_LIMITS.batch);
         const liveEvents=events.filter(e=>Math.round(e.time*60)>=Math.round(previousTime*60)&&Math.round(e.time*60)<Math.round(player.time*60));
         for(const cue of router.ingest([...markers.splice(0),...authored,...liveEvents].slice(0,AUDIO_EVENT_LIMITS.batch))){
-          if(sceneAudio.spatial?.enabled && cue.position){
-            const forward=camera.getWorldDirection(new THREE.Vector3()).toArray();
-            const spatial=spatialAudio({position:cue.position},{position:camera.position.toArray(),forward,up:camera.up.toArray()},sceneAudio.spatial);
-            onSfx({...cue,gain:cue.gain*spatial.gain,pan:spatial.pan,pitch:Math.max(.5,Math.min(2,cue.pitch*spatial.pitch))},cue.time);
+          if(sceneAudio.spatial?.enabled&&(cue.position||cue.emitter)){
+            const voice={...cue,spatial:true,position:cue.position??lastSources.get(cue.emitter)?.position};
+            onSfx({...voice,spatialState:resolveSpatial(voice)},cue.time);
           }else onSfx(cue,cue.time);
         }
       }
+      if(sceneAudio?.spatial?.enabled&&onSfxSpatial)onSfxSpatial(resolveSpatial);
       camera.updateMatrixWorld();
       // A volume needs depth on its first visible draw, not only the next frame.
       if (volumeDraw && !depth) {

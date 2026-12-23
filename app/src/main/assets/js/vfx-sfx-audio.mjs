@@ -8,11 +8,60 @@ const finite = (n, fallback, lo, hi) => Number.isFinite(n) ? Math.max(lo, Math.m
 const ignore = fn => { try { return fn(); } catch { return undefined; } };
 
 export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext, synthesize = synthesizeSound } = {}) {
-  let context = null, master = null, limiter = null, disposed = false, unlocked = false, unlocking = null, volume = .8, bytes = 0;
+  let context = null, master = null, limiter = null, reverb = null, disposed = false, unlocked = false, unlocking = null, volume = .8, bytes = 0;
   const cache = new Map(), voices = new Set();
   const running = () => !disposed && unlocked && context?.state === 'running';
   const clearCache = () => { cache.clear(); bytes = 0; };
   const close = ctx => { const result = ignore(() => ctx?.close()); result?.catch?.(() => {}); };
+  const positionOf = v => (Array.isArray(v)||ArrayBuffer.isView(v)) && v.length===3 && [...v].every(n=>Number.isFinite(n)&&Math.abs(n)<=1e6) ? [...v] : null;
+  function room() {
+    if(reverb)return reverb;
+    if(typeof context.createConvolver !== 'function')return null;
+    let node;
+    try {
+      node=context.createConvolver();
+      const size=Math.round(SAMPLE_RATE*.7), impulse=context.createBuffer(1,size,SAMPLE_RATE),data=impulse.getChannelData(0);
+      // Fixed small-room impulse response: deterministic decaying noise and
+      // three early reflections. A single convolver is shared by all voices.
+      let seed=0x715c3d;
+      for(let i=0;i<size;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const t=i/SAMPLE_RATE;data[i]=(seed/4294967296*2-1)*Math.exp(-t*9)*.12;}
+      data[0]=0;for(const [at,gain] of [[.021,.34],[.043,.22],[.071,.13]])data[Math.round(at*SAMPLE_RATE)]+=gain;
+      node.buffer=impulse;node.connect(master);reverb=node;return node;
+    }catch{ignore(()=>node?.disconnect());return null;}
+  }
+  function param(p,value,immediate=false){
+    if(!p)return;
+    if(!immediate&&typeof p.setTargetAtTime==='function') {
+      // One target per active param: remove future automation first so the
+      // number of scheduled events stays bounded during long moving effects.
+      p.cancelScheduledValues?.(context.currentTime);p.setTargetAtTime(value,context.currentTime,.035);
+    } else p.value=value;
+  }
+  function applySpatial(voice,state={},immediate=false) {
+    const prior=voice.spatialState??{gain:1,pan:0,pitch:1,occlusion:0,reverb:0};
+    const next={gain:finite(state.gain,prior.gain,0,1),pan:finite(state.pan,prior.pan,-1,1),pitch:finite(state.pitch,prior.pitch,.5,2),
+      occlusion:finite(state.occlusion,prior.occlusion,0,1),reverb:finite(state.reverb,prior.reverb,0,1)};
+    const at=positionOf(state.position);if(at)voice.position=at;
+    // Occlusion is a material-agnostic approximation: low-pass plus level loss.
+    param(voice.gain.gain,voice.baseGain*next.gain*(1-.65*next.occlusion),immediate);
+    param(voice.source.playbackRate,finite(voice.basePitch*next.pitch,1,.5,2),immediate);
+    param(voice.pan?.pan,next.pan,immediate);
+    param(voice.filter?.frequency,12000*(1-next.occlusion)+700*next.occlusion,immediate);
+    param(voice.wet?.gain,next.reverb,immediate);
+    voice.spatialState=next;
+  }
+  function updateSpatial(resolve) {
+    if(!running()||typeof resolve!=='function')return 0;
+    let updated=0;
+    for(const voice of voices)if(voice.spatial){
+      // A resolver can fail for a disappeared scene source; leave its last
+      // position and state rather than disconnect a still audible event.
+      const state=ignore(()=>resolve({id:voice.id,emitter:voice.emitter,position:voice.position?.slice()??null}));
+      if(!state||typeof state!=='object')continue;
+      if(ignore(()=>{applySpatial(voice,state);return true;}))updated++;
+    }
+    return updated;
+  }
   function remove(voice, stop = false) {
     if (!voices.delete(voice)) return;
     voice.source.onended = null;
@@ -20,12 +69,14 @@ export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globa
     ignore(() => voice.source.disconnect());
     ignore(() => voice.gain.disconnect());
     ignore(() => voice.pan?.disconnect());
+    ignore(() => voice.filter?.disconnect());
+    ignore(() => voice.wet?.disconnect());
   }
-  function stop() { for (const voice of voices) remove(voice, true); }
+  function stop() { for (const voice of voices) remove(voice, true); ignore(()=>reverb?.disconnect()); reverb=null; }
   function releaseContext() {
     stop(); clearCache();
-    ignore(() => master?.disconnect()); ignore(() => limiter?.disconnect());
-    close(context); context = master = limiter = null; unlocked = false;
+    ignore(() => master?.disconnect()); ignore(() => limiter?.disconnect()); ignore(()=>reverb?.disconnect());
+    close(context); context = master = limiter = reverb = null; unlocked = false;
   }
   function create() {
     context = new AudioContext();
@@ -83,15 +134,35 @@ export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globa
     if (!gain || !volume) return false;
     let voice, source, level;
     try {
+      const priority=finite(cue.priority,0,-100,100);
+      let victim=null;
+      if (voices.size >= MAX_VOICES) {
+        // Prefer existing higher priority voices; among equal priority preserve
+        // the historical oldest-first eviction policy.
+        for(const v of voices)if(!victim||v.priority<victim.priority)victim=v;
+        if(victim.priority>priority)return false;
+      }
       const audio = supplied ?? buffer(cue.sound);
       if (!audio || !Number.isFinite(offset) || offset < 0 || (supplied && offset >= audio.duration)) return false;
-      if (voices.size >= MAX_VOICES) remove(voices.values().next().value,true);
+      if(victim)remove(victim,true);
       source = context.createBufferSource(); level = context.createGain();
-      voice = {source,gain:level};
+      voice = {source,gain:level,priority,spatial:cue.spatial===true,id:cue.id??null,emitter:cue.emitter??null,position:positionOf(cue.position),baseGain:gain,basePitch:pitch};
       voices.add(voice);
       source.buffer = audio; source.playbackRate.value = pitch; level.gain.value = gain;
       source.connect(level);
-      if (Number.isFinite(cue.pan) && context.createStereoPanner) {voice.pan=context.createStereoPanner();voice.pan.pan.value=finite(cue.pan,0,-1,1);level.connect(voice.pan);voice.pan.connect(master);} else level.connect(master);
+      let output=level;
+      if(voice.spatial&&typeof context.createBiquadFilter==='function'){
+        voice.filter=context.createBiquadFilter();voice.filter.type='lowpass';voice.filter.Q.value=.5;output.connect(voice.filter);output=voice.filter;
+      }
+      if ((voice.spatial||Number.isFinite(cue.pan)) && typeof context.createStereoPanner==='function') {
+        voice.pan=context.createStereoPanner();voice.pan.pan.value=finite(cue.pan,0,-1,1);output.connect(voice.pan);output=voice.pan;
+      }
+      output.connect(master);
+      if(voice.spatial){
+        const convolution=room();
+        if(convolution){voice.wet=context.createGain();voice.wet.gain.value=0;output.connect(voice.wet);voice.wet.connect(convolution);}
+        applySpatial(voice,cue.spatialState??{},true);
+      }
       source.onended = () => remove(voice);
       if (supplied) source.start(context.currentTime + delay, offset); else source.start(context.currentTime + delay);
       return true;
@@ -102,7 +173,7 @@ export function createSfxAudio({ AudioContext = globalThis.AudioContext ?? globa
     }
   }
   return {
-    unlock, stop,
+    unlock, stop, updateSpatial,
     play(cue,delay=0) { return playBuffer(cue,delay); },
     playSamples(samples,sampleRate,offset=0) {
       if(!running()||!volume||!(samples instanceof Float32Array)||!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>48000||!samples.length||samples.length>sampleRate*10||!Number.isFinite(offset)||offset<0||offset>=samples.length/sampleRate)return false;

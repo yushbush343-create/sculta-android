@@ -3,6 +3,9 @@ import { normalizeAsset as normalizeEffect } from './vfx-contract.mjs';
 import { normalizeTimeline } from './vfx-timeline.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
+import { AUDIO_PRESETS,getAudioPreset } from './vfx-audio-library.mjs';
+import {createAudioDocument,normalizeAudioDocument,renderAudioDocument} from './vfx-audio-document.mjs';
+import {measureAudio} from './vfx-audio-clip.mjs';
 import { restoreSheet } from './vfx-assets.mjs';
 
 // The contract leaves the timeline to its own module; check it before it is stored.
@@ -44,6 +47,20 @@ export function createVfxStore() {
     load(input) { change(input == null ? null : normalizeAsset(input), 'load'); },
     run(name, args = {}) {
       switch (name) {
+        case 'sculta_vfx_audio_presets': return {presets:AUDIO_PRESETS.map(p=>({id:p.id,name:p.name,category:p.category,duration:p.duration}))};
+        case 'sculta_vfx_audio_get': return {audio:structuredClone(asset?.audio??null),events:structuredClone(asset?.audioEvents??null)};
+        case 'sculta_vfx_audio_preset': {
+          const audio={...createAudioDocument(),preset:getAudioPreset(args.id)};
+          store.set({...asset??{id:'audio-effect'},audio});return {success:true,id:audio.preset.id};
+        }
+        case 'sculta_vfx_audio_set': {
+          if(typeof args.audio!=='string'||args.audio.length>262144)throw RangeError('Send sound recipe JSON up to 256 KB.');
+          const audio=normalizeAudioDocument(JSON.parse(args.audio));store.set({...asset??{id:'audio-effect'},audio});return {success:true};
+        }
+        case 'sculta_vfx_audio_measure': {
+          if(!asset?.audio)throw Error('Create a sound document first.');
+          const {samples,sampleRate}=renderAudioDocument(asset.audio);return {sampleRate,duration:samples.length/sampleRate,...measureAudio(samples)};
+        }
         case 'sculta_vfx_presets': return { presets: VFX_PRESETS.map(p => ({ id: p.id, name: p.name, tags: p.tags })) };
         case 'sculta_vfx_get': return { effect: asset };
         case 'sculta_vfx_add_preset': store.set(getPreset(args.id)); return { success: true, id: asset.id };

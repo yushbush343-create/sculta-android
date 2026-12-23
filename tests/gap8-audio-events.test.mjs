@@ -94,3 +94,9 @@ test('named marker bindings only hear matching names and explicit authored timel
  const input={duration:1,loop:false,emitters:[{id:'a',enabled:true,delay:.5,duration:1,loop:true},{id:'b',enabled:true,delay:.2,duration:.3,loop:false},{id:'c',enabled:true,delay:2,duration:1,loop:true}],timeline:{triggers:[{id:'burst',emitter:'a',time:.25,count:3}]}};
  assert.deepEqual(audioFrameCues(input,0,2,['stop','burst']).map(x=>[x.type,x.emitter,x.time]),[['burst','a',.25],['stop','b',.5],['stop','a',1]]);
 });
+test('event variations alternate by binding occurrence and reset deterministically',()=>{
+ const scene={bindings:[{id:'var',event:'birth',sound:'impact',cooldown:0,variation:{sounds:['metal','ice'],mode:'roundRobin',seed:7,pitchSpread:.1},priority:9}]};
+ const r=createAudioEventRouter(scene),hit=t=>r.ingest([{type:'birth',time:t}])[0];
+ const a=hit(0),b=hit(.1);assert.equal(a.sound,'metal');assert.equal(b.sound,'ice');assert.equal(a.priority,9);
+ r.reset();assert.deepEqual(hit(0),a);
+});

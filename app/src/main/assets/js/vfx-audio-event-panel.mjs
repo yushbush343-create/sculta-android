@@ -14,7 +14,7 @@ export function mountAudioEventPanel(root,{getAsset,setAsset}) {
  const panel=h('section',{className:'vfxe vfx-aw','aria-label':'Audio events and spatial controls'},status,body);
  let selected=null,closed=false,writing=false,last=null;
  const scene=()=>normalizeAudioScene(getAsset()?.audioEvents);
- const snapshot=()=>JSON.stringify([getAsset()?.id,getAsset()?.audioEvents,getAsset()?.emitters?.map(e=>[e.id,e.name]),getAsset()?.timeline?.tracks?.map(t=>[t.id,t.emitter,t.property])]);
+ const snapshot=()=>JSON.stringify([getAsset()?.id,getAsset()?.audioEvents,getAsset()?.emitters?.map(e=>[e.id,e.name]),getAsset()?.timeline?.tracks?.map(t=>[t.id,t.emitter,t.property]),getAsset()?.parameters,getAsset()?.audio?.mode]);
  const say=(message,bad=false)=>{status.textContent=message;status.classList.toggle('vfxe-bad-text',bad);};
  const guard=fn=>()=>{try{fn();}catch(e){draw();say(e.message,true);}};
  const button=(name,fn,extra={})=>h('button',{type:'button',textContent:name,onclick:guard(fn),...extra});
@@ -79,6 +79,11 @@ export function mountAudioEventPanel(root,{getAsset,setAsset}) {
     ...(b.event==='marker'?[select('Model marker',[['','Any marker'],...Array.from(new Set((asset.timeline?.markers??[]).map(m=>m.name))).map(n=>[n,n])],b.name??'',v=>set(b.id,'name',v||null))]:[]),
     number('Event gain',b.gain,0,1,v=>set(b.id,'gain',v),.01),
     number('Event pitch',b.pitch,.5,2,v=>set(b.id,'pitch',v),.01),
+    number('Event priority',b.priority??0,-100,100,v=>set(b.id,'priority',v),1),
+    select('Event variant selection',['roundRobin','random'],b.variation?.mode??'roundRobin',v=>change(b.id,x=>{x.variation={...x.variation,mode:v};},'Edit variant mode')),
+    (()=>{const inp=h('input',{type:'text','aria-label':'Event alternate sounds',value:(b.variation?.sounds??[]).join(', ')});inp.onchange=guard(()=>change(b.id,x=>{x.variation={...x.variation,sounds:[...new Set(inp.value.split(',').map(s=>s.trim()).filter(Boolean))]};},'Edit alternate sounds'));return line('Event alternate sounds',inp);})(),
+    number('Event pitch variation',b.variation?.pitchSpread??0,0,1,v=>change(b.id,x=>{x.variation={...x.variation,pitchSpread:v};},'Edit pitch variation'),.01),
+    number('Event gain variation',b.variation?.gainSpread??0,0,1,v=>change(b.id,x=>{x.variation={...x.variation,gainSpread:v};},'Edit gain variation'),.01),
     number('Event cooldown (s)',b.cooldown,0,60,v=>set(b.id,'cooldown',v),.01),
     number('Event minimum count',b.minCount,1,4096,v=>set(b.id,'minCount',v),1),
     ...(b.event==='impact'?[number('Event minimum impulse',b.minImpulse,0,1e6,v=>set(b.id,'minImpulse',v),.01),note('Rigid-body contact impulse events are not connected to the live physics engine yet. This binding is saved, but will not trigger from live rigid-body contacts.')]:[])
@@ -94,7 +99,29 @@ export function mountAudioEventPanel(root,{getAsset,setAsset}) {
    number('Reference distance',p.ref,.01,1e4,v=>spatial('ref',v)),
    number('Maximum distance',p.max,.02,1e5,v=>spatial('max',v)),
    number('Distance rolloff',p.rolloff,0,10,v=>spatial('rolloff',v),.01),
-   note('Doppler is not enabled in this panel: live source/listener velocities are not currently supplied.')));
+   checkbox('Follow moving emitter',p.follow!==false,v=>spatial('follow',v)),
+   checkbox('Doppler pitch',p.doppler,v=>spatial('doppler',v)),
+   checkbox('Model occlusion',p.occlusion===true,v=>spatial('occlusion',v)),
+   number('Environmental reverb',p.reverb??0,0,1,v=>spatial('reverb',v),.05),
+   number('Reverb zone radius',p.zoneRadius??5,.1,100,v=>spatial('zoneRadius',v),.1),
+   note('Moving sources and camera velocity update at 20 Hz. Model occlusion uses a limited ray budget and shared material-agnostic lowpass; reverb fades with distance.')));
+  const floatParams=(asset.parameters??[]).filter(p=>p.type==='float');
+  const reactive=fieldset('Audio-reactive VFX',note('Analyzes the independent authored sound document at 20 Hz. Never listens to particle-generated sounds or microphone. Use linked float graph parameters. Sources are not captured from speakers.'));
+  if(!asset.audio)reactive.append(note('Create a sound document in Sound design studio first.'));
+  const rwrite=(i,k,v)=>write(next=>{next.reactive[i][k]=v;},'Edit audio mapping');
+  const unused=floatParams.find(p=>!s.reactive.some(m=>m.parameter===p.id));
+  reactive.append(button('Add audio mapping',()=>write(next=>{next.reactive.push({parameter:unused.id,band:'rms',min:unused.min,max:unused.max,sensitivity:1});},'Add audio mapping'),{disabled:!unused||s.reactive.length>=16}));
+  for(const [i,m] of s.reactive.entries()){
+    const choices=matchingChoices('Choose parameter',floatParams.filter(p=>p.id===m.parameter||!s.reactive.some(x=>x.parameter===p.id)).map(p=>[p.id,p.name??p.id]),m.parameter).filter(([key])=>key);
+    reactive.append(fieldset('Mapping '+(i+1),
+      select('Reactive parameter '+(i+1),choices,m.parameter,v=>rwrite(i,'parameter',v)),
+      select('Reactive band '+(i+1),['rms','low','mid','high','onset'],m.band,v=>rwrite(i,'band',v)),
+      number('Reactive minimum '+(i+1),m.min,-1e6,1e6,v=>rwrite(i,'min',v)),
+      number('Reactive maximum '+(i+1),m.max,-1e6,1e6,v=>rwrite(i,'max',v)),
+      number('Reactive sensitivity '+(i+1),m.sensitivity,0,100,v=>rwrite(i,'sensitivity',v)),
+      button('Remove mapping '+(i+1),()=>write(next=>{next.reactive.splice(i,1);},'Remove audio mapping'))));
+  }
+  children.push(reactive);
   body.replaceChildren(...children);
   if(focus)[...body.querySelectorAll('[aria-label]')].find(e=>e.getAttribute('aria-label')===focus)?.focus({preventScroll:true});
  }

@@ -35,3 +35,28 @@ test('track solo and mute suppress routed samples, empty output and limits are d
  assert.throws(()=>renderAudioMixer(config,{a:src(.2),b:src(.4)},{sampleRate:rate,duration:11}));
  assert.ok(renderAudioMixer({tracks:[]},{},{sampleRate:rate,duration:.1}).samples.every(x=>x===0));
 });
+test('trim, repeat, duration and fades apply to clip segment before effects',()=>{
+ const wave=Float32Array.from({length:8000},(_,i)=>i<2000?.1:i<4000?.2:i<6000?.3:.4);
+ const config={tracks:[{id:'t',source:'x',trimStart:.25,trimEnd:.75,loop:true,duration:1.25,fadeIn:.1,fadeOut:.1,offset:.1}]};
+ const r=renderAudioMixer(config,{x:{samples:wave,sampleRate:rate}},{sampleRate:rate});
+ assert.equal(r.samples.length,1.35*rate);
+ near(r.samples[.1*rate],0);
+ near(r.samples[.25*rate],.2);near(r.samples[.45*rate],.3);
+ near(r.samples[.75*rate],.2);near(r.samples[.95*rate],.3);
+ near(r.samples.at(-1),0);
+ assert.throws(()=>normalizeAudioMixer({tracks:[{id:'t',source:'x',loop:true}]}));
+ assert.throws(()=>normalizeAudioMixer({tracks:[{id:'t',source:'x',trimStart:.4,trimEnd:.3}]}));
+ assert.throws(()=>renderAudioMixer({tracks:[{id:'t',source:'x',trimStart:1.1}]},{x:{samples:wave,sampleRate:rate}},{sampleRate:rate}));
+});
+test('master limiter runs after automated gain and remains a hard safety ceiling',()=>{
+ const config={tracks:[{id:'a',source:'a'}],master:{gainDb:18,automation:[{time:0,value:0},{time:1,value:6}],effects:[{type:'limiter',ceiling:-6}]}};
+ const r=renderAudioMixer(config,{a:src(.8)},{sampleRate:rate,duration:1});
+ assert.ok(r.meter.peak<=10**(-6/20)+1e-6,r.meter.peak);
+});
+test('post-fader send automation and insert headroom preserve source and routing',()=>{
+ const r=renderAudioMixer({tracks:[{id:'t',source:'a',bus:'dry'}],buses:[
+  {id:'dry',output:null,gainDb:-6.020599913,sends:[{bus:'wet',automation:[{time:0,value:0},{time:1,value:-6.020599913}]}]},
+  {id:'wet'}]},{a:src(.8)},{sampleRate:rate,duration:1});
+ near(r.samples[0],.4);near(r.samples.at(-1),.4*10**(-6.020599913*(rate-1)/rate/20));
+ assert.ok(r.busMeters.dry.peak<.401);
+});

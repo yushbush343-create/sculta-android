@@ -41,24 +41,45 @@ function tableFor(wave,harmonics,maxH){
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const rise=(p,t)=>p.attack>0&&t<p.attack?t/p.attack:p.decay>0&&t<p.attack+p.decay?1-(1-p.sustain)*(t-p.attack)/p.decay:p.sustain;
+// A reachable FM node can create harmonics well above its instantaneous
+// frequency. Render that graph at 4x and low-pass before decimation; ordinary
+// non-FM graphs keep the original one-sample-per-tick path and exact bytes.
+const FM_OVERSAMPLE=4, FM_RADIUS=63;
+function decimateFm(high,count,factor,ceiling){
+  const kernel=new Float64Array(2*FM_RADIUS+1),cutoff=.455/factor;
+  let sum=0;
+  for(let k=-FM_RADIUS;k<=FM_RADIUS;k++){
+    const sinc=k===0?2*cutoff:Math.sin(TAU*cutoff*k)/(Math.PI*k),window=.42+.5*Math.cos(Math.PI*k/FM_RADIUS)+.08*Math.cos(2*Math.PI*k/FM_RADIUS);
+    kernel[k+FM_RADIUS]=sinc*window;sum+=kernel[k+FM_RADIUS];
+  }
+  for(let i=0;i<kernel.length;i++)kernel[i]/=sum;
+  const out=new Float32Array(count);
+  for(let i=0;i<count;i++){
+    const at=i*factor,lo=Math.max(-FM_RADIUS,-at),hi=Math.min(FM_RADIUS,high.length-1-at);let v=0;
+    for(let k=lo;k<=hi;k++)v+=high[at+k]*kernel[k+FM_RADIUS];
+    out[i]=clamp(v,-ceiling,ceiling);
+  }
+  return out;
+}
 export function renderAudioGraph(source,{sampleRate=22050,duration=1,seed=1,headroom=false}={}){
   if(!Number.isInteger(sampleRate)||sampleRate<AUDIO_GRAPH_LIMITS.minRate||sampleRate>AUDIO_GRAPH_LIMITS.maxRate||!Number.isFinite(duration)||duration<=0||duration>AUDIO_GRAPH_LIMITS.duration||!Number.isInteger(seed)||seed<0||seed>0xffffffff)throw new RangeError('Invalid audio render settings.');
   const graph=normalizeAudioGraph(source),byId=new Map(graph.nodes.map(n=>[n.id,n])),incoming=new Map(graph.nodes.map(n=>[n.id,[]]));
   for(const e of graph.edges)incoming.get(e.to).push(e);
   const ordered=[],done=new Set();
   function visit(id){if(done.has(id))return;for(const k of incoming.get(id))visit(k.from);done.add(id);ordered.push(byId.get(id));}visit(graph.output);
-  const indices=new Map(ordered.map((n,i)=>[n.id,i])),values=new Float64Array(ordered.length),count=Math.max(1,Math.round(duration*sampleRate)),out=new Float32Array(count);
+  const indices=new Map(ordered.map((n,i)=>[n.id,i])),values=new Float64Array(ordered.length),count=Math.max(1,Math.round(duration*sampleRate));
+  const factor=ordered.some(n=>n.type==='fm')?FM_OVERSAMPLE:1,workRate=sampleRate*factor,workCount=count*factor,out=new Float32Array(workCount);
   const states=ordered.map(n=>{
     const p=n.params,freq=clamp(p.frequency??0,0,.45*sampleRate),harm=Math.max(1,Math.min(AUDIO_GRAPH_LIMITS.harmonics,Math.floor(.45*sampleRate/Math.max(1,freq))));
     let random=(seed^0x9e3779b9)>>>0;for(const c of n.id)random=Math.imul(random^c.charCodeAt(0),16777619)>>>0;if(!random)random=1;
     const end=Math.max(0,(count-1)/sampleRate-(p.release??0)),release=Math.min(p.release??0,(count-1)/sampleRate||(p.release??0));
-    return {type:n.type,p,freq,phase:p.phase??0,random,lo:0,coeff:1-Math.exp(-TAU*freq/sampleRate),inputs:incoming.get(n.id).filter(e=>e.input==='signal').map(e=>indices.get(e.from)),modulation:indices.get(incoming.get(n.id).find(e=>e.input==='modulation')?.from),table:n.type==='wavetable'||(['oscillator','lfo'].includes(n.type)&&p.wave!=='sine')?tableFor(p.wave,p.harmonics,harm):null,end,release,endGain:n.type==='envelope'?rise(p,end):0};
+    return {type:n.type,p,freq,phase:p.phase??0,random,lo:0,coeff:1-Math.exp(-TAU*freq/workRate),inputs:incoming.get(n.id).filter(e=>e.input==='signal').map(e=>indices.get(e.from)),modulation:indices.get(incoming.get(n.id).find(e=>e.input==='modulation')?.from),table:n.type==='wavetable'||(['oscillator','lfo'].includes(n.type)&&p.wave!=='sine')?tableFor(p.wave,p.harmonics,harm):null,end,release,endGain:n.type==='envelope'?rise(p,end):0};
   });
-  for(let i=0;i<count;i++){const t=i/sampleRate;for(let j=0;j<states.length;j++){const s=states[j],p=s.p,x=s.inputs.length?values[s.inputs[0]]:0;let y=0;
+  for(let i=0;i<workCount;i++){const t=i/workRate;for(let j=0;j<states.length;j++){const s=states[j],p=s.p,x=s.inputs.length?values[s.inputs[0]]:0;let y=0;
     switch(s.type){
       case 'oscillator':case 'wavetable':case 'fm':case 'lfo':{
         if(s.table){const k=s.phase*TABLE,a=k|0,u=k-a;y=s.table[a%TABLE]*(1-u)+s.table[(a+1)%TABLE]*u;}else y=Math.sin(TAU*s.phase);
-        const f=s.type==='fm'?clamp(s.freq+clamp(values[s.modulation]??0,-1,1)*p.depth,0,.45*sampleRate):s.freq;s.phase=(s.phase+f/sampleRate)%1;if(s.type==='lfo')y=clamp(p.offset+p.depth*y,-1,1);break;
+        const f=s.type==='fm'?clamp(s.freq+clamp(values[s.modulation]??0,-1,1)*p.depth,0,.45*workRate):s.freq;s.phase=(s.phase+f/workRate)%1;if(s.type==='lfo')y=clamp(p.offset+p.depth*y,-1,1);break;
       }
       case 'noise':s.random^=s.random<<13;s.random^=s.random>>>17;s.random^=s.random<<5;y=(s.random>>>0)/0x80000000-1;break;
       case 'gain':y=x*p.gain*(s.modulation==null?1:(1+clamp(values[s.modulation],-1,1))*.5);break;
@@ -67,6 +88,6 @@ export function renderAudioGraph(source,{sampleRate=22050,duration=1,seed=1,head
       case 'envelope':y=x*(t<s.end||!s.release?rise(p,t):s.endGain*Math.max(0,1-(t-s.end)/s.release));break;
     }
     values[j]=Number.isFinite(y)?y:0;
-  }out[i]=clamp(values.at(-1),headroom?-16:-1,headroom?16:1);}
-  return out;
+  }out[i]=clamp(values.at(-1),factor===1&&!headroom?-1:-16,factor===1&&!headroom?1:16);}
+  return factor===1?out:decimateFm(out,count,factor,headroom?16:1);
 }

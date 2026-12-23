@@ -408,6 +408,7 @@ export function mapToRoblox(input, { target = 'desktop', textures = {}, bakes: b
   triggers.sort((a, b) => a[0] - b[0]);
   // Audio is an explicit optional authored timeline. Keep the audio IDs as
   // placeholders until the owner uploads the included original WAVs.
+  if(asset.sfx?.some(c=>c.variation||c.priority!=null))lose('sfxVariation','lost','Preview round-robin, seeded variation and voice priority are not transferred; base cue sound is exported.');
   for (const cue of (asset.sfx ?? []).filter(c => c.enabled !== false).sort((a,b) => a.time - b.time)) {
     if (!sounds.some(x => x.key === cue.sound)) sounds.push({key: cue.sound, file: `Audio${String.fromCharCode(65 + sounds.length)}.wav`});
     sfx.push({...cue, time: Math.min(nominal - 1, tick(cue.time)) / 60});

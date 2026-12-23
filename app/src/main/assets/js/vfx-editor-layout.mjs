@@ -378,6 +378,12 @@ export function soundLayout(asset, id) {
     { kind: 'number', path: path('gain'), label: 'Gain', min: 0, max: 1 },
     { kind: 'number', path: path('pitch'), label: 'Pitch', min: .5, max: 2 },
     { kind: 'check', path: path('enabled'), label: 'Enabled' },
+    { kind: 'number', path: path('priority'), fallback:0, label:'Voice priority',min:-100,max:100 },
+    { kind: 'select', path:[...path('variation'),'mode'],fallback:'roundRobin', label:'Variant selection',options:[['roundRobin','Round robin'],['random','Seeded random']] },
+    { kind: 'text', path:[...path('variation'),'sounds'],label:'Alternatives (comma-separated sound IDs)',read:a=>(a.sfx[i].variation?.sounds??[]).join(', '),apply:(a,v)=>setIn(a,[...path('variation'),'sounds'],[...new Set(v.split(',').map(s=>s.trim()).filter(Boolean))]) },
+    { kind: 'number', path:[...path('variation'),'pitchSpread'],fallback:0,label:'Pitch variation',min:0,max:1 },
+    { kind: 'number', path:[...path('variation'),'gainSpread'],fallback:0,label:'Gain variation',min:0,max:1 },
+    { kind: 'number', path:[...path('variation'),'seed'],fallback:0,label:'Variation seed',min:0,max:4294967295,whole:true },
     { kind: 'note', label: 'Time is relative to the effect, in seconds. A gain of 0 is silent; pitch 1 is the original sound.' }
   ] }];
 }

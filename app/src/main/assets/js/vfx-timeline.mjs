@@ -120,7 +120,7 @@ export function sampleTrack(track, time) {
 // volumes (from createVolume) share this clock, so pause, scrub, reset and loop cover them too. The player does not
 // dispose them. onVolumeTick(volume, sim) hands their events on (dispatchVolumeEvents).
 // onSeekFrame(sim, time) runs 30 times per second over the last second of a scrub, so the renderer can rebuild trails.
-export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null, onSfx = null, onSfxStop = () => {}, onMarker = null } = {}) {
+export function createTimelinePlayer(asset, { createSimulation, simOptions = {}, events = [], volumes = [], onVolumeTick = () => {}, onSeekFrame = null, onSfx = null, onSfxStop = () => {}, onMarker = null, beforeStep = null, onRewind = () => {} } = {}) {
   const timeline = normalizeTimeline(asset.timeline, asset);
   const sounds = onSfx ? normalizeSfx(asset.sfx, asset.duration) : [];
   if (!Array.isArray(events) || events.length > TIMELINE_LIMITS.events) throw new RangeError('Too many events.');
@@ -139,7 +139,7 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
   // script: the events of the last replay(), while nothing else has moved the player.
   let frame = 0, carry = 0, playing = true, log = [], script = null;
   const live = () => { if (script) { script = null; log = log.filter(e => e.frame < frame); } };
-  const rewind = () => { sim.reset(); for (const v of volumes) v.reset(); frame = 0; };
+  const rewind = () => { onRewind(sim); sim.reset(); for (const v of volumes) v.reset(); frame = 0; };
 
   const send = name => {
     const hit = timeline.triggers.filter(t => t.event === name);
@@ -147,6 +147,7 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
     return hit.length;
   };
   const advance = (replay,liveStep=false) => {
+    beforeStep?.(sim,frame/RATE);
     const looped = asset.loop ? frame % length : Math.min(frame, length);
     for (const { t, target } of tracks) {
       write(target.def, t.path, sampleTrack(t, looped * DT));
@@ -197,7 +198,7 @@ export function createTimelinePlayer(asset, { createSimulation, simOptions = {},
       carry = 0;
       live();
       if (target < frame) log = log.filter(e => e.frame < target);
-      if (!tracks.length && !timed.length && !scheduled.size && !log.length && !gas.length) {
+      if (!beforeStep && !tracks.length && !timed.length && !scheduled.size && !log.length && !gas.length) {
         // The simulation has its own snapshots; only the last second is walked when trails want it.
         const near = onSeekFrame ? Math.max(0, target - RATE) : target;
         if (target < frame || near > frame) { sim.seek(near / RATE); frame = near; }
