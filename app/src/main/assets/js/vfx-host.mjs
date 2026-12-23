@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three/build/three.module.js';
 import { mountVfxEditor } from './vfx-editor.mjs';
 import { NODE_TYPES, validateGraph } from './vfx-graph.mjs';
+import { GRAPH_EXAMPLES } from './vfx-graph-examples.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
 import { createRuntime, effectBounds } from './vfx-runtime.mjs';
@@ -89,8 +90,12 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       setAsset: asset => store.set(asset, 'editor'),
       NODE_TYPES, validate: validateGraph,
       onPreview: asset => { preview = asset; start(); },
-      listPresets: () => VFX_PRESETS.map(p => ({ id: p.id, name: p.name })),
-      getPreset
+      listPresets: () => [...VFX_PRESETS, ...GRAPH_EXAMPLES].map(p => ({ id: p.id, name: p.name })),
+      getPreset: id => structuredClone(GRAPH_EXAMPLES.find(p => p.id === id)) ?? getPreset(id),
+      inspect(id) {
+        const e = runtime?.sim.emitters.find(x => x.def.id === id);
+        return e?.plan && e.pool.count ? e.plan.inspect(e.pool, 0, 1 / 60, runtime.sim.time) : null;
+      }
     });
     start();
   });

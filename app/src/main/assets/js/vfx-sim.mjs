@@ -113,7 +113,7 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     return e;
   });
   const byId = new Map(emitters.map(e => [e.def.id, e]));
-  const views = emitters.map(e => ({ def: e.def, pool: e.pool, get origin() { return [...e.world.t]; }, setTransform(position, rotation) {
+  const views = emitters.map(e => ({ def: e.def, pool: e.pool, get origin() { return [...e.world.t]; }, get plan() { return e.plan; }, setTransform(position, rotation) {
     const next = moved(e.local, position, rotation);
     if (same(next, e.local)) return;
     e.local = next; relocate([e]);
@@ -223,7 +223,11 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     }
     if (collide && def.collision.enabled) collide(pool, def, dt, e.collided);
     if (plan?.events?.length) {
-      for (const ev of plan.events) push({ ...ev, emitter: def.id });
+      for (const ev of plan.events) {
+        push({ ...ev, emitter: def.id });
+        // Heard by every emitter's Receive nodes on the next tick, whatever order emitters run in.
+        if (pending.length < EVENT_CAP) pending.push({ heard: ev.name }); else eventsDropped++;
+      }
       plan.events.length = 0;
     }
   }
@@ -232,7 +236,9 @@ export function createSimulation(input, { collide, interact, compile, maxSubstep
     pending = [];
     // Nobody has to drain: old events make room for this tick's.
     if (events.length > EVENT_CAP / 2) events.splice(0, events.length - EVENT_CAP / 2);
-    for (const l of linked) if (l.to.def.enabled) spawn(l.to, l.count, l.position, l.position);
+    for (const l of linked) {
+      if (l.heard) { for (const e of emitters) e.plan?.trigger?.(l.heard, time); } else if (l.to.def.enabled) spawn(l.to, l.count, l.position, l.position);
+    }
     // The first emitter varies by tick so a full shared budget is not always taken by the same one.
     const first = Math.imul(tick, 0x9E3779B1) >>> 16;
     active.forEach((_, k) => emit(active[(k + first) % active.length]));
