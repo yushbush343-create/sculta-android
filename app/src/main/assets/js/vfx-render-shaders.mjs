@@ -2,6 +2,7 @@
 // MATERIAL (the fragment then needs vec4 vfxMaterial(vec2 uv, float age01, float rand) in front of it).
 export const VERTEX = /* glsl */`
 uniform float uStretch;
+uniform float uPixel;
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec2 vLife;
@@ -24,12 +25,16 @@ void main() {
   float size = iPosSize.w, angle = iVelRot.w;
   #ifdef BILLBOARD
   vec4 p = viewMatrix * vec4(iPosSize.xyz, 1.0);
+  // Specks below two pixels would flicker between pixel centres: keep them that big and dim them instead.
+  float least = uPixel * (projectionMatrix[3][3] == 1.0 ? 1.0 : -p.z);
+  float tail = size * uStretch;
+  if (size < least) { vColor.a *= size / least; size = least; }
   vec2 up = vec2(-sin(angle), cos(angle));
   float along = size;
   if (uStretch > 0.0) {
     vec2 v = (viewMatrix * vec4(iVelRot.xyz, 0.0)).xy;
     float speed = length(v);
-    if (speed > 1e-4) { up = v / speed; along += size * speed * uStretch; }
+    if (speed > 1e-4) { up = v / speed; along += tail * speed; }
   }
   vec2 right = vec2(up.y, -up.x);
   p.xy += right * position.x * size + up * position.y * along;
@@ -104,13 +109,17 @@ void main() {
   light = uAmbient + uLightColor * wrap * wrap;
 #endif
   gl_FragColor = vec4(tex.rgb * vColor.rgb * (light + uEmissive * .15), 1.0); // full strength washed every hot colour out to white
+#if BLEND == 1
+  // Light fades before the tone curve; fading its output turns a hot colour, already white there, into grey.
+  gl_FragColor.rgb *= tex.a * fade;
+#endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   // All three modes share one blend state: src * 1 + dst * (1 - src.a).
 #if BLEND == 2
   gl_FragColor = vec4(gl_FragColor.rgb * fade, tex.a * fade);
 #elif BLEND == 1
-  gl_FragColor = vec4(gl_FragColor.rgb * tex.a * fade, 0.0);
+  gl_FragColor.a = 0.0;
 #else
   gl_FragColor = vec4(gl_FragColor.rgb * tex.a * fade, tex.a * fade);
 #endif

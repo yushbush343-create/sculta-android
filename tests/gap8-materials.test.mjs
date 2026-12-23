@@ -145,3 +145,8 @@ test('three.js textures get the right colour space and are released', () => {
   const sheets = { art: { width: 2, height: 1, cols: 2, rows: 1, colorSpace: 'srgb', rgba: new Uint8ClampedArray(8) } };
   assert.equal(createMaterialTextures(THREE, sheetMaterial, sheets).uniforms.vfxMap.value.colorSpace, 'srgb');
 });
+
+test('round sprites ask strips for their cross-section; tiling, moving and animated pictures run along the strip', () => {
+  class T { dispose() {} } const THREE = { DataTexture: T }, across = more => createMaterialTextures(THREE, { id: 'm', ...more }).across;
+  assert.deepEqual([across({}), across({ texture: { type: 'spark' } }), across({ texture: { type: 'smoke' } }), across({ uv: { scroll: [1, 0] } }), across(book)], [true, true, false, false, false]);
+});

@@ -32,7 +32,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     const r = def.render, single = r.mode === 'ribbon' || r.mode === 'beam', strip = single || r.mode === 'trail', capacity = pool.capacity;
     let geometry, buffer, points = 0, strips = 0;
     if (strip) {
-      points = single ? capacity + 1 : r.trailLength;
+      points = single ? capacity + (r.mode === 'beam' ? 3 : 0) : r.trailLength;
       strips = single ? 1 : Math.min(capacity, Math.floor(MAX_STRIP_POINTS / points));
       geometry = new THREE.BufferGeometry();
       buffer = new THREE.InterleavedBuffer(new Float32Array(strips * points * 2 * STRIP_STRIDE), STRIP_STRIDE);
@@ -55,12 +55,12 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     }
     buffer.setUsage(THREE.DynamicDrawUsage);
     const solid = r.mode === 'mesh', uniforms = { ...look?.uniforms };
-    for (const [name, value] of Object.entries({ uStretch: 0, uDepth: null, uResolution: [1, 1],
+    for (const [name, value] of Object.entries({ uStretch: 0, uPixel: 0, uDepth: null, uResolution: [1, 1],
       uNearFar: [.1, 1000], uOrtho: false, uSoft: 0, uEmissive: 0, uLightDir: light.direction, uLightColor: light.color, uAmbient: light.ambient })) uniforms[name] = { value };
     // The material's own blend mode may differ; the emitter decides, so the chunk must return that kind of colour.
     if (look) uniforms.vfxFlags = { value: [...look.uniforms.vfxFlags.value.slice(0, 3), r.blend === 'premultiplied' ? 1 : 0] };
     const material = new THREE.ShaderMaterial({
-      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }) },
+      defines: { [solid ? 'MESH' : strip ? 'STRIP' : 'BILLBOARD']: 1, BLEND: BLEND_MODES.indexOf(r.blend), ...(r.lit && { LIT: 1 }), ...(look && { MATERIAL: 1 }), ...(strip && look?.across && { VFX_ACROSS: 1 }) },
       uniforms, vertexShader: VERTEX, fragmentShader: look ? materials.glsl + FRAGMENT : FRAGMENT, transparent: true, depthTest: true,
       // Closed meshes need their own depth to look solid; everything else must not hide what is behind it.
       depthWrite: solid && r.blend === 'alpha', side: solid && r.mesh !== 'quad' ? THREE.FrontSide : THREE.DoubleSide, forceSinglePass: true,
@@ -72,7 +72,8 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     mesh.visible = false;
     root.add(mesh);
     return { mesh, geometry, material, buffer, strip, points, look, signature: signature(def, pool),
-      history: r.mode === 'trail' ? createTrailHistory(strips, points) : null };
+      // looks: size, colour, alpha, age, random of each trail as last drawn, for the time after its particle dies.
+      history: r.mode === 'trail' ? createTrailHistory(strips, points) : null, looks: r.mode === 'trail' ? new Float32Array(strips * 7) : null };
   }
 
   function release(entry) {
@@ -85,10 +86,10 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
   const rgb = [0, 0, 0];
 
   function draw(entry, emitter, camera, view, time) {
-    const { def, pool } = emitter, r = def.render, { mesh, geometry, buffer } = entry, s = scratch(Math.max(pool.capacity + 1, 64));
+    const { def, pool } = emitter, r = def.render, { mesh, geometry, buffer } = entry, s = scratch(Math.max(pool.capacity + 3, 64));
     mesh.visible = false;
-    const slots = entry.history?.update(pool, pool.count, time);
-    if (!pool.count) return;
+    const slots = entry.history?.update(pool, pool.count, time), ghosts = entry.history?.ghosts ?? [];
+    if (!pool.count && !ghosts.length) return;
     const m = view.matrix, x = pool.position, v = pool.velocity;
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     const grow = (px, py, pz, e) => {
@@ -102,7 +103,10 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     for (let i = 0; i < pool.count; i++) {
       const age = ageOf(i), p = i * 3, size = pool.size[i] * sampleCurve(def.over.size, age);
       const alpha = pool.color[i * 4 + 3] * sampleCurve(def.over.alpha, age);
-      if (!Number.isFinite(x[p] + x[p + 1] + x[p + 2] + size + alpha) || (!joined && (size <= 0 || alpha <= 0))) continue;
+      if (!Number.isFinite(x[p] + x[p + 1] + x[p + 2] + size + alpha) || (!joined && (size <= 0 || alpha <= 0))) {
+        if (slots?.[i] >= 0) entry.looks[slots[i] * 7 + 4] = 0;
+        continue;
+      }
       s.index[n] = i; s.size[n] = size; s.alpha[n] = alpha;
       s.depth[n] = -(m[2] * x[p] + m[6] * x[p + 1] + m[10] * x[p + 2] + m[14]);
       // .87 is half the diagonal of a unit cube.
@@ -110,7 +114,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       n++;
     }
     totals.particles += pool.count;
-    if (!n) return;
+    if (!n && !ghosts.length) return;
     const origin = emitter.origin ?? def.transform.position;
     if (r.mode === 'beam') grow(origin[0], origin[1], origin[2], 0);
 
@@ -137,6 +141,12 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       for (let j = 0; j < 3; j++) out[o + j] = pool.color[c + j] * rgb[j];
       out[o + 3] = s.alpha[k];
     };
+    // World size of two pixels at one metre; strips thinner than that are kept that wide and dimmed instead.
+    const pixel = resolution ? 4 / (camera.projectionMatrix.elements[5] * resolution[1]) : 0;
+    const thin = j => {
+      const p = j * 3, least = pixel * (camera.isOrthographicCamera ? 1 : -(m[2] * s.points[p] + m[6] * s.points[p + 1] + m[10] * s.points[p + 2] + m[14]));
+      if (s.width[j] < least) { s.color[j * 4 + 3] *= s.width[j] / least; s.width[j] = least; }
+    };
     if (!entry.strip) {
       const out = buffer.array;
       for (let q = 0, o = 0; q < n; q++, o += STRIDE) {
@@ -152,35 +162,61 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
     } else {
       let strips = 0, points = entry.points;
       if (slots) {
-        for (let q = 0; q < n; q++) {
-          const k = s.order[q], i = s.index[k];
-          if (slots[i] < 0) { totals.droppedTrails++; continue; }
-          const count = entry.history.read(slots[i], x, i, s.points);
-          if (count < 2) continue;
+        // look is an offset into entry.looks. Trails narrow to a point at the tail.
+        const trail = (count, look, fade) => {
+          const [size, red, green, blue, alpha, age, random] = entry.looks.subarray(look, look + 7);
+          if (count < 2 || !(alpha > 0)) return;
           for (let j = 0; j < count; j++) {
-            s.u[j] = j / (count - 1); s.age[j] = ageOf(i);
-            // Trails narrow to a point at the tail.
-            s.width[j] = s.size[k] * (1 - s.u[j]);
-            shade(k, s.color, j * 4);
-            grow(s.points[j * 3], s.points[j * 3 + 1], s.points[j * 3 + 2], s.size[k] / 2);
+            s.u[j] = j / (count - 1); s.age[j] = age; s.width[j] = size * (1 - s.u[j]);
+            s.color[j * 4] = red; s.color[j * 4 + 1] = green; s.color[j * 4 + 2] = blue; s.color[j * 4 + 3] = alpha * fade;
+            thin(j);
+            grow(s.points[j * 3], s.points[j * 3 + 1], s.points[j * 3 + 2], s.width[j] / 2);
           }
-          writeStrip(buffer.array, strips++, s.points, s.width, s.color, s.u, s.age, randomOf(pool.id[i]), count, points, view.eye);
+          writeStrip(buffer.array, strips++, s.points, s.width, s.color, s.u, s.age, random, count, points, view.eye);
+        };
+        for (const { slot, start } of ghosts) {
+          const count = entry.history.read(slot, entry.history.tips, slot, s.points);
+          trail(count, slot * 7, Math.min(1, (count - 1) / start));
+        }
+        for (let q = 0; q < n; q++) {
+          const k = s.order[q], i = s.index[k], look = slots[i] * 7;
+          if (look < 0) { totals.droppedTrails++; continue; }
+          entry.looks[look] = s.size[k]; shade(k, entry.looks, look + 1);
+          entry.looks[look + 5] = ageOf(i); entry.looks[look + 6] = randomOf(pool.id[i]);
+          trail(entry.history.read(slots[i], x, i, s.points), look, 1);
         }
         if (!strips || !visible()) return;
       } else {
         // One strip from the newest particle (u = 0) to the oldest (u = 1). A beam also starts at its emitter.
-        const extra = r.mode === 'beam' ? 1 : 0, count = Math.min(n + extra, points);
+        const extra = r.mode === 'beam' ? 1 : 0;
+        let count = n + extra;
         if (count < 2) return;
-        points = count; strips = 1;
+        strips = 1;
         for (let q = 0; q < count; q++) {
           const k = s.order[n - 1 - Math.max(0, q - extra)], i = s.index[k];
           s.points.set(q < extra ? origin : [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]], q * 3);
-          const u = s.u[q] = q / (count - 1);
-          // Beams narrow over the last tenth at both ends.
-          s.width[q] = s.size[k] * (extra && count > 2 ? Math.min(1, u * 10, (1 - u) * 10) : 1);
+          s.u[q] = q && s.u[q - 1] + Math.hypot(...[0, 1, 2].map(c => s.points[q * 3 + c] - s.points[q * 3 - 3 + c]));
+          s.width[q] = s.size[k];
           s.age[q] = ageOf(i);
           shade(k, s.color, q * 4);
         }
+        const length = s.u[count - 1] || 1;
+        if (extra && !s.u[count - 1]) return;
+        for (let q = 0; q < count; q++) s.u[q] /= length;
+        if (extra) {
+          // Beams narrow over the last tenth at both ends; the taper needs a point where it stops.
+          for (const at of [.1, .9]) {
+            const q = s.u.findIndex(u => u >= at), t = (at - s.u[q - 1]) / (s.u[q] - s.u[q - 1]);
+            for (const [a, size] of [[s.points, 3], [s.color, 4], [s.width, 1], [s.age, 1], [s.u, 1]]) {
+              a.copyWithin((q + 1) * size, q * size, count * size);
+              for (let c = q * size; c < (q + 1) * size; c++) a[c] = a[c - size] + (a[c + size] - a[c - size]) * t;
+            }
+            count++;
+          }
+          for (let q = 0; q < count; q++) s.width[q] *= Math.min(1, s.u[q] * 10, (1 - s.u[q]) * 10);
+        }
+        for (let q = 0; q < count; q++) thin(q);
+        points = count;
         writeStrip(buffer.array, 0, s.points, s.width, s.color, s.u, s.age, 0, count, count, view.eye);
       }
       geometry.setDrawRange(0, strips * (points - 1) * 6);
@@ -188,7 +224,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
       totals.triangles += strips * (points - 1) * 2;
     }
     const u = entry.material.uniforms, soft = resolution && depthTexture ? r.soft : 0;
-    u.uStretch.value = r.stretch; u.uEmissive.value = r.emissive;
+    u.uStretch.value = r.stretch; u.uPixel.value = pixel; u.uEmissive.value = r.emissive;
     u.uDepth.value = soft ? depthTexture : null; u.uSoft.value = soft; u.uResolution.value = resolution ?? [1, 1];
     u.uNearFar.value = [camera.near, camera.far]; u.uOrtho.value = camera.isOrthographicCamera === true;
     u.uLightDir.value = light.direction; u.uLightColor.value = light.color; u.uAmbient.value = light.ambient;

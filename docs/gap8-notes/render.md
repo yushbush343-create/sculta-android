@@ -1,17 +1,27 @@
 # Rendering (G8.10, G8.16, G8.17, G8.19)
 
-Files: `vfx-render.mjs`, `vfx-render-geometry.mjs`, `vfx-render-shaders.mjs`, `tests/gap8-render.test.mjs`.
-Test command: `node --test tests/gap8-render.test.mjs`. First run, before any implementation: 0 pass, 1 file failed (`ERR_MODULE_NOT_FOUND vfx-render.mjs`).
-Final run: 17 tests, 17 pass, 0 fail, against a small fake THREE.
+Files: `vfx-render.mjs`, `vfx-render-geometry.mjs`, `vfx-render-shaders.mjs`, `tests/gap8-render.test.mjs`, `tests/gap8-render-browser.mjs`.
 
-No shader has been compiled and nothing has been looked at: no browser, GPU or phone was available. Each phase is therefore IN PROGRESS, not VERIFIED.
+- `node --test tests/gap8-render.test.mjs`: round 2 tests written first (17 pass, 4 fail), now 21 pass, 0 fail.
+- `PLAYWRIGHT=<playwright> CHROMIUM=<chrome> node tests/gap8-render-browser.mjs [folder]`: 25 checks with the real shaders and three.js r180 in headless Chromium,
+  software WebGL2 (SwiftShader), reading pixels back. First run: 6 failed (two real faults: beams collapsing to their taper, and the lifetime table; the other four were mistakes in the checks). Now all pass, no shader warnings.
+  With `PRESETS=electric-arcs:.55,rain:2 TAG=x-` it saves pictures of presets instead.
 
-| Phase | Status | Checked in Node | Not checked |
-| --- | --- | --- | --- |
-| G8.10 instancing, billboards, meshes, reuse, culling | IN PROGRESS | one draw per emitter, same buffers across frames, partial uploads, off-screen emitters skipped, no leaked resources | shader compile, picture, GPU time |
-| G8.16 depth occlusion, soft particles | IN PROGRESS | uniforms, depth pass filtering and restore after an error | occlusion and fade on screen, depth precision |
-| G8.17 blending, sorting, emissive, lighting | IN PROGRESS | order, stability, blend factors, defines, uniforms | colours on screen |
-| G8.19 trails, ribbons, beams | IN PROGRESS | camera facing, taper, UVs, bounded history, id swaps, seek | picture |
+| Phase | Status | Evidence in software WebGL2 |
+| --- | --- | --- |
+| G8.10 instancing, billboards, meshes, reuse, culling | COMPLETE | one draw call per emitter for all five shapes; none off-screen; culling agrees with an unculled draw over 81 camera turns; no GPU objects made per frame or left after disposal; no readback; two-pixel floor keeps specks steady |
+| G8.16 depth occlusion, soft particles | IN PROGRESS | all five modes hidden exactly behind a box from 24 cameras; fade within 2% of the formula at 0.1 to 0.6 m, perspective, orthographic and near 0.001 / far 10000; slanted wall from three angles; four presets through the real runtime. Remaining: volumes get no scene depth until the wiring below is done |
+| G8.17 blending, sorting, emissive, lighting | COMPLETE | alpha, additive and premultiplied levels match the formulas within 2/255; order right from both sides within and between emitters; emissive and lit spheres measured |
+| G8.19 trails, ribbons, beams | COMPLETE | same width from 8 sides; taper; unbroken line with round sprites; fades to nothing after death; bounded history |
+
+COMPLETE covers the gates in the phase text. Phone speed and Mali shader compile are gates of G8.28 and G8.30 and are NOT checked: on the phone, open each preset, look for a status-line error, and note frame time.
+
+## Round 2 changes
+- Arcs and sparks were grey because additive light was faded after the tone curve: a hot colour was already white, and white times a small alpha is grey. It now fades before the curve.
+- On strips, `glow` and `spark` pictures were stretched along the whole strip, so only the middle was bright. The material now reports `across`, and the strip is drawn as a line (`VFX_ACROSS`).
+- Trails keep shrinking and fading after their particle dies, using its last look. A new particle takes the slot first when none is free. Trails already invisible at death do not come back.
+- Beams get two extra points so they taper over the last tenth only. Ribbon and beam `u` follows length, not point number.
+- Anything thinner than two pixels is drawn two pixels wide and dimmed by the same factor.
 
 One-off scratch check (not in the repo): with a local copy of the real three.js r180 and the sim and materials branches, all five modes built and synced for
 120 steps, attributes were finite, and the frustum test agreed with `THREE.Frustum` on 20,000 random spheres. Median `sync()` time for 10,000 sorted
@@ -37,10 +47,22 @@ particles on this desktop Xeon, CPU side only: billboard 2.2 ms, ribbon 2.2 ms, 
   time and cleared on a rewind or a gap over 1 s; a trail first seen mid-life starts with a straight tail from its velocity.
 - Additive emitters skip sorting. Sorting is within an emitter; whole emitters are ordered by the centre of their bounds, so interpenetrating ones can be wrong.
 
+## Wiring for the lead (`vfx-runtime.mjs`, `frame`)
+```js
+if (draw.stats().needsDepth || volumes.length) {
+  depth ??= createSceneDepth({ THREE, renderer, width, height });
+  draw.setDepthTexture(depth.texture);
+  volumeDraw?.setDepthTexture(depth.texture);
+  depth.render(scene, camera, [draw.root]);
+}
+```
+Tried in a scratch copy: ground fog and dense smoke draw without shader errors and are hidden by a wall in front. A volume cut halfway by an object was not measured. Volumes are see-through, so the depth pass already leaves them out.
+
 ## Missing
-- Trails vanish with their particle instead of fading out. `stretch` applies to billboards only. No shadows, no scene lights (use `setLight`).
-- Screen distortion is not provided, so materials fall back to bending their own picture.
+- `stretch` applies to billboards only. No shadows, no scene lights (use `setLight`).
 - Positions are not interpolated between simulation steps.
+- Cut-out materials (`alphaTest`) count as solid in the depth pass, so soft particles fade at their full card.
+- For the preset owner: rain and snow are still faint (alpha blending of a thin, dim sprite), and the main arc is a straight line, because all its particles start at the far end; spread them along the path in birth order for a jagged bolt.
 
 ## Reuse
 `sampleCurve` and `sampleGradient` from the contract, and the material chunk from `vfx-materials.mjs` through injection. The radix sort, camera-facing strips,
