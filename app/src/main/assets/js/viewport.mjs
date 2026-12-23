@@ -54,6 +54,7 @@ import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, compileAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
 import { createRig, createVerticalRig, buildVerticalSkinInfluences, normalizeSkinWeights, validateRigAnimationTracks, sampleRigPose, matchesOriginalRig } from './rigging-core.mjs';
+import {createPlaybackWatch} from './animation-lod.mjs';
 import { exportAsciiFbx } from './fbx-export-core.mjs';
 import { beginSculptStroke, applySculptBrushSample, commitSculptStroke, cancelSculptStroke, applySculptHistoryEntry, applySculptMaskSample, commitSculptMaskStroke, applySculptMaskHistory, resolveSculptBrushPreset, resolveSculptBrushRadius, shouldApplySculptDab, clampSculptCameraDistance } from './sculpt-core.mjs';
 
@@ -1847,6 +1848,10 @@ export class ScultaViewport {
     }
     this.frames++;
     const state=preview(p,window.devicePixelRatio,navigating,this.cost.triangles,this.cost.texture);
+    // Playback that keeps running late gets the same lower resolution as navigating, if the profile adapts.
+    this.playbackWatch??=createPlaybackWatch();
+    if(this.playbackWatch(now,this.animationPlaying||this.cinematicPlaying,p.fps))
+      state.ratio=preview(p,window.devicePixelRatio,true,this.cost.triangles,this.cost.texture).ratio;
     const changed=state.ratio!==this.renderer.getPixelRatio();
     if(changed) this.renderer.setPixelRatio(state.ratio);
     this.renderer.shadowMap.enabled=state.shadows && this.studio.options.shadows;
