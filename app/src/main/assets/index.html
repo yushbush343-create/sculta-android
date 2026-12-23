@@ -1248,6 +1248,13 @@
               </details>
               <button id="acting-audio">Load WAV guide</button>
               <button id="acting-bake">New clip from volume</button>
+              <details>
+                <summary>Import Rhubarb mouth cues</summary>
+                <p>Up to 30 seconds, 256 KiB. Creates a linear clip with approximate speech shapes. Load the matching WAV first for playback.</p>
+                <label>Choose cue JSON <input type="file" accept=".json,application/json" id="acting-cues"></label>
+                <label>Or paste cue JSON <textarea id="acting-cue-text" maxlength="262144"></textarea></label>
+                <button id="acting-paste">Create clip from pasted cues</button>
+              </details>
               <button id="acting-clear">Detach audio</button>
               <p id="acting-guide" role="status">Optional · PCM WAV up to 30 seconds and 6 MiB. Volume drives AA. Audio stays in this session.</p>
             </div>
@@ -1290,6 +1297,7 @@
             <output id="animation-time-readout">0.00s / 0.00s</output>
           </div>
           <div id="animation-keyframe-count" class="animation-keyframe-count">0 KEYFRAMES ON SELECTED OBJECT</div>
+          <details id="clip-graph"><summary>Animation graph</summary></details>
           <details id="motion-panel">
             <summary>Dope sheet &amp; curves</summary>
             <label>Track <select id="motion-track"></select></label>

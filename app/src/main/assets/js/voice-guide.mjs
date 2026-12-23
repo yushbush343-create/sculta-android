@@ -1,3 +1,4 @@
+import {bakeMouthCues,MAX_CUE_BYTES} from './mouth-cues.mjs';
 import {base64ToBytes} from './core.mjs';
 import {readVoice,envelope,correct} from './performance-face.mjs';
 import {sample,active,faces} from './morph.mjs';
@@ -31,6 +32,36 @@ export function syncVoice(view){
 }
 
 export function bindVoice(getView,changed){
+  let request=0;
+  async function importCues(file){
+    const token=++request;
+    try{
+      const view=getView(),mesh=view?.selectedObject,data=faces.get(mesh),base=active(mesh);
+      if(!data?.performance||!base) throw Error('Select a fitted face first.');
+      if(file&&file.size>MAX_CUE_BYTES) throw Error('Choose cue JSON up to 256 KiB.');
+      const text=file?await file.text():el('cue-text').value;
+      if(token!==request) return;
+      if(view!==getView()||mesh!==view.selectedObject||data!==faces.get(mesh)||base!==active(mesh))
+        throw Error('Face or clip changed. Choose the cues again.');
+      if(data.clips.length>=16) throw Error('Clip limit reached.');
+      const clip=bakeMouthCues(text,base,data.performance.start,mesh.morphTargetInfluences);
+      let n=1;
+      while(data.clips.some(c=>c.name==='Cues '+n)) n++;
+      clip.name='Cues '+n;
+      view.stopAnimation();
+      data.active=data.clips.push(clip)-1;
+      if(voice?.mesh===mesh&&voice.root===view.modelRoot) voice.clip=clip;
+      view.seekAnimation(0);
+      changed(view,mesh);
+      message(clip.name+' · '+clip.keyframes.length+' editable keys. Reattach audio after reopening.');
+    }catch(error){if(token===request) message(error.message);}
+  }
+  el('cues').onchange=event=>{
+    const file=event.target.files?.[0];
+    event.target.value='';
+    if(file) return importCues(file);
+  };
+  el('paste').onclick=()=>importCues();
   el('clear').onclick=clear;
   el('audio').onclick=()=>{
     try{

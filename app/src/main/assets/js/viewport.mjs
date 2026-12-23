@@ -339,6 +339,7 @@ export class ScultaViewport {
     this.sculptUndoHistory = [];
     this.sculptRedoHistory = [];
     this.modelRoot = null;
+    this.graphDraft = null;
     this.stripDraft = null;
     this.importedClips = [];
     this.importedClip = 0;
@@ -1934,7 +1935,7 @@ export class ScultaViewport {
     const candidate = Object.assign(Object.create(ScultaViewport.prototype), {
       modelRoot: gltf.scene, modifierSequence: this.modifierSequence,
       topologyByObject: new Map(), baseMeshesByObject: new Map(), modifierStacks: new Map(),
-      riggedMeshes: new Map(), animationTracks: new Map(),
+      riggedMeshes: new Map(), animationTracks: new Map(), objectSamplers: new WeakMap(),
       importedAction: null, importedMixer: null, importedClip: 0
     });
     let selection;
@@ -2105,6 +2106,7 @@ export class ScultaViewport {
     const draftCount=animation?.stripDraft?.items.length??0;
     if(draftCount>gltf.animations.length) throw Error('A project strip source is missing.');
     const clipCount=gltf.animations.length-draftCount;
+    this.graphDraft=animation?.graphDraft??null;
     this.stripDraft=restoreStripDraft(THREE,animation?.stripDraft,gltf.animations.slice(clipCount));
     this.importedClips = gltf.animations.slice(0,clipCount);
     if (this.importedClips.length) {
@@ -2173,6 +2175,7 @@ export class ScultaViewport {
     this.pendingLoad = null;
     this.importedMixer?.stopAllAction();
     this.importedMixer = this.importedAction = null;
+    this.graphDraft = null;
     this.stripDraft = null;
     this.importedClips = [];
     this.importedClip = 0;

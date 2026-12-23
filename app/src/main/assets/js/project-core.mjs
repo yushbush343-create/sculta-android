@@ -1,3 +1,4 @@
+import {graphDraft} from './graph-draft.mjs';
 import {recipe} from './effects-core.mjs';
 import {createCustomBrush} from './custom-sculpt-brush.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
@@ -139,6 +140,7 @@ export function createProject(input, options = {}) {
     animationTracks: validateAnimationTracks(input.animationTracks),
     ...workspace(input.workspace),
     importedClip: clipIndex(input.importedClip),
+    ...graphDraft(input.graphDraft),
     ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
     ...(input.sculptBrush==null?{}:{sculptBrush:projectBrush(input.sculptBrush)}),
     animationTime: validateAnimationTime(input.animationTime),
@@ -155,10 +157,12 @@ export function updateProject(project, changes, options = {}) {
   }
   const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
+  const graph = graphDraft(Object.hasOwn(changes,'graphDraft')?changes.graphDraft:current.graphDraft);
+  delete current.graphDraft;
   delete current.stripDraft;
   delete current.sculptBrush;
   return {
-    ...current,
+    ...current, ...graph,
     ...(stripDraft ? {stripDraft} : {}),
     ...(sculptBrush?{sculptBrush}:{}),
     ...workspace(changes.workspace),
@@ -208,6 +212,7 @@ export function parseProject(source) {
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     ...workspace(value.workspace),
     importedClip: clipIndex(value.importedClip),
+    ...graphDraft(value.graphDraft),
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
     ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),

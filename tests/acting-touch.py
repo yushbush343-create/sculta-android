@@ -98,3 +98,21 @@ with sync_playwright() as p:
     page.tap('#acting-fit')
     assert 'Fitted ten' in page.inner_text('#acting-status'),page.inner_text('#acting-status')
     assert page.locator('#face-target option').count()==10 and not errors
+    page.get_by_text('Import Rhubarb mouth cues',exact=True).tap()
+    page.fill('#acting-cue-text',json.dumps({'mouthCues':[
+      {'start':0,'end':.2,'value':'A'},{'start':.2,'end':.5,'value':'D'},
+      {'start':.5,'end':.8,'value':'X'}]}))
+    page.tap('#acting-paste')
+    assert 'Cues 1' in page.inner_text('#acting-guide'),page.inner_text('#acting-guide')
+    def check_cues():
+        for time,aa,mbp in [(.1,0,100),(.35,100,0),(.65,0,0)]:
+            page.fill('#animation-time',str(time))
+            assert int(page.input_value('#acting-weight-5'))==aa
+            assert int(page.input_value('#acting-weight-8'))==mbp
+    check_cues()
+    saved=export('scultaproject')
+    page.evaluate("b=>window.onNativeImport('speech.scultaproject','',b)",saved)
+    scene.last.tap()
+    check_cues()
+    assert not errors,errors
+    print('PASS mouth closure, open vowel, silence and project restore')

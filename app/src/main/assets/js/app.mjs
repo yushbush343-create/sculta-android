@@ -8,6 +8,7 @@ import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-prev
 import {binaryFbx} from './binary-fbx.mjs';
 import {restoreStudio,renderOutput} from './render.mjs';
 import {bindWardrobe,syncWardrobe} from "./wardrobe-editor.mjs";
+import {bindClipGraph} from './clip-graph-editor.mjs';
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
 import {drawOutliner,organization} from './outliner.mjs';
@@ -447,6 +448,7 @@ el('imported-clip').onchange = event => {
 
 function updateAnimationPanel(state = viewport?.describeAnimation()) {
   refreshMotion();
+  el('clip-graph')?.refreshGraph?.();
   syncFace(viewport);
   if (!state || !el('animation-time')) return;
   const picker = el('imported-clip');
@@ -695,6 +697,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
       effects:effectsFor(viewport.modelRoot), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
+    graphDraft: scene ? viewport.graphDraft : null,
     stripDraft: draft?.metadata,
     sculptBrush,
     animationTime: scene ? animation.currentTime : 0,
@@ -1056,6 +1059,13 @@ window.onNativeImport = async (name, mime, encoded) => {
     if (pendingReset) await pendingReset;
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
+    if(ext==='bvh'){
+      if(encoded.length>12*1024*1024) throw Error('BVH exceeds 9 MiB.');
+      const {importBVH}=await import('./import-bvh.mjs');
+      const bytes=await importBVH(base64ToBytes(encoded));
+      if(bytes) return window.onNativeImport(safeName.slice(0,-4)+'-motion.glb','model/gltf-binary',bytesToBase64(bytes));
+      return;
+    }
     if(ext==='scultabrush'){
       if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
       importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
@@ -1073,7 +1083,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       notify(`Opened script ${safeName}. Tap Build to run it.`);
       return;
     }
-    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .sculta, .scultabrush, .txt, .glb, .obj, and .stl.');
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .sculta, .scultabrush, .txt, .bvh, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
@@ -2094,6 +2104,7 @@ bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMonster(createBase);
 bindGarments(()=>viewport,scheduleCheckpoint);
 bindMotion(()=>viewport,scheduleCheckpoint);
+bindClipGraph(()=>viewport,scheduleCheckpoint);
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{

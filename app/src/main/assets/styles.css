@@ -826,3 +826,16 @@ body.focus-view { overflow:hidden; }
 #gap5-rig-panel :focus-visible { outline: 3px solid #72e4bd; }
 #gap5-rig-panel [role="status"] { font-size: .85rem; color: #b7ded2; overflow-wrap: anywhere; }
 
+
+#clip-graph { margin-block:10px; min-width:0; }
+#clip-graph summary { padding:12px 0; color:var(--accent); }
+#clip-graph :is(button,input,select) { min-height:44px; min-width:0; max-width:100%; }
+#clip-graph output,.graph-help { display:block; font-size:12px; margin-block:8px; overflow-wrap:anywhere; }
+.graph-actions,.graph-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-block:8px; }
+.graph-fields label { display:grid; gap:4px; font-size:12px; min-width:0; }
+.graph-scroll { overflow:auto; max-height:270px; background:radial-gradient(#344749 1px,transparent 1px) 0 0/16px 16px #0d1518; }
+.graph-stage { position:relative; }
+.graph-stage svg { position:absolute; width:100%; height:100%; fill:none; stroke-width:2; pointer-events:none; }
+.graph-stage button { position:absolute; width:120px; height:60px; transform-origin:top left; touch-action:none; overflow:hidden; overflow-wrap:anywhere; }
+.graph-stage button[aria-pressed=true] { border:2px solid #63dcbc; color:#63dcbc; }
+#clip-graph canvas { display:block; width:100%; background:#10191c; }
