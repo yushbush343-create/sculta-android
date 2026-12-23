@@ -73,9 +73,10 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   }
   // keep: carry the play position over, for an edit or a quality change.
   function start(keep = false) {
-    const old = keep && runtime ? { time: runtime.player.time, playing: runtime.player.playing } : null;
-    stop();
     const view = getViewport(), asset = preview ?? store.asset;
+    // A different effect starts from the beginning, or a one-shot would open already finished.
+    const old = keep && runtime && asset && frameKey(asset) === frameKey(runtime.asset) ? { time: runtime.player.time, playing: runtime.player.playing } : null;
+    stop();
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
