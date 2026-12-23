@@ -359,7 +359,18 @@ export function bindClipGraph(getView,save){
     const row=document.createElement('div');row.className='graph-fields';list.append(row);
     for(const [name,value] of Object.entries(draft.parameters??{})){
       control(row,name,'param-'+name,value,(next,node,v)=>{next.parameters[name]=v;});
-      button(row,'Remove '+name,'param-remove',()=>edit(next=>{delete next.parameters[name];}));
+      button(row,'Remove '+name,'param-remove',()=>edit(next=>{delete next.parameters[name];delete next.curves?.[name];}));
+      control(row,name+' over time (seconds:value, …)','curve-'+name,
+        (draft.curves?.[name]??[]).map(k=>k.time+':'+k.value).join(', '),(next,node,v)=>{
+        const keys=v.split(',').filter(s=>s.trim()).map(s=>{
+          const [time,value,extra]=s.split(':').map(p=>p.trim()===''?NaN:Number(p));
+          if(!(time>=0)||!Number.isFinite(value)||extra!==undefined)throw Error('Write keys as seconds:value, for example 0:0, 2:1.');
+          return {time,value};
+        }).sort((a,b)=>a.time-b.time);
+        if(keys.some((k,i)=>i&&k.time===keys[i-1].time))throw Error('Each key needs its own time.');
+        next.curves={...next.curves,[name]:keys};
+        if(!keys.length)delete next.curves[name];
+      });
     }
     const name=document.createElement('input');name.maxLength=24;name.dataset.field='new-param';
     name.setAttribute('aria-label','New parameter name');name.placeholder='Parameter name';row.append(name);

@@ -21,3 +21,11 @@
 - `node --test tests/graph-gaps.test.mjs` (tolerance 1e-5, set before implementation)
 - `python3 tests/gap6-graph-touch.py`
 - `python3 tests/gap6-graph-gaps-touch.py`
+
+## Round 2
+
+### G6.06 closed on desktop
+- Graph parameters can carry keys (`curves`, "seconds:value" in Graph parameters): linear between keys, held outside. They drive 1D/2D blend spaces and blend/additive weights within one bake. Phase sync integrates the changing cycle length. State machines and transition times refuse a curved parameter.
+- Blend and additive rotations keep the arc chosen on the first frame instead of re-picking the shortest one each frame, and output quaternions stay in one hemisphere.
+- Limit: inputs that wind a full 360° apart can still jump.
+- Evidence: `node --test tests/gap6-graph-time.test.mjs` (1e-5; 1e-4 for integrated phase; 3° per frame for flips, all set before the code; all five failed first), `python3 tests/gap6-graph-round2-touch.py`.

@@ -40,6 +40,10 @@ export function graphDraft(data) {
   const parameters = data.parameters ?? {};
   if (typeof parameters !== 'object' || Array.isArray(parameters) || Object.keys(parameters).length > 16 ||
       !Object.values(parameters).every(Number.isFinite)) bad();
+  const curves = data.curves ?? {};
+  if (typeof curves !== 'object' || Array.isArray(curves) || !Object.entries(curves).every(([name,keys]) =>
+      Object.hasOwn(parameters,name) && list(keys,64) && keys.length && keys.every((k,i) =>
+        k && Number.isFinite(k.time) && k.time >= 0 && Number.isFinite(k.value) && (!i || k.time > keys[i-1].time)))) bad();
   const ids = new Set();
   for (const node of data.nodes) {
     if (!node || typeof node.id !== 'string' || !/^[a-z]\d*$/.test(node.id) || ids.has(node.id) ||

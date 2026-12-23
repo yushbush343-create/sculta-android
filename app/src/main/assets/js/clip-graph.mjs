@@ -26,7 +26,7 @@ function compatible(a,b,mask) {
 // Compile each node once. Slots hold just the current pose, plus the first
 // sampled pose for additive references. Consumers never write to input slots.
 export function bakeGraph(graph,clips) {
-  const {nodes,output,duration,fps=30,name='Graph',parameters={}}=graph;
+  const {nodes,output,duration,fps=30,name='Graph',parameters={},curves={}}=graph;
   check(Array.isArray(nodes) && nodes.length<=64 && Array.isArray(clips),'Invalid graph or node limit exceeded');
   check(validName(name) && Number.isFinite(duration) && duration>0 && duration<=3600 &&
     Number.isInteger(fps) && fps>=1 && fps<=120,'Invalid graph name, duration or FPS');
@@ -35,10 +35,30 @@ export function bakeGraph(graph,clips) {
   check(parameters && typeof parameters==='object' && !Array.isArray(parameters) &&
     Object.keys(parameters).length<=64 && Object.entries(parameters).every(([k,v])=>validName(k)&&Number.isFinite(v)),
     'Invalid graph parameters');
+  check(curves && typeof curves==='object' && !Array.isArray(curves) && Object.keys(curves).length<=64,'Invalid curves');
+  for (const [key,keys] of Object.entries(curves))
+    check(Object.hasOwn(parameters,key) && Array.isArray(keys) && keys.length>0 && keys.length<=64 &&
+      keys.every((k,i)=>Number.isFinite(k?.time) && k.time>=0 && Number.isFinite(k.value) && (!i || k.time>keys[i-1].time)),
+      'Invalid curve '+key);
   function param(value) {
+    check(!Object.hasOwn(curves,value),value+' changes over time and cannot be used here');
     if (typeof value==='string' && Object.hasOwn(parameters,value)) value=parameters[value];
     check(Number.isFinite(value),'Missing or invalid parameter');
     return value;
+  }
+  // A blend input is fixed, or follows its curve: linear between keys, held outside them.
+  function signal(value) {
+    if (!Object.hasOwn(curves,value)) {
+      const v=param(value);
+      return {fixed:v,values:[v],at:()=>v};
+    }
+    const keys=curves[value];
+    return {values:keys.map(k=>k.value),at:t=>{
+      const i=keys.findIndex(k=>k.time>t);
+      if (i<=0) return keys.at(i).value;
+      const a=keys[i-1],b=keys[i];
+      return a.value+(b.value-a.value)*(t-a.time)/(b.time-a.time);
+    }};
   }
 
   const definitions=new Map(),compiled=new Map(),active=new Set(),steps=[];
@@ -96,16 +116,25 @@ export function bakeGraph(graph,clips) {
       pose.set(name,{type,width,value});
       let reference;
       if (type==='quaternion') {
-        const q=new T.Quaternion(),delta=new T.Quaternion(),scaled=new T.Quaternion();
+        const q=new T.Quaternion(),delta=new T.Quaternion(),previous=new T.Quaternion(),last=new T.Quaternion();
+        let started=false;
         steps.push(t=>{
           q.fromArray(left.value).normalize();
           delta.fromArray(right.value).normalize();
           if (additive) {
             reference ??= delta.clone().invert();
             delta.premultiply(reference);
-            q.multiply(scaled.identity().slerp(delta,weight(t)));
-          } else q.slerp(delta,weight(t));
-          q.normalize().toArray(value);
+          } else delta.premultiply(last.copy(q).invert());
+          // Shortest arc on the first frame, then stay on that side so it cannot flip at 180 degrees.
+          // shortcut: inputs that wind a full turn apart can still jump; needs per-channel unwinding.
+          if (started ? delta.dot(previous)<0 : delta.w<0) delta.set(-delta.x,-delta.y,-delta.z,-delta.w);
+          previous.copy(delta);
+          const sine=Math.hypot(delta.x,delta.y,delta.z), half=weight(t)*Math.atan2(sine,delta.w);
+          const k=sine>1e-9 ? Math.sin(half)/sine : 0;
+          q.multiply(delta.set(delta.x*k,delta.y*k,delta.z*k,Math.cos(half))).normalize();
+          if (started && q.x*value[0]+q.y*value[1]+q.z*value[2]+q.w*value[3]<0) q.set(-q.x,-q.y,-q.z,-q.w);
+          q.toArray(value);
+          started=true;
         });
       } else {
         steps.push(t=>{
@@ -120,10 +149,11 @@ export function bakeGraph(graph,clips) {
   }
 
   function space(n) {
-    const [x,u]=interval(n.xs,param(n.x));
     const flat=n.ys===undefined;
     check(!flat || n.y===undefined,'Missing vertical axis');
-    const [y,v]=flat ? [0,0] : interval(n.ys,param(n.y));
+    const X=signal(n.x), Y=flat ? null : signal(n.y);
+    interval(n.xs,0);
+    if (!flat) interval(n.ys,0);
     check(Array.isArray(n.rows) && n.rows.length===(flat?1:n.ys.length),'Invalid space rows');
     let first;
     for (const row of n.rows) {
@@ -134,25 +164,47 @@ export function bakeGraph(graph,clips) {
         compatible(first,pose);
       }
     }
-    const at=n.phase ? phased(n,x,u,y,v,flat) : visit;
-    const line=row=>mix(at(row[x]),at(row[x+1]),()=>u);
-    const low=line(n.rows[y]);
-    return flat ? low : mix(low,line(n.rows[y+1]),()=>v);
+    const at=n.phase ? phased(n,X,Y) : visit;
+    // Fixed inputs mix only their cell. Moving inputs chain every knot: earlier
+    // weights reach one and later ones stay zero, which is the same piecewise result.
+    function line(axis,input,pose) {
+      if (input.fixed!==undefined) {
+        const [i,u]=interval(axis,input.fixed);
+        return mix(pose(i),pose(i+1),()=>u);
+      }
+      let result=pose(0);
+      for (let i=1;i<axis.length;i++)
+        result=mix(result,pose(i),t=>clamp((input.at(t)-axis[i-1])/(axis[i]-axis[i-1])));
+      return result;
+    }
+    const across=y=>line(n.xs,X,x=>at(n.rows[y][x]));
+    return flat ? across(0) : line(n.ys,Y,across);
   }
 
-  // Phase sync: the active clips loop on one shared cycle whose length is their weighted mean.
-  function phased(n,x,u,y,v,flat) {
-    let cycle=0;
-    for (const [row,w] of flat ? [[y,1]] : [[y,1-v],[y+1,v]])
-      for (const [column,k] of [[x,1-u],[x+1,u]]) {
-        const def=definitions.get(n.rows[row][column]);
-        check(def.type==='clip' && clips[def.clip].duration>0,'Phase sync needs clip inputs with a length');
-        cycle+=w*k*clips[def.clip].duration;
-      }
+  // Phase sync: the clips loop on one shared cycle whose length is their weighted mean.
+  function phased(n,X,Y) {
+    const lengths=n.rows.map(row=>row.map(id=>{
+      const def=definitions.get(id);
+      check(def.type==='clip' && clips[def.clip].duration>0,'Phase sync needs clip inputs with a length');
+      return clips[def.clip].duration;
+    }));
+    const blend=(axis,value,pick)=>{
+      const [i,u]=interval(axis,value);
+      return (1-u)*pick(i)+u*pick(i+1);
+    };
+    const across=(row,t)=>blend(n.xs,X.at(t),x=>lengths[row][x]);
+    const cycle=t=>Y ? blend(n.ys,Y.at(t),row=>across(row,t)) : across(0,t);
+    // A changing cycle is integrated over time, so the phase never jumps.
+    let phase=0, then=0;
+    steps.push(t=>{
+      if (X.fixed!==undefined && (!Y || Y.fixed!==undefined)) phase=t/cycle(t);
+      else phase+=(t-then)/cycle((t+then)/2);
+      then=t;
+    });
     const own=new Map();
     return id=>{
       const def=definitions.get(id);
-      if (!own.has(id)) own.set(id,source(def,t=>((t/cycle)%1)*clips[def.clip].duration));
+      if (!own.has(id)) own.set(id,source(def,()=>(phase%1)*clips[def.clip].duration));
       return own.get(id);
     };
   }
@@ -178,9 +230,9 @@ export function bakeGraph(graph,clips) {
           check(start>=0 && start<=duration && span>0,'Invalid transition time');
           weight=t=>clamp((t-start)/span);
         } else {
-          const w=param(n.weight);
-          check(w>=0 && w<=1,'Weight must be between zero and one');
-          weight=()=>w;
+          const w=signal(n.weight);
+          check(w.values.every(v=>v>=0 && v<=1),'Weight must be between zero and one');
+          weight=w.at;
         }
         pose=mix(visit(n.a),visit(n.b),weight,n.mask,n.type==='additive');
       }

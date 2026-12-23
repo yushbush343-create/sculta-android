@@ -39,6 +39,8 @@ export function compileDraft(input,channels) {
         ]
       },[{time:n.start,param:'active',value:1},{time:n.stop,param:'active',value:0}]);
     }else if(n.type==='states'){
+      const moving=[...n.transitions.map(t=>t.when?.param),...n.events.map(e=>e.param)].find(p=>Object.hasOwn(draft.curves??{},p));
+      if(moving)throw Error('Node '+n.id+': '+moving+' changes over time; states use parameter changes instead.');
       lower(n,n.inputs,{duration:draft.duration,states:n.inputs.map(id=>clipState(id,id)),initial:n.initial,
         parameters:draft.parameters,transitions:n.transitions},[...n.events].sort((a,b)=>a.time-b.time));
     }else if(n.type==='space'){
