@@ -91,7 +91,24 @@
 - [x] **G7.32** — Quality profiles (`low`/`balanced`/`high`/`offline-bake`/`custom`), spatial hash broadphase, sleep controller, zero-leak typed-array buffer pool, adaptive substeps, budget monitor & cancellation (`perf-qa`, `bc8c865`) — **Node `verified`; physical phone `blocked`**
 - [x] **G7.33** — Roblox export workflows & preflight (`nativeLiveSimulationImport: false`, collision proxies, fragment packs, flipbooks, cited Creator Hub limits) (`baking`, `3228868`) — **preflight `verified`; real Studio `blocked`**
 - [x] **G7.34** — All 20 named §9 production benchmark fixtures (`tests/fixtures/gap7-benchmarks.mjs`, v5 round-trips, budget checks) (`perf-qa`, `bc8c865`, 12/12 tests) — `verified`
-- [ ] **G7.35** — Final acceptance audit (`coordinator`) — **`partial`:** Node `1,476/1,479` (0 fail), wired Playwright `390×844` + `limb-touch.py` PASS, Blender `4.0.2` GLB/FBX exact `-1.2671 m` PASS. **Open/blocked:** Android APK build (Maven Central HTTP 429), physical Tecno Spark 10 Pro (20-min thermal/perf), Roblox Studio import, Gap 6+7 integration.
+- [ ] **G7.35** — Final acceptance audit (`coordinator`) — **`partial`:** Node `1,506/1,509` (0 fail, 3 pre-existing skips), QA repro `7/7`, wired Playwright `390×844` + `limb-touch.py` PASS, Blender `4.0.2` MCP-bake GLB/FBX exact `-1.251 m` PASS. **Open/blocked:** Android APK build (Maven Central HTTP 429), physical Tecno Spark 10 Pro (20-min thermal/perf), Roblox Studio import, Gap 6+7 integration.
+
+## QA fix pass on `cecd271` (5-agent swarm, full report: [`docs/gap7-notes/qa-fix-pass.md`](gap7-notes/qa-fix-pass.md))
+
+| Bug | Fix commit | Before (`cecd271`) | After (`374eb2a`) |
+|---|---|---|---|
+| **#1 Live Play/Step does not move objects** | `fix-sim` (`15dde70` → `3290a02`) | `crate_1` 120 steps stayed at `1.500 m` (`dy = 0`) | `1.500 → 0.2490 m` (`dy = -1.251 m`, Reset → `1.500 m`); 5 UI taps `1.500 → 1.4591 m` |
+| **#2 Physics scene not wired to save/reopen** | `fix-project` (`b071db0` → `8b6829c`) | `0` refs to `physicsScene` in `app.mjs` | Saved in `createProject`, restored/reset on `openProject`, live Chromium `save → reopen → step → bake → save → reset → reopen` exact (`profile=low, seed=4242, y=0.2329 m`) |
+| **#3 Bake returned metadata only** | `fix-sim` (`15dde70` → `3290a02`) | `tracks = undefined` | `1` real track, **`18` keyframes**, `maxPosError = 6.131e-5 m`, `y: 1.500 → 0.249 m`; Blender `4.0.2` GLB/FBX exact `dz = -1.251 m` |
+| **#4a Smoke/fire looked weak** | `fix-volumes` (`602dd9d` → `a3d8e5d`) | 3D fire `peakLum = 0.0000`, `contrast = 1.000`, `firePx = 0`; smoke `peakLum = 0.0473` | MacCormack + vorticity `3.5` + curl jitter + dual-lobe HG / Beer-Powder + ACES-lite: 3D fire `peakLum = 0.8204`, `contrast = 5.769`, `firePx = 74`, `boundaryLeakage = 0`; smoke `peakLum = 0.7529`, `contrast = 4.996` |
+| **#4b Ragdoll motion lacked realism** | `fix-ragdoll` (`1a7d219` → `128129f`) | `maxJointRot = 0.0000 rad`, `maxLenErr = 0.083419 m`, `minSurfY = -0.0545 m`, no `applyImpulse` | Articulated XPBD ragdoll: `maxJointRot = 2.8114 rad`, `maxLenErr = 0.000084 m`, `minSurfY = 0.0000 m` (collapse) / `-0.0176 m`, `>99.98%` energy decay, `applyImpulse` stagger & propagation, `bakeRagdollToContract` verified on `organicHumanoidA` & `quadruped` (`hemisphereFlips = 0`) |
+
+- **2 parallel-load flakes diagnosed (tolerances untouched):**
+  1. `tests/gap7-softbody.test.mjs:72–81` (`heapUsed - before < 1.5e6` without `--expose-gc` — young-gen/JIT noise under parallel load).
+  2. `tests/fluid.test.mjs:40–44` (single-sample wall-clock `cost(96) > cost(24) * 3` sensitive to OS preemption under 4-vCPU saturation).
+- **Final post-fix `npm run check` (`374eb2a`):** **`1,506 / 1,509` pass, `0` fail, `0` cancelled, `3` pre-existing skips** (`328.2 s`, `CHECK_EXIT=0`).
+- **Final wired Playwright touch (`390×844`, `has_touch=True`):** `tests/gap7-physics-touch.py --require-wired` **PASS** (`19/19` controls ≥44 px), `tests/limb-touch.py` **PASS**.
+- **Blender `4.0.2` MCP-bake readback:** `MCP_STEP crateAfterY=0.2490 resetY=1.5000 | MCP_BAKE keys=18 y0=1.5000 y1=0.2490 dy=-1.2510` → `BLENDER_MCP_BAKE_OK {'glb': {'bones': 1, 'verts': 24, 'actions': 1, 'dz': -1.251}, 'fbx': {'bones': 1, 'verts': 24, 'actions': 1, 'dz': -1.251}}`.
 
 ## Key integration fix discovered during wired QA
 
@@ -100,7 +117,7 @@
 ## Gap 6 coordination notes
 
 - `project-core.mjs` stays at `VERSION = 5` using additive optional `physicsScene` (same pattern as Gap 6's `graphDraft`).
-- Minimal shared edits: `index.html` (`<details id="gap7-physics-panel">`), `styles.css` (scoped block), `app.mjs` (+2 lines), `mcp-editor.mjs` (+3 lines), `mcp-tools.mjs` + `mcp-relay/lib/tools.mjs` (+23 tools), `docs/THIRD_PARTY.md` (+4 paper rows).
+- Minimal shared edits: `index.html` (`<details id="gap7-physics-panel">`), `styles.css` (scoped block), `app.mjs` (+87/-2 for save/open/legacy-reset + non-destructive `addBakedClip`), `mcp-editor.mjs` (+3 lines), `mcp-tools.mjs` + `mcp-relay/lib/tools.mjs` (+23 tools), `docs/THIRD_PARTY.md` (+4 paper rows).
 - Reconcile in a disposable integration branch after Gap 6 completes and owner approves. Never merge to `main` automatically.
 
 ## Milestone log
@@ -109,4 +126,5 @@
 - **`3c5cf07` (Wave 1 octopus merge):** Merged `ragdoll` (`5c5c094`), `baking` (`3228868`), `perf-qa` (`bc8c865`), `cloth` (`da27f18`), `fracture` (`072110e`), `volumes` (`3bfb23d`).
 - **`5ad9fc4` (Wave 2 octopus merge):** Merged `liquids` (`492ca7b`), `softbody` (`19895cc`), `constraints` (`1d24bd6`). *(Switched 5 former Claude Sonnet 5.5 slots to `gemini-helium-medium` cleanly via `swarm model` after 5-hour third-party quota limit.)*
 - **`08e4bcb` (Wave 3 merge):** Merged `rigid` (`2cdad6e`).
-- **Final integration commit (this update):** Wired `#gap7-physics-panel` via `gap7-physics-host.mjs`, synced 23 `sculta_phys_*` MCP tools (97 total), fixed duplicate inner panel ID, updated `package.json` (all 18 new modules), `tests/mcp-tools.test.mjs`, `docs/THIRD_PARTY.md`, and `docs/gap7.md`. Verified `npm run check` (**1,476/1,479 pass, 0 fail**), Playwright wired `390×844` + `limb-touch.py` PASS, Blender `4.0.2` exact GLB/FBX drop parity PASS.
+- **`cecd271` (G7.31/G7.35 integration, pushed):** Wired `#gap7-physics-panel` via `gap7-physics-host.mjs`, synced 23 `sculta_phys_*` MCP tools (97 total), fixed duplicate inner panel ID, updated `package.json`, `tests/mcp-tools.test.mjs`, `docs/THIRD_PARTY.md`, and `docs/gap7.md`. `npm run check`: **1,476/1,479 pass**.
+- **`8b6829c` / `3290a02` / `a3d8e5d` / `128129f` / `374eb2a` (QA fix pass, pushed):** Fixed all 4 major QA bugs (`fix-project`, `fix-sim`, `fix-volumes`, `fix-ragdoll`, `qa-verify`). Verified `npm run check` (**1,506/1,509 pass, 0 fail**), `tests/gap7-qa-repro.test.mjs` (**7/7**), wired Playwright `390×844` + `limb-touch.py` **PASS**, Blender `4.0.2` MCP-bake exact `-1.251 m` **PASS**.
