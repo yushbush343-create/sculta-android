@@ -5,6 +5,7 @@ import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
 import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
 import { assertRigExtension } from './rig-contract.mjs';
+import { assertPhysicsScene } from './physics-contract.mjs';
 
 const FORMAT = 'sculta-project';
 const VERSION = 5;
@@ -141,6 +142,7 @@ export function createProject(input, options = {}) {
     importedClip: clipIndex(input.importedClip),
     ...(input.stripDraft == null ? {} : {stripDraft:validateStripDraft(input.stripDraft)}),
     ...(input.sculptBrush==null?{}:{sculptBrush:projectBrush(input.sculptBrush)}),
+    ...(input.physicsScene==null?{}:{physicsScene:assertPhysicsScene(input.physicsScene)}),
     animationTime: validateAnimationTime(input.animationTime),
     rigs: validateRigs(input.rigs),
     createdAt: now,
@@ -155,12 +157,15 @@ export function updateProject(project, changes, options = {}) {
   }
   const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
+  const physicsScene=Object.hasOwn(changes,'physicsScene')?(changes.physicsScene==null?null:assertPhysicsScene(changes.physicsScene)):current.physicsScene;
   delete current.stripDraft;
   delete current.sculptBrush;
+  delete current.physicsScene;
   return {
     ...current,
     ...(stripDraft ? {stripDraft} : {}),
     ...(sculptBrush?{sculptBrush}:{}),
+    ...(physicsScene?{physicsScene}:{}),
     ...workspace(changes.workspace),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
@@ -210,6 +215,7 @@ export function parseProject(source) {
     importedClip: clipIndex(value.importedClip),
     ...(value.version<4||value.stripDraft == null ? {} : {stripDraft:validateStripDraft(value.stripDraft)}),
     ...(value.version<4||value.sculptBrush==null?{}:{sculptBrush:projectBrush(value.sculptBrush)}),
+    ...(value.version<5||value.physicsScene==null?{}:{physicsScene:assertPhysicsScene(value.physicsScene)}),
     animationTime: value.version < 3 ? 0 : validateAnimationTime(value.animationTime),
     rigs: value.version < 4
       ? []
