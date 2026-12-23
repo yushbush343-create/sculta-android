@@ -11,18 +11,18 @@ const THREE = await import(three);
 const { createVolume } = await import(root + '/app/src/main/assets/js/vfx-volume.mjs');
 const { createVolumeRenderer, VOLUME_VERTEX, VOLUME_FRAGMENT } = await import(root + '/app/src/main/assets/js/vfx-volume-render.mjs');
 const W = 128, scenes = [];
-function shot(name, volume, eye, { ortho = false, depthAt = null, debug = 'off', exact = false, up } = {}) {
+function shot(name, volume, eye, { ortho = false, depthAt = null, debug = 'off', exact = false, target } = {}) {
   const scene = new THREE.Scene(), r = createVolumeRenderer({ THREE, scene }), c = volume.def.position;
   const camera = ortho ? new THREE.OrthographicCamera(-2, 2, 2, -2, .1, 50) : new THREE.PerspectiveCamera(45, 1, .1, 200);
-  camera.position.set(...eye); camera.lookAt(exact === 'inside' ? new THREE.Vector3(c[0], c[1], c[2] - 1) : new THREE.Vector3(...c)); camera.updateMatrixWorld();
+  camera.position.set(...eye); camera.lookAt(exact === 'inside' ? new THREE.Vector3(c[0], c[1], c[2] - 1) : new THREE.Vector3(...(target ?? c))); camera.updateMatrixWorld();
   if (depthAt !== null) r.setDepthTexture({});
   r.setSize(W, W); r.setDebug(debug); r.sync([volume], camera); scene.updateMatrixWorld(true);
   const mesh = scene.children[0], g = mesh.geometry, uniforms = {};
-  if (exact) mesh.material.uniforms.uJitter.value = 0;
-  for (const [k, { value: v }] of Object.entries(mesh.material.uniforms)) if (!/^t[A-Z]/.test(k)) uniforms[k] = v.elements ? [...v.elements] : typeof v === 'object' ? ['x', 'y', 'z', 'w'].filter(a => a in v).map(a => v[a]) : v;
+  if (exact) mesh.material.uniforms.uJitter.value = mesh.material.uniforms.uDetail.value = 0;
+  for (const [k, { value: v }] of Object.entries(mesh.material.uniforms)) if (!/^t[A-Z]/.test(k)) uniforms[k] = v.elements ? [...v.elements] : Array.isArray(v) ? v : typeof v === 'object' ? ['x', 'y', 'z', 'w'].filter(a => a in v).map(a => v[a]) : v;
   const t = mesh.material.uniforms.tVolume.value.image, d = depthAt === null ? 1 : new THREE.Vector3(...depthAt).project(camera).z * .5 + .5;
   scenes.push({ name, W, uniforms, depth: d, back: mesh.material.side === THREE.BackSide, dims: [t.width, t.height, t.depth], volume: Buffer.from(t.data).toString('base64'),
-    ramp: Buffer.from(mesh.material.uniforms.tRamp.value.image.data).toString('base64'), positions: Array.from(g.index.array).flatMap(i => [0, 1, 2].map(a => g.attributes.position.array[i * 3 + a])),
+    noise: Buffer.from(mesh.material.uniforms.tNoise.value.image.data).toString('base64'), ramp: Buffer.from(mesh.material.uniforms.tRamp.value.image.data).toString('base64'), positions: Array.from(g.index.array).flatMap(i => [0, 1, 2].map(a => g.attributes.position.array[i * 3 + a])),
     builtins: { modelMatrix: mesh.matrixWorld.elements, viewMatrix: camera.matrixWorldInverse.elements, projectionMatrix: camera.projectionMatrix.elements, cameraPosition: eye, isOrthographic: ortho } });
 }
 const slab = (extinction, more) => { const v = createVolume({ id: 'u', kind: 'fog', size: [2, 2, 2], position: [0, 1, 0], falloff: 0, patchiness: 0, fade: 0, extinction, density: 1, quality: 'low', ...more }); return v; };
@@ -31,6 +31,8 @@ shot('exact depth stop', slab(.5), [0, 1, 6], { exact: true, depthAt: [0, 1, 0] 
 shot('exact in front', slab(.5), [0, 1, 6], { exact: true, depthAt: [0, 1, 3] });
 shot('exact ortho', slab(.5), [0, 1, 6], { exact: true, ortho: true, depthAt: [0, 1, .5] });
 shot('exact inside', slab(.5), [0, 1, 0], { exact: 'inside' });
+shot('exact turned', slab(.5, { rotation: [0, 0, Math.PI / 4] }), [0, 1, 6], { exact: true });
+shot('exact turned off centre', slab(.5, { rotation: [0, Math.PI / 4, 0] }), [1, 1, 6], { exact: true, ortho: true, target: [1, 1, 0] });
 shot('steps thin', slab(.5), [0, 1, 6], { exact: true, debug: 'steps' });
 shot('steps dense', slab(20), [0, 1, 6], { exact: true, debug: 'steps' });
 const live = (name, def, t, eye) => { const v = createVolume({ id: 'l', quality: 'high', ...def }); v.seek(t); const [x, y, z] = v.def.position; shot(name, v, [x + eye[0], y + eye[1], z + eye[2]]); };
@@ -80,10 +82,10 @@ for s in (shader(0x8B31, vertex), shader(0x8B30, fragment)): gl('glAttachShader'
 gl('glLinkProgram', prog); ok = I(); gl('glGetProgramiv', prog, 0x8B82, C.byref(ok)); assert ok.value, 'link failed'
 print('ok - compiles and links as GLSL ES 3.00')
 gl('glUseProgram', prog); gl('glBindVertexArray', gen('glGenVertexArrays'))
-def tex(unit, target, wrap3):
+def tex(unit, target, wrap3, wrap=0x812F):
     gl('glActiveTexture', 0x84C0 + unit); gl('glBindTexture', target, gen('glGenTextures'))
     for p in (0x2800, 0x2801): gl('glTexParameteri', target, p, 0x2601)
-    for p in (0x2802, 0x2803, 0x8072)[:3 if wrap3 else 2]: gl('glTexParameteri', target, p, 0x812F)
+    for p in (0x2802, 0x2803, 0x8072)[:3 if wrap3 else 2]: gl('glTexParameteri', target, p, wrap)
 import base64
 def loc(name): return gl('glGetUniformLocation', prog, C.c_char_p(name.encode()), res=I)
 ints = {'uSteps', 'uShadowSteps', 'uDebug'}
@@ -92,7 +94,8 @@ def setu(name, v):
     if isinstance(v, bool) or name in ints: gl('glUniform1i', l, int(v))
     elif isinstance(v, list):
         a = (F * len(v))(*v)
-        if len(v) == 16: gl('glUniformMatrix4fv', l, 1, 0, a)
+        if len(v) == 9: gl('glUniformMatrix3fv', l, 1, 0, a)
+        elif len(v) == 16: gl('glUniformMatrix4fv', l, 1, 0, a)
         else: gl('glUniform%dfv' % len(v), l, 1, a)
     else: gl('glUniform1f', l, float(v))
 def render(s):
@@ -100,10 +103,11 @@ def render(s):
     tex(0, 0x806F, True); gl('glTexImage3D', 0x806F, 0, 0x822B, *s['dims'], 0, 0x8227, 0x1401, C.c_char_p(base64.b64decode(s['volume'])))
     tex(1, 0x0DE1, False); gl('glTexImage2D', 0x0DE1, 0, 0x8058, 256, 1, 0, 0x1908, 0x1401, C.c_char_p(base64.b64decode(s['ramp'])))
     tex(2, 0x0DE1, False); gl('glTexImage2D', 0x0DE1, 0, 0x822E, 1, 1, 0, 0x1903, 0x1406, (F * 1)(s['depth']))
+    tex(4, 0x806F, True, 0x2901); gl('glTexImage3D', 0x806F, 0, 0x8058, 32, 32, 32, 0, 0x1908, 0x1401, C.c_char_p(base64.b64decode(s['noise'])))
     tex(3, 0x0DE1, False); gl('glTexImage2D', 0x0DE1, 0, 0x8814, W, W, 0, 0x1908, 0x1406, None)
     target = U(); gl('glGetIntegerv', 0x8069, C.byref(target)); gl('glBindFramebuffer', 0x8D40, gen('glGenFramebuffers')); gl('glFramebufferTexture2D', 0x8D40, 0x8CE0, 0x0DE1, target.value, 0)
     assert gl('glCheckFramebufferStatus', 0x8D40, res=U) == 0x8CD5
-    for i, k in enumerate(('tVolume', 'tRamp', 'tDepth')): gl('glUniform1i', loc(k), i)
+    for i, k in ((0, 'tVolume'), (1, 'tRamp'), (2, 'tDepth'), (4, 'tNoise')): gl('glUniform1i', loc(k), i)
     for k, v in {**s['uniforms'], **s['builtins']}.items(): setu(k, v)
     gl('glBindBuffer', 0x8892, gen('glGenBuffers')); a = (F * len(s['positions']))(*s['positions'])
     buf = C.CFUNCTYPE(None, U, C.c_ssize_t, P, U)(make(b'glBufferData')); buf(0x8892, C.sizeof(a), C.cast(a, P), 0x88E4)
@@ -125,7 +129,8 @@ def png(path, px, W):
     chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', W, W, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
 density = (round(math.sqrt(1 / 4) * 255 + 1e-9) / 255) ** 2 * 4
-exact = {'exact': 2, 'exact depth stop': 1, 'exact in front': 0, 'exact ortho': .5, 'exact inside': 1}
+exact = {'exact turned': 2, 'exact turned off centre': 2 * (math.sqrt(2) - 1 - 2 / 128), # the pixel centre is half a pixel off
+     'exact': 2, 'exact depth stop': 1, 'exact in front': 0, 'exact ortho': .5, 'exact inside': 1}
 got, failed = {}, 0
 def check(name, ok, detail):
     global failed; failed += not ok; print('ok -' if ok else 'NOT OK -', name, detail)

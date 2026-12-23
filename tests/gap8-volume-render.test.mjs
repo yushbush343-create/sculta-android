@@ -9,10 +9,10 @@ function fakeThree() {
   class D { constructor() { this.disposed = 0; } dispose() { this.disposed++; } }
   class Data3DTexture extends D { constructor(data, width, height, depth) { super(); this.image = { data, width, height, depth }; this.version = 0; } set needsUpdate(x) { if (x) this.version++; } }
   class DataTexture extends Data3DTexture {}
-  class Obj { constructor(geometry, material) { Object.assign(this, { geometry, material, position: new V(), scale: new V(1, 1, 1), visible: true, children: [] }); } add(o) { this.children.push(o); } remove(o) { this.children = this.children.filter(c => c !== o); } }
+  class Obj { constructor(geometry, material) { Object.assign(this, { geometry, material, position: new V(), rotation: new V(), scale: new V(1, 1, 1), visible: true, children: [] }); } add(o) { this.children.push(o); } remove(o) { this.children = this.children.filter(c => c !== o); } }
   class Mat extends D { constructor(o) { super(); Object.assign(this, o); } }
   return { Vector2: V, Vector3: V, Matrix4: class { copy(m) { this.from = m; return this; } }, Data3DTexture, DataTexture, BoxGeometry: D, EdgesGeometry: D, ShaderMaterial: Mat, LineBasicMaterial: Mat, Mesh: Obj, LineSegments: Obj, Scene: Obj,
-    RGFormat: 1030, RGBAFormat: 1023, UnsignedByteType: 1009, LinearFilter: 1006, ClampToEdgeWrapping: 1001, BackSide: 1, FrontSide: 0 };
+    RGFormat: 1030, RGBAFormat: 1023, UnsignedByteType: 1009, LinearFilter: 1006, ClampToEdgeWrapping: 1001, RepeatWrapping: 1000, BackSide: 1, FrontSide: 0 };
 }
 const camera = (x = 0, y = 1, z = 9) => ({ matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] }, projectionMatrixInverse: { elements: Array(16).fill(0) } });
 const smoke = (more = {}) => { const v = createVolume({ id: 's', quality: 'low', ...more }); for (let i = 0; i < 15; i++) v.step(1 / 30); return v; };

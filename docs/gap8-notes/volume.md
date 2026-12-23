@@ -1,47 +1,76 @@
 # Gap 8 volume notes (G8.21 to G8.25)
 
-Files: `vfx-volume.mjs`, `vfx-volume-render.mjs`, `tests/gap8-volume.test.mjs`, `tests/gap8-volume-render.test.mjs`, `tests/gap8-volume-gl.py`.
+Files: `vfx-volume.mjs`, `vfx-volume-render.mjs`, `vfx-volume-worker.mjs`, `vfx-volume-client.mjs`; tests `gap8-volume.test.mjs`,
+`gap8-volume-render.test.mjs`, `gap8-volume-worker.test.mjs`, `gap8-volume-gl.py`, `gap8-volume-compare.mjs`.
+The phase text was not in the round 2 task, so the lead must check these statuses against its gates (above all, whether a phone check is one).
 
-| Phase | Status | What is there |
+| Phase | Status | Evidence and what remains |
 |---|---|---|
-| G8.21 | VERIFIED in Node | Bounded grids fitted to the box with cubic cells, high/medium/low/flat levels plus overrides, `estimateVolume`, `debugSlice`, shader debug views and box outline |
-| G8.22 | VERIFIED in Node | Smoke on the gap 7 solver, fixed 1/30 s tick, seek, live quality change. Fallbacks: one-cell-deep `flat` grid, then `fallbackEmitter` sprites |
-| G8.23 | VERIFIED in Node | Fire, blasts with radial expansion, shock front, `ignite`/`shock`/`burnout` events, `trigger` from particle events |
-| G8.24 | VERIFIED in Node | Clouds and fog from tileable noise, coverage, height falloff, wind drift. Scattering is in the shader |
-| G8.25 | IN PROGRESS | Shader compiles and its pixels match exact absorption in Mesa software GL. Not run in a browser or on a phone |
+| G8.21 representation | COMPLETE, unless its gates name a phone | Bounded grids, estimates, debug views; boxes can now be turned (`rotation`, Euler XYZ). Node tests, exact-pixel tests |
+| G8.22 smoke | IN PROGRESS until the wiring below is in | Worker solver tested in Node and in Chromium under the app's CSP, on a patched copy of the runtime. Comparison below |
+| G8.23 fire and explosions | IN PROGRESS until the wiring below is in | Flame reads clearly in the app on the patched copy; without the wiring it is not hidden by objects correctly |
+| G8.24 clouds and fog | COMPLETE, unless its gates name a phone | Both presets looked at in the app; fog is no longer an opaque slab, clouds have lumps |
+| G8.25 rendering | BLOCKED on a phone | Shader exact in Mesa, seen in Chromium software WebGL with scene depth on the patched copy. No real GPU timing, no context-loss run |
+
+## Wiring needed in `vfx-runtime.mjs` (lead)
+1. `import { dispatchVolumeEvents } from './vfx-volume.mjs'; import { createWorkerVolume } from './vfx-volume-client.mjs';`
+2. `const volumes = asset.volumes.map(v => createWorkerVolume(v));` (not `.map(createWorkerVolume)`: the index would become the options)
+3. `if (dt > 0 && !volumes.some(v => v.behind > .15)) {` holds the whole effect until the worker has started and when it cannot keep up. Without it
+   a one-shot blast appears after its sprites are gone (seen in Chromium).
+4. `if (draw.stats().needsDepth || volumeDraw?.stats().visible) {` and, after `draw.setDepthTexture(depth.texture);`, `volumeDraw?.setDepthTexture(depth.texture);`
+
+Also: add both new files to the `node --check` list in `package.json`. Steps 1 to 3 and step 4 work independently of each other.
+Optional: `for (const v of volumes) for (const e of sim.emitters) v.applyShocks(e.pool)` pushes particles with the shock front, but only the first
+pool per answer is pushed by a worker volume, so call it for one emitter or ask for a change.
+
+## Library requests (`vfx-presets.mjs`)
+- `dense-smoke`: the volume is white beside dark sprites. Give it `color: [.16, .16, .17]`.
+- `fireball`: the sprite shell (`emissive: 9`) is white and covers the volume for the first half second; lower it.
+- `clouds`: "Drifting clouds" has no `wind` on its volume, so it stands still.
+
+## What changed in round 2
+- Flame: the blackbody colours were sRGB values used as linear light, and glow added up along the ray, so a deep flame went white, then looked like pale smoke.
+  Now the ramp is linear, and hot gas absorbs as well as glows, so a fireball settles at its own orange. The blast grows larger, cools slower and leaves darker soot.
+  The round 1 pictures were also taken about 3.7 s after the start, when this one-shot effect is over.
+- Detail: one tileable noise texture (128 kB) bends and carves the gas, at every level but `flat`. It replaces the arithmetic hash noise, so the D. Hoskins entry
+  is not needed in `docs/gap8-sources.md`.
+- Shadow steps are short near the point and long far away; rising gas fades out before the top of the box; the shock glow no longer shows the box walls.
+- New defaults, so saved effects without these fields look different: smoke turbulence, explosion cooling/colour/extinction, fog extinction/patchiness/fade, cloud and fog noise scale.
+
+## Smoke before and after
+`ROOT=<assets> node tests/gap8-volume-compare.mjs /tmp/br/run.mjs out.png`: headless Chromium, software WebGL, 256x256, 3 s of smoke.
+The machine was busy (load about 30 on 4 cores), so timings are inflated. Compare rows with each other only; draw time on a real GPU is unknown.
+
+| | solve ms per 1/30 s | draw ms | picture cover front / side |
+|---|---|---|---|
+| before (`fluid-core.mjs`) high / medium / low | 14.4 / 3.7 / 0.6 | 8.5 / 6.4 / 4.9 | .04 / 0, .04 / 0, .11 / 0 |
+| after flat | 0.3 | 185 | .19 / .33 |
+| after low | 8.0 | 259 | .06 / .06 |
+| after medium | 18.4 | 406 | .07 / .07 |
+| after high | 70 | 672 | .07 / .08 |
+
+Better: it has a side view, lighting, self-shadow and depth. Worse: from the front the old 96-cell 2D grid shows crisper curls than any 3D level, for less time.
+The new smoke costs far more to draw. `flat` looks right only from the front; from the side it is a slab.
 
 ## Checks
-- Test-first run before the modules existed: 2 files, 0 pass, 2 fail (`ERR_MODULE_NOT_FOUND`).
-- `node --test tests/gap8-volume*.test.mjs`: 23 tests, 22 pass, 0 fail, 1 skipped (it needs three installed).
-- The skipped test passes with a three r180 build already on this machine mapped to `three` (5 of 5 in the render file).
-- `xvfb-run -a python3 tests/gap8-volume-gl.py <three.module.min.js> [picture-folder]`: 14 of 14 checks. Mesa 25.2.8 llvmpipe, GLSL ES 3.00.
-  Centre-pixel alpha is within 0.004 of `1 - exp(-extinction * length)` for full depth, depth stop, surface in front, orthographic and camera inside.
-  The harness writes its own copy of the three.js shader prefix, and leaves out tone mapping and colour space.
-- Chromium: no browser binary on this machine (Playwright is installed without browsers), so no WebGL2 run.
+- Test first: with the new tests and no worker files, 22 pass and 3 fail (missing module, missing uniforms).
+- `node --test tests/gap8-*.test.mjs`: 277 pass, 0 fail. `npm run check` was not run.
+- `xvfb-run -a python3 tests/gap8-volume-gl.py app/src/main/assets/vendor/three/build/three.module.js`: 16 of 16, turned boxes included.
+- Real app and panel, medium quality, patched runtime copy: dense-smoke, fireball, clouds, ground-fog and combat-combo looked at; one worker each, no script or shader errors.
 
-Desktop Node timing per 1/30 s tick (4-core cloud machine, median; NOT a phone measurement):
-
-| | high | medium | low | flat |
-|---|---|---|---|---|
-| smoke | 23 ms | 7.2 ms | 2.3 ms | 0.3 ms |
-| explosion | 50 ms | 15 ms | 5.3 ms | 0.4 ms |
-| cloud | 1.8 ms | 0.7 ms | 0.2 ms | 0.03 ms |
-
-A high explosion is slower than real time even here, so use it for baking. The default is `low`. Feed `stats().tickMs` to `createVolumeGovernor`.
-
-## Host use
-Each frame: `volume.step(dt)`, `dispatchVolumeEvents(volume, sim)`, `volume.applyShocks(pool)`, then `renderer.sync(volumes, camera)`.
-Pass a scene depth texture that is not attached to the current target, and `setSize` in drawing-buffer pixels. Without a depth texture the box is depth-tested as a whole.
-
-## Reuse
-- `volume-solver.mjs` and `volume-render.mjs` unchanged: solver, blackbody ramp, slice view and CPU preview. `TierGovernor` from `budget-core.mjs`.
-- Independently written from published methods, no third-party code copied: slab ray/box test, Beer-Lambert, Henyey-Greenstein phase, scattering octaves (Wrenninge 2013), interleaved gradient noise (Jimenez 2014), Sedov-Taylor shock radius.
-- Hash constants in the shader follow the well-known "hash without sine" form (D. Hoskins, MIT); the lead should list it in `docs/gap8-sources.md`.
+## Still to do on a phone
+Install the APK, open the VFX panel, play the five presets above at low, medium and high; record frame time, heat, the worker starting in the WebView, and return from background (context loss).
 
 ## Missing or approximate
-- Browser, WebGL context loss and phone checks. No GPU solver and no worker: the solver runs on the calling thread.
-- The solver removes outward velocity, so blast growth is a separate advection of the gas and does not push neighbouring gas.
-- `seek` replays ticks from the start when going back; `trigger` and `setWind` calls are not replayed.
-- Volumes are axis-aligned and do not follow a moving parent. Overlapping volumes blend by box order. Only the strongest shock glows.
-- Logarithmic or reversed depth buffers are not supported. `applyShocks` expects world-space particles.
-- Colliders from the effect are not passed on; `volume.solver` exposes the obstacle calls.
+- No GPU solver. One worker per volume (at most 4). Every answer allocates a new buffer (up to 128 kB, 30 times a second).
+- A worker volume has no solver fields on the page, so `debugSlice()` needs a `createVolume()` volume. If the worker fails, the volume replays to the same time on the page, without triggers and wind changes.
+- Lift turns with a turned box. `effectBounds` in the runtime ignores `rotation`.
+- The solver removes outward velocity, so blast growth is a separate advection and does not push neighbouring gas.
+- `seek` replays from the start when going back; `trigger` and `setWind` are not replayed.
+- Volumes do not follow a moving parent, and overlapping ones blend by box order. Only the strongest shock glows. Colliders are not passed on.
+- Logarithmic or reversed depth is not supported. Depth lookup assumes the effect is drawn at `setSize` resolution.
+
+## Reuse
+`volume-solver.mjs` and `volume-render.mjs` unchanged; `TierGovernor` from `budget-core.mjs`; module workers as in `effects-film.mjs`.
+Independently written from published methods, no third-party code copied: slab ray/box test, Beer-Lambert, Henyey-Greenstein, scattering octaves (Wrenninge 2013),
+interleaved gradient noise (Jimenez 2014), Sedov-Taylor shock radius.
