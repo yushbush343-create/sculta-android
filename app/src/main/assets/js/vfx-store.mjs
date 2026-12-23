@@ -1,7 +1,11 @@
 // The project's effect and the MCP commands on it. No DOM or THREE, so it runs under node --test.
-import { normalizeAsset } from './vfx-contract.mjs';
+import { normalizeAsset as normalizeEffect } from './vfx-contract.mjs';
+import { normalizeTimeline } from './vfx-timeline.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
+
+// The contract leaves the timeline to its own module; check it before it is stored.
+const normalizeAsset = input => { const a = normalizeEffect(input); return { ...a, timeline: normalizeTimeline(a.timeline, a) }; };
 
 export function createVfxStore() {
   let asset = null, listener = () => {};

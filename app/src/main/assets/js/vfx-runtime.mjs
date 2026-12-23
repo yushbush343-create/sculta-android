@@ -7,7 +7,7 @@ import { createVfxRenderer, createSceneDepth } from './vfx-render.mjs';
 import { createMaterialTextures, VFX_MATERIAL_GLSL } from './vfx-materials.mjs';
 import { createVolume, dispatchVolumeEvents } from './vfx-volume.mjs';
 import { createVolumeRenderer } from './vfx-volume-render.mjs';
-import { createTimelinePlayer } from './vfx-timeline.mjs';
+import { createModelFollower, createScrubber, createSimulationCache, createTimelinePlayer } from './vfx-timeline.mjs';
 import { applyProfile } from './vfx-quality.mjs';
 
 export const simOptions = asset => ({ collide: createColliders(asset.colliders).collide, interact, compile: compileGraph });
@@ -55,10 +55,19 @@ export function effectBounds(source, scene) {
   return { center: low.map((v, k) => (v + high[k]) / 2), radius: asset.volumes.length ? radius : Math.min(radius, 3.5) };
 }
 
-export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium' }) {
+// model: the viewport, for bursts tied to the model's animation.
+export function createRuntime({ THREE, scene, camera, renderer, asset: source, quality = 'medium', model = null }) {
   const { asset } = applyProfile(source, quality);
+<<<<<<< ours
   const player = createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset) });
   const sim = player.sim, follow = createSurfaceFollower(sim, scene);
+=======
+  const volumes = asset.volumes.map(createVolume);
+  const play = (extra = {}) => createTimelinePlayer(asset, { createSimulation, simOptions: simOptions(asset), ...extra });
+  const timeline = play({ volumes, onVolumeTick: dispatchVolumeEvents, onSeekFrame: (s, t) => draw.sync(s, camera, t) }), sim = timeline.sim;
+  const player = createScrubber(timeline, volumes.length ? null : () => createSimulationCache(play(), asset));
+  const follower = model && createModelFollower(timeline, model);
+>>>>>>> theirs
   const textures = new Map();
   const materials = { glsl: VFX_MATERIAL_GLSL, get(id) {
     if (!textures.has(id)) {
@@ -71,13 +80,12 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
     return textures.get(id);
   } };
   const draw = createVfxRenderer({ THREE, scene, materials });
-  const volumes = asset.volumes.map(createVolume);
   const volumeDraw = volumes.length ? createVolumeRenderer({ THREE, scene }) : null;
   const size = new THREE.Vector2();
-  let depth = null, width = 0, height = 0, time = 0;
+  let depth = null, width = 0, height = 0;
   return {
-    asset, sim,
-    // dt in seconds; 0 redraws without advancing (paused, or the camera moved).
+    asset, sim, player,
+    // dt in seconds; 0 redraws without advancing. A paused player ignores it.
     frame(dt) {
       renderer.getDrawingBufferSize(size);
       if (size.x !== width || size.y !== height) {
@@ -86,6 +94,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         volumeDraw?.setSize(width, height);
         depth?.setSize(width, height);
       }
+<<<<<<< ours
       if (dt > 0) {
         const step = Math.min(dt, .1);
         follow();
@@ -95,8 +104,14 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
         for (const volume of volumes) volume.step(step);
         for (const volume of volumes) dispatchVolumeEvents(volume, sim);
       }
+=======
+      follower?.update();
+      player.step(Math.min(dt, .1));
+      if (!player.playing) player.bake(4);
+      sim.drainEvents(); // linked emitters already reacted; keep the queue empty
+>>>>>>> theirs
       camera.updateMatrixWorld();
-      draw.sync(sim, camera, time);
+      draw.sync(player.view, camera, player.time);
       volumeDraw?.sync(volumes, camera);
       if (draw.stats().needsDepth) {
         depth ??= createSceneDepth({ THREE, renderer, width, height });
@@ -111,7 +126,7 @@ export function createRuntime({ THREE, scene, camera, renderer, asset: source, q
       depth?.dispose();
       for (const v of volumes) v.dispose();
       for (const t of textures.values()) t?.dispose();
-      sim.dispose();
+      player.dispose();
     }
   };
 }

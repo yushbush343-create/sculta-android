@@ -7,6 +7,8 @@ import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
 import { createRuntime, effectBounds } from './vfx-runtime.mjs';
 import { createVfxStore } from './vfx-store.mjs';
+import { applyProfile, createPacer, readQuality, writeQuality } from './vfx-quality.mjs';
+import { mountQuality, mountTransport } from './vfx-transport.mjs';
 
 const store = createVfxStore();
 // Reframe when the parts of the effect change, not on every value edit. A replaced effect keeps its id.
@@ -20,7 +22,9 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   if (!panel) return null;
   const el = id => document.getElementById(`vfx-${id}`);
   const status = text => { el('status').textContent = text; };
-  let runtime = null, preview = null, editor = null, raf = 0, last = 0, playing = true;
+  let runtime = null, preview = null, editor = null, raf = 0, transport = null, scaled = null;
+  let choice = readQuality(localStorage);
+  const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, onProfile: () => start(true) });
 
   // Point the camera at a newly chosen effect, and give the user's view back when the panel closes.
   let framed = null, saved = null;
@@ -54,25 +58,45 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     raf = 0;
     runtime?.dispose();
     runtime = null;
+    scaled?.();
+    scaled = null;
   }
-  function start() {
+  // The viewport's own performance mode manages the pixel ratio itself, so leave it alone there.
+  function scale(view, factor) {
+    if (view.performanceProfile || factor === 1) return;
+    const { renderer } = view, before = renderer.getPixelRatio();
+    renderer.setPixelRatio(before * factor);
+    scaled = () => { if (!view.disposed) renderer.setPixelRatio(before); };
+  }
+  // keep: carry the play position over, for an edit or a quality change.
+  function start(keep = false) {
+    const old = keep && runtime ? { time: runtime.player.time, playing: runtime.player.playing } : null;
     stop();
     const view = getViewport(), asset = preview ?? store.asset;
     if (!panel.open || !asset) return;
     if (!view) { status('Open the 3D viewport to preview.'); return; }
     try {
-      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: el('quality').value });
+      runtime = createRuntime({ THREE, scene: view.scene, camera: view.camera, renderer: view.renderer, asset, quality: pacer.profile, model: view });
+      if (old) {
+        const p = runtime.player;
+        p.seek(p.loop ? old.time % p.duration : Math.min(old.time, p.duration));
+        if (!old.playing) p.pause();
+      }
+      scale(view, applyProfile(asset, pacer.profile).settings.renderScale);
       frameEffect(view, asset);
       status('');
     } catch (error) { status(error.message); return; }
-    last = performance.now();
     const tick = now => {
       raf = requestAnimationFrame(tick);
       if (view.disposed || getViewport() !== view) { start(); return; }
       try {
-        runtime.frame(playing ? (now - last) / 1000 : 0);
+        const dt = pacer.begin(now);
+        if (pacer.paused) return;
+        transport.refresh();
+        runtime.frame(dt);
+        quality.show(pacer.profile);
+        pacer.end();
       } catch (error) { status(error.message); stop(); }
-      last = now;
     };
     raf = requestAnimationFrame(tick);
   }
@@ -81,14 +105,17 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     if (source === 'load') { saved = null; framed = store.asset && frameKey(store.asset); } // a project brings its own camera
     if (source !== 'load') onChanged();
     if (source !== 'editor') editor?.refresh();
-    start();
+    start(source === 'editor' || source === 'timeline');
   });
   panel.addEventListener('toggle', () => {
     if (!panel.open) { stop(); unframe(); return; }
+    transport ??= mountTransport(el('transport'), { getPlayer: () => runtime?.player ?? null, getAsset: () => preview ?? store.asset,
+      setAsset: asset => store.set(asset, 'timeline'), getModel: getViewport });
     editor ??= mountVfxEditor(el('root'), {
       getAsset: () => store.asset,
       setAsset: asset => store.set(asset, 'editor'),
       NODE_TYPES, validate: validateGraph,
+<<<<<<< ours
       onPreview: asset => { preview = asset; start(); },
       listPresets: () => [...VFX_PRESETS, ...GRAPH_EXAMPLES].map(p => ({ id: p.id, name: p.name })),
       getPreset: id => structuredClone(GRAPH_EXAMPLES.find(p => p.id === id)) ?? getPreset(id),
@@ -96,15 +123,20 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         const e = runtime?.sim.emitters.find(x => x.def.id === id);
         return e?.plan && e.pool.count ? e.plan.inspect(e.pool, 0, 1 / 60, runtime.sim.time) : null;
       }
+=======
+      onPreview: asset => { preview = asset; start(true); },
+      listPresets: () => VFX_PRESETS.map(p => ({ id: p.id, name: p.name })),
+      getPreset
+>>>>>>> theirs
     });
     start();
   });
-  el('play').onclick = () => {
-    playing = !playing;
-    el('play').textContent = playing ? 'Pause' : 'Play';
-  };
-  el('restart').onclick = start;
-  el('quality').onchange = start;
+  const quality = mountQuality(el('quality'), { value: choice, onChange(next) {
+    choice = writeQuality(localStorage, next);
+    pacer.auto = choice.auto;
+    pacer.set(choice.profile);
+    start(true);
+  } });
   el('roblox').onclick = () => {
     if (!store.asset) { status('Add an effect first.'); return; }
     try {
@@ -113,5 +145,5 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       status(`Luau saved. Not checked in Studio. ${report.counts.lost} features lost, ${report.counts.approximate} approximate.`);
     } catch (error) { status(error.message); }
   };
-  return { dispose() { stop(); editor?.dispose(); } };
+  return { dispose() { stop(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); } };
 }
