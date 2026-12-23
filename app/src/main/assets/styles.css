@@ -864,3 +864,8 @@ body.focus-view { overflow:hidden; }
 #face-perf-curve { touch-action:none; }
 #procedural-panel .procedural-steps { padding-left:20px; margin-block:8px; }
 #procedural-panel .procedural-steps li { margin-bottom:8px; }
+/* Gap 6 panels: thumb-sized targets. */
+#nla-panel summary, #nla-keys summary, #nla-library summary, #cinematic summary { line-height:44px; color:#74e7c8; }
+#cinematic button, #cinematic select { min-height:40px; }
+#cinematic label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; min-height:44px; }
+#clip-graph select[data-part=channel] { min-width:8em; }

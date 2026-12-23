@@ -77,6 +77,27 @@ Generated people with the wider face set now use 43 of 48 authored shape slots (
 
 Results on the merged tree: `npm run check` 1474 pass, 0 fail, 0 skipped, 1 todo of 1475. The 20 browser scripts run for this pass succeeded; one needed a pause before a tap that followed a touch drag. No phone, emulator, Studio or Rust run. The code was not independently reviewed.
 
+### Third and fourth passes · 12/30
+
+Round 3 (review, timeline, capture, procedural, face, cinema) was cut off by a usage limit; round 4 finished it with eight workstreams. No further phase is closed. This table replaces the one above; details are in each notes file.
+
+| Phase | State | Main open items |
+|---|---|---|
+| G6.03–09, 11, 12, 16 | Complete on desktop | No device check. |
+| G6.10 | Partial | Planted feet stay within 1% on the generated person; some Spider and Demon blend weights and all Hound and Crawler weights do not (13 `todo`). |
+| G6.13, G6.18 | Partial | FBX tested on generated files only; C3D rejected. |
+| G6.14 | Partial | Dropout position target now met (0.00118 against 0.01); detection limits remain. |
+| G6.15, G6.17 | Built, not accepted | Synthetic clips; no human playback review; knee flick at toe-off. |
+| G6.19–23 | Partial | Heel-to-toe feet, behaviours and obstacle walking added. No path finding, cloth bake, graph canvas or motion matching; knees visibly bent. |
+| G6.24–26 | Partial | No editor control for bone faces; no human-aligned speech benchmark; a second voice is animated as speech. |
+| G6.27, G6.28 | Partial | No phone check of the export worker or adaptive preview. |
+| G6.29 | Partial | No Studio import; a 60 s take at 60 bones is too long for binary FBX. |
+| G6.30 | Open | One of five scenes built; no phone run. |
+
+Rig keys are now packed in project packages (60 bones × 60 s: 18.4 MB to 6.4 MB). Older app builds cannot open the packed keys. The hosted MCP relay needs redeploying to offer the new FBX `clip` option.
+
+Results on the merged tree: `npm run check` 1532 pass, 0 fail, 0 skipped, 13 todo of 1545. All 91 browser scripts then present were run before the last two fixes (undersized Gap 6 controls; Render with no cameras crashed). After the fixes `tool-reach-touch`, the Gap 6 touch scripts and the box state of `every-control-touch` pass; its other states were not rerun. `surface-cache-touch` fails here and on `b9555a4` alike; `glb-import-touch` needs a fixture file and was not run. No phone, emulator, Studio or Rust run.
+
 ## Original brief
 
 ## 1. Mission and branch rules

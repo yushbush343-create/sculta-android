@@ -281,6 +281,7 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
       stopPreview();
       status.textContent='Rendering…';
       const v=view(),sequence=current();
+      if(!sequence.shots.length) throw Error('Add a camera first.');
       const pcm=sequence.audio?.data?await decoded(sequence.audio.data):null;
       const blob=await renderSequence(v,sequence,dialog,pcm&&{rate:pcm.sampleRate,
         channels:Array.from({length:Math.min(2,pcm.numberOfChannels)},(_,i)=>pcm.getChannelData(i))});
