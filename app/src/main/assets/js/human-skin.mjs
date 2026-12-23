@@ -151,7 +151,9 @@ export function evenHair(data,width){
   const soft=map=>square(square(map,width,height,8*r,mean),width,height,8*r,mean),wide=soft(alpha),shade=soft(lit);
   for(let i=0,q=0;i<alpha.length;i++,q+=4){
     const low=wide[i]>.5?shade[i]/wide[i]:median;
-    out[q]=out[q+1]=out[q+2]=data[q]+.8*Math.max(0,median-low);
+    // Single dark strands stay under the usual brightness, too narrow for the wide average to lift.
+    const v=data[q]+.8*Math.max(0,median-low),least=.75*median;
+    out[q]=out[q+1]=out[q+2]=v<least?least-.35*(least-v):v;
     out[q+3]=open[i];
   }
   return out;

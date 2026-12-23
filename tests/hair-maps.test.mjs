@@ -55,6 +55,14 @@ test('the short hair carries no dark patches, which show on grey as dirt',{skip}
   assert.ok(after<.01,`${(100*after).toFixed(1)}% of the hair sits in dark patches`);
 });
 
+test('the short hair carries no dark strands, which show on grey as black lines',{skip},()=>{
+  const image=read('hair-pixie'),done=evenHair(image.data,image.width),tones=[];
+  for(let i=0;i<done.length;i+=4) if(done[i+3]>=89) tones.push(done[i]);
+  tones.sort((a,b)=>a-b);
+  const share=tones.filter(v=>v<.6*tones[tones.length>>1]).length/tones.length;
+  assert.ok(share<.005,`${(100*share).toFixed(1)}% of the hair is in dark strands`);
+});
+
 test('hairlines end in an outline, not in loose pixels',{skip},()=>{
   for(const [name,edge,pieces] of [['hair-quiff',1.3,5],['hair-ponytail',1.1,25],['hair-pixie',1.4,Infinity]]){
     const image=read(name),done={...image,data:evenHair(image.data,image.width)},now=ragged(done),count=scraps(done);
