@@ -141,11 +141,11 @@ if (!process.env.PRESETS) {
     return { ok: { ['brightness ' + v]: v > 150 } };
   });
 
-  await check('G8.16 the playing effect: a wall in front hides all of a preset, and with the wall behind the preset still shows', () => {
-    const { THREE } = H, ok = {}, count = (id, wallAt) => { const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .001, 10000); scene.background = new THREE.Color(0); camera.position.set(0, 1, 9); camera.lookAt(0, 1, 0);
+  await check('G8.16 the playing effect: a wall in front hides all of a preset, and with the wall behind the preset still shows', async () => {
+    const { THREE } = H, ok = {}, count = async (id, wallAt) => { const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .001, 10000); scene.background = new THREE.Color(0); camera.position.set(0, 1, 9); camera.lookAt(0, 1, 0);
       const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 60, .1), new THREE.MeshBasicMaterial({ color: 0 })); wall.position.z = wallAt; scene.add(wall); const run = H.play({ scene, camera, id }); let soft = false;
-      for (let i = 0; i < 40; i++) run.frame(1 / 60); soft = run.stats().needsDepth; H.renderer.render(scene, camera); const d = H.read(); run.dispose(); wall.geometry.dispose(); let n = 0; for (let i = 0; i < d.d.length; i += 4) if (d.d[i] + d.d[i + 1] + d.d[i + 2] > 12) n++; return [n, soft]; };
-    for (const id of ['campfire', 'electric-arcs', 'projectile-trail', 'combat-combo']) { const front = count(id, 7), behind = count(id, -20); ok[`${id} ${front} ${behind}`] = front[0] === 0 && behind[0] > 50; }
+      for (let i = 0; i < 40; i++) { run.frame(1 / 60); await new Promise(r => setTimeout(r, 30)); } soft = run.stats().needsDepth; H.renderer.render(scene, camera); const d = H.read(); run.dispose(); wall.geometry.dispose(); let n = 0; for (let i = 0; i < d.d.length; i += 4) if (d.d[i] + d.d[i + 1] + d.d[i + 2] > 12) n++; return [n, soft]; };
+    for (const id of ['campfire', 'electric-arcs', 'projectile-trail', 'combat-combo']) { const front = await count(id, 7), behind = await count(id, -20); ok[`${id} ${front} ${behind}`] = front[0] === 0 && behind[0] > 50; }
     return { ok };
   });
   await check('G8.16 regression picture: pillars, soft smoke and a ribbon from four cameras', () => {

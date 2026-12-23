@@ -11,8 +11,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#engine-status')?.textContent.includes('ready'), null, { timeout: 60000 });
   await page.waitForTimeout(1500);
   await page.locator('#vfx > summary').tap();
-  await page.locator('#vfx-quality').selectOption('low');
-  const root = page.locator('.vfxe'), button = name => root.getByRole('button', { name, exact: true }), shown = root.locator('.vfxe-page:not([hidden])'), field = name => shown.getByLabel(name, { exact: true });
+  await page.getByLabel('Effect quality').selectOption('low');
+  const root = page.locator('#vfx-root'), button = name => root.getByRole('button', { name, exact: true }), shown = root.locator('.vfxe-page:not([hidden])'), field = name => shown.getByLabel(name, { exact: true });
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   // Slow like a finger: Chromium takes the tap after a faster swipe as stopping a fling.
@@ -165,6 +165,6 @@ try {
   console.log('App touch check passed at 390x844.');
 } catch (error) {
   if (shots) await page.screenshot({ path: path.join(shots, 'failed.png') }).catch(() => {});
-  console.log(await page.locator('.vfxe-status').textContent().catch(() => ''), '|', await page.locator('#vfx-status').textContent().catch(() => ''), errors);
+  console.log(await page.locator('#vfx-root .vfxe-status').textContent().catch(() => ''), '|', await page.locator('#vfx-status').textContent().catch(() => ''), errors);
   throw error;
 } finally { await close(); }

@@ -12,7 +12,7 @@ const js = 'text/javascript', here = f => path.join(import.meta.dirname, f);
 await page.route('**/js/gap8-gpu-cases.mjs', async r => r.fulfill({ contentType: js, body: await readFile(here('gap8-gpu-cases.mjs'), 'utf8') }));
 // The preview runtime with its simulation replaced by the backend: the wiring that docs/gap8-notes/gpu.md asks for.
 const runtime = await readFile(here('../app/src/main/assets/js/vfx-runtime.mjs'), 'utf8');
-const wired = runtime.includes('simulationFactory') ? runtime : `import { simulationFactory } from './vfx-gpu.mjs';\n` + runtime.replace('createTimelinePlayer(asset, { createSimulation,', 'createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: renderer.getContext(), createSimulation, preferred: globalThis.backend }),');
+const wired = runtime.includes('simulationFactory') ? runtime.replace('simulationFactory({ gl, createSimulation })', 'simulationFactory({ gl, createSimulation, preferred: globalThis.backend })') : `import { simulationFactory } from './vfx-gpu.mjs';\n` + runtime.replace('createTimelinePlayer(asset, { createSimulation,', 'createTimelinePlayer(asset, { createSimulation: simulationFactory({ gl: renderer.getContext(), createSimulation, preferred: globalThis.backend }),');
 assert.match(wired, /simulationFactory\(/);
 await page.route('**/js/vfx-runtime-wired.mjs', r => r.fulfill({ contentType: js, body: wired }));
 
