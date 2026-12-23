@@ -2,6 +2,7 @@
 // Tolerances were set before the implementation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import { GLTFExporter } from '../app/src/main/assets/vendor/three/examples/jsm/exporters/GLTFExporter.js';
 import { GLTFLoader } from '../app/src/main/assets/vendor/three/examples/jsm/loaders/GLTFLoader.js';
@@ -105,6 +106,29 @@ test('G6.13 GLB import keeps world motion within 1e-5 units and 0.05°', async (
   assert.ok(error.maxPosition <= 1e-5 && error.maxAngleDeg <= 0.05, JSON.stringify(error));
 });
 
+// gap6-walk.fbx and its JSON of joint positions were both written by Blender 5.3.1 from the synthetic walk BVH,
+// so the positions are an independent reader's answer.
+test('G6.13 binary FBX imports on the device and matches Blender within 1e-4 units', async () => {
+  const file = name => new Uint8Array(readFileSync(new URL('./fixtures/' + name, import.meta.url)));
+  const motion = await loadMotion('walk.fbx', file('gap6-walk.fbx'));
+  assert.equal(motion.format, 'fbx');
+  assert.ok(Math.abs(motion.duration - 2) < 1e-6 && Math.round(motion.fps) === 30, `${motion.duration} ${motion.fps}`);
+  validateRigAnimationTracks(motion.rig, motion.tracks);
+  const truth = JSON.parse(new TextDecoder().decode(file('gap6-walk-fbx.json'))), sample = poseSampler(motion);
+  for (const [frame, joints] of Object.entries(truth)) {
+    const world = worldOf(motion.rig, sample(frame / 30)).positions;
+    for (const [name, want] of Object.entries(joints)) {
+      const got = world.get(name.replace(':', ''));
+      assert.ok(Math.hypot(...want.map((v, k) => v - got[k])) <= 1e-4, `${name} at ${frame}: ${got}`);
+    }
+  }
+  const half = await loadMotion('walk.fbx', file('gap6-walk.fbx'), { scale: 0.5 });
+  const y = m => worldOf(m.rig, poseSampler(m)(1)).positions.get('mixamorigHead')[1];
+  assert.ok(Math.abs(y(half) - y(motion) / 2) <= 1e-6);
+  const bound = retargetMotion(motion, targetRig());
+  assert.equal(bound.map.mappings.length, HUMANOID.length);
+});
+
 test('G6.13 malformed and unsupported files fail with a reason', async () => {
   const { bytes: good } = await exported(await walk());
   const patch = edit => {
@@ -123,8 +147,10 @@ test('G6.13 malformed and unsupported files fail with a reason', async () => {
     ['a.gltf', patch(d => { d.nodes[1].children = [0]; }), /parent|cycle/],
     ['a.gltf', patch(d => { d.buffers[0].uri = 'motion.bin'; }), /external/],
     ['a.gltf', patch(d => { d.extensionsRequired = ['KHR_draco_mesh_compression']; }), /not supported/],
-    ['a.fbx', bytes('; FBX 7.4.0 project file'), /ASCII FBX/],
-    ['a.fbx', Uint8Array.from([...bytes('Kaydara FBX Binary  '), 0, 26, 0, 232, 28, 0, 0]), /FBX 7400 cannot be read/],
+    ['a.fbx', bytes('; FBX 7.4.0 project file'), /FBX:/],
+    ['a.fbx', Uint8Array.from([...bytes('Kaydara FBX Binary  '), 0, 26, 0, 232, 28, 0, 0]), /FBX:/],
+    ['a.fbx', Uint8Array.from([...bytes('Kaydara FBX Binary  '), 0, 26, 0, 112, 23, 0, 0]), /FBX version 6000/],
+    ['a.fbx', new Uint8Array(readFileSync(new URL('./fixtures/gap6-walk.fbx', import.meta.url))).slice(0, 4000), /FBX:/],
     ['a.c3d', Uint8Array.from([2, 80, 0, 0]), /C3D/],
     ['a.bvh', bytes(walkBVH().slice(0, -60)), /BVH/],
     ['a.obj', bytes('v 0 0 0'), /Unsupported/],

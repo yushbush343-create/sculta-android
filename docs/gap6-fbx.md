@@ -1,5 +1,7 @@
 # Offline FBX animation import
 
+Sculta now reads skeletal FBX on the device through the Motion capture panel (see [motion capture](gap6-mocap.md)). Use this desktop conversion for what that path does not cover, such as keeping the FBX's own mesh.
+
 Use Blender 4.3.2 on a desktop to convert a trusted binary FBX to an animated GLB. Open the resulting GLB in Sculta. The script resets Blender’s current scene, so run it in a separate background process. Use a new output path.
 
 ```sh

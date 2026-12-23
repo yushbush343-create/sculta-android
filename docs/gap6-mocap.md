@@ -30,7 +30,7 @@ GLB round trip 1e-5 units and 0.05°; project JSON 1e-12; same-skeleton retarget
 
 ## Limits and open items
 
-* **FBX** is identified and rejected on the device; use `scripts/gap6-fbx.py` on a computer. **C3D** is rejected: it holds markers, and marker solving is not implemented. ASCII FBX is rejected.
+* **FBX** (round 1) was rejected on the device; see Round 2. **C3D** is rejected: it holds markers, and marker solving is not implemented. ASCII FBX is rejected.
 * glTF checks cover container, buffer, hierarchy and keyframe-count damage. They are not the Khronos validator.
 * Morph animation is not transferred between characters. The morph/skin round-trip test uses three.js export directly, not the editor's export of a morphed character.
 * Gaps are chosen by the user (BVH has no missing-sample marker); there is no automatic dropout detection.
@@ -42,3 +42,29 @@ GLB round trip 1e-5 units and 0.05°; project JSON 1e-12; same-skeleton retarget
 * Loop closure matches pose, not velocity.
 * Bone map overrides and the loaded source are not saved in the project. Long clips create many keys; turn on key reduction before saving, or the project may pass its size limit.
 * Not verified: physical phone, Android file picker for these types, Blender cross-check, Roblox Studio.
+
+## Round 2
+
+| Gap | State | What changed |
+| --- | --- | --- |
+| G6.17 toe locking, thresholds | Done on desktop | A toe bone under a foot gets its own contacts and wins over the ankle, so the toe holds while the heel lifts. Contact height, speed and shortest duration are panel fields. A foot with no contacts now says how long it stayed inside the limits. |
+| G6.15 twist, saved map | Done on desktop | Unmapped bones named twist/roll that are children of an upper arm, forearm, thigh or shin take a share by position along the segment. Hand corrections are stored in `mesh.userData.scultaBoneMap`, travel with the project and can be cleared. |
+| G6.16 trajectory editing | Done on desktop | `motion-path.mjs`: top view with five draggable points, typed offsets, length and direction. Applied before foot lock; only the difference moves the hips. |
+| G6.14 dropout detection | Partial | `motion-dropout.mjs` finds leap-and-return and freeze-then-catch-up runs per bone. One accuracy target is not met (below). |
+| G6.18 morphed export | Done on desktop | Editor export of a rigged character with a face shape matches the live editor within 1e-7 units (three.js) and 4.9e-7 (Blender 5.3.1). |
+| G6.13 on-device FBX | Done on desktop | three.js r180 `FBXLoader` (MIT, the pinned dependency) plus fflate 0.8.2 (MIT). Needs `scripts/prepare-engine.sh` to be re-run. |
+
+**Left foot with zero contacts.** The synthetic walk bends both knees with the same phase while the hips are opposite, so the left ankle is inside the default limits (5% of height, 0.5 heights/s) for only 0.07 s, under the 0.1 s minimum. The detector was right for those limits. At 0.7 heights/s both feet get contacts and planted drift stays within 0.2% of height. The fixture and defaults are unchanged.
+
+**Unmet target.** After repairing an 8-key frozen thigh (0.3 of the stride) the worst joint is 0.01017 units from the reference, against a target of 0.01 set before implementation; angle error is 0.61° (target 1°). The test is kept as `todo`, not loosened. Third-order end slopes (0.0129) and a quintic (0.0116) did worse and were reverted.
+
+Evidence: `node --test tests/gap6-mocap.test.mjs` (24 pass, 1 todo); `python3 tests/gap6-mocap-touch.py`; `python3 tests/gap6-mocap-morph-touch.py <python-with-bpy>`. Blender came from `pip install bpy` (5.3.1). `gap6-walk.fbx` and `gap6-walk-fbx.json` were written by that Blender from the synthetic BVH.
+
+Limits:
+
+* FBX is motion only and needs a rigged character. Tested with one Blender-written binary 7400 file; ASCII, other writers and Z-up files are untested. The panel's up-axis choice does not apply to FBX. The 25 MiB limit does not bound decompressed size.
+* Dropout detection misses a dropout that runs to the last key, one longer than 0.5 s, a freeze under three keys and noisy "frozen" values that are not exactly equal. A real instantaneous pop and return would be flagged, so it is off by default and lists what it changed.
+* Twist bones nested under other twist bones are not handled.
+* Saved corrections are keyed by source bone name and do not join undo history.
+* BVH root position channels are added to the root `OFFSET` (the three.js convention). Blender treats them as absolute: a BVH with a non-zero root offset imports raised by that offset. Retargeting cancels it; the joint-marker import does not.
+* Not verified: physical phone, Android file picker, APK build, Roblox Studio.

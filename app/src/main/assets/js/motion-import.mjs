@@ -1,5 +1,5 @@
 // Gap 6 (G6.13): validate BVH and glTF/GLB motion and turn it into the editor's rig tracks.
-// FBX and C3D are identified and rejected with the reason; see docs/gap6-mocap.md.
+// FBX goes through three.js FBXLoader. C3D is identified and rejected; see docs/gap6-mocap.md.
 import * as T from '../vendor/three/build/three.module.js';
 import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { parseBVH } from './bvh-motion.mjs';
@@ -22,11 +22,6 @@ export function detectFormat(name, bytes) {
 }
 
 function rejectFormat(format, bytes) {
-  if (format === 'fbx') {
-    need(starts(bytes, 'Kaydara FBX Binary'), 'ASCII FBX is not supported. Export binary FBX 7100–7700.');
-    const version = bytes.length >= 27 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(23, true) : 0;
-    throw new Error(`FBX ${version} cannot be read on the device. Convert it on a computer with scripts/gap6-fbx.py (Blender), then import the GLB.`);
-  }
   if (format === 'c3d') throw new Error('C3D holds marker positions, not a skeleton, and is not supported. Solve it to BVH first.');
   if (format === 'unknown') throw new Error('Unsupported motion file. Use BVH, GLB or glTF.');
 }
@@ -152,13 +147,39 @@ export function turnMotion(motion, yawDeg) {
       { ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: turn(k.transform) })) }) };
 }
 
+async function loadFbx(bytes, { clip, fps, scale }) {
+  need(Number.isFinite(scale) && scale > 0 && scale <= 1e6, 'Distance multiplier must be above zero.');
+  if (starts(bytes, 'Kaydara FBX Binary')) {
+    const version = bytes.length >= 27 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(23, true) : 0;
+    need(version >= 7000 && version <= 7700, `FBX version ${version} is not supported. Export FBX 7100–7700.`);
+  }
+  const { FBXLoader } = await import('../vendor/three/examples/jsm/loaders/FBXLoader.js');
+  // Motion only: never fetch a texture or other file that the FBX names.
+  const manager = new T.LoadingManager().setURLModifier(url => /^(blob:|data:)/i.test(url) ? url : 'data:,');
+  let group;
+  try { group = new FBXLoader(manager).parse(bytes.slice().buffer, ''); }
+  catch (error) { throw new Error('FBX: the file is damaged or uses something unsupported. ' + String(error.message).slice(0, 200)); }
+  need(group.animations[clip], 'FBX: the file has no animation at that index.');
+  const warnings = group.animations.length > 1 ? [`${group.animations.length} takes found. Only the first is loaded.`] : [];
+  // FBXLoader hands back a lone top node as the scene itself; that node's own motion must be kept.
+  const motion = motionFromObject(new T.Group().add(group), group.animations[clip], { fps, warnings });
+  // UnitScaleFactor is centimetres per file unit. Scaling every translation resizes the whole skeleton.
+  const metres = scale * (Number(group.userData.unitScaleFactor) || 1) / 100;
+  const resize = transform => ({ ...transform, position: transform.position.map(v => v * metres) });
+  return { ...motion,
+    rig: createRig(motion.rig.bones.map(b => ({ ...b, restTransform: resize(b.restTransform) }))),
+    tracks: motion.tracks.map(t => ({ ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: resize(k.transform) })) })) };
+}
+
 export async function loadMotion(name, bytes, { scale = 1, up = 'Y', yaw = 0, clip = 0, fps } = {}) {
   need(bytes instanceof Uint8Array && bytes.length, 'The motion file is empty.');
   need(bytes.length <= MAX_BYTES, 'Motion files are limited to 25 MiB.');
   const format = detectFormat(name, bytes);
   rejectFormat(format, bytes);
   let motion;
-  if (format === 'bvh') {
+  if (format === 'fbx') {
+    motion = await loadFbx(bytes, { clip, fps, scale });
+  } else if (format === 'bvh') {
     let text;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new Error('BVH: not UTF-8 text.'); }
     const group = parseBVH(text, { scale, up });

@@ -103,7 +103,7 @@ export function savedOverrides(userData, source, target) {
 
 const HTML = `
   <summary>Motion capture</summary>
-  <p>Load BVH or GLB motion, then apply it to the selected rigged character. FBX must be converted on a computer first.</p>
+  <p>Load BVH, FBX or GLB motion, then apply it to the selected rigged character.</p>
   <label>Motion file <input type="file" data-m="file" accept=".bvh,.glb,.gltf,.fbx,.c3d"></label>
   <button type="button" data-m="capture">Use the selected scene clip</button>
   <label>Distance multiplier <input type="number" data-m="scale" value="1" min="0.000001" step="any"></label>
