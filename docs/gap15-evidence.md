@@ -154,3 +154,30 @@ synchronous and cannot be stopped mid-decode, only stale candidate discarded;
 native base64 transport and final storage are not streaming. Physical Android
 timings, peak system/GPU memory, arbitrary scene sizes and actual long-term
 device stability remain unverified.
+
+## Wave 6 — opaque source settings (15-10)
+
+Trusted desktop Blender adapter now records bounded inert `sculta-opaque-source/1`
+JSON: ordinary scalar/short-array/enum modifier and constraint settings,
+explicit omitted pointer/complex settings, material and Geometry Nodes type/name
+summaries, original file SHA256 and stable per-source ID. No execution,
+automatic modifier reconstruction or arbitrary linked resource resolution.
+Each embedded node payload capped at 64 KiB; oversized metadata records
+truncation and original sidecar remains separate. Import preflight validates
+supported schema, digest, safe source names, JSON depth/key/size and list caps;
+legacy names/types-only payloads remain accepted. Unknown version refused,
+unsafe prototype keys refused. FBX preflight explicitly warns when camera/light
+properties or opaque source metadata are dropped; native binary exporter
+still represents those camera/light nodes as Null. Full FBX 15-06 remains open.
+
+Actual Blender 4.3.2 source export 39,968 bytes: SUBSURF levels=1 and ordinary
+settings retained, ARMATURE scalar settings and omitted external pointer
+properties, material node type summaries and original digest. Actual
+Chromium mobile-sized GLB import, regular export, Sculta project save/reopen
+and reexport: all five nodes' source-reference and opaque JSON strings equal
+to original, no page errors. Reproduce after converting the PBR fixture:
+`CHROMIUM=/path/to/chromium python tests/gap15-opaque-roundtrip.py "$OUT/fixture.glb"`.
+Native loss report verified via `node --test tests/preflight.test.mjs`.
+15-10 satisfies supported inert metadata/reference retention and loss reports;
+full external procedure fidelity, arbitrary graphs/linked resources and
+custom script execution intentionally not supported.

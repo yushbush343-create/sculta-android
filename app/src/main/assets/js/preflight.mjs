@@ -13,9 +13,14 @@ export function preflight(view,format,selected="",faceBones=false) {
   let triangles=0,targets=0,images=0;
   if(!root) return {errors:['Build a mesh first.'],warnings,rows};
   root.updateMatrixWorld(true);
+  let sourceMetadata=false,camerasOrLights=false;
   root.traverse(o=>{
+    if(o.userData.scultaOpaqueSource||o.userData.scultaSourceReference)sourceMetadata=true;
+    if(o.isCamera||o.isLight)camerasOrLights=true;
     if(o.visible===false&&!o.userData.componentOverlay&&(o.isMesh||o.isGroup)) warnings.push((o.name||'Hidden object')+' is excluded from export.');
   });
+  if((fbx||binary)&&camerasOrLights)warnings.push('Camera and light properties are not exported to FBX; retain GLB or source.');
+  if(sourceMetadata)warnings.push(fbx||binary?'Opaque source metadata is not retained in FBX; save GLB or Sculta project.':'Opaque source authoring metadata retained as extras, not executed or restored.');
   root.traverseVisible(m=>{
     if(!m.isMesh||(m.userData.componentOverlay&&!isFabric(m))) return;
     if(isFabric(m)){

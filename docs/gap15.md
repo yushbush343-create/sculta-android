@@ -8,7 +8,7 @@
 - [ ] 15-07 Skeletal interchange: bind poses, inverse binds, weights, retargeting, root motion and interpolation.
 - [x] ~~15-08 Advanced materials, PBR maps, UV sets, texture color spaces and explicit shader fallback.~~ (software verified; documented supported scope)
 - [x] ~~15-09 Large multi-object import with progress, cancellation, bounded memory and atomic rollback.~~ (software verified; documented supported scope)
-- [ ] 15-10 Preserve unsupported modifiers and procedural data as opaque versioned payloads, source references and optional baked geometry; report losses.
+- [x] ~~15-10 Preserve unsupported modifiers and procedural data as opaque versioned payloads, source references and optional baked geometry; report losses.~~ (software verified; bounded inert metadata with explicit omissions and original source reference)
 - [x] ~~15-11 Secure parsers, malformed input tests, path traversal and archive bomb protection.~~ (software verified; documented supported scope)
 - [ ] 15-12 External round trips with Blender, Godot and Roblox Studio where supported; compare transforms, geometry, materials and animation numerically and visually. Never claim exact fidelity for unsupported formats.
 
@@ -17,4 +17,4 @@ Candidates: https://github.com/blender/blender, https://github.com/AcademySoftwa
 Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Original owner roadmap retained. Status: implementation and verification in progress. No physical or external app claim without evidence.
 
 ## Status and evidence
-**7/12 software-verified.** Desktop conversion scope for Blender and OpenUSD; native GLB/OBJ/STL preflight and representative PBR, worker validation with cancellation/rollback. Alembic, full FBX/rig coverage, opaque procedural fidelity and Studio remain open. See [detailed implementation and QA](gap15-evidence.md).
+**8/12 software-verified.** Desktop conversion scope for Blender and OpenUSD; native GLB/OBJ/STL preflight and representative PBR, worker validation with cancellation/rollback. Alembic, full FBX/rig coverage, full procedural reconstruction and Studio remain open. Versioned opaque metadata is retained, not interpreted; pointer/external properties explicitly omitted. See [detailed implementation and QA](gap15-evidence.md).

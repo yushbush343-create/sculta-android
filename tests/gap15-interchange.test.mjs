@@ -130,3 +130,17 @@ test('validating skin joint ranges and input animation times uses binary accesso
   d.animations=[{samplers:[{input:time,output:rotation}],channels:[{sampler:0,target:{node:0,path:'weights'}}]}];
   assert.throws(()=>inspectGlb(glb(d,b)),/animation.*time/i);
 });
+test('opaque authoring metadata remains inert, versioned and safely bounded',()=>{
+  const d=triangle();
+  d.nodes[0].extras={scultaSourceId:'source:abcdef',scultaSourceReference:JSON.stringify({schema:'sculta-interchange/1',sourceName:'thing.blend',format:'blend',sha256:'a'.repeat(64)}),scultaOpaqueSource:JSON.stringify({schema:'sculta-opaque-source/1',modifiers:[{name:'Subdivision',type:'SUBSURF',settings:{levels:2,render_levels:3},omitted:['object']}],constraints:[],procedural:[]})};
+  const r=inspectGlb(glb(d,new Uint8Array(36)));
+  assert.equal(r.metadata.nodes[0].sourceReference.sourceName,'thing.blend');
+  assert.equal(r.metadata.nodes[0].opaqueSource.modifiers[0].settings.levels,2);
+  assert.match(r.warnings.join(' '),/opaque|not executed/i);
+  d.nodes[0].extras.scultaOpaqueSource='{"schema":"sculta-opaque-source/1","modifiers":[],"constraints":[],"procedural":[],"__proto__":{}}';
+  assert.throws(()=>inspectGlb(glb(d,new Uint8Array(36))),/unsafe/i);
+  d.nodes[0].extras.scultaOpaqueSource='{"schema":"sculta-opaque-source/9"}';
+  assert.throws(()=>inspectGlb(glb(d,new Uint8Array(36))),/schema/i);
+  d.nodes[0].extras.scultaSourceReference=JSON.stringify({schema:'sculta-interchange/1',sourceName:'../private.blend',format:'blend',sha256:'a'.repeat(64)});
+  assert.throws(()=>inspectGlb(glb(d,new Uint8Array(36))),/path|name/i);
+});

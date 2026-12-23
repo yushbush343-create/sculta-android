@@ -60,3 +60,15 @@ test('open boundaries and non-manifold edges are reported separately with counts
  v.m.geometry=g;
  assert.match(preflight(v,'roblox').warnings.join('\n'),/1 non-manifold edge/);
 });
+
+test('FBX preflight explicitly reports camera/light and opaque authoring metadata loss',()=>{
+ const v=fixture();const root=v.modelRoot;
+ const camera=new T.PerspectiveCamera();camera.name='Imported camera';root.add(camera);
+ const light=new T.PointLight();light.name='Imported lamp';root.add(light);
+ root.children[0].userData.scultaOpaqueSource='{"modifiers":[]}';
+ const fbx=preflight(v,'binaryfbx').warnings.join('\n');
+ assert.match(fbx,/camera.*light|light.*camera/i);
+ assert.match(fbx,/opaque.*metadata/i);
+ const glb=preflight(v,'glb').warnings.join('\n');
+ assert.match(glb,/opaque.*not executed|opaque.*not restored/i);
+});

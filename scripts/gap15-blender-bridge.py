@@ -8,6 +8,7 @@ No Blender source is included or distributed with Android.
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 import uuid
@@ -56,6 +57,54 @@ def open_source(source):
     if not len(bpy.context.scene.objects):
         raise RuntimeError("No convertible objects found in source.")
 
+def rna_record(item):
+    """Snapshot bounded ordinary RNA property values; never serialize executable code."""
+    settings={};omitted=[]
+    for prop in item.bl_rna.properties:
+        key=prop.identifier
+        if key in {"rna_type","name","type"}:continue
+        if prop.is_readonly:continue
+        try:
+            if prop.type not in {"BOOLEAN","INT","FLOAT","STRING","ENUM"}:
+                omitted.append(key);continue
+            value=getattr(item,key)
+            if prop.is_array:
+                value=list(value)
+                if len(value)>64:raise ValueError()
+            if isinstance(value,set):value=sorted(value)
+            if isinstance(value,str) and len(value)>512:raise ValueError()
+            def valid(v):
+                if isinstance(v,list):return len(v)<=64 and all(valid(x) for x in v)
+                if isinstance(v,float):return math.isfinite(v)
+                return isinstance(v,(str,int,bool))
+            if not valid(value):raise ValueError()
+            # Paths, script expressions, pointer names and resource references are
+            # not required to restore inert scalar modifier settings.
+            if key in {"filepath","directory","expression","text"} or "script" in key:
+                omitted.append(key);continue
+            settings[key]=value
+        except Exception:omitted.append(key)
+    return {"name":item.name[:256],"type":item.type[:128],"settings":settings,"omitted":omitted}
+
+def procedural_records(obj):
+    result=[]
+    for modifier in obj.modifiers:
+        if modifier.type=="NODES" and modifier.node_group:
+            group=modifier.node_group
+            # Record topology summary, not privileged Python drivers, external
+            # resources, compiled geometry or entire node parameters.
+            result.append({"name":group.name[:256],"type":"GEOMETRY_NODES",
+                "nodes":[{"name":n.name[:128],"type":n.bl_idname[:128]} for n in list(group.nodes)[:128]],
+                "nodeCount":len(group.nodes),"linkCount":len(group.links),
+                "omitted":["links","sockets","drivers","nested graphs","external assets"]})
+    for material in getattr(obj.data,"materials",[]):
+        if material is None or not material.use_nodes or not material.node_tree:continue
+        group=material.node_tree
+        result.append({"name":material.name[:256],"type":"MATERIAL_NODES",
+            "nodes":[{"name":n.name[:128],"type":n.bl_idname[:128]} for n in list(group.nodes)[:128]],
+            "nodeCount":len(group.nodes),"linkCount":len(group.links),"omitted":["links","sockets","nested graphs","texture assets"]})
+    return result[:128]
+
 def describe_scene(source, digest):
     scene = bpy.context.scene
     raw = []
@@ -65,8 +114,9 @@ def describe_scene(source, digest):
         data = {"id":ident,"name":obj.name_full,"type":obj.type,
                 "parent":obj.parent.name_full if obj.parent else None,
                 "matrixWorld":[float(c) for row in obj.matrix_world for c in row],
-                "modifiers":[{"name":m.name,"type":m.type} for m in obj.modifiers],
-                "constraints":[{"name":c.name,"type":c.type} for c in obj.constraints]}
+                "modifiers":[rna_record(m) for m in list(obj.modifiers)[:256]],
+                "constraints":[rna_record(c) for c in list(obj.constraints)[:256]],
+                "procedural":procedural_records(obj)}
         if obj.type=="MESH":
             data.update(vertices=len(obj.data.vertices),
                         materialSlots=[s.material.name if s.material else None for s in obj.material_slots],
@@ -81,8 +131,16 @@ def describe_scene(source, digest):
         # Attach inert, versioned provenance to exported node custom properties.
         obj["scultaSourceId"] = ident
         obj["scultaSourceReference"] = json.dumps({"schema":"sculta-interchange/1","sourceName":source.name,"format":source.suffix[1:].lower(),"sha256":digest},separators=(",",":"))
-        if data["modifiers"] or data["constraints"]:
-            obj["scultaOpaqueSource"] = json.dumps({"modifiers":data["modifiers"],"constraints":data["constraints"]},separators=(",",":"))
+        if data["modifiers"] or data["constraints"] or data["procedural"]:
+            opaque={"schema":"sculta-opaque-source/1","modifiers":data["modifiers"],"constraints":data["constraints"],"procedural":data["procedural"]}
+            encoded=json.dumps(opaque,separators=(",",":"),allow_nan=False)
+            if len(encoded.encode())>64*1024:
+                warnings.append(f"{obj.name_full}: embedded metadata exceeds 64 KiB; detailed sidecar retained separately.")
+                opaque={"schema":"sculta-opaque-source/1","modifiers":[],"constraints":[],"procedural":[],"truncated":True}
+                encoded=json.dumps(opaque,separators=(",",":"))
+            obj["scultaOpaqueSource"] = encoded
+            if any(r["omitted"] for r in data["modifiers"]+data["constraints"]+data["procedural"]):
+                warnings.append(f"{obj.name_full}: non-scalar/external authoring settings omitted from opaque payload; retain original source.")
         raw.append(data)
     for material in bpy.data.materials:
         if material.use_nodes:

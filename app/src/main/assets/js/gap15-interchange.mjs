@@ -193,6 +193,48 @@ function validateTextures(doc,viewRanges,limits){
   }
   return {pixels,info};
 }
+function opaqueData(value,label,budget=64*1024){
+  let data=value;
+  if(typeof value==='string'){
+    if(value.length>budget)fail(label+' exceeds metadata budget.');
+    try{data=JSON.parse(value);}catch{fail('Invalid '+label+' JSON.');}
+  }
+  if(!plain(data))fail('Invalid '+label+'.');
+  safeJson(data,8192);
+  if(new TextEncoder().encode(JSON.stringify(data)).length>budget)fail(label+' exceeds metadata budget.');
+  return data;
+}
+function sourceExtras(node){
+  const extras=node.extras;
+  if(!plain(extras))return {};
+  const r={};
+  // Non-executable data only. Never interpret source paths as URLs or commands.
+  if(extras.scultaSourceId!==undefined){
+    if(typeof extras.scultaSourceId!=='string'||extras.scultaSourceId.length>128||!/^[a-zA-Z0-9:_-]+$/.test(extras.scultaSourceId))fail('Invalid opaque source ID.');
+    r.sourceId=extras.scultaSourceId;
+  }
+  if(extras.scultaSourceReference!==undefined){
+    const d=opaqueData(extras.scultaSourceReference,'source reference',4096);
+    // Legacy USD bridge used name instead of sourceName and omitted schema.
+    if(d.schema!==undefined&&d.schema!=='sculta-interchange/1')fail('Unsupported source reference schema.');
+    if(typeof d.sha256!=='string'||!/^[a-f0-9]{64}$/.test(d.sha256))fail('Invalid source reference digest.');
+    const normalized=canonicalSourceMetadata({format:d.format,sourceName:d.sourceName??d.name});
+    r.sourceReference={schema:'sculta-interchange/1',format:normalized.format,sourceName:normalized.sourceName,sha256:d.sha256};
+  }
+  if(extras.scultaOpaqueSource!==undefined){
+    const d=opaqueData(extras.scultaOpaqueSource,'opaque source');
+    // v0 entries were only names/types; retain without claiming settings.
+    if(d.schema!==undefined&&d.schema!=='sculta-opaque-source/1')fail('Unsupported opaque source schema.');
+    for(const key of ['modifiers','constraints','procedural']){
+      if(d[key]!==undefined){
+        if(!Array.isArray(d[key])||d[key].length>256)fail('Invalid opaque source '+key+' list.');
+        for(const item of d[key])if(!plain(item)||typeof item.name!=='string'||item.name.length>256||typeof item.type!=='string'||item.type.length>128)fail('Invalid opaque source record.');
+      }
+    }
+    r.opaqueSource={...d,schema:d.schema??'sculta-opaque-source/0'};
+  }
+  return r;
+}
 function validateGraph(doc,decoded,limits){
   const nodes=list(doc,'nodes',limits.maxNodes),meshes=list(doc,'meshes',limits.maxNodes),materials=list(doc,'materials',limits.maxNodes),scenes=list(doc,'scenes',1024),skins=list(doc,'skins',limits.maxNodes),cameras=list(doc,'cameras',limits.maxNodes),animations=list(doc,'animations',1024);
   const meshInfo=meshes.map(m=>{
@@ -273,7 +315,7 @@ function validateGraph(doc,decoded,limits){
       ref(decoded,s.output,'animation output');if(s.interpolation!==undefined&&!['LINEAR','STEP','CUBICSPLINE'].includes(s.interpolation))fail('Invalid animation interpolation.');}
     for(const c of channels){ref(samplers,c.sampler,'animation sampler');if(c.target?.node!==undefined)ref(nodes,c.target.node,'animation target');}
   }
-  return {nodes:nodes.length,meshes:meshes.length,materials:materials.length,skins:skins.length,animations:animations.length,vertices,triangles,nodeMetadata:nodes.map((n,i)=>({id:'node:'+i,name:String(n.name??'').slice(0,256),parent:parents[i]===-1?null:'node:'+parents[i]}))};
+  return {nodes:nodes.length,meshes:meshes.length,materials:materials.length,skins:skins.length,animations:animations.length,vertices,triangles,nodeMetadata:nodes.map((n,i)=>({id:'node:'+i,name:String(n.name??'').slice(0,256),parent:parents[i]===-1?null:'node:'+parents[i],...sourceExtras(n)}))};
 }
 export function inspectGlb(input,options={}){
   const progress=typeof options.onProgress==='function'?options.onProgress:()=>{};
@@ -305,6 +347,7 @@ export function inspectGlb(input,options={}){
   progress(65,'textures');const textures=validateTextures(doc,viewRanges,limits);
   progress(80,'scene graph');const graph=validateGraph(doc,decoded,limits);progress(96,'report');
   const {nodeMetadata,...counts}=graph;
+  if(nodeMetadata.some(n=>n.opaqueSource))warnings.push('Opaque source authoring metadata retained; not executed or restored as modifiers.');
   return {format:'glb',mode:'native',bytes:b.length,...counts,decodedBytes,texturePixels:textures.pixels,warnings,metadata:{...canonicalSourceMetadata({format:'glb'}),nodes:nodeMetadata}};
 }
 const crcTable=Uint32Array.from({length:256},(_,x)=>{for(let i=0;i<8;i++)x=x&1?0xedb88320^(x>>>1):x>>>1;return x>>>0;});
