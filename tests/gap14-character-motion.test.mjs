@@ -89,3 +89,9 @@ test('fitted canonical walk uses project IK gait with finite tracks and optional
  const track=out.tracks.find(t=>t.objectId==='hips');
  assert.ok(Math.abs(track.keyframes.at(-1).transform.position[2]-track.keyframes[0].transform.position[2])<1e-5);
 });
+test('saved AI human appearance recipe maps all generator controls back without dropping face, eyes, mouth, hair or clothing',async()=>{
+ const {fromSpec}=await import('../app/src/main/assets/js/person-controls.mjs');
+ const draft=characterRecipe({type:'human',preset:'Investigator',controls:JSON.stringify({'face-noseWidth':30,'face-lipFullness':25,iris:'#297aae',teeth:55,hair:'hair-bob','hair-color':'#6a3520',top:'sweater','top-color':'#395c68',surface:'512'})});
+ const values=fromSpec(draft.spec);
+ assert.deepEqual(Object.fromEntries(['face-noseWidth','face-lipFullness','iris','teeth','hair','hair-color','top','top-color'].map(id=>[id,values[id]])),{'face-noseWidth':30,'face-lipFullness':25,iris:'#297aae',teeth:55,hair:'hair-bob','hair-color':'#6a3520',top:'sweater','top-color':'#395c68'});
+});

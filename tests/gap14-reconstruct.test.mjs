@@ -81,3 +81,10 @@ test('hole repair tool requires explicit confirmation and calls grant before ins
  await assert.rejects(()=>tool.run(h,{confirmHole:true},()=>{throw Error('Denied');}),/Denied/);
  assert.equal(g.index.count,30);
 });
+test('frame calibration option is validated in job schema and incompatible with learned provider',()=>{
+ const args={views:[{direction:'front',file:'front',calibration:'color-frame'}],bounds:[1,2,3],resolution:32,seed:0,files:{front:'a'.repeat(64)},consent:true,project:'test',idempotencyKey:'r'};
+ assert.equal(reconstruction.reconstructionRequest(args).input.views[0].calibration,'color-frame');
+ assert.throws(()=>reconstruction.reconstructionRequest({...args,views:[{direction:'front',file:'front',calibration:'arbitrary'}]}),/calibration/i);
+ assert.throws(()=>reconstruction.reconstructionRequest({...args,provider:'triposr'}),/calibration/i);
+ assert.equal(reconstruction.reconstructionRequest({...args,provider:'triposr',views:[{direction:'front',file:'front'}]}).provider,'triposr');
+});

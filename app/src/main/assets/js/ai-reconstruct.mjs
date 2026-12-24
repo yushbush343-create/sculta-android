@@ -5,10 +5,12 @@ const CAMERAS=['front','back','right','left','top','bottom'];
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SHA=/^[0-9a-f]{64}$/;
 function check(ok,message){if(!ok)throw Error(message);}
-export function reconstructionRequest({views,bounds,resolution=32,seed=0,files,project,idempotencyKey,consent=false}){
+export function reconstructionRequest({views,bounds,resolution=32,seed=0,files,project,idempotencyKey,consent=false,provider='local-visual-hull'}){
   check(consent===true,'Remote processing consent required for references.');
   check(Array.isArray(bounds)&&bounds.length===3&&bounds.every(v=>Number.isFinite(v)&&v>=.001&&v<=1000),'Enter positive dimensions (0.001-1000).');
+  check(['local-visual-hull','triposr'].includes(provider),'Unknown reconstruction provider.');
   check(Array.isArray(views)&&views.length>=1&&views.length<=6,'Select 1-6 calibrated orthographic images.');
+  check(provider!=='triposr'||views.length===1,'TripoSR supports single-image reconstruction only.');
   check(Number.isInteger(resolution)&&resolution>=8&&resolution<=48,'Resolution must be 8-48.');
   const directions=new Set();
   const inputViews=views.map(v=>{
@@ -16,6 +18,7 @@ export function reconstructionRequest({views,bounds,resolution=32,seed=0,files,p
     directions.add(v.direction);
     check(typeof v.file==='string'&&ID.test(v.file)&&SHA.test(files?.[v.file]??''),'Missing or invalid image file hash.');
     const view={direction:v.direction,file:v.file};
+    if(v.calibration!==undefined){check(v.calibration==='color-frame'&&provider==='local-visual-hull','Colored frame calibration requires the visual hull provider.');view.calibration=v.calibration;}
     if(v.background!==undefined){
       check(Array.isArray(v.background)&&v.background.length===3&&v.background.every(x=>Number.isInteger(x)&&x>=0&&x<=255),'Background color requires 3 bytes.');
       check(Number.isFinite(v.tolerance??20)&&(v.tolerance??20)>=0&&(v.tolerance??20)<=255,'Invalid background tolerance.');
@@ -23,7 +26,7 @@ export function reconstructionRequest({views,bounds,resolution=32,seed=0,files,p
     }
     return view;
   });
-  return jobRequest({provider:'local-visual-hull',operation:views.length===1?'image-to-3d':'multiview-to-3d',
+  return jobRequest({provider,operation:views.length===1?'image-to-3d':'multiview-to-3d',
     input:{views:inputViews,bounds,resolution},seed,files:Object.fromEntries(inputViews.map(v=>[v.file,files[v.file]])),project,idempotencyKey,consent});
 }
 
@@ -42,8 +45,8 @@ function key(){
 }
 const string={type:'string'};
 export const tools=[{
-  name:'ai_reconstruct_submit',description:'Start calibrated silhouette reconstruction from already uploaded reference hashes. Requires explicit consent; hidden surfaces are uncertain. Views JSON: [{direction,file,background?,tolerance?}], file hashes JSON keyed by file; bounds JSON [width,height,depth].',
-  properties:{views:string,bounds:string,files:string,resolution:{type:'integer',minimum:8,maximum:48},seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
+  name:'ai_reconstruct_submit',description:'Start calibrated silhouette reconstruction from already uploaded reference hashes. Requires explicit consent; hidden surfaces are uncertain. Views JSON: [{direction,file,background?,tolerance?,calibration?}], file hashes JSON keyed by file; bounds JSON [width,height,depth].',
+  properties:{views:string,bounds:string,files:string,provider:{type:'string',enum:['local-visual-hull','triposr']},resolution:{type:'integer',minimum:8,maximum:48},seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
   required:['views','bounds','files','idempotencyKey','consent'],read:false,
   async run(host,args,granted){
     check(host.jobs,'Configure worker first.');
@@ -58,7 +61,7 @@ export const tools=[{
     const {applyAiResult}=await import('./ai-mesh-result.mjs');
     const beforeProject=projectId(host);
     const status=await host.jobs.status(id);
-    check(status.manifest?.provenance.provider==='local-visual-hull','Not a visual-hull reconstruction result.');
+    check(['local-visual-hull','triposr'].includes(status.manifest?.provenance.provider),'Not a supported reconstruction result.');
     return applyAiResult(host,status,()=>{check(beforeProject===projectId(host),'Project changed before insertion.');granted();});
   }
 },{
@@ -166,6 +169,17 @@ export function mount(root,host){
     return {direction,file};
   });
   root.append(el('p','Front looks from +Z, right from +X; top looks from +Y. All images span the same entered world bounding box.'));
+  const frame=el('input');frame.type='checkbox';label(root,'Register from four colored frame markers',frame);
+  root.append(el('p','Optional: place reserved magenta (top-left), cyan (top-right), yellow (bottom-left), green (bottom-right) square markers at the calibrated world-frame corners. Use sharply visible PNG marks, no matching colors on subject. Marker frame must be axis-aligned, with all centers visible; workers solve image offset and independent X/Y scale, not camera pose or perspective.'));
+  const provider=el('select');const local=el('option','Calibrated visual hull (CPU)');local.value='local-visual-hull';provider.append(local);label(root,'Reconstruction provider',provider);
+  const available=el('button','Refresh available providers');available.type='button';root.append(available);
+  available.onclick=async()=>{try{
+    const rows=await host.jobs.providers(),model=rows.find(x=>x.id==='triposr'&&x.available);
+    provider.replaceChildren(local);
+    if(model){const o=el('option','TripoSR learned mesh (one image)');o.value='triposr';provider.append(o);}
+    else host.notify?.('TripoSR is not available on this worker.');
+  }catch(e){host.notify?.(e.message,true);}};
+  provider.onchange=()=>{frame.disabled=provider.value==='triposr';if(frame.disabled)frame.checked=false;};
   const bounds=['Width X','Height Y','Depth Z'].map((s,i)=>number(root,s,i===1?2:1,.001,1000,.01));
   const n=number(root,'Voxel resolution',32,8,48,1);
   const bg=el('input');bg.type='checkbox';label(root,'Use explicit solid background instead of transparency',bg);
@@ -205,7 +219,7 @@ export function mount(root,host){
   const fail=e=>{report.textContent=String(e.message??e);host.notify?.(String(e.message??e),true);};
   async function display(status){
     update(status);if(status.state!=='succeeded')return;
-    check(status.manifest?.provenance.provider==='local-visual-hull','Result is not from the reconstruction provider.');
+    check(['local-visual-hull','triposr'].includes(status.manifest?.provenance.provider),'Result is not from a supported reconstruction provider.');
     meshHelpers=await import('./ai-mesh-result.mjs');
     const beforeProject=projectId(host);
     result=await meshHelpers.loadAiResult(host,status);
@@ -220,7 +234,8 @@ export function mount(root,host){
     canvas.hidden=false;meshHelpers.renderAiMeshPreview(canvas,result.data);
     const metrics=result.metrics??{};
     const iou=Object.entries(metrics.silhouetteIoU??{}).map(([d,v])=>d+' '+Math.round(v*100)+'%').join(', ');
-    report.textContent='Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. '+(result.warnings??[]).join(' ');
+    const reg=Object.entries(metrics.calibration??{}).filter(([,x])=>x.method==='color-frame').map(([d,x])=>d+' '+x.residualPixels.toFixed(2)+'px marker residual').join(', ');
+    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(result.warnings??[]).join(' ');
     apply.disabled=false;
   }
   async function waitFor(status){
@@ -241,8 +256,9 @@ export function mount(root,host){
       const dimensions=bounds.map(x=>Number(x.value)),resolution=Number(n.value);
       const project=projectId(host),idempotencyKey=key();
       const background=bg.checked?color.value.slice(1).match(/../g).map(x=>parseInt(x,16)):undefined;
-      const views=selected.map(({direction})=>({direction,file:direction,...(background?{background,tolerance:Number(tolerance.value)}:{})}));
-      reconstructionRequest({views,bounds:dimensions,resolution,files:Object.fromEntries(views.map(v=>[v.file,'0'.repeat(64)])),project,idempotencyKey,consent:true});
+      const providerId=provider.value;
+      const views=selected.map(({direction})=>({direction,file:direction,...(frame.checked?{calibration:'color-frame'}:{}),...(background?{background,tolerance:Number(tolerance.value)}:{})}));
+      reconstructionRequest({views,provider:providerId,bounds:dimensions,resolution,files:Object.fromEntries(views.map(v=>[v.file,'0'.repeat(64)])),project,idempotencyKey,consent:true});
       setBusy(true);controller=new AbortController();active=null;
       report.textContent='Uploading selected references…';
       const files={};
@@ -251,7 +267,7 @@ export function mount(root,host){
         files[direction]=await host.jobs.upload(new Uint8Array(await file.arrayBuffer()),{consent:true,signal:controller.signal});
       }
       check(!controller.signal.aborted,'Cancelled.');
-      const req=reconstructionRequest({views,bounds:dimensions,resolution,files,project,idempotencyKey,consent:true});
+      const req=reconstructionRequest({views,provider:providerId,bounds:dimensions,resolution,files,project,idempotencyKey,consent:true});
       await waitFor(await host.jobs.submit(req));
     }catch(e){if(controller?.signal.aborted)report.textContent='Cancelled.';else fail(e);}
     finally{setBusy(false);controller=null;active=null;consent.checked=false;}

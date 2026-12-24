@@ -36,11 +36,13 @@ def hash_file(p):
     return h.hexdigest()
 def safe_file(path):
     return path.is_file() and not path.is_symlink() and path.stat().st_nlink==1
+def text_field(x,limit):
+    return isinstance(x,str) and 0<len(x)<=limit and all(ord(c)>=32 for c in x)
 def safe_folder(path):
     return not path.is_symlink() and (not path.exists() or path.is_dir())
 def bounded_json(x,depth=0):
     if depth>32:return False
-    if isinstance(x,dict):return all(isinstance(k,str) and bounded_json(v,depth+1) for k,v in x.items())
+    if isinstance(x,dict):return all(isinstance(k,str) and k not in ('__proto__','constructor','prototype') and bounded_json(v,depth+1) for k,v in x.items())
     if isinstance(x,list):return all(bounded_json(v,depth+1) for v in x)
     return x is None or isinstance(x,(str,bool,int)) or isinstance(x,float) and math.isfinite(x)
 def unique_dict(pairs):
@@ -86,7 +88,7 @@ class Worker:
         self.token=token;self.lock=threading.RLock();self.stopping=False;self.states={};self.running=None;self.cancelled=set()
         self.providers={}
         for p in (discover() if providers is None else providers):
-            require(ident(p.id) and p.id not in self.providers and all(o in OPERATIONS for o in p.operations),400,'Invalid or duplicate provider.')
+            require(ident(p.id) and p.id not in self.providers and isinstance(p.operations,(list,tuple)) and 0<len(p.operations)<=len(OPERATIONS) and all(o in OPERATIONS for o in p.operations) and text_field(p.model,200) and text_field(p.revision,100) and text_field(p.license,300),400,'Invalid or duplicate provider.')
             self.providers[p.id]=p
         for state in self.jobs.glob('*/state.json'):
             if not ident(state.parent.name) or not safe_folder(state.parent) or not safe_file(state):continue
@@ -199,19 +201,23 @@ class Worker:
                 p=self.providers[x['provider']]
                 yes,reason=self.available(p);require(yes,422,str(reason)[:300])
                 result=p.run(x['operation'],x['input'],{k:self.files/x['project']/v for k,v in x['files'].items()},x['seed'],out,progress,cancelled)
-                require(isinstance(result,dict) and isinstance(result.get('assets'),list) and 0<len(result['assets'])<=64,422,'Invalid provider result.')
+                require(isinstance(result,dict) and set(result)<= {'assets','metrics','warnings','settings'} and isinstance(result.get('assets'),list) and 0<len(result['assets'])<=64,422,'Invalid provider result.')
+                require(all(isinstance(result.get(k,{}),dict) and bounded_json(result.get(k,{})) for k in ('metrics','settings')),422,'Invalid provider metadata.')
+                warnings=result.get('warnings',[])
+                require(isinstance(warnings,list) and len(warnings)<=32 and all(isinstance(w,str) and len(w)<=2000 for w in warnings),422,'Invalid provider warnings.')
                 assets=[];names=set();total=0
                 for a in result['assets']:
-                    require(isinstance(a,dict) and ident(a.get('name')) and a['name'] not in names and a.get('kind') in KINDS,422,'Invalid provider asset.')
+                    require(isinstance(a,dict) and set(a)=={'name','kind','mime'} and ident(a.get('name')) and a['name'] not in names and a.get('kind') in KINDS and text_field(a.get('mime'),100) and re.fullmatch(r'[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+',a['mime']),422,'Invalid provider asset.')
                     names.add(a['name']);path=out/a['name']
                     require(safe_folder(out) and safe_file(path),422,'Provider asset missing or unsafe.')
                     size=path.stat().st_size;total+=size
                     require(0<size<=MAX_FILE and total<=128*1024*1024,422,'Asset size limit exceeded.')
                     assets.append(dict(name=a['name'],kind=a['kind'],mime=str(a.get('mime','application/octet-stream'))[:100],sha256=hash_file(path),bytes=size))
-                manifest=dict(version=1,assets=assets,metrics=result.get('metrics',{}),warnings=result.get('warnings',[])[:32],
+                require(safe_folder(out) and {p.name for p in out.iterdir()}==names,422,'Unlisted provider outputs are not allowed.')
+                manifest=dict(version=1,assets=assets,metrics=result.get('metrics',{}),warnings=warnings,
                     provenance=dict(provider=p.id,model=p.model,revision=p.revision,license=p.license,seed=x['seed'],settings=result.get('settings',{}),
-                    prompt=x['input'].get('prompt'),createdAt=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),hardware=str(getattr(p,'hardware',platform.machine())),seconds=time.monotonic()-start))
-                require(len(canonical(manifest))<=MAX_MANIFEST_JSON,422,'Manifest exceeds size limit.')
+                    prompt=x['input'].get('prompt')[:2000] if isinstance(x['input'].get('prompt'),str) else None,createdAt=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),hardware=str(getattr(p,'hardware',platform.machine())),seconds=time.monotonic()-start))
+                require(bounded_json(manifest) and len(canonical(manifest))<=MAX_MANIFEST_JSON,422,'Manifest exceeds size limit.')
                 with self.lock:
                     require(self.size()<=MAX_DISK and self.project_size(x['project'])<=MAX_PROJECT_BYTES,422,'Storage limit exceeded.')
                     if not cancelled():
@@ -219,7 +225,10 @@ class Worker:
                         self.save(jid)
             except Exception as e:
                 with self.lock:
-                    if not cancelled():s.update(state='failed',message='Provider failed',error=str(e)[:500] if isinstance(e,ApiError) else 'Provider execution failed.')
+                    if not cancelled():
+                        if out.is_symlink():out.unlink()
+                        elif out.exists():shutil.rmtree(out)
+                        s.update(state='failed',message='Provider failed',manifest=None,error=str(e)[:500] if isinstance(e,ApiError) else 'Provider execution failed.')
             finally:
                 with self.lock:
                     if self.stopping and s['state']!='succeeded':s.update(state='interrupted',message='Worker stopped. Resume to rerun from the saved request.',manifest=None)

@@ -16,7 +16,20 @@ class Fixture:
                 if cancelled(): raise RuntimeError('cancelled')
                 time.sleep(.005)
         (out/'mesh.json').write_text(json.dumps({'seed':seed,'data':files['ref'].read_text() if 'ref' in files else ''}))
-        return {'assets':[{'name':'mesh.json','kind':'mesh','mime':'application/json'}], 'metrics':{'faces':1}}
+        result={'assets':[{'name':'mesh.json','kind':'mesh','mime':'application/json'}], 'metrics':{'faces':1}}
+        bad=input.get('bad')
+        if bad=='metrics':result['metrics']=['not an object']
+        elif bad=='warnings':result['warnings']='not a list'
+        elif bad=='settings':
+            result['settings']={}
+            for _ in range(40):result['settings']={'nested':result['settings']}
+        elif bad=='mime':result['assets'][0]['mime']={'malformed':True}
+        elif bad=='symlink':
+            (out/'mesh.json').unlink();(out/'mesh.json').symlink_to(files['ref'])
+        elif bad=='extra':
+            (out/'hidden.dat').write_bytes(b'not a declared asset')
+        elif bad=='provenance':result['provenance']={'provider':'forged'}
+        return result
 
 class WorkerTest(unittest.TestCase):
     def setUp(self):
@@ -125,5 +138,16 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(self.call('POST','/v1/jobs',self.job(project='q'))[0],429)
             data=b'x'; sha=hashlib.sha256(data).hexdigest()
             self.assertEqual(self.call('PUT',f'/v1/files/{sha}?project=r',data)[0],429)
+
+
+    def test_malformed_provider_results_never_succeed_or_publish_assets(self):
+        for case in ('metrics','warnings','settings','mime','symlink','extra','provenance'):
+            data=b'private image';sha=hashlib.sha256(data).hexdigest()
+            self.assertEqual(self.call('PUT',f'/v1/files/{sha}?project=p',data)[0],201)
+            j=self.submit(key=case,input={'bad':case},files={'ref':sha})
+            failed=self.wait(j['id'],'failed')
+            self.assertIsNone(failed['manifest'])
+            self.assertEqual(self.call('GET',f"/v1/jobs/{j['id']}/files/mesh.json?project=p")[0],409)
+            self.assertFalse((self.w.jobs/j['id']/'out').exists())
 
 if __name__=='__main__':unittest.main()

@@ -3,6 +3,7 @@ import {AI_MATERIAL_KINDS,generateTextureSet,blendTextureRegion,textureMetrics} 
 import {organization,visibleInScene} from './outliner.mjs';
 import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
+import {pairedSeamMetrics,periodicRegionMask} from './ai-texture-seams.mjs';
 import {openAssetLibrary} from './asset-library-store.mjs';
 import {saveMaterialAsset,listMaterialAssets,loadMaterialAsset} from './ai-texture-library.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','aoMap'];
@@ -104,6 +105,8 @@ export function mount(root,host){
  const seed=element('input');seed.type='number';seed.value=7;seed.min=0;seed.max=2147483647;seed.setAttribute('aria-label','Material seed');
  const reference=element('input');reference.type='file';reference.accept='image/png,image/jpeg,image/webp';reference.setAttribute('aria-label','Optional material reference image');
  const mask=element('input');mask.type='file';mask.accept='image/png,image/jpeg,image/webp';mask.setAttribute('aria-label','Optional UV regeneration mask');
+ const safeTile=element('input');safeTile.type='checkbox';safeTile.checked=true;safeTile.setAttribute('aria-label','Preserve tile boundaries');const tileLabel=element('label',' Preserve tile boundaries during regional regeneration');tileLabel.prepend(safeTile);
+ const seamButton=element('button','Measure paired UV seams');seamButton.type='button';seamButton.disabled=true;const seamReport=element('pre');
  const librarySelect=element('select'),libraryRefresh=element('button','Refresh saved materials'),libraryLoad=element('button','Preview saved material'),libraryPrev=element('button','Previous materials'),libraryNext=element('button','More materials');
  librarySelect.setAttribute('aria-label','Saved standalone PBR materials');
  for(const b of [libraryRefresh,libraryLoad,libraryPrev,libraryNext])b.type='button';
@@ -122,14 +125,14 @@ export function mount(root,host){
   }
   preview.firstElementChild.open=true;const m=textureMetrics(set);
   status.textContent=set.method+' · '+m.size+' px · '+(m.bytes/1048576).toFixed(2)+' MiB · edge delta '+m.maxEdgeDelta+'. '+set.warnings.join(' ');
-  apply.disabled=height.disabled=region.disabled=save.disabled=false;
+  apply.disabled=height.disabled=region.disabled=save.disabled=seamButton.disabled=false;seamReport.textContent='';
  };
  const failUI=e=>{status.textContent=e.message;host.notify?.(e.message,true);};
  const produce=async regional=>{
    if(working)return;
-   const selected=textureTarget(host),original=selected.mesh.material;
    working=true;generate.disabled=remote.disabled=region.disabled=apply.disabled=true;
    try{
+    const selected=textureTarget(host),original=selected.mesh.material;
     const ref=reference.files[0]?await decodeTextureImage(reference.files[0]):undefined;
     let next=generateTextureSet({prompt:prompt.value,size:+size.value,seed:+seed.value},{reference:ref});
     if(regional){
@@ -139,13 +142,16 @@ export function mount(root,host){
       const src=document.createElement('canvas');src.width=im.width;src.height=im.height;src.getContext('2d').putImageData(im,0,0);
       ctx.drawImage(src,0,0,next.size,next.size);
       const pixels=ctx.getImageData(0,0,next.size,next.size).data;
-      next=blendTextureRegion(prepared,next,Uint8ClampedArray.from({length:next.size**2},(_,i)=>pixels[i*4]*pixels[i*4+3]/255));
+      let weights=Uint8ClampedArray.from({length:next.size**2},(_,i)=>pixels[i*4]*pixels[i*4+3]/255);
+      if(safeTile.checked)weights=periodicRegionMask(weights,next.size);
+      next=blendTextureRegion(prepared,next,weights);
     }
     textureTarget(host,selected.mesh);if(selected.mesh.material!==original)fail('Material changed. Preview again.');
     prepared=next;target=selected.mesh;before=original;installed=null;show(next);
    }catch(e){failUI(e);}finally{working=false;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  generate.onclick=()=>produce(false);region.onclick=()=>produce(true);
+ seamButton.onclick=()=>{try{const {mesh}=textureTarget(host,target);seamReport.textContent=JSON.stringify(pairedSeamMetrics(mesh.geometry,prepared),null,2);}catch(e){failUI(e);}};
  remote.onclick=async()=>{
   if(working)return;
   try{
@@ -189,5 +195,5 @@ export function mount(root,host){
  };
 
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,generate,remote,cancel,region,apply,save,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,remote,cancel,region,seamButton,seamReport,apply,save,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

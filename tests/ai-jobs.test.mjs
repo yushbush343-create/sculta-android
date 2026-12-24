@@ -129,3 +129,8 @@ test('native disconnect invalidates pending callbacks and tells bridge to clear 
  globalThis.onAiResponse(pendingId,200,btoa('{"version":1,"providers":[]}'),'{}');
  await assert.rejects(c.health(),/configured/);
 });
+test('manifest data is bounded, provenance is typed, and unknown warning structures are rejected',()=>{
+ const base={version:1,assets:[{name:'a.glb',kind:'mesh',mime:'model/gltf-binary',sha256:sha,bytes:1}],provenance:{provider:'local',model:'example',revision:'1',license:'GPL',seed:0}};
+ let deep={};for(let i=0;i<40;i++)deep={deep};
+ for(const bad of [{...base,assets:[]},{...base,metrics:[]},{...base,warnings:'bad'},{...base,provenance:{...base.provenance,seed:-1}},{...base,provenance:{...base.provenance,model:''}},{...base,provenance:{...base.provenance,settings:deep}},{...base,metrics:{oversized:'x'.repeat(65536)}}])assert.throws(()=>assetManifest(bad),/manifest|provenance/i);
+});

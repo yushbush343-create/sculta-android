@@ -13,6 +13,8 @@ import {sequenceDuration,TIMEBASE} from './media-sequence.mjs';
 import {sceneMetadataFor,ensureSceneMetadata} from './gap16-scene.mjs';
 import {applyManagedSceneEdit} from './gap16-panel.mjs';
 import {isAssetId,isHash} from './asset-library-contract.mjs';
+import {validateRenderProductionSettings,restoreRenderQueue} from './render-production-ui.mjs';
+import {renderCapabilities} from './render-production-host.mjs';
 
 const MAX_STEPS=64, MAX_COORD=1e6, DEG=Math.PI/180;
 const text=(maxLength=128)=>({type:'string',maxLength,minLength:1});
@@ -199,6 +201,14 @@ async function bakeApply(host,{token},granted){
   return {id,...geometrySummary(result),undo:'one inserted mesh'};
  }finally{disposePgGroup(group);}
 }
+function renderSummary(host){
+ const m=host.context?.aiMediaHost?.();require(m?.getSettings,'AI_UNAVAILABLE','Production render workspace unavailable.');
+ const stored=m.getSettings(),safe=validateRenderProductionSettings(stored),summarize=s=>({backend:s.backend,width:s.width,height:s.height,samples:s.samples,bounces:s.bounces,seed:s.seed,tone:s.tone,frameStart:s.frameStart,frameEnd:s.frameEnd});
+ // The queue's native restore function maps interrupted jobs to queued. Report
+ // live status separately from its sanitized reopen state; do not mutate it.
+ const queue=restoreRenderQueue(stored.queue??[]).map((q,i)=>({id:q.id,mode:q.mode,status:stored.queue[i].status,reopenStatus:q.status,settings:summarize(q.settings)}));
+ return {capabilities:renderCapabilities(host.view()),settings:summarize(safe),queue,compositorNodes:safe.graph?.nodes?.length??0};
+}
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
  tool('ai_scene_query','Query existing scene objects by name, UUID, collection or tag; includes local transforms, hierarchy and mesh counts.',true,{query:{type:'string',maxLength:160},offset:int(0,1000000),limit:int(1,100)},[],queryScene),
@@ -217,6 +227,7 @@ export const tools=[
  tool('ai_procedural_bake_plan','Evaluate the current real procedural graph for an additive single-mesh bake and return current digest. No scene mutation.',true,{},[],bakePlan),
  tool('ai_procedural_bake_apply','Insert one validated mesh from the exact current procedural graph without replacing the scene. Requires reviewed bake digest and supports one normal undo.',false,{token:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64}},['token'],bakeApply),
  tool('ai_asset_usage','Read local asset library storage and quota counters.',true,{},[],h=>assetHost(h).usage()),
+ tool('ai_render_summary','Read live saved production render configuration and validated queue status without starting rendering or reading media bytes.',true,{},[],renderSummary),
  tool('ai_media_summary','Summarize the current production media sequence, without accessing file contents.',true,{},[],media),
  // Graph load resets draft-local graph history, so approval and existing project
  // rollback are mandatory. The previous scene geometry itself is not replaced.

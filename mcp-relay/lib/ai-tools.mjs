@@ -115,7 +115,7 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_reconstruct_submit",
-  "description": "Start calibrated silhouette reconstruction from already uploaded reference hashes. Requires explicit consent; hidden surfaces are uncertain. Views JSON: [{direction,file,background?,tolerance?}], file hashes JSON keyed by file; bounds JSON [width,height,depth].",
+  "description": "Start calibrated silhouette reconstruction from already uploaded reference hashes. Requires explicit consent; hidden surfaces are uncertain. Views JSON: [{direction,file,background?,tolerance?,calibration?}], file hashes JSON keyed by file; bounds JSON [width,height,depth].",
   "read": false,
   "inputSchema": {
    "type": "object",
@@ -128,6 +128,13 @@ export const AI_TOOL_DEFINITIONS=[
     },
     "files": {
      "type": "string"
+    },
+    "provider": {
+     "type": "string",
+     "enum": [
+      "local-visual-hull",
+      "triposr"
+     ]
     },
     "resolution": {
      "type": "integer",
@@ -1137,6 +1144,17 @@ export const AI_TOOL_DEFINITIONS=[
  {
   "name": "sculta_ai_asset_usage",
   "description": "Read local asset library storage and quota counters.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_render_summary",
+  "description": "Read live saved production render configuration and validated queue status without starting rendering or reading media bytes.",
   "read": true,
   "inputSchema": {
    "type": "object",

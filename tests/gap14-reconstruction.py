@@ -79,5 +79,34 @@ class ReconstructionTests(unittest.TestCase):
             with self.assertRaises(Exception):
                 rvh.PROVIDERS[0].run("image-to-3d", args, {"front":path}, 0,base,lambda *_:None,lambda:True)
 
+    def test_frame_markers_recover_shifted_independently_scaled_views(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); paths={}
+            # World frame corners lie at these pixel centers in two differently
+            # cropped/zoomed photos; object spans identical calibrated box fractions.
+            corners=[(10,14,74,78),(13,8,109,72)]
+            for (name, rect, frame) in zip(["front","right"],[(8,24,4,28),(12,20,4,28)],corners):
+                x0,y0,x1,y1=frame; a,b,c,d=rect
+                img=np.zeros((96,112,4),dtype=np.uint8)
+                img[y0+c*(y1-y0)//32:y0+d*(y1-y0)//32,x0+a*(x1-x0)//32:x0+b*(x1-x0)//32]=[100,120,160,255]
+                for (x,y),clr in zip([(x0,y0),(x1,y0),(x0,y1),(x1,y1)],[(255,0,255),(0,255,255),(255,255,0),(0,255,0)]):
+                    img[y-2:y+3,x-2:x+3]=[*clr,255]
+                paths[name]=base/f"{name}.png"; Image.fromarray(img).save(paths[name])
+            r=rvh.PROVIDERS[0].run("multiview-to-3d",{"views":[{"direction":d,"file":d,"calibration":"color-frame"} for d in paths],"bounds":[2,2,2],"resolution":32},paths,1,base,lambda *_:None,lambda:False)
+            self.assertEqual(r["metrics"]["occupiedVoxels"],24*16*8)
+            self.assertEqual(r["metrics"]["silhouetteIoU"],{"front":1.,"right":1.})
+            self.assertEqual(r["metrics"]["calibration"]["front"]["framePixels"],[10.,14.,74.,78.])
+            self.assertEqual(r["metrics"]["calibration"]["right"]["framePixels"],[13.,8.,109.,72.])
+            self.assertEqual(r["metrics"]["calibration"]["front"]["residualPixels"],0.)
+            with self.assertRaises(ValueError):
+                rvh._sample_mask(paths["front"],32,None,20,"bogus")
+
+    def test_frame_markers_reject_missing_or_inconsistent_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"empty.png"
+            Image.new("RGBA",(64,64)).save(path)
+            with self.assertRaisesRegex(ValueError,"marker"):
+                rvh._sample_mask(path,32,None,20,"color-frame")
+
 if __name__ == "__main__":
     unittest.main()

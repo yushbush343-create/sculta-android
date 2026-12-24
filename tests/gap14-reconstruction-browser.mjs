@@ -13,7 +13,21 @@ const tmp=await mkdtemp(join(tmpdir(),'gap14-reconstruction-browser-'));
 const token='qa-fixture-'+'z'.repeat(32);
 await mkdir(out,{recursive:true});
 // Generate known 32px orthographic source PNGs in-code through Python fixture module.
-const fixtureGenerator=spawn('python',['-c',`import sys; sys.path.insert(0,'tests'); import importlib; m=importlib.import_module('gap14-reconstruction-http'); from pathlib import Path; p=Path(sys.argv[1]); [ (p/(d+'.png')).write_bytes(raw) for d,raw in m.masks(m.fixtures()['arch']).items() ]`,tmp],{stdio:'inherit'});
+const fixtureGenerator=spawn('python',['-c',`
+import sys; sys.path.insert(0,'tests'); import importlib
+m=importlib.import_module('gap14-reconstruction-http')
+from pathlib import Path
+import io,numpy as np
+from PIL import Image
+p=Path(sys.argv[1])
+for i,(d,raw) in enumerate(m.masks(m.fixtures()['arch']).items()):
+ x0,y0=10+i*3,14+i; x1,y1=x0+64,y0+64
+ data=np.zeros((108,112,4),np.uint8)
+ data[y0:y1,x0:x1]=np.array(Image.open(io.BytesIO(raw)).resize((64,64),Image.Resampling.NEAREST))
+ for (x,y),clr in zip([(x0,y0),(x1,y0),(x0,y1),(x1,y1)],[(255,0,255),(0,255,255),(255,255,0),(0,255,0)]):
+  data[y-2:y+3,x-2:x+3]=[*clr,255]
+ Image.fromarray(data).save(p/(d+'.png'))
+`,tmp],{stdio:'inherit'});
 await new Promise((resolve,reject)=>fixtureGenerator.on('exit',code=>code?reject(Error('Fixture generation failed')):resolve()));
 // Bind a true worker to an ephemeral port and communicate only over its HTTP API.
 const child=spawn('python',['-u','-c',`import sys;sys.path.insert(0,'ai-worker');from server import Worker,make_server; from providers.reconstruction_visual_hull import PROVIDERS;w=Worker(sys.argv[1],sys.argv[2],PROVIDERS);s=make_server(w,'127.0.0.1',0);print(s.server_port,flush=True);s.serve_forever()`,join(tmp,'worker'),token],{stdio:['ignore','pipe','inherit']});
@@ -48,11 +62,12 @@ try{
  const inputs=c.locator('input[type=file]');
  await inputs.nth(0).setInputFiles(join(tmp,'front.png'));await inputs.nth(2).setInputFiles(join(tmp,'right.png'));
  await c.getByLabel('Width X').fill('2');await c.getByLabel('Height Y').fill('2');await c.getByLabel('Depth Z').fill('2');
+ await c.getByLabel('Register from four colored frame markers').check();
  await c.getByLabel('Allow these specific files').check();
  await c.getByRole('button',{name:'Reconstruct',exact:true}).tap();
  await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('Silhouette agreement:')),{},{timeout:120000});
  const report=await c.locator('[role=status]').textContent();console.log('REPORT',report);
- assert.match(report,/front 100%/);assert.match(report,/right 100%/);assert.match(report,/not recovered hidden geometry/);
+ assert.match(report,/front 100%/);assert.match(report,/front 0.00px marker residual/);assert.match(report,/right 100%/);assert.match(report,/not recovered hidden geometry/);
  const canvas=c.locator('canvas');const png=await canvas.evaluate(e=>e.toDataURL('image/png'));await writeFile(join(out,'reconstruction-preview.png'),Buffer.from(png.split(',')[1],'base64'));
  const confidenceToggle=c.getByLabel('Show observed-surface map');await confidenceToggle.check({force:true,timeout:60000});
  const heat=await canvas.evaluate(e=>e.toDataURL('image/png'));assert.notEqual(heat,png);await writeFile(join(out,'reconstruction-confidence.png'),Buffer.from(heat.split(',')[1],'base64'));

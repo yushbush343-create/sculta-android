@@ -1,0 +1,675 @@
+{
+  "version": 1,
+  "caseCount": 24,
+  "notes": [
+    "24 workflow cases; 4 rigged animation cases reuse the corresponding character asset. Not 24 independently unique production assets.",
+    "Synthetic silhouettes only, no actual learned model inference, no physical Android or Studio.",
+    "No cherry-picking: all four procedural families, eight reconstruction cases, all four case-specific character assets and all four tested material recipes."
+  ],
+  "cases": [
+    {
+      "category": "text-to-procedural",
+      "id": "house",
+      "method": "Sculta offline procedural prompt recipe; not neural",
+      "prompt": "stone house",
+      "geometry": {
+        "vertices": 7098,
+        "triangles": 3548
+      },
+      "materials": 5,
+      "ms": 50.699999999953434,
+      "editableProjectReopened": true
+    },
+    {
+      "category": "text-to-procedural",
+      "id": "tree",
+      "method": "Sculta offline procedural prompt recipe; not neural",
+      "prompt": "autumn oak tree",
+      "geometry": {
+        "vertices": 4820,
+        "triangles": 6972
+      },
+      "materials": 3,
+      "ms": 217.5,
+      "editableProjectReopened": true
+    },
+    {
+      "category": "text-to-procedural",
+      "id": "vase",
+      "method": "Sculta offline procedural prompt recipe; not neural",
+      "prompt": "blue ceramic vase",
+      "geometry": {
+        "vertices": 3528,
+        "triangles": 6720
+      },
+      "materials": 1,
+      "ms": 461,
+      "editableProjectReopened": true
+    },
+    {
+      "category": "text-to-procedural",
+      "id": "lantern",
+      "method": "Sculta offline procedural prompt recipe; not neural",
+      "prompt": "brass lantern",
+      "geometry": {
+        "vertices": 756,
+        "triangles": 816
+      },
+      "materials": 2,
+      "ms": 96.39999999990687,
+      "editableProjectReopened": true
+    },
+    {
+      "category": "single-image",
+      "id": "sphere",
+      "fixture": "sphere",
+      "mode": "single",
+      "views": [
+        "front"
+      ],
+      "truthVoxels": 4680,
+      "occupancyIoU": 0.44051204819277107,
+      "secondsHTTP": 0.33093136899992714,
+      "sha256": "b47e5aff7c0c44dee3746dcc285b01fdc91878c32a571774331aa3e0a585b1a4",
+      "bytes": 207025,
+      "missingViews": [
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "observedSurfaceFraction": 0.10297766749379653,
+      "occupiedVoxels": 10624,
+      "silhouetteIoU": {
+        "front": 1.0
+      },
+      "triangles": 6448,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "multi-image",
+      "id": "sphere",
+      "fixture": "sphere",
+      "mode": "multi",
+      "views": [
+        "front",
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "truthVoxels": 4680,
+      "occupancyIoU": 0.9055727554179567,
+      "secondsHTTP": 0.47115628300002754,
+      "sha256": "db63bc0c94e0d40f6126da9ef19f0b63a792a969920df07821d2d30b1de00323",
+      "bytes": 209135,
+      "missingViews": [],
+      "observedSurfaceFraction": 1.0,
+      "occupiedVoxels": 5168,
+      "silhouetteIoU": {
+        "back": 1.0,
+        "bottom": 1.0,
+        "front": 1.0,
+        "left": 1.0,
+        "right": 1.0,
+        "top": 1.0
+      },
+      "triangles": 3984,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "single-image",
+      "id": "arch",
+      "fixture": "arch",
+      "mode": "single",
+      "views": [
+        "front"
+      ],
+      "truthVoxels": 3912,
+      "occupancyIoU": 0.375,
+      "secondsHTTP": 0.5062305249998644,
+      "sha256": "7488779198541458ce7a46085bfe69e5c70279ae4939be424feaa12731417566",
+      "bytes": 325639,
+      "missingViews": [
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "observedSurfaceFraction": 0.06352299298519096,
+      "occupiedVoxels": 10432,
+      "silhouetteIoU": {
+        "front": 1.0
+      },
+      "triangles": 10264,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "multi-image",
+      "id": "arch",
+      "fixture": "arch",
+      "mode": "multi",
+      "views": [
+        "front",
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "truthVoxels": 3912,
+      "occupancyIoU": 1.0,
+      "secondsHTTP": 0.31527205500015043,
+      "sha256": "551f0afe30dc5c058da009c3f341a7e6a55aa122052560065ed4ce40ba487b4a",
+      "bytes": 231811,
+      "missingViews": [],
+      "observedSurfaceFraction": 0.8044596912521441,
+      "occupiedVoxels": 3912,
+      "silhouetteIoU": {
+        "back": 1.0,
+        "bottom": 1.0,
+        "front": 1.0,
+        "left": 1.0,
+        "right": 1.0,
+        "top": 1.0
+      },
+      "triangles": 4664,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "single-image",
+      "id": "stepped",
+      "fixture": "stepped",
+      "mode": "single",
+      "views": [
+        "front"
+      ],
+      "truthVoxels": 6532,
+      "occupancyIoU": 0.45160398230088494,
+      "secondsHTTP": 0.6490796289999707,
+      "sha256": "6b45188f074421e4e529df29ded1c02b6fb9bb01f9c55a2cb864345607401921",
+      "bytes": 254691,
+      "missingViews": [
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "observedSurfaceFraction": 0.11554192229038855,
+      "occupiedVoxels": 14464,
+      "silhouetteIoU": {
+        "front": 1.0
+      },
+      "triangles": 7824,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "multi-image",
+      "id": "stepped",
+      "fixture": "stepped",
+      "mode": "multi",
+      "views": [
+        "front",
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "truthVoxels": 6532,
+      "occupancyIoU": 1.0,
+      "secondsHTTP": 1.4828202520000104,
+      "sha256": "ce575dd8739c78eb273a5f3b62e05f7170aa993c9b17958a89ed37d15ac502e4",
+      "bytes": 241989,
+      "missingViews": [],
+      "observedSurfaceFraction": 1.0,
+      "occupiedVoxels": 6532,
+      "silhouetteIoU": {
+        "back": 1.0,
+        "bottom": 1.0,
+        "front": 1.0,
+        "left": 1.0,
+        "right": 1.0,
+        "top": 1.0
+      },
+      "triangles": 4616,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "single-image",
+      "id": "vase",
+      "fixture": "vase",
+      "mode": "single",
+      "views": [
+        "front"
+      ],
+      "truthVoxels": 4076,
+      "occupancyIoU": 0.38365963855421686,
+      "secondsHTTP": 0.529105816000083,
+      "sha256": "bf945cf37c09bb3aa6b5eef2aea2366e1fbdd39b70dadb386fbbfcca073472fb",
+      "bytes": 223129,
+      "missingViews": [
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "observedSurfaceFraction": 0.09540229885057472,
+      "occupiedVoxels": 10624,
+      "silhouetteIoU": {
+        "front": 1.0
+      },
+      "triangles": 6960,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "multi-image",
+      "id": "vase",
+      "fixture": "vase",
+      "mode": "multi",
+      "views": [
+        "front",
+        "back",
+        "right",
+        "left",
+        "top",
+        "bottom"
+      ],
+      "truthVoxels": 4076,
+      "occupancyIoU": 0.8884045335658239,
+      "secondsHTTP": 0.13397550400009095,
+      "sha256": "d1868ec84a81780f3192e36e3a20121f444e0eab79cc6c5cc09ac1239ddb4cd6",
+      "bytes": 198805,
+      "missingViews": [],
+      "observedSurfaceFraction": 1.0,
+      "occupiedVoxels": 4588,
+      "silhouetteIoU": {
+        "back": 1.0,
+        "bottom": 1.0,
+        "front": 1.0,
+        "left": 1.0,
+        "right": 1.0,
+        "top": 1.0
+      },
+      "triangles": 3792,
+      "method": "calibrated silhouette carving; synthetic reference; not neural"
+    },
+    {
+      "category": "character",
+      "id": "Investigator",
+      "method": "Sculta original parametric character",
+      "preset": {
+        "type": "human",
+        "spec": {
+          "name": "OriginalCharacter",
+          "base": "human",
+          "face": {
+            "eyeOpen": 0.2,
+            "browHeight": -0.2,
+            "jawWidth": 0.25
+          },
+          "proportions": {
+            "height": 100,
+            "shoulders": 100,
+            "waist": 100,
+            "hips": 100,
+            "legs": 100,
+            "arms": 100,
+            "hands": 100,
+            "feet": 100,
+            "neck": 100,
+            "head": 100
+          },
+          "hair": {
+            "seed": 1,
+            "id": "hair-quiff",
+            "color": "#2e221b",
+            "style": "sweep",
+            "length": 0.12,
+            "strands": 80,
+            "curl": 0
+          },
+          "bodyType": "average",
+          "build": {
+            "figure": -0.7,
+            "muscle": 0.1,
+            "weight": 0,
+            "age": 0.3
+          },
+          "detail": "light",
+          "heightMeters": 1.75,
+          "ancestry": {
+            "european": 0.6
+          },
+          "surface": 512,
+          "skinTone": "light",
+          "skin": {
+            "pores": 0.5,
+            "oil": 0.35,
+            "stubble": 0.55,
+            "scalp": 0.4,
+            "tired": 0.35
+          },
+          "baseLayer": "#3b4048",
+          "lipTint": "#ffffff",
+          "palmTint": "#ffffff",
+          "soleTint": "#ffffff",
+          "irisColor": "#5b6b4a",
+          "eye": {
+            "pupil": 0.32,
+            "redness": 0.2,
+            "white": "#f4efe9"
+          },
+          "brow": {
+            "id": "brow-1"
+          },
+          "lash": {
+            "id": "lash-1"
+          },
+          "mouth": {
+            "teeth": 0.2
+          },
+          "rig": "light",
+          "wear": [
+            {
+              "id": "jacket"
+            },
+            {
+              "id": "jeans"
+            },
+            {
+              "id": "leather-brown"
+            }
+          ]
+        },
+        "motion": "walk",
+        "seed": 1,
+        "preset": "Investigator"
+      },
+      "triangles": 20203,
+      "vertices": 13168,
+      "boneCount": 18,
+      "maxWeightError": 4.516914486885071e-08,
+      "ms": 8486.399999999907,
+      "blender": {
+        "asset": "investigator",
+        "meshes": 9,
+        "triangles": 20282,
+        "bones": 18,
+        "actions": 1
+      }
+    },
+    {
+      "category": "rigged-animated",
+      "id": "Investigator motion",
+      "method": "same character asset reused for validated animation benchmark",
+      "clip": "walk",
+      "tracks": 51,
+      "duration": 1.0666667222976685,
+      "bones": 18,
+      "blenderActions": 1,
+      "sharedAsset": "Investigator"
+    },
+    {
+      "category": "character",
+      "id": "Night nurse",
+      "method": "Sculta original parametric character",
+      "preset": {
+        "type": "human",
+        "spec": {
+          "name": "OriginalCharacter",
+          "base": "human",
+          "face": {
+            "eyeOpen": 0.3,
+            "lipFullness": 0.2
+          },
+          "proportions": {
+            "height": 100,
+            "shoulders": 100,
+            "waist": 100,
+            "hips": 100,
+            "legs": 100,
+            "arms": 100,
+            "hands": 100,
+            "feet": 100,
+            "neck": 100,
+            "head": 100
+          },
+          "hair": {
+            "seed": 2,
+            "id": "hair-ponytail",
+            "color": "#1c1512",
+            "style": "sweep",
+            "length": 0.12,
+            "strands": 80,
+            "curl": 0
+          },
+          "bodyType": "slim",
+          "build": {
+            "figure": 0.8,
+            "muscle": 0.1,
+            "weight": 0,
+            "age": 0.15
+          },
+          "detail": "light",
+          "heightMeters": 1.68,
+          "ancestry": {
+            "african": 0.7
+          },
+          "surface": 512,
+          "skinTone": "brown",
+          "skin": {
+            "pores": 0.5,
+            "oil": 0.35,
+            "scalp": 0.4
+          },
+          "baseLayer": "#3b4048",
+          "lipTint": "#ffffff",
+          "palmTint": "#ffffff",
+          "soleTint": "#ffffff",
+          "irisColor": "#3a2416",
+          "eye": {
+            "pupil": 0.32,
+            "redness": 0.2,
+            "white": "#f4efe9"
+          },
+          "brow": {
+            "id": "brow-1"
+          },
+          "lash": {
+            "id": "lash-1"
+          },
+          "mouth": {
+            "teeth": 0.2
+          },
+          "rig": "light",
+          "wear": [
+            {
+              "id": "tucked-tee",
+              "color": "#5f8f97"
+            },
+            {
+              "id": "wool-trousers",
+              "color": "#5f8f97"
+            },
+            {
+              "id": "trainers",
+              "color": "#e4e4e0"
+            }
+          ]
+        },
+        "motion": "wave",
+        "seed": 2,
+        "preset": "Night nurse"
+      },
+      "triangles": 22878,
+      "vertices": 15099,
+      "boneCount": 18,
+      "maxWeightError": 4.516914486885071e-08,
+      "ms": 4975.100000000093,
+      "blender": {
+        "asset": "night-nurse",
+        "meshes": 9,
+        "triangles": 22958,
+        "bones": 18,
+        "actions": 1
+      }
+    },
+    {
+      "category": "rigged-animated",
+      "id": "Night nurse motion",
+      "method": "same character asset reused for validated animation benchmark",
+      "clip": "wave",
+      "tracks": 6,
+      "duration": 2,
+      "bones": 18,
+      "blenderActions": 1,
+      "sharedAsset": "Night nurse"
+    },
+    {
+      "category": "character",
+      "id": "Hound",
+      "method": "Sculta original parametric character",
+      "preset": {
+        "type": "creature",
+        "spec": {
+          "kind": "Hound",
+          "size": 100,
+          "bulk": 100,
+          "detail": "mobile",
+          "seed": 4
+        },
+        "seed": 3,
+        "preset": "Hound"
+      },
+      "triangles": 4616,
+      "vertices": 2392,
+      "boneCount": 22,
+      "maxWeightError": 3.91155481338501e-08,
+      "ms": 15764,
+      "blender": {
+        "asset": "hound",
+        "meshes": 5,
+        "triangles": 4696,
+        "bones": 22,
+        "actions": 4
+      }
+    },
+    {
+      "category": "rigged-animated",
+      "id": "Hound motion",
+      "method": "same character asset reused for validated animation benchmark",
+      "clip": "Walk",
+      "tracks": 22,
+      "duration": 1.2,
+      "bones": 22,
+      "blenderActions": 4,
+      "sharedAsset": "Hound"
+    },
+    {
+      "category": "character",
+      "id": "Spider",
+      "method": "Sculta original parametric character",
+      "preset": {
+        "type": "creature",
+        "spec": {
+          "kind": "Spider",
+          "size": 100,
+          "bulk": 100,
+          "detail": "mobile",
+          "seed": 5
+        },
+        "seed": 4,
+        "preset": "Spider"
+      },
+      "triangles": 4696,
+      "vertices": 2428,
+      "boneCount": 31,
+      "maxWeightError": 4.0978193283081055e-08,
+      "ms": 22615.199999999953,
+      "blender": {
+        "asset": "spider",
+        "meshes": 5,
+        "triangles": 4776,
+        "bones": 31,
+        "actions": 4
+      }
+    },
+    {
+      "category": "rigged-animated",
+      "id": "Spider motion",
+      "method": "same character asset reused for validated animation benchmark",
+      "clip": "Run",
+      "tracks": 31,
+      "duration": 0.43333333333333335,
+      "bones": 31,
+      "blenderActions": 4,
+      "sharedAsset": "Spider"
+    },
+    {
+      "category": "PBR-material",
+      "id": "weathered brushed copper",
+      "method": "original bounded recipe, not learned",
+      "seed": 7,
+      "mapSize": 256,
+      "slots": [
+        "baseColor",
+        "roughness",
+        "metallic",
+        "normal",
+        "AO"
+      ],
+      "liveUndo": true
+    },
+    {
+      "category": "PBR-material",
+      "id": "dark oak wood",
+      "method": "original bounded recipe, not learned",
+      "seed": 7,
+      "mapSize": 256,
+      "slots": [
+        "baseColor",
+        "roughness",
+        "metallic",
+        "normal",
+        "AO"
+      ],
+      "liveUndo": true
+    },
+    {
+      "category": "PBR-material",
+      "id": "rough stone",
+      "method": "original bounded recipe, not learned",
+      "seed": 7,
+      "mapSize": 256,
+      "slots": [
+        "baseColor",
+        "roughness",
+        "metallic",
+        "normal",
+        "AO"
+      ],
+      "liveUndo": true
+    },
+    {
+      "category": "PBR-material",
+      "id": "cotton cloth",
+      "method": "original bounded recipe, not learned",
+      "seed": 7,
+      "mapSize": 256,
+      "slots": [
+        "baseColor",
+        "roughness",
+        "metallic",
+        "normal",
+        "AO"
+      ],
+      "liveUndo": true
+    }
+  ]
+}

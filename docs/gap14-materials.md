@@ -53,3 +53,19 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-material-library-touch
 ```
 
 Actual mobile-size Chromium touch verification passed: authored and stored six map roles, exported a 324,555-byte portable standalone asset package, imported into independent IndexedDB storage, recovered 256×256 material metadata, reselected saved wood preview with exact canvas PNG equality after asynchronous decode, applied live material in one history step and undid it. No scene payload was included. The initial immediate comparison raced async loading; the verified test waits for the exact expected decoded canvas, rather than loosening equality.
+
+## Wave 5: UV continuity and protected regional edits
+
+The material panel now measures paired UV seams by exact position-matching geometric triangle edges (including duplicated seam vertices) and sampling RGB/base color, roughness, metalness, AO and height on both corresponding UV segments. The measured report includes paired edges, seams, boundaries, ambiguous non-manifold edges, sample count and per-channel maximum/mean 0–255 difference. Tangent-space normal comparisons are deliberately omitted because separate UV islands have different tangent frames. No automatic assertion is made that all seams must match: intentional chart boundaries and multi-material surfaces are distinct cases. This is a measured UV continuity diagnostic, not a learned view-consistent reconstruction.
+
+The optional **Preserve tile boundaries** mask control takes the smaller corresponding weight on opposing texture borders (including all four corner copies), never increases any protected mask pixel and leaves all interior weights unchanged. Combined with periodic generated maps this prevents mask-induced tile discontinuities. Tests prove exact boundary agreement after regeneration, zero change to protected corners, and detection of deliberate UV seam color mismatch.
+
+SDXL provider hardening now validates all 13 required tokenizer/config files at exact published Git blob object IDs and byte counts, from the Hugging Face model revision metadata. It verifies the Git blob envelope (SHA-1 as used in upstream Git object IDs) separately from large safetensor SHA-256 checks and rejects symlinks beneath the configured materialized snapshot. Provider QA 4/4 (licensed opt-in, absent weights, config tampering/symlink, invalid input); actual CUDA inference remains deferred, and snapshot parent storage is trusted.
+
+```sh
+node --test tests/gap14-materials.test.mjs
+python tests/gap14-material-provider.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-material-seams-touch.py
+```
+
+Actual mobile-sized Chromium touch verification passed: regenerated a 128×128 interior region of a 256×256 authored map; **48,874 channel values changed inside the mask, zero values changed outside, and maximum opposing-edge difference was zero**. Measured paired UV seams via the new editor button, applied the result and rendered actual front/right views (1,000 and 500 nonbackground pixels respectively), preserving identical authored material-map identity across cameras. These are supported deterministic tileable materials, not novel view-dependent neural synthesis. Node focused suite 9/9.

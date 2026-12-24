@@ -1,0 +1,45 @@
+import {createServer} from 'node:http';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT??'/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'),root=resolve('app/src/main/assets');
+const server=createServer(async(req,res)=>{try{const p=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));if(!p.startsWith(root+'/'))throw Error();const data=await readFile(p);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'})[extname(p)]??'application/octet-stream');res.end(data);}catch{res.writeHead(404).end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.CHROMIUM??'/tmp/chromium',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const out=process.env.GAP14_QA_DIR??'/tmp/g14/character-qa';await mkdir(out,{recursive:true});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true}),errors=[];
+ page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message);});page.on('dialog',d=>d.accept());
+ await page.addInitScript(()=>{window.NativeBridge={saveExport:(name,mime,data)=>window.lastExport={name,mime,data},chooseImport(){},ready(){}};});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
+ await page.waitForFunction(()=>window.__gap14&&document.querySelector('#preview-state')?.textContent.match(/LIVE VIEWPORT|BUILD SUCCESS/),{},{timeout:120000});
+ const data=(await readFile(process.env.GAP14_EXISTING_PROJECT??out+'/investigator.scultaproject')).toString('base64');
+ await page.evaluate(async data=>window.onNativeImport('existing.scultaproject','application/octet-stream',data),data);
+ await page.locator('#workspace').selectOption('all');
+ const selection=await page.evaluate(()=>{const v=window.__gap14.view(),body=v.modelRoot.getObjectByName('Body');v.selectObject(body.uuid);return {uuid:body.uuid,recipe:body.userData.scultaRecipe};});
+ assert.equal(selection.recipe.spec.heightMeters,1.82);
+ const ai=page.locator('#gap14-panel');await ai.evaluate(el=>el.open=true);
+ const controls=ai.locator('details').filter({has:page.locator('summary',{hasText:'Characters & cleanup'})}).first();await controls.evaluate(el=>el.open=true);
+ await controls.getByRole('button',{name:'Edit appearance of selected human'}).tap();
+ assert.equal(await page.evaluate(()=>window.__gap14.view().selectedObject.uuid),selection.uuid);
+ const status=await page.locator('#original-recipe-status').textContent();assert.match(status,/Settings restored/);
+ const value=id=>page.locator('#original-'+id).inputValue();
+ const before=Object.fromEntries(await Promise.all(['height','face-jawWidth','face-lipFullness','iris','teeth','hair','hair-color','top','top-color','bottom','shoes'].map(async k=>[k,await value(k)])));
+ assert.equal(Number(before.height),1.82);assert.equal(before.hair,'hair-quiff');assert.equal(before.top,'jacket');assert.equal(before.iris.toLowerCase(),'#5b6b4a');
+ console.log('RECALLED',before);
+ // Change the actual native controls via their change handlers, not generator helper injection.
+ const updates={'face-noseWidth':30,'face-lipFullness':25,iris:'#297aae',teeth:55,hair:'hair-bob','hair-color':'#6a3520',top:'sweater','top-color':'#395c68'};
+ for(const [id,newValue] of Object.entries(updates))await page.locator('#original-'+id).evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));},String(newValue));
+ await page.locator('#original-create').evaluate(el=>el.click());
+ await page.waitForFunction(old=>{const host=window.__gap14,v=host.view(),body=v.modelRoot?.getObjectByName('Body');return body?.uuid!==old&&body?.userData.scultaRecipe?.spec?.hair?.id==='hair-bob'&&!host.busy();},selection.uuid,{timeout:180000});
+ const made=await page.evaluate(()=>{const v=window.__gap14.view(),body=v.modelRoot.getObjectByName('Body'),parts=[];v.modelRoot.traverse(x=>{if(x.isMesh)parts.push({name:x.name,wear:x.userData.scultaWear??null,triangles:(x.geometry.index?.count??x.geometry.attributes.position.count)/3});});return {recipe:body.userData.scultaRecipe,parts,rig:v.riggedMeshes.get(body)?.rig.bones.length};});
+ assert.equal(made.recipe.spec.face.noseWidth,.3);assert.equal(made.recipe.spec.face.lipFullness,.25);assert.equal(made.recipe.spec.irisColor,'#297aae');assert.equal(made.recipe.spec.mouth.teeth,.55);assert.equal(made.recipe.spec.hair.id,'hair-bob');assert.ok(made.parts.some(x=>x.wear?.id==='sweater'));assert.ok(made.rig>=17);
+ console.log('REGENERATED',JSON.stringify({recipe:made.recipe,parts:made.parts,rig:made.rig}));
+ await page.locator('#export-format').selectOption('scultaproject');await page.locator('#export-button').evaluate(el=>el.click());
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.scultaproject'),{},{timeout:120000});
+ const saved=await page.evaluate(()=>window.lastExport);await writeFile(out+'/character-edited.scultaproject',Buffer.from(saved.data,'base64'));
+ await page.evaluate(async()=>window.onNativeImport(window.lastExport.name,'application/octet-stream',window.lastExport.data));
+ const after=await page.evaluate(()=>{const v=window.__gap14.view(),b=v.modelRoot.getObjectByName('Body');return {recipe:b.userData.scultaRecipe,rig:v.riggedMeshes.get(b)?.rig.bones.length};});
+ assert.deepEqual(after.recipe,made.recipe);assert.equal(after.rig,made.rig);assert.deepEqual(errors,[]);
+ console.log('PASS edited appearance project round-trip',after.rig);
+}finally{await browser.close();server.close();}

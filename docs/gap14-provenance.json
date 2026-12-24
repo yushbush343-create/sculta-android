@@ -54,7 +54,7 @@
           "source": "https://github.com/python-pillow/Pillow"
         }
       ],
-      "status": "actual loopback HTTP provider tested, synthetic calibrated foregrounds only",
+      "status": "Actual loopback HTTP and Chromium, synthetic registered calibrated foregrounds; optional axis-aligned four-marker registration with scale/offset and residual. No arbitrary SfM.",
       "verification": [
         "python tests/gap14-reconstruction.py",
         "node --test tests/ai-worker-integration.qa.mjs"
@@ -99,7 +99,50 @@
           }
         ],
         "bundled": false,
-        "trainingDataRightsVerified": false
+        "trainingDataRightsVerified": false,
+        "configFiles": [
+          {
+            "path": "prior/config.json",
+            "bytes": 489,
+            "sha256": "adc182bfcce5b1f1b311c06c5f8bbc6d4bbbdf29f474460cc7a25815c40ab13f"
+          },
+          {
+            "path": "renderer/config.json",
+            "bytes": 496,
+            "sha256": "34a775996b2412e8703a4a9add265b2cd39b9e4c6b38db4442baaedb0319b220"
+          },
+          {
+            "path": "text_encoder/config.json",
+            "bytes": 626,
+            "sha256": "2aae30af8293e549e2b0f842c6f4bed27e370921d971882e90c0f1a32cef6e53"
+          },
+          {
+            "path": "scheduler/scheduler_config.json",
+            "bytes": 276,
+            "sha256": "dfbcacfd3b975b08c85c433a17a3d59101733a09ef21deb0d4718d27d6a6564c"
+          },
+          {
+            "path": "tokenizer/vocab.json",
+            "bytes": 1059962,
+            "sha256": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"
+          },
+          {
+            "path": "tokenizer/merges.txt",
+            "bytes": 524619,
+            "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+          },
+          {
+            "path": "tokenizer/tokenizer_config.json",
+            "bytes": 737,
+            "sha256": "19d7b034cb0cc3ce9766c2231373ab8aa8991fc72e2c8f76558bfaae3de0d563"
+          },
+          {
+            "path": "tokenizer/special_tokens_map.json",
+            "bytes": 472,
+            "sha256": "c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac"
+          }
+        ],
+        "exactComponentFilesOnly": true
       },
       "dependencies": [
         {
@@ -190,7 +233,75 @@
           }
         ],
         "bundled": false,
-        "trainingDataRightsVerified": false
+        "trainingDataRightsVerified": false,
+        "configFiles": [
+          {
+            "path": "scheduler/scheduler_config.json",
+            "bytes": 479,
+            "gitBlobSha1": "e5bc8421e047838523be7acfb6720f167f7382f6"
+          },
+          {
+            "path": "text_encoder/config.json",
+            "bytes": 565,
+            "gitBlobSha1": "cde352ada4bb95fdad2fc503b8121257cef215a6"
+          },
+          {
+            "path": "text_encoder_2/config.json",
+            "bytes": 575,
+            "gitBlobSha1": "da1848b5ed17b676f021578838f12c4023b86379"
+          },
+          {
+            "path": "tokenizer/merges.txt",
+            "bytes": 524619,
+            "gitBlobSha1": "76e821f1b6f0a9709293c3b6b51ed90980b3166b"
+          },
+          {
+            "path": "tokenizer/special_tokens_map.json",
+            "bytes": 472,
+            "gitBlobSha1": "2c2130b544c0c5a72d5d00da071ba130a9800fb2"
+          },
+          {
+            "path": "tokenizer/tokenizer_config.json",
+            "bytes": 737,
+            "gitBlobSha1": "2e8612a429492973fe60635b3f44a28b065cfac0"
+          },
+          {
+            "path": "tokenizer/vocab.json",
+            "bytes": 1059962,
+            "gitBlobSha1": "469be27c5c010538f845f518c4f5e8574c78f7c8"
+          },
+          {
+            "path": "tokenizer_2/merges.txt",
+            "bytes": 524619,
+            "gitBlobSha1": "76e821f1b6f0a9709293c3b6b51ed90980b3166b"
+          },
+          {
+            "path": "tokenizer_2/special_tokens_map.json",
+            "bytes": 460,
+            "gitBlobSha1": "ae0c5be6f35217e51c4c000fd325d8de0294e99c"
+          },
+          {
+            "path": "tokenizer_2/tokenizer_config.json",
+            "bytes": 725,
+            "gitBlobSha1": "a8438e020c4497a429240d6b89e0bf9a6e2ffa92"
+          },
+          {
+            "path": "tokenizer_2/vocab.json",
+            "bytes": 1059962,
+            "gitBlobSha1": "469be27c5c010538f845f518c4f5e8574c78f7c8"
+          },
+          {
+            "path": "unet/config.json",
+            "bytes": 1680,
+            "gitBlobSha1": "c8714c90f0e2409156da42781954416cb7df36af"
+          },
+          {
+            "path": "vae/config.json",
+            "bytes": 642,
+            "gitBlobSha1": "a66a171ba7c8efb1a8fc3bdc64e65318eade8e13"
+          }
+        ],
+        "rejectSymlinks": true
       },
       "dependencies": [
         {
@@ -249,6 +360,100 @@
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
       "status": "3/3 provider tests; actual local BVH editor retarget; worker provider normalizes validated reference motion only"
+    },
+    {
+      "id": "triposr",
+      "operation": [
+        "image-to-3d"
+      ],
+      "type": "optional-learned-single-image",
+      "source": {
+        "repository": "https://github.com/VAST-AI-Research/TripoSR",
+        "revision": "107cefdc244c39106fa830359024f6a2f1c78871",
+        "integrationFile": "ai-worker/providers/reconstruction_triposr.py"
+      },
+      "codeLicense": "MIT (upstream); GPL-3.0 (adapter)",
+      "modelWeights": {
+        "source": "https://huggingface.co/stabilityai/TripoSR",
+        "revision": "5b521936b01fbe1890f6f9baed0254ab6351c04a",
+        "license": "MIT (model card)",
+        "safetensorsOnly": false,
+        "checkpointRequiresWeightsOnly": true,
+        "dinoConfigSource": "https://huggingface.co/facebook/dino-vitb16",
+        "dinoConfigRevision": "f205d5d8e640a89a2b8ef0369670dfc37cc07fc2",
+        "files": [
+          {
+            "path": "config.yaml",
+            "bytes": 987,
+            "sha256": "74ca708ce086bf68e97709ea6b3d91f14717921c04691e84043f0eb8fcc68e62"
+          },
+          {
+            "path": "model.ckpt",
+            "bytes": 1677246742,
+            "sha256": "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee"
+          },
+          {
+            "path": "dino-config.json",
+            "bytes": 454,
+            "sha256": "b87c0270b97db085fd82cf114a761fd0f62ae7914fbd407c752a2260646b689c"
+          }
+        ],
+        "bundled": false,
+        "trainingDataRightsVerified": false
+      },
+      "dependencies": [
+        {
+          "name": "torch",
+          "pin": null
+        },
+        {
+          "name": "torchmcubes",
+          "pin": null
+        },
+        {
+          "name": "numpy",
+          "pin": null
+        },
+        {
+          "name": "PIL",
+          "pin": null
+        },
+        {
+          "name": "omegaconf",
+          "pin": null
+        },
+        {
+          "name": "transformers",
+          "pin": null
+        },
+        {
+          "name": "trimesh",
+          "pin": null
+        },
+        {
+          "name": "einops",
+          "pin": null
+        },
+        {
+          "name": "rembg",
+          "pin": null
+        },
+        {
+          "name": "imageio",
+          "pin": null
+        },
+        {
+          "name": "huggingface_hub",
+          "pin": null
+        }
+      ],
+      "dependencyLicenseAudit": "Full dependency and transitive audit pending",
+      "status": "optional adapter under local verification; no learned inference",
+      "limitations": [
+        "No local checkpoint/model inference performed",
+        "No multiview correspondence or exact hidden geometry claim",
+        "Trusted installed source checkout and offline inference dependencies required"
+      ]
     }
   ]
 }

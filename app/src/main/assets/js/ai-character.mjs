@@ -176,6 +176,24 @@ export function mount(root,host){
  const status=document.createElement('pre');status.style.whiteSpace='pre-wrap';
  const args=()=>({type:type.value,preset:preset.value,seed:seed.valueAsNumber,motion:motion.value,controls:controls.value});
  action(root,'Preview recipe',()=>characterRecipe(args()),status);
+ action(root,'Edit appearance of selected human',()=>{
+  const v=host.view(),saved=v?.selectedObject?.userData?.scultaRecipe;
+  need(saved?.version===1&&saved.spec?.base==='human'&&saved.spec?.hair,'Select a generated human Body to edit its saved appearance.');
+  need(!host.busy?.(),'Wait for the active operation.');
+  const panel=document.getElementById('original-character'),recall=document.getElementById('original-recall');
+  need(panel&&recall,'Original character editor is unavailable.');
+  // Route to the existing editable facial, eye, mouth, groom and wardrobe
+  // controls. Recall changes only the generator draft, never the live mesh.
+  const workspace=document.getElementById('workspace');
+  if(workspace&&workspace.value!=='all'){workspace.value='all';workspace.dispatchEvent(new Event('change'));}
+  for(let p=panel;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+  recall.click();
+  const message=document.getElementById('original-recipe-status')?.textContent??'';
+  need(message.startsWith('Settings restored.'),message||'Could not recall this appearance recipe.');
+  panel.scrollIntoView({block:'start'});
+  recall.focus({preventScroll:true});
+  return {recalled:true,message:'Appearance settings loaded in Person generator. Changing controls does not alter the existing scene; Create rigged character requires replacement confirmation.'};
+ },status);
  action(root,'Create rigged character',()=>{if(!window.confirm('Replace the current scene with the generated character? Save a project first to keep it.'))throw Error('Cancelled; scene unchanged.');return createScene(host,{...args(),replace:true},()=>{});},status);
  const rigType=pick(root,'Skeleton type',['human','creature']),pose=pick(root,'Humanoid rest pose',['t','a']),template=pick(root,'Creature template',['auto',...CREATURE_TEMPLATES]),landmarks=field(root,'Joint overrides (JSON)','textarea',{value:'{}',rows:4});
  let proposal=null;

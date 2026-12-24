@@ -25,7 +25,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 
 #### Characters and topology
 - [x] ~~G14.13 Parametric human and creature generation with editable proportions.~~
-- [ ] G14.14 Face, eyes, mouth, hair and clothing integration with existing character tools.
+- [x] ~~G14.14 Face, eyes, mouth, hair and clothing integration with existing character tools.~~
 - [x] ~~G14.15 Mesh diagnostics: degeneracy, non-manifold edges, intersections, normals and disconnected components.~~
 - [ ] G14.16 Automated cleanup, hole repair and topology correction with before/after metrics.
 - [ ] G14.17 Retopology with edge-flow constraints, silhouette preservation and editable output.
@@ -34,7 +34,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 #### Textures and PBR
 - [ ] G14.19 Prompt/reference texture generation with UV-aware projection and seam handling.
 - [x] ~~G14.20 Generate editable base color, roughness, metallic, normal and optional height/AO maps with correct color spaces.~~
-- [ ] G14.21 Material consistency across views, tileable textures, masks and regional regeneration.
+- [x] ~~G14.21 Material consistency across views, tileable textures, masks and regional regeneration.~~
 - [ ] G14.22 Integrate existing material editor, texture compression, baking and asset library.
 
 #### Rigging and animation
@@ -51,7 +51,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.31 Provide comparison views, user approval for destructive changes and stop conditions for stalled quality.~~
 
 #### MCP and automation
-- [ ] G14.32 Inventory every editor tool and publish a coverage matrix (implemented, tested, blocked, unsupported).
+- [x] ~~G14.32 Inventory every editor tool and publish a coverage matrix (implemented, tested, blocked, unsupported).~~
 - [ ] G14.33 Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.
 - [ ] G14.34 Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.
 - [x] ~~G14.35 Add scene queries, selection, screenshots, tool discovery, capability negotiation and structured errors.~~
@@ -78,7 +78,7 @@ Chromium touch, Blender imports, SDK APK packaging, and physical testing.
 
 ### Evidence and open requirements
 
-18/42 phases software-verified within documented supported scope. Every broader
+21/42 phases software-verified within documented supported scope. Every broader
 model-inference, production or physical-device gate remains open. The model
 adapters are not evidence of learned inference.
 - **01–04, 06–07:** real mobile Chromium workflow for prompt preview,
@@ -212,6 +212,59 @@ Provider setup: [worker README](../ai-worker/README.md); benchmarking details: [
 - Wave 4 final frozen targeted suite: **79/79 passed**, zero skipped.
 - Source setup validation 5/5 and local TLS proxy tests 2/2. The previously
   verified worker and provider paths remain covered by the earlier checkpoint.
-- 18/42 software-verified phases. 24 remain open, especially real learned
+- 18/42 software-verified at wave 4. 24 remained open, especially real learned
   inference, automatic camera/depth calibration, full topology/deformation
   and material pipelines, broad MCP coverage, physical/release acceptance.
+
+### Wave 5 progress
+- Actual saved human appearance recipe reopened, edited through native generator,
+  regenerated only after explicit review. Face nose/lip geometry, iris, teeth,
+  hair and garment selection/color changed; second project reopened with exact
+  recipe and 17-bone rig. Regeneration replaces arbitrary sculpt/animation edits,
+  so it is not a nondestructive morph workflow.
+- Full benchmark inventory: [24 workflow case matrix](gap14-benchmark-matrix.json);
+  rigged motion benchmarks deliberately reuse the four character assets (not 24
+  unique models), reconstruction synthetic foregrounds, no actual learned model
+  inference or physical/Studio claims.
+- QA90 used the preceding wave 4 frozen sources: 638 exact assets, debug signature
+  and alignment, 13,294,754 bytes; SHA-256
+  `c38f24d746c1ab3f61c6fb1d996a66e6c6452f68364ce8582b8fd56ab22f6f84`.
+- Optional TripoSR adapter adds gated licensed single-image learned route with
+  exact pinned source/model/config hashes and explicit weights-only loading
+  (no unsafe fallback; no weights downloaded). Actual model inference remains
+  blocked. See [TripoSR provenance](gap14-triposr.md).
+- Registered image visual-hull calibration supports explicit four colored
+  fiducials on axis-aligned orthographic input; shifted/rescaled two-view
+  synthetic fixture improves occupancy 715→3072 (ground truth 3072), 100%
+  supplied-view silhouette agreement, zero measured marker residual. Arbitrary
+  camera calibration, oblique perspective and dense photometric matching
+  remain open.
+- Measured deterministic PBR regional regeneration: 48,874 changed interior
+  channel values, zero outside-mask changes, zero opposite-edge deltas.
+  Front/right actual render and authored maps verified; seam report compares
+  geometric UV edges on color/scalar channels, not tangent-space normal frames.
+  No neural novel-view material generation claimed. SDXL config verification now
+  includes 13 pinned upstream config/tokenizer Git fingerprints and symlink refusal.
+- Exact [machine-readable MCP inventory](gap14-mcp-inventory.json) records
+  167 unique tool schemas (69 read-only, 98 reviewed), 1,616 mounted initial
+  editor controls grouped into 31 categories, 41 explicitly mapped controls,
+  1,575 unsupported/unmapped controls including ordinary forms/navigation,
+  and 3 externally blocked cases. Dynamic panels and all individual workflows
+  are not certified; 33/34 stay open.
+- Security checklist: [machine-readable acceptance](gap14-security-acceptance.json).
+  Provider malformed metadata/provenance, nested JSON and undeclared assets are
+  rejected, exact licenses/pin manifests. No OS sandbox egress enforcement or
+  remote production multi-tenant isolation claimed.
+- Full `npm run check` on wave 3 final frozen tree finished: **2,994/3,014**
+  passed, zero failures, 20 environment-tool skips. Separate checks: FFmpeg
+  codec 6/6, Luau 4/4, full Chromium SwiftShader GPU suite PASS (17 particle
+  cases, context-loss recovery, eight rendered comparisons, no GL/page errors).
+  Wave 4/5 subsequent modifications verified with their focused suites and
+  actual integration tests.
+- Wave 5 final frozen targeted suite: **84/84**, zero failures or skips.
+- Current supported software verification: 21/42. Remaining 21 require
+  additional genuine implementation and/or unavailable resources; not marked
+  done by the swarm.
+- Wave 5 isolated QA91 SDK build: 639 exact assets, v2/v3 signatures/alignment
+  verified, SHA-256
+  `0a949c9102365f59676cbb7441fcbf6965269f811212bbde8ae4457198381225`.

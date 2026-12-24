@@ -21,13 +21,48 @@ def _check(condition, message):
     if not condition:
         raise ValueError(message)
 
-def _sample_mask(path, n, background, tolerance):
+FRAME_COLORS=((255,0,255),(0,255,255),(255,255,0),(0,255,0))
+
+def _frame_registration(data,n):
+    import numpy as np
+    # Known four color fiducials placed outside foreground. Detect full-resolution
+    # centers; exact directions are still supplied by user, no free-camera SfM.
+    rgb=data[...,:3].astype(np.int16)
+    masks=[]; centers=[]
+    for color in FRAME_COLORS:
+        mask=(np.max(np.abs(rgb-np.array(color,dtype=np.int16)),axis=2)<=20)&(data[...,3]>=128)
+        yy,xx=np.where(mask)
+        _check(9<=len(xx)<=max(9,data.shape[0]*data.shape[1]//50),"Missing or ambiguous colored calibration marker.")
+        w,h=np.ptp(xx)+1,np.ptp(yy)+1
+        _check(w>=3 and h>=3 and len(xx)/(w*h)>=.65 and .5<=w/h<=2,"Calibration marker must be an isolated compact square.")
+        centers.append((float(xx.mean()),float(yy.mean())));masks.append(mask)
+    tl,tr,bl,br=centers
+    x0=(tl[0]+bl[0])/2;x1=(tr[0]+br[0])/2
+    y0=(tl[1]+tr[1])/2;y1=(bl[1]+br[1])/2
+    _check(x1-x0>=n and y1-y0>=n,"Invalid or undersized colored marker frame.")
+    ideal=np.array([[x0,y0],[x1,y0],[x0,y1],[x1,y1]])
+    residual=float(np.max(np.linalg.norm(np.asarray(centers)-ideal,axis=1)))
+    _check(residual<=max(1., min(x1-x0,y1-y0)*.0075),"Calibration marker frame tilted or perspective warped; use orthographic aligned views.")
+    clean=data.copy()
+    # Remove marker pixels before any foreground extraction: no marker geometry.
+    for mask in masks:clean[mask,3]=0
+    xx=np.clip(np.floor(x0+(np.arange(n)+.5)*(x1-x0)/n).astype(int),0,data.shape[1]-1)
+    yy=np.clip(np.floor(y0+(np.arange(n)+.5)*(y1-y0)/n).astype(int),0,data.shape[0]-1)
+    return clean[yy[:,None],xx],{"method":"color-frame","framePixels":[x0,y0,x1,y1],"residualPixels":residual,
+                                "pixelsPerNormalizedUnit":[x1-x0,y1-y0]}
+
+def _sample_mask(path, n, background, tolerance, calibration=None):
     import numpy as np
     from PIL import Image
     with Image.open(path) as image:
         _check(image.width * image.height <= 16_000_000 and image.width > 1 and image.height > 1,
                "Image dimensions outside reconstruction budget (2px minimum, 16 MP maximum).")
-        data = np.asarray(image.convert("RGBA").resize((n, n), Image.Resampling.NEAREST))
+        _check(calibration in (None,"color-frame"),"Unsupported calibration mode.")
+        if calibration=="color-frame":
+            data, registration = _frame_registration(np.asarray(image.convert("RGBA")),n)
+        else:
+            data=np.asarray(image.convert("RGBA").resize((n,n), Image.Resampling.NEAREST))
+            registration={"method":"prealigned-frame","framePixels":[0.,0.,float(image.width),float(image.height)],"residualPixels":None}
     if background is None:
         _check((data[..., 3] < 128).any(), "Provide a transparent foreground mask or an explicit background color.")
         mask = data[..., 3] >= 128
@@ -39,7 +74,7 @@ def _sample_mask(path, n, background, tolerance):
     _check(mask.any() and not mask.all(), "Mask is empty or full frame; isolate the object first.")
     rgb = data[..., :3] / 255.
     linear = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
-    return mask, linear
+    return mask, linear, registration
 
 def _get_pixel(grid, direction, n):
     _, _, h, hs, v, vs = DIRECTIONS[direction]
@@ -137,13 +172,15 @@ class VisualHull:
         grid = np.indices((n,n,n), dtype=np.int16)
         occupied = np.ones((n,n,n), dtype=bool)
         images = {}
+        registered = {}
         for step, view in enumerate(views):
             if cancelled(): raise InterruptedError("Cancelled")
             _check(isinstance(view,dict), "Invalid view description.")
             direction, file = view.get("direction"), view.get("file")
             _check(isinstance(direction,str) and direction in DIRECTIONS and direction not in images, "Invalid or repeated camera direction.")
             _check(isinstance(file,str) and file in files, "Missing foreground image.")
-            mask, colors = _sample_mask(files[file], n, view.get("background"), view.get("tolerance", 20))
+            mask, colors, reg = _sample_mask(files[file], n, view.get("background"), view.get("tolerance", 20), view.get("calibration"))
+            registered[direction]=reg
             row,col = _get_pixel(grid, direction,n)
             occupied &= mask[row,col]
             images[direction] = (mask,colors)
@@ -173,7 +210,7 @@ class VisualHull:
         progress(1., "Reconstruction ready")
         return {"assets":[{"name":"asset.mesh.json","kind":"mesh","mime":"application/json"},
                           {"name":"confidence.json","kind":"report","mime":"application/json"}],
-                "metrics":{"silhouetteIoU":ious,"observedSurfaceFraction":fraction,"missingViews":missing,
+                "metrics":{"calibration":registered,"silhouetteIoU":ious,"observedSurfaceFraction":fraction,"missingViews":missing,
                            "occupiedVoxels":int(occupied.sum()),"triangles":len(mesh["indices"])//3},
                 "warnings":warnings,"settings":{"method":"orthographic-visual-hull","bounds":bounds,"resolution":n,"views":views}}
 

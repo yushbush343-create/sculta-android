@@ -108,3 +108,7 @@ test('procedural bake inserts actual single-part graph geometry only after grant
  const result=await run('ai_procedural_bake_apply',{token:preview.token},()=>{});assert.equal(result.triangles,12);assert.equal(v.modelRoot.getObjectByProperty('uuid',result.id).geometry.index.count,36);assert.equal(checkpoints,1);
  graph.nodes[0].params.width=3;await assert.rejects(run('ai_procedural_bake_apply',{token:preview.token},()=>{}),/expired/i);assert.equal(checkpoints,1);
 });
+test('production render summary reads authored render queue, excludes arbitrary metadata and leaves settings unchanged',async()=>{
+ const queue=[{id:1,mode:'still',status:'queued',settings:{backend:'cpu',width:320,height:240,samples:8,bounces:4,seed:1}}],settings={backend:'cpu',width:320,height:240,samples:8,bounces:4,seed:1,queue,private:'never returned'};
+ const host={view:()=>({}),context:{aiMediaHost:()=>({getSettings:()=>settings})}};const run=tools.find(t=>t.name==='ai_render_summary');const snap=await run.run(host,{});assert.equal(snap.settings.width,320);assert.equal(snap.queue[0].id,1);assert.equal(snap.queue[0].settings.samples,8);assert.equal(snap.capabilities.compute,false);assert(!JSON.stringify(snap).includes('never returned'));assert.deepEqual(settings.queue,queue);
+});

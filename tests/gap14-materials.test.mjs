@@ -111,3 +111,18 @@ test('explicit intent checks are measured, bounded and world scale aware',async(
  const dirs=orbitDirections(12);assert.equal(dirs.length,12);assert.deepEqual(dirs[0],[0,.35,1]);assert.ok(Math.abs(dirs[3][0]-1)<1e-12);
  assert.throws(()=>orbitDirections(100));
 });
+test('paired UV seams report actual physical edge color/scalar differences, ignoring tangent normal frames',async()=>{
+ const {pairedSeamMetrics,periodicRegionMask}=await import('../app/src/main/assets/js/ai-texture-seams.mjs');
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0,1,0,0,0,0,0,1,-1,0],3));
+ g.setAttribute('uv',new T.Float32BufferAttribute([0,0,0,1,.1,.5,1,1,1,0,.9,.5],2));
+ g.setIndex([0,1,2,3,4,5]);
+ const a=generateTextureSet({prompt:'rough stone',seed:8,size:128});
+ const seam=pairedSeamMetrics(g,a);assert.equal(seam.pairedEdges,1);assert.equal(seam.seams,1);assert.equal(seam.channels.map.maxDelta,0);
+ const b={...a,maps:{...a.maps,map:a.maps.map.slice()}};for(let y=0;y<128;y++)b.maps.map[(y*128+127)*4]=255;
+ assert.ok(pairedSeamMetrics(g,b).channels.map.maxDelta>0);
+ const mask=new Uint8ClampedArray(128*128);mask.fill(255);mask[0]=0;mask[127]=150;
+ const safe=periodicRegionMask(mask,128);assert.equal(safe[0],0);assert.equal(safe[127],0);assert.equal(safe[127*128],0);assert.equal(safe[127*128+127],0);
+ const next=generateTextureSet({prompt:'cotton cloth',seed:7,size:128});
+ const m=blendTextureRegion(a,next,safe);assert.equal(textureMetrics(m).maxEdgeDelta,0);assert.deepEqual(m.maps.map.slice(0,4),a.maps.map.slice(0,4));
+});

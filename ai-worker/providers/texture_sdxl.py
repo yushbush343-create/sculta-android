@@ -13,6 +13,22 @@ WEIGHTS = {
     "unet/diffusion_pytorch_model.fp16.safetensors": (5135149760, "83e012a805b84c7ca28e5646747c90a243c65c8ba4f070e2d7ddc9d74661e139"),
     "vae/diffusion_pytorch_model.fp16.safetensors": (167335342, "bcb60880a46b63dea58e9bc591abe15f8350bde47b405f9c38f4be70c6161e68"),
 }
+# Hugging Face revision metadata: exact Git blob object IDs for small config/tokenizer files.
+CONFIG = {
+    'scheduler/scheduler_config.json': (479, 'e5bc8421e047838523be7acfb6720f167f7382f6'),
+    'text_encoder/config.json': (565, 'cde352ada4bb95fdad2fc503b8121257cef215a6'),
+    'text_encoder_2/config.json': (575, 'da1848b5ed17b676f021578838f12c4023b86379'),
+    'tokenizer/merges.txt': (524619, '76e821f1b6f0a9709293c3b6b51ed90980b3166b'),
+    'tokenizer/special_tokens_map.json': (472, '2c2130b544c0c5a72d5d00da071ba130a9800fb2'),
+    'tokenizer/tokenizer_config.json': (737, '2e8612a429492973fe60635b3f44a28b065cfac0'),
+    'tokenizer/vocab.json': (1059962, '469be27c5c010538f845f518c4f5e8574c78f7c8'),
+    'tokenizer_2/merges.txt': (524619, '76e821f1b6f0a9709293c3b6b51ed90980b3166b'),
+    'tokenizer_2/special_tokens_map.json': (460, 'ae0c5be6f35217e51c4c000fd325d8de0294e99c'),
+    'tokenizer_2/tokenizer_config.json': (725, 'a8438e020c4497a429240d6b89e0bf9a6e2ffa92'),
+    'tokenizer_2/vocab.json': (1059962, '469be27c5c010538f845f518c4f5e8574c78f7c8'),
+    'unet/config.json': (1680, 'c8714c90f0e2409156da42781954416cb7df36af'),
+    'vae/config.json': (642, 'a66a171ba7c8efb1a8fc3bdc64e65318eade8e13'),
+}
 DEPENDENCIES = {"diffusers":"0.34.0", "transformers":"4.53.3", "torch":"2.7.1", "safetensors":"0.5.3", "accelerate":"1.8.1"}
 
 def validate_input(spec, files):
@@ -33,10 +49,29 @@ def _path():
     p=os.environ.get("SCULTA_SDXL_SNAPSHOT")
     return Path(p).expanduser() if p else None
 
+def _regular(path,rel,size):
+    item=path/rel
+    # Require a materialized snapshot; no symlinks in the path to model files.
+    current=path
+    if current.is_symlink():return False
+    for part in Path(rel).parts:
+        current=current/part
+        if current.is_symlink():return False
+    return item.is_file() and item.stat().st_size==size
+
 def _verify(path,cancelled):
+    for rel,(size,digest) in CONFIG.items():
+        if cancelled():raise RuntimeError("Cancelled.")
+        if not _regular(path,rel,size):raise ValueError("Pinned configuration missing or unsafe: "+rel)
+        data=(path/rel).read_bytes()
+        # Git blob hash is SHA-1("blob " + byte-size + NUL + bytes); exact
+        # object IDs are published at the pinned upstream model revision.
+        actual=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+        if actual!=digest:raise ValueError("Pinned configuration Git blob mismatch: "+rel)
+
     for rel,(size,digest) in WEIGHTS.items():
         item=path/rel
-        if not item.is_file() or item.stat().st_size!=size:
+        if not _regular(path,rel,size):
             raise ValueError("Pinned weights absent or wrong size: "+rel)
         h=hashlib.sha256()
         with item.open("rb") as stream:
@@ -59,7 +94,7 @@ class SDXLTextureProvider:
         if os.environ.get("SCULTA_SDXL_LICENSE_ACCEPTED")!="1":
             return False,"Review the model's Open RAIL++-M terms before enabling. No weights are bundled."
         path=_path()
-        if path is None or any(not (path/k).is_file() or (path/k).stat().st_size!=v[0] for k,v in WEIGHTS.items()):
+        if path is None or any(not _regular(path,k,v[0]) for k,v in (WEIGHTS|CONFIG).items()):
             return False,"Configure SCULTA_SDXL_SNAPSHOT with the exact local fp16 snapshot."
         for dep,version in DEPENDENCIES.items():
             try:
