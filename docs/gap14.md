@@ -770,3 +770,112 @@ could select the preceding 3,969-vertex mesh. The final test uses non-force
 enabled controls, new object UUID, expected vertex count and exact measured
 depth provider provenance. Rerun passed 8,018/16,032 and zero edge defects.
 No production changes following the frozen full suite.
+
+## Eighth swarm (seven waves): checkpoint after 9b200a3
+
+**35/42 software-verified; seven remaining gates are unchanged.** Six
+agents focused on concrete external/learned/release blockers rather than
+relabeling procedural functionality as neural. No new model weights,
+credentials or GPU charges. The current cloud host lacks CUDA/dependencies
+and required positive namespace isolation; prior Colab T4 was released.
+No compatible free isolated learned runtime or connected physical device
+was found. Roblox connector again returned HTTP 402; no purchase,
+publishing or live Studio verification attempted.
+
+- G14.05/41: restart recovery now checks successful saved result manifest
+  against original provider/seed/prompt and bounded exact artifact hashes,
+  shape and file constraints. Root-cause altered provenance regression
+  fixed: result becomes interrupted and manifest cleared, original request
+  can resume. Offline Shap-E evidence checker compares distinct same-seed
+  and alternate-seed artifacts (pinned revision, seed, settings, mesh
+  indices/finite geometry/hash). It explicitly emits inferenceVerified
+  false, since supplied files cannot establish actual model execution.
+  See ai-worker README for operator procedure and tests.
+- G14.19: pinned SDXL artifact validates job/prompt/provider/revision/seed,
+  manifest byte length, SHA256, exact 512² noninterlaced RGB/RGBA8 PNG,
+  bounded chunks, no duplicate IHDR/APNG/trailing bytes; opacity, color
+  variation and edge quality requirements. Actual browser synthetic
+  provider fixture only: geometry-aware local PBR UV triplanar bake
+  93,840 covered, 3,167 seam corrected, mean seam RGB .005723/max .026873,
+  six maps; scene geometry not uploaded. Source/stale guards. Neither
+  provenance nor fixture proves learned inference.
+- G14.25: strict operator review for external Kimodo numeric data pins
+  candidate HF revision e9312641d25d2458a0441475b10adb09eb8b32d1,
+  listed model.safetensors digest
+  fdcef624140a12c0a4840192ce0b75cafb4e73228a893da3864b4a990d3e919e
+  (public metadata only, no bytes downloaded); explicit owner rights,
+  runtime/source/artifact/skeleton digest claims and 77-joint 30fps bounded
+  data. Permanently records external-claim-not-inference-verified and
+  learnedInferenceVerified false. Synthetic 77-joint data (not real SOMA
+  anatomy) converted to native editable motion (14/17 semantic roles,
+  47 keys) and actual GLB/FBX independently imported in Blender 4.3.2:
+  18 bones, Timeline/walk 170 curves each. No Kimodo model run.
+- G14.39: 13 deterministic reconstruction cases with timed/hashes and
+  quantitative metrics. Single→multi occupancy IoU sphere .4405→.9056,
+  arch .375→1, stepped .4516→1, vase .3837→.8884. Stereo depth error 0
+  synthetic; automatic 3px registration, unknown intrinsic error
+  2.27e-13px (24/26 inliers). Closed measured sphere radial median
+  .00106798/p95 .00652968/max .0129364, partial view stays open.
+  Local provider 1.159s total, process peak RSS 70,048KiB (not phone).
+  Actual 8,018-vertex native project save/reopen preserved exact
+  positions, indices, colors and provenance with re-export; independent
+  Blender 8,018/16,032/24,048 vertices/triangles/edges, zero boundary or
+  nonmanifold edges. Project1,824,809B, re-export GLB1,366,616B.
+- Four supported generated static assets packaged into 41 Roblox mesh
+  parts ≤500 triangles each, 18,056 total exact; independent Blender
+  bounds error zero studs and exact per-part geometry. Deterministic
+  packages, explicit no asset IDs and no blocking native preflight;
+  house nonmanifold seam warning remains. Found actual vase/lantern
+  orphan vertices causing zero normals; compact generated mesh indices
+  preserving UV/color/material correspondence, vase3528→3526,
+  lantern756→748 vertices, exact triangles and corrected warning.
+  Actual browser generation/preview/insertion/undo and Blender package
+  reopen passed. Live Studio remains unverified.
+- G14.40: actual Gradle 8.9 with JDK17, Java trusted HTTPS GET/HEAD 200
+  on Google Maven and Maven Central; plugin marker and direct official
+  module AGP8.7.3 still unresolved by Gradle after three attempts
+  (temporary trusted store, no verification bypass, direct module mapping
+  in disposable copy only). No Gradle debug/release/lint claim. Added
+  [Android acceptance](gap14-android-acceptance.md) and opt-in device smoke
+  harness; explicit authorized serial and allow-install isolated QA
+  package, no uninstall or clear-data. No connected hardware or usable
+  emulator. Host safeguard tests pass, not phone checks.
+
+Reproduce offline:
+```sh
+python tests/gap14-learned-evidence.py
+python tests/gap14-kimodo-proof.py
+python scripts/gap14-review-kimodo-motion.py --candidate
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-neural-artifact-touch.py
+python tests/gap14-reconstruction-benchmark.py /tmp/g14/reconstruction-benchmark
+CHROMIUM=/tmp/chromium node tests/gap14-stereo-browser.mjs
+node tests/gap14-roblox-package-export.mjs /tmp/g14/roblox-packages
+blender -b --python-exit-code 1 -P tests/gap14-roblox-package-blender.py -- /tmp/g14/roblox-packages
+python tests/gap14-device-smoke-tool.test.py
+```
+
+The last seven acceptance phases are 05, 19, 25, 39, 40, 41, 42. Actual
+learned inference requires an operator-controlled isolated host with
+approved model snapshots/dependency licenses; physical phone and live
+Roblox Studio plus production deployment remain external verification.
+
+Final verification:
+- Frozen runtime source `FFMPEG=/usr/bin/ffmpeg LUAU=/path/to/luau npm run check`:
+  **3,108 passed / 3,126 total, zero failures, 18 Xvfb/driver skips**.
+  Actual Chromium SwiftShader GPU parity independently passed 17 cases,
+  preview/context loss and fallback, zero GL/page errors.
+- `npm run gap14:check`: **174/174**; 21 Python modules **109/109**;
+  actual worker client integration **1/1**; direct Android JUnit **25/25**.
+  Final synthetic-provider browser, all four compact static generation/
+  project roundtrip/Blender imports, measured sphere roundtrip and
+  independent Blender verifier passed. Frozen source identical; only
+  independent Blender verification script added after full run (run
+  directly and passed). Machine-readable
+  [reconstruction and offline Roblox evidence](gap14-external-verification-evidence.json).
+- SDK35 QA100 isolated debug, `dev.sculta.mobile.gap14qa7`:
+  **646** byte-identical assets, CRC, v2/v3 signature and zip alignment,
+  manifest verified. SHA256
+  `938639d652845a78377e686d6933f60f49fc6dc85c4ea0cd504c5cea383afff6`.
+  Different QA signer/track cannot upgrade QA6. No official Gradle
+  release or physical hardware claimed. Rust source unchanged, pinned
+  engine reused from QA99, no fresh Rust rebuild.

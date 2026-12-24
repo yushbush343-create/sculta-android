@@ -12,7 +12,7 @@ function packETC(levels,size){
  let n=size,bytes=0;for(const m of levels){if(m.width!==n||m.height!==n||!(m.data instanceof Uint8Array)||m.data.length!==8*Math.ceil(n/4)**2)fail('Invalid ETC preview level.');bytes+=m.data.length;n/=2;}
  const out=new Uint8Array(bytes);let offset=0;for(const {data} of levels){out.set(data,offset);offset+=data.length;}return out;
 }
-const methods=['procedural','procedural-reference','regional-blend','sdxl-diffuse-procedural-pbr','orthographic-photo-projection','calibrated-photo-projection','existing-material-bake','surface-procedural','surface-procedural-reference','surface-regional-blend','masked-photo-projection'];
+const methods=['procedural','procedural-reference','regional-blend','sdxl-diffuse-procedural-pbr','sdxl-surface-diffuse-procedural-pbr','orthographic-photo-projection','calibrated-photo-projection','existing-material-bake','surface-procedural','surface-procedural-reference','surface-regional-blend','masked-photo-projection'];
 function setMeta(set){
  if(![128,256,512].includes(set?.size)||!methods.includes(set.method))fail('Invalid material metadata.');
  const request=normalizeTextureRequest({...set.request,size:set.size});

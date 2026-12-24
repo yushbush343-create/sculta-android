@@ -6,6 +6,7 @@ The caller must establish source license, sample ownership and coordinate
 basis before conversion. No checkpoint deserialization or external execution.
 """
 import hashlib
+import io
 import json
 import math
 import zipfile
@@ -29,11 +30,15 @@ def normalize_npz(path, manifest, cancelled=lambda: False):
     fps=manifest.get('fps')
     if not isinstance(bones,list) or not 1<=len(bones)<=128 or type(fps) not in (int,float) or not math.isfinite(fps) or not 1<=fps<=60:
         raise ValueError('Invalid NPZ rig or frame rate')
-    if not path.is_file() or path.stat().st_size>MAX_ARCHIVE:
-        raise ValueError('NPZ archive too large or missing')
+    if not path.is_file() or path.is_symlink() or path.stat().st_size>MAX_ARCHIVE:
+        raise ValueError('NPZ archive too large, symlinked or missing')
     if cancelled():raise RuntimeError('Cancelled')
+    with path.open('rb') as stream:
+        raw=stream.read(MAX_ARCHIVE+1)
+    if len(raw)>MAX_ARCHIVE:raise ValueError('NPZ archive exceeds bounded input')
+    digest=hashlib.sha256(raw).hexdigest()
     try:
-        with zipfile.ZipFile(path) as archive:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             members=archive.infolist()
             names=[m.filename for m in members]
             if len(names)!=len(set(names)) or not REQUIRED.issubset(names) or not set(names).issubset(ALLOWED) or sum(m.file_size for m in members)>MAX_EXPANDED:
@@ -58,7 +63,7 @@ def normalize_npz(path, manifest, cancelled=lambda: False):
                 raise ValueError('NPY header shape exceeds motion budget')
         # No object arrays/pickle. Header cap enforced by NumPy. Input member
         # sizes are bounded before decompression. Reject extra/batched layouts.
-        with np.load(path,allow_pickle=False,max_header_size=4096) as instance:
+        with np.load(io.BytesIO(raw),allow_pickle=False,max_header_size=4096) as instance:
             matrices=instance['local_rot_mats']
             roots=instance['root_positions']
             if matrices.dtype.kind!='f' or roots.dtype.kind!='f' or not 2<=matrices.dtype.itemsize<=8 or not 2<=roots.dtype.itemsize<=8:
@@ -77,6 +82,6 @@ def normalize_npz(path, manifest, cancelled=lambda: False):
         raise ValueError('Malformed numeric motion NPZ') from e
     encoded=json.dumps(motion,separators=(',',':'),allow_nan=False).encode()
     if len(encoded)>LIMIT:raise ValueError('Converted motion exceeds 8 MiB')
-    proof={'format':'sculta-motion-npz','version':1,'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
+    proof={'format':'sculta-motion-npz','version':1,'sha256':digest,
            'frames':frames,'joints':len(bones),'fps':fps,'mode':'external-reference-not-inference'}
     return motion,proof

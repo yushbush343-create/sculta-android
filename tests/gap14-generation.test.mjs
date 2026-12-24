@@ -105,3 +105,14 @@ test('variant cancellation and project replacement cannot return a selectable ca
  const result=await s.variants({prompt:'vase',seed:1},3,()=>{if(++seen===1)s.cancel();});
  assert.equal(result,null);assert.equal(s.busy,false);
 });
+
+test('revolved generated vase and lantern never retain unreferenced pole vertices or zero normals',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ for(const prompt of ['ceramic vase','brass lantern']){
+  const {data}=generateParametricMesh({prompt,seed:13,width:3,height:4,depth:2,style:'realistic'});
+  assert.equal(new Set(data.indices).size,data.positions.length/3);
+  const mesh=createAiMesh(data,T),normal=mesh.geometry.attributes.normal;
+  for(let i=0;i<normal.count;i++)assert.ok(Math.abs(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i))-1)<.001);
+  mesh.geometry.dispose();(Array.isArray(mesh.material)?mesh.material:[mesh.material]).forEach(m=>m.dispose());
+ }
+});

@@ -54,7 +54,7 @@
         "python scripts/gap14-artifact-audit.py /path/to/local/benchmark",
         "python tests/ai-worker-test.py"
       ],
-      "limitation": "Published output hash rechecked on server download; corrupt durable records isolated during recovery."
+      "limitation": "Published output hash rechecked on server download; corrupt durable records isolated during recovery. Saved successful result manifest must agree with original request and all artifact hashes/bounds on restart; altered outputs become interrupted with manifest cleared."
     },
     {
       "id": "NET-01",
@@ -88,9 +88,11 @@
         "docs/gap14-materials.md",
         "python ai-worker/provider_audit.py",
         "python tests/gap14-provider-audit.py",
-        "python tests/gap14-generation-worker.py"
+        "python tests/gap14-generation-worker.py",
+        "python tests/gap14-learned-evidence.py",
+        "python tests/gap14-kimodo-proof.py"
       ],
-      "limitation": "Learned pipelines unavailable for actual inference; model dependency/transitive reviews and verified complete snapshots required. Model source and declared license compared to adapter manifest; unsubstantiated training-rights claims refused."
+      "limitation": "Learned pipelines unavailable for actual inference; model dependency/transitive reviews and verified complete snapshots required. Model source and declared license compared to adapter manifest; unsubstantiated training-rights claims refused. Offline operator evidence explicitly cannot prove real learned inference."
     },
     {
       "id": "MODEL-02",

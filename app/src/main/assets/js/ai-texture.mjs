@@ -5,6 +5,7 @@ import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
 import {PHOTO_AXES,projectPhotographs} from './ai-texture-projection.mjs';
 import {pairedSeamMetrics,periodicRegionMask} from './ai-texture-seams.mjs';
+import {inspectDiffuseArtifact,validateDiffuseManifest,verifyDiffuseArtifact} from './ai-texture-artifact.mjs';
 import {generateSurfaceTexture,blendSurfaceRegion} from './ai-texture-surface.mjs';
 import {bakeSelectedMaterial} from './ai-texture-bake.mjs';
 import {compareETCPreview} from './ai-texture-etc-preview.mjs';
@@ -95,12 +96,15 @@ export async function workerMaterialPreview(host,input,{consent=false,signal,onS
   project:host.project(),idempotencyKey:crypto.randomUUID(),consent:true});
  onJob?.(initial.id);const status=await jobs.wait(initial.id,{signal,onStatus});
  if(status.state!=='succeeded')fail(status.error??('Worker job '+status.state));
- const bytes=await jobs.download(status.id,'basecolor.png',{signal});
+ if(status.id!==initial.id)fail('Worker diffuse job changed.');
+ const asset=validateDiffuseManifest(status.manifest,seed,prompt);
+ const bytes=await verifyDiffuseArtifact(await jobs.download(status.id,'basecolor.png',{signal}),asset);
  const ref=await decodeTextureImage(new Blob([bytes],{type:'image/png'}),512);
  signal?.throwIfAborted();
- const set=generateTextureSet(recipe,{reference:ref});
- return {...set,method:'sdxl-diffuse-procedural-pbr',provenance:status.manifest.provenance,
-  warnings:[...set.warnings,...status.manifest.warnings,'The neural candidate was tiled using mirrored reference sampling. Noncolor maps are procedural estimates.']};
+ const quality=inspectDiffuseArtifact(ref),geometry=input.geometry;
+ const set=geometry?generateSurfaceTexture(geometry,recipe,{reference:ref}):generateTextureSet(recipe,{reference:ref});
+ return {...set,method:geometry?'sdxl-surface-diffuse-procedural-pbr':'sdxl-diffuse-procedural-pbr',artifactMetrics:quality,provenance:{...status.manifest.provenance,artifactMetrics:quality},
+  warnings:[...set.warnings,...status.manifest.warnings,'The worker-reported diffuse candidate was tiled using mirrored reference sampling. Artifact metadata and quality checks do not independently prove inference. Noncolor maps are procedural estimates.']};
 }
 const requestFields={materialSlot:{type:'integer',minimum:0,maximum:255},prompt:{type:'string',maxLength:1000},seed:{type:'integer',minimum:0,maximum:2147483647},size:{type:'integer',enum:[128,256,512]},scale:{type:'integer',minimum:2,maximum:32},colorHex:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}};
 export const tools=[
@@ -134,6 +138,8 @@ export function mount(root,host){
  const photoRegion=element('input');photoRegion.type='checkbox';photoRegion.setAttribute('aria-label','Preserve prepared PBR and project masked color only');const photoRegionLabel=element('label',' Preserve prepared PBR; project selected color region only');photoRegionLabel.prepend(photoRegion);photos.append(photoRegionLabel);
  const photoButton=element('button','Preview projected photos');photoButton.type='button';photos.append(photoButton);const photoReport=element('div');photoReport.setAttribute('aria-label','Photo projection metrics');photos.append(photoReport);
  const etc=element('input');etc.type='checkbox';etc.setAttribute('aria-label','Save native ETC color preview');const etcLabel=element('label',' Save optional native ETC color preview (128/256 only; source PNGs always retained)');etcLabel.prepend(etc);
+ const learnedSurface=element('input');learnedSurface.type='checkbox';learnedSurface.checked=true;learnedSurface.setAttribute('aria-label','Project worker diffuse into selected UV geometry');const learnedLabel=element('label',' Project worker diffuse into selected UV geometry');learnedLabel.prepend(learnedSurface);
+ const learnedReport=element('div');learnedReport.setAttribute('aria-label','Worker diffuse artifact metrics');
  const compare=element('button','Compare ETC color fidelity');compare.type='button';compare.disabled=true;const compareReport=element('div');compareReport.setAttribute('aria-label','ETC fidelity report');
  const preview=element('div'),status=element('p');status.setAttribute('role','status');
  const surface=element('button','Preview surface-space PBR');surface.type='button';const surfaceReport=element('div');surfaceReport.setAttribute('aria-label','Surface bake metrics');
@@ -229,12 +235,13 @@ export function mount(root,host){
  remote.onclick=async()=>{
   if(working)return;
   try{
-   const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material,request={prompt:prompt.value,seed:+seed.value};
+   const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material,stamp=geometryStamp(selected.mesh.geometry),request={prompt:prompt.value,seed:+seed.value,...(learnedSurface.checked?{geometry:selected.mesh.geometry}:{})};
+   if(request.geometry&&Array.isArray(original))fail('Surface-space worker diffuse requires a single UV atlas.');
    if(!globalThis.confirm?.('Send this material prompt to the configured AI worker? No local images will be uploaded.'))return;
    working=true;remoteController=new AbortController();jobId=null;generate.disabled=remote.disabled=region.disabled=apply.disabled=true;cancel.disabled=false;
    const next=await workerMaterialPreview(host,request,{consent:true,signal:remoteController.signal,onStatus:s=>{status.textContent=s.state+' · '+Math.round(s.progress*100)+'% · '+s.message;},onJob:id=>jobId=id});
-   textureTarget(host,selected.mesh,chosen);if(chosen!==slotValue()||selected.mesh.material!==original||((Array.isArray(original)?original[chosen]:original)!==selected.material))fail('Material changed while worker ran. Preview again.');
-   preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;photoGeometry=null;show(next);
+   textureTarget(host,selected.mesh,chosen);if(chosen!==slotValue()||selected.mesh.material!==original||((Array.isArray(original)?original[chosen]:original)!==selected.material)||request.geometry&&!stampMatches(selected.mesh.geometry,stamp))fail('Material or geometry changed while worker ran. Preview again.');
+   preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;photoGeometry=request.geometry?stamp:null;show(next);learnedReport.textContent=JSON.stringify({diffuse:next.artifactMetrics,surface:next.surfaceMetrics??null});
   }catch(e){failUI(e);}finally{working=false;remoteController=null;jobId=null;cancel.disabled=true;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  cancel.onclick=async()=>{const id=jobId;remoteController?.abort();if(id)try{await host.jobs.cancel(id);}catch(e){failUI(e);}};
@@ -288,5 +295,5 @@ export function mount(root,host){
   }catch(e){failUI(e);}finally{compare.disabled=!prepared?.etcPreview;}
  };
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,reliefLabel,element('p','Region mask (optional)'),mask,tileLabel,generate,surface,surfaceReport,bake,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,reliefLabel,element('p','Region mask (optional)'),mask,tileLabel,generate,surface,surfaceReport,bake,photos,learnedLabel,remote,learnedReport,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

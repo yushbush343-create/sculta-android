@@ -134,6 +134,9 @@ class Worker:
                 require(isinstance(record,dict) and set(record)=={'request','status'},400,'Invalid job state.')
                 request=request_contract(record['request']);status=record['status']
                 require(request==record['request'] and isinstance(status,dict) and bounded_json(status) and status.get('id')==jid and status.get('state') in ('queued','running','interrupted','cancelled','failed','succeeded'),400,'Invalid job state.')
+                if status['state']=='succeeded' and not self.recover_manifest(state.parent,request,status.get('manifest')):
+                    status.update(state='interrupted',message='Stored result failed integrity validation. Resume to rerun from saved request.',manifest=None)
+                    atomic_json(state,record)
                 if status['state'] in ('queued','running'):
                     status.update(state='interrupted',message='Worker restarted. Resume to rerun from the saved request.',manifest=None)
                     atomic_json(state,record)
@@ -141,6 +144,29 @@ class Worker:
             except (ApiError,OSError,ValueError,TypeError,KeyError,RecursionError):
                 self.ignored_job_records+=1
         self.pending=set();self.queue=queue.Queue(maxsize=MAX_JOBS+1); self.thread=threading.Thread(target=self.run,daemon=True);self.thread.start()
+    @staticmethod
+    def recover_manifest(folder,request,manifest):
+        # A durable successful record is not authority to expose unvalidated
+        # files or provenance after interrupted writes/restores.
+        try:
+            require(isinstance(manifest,dict) and bounded_json(manifest) and len(canonical(manifest))<=MAX_MANIFEST_JSON,422,'Invalid stored manifest.')
+            require(manifest.get('version')==1,422,'Invalid stored manifest.')
+            provenance=manifest.get('provenance')
+            require(isinstance(provenance,dict) and provenance.get('provider')==request['provider'] and type(provenance.get('seed')) is int and provenance['seed']==request['seed'],422,'Stored provenance mismatch.')
+            prompt=request['input'].get('prompt')
+            require(provenance.get('prompt')==(prompt[:2000] if isinstance(prompt,str) else None),422,'Stored prompt mismatch.')
+            assets=manifest.get('assets')
+            require(isinstance(assets,list) and 1<=len(assets)<=64,422,'Invalid stored assets.')
+            out=folder/'out'
+            require(safe_folder(out) and out.is_dir(),422,'Invalid stored output.')
+            names=set();total=0
+            for a in assets:
+                require(isinstance(a,dict) and ident(a.get('name')) and a['name'] not in names and digest(a.get('sha256')) and type(a.get('bytes')) is int and 0<a['bytes']<=MAX_FILE and a.get('kind') in KINDS and text_field(a.get('mime'),100),422,'Invalid stored asset.')
+                names.add(a['name']);total+=a['bytes'];path=out/a['name']
+                require(total<=128*1024*1024 and safe_file(path) and path.stat().st_size==a['bytes'] and hmac.compare_digest(hash_file(path),a['sha256']),422,'Stored output integrity failed.')
+            require({q.name for q in out.iterdir()}==names,422,'Unexpected stored output.')
+            return True
+        except (ApiError,OSError,ValueError,TypeError,KeyError,RecursionError):return False
     def available(self,p):
         try:
             if p.id in LEARNED_PROVIDERS:

@@ -98,3 +98,21 @@ python tests/ai-proxy-test.py
 ```
 
 The first reports pinned dependency versions and model installation blockers without loading model weights. Add `--verify-configured-weights` only to hash locally materialized, operator-approved snapshots. The deployment audit starts an ephemeral loopback HTTP service and checks authenticated/unauthenticated health, project isolation and the complete learned-adapter registry. Its output is explicitly not a production deployment or inference certificate. On a compatible workstation, sandbox namespace evidence must be positive and every selected provider dependency/source/license blocker resolved before a real authorized learned job. Keep GPU/driver compatibility, OS aggregate resource quotas, certificate/backup setup and actual physical-device tests separate. Do not disable isolation to make a cloud notebook pass; the application intentionally has no fallback.
+
+For a future actual, authorized Shap-E verification, use three independently
+submitted jobs (distinct idempotency keys), identical prompt and settings,
+two identical seeds and one alternate seed. Save each worker status JSON as
+`status.json` alongside its exact downloaded mesh asset in a separate directory.
+Then run:
+
+```sh
+python ai-worker/learned_evidence.py ./first ./repeat ./alternate
+```
+
+The result validates pinned model/license/seed, asset SHA-256, bounded finite
+geometry, index and vertex-color shape, requested dimensions and exact geometric
+repeatability. It explicitly does **not** establish that the supplied files
+came from a neural run; the operator must separately record actual successful
+isolated execution, inspect rendered geometry and verify editor import/export.
+Same-seed equality is an observed strict acceptance measure, not a guarantee
+of cross-GPU reproducibility.

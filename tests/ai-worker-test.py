@@ -180,6 +180,17 @@ class WorkerTest(unittest.TestCase):
             self.assertFalse((self.w.jobs/j['id']/'out').exists())
 
 
+    def test_recovery_rejects_forged_published_manifest(self):
+        j=self.submit(key='forged-manifest');s=self.wait(j['id'])
+        state=self.root/'jobs'/j['id']/'state.json'
+        forged=json.loads(state.read_text())
+        forged['status']['manifest']['provenance']['seed']=99
+        state.write_text(json.dumps(forged))
+        recovered=Worker(self.root,TOKEN,[Fixture()])
+        try:
+            self.assertEqual(recovered.status(j['id'],'p')['state'],'interrupted')
+            self.assertIsNone(recovered.status(j['id'],'p')['manifest'])
+        finally:recovered.close()
     def test_corrupt_durable_record_does_not_prevent_recovery_of_valid_jobs(self):
         j=self.submit(key='valid'); self.wait(j['id'])
         corrupt=self.root/'jobs'/'bad-json';corrupt.mkdir()

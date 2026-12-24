@@ -1,0 +1,939 @@
+{
+  "scope": "Local reconstruction, offline Roblox packages, independent Blender; no learned inference or live Roblox Studio",
+  "reports": {
+    "reconstruction-benchmark.json": {
+      "version": 1,
+      "fixtureType": "original synthetic calibrated geometry, no learned model",
+      "python": "3.12.16",
+      "numpy": "2.3.5",
+      "host": "x86_64",
+      "peakProcessRSSKiB": 70048,
+      "records": [
+        {
+          "id": "sphere-single",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "image-to-3d",
+          "seconds": 0.05768219599985969,
+          "vertices": 3226,
+          "triangles": 6448,
+          "meshBytes": 207025,
+          "sha256": "b47e5aff7c0c44dee3746dcc285b01fdc91878c32a571774331aa3e0a585b1a4",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0
+            },
+            "observedSurfaceFraction": 0.10297766749379653,
+            "missingViews": [
+              "back",
+              "right",
+              "left",
+              "top",
+              "bottom"
+            ],
+            "occupiedVoxels": 10624,
+            "triangles": 6448,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 0.44051204819277107,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures.",
+            "Missing calibrated views: back, right, left, top, bottom"
+          ]
+        },
+        {
+          "id": "sphere-multi",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "multiview-to-3d",
+          "seconds": 0.035494643999982145,
+          "vertices": 1994,
+          "triangles": 3984,
+          "meshBytes": 209135,
+          "sha256": "db63bc0c94e0d40f6126da9ef19f0b63a792a969920df07821d2d30b1de00323",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "back": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "right": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "left": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "top": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "bottom": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0,
+              "back": 1.0,
+              "right": 1.0,
+              "left": 1.0,
+              "top": 1.0,
+              "bottom": 1.0
+            },
+            "observedSurfaceFraction": 1.0,
+            "missingViews": [],
+            "occupiedVoxels": 5168,
+            "triangles": 3984,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 0.9055727554179567,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures."
+          ]
+        },
+        {
+          "id": "arch-single",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "image-to-3d",
+          "seconds": 0.0630326509999577,
+          "vertices": 5134,
+          "triangles": 10264,
+          "meshBytes": 325639,
+          "sha256": "7488779198541458ce7a46085bfe69e5c70279ae4939be424feaa12731417566",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0
+            },
+            "observedSurfaceFraction": 0.06352299298519096,
+            "missingViews": [
+              "back",
+              "right",
+              "left",
+              "top",
+              "bottom"
+            ],
+            "occupiedVoxels": 10432,
+            "triangles": 10264,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 0.375,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures.",
+            "Missing calibrated views: back, right, left, top, bottom"
+          ]
+        },
+        {
+          "id": "arch-multi",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "multiview-to-3d",
+          "seconds": 0.044646183999930145,
+          "vertices": 2334,
+          "triangles": 4664,
+          "meshBytes": 231811,
+          "sha256": "551f0afe30dc5c058da009c3f341a7e6a55aa122052560065ed4ce40ba487b4a",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "back": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "right": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "left": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "top": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "bottom": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0,
+              "back": 1.0,
+              "right": 1.0,
+              "left": 1.0,
+              "top": 1.0,
+              "bottom": 1.0
+            },
+            "observedSurfaceFraction": 0.8044596912521441,
+            "missingViews": [],
+            "occupiedVoxels": 3912,
+            "triangles": 4664,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 1.0,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures."
+          ]
+        },
+        {
+          "id": "stepped-single",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "image-to-3d",
+          "seconds": 0.04797580900003595,
+          "vertices": 3914,
+          "triangles": 7824,
+          "meshBytes": 254691,
+          "sha256": "6b45188f074421e4e529df29ded1c02b6fb9bb01f9c55a2cb864345607401921",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0
+            },
+            "observedSurfaceFraction": 0.11554192229038855,
+            "missingViews": [
+              "back",
+              "right",
+              "left",
+              "top",
+              "bottom"
+            ],
+            "occupiedVoxels": 14464,
+            "triangles": 7824,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 0.45160398230088494,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures.",
+            "Missing calibrated views: back, right, left, top, bottom"
+          ]
+        },
+        {
+          "id": "stepped-multi",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "multiview-to-3d",
+          "seconds": 0.04094776299984915,
+          "vertices": 2310,
+          "triangles": 4616,
+          "meshBytes": 241989,
+          "sha256": "ce575dd8739c78eb273a5f3b62e05f7170aa993c9b17958a89ed37d15ac502e4",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "back": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "right": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "left": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "top": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "bottom": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0,
+              "back": 1.0,
+              "right": 1.0,
+              "left": 1.0,
+              "top": 1.0,
+              "bottom": 1.0
+            },
+            "observedSurfaceFraction": 1.0,
+            "missingViews": [],
+            "occupiedVoxels": 6532,
+            "triangles": 4616,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 1.0,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures."
+          ]
+        },
+        {
+          "id": "vase-single",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "image-to-3d",
+          "seconds": 0.05352531399989857,
+          "vertices": 3482,
+          "triangles": 6960,
+          "meshBytes": 223129,
+          "sha256": "bf945cf37c09bb3aa6b5eef2aea2366e1fbdd39b70dadb386fbbfcca073472fb",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0
+            },
+            "observedSurfaceFraction": 0.09540229885057472,
+            "missingViews": [
+              "back",
+              "right",
+              "left",
+              "top",
+              "bottom"
+            ],
+            "occupiedVoxels": 10624,
+            "triangles": 6960,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 0.38365963855421686,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures.",
+            "Missing calibrated views: back, right, left, top, bottom"
+          ]
+        },
+        {
+          "id": "vase-multi",
+          "provider": "local-visual-hull",
+          "revision": "2",
+          "operation": "multiview-to-3d",
+          "seconds": 0.03669908200004102,
+          "vertices": 1898,
+          "triangles": 3792,
+          "meshBytes": 198805,
+          "sha256": "d1868ec84a81780f3192e36e3a20121f444e0eab79cc6c5cc09ac1239ddb4cd6",
+          "metrics": {
+            "calibration": {
+              "front": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "back": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "right": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "left": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "top": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              },
+              "bottom": {
+                "method": "prealigned-frame",
+                "framePixels": [
+                  0.0,
+                  0.0,
+                  32.0,
+                  32.0
+                ],
+                "residualPixels": null
+              }
+            },
+            "silhouetteIoU": {
+              "front": 1.0,
+              "back": 1.0,
+              "right": 1.0,
+              "left": 1.0,
+              "top": 1.0,
+              "bottom": 1.0
+            },
+            "observedSurfaceFraction": 1.0,
+            "missingViews": [],
+            "occupiedVoxels": 4588,
+            "triangles": 3792,
+            "topology": {
+              "boundaryEdges": 0,
+              "nonManifoldEdges": 0,
+              "inconsistentWindingEdges": 0,
+              "degenerateTriangles": 0,
+              "closedConsistentEdges": true
+            }
+          },
+          "accuracy": {
+            "silhouetteMinIoU": 1.0,
+            "occupancyIoU": 0.8884045335658239,
+            "unknownGeometryExplicit": true
+          },
+          "warnings": [
+            "Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
+            "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures."
+          ]
+        },
+        {
+          "id": "stereo-depth",
+          "provider": "local-calibrated-stereo",
+          "revision": "10",
+          "operation": "multiview-to-3d",
+          "seconds": 0.028978420000157712,
+          "vertices": 4925,
+          "triangles": 9387,
+          "meshBytes": 593862,
+          "sha256": "dff97f72dfb6ae410dc793d05d2c0ee3cd86da27915ba6771e7b22195ff44681",
+          "metrics": {
+            "consistentMatchFraction": 0.8017578125,
+            "vertices": 4925,
+            "triangles": 9387,
+            "meanMatchUniqueness": 0.9788769937709876,
+            "cameraCount": 2,
+            "fusedOverlapFraction": 0.0,
+            "conflictingDepthFraction": 0.0,
+            "depthRange": [
+              1.0,
+              2.0
+            ]
+          },
+          "accuracy": {
+            "maximumKnownDepthError": 0.0,
+            "consistentMatchFraction": 0.8017578125,
+            "maxFaceDepthSpan": 0.0
+          },
+          "warnings": [
+            "Requires pre-rectified parallel pinhole stereo cameras with verified intrinsics and known baseline; optional bounded vertical offset correction is not general pose estimation or distortion correction.",
+            "Open visible surface only; reflective, occluded, textureless or ambiguous pixels are omitted. No hidden-surface or arbitrary-photo reconstruction."
+          ]
+        },
+        {
+          "id": "stereo-registered-depth",
+          "provider": "local-calibrated-stereo",
+          "revision": "10",
+          "operation": "multiview-to-3d",
+          "seconds": 0.04141372699996282,
+          "vertices": 4685,
+          "triangles": 8913,
+          "meshBytes": 564093,
+          "sha256": "91e09465aaef1a949377aa998e36f2454bf02f8b19b76a825ce807f7e4872690",
+          "metrics": {
+            "consistentMatchFraction": 0.7626953125,
+            "vertices": 4685,
+            "triangles": 8913,
+            "meanMatchUniqueness": 0.9777951934305308,
+            "cameraCount": 2,
+            "fusedOverlapFraction": 0.0,
+            "conflictingDepthFraction": 0.0,
+            "verticalRegistration": {
+              "offsetPixels": 3,
+              "matchedFeatures": 149,
+              "consensusFraction": 1.0,
+              "meanInlierCost": 1.1683618061654444
+            },
+            "partnerRegistrations": {
+              "r": {
+                "offsetPixels": 3,
+                "matchedFeatures": 149,
+                "consensusFraction": 1.0,
+                "meanInlierCost": 1.1683618061654444
+              }
+            },
+            "depthRange": [
+              1.0,
+              2.0
+            ]
+          },
+          "accuracy": {
+            "rowOffsetError": 0,
+            "maximumKnownDepthError": 0.0,
+            "consistentMatchFraction": 0.7626953125,
+            "maxFaceDepthSpan": 0.0
+          },
+          "warnings": [
+            "Requires pre-rectified parallel pinhole stereo cameras with verified intrinsics and known baseline; optional bounded vertical offset correction is not general pose estimation or distortion correction.",
+            "Open visible surface only; reflective, occluded, textureless or ambiguous pixels are omitted. No hidden-surface or arbitrary-photo reconstruction."
+          ]
+        },
+        {
+          "id": "measured-depth-closed",
+          "provider": "local-calibrated-stereo",
+          "revision": "10",
+          "operation": "multiview-to-3d",
+          "seconds": 0.5302636679998614,
+          "vertices": 8018,
+          "triangles": 16032,
+          "meshBytes": 819687,
+          "sha256": "16e0fb65ed6883ea60510dd4a4085eb5afe039e5e28bf3fe4eba8f00fe159f13",
+          "metrics": {
+            "vertices": 8018,
+            "triangles": 16032,
+            "observedGridFraction": 0.709716796875,
+            "multiViewGridFraction": 0.097900390625,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "groups": 8,
+            "inconsistentWindingEdges": 0,
+            "closedConsistentEdges": true,
+            "freeSpaceGridFraction": 0.5537109375,
+            "integration": "observed-free-space"
+          },
+          "accuracy": {
+            "medianRadialError": 0.0010679787348656933,
+            "p95RadialError": 0.006529676508408205,
+            "maxRadialError": 0.01293640334336299,
+            "radiusReference": 0.5
+          },
+          "warnings": [
+            "Metric measured depth PNGs and calibrated cameras are required. Zero samples are unknown; free-space is only integrated along valid measured rays. Hidden geometry is not generated."
+          ]
+        },
+        {
+          "id": "measured-depth-partial",
+          "provider": "local-calibrated-stereo",
+          "revision": "10",
+          "operation": "multiview-to-3d",
+          "seconds": 0.12025866299995869,
+          "vertices": 2035,
+          "triangles": 3826,
+          "meshBytes": 205575,
+          "sha256": "8f6d4d5ab32b42b020b16a3f9ce15e82c8b1ad3b368d222ce46996dde1ed27d4",
+          "metrics": {
+            "vertices": 2035,
+            "triangles": 3826,
+            "observedGridFraction": 0.108734130859375,
+            "multiViewGridFraction": 0.0,
+            "boundaryEdges": 250,
+            "nonManifoldEdges": 0,
+            "groups": 1,
+            "inconsistentWindingEdges": 0,
+            "closedConsistentEdges": false,
+            "freeSpaceGridFraction": 0.07275390625,
+            "integration": "observed-free-space"
+          },
+          "accuracy": {
+            "medianRadialError": 0.0004888551666220597,
+            "unknownSurfaceOpen": true
+          },
+          "warnings": [
+            "Metric measured depth PNGs and calibrated cameras are required. Zero samples are unknown; free-space is only integrated along valid measured rays. Hidden geometry is not generated."
+          ]
+        },
+        {
+          "id": "unknown-intrinsics",
+          "provider": "local-calibrated-stereo",
+          "revision": "10",
+          "seconds": 0.05760817500004123,
+          "metrics": {
+            "intrinsics": {
+              "fx": 280.0000000000001,
+              "fy": 260.0000000000002,
+              "cx": 149.99999999999991,
+              "cy": 115.00000000000016
+            },
+            "rotation": [
+              0.9553364891256059,
+              -3.5527136788004977e-16,
+              0.2955202066613398,
+              1.4557625255718901e-16,
+              1.0,
+              6.77053455126057e-16,
+              -0.29552020666133977,
+              -6.558856022400919e-16,
+              0.955336489125606
+            ],
+            "translation": [
+              0.2000000000000005,
+              0.10000000000000032,
+              0.3000000000000013
+            ],
+            "inliers": 24,
+            "totalLandmarks": 26,
+            "rmsResidualPixels": 3.370400129833633e-14,
+            "maxInlierResidualPixels": 6.355287432313019e-14
+          },
+          "accuracy": {
+            "maximumIntrinsicsErrorPixels": 2.2737367544323206e-13,
+            "inliers": 24,
+            "knownMetricTarget": true
+          }
+        }
+      ]
+    },
+    "gap14-roblox-package-report.json": [
+      {
+        "name": "small stone house",
+        "sourceTriangles": 3548,
+        "sourceVertices": 7098,
+        "parts": 9,
+        "materials": 5,
+        "largestPart": 500,
+        "bytes": 371330,
+        "preflight": {
+          "errors": [],
+          "warnings": [
+            "House 11 \u2014 UVs outside the unit square.",
+            "House 11 \u2014 202 non-manifold edges. Separate or repair them.",
+            "GLB \u00b7 Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.",
+            "Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing."
+          ]
+        },
+        "studioChecked": false
+      },
+      {
+        "name": "autumn oak tree",
+        "sourceTriangles": 6972,
+        "sourceVertices": 4820,
+        "parts": 15,
+        "materials": 3,
+        "largestPart": 500,
+        "bytes": 322363,
+        "preflight": {
+          "errors": [],
+          "warnings": [
+            "GLB \u00b7 Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.",
+            "Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing."
+          ]
+        },
+        "studioChecked": false
+      },
+      {
+        "name": "ceramic vase",
+        "sourceTriangles": 6720,
+        "sourceVertices": 3526,
+        "parts": 14,
+        "materials": 1,
+        "largestPart": 500,
+        "bytes": 288007,
+        "preflight": {
+          "errors": [],
+          "warnings": [
+            "Vase 13 \u2014 1 open boundary loop. Fine for intended openings; close them for watertight use.",
+            "GLB \u00b7 Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.",
+            "Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing."
+          ]
+        },
+        "studioChecked": false
+      },
+      {
+        "name": "brass lantern",
+        "sourceTriangles": 816,
+        "sourceVertices": 748,
+        "parts": 3,
+        "materials": 2,
+        "largestPart": 500,
+        "bytes": 50424,
+        "preflight": {
+          "errors": [],
+          "warnings": [
+            "Lantern 14 \u2014 4 open boundary loops. Fine for intended openings; close them for watertight use.",
+            "GLB \u00b7 Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.",
+            "Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing."
+          ]
+        },
+        "studioChecked": false
+      }
+    ],
+    "blender-roblox-package-report.json": [
+      {
+        "name": "autumn oak tree",
+        "parts": 15,
+        "triangles": 6972,
+        "maxBoundsErrorStuds": 0,
+        "zipSha256": "db01ec5a0d7585425f577041b50bd59482cfca06ecfb52614bf0ad07e17fce6c",
+        "studioChecked": false
+      },
+      {
+        "name": "brass lantern",
+        "parts": 3,
+        "triangles": 816,
+        "maxBoundsErrorStuds": 0,
+        "zipSha256": "98bbd2b8d77ea2f666d2260e1428beb4cff6100665fdf81dd2a091830e065c76",
+        "studioChecked": false
+      },
+      {
+        "name": "ceramic vase",
+        "parts": 14,
+        "triangles": 6720,
+        "maxBoundsErrorStuds": 0,
+        "zipSha256": "b175493ce26ed6cf0b4c30245345c7250cf6c5ed79df336eb8c54ddd63020aa3",
+        "studioChecked": false
+      },
+      {
+        "name": "small stone house",
+        "parts": 9,
+        "triangles": 3548,
+        "maxBoundsErrorStuds": 0,
+        "zipSha256": "aa729fbc41212e2a91d69e0f5bad2d3c6d0d88582eac864da6dd388b5c30e8dd",
+        "studioChecked": false
+      }
+    ]
+  }
+}

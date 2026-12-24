@@ -204,6 +204,28 @@ try{
  assert.equal(sphereMesh.vertices,sphereJob.manifest.metrics.vertices);assert.ok(sphereMesh.radialMedian<.005);
  await page.screenshot({path:join(out,'measured-sphere.png'),timeout:90000});assert.deepEqual(errors,[]);
  console.log('MEASURED SPHERE PASS',JSON.stringify({sphereMesh,metrics:sphereJob.manifest.metrics}));
+ // Round-trip the actual measured mesh through native project persistence and export.
+ const before=await page.evaluate(async()=>{
+  const v=window.__gap14.view(),m=v.selectedObject,g=m.geometry;
+  return {uuid:m.uuid,name:m.name,position:[...g.attributes.position.array],index:[...g.index.array],colors:[...g.attributes.color.array],origin:m.userData.scultaProvenance};
+ });
+ await page.locator('#export-format').selectOption('scultaproject');await page.evaluate(()=>window.lastExport=null);await page.locator('#export-button').evaluate(el=>el.click());
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.scultaproject'),{},{timeout:120000});
+ const saved=await page.evaluate(()=>window.lastExport);await writeFile(join(out,'measured-sphere.scultaproject'),Buffer.from(saved.data,'base64'));
+ await page.waitForFunction(()=>!document.querySelector('#export-button').disabled);await page.evaluate(saved=>window.onNativeImport(saved.name,'application/octet-stream',saved.data),saved);
+ const reopenStatus=await page.locator('#message-text').textContent();assert.match(reopenStatus,/Opened project:/);console.log('REOPEN STATUS',reopenStatus);
+ const reopened=await page.evaluate(expected=>{
+  const v=window.__gap14.view();let selected=null;v.modelRoot.traverse(m=>{if(m.isMesh&&m.uuid!==expected.uuid&&m.geometry.attributes.position.count===expected.position.length/3&&m.userData.scultaProvenance?.settings?.method==='measured-depth-tsdf')selected=m;});
+  if(!selected)throw Error('Reopened measured sphere missing: '+v.modelRoot.children.map(x=>x.name).join(','));
+  const m=selected,g=m.geometry;v.selectObject(m.uuid);return {name:m.name,position:[...g.attributes.position.array],index:[...g.index.array],colors:[...g.attributes.color.array],origin:m.userData.scultaProvenance};
+ },before);
+ assert.deepEqual(reopened.position,before.position);assert.deepEqual(reopened.index,before.index);assert.deepEqual(reopened.colors,before.colors);assert.deepEqual(reopened.origin,before.origin);
+ await page.locator('#export-format').selectOption('glb');await page.evaluate(()=>window.lastExport=null);await page.locator('#export-button').evaluate(el=>el.click());
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.glb'),{},{timeout:120000});
+ const roundtrip=await page.evaluate(()=>window.lastExport);const glb=Buffer.from(roundtrip.data,'base64');await writeFile(join(out,'measured-sphere-scene.glb'),glb);
+ const gltf=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());assert.ok(gltf.nodes.some(n=>n.name===reopened.name));
+ assert.deepEqual(errors,[]);console.log('MEASURED ROUNDTRIP PASS',JSON.stringify({name:before.name,vertices:reopened.position.length/3,triangles:reopened.index.length/3,projectBytes:Buffer.from(saved.data,'base64').length,glbBytes:glb.length,provenance:reopened.origin}));
+
 
 
 

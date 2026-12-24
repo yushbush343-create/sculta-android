@@ -53,7 +53,12 @@ function mergeParts(parts,name){
   }
   for(let k=0;k<p.indices.length/3;k++)materialIndices.push(m);
  }
- return {version:1,name,positions,indices,uvs,colors,materials,materialIndices};
+ // Revolved pole generators may retain vertices excluded from every
+ // triangle. Compact only those unused vertices, preserving all face, UV
+ // and color correspondence, before extents and normals are evaluated.
+ const used=new Set(indices),ordered=[...used].sort((a,b)=>a-b),map=new Map(ordered.map((id,i)=>[id,i]));
+ const compact=(src,width)=>ordered.flatMap(i=>src.slice(i*width,(i+1)*width));
+ return {version:1,name,positions:compact(positions,3),indices:indices.map(i=>map.get(i)),uvs:compact(uvs,2),colors:compact(colors,3),materials,materialIndices};
 }
 function lantern(p,seed){
  const rand=random(seed),segments=p.style==='low-poly'?12:32,parts=[],metal=tint(p.prompt,palette.brass);

@@ -39,7 +39,7 @@
       "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Actual pinned licensed learned text-to-3D inference requires compatible positive OS isolation and dependency/model snapshots; no inference attempted."
+      "remaining": "Pinned operator evidence checker verifies saved artifact provenance, hashes, shape, same/alternate seed comparisons; actual secure learned Shap-E execution unavailable."
     },
     {
       "phase": "G14.06",
@@ -137,7 +137,7 @@
       "title": "Prompt/reference texture generation with UV-aware projection and seam handling.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Reference relief, robust premultiplied alpha interpolation, UV projection and masked PBR regeneration verified; actual licensed learned texture inference remains."
+      "remaining": "Pinned SDXL artifact SHA, PNG structure/dimensions, quality and native geometry-aware UV/PBR verified with synthetic fixture; actual licensed SDXL inference unavailable."
     },
     {
       "phase": "G14.20",
@@ -179,7 +179,7 @@
       "title": "Text-to-motion and reference-motion adapters with editable keyframes.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Strict external NPZ converter, editable deterministic stationary action sequences and actual GLB/FBX Blender verification; no licensed learned model executed."
+      "remaining": "Pinned Kimodo external artifact review and numerical synthetic 77-joint import/export verified; actual licensed model inference not executed."
     },
     {
       "phase": "G14.26",
@@ -277,28 +277,28 @@
       "title": "End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Actual integrated rig/LOD project reopen, native selected-clip Roblox preflight, GLB/FBX Blender pose delta comparison 6.85e-9m, limits fixed; live Roblox Studio and learned benchmark remain."
+      "remaining": "13 reconstruction benchmarks + exact native project and independent Blender, four static Roblox packages/41 parts and rigged FBX preflight verified; live Studio connector 402 and learned benchmarks remain."
     },
     {
       "phase": "G14.40",
       "title": "Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Independent SDK QA+JVM verified; official Gradle AGP resolution blocked and physical Android memory/thermal/touch/interruption not tested."
+      "remaining": "Three official Gradle attempts (trusted Java HTTPS with marker and direct AGP module) blocked dependency resolution; direct SDK QA, JVM tests, opt-in device harness and checklist ready, actual phone/emulator not connected."
     },
     {
       "phase": "G14.41",
       "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Loopback-only worker, private storage, provider registry completeness, authenticated TLS and recovery tested. Positive namespace containment and actual learned model/deployment remain unverified."
+      "remaining": "Corrupt saved successful manifests validated/rejected on recovery; operator evidence audits and authenticated loopback/fail-closed tests pass; positive isolation, licensed inference/deployment not verified."
     },
     {
       "phase": "G14.42",
       "title": "Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Remaining learned pipelines, physical/device/Studio and positive production isolation/acceptance gates."
+      "remaining": "All remaining learned inference, real external device/Studio, official release and security production gates."
     }
   ]
 }
