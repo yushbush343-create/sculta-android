@@ -466,13 +466,16 @@
       "source": {
         "repository": "https://github.com/yushbush343-create/sculta-android",
         "path": "ai-worker/providers/reconstruction_stereo.py",
-        "revision": "Gap14 in-tree implementation"
+        "revision": "Gap14 in-tree implementation, provider revision 4",
+        "verifiedCommit": "829f8f0265bcc3ed356dd62f187875e59b66bf64"
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
-      "status": "Actual local worker and Chromium editor tested; known rectified cameras only, no arbitrary SfM",
+      "status": "Revision 4 actual local worker and Chromium editor tested; 9 Python stereo tests and 3 JavaScript stereo request tests passed; calibrated three-camera matching and translated-group fusion verified",
       "limitations": [
-        "Requires calibrated pair, known focal length and baseline. Occlusions rejected; no hidden geometry guarantee."
+        "Requires externally calibrated rectified cameras, known focal lengths and baselines; residual vertical registration is bounded to 8px. No general intrinsic or arbitrary camera pose estimation.",
+        "Group fusion requires explicit rigid extrinsics; maximum 4 groups, 400,000 combined vertices. Confidence-weighted voxel welding and bounded centroid overlap suppression are approximate and may retain gaps or overlapping margins.",
+        "Occlusions and ambiguous matches are rejected. No hidden-surface, manifold, or general watertight geometry guarantee."
       ]
     }
   ]

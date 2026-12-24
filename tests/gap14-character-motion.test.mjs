@@ -179,3 +179,22 @@ test('bounded horizontal root relocation clears static collision without changin
  assert.deepEqual(fixed.tracks.filter(t=>t.objectId!==rig.rootId),original.tracks);
  await assert.rejects(prepareMotion(rig,{prompt:'wave',sceneCollision:{...options,maxRootShift:.001}}),/collider.*solid/i);
 });
+
+test('static collision audit refuses animated root ancestors instead of checking stale world placement',async()=>{
+ const {tools}=await import('../app/src/main/assets/js/ai-motion.mjs');
+ const {Group,Bone,VectorKeyframeTrack,AnimationClip}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const modelRoot=new Group(),parent=new Group(),mesh=new Group(),bone=new Bone();
+ parent.name='MovingParent';modelRoot.add(parent);parent.add(mesh);mesh.add(bone);
+ const state={rig,bones:new Map([[rig.rootId,bone]]),tracks:new Map()};
+ const v={modelRoot,selectedObject:mesh,riggedMeshes:new Map([[mesh,state]]),componentMode:'object',animationTracks:new Map([['parent',{keyframes:[{time:0},{time:1}]}]]),animationObjectId:o=>o===parent?'parent':null};
+ const previous=globalThis.__gap7Physics;globalThis.__gap7Physics={host:{getScene:()=>({bodies:[],colliders:[]})}};
+ const preview=tools.find(t=>t.name==='ai_motion_preview'),host={view:()=>v,busy:()=>false};
+ try{
+  await assert.rejects(preview.run(host,{prompt:'wave',checkStaticCollision:true}),/animated.*ancestor/i);
+  v.animationTracks.clear();
+  v.importedAction={getClip:()=>new AnimationClip('move',1,[new VectorKeyframeTrack('MovingParent.position',[0,1],[0,0,0,1,0,0])])};
+  await assert.rejects(preview.run(host,{prompt:'wave',checkStaticCollision:true}),/animated.*ancestor/i);
+  delete v.importedAction;
+  const result=await preview.run(host,{prompt:'wave',checkStaticCollision:true});assert.equal(result.collisionAudit.hits,0);
+ }finally{globalThis.__gap7Physics=previous;}
+});

@@ -24,7 +24,7 @@ function sample(im,x,y,k){
 }
 export function projectPhotographs(g,size,base,views,{padding=2,equalizeSeams=false}={}){
  const {position:p,uv}=g?.attributes??{},idx=g?.index,n=idx?.count??p?.count;
- if(![128,256,512].includes(size)||base?.length!==size*size*4||!p||!uv||p.count!==uv.count||n%3||n>90000||!Number.isInteger(padding)||padding<0||padding>8)throw Error('Use bounded triangle geometry, UV atlas and base map.');
+ if(![128,256,512].includes(size)||base?.length!==size*size*4||!p||!uv||p.itemSize!==3||uv.itemSize!==2||!Number.isInteger(p.count)||p.count<3||p.count>90000||p.count!==uv.count||!Number.isInteger(n)||n<3||n%3||n>90000||!Number.isInteger(padding)||padding<0||padding>8)throw Error('Use bounded triangle geometry, UV atlas and base map.');
  if(!Array.isArray(views)||views.length<1||views.length>6||new Set(views.map(v=>v.axis)).size!==views.length)throw Error('Use 1–6 distinct orthographic photo sides.');
  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],verts=[],coords=[];
  for(let i=0;i<p.count;i++){
@@ -32,7 +32,7 @@ export function projectPhotographs(g,size,base,views,{padding=2,equalizeSeams=fa
   if(!a.concat(b).every(Number.isFinite)||b.some(x=>x<0||x>1))throw Error('Photo projection requires finite geometry and UVs in [0,1].');
   for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],a[k]);hi[k]=Math.max(hi[k],a[k]);}verts.push(a);coords.push(b);
  }
- const extent=Math.max(...hi.map((v,i)=>v-lo[i]));if(!(extent>0))throw Error('Degenerate geometry.');
+ const extent=Math.max(...hi.map((v,i)=>v-lo[i]));if(!(extent>0)||!Number.isFinite(extent))throw Error('Degenerate geometry.');
  const faces=[];
  for(let i=0;i<n;i+=3){
   const ids=[i,i+1,i+2].map(j=>idx?idx.getX(j):j);if(ids.some(v=>!Number.isInteger(v)||v<0||v>=p.count))throw Error('Invalid triangle index.');

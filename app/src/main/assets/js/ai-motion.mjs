@@ -14,7 +14,7 @@ import {keyStamp} from './channel-ownership.mjs';
 import {auditRigTimeline} from './skinned-clip-audit.mjs';
 import {poseSnapshot} from './skinned-pose-diagnostic.mjs';
 import {active as facialClip} from './morph.mjs';
-import {Euler,Quaternion} from '../vendor/three/build/three.module.js';
+import {Euler,Quaternion,PropertyBinding} from '../vendor/three/build/three.module.js';
 import {colliderBounds,validateCollider} from './physics-colliders.mjs';
 
 const need=(ok,msg)=>{if(!ok)throw Error(msg);};
@@ -290,6 +290,23 @@ async function prepareSelected(host,args,granted,reference){
   need(physics?.getScene,'Static physics scene unavailable.');
   const parent=state.bones.get(state.rig.rootId)?.parent;
   need(parent?.matrixWorld,'Rig world transform unavailable.');
+  // An authored skeleton proxy uses a single parent-space matrix; refuse
+  // parent motion rather than claiming clearance for a different trajectory.
+  const ancestors=new Set();
+  for(let node=parent;node;node=node.parent){
+   ancestors.add(node);
+   const track=v.animationTracks?.get(v.animationObjectId?.(node,false));
+   need(!track?.keyframes?.length,'Static collision audit cannot use an animated root ancestor.');
+  }
+  const clip=v.importedAction?.getClip();
+  for(const track of clip?.tracks??[]){
+   let binding;try{binding=PropertyBinding.parseTrackName(track.name);}catch{continue;}
+   if(!['position','quaternion','rotation','scale','matrix'].includes(binding.propertyName))continue;
+   // .bones[...] channels animate skeletal joints, not their root parent.
+   if(binding.objectName)continue;
+   const node=PropertyBinding.findNode(v.modelRoot,binding.nodeName);
+   need(!ancestors.has(node),'Static collision audit cannot use an animated root ancestor.');
+  }
   parent.updateWorldMatrix(true,false);
   return {scene:physics.getScene(),worldMatrix:parent.matrixWorld.toArray(),radius:args.collisionMargin??.02,maxRootShift:args.maxRootShift??0,reject:!args.preview};
  };

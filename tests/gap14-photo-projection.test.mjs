@@ -50,3 +50,9 @@ test('explicit seam equalization touches only mutually observed chart pairs',()=
  assert.ok(a.seamTexels>0);
  assert.equal(a.overlapTexels,0);
 });
+test('indexed vertex-buffer storage is bounded independently of triangle count',()=>{
+ const position={count:90001,itemSize:3,getX:i=>i===1?1:0,getY:i=>i===2?1:0,getZ:()=>0};
+ const uv={count:position.count,itemSize:2,getX:position.getX,getY:position.getY};
+ const g={attributes:{position,uv},index:{count:3,getX:i=>i}};
+ assert.throws(()=>projectPhotographs(g,128,new Uint8ClampedArray(65536),[{axis:'+Z',image:im(1,2,3)}]),/bounded/i);
+});

@@ -474,3 +474,41 @@ service and live Roblox Studio remain unverified. See the
 - Current supported scope: **26/42** software-verified, 16 open. Newly
   verified phases: calibrated texture blending/seams (11) and actual
   retargeting/contact/static collision cleanup (26). No model downloads.
+
+### Third-swarm independent audits (waves 6–7)
+- Exact 829f8f0 geometry/retopo audit 64/64; reconstruction Python 14/14,
+  JS 12/12 and actual multi-camera/fusion rechecks passed.
+- Worker/sandbox/TLS/stereo/job security audit 41/41. Learned providers remain
+  unavailable with explicit fail-closed status; no credentials/weights committed.
+- Exact motion/creature/Gap6 continuity audit 58/58; static obstacle scope
+  excludes animated parent transforms, now explicitly rejected.
+- Native MCP audit 50/50, five real mobile Chromium rechecks including
+  asset transactions, object keyframe, components, sculpt-layer and material
+  edits. Runtime/relay/inventory exact 187 schemas, broad 33/34 partial.
+- Independent PBR/legacy texture audit reproduced uncapped indexed vertex
+  allocation; bounded count/chart dimensions/finite extent validated and
+  regression added (44/44).
+- Exact preceding 964d494 immutable full regression re-run: 3018 passed of
+  3038; zero failures, 20 environment-tool skips. Final third-swarm full
+  suite started separately from frozen source to avoid concurrent descriptor
+  edits.
+- Final audit guard patches: hole/winding copy revalidates exact current
+  supported position/UV/color/normal presence, lengths and data, plus
+  protected material state after grant; stale edits refused (28/28
+  geometry/recon). Static collision audit refuses authored/imported animated
+  root ancestors instead of using an invalid single transform snapshot
+  (20/20 targeted). Projection input now bounds indexed vertex arrays and
+  finite geometry extent (19/19, actual calibrated two-view rerun unchanged).
+- All seven additional waves finished. Final guard-patched focused suite:
+  147/147, zero failures, zero skipped; 50 Python tests plus actual HTTP
+  integration 1/1 from unchanged worker; 25/25 Android JVM tests.
+  Final source tests include exact relay parity. Previous exact full baseline
+  succeeded; full third-swarm implementation suite running in immutable
+  snapshot. No unsupported full completion claim.
+- Remaining 16 phases are tracked in [acceptance matrix](gap14-acceptance.json).
+  Learned inference remains dependent on a reconnected Colab/suitable GPU
+  and approved weights; positive sandbox deployment, physical Android,
+  actual Roblox Studio and generalized algorithms remain outstanding.
+- Final isolated QA95 SDK package supersedes QA94 (same QA2 signer and package);
+  641 exact assets, signature/zipalign/CRC/launcher verified. SHA-256
+  `46f5daa25e380228a9d14da55146cdd00c9c46b77c885f6f5249b4526ab79a2d`.

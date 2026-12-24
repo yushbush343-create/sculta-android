@@ -97,3 +97,25 @@ test('LOD tool permission check precedes editor insertion',async()=>{
  await assert.rejects(()=>tool.run(h,{ratio:.5,maxError:.01},()=>{throw Error('Denied');}),/Denied/);
  assert.equal(g.index.count,1536);
 });
+
+test('winding and cap copies reject attributes changed or added during grant',async()=>{
+ const T=await import('three');
+ const root=new T.Group();
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0,0,0,1,1,0,1,1,1,1,0,1,1],3));
+ const capIndices=[0,2,1,0,3,2,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7];
+ geometry.setIndex(capIndices);
+ geometry.setAttribute('color',new T.Float32BufferAttribute(Array(24).fill(.8),3));
+ const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial());root.add(mesh);
+ const v={modelRoot:root,selectedObject:mesh,componentMode:'object',placeRetopoCopy(){assert.fail('stale copy must not be placed');}};
+ const h={view:()=>v,project:()=> 'test',insertMesh(){assert.fail('stale copy must not be inserted');}};
+ const cap=reconstruction.tools.find(t=>t.name==='ai_mesh_fill_hole_copy');
+ await assert.rejects(()=>cap.run(h,{confirmHole:true},()=>geometry.attributes.color.setX(0,.2)),/attributes changed/i);
+ await assert.rejects(()=>cap.run(h,{confirmHole:true},()=>geometry.setAttribute('uv',new T.Float32BufferAttribute(Array(16).fill(.2),2))),/attributes changed/i);
+ geometry.deleteAttribute('uv');
+ geometry.setIndex([0,1,2,...capIndices.slice(3),4,5,6,4,6,7]);
+ geometry.setAttribute('uv',new T.Float32BufferAttribute(Array(16).fill(.5),2));
+ const winding=reconstruction.tools.find(t=>t.name==='ai_mesh_winding_copy');
+ await assert.rejects(()=>winding.run(h,{},()=>geometry.attributes.uv.setX(0,.7)),/attributes changed/i);
+ assert.equal(geometry.index.count,36);
+});

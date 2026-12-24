@@ -163,8 +163,12 @@ export const tools=[{
       check(beforeProject===projectId(host)&&v===host.view()&&source===v.selectedObject&&geometry===source.geometry,'Selection or project changed.');
       check(!levelsFor.has(source)&&!layersFor.has(source)&&!regions.has(geometry)&&!v.modifierStacks?.get(source.uuid)?.length,'Protected geometry requires native tools.');
       for(let o=source;o;o=o.parent){const id=o.userData?.scultaAnimationId;check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked,'Unlock this object first.');check(!id||!v.animationTracks?.get(id)?.keyframes?.length,'Animated objects require native repair.');}
-      check(data.positions.every((x,i)=>x===geometry.attributes.position.getComponent(Math.floor(i/3),i%3))&&
-        data.indices.every((x,i)=>x===geometry.index.getX(i))&&data.indices.length===geometry.index.count,'Geometry changed during repair.');
+      check(data.indices.length===geometry.index.count&&data.indices.every((x,i)=>x===geometry.index.getX(i)),'Geometry changed during repair.');
+      const live=selectedMeshData(source,{repair:true});
+      check(['positions','uvs','colors','normals'].every(name=>{
+        const saved=data[name],now=live[name];
+        return saved===undefined?now===undefined:now!==undefined&&saved.length===now.length&&saved.every((x,i)=>x===now[i]);
+      })&&JSON.stringify(data.materials)===JSON.stringify(live.materials),'Geometry attributes changed during repair.');
     };
     exact();const result=await fillPlanarHoles(data,{maxLoops:allHoles===true?4:1});exact();
     const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' capped copy'},THREE);
@@ -189,8 +193,12 @@ export const tools=[{
       check(beforeProject===projectId(host)&&v===host.view()&&source===v.selectedObject&&geometry===source.geometry,'Selection or project changed.');
       check(!levelsFor.has(source)&&!layersFor.has(source)&&!regions.has(geometry)&&!v.modifierStacks?.get(source.uuid)?.length,'Protected geometry requires native tools.');
       for(let o=source;o;o=o.parent){const id=o.userData?.scultaAnimationId;check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked,'Unlock this object first.');check(!id||!v.animationTracks?.get(id)?.keyframes?.length,'Animated objects require native repair.');}
-      check(data.positions.every((x,i)=>x===geometry.attributes.position.getComponent(Math.floor(i/3),i%3))&&
-        data.indices.every((x,i)=>x===geometry.index.getX(i))&&data.indices.length===geometry.index.count,'Geometry changed during repair.');
+      check(data.indices.length===geometry.index.count&&data.indices.every((x,i)=>x===geometry.index.getX(i)),'Geometry changed during repair.');
+      const live=selectedMeshData(source,{repair:true});
+      check(['positions','uvs','colors','normals'].every(name=>{
+        const saved=data[name],now=live[name];
+        return saved===undefined?now===undefined:now!==undefined&&saved.length===now.length&&saved.every((x,i)=>x===now[i]);
+      })&&JSON.stringify(data.materials)===JSON.stringify(live.materials),'Geometry attributes changed during repair.');
     };
     exact();const result=repairWinding(data);check(result.flippedFaces>0,'Mesh already has consistent winding.');exact();
     const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' oriented copy'},THREE);

@@ -74,7 +74,7 @@
       "title": "Dense reconstruction, fusion, mesh extraction and scale calibration.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Dense calibrated stereo and grouped voxel welding verified; overlapping divergent triangulations, arbitrary pose fusion and watertight surface extraction open."
+      "remaining": "Dense calibrated stereo, explicit extrinsics group voxel welding and bounded same-sheet overlap reduction verified; general overlap resolution, arbitrary camera pose estimation, volumetric/occluded recovery and watertight surface extraction remain open."
     },
     {
       "phase": "G14.11",
