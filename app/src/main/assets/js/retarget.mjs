@@ -116,7 +116,8 @@ function validateRetargetInputs(sourceRig,targetRig,map,options){
   const sources=new Set(),targets=new Set();
   for(const m of map.mappings){
     if(!src.boneIndexById.has(m?.sourceId)||!dst.boneIndexById.has(m?.targetId)||sources.has(m.sourceId)||targets.has(m.targetId))throw Error('Retarget map contains an unknown or duplicate bone.');
-    if((m.sourceId===src.rootId)!==(m.targetId===dst.rootId))throw Error('Retarget root must map to the target root.');
+    // 'none' leaves travel to the caller, so a hips-to-hips map needs no root pair.
+    if(options.rootPolicy!=='none'&&(m.sourceId===src.rootId)!==(m.targetId===dst.rootId))throw Error('Retarget root must map to the target root.');
     sources.add(m.sourceId);targets.add(m.targetId);
   }
   if(options.basisCorrection!=null&&(!validVector(options.basisCorrection,4)||Math.hypot(...options.basisCorrection)<1e-8))throw Error('Invalid retarget basis quaternion.');

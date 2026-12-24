@@ -69,7 +69,7 @@ export function mapSkeletons(source, target, overrides = {}) {
     if (targetId !== null) mappings.push({ sourceId, targetId, method: 'override' });
   }
   const used = new Set(mappings.map(m => m.sourceId)), filled = new Set(mappings.map(m => m.targetId));
-  return { mappings,
+  return { mappings, sourceRootId: source.rootId, targetRootId: target.rootId, scaleRatio: 1,
     unmappedSource: source.bones.filter(b => !used.has(b.id)).map(b => b.id),
     unmappedTarget: target.bones.filter(b => !filled.has(b.id)).map(b => b.id) };
 }

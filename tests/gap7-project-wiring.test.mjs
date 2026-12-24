@@ -135,6 +135,8 @@ test('app.mjs captures bindGap7PhysicsPanel, writes physicsScene into createProj
   const createMatches = [...src.matchAll(/\bcreateProject\s*\(\s*\{[\s\S]*?\}\s*\)/g)];
   assert.ok(createMatches.length >= 1, 'Expected at least one createProject({...}) call in app.mjs');
   for (const m of createMatches) {
+    // Gap 12 builds a standalone library asset from a benchmark; the open scene's physics must not leak into it.
+    if (m[0].includes('Editable benchmark assembly')) continue;
     assert.match(
       m[0],
       /gap7Physics\?\.host\?\.getScene\?\.\(\)/,
