@@ -61,6 +61,26 @@ with sync_playwright() as p:
     doc = glb(export('glb'))
     jaw = next(i for i, n in enumerate(doc['nodes']) if n.get('name') == 'jaw')
     assert any(c['target'] == {'node': jaw, 'path': 'rotation'} for a in doc['animations'] for c in a['channels']), [a.get('name') for a in doc['animations']]
+    # The Face bones panel: pose by slider, key, remove, reopen. This rig has a jaw and two eyes, so only those are offered.
+    page.tap('#bone-face > summary')
+    shown = page.eval_on_selector_all('#bone-face input[type=range]', 'l=>l.filter(e=>!e.parentElement.hidden).map(e=>e.id.slice(10))')
+    assert shown == ['jawOpen', 'gazeYaw', 'gazePitch'], shown
+    MORPHS = "()=>[...window.testView.modelRoot.getObjectByName('Body').morphTargetInfluences]"
+    at(2); shapes_before = page.evaluate(MORPHS)
+    slide(page, '#bone-face-jawOpen', 100); posed = page.evaluate(STATE)
+    assert abs(posed['jaw'] - 16.15) < .5, posed
+    assert page.evaluate(MORPHS) == shapes_before, 'bone sliders leave shape keys alone'
+    slide(page, '#bone-face-gazeYaw', -50); assert page.input_value('#bone-face-jawOpen') == '100'
+    page.tap('#bone-face-key'); assert 'keyed at 2.00' in page.inner_text('#bone-face-status')
+    assert at(0)['jaw'] < .01 and abs(at(2)['jaw'] - posed['jaw']) < .01
+    assert page.input_value('#bone-face-gazeYaw') == '-50'
+    page.locator('#bone-face').screenshot(path=str(out / 'face-bones-panel.png'))
+    saved = export('scultaproject'); page.evaluate("b=>window.onNativeImport('Keyed.scultaproject','',b)", base64.b64encode(saved).decode())
+    page.wait_for_function("()=>document.querySelector('#toast').textContent.startsWith('Opened project')")
+    assert abs(at(2)['jaw'] - posed['jaw']) < .01
+    if not page.locator('#bone-face').evaluate('e=>e.open'): page.tap('#bone-face > summary')
+    page.tap('#bone-face-unkey'); assert 'removed' in page.inner_text('#bone-face-status')
+    assert at(2)['jaw'] < 1
     assert not errors, errors
-    print(f"PASS speech on the jaw bone: {bones['jaw']:.1f} degrees open, reopen, GLB")
+    print(f"PASS speech on the jaw bone: {bones['jaw']:.1f} degrees open, reopen, GLB; face bone sliders, key, reopen, remove")
     browser.close()

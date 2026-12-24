@@ -17,12 +17,16 @@ import { sampleRigPose, validateRigAnimationTracks } from './rigging-core.mjs';
 const DEFAULT_CONTROL_LIMITS = Object.freeze({
   jawOpen: [0, 1],
   smile: [0, 1],
+  smileL: [0, 1],
+  smileR: [0, 1],
   frown: [0, 1],
   pucker: [0, 1],
   blinkL: [0, 1],
   blinkR: [0, 1],
   browRaiseL: [-1, 1],
   browRaiseR: [-1, 1],
+  cheekL: [0, 1],
+  cheekR: [0, 1],
   gazeYaw: [-1, 1],
   gazePitch: [-1, 1]
 });
@@ -75,6 +79,10 @@ export function createFaceRigConfig(rig, mapping = {}, options = {}) {
     browBones: [
       checkBone(browArr[0] ?? 'brow.L', 'brow.L'),
       checkBone(browArr[1] ?? 'brow.R', 'brow.R')
+    ],
+    cheekBones: [
+      checkBone(mapping.cheekBones?.[0] ?? 'cheek.L', 'cheek.L'),
+      checkBone(mapping.cheekBones?.[1] ?? 'cheek.R', 'cheek.R')
     ],
     lipBones: {
       upper: checkBone(lip.upper ?? 'lip_upper', 'lip_upper'),
@@ -199,16 +207,90 @@ export function evaluateFaceRigPose(rig, faceConfig, input = {}) {
   if (faceConfig.browBones?.[0]) setOffset(faceConfig.browBones[0], [0, ctrl.browRaiseL * s.browOffset, 0]);
   if (faceConfig.browBones?.[1]) setOffset(faceConfig.browBones[1], [0, ctrl.browRaiseR * s.browOffset, 0]);
 
-  // Lips (smile, frown, pucker)
-  const cornerY = (ctrl.smile - ctrl.frown) * s.lipCornerOffset;
-  const cornerX = ctrl.smile * s.lipCornerOffset * 0.6 - ctrl.pucker * s.puckerOffset;
+  if (faceConfig.cheekBones?.[0]) setOffset(faceConfig.cheekBones[0], [0, ctrl.cheekL * s.browOffset, 0]);
+  if (faceConfig.cheekBones?.[1]) setOffset(faceConfig.cheekBones[1], [0, ctrl.cheekR * s.browOffset, 0]);
+
+  // Lips (smile, frown, pucker). Each corner adds its own side's smile to the shared one.
   const lipZ = ctrl.pucker * s.puckerOffset * 0.8;
-  setOffset(faceConfig.lipBones?.cornerL, [cornerX, cornerY, lipZ]);
-  setOffset(faceConfig.lipBones?.cornerR, [-cornerX, cornerY, lipZ]);
+  const corner = (side) => {
+    const smile = ctrl.smile + side;
+    return [smile * s.lipCornerOffset * 0.6 - ctrl.pucker * s.puckerOffset, (smile - ctrl.frown) * s.lipCornerOffset, lipZ];
+  };
+  const [lx, ly] = corner(ctrl.smileL);
+  const [rx, ry] = corner(ctrl.smileR);
+  setOffset(faceConfig.lipBones?.cornerL, [lx, ly, lipZ]);
+  setOffset(faceConfig.lipBones?.cornerR, [-rx, ry, lipZ]);
   setOffset(faceConfig.lipBones?.upper, [0, ctrl.smile * s.lipCornerOffset * 0.15, lipZ]);
   setOffset(faceConfig.lipBones?.lower, [0, -ctrl.jawOpen * s.lipCornerOffset * 0.3, lipZ]);
 
   return okResult({ pose, controls: ctrl });
+}
+
+const lipList = (c) => [c.lipBones?.cornerL, c.lipBones?.cornerR, c.lipBones?.upper, c.lipBones?.lower];
+
+/** The controls that have at least one bone to move, in slider order. */
+export function availableFaceControls(c) {
+  return Object.entries({
+    jawOpen: [c.jawBone],
+    smileL: [c.lipBones?.cornerL],
+    smileR: [c.lipBones?.cornerR],
+    frown: [c.lipBones?.cornerL, c.lipBones?.cornerR],
+    pucker: lipList(c),
+    blinkL: [c.lidBones?.upperL],
+    blinkR: [c.lidBones?.upperR],
+    browRaiseL: [c.browBones?.[0]],
+    browRaiseR: [c.browBones?.[1]],
+    cheekL: [c.cheekBones?.[0]],
+    cheekR: [c.cheekBones?.[1]],
+    gazeYaw: c.eyeBones ?? [],
+    gazePitch: c.eyeBones ?? []
+  }).filter(([, bones]) => bones.some(Boolean)).map(([name]) => name);
+}
+
+/**
+ * Read slider values back from a posed face. `pose` maps bone ID to a local transform; bones it lacks are at rest.
+ * The shared `smile` control reads back as both sides.
+ */
+export function faceControlsFromPose(rig, c, pose) {
+  const s = c.scales;
+  const byId = new Map(rig.bones.map((b) => [b.id, b]));
+  const offset = (id, axis) => (pose.has(id) ? pose.get(id).position[axis] - byId.get(id).restTransform.position[axis] : 0);
+  // Angle about X or Y of the turn from rest; valid for turns built as X then Y.
+  const turn = (id, axis) => {
+    if (!pose.has(id)) return 0;
+    const [x, y, z, w] = byId.get(id).restTransform.quaternion;
+    let d = quatMultiply([-x, -y, -z, w], pose.get(id).quaternion);
+    if (d[3] < 0) d = d.map((v) => -v);
+    return 2 * Math.atan2(d[axis], d[3]);
+  };
+  const { cornerL, cornerR } = c.lipBones ?? {};
+  const lip = lipList(c).find((id) => id && byId.has(id));
+  const pucker = lip ? offset(lip, 2) / (s.puckerOffset * 0.8) : 0;
+  const side = (id, sign) => (id ? (sign * offset(id, 0) + pucker * s.puckerOffset) / (s.lipCornerOffset * 0.6) : 0);
+  const smileL = side(cornerL, 1);
+  const smileR = side(cornerR, -1);
+  const frown = cornerL ? smileL - offset(cornerL, 1) / s.lipCornerOffset : cornerR ? smileR - offset(cornerR, 1) / s.lipCornerOffset : 0;
+  const eye = c.eyeBones?.find(Boolean);
+  const read = {
+    jawOpen: turn(c.jawBone, 0) / s.jawMaxRad,
+    smileL,
+    smileR,
+    frown,
+    pucker,
+    blinkL: turn(c.lidBones?.upperL, 0) / s.lidMaxRad,
+    blinkR: turn(c.lidBones?.upperR, 0) / s.lidMaxRad,
+    browRaiseL: offset(c.browBones?.[0], 1) / s.browOffset,
+    browRaiseR: offset(c.browBones?.[1], 1) / s.browOffset,
+    cheekL: offset(c.cheekBones?.[0], 1) / s.browOffset,
+    cheekR: offset(c.cheekBones?.[1], 1) / s.browOffset,
+    gazeYaw: turn(eye, 1) / s.gazeMaxYawRad,
+    gazePitch: turn(eye, 0) / s.gazeMaxPitchRad
+  };
+  return Object.fromEntries(availableFaceControls(c).map((k) => {
+    const [lo, hi] = c.limits[k];
+    const v = clamp(read[k], lo, hi);
+    return [k, Math.abs(v) < 1e-9 ? 0 : v];
+  }));
 }
 
 /**

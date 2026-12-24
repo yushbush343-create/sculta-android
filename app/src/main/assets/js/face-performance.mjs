@@ -247,11 +247,11 @@ export function createPerformance(text,base,fit,weights){
   return edit({name:'Performance',step:false,keyframes:[],perf},fit);
 }
 
-// The same performance on a face made of bones (face-rig.mjs). Its controls have no cheeks and one smile for both sides.
+// The same performance on a face made of bones (face-rig.mjs). Smile and cheek shapes are keyed per side.
 // Bones are found by ID or by name, so joints added by hand in the rig editor count.
-function faceBones(rig){
+export function faceBones(rig){
   const find=n=>rig.bones.find(b=>[b.id,b.name].some(x=>x?.toLowerCase()===n.toLowerCase()))?.id??'';
-  return {jawBone:find('jaw'),eyeBones:['eye.L','eye.R'].map(find),browBones:['brow.L','brow.R'].map(find),
+  return {jawBone:find('jaw'),eyeBones:['eye.L','eye.R'].map(find),browBones:['brow.L','brow.R'].map(find),cheekBones:['cheek.L','cheek.R'].map(find),
     lidBones:{upperL:find('lid_upper.L'),upperR:find('lid_upper.R'),lowerL:find('lid_lower.L'),lowerR:find('lid_lower.R')},
     lipBones:{upper:find('lip_upper'),lower:find('lip_lower'),cornerL:find('lip_corner.L'),cornerR:find('lip_corner.R')}};
 }
@@ -262,7 +262,7 @@ export function bakeBoneFace(clip,rig,options={}){
     throw Error('This rig has no face bones. Name joints jaw, brow.L, lid_upper.L or lip_corner.L.');
   const keys=clip.keyframes.map(({time,values})=>{
     const v=name=>values[slotOf(name,fit)]??0,brow=side=>v('Lift brows')+v('Brow up '+side)-v('Brow down '+side)-v('Brows down');
-    return {time,values:{jawOpen:v('AA')*(1-v('MBP')),smile:v('Grin')+.5*v('EE'),frown:v('Frown'),pucker:v('OH'),
+    return {time,values:{jawOpen:v('AA')*(1-v('MBP')),smile:v('Grin')+.5*v('EE'),smileL:v('Smile left'),smileR:v('Smile right'),cheekL:v('Cheek up left'),cheekR:v('Cheek up right'),frown:v('Frown'),pucker:v('OH'),
       blinkL:v('Blink L'),blinkR:v('Blink R'),browRaiseL:brow('left'),browRaiseR:brow('right')}};
   });
   const baked=bakeFaceRigClip(rig,config,keys);
@@ -278,6 +278,9 @@ export function shapesBesideBones(clip,rig,tracks){
   if(moved.has(bones.jawBone)) names.push('AA');
   if(moved.has(bones.lidBones.upperL)) names.push('Blink L');
   if(moved.has(bones.lidBones.upperR)) names.push('Blink R');
+  if(moved.has(bones.cheekBones[0])) names.push('Cheek up left');
+  if(moved.has(bones.cheekBones[1])) names.push('Cheek up right');
+  if(both(bones.lipBones.cornerL,bones.lipBones.cornerR)) names.push('Smile left','Smile right');
   if(both(...bones.browBones)) names.push('Lift brows','Brows down','Brow up left','Brow up right','Brow down left','Brow down right');
   if(both(bones.lipBones.cornerL,bones.lipBones.cornerR)) names.push('Grin','Frown','OH','EE');
   const {fit}=clip.perf,slots=names.map(n=>slotOf(n,fit));
