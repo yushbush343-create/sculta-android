@@ -79,3 +79,19 @@ Measured with the Rhubarb build above (4 flite voices × 3 sentences per row; tw
 - This supersedes "F/V from audio is untested" (flite gives G cues) and the round 2 note on the tongue reading as a dark mouth.
 
 Passed on the final code: `node --test tests/person-face.test.mjs tests/face-performance.test.mjs tests/mouth-cues.test.mjs tests/face-scrub.test.mjs` (24/24); `face-audio-e2e.py`, `person-face-touch.py`, `face-performance-touch.py`, `face-bones-touch.py`. The Blender checks were not rerun (no bpy here). No phone, Studio, audible-output or human-speech check.
+
+## Round 5
+
+State: **G6.24 complete on desktop. G6.25 and G6.26 partial.**
+
+"Complete" needs: G6.24 editor controls for shapes and bones (mixing, gaze, blink, jaw, brows, cheeks, each side) without touching body correctives. G6.25 audio to timed visemes in the app, coarticulation, silence, jaw/lip/tongue, editable curves, a benchmark against aligned speech. G6.26 layers, blending, correction, scrubbing, sync, close-up renders, export paths.
+
+- Open mouths (cinema frames 31, 37, 38): the mesh had all 32 teeth, but the upper row sat behind the upper lip. The fitted upper jaw is now 3 mm lower (average head) and AA and OH raise the upper lip (`UpperLipUp` .5). New test (at least 8 of 1360 front rays hit upper teeth for AA, OH and a half mix on four faces) failed with 0 before. The other teeth tests still pass. Frames 37 and 38 show the upper row; frame 31, a narrow opening, looks much as before. The dark inside at the far mouth corner remains. Characters and faces built earlier keep the old teeth and shapes until rebuilt or refitted.
+- `face-bone-panel.mjs` ("Face bones"): sliders and poses for whatever face bones the rig has, per-side smile, brows, cheeks and blinks, key and remove at the timeline time. A generated person has jaw and eyes only; brow, cheek, lid and lip bones are covered by node tests, not by a browser run.
+
+Passed: 100 node tests (human, person, face, original-face, gap5 face/export, `face-bone-panel`); `face-audio-e2e.py`, `person-face-touch.py`, `face-bones-touch.py`, `acting-touch.py`, `original-face-touch.py`, `gap6-cinema-scene.py` (before the panel was added); both face Blender scripts (bpy 5.3.1; worst point 3.31 mm on bones). `face-performance-touch.py` failed once ("EE point moved" drag assertion), then passed twice.
+
+Open:
+- **G6.25: no recognition inside the app.** Cues still come from Rhubarb run elsewhere. Building it in means porting Rhubarb to WebAssembly and shipping its speech model (about 54 MB for the phonetic recognizer) in the APK: an owner's decision on size and dependency.
+- **User-only gate: lip-sync accuracy needs labelled human speech** (recordings with phone timings under a licence the owner accepts). Synthetic-voice figures in Round 4 predate this round and measure Rhubarb, not these mouth shapes.
+- G6.26 depends on that for real speech. Also not done: listening to sync on a device, Studio import, and judging the look of the face in motion.
