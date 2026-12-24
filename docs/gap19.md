@@ -8,7 +8,7 @@
 - [x] ~~19-07 User-defined macros, recording, replay, cancellation and dry-run preview.~~ (software verified; documented supported scope)
 - [x] ~~19-08 Permission model, isolation, resource quotas, explicit file/network access and revocation; no arbitrary privileged code.~~ (software verified; local picker + opt-in mediated external HTTPS handoff; no arbitrary network execution)
 - [x] ~~19-09 SDK documentation, templates and at least ten working example addons covering tools, nodes, import/export and macros.~~ (software verified; documented supported scope)
-- [ ] 19-10 Adversarial plugin tests, crash containment, API compatibility and Android installation workflow.
+- [x] ~~19-10 Adversarial plugin tests, crash containment, API compatibility and Android installation workflow.~~ (software verified: bounded declarative registry, adversarial and compatibility tests, native picker/admission mock, actual JVM and validated packaged APK; physical installation remains deferred under I-06)
 
 Candidates: https://github.com/blender/blender, https://github.com/godotengine/godot, https://github.com/bytecodealliance/wasmtime, https://github.com/extism/extism, https://github.com/quickjs-ng/quickjs, https://github.com/luau-lang/luau. Evaluate Android support, sandbox guarantees and distribution policy. Do not treat an embedded interpreter as a security boundary without testing.
 
@@ -43,3 +43,5 @@ Final continuation adversarial review: exact package review tokens are invalidat
 
 ## W6 security and installation-workflow acceptance
 **9/10 software-verified.** 19-08 actual Chromium permission workflow passed using synthetic native bridges and outbound network interception: denied missing grant, exact per-run HTTPS origin required, rejected wrong-origin run, permitted one handoff only, grant revoked prevents new execution; file selection remains user-mediated, preview/cancel inert, one explicit native picker request, revocation stops subsequent picker use. No actual external requests. The native addon import callback staged the exact package for explicit unchecked review and cancelled without installing it. The independently tested Java URL and package admission policies enforce their respective bounds. 19-10 remains open here pending final integrated Android build/packaged asset evidence; the physical Android installation is explicitly deferred and is not represented as tested. No arbitrary networking or code/runtime privilege.
+
+**10/10 software-verified for supported declarative extension scope.** Final integrated QA86 build: Gradle debug and unsigned release succeeded, fresh JVM 15/15 including native addon admission and external-link policy, signed isolated QA86 v2/v3, 419 exact packaged assets, APK alignment, CRC, launcher and manifest checked; actual integrated synthetic native import permission/review test passed. No device installation, arbitrary script engine, direct arbitrary network access or new audio generation claimed.
