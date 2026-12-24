@@ -32,6 +32,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
 import java.net.URL;
+import java.net.HttpURLConnection;
+import java.util.Locale;
+import java.util.Iterator;
 import java.util.UUID;
 import java.security.SecureRandom;
 import java.util.concurrent.CompletableFuture;
@@ -58,6 +61,10 @@ public final class MainActivity extends Activity {
     private static final int MAX_TEXTURE_BYTES = 12 * 1024 * 1024;
     private static final String APP_HOST = "appassets.androidplatform.net";
 
+    private final ExecutorService aiExecutor = Executors.newFixedThreadPool(2);
+    private final java.util.concurrent.Semaphore aiSlots = new java.util.concurrent.Semaphore(4);
+    private volatile String aiOrigin;
+    private volatile boolean aiClosed;
     private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
     private final ExecutorService productionEncoder = Executors.newSingleThreadExecutor();
     private ProductionMediaCodec.Session productionSession;
@@ -320,7 +327,7 @@ public final class MainActivity extends Activity {
         try {
             String raw = future.get(55, TimeUnit.SECONDS);
             JSONObject envelope = new JSONObject(raw);
-            if (!envelope.optBoolean("ok")) throw new IllegalStateException(envelope.optString("error", "Sculta tool failed."));
+            if (!envelope.optBoolean("ok")) throw new EditorMcpException(envelope.optString("code","EDITOR_ERROR"),envelope.optString("error", "Sculta tool failed."));
             JSONObject result = envelope.optJSONObject("result");
             return result == null ? new JSONObject().put("result", envelope.opt("result")) : result;
         } finally {
@@ -333,7 +340,95 @@ public final class MainActivity extends Activity {
         if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Sculta MCP URL", value));
     }
 
+    private void aiResponse(String id, int status, byte[] data, JSONObject headers) {
+        String script = "window.onAiResponse?.(" + JSONObject.quote(id) + "," + status + ","
+                + JSONObject.quote(Base64.encodeToString(data, Base64.NO_WRAP)) + ","
+                + JSONObject.quote(headers.toString()) + ")";
+        runOnUiThread(() -> {
+            if (!aiClosed && webView != null) webView.evaluateJavascript(script, null);
+        });
+    }
+
+    private void aiFailure(String id, String message) {
+        try {
+            JSONObject error = new JSONObject().put("error", new JSONObject()
+                    .put("code", "TRANSPORT").put("message", message));
+            aiResponse(id, 503, error.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8), new JSONObject());
+        } catch (org.json.JSONException ignored) { /* values are constant strings */ }
+    }
+
+    private void aiExchange(String id, String origin, String method, String path, String encoded, String headersJson) {
+        HttpURLConnection connection = null;
+        try {
+            if (aiClosed || !origin.equals(aiOrigin)) throw new IOException("Worker configuration changed.");
+            JSONObject headers = new JSONObject(headersJson == null ? "{}" : headersJson);
+            byte[] body = encoded == null || encoded.isEmpty() ? new byte[0] : Base64.decode(encoded, Base64.NO_WRAP);
+            if (body.length > 1024*1024 || (("GET".equals(method)||"HEAD".equals(method)) && body.length != 0))
+                throw new IOException("Invalid worker transfer size.");
+            connection = (HttpURLConnection)new URL(origin+path).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(45000);
+            connection.setRequestMethod(method);
+            connection.setUseCaches(false);
+            for (Iterator<String> i=headers.keys();i.hasNext();) {
+                String k=i.next(), v=headers.optString(k,"");
+                String lower=k.toLowerCase(Locale.ROOT);
+                if (!("authorization".equals(lower)||"content-type".equals(lower)||"content-range".equals(lower)||"range".equals(lower)))
+                    throw new IOException("Unsupported request header.");
+                if(v.length()>2048||v.contains("\r")||v.contains("\n"))throw new IOException("Invalid request header.");
+                connection.setRequestProperty(k,v);
+            }
+            if ("POST".equals(method)||"PUT".equals(method)) {
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(body.length);
+                try(OutputStream stream=connection.getOutputStream()){stream.write(body);}
+            }
+            int status=connection.getResponseCode();
+            if(status>=300&&status<400)throw new IOException("Worker redirects are not allowed.");
+            JSONObject responseHeaders=new JSONObject();
+            for(String header:new String[]{"Content-Type","Content-Range","Content-Length","ETag","X-Received-Bytes","X-Upload-Complete"}){
+                String val=connection.getHeaderField(header);
+                if(val!=null)responseHeaders.put(header.toLowerCase(Locale.ROOT),val);
+            }
+            ByteArrayOutputStream data=new ByteArrayOutputStream();
+            InputStream input=status>=400?connection.getErrorStream():connection.getInputStream();
+            if(input!=null)try(InputStream stream=input){
+                byte[] chunk=new byte[8192]; int count;
+                while((count=stream.read(chunk))!=-1){
+                    if(data.size()+count>2*1024*1024)throw new IOException("Worker response exceeds transfer limit.");
+                    data.write(chunk,0,count);
+                }
+            }
+            if(!origin.equals(aiOrigin))throw new IOException("Worker configuration changed.");
+            aiResponse(id,status,data.toByteArray(),responseHeaders);
+        } catch(Exception ignored) {
+            // Do not disclose bearer tokens, URLs, or response internals to logs or UI.
+            aiFailure(id,"Worker request failed, expired, or exceeded the transfer limit.");
+        } finally {
+            if(connection!=null)connection.disconnect();
+            aiSlots.release();
+        }
+    }
+
     private final class AndroidBridge {
+        @JavascriptInterface
+        public boolean aiConfigure(String value) {
+            if(aiClosed)return false;
+            try { aiOrigin=AiWorkerPolicy.endpoint(value); return true; }
+            catch(IllegalArgumentException e){return false;}
+        }
+
+        @JavascriptInterface
+        public boolean aiRequest(String id, String method, String path, String encoded, String headersJson) {
+            String origin=aiOrigin;
+            if(aiClosed||origin==null||id==null||!id.matches("[A-Za-z0-9._-]{1,100}")
+                ||!AiWorkerPolicy.allowed(method,path)|| (encoded!=null&&encoded.length()>1400000)
+                ||(headersJson!=null&&headersJson.length()>8192)||!aiSlots.tryAcquire())return false;
+            try { aiExecutor.execute(()->aiExchange(id,origin,method,path,encoded,headersJson));return true; }
+            catch(java.util.concurrent.RejectedExecutionException e){aiSlots.release();return false;}
+        }
+
         // One bounded request. Never queue a series of full mip chains behind a slow device.
         @JavascriptInterface
         public boolean compressSurface(int token, int size, String encoded) {
@@ -806,6 +901,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        aiClosed=true;
+        aiOrigin=null;
+        aiExecutor.shutdownNow();
         importJob.close();
         importExecutor.shutdownNow();
         surfaceEncoder.shutdownNow();

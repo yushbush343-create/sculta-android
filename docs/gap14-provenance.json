@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "branch": "gap14",
+  "policy": {
+    "automaticWeightDownload": false,
+    "arbitraryRemoteCodeExecution": false,
+    "redistributeModelWeights": false,
+    "learnedInferenceMustBeVerified": true
+  },
+  "providers": [
+    {
+      "id": "sculta-parametric",
+      "operation": [
+        "text-to-3d"
+      ],
+      "type": "offline-procedural-not-neural",
+      "source": {
+        "repository": "https://github.com/yushbush343-create/sculta-android",
+        "path": "app/src/main/assets/js/ai-generate.mjs",
+        "revision": "Gap14 in-tree implementation v1"
+      },
+      "codeLicense": "GPL-3.0",
+      "modelWeights": null,
+      "status": "software-tested; procedural only",
+      "limitations": [
+        "Limited prompt vocabulary and supported object families; not learned generation"
+      ]
+    },
+    {
+      "id": "local-visual-hull",
+      "operation": [
+        "image-to-3d",
+        "multiview-to-3d"
+      ],
+      "type": "calibrated-orthographic-silhouette-carving-not-neural",
+      "source": {
+        "repository": "https://github.com/yushbush343-create/sculta-android",
+        "path": "ai-worker/providers/reconstruction_visual_hull.py",
+        "revision": "1"
+      },
+      "codeLicense": "GPL-3.0",
+      "modelWeights": null,
+      "dependencies": [
+        {
+          "name": "numpy",
+          "observedVersion": "2.3.5",
+          "license": "BSD-3-Clause",
+          "source": "https://github.com/numpy/numpy"
+        },
+        {
+          "name": "Pillow",
+          "observedVersion": "13.0.0",
+          "license": "HPND",
+          "source": "https://github.com/python-pillow/Pillow"
+        }
+      ],
+      "status": "actual loopback HTTP provider tested, synthetic calibrated foregrounds only",
+      "verification": [
+        "python tests/gap14-reconstruction.py",
+        "node --test tests/ai-worker-integration.qa.mjs"
+      ],
+      "limitations": [
+        "No learned image reconstruction, uncalibrated camera registration, hidden concavity recovery or complete UV-baked texture"
+      ]
+    },
+    {
+      "id": "shap-e",
+      "operation": [
+        "text-to-3d"
+      ],
+      "type": "optional-learned",
+      "source": {
+        "repository": "https://github.com/openai/shap-e",
+        "revision": "50131012ee11c9d2617f3886c10f000d3c7a3b43",
+        "integrationFile": "ai-worker/providers/generation_shap_e.py",
+        "implementation": "Independent adapter, no source copied"
+      },
+      "codeLicense": "MIT (upstream); GPL-3.0 (adapter)",
+      "modelWeights": {
+        "source": "https://huggingface.co/openai/shap-e",
+        "revision": "7bd337afdea1c17842e1c3cc45c4e268356dba40",
+        "license": "MIT (model card)",
+        "safetensorsOnly": true,
+        "files": [
+          {
+            "path": "prior/diffusion_pytorch_model.fp16.safetensors",
+            "bytes": 631435880,
+            "sha256": "04ad95e7374796a817f5b5a32b885be457b013ffdadf5da2f99883886f417aac"
+          },
+          {
+            "path": "renderer/diffusion_pytorch_model.fp16.safetensors",
+            "bytes": 452597858,
+            "sha256": "394d52e159447b2bfb944d3bfa4f438180b72ba40644dc4c730282e7a9b62c65"
+          },
+          {
+            "path": "text_encoder/model.fp16.safetensors",
+            "bytes": 247324608,
+            "sha256": "fc42badf529dd83f2f7c3d20fe6bda1e22036162f37c4c668b9e130884e20561"
+          }
+        ],
+        "bundled": false,
+        "trainingDataRightsVerified": false
+      },
+      "dependencies": [
+        {
+          "name": "diffusers",
+          "pin": "0.34.0"
+        },
+        {
+          "name": "transformers",
+          "pin": "4.53.3"
+        },
+        {
+          "name": "torch",
+          "pin": "2.7.1"
+        },
+        {
+          "name": "safetensors",
+          "pin": "0.5.3"
+        },
+        {
+          "name": "accelerate",
+          "pin": "1.8.1"
+        }
+      ],
+      "dependencyLicenseAudit": "Primary dependencies noted in docs/gap14-generation.md; full transitive audit pending",
+      "status": "adapter implemented; no actual learned inference; local snapshot/CUDA required",
+      "limitations": [
+        "No weight download performed",
+        "Model and CUDA runtime not available for actual inference QA",
+        "No learned export/visual acceptance, transitive audit or training-data rights assertion"
+      ]
+    },
+    {
+      "id": "local-procedural-pbr",
+      "operation": [
+        "texture"
+      ],
+      "type": "offline-procedural-not-neural",
+      "source": {
+        "repository": "https://github.com/yushbush343-create/sculta-android",
+        "path": "app/src/main/assets/js/ai-texture-core.mjs",
+        "revision": "Gap14 in-tree implementation v1"
+      },
+      "codeLicense": "GPL-3.0",
+      "modelWeights": null,
+      "status": "implemented; no learned inference",
+      "limitations": [
+        "Recipe and reference-based material generation only"
+      ]
+    },
+    {
+      "id": "sdxl-material",
+      "operation": [
+        "texture"
+      ],
+      "type": "optional-learned-diffuse-plus-procedural-pbr",
+      "source": {
+        "repository": "https://github.com/huggingface/diffusers",
+        "revision": "v0.34.0",
+        "integrationFile": "ai-worker/providers/texture_sdxl.py",
+        "implementation": "Independent adapter, no source copied"
+      },
+      "codeLicense": "Apache-2.0 (Diffusers); GPL-3.0 (adapter)",
+      "modelWeights": {
+        "source": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0",
+        "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+        "license": "CreativeML Open RAIL++-M (separate use restrictions)",
+        "safetensorsOnly": true,
+        "files": [
+          {
+            "path": "text_encoder/model.fp16.safetensors",
+            "bytes": 246144152,
+            "sha256": "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd"
+          },
+          {
+            "path": "text_encoder_2/model.fp16.safetensors",
+            "bytes": 1389382176,
+            "sha256": "ec310df2af79c318e24d20511b601a591ca8cd4f1fce1d8dff822a356bcdb1f4"
+          },
+          {
+            "path": "unet/diffusion_pytorch_model.fp16.safetensors",
+            "bytes": 5135149760,
+            "sha256": "83e012a805b84c7ca28e5646747c90a243c65c8ba4f070e2d7ddc9d74661e139"
+          },
+          {
+            "path": "vae/diffusion_pytorch_model.fp16.safetensors",
+            "bytes": 167335342,
+            "sha256": "bcb60880a46b63dea58e9bc591abe15f8350bde47b405f9c38f4be70c6161e68"
+          }
+        ],
+        "bundled": false,
+        "trainingDataRightsVerified": false
+      },
+      "dependencies": [
+        {
+          "name": "diffusers",
+          "pin": "0.34.0"
+        },
+        {
+          "name": "transformers",
+          "pin": "4.53.3"
+        },
+        {
+          "name": "torch",
+          "pin": "2.7.1"
+        },
+        {
+          "name": "safetensors",
+          "pin": "0.5.3"
+        },
+        {
+          "name": "accelerate",
+          "pin": "1.8.1"
+        }
+      ],
+      "dependencyLicenseAudit": "Full transitive audit pending",
+      "status": "adapter implemented; no actual learned inference; explicit owner/license consent and installed local CUDA snapshot required",
+      "limitations": [
+        "Restricted model license acknowledgement via SCULTA_SDXL_LICENSE_ACCEPTED; no model downloads",
+        "No learned material acceptance; noncolor maps are procedural estimates"
+      ]
+    },
+    {
+      "id": "vision-language-critique",
+      "operation": [
+        "critique"
+      ],
+      "type": "optional-learned",
+      "source": null,
+      "codeLicense": null,
+      "modelWeights": null,
+      "status": "not implemented; model selection/license and inference evidence pending",
+      "limitations": [
+        "Geometry metrics do not imply visual-language evaluation"
+      ]
+    },
+    {
+      "id": "reference-motion-json",
+      "operation": [
+        "motion"
+      ],
+      "type": "offline reference normalization, not neural inference",
+      "source": {
+        "repository": "https://github.com/yushbush343-create/sculta-android",
+        "path": "ai-worker/providers/motion_reference.py",
+        "revision": "Gap14 in-tree implementation v1"
+      },
+      "codeLicense": "GPL-3.0",
+      "modelWeights": null,
+      "status": "3/3 provider tests; actual local BVH editor retarget; worker provider normalizes validated reference motion only"
+    }
+  ]
+}

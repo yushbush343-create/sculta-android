@@ -133,7 +133,7 @@ async function handleToolCall(req, res, rpc, sessionId) {
         const result = await takeDeviceJobResult(connectCode, jobId);
         if (result) {
           if (!result.ok) return sendJson(res, 200, toolResult(
-            rpc.id, result.error || 'Sculta tool execution failed.', {}, true
+            rpc.id, result.error || 'Sculta tool execution failed.', { code: result.code || 'EDITOR_ERROR' }, true
           ));
           const structured = result.result && typeof result.result === 'object' && !Array.isArray(result.result)
             ? result.result : { value: result.result };

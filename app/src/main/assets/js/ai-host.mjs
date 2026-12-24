@@ -1,6 +1,7 @@
 // Editor boundary for Gap 14. Feature modules reach the scene only through this host.
 import {AI_TOOLS} from './ai-tools.mjs';
 import {provenance} from './ai-contract.mjs';
+import {createAiJobClient} from './ai-jobs.mjs';
 import {mount as generate} from './ai-generate.mjs';
 import {mount as reconstruct} from './ai-reconstruct.mjs';
 import {mount as character} from './ai-character.mjs';
@@ -13,8 +14,8 @@ const SECTIONS=[['Create from text',generate],['Create from photos',reconstruct]
   ['Rig & motion',motion],['Textures',texture],['Inspect & improve',inspect],['Worker & automation',automate]];
 let active=null;
 
-export function createAiHost({view,notify,checkpoint,busy=()=>false,project=()=>'default',exportFile,context}){
-  const host={view,notify,checkpoint,busy,project,exportFile,context,jobs:null,
+export function createAiHost({view,notify,checkpoint,busy=()=>false,project=()=>'default',exportFile,context,createCharacterScene}){
+  const host={view,notify,checkpoint,busy,project,exportFile,context,createCharacterScene,jobs:createAiJobClient({project}),
     // One undoable insert. Throws before touching the scene when the editor is not ready.
     insertMesh(mesh,origin){
       const v=view();

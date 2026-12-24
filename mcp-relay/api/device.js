@@ -68,7 +68,8 @@ export default async function handler(req, res) {
   try {
     const accepted = await resolveDeviceJob(key.key, body.id, {
       ok: body.ok, result: body.result || {},
-      error: typeof body.error === 'string' ? body.error.slice(0, 2000) : ''
+      error: typeof body.error === 'string' ? body.error.slice(0, 2000) : '',
+      code: typeof body.code === 'string' && /^[A-Z0-9_]{1,48}$/.test(body.code) ? body.code : 'EDITOR_ERROR'
     });
     if (!accepted) return res.status(404).json({ ok: false, error: 'The MCP job expired or was already completed.' });
     res.setHeader('Cache-Control', 'no-store');

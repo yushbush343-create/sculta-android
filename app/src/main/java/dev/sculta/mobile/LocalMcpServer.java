@@ -128,8 +128,10 @@ public final class LocalMcpServer {
                     writeJson(output, 200, response);
                 }
             } catch (Exception error) {
-                writeJson(output, 200, rpcError(id, -32000,
-                        error.getMessage() == null ? "Sculta tool execution failed." : error.getMessage()));
+                JSONObject rpcFailure=rpcError(id,-32000,error.getMessage()==null?"Sculta tool execution failed.":error.getMessage());
+                JSONObject details=rpcFailure.optJSONObject("error");
+                if(details!=null)details.put("data",new JSONObject().put("code",EditorMcpException.codeOf(error)));
+                writeJson(output,200,rpcFailure);
             }
         } catch (Exception error) {
             android.util.Log.w("ScultaMCP", "MCP request failed", error);

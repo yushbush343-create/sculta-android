@@ -131,15 +131,15 @@ public final class McpTunnel {
             String name = job.optString("name", "");
             JSONObject arguments = job.optJSONObject("arguments");
             if (arguments == null) arguments = new JSONObject();
-            postResult(id, true, dispatcher.call(name, arguments), "");
+            postResult(id, true, dispatcher.call(name, arguments), "", "");
         } catch (Exception error) {
             String message = error.getMessage() == null ? "Sculta tool execution failed." : error.getMessage();
-            try { postResult(id, false, new JSONObject(), message); }
+            try { postResult(id, false, new JSONObject(), message, EditorMcpException.codeOf(error)); }
             catch (Exception postError) { Log.e(TAG, "Could not send MCP job failure to relay.", postError); }
         }
     }
 
-    private void postResult(String id, boolean ok, JSONObject result, String error) throws Exception {
+    private void postResult(String id, boolean ok, JSONObject result, String error, String code) throws Exception {
         String query = "?key=" + URLEncoder.encode(connectCode, "UTF-8");
         HttpURLConnection connection = (HttpURLConnection) new URL(relayBase + "/api/device" + query).openConnection();
         try {
@@ -151,7 +151,7 @@ public final class McpTunnel {
             connection.setRequestProperty("Content-Type", "application/json");
             JSONObject body = new JSONObject().put("id", id).put("ok", ok)
                     .put("result", result == null ? new JSONObject() : result)
-                    .put("error", error == null ? "" : error);
+                    .put("error", error == null ? "" : error).put("code", code);
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }

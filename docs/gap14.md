@@ -1,39 +1,39 @@
 # Gap 14: AI-assisted modeling, reconstruction, quality control and MCP
 
-Branch `gap14`, created from `integratedgaps` at a1d9ed8, the only branch that contains every other gap (no `gap14` branch or roadmap existed).
+Branch `gap14`, created from `integratedgaps` at a1d9ed8, the integrated branch used at Gap 14 creation. Prior gap acceptance does not imply every physical-device gate passed.
 Baseline on that commit with the pinned engine built: 2,947 tests, 2,945 passed, 0 failed, 2 skipped.
-Contracts: [gap14-contract.md](gap14-contract.md). A phase is crossed out only with evidence. An open phase says what is missing.
+Contracts: [gap14-contract.md](gap14-contract.md). Provider and license provenance: [gap14-provenance.json](gap14-provenance.json). MCP coverage: [gap14-mcp-coverage.md](gap14-mcp-coverage.md). A phase is crossed out only with evidence. An open phase says what is missing.
 
 ## Roadmap
 Each phase requires real editor integration, tests, documentation and reproducible evidence.
 
 #### Foundation and text-to-3D
-- [ ] G14.01 Audit current AI/MCP coverage, baseline tests and hardware capabilities.
-- [ ] G14.02 Define provider interfaces, asset contracts, job lifecycle and provenance.
-- [ ] G14.03 Implement provider registry, capability detection and local/remote worker adapters.
-- [ ] G14.04 Build mobile AI workspace with prompt, references, progress, preview and cancellation.
+- [x] ~~G14.01 Audit current AI/MCP coverage, baseline tests and hardware capabilities.~~
+- [x] ~~G14.02 Define provider interfaces, asset contracts, job lifecycle and provenance.~~
+- [x] ~~G14.03 Implement provider registry, capability detection and local/remote worker adapters.~~
+- [x] ~~G14.04 Build mobile AI workspace with prompt, references, progress, preview and cancellation.~~
 - [ ] G14.05 Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.
 - [ ] G14.06 Support prompt constraints, dimensions, styles, negative prompts where supported, and variant generation.
-- [ ] G14.07 Convert generated results into editable meshes, materials and scene objects; distinguish mesh from splat-only output.
+- [x] ~~G14.07 Convert generated results into editable meshes, materials and scene objects; distinguish mesh from splat-only output.~~
 
 #### Image reconstruction
-- [ ] G14.08 Single-image reconstruction with foreground masks and camera assumptions.
+- [x] ~~G14.08 Single-image reconstruction with foreground masks and camera assumptions.~~
 - [ ] G14.09 Multi-image ingestion, camera calibration, matching and registration.
 - [ ] G14.10 Dense reconstruction, fusion, mesh extraction and scale calibration.
 - [ ] G14.11 Texture projection, seam correction and visibility-aware blending.
-- [ ] G14.12 Confidence maps, missing-view warnings and user-guided correction; never claim hidden geometry is recovered exactly.
+- [x] ~~G14.12 Confidence maps, missing-view warnings and user-guided correction; never claim hidden geometry is recovered exactly.~~
 
 #### Characters and topology
-- [ ] G14.13 Parametric human and creature generation with editable proportions.
+- [x] ~~G14.13 Parametric human and creature generation with editable proportions.~~
 - [ ] G14.14 Face, eyes, mouth, hair and clothing integration with existing character tools.
-- [ ] G14.15 Mesh diagnostics: degeneracy, non-manifold edges, intersections, normals and disconnected components.
+- [x] ~~G14.15 Mesh diagnostics: degeneracy, non-manifold edges, intersections, normals and disconnected components.~~
 - [ ] G14.16 Automated cleanup, hole repair and topology correction with before/after metrics.
 - [ ] G14.17 Retopology with edge-flow constraints, silhouette preservation and editable output.
 - [ ] G14.18 UV unwrapping, baking, LODs and deformation-ready topology validation.
 
 #### Textures and PBR
 - [ ] G14.19 Prompt/reference texture generation with UV-aware projection and seam handling.
-- [ ] G14.20 Generate editable base color, roughness, metallic, normal and optional height/AO maps with correct color spaces.
+- [x] ~~G14.20 Generate editable base color, roughness, metallic, normal and optional height/AO maps with correct color spaces.~~
 - [ ] G14.21 Material consistency across views, tileable textures, masks and regional regeneration.
 - [ ] G14.22 Integrate existing material editor, texture compression, baking and asset library.
 
@@ -45,18 +45,18 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [ ] G14.27 Integrate existing animation graph, facial tools and timeline; validate exports.
 
 #### Autonomous visual inspection
-- [ ] G14.28 Render deterministic multi-view turntables, wireframes and material diagnostics.
-- [ ] G14.29 Combine geometric metrics and optional vision-language critique against explicit user intent.
+- [x] ~~G14.28 Render deterministic multi-view turntables, wireframes and material diagnostics.~~
+- [x] ~~G14.29 Combine geometric metrics and optional vision-language critique against explicit user intent.~~
 - [ ] G14.30 Implement bounded inspect–plan–edit–render loops with rollback and measurable improvement criteria.
-- [ ] G14.31 Provide comparison views, user approval for destructive changes and stop conditions for stalled quality.
+- [x] ~~G14.31 Provide comparison views, user approval for destructive changes and stop conditions for stalled quality.~~
 
 #### MCP and automation
 - [ ] G14.32 Inventory every editor tool and publish a coverage matrix (implemented, tested, blocked, unsupported).
 - [ ] G14.33 Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.
 - [ ] G14.34 Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.
-- [ ] G14.35 Add scene queries, selection, screenshots, tool discovery, capability negotiation and structured errors.
-- [ ] G14.36 Implement multi-object automation, atomic batches, undo/redo, dry runs and permission checks.
-- [ ] G14.37 Add asynchronous job start/status/cancel/resume, durable checkpoints and idempotent retries.
+- [x] ~~G14.35 Add scene queries, selection, screenshots, tool discovery, capability negotiation and structured errors.~~
+- [x] ~~G14.36 Implement multi-object automation, atomic batches, undo/redo, dry runs and permission checks.~~
+- [x] ~~G14.37 Add asynchronous job start/status/cancel/resume, durable checkpoints and idempotent retries.~~
 - [ ] G14.38 Implement authenticated persistent endpoint configuration, reconnect, health checks and safe background behavior.
 
 #### Integration and release
@@ -65,3 +65,104 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [ ] G14.41 Security, license, model provenance, malformed-input and endpoint isolation audit.
 - [ ] G14.42 Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.
 
+
+## Swarm development evidence (waves 1–3)
+
+Work continues from `70f5f22` with six disjoint contributors. Local engine artifact
+reused from the prior QA87 build; SHA-256
+`2b1749738a68ca5adbb2387d2f282001b04d333cb765005693d6cea9a22d4b58`.
+Host: x86_64 Linux CPU, 9 logical CPUs; no Torch/Diffusers/CUDA available in this
+environment. Colab connection requires reauthentication. No paid model calls or
+weights downloaded. Tests distinguish actual geometry/worker execution,
+Chromium touch, Blender imports, SDK APK packaging, and physical testing.
+
+### Evidence and open requirements
+
+16/42 phases software-verified within documented supported scope. Every broader
+model-inference, production or physical-device gate remains open. The model
+adapters are not evidence of learned inference.
+- **01–04, 06–07:** real mobile Chromium workflow for prompt preview,
+  dimensions, variants, cancellation, insert/undo and project/export.
+  Separate authenticated worker contract/registry, project-specific file
+  isolation, bounded transport, durable jobs. Offline object families are
+  procedural only; 05 remains open pending actual licensed Shap-E inference
+  with pinned safetensors. Unsupported negative prompts rejected.
+- **08–12:** eight calibrated synthetic reference cases (sphere, arch, stepped,
+  vase; one and six views). All supplied silhouette IoUs 1.000; known-voxel IoU
+  single .375–.452, six-view .888–1.000. Observed surface .0635–.1155 single,
+  .804–1.0 six-view; hidden concavities remain ambiguous. Actual HTTP and
+  Chromium import, indexed mesh, vertex colors, confidence warnings.
+  No arbitrary camera matching/SfM/multiview depth inference. Manual axis
+  registration only. 11 uses native UV unwrap and color bake; reference
+  reprojection cannot recover unseen surfaces. 18 deformation-ready LOD
+  verification remains incomplete.
+- **13–14, 23–27:** existing editable character/rig generators integrated.
+  Investigator, nurse, hound, spider actual GLB assets independently reopened
+  in Blender 4.3.2 (18/18/22/31 bones; 1/1/4/4 actions). Editable wave motion
+  three tracks, undo/redo; GLB pose max error 3.80e-8 m, project pose exact.
+  Actual imported BVH reference matched 17/17 bones, 517 editable keys, planted
+  drift .0719 m to zero in reported contact samples; root extraction and project
+  reopen passed. Local motion is explicit grammar and existing IK/retargeting, not learned
+  text-to-motion. Creature inference, unconstrained facial realism,
+  severe garment intersections and arbitrary anatomy remain open.
+- **15–17:** geometry diagnostics and conservative separate repair-copy; full
+  hole repair, arbitrary intersections, deformation-ready edge flow not certified.
+- **19–22:** six original material recipes, masks/reference input, editable
+  five-map PBR material (color sRGB, data linear), separate optional height
+  export. Four actual materials, project save/reopen and Blender GLB
+  (base color, metallic, roughness and normal links). SDXL adapter is optional,
+  pinned, restrictive license disclosed, unrun. UV-aware natural material
+  generation, fully independent material assets and compression gates remain open.
+- **28–31:** nine actual deterministic selected-mesh views and silent APNG turntable
+  (12 distinct 128×128 frames, 125 ms/frame, 22,239 bytes; camera/history
+  unchanged, cancellation after one frame verified), conservative
+  inspect–plan–preview–apply loop with rollback, explicit edit permission,
+  measurable geometry metrics and no false aesthetics claim.
+  Neural vision critique and generalized autonomous editing not certified.
+- **32–38:** partial editor-wide coverage matrix (161 unique MCP operations, 45 new at this checkpoint); real reviewed UUID transform
+  and metadata atomic batches, exact stale-plan checks, single Undo/Redo,
+  GLB and project save/reopen, local asset/rig/material/media/procedural queries.
+  Worker restart/retry, cancellation and authentication tested on loopback.
+  Production hosting, multi-tenant isolation and physical/background recovery
+  remain open. No hosted service deployed.
+- **39–42:** actual desktop/Chromium and independent Blender evidence where
+  possible; device thermal/memory/touch and Roblox Studio import unverified.
+  Official Gradle plugin resolution failed in this environment twice; direct
+  SDK35 compile/D8/signature/alignment verifies an isolated QA APK, not a
+  physical test or official Gradle release build. Direct JUnit 23/23 passed.
+
+### Reproduction
+```sh
+npm run gap14:check
+npm run check
+python tests/ai-worker-test.py
+node --test tests/ai-worker-integration.qa.mjs
+python tests/gap14-generation-worker.py
+python tests/gap14-reconstruction-http.py
+python tests/gap14-material-provider.py
+CHROMIUM=/path/to/chromium node tests/gap14-reconstruction-browser.mjs
+CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/gap14-generation-touch.py
+CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/gap14-materials-touch.py
+CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/ai-mcp-browser.py
+CHROMIUM=/path/to/chromium node tests/gap14-character-browser.mjs
+```
+Provider setup: [worker README](../ai-worker/README.md); benchmarking details: [characters](gap14-characters.md),
+[generation](gap14-generation.md), [materials](gap14-materials.md), [reconstruction](gap14-reconstruction.md), and
+[MCP coverage](gap14-mcp-coverage.md). SDK QA build script:
+`scripts/gap14-qa-apk.sh`. Signing material remains local.
+
+### Verified checkpoint
+- Final Gap 14 targeted suite: 68 passed / 68, zero skipped.
+- Worker tests: 22 Python tests passed + real HTTP client integration 1/1.
+- Direct Android JVM JUnit: 23/23.
+- Isolated QA89 SDK debug package (not a Gradle release): 636 asset files
+  exact, v2/v3 signatures and zipalign verified. SHA-256
+  `06278fd934245f5b2817887899f9fffd2350ac077c6deecca5dc18e9bf164a1b`.
+- Full cross-gap regression was launched against a frozen interim tree, pending
+  completion at this checkpoint; final focused suite rerun against the finalized
+  app sources. No claim of all-regression pass until the run completes.
+- Next: actual licensed model inference requires a configured GPU worker with
+  approved pinned weights (Colab connection currently requires reconnect);
+  automatic camera calibration/dense reconstruction, more robust topology and
+  character garment checks, complete MCP coverage, device and Studio gates stay
+  open. Do not mark them completed from procedural substitutes.

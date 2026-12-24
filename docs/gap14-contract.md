@@ -21,10 +21,11 @@ Without a bridge, `fetch('/ai-worker'+path)` same origin, for browser tests and 
 ## Worker HTTP API, version 1
 Every call needs `Authorization: Bearer <token>`. Listens on 127.0.0.1 unless told otherwise.
 - `GET /v1/health` → `{version,providers:[{id,operations,license,model,revision,available,reason,hardware}]}`
-- `PUT /v1/files/<sha256>` with raw bytes and `Content-Range` for resume; `HEAD` tells the received size. 64 MiB limit.
+- `PUT /v1/files/<sha256>` with raw bytes and `Content-Range` for resume; `HEAD` tells the received size. 64 MiB file limit, 1 MiB chunks. Both require `?project=<id>` and hashes are isolated per project.
 - `POST /v1/jobs` with a job request → status. Repeating an idempotencyKey in a project returns the same job.
 - `GET /v1/jobs?project=`, `GET /v1/jobs/<id>`, `POST /v1/jobs/<id>/cancel`, `POST /v1/jobs/<id>/resume`
 - `GET /v1/jobs/<id>/files/<name>` with `Range`.
+All job-specific routes (except POST create) require `?project=<id>`. Credentials stay in memory; endpoint consent is tied to the current origin and project.
 Errors: `{"error":{"code","message"}}`.
 
 ## Worker provider

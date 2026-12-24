@@ -97,7 +97,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
     },
     review(summary){
       const {name,args}=summary,target=JSON.parse(summary.target);
-      const selected=target.mesh||'No mesh selected';
+      const selected=['sculta_ai_batch_apply','sculta_ai_metadata_apply'].includes(name)?'Atomic batch: exact target UUIDs shown below; selection unchanged':(target.mesh||'No mesh selected');
       el('review-title').textContent=name;
       let description=summary.description.replace(' Requires review on the phone.','');
       if(name==='sculta_transform'&&view()?.selectedObject){

@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {organization} from '../app/src/main/assets/js/outliner.mjs';
+import {stamp} from '../app/src/main/assets/js/history.mjs';
+import {planBatch,applyBatch,undoBatch,queryScene,tools} from '../app/src/main/assets/js/ai-mcp-automation.mjs';
+const fixture=()=>{
+ const root=new THREE.Group(),a=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial()),b=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+ a.name='First';b.name='Second';b.position.set(3,4,5);root.add(a,b);
+ const v={modelRoot:root,selectedObject:b,componentMode:'object',sceneItems:[a,b].map(o=>({id:o.uuid,name:o.name,type:'Mesh'})),editHistory:[],editRedoHistory:[],modifierStacks:new Map(),riggedMeshes:new Map(),animationTracks:new Map(),hasEdits:false,
+ trimEditHistory(){stamp(this.editHistory.at(-1));this.editRedoHistory=[];},onEditChange(){},describeEditState(){return{};}};
+ const host={view:()=>v,busy:()=>false,checkpoint:()=>{host.checkpoints++},checkpoints:0};
+ return {host,v,a,b};
+};
+const spec=(a,b)=>JSON.stringify([{id:a.uuid,operation:'move',x:1,y:2,z:3},{id:b.uuid,operation:'scale',x:2,y:3,z:4},{id:a.uuid,operation:'rotate',x:0,y:90,z:0}]);
+test('plan is read-only, apply atomically edits two real meshes with one undo/redo item and unchanged selection', async()=>{
+ const {host,v,a,b}=fixture(),steps=spec(a,b),before=a.quaternion.toArray();
+ const plan=await planBatch(host,steps);assert.equal(plan.changes.length,2);assert.equal(plan.steps,3);assert.equal(plan.token.length,64);
+ assert.deepEqual(a.position.toArray(),[0,0,0]);assert.deepEqual(b.scale.toArray(),[1,1,1]);assert.equal(v.editHistory.length,0);
+ let review=0;await applyBatch(host,steps,plan.token,()=>review++);assert.equal(review,1);assert.equal(host.checkpoints,1);
+ assert.deepEqual(a.position.toArray(),[1,2,3]);assert.deepEqual(b.scale.toArray(),[2,3,4]);assert.equal(v.selectedObject,b);assert.equal(v.editHistory.length,1);
+ const changed=a.quaternion.toArray();assert.notDeepEqual(before,changed);
+ undoBatch(v,v.editHistory.at(-1),v.editHistory,v.editRedoHistory);assert.deepEqual(a.position.toArray(),[0,0,0]);assert.deepEqual(b.scale.toArray(),[1,1,1]);assert.deepEqual(a.quaternion.toArray(),before);assert.equal(v.selectedObject,b);
+ undoBatch(v,v.editRedoHistory.at(-1),v.editRedoHistory,v.editHistory);assert.deepEqual(a.position.toArray(),[1,2,3]);assert.deepEqual(a.quaternion.toArray(),changed);assert.deepEqual(b.scale.toArray(),[2,3,4]);
+});
+test('rejects stale preview, locked and invalid nested arguments, busy editor and revoked approval without mutation',async()=>{
+ const {host,v,a,b}=fixture(),steps=spec(a,b),plan=await planBatch(host,steps);
+ a.position.x=9;await assert.rejects(applyBatch(host,steps,plan.token,()=>{}),e=>e.code==='AI_STALE');a.position.x=0;
+ organization.set(b,{locked:true});await assert.rejects(planBatch(host,steps),e=>e.code==='AI_BLOCKED');organization.delete(b);
+ for(const bad of [JSON.stringify([{id:a.uuid,operation:'scale',x:0,y:1,z:1}]),JSON.stringify([{id:a.uuid,operation:'move',x:1,y:1,z:1,approved:true}]),JSON.stringify([{id:'nonexistent',operation:'move',x:1,y:1,z:1}]),'[null]','[]'])await assert.rejects(planBatch(host,bad));
+ host.busy=()=>true;await assert.rejects(applyBatch(host,steps,plan.token,()=>{}),e=>e.code==='AI_BLOCKED');host.busy=()=>false;
+ await assert.rejects(applyBatch(host,steps,plan.token,()=>{throw Error('Access changed.')}),/Access changed/);
+ assert.equal(v.editHistory.length,0);assert.deepEqual(a.position.toArray(),[0,0,0]);assert.deepEqual(b.scale.toArray(),[1,1,1]);
+});
+test('transaction rollback restores all prior matrices after a mid-commit exception',async()=>{
+ const {host,v,a,b}=fixture(),steps=spec(a,b),plan=await planBatch(host,steps);
+ const copy=b.scale.copy;let failed=false;b.scale.copy=function(s){if(!failed){failed=true;throw Error('Injected transform failure');}return copy.call(this,s);};
+ await assert.rejects(applyBatch(host,steps,plan.token,()=>{}),/Injected transform failure/);
+ assert.deepEqual(a.position.toArray(),[0,0,0]);assert.deepEqual(a.quaternion.toArray(),[0,0,0,1]);assert.deepEqual(b.scale.toArray(),[1,1,1]);assert.equal(v.editHistory.length,0);assert.equal(v.hasEdits,false);
+});
+test('query gives bounded scene UUIDs, exact counts, lock and visibility, not arbitrary userData',()=>{
+ const {host,v,a,b}=fixture();organization.set(b,{locked:true});a.userData={secret:'not returned',componentOverlay:false};
+ const q=queryScene(host,{limit:1});assert.equal(q.total,2);assert.equal(q.next,1);assert.equal(q.items[0].vertices,24);assert.equal(q.items[0].triangles,12);assert.equal(q.selected,b.uuid);assert.equal(JSON.stringify(q).includes('secret'),false);
+ const second=queryScene(host,{query:'Second'});assert.equal(second.items[0].locked,true);assert.equal(second.items[0].id,b.uuid);
+});
+test('reject dynamic scenes and child hierarchies rather than pretending safe atomicity',async()=>{
+ const {host,v,a,b}=fixture(),steps=spec(a,b);v.modifierStacks.set('other',[{live:true}]);await assert.rejects(planBatch(host,steps),/live modifier/i);v.modifierStacks.clear();
+ a.add(new THREE.Group());await assert.rejects(planBatch(host,steps),/standalone/i);
+});
+test('tool descriptors mark plans reads and apply review-required',()=>{
+ assert.equal(tools.find(t=>t.name==='ai_batch_plan').read,true);assert.equal(tools.find(t=>t.name==='ai_batch_apply').read,false);
+});
+test('sequential Euler deltas exactly use editor rotation order rather than quaternion re-decomposition',async()=>{
+ const {host,a}=fixture();a.rotation.set(0,Math.PI*.75,0,'ZYX');
+ const expected=a.rotation.clone();expected.x+=Math.PI/4;expected.z+=Math.PI/6;
+ const steps=JSON.stringify([{id:a.uuid,operation:'rotate',x:45,y:0,z:0},{id:a.uuid,operation:'rotate',x:0,y:0,z:30}]);
+ const plan=await planBatch(host,steps);await applyBatch(host,steps,plan.token,()=>{});assert.deepEqual(a.rotation.toArray(),expected.toArray());
+});
+test('asset query uses real host store, caps metadata and never returns private blob payload',async()=>{
+ const {createAssetHost}=await import('../app/src/main/assets/js/asset-library-host.mjs');const {createMemoryAssetLibrary}=await import('../app/src/main/assets/js/asset-library-store.mjs');const {createRevision,createAssetId,hashBytes}=await import('../app/src/main/assets/js/asset-library-contract.mjs');
+ const library=createMemoryAssetLibrary(),bytes=new Uint8Array([1,2,3]),hash=await hashBytes(bytes),assetId=createAssetId(),manifest=await createRevision({version:1,assetId,name:'Brick',kind:'assembly',createdAt:'2025-01-01T00:00:00Z',blobs:[{hash,size:bytes.length,mime:'application/octet-stream',role:'assembly'}],dependencies:[],license:'CC0-1.0'});
+ await library.saveRevision(manifest,new Map([[hash,bytes]]),{expectedHead:null});const asset=createAssetHost({openStore:async()=>library});const result=await tools.find(t=>t.name==='ai_asset_query').run({context:{aiAssetHost:()=>asset}},{query:'Brick'});
+ assert.equal(result.total,1);assert.equal(result.items[0].assetId,assetId);assert(!Object.hasOwn(result.items[0],'blobs'));
+});
+
+test('explicit mesh material read covers all slots without changing selection or leaking raw textures',async()=>{
+ const {host,v,a,b}=fixture();const first=new THREE.MeshStandardMaterial({color:'#224488',metalness:.3,roughness:.6}),second=new THREE.MeshStandardMaterial({color:'#107020',roughness:.2});first.map=new THREE.DataTexture(new Uint8Array([9,8,7,255]),1,1);first.map.name='Test map';a.material=[first,second];
+ const result=await tools.find(t=>t.name==='ai_object_inspect').run(host,{id:a.uuid});assert.equal(result.id,a.uuid);assert.equal(result.materials.length,2);assert.equal(result.materials[0].metalness,.3);assert.equal(result.materials[0].maps[0].slot,'map');assert.equal(result.materials[0].maps[0].width,1);assert(!JSON.stringify(result).includes('[9,8,7,255]'));assert.equal(v.selectedObject,b);assert.equal(result.rigged,false);
+});
+
+test('metadata batch uses live Gap16 hierarchy history and rejects duplicate/locked/stale edits',async()=>{
+ const {host,v,a,b}=fixture(),run=(n,args,g)=>tools.find(t=>t.name===n).run(host,args,g);
+ v.onSceneChange=()=>{};v.setSelection=o=>{v.selectedObject=o;};
+ const raw=JSON.stringify([{id:a.uuid,changes:{name:'A revised',collection:'Props',tags:['stone']}},{id:b.uuid,changes:{name:'B revised',visible:false}}]);
+ const plan=await run('ai_metadata_plan',{updates:raw});assert.equal(plan.changes.length,2);assert.equal(a.name,'First');let grants=0;await run('ai_metadata_apply',{updates:raw,token:plan.token},()=>grants++);assert.equal(grants,1);assert.equal(a.name,'A revised');assert.equal(b.visible,false);assert.equal(v.editHistory.length,1);
+ const {undoManagedSceneEdit}=await import('../app/src/main/assets/js/gap16-panel.mjs');undoManagedSceneEdit(v,v.editHistory.at(-1),v.editHistory,v.editRedoHistory);assert.equal(a.name,'First');assert.equal(b.visible,true);
+ await assert.rejects(run('ai_metadata_plan',{updates:'[{"id":"missing","changes":{"name":"Bad"}}]'}));await assert.rejects(run('ai_metadata_plan',{updates:JSON.stringify([{id:a.uuid,changes:{name:'A'}},{id:a.uuid,changes:{name:'B'}}])}));
+ const p2=await run('ai_metadata_plan',{updates:raw});organization.set(a,{locked:true});await assert.rejects(run('ai_metadata_apply',{updates:raw,token:p2.token},()=>{}));assert.equal(a.name,'First');
+});
+
+test('asset revisions and dependency reports use local real manifest and bounded metadata',async()=>{
+ const {createAssetHost}=await import('../app/src/main/assets/js/asset-library-host.mjs');const {createMemoryAssetLibrary}=await import('../app/src/main/assets/js/asset-library-store.mjs');const {createRevision,createAssetId,hashBytes}=await import('../app/src/main/assets/js/asset-library-contract.mjs');
+ const library=createMemoryAssetLibrary(),bytes=new Uint8Array([1,2,3]),hash=await hashBytes(bytes),assetId=createAssetId(),manifest=await createRevision({version:1,assetId,name:'Brick',kind:'assembly',createdAt:'2025-01-01T00:00:00Z',blobs:[{hash,size:bytes.length,mime:'application/octet-stream',role:'assembly'}],dependencies:[],license:'CC0-1.0',provenance:{private:'do not leak'}});
+ await library.saveRevision(manifest,new Map([[hash,bytes]]),{expectedHead:null});const asset=createAssetHost({openStore:async()=>library}),host={context:{aiAssetHost:()=>asset}},run=(n,args)=>tools.find(t=>t.name===n).run(host,args);
+ const rev=await run('ai_asset_history',{assetId,limit:1});assert.equal(rev.total,1);assert.equal(rev.items[0].revisionId,manifest.revisionId);assert(!JSON.stringify(rev).includes('private'));
+ const deps=await run('ai_asset_dependencies',{assetId,revisionId:manifest.revisionId});assert.equal(deps.total,1);assert.equal(deps.missingTotal,0);assert.equal(deps.items[0].assetId,assetId);assert(!JSON.stringify(deps).includes('private'));
+ const usage=await run('ai_asset_usage',{});assert.equal(usage.assetCount,1);assert.equal(usage.blobCount,1);await assert.rejects(run('ai_asset_history',{assetId:'__proto__'}));
+});
+test('metadata can explicitly show a hidden object, preserving lock and transform policies',async()=>{
+ const {host,v,a}=fixture();a.visible=false;v.onSceneChange=()=>{};v.setSelection=o=>{v.selectedObject=o;};
+ const run=(n,args,g)=>tools.find(t=>t.name===n).run(host,args,g),updates=JSON.stringify([{id:a.uuid,changes:{visible:true}}]);
+ const p=await run('ai_metadata_plan',{updates});await run('ai_metadata_apply',{updates,token:p.token},()=>{});assert.equal(a.visible,true);
+ organization.set(v.modelRoot,{locked:true});assert.equal(queryScene(host,{query:'First'}).items[0].locked,true);await assert.rejects(run('ai_metadata_plan',{updates}));
+});

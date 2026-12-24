@@ -1,0 +1,143 @@
+# Gap 14 prompt generation: evidence and provenance
+
+## Implemented paths
+- Offline prompt adapter (no model inference or external request) reuses Sculta's
+  existing procedural architecture and foliage engines and its indexed geometry
+  kernels. Four supported families: house/building, tree, vessel/vase and lantern.
+  The parser refuses unknown or ambiguous object types and negative prompts;
+  descriptions, seeds, limited style/keywords and explicit XYZ dimensions drive
+  the bounded geometry. A matched family is not evidence that every adjective in
+  a free prompt was interpreted. Output is an editable, indexed multi-material
+  mesh at Y=0; dimensional constraints are post-generation scale transforms.
+  Geometry has independently authored UVs (may tile/overlap), not a production
+  texture atlas. A lantern inset is solid frosted material, not real light or
+  transparent/flame simulation.
+- Offline and learned preview use the same validated JSON mesh boundary and
+  material groups, with a bounded projected-triangle canvas preview. Dense
+  previews may be sampled; full validated geometry is inserted with one undo
+  operation only after a separate insert action. A project change invalidates
+  pending previews. Splat-only manifests are rejected. Worker results are
+  digest-verified by the authenticated job client before parsing.
+- Optional learned model: Shap-E direct text-to-mesh adapter, **not run yet**.
+  It requires an authorized operator to install pinned local weights and an
+  isolated CUDA worker. It never downloads weights or dependencies
+  automatically and uses local safetensors only. No arbitrary code execution
+  through `trust_remote_code`. Negative prompts unsupported. Styles are
+  prompt adjectives, not guarantees; generated vertex colors are not texture
+  maps or production PBR. Generation stages check cancellation between latent
+  sampling and mesh decoding; the upstream pipeline lacks a per-step callback
+  at this pin, so a running stage may not stop immediately.
+- Explicit XYZ dimensions are post-rescaled, not physical measurement.
+  The optional learned path refuses a collapsed mesh and strips demonstrably
+  degenerate/duplicate faces before reporting metrics. It is not a manifold /
+  self-intersection / animation-quality guarantee.
+
+## Provenance candidate: Shap-E
+
+| Item | Pin / source | License / requirement |
+|---|---|---|
+| Original repository | https://github.com/openai/shap-e/tree/50131012ee11c9d2617f3886c10f000d3c7a3b43 | MIT project license; no source copied |
+| Weights and configuration | https://huggingface.co/openai/shap-e/tree/7bd337afdea1c17842e1c3cc45c4e268356dba40 | Model card declares MIT. Training data rights and generated third-party asset similarity are not guarantees. No redistribution by Sculta. |
+| Pipeline reference | https://github.com/huggingface/diffusers/blob/v0.34.0/src/diffusers/pipelines/shap_e/pipeline_shap_e.py | Apache-2.0; installed dependency, no vendored code |
+| Dependencies | diffusers==0.34.0, transformers==4.53.3, torch==2.7.1, safetensors==0.5.3, accelerate==1.8.1; isolated environment | Primary dependency pins; transitive audit / lock / CUDA compatibility still pending; not installed by the app. |
+
+Exact safetensor file sizes and SHA-256 from the pinned Hugging Face revision,
+validated before model load (total 1,331,358,346 bytes, excluding configs):
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| prior/diffusion_pytorch_model.fp16.safetensors | 631435880 | 04ad95e7374796a817f5b5a32b885be457b013ffdadf5da2f99883886f417aac |
+| renderer/diffusion_pytorch_model.fp16.safetensors | 452597858 | 394d52e159447b2bfb944d3bfa4f438180b72ba40644dc4c730282e7a9b62c65 |
+| text_encoder/model.fp16.safetensors | 247324608 | fc42badf529dd83f2f7c3d20fe6bda1e22036162f37c4c668b9e130884e20561 |
+
+The model snapshot contains legacy pickle files and a stale dual renderer entry.
+The adapter explicitly loads the safe renderer from renderer/, and uses explicit
+local Diffusers and Transformers classes rather than loading the stale index.
+Set `SCULTA_SHAPE_E_SNAPSHOT` to a trusted local snapshot matching the above
+revision; fetch only pinned configs/tokenizer and three safetensors after
+operator approval. The worker's health endpoint reports unavailability until
+the exact weights/dependencies and CUDA are present. The SHA checks run on actual
+execution. No claim of learned generation pass without actual inference,
+cross-device reproducibility, measured hardware peak memory and real renders.
+
+## Reproducible tests
+- `node --test tests/gap14-generation.test.mjs`
+- `python tests/gap14-generation-worker.py`
+- `CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/gap14-generation-touch.py`
+  (actual editor and preview, mobile-size simulated touch; not physical Android)
+- Future actual learned acceptance: run worker with installed audited CUDA
+  dependencies and SHA-verified snapshot, submit e.g. "a brass lantern" with
+  seed 17, run twice, validate output mesh, record wall time and peak memory,
+  verify editor import/save/reopen/export; assess quality with multiple views.
+  Without inference, do not close G14.05.
+
+## Offline default benchmark (seed 17)
+| Prompt | Vertices | Triangles | Size XYZ | Materials |
+|---|---:|---:|---|---:|
+| stone house | 7098 | 3548 | 8 × 5 × 6 | 5 |
+| oak tree | 4820 | 6972 | 4 × 6 × 4 | 3 |
+| blue ceramic vase | 3528 | 6720 | .35 × .60 × .35 | 1 |
+| brass lantern | 756 | 816 | .27 × .50 × .27 | 2 |
+
+These are real generated procedural meshes, not learned-model benchmark outputs.
+
+## Optional Shap-E worker setup (operator action required)
+On a CUDA workstation, use an isolated Python 3.11/3.12 environment, audit the
+transitive dependencies and verify the matching CUDA wheel variant before
+installing. This is a documented opt-in workflow; no installation or model
+download happened in our tests.
+
+```sh
+python3 -m venv .venv-shape-e
+. .venv-shape-e/bin/activate
+# Choose the appropriate CUDA wheel index from the official PyTorch guidance.
+pip install 'torch==2.7.1' 'diffusers==0.34.0' 'transformers==4.53.3' \
+  'safetensors==0.5.3' 'accelerate==1.8.1'
+# After licensing/dependency review and explicit operator authorization,
+# prepare only this pinned revision; allow patterns exclude all .bin files.
+python - <<'PY'
+from huggingface_hub import snapshot_download
+p=snapshot_download('openai/shap-e',revision='7bd337afdea1c17842e1c3cc45c4e268356dba40',
+    allow_patterns=['prior/config.json','renderer/config.json',
+      'text_encoder/config.json','scheduler/*json','tokenizer/*json',
+      'tokenizer/merges.txt','prior/*.safetensors','renderer/*.safetensors',
+      'text_encoder/*.safetensors'])
+print(p) # Set SCULTA_SHAPE_E_SNAPSHOT to this trusted path.
+PY
+```
+
+Set `SCULTA_SHAPE_E_SNAPSHOT` and start the documented authenticated worker.
+Use its health endpoint to check availability, then refresh provider list in AI
+Studio, review the exact endpoint, permit the prompt upload, select Shap-E and
+generate an actual preview. This needs the listed 1.33 GB of weights plus
+runtime memory, not suitable for inference directly on the target phone.
+
+## Actual editor results (Chromium, mobile-size simulated input)
+- `tests/gap14-generation-touch.py`: four prompt previews, actual nonblank
+  canvas output, real viewport insertion, editable topology, one native undo
+  step and undo restoring object count. No phone test.
+- `tests/gap14-generation-roundtrip.py`: generated four standalone GLBs,
+  1080-square geometry-preview images and cumulative native project files,
+  reopened each project through the real native file-picker callback and
+  confirmed mesh class, editable topology, exact vertex and triangle counts,
+  material counts and seed/provider provenance.
+  Output directory configurable by `SCULTA_GENERATION_OUTPUT`.
+- Preview initially showed painter-sort occlusion artifacts in the house.
+  Bounded 1080-square z-buffer raster now resolves overlapping triangles;
+  an ordering-independent overlapping-face test verifies the depth rule.
+- Multi-material project safety: grouped parts use at most eight slots with
+  bounded geometry; architectural tones sharing physical response use exact
+  vertex tint to preserve their visible colors across a project roundtrip.
+- Generation CPU time (100%-sized default assets, one Chromium run, not a
+  mobile or GPU benchmark): house 50.7 ms; tree 217.5 ms; vase 461 ms; lantern
+  96.4 ms. All four seed-17 assets retained exact vertex/triangle counts and
+  material slots on reopen.
+- Focused automated suites: 10 JavaScript tests passed (including actual
+  Three.js geometry, validation, permission denial, cancelled/stale results
+  and depth rendering); 5 Python availability/input tests passed. No learned
+  model inference; no physical Android or actual Roblox Studio import.
+- Independent Blender 4.3.2 import of all four standalone GLBs:
+  `blender -b --factory-startup --python-exit-code 1 -P tests/gap14-generation-blender.py`.
+  All four imported as one mesh each with exact triangulated faces
+  (3548, 6972, 6720, 816) and material counts (5, 3, 1, 2). This is
+  interchange evidence, not visual parity or Roblox Studio verification.

@@ -952,6 +952,8 @@ function importMesh() {
 
 
 const mcpContext = {
+  aiAssetHost:()=>assetHost, aiProcedural:()=>pgEditor, aiMediaHost:()=>productionHost,
+  aiLoadProcedural:graph=>{if(!pgEditor)throw Error("Procedural editor unavailable.");pgDraft=graph;pgEditor.loadGraph(graph);clearPgPreview();scheduleCheckpoint();},
   checkpoint:()=>scheduleCheckpoint(),
   // The phone review dialog replaces the usual overwrite prompt.
   async blockyCharacter(args) {
@@ -1140,7 +1142,8 @@ window.__scultaMcpDispatch = async (toolName, args, requestId) => {
   } catch (error) {
     NativeBridge.completeMcpRequest(String(requestId), JSON.stringify({
       ok: false,
-      error: error instanceof Error ? error.message : String(error)
+      error: error instanceof Error ? error.message : String(error),
+      code: typeof error?.code==='string'?error.code:'EDITOR_ERROR'
     }));
   }
 };
@@ -2504,8 +2507,13 @@ if (gap7Physics?.host && typeof gap7Physics.host.addBakedClip !== 'function') {
 }
 window.__gap7Physics = gap7Physics;
 window.__gap14=bindAiPanel({view:()=>viewport,notify,checkpoint:()=>scheduleCheckpoint(),busy:()=>appBusy,context:mcpContext,
-  project:()=>safeFilename(el('project-name').value)||'default',
-  exportFile:(name,mime,bytes)=>NativeBridge.saveExport(safeFilename(name),mime,bytesToBase64(bytes))});
+  project:()=>{activeProjectIdentity??='project-'+crypto.randomUUID();return activeProjectIdentity;},
+  createCharacterScene:(root,animation,clips)=>createBase(root,animation,clips,true),
+  exportFile:(name,mime,bytes)=>{
+    if(globalThis.NativeBridge?.saveExport)return NativeBridge.saveExport(safeFilename(name),mime,bytesToBase64(bytes));
+    const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
+    const link=document.createElement('a');link.href=url;link.download=safeFilename(name);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }});
 bindVfxPanel(()=>viewport,scheduleCheckpoint,(name,type,text)=>{
   const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
   if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));

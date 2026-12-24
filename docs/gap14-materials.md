@@ -1,0 +1,39 @@
+# Gap 14 materials and visual review
+
+## Actual local implementation
+
+- The six material families are bounded original semantic recipes, not a transformer or a learned generator. Supported adjectives alter weathering, tint, roughness, gloss and darkness. Unsupported prompts are rejected. Resolution 128, 256 or 512; two-dimensional periodic fields share a height source and unit tangent normals. Opposing boundary pixels are equal. Optional reference pixels are mirrored into a periodic tile; optional grayscale UV-region masks blend map channels and normalize blended normals.
+- Five applied PBR textures are real authored Canvases: base color sRGB, roughness/metalness/normal/AO non-color data. Apply is an authorized single surface-swap editor history entry, with stale material/selection checks. The height image is a separately exportable optional estimate, not a displacement modifier. Existing UVs are retained: users unwrap first. Existing paint layers, transparent/displaced surfaces, locked objects and grouped/instanced targets are refused rather than silently overwritten. An applied material can be stored with the complete current textured scene as a material-kind asset; this is not a standalone reusable PBR package. Authored texture storage is not proof of compressed-device runtime.
+- Review uses real selected scene geometry, lighting and nine fixed-camera offscreen WebGL captures (front, rear, right, left, top, bottom, three-quarter, wireframe and normal). It does not permanently alter camera or renderer state. Wireframe/normal previews use temporary materials restored after rendering. Bounded cleanup computes detached geometry candidates, accepts only measurable improvements in degenerate/duplicate triangle, isolated vertex or invalid-normal counts without worsening checked topology/intersection counts; rejects stale targets, evaluates stop conditions and requires an explicit apply action. Before/after previews are offered, not an automatic aesthetic score.
+- The numerical geometry diagnostics report index-space topology and therefore UV seams may appear as boundaries. Complex geometry and unsupported restoration are deliberately left to native tools.
+
+## Model research and provenance
+
+An optional worker adapter `ai-worker/providers/texture_sdxl.py` targets the published [SDXL 1.0 base model card](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) at exact revision `462165984030d82259a11f4367a4eed129e94a7b`. The model's license is CreativeML Open RAIL++-M, with use restrictions and distinct from the Apache-2.0 [Diffusers source license](https://github.com/huggingface/diffusers/blob/main/LICENSE). No model weights, training dataset, or source code have been incorporated into Sculta. The consumer must review the separate model terms before enabling; provider refuses unless `SCULTA_SDXL_LICENSE_ACCEPTED=1` and exact local files are present. The adapter pins dependency versions, checks public Hugging Face LFS SHA-256 and file sizes on every weight file, uses explicit local pipeline/tokenizer classes and safetensors, and never downloads models or enables arbitrary model code. Requires CUDA and a >6.9 GB local fp16 snapshot. The model supplies a diffuse image candidate only; estimated PBR channels remain explicitly labeled procedural. No CUDA, Torch or SDXL snapshot was available in this QA environment; neural image inference, quality and VRAM are unverified.
+
+Vision critique candidates require a separate model-weight and device audit. No learned vision critique has been implemented or claimed here. Existing deterministic geometry diagnostics and the visible comparison UI are operational independently.
+
+## Reproducible checks
+
+```sh
+node --test tests/gap14-materials.test.mjs
+python tests/gap14-material-provider.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-materials-touch.py
+blender -b -t 1 --python tests/gap14-materials-blender.py -- /tmp/g14/material-qa/pbr.glb
+```
+
+Seven focused Node tests passed, covering deterministic requests, exact periodic boundaries, normal normalization, reference/mask influence, one-edit material transaction and permission denial, rejection on stale geometry, bounded improvement and remote-consent rejection. Actual 390×844 Chromium touch session generated and applied weathered copper, dark oak, rough stone and cotton PBR maps, one history entry each; three successive undo operations restored the previous materials. GLB export was 217,880 bytes with four embedded images (metallic/roughness combined) and recipe extras. The 291,822-byte project saved and reopened with all five material maps restored. The actual review contact sheet is 768×768 with all nine views visibly nonblank (1,579–18,065 nonbackground pixels each). Independent Blender 4.3.2 import passed with one mesh, four 256×256 images (one sRGB, three Non-Color), and linked Base Color, Metallic, Roughness and Normal inputs. Three Python provider capability/input tests passed (no inference). Test execution uses desktop software WebGL, not a physical Android GPU.
+
+Remaining: learned diffuse inference, reference seam correction beyond periodic mirroring, multi-material/UV-island-aware production treatment, standalone material package application, physical-device texture compression/memory, VLM critique, broad mesh and production-quality review. Do not mark the neural or aesthetic portions complete based solely on procedural tests.
+
+## Wave 3: turntable and explicit intent
+
+The Inspect panel also renders a silent, lossless animated PNG turntable. Fixed orthographic orbit samples vary yaw only; default 12 frames at 8 fps, square 128 px; the implementation supports 8–24 frames, 128–384 px, and 6/8/12 fps. It uses the existing native APNG encoder rather than a new codec. Progress is emitted after each encoded frame and cancellation yields between frames. Selection, geometry identity/revisions, world transform and playback are checked before/after every render; no authored transform, camera, texture, or history mutation is required. The user may save the APNG. It is neither an MP4 nor an audio result.
+
+Explicit JSON intent checks accept dimensions in world units with fractional tolerance, maximum triangles and required PBR texture slots (including correct color space). The report returns expected/actual dimensions, per-axis relative deviations, triangle excess, missing/wrong-color-space slots, pass/fail and a null overall pass for no constraints. Free text is retained as user intent and is not interpreted as an aesthetic claim. The focused Node suite increased to 8/8.
+
+Actual Chromium verification:
+```sh
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-turntable-touch.py
+```
+The mobile-size touch UI produced a 22,239-byte APNG with 12 distinct decoded 128×128 frames at 125 ms per frame (8 fps). Camera position, orbit target, selected object and history were identical before and after. Cancellation after one actual rendered frame returned AbortError. The test does not certify physical mobile performance.

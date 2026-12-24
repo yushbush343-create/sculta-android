@@ -1,3 +1,250 @@
-// Gap 14 feature module. Import-safe in Node: touch the DOM only inside mount().
-export const tools=[];
-export function mount(root,host){}
+// Calibrated foreground reconstruction. No external uploads without explicit consent.
+import {jobRequest} from './ai-contract.mjs';
+import {diagnoseMesh,repairMesh,selectedMeshData} from './ai-geometry.mjs';
+const CAMERAS=['front','back','right','left','top','bottom'];
+const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SHA=/^[0-9a-f]{64}$/;
+function check(ok,message){if(!ok)throw Error(message);}
+export function reconstructionRequest({views,bounds,resolution=32,seed=0,files,project,idempotencyKey,consent=false}){
+  check(consent===true,'Remote processing consent required for references.');
+  check(Array.isArray(bounds)&&bounds.length===3&&bounds.every(v=>Number.isFinite(v)&&v>=.001&&v<=1000),'Enter positive dimensions (0.001-1000).');
+  check(Array.isArray(views)&&views.length>=1&&views.length<=6,'Select 1-6 calibrated orthographic images.');
+  check(Number.isInteger(resolution)&&resolution>=8&&resolution<=48,'Resolution must be 8-48.');
+  const directions=new Set();
+  const inputViews=views.map(v=>{
+    check(v&&CAMERAS.includes(v.direction)&&!directions.has(v.direction),'Invalid or repeated camera direction.');
+    directions.add(v.direction);
+    check(typeof v.file==='string'&&ID.test(v.file)&&SHA.test(files?.[v.file]??''),'Missing or invalid image file hash.');
+    const view={direction:v.direction,file:v.file};
+    if(v.background!==undefined){
+      check(Array.isArray(v.background)&&v.background.length===3&&v.background.every(x=>Number.isInteger(x)&&x>=0&&x<=255),'Background color requires 3 bytes.');
+      check(Number.isFinite(v.tolerance??20)&&(v.tolerance??20)>=0&&(v.tolerance??20)<=255,'Invalid background tolerance.');
+      Object.assign(view,{background:v.background,tolerance:v.tolerance??20});
+    }
+    return view;
+  });
+  return jobRequest({provider:'local-visual-hull',operation:views.length===1?'image-to-3d':'multiview-to-3d',
+    input:{views:inputViews,bounds,resolution},seed,files:Object.fromEntries(inputViews.map(v=>[v.file,files[v.file]])),project,idempotencyKey,consent});
+}
+
+export function confidenceColors(data,confidence){
+  const v=confidence?.observedVertexFraction;
+  check(confidence?.version===1&&Array.isArray(v)&&v.length===data.positions.length/3&&v.every(n=>Number.isFinite(n)&&n>=0&&n<=1),'Invalid confidence data.');
+  return v.flatMap(n=>[1-.92*n,.08+.82*n,.05+.17*n]);
+}
+function projectId(host){
+  const raw=host.project?.()??'default';
+  check(typeof raw==='string'&&ID.test(raw),'Project identifier is not valid for worker jobs.');return raw;
+}
+function key(){
+  const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);
+  return 'recon-'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+}
+const string={type:'string'};
+export const tools=[{
+  name:'ai_reconstruct_submit',description:'Start calibrated silhouette reconstruction from already uploaded reference hashes. Requires explicit consent; hidden surfaces are uncertain. Views JSON: [{direction,file,background?,tolerance?}], file hashes JSON keyed by file; bounds JSON [width,height,depth].',
+  properties:{views:string,bounds:string,files:string,resolution:{type:'integer',minimum:8,maximum:48},seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
+  required:['views','bounds','files','idempotencyKey','consent'],read:false,
+  async run(host,args,granted){
+    check(host.jobs,'Configure worker first.');
+    const request=reconstructionRequest({...args,views:JSON.parse(args.views),bounds:JSON.parse(args.bounds),files:JSON.parse(args.files),project:projectId(host)});
+    granted();return host.jobs.submit(request);
+  }
+},{
+  name:'ai_reconstruct_apply',description:'Insert validated reconstruction mesh from a completed worker job as one undoable scene edit.',
+  properties:{id:string},required:['id'],read:false,
+  async run(host,{id},granted){
+    check(host.jobs,'Configure worker first.');
+    const {applyAiResult}=await import('./ai-mesh-result.mjs');
+    const beforeProject=projectId(host);
+    const status=await host.jobs.status(id);
+    check(status.manifest?.provenance.provider==='local-visual-hull','Not a visual-hull reconstruction result.');
+    return applyAiResult(host,status,()=>{check(beforeProject===projectId(host),'Project changed before insertion.');granted();});
+  }
+},{
+  name:'ai_mesh_diagnose',description:'Read selected mesh topology and normal diagnostics. Intersection scan is bounded and reports unchecked for >2000 triangles.',
+  properties:{},required:[],read:true,
+  run(host){return diagnoseMesh(selectedMeshData(host.view()?.selectedObject));}
+},{
+  name:'ai_mesh_repair_copy',description:'Insert a repaired static mesh copy; remove duplicate/degenerate triangles and compact vertices. Refuses rigged, textured and specialized editor data. Original remains unchanged.',
+  properties:{},required:[],read:false,
+  async run(host,args,granted){
+    const source=host.view()?.selectedObject;
+    const result=repairMesh(selectedMeshData(source,{repair:true}));
+    const [{createAiMesh},THREE]=await Promise.all([import('./ai-mesh-result.mjs'),import('../vendor/three/build/three.module.js')]);
+    const mesh=createAiMesh(result.mesh,THREE);
+    try{
+      source.updateWorldMatrix(true,false);
+      const root=host.view()?.modelRoot;
+      if(root?.matrixWorld){
+        root.updateWorldMatrix(true,false);
+        new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(source.matrixWorld).decompose(mesh.position,mesh.quaternion,mesh.scale);
+      }else{mesh.position.copy(source.position);mesh.quaternion.copy(source.quaternion);mesh.scale.copy(source.scale);}
+      granted();
+      const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
+      return {uuid,before:result.before,after:result.after,warnings:result.warnings};
+    }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
+  }
+},{
+  name:'ai_reconstruct_bake_uv',description:'Use the native UV atlas and base-color bake on a selected visible-color reconstruction. Preserves the original geometry through native undo; not a photometric seam solver.',
+  properties:{size:{type:'integer',enum:[256,512,1024]}},required:[],read:false,
+  async run(host,{size=512},granted){
+    check([256,512,1024].includes(size),'Choose 256, 512 or 1024 atlas resolution.');
+    const v=host.view(),mesh=v?.selectedObject;
+    check(mesh?.isMesh&&mesh.geometry?.attributes?.color&&mesh.geometry.index,'Select an indexed color reconstruction.');
+    check(!host.busy?.()&&v.componentMode==='object'&&!v.sculptMode&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying,'Finish active editor tools first.');
+    const {quickUnwrap}=await import('./uv-tools.mjs');
+    check(v===host.view()&&mesh===v.selectedObject,'Selection changed before UV bake.');
+    granted();
+    const result=quickUnwrap(v,{target:'selected',size});
+    host.checkpoint?.();return result;
+  }
+},{
+  name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Refuses incomplete pairing, not arbitrary anatomical retopology.',
+  properties:{},required:[],read:false,
+  async run(host,args,granted){
+    const v=host.view(),source=v?.selectedObject;
+    check(source?.isMesh&&v.modelRoot&&typeof v.makePairedSurface==='function','Select an editable static mesh.');
+    check(!host.busy?.()&&v.componentMode==='object'&&!v.sculptMode&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying,'Finish active editor tools first.');
+    check(!source.isSkinnedMesh&&!source.isInstancedMesh&&!source.morphTargetInfluences?.length,'Select a static mesh.');
+    const geometry=source.geometry;
+    const [{pairSourceTriangles,cages},{regions},{projectMaterialIds},{levelsFor},{layersFor}]=await Promise.all([
+      import('./retopo.mjs'),import('./regions.mjs'),import('./project-material-groups.mjs'),import('./multires.mjs'),import('./sculpt-layers.mjs')]);
+    check(source===v.selectedObject&&geometry===source.geometry&&v===host.view(),'Selection changed.');
+    check(!levelsFor.has(source)&&!layersFor.has(source)&&!v.modifierStacks?.get(source.uuid)?.length,'Bake sculpt layers, levels and modifiers first.');
+    const faceIds=regions.get(geometry)?.ids.slice(),materialIds=projectMaterialIds(source);
+    const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
+    const cage=pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds});
+    check(cage.renderIndices,'Not all triangles could be safely paired. Use manual or guided retopology.');
+    granted();
+    const copy=v.makePairedSurface(source,cage.renderIndices,cage.renderFaceIds,cage.renderMaterialIds);
+    const {renderIndices,renderFaceIds,renderMaterialIds,...editable}=cage;
+    cages.set(copy,editable);
+    try{
+      const uuid=host.insertMesh(copy,source.userData.scultaProvenance);
+      return {uuid,quadPanels:cage.faces.length,triangles:renderIndices.length/3,sourceGeometryPreserved:true,limitations:'Compatible triangle pairing only; not anatomical edge-flow generation.'};
+    }catch(e){copy.geometry.dispose();for(const m of Array.isArray(copy.material)?copy.material:[copy.material])m.dispose();throw e;}
+  }
+}];
+
+function el(tag,text){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x;}
+function label(root,text,input){const row=el('label',text+' ');row.append(input);root.append(row);return input;}
+function number(root,name,value,min,max,step){
+  const inp=el('input');inp.type='number';inp.value=String(value);inp.min=String(min);inp.max=String(max);inp.step=String(step);return label(root,name,inp);
+}
+export function mount(root,host){
+  root.append(el('p','Calibrated silhouette carving (CPU, non-neural). Use transparent masks or solid-background photos, centered and aligned to a common orthographic frame. Missing views and occluded geometry are not recovered accurately.'));
+  const inputs=CAMERAS.map(direction=>{
+    const row=el('div');root.append(row);const file=el('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';label(row,direction,file);
+    return {direction,file};
+  });
+  root.append(el('p','Front looks from +Z, right from +X; top looks from +Y. All images span the same entered world bounding box.'));
+  const bounds=['Width X','Height Y','Depth Z'].map((s,i)=>number(root,s,i===1?2:1,.001,1000,.01));
+  const n=number(root,'Voxel resolution',32,8,48,1);
+  const bg=el('input');bg.type='checkbox';label(root,'Use explicit solid background instead of transparency',bg);
+  const color=el('input');color.type='color';color.value='#ffffff';label(root,'Background color',color);
+  const tolerance=number(root,'Color tolerance',20,0,255,1);
+  const consent=el('input');consent.type='checkbox';label(root,'Allow these specific files to be sent to my configured worker',consent);
+  const start=el('button','Reconstruct');start.type='button';
+  const cancel=el('button','Cancel');cancel.type='button';cancel.disabled=true;
+  const resume=el('button','Load existing result');resume.type='button';
+  const jobId=el('input');jobId.type='text';jobId.placeholder='Worker job ID';label(root,'Previous job',jobId);
+  const apply=el('button','Insert editable mesh');apply.type='button';apply.disabled=true;
+  const progress=el('progress');progress.max=1;progress.value=0;
+  const report=el('p');report.setAttribute('role','status');report.setAttribute('aria-live','polite');
+  const canvas=el('canvas');canvas.width=360;canvas.height=240;canvas.hidden=true;canvas.setAttribute('aria-label','Reconstructed mesh preview');
+  const certainty=el('input');certainty.type='checkbox';certainty.disabled=true;label(root,'Show observed-surface map (red unseen, green observed; not geometric accuracy)',certainty);
+  root.append(start,cancel,resume,progress,report,canvas,apply);
+  const diagnosis=el('button','Diagnose selected mesh');diagnosis.type='button';
+  const repair=el('button','Insert repaired copy');repair.type='button';
+  const bake=el('button','Bake selected colors to UV atlas');bake.type='button';
+  const quad=el('button','Create paired quad copy');quad.type='button';
+  const quality=el('pre');quality.setAttribute('aria-live','polite');
+  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,repair,bake,quad,quality);
+  const diagTool=tools.find(t=>t.name==='ai_mesh_diagnose'),repairTool=tools.find(t=>t.name==='ai_mesh_repair_copy');
+  diagnosis.onclick=()=>{try{quality.textContent=JSON.stringify(diagTool.run(host),null,2);}catch(e){quality.textContent=e.message;}};
+  bake.onclick=async()=>{bake.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_bake_uv').run(host,{size:512},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{bake.disabled=false;}};
+  quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
+  repair.onclick=async()=>{repair.disabled=true;try{quality.textContent=JSON.stringify(await repairTool.run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{repair.disabled=false;}};
+
+  let active=null,controller=null,result=null,meshHelpers=null,resultProject=null,confidence=null;
+  certainty.onchange=()=>{if(result)meshHelpers.renderAiMeshPreview(canvas,certainty.checked&&confidence?{...result.data,colors:confidenceColors(result.data,confidence)}:result.data);};
+  const update=status=>{
+    progress.value=status.progress;
+    report.textContent=status.state+': '+status.message+(status.error?' '+status.error:'');
+  };
+  const fail=e=>{report.textContent=String(e.message??e);host.notify?.(String(e.message??e),true);};
+  async function display(status){
+    update(status);if(status.state!=='succeeded')return;
+    check(status.manifest?.provenance.provider==='local-visual-hull','Result is not from the reconstruction provider.');
+    meshHelpers=await import('./ai-mesh-result.mjs');
+    const beforeProject=projectId(host);
+    result=await meshHelpers.loadAiResult(host,status);
+    check(beforeProject===projectId(host),'Project changed before result preview.');resultProject=beforeProject;
+    confidence=null;certainty.checked=false;certainty.disabled=true;
+    const asset=status.manifest.assets.find(a=>a.name==='confidence.json'&&a.kind==='report');
+    if(asset){
+      const bytes=await host.jobs.download(status.id,asset.name,{signal:controller?.signal});
+      confidence=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));confidenceColors(result.data,confidence);
+      certainty.disabled=false;
+    }
+    canvas.hidden=false;meshHelpers.renderAiMeshPreview(canvas,result.data);
+    const metrics=result.metrics??{};
+    const iou=Object.entries(metrics.silhouetteIoU??{}).map(([d,v])=>d+' '+Math.round(v*100)+'%').join(', ');
+    report.textContent='Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. '+(result.warnings??[]).join(' ');
+    apply.disabled=false;
+  }
+  async function waitFor(status){
+    active=status.id;jobId.value=active;update(status);
+    const final=await host.jobs.wait(active,{signal:controller.signal,onStatus:update});
+    if(!controller.signal.aborted)await display(final);
+  }
+  function setBusy(value){start.disabled=value;resume.disabled=value;cancel.disabled=!value;}
+  start.onclick=async()=>{
+    if(start.disabled)return;result=null;apply.disabled=true;canvas.hidden=true;
+    try{
+      check(consent.checked,'Check remote processing consent.');
+      check(host.jobs,'Configure a worker first.');
+      const selected=inputs.filter(x=>x.file.files.length).map(({direction,file})=>({direction,file:file.files[0]}));
+      check(selected.length,'Choose one or more calibrated images.');
+      check(selected.every(x=>x.file.size>0&&x.file.size<=32*1024*1024),'References must be between 1 byte and 32 MiB.');
+      // Validate geometry and dimensions before uploading anything.
+      const dimensions=bounds.map(x=>Number(x.value)),resolution=Number(n.value);
+      const project=projectId(host),idempotencyKey=key();
+      const background=bg.checked?color.value.slice(1).match(/../g).map(x=>parseInt(x,16)):undefined;
+      const views=selected.map(({direction})=>({direction,file:direction,...(background?{background,tolerance:Number(tolerance.value)}:{})}));
+      reconstructionRequest({views,bounds:dimensions,resolution,files:Object.fromEntries(views.map(v=>[v.file,'0'.repeat(64)])),project,idempotencyKey,consent:true});
+      setBusy(true);controller=new AbortController();active=null;
+      report.textContent='Uploading selected references…';
+      const files={};
+      for(const {direction,file} of selected){
+        check(!controller.signal.aborted,'Cancelled.');
+        files[direction]=await host.jobs.upload(new Uint8Array(await file.arrayBuffer()),{consent:true,signal:controller.signal});
+      }
+      check(!controller.signal.aborted,'Cancelled.');
+      const req=reconstructionRequest({views,bounds:dimensions,resolution,files,project,idempotencyKey,consent:true});
+      await waitFor(await host.jobs.submit(req));
+    }catch(e){if(controller?.signal.aborted)report.textContent='Cancelled.';else fail(e);}
+    finally{setBusy(false);controller=null;active=null;consent.checked=false;}
+  };
+  cancel.onclick=async()=>{
+    controller?.abort();const id=active;
+    if(id)try{await host.jobs.cancel(id);}catch(e){fail(e);}
+  };
+  resume.onclick=async()=>{
+    if(resume.disabled)return;result=null;apply.disabled=true;
+    try{
+      check(host.jobs,'Configure a worker first.');check(ID.test(jobId.value.trim()),'Enter the worker job ID.');
+      setBusy(true);controller=new AbortController();
+      let status=await host.jobs.status(jobId.value.trim());
+      if(status.state==='interrupted')status=await host.jobs.resume(status.id);
+      await waitFor(status);
+    }catch(e){if(controller?.signal.aborted)report.textContent='Cancelled.';else fail(e);}
+    finally{setBusy(false);active=null;controller=null;}
+  };
+  apply.onclick=async()=>{
+    if(!result)return;
+    try{apply.disabled=true;check(resultProject===projectId(host),'Project changed since reconstruction preview; reopen job in the original project.');await meshHelpers.insertAiMesh(host,result.data,result.origin,()=>check(resultProject===projectId(host),'Project changed before insertion.'));host.notify?.('Reconstruction inserted.');}
+    catch(e){fail(e);apply.disabled=false;}
+  };
+}

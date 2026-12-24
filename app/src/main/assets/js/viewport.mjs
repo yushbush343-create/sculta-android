@@ -1,3 +1,4 @@
+import {swapAiMotionHistory} from './ai-motion.mjs';
 import {validateMotionEvents} from './asset-library-motion.mjs';
 import {PickContactGesture} from './gap17-edit-contacts.mjs';
 import {prepareHuman} from './human.mjs';
@@ -45,6 +46,7 @@ import {ImportPreflight} from './gap15-import-async.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
 import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects,updateSceneMetadata,validateLinkedProject} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
+import {undoBatch} from './ai-mcp-automation.mjs';
 import {swapAddonHistory,swapAddonAnimationHistory,retireAddonHistory} from './gap19-host.mjs';
 import {swapAddonEffectsHistory} from './effects.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
@@ -4081,6 +4083,8 @@ export class ScultaViewport {
     if (!last) return false;
     const entry = last;
     if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
+    if(entry.kind==='ai-motion'){const inverse=swapAiMotionHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
+    if(entry.kind==='ai-batch')return undoBatch(this,entry,source,destination);
     if(entry.kind==='addon'||entry.kind==='addon-animation'||entry.kind==='addon-effects'){
       const inverse=entry.kind==='addon-effects'?swapAddonEffectsHistory(this,entry):entry.kind==='addon-animation'?swapAddonAnimationHistory(this,entry):swapAddonHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));
       this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);
