@@ -33,6 +33,13 @@ def digest(path):
             result.update(block)
     return result.hexdigest()
 
+def action_curves(action):
+    # Blender 5 removed Action.fcurves in favour of layered channel bags.
+    if hasattr(action, "fcurves"):
+        return list(action.fcurves)
+    return [fc for layer in action.layers for strip in layer.strips
+            for bag in strip.channelbags for fc in bag.fcurves]
+
 def snapshot(obj, depsgraph):
     evaluated = obj.evaluated_get(depsgraph)
     mesh = evaluated.data
@@ -118,7 +125,7 @@ def bake(source, target, start, end, fps):
                 key.keyframe_insert(data_path="value", frame=frame-start)
         keys = baked.data.shape_keys
         if keys.animation_data and keys.animation_data.action:
-            for fc in keys.animation_data.action.fcurves:
+            for fc in action_curves(keys.animation_data.action):
                 for p in fc.keyframe_points:
                     p.interpolation = "LINEAR"
         results.append({"name":name, "vertices":len(coords[0]), "triangles":tris[name]})

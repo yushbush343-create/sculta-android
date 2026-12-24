@@ -19,7 +19,9 @@ assert len(mesh.data.uv_layers) >= 1
 report = {}
 # A GLB clip starts at time zero; Blender importer may place time zero at frame 0
 # or 1 depending on version. Derive the exact start from the imported keyframes.
-curves = [curve for act in bpy.data.actions for curve in act.fcurves]
+# Blender 5 removed Action.fcurves in favour of layered channel bags.
+curves = [curve for act in bpy.data.actions for curve in (act.fcurves if hasattr(act, "fcurves") else
+          [c for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves])]
 first_frame = int(round(min(p.co.x for c in curves for p in c.keyframe_points)))
 for index, frame in enumerate(sorted(expected, key=int)):
     scene.frame_set(first_frame + index)
