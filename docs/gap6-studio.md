@@ -54,3 +54,9 @@ In Studio:
 8. For a custom (non-R15) rig, repeat 3 to 6 with Rig Type **Custom** on your own imported model.
 
 Pass means steps 3, 5 and 6 work without errors and the poses match. Until then G6.29 stays partial.
+
+## Round 5 · G6.18
+
+Complete means, each compared by sampled world transforms or deformed vertices: (1) GLB and binary FBX exports of a moving, morphed character in independent readers; (2) Sculta's own import of those exports; (3) Sculta project and animation file round trips; (4) timing kept, including a 60-bone 60 s take, off-grid keys and stepped shapes.
+
+Tolerances, set before this round's checks: joints within 1e-4 units and 0.05 degrees at 30 fps frames; duration within 1e-5 s; animation file keys within 1e-12; vertices 1e-5 (three.js), 1e-4 (Blender, on keys and frames), 1e-3 (Blender, between FBX keys); project reopen 1e-6.

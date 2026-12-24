@@ -57,10 +57,10 @@ test('avatar preflight states the published Marketplace animation pack limits',(
 
 test('preflight warns when a clip is too long for the binary FBX export',()=>{
   const {root,bones}=rig();
-  const long=R15_JOINTS.map(name=>spin(bones[name],360));
-  assert.match(text(report(root,long,'model')),/180,000/);
+  const long=R15_JOINTS.map(name=>spin(bones[name],1000));
+  assert.match(text(report(root,long,'model')),/500,000/);
   assert.throws(()=>binaryFbx(root,[new T.AnimationClip('C',-1,long)]),/Shorten/);
-  assert.doesNotMatch(text(report(root,[spin(bones.Head,30)],'model')),/180,000/);
+  assert.doesNotMatch(text(report(root,[spin(bones.Head,30)],'model')),/500,000/);
 });
 
 test('the MCP preflight is read-only and reports on the clip it names',async()=>{

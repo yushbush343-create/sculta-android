@@ -8,7 +8,8 @@
 // FBX_SAMPLES is Sculta's own binary FBX limit, not Roblox's.
 import * as T from '../vendor/three/build/three.module.js';
 import {stud} from './r15.mjs';
-const PACK_SECONDS=10,PACK_STUDS=1.5,FBX_SAMPLES=180000;
+import {FBX_SAMPLES} from './binary-fbx.mjs';
+const PACK_SECONDS=10,PACK_STUDS=1.5;
 
 export const R15_JOINTS=['Root','HumanoidRootPart','LowerTorso','UpperTorso','Head',
   ...['Left','Right'].flatMap(side=>['UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot'].map(part=>side+part))];
@@ -39,7 +40,7 @@ export function robloxAnimationReport(root,clips,{clip='',kind='model'}={}){
   }
   // One sample per 30 fps frame per track is the least the FBX writer stores.
   if(chosen.tracks.reduce((n,t)=>n+Math.ceil((t.times.at(-1)??0)*30),0)>FBX_SAMPLES)
-    warnings.push('Too long for Sculta binary FBX, which holds 180,000 samples. Shorten or split the clip.');
+    warnings.push('Too long for Sculta binary FBX, which holds '+FBX_SAMPLES.toLocaleString('en-US')+' samples. Shorten or split the clip.');
   for(const track of chosen.tracks){
     const {nodeName,propertyName}=T.PropertyBinding.parseTrackName(track.name);
     const node=T.PropertyBinding.findNode(root,nodeName);

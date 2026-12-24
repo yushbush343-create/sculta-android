@@ -79,6 +79,9 @@ function png(texture){
   return base64ToBytes(canvas.toDataURL('image/png').split(',')[1]);
 }
 
+// Animation keys in one file, three curves each. The encoder's 25 MiB limit is the hard one;
+// a 60-bone, 60 s take needs about 325,000.
+export const FBX_SAMPLES=500000;
 export function binaryFbx(root,clips,options){
   const restore=skinOutfits(root);
   try{return writeFbx(root,clips,options);}finally{restore();}
@@ -281,7 +284,7 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
       }
       const end=track.times.at(-1);
       const steps=Math.ceil(end*30),count=morph?slots.filter(Boolean).length:1;
-      if(!Number.isFinite(steps)||samples+steps*count>180000) throw Error('Shorten the animation or export one clip.');
+      if(!Number.isFinite(steps)||samples+steps*count>FBX_SAMPLES) throw Error('Shorten the animation or export one clip.');
       const byTick=new Map();
       // Authored keys are Float32. Use the same precision for frame samples,
       // then collapse any times that quantize to the same integer FBX tick.
@@ -301,7 +304,7 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
         }
       }
       samples+=entries.length*count;
-      if(samples>180000) throw Error('Shorten the animation or export one clip.');
+      if(samples>FBX_SAMPLES) throw Error('Shorten the animation or export one clip.');
       const values=entries.map(e=>e.value);
       const keyTime=BigInt64Array.from(entries,e=>e.tick);
       const makeNode=(name,propsByChannel,parent,property)=>{
