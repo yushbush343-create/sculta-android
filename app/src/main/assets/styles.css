@@ -869,3 +869,16 @@ body.focus-view { overflow:hidden; }
 #cinematic button, #cinematic select { min-height:40px; }
 #cinematic label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; min-height:44px; }
 #clip-graph select[data-part=channel] { min-width:8em; }
+.behaviour-scroll { overflow:auto; max-height:340px; border:1px solid var(--accent); border-radius:8px; }
+.behaviour-scroll svg { display:block; font-size:12px; fill:currentColor; text-anchor:middle; }
+.behaviour-node { touch-action:none; cursor:grab; }
+.behaviour-node rect, .behaviour-label rect { fill:#152521; stroke:#54766b; stroke-width:2; }
+.behaviour-node.selected rect, .behaviour-label.selected rect { stroke:#ffc168; }
+.behaviour-node.terminal rect { stroke-dasharray:4 3; }
+.behaviour-detail { font-size:10px; opacity:.75; }
+.behaviour-edge { fill:none; stroke:#74e7c8; stroke-width:2; }
+.behaviour-edge.on { stroke:#ffc168; }
+.behaviour-edge.fall { stroke-dasharray:5 4; opacity:.6; }
+.behaviour-edge.selected { stroke-width:4; }
+.behaviour-head { fill:#74e7c8; }
+.behaviour-label { fill:#fff; cursor:pointer; }
