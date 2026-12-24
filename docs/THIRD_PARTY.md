@@ -33,6 +33,10 @@ An item ships only when its pack index and its own file header both say CC0. Pro
 |---|---|
 | Kavan, Collins, O'Sullivan, *Automatic Linearization of Nonlinear Skinning*, 2009 | Half-angle follower bones that bring ordinary skinning close to dual quaternions |
 | Kavan et al., *Skinning with Dual Quaternions*, 2007 | Reference in the deformation report |
+| Müller et al., *XPBD: Position-Based Simulation of Compliant Constrained Dynamics*, 2016 | Small-steps XPBD soft-body and cloth solvers (`softbody-solver.mjs`, `cloth-solver.mjs`) |
+| Macklin & Müller, *Position Based Fluids*, 2013 | PBF/SPH liquid preview solver (`liquid-solver.mjs`) |
+| Stam, *Stable Fluids*, 1999 & Fedkiw, Stam, Jensen, *Visual Simulation of Smoke*, 2001 | Eulerian gas solver with vorticity confinement (`volume-solver.mjs`) |
+| Rycroft, *Voro++* (BSD ref) / convex half-space clipping | Seeded Voronoi fracture authoring (`fracture-core.mjs`) |
 | Constant-volume muscle belly on two attachments, a textbook model | Moving muscles: the belly thickens by the root of how much it shortens |
 | Mitchell, *Spectrally Optimal Sampling for Distribution Ray Tracing*, 1991 | Best-candidate sampling: even hair follicles in a fixed order |
 | Kolluri, *Provably Good Moving Least Squares*, 2005 | Height over skin and clothes from points with normals, which hair rests on |

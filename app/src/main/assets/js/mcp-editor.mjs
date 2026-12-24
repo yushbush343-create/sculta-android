@@ -2,8 +2,10 @@ import {plan} from './landscape-core.mjs';
 import {createAccess} from './mcp-access.mjs';
 import {executeScultaTool} from './mcp-tools.mjs';
 import {GAP5_MCP_TOOL_NAMES,runGap5McpTool} from './gap5-rig-host.mjs';
+import {GAP7_MCP_TOOL_NAMES,runGap7McpTool} from './gap7-physics-host.mjs';
 const GAP5_TOOL_SET=new Set(GAP5_MCP_TOOL_NAMES);
 import {CINEMATIC_TOOL_NAMES,runCinematicTool} from './cinematic-tools.mjs';
+const GAP7_TOOL_SET=new Set(GAP7_MCP_TOOL_NAMES);
 
 const el=key=>document.getElementById('mcp-'+key);
 
@@ -126,6 +128,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
       if(name==='sculta_project') return project();
       if(GAP5_TOOL_SET.has(name)) return runGap5McpTool(name,args);
       if(CINEMATIC_TOOL_NAMES.includes(name)) return runCinematicTool(view(),name,args,granted,context.checkpoint);
+      if(GAP7_TOOL_SET.has(name)) return runGap7McpTool(name,args);
       return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a,granted,prepareSurface)});
     },
     changed(available){

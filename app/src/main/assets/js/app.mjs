@@ -28,9 +28,10 @@ import { loadSculta } from '../engine/sculta-edge.mjs';
 import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
 import {bindMcpEditor} from './mcp-editor.mjs';
 import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
-import { animationTimelineEnd } from './animation-core.mjs';
+import { animationTimelineEnd, createAnimationTrack } from './animation-core.mjs';
 import { bindOriginalCharacter } from './original-character-editor.mjs';
 import { bindGap5RigPanel } from './gap5-rig-host.mjs';
+import { bindGap7PhysicsPanel } from './gap7-physics-host.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -716,6 +717,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     stripDraft: draft?.metadata,
     nlaDraft: scene ? viewport.nlaDraft : null,
     sculptBrush,
+    ...(gap7Physics?.host?.getScene?.() ? { physicsScene: gap7Physics.host.getScene() } : {}),
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
   });
@@ -748,6 +750,12 @@ async function openProject(project, bytes) {
     notify(`Opened script-only project: ${project.name}. Tap Build to recreate its scene.`);
   }
   carriedBrush=project.sculptBrush??null;showCarriedBrush();applyCarriedBrush();
+  if (project.physicsScene) {
+    if (typeof gap7Physics?.host?.loadScene === 'function') gap7Physics.host.loadScene(project.physicsScene);
+    else gap7Physics?.host?.setScene?.(project.physicsScene);
+  } else {
+    try { gap7Physics?.host?.reset?.(); } catch {}
+  }
   editor.value = project.script;
   el('project-name').value = project.name;
   updateLineCount();
@@ -2151,6 +2159,83 @@ refreshNla=installNla({after:el('motion-panel'),view:()=>viewport,save:scheduleC
   }});
 bindWardrobe(()=>viewport,scheduleCheckpoint);
 bindGap5RigPanel(()=>viewport,scheduleCheckpoint);
+function findPhysicsBakeTarget(root, targetId) {
+  if (!root || !targetId) return null;
+  let match = null;
+  root.traverse?.((obj) => {
+    if (match) return;
+    const animId = viewport?.animationObjectId?.(obj, false);
+    if (animId === targetId || obj.name === targetId || obj.uuid === targetId || obj.userData?.physicsBodyId === targetId) {
+      match = obj;
+    }
+  });
+  return match;
+}
+
+function addBakedPhysicsClip(tracks, contract = null) {
+  const rawTracks = Array.isArray(tracks)
+    ? tracks
+    : Array.isArray(tracks?.tracks)
+      ? tracks.tracks
+      : Array.isArray(tracks?.keyframes)
+        ? [tracks]
+        : Array.isArray(contract?.tracks)
+          ? contract.tracks
+          : [];
+  const applied = [];
+  const preserved = [];
+  const skipped = [];
+  const host = gap7Physics?.host;
+  if (host) {
+    if (!Array.isArray(host.bakedClips)) host.bakedClips = [];
+    const baseId = String(contract?.targetId || rawTracks[0]?.objectId || 'physics-bake');
+    let clipId = `bake-${baseId}`;
+    let suffix = 2;
+    while (host.bakedClips.some((c) => c?.id === clipId)) clipId = `bake-${baseId}-${suffix++}`;
+    host.bakedClips.push({
+      id: clipId,
+      contract: contract ? structuredClone(contract) : null,
+      tracks: structuredClone(rawTracks)
+    });
+  }
+  if (viewport?.modelRoot && viewport.animationTracks instanceof Map) {
+    for (const track of rawTracks) {
+      if (!track?.objectId || !Array.isArray(track.keyframes) || !track.keyframes.length) {
+        skipped.push(track?.objectId ?? null);
+        continue;
+      }
+      const target = findPhysicsBakeTarget(viewport.modelRoot, track.objectId);
+      if (!target) {
+        skipped.push(track.objectId);
+        continue;
+      }
+      const animId = viewport.animationObjectId(target, true);
+      const existing = viewport.animationTracks.get(animId);
+      if (existing?.keyframes?.length) {
+        preserved.push(animId);
+        continue;
+      }
+      const bakedTrack = createAnimationTrack(animId, structuredClone(track.keyframes), Boolean(track.step));
+      viewport.animationTracks.set(animId, bakedTrack);
+      applied.push(animId);
+    }
+    if (applied.length) {
+      viewport.hasEdits = true;
+      renderAnimationPanelSafe();
+      scheduleCheckpoint();
+    }
+  }
+  return { ok: true, applied, preserved, skipped };
+}
+
+const gap7Physics = bindGap7PhysicsPanel(() => viewport, scheduleCheckpoint, {
+  onBake: addBakedPhysicsClip,
+  addBakedClip: addBakedPhysicsClip
+});
+if (gap7Physics?.host && typeof gap7Physics.host.addBakedClip !== 'function') {
+  gap7Physics.host.addBakedClip = addBakedPhysicsClip;
+}
+window.__gap7Physics = gap7Physics;
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
   NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
 });
