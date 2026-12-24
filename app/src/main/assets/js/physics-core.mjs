@@ -136,15 +136,19 @@ export function createWorld(J, config) {
     s.mSpace = J.EConstraintSpace_WorldSpace;
     system.AddConstraint(s.Create(live.get(c.a), c.b === null ? world() : live.get(c.b)));
   }
-  let steps = 0;
-  const readAll = () => {
-    const out = new Map();
-    for (const [id, b] of live) {
-      const p = b.GetPosition(), q = b.GetRotation();
-      out.set(id, { position: [p.GetX(), p.GetY(), p.GetZ()], rotation: [q.GetX(), q.GetY(), q.GetZ(), q.GetW()] });
-    }
-    return out;
+  let steps = 0,bodyReads=0,wasmCalls=0;
+  // Read only requested body state; one snapshot is two Jolt object getters
+  // plus seven scalar getters. This avoids unused static-floor reads and
+  // Map/object allocation in the actual single-body film worker.
+  const readBody = id => {
+    const b=live.get(id);
+    if(!b)throw Error('Unknown physics body: '+id);
+    const p=b.GetPosition(),q=b.GetRotation();
+    const result={position:[p.GetX(),p.GetY(),p.GetZ()],rotation:[q.GetX(),q.GetY(),q.GetZ(),q.GetW()]};
+    bodyReads++;wasmCalls+=9;
+    return result;
   };
+  const readAll=()=>new Map([...live.keys()].map(id=>[id,readBody(id)]));
   return {
     config: cfg,
     get steps() { return steps; },
@@ -154,6 +158,8 @@ export function createWorld(J, config) {
       steps++;
     },
     transforms: readAll,
+    transform: readBody,
+    readMetrics: ()=>({bodyReads,wasmCalls}),
     dispose() {
       // Only the interface and settings are destroyed. Destroying the layer/filter wrappers traps in
       // Jolt's WASM ("table index is out of bounds"), so those few bytes are left to the interface.

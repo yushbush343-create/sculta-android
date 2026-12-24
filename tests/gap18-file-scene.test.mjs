@@ -34,3 +34,10 @@ test('archive rejects unsupported authoring data, bounded page grouping backs of
  let progress=false;await assert.rejects(archive.create(root,'Stale',{onProgress:()=>progress=true,current:()=>{if(progress)throw Error('stale');}}),/stale/);
  assert.equal(backend.manifests.size,1);assert.equal(backend.staged.size,0);
 });
+test('spatial archive groups nearby meshes, exposes verified bounds and updates bounds on commit',async()=>{
+ const root=make(8);[7,0,6,1,5,2,4,3].forEach((x,i)=>root.children[i].position.x=x*10);
+ const backend=new MemorySceneArchiveBackend(),archive=new FileSceneArchive(T,backend,{pageMeshes:2,maxPageBytes:32768});
+ const m=await archive.create(root,'Spatial',{spatial:true});assert.ok(m.pages.every(p=>Array.isArray(p.bounds)&&p.bounds.length===6&&p.bounds[3]-p.bounds[0]<12));
+ const p=await archive.load(m.id,0);assert.ok(Math.abs(p.root.children[0].position.x-p.root.children[1].position.x)<=10);
+ p.root.children[0].position.x=1000;const edited=await archive.commitPage(m.id,0,p.root,m.version);assert.ok(edited.pages[0].bounds[3]>1000);
+});

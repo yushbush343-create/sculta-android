@@ -19,6 +19,8 @@ const examples=[
   op('exportglb','Export GLB',[{op:'export',format:'glb'}],fileExport),
   op('import','Import local model',[{op:'import'}],{'file.import':'Open the existing Android file chooser'}),
   op('exportproject','Save editable copy',[{op:'export',format:'scultaproject'}],fileExport),
+  op('saveversion','Save local project version',[{op:'project-version-save'}],{'project.version':'Save the current project to verified local version history using the user-entered note'}),
+  op('documentation','Open Blender documentation',[{op:'network-open',url:'https://docs.blender.org/manual/en/latest/'}],{'network.open':'Open this exact public documentation URL outside Sculta only after explicit per-run confirmation; no in-app fetch'}),
   op('savemesh','Save selected mesh to Library',[{op:'asset-save',kind:'mesh'}],{'asset.save':'Save a new local asset with user-entered name, category and author/license; no overwrite'}),
   op('savematerial','Save selected material to Library',[{op:'asset-save',kind:'material'}],{'asset.save':'Save a new local material with user-entered attribution; no overwrite'}),
   op('cleanup','Clean indexed mesh',[{op:'mesh-cleanup'}],{'mesh.edit':'Remove duplicate and degenerate triangles while preserving matching UV seams'}),

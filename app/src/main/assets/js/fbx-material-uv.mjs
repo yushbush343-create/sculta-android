@@ -36,14 +36,32 @@ export function fbxMaterialScalars(mat){
   };
 }
 
-/** Only the linear UV0, RGBA8 decoded source subset is currently baked. */
+/** FBX texture mapping uses the inverse transform of its placement. Three's UV
+ * matrix is diag(repeat) * R(-angle) * uv + t, so encode FBX scale and the
+ * placement translation that precedes inverse rotation/scale. Texture pivot
+ * is absorbed in translation. Keep same wrap modes: Blender importer supports
+ * repeat or clamp pair, not separate axes/mirrored or arbitrary UVSet routing. */
+export function fbxTextureTransform(texture){
+  if(texture.channel)throw Error('FBX textures require UV0. Use GLB for alternate UV maps.');
+  if(texture.matrixAutoUpdate===false)throw Error('FBX custom UV matrices are unsupported. Use GLB.');
+  const {offset,repeat,center,rotation}=texture;
+  const vals=[offset.x,offset.y,repeat.x,repeat.y,center.x,center.y,rotation];
+  if(!vals.every(Number.isFinite)||repeat.x<=0||repeat.y<=0||repeat.x>1e6||repeat.y>1e6||repeat.x<1e-6||repeat.y<1e-6)throw Error('FBX UV transform needs finite values and positive repeat between 1e-6 and 1e6.');
+  if(texture.wrapS!==texture.wrapT||![1000,1001].includes(texture.wrapS))throw Error('FBX requires matching repeat or clamp wrap modes; mirrored/mixed wrap unsupported. Use GLB.');
+  const c=Math.cos(rotation),s=Math.sin(rotation),tx=-repeat.x*(c*center.x+s*center.y)+center.x+offset.x,ty=-repeat.y*(-s*center.x+c*center.y)+center.y+offset.y;
+  // Solve A * (uv-placement) = A * uv + t for placement.
+  const x=-tx/repeat.x,y=-ty/repeat.y;
+  return {translation:[c*x-s*y,s*x+c*y,0],rotation:[0,0,-rotation],scale:[repeat.x,repeat.y,1],wrap:texture.wrapS===1001?1:0};
+}
+
+/** Only linear UV0, RGBA8 decoded scalar source is baked. */
 export function validateFbxScalarTexture(texture){
   if(texture.colorSpace!==''&&texture.colorSpace!=='srgb-linear')throw Error('FBX packed maps require a linear or unassigned color space.');
   const {image}=texture;
   if(!Number.isInteger(image?.width)||!Number.isInteger(image?.height)||image.width<=0||image.height<=0||image.width*image.height>4194304)
     throw Error('FBX packed maps require decoded images up to 4 megapixels.');
   if(image.data&&(!(image.data instanceof Uint8Array||image.data instanceof Uint8ClampedArray)||image.data.length!==image.width*image.height*4))throw Error('FBX packed maps require RGBA8 textures.');
-  if(texture.channel||texture.rotation||texture.offset.x||texture.offset.y||texture.repeat.x!==1||texture.repeat.y!==1)throw Error('FBX needs untransformed UV0 textures. Use GLB.');
+  fbxTextureTransform(texture);
 }
 
 /** Three and glTF use G=roughness and B=metalness. FBX's scalar texture

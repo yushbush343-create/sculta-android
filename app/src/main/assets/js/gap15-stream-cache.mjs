@@ -7,6 +7,16 @@ const hash=/^[0-9a-f]{64}$/;
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
 const keys=(o,required)=>plain(o)&&Object.keys(o).length===required.length&&required.every(k=>Object.hasOwn(o,k));
 const fail=m=>{throw Error(m);};
+const CACHE_EXTENSIONS=new Set(['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_ior','KHR_materials_specular','KHR_materials_transmission','KHR_materials_volume','KHR_materials_sheen','KHR_materials_emissive_strength','KHR_materials_iridescence','KHR_materials_anisotropy','KHR_materials_dispersion']);
+function validateStaticCacheJson(bytes,source,report){
+ const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),doc=JSON.parse(decoder.decode(bytes.subarray(20,20+d.getUint32(12,true))));
+ if(doc.animations?.length||doc.skins?.length||doc.cameras?.length||doc.meshes?.some(m=>m.weights?.length||m.primitives.some(p=>p.targets?.length||[0,1,2,3].includes(p.mode))))fail('Cache frame must be a static polygon mesh sample.');
+ const stack=[doc];
+ while(stack.length){const value=stack.pop();if(value&&typeof value==='object'){if(value.extensions&&Object.keys(value.extensions).some(k=>!CACHE_EXTENSIONS.has(k)))fail('Cache frame unsupported glTF extension.');for(const v of Object.values(value))if(v&&typeof v==='object')stack.push(v);}}
+ if((doc.extensionsUsed??[]).some(k=>!CACHE_EXTENSIONS.has(k)))fail('Cache frame unsupported glTF extension.');
+ for(const [i,node] of (doc.nodes??[]).entries())if(node.mesh!==undefined){const r=report.metadata.nodes[i]?.sourceReference;if(!r||r.format!=='abc'||r.sourceName!==source.name||r.sha256!==source.sha256)fail('Cache frame source provenance mismatch.');}
+}
+
 async function slice(source,start,end){const b=await source.slice(start,end).arrayBuffer();if(b.byteLength!==end-start)fail('Cache slice length mismatch.');return b;}
 export async function streamCacheSha(bytes){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');}
 
@@ -25,7 +35,7 @@ export async function openStreamCache(source){
  let offset=0;
  for(let i=0;i<m.frames.length;i++){
    const f=m.frames[i];
-   if(!keys(f,['frame','offset','length','sha256'])||f.frame!==m.startFrame+i||f.offset!==offset||!valid(f.length,20,STREAM_LIMITS.maxFrameBytes)||typeof f.sha256!=='string'||!hash.test(f.sha256))fail('Invalid cache frame index or budget.');
+   if(!keys(f,['frame','offset','length','sha256'])||f.frame!==m.startFrame+i||!valid(f.frame,-1000000,1000000)||f.offset!==offset||!valid(f.length,20,STREAM_LIMITS.maxFrameBytes)||typeof f.sha256!=='string'||!hash.test(f.sha256))fail('Invalid cache frame index or budget.');
    offset+=f.length;
  }
  if(start+offset!==source.size)fail('Cache payload length mismatch.');
@@ -36,6 +46,7 @@ export async function openStreamCache(source){
    if(await streamCacheSha(bytes)!==f.sha256)fail('Cache frame digest mismatch.');
    const report=inspectGlb(bytes,{maxBytes:STREAM_LIMITS.maxFrameBytes,maxNodes:STREAM_LIMITS.maxNodes,maxVertices:STREAM_LIMITS.maxVertices,maxTriangles:STREAM_LIMITS.maxTriangles,maxDecodedBytes:STREAM_LIMITS.maxDecodedBytes,maxTexturePixels:STREAM_LIMITS.maxTexturePixels});
    if(report.animations||report.skins||!report.meshes||!report.triangles)fail('Cache frame must be a static mesh sample.');
+   validateStaticCacheJson(bytes,manifest.source,report);
    return {index,bytes,report};
  }});
 }

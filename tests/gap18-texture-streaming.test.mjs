@@ -106,3 +106,47 @@ test('promoting a compressed source restores a larger independent mip chain',asy
  await cache.schedule(root,null,{maxDimension:64,compression:true});
  assert.equal(cache.stats().bytes,2744);assert.deepEqual(calls,[128,256]);
 });
+
+test('context/pause suspension prevents late texture publish and permits authored reupload',async()=>{
+ const map=texture(),mat=new T.MeshStandardMaterial({map}),{root}=scene([mat]);
+ let finish,produced;
+ const cache=new preview.PreviewTextureCache(T,{resize:(t,w,h)=>new Promise(resolve=>finish=()=>{produced={width:w,height:h,close(){this.closed=true;}};resolve(produced);})});
+ const pending=cache.schedule(root,null,{maxDimension:256});await new Promise(r=>setImmediate(r));
+ cache.suspend('context');await cache.schedule(root,null,{maxDimension:128});
+ finish();await pending;assert.equal(cache.stats().entries,0);assert.ok(produced.closed);
+ cache.resume('context');cache.suspend('pause');
+ await cache.schedule(root,null,{maxDimension:128});assert.equal(cache.stats().active,0);
+ cache.resume('pause');const next=cache.schedule(root,null,{maxDimension:128});await new Promise(r=>setImmediate(r));finish();await next;
+ assert.equal(cache.stats().entries,1);cache.render(root,null,()=>assert.notEqual(mat.map,map));
+ cache.dispose();assert.ok(produced.closed);assert.equal(cache.stats().bytes,0);assert.equal(mat.map,map);
+});
+
+test('allocation spill is bounded during promotion, and unchanged maps do not resize again',async()=>{
+ const maps=Array.from({length:5},()=>texture());const {root}=scene(maps.map(map=>new T.MeshStandardMaterial({map})));
+ const maximum=bytes(256,256)*3;let resized=0,peak=0;
+ const cache=new preview.PreviewTextureCache(T,{maxBytes:maximum,resize:async(t,w,h)=>{resized++;peak=Math.max(peak,cache.stats().bytes+bytes(w,h));const result=await bitmap(t,w,h);return result;}});
+ for(let i=0;i<10;i++)await cache.schedule(root,null,{maxDimension:256});
+ const before=resized,stats=cache.stats();assert.equal(stats.entries,5);
+ for(let i=0;i<8;i++)await cache.schedule(root,null,{maxDimension:256});
+ assert.equal(resized,before);assert.ok(peak<=maximum);
+ for(let i=0;i<8;i++)await cache.schedule(root,null,{maxDimension:128});
+ root.children.slice(2).forEach(o=>o.removeFromParent());
+ for(let i=0;i<8;i++)await cache.schedule(root,null,{maxDimension:256});
+ assert.equal(cache.stats().entries,2);assert.ok(peak<=maximum);cache.dispose();
+});
+
+test('aliases on sprites and custom non-editor renderer inputs keep source GPU allocation full',async()=>{
+ const map=texture(),mat=new T.MeshStandardMaterial({map}),{root}=scene([mat]);
+ const sprite=new T.Sprite(new T.SpriteMaterial({map}));root.add(sprite);
+ const cache=new preview.PreviewTextureCache(T,{resize:bitmap});await cache.schedule(root,null,{maxDimension:128});
+ assert.equal(cache.stats().entries,0);
+});
+
+test('an encoder staging request larger than the budget degrades to uncompressed instead of waiting forever',async()=>{
+ const map=texture(),mat=new T.MeshStandardMaterial({map}),{root}=scene([mat]);
+ const cache=new preview.PreviewTextureCache(T,{maxBytes:bytes(128,128),resize:bitmap,compress:async()=>{throw Error('budget should reject before encode');}});
+ await cache.schedule(root,null,{maxDimension:128,compression:true});
+ await cache.schedule(root,null,{maxDimension:128,compression:true});
+ assert.equal(cache.stats().entries,1);assert.equal(cache.stats().compressed,0);assert.equal(cache.stats().bytes,bytes(128,128));
+ assert.ok(cache.stats().peakBytes<=cache.maxBytes);
+});

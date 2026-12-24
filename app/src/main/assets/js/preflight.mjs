@@ -3,7 +3,7 @@ import {isFabric,followsRig} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
 import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
-import {fbxUvSets,fbxMaterialWarnings,fbxMaterialScalars,validateFbxScalarTexture} from './fbx-material-uv.mjs';
+import {fbxUvSets,fbxMaterialWarnings,fbxMaterialScalars,validateFbxScalarTexture,fbxTextureTransform} from './fbx-material-uv.mjs';
 
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
@@ -102,8 +102,7 @@ export function preflight(view,format,selected="",faceBones=false) {
           continue;
         }
         if(binary&&['metalnessMap','roughnessMap'].includes(slot))try{validateFbxScalarTexture(tex);}catch(e){error(e.message);}
-        if(binary&&(tex.channel||tex.rotation||tex.offset.x||tex.offset.y||tex.repeat.x!==1||tex.repeat.y!==1))
-          error('FBX needs untransformed UV0 textures. Use GLB.');
+        if(binary)try{fbxTextureTransform(tex);}catch(e){error(e.message);}
         if(!tex.image?.width||!tex.image?.height) error(slot+' image unavailable.');
         if(!g.attributes[tex.channel?'uv'+tex.channel:'uv']) error(slot+' needs a UV map. Unwrap first.');
       }
@@ -112,6 +111,7 @@ export function preflight(view,format,selected="",faceBones=false) {
     targets+=morph.length;
     if(morph.length!==(g.morphAttributes.position?.length||0)||!finite(morph)||
       g.morphAttributes.position?.some(a=>a.count!==p.count||a.itemSize!==3||!finite(a.array))) error('Shape target mismatch.');
+    if(binary&&g.morphAttributes.normal?.length&&(!normal||g.morphAttributes.normal.length!==morph.length||g.morphAttributes.normal.some(a=>!a||a.count!==p.count||a.itemSize!==3||!finite(a.array))))error('Shape normal target mismatch.');
     if(m.isSkinnedMesh) {
       const skeleton=m.skeleton, joints=skeleton?.bones||[],set=new Set(joints);
       for(const joint of joints) bones.add(joint);
@@ -153,7 +153,7 @@ export function preflight(view,format,selected="",faceBones=false) {
     if(bones.size||targets||animations.length) errors.push('Static FBX cannot retain rigs, shapes or animation. Choose GLB.');
     warnings.push('ASCII FBX · flat normals, first material, no texture images. Units are centimeters.');
   } else if(binary){
-    if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'FBX exports position blend shapes. Roblox ignores them.');
+    if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'FBX exports position blend shapes and authored normal deltas when present. Roblox support and external normal-delta interpretation vary.');
     if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
     warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal, emissive, and baked roughness/metallic images are embedded. FBX material interpretation varies by importer.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');

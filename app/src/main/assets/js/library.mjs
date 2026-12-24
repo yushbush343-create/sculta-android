@@ -94,6 +94,21 @@ export async function saveSelectedAsset(view,kind,details,{guard=()=>{},signal}=
   }finally{geometry.dispose();mesh.material.dispose();}
 }
 
+// Read-only bridge used by scene dependency management. The existing asset
+// library still owns names, attribution and thumbnail metadata.
+export async function listLibraryMeshSources(){
+ const rows=await transaction('readonly',catalogue=>catalogue.getAll());
+ return rows.filter(row=>row.kind==='mesh').map(row=>({name:row.name,category:row.category,credit:row.credit,size:row.size}));
+}
+export async function readLibraryMeshSource(name){
+ const db=await open(),{entry,data}=await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['catalogue','models'],'readonly'),metadata=tx.objectStore('catalogue').get(name),bytes=tx.objectStore('models').get(name);
+  tx.oncomplete=()=>resolve({entry:metadata.result,data:bytes.result});tx.onabort=()=>reject(tx.error??Error('Library source read aborted.'));
+ });
+ if(!entry||entry.kind!=='mesh')throw Error('Local library mesh source is missing.');
+ if(!data)throw Error('Local library mesh bytes are missing.');
+ return {metadata:entry,bytes:new Uint8Array(data)};
+}
 export function bindLibrary(view,busy,checkpoint,refresh){
   let entries=[],pending=false;
   const list=el('list'),status=text=>el('status').textContent=text;

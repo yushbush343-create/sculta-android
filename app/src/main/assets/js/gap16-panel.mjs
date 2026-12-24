@@ -1,4 +1,5 @@
 import {SceneGraph,sceneGraphFromObjects,ensureSceneMetadata,sceneMetadataFor,updateSceneMetadata,validateSceneManagement,validateLinkedAsset} from './gap16-scene.mjs';
+import {listLibraryMeshSources,readLibraryMeshSource} from './library.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
 import {collectSceneItems} from './scene-tree.mjs';
 import {stamp} from './history.mjs';
@@ -6,10 +7,11 @@ import {openVersionStore,diffBundle,openSourceStore,scriptSourceNames,sha256,lin
 import {validateImport} from './gap15-interchange.mjs';
 import {unpackProject} from './project-core.mjs';
 import {base64ToBytes} from './core.mjs';
-import {createSyncSession,hostLocalSync,connectLocalSync} from './gap16-sync.mjs';
+import {createSyncSession,hostLocalSync,connectLocalSync,SyncClient} from './gap16-sync.mjs';
 import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
 import {connectDevSync} from './gap16-http-sync.mjs';
-import {inspectExternalProject,extractExternalMesh,planExternalLink,applyExternalLink,openExternalSourceStore,externalProjectStatus,externalPinsInProject,gatherExternalPins,preparePortablePins} from './gap16-linked-project.mjs';
+import {openOfflineQueueStore} from './gap16-offline-store.mjs';
+import {inspectExternalProject,extractExternalMesh,planExternalLink,applyExternalLink,openExternalSourceStore,externalProjectStatus,externalPinsInProject,gatherExternalPins,preparePortablePins,extractExternalHierarchy,planExternalHierarchyLink,applyExternalHierarchyLink,disposeExternalHierarchyPlan} from './gap16-linked-project.mjs';
 
 const reachable=(view,o)=>Boolean(o&&view.modelRoot?.getObjectById(o.id)===o);
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -239,10 +241,10 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    externalCandidate=null;externalSelect.replaceChildren();
    const record=await inspectExternalProject(bytes,{bundle});
    if(record.projectId===projectId())throw Error('Cannot link this project to itself.');
-   externalCandidate=record;externalSelect.replaceChildren(...record.candidates.map(row=>new Option(row.label,row.id)));
+   externalCandidate=record;externalSelect.replaceChildren(...record.candidates.map(row=>new Option(row.label,row.id)),...(record.groups??[]).map(row=>new Option('Group: '+row.label+' · '+row.meshIds.length+' meshes','group:'+row.id)));
    const link=sceneMetadataFor(view()?.selectedObject)?.linkedProject;
    if(link?.projectId===record.projectId&&record.candidates.some(row=>row.id===link.objectId))externalSelect.value=link.objectId;
-   externalStatus.textContent='External '+record.label+' · '+record.candidates.length+' compatible source mesh(es). Review before linking.';
+   externalStatus.textContent='External '+record.label+' · '+record.candidates.length+' compatible source mesh(es) · '+(record.groups?.length??0)+' groups. Review before linking.';
  }
  async function onExternalProjectImport(name,bytes){
    if(!/\.(scultaproject|scultabundle)$/i.test(name))throw Error('Select a .scultaproject or .scultabundle source.');
@@ -254,7 +256,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    try{chooseExternalProject();}catch(error){notify(error.message,true);}
  })),bar(externalSelect),bar(button('gap16-external-link','Link / refresh positions',()=>work(async()=>{
    const target=selectedExternalTarget(),v=view(),record=externalCandidate,id=externalSelect.value;
-   if(!record||!id)throw Error('Choose an external saved mesh first.');
+   if(!record||!id||id.startsWith('group:'))throw Error('Choose an external saved mesh, or use the group link button.');
    const existing=sceneMetadataFor(target)?.linkedProject;
    const expected={version:1,projectId:record.projectId,objectId:id,sha256:record.sha256,byteLength:record.byteLength,label:record.label,geometryHash:'0'.repeat(64)};
    if(!globalThis.confirm('Apply external source mesh positions? Local object transform and material will remain unchanged, position edits may be replaced. Undo is available.'))return;
@@ -292,6 +294,45 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    await (await externalStore()).remove(reference.sha256);externalStatus.textContent='Cached source removed. Pinned baked geometry remains editable; exact source can be reimported.';
  }))),externalStatus);
  panel.append(external);
+ // Existing group keeps its local hierarchy and per-object overrides. All
+ // matching static descendants receive new source positions in one history entry.
+ external.insertBefore(bar(button('gap16-external-group','Link / refresh matching group',()=>work(async()=>{
+   validateReady(view());const v=view(),target=v.selectedObject,record=externalCandidate,option=externalSelect.value;
+   if(!target||target.isMesh||!option.startsWith('group:')||!record)throw Error('Select a local hierarchy group and an external group.');
+   const id=option.slice(6),candidate=record.groups.find(row=>row.id===id);
+   if(!candidate)throw Error('Choose a compatible external group.');
+   if(!globalThis.confirm('Refresh '+candidate.meshIds.length+' matched static mesh positions? Local group hierarchy, object transforms and material remain unchanged. Undo restores all together.'))return;
+   const resource=await extractExternalHierarchy(record,id);let plan,installed=false;
+   try{
+     if(v!==view()||target!==v.selectedObject)throw Error('Scene selection changed before linking.');
+     plan=await planExternalHierarchyLink(v,target,resource.group,resource.meshes,record,{currentProjectId:projectId()});
+     await (await externalStore()).put(record);
+     if(v!==view()||target!==v.selectedObject)throw Error('Scene selection changed before linking.');
+     const count=applyExternalHierarchyLink(v,target,plan);installed=true;checkpoint();refresh();
+     externalStatus.textContent='External group linked · '+count+' meshes. Local hierarchy and overrides kept; Undo available.';
+   }finally{resource.dispose();if(!installed&&plan)disposeExternalHierarchyPlan(plan);}
+ }))),externalStatus);
+ // Link exact library bytes through the same content-verified mesh asset store
+ // already used for portable CAD dependencies. Library origin/credit remains in GLB extras.
+ const librarySource=control('select',{id:'gap16-library-source'});librarySource.setAttribute('aria-label','Local library mesh source');
+ panel.append(bar(librarySource,button('gap16-library-refresh','Find library meshes',()=>work(async()=>{
+   const entries=await listLibraryMeshSources();
+   librarySource.replaceChildren(...entries.map(row=>new Option(row.name+(row.credit?' · '+row.credit:''),row.name)));
+   sourceStatus.textContent=entries.length+' reusable library mesh source(s).';
+ }))),bar(button('gap16-library-link','Pin selected library source',()=>work(async()=>{
+   const name=librarySource.value;if(!name||!selected.size)throw Error('Choose a library source and scene objects first.');
+   const v=view(),original=v.modelRoot,ids=[...selected],source=await readLibraryMeshSource(name),hash=await sha256(source.bytes);
+   validateImport(source.bytes,'library.glb');
+   const label='library-'+hash+'.glb';
+   if(original!==view()?.modelRoot)throw Error('Scene changed before linking library resource.');
+   const store=await sources(),installed=await store.install([{sha256:hash,labels:[label],bytes:source.bytes}],async(name,bytes)=>validateSources([{name,bytes}]));
+   try{
+     if(original!==view()?.modelRoot)throw Error('Scene changed before linking library resource.');
+     if(applyManagedSceneEdit(view(),ids.map(id=>({id,changes:{linkedAsset:{label,sha256:hash,byteLength:source.bytes.length}}}))))checkpoint();
+   }catch(error){await store.rollback(installed);throw error;}
+   await activateSources(installed);await listSources();refresh();
+   sourceStatus.textContent='Exact library source pinned by SHA-256; existing scene geometry and material overrides kept.';
+ }))));
  const heading=document.createElement('h3');heading.textContent='Project version history';panel.append(heading);
  const description=control('input',{id:'gap16-description',placeholder:'Version note',maxLength:120});description.setAttribute('aria-label','Version note');
  const versions=control('select',{id:'gap16-versions'});versions.setAttribute('aria-label','Stored project versions');
@@ -311,17 +352,21 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    running=true;
    try{await fn();}catch(error){notify(error.message,true);historyStatus.textContent=error.message;}finally{running=false;}
  };
- panel.append(bar(description,button('gap16-version-save','Save version',()=>work(async()=>{
+ async function saveVersion(note,{guard=()=>{},signal}={}){
+   guard();
    if(!view()?.modelRoot)throw Error('Build or open a scene first.');
    const original=view().modelRoot;
    if(view()?.sculptStroke||view()?.paint?.drawing||view()?.weights?.drawing)throw Error('Finish the active stroke before saving a version.');
    const store=await getStore(),bytes=await snapshot(),p=unpackProject(bytes).project,pid=projectId()??p.id;
+   guard();
    if(original!==view()?.modelRoot)throw Error('Scene changed during version save.');
    const prior=(await store.list(pid)).at(-1)?.id??null;
    const assets=await gatherSources(bytes),pins=await gatherPinnedSources(bytes);
-   const saved=await store.save(bytes,{assets,pins,projectId:pid,description:description.value.trim()||'Saved version',expectedHead:prior,previousVersion:prior,stillCurrent:()=>original===view()?.modelRoot});
-   await list();versions.value=saved.id;notify('Local project version saved.');
- }))));
+   guard();
+   const saved=await store.save(bytes,{assets,pins,projectId:pid,description:note,expectedHead:prior,previousVersion:prior,signal,stillCurrent:()=>{guard();return !signal?.aborted&&original===view()?.modelRoot;}});
+   await list();versions.value=saved.id;notify('Local project version saved.');return saved;
+ }
+ panel.append(bar(description,button('gap16-version-save','Save version',()=>work(()=>saveVersion(description.value.trim()||'Saved version')))));
  panel.append(bar(versions,button('gap16-version-refresh','Refresh',()=>work(list))),bar(
   button('gap16-version-diff','Compare previous',()=>work(async()=>{
     const entry=knownVersions.find(v=>v.id===versions.value),store=await getStore();
@@ -329,7 +374,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
     const previous=knownVersions.filter(v=>v.projectId===entry.projectId&&v.id!==entry.id&&v.time<=entry.time).at(-1);
     if(!previous)throw Error('No previous retained version for this project.');
     const comparison=diffBundle(await store.read(previous.id),await store.read(entry.id));
-    historyStatus.textContent=(comparison.projectChanged?'Project bytes changed':'Project bytes unchanged')+' · '+comparison.addedAssets.length+' resource hashes added · '+comparison.removedAssets.length+' removed · '+comparison.addedPins.length+' external source pins added · '+comparison.removedPins.length+' removed';
+    historyStatus.textContent=(comparison.projectChanged?'Project bytes changed':'Project bytes unchanged')+' · '+comparison.addedAssets.length+' resource hashes added · '+comparison.removedAssets.length+' removed · '+(comparison.addedPins?.length??0)+' external source pins added · '+(comparison.removedPins?.length??0)+' removed';
   })),
   button('gap16-version-restore','Restore version',()=>work(async()=>{
     if(!versions.value)throw Error('Select a saved version.');
@@ -531,13 +576,17 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  if(globalThis.location?.protocol==='http:'&&globalThis.location?.hostname==='127.0.0.1'&&new URLSearchParams(globalThis.location.search).get('devSync')==='1'){
    const dev=document.createElement('details');dev.id='gap16-dev-sync';
    const title=document.createElement('summary');title.textContent='Localhost development project sync';title.style.minHeight='44px';dev.append(title);
-   const hint=document.createElement('p');hint.textContent='Optional dev server only. Project bundles transfer to this computer’s loopback RAM session. No external account, internet server, automatic upload or background transfer. Stopping the server deletes its copies.';dev.append(hint);
+   const hint=document.createElement('p');hint.textContent='Optional localhost reference server. Project bundles transfer to this computer only. In-memory sessions are cleared when stopped; the optional private journal allows owner-authorized crash recovery. No internet account, public deployment or automatic upload.';dev.append(hint);
    const devStatus=document.createElement('output');devStatus.id='gap16-dev-status';devStatus.setAttribute('role','status');
    const admin=control('input',{id:'gap16-dev-admin',type:'password',placeholder:'Host administrator capability',maxLength:128});admin.setAttribute('aria-label','Host administrator capability');
    const invitation=control('textarea',{id:'gap16-dev-invitation',rows:3,maxLength:1000,placeholder:'Project session invitation'});invitation.setAttribute('aria-label','Development project invitation');invitation.style.width='100%';
    const devRole=control('select',{id:'gap16-dev-role'});devRole.append(new Option('Editor','editor'),new Option('Read only','viewer'));devRole.setAttribute('aria-label','Development invitation permission');
    const bundles=control('select',{id:'gap16-dev-versions'});bundles.setAttribute('aria-label','Published project bundles');
-   let devConnection=null,devIdentity=null,devToken=null,devPermission='viewer',devTransfer=null,devPausedUpload=null;
+   let devConnection=null,devIdentity=null,devToken=null,devPermission='viewer',devTransfer=null,devPausedUpload=null,devClient=null,devQueueStorePromise=null;
+   const devQueueStore=()=>devQueueStorePromise??=(openOfflineQueueStore().catch(error=>{devQueueStorePromise=null;throw error;}));
+   function queueIdentity(){assertDev();return {projectId:devIdentity,sessionId:devConnection.sessionId};}
+   async function queueRestore(remote){const stored=await (await devQueueStore()).get(queueIdentity());devClient=stored?new SyncClient(stored.base,stored.queue):new SyncClient(remote);return stored?.queue.length??0;}
+   async function persistDevQueue(){const store=await devQueueStore(),identity=queueIdentity(),queue=devClient.exportQueue();if(queue.length)await store.put({...identity,base:devClient.exportBase(),queue});else await store.remove(identity);}
    const devWork=fn=>work(async()=>{try{await fn();}catch(error){devStatus.textContent=error.message;throw error;}});
    function assertDev(){if(!devConnection)throw Error('Connect localhost project sync first.');}
    function checkDevProject(){assertDev();if(projectId()!==devIdentity)throw Error('Open the connected project before uploading.');}
@@ -552,7 +601,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      if(original!==view()?.modelRoot)throw Error('Scene changed during host setup.');
      const nodes=syncNodes();
      const result=await connectDevSync(location.origin).host(admin.value,pid,nodes);
-     admin.value='';devIdentity=pid;devPermission='owner';devConnection=connectDevSync(location.origin,result);
+     admin.value='';devIdentity=pid;devPermission='owner';devConnection=connectDevSync(location.origin,result);await queueRestore(await devConnection.snapshot());
      devStatus.textContent='Localhost project hosted. Explicitly upload a bundle to share a snapshot.';
    }))),bar(devRole,button('gap16-dev-invite','Create invitation',()=>devWork(async()=>{
      assertDev();if(devPermission!=='owner')throw Error('Only the host can invite.');
@@ -563,21 +612,26 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
        invitation.value=JSON.stringify({version:1,sessionId:devConnection.sessionId,token:devToken,projectId:devIdentity,role:requestedRole});
      }finally{invitation.readOnly=false;}
      devStatus.textContent='Invitation ready for another trusted local development client.';
+   })),button('gap16-dev-owner-resume','Show owner reconnect code',()=>devWork(async()=>{
+     assertDev();if(devPermission!=='owner')throw Error('Only the owner can view the owner reconnect code.');
+     if(!globalThis.confirm('Show this private owner capability for your own later localhost reconnection? Do not share it.'))return;
+     invitation.value=JSON.stringify({version:1,sessionId:devConnection.sessionId,token:devConnection.token,projectId:devIdentity,role:'owner'});
+     devStatus.textContent='Private owner reconnect code ready. Keep it private.';
    })),button('gap16-dev-revoke','Revoke invitation',()=>devWork(async()=>{
      assertDev();if(devPermission!=='owner'||!devToken)throw Error('No active invitation.');
      await devConnection.revoke(devToken);devToken=null;invitation.value='';devStatus.textContent='Invitation revoked.';
    }))),invitation,bar(button('gap16-dev-join','Connect',()=>devWork(async()=>{
      if(devConnection)throw Error('Disconnect current development session first.');
      let parsed;try{parsed=JSON.parse(invitation.value);}catch{throw Error('Invalid localhost invitation. Paste the complete invitation from the host.');}
-     if(parsed?.version!==1||!['viewer','editor'].includes(parsed.role)||typeof parsed.sessionId!=='string'||typeof parsed.token!=='string')
+     if(parsed?.version!==1||!['viewer','editor','owner'].includes(parsed.role)||typeof parsed.sessionId!=='string'||typeof parsed.token!=='string')
        throw Error('Invalid localhost invitation.');
      const candidate=connectDevSync(location.origin,parsed),remote=await candidate.snapshot();
-     if(remote.projectId!==parsed.projectId)throw Error('Project invitation identity mismatch.');
-     devConnection=candidate;devIdentity=remote.projectId;devPermission=parsed.role;await listDev();
+     if(remote.projectId!==parsed.projectId||remote.role!==parsed.role)throw Error('Project invitation identity or permission mismatch.');
+     devConnection=candidate;devIdentity=remote.projectId;devPermission=remote.role;await queueRestore(remote);await listDev();
    })),button('gap16-dev-disconnect','Disconnect',()=>{
      if(running||devTransfer)return notify('Pause or finish the transfer first.',true);
      if(devPausedUpload&&!globalThis.confirm('Disconnect and discard captured upload? The server’s partial upload expires after 30 minutes.'))return;
-     devConnection=null;devIdentity=null;devPermission='viewer';devToken=null;devPausedUpload=null;invitation.value='';bundles.replaceChildren();devStatus.textContent='Disconnected. Local project preserved.';
+     devConnection=null;devIdentity=null;devPermission='viewer';devToken=null;devPausedUpload=null;devClient=null;invitation.value='';bundles.replaceChildren();devStatus.textContent='Disconnected. Local project preserved.';
    })));
    dev.append(bar(button('gap16-dev-upload','Upload / resume project',()=>devWork(async()=>{
      checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot upload.');
@@ -611,6 +665,44 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
        devStatus.textContent='Verified localhost project restored. Local edits may continue.';
      }finally{devTransfer=null;}
    }))),devStatus);
+   // Opt-in metadata queue uses actual viewport edits, retains original
+   // revisions on reconnect, and saves before attempting remote transmission.
+   dev.append(bar(button('gap16-dev-queue','Queue local metadata edits',()=>devWork(async()=>{
+     checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot queue edits.');
+     const changes=diffManagedMetadata(devClient.localSnapshot.nodes,syncNodes());
+     if(!changes.length){devStatus.textContent='No pending local metadata edits.';return;}
+     if(changes.length>128)throw Error('Queue up to 128 edited objects at a time.');
+     const previous={base:devClient.exportBase(),queue:devClient.exportQueue()};
+     devClient.enqueue(changes);
+     try{await persistDevQueue();}catch(error){devClient=new SyncClient(previous.base,previous.queue);throw error;}
+     devStatus.textContent=devClient.exportQueue().length+' offline metadata operation(s) saved locally. No data sent yet.';
+   })),button('gap16-dev-flush','Send queued metadata',()=>devWork(async()=>{
+     checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot send edits.');
+     const before=devClient.exportQueue().length;
+     if(!before){devStatus.textContent='No queued metadata edits.';return;}
+     if(!globalThis.confirm('Send '+before+' queued metadata operation(s) to this localhost project?'))return;
+     // Persist the remaining queue before reporting. A crash before this save
+     // resends exactly the same operation IDs. Server idempotency preserves revision ordering.
+     const result=await devClient.flushAsync(async op=>{
+       const ack=await devConnection.apply(op);return ack;
+     });
+     await persistDevQueue();
+     devStatus.textContent=result.remaining?(result.remaining+' offline operation(s) retained · '+result.error):'Queued metadata synchronized ('+result.accepted.length+' accepted).';
+   }))),bar(button('gap16-dev-pull-meta','Pull metadata',()=>devWork(async()=>{
+     checkDevProject();
+     if(devClient.exportQueue().length)throw Error('Send or discard queued edits before pulling metadata.');
+     const local=syncNodes(),remote=await devConnection.snapshot(),changes=diffManagedMetadata(local,remote.nodes);
+     if(!changes.length){devClient.reconcile(remote);devStatus.textContent='Local metadata already synchronized.';return;}
+     if(!globalThis.confirm('Apply '+changes.length+' remote metadata edits to this local project? Undo is available.'))return;
+     if(JSON.stringify(syncNodes())!==JSON.stringify(local))throw Error('Local metadata changed while pulling.');
+     applyManagedSceneEdit(view(),changes);checkpoint();devClient.reconcile(remote);refresh();
+     devStatus.textContent='Remote scene metadata pulled; Undo available.';
+   })),button('gap16-dev-discard-meta','Discard queued metadata',()=>devWork(async()=>{
+     assertDev();if(!globalThis.confirm('Discard unsent metadata queue? Current local scene remains unchanged.'))return;
+     const remote=await devConnection.snapshot();
+     await (await devQueueStore()).remove(queueIdentity());devClient=new SyncClient(remote);
+     devStatus.textContent='Offline metadata queue discarded; local scene kept.';
+   }))));
    panel.append(dev);
  }
 
@@ -641,5 +733,8 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  search.oninput=filter.onchange=()=>{offset=0;refresh();};
  panel.ontoggle=()=>{if(panel.open){refresh();work(async()=>{await list();await listSources();});}};
  const observer=new MutationObserver(refresh);observer.observe(host,{childList:true,subtree:true});
- return {refresh,onBundleImport,onExternalProjectImport,dispose(){observer.disconnect();disconnect();panel.remove();storePromise?.then(store=>store.close()).catch(()=>{});sourcePromise?.then(store=>store.close()).catch(()=>{});externalStorePromise?.then(store=>store.close()).catch(()=>{});}};
+ return {refresh,onBundleImport,onExternalProjectImport,async saveAddonVersion(note,guard,signal){
+  if(running||busy())throw Error('Wait for the active project operation.');
+  running=true;try{return await saveVersion(note,{guard,signal});}finally{running=false;}
+ },dispose(){observer.disconnect();disconnect();panel.remove();storePromise?.then(store=>store.close()).catch(()=>{});sourcePromise?.then(store=>store.close()).catch(()=>{});externalStorePromise?.then(store=>store.close()).catch(()=>{});}};
 }

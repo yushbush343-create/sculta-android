@@ -92,11 +92,17 @@ export async function prepareSharedMesh(view,mesh,input,hash){
  preparedFrom.set(next,{g,position,before,topology});
  return next;
 }
-export function installSharedMesh(view,mesh,next,original,extra={}){
+export function validatePreparedSharedMesh(view,mesh,next,original){
  const checked=preparedFrom.get(next);
  if(!checked||checked.g!==original||assertEditable(view,mesh)!==original||original.attributes.position!==checked.position||checked.before.some((v,i)=>!Object.is(v,checked.position.array[i]))||!unchangedTopology(original,checked.topology))throw Error('Mesh changed before applying shared positions.');
- // The normal viewport's owned surface swap rebuilds topology/cache and records
- // one reversible edit, without touching source meshes or materials.
- view.swapSurfaces([{mesh,geometry:next,material:mesh.material,...extra}]);
- preparedFrom.delete(next);
+}
+export function installSharedMeshes(view,rows){
+ if(!Array.isArray(rows)||!rows.length||rows.length>32||new Set(rows.map(row=>row.mesh)).size!==rows.length)throw Error('Invalid shared mesh group.');
+ for(const row of rows)validatePreparedSharedMesh(view,row.mesh,row.next,row.original);
+ // Validate all first, then one reversible viewport surface swap.
+ view.swapSurfaces(rows.map(row=>({mesh:row.mesh,geometry:row.next,material:row.mesh.material,...row.extra})));
+ for(const row of rows)preparedFrom.delete(row.next);
+}
+export function installSharedMesh(view,mesh,next,original,extra={}){
+ installSharedMeshes(view,[{mesh,next,original,extra}]);
 }

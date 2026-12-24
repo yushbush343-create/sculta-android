@@ -32,7 +32,7 @@ def encode(size,raw):
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
  page=b.new_page(viewport={'width':390,'height':844},has_touch=True)
- errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+ errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('console',lambda m:print(m.text,flush=True) if 'Context' in m.text else None)
  page.goto(f'http://127.0.0.1:{server.server_port}/licenses/')
  page.expose_function('encodeSDK',encode)
  result=page.evaluate('''async()=>{
@@ -89,15 +89,78 @@ with sync_playwright() as p:
  check(gl.isTexture(view.renderer.properties.get(color).__webglTexture),'selection did not reupload full texture');
  view.previewTextures.render(view.modelRoot,null,()=>view.studio.render(),{evictSource:true});
  check(!view.renderer.properties.get(color).__webglTexture,'selection release did not evict original again');
- const after=await view.exportEditedGlb({project:true});check(before.length===after.length&&before.every((v,i)=>v===after[i]),'full authored GLB changed');
+ const after=await view.exportEditedGlb({project:true});
+ // Three processes binary PNG canvases as concurrent promises. Their GLB
+ // bufferViews are appended in completion order, so identical source
+ // images may be serialized in a different physical buffer order.
+ const exact=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+ function canonical(bytes){
+  const dv=new DataView(bytes.buffer),n=dv.getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(bytes.slice(20,20+n))),base=28+n;
+  const views=doc.bufferViews.map(view=>({meta:{...view,byteOffset:0},payload:[...bytes.slice(base+(view.byteOffset||0),base+(view.byteOffset||0)+view.byteLength)]}));
+  const imageIds=new Set(doc.images.map(i=>i.bufferView));
+  const repr=new Map();
+  // Image completion may interleave with geometry writing, but geometry
+  // relative order, accessor references, values and exact bytes must match.
+  for(const [i,image] of doc.images.entries())repr.set(image.bufferView,'image:'+i);
+  doc.images=doc.images.map(image=>({...image,bufferView:repr.get(image.bufferView)}));
+  const geometry=views.map((view,i)=>({view,i})).filter(e=>!imageIds.has(e.i));
+  geometry.forEach(({i},index)=>repr.set(i,'geometry:'+index));
+  for(const acc of doc.accessors??[]){
+   if(acc.bufferView!==undefined)acc.bufferView=repr.get(acc.bufferView);
+   if(acc.sparse)for(const key of ['indices','values'])acc.sparse[key].bufferView=repr.get(acc.sparse[key].bufferView);
+  }
+  doc.bufferViews=geometry.map(({view,i})=>({index:repr.get(i),...view}));
+  doc.imagePayloads=[...imageIds].map(index=>({name:repr.get(index),...views[index]})).sort((a,b)=>a.name.localeCompare(b.name));
+  return JSON.stringify(doc);
+ }
+ const exactBefore=exact(before,after);
+ check(exactBefore||canonical(before)===canonical(after),'authored semantic GLB changed beyond PNG packing order');
+ const sameSourceRepeat=await view.exportEditedGlb({project:true}),exactRepeat=exact(after,sameSourceRepeat);
+ check(exactRepeat||canonical(after)===canonical(sameSourceRepeat),'repeat source GLB changed beyond PNG packing order');
  const png=await view.exportPngBytes();check(png.length>100,'full PNG missing');check(gl.isTexture(view.renderer.properties.get(color).__webglTexture),'full capture did not reupload color');
  // Actual adaptive scheduling honors projected distance with the scene path's
  // configuration (not manual-only mip switching).
  view.previewTextures.clear();view.camera.position.set(0,0,80);view.camera.updateMatrixWorld(true);
  await view.previewTextures.schedule(view.modelRoot,null,{maxDimension:512,compression:true,camera:view.camera,viewportHeight:300});
  const distant=view.previewTextures.stats();check(distant.streamed>0,'no coarse projected mip scheduled');
+ // Actual context loss/rematerialization through the real renderer and event
+ // listeners. Neither stale compressed requests nor context loss should
+ // mutate authoritative geometry/textures or block subsequent preview draws.
+ const lost=gl.getExtension('WEBGL_lose_context');check(!!lost,'WebGL_lose_context unavailable');
+ const event=(type)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(type+' timeout')),10000);canvas.addEventListener(type,()=>{clearTimeout(timer);resolve();},{once:true});});
+ const loss=event('webglcontextlost');lost.loseContext();await loss;
+ check(view.previewTextures.stats().suspended&&view.previewTextures.stats().entries===0,'context loss did not suspend cache');
+ await view.previewTextures.schedule(view.modelRoot,null,{maxDimension:256,compression:true});
+ check(view.previewTextures.stats().entries===0,'context-lost cache accepted new work');
+ const restored=event('webglcontextrestored');await new Promise(resolve=>setTimeout(resolve,250));lost.restoreContext();await restored;
+ check(!view.previewTextures.stats().suspended,'context cache remained suspended');
+ view.studio.render();check(gl.isTexture(view.renderer.properties.get(color).__webglTexture),'context restore failed full map upload');
+ const rebuilt=await view.exportEditedGlb({project:true});const exactContext=exact(before,rebuilt);check(exactContext||canonical(before)===canonical(rebuilt),'context restore changed GLB beyond PNG packing order');
+ // Native pause/resume uses browser events analogous to Android host, not hardware.
+ window.dispatchEvent(new Event('sculta-native-pause'));
+ await view.previewTextures.schedule(view.modelRoot,null,{maxDimension:128});
+ check(view.previewTextures.stats().suspended&&view.previewTextures.stats().entries===0,'native pause failed');
+ window.dispatchEvent(new Event('sculta-native-resume'));
+ await view.previewTextures.schedule(view.modelRoot,null,{maxDimension:128});
+ check(view.previewTextures.stats().entries===1&&!view.previewTextures.stats().suspended,'native resume did not resume cache');
+ // Test real texture budget pressure with six 1024 maps and a small 256KiB
+ // derivative budget. The cache must serve every map, never starve later ones.
+ const {PreviewTextureCache}=await import('/js/gap18-preview-textures.mjs');view.previewTextures.clear();
+ const pressureRoot=new T.Group();view.modelRoot.add(pressureRoot);
+ const authored=[];
+ for(let i=0;i<6;i++){
+  const tex=mk(color.image,T.SRGBColorSpace);const m=new T.Mesh(new T.PlaneGeometry(.2,.2),new T.MeshStandardMaterial({map:tex}));
+  m.position.set((i%3)*.3-0.3,Math.floor(i/3)*.3,0);pressureRoot.add(m);authored.push(tex);
+ }
+ const budget=262144,pressure=new PreviewTextureCache(T,{maxBytes:budget});
+ for(let i=0;i<6;i++)await pressure.schedule(pressureRoot,null,{maxDimension:256});
+ const pressureStats=pressure.stats();check(pressureStats.entries===6&&pressureStats.bytes<=budget&&pressureStats.peakBytes<=budget,'budget pressure failed '+JSON.stringify(pressureStats));
+ const pressureHandles=[];pressure.render(pressureRoot,null,()=>{view.studio.render();for(let i=0;i<6;i++)pressureHandles.push(view.renderer.properties.get(pressureRoot.children[i].material.map).__webglTexture);},{evictSource:true});
+ check(pressureHandles.every(h=>h&&gl.isTexture(h)),'pressure derivatives missing on GPU');
+ pressure.dispose();check(pressureHandles.every(h=>!gl.isTexture(h)),'pressure derivative leaks');
+ check(pressureRoot.children.every((m,i)=>m.material.map===authored[i]),'pressure authored aliases changed');
  view.dispose();check(view.previewTextures.stats().bytes===0,'cache not released at dispose');node.remove();
- return {stats256,stats128,distant,elapsed,maxDelta,sourceGLB:before.length,png:png.length,fullPixels,compressedPixels};
+ return {stats256,stats128,distant,pressureStats,contextRecovered:true,exactBefore,exactContext,exactRepeat,elapsed,maxDelta,sourceGLB:before.length,png:png.length,fullPixels,compressedPixels};
  }''')
  assert not errors,errors
  assert requests.count((256,43704))==2,requests

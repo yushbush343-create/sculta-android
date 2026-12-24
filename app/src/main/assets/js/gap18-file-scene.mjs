@@ -76,8 +76,23 @@ export function staticSceneStamp(root){
  const objects=sceneChildren(root);return {root,objects:objects.map(o=>({o,g:o.geometry,m:o.material,stamp:meshStamp(o),attributes:Object.entries(o.geometry?.attributes??{}).map(([k,a])=>[k,a,a.version]),index:o.geometry?.index,indexVersion:o.geometry?.index?.version}))};
 }
 export function assertStaticSceneStamp(root,stamp){if(root!==stamp.root||root.children.length!==stamp.objects.length||stamp.objects.some((s,i)=>{const o=root.children[i],g=o.geometry;return o!==s.o||g!==s.g||o.material!==s.m||meshStamp(o)!==s.stamp||g?.index!==s.index||g?.index?.version!==s.indexVersion||Object.keys(g?.attributes??{}).length!==s.attributes.length||s.attributes.some(([k,a,v])=>g.attributes[k]!==a||a.version!==v);} ))throw Error('Scene changed during storage; archive operation discarded.');}
+function spatialBounds(T,objects){const box=new T.Box3();for(const o of objects){const p=o.geometry?.attributes?.position;if(!p||p.itemSize!==3)throw Error('Archive spatial bounds require real indexed mesh positions.');o.updateMatrix();const b=new T.Box3().setFromBufferAttribute(p).applyMatrix4(o.matrix);if(b.isEmpty()||!finite([...b.min.toArray(),...b.max.toArray()]))throw Error('Invalid spatial archive bounds.');box.union(b);}return [...box.min.toArray(),...box.max.toArray()];}
+async function spatialOrder(T,objects,pageMeshes,{signal,current}){
+ const records=[];for(let i=0;i<objects.length;i++){abort(signal);const o=objects[i],a=spatialBounds(T,[o]);records.push({o,i,center:a.slice(0,3).map((x,j)=>(x+a[j+3])/2)});if((i+1)%64===0){await new Promise(r=>setTimeout(r,0));current();}}
+ // Recursive longest-axis median partition with split points aligned to page
+ // capacities. Clusters of distant districts are not blended by row order.
+ function split(list){if(list.length<=pageMeshes)return list;
+   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(const r of list)for(let j=0;j<3;j++){min[j]=Math.min(min[j],r.center[j]);max[j]=Math.max(max[j],r.center[j]);}
+   let axis=0;for(let j=1;j<3;j++)if(max[j]-min[j]>max[axis]-min[axis])axis=j;
+   list.sort((a,b)=>a.center[axis]-b.center[axis]||a.i-b.i);
+   const at=Math.min(list.length-1,Math.max(pageMeshes,Math.floor(list.length/pageMeshes/2)*pageMeshes));
+   return split(list.slice(0,at)).concat(split(list.slice(at)));
+ }
+ return split(records).map(r=>r.o);
+}
+const validBounds=b=>Array.isArray(b)&&b.length===6&&finite(b)&&b.slice(0,3).every((v,i)=>v<=b[i+3]);
 const totalBytes=pages=>pages.reduce((n,p)=>n+p.bytes,0);
-function validManifest(m){if(!m||m.format!==FORMAT||typeof m.id!=='string'||!m.id||typeof m.label!=='string'||!Number.isSafeInteger(m.version)||m.version<1||!Array.isArray(m.pages)||!m.pages.length||m.pages.length>MAX_PAGES||m.pages.some(p=>typeof p.key!=='string'||!Number.isSafeInteger(p.bytes)||p.bytes<=0||p.bytes>MAX_PAGE||!Number.isSafeInteger(p.meshes)||p.meshes<1||p.meshes>512||!/^[a-f0-9]{64}$/.test(p.hash))||m.pages.reduce((n,p)=>n+p.meshes,0)>MAX_MESHES||totalBytes(m.pages)>MAX_ARCHIVE)throw Error('Invalid scene archive manifest.');return m;}
+function validManifest(m){if(!m||m.format!==FORMAT||typeof m.id!=='string'||!m.id||typeof m.label!=='string'||!Number.isSafeInteger(m.version)||m.version<1||!Array.isArray(m.pages)||!m.pages.length||m.pages.length>MAX_PAGES||m.pages.some(p=>typeof p.key!=='string'||!Number.isSafeInteger(p.bytes)||p.bytes<=0||p.bytes>MAX_PAGE||!Number.isSafeInteger(p.meshes)||p.meshes<1||p.meshes>512||!/^[a-f0-9]{64}$/.test(p.hash)||p.bounds!==undefined&&!validBounds(p.bounds))||m.pages.reduce((n,p)=>n+p.meshes,0)>MAX_MESHES||totalBytes(m.pages)>MAX_ARCHIVE)throw Error('Invalid scene archive manifest.');return m;}
 export class MemorySceneArchiveBackend{
  constructor(){this.manifests=new Map();this.pages=new Map();this.staged=new Map();this.reads=0;}
  async manifest(id){return clone(this.manifests.get(id));}async list(){return [...this.manifests.values()].map(clone);}
@@ -110,22 +125,22 @@ export class FileSceneArchive{
  constructor(T,backend,{pageMeshes=32,maxPageBytes=MAX_PAGE,maxArchiveBytes=MAX_ARCHIVE}={}){
   if(!Number.isSafeInteger(pageMeshes)||pageMeshes<1||pageMeshes>512||!Number.isSafeInteger(maxPageBytes)||maxPageBytes<1024||maxPageBytes>MAX_PAGE||!Number.isSafeInteger(maxArchiveBytes)||maxArchiveBytes<maxPageBytes||maxArchiveBytes>MAX_ARCHIVE)throw Error('Invalid archive budget.');Object.assign(this,{T,backend,pageMeshes,maxPageBytes,maxArchiveBytes});}
  async list(){return this.backend.list();}
- async create(root,label,{signal,onProgress=()=>{},current=()=>{}}={}){
-  const objects=sceneChildren(root).slice(),id=uuid(),stage=uuid(),manifest={format:FORMAT,id,label:nameCheck(label),rootName:String(root.name??'').slice(0,120),version:1,pages:[]};let published=false;abort(signal);
+ async create(root,label,{signal,onProgress=()=>{},current=()=>{},spatial=false}={}){
+  const source=sceneChildren(root).slice(),objects=spatial?await spatialOrder(this.T,source,this.pageMeshes,{signal,current}):source,id=uuid(),stage=uuid(),manifest={format:FORMAT,id,label:nameCheck(label),rootName:String(root.name??'').slice(0,120),version:1,pages:[]};let published=false;abort(signal);
   await this.backend.reclaim?.();if((await this.backend.list()).length>=16)throw Error('Local scene archive count limit reached; remove an old archive first.');await this.backend.begin(stage);
   try{for(let i=0;i<objects.length;){abort(signal);current();let n=Math.min(this.pageMeshes,objects.length-i),packed;
    // Back off page grouping when large meshes do not fit the byte ceiling.
    for(;;){try{packed=packStaticPage(this.T,objects.slice(i,i+n),{maxBytes:this.maxPageBytes});break;}catch(e){if(n===1||!String(e.message).includes('byte budget'))throw e;n=Math.max(1,Math.floor(n/2));}}
-   const {bytes,meshes}=packed,key=uuid(),hash=await sha256(bytes);abort(signal);current();const p={key,hash,bytes:bytes.length,meshes};manifest.pages.push(p);
+   const {bytes,meshes}=packed,key=uuid(),hash=await sha256(bytes);abort(signal);current();const p={key,hash,bytes:bytes.length,meshes,bounds:spatialBounds(this.T,objects.slice(i,i+n))};manifest.pages.push(p);
    if(manifest.pages.length>MAX_PAGES||totalBytes(manifest.pages)>this.maxArchiveBytes)throw Error('Scene archive exceeds storage budget.');await this.backend.write(stage,key,bytes);i+=n;onProgress({objects:i,total:objects.length,pages:manifest.pages.length});}
    abort(signal);current();await this.backend.publish(stage,manifest,0);published=true;return clone(manifest);
   }finally{if(!published)await this.backend.discard(stage);}
  }
- async readPage(m,index,{signal}={}){abort(signal);const p=m.pages[index];if(!p||!Number.isSafeInteger(index))throw Error('Invalid archive page number.');const bytes=await this.backend.read(p.key);abort(signal);if(!bytes||bytes.length!==p.bytes||await sha256(bytes)!==p.hash)throw Error('Archive page hash mismatch.');abort(signal);const root=unpackStaticPage(this.T,bytes,{maxBytes:this.maxPageBytes});if(root.children.length!==p.meshes){disposeTree(root);throw Error('Archive mesh count mismatch.');}return {root,bytes:bytes.length};}
+ async readPage(m,index,{signal}={}){abort(signal);const p=m.pages[index];if(!p||!Number.isSafeInteger(index))throw Error('Invalid archive page number.');const bytes=await this.backend.read(p.key);abort(signal);if(!bytes||bytes.length!==p.bytes||await sha256(bytes)!==p.hash)throw Error('Archive page hash mismatch.');abort(signal);const root=unpackStaticPage(this.T,bytes,{maxBytes:this.maxPageBytes});if(root.children.length!==p.meshes||p.bounds&&!spatialBounds(this.T,root.children).every((v,i)=>Math.abs(v-p.bounds[i])<=1e-6*Math.max(1,Math.abs(v)))){disposeTree(root);throw Error('Archive mesh count or spatial bounds mismatch.');}return {root,bytes:bytes.length};}
  async load(id,index,{signal}={}){const manifest=validManifest(await this.backend.manifest(id));const out=await this.readPage(manifest,index,{signal});if((await this.backend.manifest(id))?.version!==manifest.version||signal?.aborted){disposeTree(out.root);abort(signal);throw Error('Archive version conflict.');}return {...out,manifest,index};}
  async commitPage(id,index,root,expected,{signal,current=()=>{}}={}){
   abort(signal);const old=validManifest(await this.backend.manifest(id));if(old.version!==expected||!old.pages[index])throw Error('Archive version conflict.');const packed=packStaticPage(this.T,sceneChildren(root),{maxBytes:this.maxPageBytes}),key=uuid(),stage=uuid(),hash=await sha256(packed.bytes);abort(signal);current();
-  const m={...old,version:old.version+1,pages:old.pages.slice()};m.pages[index]={key,hash,bytes:packed.bytes.length,meshes:packed.meshes};if(m.pages.reduce((n,p)=>n+p.meshes,0)>MAX_MESHES||totalBytes(m.pages)>this.maxArchiveBytes)throw Error('Scene archive exceeds storage budget.');let published=false;
+  const m={...old,version:old.version+1,pages:old.pages.slice()};m.pages[index]={key,hash,bytes:packed.bytes.length,meshes:packed.meshes,bounds:spatialBounds(this.T,root.children)};if(m.pages.reduce((n,p)=>n+p.meshes,0)>MAX_MESHES||totalBytes(m.pages)>this.maxArchiveBytes)throw Error('Scene archive exceeds storage budget.');let published=false;
   await this.backend.begin(stage);try{await this.backend.write(stage,key,packed.bytes);abort(signal);current();await this.backend.publish(stage,m,expected,[old.pages[index].key]);published=true;return clone(m);}finally{if(!published)await this.backend.discard(stage);}
  }
  async materialize(id,{signal,maxResidentBytes=24*1024*1024,onProgress=()=>{}}={}){

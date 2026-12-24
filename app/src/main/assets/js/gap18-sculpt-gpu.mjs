@@ -63,7 +63,7 @@ export function webglSculptDab(input){
  let active=false;
  try{
    if(!program||!vao||!tf)throw Error('GPU allocation failed.');
-   shaders.push(shader(gl,gl.VERTEX_SHADER,vs),shader(gl,gl.FRAGMENT_SHADER,fs));
+   shaders.push(shader(gl,gl.VERTEX_SHADER,vs));shaders.push(shader(gl,gl.FRAGMENT_SHADER,fs));
    for(const s of shaders)gl.attachShader(program,s);
    gl.transformFeedbackVaryings(program,['result'],gl.INTERLEAVED_ATTRIBS);gl.linkProgram(program);
    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program)||'GPU link failed.');

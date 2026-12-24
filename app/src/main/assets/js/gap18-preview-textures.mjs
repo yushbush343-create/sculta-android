@@ -39,7 +39,7 @@ export function projectedTextureTier(T,o,camera,viewportHeight,maximum){
 }
 function candidates(T,root,selected,{maxDimension=512,camera,viewportHeight,compression=false}={}){
  const maps=new Map(),protectedMaps=new Set(),allSources=new Map();
- root?.traverse?.(o=>{if(!o.isMesh)return;
+ root?.traverse?.(o=>{if(!o.material)return;
   let visible=true;for(let p=o;p;p=p.parent)if(!p.visible){visible=false;break;}
   let tier;
   for(const m of [o.material].flat())for(const [slot,t] of Object.entries(m??{}))if(t?.isTexture){
@@ -50,7 +50,7 @@ function candidates(T,root,selected,{maxDimension=512,camera,viewportHeight,comp
     tier??=projectedTextureTier(T,o,camera,viewportHeight,maxDimension);
     value.maxDimension=Math.max(value.maxDimension,tier);value.importance=Math.max(value.importance,tier);
     // No lossy block encoding of normal/scalar or linear color maps.
-    value.compress&&=colorSlots.has(slot)&&t.colorSpace===T.SRGBColorSpace&&t.generateMipmaps&&!t.premultiplyAlpha&&t.image.width===t.image.height;
+    value.compress&&=colorSlots.has(slot)&&t.colorSpace===T.SRGBColorSpace&&t.generateMipmaps&&!t.premultiplyAlpha&&t.image.width===t.image.height&&!t.premultiplyAlpha;
     maps.set(t,value);
    }else protectedMaps.add(t);
   }
@@ -137,9 +137,16 @@ const same=(t,e)=>sourceStamp(t)===e.stamp&&t.image===e.sourceImage&&t.source===
 export class PreviewTextureCache{
  constructor(T,{resize=resizeImage,compress=compressImage,maxBytes=8*1024*1024}={}){
   if(!Number.isSafeInteger(maxBytes)||maxBytes<=0||typeof resize!=='function'||typeof compress!=='function')throw RangeError('Invalid preview texture budget.');
-  this.T=T;this.resize=resize;this.compress=compress;this.maxBytes=maxBytes;this.entries=new Map();this.denied=new Map();this.fallbacks=new Map();this.pending=null;this.generation=0;this.bytes=0;this.savedBytes=0;this.evictedBytes=0;this.closed=false;
+  this.T=T;this.resize=resize;this.compress=compress;this.maxBytes=maxBytes;this.entries=new Map();this.denied=new Map();this.fallbacks=new Map();this.pending=null;this.generation=0;this.bytes=0;this.savedBytes=0;this.evictedBytes=0;this.closed=false;this.suspensions=new Set();this.reservedBytes=0;this.peakBytes=0;
  }
- stats(){return {entries:this.entries.size,bytes:this.bytes,active:Number(!!this.pending),savedBytes:this.savedBytes,evictedBytes:this.evictedBytes,compressed:[...this.entries.values()].filter(e=>e.texture.isCompressedTexture).length,streamed:[...this.entries.values()].filter(e=>e.width<=128&&e.height<=128).length};}
+ stats(){return {entries:this.entries.size,bytes:this.bytes,active:Number(!!this.pending),reservedBytes:this.reservedBytes,peakBytes:this.peakBytes,suspended:this.suspensions.size>0,savedBytes:this.savedBytes,evictedBytes:this.evictedBytes,compressed:[...this.entries.values()].filter(e=>e.texture.isCompressedTexture).length,streamed:[...this.entries.values()].filter(e=>e.width<=128&&e.height<=128).length};}
+ reserve(size){
+  if(size<0||this.bytes+size>this.maxBytes)return false;
+  this.reservedBytes=size;this.peakBytes=Math.max(this.peakBytes,this.bytes+size);return true;
+ }
+ suspend(reason='context'){this.suspensions.add(reason);this.clear();}
+ resume(reason='context'){this.suspensions.delete(reason);}
+
  drop(t){const e=this.entries.get(t);if(!e)return;this.entries.delete(t);this.bytes-=e.bytes;e.texture.dispose();e.texture.image?.close?.();}
  prune(root,selected,options={}){
   const used=candidates(this.T,root,selected,options);
@@ -154,7 +161,7 @@ export class PreviewTextureCache{
   this.entries.set(t,{texture,width:plan.width,height:plan.height,bytes:size,stamp,sourceImage,source,evicted:old?.evicted});this.bytes+=size;
  }
  async schedule(root,selected,{maxDimension=512,camera,viewportHeight,compression=false}={}){
-  if(this.closed||!Number.isSafeInteger(maxDimension)||maxDimension<MIN_TIER||maxDimension>2048)return;
+  if(this.closed||this.suspensions.size||!Number.isSafeInteger(maxDimension)||maxDimension<MIN_TIER||maxDimension>2048)return;
   const options={maxDimension,camera,viewportHeight,compression};
   const used=this.prune(root,selected,options);
   const plan=planTextureResidency([...used.values()].filter(row=>!this.denied.has(row.texture)).map(row=>this.fallbacks.has(row.texture)?{...row,compress:false}:row),this.maxBytes);
@@ -172,16 +179,32 @@ export class PreviewTextureCache{
    if(old&&old.width===desired.width&&old.height===desired.height&&!!old.texture.isCompressedTexture===desired.compress)continue;
    const stamp=sourceStamp(t),sourceImage=t.image,source=t.source;
    if(old?.texture.isCompressedTexture&&desired.compress&&desired.width<old.width){
-    const compact=compressedTexture(this.T,t,old.texture.mipmaps,desired.width);
-    if(compact){this.install(t,compact,desired,stamp,sourceImage,source);continue;}
+    // Retained blocks are copied to a new compact backing buffer. Count the
+    // old+new payload overlap; when the budget is tight, first remove the
+    // old GPU resource, and let the async path materialize a fresh suffix.
+    if(this.reserve(desired.bytes)){
+     const compact=compressedTexture(this.T,t,old.texture.mipmaps,desired.width);
+     this.reservedBytes=0;
+     if(compact){this.install(t,compact,desired,stamp,sourceImage,source);continue;}
+    }
    }
-   if(this.bytes-(old?.bytes??0)+desired.bytes>this.maxBytes)continue;
+   // Replacing a resident texture may allocate both old and new image/GPU
+   // data. Drop the old derivative before starting a replacement when
+   // reserving the new image would exceed the budget.
+   const size=desired.compress?Math.max(128,desired.width):desired.width;
+   const reservation=desired.compress?Math.max(3*bytes(size,size,false)+etcBytes(size)+etcBytes(desired.width),desired.bytes):desired.bytes;
+   if(!this.reserve(reservation)){
+    if(old)this.drop(t);
+    if(!this.reserve(reservation)){
+     if(desired.compress)this.fallbacks.set(t,{stamp,sourceImage,source});
+     continue;
+    }
+   }
    const controller=new AbortController(),generation=this.generation,job={...desired,root,selected,controller};this.pending=job;
    let image,texture,ownedImage=false,actual=desired;
    try{
     // Native encode base may be larger than the current requested resident suffix.
     // 128 is the smallest accepted native request. Keep at most one bounded job.
-    const size=desired.compress?Math.max(128,desired.width):desired.width;
     image=await this.resize(t,size,desired.compress?size:desired.height);ownedImage=true;
     if(controller.signal.aborted||image?.width!==size||image?.height!==(desired.compress?size:desired.height))continue;
     if(desired.compress){
@@ -193,6 +216,10 @@ export class PreviewTextureCache{
       // native retries do not monopolize the editor. Fall back to RGB data.
       this.fallbacks.set(t,{stamp,sourceImage,source});
       actual={...desired,compress:false,bytes:bytes(desired.width,desired.height,t.generateMipmaps)};
+      if(!this.reserve(actual.bytes)){
+       this.drop(t);
+       if(!this.reserve(actual.bytes))continue;
+      }
       if(image.width!==actual.width){image.close?.();image=await this.resize(t,actual.width,actual.height);}
      }
     }
@@ -206,7 +233,7 @@ export class PreviewTextureCache{
     if(!this.closed&&!controller.signal.aborted&&this.generation===generation)this.denied.set(t,{stamp,sourceImage,source});
    }finally{
     texture?.dispose();if(ownedImage)image?.close?.();
-    if(this.pending===job)this.pending=null;
+    if(this.pending===job){this.pending=null;this.reservedBytes=0;}
    }
    // Yield one image/encoding per scheduling sample rather than bursts.
    break;
@@ -214,6 +241,7 @@ export class PreviewTextureCache{
  }
  render(root,selected,draw,{evictSource=false}={}){
   this.savedBytes=0;this.evictedBytes=0;
+  if(this.closed||this.suspensions.size)return draw();
   const used=candidates(this.T,root,selected),swaps=[],swapped=new Map();
   try{
    root?.traverseVisible?.(o=>{if(!o.isMesh||Array.isArray(o.material)||!eligible(this.T,o,o.material,selected))return;

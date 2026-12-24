@@ -10,9 +10,9 @@ onmessage=async({data:{config,last,fps}})=>{
         const start=performance.now();
         while(world.steps<i*config.fps/fps) world.step();
         ms+=performance.now()-start;
-        poses.push(world.transforms().get('Body'));
+        poses.push(world.transform('Body'));
       }
-      postMessage({poses,step:ms/Math.max(world.steps,1),heap:J.HEAP8?.byteLength});
+      postMessage({poses,step:ms/Math.max(world.steps,1),heap:J.HEAP8?.byteLength,readMetrics:world.readMetrics()});
     }finally{world.dispose();}
   }catch(e){postMessage({error:e.message});}
 };

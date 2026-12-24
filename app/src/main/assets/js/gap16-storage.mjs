@@ -169,15 +169,17 @@ export async function openVersionStore({indexedDB=globalThis.indexedDB,name='scu
     const {done,store}=begin('readonly'),rows=await request(store.get('index'))??[];await done;
     return structuredClone(projectId?rows.filter(x=>x.projectId===projectId):rows);
   }
-  async function save(projectBytes,{projectId,assets,pins,previousVersion=null,description='Revision',expectedHead,stillCurrent=()=>true}={}){
+  async function save(projectBytes,{projectId,assets,pins,previousVersion=null,description='Revision',expectedHead,stillCurrent=()=>true,signal}={}){
     const raw=checkedProject(projectBytes),pid=projectId??unpackProject(raw).project.id;
     const packageBytes=await createProjectBundle(raw,{assets,pins,projectId:pid,previousVersion,limitBytes});
     const entry={id:crypto.randomUUID(),projectId:validId(pid),sha256:await sha256(packageBytes),size:packageBytes.length,time:Date.now(),description:label(description),previousVersion};
-    if(!stillCurrent())throw Error('Project changed before version save.');
-    const {tx,done,store}=begin('readwrite');
+    if(signal?.aborted||!stillCurrent())throw Error('Project changed or version save cancelled.');
+    const {tx,done,store}=begin('readwrite'),abort=()=>{try{tx.abort();}catch{}};
+    signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted)abort();
     try{
       const history=await request(store.get('index'))??[];
-      if(!stillCurrent())throw Error('Project changed before version save.');
+      if(signal?.aborted||!stillCurrent())throw Error('Project changed or version save cancelled.');
       const head=history.filter(x=>x.projectId===pid).at(-1)?.id??null;
       if(expectedHead!==undefined&&head!==expectedHead)throw Error('Version conflict: project history changed.');
       const plan=planVersionCommit(history,entry,{limitBytes,maxVersions});
@@ -185,7 +187,7 @@ export async function openVersionStore({indexedDB=globalThis.indexedDB,name='scu
       store.add(packageBytes,entry.id);
       for(const key of plan.remove)store.delete(key);
       store.put(plan.keep,'index');await done;return structuredClone(entry);
-    }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
+    }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}finally{signal?.removeEventListener('abort',abort);}
   }
   async function read(id){
     validId(id);const {done,store}=begin('readonly');

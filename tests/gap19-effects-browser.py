@@ -7,12 +7,15 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(assets)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
+print('Server ready',flush=True)
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
+    print('Chromium launched',flush=True)
     page=browser.new_page(viewport={'width':390,'height':844},has_touch=True)
     page.set_default_timeout(30000);errors=[]
     page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGEERROR',e,flush=True)))
-    page.goto('http://127.0.0.1:%d/index.html'%server.server_port)
+    page.goto('http://127.0.0.1:%d/index.html'%server.server_port,wait_until='domcontentloaded')
+    print('DOM loaded',flush=True)
     page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('#gap19-panel')
     page.evaluate('window.NativeBridge={saveExport:(name,mime,data)=>window.exported={name,mime,data}}')
     page.locator('.scene-item').last.tap();page.select_option('#workspace','model')

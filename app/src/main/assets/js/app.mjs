@@ -989,6 +989,7 @@ const mcpContext = {
     return png;
   },
   async export(format) {
+    if(viewport?.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before exporting.');
     if(format==='scultaproject') return projectFile();
     if(format==='glb'&&viewport?.modelRoot) return viewport.exportEditedGlb();
     if(format==='fbx'&&viewport?.modelRoot){
@@ -2057,7 +2058,7 @@ el('level-confirm').onclick = async () => {
 listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
 
 const gap15CachePanel=mountGap15CachePanel({container:document.querySelector('.preview-panel'),requestImport:typeof NativeBridge!=='undefined'&&NativeBridge.chooseImport?()=>NativeBridge.chooseImport():null,saveFrame:(name,bytes)=>NativeBridge.saveExport(name,'model/gltf-binary',bytesToBase64(bytes))});
-const gap19Panel=mountGap19Panel({container:document.querySelector('.preview-panel'),view:()=>viewport,notify,canEdit:()=>!appBusy,requestExport:format=>{el('export-format').value=format;return exportModel();},requestImport:()=>importMesh(),fileContext:()=>({root:viewport?.modelRoot?.uuid??null,project:el('project-name').value||'Untitled Project',revision:currentRevision}),changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
+const gap19Panel=mountGap19Panel({container:document.querySelector('.preview-panel'),view:()=>viewport,notify,canEdit:()=>!appBusy,requestExport:format=>{el('export-format').value=format;return exportModel();},requestImport:()=>importMesh(),requestProjectVersion:(note,guard,signal)=>gap16Panel.saveAddonVersion(note,guard,signal),fileContext:()=>({root:viewport?.modelRoot?.uuid??null,project:el('project-name').value||'Untitled Project',revision:currentRevision}),changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 bindRegions(() => viewport,notify,renderSculptPanel);
 const gap16Panel=bindGap16Panel({view:()=>viewport,snapshot:projectFile,restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},notify,checkpoint:()=>scheduleCheckpoint(),projectId:()=>activeProjectIdentity,busy:()=>appBusy,save:(name,bytes)=>NativeBridge.saveExport(name,'application/octet-stream',bytesToBase64(bytes)),chooseImport:()=>NativeBridge.chooseImport(),chooseExternalProject:()=>{if(!NativeBridge?.chooseExternalProject)throw Error('External source picker unavailable.');NativeBridge.chooseExternalProject();},validateSources:async rows=>{const temp=engine.createSession();try{for(const {name,bytes} of rows)temp.insertAsset(name,bytes);}finally{temp.free();}},activateSources:async rows=>{for(const {name,bytes} of rows)session.insertAsset(name,bytes);}});
 startEngine();

@@ -5,15 +5,16 @@ import {createMaterialSettings,updateMaterialSettings} from './material-core.mjs
 import {validateGraph,graph,node,freeId} from './surface-graph.mjs';
 import {validateTerrainNode} from './gap19-terrain.mjs';
 import {validateMeshGroup,previewMeshGroup} from './gap19-mesh-node.mjs';
+import {reviewExternalLink} from './gap19-network.mjs';
 import {validateEffectsGroup,validateEffectsContext,evaluateEffectsGroup} from './gap19-effects.mjs';
 import {validateAddonMotion,validateAddonAnimationContext,planAddonMotion} from './gap19-animation.mjs';
 
 const PACKAGE_LIMIT=256*1024, STORE_LIMIT=2*1024*1024, MAX_INSTALLED=24, MAX_STEPS=64;
 const BOUND=10_000, SCALE_MIN=.0001;
 const ID=/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/, VERSION=/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
-const PERMISSIONS=Object.freeze(['scene.transform','scene.metadata','animation.edit','asset.save','material.edit','mesh.edit','nodes.material','nodes.geometry','nodes.vfx','nodes.sfx','file.export','file.import']);
+const PERMISSIONS=Object.freeze(['scene.transform','scene.metadata','animation.edit','asset.save','project.version','material.edit','mesh.edit','nodes.material','nodes.geometry','nodes.vfx','nodes.sfx','network.open','file.export','file.import']);
 const EXPORT_FORMATS=Object.freeze(['glb','binaryfbx','obj','scultaproject','png']);
-const OP_PERMISSION=Object.freeze({move:'scene.transform',rename:'scene.metadata',visibility:'scene.metadata','animation-track':'animation.edit','asset-save':'asset.save','mesh-group-insert':'nodes.geometry','vfx-group-apply':'nodes.vfx','sfx-group-apply':'nodes.sfx',rotate:'scene.transform',scale:'scene.transform',material:'material.edit','mesh-cleanup':'mesh.edit','mesh-normals':'mesh.edit',export:'file.export',import:'file.import'});
+const OP_PERMISSION=Object.freeze({move:'scene.transform',rename:'scene.metadata',visibility:'scene.metadata','animation-track':'animation.edit','asset-save':'asset.save','project-version-save':'project.version','mesh-group-insert':'nodes.geometry','vfx-group-apply':'nodes.vfx','sfx-group-apply':'nodes.sfx','network-open':'network.open',rotate:'scene.transform',scale:'scene.transform',material:'material.edit','mesh-cleanup':'mesh.edit','mesh-normals':'mesh.edit',export:'file.export',import:'file.import'});
 const has=(o,k)=>Object.hasOwn(o,k);
 const clean=(v,maxBytes=PACKAGE_LIMIT)=>validateJsonData(v,{maxBytes,maxDepth:24,maxNodes:16000});
 const clone=v=>structuredClone(v);
@@ -35,12 +36,13 @@ function step(s){
     case 'material':record(s,['op','changes']);if(!s.changes||Array.isArray(s.changes)||typeof s.changes!=='object'||!Object.keys(s.changes).length)fail('Material changes required.'); updateMaterialSettings(createMaterialSettings(),s.changes);break;
     case 'export':record(s,['op','format']);if(!EXPORT_FORMATS.includes(s.format))fail('Unsupported addon export format.');break;
     case 'rename':record(s,['op','name']);label(s.name,120);break;
+    case 'network-open':record(s,['op','url']);reviewExternalLink(s.url);break;
     case 'asset-save':record(s,['op','kind']);if(!['mesh','material'].includes(s.kind))fail('Unsupported asset kind.');break;
     case 'vfx-group-apply':case 'sfx-group-apply':
     case 'mesh-group-insert':record(s,['op','node']);addonId(s.node);break;
     case 'animation-track':record(s,['op','keys']);validateAddonMotion(s.keys);break;
     case 'visibility':record(s,['op','visible']);if(typeof s.visible!=='boolean')fail('Visibility must be a boolean.');break;
-    case 'import':case 'mesh-cleanup':case 'mesh-normals':record(s,['op']);break;
+    case 'project-version-save':case 'import':case 'mesh-cleanup':case 'mesh-normals':record(s,['op']);break;
   }
   return s;
 }
@@ -57,7 +59,7 @@ function checkManifest(input){
     record(op,['id','label','steps']);addonId(op.id);label(op.label);if(ids.has(op.id))fail('Duplicate contribution.');ids.add(op.id);
     if(!Array.isArray(op.steps)||!op.steps.length||op.steps.length>MAX_STEPS||(totalSteps+=op.steps.length)>256)fail('Addon operator step quota exceeded.');
     for(const s of op.steps){step(s);if(!has(m.permissions,OP_PERMISSION[s.op]))fail('Operation requires declared permission '+OP_PERMISSION[s.op]);}
-    if(op.steps.some(s=>s.op==='export'||s.op==='import'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save'||s.op==='vfx-group-apply'||s.op==='sfx-group-apply')&&op.steps.length!==1)fail('File, metadata, animation, asset or geometry actions must be single-step; cannot be mixed with other edits or repeated.');
+    if(op.steps.some(s=>s.op==='export'||s.op==='import'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save'||s.op==='vfx-group-apply'||s.op==='sfx-group-apply'||s.op==='network-open'||s.op==='project-version-save')&&op.steps.length!==1)fail('File, metadata, animation, asset or geometry actions must be single-step; cannot be mixed with other edits or repeated.');
   }
   for(const n of m.nodes){
     record(n,['id','label','graph']);addonId(n.id);label(n.label);if(ids.has(n.id))fail('Duplicate contribution.');ids.add(n.id);
@@ -74,7 +76,7 @@ async function hash(m){
   if(!globalThis.crypto?.subtle)fail('Addon integrity checking requires the local Web Crypto API.');
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(m)))),b=>b.toString(16).padStart(2,'0')).join('');
 }
-export function addonCapabilities(){return {schema:1,sdk:1,permissions:[...PERMISSIONS],operations:Object.keys(OP_PERMISSION),formats:[...EXPORT_FORMATS],network:false,arbitraryCode:false,packageBytes:PACKAGE_LIMIT,registryBytes:STORE_LIMIT,maxInstalled:MAX_INSTALLED,maxSteps:MAX_STEPS};}
+export function addonCapabilities(){return {schema:1,sdk:1,permissions:[...PERMISSIONS],operations:Object.keys(OP_PERMISSION),formats:[...EXPORT_FORMATS],network:false,networkHandoff:true,arbitraryCode:false,packageBytes:PACKAGE_LIMIT,registryBytes:STORE_LIMIT,maxInstalled:MAX_INSTALLED,maxSteps:MAX_STEPS};}
 export async function sealAddon(input){const manifest=checkManifest(input);return {manifest,sha256:await hash(manifest)};}
 async function verifyPackage(input){
   if(typeof input==='string'){if(input.length>PACKAGE_LIMIT)fail('Addon package exceeds size limit.');input=JSON.parse(input);}
@@ -111,8 +113,16 @@ function checkAssetContext(input){
  for(const [k,max] of [['category',48],['credit',160]]){const value=s.details[k];if(typeof value!=='string'||value.length>max||value!==value.trim()||/[\x00-\x1f\x7f]/.test(value))fail('Invalid asset '+k+'.');}
  if(!Number.isSafeInteger(s.revision)||s.revision<0)fail('Invalid asset project revision.');return s;
 }
+function checkProjectVersionContext(input){
+ const s=clean(input,4096);record(s,['root','project','revision','note']);
+ const c=checkFileContext({root:s.root,project:s.project,revision:s.revision});
+ if(c.root===null)fail('Build a project before saving a version.');
+ return {...c,note:label(s.note,120)};
+}
 function makePlan(m,op,scene,host){
-  const single=op.steps[0];if(['vfx-group-apply','sfx-group-apply'].includes(single.op)){const before=validateEffectsContext(scene),kind=single.op.slice(0,3),g=m.nodes.find(n=>n.id===single.node).graph;return {action:clone(single),before,after:null,changes:['effects'],effect:{kind,changes:evaluateEffectsGroup(g,before.controls)}};}
+  const single=op.steps[0];if(single.op==='project-version-save'){const before=checkProjectVersionContext(scene);return {action:clone(single),before,after:null,changes:[],projectVersion:{note:before.note}};}
+  if(single.op==='network-open')return {action:clone(single),before:checkFileContext(scene),after:null,changes:[],external:reviewExternalLink(single.url)};
+  if(['vfx-group-apply','sfx-group-apply'].includes(single.op)){const before=validateEffectsContext(scene),kind=single.op.slice(0,3),g=m.nodes.find(n=>n.id===single.node).graph;return {action:clone(single),before,after:null,changes:['effects'],effect:{kind,changes:evaluateEffectsGroup(g,before.controls)}};}
   if(single.op==='asset-save'){const before=checkAssetContext(scene);return {action:clone(single),before,after:null,changes:[],asset:{kind:single.kind,details:clone(before.details)}};}
   if(single.op==='mesh-group-insert'){const g=clone(m.nodes.find(n=>n.id===single.node).graph);return {action:clone(single),before:checkInsertionContext(scene),after:null,changes:['geometry'],meshGroup:{graph:g,report:previewMeshGroup(g)}};}
   if(single.op==='animation-track'){const before=validateAddonAnimationContext(scene);return {before,after:null,action:clone(single),animation:planAddonMotion(before,single.keys),changes:['animation']};}
@@ -133,7 +143,18 @@ function makePlan(m,op,scene,host){
   return {action:null,before,after,changes:['position','rotation','scale','material'].filter(k=>!same(before[k],after[k]))};
 }
 export function createAddonRegistry({save=()=>{}}={}){
-  let entries=new Map(),epoch=0,prepared=new WeakMap(),plans=new WeakMap();const pendingAssets=new Set();
+  let entries=new Map(),epoch=0,prepared=new WeakMap(),plans=new WeakMap();const pendingTransactions=new Set();
+  function asyncCommit(run,signal){
+    const controller=new AbortController(),abort=()=>controller.abort();
+    const finish=()=>{pendingTransactions.delete(controller);signal?.removeEventListener('abort',abort);};
+    pendingTransactions.add(controller);signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted)abort();
+    let result;
+    try{result=run(controller.signal);}
+    catch(error){finish();throw error;}
+    if(result&&typeof result.then==='function')return Promise.resolve(result).finally(finish);
+    finish();return result;
+  }
   function entry(id){const e=entries.get(id);if(!e)fail('Addon is not installed.');return e;}
   function validateDependencies(next){
     const visiting=new Set(),done=new Set();
@@ -147,7 +168,7 @@ export function createAddonRegistry({save=()=>{}}={}){
   function replace(next,persist=true){
     if(next.size>MAX_INSTALLED)fail('Installed addon quota exceeded.');validateDependencies(next);const bytes=serialized(next);clean(JSON.parse(bytes),STORE_LIMIT);
     if(new TextEncoder().encode(bytes).byteLength>STORE_LIMIT)fail('Addon registry storage quota exceeded.');
-    if(persist)save(bytes);entries=next;epoch++;for(const controller of pendingAssets)controller.abort();
+    if(persist)save(bytes);entries=next;epoch++;for(const controller of pendingTransactions)controller.abort();
   }
   function mutate(id,callback){const old=entry(id),next=new Map(entries);next.set(id,callback(old));replace(next);}
   function allowed(e,permission){if(!e.enabled)fail('Addon is disabled.');if(!e.grants.includes(permission))fail('Addon permission denied: '+permission);}
@@ -173,21 +194,22 @@ export function createAddonRegistry({save=()=>{}}={}){
     commit(token,host,signal){const stored=plans.get(token);plans.delete(token);if(!stored||!same(stored.plan,clean(token,65536)))fail('Create an unchanged preview plan before running.');if(signal?.aborted)fail('Addon execution cancelled.');if(stored.epoch!==epoch)fail('Stale addon preview.');
       const {plan,id,operator}=stored,e=entry(id),op=e.current.manifest.operators.find(x=>x.id===operator);for(const s of op.steps)allowed(e,OP_PERMISSION[s.op]);
       const recheck=()=>{if(signal?.aborted)fail('Addon execution cancelled.');if(stored.epoch!==epoch)fail('Stale addon preview.');};
+      if(plan.external){
+        if(typeof host?.fileContext!=='function'||typeof host?.networkConfirmation!=='function'||typeof host?.networkOpen!=='function'||!same(checkFileContext(host.fileContext()),plan.before))fail('Project context changed since link preview.');
+        if(host.networkConfirmation()!==plan.external.origin)fail('Type the exact reviewed HTTPS origin to confirm opening.');
+        recheck();if(!same(checkFileContext(host.fileContext()),plan.before))fail('Project context changed since link confirmation.');recheck();
+        return host.networkOpen(plan.external.url);
+      }
+      if(plan.projectVersion){
+        if(typeof host?.projectVersionContext!=='function'||typeof host?.projectVersionSave!=='function')fail('Project version storage unavailable.');
+        const guard=()=>{recheck();if(!same(checkProjectVersionContext(host.projectVersionContext()),plan.before))fail('Project version context changed since preview.');recheck();};
+        guard();return asyncCommit((localSignal)=>host.projectVersionSave(clone(plan.before),guard,localSignal),signal);
+      }
       if(plan.asset){
         if(typeof host?.assetSnapshot!=='function'||typeof host?.assetSave!=='function')fail('Asset library unavailable.');
         const guard=()=>{recheck();if(!same(checkAssetContext(host.assetSnapshot()),plan.before))fail('Asset context changed since preview.');recheck();};
         guard();
-        // Direct SDK revocation or registry replacement must abort an in-flight
-        // trusted transaction too, not only plans awaiting a UI button.
-        const controller=new AbortController(),abort=()=>controller.abort();
-        const finish=()=>{pendingAssets.delete(controller);signal?.removeEventListener('abort',abort);};
-        pendingAssets.add(controller);signal?.addEventListener('abort',abort,{once:true});
-        if(signal?.aborted)abort();
-        let result;
-        try{result=host.assetSave(clone(plan.action),clone(plan.before),guard,controller.signal);}
-        catch(error){finish();throw error;}
-        if(result&&typeof result.then==='function')return Promise.resolve(result).finally(finish);
-        finish();return result;
+        return asyncCommit(localSignal=>host.assetSave(clone(plan.action),clone(plan.before),guard,localSignal),signal);
       }
       if(plan.effect){if(typeof host?.effectsSnapshot!=='function'||!same(validateEffectsContext(host.effectsSnapshot()),plan.before)||typeof host?.effectsApply!=='function')fail('Effect context changed since preview.');recheck();return host.effectsApply(plan.effect.kind,clone(plan.effect.changes),clone(plan.before));}
       if(plan.meshGroup){if(typeof host?.insertionSnapshot!=='function'||!same(checkInsertionContext(host.insertionSnapshot()),plan.before)||typeof host?.insertionApply!=='function')fail('Scene or selection changed since mesh preview.');recheck();return host.insertionApply(clone(plan.meshGroup.graph),clone(plan.before));}
@@ -207,5 +229,5 @@ export function createAddonRegistry({save=()=>{}}={}){
 }
 export function createMacroRecorder(){
   let steps=null;
-  return Object.freeze({start(){steps=[];},get active(){return steps!==null;},get length(){return steps?.length??0;},record(input){if(!steps)fail('Start recording first.');if(steps.length>=MAX_STEPS)fail('64-step macro quota reached.');const s=step(clean(input));if(s.op==='import'||s.op==='export'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save'||s.op==='vfx-group-apply'||s.op==='sfx-group-apply')fail('File, metadata, animation, asset and geometry operations cannot be recorded in grouped edit macros.');steps.push(s);},cancel(){steps=null;},stop(id,name){if(!steps?.length)fail('Record at least one edit.');const m={schema:1,sdk:1,id,version:'1.0.0',name,permissions:Object.fromEntries(steps.map(s=>[OP_PERMISSION[s.op],'Apply an explicitly recorded edit'])),dependencies:{},operators:[{id:'play',label:name,steps}],nodes:[]};const out=checkManifest(m);steps=null;return out;}});
+  return Object.freeze({start(){steps=[];},get active(){return steps!==null;},get length(){return steps?.length??0;},record(input){if(!steps)fail('Start recording first.');if(steps.length>=MAX_STEPS)fail('64-step macro quota reached.');const s=step(clean(input));if(s.op==='import'||s.op==='export'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save'||s.op==='vfx-group-apply'||s.op==='sfx-group-apply'||s.op==='network-open'||s.op==='project-version-save')fail('File, metadata, animation, asset and geometry operations cannot be recorded in grouped edit macros.');steps.push(s);},cancel(){steps=null;},stop(id,name){if(!steps?.length)fail('Record at least one edit.');const m={schema:1,sdk:1,id,version:'1.0.0',name,permissions:Object.fromEntries(steps.map(s=>[OP_PERMISSION[s.op],'Apply an explicitly recorded edit'])),dependencies:{},operators:[{id:'play',label:name,steps}],nodes:[]};const out=checkManifest(m);steps=null;return out;}});
 }

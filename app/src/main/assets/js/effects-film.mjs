@@ -3,6 +3,7 @@ import {tier,indirect,ShadowGovernor} from './lighting-core.mjs';
 import {grade} from './post-core.mjs';
 import {TIERS,createSmoke} from './fluid-core.mjs';
 import {createSystem,preset} from './particles-core.mjs';
+import {createParticleKernel} from './gap18-particle-gpu.mjs';
 import {mix,timeline,toWav} from './audio-core.mjs';
 import {decode} from './effects-core.mjs';
 import {movie} from './avi.mjs';
@@ -21,7 +22,8 @@ async function simulate(config,last,fps){
 }
 
 function layers(o){
-  const systems=[];
+  const systems=[],kernel=o.particleBackend==='gpu'?createParticleKernel():null;
+  const options=kernel?{integrate:kernel}:{};
   if(o.preset!=='off'){
     const e=preset(o.preset,'Main');
     if(o.shape!=='preset') e.shape=o.shape;
@@ -31,9 +33,9 @@ function layers(o){
       e.duration=Math.max(e.duration,o.burstAt);
       e.bursts=[{time:o.burstAt,count:o.count}];
     }
-    systems.push(createSystem({...e,trail:o.trail,max:o.limit}));
+    systems.push(createSystem({...e,trail:o.trail,max:o.limit},options));
   }
-  if(o.smoke==='sprites') systems.push(createSystem(preset('dust','Smoke')));
+  if(o.smoke==='sprites') systems.push(createSystem(preset('dust','Smoke'),options));
   const grid=TIERS.find(t=>t.name===o.smoke);
   const smoke=grid?.size?createSmoke(grid):null;
   const tile=document.createElement('canvas');
@@ -86,7 +88,7 @@ function layers(o){
     grade(pixels.data,w,h,o);
     ctx.putImageData(pixels,0,0);
   }
-  return {advance,draw};
+  return {advance,draw,dispose:()=>kernel?.dispose(),particleMetrics:()=>kernel?.metrics()};
 }
 
 function soundtrack(o,camera,fps,positions){
@@ -109,7 +111,7 @@ function soundtrack(o,camera,fps,positions){
 export function film(view,mesh,o){
   const {camera,scene,studio}=view,{fps}=studio.options;
   if(o.first>o.last||o.last-o.first>=120) throw Error('Choose 1–120 consecutive frames.');
-  const {draw,advance}=layers(o),frames=[],positions=[];
+  const {draw,advance,dispose,particleMetrics}=layers(o),frames=[],positions=[];
   const sun=studio.lights[0],shadow=sun.shadow;
   const size=shadow.mapSize.clone(),radius=shadow.radius,cast=sun.castShadow;
   const governor=o.quality==='auto'&&cast?new ShadowGovernor({start:'medium',window:5,budgetMs:1000/fps}):null;
@@ -178,10 +180,12 @@ export function film(view,mesh,o){
       const avi=movie(frames,w,h,fps,wav);
       if(avi.size>25*1024*1024) throw Error('Film exceeds 25 MiB. Shorten the range.');
       const stats=frames.length+' frames at '+fps+' fps · '+Math.round(elapsed/frames.length)+' ms/frame'+(governor?' · auto shadows '+governor.current.name:'')+
-        (simulation?' · Jolt '+simulation.step.toFixed(3)+' ms/step'+(simulation.heap?' · '+Math.round(simulation.heap/1048576)+' MiB heap':''):'');
+        (simulation?' · Jolt '+simulation.step.toFixed(3)+' ms/step'+(simulation.heap?' · '+Math.round(simulation.heap/1048576)+' MiB heap':'')+' · '+simulation.readMetrics.wasmCalls+' pose reads':'')+
+        (particleMetrics()?' · '+(particleMetrics().gpuSteps?'WebGL2 particles':'CPU particle fallback')+' · '+particleMetrics().gpuSteps+' GPU / '+particleMetrics().cpuSteps+' CPU steps':'');
       return {avi,wav,frames,fps,stats};
     },
     restore(){
+      dispose();
       scene.remove(bounce);studio.hemi.intensity=hemi;scene.environmentIntensity=env;
       sun.castShadow=cast;resize(size.x,radius);
     }

@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.documentation",
+    "version": "1.0.0",
+    "name": "Open Blender documentation",
+    "permissions": {
+      "network.open": "Open this exact public documentation URL outside Sculta only after explicit per-run confirmation; no in-app fetch"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Open Blender documentation",
+        "steps": [
+          {
+            "op": "network-open",
+            "url": "https://docs.blender.org/manual/en/latest/"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "b8934d8100ede7f6174c8ea4e5b535b37b8d1d1eb6e1e767b71df6fdd69b5cc8"
+}

@@ -151,7 +151,8 @@ export function bindRemeshPanel(getView, notify, protectScene) {
             : adaptiveDensity?'Detail reduction can shift the seam; check the texture before applying.'
               :'Check texture alignment before applying.')
           : '';
-        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+boundaryLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvRetry}${uvNotice}`);
+        const wasmLabel=data.boundary?' · '+data.boundary.transport.toUpperCase()+' input '+Math.ceil(data.boundary.inputBytes/1024)+' KiB · WASM source '+data.boundary.sourceEvalMs.toFixed(1)+' ms, remesh '+data.boundary.remeshEvalMs.toFixed(1)+' ms':'';
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+boundaryLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvRetry}${uvNotice}${wasmLabel}`);
       };
       // The preview snapshots own these arrays. Apply checks the live geometry versions,
       // while retaining the attribute snapshots to detect in-place paint and UV changes.

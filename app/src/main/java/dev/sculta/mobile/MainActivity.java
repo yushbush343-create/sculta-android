@@ -1,6 +1,7 @@
 package dev.sculta.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -388,6 +389,31 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> MainActivity.this.copyMcpUrl(url));
         }
 
+        /** Deliberate standalone external-browser handoff. The WebView's local
+         * CSP and URL interception never change. No network response goes to JS. */
+        @JavascriptInterface
+        public void openAddonDocumentation(String input) {
+            final String url;
+            try { url = AddonExternalLinkPolicy.validate(input); }
+            catch (IllegalArgumentException invalid) { return; }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || webView == null) return;
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Open external documentation?")
+                    .setMessage(url + "\n\nThis opens outside Sculta. The browser may follow redirects. No scene data is attached.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Open browser", (dialog, which) -> {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                            startActivity(intent);
+                        } catch (android.content.ActivityNotFoundException unavailable) {
+                            Log.w(TAG, "No browser available for documentation link");
+                        }
+                    }).show();
+            });
+        }
+
         @JavascriptInterface
         public void chooseImport() {
             runOnUiThread(() -> {
@@ -640,6 +666,14 @@ public final class MainActivity extends Activity {
             // Some WebViews do not forward a pointer cancel when their host
             // activity pauses. Release unfinished sculpt edits in the editor.
             webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-pause'))", null);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-resume'))", null);
         }
     }
 

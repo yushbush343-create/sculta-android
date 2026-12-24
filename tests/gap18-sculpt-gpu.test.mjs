@@ -56,3 +56,15 @@ test('live stale edit, cancellation and history rejection never overwrite source
   assert.deepEqual(geometry.attributes.position.array,before);assert.equal(v.history.length,0);
  }
 });
+test('worker result cannot change a fully protected vertex or publish stale mask edits',async()=>{
+ for(const mode of ['protected','mask']){
+  const {v,x,geometry,mesh}=fixture(),original=x.positions.slice();
+  await assert.rejects(applySelectedGPUDab(v,x,{submit:async(_op,data)=>{
+    const result=await computeSculptDabGPU(data,{kernel:null});
+    if(mode==='protected')result.positions[11]=.4;
+    else mesh.userData.scultaMask[0]=1;
+    return result;
+  }}),/protected|changed/i);
+  assert.deepEqual(geometry.attributes.position.array,original);assert.equal(v.history.length,0);
+ }
+});

@@ -48,7 +48,8 @@ export function mountGap15CachePanel({container,requestImport,saveFrame}){
  function request(index){if(!cache)return;queue=index;if(busy)stream?.cancel();void drain();}
  function release(){epoch++;stop();queue=null;stream?.close();orbit?.dispose();renderer?.dispose();renderer=null;scene=null;camera=null;orbit=null;loader=null;stream=null;cache=null;current=-1;first=true;canvas.style.display='none';refresh();}
  async function openCache(source){
-   const token=++epoch;stop();queue=null;stream?.cancel();const prepared=await openStreamCache(source);if(token!==epoch)return false;
+   const token=++epoch;stop();queue=null;stream?.cancel();const indexed=await openStreamCache(source),firstFrame=await indexed.read(0);if(token!==epoch)return false;
+   let firstPending=firstFrame;const prepared={manifest:indexed.manifest,time:indexed.time,read:index=>{if(index===0&&firstPending){const result=firstPending;firstPending=null;return Promise.resolve(result);}return indexed.read(index);}};
    // Candidate manifest succeeded; leave active editor untouched. Old cache
    // preview is released before publishing the new index.
    init();stream.attach(prepared);cache=prepared;current=-1;first=true;panel.open=true;canvas.style.display='block';range.max=String(cache.manifest.frames.length-1);range.value='0';say(`${cache.manifest.frames.length} frames at ${cache.manifest.fps} fps · source ${cache.manifest.source.name}`);refresh();request(0);return true;

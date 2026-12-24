@@ -6,7 +6,7 @@ import {base64ToBytes} from './core.mjs';
 import {validateImport} from './gap15-interchange.mjs';
 import {verifyBytes} from './preflight.mjs';
 import {sceneMetadataFor,validateLinkedProject} from './gap16-scene.mjs';
-import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
+import {packSharedMesh,prepareSharedMesh,installSharedMesh,installSharedMeshes} from './gap16-mesh.mjs';
 import {GLTFLoader} from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 const MAX_BYTES=25*1024*1024,STORE_BYTES=64*1024*1024,MAX_SOURCES=12;
 const stableId=v=>typeof v==='string'&&/^[A-Za-z0-9._:-]{1,128}$/.test(v);
@@ -21,7 +21,7 @@ export async function inspectExternalProject(input,{bundle=false}={}){
  const report=validateImport(scene,'external-project.glb',{maxVertices:160000,maxTriangles:160000,maxNodes:500,maxBytes:MAX_BYTES,maxTexturePixels:4*1024*1024,maxDecodedBytes:32*1024*1024});
  const doc=verifyBytes(scene,'glb');
  if(report.skins||report.animations||doc.nodes.some(n=>n.extras?.scultaSceneManagement?.linkedProject))throw Error('Animated or recursively linked source projects are unsupported.');
- const candidates=[],seen=new Set();
+ const candidates=[],seen=new Set(),groups=[];
  for(const [index,node] of doc.nodes.entries()){
    const meta=node.extras?.scultaSceneManagement,id=meta?.id;
    if(!stableId(id))continue;
@@ -32,8 +32,20 @@ export async function inspectExternalProject(input,{bundle=false}={}){
       node.skin===undefined&&!node.children?.length&&!['scultaModifiers','scultaMask','scultaFace','scultaCage','scultaLayers','scultaLevels','scultaRegions','scultaWardrobe'].some(k=>Object.hasOwn(node.extras??{},k)))
     candidates.push({id,index,label:String(node.name||id).slice(0,120)});
  }
+ const meshIndices=new Set(candidates.map(c=>c.index));
+ for(const [index,node] of doc.nodes.entries()){
+   const id=node.extras?.scultaSceneManagement?.id;
+   if(!stableId(id)||node.mesh!==undefined||!node.children?.length)continue;
+   const children=[],stack=[...node.children];let valid=true;
+   while(stack.length){const i=stack.pop(),child=doc.nodes[i];
+     if(child.mesh!==undefined){if(!meshIndices.has(i)){valid=false;break;}children.push(i);}
+     else if(child.camera!==undefined||child.skin!==undefined||child.extensions?.KHR_lights_punctual){valid=false;break;}
+     stack.push(...(child.children??[]));
+   }
+   if(valid&&children.length&&children.length<=32)groups.push({id,index,label:String(node.name||id).slice(0,120),meshIds:children.map(i=>candidates.find(c=>c.index===i).id)});
+ }
  if(!candidates.length)throw Error('No compatible static indexed external meshes with stable IDs. Save source project using current Sculta first.');
- return {bytes,scene,projectId:project.id,label:project.name,sha256:await sha256(bytes),byteLength:bytes.length,bundle,candidates};
+ return {bytes,scene,projectId:project.id,label:project.name,sha256:await sha256(bytes),byteLength:bytes.length,bundle,candidates,groups};
 }
 export function externalPinsInProject(projectBytes){
  const decoded=unpackProject(projectBytes),project=decoded.project;
@@ -93,6 +105,84 @@ export async function extractExternalMesh(record,objectId,loader=new GLTFLoader(
  return {mesh:matches[0],root:gltf.scene,dispose:()=>disposeTree(gltf.scene)};
 }
 const plans=new WeakMap();
+export async function extractExternalHierarchy(record,groupId,loader=new GLTFLoader()){
+ const candidate=record.groups?.find(row=>row.id===groupId);
+ if(!candidate)throw Error('Compatible external project group unavailable.');
+ const buffer=record.scene.buffer.slice(record.scene.byteOffset,record.scene.byteOffset+record.scene.byteLength);
+ const gltf=await new Promise((ok,fail)=>loader.parse(buffer,'',ok,fail));
+ let group;const meshes=[];
+ const allowed=new Map(record.candidates.filter(c=>candidate.meshIds.includes(c.id)).map(c=>[c.index,c.id]));
+ gltf.scene.traverse(o=>{
+  const index=gltf.parser.associations.get(o)?.nodes;
+  if(index===candidate.index)group=o;
+  if(o.isMesh&&allowed.has(index))meshes.push({mesh:o,id:allowed.get(index)});
+ });
+ if(!group||group.isMesh||meshes.length!==candidate.meshIds.length){disposeTree(gltf.scene);throw Error('External hierarchy did not decode uniquely.');}
+ return {group,meshes,dispose:()=>disposeTree(gltf.scene)};
+}
+function relativePaths(root){
+ if(!root||root.isMesh||root.isBone)throw Error('Select a static hierarchy group.');
+ const result=new Map(),stack=[{node:root,path:[]}];
+ while(stack.length){
+  const {node,path}=stack.pop();
+  if(node.isMesh){
+   const key=JSON.stringify(path);
+   if(result.has(key))throw Error('Duplicate or ambiguous hierarchy path.');
+   if(result.size>=32||node.children?.length||node.isSkinnedMesh||node.isInstancedMesh)throw Error('Unsupported or oversized hierarchy.');
+   result.set(key,node);continue;
+  }
+  if(node.isBone||node.isLight||node.isCamera)throw Error('Unsupported hierarchy child.');
+  const names=new Set();
+  for(const child of node.children??[]){
+   if(child.userData?.componentOverlay)continue;
+   if(!child.name||names.has(child.name))throw Error('Duplicate or ambiguous hierarchy path.');
+   names.add(child.name);stack.push({node:child,path:[...path,child.name]});
+  }
+ }
+ if(!result.size)throw Error('No compatible hierarchy meshes.');
+ return result;
+}
+export function matchExternalHierarchy(target,source,sourceMeshes){
+ const targets=relativePaths(target),sources=relativePaths(source);
+ if(targets.size!==sources.size||!Array.isArray(sourceMeshes)||sourceMeshes.length!==sources.size||new Set(sourceMeshes.map(row=>row.id)).size!==sources.size)throw Error('External hierarchy path count mismatch.');
+ const mapping=[];
+ for(const [path,mesh] of targets){
+  const sourceMesh=sources.get(path),reference=sourceMeshes.find(row=>row.mesh===sourceMesh);
+  // Matching requires unambiguous relative names; existing pins additionally
+  // enforce stable source object identity against an unrelated replacement.
+  if(!sourceMesh||!reference||!stableId(reference.id))throw Error('Missing compatible external hierarchy path.');
+  mapping.push({path,target:mesh,source:sourceMesh,id:reference.id});
+ }
+ return mapping;
+}
+const hierarchyPlans=new WeakMap();
+export async function planExternalHierarchyLink(view,target,source,sourceMeshes,record,options={}){
+ const mapping=matchExternalHierarchy(target,source,sourceMeshes),rows=[],baseline=[];
+ for(const row of mapping)baseline.push(await sha256(await packSharedMesh(view,row.target)));
+ try{
+  for(const [i,row] of mapping.entries()){
+   if(baseline[i]!==await sha256(await packSharedMesh(view,row.target)))throw Error('Local hierarchy changed before preparing source.');
+   const ref={version:1,projectId:record.projectId,objectId:row.id,sha256:record.sha256,byteLength:record.byteLength,label:record.label,geometryHash:'0'.repeat(64)};
+   rows.push({...row,plan:await planExternalLink(view,row.target,row.source,ref,options)});
+  }
+  const plan={rows};hierarchyPlans.set(plan,{target,source,sourceMeshes});return plan;
+ }catch(error){for(const row of rows)row.plan.next.dispose();throw error;}
+}
+export function disposeExternalHierarchyPlan(plan){for(const row of plan?.rows??[])row.plan.next.dispose();hierarchyPlans.delete(plan);}
+export function applyExternalHierarchyLink(view,target,plan){
+ const checked=hierarchyPlans.get(plan);
+ if(!checked||checked.target!==target)throw Error('External hierarchy changed before applying.');
+ const live=matchExternalHierarchy(target,checked.source,checked.sourceMeshes);
+ if(live.length!==plan.rows.length||plan.rows.some((row,i)=>live[i].target!==row.target||live[i].id!==row.id))throw Error('External hierarchy changed before applying.');
+ const rows=plan.rows.map(row=>{
+  const expected=plans.get(row.plan);
+  if(!expected||JSON.stringify(sceneMetadataFor(row.target)?.linkedProject)!==JSON.stringify(expected.beforeLink))throw Error('External source link changed before applying.');
+  return {mesh:row.target,next:row.plan.next,original:row.plan.original,extra:{linkedProject:row.plan.linkedProject}};
+ });
+ installSharedMeshes(view,rows);hierarchyPlans.delete(plan);for(const row of plan.rows)plans.delete(row.plan);
+ return rows.length;
+}
+
 export async function planExternalLink(view,target,source,input,{currentProjectId}={}){
  const requested=validateLinkedProject(input),beforeLink=sceneMetadataFor(target)?.linkedProject;
  if(requested.projectId===currentProjectId)throw Error('External project self-reference is forbidden.');

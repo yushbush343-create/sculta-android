@@ -25,21 +25,21 @@ function sanitizeUpdates(updates){
   });
 }
 const operationFingerprint=operation=>JSON.stringify(operation);
-export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,ownerId='owner',requireGeometryPayload=false}={}){
+export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,ownerId='owner',requireGeometryPayload=false,ownerCapability=crypto.randomUUID()}={}){
   if(!Number.isSafeInteger(leaseMs)||leaseMs<100||leaseMs>5*60*1000)throw Error('Invalid mesh lease duration.');
   let graph=new SceneGraph(nodes,{historyBytes:0}),revision=0,floor=0;
   const owners=new Map(),opLog=new Map(),fields=new Map(),meshes=new Map(),leases=new Map(),presence=new Map(),publishedPayloads=new Map(),pendingPayloads=new Map();
   let payloadBytes=0;
-  const ownerToken=crypto.randomUUID();owners.set(ownerToken,{id:id(ownerId),role:'owner'});
+  const ownerToken=id(ownerCapability);owners.set(ownerToken,{id:id(ownerId),role:'owner'});
   function actor(token,role){
     const identity=owners.get(token);
     if(!identity||(role==='owner'&&identity.role!=='owner')||(role==='editor'&&identity.role==='viewer'))throw Error('Permission denied.');
     return identity;
   }
-  function grant(token,actorId,role){
+  function grant(token,actorId,role,capability=crypto.randomUUID()){
     actor(token,'owner');id(actorId);
     if(!['viewer','editor'].includes(role)||owners.size>=MAX_ACTORS||[...owners.values()].some(a=>a.id===actorId))throw Error('Invalid actor grant.');
-    const key=crypto.randomUUID();owners.set(key,{id:actorId,role});return key;
+    const key=id(capability);if(owners.has(key))throw Error('Duplicate actor grant.');owners.set(key,{id:actorId,role});return key;
   }
   function revoke(token,target){
     actor(token,'owner');if(target===ownerToken)throw Error('Cannot revoke project owner.');
@@ -223,6 +223,7 @@ export class SyncClient {
     this.#snapshot={revision:snapshot.revision,nodes:graph.snapshot(),geometry};
   }
   exportQueue(){return structuredClone(this.#pending);}
+  exportBase(){return structuredClone(this.#snapshot);}
   discardOperation(id){const old=this.#pending.length;this.#pending=this.#pending.filter(op=>op.id!==id);return old!==this.#pending.length;}
 }
 

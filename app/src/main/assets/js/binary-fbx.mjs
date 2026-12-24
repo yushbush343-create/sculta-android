@@ -3,7 +3,7 @@ import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
 import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
-import {fbxUvSets,fbxMaterialScalars,validateFbxScalarTexture,bakeFbxScalarPixels} from './fbx-material-uv.mjs';
+import {fbxUvSets,fbxMaterialScalars,validateFbxScalarTexture,bakeFbxScalarPixels,fbxTextureTransform} from './fbx-material-uv.mjs';
 import {base64ToBytes} from './core.mjs';
 import {isFabric,skinOutfits} from './wardrobe.mjs';
 
@@ -155,6 +155,7 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
       ['metalnessMap','ReflectionFactor',{channel:2,factor:mat.metalness??0}],['roughnessMap','ShininessExponent',{channel:1,factor:mat.roughness??.5}]]){
       const tex=mat[slot];
       if(!tex) continue;
+      const mapping=fbxTextureTransform(tex);
       if(!textures.has(tex)) textures.set(tex,new Map());
       const entries=textures.get(tex),key=scalar?`scalar:${scalar.channel}:${scalar.factor}`:'color';
       if(!entries.has(key)){
@@ -163,7 +164,9 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
         budget(image.length);
         const video=add('Video',file,'Clip',[field('Type','Clip'),field('Filename',file),field('RelativeFilename',file),field('Content',image)]);
         const tid=add('Texture',file,'TextureVideoClip',[field('Type','TextureVideoClip'),field('Version',int(202)),
-          field('FileName',file),field('RelativeFilename',file),props()]);
+          field('FileName',file),field('RelativeFilename',file),props(
+            prop('UVSet','KString','UV'),field('P','WrapModeU','enum','','',int(mapping.wrap)),field('P','WrapModeV','enum','','',int(mapping.wrap)),
+            prop('Translation','Vector3D',...mapping.translation),prop('Rotation','Vector3D',...mapping.rotation),prop('Scaling','Vector3D',...mapping.scale))]);
         link(video,tid);entries.set(key,tid);
       }
       link(entries.get(key),id,target);
@@ -175,21 +178,24 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
     const {geometry:g,morphTargetInfluences:weights,morphTargetDictionary:dictionary}=obj;
     const targets=g.morphAttributes.position;
     if(!targets?.length) return;
-    const base=g.attributes.position;
+    const base=g.attributes.position,normals=g.morphAttributes.normal,baseNormal=g.attributes.normal;
+    if(normals?.length&&(!baseNormal||normals.length!==targets.length||normals.some(a=>!a||a.itemSize!==3||a.count!==base.count)))throw Error('Invalid FBX shape normal targets.');
     if(targets.length!==weights?.length||targets.some(a=>a.itemSize!==3||a.count!==base.count)||
       !weights.every(w=>Number.isFinite(Math.fround(w*100)))) throw Error('Invalid FBX shape targets.');
     const labels=Object.keys(dictionary??{}),names=new Set();
     let blend;
     const result=targets.map((target,i)=>{
-      const indexes=[],vertices=[];
+      const indexes=[],vertices=[],normalDeltas=[],normalTarget=normals?.[i];
       for(let j=0;j<target.count;j++){
         const x=target.getX(j)-(g.morphTargetsRelative?0:base.getX(j));
         const y=target.getY(j)-(g.morphTargetsRelative?0:base.getY(j));
         const z=target.getZ(j)-(g.morphTargetsRelative?0:base.getZ(j));
         if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)) throw Error('Invalid FBX shape deltas.');
-        if(x||y||z) {
-          budget(28);
-          indexes.push(j);vertices.push(x,y,z);
+        const dx=normalTarget?normalTarget.getX(j)-(g.morphTargetsRelative?0:baseNormal.getX(j)):0,dy=normalTarget?normalTarget.getY(j)-(g.morphTargetsRelative?0:baseNormal.getY(j)):0,dz=normalTarget?normalTarget.getZ(j)-(g.morphTargetsRelative?0:baseNormal.getZ(j)):0;
+        if(![dx,dy,dz].every(Number.isFinite))throw Error('Invalid FBX shape normal deltas.');
+        if(x||y||z||dx||dy||dz) {
+          budget(normalTarget?52:28);
+          indexes.push(j);vertices.push(x,y,z);if(normalTarget)normalDeltas.push(dx,dy,dz);
         }
       }
       // Fitted face layers share weight slots even when a shape doesn't move that part.
@@ -207,7 +213,7 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
       const channel=add('Deformer',name,'BlendShapeChannel',[field('Version',int(100)),
         field('DeformPercent',weight),field('FullWeights',new Float64Array([100]))],'SubDeformer');
       const shape=add('Geometry',name,'Shape',[field('Version',int(100)),field('Indexes',new Int32Array(indexes)),
-        field('Vertices',new Float64Array(vertices))]);
+        field('Vertices',new Float64Array(vertices)),...(normalTarget?[field('Normals',new Float64Array(normalDeltas))]:[])]);
       link(channel,blend);link(shape,channel);
       return channel;
     });

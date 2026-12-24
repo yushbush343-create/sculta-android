@@ -402,6 +402,21 @@ export class ScultaViewport {
     this.previewLods=new PreviewLodCache(THREE,{size:Math.min(2,this.performanceCapabilities.recommendedWorkers)});
     this.previewInstances=new PreviewInstances(THREE);
     this.previewTextures=new PreviewTextureCache(THREE);
+    // Three installs its own context-loss recovery before these listeners.
+    // The derivative cache must independently fence in-flight async jobs.
+    this.textureContextLost=()=>this.previewTextures.suspend('context');
+    this.textureContextRestored=()=>{
+      this.performanceCapabilities=readCapabilities(window,this.renderer.getContext());
+      this.previewTextures.resume('context');this.sampleStart=null;
+    };
+    this.textureNativePause=()=>this.previewTextures.suspend('pause');
+    this.textureNativeResume=()=>{this.previewTextures.resume('pause');this.sampleStart=null;};
+    this.textureVisibility=()=>{if(document.hidden)this.previewTextures.suspend('hidden');else{this.previewTextures.resume('hidden');this.sampleStart=null;}};
+    canvas.addEventListener('webglcontextlost',this.textureContextLost);
+    canvas.addEventListener('webglcontextrestored',this.textureContextRestored);
+    window.addEventListener('sculta-native-pause',this.textureNativePause);
+    window.addEventListener('sculta-native-resume',this.textureNativeResume);
+    document.addEventListener('visibilitychange',this.textureVisibility);
     this.previewPages=new ScenePageIndex(THREE);this.scenePagingEnabled=false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2335,14 +2350,14 @@ export class ScultaViewport {
     return selection;
   }
 
-  installFileScenePage(root,page) {
+  installFileScenePage(root,page,{preserveCamera=false}={}) {
     // Page payload has already been validated and staged. No geometry proxies
     // enter modelRoot; only genuine resident page meshes can be edited.
     if(!root?.isGroup||!root.children.length||root.children.some(o=>!o.isMesh))throw Error('Invalid static scene page.');
     this.clearModel();this.modelRoot=root;this.fileScenePage=page;
     this.scene.add(root);this.textureLifetime.observe(root);this.prepareEditableMeshes();
     this.componentMode='object';this.sceneItems=collectSceneItems(root);this.canvas.hidden=false;
-    this.onSceneChange(this.sceneItems);this.fit();this.setSelection(null);
+    this.onSceneChange(this.sceneItems);if(preserveCamera){this.studio.update({});this.controls.update();}else this.fit();this.setSelection(null);
     this.hasEdits=!page;this.organizationChanged=false;this.onEditChange(this.describeEditState());
   }
 
@@ -4830,6 +4845,11 @@ export class ScultaViewport {
     this.grid.material.dispose();
     this.axes.geometry.dispose();
     this.axes.material.dispose();
+    this.canvas.removeEventListener('webglcontextlost',this.textureContextLost);
+    this.canvas.removeEventListener('webglcontextrestored',this.textureContextRestored);
+    window.removeEventListener('sculta-native-pause',this.textureNativePause);
+    window.removeEventListener('sculta-native-resume',this.textureNativeResume);
+    document.removeEventListener('visibilitychange',this.textureVisibility);
     this.previewLods?.dispose();this.previewInstances?.dispose();this.previewTextures?.dispose();this.previewPages?.dispose();
     this.renderer.dispose();
   }

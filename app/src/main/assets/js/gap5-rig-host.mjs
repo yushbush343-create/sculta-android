@@ -3,6 +3,7 @@
 
 import { createRig } from './rigging-core.mjs';
 import {buildRetargetMap,retargetClip} from './retarget.mjs';
+import {extractImportedRetargetSource} from './gap15-imported-rig.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
 import { createRigExtension } from './rig-contract.mjs';
 import { registerSkeletonPanel, SKELETON_MCP_TOOLS } from './rig-skeleton-panel.mjs';
@@ -135,13 +136,19 @@ export function retargetViewportRig(viewport,args={}){
   const source=viewport.modelRoot.getObjectByProperty('uuid',args.sourceMeshId);
   if(!source||source===target)throw Error('Choose a different source rig in the current scene.');
   const sourceState=viewport.riggedMeshes.get(source),targetState=viewport.riggedMeshes.get(target);
-  if(!sourceState||!targetState)throw Error('Both meshes need editable Sculta rigs.');
+  if(!targetState)throw Error('Target mesh requires an editable Sculta rig.');
   if(organization.get(target)?.locked||!visibleInScene(target)||!visibleInScene(source))throw Error('Use visible rigs and an unlocked target.');
-  if(![...sourceState.tracks.values()].some(t=>t.keyframes.length>=2))throw Error('Source rig has no editable animation. Bake or keyframe it first.');
+  let sourceRig=sourceState?.rig,sourceTracks=[...(sourceState?.tracks?.values()??[])],sourceClip;
+  if(args.clipIndex!==undefined||!sourceTracks.some(t=>t.keyframes.length>=2)){
+    const index=args.clipIndex??viewport.importedClip??0;
+    if(!Number.isSafeInteger(index)||index<0||!viewport.importedClips?.[index])throw Error('Source rig has no editable animation; choose a conventional imported clip.');
+    const imported=extractImportedRetargetSource(viewport.modelRoot,source,viewport.importedClips[index],args);
+    ({rig:sourceRig,tracks:sourceTracks,sourceClip}=imported);
+  }
   if([...targetState.tracks.values()].some(t=>t.keyframes.length)&&!args.replace)throw Error('Target already has animation tracks. Explicitly enable replace to overwrite them.');
-  const map=buildRetargetMap(sourceState.rig,targetState.rig,{overrides:args.overrides,scaleRatio:args.scaleRatio});
+  const map=buildRetargetMap(sourceRig,targetState.rig,{overrides:args.overrides,scaleRatio:args.scaleRatio});
   if(!map.ok)throw Error(map.issues.map(i=>i.message).join(' '));
-  const result=retargetClip(sourceState.rig,targetState.rig,[...sourceState.tracks.values()],map.value,args);
+  const result=retargetClip(sourceRig,targetState.rig,sourceTracks,map.value,args);
   if(!result.ok)throw Error(result.issues.map(i=>i.message).join(' '));
   viewport.finishWeightPaint();
   const previous=targetState.tracks,wasEdited=viewport.hasEdits,time=viewport.animationCurrentTime;
@@ -150,7 +157,7 @@ export function retargetViewportRig(viewport,args={}){
     viewport.hasEdits=true;viewport.seekAnimation(0);
   }catch(error){targetState.tracks=previous;viewport.hasEdits=wasEdited;try{viewport.seekAnimation(time);}catch{}throw error;}
   return {targetMeshId:target.uuid,sourceMeshId:source.uuid,duration:result.value.duration,frameCount:result.value.frameCount,
-    mappedCount:map.value.mappings.length,unmappedSource:map.value.unmappedSource,unmappedTarget:map.value.unmappedTarget};
+    ...(sourceClip?{sourceClip}:{}),mappedCount:map.value.mappings.length,unmappedSource:map.value.unmappedSource,unmappedTarget:map.value.unmappedTarget};
 }
 
 export function runGap5McpTool(name, args = {}) {
