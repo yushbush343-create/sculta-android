@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "softwareVerified": 23,
+  "total": 42,
+  "physicalDeviceVerified": false,
+  "robloxStudioVerified": false,
+  "learnedInferenceVerified": false,
+  "phases": [
+    {
+      "phase": "G14.01",
+      "title": "Audit current AI/MCP coverage, baseline tests and hardware capabilities.",
+      "status": "software-verified",
+      "evidence": "gap14.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.02",
+      "title": "Define provider interfaces, asset contracts, job lifecycle and provenance.",
+      "status": "software-verified",
+      "evidence": "gap14-contract.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.03",
+      "title": "Implement provider registry, capability detection and local/remote worker adapters.",
+      "status": "software-verified",
+      "evidence": "../ai-worker/README.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.04",
+      "title": "Build mobile AI workspace with prompt, references, progress, preview and cancellation.",
+      "status": "software-verified",
+      "evidence": "gap14-generation.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.05",
+      "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Actual licensed trained model boot, GPU worker, pinned and approved model weights, real mesh output/quality."
+    },
+    {
+      "phase": "G14.06",
+      "title": "Support prompt constraints, dimensions, styles, negative prompts where supported, and variant generation.",
+      "status": "software-verified",
+      "evidence": "gap14.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.07",
+      "title": "Convert generated results into editable meshes, materials and scene objects; distinguish mesh from splat-only output.",
+      "status": "software-verified",
+      "evidence": "gap14-generation.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.08",
+      "title": "Single-image reconstruction with foreground masks and camera assumptions.",
+      "status": "software-verified",
+      "evidence": "gap14-reconstruction.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.09",
+      "title": "Multi-image ingestion, camera calibration, matching and registration.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Automatic arbitrary camera pose and feature matching/SfM beyond explicit orthographic markers."
+    },
+    {
+      "phase": "G14.10",
+      "title": "Dense reconstruction, fusion, mesh extraction and scale calibration.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Actual dense photogrammetric reconstruction/fusion; hidden geometry ambiguity."
+    },
+    {
+      "phase": "G14.11",
+      "title": "Texture projection, seam correction and visibility-aware blending.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Visibility-aware photographic UV blending and seam correction, not only vertex-color bake."
+    },
+    {
+      "phase": "G14.12",
+      "title": "Confidence maps, missing-view warnings and user-guided correction; never claim hidden geometry is recovered exactly.",
+      "status": "software-verified",
+      "evidence": "gap14-reconstruction.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.13",
+      "title": "Parametric human and creature generation with editable proportions.",
+      "status": "software-verified",
+      "evidence": "gap14-characters.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.14",
+      "title": "Face, eyes, mouth, hair and clothing integration with existing character tools.",
+      "status": "software-verified",
+      "evidence": "gap14-characters.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.15",
+      "title": "Mesh diagnostics: degeneracy, non-manifold edges, intersections, normals and disconnected components.",
+      "status": "software-verified",
+      "evidence": "gap14-reconstruction.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.16",
+      "title": "Automated cleanup, hole repair and topology correction with before/after metrics.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Complex nonplanar/multiple hole repairs, UV-bearing/rigged protection, arbitrary intersections."
+    },
+    {
+      "phase": "G14.17",
+      "title": "Retopology with edge-flow constraints, silhouette preservation and editable output.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Full edge-flow constrained retopology on irregular/deformation-ready anatomy."
+    },
+    {
+      "phase": "G14.18",
+      "title": "UV unwrapping, baking, LODs and deformation-ready topology validation.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Full LOD and deforming topology validation preserving authored attributes."
+    },
+    {
+      "phase": "G14.19",
+      "title": "Prompt/reference texture generation with UV-aware projection and seam handling.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Actual licensed neural texture inference and UV-aware reference projection."
+    },
+    {
+      "phase": "G14.20",
+      "title": "Generate editable base color, roughness, metallic, normal and optional height/AO maps with correct color spaces.",
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.21",
+      "title": "Material consistency across views, tileable textures, masks and regional regeneration.",
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.22",
+      "title": "Integrate existing material editor, texture compression, baking and asset library.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Android/texture compression and asset-integrated bake across complex inputs."
+    },
+    {
+      "phase": "G14.23",
+      "title": "Automatic skeleton proposal for humanoids and supported creature classes.",
+      "status": "software-verified",
+      "evidence": "gap14-characters.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.24",
+      "title": "Skin weighting, joint constraints and deformation tests; manual override.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Broader deformation safe joint constraints, arbitrary fitting and weight override beyond studied cases."
+    },
+    {
+      "phase": "G14.25",
+      "title": "Text-to-motion and reference-motion adapters with editable keyframes.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Actual learned text-to-motion inference and licensing; reference and grammar supported."
+    },
+    {
+      "phase": "G14.26",
+      "title": "Retargeting, root motion, foot locking and collision-aware cleanup.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Continuous collision-aware cleanup and generalized retargeting across difficult motion."
+    },
+    {
+      "phase": "G14.27",
+      "title": "Integrate existing animation graph, facial tools and timeline; validate exports.",
+      "status": "software-verified",
+      "evidence": "gap14.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.28",
+      "title": "Render deterministic multi-view turntables, wireframes and material diagnostics.",
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.29",
+      "title": "Combine geometric metrics and optional vision-language critique against explicit user intent.",
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.30",
+      "title": "Implement bounded inspect\u2013plan\u2013edit\u2013render loops with rollback and measurable improvement criteria.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Generalized edit/render/rollback beyond bounded repairs, as supported."
+    },
+    {
+      "phase": "G14.31",
+      "title": "Provide comparison views, user approval for destructive changes and stop conditions for stalled quality.",
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.32",
+      "title": "Inventory every editor tool and publish a coverage matrix (implemented, tested, blocked, unsupported).",
+      "status": "software-verified",
+      "evidence": "gap14-mcp-inventory.json",
+      "remaining": null
+    },
+    {
+      "phase": "G14.33",
+      "title": "Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Full typed control coverage beyond inventory implemented and tested subset."
+    },
+    {
+      "phase": "G14.34",
+      "title": "Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Complete high-level integrated editor actions and live API coverage."
+    },
+    {
+      "phase": "G14.35",
+      "title": "Add scene queries, selection, screenshots, tool discovery, capability negotiation and structured errors.",
+      "status": "software-verified",
+      "evidence": "gap14-mcp-coverage.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.36",
+      "title": "Implement multi-object automation, atomic batches, undo/redo, dry runs and permission checks.",
+      "status": "software-verified",
+      "evidence": "gap14-mcp-coverage.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.37",
+      "title": "Add asynchronous job start/status/cancel/resume, durable checkpoints and idempotent retries.",
+      "status": "software-verified",
+      "evidence": "../ai-worker/README.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.38",
+      "title": "Implement authenticated persistent endpoint configuration, reconnect, health checks and safe background behavior.",
+      "status": "software-verified",
+      "evidence": "../ai-worker/README.md",
+      "remaining": null
+    },
+    {
+      "phase": "G14.39",
+      "title": "End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Full learned benchmark end-to-end and actual Roblox Studio import."
+    },
+    {
+      "phase": "G14.40",
+      "title": "Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Physical Android test, memory/thermal and OS interruption; official Gradle release resolution."
+    },
+    {
+      "phase": "G14.41",
+      "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "Production OS network isolation, learned model execution and license/dependency review."
+    },
+    {
+      "phase": "G14.42",
+      "title": "Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.",
+      "status": "open",
+      "evidence": "gap14.md",
+      "remaining": "All preceding phase acceptance, final artifacts and external workflows."
+    }
+  ]
+}

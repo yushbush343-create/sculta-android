@@ -13,7 +13,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.03 Implement provider registry, capability detection and local/remote worker adapters.~~
 - [x] ~~G14.04 Build mobile AI workspace with prompt, references, progress, preview and cancellation.~~
 - [ ] G14.05 Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.
-- [ ] G14.06 Support prompt constraints, dimensions, styles, negative prompts where supported, and variant generation.
+- [x] ~~G14.06 Support prompt constraints, dimensions, styles, negative prompts where supported, and variant generation.~~
 - [x] ~~G14.07 Convert generated results into editable meshes, materials and scene objects; distinguish mesh from splat-only output.~~
 
 #### Image reconstruction
@@ -42,7 +42,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [ ] G14.24 Skin weighting, joint constraints and deformation tests; manual override.
 - [ ] G14.25 Text-to-motion and reference-motion adapters with editable keyframes.
 - [ ] G14.26 Retargeting, root motion, foot locking and collision-aware cleanup.
-- [ ] G14.27 Integrate existing animation graph, facial tools and timeline; validate exports.
+- [x] ~~G14.27 Integrate existing animation graph, facial tools and timeline; validate exports.~~
 
 #### Autonomous visual inspection
 - [x] ~~G14.28 Render deterministic multi-view turntables, wireframes and material diagnostics.~~
@@ -78,7 +78,7 @@ Chromium touch, Blender imports, SDK APK packaging, and physical testing.
 
 ### Evidence and open requirements
 
-21/42 phases software-verified within documented supported scope. Every broader
+23/42 phases software-verified within documented supported scope. Every broader
 model-inference, production or physical-device gate remains open. The model
 adapters are not evidence of learned inference.
 - **01–04, 06–07:** real mobile Chromium workflow for prompt preview,
@@ -268,3 +268,46 @@ Provider setup: [worker README](../ai-worker/README.md); benchmarking details: [
 - Wave 5 isolated QA91 SDK build: 639 exact assets, v2/v3 signatures/alignment
   verified, SHA-256
   `0a949c9102365f59676cbb7441fcbf6965269f811212bbde8ae4457198381225`.
+
+### Wave 6: measurable quality and workflow improvements
+- Optional provider registry isolates broken imports/registrations instead of
+  taking down the worker. Health reports declared hardware/preflight versus
+  actual inference verification; all three unavailable learned models honestly
+  advertised, reference-motion worker still available. Suppress sensitive
+  dependency diagnostics. No model downloads or public deployment.
+- Native meshoptimizer LOD on reconstructed stepped fixture: 4,616→2,308 tris;
+  retained source attributes exact, three measured axis silhouettes 100% IoU,
+  error 0. Other complex fixtures that deteriorate topology are rejected.
+  Broad LOD and deforming attribute validation remain open.
+- Live reviewed timeline seek and production still rendering via MCP:
+  CPU Monte Carlo worker and actual WebGL raster, true 64×48 PNGs with 282/199
+  distinct RGB values, review denial unchanged, approved 2s seek, authored
+  renderer settings and scene unchanged. Do not claim all timeline or render
+  controls exposed.
+- Live facial timeline integration on the existing AI-created human Body UUID,
+  no replacement: 10 shape targets, two edited facial keys (neutral and
+  Blink L=1/AA=.6), 3 existing skeletal tracks and 17 bones preserved.
+  Exact project reopen, GLB Expression weight tracks Body/Teeth/Lashes,
+  binary FBX blendshape and deformation curves verified. Stale asynchronous
+  face fit callback now rejects changed selection/scene/geometry/recipe.
+- Native prompt variants: three offline candidates in mobile UI, explicit
+  seed selection/insert (seed 23, low-poly, exact 2×3×1 extents), no arbitrary
+  automatic upload or remote batch charges. Negative prompts rejected where
+  unsupported. Learned generation remains G14.05 open.
+- Independent Blender 4.3.2 reimport of the facial GLB and FBX both identified
+  actual body by named morphs, 11 shape keys incl. basis, three shaped meshes,
+  17+ bones, Expression and walk actions.
+- Inventory updated to 170 MCP schemas, 70 read-only /100 reviewed; 46 individually
+  evidence-tagged, 1,618 initial mounted controls. Dynamic editor coverage remains
+  partial.
+- Wave 6 final frozen targeted suite (includes existing facial regression):
+  **107/107 passed**, zero failures/skips. 39 Python tests and actual worker
+  HTTP integration 1/1 passed. QA92 isolated SDK debug package:
+  639 exact asset files, signature/alignment/CRC and launcher verified;
+  SHA-256 `3411645a031ce5ecf51e8bb78215d01635391c5be8e1b5a271e7474904b4be25`.
+- Bounded inspect/plan/render now compares seven flat silhouette views with same
+  framing; candidate geometric regression/nonimprovement/cancel refused. Copy
+  insertion path preserves invalid source and uses native insert/undo rather
+  than restoring invalid topology. Actual accepted render comparison passed
+  before a root-caused native undo issue; updated detached-copy integration test
+  still being verified. G14.30 stays open until that check concludes.

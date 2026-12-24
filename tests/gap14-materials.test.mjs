@@ -78,8 +78,8 @@ test('quality report and detached cleanup plan reject stale changes, commit exac
  g.computeVertexNormals();
  const mesh=new T.Mesh(g,new T.MeshStandardMaterial());
  const root=new T.Group();root.add(mesh);
- const v={modelRoot:root,selectedObject:mesh,componentMode:'object',swapSurfaces(rows){this.swaps=(this.swaps??0)+1;mesh.geometry=rows[0].geometry;}};
- const host={view:()=>v,busy:()=>false,checkpoint(){}};
+ const v={modelRoot:root,selectedObject:mesh,componentMode:'object',placeRetopoCopy(source,copy){copy.position.x=2;}};
+ const host={view:()=>v,busy:()=>false,checkpoint(){},insertMesh(copy){root.add(copy);return copy.uuid;}};
  const quality=qualityReport(host,'clean');
  assert.equal(quality.geometry.duplicateTriangles,1);assert.equal(quality.geometry.degenerateTriangles,1);
  const plan=await planCleanup(host,{intent:'Remove broken faces',maxIterations:2});
@@ -90,7 +90,7 @@ test('quality report and detached cleanup plan reject stale changes, commit exac
  const next=await planCleanup(host,{intent:'Remove broken faces'});
  assert.throws(()=>applyCleanup(host,next,()=>{throw Error('not approved')}),/not approved/);assert.equal(mesh.geometry,g);
  const result=applyCleanup(host,next);
- assert.ok(result.improved);assert.equal(v.swaps,1);assert.equal(mesh.geometry.index.count,3);
+ assert.ok(result.improved);assert.equal(root.children.length,2);assert.equal(mesh.geometry,g);assert.equal(root.children[1].geometry.index.count,3);
 });
 test('remote material generation refuses without explicit consent or a capable configured worker',async()=>{
  const {workerMaterialPreview}=await import('../app/src/main/assets/js/ai-texture.mjs');
@@ -125,4 +125,20 @@ test('paired UV seams report actual physical edge color/scalar differences, igno
  const safe=periodicRegionMask(mask,128);assert.equal(safe[0],0);assert.equal(safe[127],0);assert.equal(safe[127*128],0);assert.equal(safe[127*128+127],0);
  const next=generateTextureSet({prompt:'cotton cloth',seed:7,size:128});
  const m=blendTextureRegion(a,next,safe);assert.equal(textureMetrics(m).maxEdgeDelta,0);assert.deepEqual(m.maps.map.slice(0,4),a.maps.map.slice(0,4));
+});
+test('render-gated improvement preserves geometry on bad or cancelled candidate and commits approved improvement only',async()=>{
+ const {reviewCleanup,applyCleanup}=await import('../app/src/main/assets/js/ai-inspect.mjs');
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));g.setIndex([0,1,2,0,1,2]);g.computeVertexNormals();
+ const mesh=new T.Mesh(g,new T.MeshStandardMaterial()),root=new T.Group();root.add(mesh);
+ const v={modelRoot:root,selectedObject:mesh,componentMode:'object',placeRetopoCopy(source,copy){copy.position.x=2;}};
+ const host={view:()=>v,busy:()=>false,insertMesh(copy){root.add(copy);return copy.uuid;}};
+ const capture=async(_host,{geometry})=>({tiles:[{label:'Front',visiblePixels:geometry!==g?90:100}],width:10,height:10});
+ const bad=await reviewCleanup(host,{intent:'Remove duplicate triangles',capture});
+ assert.equal(bad.summary.improved,false);assert.equal(bad.summary.reason,'render-regression');assert.equal(mesh.geometry,g);assert.equal(bad.candidate,null);
+ const controller=new AbortController();
+ await assert.rejects(reviewCleanup(host,{intent:'Remove duplicates',signal:controller.signal,capture:async()=>{controller.abort();return {tiles:[]};}}),{name:'AbortError'});
+ assert.equal(mesh.geometry,g);
+ const good=await reviewCleanup(host,{intent:'Remove duplicates',capture:async()=>({tiles:[{label:'Front',visiblePixels:100}],width:10,height:10})});
+ assert.ok(good.summary.improved);assert.equal(mesh.geometry,g);assert.equal(good.summary.renderComparison.pass,true);
+ applyCleanup(host,good);assert.equal(mesh.geometry,g);assert.equal(root.children.length,2);assert.equal(root.children[1].geometry.index.count,3);
 });

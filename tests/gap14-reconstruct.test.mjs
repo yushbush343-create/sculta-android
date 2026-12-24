@@ -88,3 +88,12 @@ test('frame calibration option is validated in job schema and incompatible with 
  assert.throws(()=>reconstruction.reconstructionRequest({...args,provider:'triposr'}),/calibration/i);
  assert.equal(reconstruction.reconstructionRequest({...args,provider:'triposr',views:[{direction:'front',file:'front'}]}).provider,'triposr');
 });
+test('LOD tool permission check precedes editor insertion',async()=>{
+ const T=await import('three'),g=new T.PlaneGeometry(1,1,16,16);
+ const m=new T.Mesh(g,new T.MeshStandardMaterial());const root=new T.Group();root.add(m);
+ const v={modelRoot:root,selectedObject:m,componentMode:'object',placeRetopoCopy(){assert.fail('must not place denied copy');}};
+ const h={view:()=>v,project:()=> 'test',insertMesh(){assert.fail('must not insert denied copy');}};
+ const tool=reconstruction.tools.find(t=>t.name==='ai_mesh_lod_copy');
+ await assert.rejects(()=>tool.run(h,{ratio:.5,maxError:.01},()=>{throw Error('Denied');}),/Denied/);
+ assert.equal(g.index.count,1536);
+});

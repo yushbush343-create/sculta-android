@@ -69,3 +69,14 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-material-seams-touch.p
 ```
 
 Actual mobile-sized Chromium touch verification passed: regenerated a 128×128 interior region of a 256×256 authored map; **48,874 channel values changed inside the mask, zero values changed outside, and maximum opposing-edge difference was zero**. Measured paired UV seams via the new editor button, applied the result and rendered actual front/right views (1,000 and 500 nonbackground pixels respectively), preserving identical authored material-map identity across cameras. These are supported deterministic tileable materials, not novel view-dependent neural synthesis. Node focused suite 9/9.
+
+## Wave 6: render-gated cleanup transaction
+
+Both the actual Inspect UI and reviewed MCP cleanup now invoke the same bounded `reviewCleanup` transaction: inspect topology, propose detached candidate(s), measure defect counts and regression guards, render original and corrected geometry using the same original-camera framing, compare seven flat unlit white silhouette passes (separate from the original PBR material review renders), and reject any view exceeding 5% symmetric-difference-over-union. Wireframe and normal views remain visual diagnostics rather than part of the silhouette gate because deleting duplicate triangles or fixing normals can intentionally change them. The renderer yields between frames, checks selection and cancellation, and preserves original geometry; a stale, cancelled, nonimproving or render-regressing result never commits. User approval inserts a detached repaired copy beside the original using the existing retopology copy placement and insertion history; undo removes that copy without restoring invalid source topology. The original is never mutated. This is a conservative visible-shape preservation guard, not a geometric Hausdorff guarantee or semantic aesthetic judgment.
+
+Focused Node suite 10/10, including forced bad-render rejection, cancellation preservation and approved improvement commit.
+
+```sh
+node --test tests/gap14-materials.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-inspect-cleanup-touch.py
+```

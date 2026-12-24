@@ -87,3 +87,21 @@ test('software preview resolves overlapping triangles via depth and is order ind
  renderAiMeshPreview(canvas,{...data,indices:[3,4,5,0,1,2],materialIndices:[1,0]},{yaw:0,pitch:0});
  assert.deepEqual(frame.data.slice((20*40+20)*4,(20*40+20)*4+4),center);
 });
+test('bounded variant batch generates reproducible distinct candidates with identical dimensions',async()=>{
+ const {generateParametricVariants}=await import('../app/src/main/assets/js/ai-generate.mjs');
+ const input={prompt:'vase',seed:2147483646,width:2,height:3,depth:1,style:'low-poly'};
+ const a=await generateParametricVariants(input,3),b=await generateParametricVariants(input,3);
+ assert.deepEqual(a.map(x=>x.origin.seed),[2147483646,2147483647,0]);
+ assert.deepEqual(a.map(x=>x.data),b.map(x=>x.data));
+ assert.notDeepEqual(a[0].data.positions,a[1].data.positions);
+ for(const result of a){assert.deepEqual(meshBounds(result.data).size,[2,3,1]);assert.equal(result.origin.settings.style,'low-poly');}
+ await assert.rejects(generateParametricVariants(input,5),/variant/i);
+ await assert.rejects(generateParametricVariants({...input,provider:'shap-e'},2),/offline/i);
+});
+test('variant cancellation and project replacement cannot return a selectable candidate set',async()=>{
+ const host={project:()=> 'project'};
+ const s=createGenerationSession(host);
+ let seen=0;
+ const result=await s.variants({prompt:'vase',seed:1},3,()=>{if(++seen===1)s.cancel();});
+ assert.equal(result,null);assert.equal(s.busy,false);
+});

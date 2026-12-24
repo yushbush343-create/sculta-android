@@ -220,6 +220,28 @@ export const AI_TOOL_DEFINITIONS=[
   }
  },
  {
+  "name": "sculta_ai_mesh_lod_copy",
+  "description": "Generate separate lower-detail static mesh with native bounded decimation; reject topology/silhouette or UV overlap regressions. Preserves exact retained vertex attributes.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ratio": {
+     "type": "number",
+     "minimum": 0.2,
+     "maximum": 0.9
+    },
+    "maxError": {
+     "type": "number",
+     "minimum": 0.00001,
+     "maximum": 0.1
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "sculta_ai_reconstruct_bake_uv",
   "description": "Use the native UV atlas and base-color bake on a selected visible-color reconstruction. Preserves the original geometry through native undo; not a photometric seam solver.",
   "read": false,
@@ -692,7 +714,7 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_inspect_cleanup_apply",
-  "description": "Apply objectively improving safe cleanup in one undoable edit. Rejects regression, stale target and unsupported protected meshes.",
+  "description": "Insert an objectively improved repaired copy in one undoable edit, keeping the original. Rejects regression, stale target and unsupported protected meshes.",
   "read": false,
   "inputSchema": {
    "type": "object",
@@ -1148,6 +1170,69 @@ export const AI_TOOL_DEFINITIONS=[
   "inputSchema": {
    "type": "object",
    "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_animation_seek",
+  "description": "Seek the actual selected animation timeline to a reviewed time in seconds; editor playhead and scene pose update without replacing keys.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    }
+   },
+   "required": [
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_render_still",
+  "description": "Render a bounded production still with actual CPU Monte Carlo or WebGL raster backend; returns PNG bytes, not a saved file. Does not modify authored settings.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "width": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 512
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 512
+    },
+    "samples": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 16
+    },
+    "bounces": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 6
+    },
+    "seed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    },
+    "backend": {
+     "type": "string",
+     "enum": [
+      "cpu",
+      "raster"
+     ]
+    }
+   },
    "required": [],
    "additionalProperties": false
   }

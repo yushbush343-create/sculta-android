@@ -131,8 +131,15 @@ const fresh=(host,p)=>{const {mesh,v}=checkRepair(host,p.mesh);if(v!==p.v||mesh.
 export function applyCleanup(host,plan,granted=()=>{}){
  if(!plan?.candidate||!plan.summary.improved)fallback('No verified improvement to apply.');
  fresh(host,plan);granted();fresh(host,plan);
- plan.v.swapSurfaces([{mesh:plan.mesh,geometry:plan.candidate,material:plan.material}]);
- plan.candidate=null;host.checkpoint?.();return plan.summary;
+ const copy=new T.Mesh(plan.candidate,plan.material.clone());
+ copy.name=(plan.mesh.name||'Mesh')+' corrected';
+ try{
+  plan.v.placeRetopoCopy(plan.mesh,copy);
+  fresh(host,plan);
+  const meshId=host.insertMesh(copy,plan.mesh.userData.scultaProvenance);
+  plan.candidate=null;
+  return {...plan.summary,meshId,originalPreserved:true};
+ }catch(e){copy.material.dispose();throw e;}
 }
 const directions=[
  ['Front',[0,0,1]],['Right',[1,0,0]],['Rear',[0,0,-1]],['Left',[-1,0,0]],['Top',[0,1,0]],['Bottom',[0,-1,0]],
@@ -143,7 +150,7 @@ function shot(v,mesh,camera,target,mode,geometry){
  const {renderer,scene,studio}=v,pixels=new Uint8Array(target.width*target.height*4);
  const hidden=[],replaced=[],oldGeometry=mesh.geometry,oldBg=scene.background,prior=renderer.getRenderTarget(),
   viewport=renderer.getViewport(new T.Vector4()),scissor=renderer.getScissor(new T.Vector4()),scissorTest=renderer.getScissorTest();
- const override=mode==='wire'?new T.MeshBasicMaterial({color:0x97dbef,wireframe:true,side:T.DoubleSide}):mode==='normal'?new T.MeshNormalMaterial({side:T.DoubleSide}):null;
+ const override=mode==='wire'?new T.MeshBasicMaterial({color:0x97dbef,wireframe:true,side:T.DoubleSide}):mode==='normal'?new T.MeshNormalMaterial({side:T.DoubleSide}):mode==='mask'?new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide}):null;
  const hide=o=>{if(o.visible){hidden.push(o);o.visible=false;}};
  try{
   for(const o of scene.children)if(o!==v.modelRoot&&!o.isLight)hide(o);
@@ -187,13 +194,47 @@ export async function captureReview(host,{size=256,signal,expectedMesh,geometry}
    const x=i%3*size,y=Math.floor(i/3)*size;
    const bg=image.data.slice(0,3);let changed=0;
    for(let p=0;p<image.data.length;p+=4)if(Math.abs(image.data[p]-bg[0])+Math.abs(image.data[p+1]-bg[1])+Math.abs(image.data[p+2]-bg[2])>15)changed++;
-   tiles.push({label,visiblePixels:changed});
+   let mask;
+   if(!mode&&geometry!==undefined){const flat=shot(v,mesh,camera,target,'mask',geometry);mask=new Uint8Array(size*size);for(let p=0;p<flat.data.length;p+=4)if(flat.data[p]>160&&flat.data[p+1]>160&&flat.data[p+2]>160)mask[p/4]=1;}
+   tiles.push({label,visiblePixels:changed,...(mask?{mask}:{})});
    ctx.putImageData(image,x,y);ctx.fillStyle='#10181f';ctx.fillRect(x,y+size-24,size,24);ctx.fillStyle='#ffffff';ctx.font='14px sans-serif';ctx.fillText(label,x+8,y+size-7);
+   await yieldFrame();
   }
   signal?.throwIfAborted();
   const blob=await new Promise((ok,bad)=>sheet.toBlob(b=>b?ok(b):bad(Error('Review encoding failed.')),'image/png'));
-  return {canvas:sheet,bytes:new Uint8Array(await blob.arrayBuffer()),tiles,width:sheet.width,height:sheet.height};
+  signal?.throwIfAborted();return {canvas:sheet,bytes:new Uint8Array(await blob.arrayBuffer()),tiles:tiles.map(({mask,...t})=>t),silhouettes:tiles.filter(t=>t.mask).map(t=>({label:t.label,mask:t.mask})),width:sheet.width,height:sheet.height};
  }finally{target.dispose();}
+}
+export function compareCleanupRenders(before,after){
+ if(before.width!==after.width||before.height!==after.height||!before.tiles.length||before.tiles.length!==after.tiles.length)fallback('Candidate review views mismatch.');
+ const rows=before.tiles.filter(t=>!['Wireframe','Normals'].includes(t.label)).map(t=>{
+   const other=after.tiles.find(x=>x.label===t.label);if(!other||!Number.isFinite(t.visiblePixels)||!Number.isFinite(other.visiblePixels))fallback('Invalid review measurements.');
+   const a=before.silhouettes?.find(x=>x.label===t.label)?.mask,b=after.silhouettes?.find(x=>x.label===t.label)?.mask;
+   let deviation;
+   if(a&&b&&a.length===b.length){let union=0,xor=0;for(let i=0;i<a.length;i++){union+=a[i]||b[i]?1:0;xor+=a[i]!==b[i]?1:0;}deviation=xor/Math.max(1,union);}
+   else deviation=Math.abs(t.visiblePixels-other.visiblePixels)/Math.max(1,t.visiblePixels);
+   // Allow a few edge pixels of antialiasing; reject lost or visibly altered silhouette.
+   return {label:t.label,before:t.visiblePixels,after:other.visiblePixels,deviation,pass:deviation<=.05};
+ });
+ return {threshold:.05,views:rows,pass:rows.length>0&&rows.every(r=>r.pass)};
+}
+export async function reviewCleanup(host,{intent,maxIterations=3,signal,capture=captureReview,onProgress=()=>{}}={}){
+ const plan=await planCleanup(host,{intent,maxIterations,signal});
+ try{
+  signal?.throwIfAborted();fresh(host,plan);onProgress('Rendering original');
+  const before=await capture(host,{signal,expectedMesh:plan.mesh,size:128,geometry:plan.geometry});
+  signal?.throwIfAborted();fresh(host,plan);
+  if(!plan.candidate)return {...plan,reviewBefore:before};
+  onProgress('Rendering proposed cleanup');
+  const after=await capture(host,{signal,expectedMesh:plan.mesh,geometry:plan.candidate,size:128});
+  signal?.throwIfAborted();fresh(host,plan);
+  const comparison=compareCleanupRenders(before,after);plan.summary.renderComparison=comparison;
+  if(!comparison.pass){
+   plan.candidate.dispose();plan.candidate=null;plan.summary.improved=false;plan.summary.reason='render-regression';
+   plan.summary.after=plan.summary.before;
+  }
+  return {...plan,reviewBefore:before,reviewAfter:after};
+ }catch(e){plan.candidate?.dispose();throw e;}
 }
 export function orbitDirections(count){
  if(![8,12,16,24].includes(count))fallback('Choose 8, 12, 16 or 24 turntable frames.');
@@ -229,8 +270,8 @@ export async function captureTurntable(host,{size=128,count=12,fps=8,signal,onPr
 export const tools=[
  {name:'ai_inspect_quality',description:'Read selected mesh objective geometry, material and UV warnings against stated intent; not a neural visual critique.',properties:{intent:{type:'string',maxLength:1000},constraints:{type:'string',maxLength:4096}},required:[],read:true,run:qualityTool},
  {name:'ai_inspect_views',description:'Render actual selected mesh front/right/rear/left/top/bottom/three-quarter/wireframe/normal contact sheet. Returns PNG.',properties:{size:{type:'integer',enum:[128,256,384]}},required:[],read:true,async run(host,args,granted){const r=await captureReview(host,args);granted();if(r.bytes.length>4*1024*1024)fallback('Review PNG exceeds MCP output limit. Use a lower resolution.');return {mimeType:'image/png',encoding:'base64',data:bytesToBase64(r.bytes),width:r.width,height:r.height,tiles:r.tiles};}},
- {name:'ai_inspect_cleanup_plan',description:'Evaluate bounded safe cleanup on a detached mesh and compare before/after geometry diagnostics. Does not change scene.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:true,async run(host,args){const plan=await planCleanup(host,args);try{return plan.summary;}finally{plan.candidate?.dispose();}}},
- {name:'ai_inspect_cleanup_apply',description:'Apply objectively improving safe cleanup in one undoable edit. Rejects regression, stale target and unsupported protected meshes.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:false,async run(host,args,granted){const plan=await planCleanup(host,args);try{return plan.summary.improved?applyCleanup(host,plan,granted):plan.summary;}finally{plan.candidate?.dispose();}}}
+ {name:'ai_inspect_cleanup_plan',description:'Evaluate bounded safe cleanup on a detached mesh and compare before/after geometry diagnostics. Does not change scene.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:true,async run(host,args){const plan=await reviewCleanup(host,args);try{return plan.summary;}finally{plan.candidate?.dispose();}}},
+ {name:'ai_inspect_cleanup_apply',description:'Insert an objectively improved repaired copy in one undoable edit, keeping the original. Rejects regression, stale target and unsupported protected meshes.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:false,async run(host,args,granted){const plan=await reviewCleanup(host,args);try{return plan.summary.improved?applyCleanup(host,plan,granted):plan.summary;}finally{plan.candidate?.dispose();}}}
 ];
 function qualityTool(host,args){return qualityReport(host,args.intent,args.constraints);}
 function element(tag,text){const el=document.createElement(tag);if(text)el.textContent=text;return el;}
@@ -239,7 +280,7 @@ export function mount(root,host){
  const intent=element('input');intent.value='Remove duplicate or collapsed triangles and invalid normals';intent.maxLength=1000;intent.setAttribute('aria-label','Review intent');
  const constraints=element('textarea');constraints.value='{}';constraints.maxLength=4096;constraints.setAttribute('aria-label','Explicit review constraints JSON');
  const turn=element('button','Render silent turntable'),saveTurn=element('button','Save turntable APNG');
- const review=element('button','Inspect mesh and views'),propose=element('button','Preview safe cleanup'),apply=element('button','Apply verified cleanup'),cancel=element('button','Cancel review'),save=element('button','Save review PNG');
+ const review=element('button','Inspect mesh and views'),propose=element('button','Preview safe cleanup'),apply=element('button','Insert verified cleanup copy'),cancel=element('button','Cancel review'),save=element('button','Save review PNG');
  for(const b of [review,turn,saveTurn,propose,apply,cancel,save])b.type='button';
  const status=element('p'),output=element('pre'),images=element('div');status.setAttribute('role','status');
  status.textContent='No inspection yet.';apply.disabled=cancel.disabled=save.disabled=saveTurn.disabled=true;
@@ -259,11 +300,11 @@ export function mount(root,host){
  });
  propose.onclick=()=>work(async signal=>{
   disposePlan();images.replaceChildren();save.disabled=true;
-  const next=await planCleanup(host,{intent:intent.value,signal});
+  const next=await reviewCleanup(host,{intent:intent.value,signal,onProgress:message=>status.textContent=message});
   try{
    output.textContent=JSON.stringify(next.summary,null,2);
-   captured=await captureReview(host,{signal,expectedMesh:next.mesh});addImage('Before',captured);
-   if(next.candidate){const after=await captureReview(host,{signal,expectedMesh:next.mesh,geometry:next.candidate});addImage('Proposed after',after);}
+   captured=next.reviewBefore;addImage('Before',captured);
+   if(next.reviewAfter)addImage('Proposed after',next.reviewAfter);
    fresh(host,next);plan=next;save.disabled=false;
    status.textContent=next.summary.improved?'An improvement was measured. Inspect both renders, then apply if appropriate.':'Stopped: '+next.summary.reason+'. Scene unchanged.';
   }catch(e){next.candidate?.dispose();throw e;}
@@ -271,7 +312,7 @@ export function mount(root,host){
  apply.onclick=()=>{try{
    if(!plan?.candidate)return;
    // Explicit press after before/after inspection; no automatic destructive edits.
-   applyCleanup(host,plan);status.textContent='Safe cleanup applied. Undo restores original mesh.';disposePlan();
+   applyCleanup(host,plan);status.textContent='Safe cleanup copy inserted. Undo removes only the copy; the original is unchanged.';disposePlan();
   }catch(e){status.textContent=e.message;disposePlan();host.notify?.(e.message,true);}};
  turn.onclick=()=>work(async signal=>{
   disposePlan();images.replaceChildren();saveTurn.disabled=true;turntable=null;

@@ -167,6 +167,13 @@ export function syncActing(view){
   el('speech').selectedIndex=speech.findIndex(v=>v>.5)+1;
 }
 
+// Capture the original selection before asynchronous generator asset loading.
+// Applying a deferred fit to a newly selected character can corrupt its morphs.
+export function faceFitSelection(getView){
+ const view=getView(),mesh=view?.selectedObject,root=view?.modelRoot,geometry=mesh?.geometry,recipe=mesh?.userData.scultaRecipe;
+ return {spec:recipe?.spec,current:()=>getView()===view&&view?.selectedObject===mesh&&view?.modelRoot===root&&mesh?.geometry===geometry&&mesh?.userData.scultaRecipe===recipe};
+}
+
 export function bindActing(getView,changed){
   bindVoice(getView,changed);
   installFacePerformance({getView,changed});
@@ -189,9 +196,12 @@ export function bindActing(getView,changed){
     message('Tap the screen-left eye.');
   });
   const fitting=all=>async()=>{
-    const made=getView()?.selectedObject?.userData.scultaRecipe?.spec;
+    const pending=faceFitSelection(getView),made=pending.spec;
     try{if(made?.base==='human') await prepareHuman(made);}
     catch(error){message(error.message);return;}
+    if(!pending.current()){
+      message('Selection or character changed during setup. Fit expressions again.');return;
+    }
     guard((view,m)=>{cancel();fit(view,m,all);changed(view,m);})();
   };
   el('fit').onclick=fitting(false);el('widen').onclick=fitting(true);

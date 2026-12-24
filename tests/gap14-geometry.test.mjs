@@ -78,3 +78,19 @@ test('cap refuses UV or rig buffers, warped rims, and multiple boundary loops',a
   await assert.rejects(()=>geo.fillSingleHole(warped),/planar/i);
   await assert.rejects(()=>geo.fillSingleHole({...openCube,indices:openCube.indices.slice(6)}),/one boundary/i);
 });
+test('native meshoptimizer LOD reduces planar grid with exact retained attributes and bounded silhouettes',async()=>{
+ const n=16,p=[],uv=[],color=[],ix=[];
+ for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){p.push(x/n,y/n,0);uv.push(x/n,y/n);color.push(x/n,y/n,.5);}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){let a=y*(n+1)+x,b=a+1,c=a+n+2,d=a+n+1;ix.push(a,b,c,a,c,d);}
+ const source={version:1,name:'Grid',positions:p,indices:ix,uvs:uv,colors:color};
+ const r=await geo.makeLodCopy(source,{ratio:.5,maxError:.01});
+ assert.ok(r.after.triangles<r.before.triangles);
+ assert.equal(Math.min(...r.silhouetteIoU),1);
+ assert.equal(r.uvOverlapPairs,0);
+ for(let k=0;k<r.mesh.positions.length;k+=3){
+   const i=p.findIndex((v,j)=>j%3===0&&v===r.mesh.positions[k]&&p[j+1]===r.mesh.positions[k+1]&&p[j+2]===r.mesh.positions[k+2])/3;
+   assert.ok(i>=0);assert.deepEqual(r.mesh.uvs.slice(k/3*2,k/3*2+2),uv.slice(i*2,i*2+2));
+   assert.deepEqual(r.mesh.colors.slice(k,k+3),color.slice(i*3,i*3+3));
+ }
+ assert.equal(source.indices.length,n*n*6);
+});

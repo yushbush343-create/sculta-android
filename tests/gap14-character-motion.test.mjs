@@ -95,3 +95,14 @@ test('saved AI human appearance recipe maps all generator controls back without 
  const values=fromSpec(draft.spec);
  assert.deepEqual(Object.fromEntries(['face-noseWidth','face-lipFullness','iris','teeth','hair','hair-color','top','top-color'].map(id=>[id,values[id]])),{'face-noseWidth':30,'face-lipFullness':25,iris:'#297aae',teeth:55,hair:'hair-bob','hair-color':'#6a3520',top:'sweater','top-color':'#395c68'});
 });
+test('deferred facial fitting cannot mutate a changed mesh, geometry, project or recipe',async()=>{
+ const {faceFitSelection}=await import('../app/src/main/assets/js/acting.mjs');
+ const body={geometry:{},userData:{scultaRecipe:{spec:{base:'human'}}}},root={},v={selectedObject:body,modelRoot:root};
+ let selected=v;const capture=()=>faceFitSelection(()=>selected);
+ let a=capture();assert.equal(a.spec.base,'human');assert.equal(a.current(),true);
+ v.selectedObject={};assert.equal(a.current(),false);v.selectedObject=body;
+ a=capture();body.geometry={};assert.equal(a.current(),false);
+ a=capture();body.userData.scultaRecipe={spec:{base:'human'}};assert.equal(a.current(),false);
+ a=capture();v.modelRoot={};assert.equal(a.current(),false);
+ a=capture();selected={...v};assert.equal(a.current(),false);
+});

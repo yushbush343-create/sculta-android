@@ -178,3 +178,22 @@ The manifest builder refuses a partial benchmark set or inconsistent
 editor/GLB/Blender counts/provenance; all four assets are explicitly procedural,
 not learned inference. The five focused offline setup/manifest tests passed;
 license review and actual model execution remain separate gates.
+
+## Bounded candidate batch (Wave 6)
+Generate three offline candidates from consecutive seeds (wrap at 2^31);
+the same dimensions and supported style stay applied. A candidate selector
+previews the chosen result, no geometry is inserted automatically, and only
+the explicitly selected candidate is inserted as one undo step. The operation
+yields between candidates and cancellation/project changes invalidate results.
+The bounded helper supports 2–4 candidates and caps total geometry scalar
+count at two million. Remote/billed models are intentionally not batch
+submitted. Neither Shap-E nor the offline rules implement negative prompts;
+requests containing them are rejected with a clear message.
+The node test suite covers deterministic and differing geometry, exact bounds,
+seed wrap and cancelled/stale candidates.
+Actual mobile-size Chromium touch verification passed:
+`CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-generation-variants-touch.py`.
+Three visible candidates, unchanged scene object count prior to insert, distinct
+canvas preview when selecting seed 23, then exactly one editable low-poly vase
+inserted with the selected seed and exact 2 × 3 × 1 bounds. All 12 focused JS
+tests passed. No external generation, physical Android, or learned inference.

@@ -14,7 +14,9 @@ import {sceneMetadataFor,ensureSceneMetadata} from './gap16-scene.mjs';
 import {applyManagedSceneEdit} from './gap16-panel.mjs';
 import {isAssetId,isHash} from './asset-library-contract.mjs';
 import {validateRenderProductionSettings,restoreRenderQueue} from './render-production-ui.mjs';
-import {renderCapabilities} from './render-production-host.mjs';
+import {renderCapabilities,renderProduction} from './render-production-host.mjs';
+import {displayRGBA} from './render-compositor.mjs';
+import {bytesToBase64} from './core.mjs';
 
 const MAX_STEPS=64, MAX_COORD=1e6, DEG=Math.PI/180;
 const text=(maxLength=128)=>({type:'string',maxLength,minLength:1});
@@ -209,6 +211,21 @@ function renderSummary(host){
  const queue=restoreRenderQueue(stored.queue??[]).map((q,i)=>({id:q.id,mode:q.mode,status:stored.queue[i].status,reopenStatus:q.status,settings:summarize(q.settings)}));
  return {capabilities:renderCapabilities(host.view()),settings:summarize(safe),queue,compositorNodes:safe.graph?.nodes?.length??0};
 }
+function idlePreview(host){const v=viewFor(host);require(!host.busy?.()&&!v.fileScenePage&&!v.sculptMode&&!v.sculptStroke&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying&&!v.renderingFilm,'AI_BLOCKED','Close editing tools and pause playback first.');return v;}
+function seekAnimation(host,{time},granted){
+ require(Number.isFinite(time)&&time>=0&&time<=600,'AI_INVALID','Timeline time must be 0–600 seconds.');const v=idlePreview(host);require(v.seekAnimation,'AI_UNAVAILABLE','Animation timeline unavailable.');granted();const actual=v.seekAnimation(time);host.checkpoint?.();return {requestedTime:time,currentTime:actual,...v.describeAnimation()};
+}
+function renderOptions(args){
+ const {width=160,height=120,samples=4,bounces=3,seed=1,backend='cpu'}=args;require([width,height,samples,bounces,seed].every(Number.isInteger)&&width>=16&&width<=512&&height>=16&&height<=512&&samples>=1&&samples<=16&&bounces>=1&&bounces<=6&&seed>=0&&seed<=2147483647&&['cpu','raster'].includes(backend)&&width*height*samples<=1024*1024,'AI_INVALID','Render budget: 16–512 px, 1–16 samples, 1–6 bounces, at most 1M pixel-samples.');return validateRenderProductionSettings({width,height,samples,bounces,seed,backend});
+}
+async function still(host,args,granted){
+ const settings=renderOptions(args),v=idlePreview(host),root=v.modelRoot,ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),15000);
+ try{
+  granted();const result=await renderProduction(v,settings,{signal:ctl.signal,onProgress:()=>{try{granted();}catch{ctl.abort();}}});require(host.view()===v&&v.modelRoot===root&&!ctl.signal.aborted,'AI_STALE','Scene changed or render interrupted.');granted();
+  const canvas=document.createElement('canvas');canvas.width=result.width;canvas.height=result.height;canvas.getContext('2d').putImageData(new ImageData(displayRGBA(result.passes.beauty,{tone:settings.tone,exposure:settings.exposure}),result.width,result.height),0,0);
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed.')),'image/png'));require(blob.size<=4*1024*1024,'AI_INVALID','PNG exceeds MCP response limit.');granted();return {mimeType:'image/png',encoding:'base64',data:bytesToBase64(new Uint8Array(await blob.arrayBuffer())),width:result.width,height:result.height,metadata:result.metadata};
+ }finally{clearTimeout(timeout);}
+}
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
  tool('ai_scene_query','Query existing scene objects by name, UUID, collection or tag; includes local transforms, hierarchy and mesh counts.',true,{query:{type:'string',maxLength:160},offset:int(0,1000000),limit:int(1,100)},[],queryScene),
@@ -227,6 +244,8 @@ export const tools=[
  tool('ai_procedural_bake_plan','Evaluate the current real procedural graph for an additive single-mesh bake and return current digest. No scene mutation.',true,{},[],bakePlan),
  tool('ai_procedural_bake_apply','Insert one validated mesh from the exact current procedural graph without replacing the scene. Requires reviewed bake digest and supports one normal undo.',false,{token:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64}},['token'],bakeApply),
  tool('ai_asset_usage','Read local asset library storage and quota counters.',true,{},[],h=>assetHost(h).usage()),
+ tool('ai_animation_seek','Seek the actual selected animation timeline to a reviewed time in seconds; editor playhead and scene pose update without replacing keys.',false,{time:{type:'number',minimum:0,maximum:600}},['time'],seekAnimation),
+ tool('ai_render_still','Render a bounded production still with actual CPU Monte Carlo or WebGL raster backend; returns PNG bytes, not a saved file. Does not modify authored settings.',true,{width:int(16,512),height:int(16,512),samples:int(1,16),bounces:int(1,6),seed:int(0,2147483647),backend:{type:'string',enum:['cpu','raster']}},[],still),
  tool('ai_render_summary','Read live saved production render configuration and validated queue status without starting rendering or reading media bytes.',true,{},[],renderSummary),
  tool('ai_media_summary','Summarize the current production media sequence, without accessing file contents.',true,{},[],media),
  // Graph load resets draft-local graph history, so approval and existing project

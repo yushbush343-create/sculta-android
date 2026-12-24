@@ -200,3 +200,59 @@ export async function fillSingleHole(data){
   return {mesh,before,after,addedTriangles:after.triangles-before.triangles,
     warnings:['Single explicitly requested convex planar rim capped. Original vertices and colors preserved; normals regenerated. Not suitable for intended open surfaces, UV seams or rigged data.']};
 }
+
+// Directional orthographic silhouettes sampled at 64x64 pixel centers. Reuse
+// exact source bounds so any change in position or scale cannot be normalized away.
+function silhouettes(p,ix,lo,hi){
+ const size=64;
+ return [[0,1],[0,2],[1,2]].map(([u,v])=>{
+  const mask=new Uint8Array(size*size),scaleU=hi[u]-lo[u],scaleV=hi[v]-lo[v];
+  if(scaleU<1e-12||scaleV<1e-12)return mask;
+  for(let i=0;i<ix.length;i+=3){
+   const q=[ix[i],ix[i+1],ix[i+2]].map(j=>[(p[3*j+u]-lo[u])/scaleU*size,(p[3*j+v]-lo[v])/scaleV*size]);
+   const [a,b,c]=q,side=(x,y,z)=>(y[0]-x[0])*(z[1]-x[1])-(y[1]-x[1])*(z[0]-x[0]),area=side(a,b,c);
+   if(Math.abs(area)<1e-9)continue;
+   const x0=Math.max(0,Math.ceil(Math.min(...q.map(t=>t[0]))-.5)),x1=Math.min(size-1,Math.floor(Math.max(...q.map(t=>t[0]))-.5));
+   const y0=Math.max(0,Math.ceil(Math.min(...q.map(t=>t[1]))-.5)),y1=Math.min(size-1,Math.floor(Math.max(...q.map(t=>t[1]))-.5));
+   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const k=y*size+x;if(mask[k])continue;const r=[x+.5,y+.5];
+    if([side(a,b,r),side(b,c,r),side(c,a,r)].every(d=>d*Math.sign(area)>=-1e-7))mask[k]=1;
+   }
+  }
+  return mask;
+ });
+}
+export async function makeLodCopy(data,{ratio=.5,maxError=.01}={}){
+ check(!data.skinIndices&&!data.skinWeights&&!data.morphAttributes&&!data.materialIndices,'Rigged or grouped LODs require an authored workflow.');
+ check(Number.isFinite(ratio)&&ratio>=.2&&ratio<=.9&&Number.isFinite(maxError)&&maxError>0&&maxError<=.1,'LOD ratio or tolerance outside supported limits.');
+ verify(data);
+ check(data.indices.length/3<=10000,'LOD verification is limited to 10,000 triangles.');
+ const before=diagnoseMesh(data);
+ check(!before.degenerateTriangles&&!before.duplicateTriangles&&!before.nonManifoldEdges&&!before.windingEdges&&!before.disconnectedVertexFans&&!before.isolatedVertices,'Fix source topology before simplifying.');
+ const p=Array.from(data.positions),ix=Array.from(data.indices),lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<p.length;i++){const k=i%3;lo[k]=Math.min(lo[k],p[i]);hi[k]=Math.max(hi[k],p[i]);}
+ const {simplifyPreview}=await import('./gap18-lod.mjs');
+ const {indices,error}=await simplifyPreview({positions:Float32Array.from(p),indices:Uint32Array.from(ix),uv:data.uvs?Float32Array.from(data.uvs):undefined,ratio,maxError});
+ check(indices.length<ix.length,'No safe LOD reduction at this tolerance.');
+ const used=new Map(),remapped=Array.from(indices,i=>{if(!used.has(i))used.set(i,used.size);return used.get(i);});
+ const compact=(src,width)=>[...used.keys()].flatMap(v=>Array.from(src.slice(v*width,(v+1)*width)));
+ const mesh={...data,positions:compact(p,3),indices:remapped};
+ for(const [name,width] of [['uvs',2],['colors',3],['normals',3]])if(data[name]){
+  check(list(data[name])&&data[name].length===p.length/3*width&&Array.from(data[name]).every(Number.isFinite),'Invalid LOD '+name);
+  mesh[name]=compact(data[name],width);
+ }
+ const after=diagnoseMesh(mesh);
+ check(!after.degenerateTriangles&&!after.duplicateTriangles&&!after.nonManifoldEdges&&!after.windingEdges&&!after.disconnectedVertexFans&&after.connectedComponents===before.connectedComponents&&
+  (before.boundaryEdges!==0||after.boundaryEdges===0)&&(!before.intersectionsChecked||!after.intersectionsChecked||after.intersectionPairs<=before.intersectionPairs),'LOD regressed topology; lower the reduction.');
+ const start=silhouettes(p,ix,lo,hi),end=silhouettes(mesh.positions,mesh.indices,lo,hi);
+ const silhouetteIoU=start.map((mask,k)=>{let shared=0,union=0;for(let i=0;i<mask.length;i++){shared+=mask[i]&end[k][i];union+=mask[i]|end[k][i];}return union?shared/union:1;});
+ check(Math.min(...silhouetteIoU)>=.98,'LOD changed projected silhouettes beyond 2%.');
+ let uvOverlapPairs=null;
+ if(mesh.uvs){
+  const {overlaps}=await import('./uv.mjs'),corners=d=>Float32Array.from(d.indices.flatMap(i=>d.uvs.slice(i*2,i*2+2)));
+  const sourceOverlap=overlaps(corners(data));uvOverlapPairs=overlaps(corners(mesh));
+  check(uvOverlapPairs<=sourceOverlap,'LOD introduced UV overlap.');
+ }
+ return {mesh,before,after,error,silhouetteIoU,uvOverlapPairs,actualRatio:after.triangles/before.triangles,
+ warnings:['Native meshoptimizer uses retained source vertices. UV and color attribute values copied exactly; shading interpolation between retained vertices can differ. Three axis silhouettes sampled at 64², not arbitrary view or deformation validation.']};
+}

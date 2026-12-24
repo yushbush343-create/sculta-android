@@ -150,4 +150,48 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(self.call('GET',f"/v1/jobs/{j['id']}/files/mesh.json?project=p")[0],409)
             self.assertFalse((self.w.jobs/j['id']/'out').exists())
 
+
+    def test_provider_discovery_isolates_import_and_registration_failures(self):
+        import types,io,contextlib
+        from unittest.mock import patch
+        class Invalid:
+            id='invalid';operations=['unknown'];model='bad';revision='1';license='x'
+        class Broken(Fixture):
+            id='broken'
+            def available(self):
+                print('secret-token-from-dependency')
+                raise RuntimeError('private-path-or-token')
+        def importer(name):
+            if name.endswith('generation_shap_e'):raise ImportError('private-path-or-token')
+            if name.endswith('motion_reference'):return types.SimpleNamespace(PROVIDERS=[Invalid(),Fixture()])
+            if name.endswith('texture_sdxl'):return types.SimpleNamespace(PROVIDERS=[Broken()])
+            return types.SimpleNamespace(PROVIDERS=[])
+        stream=io.StringIO()
+        with patch.object(worker_module.importlib,'import_module',side_effect=importer),contextlib.redirect_stdout(stream),contextlib.redirect_stderr(stream):
+            w=Worker(self.root/'isolation',TOKEN)
+            try:
+                health=w.health();providers={x['id']:x for x in health['providers']}
+                self.assertTrue(providers['fixture']['available'])
+                self.assertFalse(providers['broken']['available'])
+                self.assertTrue(health['unavailableModules'])
+                self.assertTrue(health['host']['architecture'])
+                self.assertNotIn('private-path-or-token',json.dumps(health))
+                self.assertNotIn('secret-token-from-dependency',stream.getvalue())
+            finally:w.close()
+    def test_optional_models_missing_or_unconsented_never_ready(self):
+        import contextlib,io
+        with patch.dict(os.environ,{'SCULTA_SHAPE_E_SNAPSHOT':'','SCULTA_TRIPOSR_CODE':'','SCULTA_TRIPOSR_SNAPSHOT':'','SCULTA_SDXL_LICENSE_ACCEPTED':'0','SCULTA_SDXL_SNAPSHOT':''}):
+            w=Worker(self.root/'realregistry',TOKEN)
+            try:
+                providers={p['id']:p for p in w.health()['providers']}
+                for name in ('shap-e','triposr','sdxl-material'):
+                    self.assertFalse(providers[name]['available'],name)
+                    self.assertEqual(providers[name]['inferenceVerified'],False)
+                    self.assertIn('declaredRequirements',providers[name])
+                self.assertTrue(providers['reference-motion-json']['available'])
+                self.assertEqual(providers['reference-motion-json']['inferenceVerified'],False)
+                with self.assertRaises(worker_module.ApiError) as e:w.submit(self.job(provider='shap-e'))
+                self.assertEqual(e.exception.status,422)
+            finally:w.close()
+
 if __name__=='__main__':unittest.main()

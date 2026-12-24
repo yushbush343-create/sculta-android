@@ -24,6 +24,10 @@ In Sculta, open **AI studio → Worker & automation**, enter the configured trus
 - File limit 64 MiB, output total 128 MiB/job, storage budget 1 GiB, max 256 retained jobs. Per project: 256 MiB storage, 128 input files (including partial uploads), 32 jobs. 128 project namespaces and 12 simultaneous HTTP handlers; raw upload and download ranges at most 1 MiB. Duplicate pending resume requests coalesce. Worker process is trusted local code; providers run with the worker's permissions. Run it under a dedicated unprivileged account, with OS/container memory, CPU/GPU and disk quotas, and trusted installed providers only. Back up the private root; no automatic deletion or public cloud service is supplied.
 - No tokens or requests are written to HTTP logs. Input and output files and request metadata are stored in the private worker directory; control its permissions and retention.
 
+## Provider discovery and readiness
+
+An unavailable or malformed optional provider does not stop the worker or its other reviewed providers. The authenticated health endpoint reports a sanitized unavailable module list, actual host architecture/logical CPU/Python version, and **declared** provider hardware requirements (not a measured memory budget). `available` means only that the local adapter's preflight succeeded; `preflightOnly` and `inferenceVerified: false` make it explicit that no health check is an inference/quality benchmark. Optional learned providers refuse submission when local files or required consent/dependencies are absent; exact pinned files are hash-verified before loading. Probe stdout/stderr is suppressed and unexpected import/probe exceptions are reduced to generic reasons, so tokens and machine-specific dependency paths are not exposed by health or startup diagnostics. This is a trusted-plugin boundary, not a sandbox for arbitrary Python provider modules.
+
 ## Tests
 
 ```sh

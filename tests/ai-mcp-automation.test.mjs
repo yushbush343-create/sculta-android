@@ -112,3 +112,12 @@ test('production render summary reads authored render queue, excludes arbitrary 
  const queue=[{id:1,mode:'still',status:'queued',settings:{backend:'cpu',width:320,height:240,samples:8,bounces:4,seed:1}}],settings={backend:'cpu',width:320,height:240,samples:8,bounces:4,seed:1,queue,private:'never returned'};
  const host={view:()=>({}),context:{aiMediaHost:()=>({getSettings:()=>settings})}};const run=tools.find(t=>t.name==='ai_render_summary');const snap=await run.run(host,{});assert.equal(snap.settings.width,320);assert.equal(snap.queue[0].id,1);assert.equal(snap.queue[0].settings.samples,8);assert.equal(snap.capabilities.compute,false);assert(!JSON.stringify(snap).includes('never returned'));assert.deepEqual(settings.queue,queue);
 });
+test('animation seek is reviewed and updates actual editor playhead only when idle',async()=>{
+ const {host,v}=fixture();v.animationCurrentTime=0;v.seekAnimation=t=>{v.animationCurrentTime=Math.min(t,30);return v.animationCurrentTime;};v.describeAnimation=()=>({currentTime:v.animationCurrentTime,duration:3});
+ const run=tools.find(t=>t.name==='ai_animation_seek').run;await assert.rejects(async()=>run(host,{time:3},()=>{throw Error('Declined');}),/Declined/);assert.equal(v.animationCurrentTime,0);
+ let granted=0;const result=await run(host,{time:2},()=>granted++);assert.equal(result.currentTime,2);assert.equal(granted,1);v.animationPlaying=true;await assert.rejects(async()=>run(host,{time:1},()=>{}),/pause/i);assert.equal(v.animationCurrentTime,2);
+});
+test('production still request rejects nonfinite, malformed and oversized parameters before renderer allocation',async()=>{
+ const {host}=fixture();const run=tools.find(t=>t.name==='ai_render_still').run;
+ for(const req of [{width:513,height:64},{width:64,height:64,samples:0},{width:64,height:64,backend:'invalid'},{width:64,height:64,samples:NaN}])await assert.rejects(run(host,req,()=>{}));
+});

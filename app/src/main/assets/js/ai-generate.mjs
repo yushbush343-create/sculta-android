@@ -28,6 +28,9 @@ export function parseGenerationRequest(input={}){
 }
 const cancelled=signal=>{if(signal?.aborted)throw new DOMException('Generation cancelled','AbortError');};
 const palette={red:[.47,.055,.043],blue:[.055,.22,.55],green:[.12,.35,.12],white:[.82,.79,.73],black:[.035,.035,.04],brass:[.68,.42,.12],ceramic:[.62,.54,.43]};
+// Center shape variation on the documented baseline seed so prior project
+// benchmarks remain reproducible.
+const VASE_BELLY_REFERENCE=(()=>{const r=random(17);r();return r();})();
 function tint(prompt,fallback){return Object.entries(palette).find(([key])=>new RegExp('\\b'+key+'\\b','i').test(prompt))?.[1]??fallback;}
 function mergeParts(parts,name){
  const positions=[],indices=[],uvs=[],colors=[],materials=[],materialIndices=[],matMap=new Map();
@@ -96,19 +99,35 @@ export function generateParametricMesh(input,{signal}={}){
  let parts;
  if(p.family==='house'){
   const material=/\bstone\b/i.test(p.prompt)?'stone':/\bwood(en)?\b/i.test(p.prompt)?'wood':/\bplaster\b/i.test(p.prompt)?'plaster':'brick';
-  parts=generateBuilding({width:8,depth:6,floors:/\b(two|2)[ -]?storey\b|\btwo[ -]?story\b/i.test(p.prompt)?2:1,style:material,roof:/\bflat\b/i.test(p.prompt)?'flat':/\bhip\b/i.test(p.prompt)?'hip':'gable',detail:p.style==='low-poly'?0:1},p.seed,signal).parts;
+  parts=generateBuilding({width:8,depth:6,floors:/\b(two|2)[ -]?storey\b|\btwo[ -]?story\b/i.test(p.prompt)?2:1,style:material,roof:/\bflat\b/i.test(p.prompt)?'flat':/\bhip\b/i.test(p.prompt)?'hip':'gable',detail:p.style==='realistic'?1:0},p.seed,signal).parts;
  }else if(p.family==='tree'){
   const species=/\bpine\b/i.test(p.prompt)?'pine':/\bwillow\b/i.test(p.prompt)?'willow':/\bdead\b/i.test(p.prompt)?'dead':'oak';
-  parts=generateTree({species,height:5,season:/\bautumn\b/i.test(p.prompt)?'autumn':/\bwinter\b/i.test(p.prompt)?'winter':'summer',lod:p.style==='low-poly'?2:p.style==='stylized'?1:1},p.seed,signal).parts;
+  parts=generateTree({species,height:5,season:/\bautumn\b/i.test(p.prompt)?'autumn':/\bwinter\b/i.test(p.prompt)?'winter':'summer',lod:p.style==='realistic'?1:2},p.seed,signal).parts;
  }else if(p.family==='vase'){
-  const r=random(p.seed),radius=.18*(.92+r()*.16);
+  const r=random(p.seed),radius=.18*(.92+r()*.16),belly=.95+(r()-VASE_BELLY_REFERENCE)*.08;
   // Profile doubles back down the inner wall producing a genuine open mouth.
-  const outer=[[0,0],[radius*.48,0],[radius*.52,.035],[radius,.18],[radius*.95,.31],[radius*.55,.46],[radius*.48,.54],[radius*.65,.58],[radius*.65,.60],[radius*.5,.60],[radius*.5,.58],[radius*.34,.54],[radius*.41,.46],[radius*.80,.31],[radius*.85,.18],[radius*.37,.05],[0,.05]];
+  const outer=[[0,0],[radius*.48,0],[radius*.52,.035],[radius,.18],[radius*belly,.31],[radius*.55,.46],[radius*.48,.54],[radius*.65,.58],[radius*.65,.60],[radius*.5,.60],[radius*.5,.58],[radius*.34,.54],[radius*.41,.46],[radius*.80,.31],[radius*.85,.18],[radius*.37,.05],[0,.05]];
   parts=setMaterial(revolve({profile:smoothProfile(outer,p.style==='low-poly'?1:p.style==='stylized'?3:6),segments:p.style==='low-poly'?12:48}),{material:'Ceramic glaze',color:tint(p.prompt,palette.ceramic)}).parts;
  }else parts=lantern(p,p.seed);
  cancelled(signal);
  const data=validateAiMesh(fit(mergeParts(parts,p.family[0].toUpperCase()+p.family.slice(1)+' '+p.seed),p)),warnings=['Offline procedural generator, not learned AI inference. Only the documented object words, style and dimensions are interpreted.'];
  return {data,origin:{provider:local,model:'Sculta procedural prompt adapter',revision:'1',license:'GPL-3.0',seed:p.seed,prompt:p.prompt,settings:{style:p.style,width:p.width,height:p.height,depth:p.depth,family:p.family},createdAt:new Date().toISOString(),hardware:'local CPU'},metrics:{vertices:data.positions.length/3,triangles:data.indices.length/3},warnings};
+}
+// Only local procedural candidates are batched. A remote generation can incur
+// GPU cost; request those individually with separate explicit consent.
+export async function generateParametricVariants(input,count=3,{signal,onProgress=()=>{}}={}){
+ const request=parseGenerationRequest(input);
+ fail(request.provider===local,'Batch variants currently support the offline procedural provider only.');
+ fail(Number.isInteger(count)&&count>=2&&count<=4,'Choose 2–4 variants.');
+ const results=[];let memoryScalars=0;
+ for(let i=0;i<count;i++){
+  cancelled(signal);onProgress(i,count);await new Promise(r=>setTimeout(r,0));cancelled(signal);
+  const result=generateParametricMesh({...request,seed:(request.seed+i)%0x80000000},{signal});
+  memoryScalars+=result.data.positions.length+result.data.indices.length+(result.data.colors?.length??0)+(result.data.uvs?.length??0);
+  fail(memoryScalars<=2_000_000,'Variant batch exceeds mobile preview memory budget.');
+  results.push(result);
+ }
+ cancelled(signal);return results;
 }
 export function createGenerationSession(host){
  let current=null,seq=0;
@@ -146,7 +165,16 @@ export function createGenerationSession(host){
   }catch(e){if(!alive())return null;throw e;}
   finally{if(current===job)current=null;}
  }
- return {run,cancel,get busy(){return !!current;}};
+ async function variants(input,count,onProgress=()=>{}){
+  await cancel();const job={controller:new AbortController(),id:null,project:host.project()};current=job;
+  const alive=()=>current===job&&!job.controller.signal.aborted&&host.project()===job.project;
+  try{
+   const result=await generateParametricVariants(input,count,{signal:job.controller.signal,onProgress:(i,n)=>{if(!alive())job.controller.abort();else onProgress(i,n);}});
+   return alive()?result:null;
+  }catch(e){if(!alive())return null;throw e;}
+  finally{if(current===job)current=null;}
+ }
+ return {run,variants,cancel,get busy(){return !!current;}};
 }
 const arg={prompt:{type:'string',minLength:1,maxLength:2000},seed:{type:'integer',minimum:0,maximum:0x7fffffff},style:{type:'string',enum:['realistic','stylized','low-poly']},width:{type:'number',minimum:.001,maximum:1000},height:{type:'number',minimum:.001,maximum:1000},depth:{type:'number',minimum:.001,maximum:1000}};
 export const tools=[
@@ -165,37 +193,46 @@ export function mount(root,host){
  negative.placeholder='Not supported by offline / Shap-E';negative.maxLength=1000;
  seed.type='number';seed.min='0';seed.max='2147483647';seed.value='17';
  consent.type='checkbox';
- const label=(name,input)=>{const l=element('label',name+' ');l.append(input);return l;};
+ const label=(name,input)=>{const l=element('label',name+' ');input.setAttribute('aria-label',name);l.append(input);return l;};
  const dims=['Width','Height','Depth'].map(n=>{const i=element('input');i.type='number';i.min='.001';i.max='1000';i.step='.01';i.placeholder='Auto';return [n,i];});
  const status=element('output','No preview'),preview=element('canvas');preview.width=320;preview.height=240;preview.hidden=true;preview.setAttribute('aria-label','Actual generated mesh preview');
- const refresh=element('button','Refresh providers'),start=element('button','Generate preview'),variant=element('button','Next seed variant'),stop=element('button','Cancel'),apply=element('button','Insert editable mesh'),turn=element('button','Rotate preview');
+ const refresh=element('button','Refresh providers'),start=element('button','Generate preview'),variant=element('button','Generate 3 variants'),stop=element('button','Cancel'),apply=element('button','Insert editable mesh'),turn=element('button','Rotate preview');
+ const candidate=element('select'),candidateLabel=element('div');candidateLabel.append(label('Choose candidate',candidate));candidateLabel.hidden=true;
  [stop,apply,turn].forEach(b=>b.disabled=true);
- const state=createGenerationSession(host);let current=null,angle=.65,runId=0,previewProject=null,reviewedWorker=null;
+ const state=createGenerationSession(host);let current=null,angle=.65,runId=0,previewProject=null,reviewedWorker=null,candidates=[];
  const report=message=>{status.textContent=String(message);};
  refresh.addEventListener('click',async()=>{try{
   const list=await host.jobs.providers();reviewedWorker=host.jobs.configuration?.().url??null;consent.checked=false;while(provider.options.length>1)provider.remove(1);
   for(const p of list)if(p.operations?.includes('text-to-3d')&&p.id!==local){option(provider,p.id,p.id+(p.available?'':' (unavailable: '+p.reason+')'));provider.options[provider.options.length-1].disabled=!p.available;}
   report('Provider capabilities refreshed for '+(reviewedWorker??'the configured worker')+'. Review processing consent before generating remotely.');
  }catch(e){report(e.message);}});
- async function run(increment=false){
+ function showSelection(){
+  if(state.busy)return;
+  current=candidates[Number(candidate.value)]??null;
+  if(current){renderAiMeshPreview(preview,current.data,{yaw:angle});preview.hidden=false;apply.disabled=false;turn.disabled=false;report('Seed '+current.origin.seed+' · '+current.data.indices.length/3+' triangles. '+current.warnings.join(' '));}
+ }
+ candidate.addEventListener('change',showSelection);
+ async function run(batch=false){
   const generation=++runId;
-  apply.disabled=true;turn.disabled=true;current=null;preview.hidden=true;stop.disabled=false;start.disabled=true;variant.disabled=true;
+  apply.disabled=true;turn.disabled=true;current=null;candidates=[];candidateLabel.hidden=true;candidate.replaceChildren();preview.hidden=true;stop.disabled=false;start.disabled=true;variant.disabled=true;
   try{
-   if(increment)seed.value=String((Number(seed.value)+1)%(0x80000000));
    if(provider.value!==local){const url=host.jobs.configuration?.().url;fail(reviewedWorker&&reviewedWorker===url,'Worker endpoint changed. Refresh provider capabilities and review consent again.');fail(consent.checked,'Approve processing by '+url+' before submitting this prompt.');}
    const input={provider:provider.value,prompt:prompt.value,negativePrompt:negative.value,seed:Number(seed.value),style:style.value,consent:consent.checked};
    for(const [k,i] of dims)if(i.value!=='')input[k.toLowerCase()]=Number(i.value);
    previewProject=host.project();
-   current=await state.run(input,m=>{if(generation===runId)report(m);});
+   const generated=batch?await state.variants(input,3,(i,n)=>{if(generation===runId)report('Building candidate '+(i+1)+' of '+n+'…');}):await state.run(input,m=>{if(generation===runId)report(m);});
    if(generation!==runId)return;
-   if(current){renderAiMeshPreview(preview,current.data,{yaw:angle});preview.hidden=false;apply.disabled=false;turn.disabled=false;report(current.data.indices.length/3+' triangles. '+current.warnings.join(' '));}
+   candidates=generated?(Array.isArray(generated)?generated:[generated]):[];
+   for(let i=0;i<candidates.length;i++)option(candidate,String(i),'Seed '+candidates[i].origin.seed+' · '+candidates[i].metrics.triangles+' triangles');
+   candidateLabel.hidden=candidates.length<=1;showSelection();
   }catch(e){if(generation===runId)report(e.message);}
-  finally{if(generation===runId){stop.disabled=true;start.disabled=false;variant.disabled=false;}}
+  finally{if(generation===runId){stop.disabled=true;start.disabled=false;variant.disabled=provider.value!==local;}}
  }
+ provider.addEventListener('change',()=>{variant.disabled=state.busy||provider.value!==local;});
  start.addEventListener('click',()=>run());
  variant.addEventListener('click',()=>run(true));
- stop.addEventListener('click',async()=>{++runId;current=null;try{await state.cancel();report('Cancelled.');}catch(e){report(e.message);}finally{start.disabled=false;variant.disabled=false;stop.disabled=true;}});
+ stop.addEventListener('click',async()=>{++runId;current=null;candidates=[];candidateLabel.hidden=true;preview.hidden=true;apply.disabled=true;turn.disabled=true;try{await state.cancel();report('Cancelled.');}catch(e){report(e.message);}finally{start.disabled=false;variant.disabled=provider.value!==local;stop.disabled=true;}});
  turn.addEventListener('click',()=>{if(current){angle+=Math.PI/4;renderAiMeshPreview(preview,current.data,{yaw:angle});}});
- apply.addEventListener('click',async()=>{if(!current)return;apply.disabled=true;try{const result=current;await insertAiMesh(host,result.data,result.origin,()=>{if(host.project()!==previewProject)throw Error('Project changed; regenerate a preview.');});host.notify('Generated editable mesh inserted.');report('Inserted. Undo removes the entire generated object.');current=null;}catch(e){report(e.message);apply.disabled=false;}});
- root.append(title,label('Provider',provider),refresh,label('Prompt',prompt),label('Style',style),label('Seed',seed),...dims.map(([n,i])=>label(n,i)),label('Negative prompt',negative),label('Allow this prompt to be processed by the worker configured in Worker & automation',consent),start,variant,stop,status,preview,turn,apply);
+ apply.addEventListener('click',async()=>{if(!current)return;apply.disabled=true;candidate.disabled=true;start.disabled=true;variant.disabled=true;try{const result=current;await insertAiMesh(host,result.data,result.origin,()=>{if(host.project()!==previewProject)throw Error('Project changed; regenerate a preview.');});host.notify('Generated editable mesh inserted.');report('Inserted. Undo removes the entire generated object.');current=null;candidates=[];candidateLabel.hidden=true;}catch(e){report(e.message);apply.disabled=false;}finally{candidate.disabled=false;start.disabled=false;variant.disabled=provider.value!==local;}});
+ root.append(title,label('Provider',provider),refresh,label('Prompt',prompt),label('Style',style),label('Seed',seed),...dims.map(([n,i])=>label(n,i)),label('Negative prompt',negative),label('Allow this prompt to be processed by the worker configured in Worker & automation',consent),start,variant,stop,status,candidateLabel,preview,turn,apply);
 }

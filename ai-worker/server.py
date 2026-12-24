@@ -2,7 +2,7 @@
 Run: SCULTA_AI_TOKEN=<random secret> python ai-worker/server.py --root /private/jobs
 For remote clients use a configured TLS reverse proxy; never expose plaintext credentials.
 """
-import argparse, hashlib, hmac, importlib, json, math, os, pathlib, platform, queue, re, threading, time, uuid
+import argparse, contextlib, hashlib, hmac, importlib, json, math, os, pathlib, platform, queue, re, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 MAX_FILE=64*1024*1024
@@ -69,14 +69,34 @@ def request_contract(x):
     require(isinstance(files,dict) and len(files)<=64 and all(ident(k) and digest(v) for k,v in files.items()),400,'Invalid job files.')
     return {k:x[k] for k in ('provider','operation','input','seed','project','idempotencyKey','consent')}|{'files':files}
 
+class QuietProviderIO:
+    """Discard provider diagnostic chatter without accumulating unbounded buffers."""
+    def write(self,data):return len(data)
+    def flush(self):pass
+# Imports/availability checks may print dependency internals. Never publish raw
+# exceptions or tracebacks; stdout/stderr redirection is process-global, so serialize
+# the availability checks and keep provider run out of this short critical section.
+PROBE_LOCK=threading.RLock()
+def quiet_probe(fn):
+    with PROBE_LOCK,contextlib.redirect_stdout(QuietProviderIO()),contextlib.redirect_stderr(QuietProviderIO()):
+        return fn()
+
+KNOWN_PROVIDERS={'local-visual-hull','reference-motion-json','shap-e','triposr','sdxl-material'}
+LEARNED_PROVIDERS={'shap-e','triposr','sdxl-material'}
 def discover():
-    providers=[]
-    for p in sorted((pathlib.Path(__file__).parent/'providers').glob('*.py')):
-        if p.name.startswith('_'):continue
-        # Provider modules must be import-safe without weights/dependencies installed.
-        m=importlib.import_module('providers.'+p.stem)
-        providers.extend(getattr(m,'PROVIDERS',[]))
-    return providers
+    providers=[];unavailable=[]
+    for path in sorted((pathlib.Path(__file__).parent/'providers').glob('*.py')):
+        if path.name.startswith('_') or not ident(path.stem):continue
+        # Installed provider modules are trusted code, but optional dependency
+        # failures must not prevent unrelated local providers from loading.
+        try:
+            m=quiet_probe(lambda:importlib.import_module('providers.'+path.stem))
+            entries=getattr(m,'PROVIDERS',None)
+            if not isinstance(entries,(list,tuple)) or not entries or len(entries)>32:raise ValueError('Invalid provider list')
+            providers.extend(entries)
+        except (Exception,SystemExit):
+            unavailable.append({'module':path.stem,'reason':'Provider import or registration failed.'})
+    return providers,unavailable
 
 class Worker:
     def __init__(self,root,token,providers=None):
@@ -86,10 +106,14 @@ class Worker:
         for folder in (self.files,self.jobs):
             require(safe_folder(folder),400,'Worker storage directory is unsafe.');folder.mkdir(mode=0o700,exist_ok=True)
         self.token=token;self.lock=threading.RLock();self.stopping=False;self.states={};self.running=None;self.cancelled=set()
-        self.providers={}
-        for p in (discover() if providers is None else providers):
-            require(ident(p.id) and p.id not in self.providers and isinstance(p.operations,(list,tuple)) and 0<len(p.operations)<=len(OPERATIONS) and all(o in OPERATIONS for o in p.operations) and text_field(p.model,200) and text_field(p.revision,100) and text_field(p.license,300),400,'Invalid or duplicate provider.')
-            self.providers[p.id]=p
+        self.providers={};self.unavailable_modules=[]
+        entries,self.unavailable_modules=discover() if providers is None else (providers,[])
+        for p in entries:
+            try:
+                require(ident(p.id) and p.id not in self.providers and isinstance(p.operations,(list,tuple)) and 0<len(p.operations)<=len(OPERATIONS) and all(o in OPERATIONS for o in p.operations) and text_field(p.model,200) and text_field(p.revision,100) and text_field(p.license,300),400,'Invalid or duplicate provider.')
+                self.providers[p.id]=p
+            except Exception:
+                self.unavailable_modules.append({'module':'registry','reason':'Invalid or duplicate provider registration.'})
         for state in self.jobs.glob('*/state.json'):
             if not ident(state.parent.name) or not safe_folder(state.parent) or not safe_file(state):continue
             record=json.loads(state.read_text());jid=state.parent.name
@@ -99,15 +123,28 @@ class Worker:
             self.states[jid]=record
         self.pending=set();self.queue=queue.Queue(maxsize=MAX_JOBS+1); self.thread=threading.Thread(target=self.run,daemon=True);self.thread.start()
     def available(self,p):
-        try:return p.available()
-        except Exception:return False,'Provider availability check failed.'
+        try:
+            state=quiet_probe(p.available)
+            if not isinstance(state,(tuple,list)) or len(state)!=2 or type(state[0]) is not bool or not isinstance(state[1],str):
+                return False,'Invalid provider availability result.'
+            available,reason=state
+            # Only our built-in, reviewed adapters have user-facing literal
+            # availability reasons. Other modules cannot disclose custom probes.
+            if p.id not in KNOWN_PROVIDERS or len(reason)>500 or not all(ord(c)>=32 for c in reason) or self.token in reason:
+                reason='Provider preflight ready.' if available else 'Provider preflight failed.'
+            return available,reason
+        except (Exception,SystemExit):return False,'Provider availability check failed.'
     def health(self):
         providers=[]
         for p in self.providers.values():
             available,reason=self.available(p)
+            requirements=str(getattr(p,'hardware','CPU; custom provider')) if p.id in KNOWN_PROVIDERS else 'Custom provider; requirements unqualified.'
             providers.append(dict(id=p.id,operations=list(p.operations),license=str(p.license),model=str(p.model),revision=str(p.revision),
-                                  available=bool(available),reason=str(reason)[:500],hardware=str(getattr(p,'hardware',platform.machine()))))
-        return dict(version=1,providers=providers)
+                                  available=available,reason=reason,hardware=requirements,declaredRequirements=requirements,
+                                  preflightOnly=True,inferenceVerified=False,learned=p.id in LEARNED_PROVIDERS))
+        return dict(version=1,providers=providers,unavailableModules=self.unavailable_modules,
+                    host={'architecture':platform.machine(),'logicalCpuCount':os.cpu_count(),'pythonVersion':platform.python_version()},
+                    readiness='Availability is current local preflight, not model inference or production verification.')
     def size(self):
         return self.folder_size(self.root)
     @staticmethod

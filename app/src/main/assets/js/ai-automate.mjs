@@ -30,11 +30,14 @@ export function mount(root,host){
     const version=++viewVersion,jobs=need(host),p=host.project();
     const [health,statuses]=await Promise.all([jobs.health(),jobs.list()]);
     if(version!==viewVersion||p!==host.project())return;
-    state.textContent='Worker API v'+health.version+' · '+health.providers.filter(p=>p.available).length+' available / '+health.providers.length+' providers.';
+    state.textContent='Worker API v'+health.version+' · '+health.providers.filter(p=>p.available).length+' preflight-ready / '+health.providers.length+' providers. Not an inference qualification.';
     list.replaceChildren();
     for(const provider of health.providers){
-      list.append(el('p',provider.id+' · '+(provider.available?'available':provider.reason||'unavailable')+' · '+provider.license));
+      list.append(el('p',provider.id+' · '+(provider.available?'preflight-ready':provider.reason||'unavailable')+' · '+provider.license));
+      if(provider.available&&provider.learned)list.append(el('p','Learned inference is not independently verified. Weights are checked again when submitting.'));
+      if(provider.declaredRequirements)list.append(el('p','Requirements: '+provider.declaredRequirements));
     }
+    for(const failure of health.unavailableModules??[])list.append(el('p','Unavailable module: '+failure.module+' · '+failure.reason));
     for(const job of statuses){
       const card=el('div');
       card.append(el('p',job.id+' · '+job.state+' · '+Math.round(job.progress*100)+'% · '+job.message));
