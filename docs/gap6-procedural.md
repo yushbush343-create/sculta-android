@@ -107,3 +107,19 @@ Still open:
 - G6.21: look-at, aim, reach and balance have no rendered check; obstacle boxes are axis-aligned, steering is local (stops in dead ends), arms and tail are unchecked, moving characters are ignored; creature terrain not rendered.
 - G6.22: no cloth bake or export (the wardrobe cape is live only and streams behind at low frame rates); loose chains are found by name only.
 - G6.23: list-based editor, not a graph canvas; events are typed times, not raised by the scene; no runtime state machine or motion matching.
+
+## Round 5: G6.19 and G6.20
+
+Where this section and the text above differ, this one is current.
+
+What "complete" needs, from the phase text: idle, walk, run, turn, start and stop with stride adapting to speed and planted feet (19); quadrupeds, many legs, tails, wings and nonstandard limbs with selectable gaits and phases (20); panel integration; measured and rendered evidence. Judging whether the motion looks right at playback speed, and a phone run, need the user.
+
+- Walking passes over a nearly straight knee: the hips follow the legs' reach, a trailing heel rises as far as it must, and the foot lands a little shorter. A run lifts the swinging heel early, so both feet leave the ground.
+- A planted foot steps before it trails more than 0.4 leg heights.
+- **Gait** in the panel (and `gait` in JSON): auto, walk, trot, pace, bound, gallop, slither. Auto takes a quadruped from walk through trot to gallop; the back flexes. The quadruped walk order was wrong (diagonal); it is now lateral (hind, fore of the same side, other hind, other fore).
+- Paws roll over their front edge (`procedural-feet.mjs` reads it from the skin).
+- One leg hops. A rig without legs and with a chain of four or more bones slithers, every joint following the head's track.
+
+Evidence: `tests/procedural-gait.test.mjs` (tolerances in its header, set first; 6 of 8 failed before the change). Rendered contact sheets (not played): generated human and Hound, through start, walk, run, turn, stop and turn in place. Demon, Spider, Crawler, hopping and slithering were measured only.
+
+Limits: no attack or flight clips (not in these phases); the slither chain is level and its wave is fixed; gaits are heuristics, not fitted to capture data.
