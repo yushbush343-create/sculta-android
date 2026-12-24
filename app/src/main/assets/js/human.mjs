@@ -321,6 +321,13 @@ export function pinnedPoints(file,{p,unit}){
   }
   return out;
 }
+// The fitted mouth's upper incisors end above the line where the lips meet, so an open mouth showed no upper teeth. Lower the
+// upper jaw by 3 mm (on an average head) so their edges sit under the upper lip.
+export function mouthPoints(file,shape){
+  const out=pinnedPoints(file,shape),{lower}=file.arrays;
+  for(let i=0;i<lower.length;i++) out[3*i+1]-=.03*shape.unit*(1-lower[i]/255);
+  return out;
+}
 export const pinnedDelta=(file,d)=>{
   const {pins,weights:w}=file.arrays;
   return Float32Array.from({length:pins.length},(_,i)=>{const n=3*Math.floor(i/3),c=i%3;return (d[3*pins[n]+c]*w[n]+d[3*pins[n+1]+c]*w[n+1]+d[3*pins[n+2]+c]*w[n+2])/4096;});
@@ -445,7 +452,7 @@ export function buildHuman(spec,shape=shapePoints(spec)){
   let teeth,lashes;
   if(mapped){
     const mouth=wearFile('mouth'),fine=faceFiles(spec);
-    teeth={positions:pinnedPoints(mouth,shape),indices:Uint32Array.from(mouth.arrays.index),uvs:fileUv(mouth)};
+    teeth={positions:mouthPoints(mouth,shape),indices:Uint32Array.from(mouth.arrays.index),uvs:fileUv(mouth)};
     if(rig==='full'){const [jaw,head]=['jaw','head'].map(n=>boneNames(rig).indexOf(n));teeth.influences=Array.from(mouth.arrays.lower,v=>({boneIndices:[jaw,head,0,0],weights:[v/255,1-v/255,0,0]}));}
     lashes=joinMapped(fine.map(f=>({positions:pinnedPoints(f,shape),uvs:fileUv(f),indices:f.arrays.index})));
     Object.assign(lashes,on(lashes.positions.length/3,()=>'head'));
@@ -504,8 +511,8 @@ const partly=([x,y,z,w],t)=>{const l=Math.hypot(x,y,z),a=Math.atan2(l,w)*t;retur
 const both=(n,v)=>({['Left'+n]:v,['Right'+n]:v}),lips=(n,v)=>({['MouthLeft'+n]:v,['MouthRight'+n]:v});
 export const PERFORMANCE=[
   {RightUpperLidClosed:1,RightLowerLidUp:.35},{LeftUpperLidClosed:1,LeftLowerLidUp:.35},{...both('InnerBrowUp',.45),...both('OuterBrowUp',.8)},
-  {UpperLipStretched:.9,...both('CheekUp',.6),NasolabialDeepener:.4,...both('LowerLidUp',.35)},{...lips('PullDown',.9),lowerLipUp:.5,...both('BrowDown',.55),...both('InnerBrowUp',.2)},{JawDrop:.8},
-  {...lips('PullSide',.7),JawDrop:.12,lowerLipDown:.35,UpperLipUp:.3},{LipsKiss:.9,JawDrop:.3},{lowerLipUp:.3,lowerLipBackward:.5,UpperLipBackward:.5},{...lips('PullDown',.25)}
+  {UpperLipStretched:.9,...both('CheekUp',.6),NasolabialDeepener:.4,...both('LowerLidUp',.35)},{...lips('PullDown',.9),lowerLipUp:.5,...both('BrowDown',.55),...both('InnerBrowUp',.2)},{JawDrop:.8,UpperLipUp:.5},
+  {...lips('PullSide',.7),JawDrop:.12,lowerLipDown:.35,UpperLipUp:.3},{LipsKiss:.9,JawDrop:.3,UpperLipUp:.5},{lowerLipUp:.3,lowerLipBackward:.5,UpperLipBackward:.5},{...lips('PullDown',.25)}
 ];
 // "EyeDown/lids" leaves the eyeball itself alone.
 export function facePose(mix){
@@ -551,7 +558,7 @@ function tongueRows(file){
 export function humanExpressions(spec,mixes=PERFORMANCE,beard=null){
   const shape=shapePoints(spec),{p,read,row}=shape,{arrays:a,face,points,joints:names}=base,n=points-names.length,mapped=Boolean(spec.surface);
   const pivots=face.bones.map(b=>read(row(b))),{ids}=level(spec.detail??'game',mapped),strips=mapped?null:{Teeth:[...part(p,'teeth').ids,...part(p,'tongue').ids],Lashes:part(p,'lashes').ids};
-  const mouthFile=mapped?wearFile('mouth'):null,mouth=mapped?pinnedPoints(mouthFile,shape):null,fine=mapped?faceFiles(spec):null,held=beard&&cardPins(beard.roots),jaw=face.bones.indexOf('jaw'),tongue=mapped?tongueRows(mouthFile):null;
+  const mouthFile=mapped?wearFile('mouth'):null,mouth=mapped?mouthPoints(mouthFile,shape):null,fine=mapped?faceFiles(spec):null,held=beard&&cardPins(beard.roots),jaw=face.bones.indexOf('jaw'),tongue=mapped?tongueRows(mouthFile):null;
   const out={Body:[],Teeth:[],Lashes:[],...(beard?{Beard:[]}:{})};
   for(const mix of mixes){
     const frames=faceFrames(facePose(mix),pivots),d=new Float32Array(n*3);

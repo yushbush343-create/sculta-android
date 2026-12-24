@@ -150,3 +150,23 @@ test('one-sided brows and cheeks move their own side',async()=>{
     assert.ok(own>.01&&other<own*.2,`${name}: ${own} own side, ${other} other`);
   }
 });
+
+// Upper crowns are the pieces of the teeth mesh that stay still when the jaw drops.
+test('an open mouth shows the upper teeth as well as the lower',async()=>{
+  for(const extra of [{},{build:{figure:.8,age:.05},ancestry:{african:1},face:{lipFullness:.8}},{bodyType:'child'},{build:{figure:-1,age:1},face:{lipFullness:-1,mouthWidth:.8}}]){
+    const {root,body,names}=await fitted(extra),[mx,my,mz]=body.userData.scultaLandmarks.mouth,unit=body.userData.scultaLandmarks.fitScale/.1;
+    const teeth=root.getObjectByName('Teeth'),g=teeth.geometry,uv=g.attributes.uv,jaw=g.morphAttributes.position[names.indexOf('AA')];
+    for(const mix of [{AA:1},{OH:1},{AA:.5,EE:.3}]){
+      const posed=(mesh,i)=>{const v=new T.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,i);for(const [n,w] of Object.entries(mix)) v.addScaledVector(new T.Vector3().fromBufferAttribute(mesh.geometry.morphAttributes.position[names.indexOf(n)],i),w);return v;};
+      const near=mesh=>{const ix=mesh.geometry.index.array,out=[];for(let i=0;i<ix.length;i+=3){const ids=[ix[i],ix[i+1],ix[i+2]],f=ids.map(k=>posed(mesh,k));if(f.some(v=>Math.abs(v.x-mx)<.05*unit&&Math.abs(v.y-my)<.06*unit&&v.z>mz-.07*unit)){f.upper=mesh===teeth&&ids.every(k=>uv.getX(k)<=.5&&Math.hypot(jaw.getX(k),jaw.getY(k),jaw.getZ(k))<1e-6);out.push(f);}}return out;};
+      const skin=near(body),mouth=near(teeth),ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,-1)),hit=new T.Vector3();let upper=0;
+      for(let i=0;i<34;i++) for(let j=0;j<40;j++){
+        ray.origin.set(mx+(i/33-.5)*.07*unit,my+(j/39-.55)*.08*unit,mz+.1);
+        let z=-9,top=false;for(const f of mouth) if(ray.intersectTriangle(...f,false,hit)&&hit.z>z){z=hit.z;top=f.upper;}
+        if(top&&!skin.some(f=>ray.intersectTriangle(...f,true,hit)&&hit.z>z)) upper++;
+      }
+      // Gum is part of the still pieces too: it must stay the smaller part of what shows.
+      assert.ok(upper>=8,`${JSON.stringify(extra)}${JSON.stringify(mix)}: ${upper} spots of upper teeth show`);
+    }
+  }
+});
