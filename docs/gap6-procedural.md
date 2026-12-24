@@ -123,3 +123,7 @@ What "complete" needs, from the phase text: idle, walk, run, turn, start and sto
 Evidence: `tests/procedural-gait.test.mjs` (tolerances in its header, set first; 6 of 8 failed before the change). Rendered contact sheets (not played): generated human and Hound, through start, walk, run, turn, stop and turn in place. Demon, Spider, Crawler, hopping and slithering were measured only.
 
 Limits: no attack or flight clips (not in these phases); the slither chain is level and its wave is fixed; gaits are heuristics, not fitted to capture data.
+
+## G6.23 completion
+
+See [behaviour graphs](gap6-behaviour.md); it replaces the G6.23 limits above.
