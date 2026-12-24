@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
@@ -22,9 +22,11 @@ try{
  await section.getByRole('button',{name:'Export asset package',exact:true}).click();
  await page.waitForFunction(()=>window.lastExport?.name.endsWith('.scultaasset'),{},{timeout:50000});
  const exported=await page.evaluate(()=>lastExport);
- const packageBytes=Buffer.from(exported.data,'base64');assert.ok(packageBytes.length>1000);await writeFile('/tmp/g12/flange.scultaasset',packageBytes);
+ const packageBytes=Buffer.from(exported.data,'base64');assert.ok(packageBytes.length>1000);await mkdir('/tmp/g12',{recursive:true});await writeFile('/tmp/g12/flange.scultaasset',packageBytes);
  await page.reload();await page.waitForFunction(()=>['LIVE VIEWPORT','BUILD SUCCESS'].includes(document.querySelector('#preview-state').textContent),{},{timeout:60000});
- await page.locator('#complete-library > summary').click();await page.waitForFunction(()=>document.querySelector('#complete-library-root .al-card')?.textContent.includes('Original flange assembly'));
+ // The workspace remembers open panels across a reload, so only open it when it is closed.
+ if(!await page.locator('#complete-library').evaluate(e=>e.open))await page.locator('#complete-library > summary').click();
+ await page.waitForFunction(()=>document.querySelector('#complete-library-root .al-card')?.textContent.includes('Original flange assembly'));
  await section.locator('.al-card').first().click();await section.getByRole('button',{name:'Open assembly',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#complete-library-root .al-status[role=status]').textContent.includes('opened.'),{},{timeout:60000});
  await page.evaluate(async f=>window.onNativeImport(f.name,f.mime,f.data),exported);

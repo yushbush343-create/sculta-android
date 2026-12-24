@@ -29,6 +29,7 @@ test('search ranks exact and favorite matches and supports multiple terms',()=>{
  assert.equal(rankCommands(cmds,'extrude',['favorite'])[0].id,'x');
  assert.deepEqual(rankCommands(cmds,'extrude model',['favorite']).map(c=>c.id),['favorite','other']);
  assert.deepEqual(rankCommands(cmds,'no match',[]),[]);
+ assert.equal(rankCommands([{id:'x',label:'Mirror X',category:'Cage'},{id:'add',label:'+ Mirror',category:'Modifiers'}],'mirror')[0].id,'add');
  assert.equal(rankCommands(cmds,'',['favorite'])[0].id,'favorite');
 });
 test('shortcut remapping is unique and never steals browser text shortcuts',()=>{

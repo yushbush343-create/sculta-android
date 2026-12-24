@@ -153,7 +153,8 @@ export function rankCommands(commands,query,favorites=[]){
  return commands.map((c,i)=>{
   const label=c.label.toLowerCase(),category=c.category.toLowerCase(),keywords=String(c.keywords??'').toLowerCase(),search=label+' '+category+' '+keywords;
   if(!parts.every(k=>search.includes(k)))return null;
-  const score=(term&&label===term?1000:term&&label.startsWith(term)?100:0)+(favorites.includes(c.id)?50:0)+(term&&keywords.includes(term)?25:0)+(term&&label.includes(term)?10:0);
+  const name=label.replace(/^\+ /,''); // '+ Mirror' is still an exact match for 'mirror'
+  const score=(term&&name===term?1000:term&&name.startsWith(term)?100:0)+(favorites.includes(c.id)?50:0)+(term&&keywords.includes(term)?25:0)+(term&&label.includes(term)?10:0);
   return {c,i,score};
  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.i-b.i).map(x=>x.c);
 }
