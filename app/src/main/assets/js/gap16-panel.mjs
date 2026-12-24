@@ -731,7 +731,8 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    }catch(error){rows.replaceChildren();status.textContent=error.message;}
  }
  search.oninput=filter.onchange=()=>{offset=0;refresh();};
- panel.ontoggle=()=>{if(panel.open){refresh();work(async()=>{await list();await listSources();});}};
+ // Read-only, so no work() lock: gap17 reopens this panel while startup is still busy.
+ panel.ontoggle=()=>{if(panel.open){refresh();list().then(listSources).catch(error=>{notify(error.message,true);historyStatus.textContent=error.message;});}};
  const observer=new MutationObserver(refresh);observer.observe(host,{childList:true,subtree:true});
  return {refresh,onBundleImport,onExternalProjectImport,async saveAddonVersion(note,guard,signal){
   if(running||busy())throw Error('Wait for the active project operation.');

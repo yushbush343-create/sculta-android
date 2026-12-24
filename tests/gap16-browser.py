@@ -36,7 +36,8 @@ with sync_playwright() as p:
     after=page.evaluate('''async (id)=>{const {openVersionStore}=await import('./js/gap16-storage.mjs');const s=await openVersionStore();const data=await s.read(id);s.close();return data.projectId;}''',version3)
     assert after==data[0]
     # Browser persistence after reload, and the independently read version still matches identity.
-    page.reload();page.wait_for_selector('#run-button:enabled');page.locator('#gap16-panel > summary').tap();expect(page.locator('#gap16-version-status')).to_contain_text('3 verified local versions')
+    # The workspace remembers the open panel, so it must reopen with its versions listed.
+    page.reload();page.wait_for_selector('#run-button:enabled');expect(page.locator('#gap16-panel')).to_have_attribute('open','');expect(page.locator('#gap16-version-status')).to_contain_text('3 verified local versions')
     page.select_option('#gap16-versions',version1);page.tap('#gap16-version-restore');expect(page.locator('#toast')).to_contain_text('Verified version restored')
     page.fill('#gap16-search','model-audit');expect(page.locator('#gap16-status')).to_contain_text('1 results')
     assert not errors,errors
