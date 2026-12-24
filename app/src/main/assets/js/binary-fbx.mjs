@@ -3,6 +3,7 @@ import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
 import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
+import {fbxUvSets,fbxMaterialScalars} from './fbx-material-uv.mjs';
 import {base64ToBytes} from './core.mjs';
 import {isFabric,skinOutfits} from './wardrobe.mjs';
 
@@ -30,38 +31,43 @@ function model(obj){
     vector(name,transform(k,obj[k].toArray())))),field('Culling','CullingOff')];
 }
 
-function geometry(g,materialCount,corners){
-  const {position,normal,uv,color}=g.attributes;
+function geometry(g,materialCount,corners,uvSets){
+  const {position,normal,color}=g.attributes;
   const count=g.index?.count??position.count;
   if(count%3||count>1500000) throw Error('FBX needs a smaller triangulated mesh.');
   const index=i=>g.index?g.index.getX(i):i;
   const data=[field('GeometryVersion',int(124)),
     field('Vertices',Float64Array.from({length:position.count*3},(_,i)=>position.getComponent(Math.floor(i/3),i%3))),
     field('PolygonVertexIndex',Int32Array.from({length:count},(_,i)=>i%3===2?~index(i):index(i)))];
-  const layers=[field('Version',int(100))];
-  function layer(type,mapping,reference,...values){
+  const layerSets=new Map();
+  function layer(type,mapping,reference,index,label,...values){
     const name='LayerElement'+type;
-    data.push(n(name,[int(0)],[field('Version',int(101)),field('Name',type),
+    data.push(n(name,[int(index)],[field('Version',int(101)),field('Name',label),
       field('MappingInformationType',mapping),field('ReferenceInformationType',reference),...values]));
-    layers.push(n('LayerElement',[],[field('Type',name),field('TypedIndex',int(0))]));
+    if(!layerSets.has(index))layerSets.set(index,[field('Version',int(100))]);
+    layerSets.get(index).push(n('LayerElement',[],[field('Type',name),field('TypedIndex',int(index))]));
   }
-  for(const [attr,width,type,key] of [[normal,3,'Normal','Normals'],[uv,2,'UV','UV'],[color,4,'Color','Colors']]){
+  for(const [attr,width,type,key] of [[normal,3,'Normal','Normals'],[color,4,'Color','Colors']]){
     if(!attr) continue;
     const a=new Float64Array(attr.count*width);
     for(let i=0;i<a.length;i++) a[i]=i%width<attr.itemSize?attr.getComponent(Math.floor(i/width),i%width):1;
-    layer(type,'ByVertice','Direct',field(key,a));
+    layer(type,'ByVertice','Direct',0,type,field(key,a));
   }
   if(corners){
-    layer('UV','ByPolygonVertex','IndexToDirect',field('UV',Float64Array.from(corners)),
+    layer('UV','ByPolygonVertex','IndexToDirect',0,'UV',field('UV',Float64Array.from(corners)),
       field('UVIndex',Int32Array.from({length:count},(_,i)=>i)));
+  }
+  for(const {attribute,index,name} of uvSets){
+    const a=Float64Array.from({length:attribute.count*2},(_,i)=>attribute.getComponent(Math.floor(i/2),i%2));
+    layer('UV','ByVertice','Direct',index,name,field('UV',a));
   }
   const slots=new Int32Array(count/3);
   if(materialCount>1) for(const group of g.groups){
     if(group.materialIndex>=materialCount) throw Error('Missing FBX material slot.');
     slots.fill(group.materialIndex,group.start/3,(group.start+group.count)/3);
   }
-  layer('Material','ByPolygon','IndexToDirect',field('Materials',slots));
-  return [...data,n('Layer',[int(0)],layers)];
+  layer('Material','ByPolygon','IndexToDirect',0,'Material',field('Materials',slots));
+  return [...data,...Array.from(layerSets,([index,entries])=>n('Layer',[int(index)],entries))];
 }
 
 function png(texture){
@@ -133,8 +139,8 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
   function material(mat){
     if(materials.has(mat)) return materials.get(mat);
     const id=add('Material',mat.name||'Surface','',[field('Version',int(102)),field('ShadingModel','phong'),
-      props(prop('DiffuseColor','Color',...(mat.color?.toArray()??[1,1,1])),prop('Opacity','Number',mat.opacity),
-        prop('Shininess','Number',100*(1-(mat.roughness??.5))**2),
+      props(prop('DiffuseColor','Color',...(mat.color?.toArray()??[1,1,1])),
+        ...Object.entries(fbxMaterialScalars(mat)).map(([key,value])=>prop(key,'Number',value)),
         ...(mat.emissive?.getHex()?[prop('EmissiveColor','Color',...mat.emissive.toArray()),prop('EmissiveFactor','Number',mat.emissiveIntensity)]:[]))]);
     materials.set(mat,id);
     for(const [slot,target] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor']]){
@@ -204,11 +210,11 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
     if(obj.isInstancedMesh) throw Error('Convert instances to meshes before FBX export.');
     const g=obj.geometry;
     const attrs=g.attributes;
-    const components=3+(attrs.normal?3:0)+(attrs.uv?2:0)+(attrs.color?4:0);
+    const corners=skinCorners(obj),uvSets=fbxUvSets(g,!!corners);
+    const components=3+(attrs.normal?3:0)+uvSets.length*2+(attrs.color?4:0);
     budget(attrs.position.count*components*8+(g.index?.count??attrs.position.count)*4);
-    const corners=skinCorners(obj);
     if(corners)budget(corners.length*10);
-    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length,corners));
+    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length,corners,uvSets));
     link(geo,id);
     shapes(obj,geo);
     for(const mat of [obj.material].flat()) link(material(mat),id);

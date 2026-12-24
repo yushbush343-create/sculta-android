@@ -10,6 +10,18 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 : "${QA_KEY_PASSWORD:?set QA key password}"
 : "${QA_APK:?set output APK path}"
 qa_code="${QA_VERSION_CODE:-79}"
+# QA signing material is deliberately local. A new QA key cannot upgrade an
+# installed previous track. Use an opt-in isolated track instead of uninstalling
+# or overwriting the original package.
+qa_app_id="${QA_APPLICATION_ID:-dev.sculta.mobile.gap1519}"
+qa_label="${QA_APP_LABEL:-Sculta Gaps 15–19 QA}"
+case "$qa_app_id" in
+    dev.sculta.mobile.gap1519|dev.sculta.mobile.gap1519qa) ;;
+    *) echo "Invalid QA_APPLICATION_ID: use designated Gap15–19 QA track" >&2; exit 2 ;;
+esac
+if ! [[ "$qa_code" =~ ^[0-9]{1,10}$ ]] || (( 10#$qa_code < 8 || 10#$qa_code > 2100000000 )); then
+    echo "Invalid QA_VERSION_CODE: expected 8..2100000000" >&2; exit 2
+fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 bt="$ANDROID_BUILD_TOOLS"
@@ -18,14 +30,15 @@ test -s "$src/assets/engine/sculta.wasm"
 test -s "$src/assets/vendor/three/build/three.module.js"
 test -s "$src/assets/vendor/jolt/jolt.mjs"
 mkdir -p "$tmp/res" "$tmp/classes" "$tmp/gen" "$tmp/dex"
-python3 - "$src/AndroidManifest.xml" "$tmp/AndroidManifest.xml" <<'PY'
+python3 - "$src/AndroidManifest.xml" "$tmp/AndroidManifest.xml" "$qa_label" <<'PY'
 import sys
 from pathlib import Path
-s=Path(sys.argv[1]).read_text().replace('<manifest ', '<manifest package="dev.sculta.mobile" ',1).replace('${appLabel}', 'Sculta Gaps 15–19 QA')
+from xml.sax.saxutils import escape
+s=Path(sys.argv[1]).read_text().replace('<manifest ', '<manifest package="dev.sculta.mobile" ',1).replace('${appLabel}', escape(sys.argv[3], {'"': '&quot;', "'": '&apos;'}))
 Path(sys.argv[2]).write_text(s)
 PY
 "$bt/aapt2" compile --dir "$src/res" -o "$tmp/res.zip"
-"$bt/aapt2" link -I "$ANDROID_PLATFORM_JAR" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 34 --version-code "$qa_code" --version-name "0.4.3-gap1519-qa$qa_code" --rename-manifest-package dev.sculta.mobile.gap1519 --debug-mode -A "$src/assets" --auto-add-overlay -R "$tmp/res.zip" --java "$tmp/gen" -o "$tmp/unsigned.apk"
+"$bt/aapt2" link -I "$ANDROID_PLATFORM_JAR" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 34 --version-code "$qa_code" --version-name "0.4.3-gap1519-qa$qa_code" --rename-manifest-package "$qa_app_id" --debug-mode -A "$src/assets" --auto-add-overlay -R "$tmp/res.zip" --java "$tmp/gen" -o "$tmp/unsigned.apk"
 find "$src/java" "$tmp/gen" -name '*.java' -print0 | xargs -0 javac -source 17 -target 17 -classpath "$ANDROID_PLATFORM_JAR" -d "$tmp/classes"
 find "$tmp/classes" -name '*.class' -print0 | xargs -0 "$bt/d8" --lib "$ANDROID_PLATFORM_JAR" --min-api 26 --output "$tmp/dex"
 (cd "$tmp/dex"; zip -q "$tmp/unsigned.apk" classes*.dex)

@@ -29,3 +29,12 @@ test('different topology, corrupted content, or protected/layered geometry canno
  await assert.rejects(packSharedMesh(b.v,b.mesh),/mask/i);
  assert.equal(b.v.swaps.length,0);
 });
+
+test('changing positions during asynchronous hash validation refuses a stale replacement',async()=>{
+ const a=fixture(),b=fixture(),bytes=await packSharedMesh(a.v,a.mesh),hash=await sha256(bytes);
+ const candidate=prepareSharedMesh(b.v,b.mesh,bytes,hash);
+ b.mesh.geometry.attributes.position.setX(0,123);
+ await assert.rejects(candidate,/changed/i);
+ assert.equal(b.mesh.geometry.attributes.position.getX(0),123);
+ assert.equal(b.v.swaps.length,0);
+});

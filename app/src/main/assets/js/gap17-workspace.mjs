@@ -1,4 +1,5 @@
 // Local-only preferences. Project geometry and animation are never touched by this module.
+import {SCULPT_BRUSH_LIBRARY} from "./sculpt-brush-library.mjs";
 const MODES=['all','model','sculpt','uv','paint','rig','animate','render'];
 const KEY='sculta-workspace-layout-v1';
 const allowedId=id=>typeof id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,95}$/.test(id);
@@ -12,9 +13,32 @@ export const toolCommands=Object.freeze({
 });
 const toolKeys=new Set([...keys].filter(k=>!k.startsWith('ctrl+')));
 const validTool=(mode,command)=>Object.hasOwn(toolCommands,mode)&&Object.hasOwn(toolCommands[mode],command);
+const sculptTools=new Set([...SCULPT_BRUSH_LIBRARY.map(({id})=>id),'mask-paint','mask-erase']);
+const sculptOne=[['brush','Brush / mask (finger, pen)'],['orbit','Orbit (pen still edits)'],['pan','Pan (pen still edits)']];
+const sculptTwo=[['zoom-pan-twist','Zoom + pan + twist (original)'],['zoom-pan','Zoom + pan'],['zoom-orbit','Zoom + orbit'],['zoom-only','Zoom only']];
+const sculptSpeeds=[.5,1,1.5];
+export function defaultSculptGesture(){return {one:'brush',two:'zoom-pan-twist',speed:1};}
+function cleanSculptNav(value){
+ const defaults=defaultSculptGesture();
+ return {one:enumValue(value?.one,sculptOne.map(([v])=>v),defaults.one),two:enumValue(value?.two,sculptTwo.map(([v])=>v),defaults.two),speed:enumValue(value?.speed,sculptSpeeds,defaults.speed)};
+}
+export function assignSculptGesture(prefs,tool,profile){
+ const p=normalizeWorkspacePrefs(prefs);
+ if(tool!=='all'&&!sculptTools.has(tool))throw Error('Unknown sculpt tool');
+ if(profile!==null&&(!sculptOne.some(([value])=>value===profile?.one)||!sculptTwo.some(([value])=>value===profile?.two)||!sculptSpeeds.includes(profile?.speed)))throw Error('Unsupported gesture; pen and primary mouse always edit');
+ if(tool==='all')p.sculptNavigation=profile===null?defaultSculptGesture():cleanSculptNav(profile);
+ else if(profile===null)delete p.sculptToolNavigation[tool];
+ else p.sculptToolNavigation[tool]=cleanSculptNav(profile);
+ return p;
+}
+export function sculptGestureProfile(prefs,brush,mode){
+ // Called once at contact start on already normalized preferences in the mounted UI.
+ const tool=mode==='paint'?'mask-paint':mode==='erase'?'mask-erase':brush;
+ return cleanSculptNav((sculptTools.has(tool)&&prefs?.sculptToolNavigation?.[tool])||prefs?.sculptNavigation);
+}
 export function defaultWorkspacePrefs(){
  return {version:1,layout:'studio',dock:'auto',density:'standard',split:'balanced',favorites:[],collapsed:{},
-        shortcuts:{find:'ctrl+k',full:'f',quick:'q'},navigation:{one:'orbit',two:'zoom-pan',speed:1},workspaceNavigation:{},toolShortcuts:{},toolHolds:{},panelOrder:[],presets:{}};
+        shortcuts:{find:'ctrl+k',full:'f',quick:'q'},navigation:{one:'orbit',two:'zoom-pan',speed:1},workspaceNavigation:{},sculptNavigation:defaultSculptGesture(),sculptToolNavigation:{},toolShortcuts:{},toolHolds:{},panelOrder:[],presets:{}};
 }
 const validPresetName=name=>typeof name==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,31}$/.test(name)&&!['constructor','prototype'].includes(name);
 function cleanNav(value){return {one:enumValue(value?.one,['orbit','pan'],'orbit'),two:enumValue(value?.two,['zoom-pan','zoom-orbit'],'zoom-pan'),speed:enumValue(value?.speed,[.5,1,1.5],1)};}
@@ -40,6 +64,8 @@ export function normalizeWorkspacePrefs(value,includePresets=true){
   if(validTool(mode,value.toolHolds?.[mode]))p.toolHolds[mode]=value.toolHolds[mode];
  }
  p.navigation=cleanNav(value.navigation);
+ p.sculptNavigation=cleanSculptNav(value.sculptNavigation);
+ for(const tool of sculptTools)if(value.sculptToolNavigation?.[tool]&&typeof value.sculptToolNavigation[tool]==='object')p.sculptToolNavigation[tool]=cleanSculptNav(value.sculptToolNavigation[tool]);
  for(const mode of MODES)if(mode!=='all'&&value.workspaceNavigation?.[mode]&&typeof value.workspaceNavigation[mode]==='object')p.workspaceNavigation[mode]=cleanNav(value.workspaceNavigation[mode]);
  if(includePresets&&value.presets&&typeof value.presets==='object') {
   for(const [name,snapshot] of Object.entries(value.presets).filter(([name])=>validPresetName(name)).slice(0,8)){
@@ -166,6 +192,7 @@ function labelFor(key){return key.replace('ctrl+','Ctrl + ').replace(/^[a-z]$/,k
 export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate,commandCatalog,commandButton,settingsChanged}){
  const storage=createPrefsStore(localStorageOrNull());
  let prefs=storage.read();
+ view.resolveSculptGestureProfile=()=>sculptGestureProfile(prefs,view.sculptSettings.brush,view.sculptSettings.mode);
  const el=id=>document.getElementById(id),shell=document.querySelector('.app-shell'),workspace=document.querySelector('main.workspace');
  const editor=workspace.querySelector('.editor-panel'),preview=workspace.querySelector('.preview-panel'),mcp=el('mcp-heading')?.closest('section');
  const originalMainNext=workspace.nextElementSibling;
@@ -202,6 +229,21 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  const guide=node('dialog','',{id:'gap17-walkthrough','aria-labelledby':'gap17-guide-title'});
  document.body.append(dialog,quickDialog,guide);
  const status=node('p','',{id:'gap17-setting-status',role:'status','aria-live':'polite'});
+ const canvas=el('viewport-canvas'),caption=preview.querySelector('.viewport-caption');
+ const instructions=node('span','',{id:'gap17-canvas-instructions',role:'status','aria-live':'polite'});
+ // One short, visible status is also read by assistive tech instead of a stale generic canvas caption.
+ caption.replaceChildren(instructions);
+ canvas.setAttribute('aria-describedby','gap17-canvas-instructions');
+ function refreshCanvasInstructions(){
+  let message='Drag to orbit or pan. Pinch to zoom. Quick opens camera buttons.';
+  if(view.sculptMode){
+   const {one,two}=view.resolveSculptGestureProfile();
+   const single=one==='brush'?'Finger edits':one==='pan'?'Finger pans':'Finger orbits';
+   const multi={'zoom-pan-twist':'zoom, pan & twist','zoom-pan':'zoom & pan','zoom-orbit':'zoom & orbit','zoom-only':'zoom only'}[two];
+   message=single+' · Pen/mouse edits · Two fingers: '+multi+'.';
+  }
+  if(instructions.textContent!==message)instructions.textContent=message;
+ }
  const keysHelp=Array.from(el('command-box').querySelectorAll(':scope > p')).find(p=>p.textContent.includes('Ctrl K'));
  const media=window.matchMedia('(min-width: 900px), (orientation: landscape) and (min-width: 620px)');
  const observed=new MutationObserver(()=>{if(!view.activePointers?.size)applyNavigation();});
@@ -212,6 +254,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  let appliedNavigation='';
  function applyNavigation(){
   if(view.activePointers?.size)return;
+  refreshCanvasInstructions();
   const nav=navigationProfile(prefs,view.sculptMode||view.paint||view.retopo||view.weights||view.componentMode!=='object',mode.value);
   const one=touchConstants[nav.one]??touchConstants.orbit,two=touchConstants[nav.two]??touchConstants['zoom-pan'];
   const key=[one,two,nav.speed].join(':');
@@ -221,6 +264,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   view.controls.rotateSpeed=nav.speed;view.controls.panSpeed=nav.speed;view.controls.zoomSpeed=nav.speed;
  }
  document.addEventListener('click',()=>queueMicrotask(applyNavigation));
+ document.addEventListener('change',()=>queueMicrotask(applyNavigation));
  mode.addEventListener('change',()=>queueMicrotask(applyNavigation));
  for(const event of ['pointerup','pointercancel','lostpointercapture'])el('viewport-canvas').addEventListener(event,()=>queueMicrotask(()=>{applyNavigation();if(document.body.dataset.gap17Wide!==String(media.matches))applyLayout();}));
  function runTool(command){
@@ -321,7 +365,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const close=node('button','Close',{type:'button','aria-label':'Close '+title.toLowerCase()});
   close.onclick=()=>host.close(); header.append(h,close);host.append(header);
  }
- let navigationScope='all';
+ let navigationScope='all',sculptNavigationScope='all';
  function preferencePanel(){
   dialog.replaceChildren();dialogHeader(dialog,'gap17-settings-title','Workspace layout');
   dialog.append(node('p','Personalize the editor. These preferences are local and never change the model.'));
@@ -340,7 +384,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const up=node('button','Move earlier',{type:'button',id:'gap17-panel-earlier'}),down=node('button','Move later',{type:'button',id:'gap17-panel-later'});
   up.onclick=()=>move(-1);down.onclick=()=>move(1);orderFields.append(up,down);dialog.append(orderFields);
   dialog.append(node('h3','Viewport gestures'));
-  dialog.append(node('p','Object navigation uses these mappings. Component editing, sculpt, texture paint, retopology and weights retain their existing gestures.'));
+  dialog.append(node('p','Object navigation uses these mappings. Sculpt-specific mappings are below. Component editing, texture paint, retopology and weights retain their existing gestures.'));
   const gesture=node('div','',{class:'gap17-field-grid'});
   selectField(gesture,'gap17-navigation-scope','Gesture profile',[['all','Default across workspaces'],...Array.from(mode.options).filter(o=>o.value!=='all').map(o=>[o.value,o.text])],navigationScope,v=>{navigationScope=v;preferencePanel();el('gap17-navigation-scope').focus();});
   const currentNav=navigationProfile(prefs,false,navigationScope);
@@ -356,7 +400,21 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
    inherit.onclick=()=>{const profiles={...prefs.workspaceNavigation};delete profiles[navigationScope];save({...prefs,workspaceNavigation:profiles},{announce:true});preferencePanel();};
    gesture.append(inherit);
   }
-  dialog.append(gesture,node('h3','Keyboard shortcuts'));
+  dialog.append(gesture,node('h3','Sculpt canvas gestures'));
+  dialog.append(node('p','One finger can edit or navigate; a primary mouse button and pen always edit. Two fingers cancel any unfinished brush or mask edit before navigating. Lift both fingers before starting another stroke. If you use only your fingers, keep Brush / mask selected.'));
+  const sculptFields=node('div','',{class:'gap17-field-grid'});
+  selectField(sculptFields,'gap17-sculpt-scope','Sculpt gesture profile',[['all','Default for sculpt'],...SCULPT_BRUSH_LIBRARY.map(({id,label})=>[id,label]),['mask-paint','Mask paint'],['mask-erase','Mask erase']],sculptNavigationScope,value=>{
+   sculptNavigationScope=value;preferencePanel();el('gap17-sculpt-scope').focus();
+  });
+  const currentSculpt=cleanSculptNav(prefs.sculptToolNavigation[sculptNavigationScope]||prefs.sculptNavigation);
+  const sculptNav=(name,value)=>save(assignSculptGesture(prefs,sculptNavigationScope,{...cleanSculptNav(prefs.sculptToolNavigation[sculptNavigationScope]||prefs.sculptNavigation),[name]:value}),{announce:true});
+  selectField(sculptFields,'gap17-sculpt-one','One-finger drag (sculpt)',sculptOne,currentSculpt.one,v=>sculptNav('one',v));
+  selectField(sculptFields,'gap17-sculpt-two','Two-finger drag (sculpt)',sculptTwo,currentSculpt.two,v=>sculptNav('two',v));
+  selectField(sculptFields,'gap17-sculpt-speed','Sculpt navigation sensitivity',[['0.5','Precise · 0.5×'],['1','Normal · 1×'],['1.5','Fast · 1.5×']],currentSculpt.speed,v=>sculptNav('speed',Number(v)));
+  const resetGesture=node('button',sculptNavigationScope==='all'?'Restore sculpt gesture defaults':'Use sculpt default for this tool',{type:'button',id:'gap17-sculpt-reset'});
+  resetGesture.onclick=()=>{save(assignSculptGesture(prefs,sculptNavigationScope,null),{announce:true});preferencePanel();el('gap17-sculpt-reset').focus();};
+  sculptFields.append(resetGesture);
+  dialog.append(sculptFields,node('h3','Keyboard shortcuts'));
   const shortcuts=node('div','',{class:'gap17-field-grid'});
   for(const [action,label] of [['find','Find tools'],['full','Full viewport'],['quick','Quick actions']]){
    selectField(shortcuts,'gap17-key-'+action,label,shortcutChoices.map(k=>[k,labelFor(k)]),prefs.shortcuts[action],(key,s)=>{
@@ -365,7 +423,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
    });
   }
   dialog.append(shortcuts,node('p','Shortcuts are ignored while typing. Undo/redo remain Ctrl + Z / Ctrl + Shift + Z.'),node('h3','Edit tool shortcuts'));
-  dialog.append(node('p','Configure the current workspace’s safe tool selection or playback shortcuts. No transform, brush stroke or export runs automatically. Canvas gestures are unchanged.'));
+  dialog.append(node('p','Configure the current workspace’s safe tool selection or playback shortcuts. No transform, brush stroke or export runs automatically. Sculpt canvas gestures are configured separately above.'));
   if(Object.hasOwn(toolCommands,mode.value)){
    const toolFields=node('div','',{class:'gap17-field-grid'});
    for(const [command,label] of Object.entries(toolCommands[mode.value])){
@@ -427,7 +485,18 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
    const target=el(id);const b=node('button',target.textContent.trim(),{type:'button'});
    b.disabled=target.disabled;b.onclick=()=>{quickDialog.close();target.click();};controls.append(b);
   }
-  quickDialog.append(controls);
+  quickDialog.append(controls,node('h3','Precise camera movement'));
+  const nudgeGrid=node('div','',{class:'gap17-quick-grid'});
+  const nudgeLabels=[['orbit-left','Orbit camera left'],['orbit-right','Orbit camera right'],['orbit-up','Orbit camera up'],['orbit-down','Orbit camera down'],
+   ['pan-left','Pan camera left'],['pan-right','Pan camera right'],['pan-up','Pan camera up'],['pan-down','Pan camera down'],['zoom-in','Zoom camera in'],['zoom-out','Zoom camera out']];
+  const nudgeStatus=node('p','',{role:'status','aria-live':'polite',id:'gap17-camera-status'});
+  for(const [action,label] of nudgeLabels){
+   const b=node('button',label,{type:'button'});
+   b.disabled=!view.modelRoot||Boolean(view.activePointers?.size||view.sculptStroke||view.shapeDrag||view.weights?.drawing||view.paint?.drawing);
+   b.onclick=()=>{nudgeStatus.textContent=view.nudgeCamera(action)?label+' applied.':'Finish the active edit before moving the camera.';};
+   nudgeGrid.append(b);
+  }
+  quickDialog.append(nudgeGrid,nudgeStatus);
   const context=node('h3','Tools for '+mode.options[mode.selectedIndex].text);quickDialog.append(context);
   const cmds=commandCatalog().filter(c=>c.kind==='panel'&&(mode.value==='all'||c.modes?.includes(mode.value)));
   const panelList=node('div','',{class:'gap17-quick-grid'});

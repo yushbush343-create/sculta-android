@@ -22,3 +22,7 @@ Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826
 ## Continuation — native binary FBX scene attributes
 
 15-06 now supports perspective and orthographic cameras plus point, directional and spot lights in the actual native binary exporter, including animated camera transforms, nested child transforms, projection, cone and numeric color/intensity. Independent Blender Y-up/Z-up tests and mobile-size Chromium import/project reopen/export pass. Native ASCII FBX remains unchanged; photometric light fidelity, dynamic independent aim, advanced material/UV support and broad external Studio coverage remain open. See [camera/light continuation evidence](gap15-camera-light.md). **8/12 software-verified; no full-phase completion claimed.**
+
+Native binary FBX now retains four contiguous UV channels and scalar metallic, roughness, opacity and normal strength approximations. UV dimensions and coordinates are validated in preflight and actual writer. Blender independently recovered four UV layers and numeric PBR values on a fixture; advanced maps and shader semantics remain open. See [material/UV continuation](gap15-material-uv.md).
+
+Trusted desktop Alembic fixed-topology bridge now bakes bounded sampled geometry to native editable GLB morph clips with source reference, exact integer-frame replay and explicit topology-change refusal. [Alembic evidence](gap15-alembic-evidence.md). 15-05 remains open for native streaming/general simulation caches.

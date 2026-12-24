@@ -26,3 +26,9 @@ Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826
 - 17-09 partial: actual CDP emulated pen/touch input reached editor, simultaneous palm ignored and release restored configured nav; physical pressure/hover/palm geometry and mouse/stylus device testing remain unverified.
 - 17-11 partial: named controls, focus, native modal operation, measured selected contrast and enlarged text verified in Chromium; actual Android TalkBack not tested. No claim physical device or OS-level certification.
 - 17-03 accepted scope: dock left/right, split widths, named reusable presets, ordering/visibility of top-level tool panels. No arbitrary draggable tabs. 17-05 context menus use accessible semantic radial camera choices plus workspace controls; 17-12 covers explicit representative real browser flows, not every combination of editing operations.
+
+## Continuation wave 1 (after QA81)
+- 17-04 partial advanced: actual per-brush (all 30 built-in brush IDs) and Mask Paint / Erase in-canvas finger gesture remapping, 4 two-touch camera gestures, sensitivity, immutable contact profiles, inherited defaults, reset and presets. Pen/mouse still edit; second finger rolls back sculpt/mask and trailing contacts cannot restart edits. Component/texture/retopo/weight/rig gesture remapping remains open.
+- 17-09 partial: CDP pen hover cursor without geometry edits, isolated primary mouse and contact lifecycle/palm handling; real hardware still pending.
+- 17-11 partial: live descriptive viewport input mode, visible keyboard focus, 10 accessible discrete camera pan/orbit/zoom controls. Actual Chromium keyboard alternative and sculpt/mask integration verified; physical TalkBack remains open.
+- 21/21 focused Node tests, real Chromium touch/pen workflow passed with exact geometry/history rollback and no page errors. See [expanded evidence](gap17-evidence.md). Overall 9/12 genuinely verified; no unsupported phase marked complete.

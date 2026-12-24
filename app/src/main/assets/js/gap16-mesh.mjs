@@ -12,6 +12,7 @@ import {joinedNormals,softCopies,setSoftCopies} from './seams.mjs';
 
 const MAGIC=0x314d3653,HEADER=40,MAX_BYTES=2*1024*1024,MAX_VERTICES=160000,MAX_INDICES=480000;
 const encoder=new TextEncoder();
+const preparedFrom=new WeakMap();
 function assertEditable(view,mesh){
  if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||view?.modelRoot?.getObjectById(mesh.id)!==mesh)
    throw Error('Select one static mesh in the current scene.');
@@ -34,24 +35,35 @@ function assertEditable(view,mesh){
  if(index.array.some(i=>i>=p.count))throw Error('Invalid mesh indices.');
  return g;
 }
-async function topologyFingerprint(g){
- // Index typed-array width may change on project reopen. Normalize its storage
- // for stable comparisons and hash each authored attribute without huge JSON.
- const parts=[g.attributes.position.count,await sha256(new Uint32Array(g.index.array)),JSON.stringify(g.groups),JSON.stringify(g.drawRange)];
+function captureTopology(g){
+ const captures=[];let total=g.index.array.byteLength;
  for(const key of Object.keys(g.attributes).sort()){
    if(key==='position'||key==='normal')continue;
    const a=g.attributes[key];
-   if(a.isInterleavedBufferAttribute||a.array.byteLength>MAX_BYTES||a.count!==g.attributes.position.count)throw Error('Unsupported attribute layout or size.');
-   parts.push([key,a.itemSize,a.normalized,a.array.constructor.name,await sha256(a.array)]);
+   total+=a.array.byteLength;
+   if(captures.length>=8||a.isInterleavedBufferAttribute||total>8*MAX_BYTES||a.array.byteLength>MAX_BYTES||a.count!==g.attributes.position.count)throw Error('Unsupported attribute layout or size.');
+   captures.push({key,attribute:a,values:a.array.slice(),itemSize:a.itemSize,normalized:a.normalized});
  }
+ return {index:g.index,indexValues:g.index.array.slice(),groups:JSON.stringify(g.groups),drawRange:JSON.stringify(g.drawRange),captures};
+}
+function unchangedTopology(g,c){
+ return g.index===c.index&&g.index.array.length===c.indexValues.length&&g.index.array.every((v,i)=>v===c.indexValues[i])&&JSON.stringify(g.groups)===c.groups&&JSON.stringify(g.drawRange)===c.drawRange&&Object.keys(g.attributes).filter(key=>key!=='position'&&key!=='normal').length===c.captures.length&&c.captures.every(row=>{
+  const a=g.attributes[row.key];return a===row.attribute&&a.itemSize===row.itemSize&&a.normalized===row.normalized&&a.array.length===row.values.length&&a.array.every((v,i)=>Object.is(v,row.values[i]));
+ });
+}
+async function topologyFingerprint(g,c){
+ // Index typed-array width may change on project reopen. Normalize its storage
+ // for stable comparisons and hash each authored attribute without huge JSON.
+ const parts=[g.attributes.position.count,await sha256(new Uint32Array(c.indexValues)),c.groups,c.drawRange];
+ for(const row of c.captures)parts.push([row.key,row.itemSize,row.normalized,row.values.constructor.name,await sha256(row.values)]);
  return await sha256(encoder.encode(JSON.stringify(parts)));
 }
 function checkPositions(positions){if(positions.some(x=>!Number.isFinite(x)||Math.abs(x)>1e6))throw Error('Invalid shared mesh positions.');}
 export async function packSharedMesh(view,mesh){
- const g=assertEditable(view,mesh),positions=g.attributes.position.array.slice();
+ const g=assertEditable(view,mesh),position=g.attributes.position,positions=position.array.slice(),topology=captureTopology(g);
  checkPositions(positions);
- const fingerprint=await topologyFingerprint(g);
- if(g!==mesh.geometry||assertEditable(view,mesh)!==g||positions.some((v,i)=>v!==g.attributes.position.array[i]))throw Error('Mesh changed while preparing collaboration payload.');
+ const fingerprint=await topologyFingerprint(g,topology);
+ if(g!==mesh.geometry||assertEditable(view,mesh)!==g||g.attributes.position!==position||positions.some((v,i)=>!Object.is(v,position.array[i]))||!unchangedTopology(g,topology))throw Error('Mesh changed while preparing collaboration payload.');
  const bytes=new Uint8Array(HEADER+positions.byteLength),data=new DataView(bytes.buffer);
  data.setUint32(0,MAGIC,true);data.setUint32(4,positions.length/3,true);
  for(let i=0;i<32;i++)bytes[8+i]=parseInt(fingerprint.slice(2*i,2*i+2),16);
@@ -59,15 +71,15 @@ export async function packSharedMesh(view,mesh){
  return bytes;
 }
 export async function prepareSharedMesh(view,mesh,input,hash){
- const g=assertEditable(view,mesh);
+ const g=assertEditable(view,mesh),position=g.attributes.position,before=position.array.slice(),topology=captureTopology(g);
  if(!(input instanceof Uint8Array)||input.length<HEADER||input.length>MAX_BYTES)throw Error('Invalid shared mesh payload size.');
  const bytes=input.slice(),data=new DataView(bytes.buffer),count=data.getUint32(4,true);
  if(await sha256(bytes)!==hash)throw Error('Shared mesh payload hash mismatch.');
  if(data.getUint32(0,true)!==MAGIC||count!==g.attributes.position.count||bytes.length!==HEADER+12*count)
    throw Error('Shared mesh topology or vertex count mismatch.');
  const fingerprint=Array.from(bytes.subarray(8,HEADER),v=>v.toString(16).padStart(2,'0')).join('');
- if(fingerprint!==await topologyFingerprint(g))throw Error('Shared mesh topology or attribute layout mismatch.');
- if(assertEditable(view,mesh)!==g)throw Error('Mesh changed while preparing collaboration payload.');
+ if(fingerprint!==await topologyFingerprint(g,topology))throw Error('Shared mesh topology or attribute layout mismatch.');
+ if(assertEditable(view,mesh)!==g||g.attributes.position!==position||before.some((v,i)=>!Object.is(v,position.array[i]))||!unchangedTopology(g,topology))throw Error('Mesh changed while preparing collaboration payload.');
  const positions=new Float32Array(count*3);
  for(let i=0;i<positions.length;i++)positions[i]=data.getFloat32(HEADER+i*4,true);
  checkPositions(positions);
@@ -77,11 +89,14 @@ export async function prepareSharedMesh(view,mesh,input,hash){
  next.attributes.position.needsUpdate=true;
  joinedNormals(next);
  next.computeBoundingBox();next.computeBoundingSphere();
+ preparedFrom.set(next,{g,position,before,topology});
  return next;
 }
 export function installSharedMesh(view,mesh,next,original){
- if(assertEditable(view,mesh)!==original)throw Error('Mesh changed before applying shared positions.');
+ const checked=preparedFrom.get(next);
+ if(!checked||checked.g!==original||assertEditable(view,mesh)!==original||original.attributes.position!==checked.position||checked.before.some((v,i)=>!Object.is(v,checked.position.array[i]))||!unchangedTopology(original,checked.topology))throw Error('Mesh changed before applying shared positions.');
  // The normal viewport's owned surface swap rebuilds topology/cache and records
  // one reversible edit, without touching source meshes or materials.
  view.swapSurfaces([{mesh,geometry:next,material:mesh.material}]);
+ preparedFrom.delete(next);
 }

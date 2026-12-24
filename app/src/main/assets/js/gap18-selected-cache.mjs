@@ -22,7 +22,7 @@ export async function cacheSelectedGeometry(view,{
   const start=performance.now();
   try{
     backend=openBackend();store=new ChunkGeometryStore(backend,{cacheBytes,chunkVertices});
-    manifest=await store.put(id,source,{signal});current();
+    await backend.reclaimExpired();current();manifest=await store.put(id,source,{signal,temporary:true});current();
     const writeMs=performance.now()-start;
     store.clear();await backend.close?.();backend=null;
     backend=openBackend();store=new ChunkGeometryStore(backend,{cacheBytes,chunkVertices});

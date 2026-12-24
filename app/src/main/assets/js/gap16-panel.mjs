@@ -8,6 +8,7 @@ import {unpackProject} from './project-core.mjs';
 import {base64ToBytes} from './core.mjs';
 import {createSyncSession,hostLocalSync,connectLocalSync} from './gap16-sync.mjs';
 import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
+import {connectDevSync} from './gap16-http-sync.mjs';
 
 const reachable=(view,o)=>Boolean(o&&view.modelRoot?.getObjectById(o.id)===o);
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -432,6 +433,91 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    }finally{if(!installed)replacement.dispose();}
  }))));
  panel.append(syncPanel);
+ // Explicit developer transport only in an editor served by the localhost
+ // reference host. APK file/WebView origins never expose these controls.
+ if(globalThis.location?.protocol==='http:'&&globalThis.location?.hostname==='127.0.0.1'&&new URLSearchParams(globalThis.location.search).get('devSync')==='1'){
+   const dev=document.createElement('details');dev.id='gap16-dev-sync';
+   const title=document.createElement('summary');title.textContent='Localhost development project sync';title.style.minHeight='44px';dev.append(title);
+   const hint=document.createElement('p');hint.textContent='Optional dev server only. Project bundles transfer to this computer’s loopback RAM session. No external account, internet server, automatic upload or background transfer. Stopping the server deletes its copies.';dev.append(hint);
+   const devStatus=document.createElement('output');devStatus.id='gap16-dev-status';devStatus.setAttribute('role','status');
+   const admin=control('input',{id:'gap16-dev-admin',type:'password',placeholder:'Host administrator capability',maxLength:128});admin.setAttribute('aria-label','Host administrator capability');
+   const invitation=control('textarea',{id:'gap16-dev-invitation',rows:3,maxLength:1000,placeholder:'Project session invitation'});invitation.setAttribute('aria-label','Development project invitation');invitation.style.width='100%';
+   const devRole=control('select',{id:'gap16-dev-role'});devRole.append(new Option('Editor','editor'),new Option('Read only','viewer'));devRole.setAttribute('aria-label','Development invitation permission');
+   const bundles=control('select',{id:'gap16-dev-versions'});bundles.setAttribute('aria-label','Published project bundles');
+   let devConnection=null,devIdentity=null,devToken=null,devPermission='viewer',devTransfer=null,devPausedUpload=null;
+   const devWork=fn=>work(async()=>{try{await fn();}catch(error){devStatus.textContent=error.message;throw error;}});
+   function assertDev(){if(!devConnection)throw Error('Connect localhost project sync first.');}
+   function checkDevProject(){assertDev();if(projectId()!==devIdentity)throw Error('Open the connected project before uploading.');}
+   async function listDev(){
+     assertDev();const list=await devConnection.listBundles();
+     bundles.replaceChildren(...list.map(row=>new Option(row.hash.slice(0,12)+' · '+(row.size/1048576).toFixed(2)+' MiB',row.hash)));
+     devStatus.textContent=list.length+' published verified bundle(s).';
+   }
+   dev.append(bar(admin,button('gap16-dev-host','Host project',()=>devWork(async()=>{
+     if(devConnection)throw Error('Disconnect current development session first.');
+     validateReady(view());const original=view().modelRoot,bytes=await snapshot(),pid=unpackProject(bytes).project.id;
+     if(original!==view()?.modelRoot)throw Error('Scene changed during host setup.');
+     const nodes=syncNodes();
+     const result=await connectDevSync(location.origin).host(admin.value,pid,nodes);
+     admin.value='';devIdentity=pid;devPermission='owner';devConnection=connectDevSync(location.origin,result);
+     devStatus.textContent='Localhost project hosted. Explicitly upload a bundle to share a snapshot.';
+   }))),bar(devRole,button('gap16-dev-invite','Create invitation',()=>devWork(async()=>{
+     assertDev();if(devPermission!=='owner')throw Error('Only the host can invite.');
+     if(devToken)await devConnection.revoke(devToken);
+     devToken=await devConnection.grant('dev-'+crypto.randomUUID(),devRole.value);
+     invitation.value=JSON.stringify({version:1,sessionId:devConnection.sessionId,token:devToken,projectId:devIdentity,role:devRole.value});
+     devStatus.textContent='Invitation ready for another trusted local development client.';
+   })),button('gap16-dev-revoke','Revoke invitation',()=>devWork(async()=>{
+     assertDev();if(devPermission!=='owner'||!devToken)throw Error('No active invitation.');
+     await devConnection.revoke(devToken);devToken=null;invitation.value='';devStatus.textContent='Invitation revoked.';
+   }))),invitation,bar(button('gap16-dev-join','Connect',()=>devWork(async()=>{
+     if(devConnection)throw Error('Disconnect current development session first.');
+     const parsed=JSON.parse(invitation.value);
+     if(parsed?.version!==1||!['viewer','editor'].includes(parsed.role)||typeof parsed.sessionId!=='string'||typeof parsed.token!=='string')
+       throw Error('Invalid localhost invitation.');
+     const candidate=connectDevSync(location.origin,parsed),remote=await candidate.snapshot();
+     if(remote.projectId!==parsed.projectId)throw Error('Project invitation identity mismatch.');
+     devConnection=candidate;devIdentity=remote.projectId;devPermission=parsed.role;await listDev();
+   })),button('gap16-dev-disconnect','Disconnect',()=>{
+     if(running||devTransfer)return notify('Pause or finish the transfer first.',true);
+     if(devPausedUpload&&!globalThis.confirm('Disconnect and discard captured upload? The server’s partial upload expires after 30 minutes.'))return;
+     devConnection=null;devIdentity=null;devPermission='viewer';devToken=null;devPausedUpload=null;invitation.value='';bundles.replaceChildren();devStatus.textContent='Disconnected. Local project preserved.';
+   })));
+   dev.append(bar(button('gap16-dev-upload','Upload / resume project',()=>devWork(async()=>{
+     checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot upload.');
+     if(!globalThis.confirm(devPausedUpload?'Resume the original captured project snapshot upload? Later local edits remain local.':'Share the current project and its linked local sources with this localhost session?'))return;
+     if(!devPausedUpload){
+       const original=view()?.modelRoot,bytes=await snapshot(),project=unpackProject(bytes).project,assets=await gatherSources(bytes);
+       if(project.id!==devIdentity||original!==view()?.modelRoot)throw Error('Project changed before upload.');
+       const exact=await createProjectBundle(bytes,{assets,projectId:project.id,limitBytes:25*1024*1024});
+       if(original!==view()?.modelRoot||projectId()!==devIdentity)throw Error('Project changed before upload.');
+       devPausedUpload=exact;
+     }
+     const controller=new AbortController();devTransfer=controller;
+     try{
+       await devConnection.uploadBundle(devPausedUpload,{signal:controller.signal,onProgress:(done,total)=>devStatus.textContent='Uploading '+Math.floor(100*done/total)+'%.'});
+       devPausedUpload=null;await listDev();notify('Verified localhost project snapshot uploaded.');
+     }finally{devTransfer=null;}
+   })),button('gap16-dev-pause','Pause transfer',()=>{devTransfer?.abort();})),bar(button('gap16-dev-cancel-upload','Cancel paused upload',()=>devWork(async()=>{
+     if(!devPausedUpload)throw Error('No captured upload.');
+     const hash=await sha256(devPausedUpload),transfer=await devConnection.beginBundle({hash,size:devPausedUpload.length});
+     if(transfer.id)await devConnection.cancelBundle(transfer.id);
+     devPausedUpload=null;devStatus.textContent='Paused upload discarded.';
+   }))),bar(bundles,button('gap16-dev-refresh','Refresh bundles',()=>devWork(listDev))),bar(button('gap16-dev-restore','Download & restore selected',()=>devWork(async()=>{
+     assertDev();const hash=bundles.value;if(!hash)throw Error('Select a published project bundle.');
+     if(!globalThis.confirm('Download this verified project snapshot and restore it locally? Export unsaved work first. Existing same-name source files are never overwritten.'))return;
+     const controller=new AbortController();devTransfer=controller;
+     try{
+       const bytes=await devConnection.downloadBundle(hash,{signal:controller.signal,onProgress:(done,total)=>devStatus.textContent='Downloading '+Math.floor(100*done/total)+'%.'});
+       const bundle=await readProjectBundle(bytes,{limitBytes:25*1024*1024});
+       if(bundle.projectId!==devIdentity)throw Error('Downloaded project identity mismatch.');
+       await restoreBundle(bundle);refresh();await listSources();
+       devStatus.textContent='Verified localhost project restored. Local edits may continue.';
+     }finally{devTransfer=null;}
+   }))),devStatus);
+   panel.append(dev);
+ }
+
  function refresh(){
    if(!panel.open)return;
    try{

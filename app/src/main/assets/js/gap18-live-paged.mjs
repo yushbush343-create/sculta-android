@@ -38,7 +38,7 @@ export async function translateSelectedPaged(view,delta,{
  const start=performance.now();let backend,store,manifest,chunks=0,peakCacheBytes=0,before,after,vertexIndices;
  try{
    backend=openBackend();store=new ChunkGeometryStore(backend,{cacheBytes,chunkVertices});
-   manifest=await store.put(id,source,{signal});current();
+   await backend.reclaimExpired();current();manifest=await store.put(id,source,{signal,temporary:true});current();
    manifest=await store.transform(id,manifest.version,({index,positions})=>{
      current();for(let k=0;k<positions.length;k++)if(delta[k%3])positions[k]+=delta[k%3];
      peakCacheBytes=Math.max(peakCacheBytes,store.stats().cacheBytes);

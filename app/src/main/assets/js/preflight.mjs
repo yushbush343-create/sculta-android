@@ -3,6 +3,7 @@ import {isFabric,followsRig} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
 import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
+import {fbxUvSets,fbxMaterialWarnings,fbxMaterialScalars} from './fbx-material-uv.mjs';
 
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
@@ -55,6 +56,8 @@ export function preflight(view,format,selected="",faceBones=false) {
     if(!normal) warn('Missing normals.');
     else if(normal.count!==p.count||normal.itemSize!==3||!finite(normal.array)) error('Invalid normals.');
     else if(!fbx&&normal.array.some((v,i,a)=>i%3===0&&Math.abs(v*v+a[i+1]**2+a[i+2]**2-1)>.002)) warn('Check non-unit normals.');
+    if(binary)try{fbxUvSets(g,Boolean(m.isSkinnedMesh&&m.userData.scultaAnimationId==='original-character-body'&&m.userData.scultaSkinAtlas===1));}catch(e){error(e.message);}
+    if(fbx&&[g.attributes.uv1,g.attributes.uv2,g.attributes.uv3].some(Boolean))warn('Static FBX exports only the primary UV set; choose binary FBX or GLB.');
     if(!uv) warn('No UV coordinates.');
     else if(uv.count!==p.count||uv.itemSize!==2||!finite(uv.array)) error('Invalid UV coordinates.');
     else if(studio&&uv.array.some(x=>x<0||x>1)) warn('UVs outside the unit square.');
@@ -86,6 +89,10 @@ export function preflight(view,format,selected="",faceBones=false) {
     if(fbx&&materials.length>1) warn('Only the first material is exported.');
     for(const mat of materials) {
       if(!mat||!finite([mat.opacity,mat.metalness??0,mat.roughness??0,...(mat.color?.toArray()||[])])) {error('Invalid material.');continue;}
+      if(binary){
+        try{fbxMaterialScalars(mat);}catch(e){error(e.message);}
+        for(const message of fbxMaterialWarnings(mat))warn(message);
+      }
       for(const slot of maps) if(mat[slot]) {
         images++;
         const tex=mat[slot];
