@@ -151,6 +151,19 @@ function slither(source,rig,chain,segments,compiled,{fps,land,accel,obstacles,mo
   return {tracks,duration,fps,ground:land,report:{path:compiled.map(s=>s.name).filter(Boolean),legs:[],legHeight:long/4,steps:0,plants:[],minPlanted:0,stepUp:0,accel,yaw:path.at(duration).yaw,maxDrop:0,short:0,closest:closestMover}};
 }
 
+// The first time, not yet in `seen`, that the body walks into a volume or is turned aside by an obstacle.
+function sensed(path,end,triggers,seen){
+  const clear=Array(triggers.length).fill(true);let free=60;
+  for(let i=0,t=0;t<end;t=++i/120){
+    const p=path.at(t),hits=[];
+    triggers.forEach(({event,box:[x0,z0,x1,z1]},k)=>{const inside=p.x>=x0&&p.x<=x1&&p.z>=z0&&p.z<=z1;if(inside&&clear[k]) hits.push([event,k+'@'+i]);clear[k]=!inside;});
+    // Half a second without trouble before being turned aside counts again.
+    if(p.blocked){if(free>=60) hits.push(['blocked','blocked@'+i]);free=0;}else free++;
+    const hit=hits.find(h=>!seen.has(h[1]));
+    if(hit){seen.add(hit[1]);return {event:hit[0],at:t};}
+  }
+}
+
 // Body travel over time: speed and turn rate approach what each segment asks for no faster than the acceleration.
 // steer: procedural-path.mjs's answer to what is in the way, or nothing.
 function travel(segments,accel,dt,steer=null){
@@ -163,6 +176,7 @@ function travel(segments,accel,dt,steer=null){
     let speed=seg.speed;turning=toward(turning,seg.turn*Math.PI/180,4*dt);asked+=turning*dt;w=turning;
     if(steer){
       const {want,heading,room}=steer({x,z,t,v,speed,asked,accel}),to=heading??want,off=Math.atan2(Math.sin(to-yaw),Math.cos(to-yaw));
+      path.at(-1).blocked=heading===null||Math.abs(Math.atan2(Math.sin(heading-asked),Math.cos(heading-asked)))>1e-6;
       w=Math.abs(off)<1e-9&&Math.abs(yaw-asked)<1e-9?turning:clamp(off/dt,-2.6,2.6);
       // Slows for a sharp corner, and stops short of what it cannot go round.
       speed=heading===null?0:speed*clamp(1.3-Math.abs(off),.25,1);
@@ -171,7 +185,7 @@ function travel(segments,accel,dt,steer=null){
     v=toward(v,speed,(steer&&speed<v?4*accel:accel)*dt);
     yaw+=w*dt;x+=v*Math.sin(yaw)*dt;z+=v*Math.cos(yaw)*dt;
   }
-  return {end,samples:path,at:time=>{const f=clamp(time/dt,0,path.length-1),i=Math.min(path.length-2,Math.floor(f)),u=f-i,a=path[i],b=path[i+1];return {x:mix(a.x,b.x,u),z:mix(a.z,b.z,u),yaw:mix(a.yaw,b.yaw,u),v:mix(a.v,b.v,u),w:mix(a.w,b.w,u),seg:a.seg};}};
+  return {end,samples:path,at:time=>{const f=clamp(time/dt,0,path.length-1),i=Math.min(path.length-2,Math.floor(f)),u=f-i,a=path[i],b=path[i+1];return {x:mix(a.x,b.x,u),z:mix(a.z,b.z,u),yaw:mix(a.yaw,b.yaw,u),v:mix(a.v,b.v,u),w:mix(a.w,b.w,u),seg:a.seg,blocked:a.blocked};}};
 }
 
 const box=(values,n)=>{ // never below the input: widest neighbour first, then the mean
@@ -197,12 +211,16 @@ const mixPhase=(a,b,t)=>a+(b-a-Math.round(b-a))*t; // the short way round the cy
 // aim:[{bone,target,weight}], reach:[{bone,target,weight}], balance, tail, flap:{degrees,hz}, constraints}
 // {height}: the ground (x,z)=>y under terrain {kind:'scene'}; {obstacles}: boxes [x0,z0,x1,z1] or outlines [[x,z],…], and
 // {movers}: [{radius,step,path:[[x,z],…]}], both kept clear of when spec.avoid (procedural-path.mjs); {followers}: the
-// rig's follower definitions. Segments may branch and react to events (procedural-behaviour.mjs).
-export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],followers=[],soles={}}={}){
+// rig's follower definitions; {triggers}: {event, box} volumes that raise their event when the body enters (being turned aside raises "blocked"). Segments may branch and react to events (procedural-behaviour.mjs).
+export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],followers=[],soles={},triggers=[]}={}){
   const rig=skeleton(source,new Map(followers.filter(d=>d.kind==='lift').map(d=>[d.of,d]))),fps=num(spec.fps,30,15,60,'Frame rate'),variation=num(spec.variation,0,0,1,'Variation'),rnd=random(Math.trunc(num(spec.seed,1,0,2**31,'Seed')));
   if(!Array.isArray(spec.segments)||!spec.segments.length||spec.segments.length>32) throw Error('Give 1 to 32 segments.');
-  const compiled=compileBehaviour(spec),segments=compiled.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
-  const total=segments.reduce((n,s)=>n+s.duration,0);if(total>60) throw Error('Keep a procedural clip to 60 seconds.');
+  const segmentsOf=compiled=>{
+    const segments=compiled.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
+    if(segments.reduce((n,s)=>n+s.duration,0)>60) throw Error('Keep a procedural clip to 60 seconds.');
+    return segments;
+  };
+  let compiled=compileBehaviour(spec),segments=segmentsOf(compiled);
   const legs=(spec.legs??legsOf(rig)).map(l=>({...l,bones:[...chainOf(rig,l.bones)]}));
   const gait=spec.gait??'auto';if(!gaitNames.includes(gait)&&gait!=='slither') throw Error('Gait is '+gaitNames.join(', ')+' or slither.');
   if(!legs.length||gait==='slither'){
@@ -238,12 +256,21 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
 
   const accel=num(spec.accel,2.5,.1,20,'Acceleration');
   const wide=Math.max(...legs.map(l=>Math.abs(l.foot.x-centre.x)))+.18*L;
-  let path=travel(segments,accel,1/120),closestMover;
-  if(spec.avoid&&(obstacles.length||movers.length)){
-    const body={wide,centre:[centre.x,centre.z]},steer=steering(obstacles,movers,path.samples,1/120,body);
-    if(steer) path=travel(segments,accel,1/120,steer);
-    if(movers.length) closestMover=closest(movers,path.at,path.end,body);
+  const body={wide,centre:[centre.x,centre.z]};
+  const walk=()=>{
+    const free=travel(segments,accel,1/120);if(!spec.avoid||!(obstacles.length||movers.length)) return free;
+    const steer=steering(obstacles,movers,free.samples,1/120,body);return steer?travel(segments,accel,1/120,steer):free;
+  };
+  let path=walk();
+  // Events from the scene depend on where the body goes, which depends on them: take them one at a time, in order.
+  const raised=[];
+  if(spec.segments.some(s=>s.on)){
+    const inPath=triggers.map(({event,box:[x0,z0,x1,z1]})=>({event,box:[x0-centre.x,z0-centre.z,x1-centre.x,z1-centre.z]})),seen=new Set();
+    for(let hit;raised.length<32&&(hit=sensed(path,path.end,inPath,seen));){
+      raised.push(hit);compiled=compileBehaviour(spec,raised);segments=segmentsOf(compiled);path=walk();
+    }
   }
+  const closestMover=spec.avoid&&movers.length?closest(movers,path.at,path.end,body):undefined;
   const duration=path.end,N=Math.max(1,Math.round(duration*fps));
   const bodyAt=t=>{const b=path.at(t),q=about(UP,b.yaw);return {...b,q,place:p=>p.clone().sub(centre).applyQuaternion(q).add(centre).add(V(b.x,0,b.z))};};
   const spot=(leg,t)=>{const b=bodyAt(t),at=b.place(V(leg.foot.x,0,leg.foot.z));at.y=land(at.x,at.z)+leg.foot.y;return {at,yaw:b.yaw};};
@@ -508,5 +535,5 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   // A bone that never moves needs only its ends.
   const still=list=>list.every(k=>k.transform.position.every((v,i)=>Math.abs(v-list[0].transform.position[i])<1e-9)&&k.transform.quaternion.every((v,i)=>Math.abs(v-list[0].transform.quaternion[i])<1e-9));
   const tracks=[...keys].map(([id,list])=>createAnimationTrack(id,still(list)?[list[0],list.at(-1)]:list));
-  return {tracks,duration,fps,ground:land,report:{path:compiled.map(s=>s.name).filter(Boolean),legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short,closest:closestMover}};
+  return {tracks,duration,fps,ground:land,report:{events:raised,path:compiled.map(s=>s.name).filter(Boolean),legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short,closest:closestMover}};
 }
